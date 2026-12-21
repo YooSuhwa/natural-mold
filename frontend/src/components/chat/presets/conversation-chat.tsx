@@ -1,5 +1,7 @@
 'use client'
 
+import { agentCan } from '@/lib/authz/permissions'
+import { useMainBinding } from '@/lib/ag-ui/main-conversation'
 import { DocumentRetries } from '../context/document-retry'
 import { useDocumentStatus } from '@/lib/hooks/use-document-status'
 import { useCallback, useEffect, useMemo } from 'react'
@@ -16,7 +18,11 @@ import { useSkillBuilderSession } from '@/lib/hooks/use-skill-builder'
 import type { Message } from '@/lib/types'
 import type { SkillBuilderSession } from '@/lib/types/skill-builder'
 import { Button } from '@/components/ui/button'
-import { AgentSettingsTarget, DraftConversationId } from '../conversation-context'
+import {
+  AgentSettingsTarget,
+  DraftConversationId,
+  ToolApprovalAgent,
+} from '../conversation-context'
 import { ToolIconProvider } from '../tool-ui/tool-icon-context'
 import { SkillBuilderTryHint } from './skill-builder-try-hint'
 import { ChatRuntimeSection } from '../chat-runtime-section'
@@ -98,7 +104,12 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
     (conversation && !draft && (failed || !source)),
   )
   const attachments = preset !== 'quote' && (props.features?.attachments ?? true)
-  const uploadAdapter = useDocumentUploads(attachments && conversation && !readOnly)
+  const binding = useMainBinding(conversationId ?? '')
+  const uploadAdapter = useDocumentUploads(
+    attachments && conversation && !readOnly,
+    binding?.executionId,
+    binding?.accessRevision,
+  )
   const { jobs, evidence } = useDocumentStatus(
     conversationId,
     runId,
@@ -139,53 +150,64 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
               : null
           }
         >
-          <ChatRuntimeSection
-            chatPreset={preset}
-            activeConversationId={conversationId}
-            agentId={agentId}
-            activeRun={envelope?.active_run ?? null}
-            latestRun={envelope?.latest_run ?? null}
-            agentImageUrl={agent?.image_url}
-            agentName={props.agentName ?? agent?.name}
-            attachmentAdapter={attachments && !readOnly ? uploadAdapter : undefined}
-            feedbackAdapter={conversation && !readOnly ? feedback : undefined}
-            enableRunSteer={steer && !readOnly}
-            enableMessageQueue={props.features?.queue}
-            compact={preset === 'quote'}
-            readOnlyConversation={readOnly}
-            showContextGauge={conversation}
-            contextWindow={agent?.model?.context_window}
-            modelName={agent?.model?.display_name}
-            linkedSkills={agent?.skills}
-            messages={messages}
-            user={props.user ?? user}
-            threadHeader={props.threadHeader}
-            emptyContent={
-              props.skillSession && failed ? (
-                <div role="alert">
-                  {tBuilder('sessionUnavailableTitle')}
-                  <Button onClick={retry}>{tBuilder('retryHistory')}</Button>
-                </div>
-              ) : firstRequest ? (
-                <p
-                  role="status"
-                  aria-live="polite"
-                  className="py-6 text-center text-sm text-muted-foreground"
-                >
-                  {tBuilder('sending')}
-                </p>
-              ) : (
-                props.emptyContent
-              )
+          <ToolApprovalAgent
+            value={
+              conversation &&
+              !readOnly &&
+              agent?.id === agentId &&
+              agentCan(agent, 'can_view_config')
+                ? agentId
+                : null
             }
-            composerHint={composerHint}
-            commandActions={props.commandActions}
-            onHistoryDisplay={onHistoryDisplay}
-            onStreamEnd={handleEnd}
-            onBeforeNewMessage={props.onBeforeNewMessage}
-            onNewMessageAccepted={props.onNewMessageAccepted}
-            onRuntimeStatusChange={props.onRuntimeStatusChange ?? idle}
-          />
+          >
+            <ChatRuntimeSection
+              chatPreset={preset}
+              activeConversationId={conversationId}
+              agentId={agentId}
+              activeRun={envelope?.active_run ?? null}
+              latestRun={envelope?.latest_run ?? null}
+              agentImageUrl={agent?.image_url}
+              agentName={props.agentName ?? agent?.name}
+              attachmentAdapter={attachments && !readOnly ? uploadAdapter : undefined}
+              feedbackAdapter={conversation && !readOnly ? feedback : undefined}
+              enableRunSteer={steer && !readOnly}
+              enableMessageQueue={props.features?.queue}
+              compact={preset === 'quote'}
+              readOnlyConversation={readOnly}
+              showContextGauge={conversation}
+              contextWindow={agent?.model?.context_window}
+              modelName={agent?.model?.display_name}
+              linkedSkills={agent?.skills}
+              messages={messages}
+              user={props.user ?? user}
+              threadHeader={props.threadHeader}
+              emptyContent={
+                props.skillSession && failed ? (
+                  <div role="alert">
+                    {tBuilder('sessionUnavailableTitle')}
+                    <Button onClick={retry}>{tBuilder('retryHistory')}</Button>
+                  </div>
+                ) : firstRequest ? (
+                  <p
+                    role="status"
+                    aria-live="polite"
+                    className="py-6 text-center text-sm text-muted-foreground"
+                  >
+                    {tBuilder('sending')}
+                  </p>
+                ) : (
+                  props.emptyContent
+                )
+              }
+              composerHint={composerHint}
+              commandActions={props.commandActions}
+              onHistoryDisplay={onHistoryDisplay}
+              onStreamEnd={handleEnd}
+              onBeforeNewMessage={props.onBeforeNewMessage}
+              onNewMessageAccepted={props.onNewMessageAccepted}
+              onRuntimeStatusChange={props.onRuntimeStatusChange ?? idle}
+            />
+          </ToolApprovalAgent>
         </AgentSettingsTarget>
       </DocumentRetries>
     </EvidenceConversation>

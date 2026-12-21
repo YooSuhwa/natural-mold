@@ -4,6 +4,15 @@
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
 
+.panel[data-integrated] button {
+  min-inline-size: var(--target-touch, 2.75rem);
+  min-block-size: var(--target-touch, 2.75rem);
+}
+
+.panel[data-integrated]:not([data-composer-compact]) [role='group'] {
+  flex-wrap: wrap;
+}
+
 .results {
   overscroll-behavior: contain;
   scroll-padding-block: 0.5rem;

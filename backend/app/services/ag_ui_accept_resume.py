@@ -61,6 +61,9 @@ async def accept_resume(
         entries=entries,
         tickets=request.headers.get(HEADER) if request is not None else None,
     )
+    from app.services.moldy_access_run import guard_resume
+
+    await guard_resume(db, context, verified.parent_run, verified.resume)
     await supersede_answered_waits(
         db, context, verified.parent_run.id, public_run_id=admission.public_run_id
     )

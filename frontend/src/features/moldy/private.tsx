@@ -1,5 +1,6 @@
 'use client'
 
+import type { MenuPanel } from './home-panels'
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { ApiError, apiFetch } from '@/lib/api/client'
@@ -12,6 +13,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { Textarea } from '@/components/ui/textarea'
+import styles from './home.module.css'
 
 const sessions = '/api/moldy/private/sessions'
 const storedTab = 'moldy.private.resume.v1'
@@ -53,9 +55,11 @@ async function end(active: Lease) {
   })
 }
 export function PrivateDialog({
+  panel,
   model,
   disabled,
 }: {
+  panel?: MenuPanel
   model: { id: string; display_name: string } | undefined
   disabled: boolean
 }) {
@@ -311,18 +315,24 @@ export function PrivateDialog({
   const checking = !!snapshot && (snapshot.pending || pending)
   return (
     <>
-      <Button variant="ghost" disabled={disabled || !model} onClick={() => setOpen(true)}>
-        {t('title')}
-      </Button>
+      {!panel && (
+        <Button variant="ghost" disabled={disabled || !model} onClick={() => setOpen(true)}>
+          {t('title')}
+        </Button>
+      )}
       <DialogShell
+        handle={panel?.handle}
+        finalFocus={panel?.focus}
+        className={styles.actionPanel}
         height="auto"
         size="lg"
         open={open}
         onOpenChange={(next) => {
           if (!next) void close()
+          else if (!disabled && model) setOpen(true)
         }}
       >
-        <DialogShell.Header title={t('title')} description={t('retention')} />
+        <DialogShell.Header className="pe-16" title={t('title')} description={t('retention')} />
         <DialogShell.Body>
           <div data-moldy-pilot="home" className="flex min-w-0 flex-col gap-4">
             <p className="text-sm text-muted-foreground">

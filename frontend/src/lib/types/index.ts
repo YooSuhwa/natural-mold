@@ -67,6 +67,7 @@ export interface MiddlewareConfigEntry {
 
 export interface Agent {
   id: string
+  moldy_home?: true | null
   my_permissions?: string[]
   runtime_name: string
   identity_mode: AgentIdentityMode

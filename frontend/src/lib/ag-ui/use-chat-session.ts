@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ConversationGateNotice } from '@/lib/chat-runs/conversation-gate-error'
 import type { Message, MessagesEnvelope } from '@/lib/types'
 import { createAgUiChatSession } from './chat-history'
@@ -14,8 +14,10 @@ import { useMainBinding } from './main-conversation'
 
 interface ChatSessionOptions {
   readonly main?: MainContext
+  readonly accessRevision?: string
+  readonly onAccessConflict?: (errorCode: string, text?: string) => void
   readonly onMainConflict?: (text: string) => void
-  readonly onMainBlocked?: (text: string) => void
+  readonly onMainBlocked?: (text: string, reason?: 'quota') => void
   readonly onSendFailure?: (failure: LocalSendFailure) => void
   readonly onQuotaDenied?: (stop: BudgetRecovery) => void
   readonly gateNotice?: (notice: ConversationGateNotice) => string
@@ -35,8 +37,10 @@ function createChatConnection(initial: ChatSessionOptions) {
   const { conversationId } = initial
   const agent = new MoldyAgUiAgent({
     main: initial.main,
+    accessRevision: () => current.accessRevision,
+    onAccessConflict: (code, text) => current.onAccessConflict?.(code, text),
     onMainConflict: initial.onMainConflict,
-    onMainBlocked: (text) => current.onMainBlocked?.(text),
+    onMainBlocked: (text, reason) => current.onMainBlocked?.(text, reason),
     conversationId,
     gateNotice: (notice) => current.gateNotice?.(notice) ?? notice,
     workflowDraftRevision: () => current.workflowDraftRevision,
@@ -84,16 +88,20 @@ function createChatConnection(initial: ChatSessionOptions) {
 
 export function useChatSession(options: ChatSessionOptions) {
   const binding = useMainBinding(options.conversationId)
-  const [connection] = useState(() =>
-    createChatConnection({
+  const current = useMemo(
+    () => ({
       ...options,
       main: binding?.main,
       onMainConflict: binding?.onMainConflict,
+      accessRevision: binding?.accessRevision,
+      onAccessConflict: binding?.onAccessConflict,
     }),
+    [options, binding],
   )
+  const [connection] = useState(() => createChatConnection(current))
   useLayoutEffect(() => {
-    connection.update(options)
-  }, [connection, options])
+    connection.update(current)
+  }, [connection, current])
 
   const mounted = useRef(false)
   useEffect(() => {
@@ -115,6 +123,7 @@ export async function submitDraftMessage(
   conversationId: string,
   main: MainContext | undefined,
   input: {
+    accessRevision?: string
     composerRefs?: import('./composer-refs').ComposerRefs
     resourceContext?: {
       readonly resources: readonly import('@/lib/chat/context/resource-context').ResourceContextReference[]
@@ -124,7 +133,11 @@ export async function submitDraftMessage(
     attachmentIds: readonly string[]
   },
 ) {
-  const agent = new MoldyAgUiAgent({ conversationId, main })
+  const agent = new MoldyAgUiAgent({
+    conversationId,
+    main,
+    accessRevision: () => input.accessRevision,
+  })
   try {
     return await agent.submitQueuedInput(input, 'enqueue', input.id)
   } finally {

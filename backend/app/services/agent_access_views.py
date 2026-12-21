@@ -155,6 +155,7 @@ async def present_agent(
             raise agent_not_found()
         return AgentRunnerView(
             id=row.id,
+            moldy_home=True,
             name=row.name,
             owner_id=row.user_id,
             my_level=access_level(["can_run"]),

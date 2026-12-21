@@ -110,6 +110,7 @@ class PreparedRunSources:
     main_read: Reader | None = None
     main_tools: bool = False
     main_proposals: bool = False
+    main_draft: bool = False
 
 
 def _guardrails(sources: PreparedRunSources) -> PreparedGuardrails | None:
@@ -415,6 +416,7 @@ def build_preparation_inputs(
         main_read=sources.main_read,
         main_tools=sources.main_tools,
         main_proposals=sources.main_proposals,
+        main_draft=sources.main_draft,
         company_policy=cfg.tool_risk,
         create_tool=bindings.create_tool_for_runtime,
         allow_mcp=True,
@@ -426,6 +428,11 @@ def build_preparation_inputs(
         background_member=cfg.independent_job,
         references=sources.references if split else None,
     )
+    if sources.main_draft:
+        from app.agent_runtime import moldy_draft_tool
+
+        if moldy_draft_tool.DRAFT in root_tools.names:
+            prompt += "\n\n" + moldy_draft_tool.PROMPT
     if sources.main_proposals:
         from app.agent_runtime import moldy_proposals
 

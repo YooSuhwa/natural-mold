@@ -321,6 +321,46 @@ async def test_waiting_api_can_cancel_before_worker_rechecks_consent(lane, worke
 
 
 @pytest.mark.parametrize("workers", [1], indirect=True)
+@pytest.mark.parametrize("cancel", [False, True], ids=["resume", "cancel"])
+async def test_grading_refresh_after_pool_contention(
+    lane: Lane,
+    workers: tuple[SkillEvaluationWorker, AsyncEngine],
+    monkeypatch: pytest.MonkeyPatch,
+    cancel: bool,
+) -> None:
+    worker, pool = workers
+    job = await lane.queue()
+    timed_out = False
+    async with tenant_session(unit_context(TEST_USER_ID), maker=lane.sessions) as db:
+        refresh = db.refresh
+
+        async def busy_once(run: SkillEvaluationRun) -> None:
+            nonlocal timed_out
+            monkeypatch.setattr(db, "refresh", refresh)
+            assert run.status == "grading" and not db.in_transaction()
+            try:
+                async with pool.connect():
+                    await refresh(run)
+            except PoolTimeoutError:
+                timed_out = True
+                if cancel:
+                    await lane.cancel(job)
+                raise
+
+        monkeypatch.setattr(db, "refresh", busy_once)
+        await worker.run_once(db, job[1])
+        await db.commit()
+
+    assert timed_out
+    assert await lane.poll(job) == ("cancelled" if cancel else "completed")
+    if cancel:
+        await lane.check(0, 0)
+    else:
+        await lane.check(2, 1)
+    assert isinstance(pool.pool, QueuePool) and pool.pool.checkedout() == 0
+
+
+@pytest.mark.parametrize("workers", [1], indirect=True)
 async def test_recovery_revisits_job_that_was_live_at_election(lane, workers, monkeypatch):
     leader, _ = workers
     job = await lane.queue()

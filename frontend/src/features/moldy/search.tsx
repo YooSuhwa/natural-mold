@@ -1,6 +1,9 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
+import { useSearchReturn, useResultFocus } from './search-position'
+import { MainChangesLocked, type MenuPanel } from './home-panels'
+import { HomeSheetContent } from './home-sheet'
 import Link from 'next/link'
 import { ResourceLink, type CreatedAgent, type LinkTarget } from './resource-link'
 import { onLinkRequired, type LinkRequired } from '@/lib/ag-ui/moldy-link-required'
@@ -15,7 +18,6 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
   Sheet,
-  SheetContent,
   SheetHeader,
   SheetTitle,
   SheetDescription,
@@ -47,10 +49,40 @@ type Candidate = {
 }
 type Page = { items: Candidate[]; next_cursor: string | null }
 
-export function SearchSheet(props: Props) {
-  const t = useTranslations('moldyHome')
-  const [history, setHistory] = useState(false)
+export function ConnectionSheet({ panel, ...props }: Props & { panel: MenuPanel }) {
+  const t = useTranslations('moldyHome.nav')
   const [open, setOpen] = useState(false)
+  const locked = useContext(MainChangesLocked)
+  return (
+    <Sheet handle={panel.handle} open={open} onOpenChange={setOpen}>
+      <HomeSheetContent finalFocus={panel.focus} className="w-full overflow-y-auto sm:max-w-md">
+        <SheetHeader>
+          <SheetTitle>{t('manage')}</SheetTitle>
+          <SheetDescription>{t('manageHelp')}</SheetDescription>
+        </SheetHeader>
+        {open &&
+          (locked ? (
+            <p role="status" className="px-4">
+              {t('locked')}
+            </p>
+          ) : (
+            <Directory {...props} />
+          ))}
+      </HomeSheetContent>
+    </Sheet>
+  )
+}
+
+export function SearchSheet(props: Props) {
+  const locked = useContext(MainChangesLocked)
+  const t = useTranslations('moldyHome')
+  const back = useSearchReturn(
+    props.orgId,
+    props.owner,
+    JSON.stringify([props.conversation, props.main]),
+  )
+  const [history, setHistory] = useState(false)
+  const [open, setOpen] = useState(!!back.position)
   const [required, setRequired] = useState<LinkRequired>()
   const { conversation, main } = props
   useEffect(
@@ -75,15 +107,18 @@ export function SearchSheet(props: Props) {
     <Sheet
       open={open}
       onOpenChange={(value) => {
-        if (!value) setRequired(undefined)
+        if (!value) {
+          back.reset()
+          setRequired(undefined)
+        }
         setOpen(value)
       }}
     >
-      <SheetTrigger render={<Button variant="outline" />}>
+      <SheetTrigger render={<Button variant="ghost" aria-label={t('search')} />}>
         <SearchIcon aria-hidden />
-        {t('search')}
+        <span className="hidden md:inline">{t('search')}</span>
       </SheetTrigger>
-      <SheetContent data-moldy-pilot="home" className="overflow-y-auto">
+      <HomeSheetContent className="w-full overflow-y-auto sm:max-w-md">
         <SheetHeader>
           <SheetTitle>
             {t(
@@ -104,7 +139,12 @@ export function SearchSheet(props: Props) {
                   : t('searchHelp')}
           </SheetDescription>
         </SheetHeader>
-        {required && (
+        {required && locked && (
+          <p role="status" className="px-4">
+            {t('nav.locked')}
+          </p>
+        )}
+        {required && !locked && (
           <div className="px-4">
             <ResourceLink
               main={required.main}
@@ -123,7 +163,7 @@ export function SearchSheet(props: Props) {
           </div>
         )}
         {!required && props.conversation && props.main && (
-          <div className="flex gap-2 px-4 pb-2">
+          <div className="flex flex-wrap gap-2 px-4 pb-2">
             <Button
               aria-pressed={!history}
               variant={history ? 'outline' : 'default'}
@@ -134,7 +174,10 @@ export function SearchSheet(props: Props) {
             <Button
               aria-pressed={history}
               variant={!history ? 'outline' : 'default'}
-              onClick={() => setHistory(true)}
+              onClick={() => {
+                back.reset()
+                setHistory(true)
+              }}
             >
               {t('history.open')}
             </Button>
@@ -150,9 +193,14 @@ export function SearchSheet(props: Props) {
               conversation={props.conversation}
             />
           ) : (
-            <Directory {...props} />
+            <Directory
+              back={back}
+              orgId={props.orgId}
+              owner={props.owner}
+              conversation={props.conversation}
+            />
           ))}
-      </SheetContent>
+      </HomeSheetContent>
     </Sheet>
   )
 }
@@ -165,12 +213,18 @@ export function Directory({
   main,
   created,
   recipient,
-}: Props & { created?: CreatedAgent; recipient?: LinkTarget }) {
+  back,
+}: Props & {
+  created?: CreatedAgent
+  recipient?: LinkTarget
+  back?: ReturnType<typeof useSearchReturn>
+}) {
   const t = useTranslations('moldyHome')
   const [selected, select] = useState<Candidate>()
   const skillOnly = !!(created || recipient)
-  const [text, setText] = useState('')
-  const [query, setQuery] = useState('')
+  const root = useRef<HTMLDivElement>(null)
+  const [text, setText] = useState(back?.position?.query ?? '')
+  const [query, setQuery] = useState(back?.position?.query ?? '')
   const [composing, setComposing] = useState(false)
   useEffect(() => {
     if (composing) return
@@ -207,9 +261,12 @@ export function Directory({
       }),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
     retry: false,
     gcTime: 0,
   })
+  useResultFocus(pending ? undefined : back?.position, root, query, search)
   const items = search.data?.pages
     .flatMap((page) => page.items)
     .filter(
@@ -217,6 +274,11 @@ export function Directory({
         item.allowed_intents.includes('view') &&
         (!skillOnly || (item.kind === 'skill' && item.allowed_intents.includes('review_link'))),
     )
+  const labels = new Map<string, number>()
+  for (const item of items ?? []) {
+    const key = item.kind + ':' + item.label
+    labels.set(key, (labels.get(key) ?? 0) + 1)
+  }
   if (selected && main && conversation)
     return (
       <>
@@ -239,7 +301,7 @@ export function Directory({
       </>
     )
   return (
-    <div className="flex min-w-0 flex-col gap-4 px-4 pb-4">
+    <div ref={root} className="flex min-w-0 flex-col gap-4 px-4 pb-4">
       <Input
         type="search"
         aria-label={t(skillOnly ? 'resourceLink.findSkill' : 'searchLabel')}
@@ -248,24 +310,35 @@ export function Directory({
         value={text}
         onCompositionStart={() => setComposing(true)}
         onCompositionEnd={() => setComposing(false)}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          back?.reset()
+          setText(event.target.value)
+        }}
       />
-      {pending || search.isPending ? (
+      {pending || search.isPending || search.isRefetching ? (
         <Skeleton className="h-14 w-full" />
       ) : search.isError ? (
         <ApiErrorState error={search.error} onRetry={() => void search.refetch()} />
       ) : !items?.length ? (
         <div role="status" className="space-y-2 text-muted-foreground">
           <p>{t('searchEmpty')}</p>
-          {!skillOnly && query.trim() && <PastConversationNote />}
         </div>
       ) : (
         <ul className="divide-y">
           {items.map((item) => (
             <li key={item.kind + item.id}>
-              <Link prefetch={false} href={item.url} className="block py-3 hover:underline">
+              <Link
+                prefetch={false}
+                href={item.url}
+                data-result={item.kind + ':' + item.id}
+                onClick={(event) => back?.save(event, query, search.data?.pages.length ?? 1)}
+                className="block py-3 hover:underline"
+              >
                 <span className="block text-xs text-muted-foreground">
                   {t(`kinds.${item.kind}`)}
+                  {(labels.get(item.kind + ':' + item.label) ?? 0) > 1 && (
+                    <span className="ml-1 font-mono">{item.id.slice(0, 6)}</span>
+                  )}
                 </span>
                 <span className="block truncate font-medium">{item.label}</span>
                 {item.subtitle && (
@@ -279,6 +352,8 @@ export function Directory({
                   prefetch={false}
                   className={buttonVariants({ variant: 'link' })}
                   data-slot="button"
+                  data-result={'title:' + item.id + ':' + item.evidence_ref}
+                  onClick={(event) => back?.save(event, query, search.data?.pages.length ?? 1)}
                   href={`/agents/${item.id}/conversations/${item.evidence_ref}`}
                 >
                   {t('matchingTitle')}
@@ -326,6 +401,7 @@ export function Directory({
           ))}
         </ul>
       )}
+      {!skillOnly && !pending && query.trim() && search.isSuccess && <PastConversationNote />}
       {!pending && !search.isError && search.hasNextPage && (
         <Button
           variant="outline"
@@ -343,7 +419,7 @@ export function Directory({
 function PastConversationNote() {
   const t = useTranslations('moldyHome')
   const settings = useMySettings()
-  const past = settings.data?.settings.find((row) => row.key === CHAT_PAST_CONVERSATIONS)
+  const past = settings.data?.settings?.find((row) => row.key === CHAT_PAST_CONVERSATIONS)
   if (!settings.isSuccess || past?.value !== false) return null
   return (
     <p>

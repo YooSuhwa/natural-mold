@@ -15,6 +15,8 @@ const remote = ['agent', 'skill', 'tool', 'mcp_tool', 'conversation', 'room'] as
 export const filters = [
   'all',
   'agent',
+  'capabilities',
+  'materials',
   'feature',
   'skill',
   'tool',
@@ -67,7 +69,13 @@ export function useChoiceCatalog(
   const kinds =
     filter === 'links'
       ? ['skill', 'mcp_tool']
-      : remote.filter((k) => filter === 'all' || k === filter)
+      : remote.filter(
+          (k) =>
+            filter === 'all' ||
+            k === filter ||
+            (filter === 'capabilities' && (k === 'skill' || k === 'tool' || k === 'mcp_tool')) ||
+            (filter === 'materials' && k === 'conversation'),
+        )
   const deferred = delayed !== query || composing
   useEffect(() => {
     if (composing) return
@@ -129,7 +137,7 @@ export function useChoiceCatalog(
         target,
       })
   }
-  if (!composing && (filter === 'all' || filter === 'files')) {
+  if (!composing && (filter === 'all' || filter === 'files' || filter === 'materials')) {
     for (const item of candidates) {
       if (item.kind !== 'file' && item.kind !== 'artifact') continue
       const { description, ...reference } = item

@@ -18,7 +18,10 @@ export function AttachmentChip() {
   const isImage = attachment.contentType?.startsWith('image/')
   const isUploading = attachment.status?.type === 'running'
   return (
-    <AttachmentPrimitive.Root className="m-1 inline-flex min-w-0 items-center gap-2 rounded-md border bg-muted/40 px-2 py-1 text-xs">
+    <AttachmentPrimitive.Root
+      data-composer-attachment
+      className="m-1 inline-flex min-w-0 items-center gap-2 rounded-md border bg-muted/40 px-2 py-1 text-xs"
+    >
       <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground">
         {isImage ? <ImageIcon className="size-3.5" /> : <FileIcon className="size-3.5" />}
       </span>

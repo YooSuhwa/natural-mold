@@ -122,3 +122,18 @@ it('distinguishes a page read and memory lookup without displaying addresses or 
     expect(publicArguments(name, { url: 'private', queries: ['private'] }, t)).toEqual([])
   }
 })
+
+it.each([
+  ['ko', ko, '내 초안에 사본 저장'],
+  ['en', en, 'Save a copy to My drafts'],
+] as const)(
+  'names private draft approvals without copying text into previews in %s',
+  (locale, messages, title) => {
+    const translate = createTranslator({ locale, messages, namespace: 'tool.catalog' })
+    const t = (key: string) => translate(key as Parameters<typeof translate>[0])
+    const name = 'moldy_save_private_draft'
+    const args = { text: 'private user content' }
+    expect(displayAction(name, args, t).display_name).toEqual(title)
+    expect(publicArguments(name, args, t)).toEqual([])
+  },
+)

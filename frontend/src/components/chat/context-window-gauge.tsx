@@ -70,12 +70,12 @@ export function ContextWindowGauge({ usage, contextWindow, modelName }: ContextW
         ) : null}
       </svg>
       {hasLimit ? (
-        <span className="tabular-nums">
+        <span className="tabular-nums" data-context-label>
           {formatCompactCount(promptTokens, { thousandSuffix: 'k' })} /{' '}
           {formatContextWindow(contextWindow)} · {roundedPercent}%
         </span>
       ) : (
-        <span>{labels('unknownShort')}</span>
+        <span data-context-label>{labels('unknownShort')}</span>
       )}
     </span>
   )
@@ -93,6 +93,7 @@ export function ContextWindowGauge({ usage, contextWindow, modelName }: ContextW
     <button
       type="button"
       aria-label={labels('open', { context })}
+      data-context-trigger
       className="flex max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground"
     >
       {modelName && (

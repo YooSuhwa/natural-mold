@@ -2,7 +2,12 @@
 
 import { type ReactNode, useMemo } from 'react'
 import { useToolExpansion } from './tool-expansion'
-import { isMainConversationTool, mainToolNotStarted } from '@/lib/chat/tool-result-status'
+import {
+  isMainConversationTool,
+  mainToolNotStarted,
+  privateDraftTool,
+  privateDraftSaved,
+} from '@/lib/chat/tool-result-status'
 import { describeTool } from '@/lib/display/tool-labels'
 import { useAuiState } from '@assistant-ui/react'
 import { useTranslations } from 'next-intl'
@@ -92,6 +97,11 @@ export function ToolGroupContainer({
     const parts = (s as MessagePartsState).message?.parts ?? []
     return indices.filter((i) => mainToolNotStarted(toolName, parts[i]?.result)).length
   })
+  const draftFailed = useAuiState((s) => {
+    if (running || toolName !== privateDraftTool) return false
+    const parts = (s as MessagePartsState).message?.parts ?? []
+    return indices.some((i) => !privateDraftSaved(parts[i]?.result))
+  })
   const collectSources = search && !running
   const sourcesSig = useAuiState((s) => {
     if (!collectSources) return ''
@@ -131,7 +141,7 @@ export function ToolGroupContainer({
       kind="tool"
       wrapLabel={isMainConversationTool(toolName)}
       leadingIcon={headerIcon}
-      status={running ? 'loading' : notStarted ? 'cancelled' : 'success'}
+      status={running ? 'loading' : notStarted ? 'cancelled' : draftFailed ? 'error' : 'success'}
       title={label}
       meta={meta}
       {...expansion}

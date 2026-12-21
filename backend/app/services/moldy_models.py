@@ -96,42 +96,46 @@ async def choose(
         raise stale_context()
     if agent.model_id == model_id:
         return
-    busy = await db.scalar(
+    if await busy_for_change(db, ctx, agent.id):
+        raise ConflictError(
+            "MOLDY_MODEL_BUSY", "실행, 승인 또는 입력 대기가 끝나면 모델을 바꿀 수 있어요."
+        )
+    from app.services.moldy_access import revoke_all
+
+    await revoke_all(db, ctx, profile)
+    agent.model_id = model_id
+    await db.flush()
+
+
+async def busy_for_change(db: AsyncSession, ctx: OrgContext, agent_id: UUID) -> bool:
+    busy = (
         select(ConversationRun.id)
         .where(
             private_scope_predicate(ConversationRun, ctx),
-            ConversationRun.agent_id == agent.id,
+            ConversationRun.agent_id == agent_id,
             ConversationRun.is_active.is_(True)
             | ConversationRun.status.in_(("running", "queued", "canceling")),
         )
-        .limit(1)
+        .exists()
     )
-    approval = await db.scalar(
+    approval = (
         select(ApprovalRequest.id)
         .join(Conversation, Conversation.id == ApprovalRequest.conversation_id)
         .where(
             private_scope_predicate(Conversation, ctx),
-            Conversation.agent_id == agent.id,
+            Conversation.agent_id == agent_id,
             ApprovalRequest.status == "pending",
         )
-        .limit(1)
+        .exists()
     )
-    if (
-        busy
-        or approval
-        or await db.scalar(
-            select(ConversationRunInput.id)
-            .join(Conversation, Conversation.id == ConversationRunInput.conversation_id)
-            .where(
-                private_scope_predicate(Conversation, ctx),
-                ConversationRunInput.agent_id == agent.id,
-                ConversationRunInput.status == "pending",
-            )
-            .limit(1)
+    queued = (
+        select(ConversationRunInput.id)
+        .join(Conversation, Conversation.id == ConversationRunInput.conversation_id)
+        .where(
+            private_scope_predicate(Conversation, ctx),
+            ConversationRunInput.agent_id == agent_id,
+            ConversationRunInput.status == "pending",
         )
-    ):
-        raise ConflictError(
-            "MOLDY_MODEL_BUSY", "대기 중인 작업이나 승인이 끝나면 모델을 변경해 주세요."
-        )
-    agent.model_id = model_id
-    await db.flush()
+        .exists()
+    )
+    return bool(await db.scalar(select(busy | approval | queued)))

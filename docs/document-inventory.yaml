@@ -422,6 +422,9 @@ documents:
   - path: docs/design-docs/marketplace-ui-spec.md
     lifecycle: reference/spec
     status: reference
+  - path: docs/design-docs/moldy-main-access.md
+    lifecycle: canonical-current
+    status: current
   - path: docs/design-docs/multiuser-auth-ui-spec.md
     lifecycle: completed-plan
     status: completed

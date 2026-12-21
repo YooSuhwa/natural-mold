@@ -99,7 +99,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   const tReconnect = useTranslations('chat.reconnect')
   const gateNotice = useTranslations('chat.page.recovery')
   const [submissionNotice, setSubmissionNotice] = useState<ConversationGateNotice>()
-  const [blockedText, setBlockedText] = useState<string>()
+  const [blockedDraft, setBlockedDraft] = useState<{ text: string; quota: boolean }>()
   const [failures, setFailures] = useState<LocalSendFailure[]>([])
   const [retrying, setRetrying] = useState(false)
   const [denial, setDenial] = useState<BudgetRecovery>()
@@ -110,9 +110,13 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     ...props,
     gateNotice,
     onQuotaDenied: setDenial,
-    onMainBlocked: isDedicated ? undefined : setBlockedText,
+    onMainBlocked: isDedicated
+      ? undefined
+      : (text, reason) => setBlockedDraft({ text, quota: reason === 'quota' }),
     onBeforeNewMessage: () => {
-      setBlockedText(undefined)
+      setBlockedDraft(undefined)
+      setSubmissionNotice(undefined)
+      setDenial(undefined)
       props.onBeforeNewMessage?.()
     },
     onSendFailure: isDedicated
@@ -120,7 +124,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
       : (failure) =>
           setFailures((current) => [...current.filter((item) => item.id !== failure.id), failure]),
     onNewMessageAccepted: () => {
-      setBlockedText(undefined)
+      setBlockedDraft(undefined)
       setDenial(undefined)
       setSubmissionNotice(undefined)
       clearConnectionCard.current()
@@ -142,7 +146,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     if (historyWithheld) {
       queueMicrotask(() => {
         setFailures([])
-        setBlockedText(undefined)
+        setBlockedDraft(undefined)
       })
       historyWasWithheld.current = true
       if (state.readDenied) previousPolicy.current = null
@@ -156,7 +160,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     historyWasWithheld.current = false
     if (!recovered && (samePolicy || (!previous && policyVersion === null))) return
 
-    if (previous && !samePolicy) queueMicrotask(() => setBlockedText(undefined))
+    if (previous && !samePolicy) queueMicrotask(() => setBlockedDraft(undefined))
     void queryClient.resetQueries({ queryKey: conversationQueryKeys.prefix(conversationId) })
     for (const queryKey of [conversationKeys.list(agentId), conversationKeys.globalPagesRoot]) {
       if (recovered && samePolicy) void queryClient.invalidateQueries({ queryKey })
@@ -271,6 +275,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     activePhysicalRunId: state.physicalRunId,
     runtimeIsRunning: isRunning,
     conversationCommandsEnabled: !isDedicated,
+    historyPending: !isDedicated && !state.snapshot,
     queueEnabled:
       !isDedicated && !threadProps.readOnlyConversation && props.enableMessageQueue !== false,
     outputPolicyVersion: policyVersion ?? (isDedicated ? undefined : null),
@@ -396,9 +401,11 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     !!props.sendDisabled ||
     !!state.activeRunId ||
     !!state.interrupts.length
-  const editableText =
-    showLocalActions && submissionNotice === 'gate_blocked' ? blockedText : undefined
-  const visibleFailureNotice = editableText
+  const editableDraft =
+    showLocalActions && (blockedDraft?.quota || submissionNotice === 'gate_blocked')
+      ? blockedDraft
+      : undefined
+  const visibleFailureNotice = editableDraft
     ? undefined
     : (submissionNotice ?? selectedFailureNotice)
   const waitCards = threadProps.readOnlyConversation
@@ -437,12 +444,13 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
                 )}
               </ConnectionCardsArea>
             )}
-            {editableText && (
+            {editableDraft && (
               <BlockedMainEdit
-                text={editableText}
+                text={editableDraft.text}
+                reason={editableDraft.quota ? (denial ? 'budget' : 'limit') : 'gate'}
                 disabled={actionsDisabled}
                 dismiss={() => {
-                  setBlockedText(undefined)
+                  setBlockedDraft(undefined)
                   setSubmissionNotice(undefined)
                 }}
               />

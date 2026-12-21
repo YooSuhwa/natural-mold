@@ -221,6 +221,9 @@ async def start_task(
     ):
         raise changed()
 
+    from app.services.moldy_access_run import require_main_action
+
+    await require_main_action(db, ctx, "delegate" if delegate else "work", run=run)
     if not turn:
         from app.services.moldy_proposals import verify_action
 

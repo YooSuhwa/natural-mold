@@ -1,3 +1,5 @@
+import { mainComposer } from "../scripts/moldy-composer.mjs";
+
 export default async function privateChat({
   page,
   context,
@@ -8,6 +10,7 @@ export default async function privateChat({
   api,
   scriptedModelId,
 }) {
+  const controls = mainComposer({ page, messages, api, expect });
   const home = await api.get("/api/moldy/home");
   expect(home.models[0]?.id).toBe(await scriptedModelId());
   const t = messages.moldyHome.temporary;
@@ -22,12 +25,20 @@ export default async function privateChat({
       posts.push(path);
   });
   await page.goto("/");
-  const button = page.getByRole("button", { name: t.title, exact: true });
-  await expect(button).toBeVisible({ timeout: 90000 });
+  const more = page
+    .locator("[data-main-header]")
+    .getByRole("button", { name: messages.moldyHome.nav.more, exact: true });
+  await expect(more).toBeVisible({ timeout: 90000 });
+  await controls.change("read_only");
+  await more.focus();
+  await more.press("Enter");
+  const button = page.getByRole("menuitem", { name: t.title, exact: true });
+  await expect(button).toBeVisible();
   await button.focus();
   await button.press("Enter");
   const dialog = page.getByRole("dialog", { name: t.title });
   const input = dialog.getByPlaceholder(t.message);
+  await controls.checkPanel(dialog);
   await dialog.getByRole("button", { name: t.start, exact: true }).click();
   await input.fill(marker);
   await input.press("Enter");
@@ -80,13 +91,20 @@ export default async function privateChat({
   await dialog.getByRole("button", { name: t.end, exact: true }).click();
   expect((await closed).status()).toBe(200);
   await expect(dialog).toHaveCount(0);
+  await expect(more).toBeFocused();
   await page.reload();
+  await expect(more).toBeVisible();
+  await more.click();
   await expect(button).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.locator("body")).not.toContainText(marker);
   await expect(page.getByRole("dialog", { name: t.title })).toHaveCount(0);
   expect((await api.get("/api/moldy/home")).main_conversation_id).toBe(
     home.main_conversation_id,
   );
+  await controls.check("read_only");
+  expect((await api.get("/api/moldy/home")).access.effective).toBe("read_only");
   await step("private-ended");
+  await controls.change("standard");
   return { privatePosts: posts.length, mainUnchanged: true };
 }

@@ -138,6 +138,24 @@ def test_bootstrap_refuses_existing_ledger(tmp_path: Path) -> None:
     assert ledger.read_bytes() == b""
 
 
+def test_genesis_publishes_a_stable_lock_for_initial_writers(tmp_path: Path) -> None:
+    writer = _load_writer()
+    ledger = tmp_path / "new" / "operations.ndjson"
+    writer.write_genesis(ledger, writer.build_genesis(_golden_facts(), clock=_fixed_clock))
+    lock = ledger.parent / ".evidence-writer.lock"
+    initial = lock.stat()
+    assert initial.st_mode & 0o077 == 0
+    writer.append_operation(
+        ledger,
+        task_id="02",
+        action_class="test",
+        arguments={},
+        status="passed",
+    )
+    current = lock.stat()
+    assert (current.st_dev, current.st_ino) == (initial.st_dev, initial.st_ino)
+
+
 def test_parallel_writers_form_gap_free_hash_chain(tmp_path: Path) -> None:
     writer = _load_writer()
     ledger = tmp_path / "operations.ndjson"

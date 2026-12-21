@@ -151,6 +151,8 @@ POST	/api/memory-proposals/{proposal_id}/edit-and-approve	related	deny-related-r
 POST	/api/memory-proposals/{proposal_id}/reject	related	deny-related-row
 DELETE	/api/messages/{message_id}/feedback	related	deny-related-row
 POST	/api/messages/{message_id}/feedback	body.conversation_id,related	deny-room-id
+PUT	/api/moldy/access	body.conversation_id,body.main.main_conversation_id	deny-room-id
+POST	/api/moldy/access/preview	body.conversation_id,body.main.main_conversation_id	deny-room-id
 POST	/api/moldy/briefings	body.conversation_id,body.main.main_conversation_id	deny-room-id
 POST	/api/moldy/builds	body.conversation_id,body.main.main_conversation_id	deny-room-id
 POST	/api/moldy/candidates/search	body.conversation_id	deny-room-id
@@ -218,6 +220,7 @@ POST	/api/skill-intakes/attachment-files	query.conversation_id	deny-room-id
 POST	/api/triggers/{trigger_id}/run-now	related	separate-resource
 GET	/api/triggers/{trigger_id}/runs	related	separate-resource
 GET	/api/triggers/{trigger_id}/runs/{run_id}	related	separate-resource
+POST	/api/uploads	body.moldy_conversation_id	deny-room-id
 GET	/api/uploads/{upload_id}	related	deny-related-row
 GET	/api/uploads/{upload_id}/content	related	deny-related-row
 GET	/api/uploads/{upload_id}/metadata	related	deny-related-row

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 import anyio
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.skill_builder.eval_cancellation import EvalRunCancelled
@@ -183,7 +184,11 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
         await mark_grading(db, run)
         await db.commit()
         await asyncio.sleep(0)
-        await db.refresh(run)
+        try:
+            await db.refresh(run)
+        except PoolTimeoutError:
+            await db.rollback()
+            await db.refresh(run)
         if run.status == "cancelled":
             return run
         if context.config.get("v") == 2:

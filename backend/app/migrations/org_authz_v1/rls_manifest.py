@@ -47,6 +47,10 @@ SEPARATE_READ_TABLES: Final = ACCOUNTING_READ_TABLES | {
 
 DIRECT_TENANT: Final = frozenset(
     {
+        "moldy_access_inputs",
+        "moldy_access_preferences",
+        "moldy_access_sessions",
+        "moldy_private_drafts",
         "moldy_confirmations",
         "moldy_context_summaries",
         "moldy_contexts",

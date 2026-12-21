@@ -219,6 +219,10 @@ async def command(
     await require_agent_run(ctx, profile.agent_id, authz=authz)
     if data.operation == "list":
         return await list_briefings(db, ctx, profile)
+    from app.services.moldy_access_run import require_main_action
+
+    if data.operation in ("calendars", "preview"):
+        await require_main_action(db, ctx, "briefing")
     if data.operation == "calendars" and data.credential_id:
         await require_calendar_policy(db, ctx, profile)
         async with calendar_reader(db, ctx, data.credential_id) as client:
@@ -282,6 +286,7 @@ async def command(
         if data.operation != "preview":
             return await list_briefings(db, ctx, profile)
     if data.operation in ("preview", "confirm"):
+        await require_main_action(db, ctx, "briefing")
         suggestion = await verify_action(
             db, ctx, cid, data.main, data.request_id, "briefing", plan=data.plan
         )

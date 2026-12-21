@@ -5,6 +5,11 @@ export default async function ({page, api, expect, step, messages, example, scri
   expect(home.main_conversation_id).toBeNull()
   const model = home.models.find(item => item.id === modelId)
   if (!model) throw Error('scripted model unavailable')
+  const touchTarget = async (control) => {
+    await expect(control).toBeVisible()
+    const box = await control.boundingBox()
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+  }
   const commands = []
   page.on('request',request=>{
     if(request.method()==='POST' && request.url().includes('/ag-ui/runs')) commands.push(request.postDataJSON().runId)
@@ -27,7 +32,12 @@ export default async function ({page, api, expect, step, messages, example, scri
   await expect(page.getByRole('button',{name:t.send,exact:true})).toBeDisabled()
   await expect(input).toHaveValue(sample)
   await input.press('Enter')
-  await page.getByRole('button',{name:t.edit,exact:true}).click()
+  await page.setViewportSize({width:320,height:640})
+  const editFirst = page.getByRole('button',{name:t.edit,exact:true})
+  await touchTarget(editFirst)
+  await touchTarget(page.getByRole('button',{name:t.discard,exact:true}))
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await editFirst.click()
   await expect(input).toBeFocused()
   await input.fill(example.meetingPrompt)
   expect(commands).toHaveLength(1)
@@ -60,6 +70,8 @@ export default async function ({page, api, expect, step, messages, example, scri
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   await expect(composer).toHaveValue('')
   await expect(page.getByText(sample,{exact:false})).toHaveCount(0)
+  await touchTarget(edit)
+  await touchTarget(page.getByRole('button',{name:messages.chat.input.mainDraftDiscard,exact:true}))
   await step('blocked-follow-up')
   await composer.fill(example.meetingPrompt)
   await expect(edit).toBeDisabled()

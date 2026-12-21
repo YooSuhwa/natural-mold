@@ -214,6 +214,10 @@ async def prepare(request: ModelRequest) -> ModelRequest:
             raise ExecutionPermissionChanged("Current input does not have a readable source")
         request = request.override(messages=[m for m in request.messages if m.id in visible])
     if fence:
+        from app.agent_runtime.moldy_access import limit_model, read_only
+
+        if await read_only():
+            request = limit_model(request)
         request = _limit_output(request, getattr(fence, "main_output_limit", None))
     if fence and (fence.turn_input_id or fence.reference_input_id):
         from app.chat_recovery.fence import current_instructions, current_references

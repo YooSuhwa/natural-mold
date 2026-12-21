@@ -3,6 +3,7 @@ import ko from '../../messages/ko.json'
 import { LOCALE_COOKIE_NAME } from '../../src/i18n/locales'
 import { checkCapture, examples } from './shareable.cjs'
 import { API_BASE, apiGetJson, expect, loginApi, test } from '../fixtures'
+import { openMainAgentsMenu } from '../helpers/open-main-conversation'
 
 const locale = process.env.E2E_FIXTURE_LOCALE === 'en' ? 'en' : 'ko'
 const messages = locale === 'en' ? en : ko
@@ -31,10 +32,8 @@ test('captures the account, company, team and saved agent in the selected langua
   await expect(
     page.getByRole('heading', { name: messages.moldyHome.main, exact: true }),
   ).toBeVisible()
-  await page
-    .getByRole('main')
-    .getByRole('link', { name: messages.moldyHome.agents, exact: true })
-    .click()
+  const agents = await openMainAgentsMenu(page, messages.moldyHome)
+  await agents.click()
   await expect(page).toHaveURL(/\/agents$/)
   await expect(
     page.getByRole('heading', {
@@ -68,7 +67,7 @@ test('captures the account, company, team and saved agent in the selected langua
   ).toBeVisible()
   if (locale === 'en') {
     await expect(
-      assistant.getByText("Describe what you'd like to change.", { exact: true }),
+      assistant.getByText('Pick an example to fill in the chat box.', { exact: true }),
     ).toBeVisible()
     await expect(assistant.getByRole('button', { name: 'Add Tavily web search' })).toBeVisible()
     await expect(

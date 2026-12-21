@@ -161,13 +161,17 @@ class LeaseBoundToolMiddleware(AgentMiddleware):
                 allowed_descriptors=self._allowed,
                 session_factory=self._session_factory,
             ) as permit:
+                from app.agent_runtime.moldy_access import denial
+
+                if denied := await denial(request):
+                    return denied
                 live = descriptor.access_class == "live_application_resource"
                 if live and descriptor.resource_arg in (
                     "__team_reference_scope",
                     "__team_memory",
                     "__moldy_main",
                 ):
-                    from app.agent_runtime import moldy_platform, moldy_proposals
+                    from app.agent_runtime import moldy_draft_tool, moldy_platform, moldy_proposals
                     from app.agent_runtime.delegated_child_control import active_child
                     from app.agent_runtime.tools.memory import MEMORY_TOOL_NAMES, PreparedMemoryTool
                     from app.chat_recovery.fence import current_run_fence
@@ -175,9 +179,15 @@ class LeaseBoundToolMiddleware(AgentMiddleware):
                     from app.conversation_reference.tools import REFERENCE_TOOL_NAMES
 
                     memory = descriptor.resource_arg == "__team_memory"
+                    draft = (
+                        descriptor.resource_arg == "__moldy_main" and name == moldy_draft_tool.DRAFT
+                    )
                     tool_type = PreparedMemoryTool if memory else ConversationReferenceTool
                     names = MEMORY_TOOL_NAMES if memory else REFERENCE_TOOL_NAMES
-                    if descriptor.resource_arg == "__moldy_main":
+                    if draft:
+                        tool_type = moldy_draft_tool.DraftTool
+                        names = frozenset({moldy_draft_tool.DRAFT})
+                    elif descriptor.resource_arg == "__moldy_main":
                         tool_type = moldy_platform.PlatformRead
                         names = frozenset(
                             {moldy_platform.NAME, moldy_platform.VISUAL, moldy_proposals.NAME}
@@ -208,7 +218,7 @@ class LeaseBoundToolMiddleware(AgentMiddleware):
                         != frozenset({str(binding.conversation_id)})
                     ):
                         return self._deny(request, LIVE_RESOURCE_NOT_PREPARED)
-                    if memory:
+                    if memory or draft:
                         return await RecoveryToolMiddleware().awrap_tool_call(request, handler)
                     return await handler(request)
                 if live and descriptor.resource_arg == "__team_conversation":

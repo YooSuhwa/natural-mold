@@ -18,7 +18,7 @@ from app.services.moldy_context import resolve_main_target, stale_context
 from app.services.moldy_selections import recheck_receipt, require_preserved_choices
 
 
-async def _producer(
+async def producer_run(
     db: AsyncSession, ctx: OrgContext, conv: Conversation, rid: UUID
 ) -> ConversationRun:
     run = await db.scalar(
@@ -63,7 +63,7 @@ async def inherited_choice(
         rid = UUID(producer)
     except ValueError as exc:
         raise stale_context() from exc
-    run = await _producer(db, ctx, conv, rid)
+    run = await producer_run(db, ctx, conv, rid)
     meta = run.metadata_json or {}
     choice = meta.get("moldy_selection_input")
     if not choice:
@@ -99,7 +99,7 @@ async def inherited_choice(
 async def recheck_fork(
     db: AsyncSession, ctx: OrgContext, conv: Conversation, main: MainContext, rid: UUID
 ) -> None:
-    run = await _producer(db, ctx, conv, rid)
+    run = await producer_run(db, ctx, conv, rid)
     meta = run.metadata_json or {}
     if choice := meta.get("moldy_fork_input"):
         if run.source not in ("edit", "regenerate") or meta.get("moldy_selection_input") != choice:

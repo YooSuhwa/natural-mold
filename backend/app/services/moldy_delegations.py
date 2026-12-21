@@ -43,7 +43,9 @@ def unavailable() -> ConflictError:
     )
 
 
-async def researcher(db: AsyncSession, ctx: OrgContext, target: UUID, authz: AuthzService) -> Agent:
+async def researcher(
+    db: AsyncSession, ctx: OrgContext, target: UUID, authz: AuthzService, *, explain: bool = False
+) -> Agent:
     from app.authz.moldy_links import research_skills
     from app.services.readiness_service import assess_agent
 
@@ -60,9 +62,26 @@ async def researcher(db: AsyncSession, ctx: OrgContext, target: UUID, authz: Aut
         or child.sub_agent_links
         or not await research_skills(db, ctx, child.id)
         or child.workflow_links
-        or not await prepared_target_ids(db, ctx, [target])
-        or not await supports_independent_chat_memory(db, ctx, target)
     ):
+        raise unavailable()
+    own_settings = explain and (child.tenant_id, child.org_id, child.user_id) == (
+        ctx.tenant_id,
+        ctx.org_id,
+        ctx.user_id,
+    )
+    if not await prepared_target_ids(db, ctx, [target]):
+        if own_settings and child.runtime_policy is None:
+            raise ConflictError(
+                "MOLDY_RESEARCH_RUNTIME",
+                "담당자의 실행 동작을 직접 설정한 뒤 다시 확인해 주세요.",
+            )
+        raise unavailable()
+    if not await supports_independent_chat_memory(db, ctx, target):
+        if own_settings:
+            raise ConflictError(
+                "MOLDY_RESEARCH_MEMORY",
+                "독립 조사를 맡기려면 담당자의 기억 저장 설정을 확인해 주세요.",
+            )
         raise unavailable()
     readiness = await assess_agent(db, authz, ctx, target, with_visibility=False)
     if readiness.overall != "ready":
@@ -150,7 +169,7 @@ async def review(
     if await latest_instruction(db, ctx, cid) != run.id:
         raise changed()
     source = await instruction(db, ctx, run)
-    child = await researcher(db, ctx, data.target_id, authz)
+    child = await researcher(db, ctx, data.target_id, authz, explain=data.operation == "review")
     ids = [link.sub_agent_id for link in root.sub_agent_links]
     linked = child.id in ids
     action = "delegate" if linked else "link"
@@ -166,8 +185,10 @@ async def review(
     if prior and prior.request_hash != key:
         raise changed()
     if not prior and data.operation != "reject":
+        from app.services.moldy_access_run import require_main_action
         from app.services.moldy_proposals import verify_action
 
+        await require_main_action(db, ctx, "delegate", run=run, lock=False)
         await verify_action(
             db,
             ctx,
@@ -259,6 +280,8 @@ async def review(
         db.add(card)
         await db.flush()
     if not prior:
+        if data.operation != "reject":
+            await require_main_action(db, ctx, "delegate", run=run)
         if data.operation == "link":
             if linked:
                 raise changed()

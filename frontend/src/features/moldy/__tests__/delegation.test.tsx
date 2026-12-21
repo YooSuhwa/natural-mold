@@ -75,6 +75,38 @@ it('shows inspected text and retries a lost response using only the same referen
   })
   expect(screen.queryByText('검사한 문구')).toBeNull()
 })
+it('lets the user inspect the full recipient before sharing and submits only the reviewed id', async () => {
+  const user = userEvent.setup()
+  const target = 'ab3290fd-6dde-45fa-967f-65b8116bca11'
+  const api = vi
+    .spyOn(client, 'apiFetch')
+    .mockResolvedValueOnce({
+      ...proposal,
+      target_id: target,
+      action: 'delegate',
+      instruction: '조사할 문구',
+    })
+    .mockResolvedValueOnce({ work_id: 'assigned' })
+  render(<Delegation {...props} target={target} />)
+  await user.click(screen.getByRole('button', { name: '조사를 맡길 수 있는지 확인' }))
+  expect(await screen.findByText('담당자 조사 담당 · ab3290fd')).toBeVisible()
+  const recipient = screen.getByRole('button', { name: /담당자 조사 담당 · ab3290fd 전체 ID/ })
+  expect(recipient).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.getByText(target)).not.toBeVisible()
+  await user.click(recipient)
+  expect(recipient).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByText(target)).toBeVisible()
+  expect(api).toHaveBeenCalledTimes(1)
+  await user.keyboard('{Enter}')
+  expect(screen.getByText(target)).not.toBeVisible()
+  await user.click(screen.getByRole('button', { name: '이 내용으로 조사 맡기기' }))
+  expect(await screen.findByText(/조사를 접수했어요/)).toBeVisible()
+  expect(api).toHaveBeenCalledTimes(2)
+  expect(JSON.parse(String(api.mock.calls[1][1]?.body)).typed_args.delegation).toEqual({
+    target_id: target,
+    confirmation_id: 'card',
+  })
+})
 it('never submits a job for a declined proposal', async () => {
   const user = userEvent.setup()
   const api = vi
@@ -89,3 +121,28 @@ it('never submits a job for a declined proposal', async () => {
   expect(JSON.parse(String(api.mock.calls[1][1]?.body)).operation).toBe('reject')
   expect(screen.queryByText('취소할 조사')).toBeNull()
 })
+
+it.each([
+  [409, 'MOLDY_RESEARCH_RUNTIME', /직접 설정/, true],
+  [409, 'MOLDY_RESEARCH_MEMORY', /저장 안 함/, true],
+  [403, 'ACCESS_READ_ONLY', /기본 액세스에서 조사할 내용을 새로/, false],
+  [404, 'MOLDY_DELEGATION_UNAVAILABLE', /지금은 이 담당자에게/, false],
+] as const)(
+  'identifies %s %s without changing settings or sending the task',
+  async (status, code, message, settings) => {
+    const user = userEvent.setup()
+    const api = vi
+      .spyOn(client, 'apiFetch')
+      .mockRejectedValueOnce(new client.ApiError(status, code, ''))
+    render(<Delegation {...props} />)
+    await user.click(screen.getByRole('button', { name: '조사를 맡길 수 있는지 확인' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    const link = screen.queryByRole('link')
+    if (settings) {
+      expect(link).toHaveAttribute('href', '/agents/agent/settings')
+      expect(link).toHaveAttribute('target', '_blank')
+    } else expect(link).toBeNull()
+    expect(api).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('이 내용으로 조사 맡기기')).toBeNull()
+  },
+)

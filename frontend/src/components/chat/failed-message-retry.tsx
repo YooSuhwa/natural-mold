@@ -21,10 +21,12 @@ function hasDraft(composer: Pick<ComposerState, 'isEmpty' | 'text' | 'attachment
 
 export function BlockedMainEdit({
   text,
+  reason,
   disabled,
   dismiss,
 }: {
   text: string
+  reason: 'gate' | 'budget' | 'limit'
   disabled: boolean
   dismiss: () => void
 }) {
@@ -33,10 +35,12 @@ export function BlockedMainEdit({
   const aui = useAui()
   const occupied = useAuiState(({ composer }) => hasDraft(composer))
   return (
-    <div className="flex flex-wrap items-center gap-2 px-3 py-1 text-sm">
-      <p role="status" className="text-muted-foreground">
-        {notice('gate_blocked')}
-      </p>
+    <div data-send-recovery className="flex flex-wrap items-center gap-2 px-3 py-1 text-sm">
+      {reason !== 'budget' && (
+        <p role="status" className="text-muted-foreground">
+          {reason === 'gate' ? notice('gate_blocked') : t('mainDraftLimit')}
+        </p>
+      )}
       <Button
         type="button"
         size="sm"
@@ -49,7 +53,7 @@ export function BlockedMainEdit({
           requestThreadComposerFocus()
         }}
       >
-        {t('editBlockedMessage')}
+        {reason === 'gate' ? t('editBlockedMessage') : t('editUnsentMessage')}
       </Button>
       <Button type="button" size="sm" variant="ghost" onClick={dismiss}>
         {t('mainDraftDiscard')}
@@ -105,6 +109,7 @@ export function LocalSendIssue({
   }
   return (
     <section
+      data-send-recovery
       aria-label={t('unsent')}
       className="mb-2 space-y-2 rounded-lg border border-border bg-card p-3 text-sm"
     >

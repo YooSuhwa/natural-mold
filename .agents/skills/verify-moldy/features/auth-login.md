@@ -1,12 +1,14 @@
 # Login
 
 A user signs in with email and password on `/login`. Wrong credentials show an inline
-error and stay on `/login`; valid credentials land on the main conversation and link to the personalized dashboard.
+error and keep the user on `/login`. After login the user opens the personalized dashboard
+from the main conversation using **More → My agents**.
 
 ## Sub-features
 
 - `login-reject` wrong password shows `이메일 또는 비밀번호가 올바르지 않습니다` and stays on `/login`.
-- `login-success` valid credentials redirect to `/` with the heading `<이름>님…`.
+- `login-success` valid credentials redirect to `/` with the main conversation heading.
+  **더보기 → 내 에이전트** opens `/agents` with the personalized greeting.
 - `login-session` the session cookie authenticates `/api/auth/me` afterwards.
 - `register` (not scripted yet) `/register` sign-up form with `가입하기`, then the onboarding dialog.
 
@@ -24,8 +26,10 @@ Preconditions:
 - **Open login.** `page.goto('/login')`. `#login-email` and `#login-password` are visible.
 - **Reject.** Fill the seed email and a wrong password, click button `로그인` (exact). Text
   `이메일 또는 비밀번호가 올바르지 않습니다` appears; URL still `/login`.
-- **Succeed.** Fill the seed password and click `로그인`. Check the main conversation heading, then open the agents link. The dashboard shows the
-  seeded display name, and the sidebar shows the company and team for the selected language.
+- **Succeed.** Fill the seed password and click `로그인`. Check the main conversation heading,
+  open `더보기` and verify that the expanded menu offers `내 에이전트` at `/agents`.
+  Select it and check the seeded display name on the dashboard and the company and team
+  in the sidebar for the selected language.
 - **Second view.** `GET /api/auth/me` returns the email and display name from `state.env`.
 - **Run it.** `node .agents/skills/verify-moldy/scripts/drive.mjs auth-login`.
 

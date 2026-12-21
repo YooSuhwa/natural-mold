@@ -8,6 +8,7 @@ import { apiFetch } from '@/lib/api/client'
 import { currentOrgScope, isOrgScopeCurrent } from '@/lib/org-scope/org-scope-signal'
 import { BriefingSheet } from './briefings'
 import { Delegation } from './delegation'
+import styles from './home.module.css'
 
 export type Proposal = { source: string; request_id: string } & (
   | { kind: 'self' | 'monitor' }
@@ -54,7 +55,12 @@ export function ProposedAction({ proposal, main, execution, owner, orgId, refres
     }
   }
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border p-3 text-sm">
+    <div
+      className={
+        styles.actionPanel +
+        ' flex min-w-0 flex-wrap items-center gap-2 rounded-lg border p-3 text-sm'
+      }
+    >
       {proposal.kind === 'monitor' && <p role="status">{t('monitor')}</p>}
       {proposal.kind === 'self' && (
         <>

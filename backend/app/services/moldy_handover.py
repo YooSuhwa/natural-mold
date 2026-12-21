@@ -111,6 +111,9 @@ async def advance(
     if conv.source != "ui":
         raise stale_context()
     successor = await create_conversation(db, profile.agent_id, context=ctx, source="ui")
+    from app.services.moldy_access import revoke_all
+
+    await revoke_all(db, ctx, profile)
     target.active = False
     target.checkpoint_id = conv.active_branch_checkpoint_id
     await db.flush()

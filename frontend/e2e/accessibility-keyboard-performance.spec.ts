@@ -1,7 +1,11 @@
 import AxeBuilder from '@axe-core/playwright'
 
 import { E2E_USER_NAME, expect, test } from './fixtures'
-import { openMainConversation } from './helpers/open-main-conversation'
+import {
+  mainNavigation,
+  openMainAgentsMenu,
+  openMainConversation,
+} from './helpers/open-main-conversation'
 import { ONBOARDING_DISMISSED_FLAG, SUPER_USER_WELCOMED_FLAG } from '../src/lib/auth/session-flags'
 
 const REPRESENTATIVE_ROUTES = ['/', '/agents', '/marketplace', '/settings'] as const
@@ -53,8 +57,7 @@ test('keyboard users can skip repeated navigation and return focus to the main c
 }) => {
   await openMainConversation(page)
   const main = page.getByRole('main')
-  const agents = main.getByRole('link', { name: '내 에이전트', exact: true })
-  await expect(agents).toHaveAttribute('href', '/agents')
+  const { search, separate, more, agents } = mainNavigation(page)
 
   await page.keyboard.press('Tab')
   const skipLink = page.getByRole('link', { name: '본문으로 건너뛰기' })
@@ -63,12 +66,36 @@ test('keyboard users can skip repeated navigation and return focus to the main c
 
   await page.keyboard.press('Enter')
   await expect(main).toBeFocused()
-  await page.keyboard.press('Tab')
+  for (const control of [search, separate, more]) {
+    await page.keyboard.press('Tab')
+    await expect(control).toBeFocused()
+  }
+  await page.keyboard.press('Enter')
+  await expect(more).toHaveAttribute('aria-expanded', 'true')
   await expect(agents).toBeFocused()
+  await expect(agents).toHaveAttribute('href', '/agents')
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL('/agents')
   await expect(page.getByRole('heading', { name: `${E2E_USER_NAME}님` })).toBeVisible()
 
+  expect(errors.console).toEqual([])
+  expect(errors.network).toEqual([])
+})
+
+test('main access reports its menu state and restores keyboard focus', async ({ page, errors }) => {
+  await openMainConversation(page)
+  const access = page.getByRole('main').getByRole('button', { name: /메인 대화 액세스/ })
+  const menu = page.getByRole('menu')
+  await expect(access).toHaveAttribute('aria-expanded', 'false')
+  await access.focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(menu).toBeVisible()
+  await expect(access).toHaveAttribute('aria-expanded', 'true')
+  await expect(menu.getByRole('menuitem', { name: /^읽기 전용/ })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
+  await expect(access).toHaveAttribute('aria-expanded', 'false')
+  await expect(access).toBeFocused()
   expect(errors.console).toEqual([])
   expect(errors.network).toEqual([])
 })
@@ -107,10 +134,13 @@ for (const [route, name, heading] of [
     async ({ page, errors }) => {
       await page.goto(route)
       await expect(page.getByRole('heading', { name: heading })).toBeVisible()
-      if (route === '/')
-        await expect(
-          page.getByRole('main').getByRole('link', { name: '내 에이전트', exact: true }),
-        ).toHaveAttribute('href', '/agents')
+      if (route === '/') {
+        await openMainAgentsMenu(page)
+        await page.keyboard.press('Escape')
+        const { more } = mainNavigation(page)
+        await expect(more).toHaveAttribute('aria-expanded', 'false')
+        await expect(more).toBeFocused()
+      }
       await page.evaluate(
         () =>
           new Promise<void>((resolve) =>

@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.approvals.moldy_access import require_action
 from app.authz import registration
 from app.authz.agent_delegations import commit_and_apply
 from app.authz.conversation_agent_checks import require_agent_run
@@ -18,6 +19,7 @@ from app.authz.resource_gate import gate_list
 from app.authz.resource_lifecycle import on_resource_created
 from app.authz.scoping import private_scope_predicate
 from app.authz.service import AuthzService
+from app.config import settings
 from app.error_codes import conversation_not_found, model_not_found
 from app.exceptions import ConflictError
 from app.feature_settings import MOLDY_MAIN, effective_setting
@@ -26,7 +28,7 @@ from app.models.conversation import Conversation
 from app.models.moldy import MoldyContext, MoldyProfile, MoldyRequest
 from app.schemas.moldy import Address, Capabilities, Home, ModelChoice, SessionRequest
 from app.schemas.moldy import Session as MoldySession
-from app.services import moldy_bundle, moldy_models
+from app.services import moldy_access_state, moldy_bundle, moldy_models
 from app.services.ag_ui_request_digest import ag_ui_request_digest
 from app.services.chat.chat_execution_preparation import create_conversation
 from app.services.model_service import list_models
@@ -99,7 +101,6 @@ async def address_for(db: AsyncSession, ctx: OrgContext, profile: MoldyProfile) 
     ).one_or_none()
     if row is None:
         raise conversation_not_found()
-    from app.config import settings
     from app.feature_settings import CHAT_STEER
     from app.services.moldy_work_updates import enabled
 
@@ -128,14 +129,21 @@ async def address_for(db: AsyncSession, ctx: OrgContext, profile: MoldyProfile) 
     )
 
 
-async def home(db: AsyncSession, ctx: OrgContext, authz: AuthzService) -> Home:
+async def home(
+    db: AsyncSession, ctx: OrgContext, authz: AuthzService, login_id: UUID | None = None
+) -> Home:
     await require_private_actor(db, ctx)
     if (await effective_setting(db, MOLDY_MAIN, ctx)).value is not True:
         return Home(status="restricted")
     profile = await profile_for(db, ctx)
     models = await _models(db, ctx, authz)
     if profile is None:
-        return Home(status="ready" if models else "setup_required", models=models)
+        return Home(
+            status="ready" if models else "setup_required",
+            models=models,
+            capabilities=Capabilities(access_v1=settings.moldy_access_ui_enabled),
+            access=moldy_access_state.initial_access(),
+        )
     current = await _agent_model(db, ctx, profile)
     await require_agent_run(ctx, profile.agent_id, authz=authz)
     address = await address_for(db, ctx, profile)
@@ -188,7 +196,22 @@ async def home(db: AsyncSession, ctx: OrgContext, authz: AuthzService) -> Home:
     agent_row = (
         await db.get_one(Agent, profile.agent_id, populate_existing=True) if selectable else None
     )
+    address.capabilities.access_v1 = settings.moldy_access_ui_enabled
+    access = moldy_access_state.initial_access()
+    if address.execution_conversation_id:
+        access = (
+            await moldy_access_state.snapshot(
+                db,
+                ctx,
+                profile,
+                address,
+                login_id,
+                check_busy=True,
+                model_available=bool(selected),
+            )
+        ).view
     return Home(
+        access=access,
         proposal=suggested,
         skill_pair=skill_pair,
         model_options=models if selectable else [],
@@ -241,10 +264,16 @@ async def allocate_profile(db: AsyncSession, ctx: OrgContext, authz: AuthzServic
 
 
 async def start_session(
-    db: AsyncSession, ctx: OrgContext, authz: AuthzService, data: SessionRequest
+    db: AsyncSession,
+    ctx: OrgContext,
+    authz: AuthzService,
+    data: SessionRequest,
+    login_id: UUID | None = None,
 ) -> MoldySession:
     main = data.mode == "main"
     if main != (data.expected_generation is not None):
+        raise invalid_context()
+    if data.initial_access is not None and (not main or data.intent not in ("send", "upload")):
         raise invalid_context()
     switching = data.intent == "select_model"
     if switching:
@@ -320,6 +349,7 @@ async def start_session(
             )
         elif model_id != current:
             raise stale_context()
+    first_main = main and profile.main_conversation_id is None
     cid = receipt.target_id if receipt else profile.main_conversation_id if main else None
     if cid is None:
         conv = await create_conversation(db, profile.agent_id, context=ctx, source="draft")
@@ -355,6 +385,22 @@ async def start_session(
             raise conversation_not_found()
         if not receipt and existing.source == "draft":
             existing.last_activity_at = datetime.now(UTC)
+    access_pref = None
+    if main:
+        access_pref = await moldy_access_state.preference(
+            db,
+            ctx,
+            profile,
+            create=True,
+            lock=True,
+            initial=data.initial_access if first_main and data.initial_access else "standard",
+        )
+        if not access_pref:
+            raise stale_context()
+        if data.initial_access and access_pref.preferred != data.initial_access:
+            raise moldy_access_state.changed()
+        if data.intent in ("upload", "prepare_documents") and access_pref.preferred == "read_only":
+            require_action("read_only", data.intent)
     successor = None
     if switching and data.previous:
         successor = data.previous.conversation_id
@@ -381,6 +427,10 @@ async def start_session(
         and receipt.execution_request_id != address.execution_conversation_id
     ):
         raise stale_context()
+    if data.initial_access and not first_main:
+        current_access = await moldy_access_state.snapshot(db, ctx, profile, address, login_id)
+        if current_access.view.effective != data.initial_access:
+            raise moldy_access_state.changed()
     result = MoldySession(
         **address.model_dump(),
         agent_id=profile.agent_id,
@@ -389,11 +439,24 @@ async def start_session(
         url="/" if main else f"/agents/{profile.agent_id}/conversations/{cid}",
     )
     cleanup = []
-    if not receipt and not data.previous and (preparing or not moldy_bundle.complete(profile)):
+    deferred = access_pref and (access_pref.preferred == "read_only" or access_pref.defer_bundle)
+    if (
+        not receipt
+        and not data.previous
+        and (preparing or (not deferred and not moldy_bundle.complete(profile)))
+    ):
         installed, cleanup = await moldy_bundle.provision(
             db, ctx, profile, authz, refresh=preparing
         )
         changes.extend(installed)
+        if access_pref and preparing:
+            access_pref.defer_bundle = False
+    if main:
+        await db.flush()
+        result.capabilities.access_v1 = settings.moldy_access_ui_enabled
+        result.access_revision = (
+            await moldy_access_state.snapshot(db, ctx, profile, address, login_id)
+        ).view.revision
     await commit_and_apply(db, authz, *changes)
     for path in cleanup:
         shutil.rmtree(path, ignore_errors=True)

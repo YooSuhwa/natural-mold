@@ -188,3 +188,41 @@ describe('main conversation tool attempts', () => {
     expect(screen.queryByText('실행 안 함')).not.toBeInTheDocument()
   })
 })
+
+it.each([
+  [JSON.stringify({ saved: true, draft_id: crypto.randomUUID() }), true],
+  [{ saved: false, code: 'ACCESS_CHANGED' }, false],
+  [JSON.stringify({ saved: true, draft_id: '' }), false],
+  ['not available', false],
+  [undefined, false],
+] as const)(
+  'requires a confirmed private save and omits raw content from the expandable result',
+  async (result, saved) => {
+    const store = createStore()
+    const user = userEvent.setup()
+    render(
+      <Provider store={store}>
+        <GenericToolFallback
+          toolName="moldy_save_private_draft"
+          toolCallId="draft"
+          args={{ text: 'private draft contents' }}
+          result={result}
+          status={{ type: 'complete' }}
+        />
+      </Provider>,
+    )
+    expect(screen.getByText(saved ? '완료' : '실행 실패')).toBeVisible()
+    await user.click(screen.getByText('내 초안에 사본 저장'))
+    await screen.findByText(saved ? /저장한 사본을 확인/ : /다시 요청하기 전에/)
+    expect(
+      screen.queryByText(/private draft contents|draft_id|ACCESS_CHANGED/),
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '패널에서 열기' }))
+    const rail = store.get(chatRightRailAtom)
+    if (rail.mode !== 'tool-result') throw new Error('missing tool result')
+    expect(rail.toolResult.args).toEqual({})
+    expect(JSON.stringify(rail.toolResult)).not.toMatch(
+      /private draft contents|draft_id|ACCESS_CHANGED/,
+    )
+  },
+)

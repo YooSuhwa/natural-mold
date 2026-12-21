@@ -117,6 +117,21 @@ async def accept_start(
     if admission.existing is not None:
         return admission.existing
     parsed = parse_start_input(run_input, conversation.id)
+    from app.services import moldy_access_run
+    from app.services.moldy_context import is_main_execution
+
+    access = None
+    if parsed.main or request is None and await is_main_execution(db, context, conversation.id):
+        access = await moldy_access_run.admit(
+            db,
+            context,
+            conversation.id,
+            user.login_session_id,
+            parsed.access_revision,
+            attachments=bool(parsed.attachment_ids),
+            retry=parsed.retry_input_id,
+            internal=request is None,
+        )
     if conversation.source == INDEPENDENT_JOB_SOURCE:
         raise HTTPException(409, "Independent job conversations accept only approval resumes")
     if conversation.source in DEDICATED_CHAT_SOURCES and (
@@ -215,6 +230,7 @@ async def accept_start(
             admission=admission,
             operation=operation,
             main=parsed.main,
+            access=access,
             policy=policy,
             cfg=cfg,
             checkpoint_id=parsed.checkpoint_id,
@@ -309,6 +325,8 @@ async def accept_start(
         )
     if not enqueued.created:
         raise HTTPException(409, "This conversation input was already submitted")
+    if access:
+        access.bind(db, context, enqueued.queued.id)
     if parsed.composer_refs or parsed.retry_input_id:
         from app.services.moldy_selections import bind
 

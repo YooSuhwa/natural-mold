@@ -1,7 +1,12 @@
 import { ScopedIntlProvider } from '@/i18n/scoped-messages'
 import { MoldyHome } from '@/features/moldy/home'
 
-export default function HomeRoute() {
+export default async function HomeRoute({
+  searchParams,
+}: {
+  searchParams: Promise<{ moldy?: string | string[] }>
+}) {
+  const { moldy } = await searchParams
   return (
     <ScopedIntlProvider
       namespaces={[
@@ -15,7 +20,7 @@ export default function HomeRoute() {
         'featureSettings',
       ]}
     >
-      <MoldyHome />
+      <MoldyHome initialSeparate={moldy === 'separate'} />
     </ScopedIntlProvider>
   )
 }

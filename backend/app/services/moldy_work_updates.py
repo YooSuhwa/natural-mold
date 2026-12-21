@@ -140,6 +140,10 @@ async def update(db: AsyncSession, ctx: OrgContext, work_id: UUID, data: WorkAct
     if retired:
         raise changed()
 
+    from app.services.moldy_access_run import require_main_action
+
+    await require_main_action(db, ctx, "update", lock=False)
+
     async def resolve(inspected: WorkTarget | None = None) -> WorkTarget:
         return await resolve_work_target(
             db,
@@ -184,6 +188,7 @@ async def update(db: AsyncSession, ctx: OrgContext, work_id: UUID, data: WorkAct
         if previous:
             return previous
         raise changed()
+    await require_main_action(db, ctx, "update")
     steer = await accept_checked_steer(db, ctx, checked)
     work = await db.get_one(MoldyWork, work_id)
     if work.revision != target.revision or work.instruction_revision != target.instruction_revision:

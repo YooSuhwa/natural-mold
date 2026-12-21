@@ -1,9 +1,11 @@
 'use client'
 
 import type { AttachmentAdapter, PendingAttachment, CompleteAttachment } from '@assistant-ui/react'
-import { uploadFile } from '@/lib/api/uploads'
+import { uploadFile, type UploadScope } from '@/lib/api/uploads'
 
 export class MoldyAttachmentAdapter implements AttachmentAdapter {
+  constructor(private readonly scope?: UploadScope) {}
+
   accept = 'image/*,text/*,application/pdf,application/json'
 
   async add(state: { file: File }): Promise<PendingAttachment> {
@@ -20,7 +22,9 @@ export class MoldyAttachmentAdapter implements AttachmentAdapter {
   }
 
   async send(attachment: PendingAttachment): Promise<CompleteAttachment> {
-    const uploaded = await uploadFile(attachment.file)
+    const uploaded = this.scope
+      ? await uploadFile(attachment.file, undefined, this.scope)
+      : await uploadFile(attachment.file)
     const isImage = uploaded.mime_type.startsWith('image/')
     return {
       id: uploaded.id,

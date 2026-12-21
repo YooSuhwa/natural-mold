@@ -132,6 +132,9 @@ async def propose(
     if previous and previous.request_hash != stamp:
         raise stale_context()
     if not previous:
+        from app.services.moldy_access_run import require_main_action
+
+        await require_main_action(db, ctx, "work", run=run)
         op = "suggest." + choice.kind
         if choice.kind == "briefing":
             op += f".{choice.recurrence}.{choice.local_time}"

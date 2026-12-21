@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext } from 'react'
+import { createContext, useContext, type ReactNode } from 'react'
 import type { MainContext } from './moldy-agent-input'
 
 type HandoverDraft = {
@@ -24,6 +24,12 @@ export function createHandoverDraft() {
 }
 
 export type MainBinding = {
+  readonly accessRevision?: string
+  readonly readOnlyAccess?: boolean
+  readonly blockSubmission?: boolean
+  readonly modelChangePending?: boolean
+  readonly composerControls?: ReactNode
+  readonly onAccessConflict?: (errorCode: string, text?: string) => void
   readonly model?: { readonly display_name: string; readonly context_window?: number | null }
   readonly executionId: string
   readonly main: MainContext

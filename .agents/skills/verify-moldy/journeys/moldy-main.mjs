@@ -1,3 +1,5 @@
+import { mainComposer } from "../scripts/moldy-composer.mjs";
+
 export default async function ({
   page,
   api,
@@ -8,6 +10,7 @@ export default async function ({
   example,
 }) {
   const t = messages.moldyHome;
+  const controls = mainComposer({ page, messages, api, expect });
   const modelId = await scriptedModelId();
   const before = await api.get("/api/moldy/home");
   const model = before.models.find((item) => item.id === modelId);
@@ -19,12 +22,14 @@ export default async function ({
   await page.goto("/");
   const input = page.getByPlaceholder(t.hint);
   await expect(input).toBeVisible({ timeout: 90000 });
-  for (const width of [320, 390, 1440]) {
+  for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 850 });
     await expect(input).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
+    await controls.check("standard");
+    await controls.keyboard("standard");
     await step("home-" + width);
   }
   const browse = page.getByRole("button", { name: t.search, exact: true });
@@ -35,6 +40,12 @@ export default async function ({
   await expect(
     page.getByRole("link", { name: t.usage, exact: true }).last(),
   ).toHaveAttribute("href", "/settings/usage");
+  const directory = page.getByRole("dialog").filter({ has: search });
+  await controls.checkPanel(directory);
+  await page.setViewportSize({ width: 320, height: 850 });
+  await controls.checkPanel(directory);
+  await step("directory-empty-small");
+  await page.setViewportSize({ width: 1440, height: 850 });
   await step("directory-empty");
   await search.press("Escape");
   await expect(browse).toBeFocused();
@@ -46,6 +57,12 @@ export default async function ({
     .getByRole("option", { name: model.display_name, exact: true })
     .click();
   await input.fill(example.meetingPrompt);
+  await controls.change("read_only");
+  await expect(input).toHaveValue(example.meetingPrompt);
+  expect((await api.get("/api/moldy/home")).main_conversation_id).toBeNull();
+  await step("first-read-only");
+  await controls.change("standard");
+  await expect(input).toHaveValue(example.meetingPrompt);
   await step("before-send");
   await input.press("Enter");
   const assistant = page
@@ -56,12 +73,18 @@ export default async function ({
   const address = await api.get("/api/moldy/home");
   const id = address.main_conversation_id;
   expect(id).toBeTruthy();
+  expect(address.access.effective).toBe("standard");
+  expect(commands[0].forwardedProps.moldy.accessRevision).toBe(
+    address.access.revision,
+  );
   expect(commands).toHaveLength(1);
   expect(commands[0].threadId).toBe(address.execution_conversation_id);
   expect(commands[0].forwardedProps.moldy.main.main_conversation_id).toBe(id);
   await page.reload();
   await expect(assistant).toHaveCount(1, { timeout: 30000 });
   expect(commands).toHaveLength(1);
+  await controls.check("standard");
+  await controls.keyboard("standard");
   await step("restored");
   const composer = page
     .locator('textarea[data-moldy-composer-input="true"]')
@@ -73,9 +96,15 @@ export default async function ({
   expect(commands[1].forwardedProps.moldy.main).toEqual(
     commands[0].forwardedProps.moldy.main,
   );
+  expect(commands[1].forwardedProps.moldy.accessRevision).toBe(
+    address.access.revision,
+  );
+  await controls.check("standard");
   await step("followup");
   const kept = "draft: 347";
   await composer.fill(kept);
+  await controls.cancelModel(composer, kept);
+  expect(commands).toHaveLength(2);
   await browse.click();
   await page.getByRole("button", { name: t.history.open, exact: true }).click();
   const timeline = page.waitForResponse((response) =>
@@ -146,10 +175,13 @@ export default async function ({
       async () => (await api.get("/api/moldy/home")).builder_instruction_ref,
     )
     .toBeTruthy();
-  await expect(
-    page.getByRole("button", { name: t.build, exact: true }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: t.build, exact: true }).click();
+  const more = page
+    .locator("[data-main-header]")
+    .getByRole("button", { name: t.nav.more, exact: true });
+  const item = (name) => page.getByRole("menuitem", { name, exact: true });
+  await more.click();
+  await expect(item(t.nav.build)).toBeVisible();
+  await item(t.nav.build).click();
   await expect(
     page.getByRole("button", { name: t.buildStart, exact: true }),
   ).toBeEnabled();
@@ -161,9 +193,9 @@ export default async function ({
       new URL(response.url()).pathname === "/api/moldy/home" &&
       response.request().method() === "GET",
   );
-  await page
-    .getByRole("button", { name: t.documents.title, exact: true })
-    .click();
+  await expect(more).toBeFocused();
+  await more.click();
+  await item(t.documents.title).click();
   const panel = page.getByRole("dialog", { name: t.documents.title });
   expect((await refreshed).ok()).toBe(true);
   const status = await api.get("/api/moldy/home");
@@ -176,6 +208,7 @@ export default async function ({
       timeout: 15000,
     });
   }
+  await controls.checkPanel(panel);
   await step("documents");
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
@@ -187,7 +220,14 @@ export default async function ({
   const rail = page.locator('[data-slot="chat-right-rail"]');
   for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 850 });
-    await files.click();
+    if (width === 320) {
+      await page
+        .getByRole("button", { name: t.add.extra, exact: true })
+        .click();
+      await item(messages.chat.files.openPanel).click();
+    } else {
+      await files.click();
+    }
     await expect(rail).toHaveAttribute("aria-hidden", "false");
     await expect(rail).toBeInViewport();
     if (width === 320) {
@@ -207,17 +247,19 @@ export default async function ({
     await step("files-" + width);
   }
   expect(commands).toHaveLength(2);
-  const work = page.getByRole("button", { name: t.work, exact: true });
-  await work.click();
+  await more.click();
+  await item(t.work).click();
   await expect(page.getByText(t.emptyWork, { exact: true })).toBeVisible();
   await expect(
     page.getByText(t.workUnavailable, { exact: true }),
   ).toBeVisible();
   await step("work-empty");
   await page.keyboard.press("Escape");
-  await expect(work).toBeFocused();
+  await expect(more).toBeFocused();
   expect(commands).toHaveLength(2);
-  await page.getByRole("link", { name: t.agents, exact: true }).first().click();
+  await more.click();
+  await expect(item(t.agents)).toHaveAttribute("href", "/agents");
+  await item(t.agents).click();
   await expect(page.locator('[data-agents-ready="true"]')).toBeVisible({
     timeout: 30000,
   });

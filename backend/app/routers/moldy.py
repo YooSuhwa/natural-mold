@@ -12,6 +12,10 @@ from app.authz.service import AuthzService
 from app.conversation_runs.jobs import enqueue_run
 from app.dependencies import CurrentUser, get_current_user, get_db, get_org_context, verify_csrf
 from app.schemas.moldy import (
+    AccessPreview,
+    AccessPreviewRequest,
+    AccessResult,
+    AccessUpdate,
     BriefingRequest,
     BriefingResponse,
     BuildRequest,
@@ -20,6 +24,8 @@ from app.schemas.moldy import (
     CandidateSearch,
     DelegationRequest,
     DelegationView,
+    DraftPage,
+    DraftText,
     HistoryPage,
     HistoryRequest,
     Home,
@@ -34,7 +40,14 @@ from app.schemas.moldy import (
     WorkView,
 )
 from app.schemas.moldy_private import OpenTab, PrivateTurn, ReleaseTab, Snapshot, StartPrivate
-from app.services import moldy_private, moldy_private_turn, moldy_sessions, moldy_tasks
+from app.services import (
+    moldy_access,
+    moldy_drafts,
+    moldy_private,
+    moldy_private_turn,
+    moldy_sessions,
+    moldy_tasks,
+)
 from app.services.conversation_audit_service import record_conversation_audit
 from app.services.conversation_run_queue_launch import launch_claimed_input
 
@@ -45,12 +58,13 @@ router = APIRouter(prefix="/api/moldy", tags=["moldy"])
 @authz_policy(PRIVATE("conversations"))
 async def get_home(
     response: Response,
+    user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
     authz: AuthzService = Depends(get_authz),
 ) -> Home:
     response.headers["Cache-Control"] = "no-store"
-    return await moldy_sessions.home(db, context, authz)
+    return await moldy_sessions.home(db, context, authz, user.login_session_id)
 
 
 @router.get("/home/starters")
@@ -72,13 +86,70 @@ async def get_home_starters(
 async def open_session(
     data: SessionRequest,
     response: Response,
+    user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
     authz: AuthzService = Depends(get_authz),
     _csrf: None = Depends(verify_csrf),
 ) -> Session:
     response.headers["Cache-Control"] = "no-store"
-    return await moldy_sessions.start_session(db, context, authz, data)
+    return await moldy_sessions.start_session(db, context, authz, data, user.login_session_id)
+
+
+@router.get("/drafts")
+@authz_policy(PRIVATE("conversations"))
+async def saved_drafts(
+    response: Response,
+    cursor: UUID | None = None,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(get_authz),
+) -> DraftPage:
+    response.headers["Cache-Control"] = "no-store"
+    return await moldy_drafts.list_drafts(db, context, authz, cursor)
+
+
+@router.get("/drafts/{draft_id}")
+@authz_policy(PRIVATE("conversations"))
+async def read_saved_draft(
+    draft_id: UUID,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(get_authz),
+) -> DraftText:
+    response.headers["Cache-Control"] = "no-store"
+    return await moldy_drafts.open_draft(db, context, authz, draft_id)
+
+
+@router.post("/access/preview")
+@authz_policy(PRIVATE("conversations"))
+async def preview_access(
+    data: AccessPreviewRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    user: CurrentUser = Depends(get_current_user),
+    authz: AuthzService = Depends(get_authz),
+    _csrf: None = Depends(verify_csrf),
+) -> AccessPreview:
+    response.headers["Cache-Control"] = "no-store"
+    return await moldy_access.preview(db, context, authz, user.login_session_id, data)
+
+
+@router.put("/access")
+@authz_policy(PRIVATE("conversations"))
+async def change_access(
+    data: AccessUpdate,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    user: CurrentUser = Depends(get_current_user),
+    authz: AuthzService = Depends(get_authz),
+    _csrf: None = Depends(verify_csrf),
+) -> AccessResult:
+    response.headers["Cache-Control"] = "no-store"
+    return await moldy_access.change(db, context, authz, user.login_session_id, data)
 
 
 @router.post(

@@ -1,5 +1,5 @@
 import { it, expect, vi, afterEach } from 'vitest'
-import { render, screen, userEvent } from '../../../../tests/test-utils'
+import { render, screen, userEvent, waitFor } from '../../../../tests/test-utils'
 import * as client from '@/lib/api/client'
 import { HistoryPanel } from '../history'
 
@@ -102,4 +102,50 @@ it('gives the same policy guidance for inaccessible history without exposing pre
   await screen.findByText(/과거 대화 참조.*권한/)
   expect(screen.queryByText('예전 회의 자료')).toBeNull()
   expect(screen.queryByText('internal')).toBeNull()
+})
+
+it('returns to the authorized result and focus after reading a range on another page', async () => {
+  const main = {
+    main_generation: 1,
+    context_revision: 1,
+    main_conversation_id: crypto.randomUUID(),
+    checkpoint_id: null,
+  }
+  const first = { ref: 'first', role: 'user', at: null, seq: 6, text: '회의 1', partial: false }
+  const second = { ...first, ref: 'second', seq: 3, text: '회의 2' }
+  const fetch = vi.spyOn(client, 'apiFetch').mockImplementation(async (_path, opts) => {
+    const command = JSON.parse(String(opts?.body))
+    if (command.kind === 'history_range')
+      return { items: [{ ...second, text: '앞뒤 원문' }], cursor: null }
+    return command.cursor ? { items: [second], cursor: null } : { items: [first], cursor: 'next' }
+  })
+  const user = userEvent.setup()
+  render(
+    <div data-slot="sheet-content" data-testid="pane">
+      <HistoryPanel owner="user" orgId="org" conversation="id" main={main} />
+    </div>,
+  )
+  await user.type(screen.getByRole('textbox'), '회의{Enter}')
+  await user.click(await screen.findByRole('button', { name: '이전 결과 더 보기' }))
+  await screen.findByText('회의 2')
+  const pane = screen.getByTestId('pane')
+  pane.scrollTop = 138
+  await user.click(screen.getAllByRole('button', { name: '앞뒤 대화 보기' })[1])
+  await screen.findByText('앞뒤 원문')
+  expect(pane.scrollTop).toBe(0)
+  await user.click(screen.getByRole('button', { name: '검색 결과로 돌아가기' }))
+  await screen.findByText('회의 2')
+  await waitFor(() =>
+    expect(screen.getAllByRole('button', { name: '앞뒤 대화 보기' })[1]).toHaveFocus(),
+  )
+  expect(pane.scrollTop).toBe(138)
+  expect(screen.getByRole('textbox')).toHaveValue('회의')
+  expect(screen.queryByText('앞뒤 원문')).toBeNull()
+  expect(fetch.mock.calls.map(([, opts]) => JSON.parse(String(opts?.body)).kind)).toEqual([
+    'history',
+    'history',
+    'history_range',
+    'history',
+    'history',
+  ])
 })

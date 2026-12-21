@@ -64,6 +64,8 @@ class RunFence:
     fork_source: str | None = None
     main_tool_owner: uuid.UUID | None = None
     main_proposals: bool = field(default=False, kw_only=True)
+    main_access: bool = field(default=False, kw_only=True)
+    main_draft: str | None = field(default=None, kw_only=True)
     result_notice: str | None = None
     return_sources: tuple[str, ...] | None = None
     selection_input_id: str | None = field(default=None, kw_only=True)
@@ -116,6 +118,17 @@ class RunFence:
             ),
         )
 
+    def matches_owner(self, run: ConversationRun) -> bool:
+        persisted = replace(
+            self,
+            credentials=(),
+            child_credentials=(),
+            child_paths=(),
+            main_model_id=None,
+            main_output_limit=None,
+        )
+        return persisted == fence_for_run(run)
+
     def pins_for(self, child_agent_id: uuid.UUID | None) -> tuple[CredentialPin, ...]:
         if child_agent_id is None:
             return self.credentials
@@ -148,6 +161,7 @@ def run_fence_scope(fence: RunFence | None) -> Iterator[None]:
 
 def fence_for_run(run: ConversationRun) -> RunFence:
     from app.services.ag_ui_fork_branch import tracks_fork_branch
+    from app.services.moldy_access_run import draft_mode
 
     if not (
         run.owner_token
@@ -186,6 +200,10 @@ def fence_for_run(run: ConversationRun) -> RunFence:
         if "moldy_return_sources" in (run.metadata_json or {})
         else None,
         result_notice=(run.metadata_json or {}).get("moldy_result_notice"),
+        main_draft=draft_mode(run),
+        main_access=("moldy_access_v1" in metadata or "moldy_platform_read" in metadata)
+        and not metadata.get("moldy_result_notice")
+        and run.run_source == "CHAT",
         main_proposals=(run.metadata_json or {}).get("moldy_proposals_v1") is True
         and run.source == "chat",
         main_tool_owner=(
@@ -487,6 +505,16 @@ async def visible_main_messages(fence: RunFence) -> frozenset[str] | None:
             raise ExecutionPermissionChanged("Conversation changed during restoration")
         await _recheck_selection(db, fence)
         return frozenset(visible)
+
+
+async def main_read_only(
+    db: AsyncSession, fence: RunFence, run: ConversationRun, *, lock: bool = False
+) -> bool:
+    from app.services.moldy_access_run import live
+
+    if run.id != fence.run_id or run.conversation_id != fence.conversation_id:
+        raise ExecutionPermissionChanged("Conversation changed during execution")
+    return (await live(db, fence.tenant, run, lock=lock)).mode == "read_only"
 
 
 async def current_instructions(fence: RunFence) -> list[str]:

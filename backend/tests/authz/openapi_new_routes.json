@@ -18288,6 +18288,88 @@
         ]
       }
     },
+    "/api/moldy/access": {
+      "put": {
+        "operationId": "change_access_api_moldy_access_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccessUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Access",
+        "tags": [
+          "moldy"
+        ]
+      }
+    },
+    "/api/moldy/access/preview": {
+      "post": {
+        "operationId": "preview_access_api_moldy_access_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccessPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Access",
+        "tags": [
+          "moldy"
+        ]
+      }
+    },
     "/api/moldy/briefings": {
       "post": {
         "operationId": "briefing_api_moldy_briefings_post",
@@ -18447,6 +18529,99 @@
           }
         },
         "summary": "Delegate",
+        "tags": [
+          "moldy"
+        ]
+      }
+    },
+    "/api/moldy/drafts": {
+      "get": {
+        "operationId": "saved_drafts_api_moldy_drafts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Saved Drafts",
+        "tags": [
+          "moldy"
+        ]
+      }
+    },
+    "/api/moldy/drafts/{draft_id}": {
+      "get": {
+        "operationId": "read_saved_draft_api_moldy_drafts__draft_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftText"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Saved Draft",
         "tags": [
           "moldy"
         ]
@@ -40821,6 +40996,104 @@
       "title": "AccessList",
       "type": "object"
     },
+    "AccessOption": {
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "AccessOption",
+      "type": "object"
+    },
+    "AccessPreview": {
+      "properties": {
+        "action_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Action Ids",
+          "type": "array"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "preview_expires_at": {
+          "format": "date-time",
+          "title": "Preview Expires At",
+          "type": "string"
+        },
+        "preview_id": {
+          "format": "uuid",
+          "title": "Preview Id",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "string"
+        }
+      },
+      "required": [
+        "preview_id",
+        "action_ids",
+        "preview_expires_at",
+        "expires_at",
+        "revision"
+      ],
+      "title": "AccessPreview",
+      "type": "object"
+    },
+    "AccessPreviewRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "action_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 1,
+          "minItems": 1,
+          "title": "Action Ids",
+          "type": "array"
+        },
+        "conversation_id": {
+          "format": "uuid",
+          "title": "Conversation Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Expected Revision",
+          "type": "string"
+        },
+        "main": {
+          "$ref": "#/components/schemas/MainContext"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "main",
+        "expected_revision",
+        "action_ids"
+      ],
+      "title": "AccessPreviewRequest",
+      "type": "object"
+    },
     "AccessRequestApprove": {
       "additionalProperties": false,
       "properties": {
@@ -41118,6 +41391,143 @@
         "expires_at"
       ],
       "title": "AccessRequestView",
+      "type": "object"
+    },
+    "AccessResult": {
+      "properties": {
+        "access": {
+          "$ref": "#/components/schemas/AccessState"
+        },
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id",
+        "access"
+      ],
+      "title": "AccessResult",
+      "type": "object"
+    },
+    "AccessState": {
+      "properties": {
+        "effective": {
+          "$ref": "#/components/schemas/Mode"
+        },
+        "eligible_actions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Eligible Actions",
+          "type": "array"
+        },
+        "expires_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires At"
+        },
+        "model_busy": {
+          "default": false,
+          "title": "Model Busy",
+          "type": "boolean"
+        },
+        "options": {
+          "additionalProperties": {
+            "$ref": "#/components/schemas/AccessOption"
+          },
+          "title": "Options",
+          "type": "object"
+        },
+        "preferred": {
+          "$ref": "#/components/schemas/Preference"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "string"
+        }
+      },
+      "required": [
+        "preferred",
+        "effective",
+        "revision",
+        "options"
+      ],
+      "title": "AccessState",
+      "type": "object"
+    },
+    "AccessUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "action_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 1,
+          "title": "Action Ids",
+          "type": "array"
+        },
+        "conversation_id": {
+          "format": "uuid",
+          "title": "Conversation Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Expected Revision",
+          "type": "string"
+        },
+        "main": {
+          "$ref": "#/components/schemas/MainContext"
+        },
+        "mode": {
+          "$ref": "#/components/schemas/Mode"
+        },
+        "preview_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Preview Id"
+        },
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "main",
+        "expected_revision",
+        "request_id",
+        "mode"
+      ],
+      "title": "AccessUpdate",
       "type": "object"
     },
     "AccountMailView": {
@@ -44567,6 +44977,18 @@
           "title": "Is Favorite",
           "type": "boolean"
         },
+        "moldy_home": {
+          "anyOf": [
+            {
+              "const": true,
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Moldy Home"
+        },
         "my_level": {
           "anyOf": [
             {
@@ -46858,6 +47280,30 @@
           "contentMediaType": "application/octet-stream",
           "title": "File",
           "type": "string"
+        },
+        "moldy_access_revision": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Moldy Access Revision"
+        },
+        "moldy_conversation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Moldy Conversation Id"
         }
       },
       "required": [
@@ -47947,6 +48393,11 @@
     },
     "Capabilities": {
       "properties": {
+        "access_v1": {
+          "default": false,
+          "title": "Access V1",
+          "type": "boolean"
+        },
         "composer_refs_v1": {
           "default": true,
           "title": "Composer Refs V1",
@@ -53279,6 +53730,55 @@
       "title": "DraftAgentConfig",
       "type": "object"
     },
+    "DraftInfo": {
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "created_at"
+      ],
+      "title": "DraftInfo",
+      "type": "object"
+    },
+    "DraftPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/DraftInfo"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Next Cursor"
+        }
+      },
+      "required": [
+        "items",
+        "next_cursor"
+      ],
+      "title": "DraftPage",
+      "type": "object"
+    },
     "DraftProof": {
       "properties": {
         "confirmed": {
@@ -53330,6 +53830,31 @@
         "consent"
       ],
       "title": "DraftProof",
+      "type": "object"
+    },
+    "DraftText": {
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "created_at",
+        "text"
+      ],
+      "title": "DraftText",
       "type": "object"
     },
     "EditedAction": {
@@ -56284,6 +56809,16 @@
     },
     "Home": {
       "properties": {
+        "access": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/AccessState"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "agent_id": {
           "anyOf": [
             {
@@ -64029,6 +64564,14 @@
       "title": "MiddlewareRecommendation",
       "type": "object"
     },
+    "Mode": {
+      "enum": [
+        "read_only",
+        "standard",
+        "full"
+      ],
+      "type": "string"
+    },
     "ModelBrief": {
       "properties": {
         "context_window": {
@@ -68393,6 +68936,13 @@
       },
       "title": "PolicyView",
       "type": "object"
+    },
+    "Preference": {
+      "enum": [
+        "read_only",
+        "standard"
+      ],
+      "type": "string"
     },
     "PreparedImages": {
       "additionalProperties": false,
@@ -76171,6 +76721,17 @@
     },
     "Session": {
       "properties": {
+        "access_revision": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Access Revision"
+        },
         "agent_id": {
           "format": "uuid",
           "title": "Agent Id",
@@ -76279,6 +76840,16 @@
             }
           ],
           "title": "Expected Selection"
+        },
+        "initial_access": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/Preference"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "intent": {
           "enum": [

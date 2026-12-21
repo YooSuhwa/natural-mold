@@ -1,4 +1,8 @@
 export const moldyQueryKeys = {
+  drafts: (org: string, user: string, generation: number) =>
+    ['moldy', org, user, 'drafts', generation] as const,
+  draft: (org: string, user: string, generation: number, id: string) =>
+    ['moldy', org, user, 'draft', generation, id] as const,
   briefings: (org: string, user: string, cid: string, generation: number) =>
     ['moldy', org, user, 'briefings', cid, generation] as const,
   picker: (scope: string, conversation: string | undefined, category: string, query: string) =>
@@ -17,6 +21,8 @@ export const moldyQueryKeys = {
   ) => ['moldy', org, user, 'recipientSkills', cid, id, revision, query] as const,
   createdSkills: (org: string, user: string, cid: string | null, work: string, query: string) =>
     ['moldy', org, user, 'createdSkills', cid, work, query] as const,
+  searchReturn: (org: string, user: string, scope: string, generation: number) =>
+    ['moldy', org, user, 'search-return', scope, generation] as const,
   search: (org: string, user: string, cid: string | null, query: string) =>
     ['moldy', org, user, 'search', cid, query] as const,
   work: (org: string, user: string, cid: string, revision: number) =>

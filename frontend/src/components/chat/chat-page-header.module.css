@@ -1,0 +1,26 @@
+.separate {
+  flex-wrap: wrap;
+  column-gap: var(--space-8);
+  row-gap: var(--space-4);
+}
+
+.separate > :first-child {
+  flex: 1 1 16rem;
+}
+
+.separate > :last-child {
+  flex-wrap: wrap;
+  margin-inline-start: auto;
+}
+
+@media (width < 48rem) {
+  .separate {
+    padding-block: var(--space-4);
+    padding-inline: var(--space-8);
+  }
+
+  .separate :is(a, button) {
+    min-block-size: var(--target-touch, 2.75rem);
+    min-inline-size: var(--target-touch, 2.75rem);
+  }
+}

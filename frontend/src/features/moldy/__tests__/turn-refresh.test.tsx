@@ -1,4 +1,5 @@
 import { it, vi, expect, afterEach } from 'vitest'
+import { act, fireEvent } from '@testing-library/react'
 import { render, screen, userEvent, waitFor } from '../../../../tests/test-utils'
 import * as client from '@/lib/api/client'
 import type { ConversationOptions } from '@/components/chat/moldy-chat-options'
@@ -24,6 +25,25 @@ vi.mock('@/components/chat/moldy-chat', () => ({
           </>
         )}
       </MainConversation.Consumer>
+      {['saved', 'new'].map((runId) => (
+        <button
+          key={runId}
+          onClick={() =>
+            props.onHistoryChange?.({
+              conversationId: props.conversationId,
+              runId,
+              runStatus: 'completed',
+              messageCount: 2,
+              ready: true,
+              loading: false,
+              failed: false,
+              retry: () => undefined,
+            })
+          }
+        >
+          {runId} turn
+        </button>
+      ))}
       <button onClick={() => props.onStreamEnd?.(false)}>settled</button>
       <button onClick={() => props.onRuntimeStatusChange?.('running')}>running</button>
       <button onClick={() => props.onRuntimeStatusChange?.('idle')}>idle</button>
@@ -120,7 +140,7 @@ it.each([false, true])(
     render(<MoldyHome />)
     const initial = await screen.findByRole('textbox', { name: saved ? 'draft' : first })
     await user.type(initial, '회의 시각')
-    await go('새 대화')
+    await go('별도 대화')
     expect(screen.getAllByRole('textbox')).toHaveLength(1)
     const other = screen.getByRole('textbox', { name: first })
     expect(other).toHaveValue('')
@@ -129,25 +149,69 @@ it.each([false, true])(
     if (!picker) throw new Error('Expected the separate topic attachment picker')
     await user.upload(picker, new File(['book'], '책 목록.txt', { type: 'text/plain' }))
     expect(screen.getByText('책 목록.txt')).toBeVisible()
-    await go('메인 대화')
+    await go('메인으로')
     expect(screen.getAllByRole('textbox')).toHaveLength(1)
     expect(screen.getByRole('textbox', { name: saved ? 'draft' : first })).toHaveValue('회의 시각')
     expect(screen.queryByText('책 목록.txt')).not.toBeVisible()
-    await go('새 대화')
+    await go('별도 대화')
     expect(screen.getByRole('textbox', { name: first })).toHaveValue('도서관 방문')
     expect(screen.getByText('책 목록.txt')).toBeVisible()
     if (saved) {
-      await go('메인 대화')
+      await go('메인으로')
       generation++
       await go('settled')
       await waitFor(() => expect(screen.getByRole('textbox', { name: 'draft' })).toHaveValue(''))
-      await go('새 대화')
+      await go('별도 대화')
       expect(screen.getByRole('textbox', { name: first })).toHaveValue('')
       expect(screen.queryByText('책 목록.txt')).toBeNull()
     }
     expect(request.mock.calls.filter(([path]) => path.endsWith('/sessions'))).toHaveLength(0)
   },
 )
+
+it('accepts restored history once and refreshes a different run with the same message count', async () => {
+  const execution = crypto.randomUUID()
+  const api = vi.spyOn(client, 'apiFetch').mockResolvedValue({
+    agent_id: 'agent',
+    status: 'ready',
+    models: [],
+    main_conversation_id: execution,
+    main_generation: 1,
+    execution_conversation_id: execution,
+    context_revision: 1,
+    checkpoint_id: null,
+    capabilities: { main_context_v1: true, access_v1: true, protected_text_actions: [] },
+    access: {
+      preferred: 'standard',
+      effective: 'standard',
+      model_busy: false,
+      revision: 'a'.repeat(64),
+      options: {
+        read_only: { enabled: true },
+        standard: { enabled: true },
+        full: { enabled: false },
+      },
+    },
+    delegation_instruction_ref: 'saved',
+  })
+  render(<MoldyHome />)
+  const restored = await screen.findByText('saved turn')
+  vi.useFakeTimers()
+  try {
+    fireEvent.click(restored)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    expect(api).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByText('new turn'))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    expect(api).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+  }
+})
 
 it('refreshes after a plain turn, an approval and queued history without losing unsent text', async () => {
   const user = userEvent.setup()
@@ -171,17 +235,30 @@ it('refreshes after a plain turn, an approval and queued history without losing 
   const draft = await screen.findByRole('textbox', { name: 'draft' })
   expect(screen.getByText('32000')).toBeVisible()
   await user.type(draft, 'unsent')
-  expect(screen.queryByText('/에이전트 만들기')).toBeNull()
+  const checkBuild = async (available: boolean) => {
+    await user.click(screen.getByRole('button', { name: '더보기' }))
+    expect(await screen.findByRole('menuitem', { name: '맡긴 일' })).toBeVisible()
+    if (available) {
+      expect(await screen.findByRole('menuitem', { name: '에이전트 만들기' })).toBeVisible()
+    } else {
+      await waitFor(() =>
+        expect(screen.queryByRole('menuitem', { name: '에이전트 만들기' })).toBeNull(),
+      )
+    }
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+  }
+  await checkBuild(false)
   source = crypto.randomUUID()
   await user.click(screen.getByText('settled'))
-  expect(await screen.findByText('/에이전트 만들기')).toBeVisible()
+  await checkBuild(true)
   source = null
   await user.click(screen.getByText('running'))
   await user.click(screen.getByText('idle'))
-  await waitFor(() => expect(screen.queryByText('/에이전트 만들기')).toBeNull())
+  await checkBuild(false)
   source = crypto.randomUUID()
   await user.click(screen.getByText('history'))
-  expect(await screen.findByText('/에이전트 만들기')).toBeVisible()
+  await checkBuild(true)
   expect(screen.getByRole('textbox', { name: 'draft' })).toBe(draft)
   expect(draft).toHaveValue('unsent')
   expect(api.mock.calls.every(([path]) => path === '/api/moldy/home')).toBe(true)

@@ -1,6 +1,11 @@
 'use client'
 
+import Link from 'next/link'
+import { cn } from '@/lib/utils'
+import styles from './chat-page-header.module.css'
+import { buttonVariants } from '@/components/ui/button'
 import {
+  ArrowLeftIcon,
   ActivityIcon,
   FilesIcon,
   MoreHorizontalIcon,
@@ -44,16 +49,35 @@ export function ChatPageHeader({
   onToggleArtifacts,
 }: ChatPageHeaderProps) {
   const t = useTranslations('chat.page')
+  const managed = agent?.moldy_home
+  const info = <AgentContextPopover agent={agent} agentId={agentId} />
 
   return (
-    <div className="moldy-panel-header flex items-center justify-between px-4 py-2.5">
+    <div
+      className={cn(
+        'moldy-panel-header flex items-center justify-between px-4 py-2.5',
+        managed && styles.separate,
+      )}
+    >
       <div className="flex min-w-0 items-center gap-2">
+        {managed && (
+          <Link
+            href="/"
+            prefetch={false}
+            data-slot="button"
+            className={buttonVariants({ variant: 'outline' })}
+          >
+            <ArrowLeftIcon aria-hidden />
+            {t('backToMain')}
+          </Link>
+        )}
         <h1 className="truncate text-sm font-semibold">
           {title ?? agent?.name ?? <Skeleton className="inline-block h-4 w-24" />}
         </h1>
-        <AgentContextPopover agent={agent} agentId={agentId} />
+        {!managed && info}
       </div>
       <div className="flex items-center gap-1">
+        {managed && info}
         <SideChatToggle />
         <IconButton
           variant="ghost"
@@ -77,7 +101,7 @@ export function ChatPageHeader({
           <DropdownMenuContent align="end">
             <DropdownMenuItem onClick={onNewConversation}>
               <SquarePenIcon />
-              {t('newConversation')}
+              {t(agent?.moldy_home ? 'newSeparate' : 'newConversation')}
             </DropdownMenuItem>
             {transfer && <ConversationTransferItems {...transfer} agentId={agentId} />}
             {agentCan(agent, 'can_view_config') ? (

@@ -1,3 +1,4 @@
+import { act } from '@testing-library/react'
 import { it, expect, vi, afterEach } from 'vitest'
 import { render, screen, userEvent, waitFor } from '../../../../tests/test-utils'
 import * as client from '@/lib/api/client'
@@ -73,7 +74,9 @@ it('exchanges the resume reference once on reload and releases a different one o
   expect(await screen.findByText(/private response/)).toBeVisible()
   expect(api.mock.calls[0][0]).toBe(base + '/' + uid + '/resume')
   expect(api.mock.calls[0][1]?.headers).toEqual({ 'X-Moldy-Private-Tab': ref })
-  window.dispatchEvent(new Event('pagehide'))
+  act(() => {
+    window.dispatchEvent(new Event('pagehide'))
+  })
   await waitFor(() => expect(screen.queryByText(/private response/)).toBeNull())
   expect(api.mock.calls[1][0]).toBe(base + '/' + uid + '/release')
   expect(api.mock.calls[1][1]?.keepalive).toBe(true)
@@ -110,15 +113,19 @@ it.each([true, false])(
     const response = Promise.withResolvers<typeof replied>()
     api.mockReturnValueOnce(response.promise)
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
-    render(<PrivateDialog {...props} />)
+    const view = render(<PrivateDialog {...props} />)
     await user.click(screen.getByRole('button', { name: '시크릿 대화' }))
     await user.click(screen.getByRole('button', { name: '시크릿 대화 시작' }))
     await user.type(await screen.findByRole('textbox'), 'unsent')
     hidden.mockReturnValue(true)
-    document.dispatchEvent(new Event('visibilitychange'))
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
     await waitFor(() => expect(screen.queryByText(/private response/)).toBeNull())
     hidden.mockReturnValue(false)
-    document.dispatchEvent(new Event('visibilitychange'))
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
     await waitFor(() => expect(api.mock.calls[1][0]).toBe(base + '/' + uid + '/snapshot'))
     expect(screen.queryByRole('textbox')).toBeNull()
     if (revoked) {
@@ -132,5 +139,13 @@ it.each([true, false])(
       expect(screen.getByRole('textbox')).toHaveValue('unsent')
     }
     expect(api).toHaveBeenCalledTimes(2)
+    api.mockResolvedValueOnce(undefined)
+    view.unmount()
+    if (revoked) expect(api).toHaveBeenCalledTimes(2)
+    else {
+      expect(api).toHaveBeenCalledTimes(3)
+      expect(api.mock.calls[2][0]).toBe(base + '/' + uid)
+      expect(api.mock.calls[2][1]).toMatchObject({ method: 'DELETE', keepalive: true })
+    }
   },
 )

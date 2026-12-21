@@ -1,13 +1,14 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { MainChangesLocked, type MenuPanel } from './home-panels'
+import { HomeSheetContent } from './home-sheet'
+import { useContext, useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
 import { ApiErrorState } from '@/components/shared/api-error-state'
 import { Button, buttonVariants } from '@/components/ui/button'
 import {
   Sheet,
-  SheetContent,
   SheetHeader,
   SheetTitle,
   SheetDescription,
@@ -22,15 +23,19 @@ export type DocumentSkill = {
 }
 
 export function DocumentSkills({
+  panel,
   items,
   generation,
   refresh,
 }: {
+  panel?: MenuPanel
   items: DocumentSkill[]
   generation: number
   refresh: () => Promise<unknown>
 }) {
   const t = useTranslations('moldyHome.documents')
+  const locked = useContext(MainChangesLocked)
+  const nav = useTranslations('moldyHome.nav')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>()
   const request = useRef<string | null>(null)
@@ -76,7 +81,7 @@ export function DocumentSkills({
     }
   }
   async function prepare() {
-    if (busy || reading || readError != null) return
+    if (locked || busy || reading || readError != null) return
     const scope = currentOrgScope()
     setBusy(true)
     setError(undefined)
@@ -101,9 +106,9 @@ export function DocumentSkills({
     }
   }
   return (
-    <Sheet open={open} onOpenChange={toggle}>
-      <SheetTrigger render={<Button variant="outline" />}>{t('title')}</SheetTrigger>
-      <SheetContent data-moldy-pilot="home" className="overflow-y-auto">
+    <Sheet handle={panel?.handle} open={open} onOpenChange={toggle}>
+      {!panel && <SheetTrigger render={<Button variant="outline" />}>{t('title')}</SheetTrigger>}
+      <HomeSheetContent finalFocus={panel?.focus} className="overflow-y-auto">
         <SheetHeader>
           <SheetTitle>{t('title')}</SheetTitle>
           <SheetDescription>{t('description')}</SheetDescription>
@@ -128,7 +133,9 @@ export function DocumentSkills({
               >
                 {t('inspections')}
               </Link>
-              {error != null ? (
+              {locked ? (
+                <p role="status">{nav('locked')}</p>
+              ) : error != null ? (
                 <ApiErrorState error={error} onRetry={() => void prepare()} />
               ) : (
                 <Button
@@ -141,7 +148,7 @@ export function DocumentSkills({
             </>
           )}
         </div>
-      </SheetContent>
+      </HomeSheetContent>
     </Sheet>
   )
 }

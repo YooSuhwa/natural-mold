@@ -2775,7 +2775,6 @@ agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	not interac
 services/moldy_context.py	_retry_origin	ConversationRun.source == 'chat'	private-write
 services/moldy_context.py	_retry_origin	ConversationRunInput.source == 'chat'	private-write
 services/moldy_context.py	pin_main_read	run.source == 'chat' and (not (run.metadata_json or {}).get('inbox_source'))	private-write
-services/moldy_context.py	pin_main_read	run.source == 'resume' and skill_pins != (parent.metadata_json or {}).get('moldy_turn_instructions', {})	private-write
 services/moldy_context.py	pin_main_read	run.source == 'resume' and run.parent_run_id	private-write
 services/moldy_history.py	lookup	ConversationRun.run_source == 'CHAT'	private-read
 services/moldy_history.py	lookup	ConversationRun.source.in_(('chat', 'resume'))	private-read
@@ -2800,7 +2799,6 @@ services/moldy_handover.py	required	ConversationRun.run_source == 'CHAT'	private
 services/moldy_handover.py	required	ConversationRun.source.in_(('chat', 'resume'))	private-read
 routers/moldy.py	main_history	execution_conversation_id=data.conversation_id	private-read
 services/moldy_context.py	pin_main_read	run.source in ('edit', 'regenerate') and (run.metadata_json or {}).get('moldy_fork_input')	private-write
-services/moldy_forks.py	_producer	ConversationRun.run_source == 'CHAT'	private-read
 services/moldy_forks.py	inherited_choice	not row or (run.source == 'chat' and row.run_id != rid)	private-read
 services/moldy_forks.py	inherited_choice	run.source not in ('chat', 'resume', 'edit', 'regenerate') or run.status != 'completed' or (meta.get('moldy_fork_branch') or meta.get('moldy_platform_read')) != main.model_dump(mode='json') or meta.get('inbox_source')	private-read
 services/moldy_forks.py	recheck_fork	run.source not in ('edit', 'regenerate') or meta.get('moldy_selection_input') != choice	private-read
@@ -2812,3 +2810,11 @@ services/prepared_run_adapter.py	PreparedRunResolver.__call__	read if (run.metad
 chat_recovery/fence.py	fence_for_run	(run.metadata_json or {}).get('moldy_proposals_v1') is True and run.source == 'chat'	private-only
 services/moldy_context.py	pin_main_read	run.source == 'chat'	private-write
 services/moldy_proposals.py	evaluate	run.source != 'chat' or run.run_source != 'CHAT' or (not run.agent_id) or (meta.get('moldy_proposals_v1') is not True) or meta.get('inbox_source') or (meta.get(NAME) != main.model_dump(mode='json')) or main.checkpoint_id	private-only
+approvals/moldy_access.py	draft_decision	plan.path == 'chat' and base == Decision('ask', 'risk_default') and grantable(DRAFT_REF, DRAFT_RISK, settings=plan.settings, company=plan.company)	approval-plan
+chat_recovery/fence.py	fence_for_run	('moldy_access_v1' in metadata or 'moldy_platform_read' in metadata) and (not metadata.get('moldy_result_notice')) and (run.run_source == 'CHAT')	private-only
+chat_recovery/moldy_draft_execution.py	approved	run.source != 'resume' or not run.parent_run_id	private-write
+chat_recovery/moldy_draft_execution.py	save_copy	not run or run.agent_id != fence.main_tool_owner or run.run_source != 'CHAT' or (run.source not in ('chat', 'resume'))	private-write
+services/moldy_access_run.py	draft_mode	KEY not in meta or not meta.get('moldy_platform_read') or meta.get('moldy_main_tools_v1') is not True or meta.get('inbox_source') or meta.get('moldy_result_notice') or meta.get('moldy_retry_origin') or meta.get('moldy_fork_origin') or (run.run_source != 'CHAT') or (run.source not in ('chat', 'resume')) or (run.execution_contract_version != 1)	private-write
+services/moldy_access_run.py	draft_mode	run.source == 'resume'	private-write
+services/moldy_access_run.py	pin	run.source == 'chat'	private-write
+services/moldy_forks.py	producer_run	ConversationRun.run_source == 'CHAT'	private-read

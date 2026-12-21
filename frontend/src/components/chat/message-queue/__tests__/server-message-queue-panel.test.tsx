@@ -274,6 +274,30 @@ describe('ServerMessageQueuePanel', () => {
     expect(mocks.officialSteer).toHaveBeenCalledOnce()
   })
 
+  it('keeps the edited text focused after the server refuses an update', async () => {
+    const queue = controller()
+    vi.spyOn(queue, 'getSnapshot').mockReturnValue({
+      ...queue.getSnapshot(),
+      lastOperation: { kind: 'failed', requestId: 'input-1', message: 'rejected' },
+    })
+    render(
+      <ServerMessageQueueProvider controller={queue}>
+        <ServerMessageQueuePanel labels={labels} />
+      </ServerMessageQueueProvider>,
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getAllByRole('button', { name: 'More actions' })[0])
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    const edit = screen.getByRole('textbox', { name: 'Edit' })
+    expect(edit).toHaveFocus()
+    await user.clear(edit)
+    await user.type(edit, 'new draft')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(queue.edit).toHaveBeenCalledOnce()
+    expect(edit).toHaveFocus()
+    expect(edit).toHaveValue('new draft')
+  })
+
   it('renders authoritative items and wires edit, reorder, and resume controls', async () => {
     const queue = controller()
     render(

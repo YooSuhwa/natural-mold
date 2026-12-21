@@ -137,6 +137,17 @@ class PreparedTaskDispatchMiddleware(AgentMiddleware[Any, Any, Any]):
         request: ToolCallRequest,
         handler: Callable[[ToolCallRequest], Awaitable[ToolResult]],
     ) -> ToolResult:
+        if request.tool_call.get("name") in (
+            TASK_TOOL_NAME,
+            "start_team_task",
+            "wait_team_task",
+            "reply_team_message",
+            "request_user_decision",
+        ):
+            from app.agent_runtime.moldy_access import denial
+
+            if denied := await denial(request):
+                return denied
         if request.tool_call.get("name") != TASK_TOOL_NAME:
             if self._parent_path == ROOT_PATH and request.tool_call.get("name") in (
                 "start_team_task",

@@ -1,5 +1,8 @@
 'use client'
 
+import { toast } from 'sonner'
+
+import styles from './home.module.css'
 import { ProposedAction, type Proposal } from './proposal'
 import { ContinueMain } from './handover'
 import { BriefingSheet } from './briefings'
@@ -10,6 +13,7 @@ import { useCommandDraft } from '@/components/chat/commands/use-command-draft'
 import { useConversationTransfers } from '@/components/chat/conversation-transfers'
 import { createChatCommands } from '@/lib/chat/commands/chat-command-catalog'
 import { dispatchChatCommand } from '@/lib/chat/commands/chat-command-dispatch'
+import { useComposerViewport } from '@/components/chat/context/use-composer-viewport'
 import { ResourceContextChips } from '@/components/chat/context/resource-context-chips'
 import {
   addResourceContextReference,
@@ -18,16 +22,19 @@ import {
 } from '@/lib/chat/context/resource-context'
 import { useInlineChoices } from '@/components/chat/context/inline-choices'
 import { ResourceLink, type SkillPair } from './resource-link'
-import { SearchSheet } from './search'
-import { MainModelChoice } from './model-choice'
+import { SearchSheet, ConnectionSheet } from './search'
+import { HomeHeader } from './home-header'
+import { MainChangesLocked, useHomePanels } from './home-panels'
+import { SavedDrafts } from './saved-drafts'
+import { ComposerControls, type ComposerSettings, useModelProposal } from './composer-controls'
+import { accessNotice, useMainAccess } from './main-access'
 import { PrivateDialog } from './private'
 import { WorkSheet } from './work'
 import { Activity, useMemo, useRef, useState, useCallback, useEffect } from 'react'
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUpIcon, PaperclipIcon, PlusIcon } from 'lucide-react'
+import { ArrowUpIcon, PaperclipIcon, XIcon } from 'lucide-react'
 import { Provider as JotaiProvider } from 'jotai'
 import { ConversationDetailRail } from '@/components/chat/side-chat/side-chat-panel'
 import { ChatWorkCommandConversationContext } from '@/components/chat/conversation-context'
@@ -35,14 +42,7 @@ import type { ConversationHistoryStatus } from '@/components/chat/moldy-chat-opt
 import { conversationAccessDenied } from '@/lib/chat-runs/conversation-access'
 import { MoldyChat } from '@/components/chat/moldy-chat'
 import { ApiErrorState } from '@/components/shared/api-error-state'
-import { Button, buttonVariants } from '@/components/ui/button'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { moldyQueryKeys } from '@/lib/query-keys/moldy'
@@ -66,12 +66,14 @@ type Address = {
   context_revision: number | null
   checkpoint_id: string | null
   capabilities: {
+    access_v1?: boolean
     composer_refs_v1?: boolean
     main_context_v1: boolean
     protected_text_actions: string[]
   }
 }
 type Home = Address & {
+  access?: unknown
   handover_required?: boolean
   skill_pair?: SkillPair
   proposal?: Proposal
@@ -87,7 +89,7 @@ type Home = Address & {
   model_options?: { id: string; display_name: string }[]
   model_selection?: string
 }
-type Session = Address & { conversation_id: string; url: string }
+type Session = Address & { access_revision?: string; conversation_id: string; url: string }
 
 function mainFor(address: Address) {
   if (!address.capabilities.main_context_v1) throw new Error('Missing main context support')
@@ -100,16 +102,29 @@ function mainFor(address: Address) {
   })
 }
 
-export function MoldyHome() {
+export function MoldyHome({ initialSeparate = false }: { initialSeparate?: boolean }) {
   const { data: user } = useSession()
   const org = useActiveOrganization()
   const orgId = org.activeOrganization?.id
   if (org.isError) return <ApiErrorState error={org.error} onRetry={() => void org.refetch()} />
   if (!user || !orgId) return <Skeleton className="h-24 w-full" />
-  return <ScopedHome key={user.id + orgId} owner={user.id} orgId={orgId} />
+  return (
+    <ScopedHome
+      key={user.id + orgId}
+      initialSeparate={initialSeparate}
+      owner={user.id}
+      orgId={orgId}
+      label={user.display_name || user.name || ''}
+      organization={org.activeOrganization?.name ?? ''}
+    />
+  )
 }
 
-function useMainUpdates(execution: string | null | undefined, refresh: () => Promise<unknown>) {
+function useMainUpdates(
+  execution: string | null | undefined,
+  refresh: () => Promise<unknown>,
+  restored?: string | null,
+) {
   const pending = useRef<number | null>(null)
   const running = useRef(false)
   const seen = useRef('')
@@ -144,10 +159,16 @@ function useMainUpdates(execution: string | null | undefined, refresh: () => Pro
       if (!status.ready || status.failed || status.conversationId !== execution) return
       const stamp = JSON.stringify([status.runId, status.messageCount, status.runStatus])
       if (seen.current === stamp) return
+      const known =
+        !seen.current &&
+        !running.current &&
+        !!restored &&
+        restored === status.runId &&
+        status.runStatus === 'completed'
       seen.current = stamp
-      schedule()
+      if (!known) schedule()
     },
-    [execution, schedule],
+    [execution, schedule, restored],
   )
   return {
     onStreamEnd: schedule,
@@ -157,8 +178,23 @@ function useMainUpdates(execution: string | null | undefined, refresh: () => Pro
   }
 }
 
-function ScopedHome({ owner, orgId }: { owner: string; orgId: string }) {
+function ScopedHome({
+  initialSeparate,
+  owner,
+  orgId,
+  label,
+  organization,
+}: {
+  owner: string
+  orgId: string
+  label: string
+  organization: string
+  initialSeparate: boolean
+}) {
   const t = useTranslations('moldyHome')
+  const panels = useHomePanels()
+  const setSurface = useComposerViewport<HTMLElement>()
+  const [editing, setEditing] = useState(false)
   const [keepDraft, setKeepDraft] = useState(false)
   const [recovery, setRecovery] = useState<{
     text: string
@@ -168,7 +204,13 @@ function ScopedHome({ owner, orgId }: { owner: string; orgId: string }) {
     agent: string
     revision: number
   } | null>(null)
-  const [topic, setTopic] = useState<'main' | 'separate'>()
+  const [topic, setTopic] = useState<'main' | 'separate' | undefined>(
+    initialSeparate ? 'separate' : undefined,
+  )
+  const returnHome = () => {
+    setTopic('main')
+    if (initialSeparate) window.history.replaceState(null, '', '/')
+  }
   const separate = topic === 'separate'
   const newTopic = () => setTopic('separate')
   const [sending, setSending] = useState(false)
@@ -188,7 +230,7 @@ function ScopedHome({ owner, orgId }: { owner: string; orgId: string }) {
     if (denied || !home?.execution_conversation_id || home.status === 'restricted')
       handoverDraft.take()
   }, [denied, home, handoverDraft])
-  const binding = useMemo(
+  const currentBinding = useMemo(
     () =>
       home?.execution_conversation_id && home.capabilities.main_context_v1
         ? {
@@ -245,71 +287,145 @@ function ScopedHome({ owner, orgId }: { owner: string; orgId: string }) {
         : null,
     [home, refreshHome, recovery, handoverDraft],
   )
-  const updates = useMainUpdates(home?.execution_conversation_id, refreshHome)
+  const access = useMainAccess({
+    supported: home?.capabilities.access_v1,
+    value: home?.access,
+    generation: home?.main_generation,
+    main: currentBinding?.main,
+    conversation: home?.execution_conversation_id,
+    failed: query.isError,
+    fetching: query.isFetching,
+    refresh: refreshHome,
+  })
+  const proposal = useModelProposal({
+    main: currentBinding?.main,
+    home,
+    separate,
+    busy: access.view?.model_busy,
+  })
+  const restored =
+    access.view?.model_busy === false
+      ? (home?.delegation_instruction_ref ?? home?.instruction_ref ?? home?.builder_instruction_ref)
+      : null
+  const updates = useMainUpdates(home?.execution_conversation_id, refreshHome, restored)
   if (query.isError && (!home || denied))
     return <ApiErrorState error={query.error} onRetry={() => void query.refetch()} />
   if (!home) return <Skeleton className="h-24 w-full" />
+  const settings: ComposerSettings = {
+    home,
+    proposal,
+    main: currentBinding?.main,
+    access,
+    organization,
+    user: label,
+    disabled: sending,
+  }
+  const binding = currentBinding && {
+    ...currentBinding,
+    accessRevision: access.supported ? access.view?.revision : undefined,
+    readOnlyAccess: access.readOnly,
+    blockSubmission: access.blocked || !!proposal.candidate || home.status !== 'ready',
+    modelChangePending: !!proposal.candidate,
+    composerControls: home.status === 'ready' ? <ComposerControls {...settings} /> : undefined,
+    onAccessConflict: (code: string, text?: string) => {
+      access.conflict(code)
+      if (text && home.agent_id)
+        setRecovery({
+          text,
+          execution: currentBinding.executionId,
+          mainId: currentBinding.main.main_conversation_id,
+          generation: currentBinding.main.main_generation,
+          agent: home.agent_id,
+          revision: currentBinding.main.context_revision,
+        })
+    },
+  }
   const execution = home.execution_conversation_id
   const ready = home.status === 'ready' && home.capabilities.main_context_v1
   const keepEditor =
-    home.status === 'setup_required' && (keepDraft || (execution && binding && !separate))
+    home.status === 'setup_required' &&
+    (editing || keepDraft || (execution && binding && !separate))
+  const canManage = ready && !!execution && !!binding && !separate
+  const locked = access.failedCheck || access.readOnly
   const composer = {
     scope: JSON.stringify([orgId, owner, home.main_generation]),
     home,
+    settings,
     sending,
     setSending,
     setKeepDraft,
-    refresh: () => query.refetch(),
+    refresh: refreshHome,
   }
   return (
-    <section
-      data-moldy-pilot="home"
-      className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col gap-3 px-3 py-4 sm:px-6"
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="mr-auto text-heading">{separate ? t('new') : t('main')}</h1>
-        <Link data-slot="button" className={buttonVariants({ variant: 'ghost' })} href="/agents">
-          {t('agents')}
-        </Link>
-        <Button
-          variant="outline"
-          disabled={!ready || sending || keepDraft}
-          onClick={() => setTopic(separate ? 'main' : 'separate')}
-        >
-          {!separate && <PlusIcon aria-hidden />}
-          {separate ? t('main') : t('new')}
-        </Button>
-        {ready && (
-          <SearchSheet
-            key={JSON.stringify([execution, binding?.main, separate])}
-            main={separate ? undefined : binding?.main}
-            owner={owner}
-            orgId={orgId}
-            conversation={separate ? null : execution}
-            research={
-              !separate && binding && home.delegation_instruction_ref
-                ? {
-                    main: binding.main,
-                    execution: binding.executionId,
-                    source: home.delegation_instruction_ref,
-                    refresh: refreshHome,
-                  }
-                : undefined
-            }
-          />
-        )}
-        {ready && execution && !separate && !!home.document_skills?.length && (
-          <DocumentSkills
-            key={execution + home.main_generation}
-            items={home.document_skills}
-            generation={home.main_generation}
-            refresh={query.refetch}
-          />
-        )}
-        {ready && execution && binding && !separate && (
+    <MainChangesLocked value={locked}>
+      <section
+        ref={setSurface}
+        data-moldy-pilot="home"
+        className={
+          styles.surface +
+          ' mx-auto flex min-h-0 min-w-0 w-full max-w-5xl flex-1 flex-col gap-3 px-3 py-4 sm:px-6'
+        }
+      >
+        <HomeHeader
+          panels={panels}
+          organization={organization}
+          separate={separate}
+          switchChat={separate ? returnHome : newTopic}
+          switchDisabled={(!separate && !ready) || sending || keepDraft}
+          privateDisabled={!ready || sending || !home.models[0]}
+          documents={!!home.document_skills?.length}
+          build={!!(home.builder_instruction_ref || home.builder)}
+          manage={canManage}
+          drafts={!!home.access}
+          locked={locked}
+          search={
+            ready && (
+              <SearchSheet
+                key={JSON.stringify([execution, binding?.main, separate])}
+                main={separate ? undefined : binding?.main}
+                owner={owner}
+                orgId={orgId}
+                conversation={separate ? null : execution}
+              />
+            )
+          }
+          work={
+            canManage && (
+              <WorkSheet
+                panel={panels.work}
+                proposalKey={
+                  home.proposal?.kind === 'self' && home.proposal.source === home.instruction_ref
+                    ? home.proposal.request_id
+                    : undefined
+                }
+                unread={home.unread_work_count}
+                key={JSON.stringify([execution, binding.main])}
+                owner={owner}
+                orgId={orgId}
+                execution={execution}
+                main={binding.main}
+                allowUpdate={!locked && binding.actions.includes('work_update')}
+                source={!locked && home.can_start_self_task ? home.instruction_ref : null}
+                refresh={refreshHome}
+              />
+            )
+          }
+        />
+        <PrivateDialog panel={panels.private} model={home.models[0]} disabled={!ready || sending} />
+        {canManage && (
           <>
+            {!!home.document_skills?.length && (
+              <DocumentSkills
+                panel={panels.documents}
+                key={execution + home.main_generation}
+                items={home.document_skills}
+                generation={home.main_generation}
+                refresh={refreshHome}
+              />
+            )}
             {(home.builder_instruction_ref || home.builder) && (
               <BuildSheet
+                panel={panels.build}
                 key={JSON.stringify([execution, binding.main, 'builder'])}
                 execution={execution}
                 main={binding.main}
@@ -319,161 +435,168 @@ function ScopedHome({ owner, orgId }: { owner: string; orgId: string }) {
               />
             )}
             <BriefingSheet
+              panel={panels.briefing}
               key={JSON.stringify([execution, binding.main, 'briefings'])}
               owner={owner}
               orgId={orgId}
               execution={execution}
               main={binding.main}
             />
-            <WorkSheet
-              proposalKey={
-                home.proposal?.kind === 'self' && home.proposal.source === home.instruction_ref
-                  ? home.proposal.request_id
-                  : undefined
-              }
-              unread={home.unread_work_count}
-              key={JSON.stringify([execution, binding.main])}
+            {!!home.access && (
+              <SavedDrafts
+                key={home.main_generation}
+                panel={panels.drafts}
+                owner={owner}
+                orgId={orgId}
+                generation={home.main_generation}
+              />
+            )}
+            <ConnectionSheet
+              key={JSON.stringify([execution, binding.main, 'manage'])}
+              panel={panels.manage}
+              main={binding.main}
               owner={owner}
               orgId={orgId}
-              execution={execution}
-              main={binding.main}
-              allowUpdate={binding.actions.includes('work_update')}
-              source={home.can_start_self_task ? home.instruction_ref : null}
-              refresh={() => query.refetch()}
+              conversation={execution}
+              research={
+                home.delegation_instruction_ref
+                  ? {
+                      main: binding.main,
+                      execution,
+                      source: home.delegation_instruction_ref,
+                      refresh: refreshHome,
+                    }
+                  : undefined
+              }
             />
           </>
         )}
-        <PrivateDialog model={home.models[0]} disabled={!ready || sending} />
-      </div>
-      {ready &&
-        execution &&
-        binding &&
-        !separate &&
-        !keepDraft &&
-        !home.handover_required &&
-        home.skill_pair && (
-          <div className="grid min-w-0 gap-1 px-4 text-sm">
-            <p className="break-all">
-              {t('resourceLink.pair', {
-                name: home.skill_pair.agent_name,
-                skill: home.skill_pair.skill_name,
-              })}
-            </p>
-            <ResourceLink
-              key={JSON.stringify([execution, binding.main, home.skill_pair])}
-              main={binding.main}
-              conversation={execution}
-              kind="skill"
-              recipient={home.skill_pair.recipient}
-              target={home.skill_pair.skill.id}
-              revision={home.skill_pair.skill.revision}
-              refresh={refreshHome}
-            />
+        {ready &&
+          execution &&
+          binding &&
+          !separate &&
+          !keepDraft &&
+          !home.handover_required &&
+          !locked &&
+          home.skill_pair && (
+            <div className="grid min-w-0 gap-1 px-4 text-sm">
+              <p className="break-all">
+                {t('resourceLink.pair', {
+                  name: home.skill_pair.agent_name,
+                  skill: home.skill_pair.skill_name,
+                })}
+              </p>
+              <ResourceLink
+                key={JSON.stringify([execution, binding.main, home.skill_pair])}
+                main={binding.main}
+                conversation={execution}
+                kind="skill"
+                recipient={home.skill_pair.recipient}
+                target={home.skill_pair.skill.id}
+                revision={home.skill_pair.skill.revision}
+                refresh={refreshHome}
+              />
+            </div>
+          )}
+        {home.status === 'setup_required' && !separate && !keepDraft && home.model_selection && (
+          <div className="flex flex-wrap items-center gap-1">
+            <ComposerControls {...settings} />
           </div>
         )}
-      {execution && binding && !separate && home.model_options && home.model_selection && (
-        <MainModelChoice
-          key={JSON.stringify([execution, binding.main, home.model_selection])}
-          current={home.models[0]?.id}
-          options={home.model_options}
-          selection={home.model_selection}
-          conversation={execution}
-          main={binding.main}
-          disabled={sending}
-          refresh={refreshHome}
-        />
-      )}
-      {ready &&
-        execution &&
-        binding &&
-        !separate &&
-        !keepDraft &&
-        !home.handover_required &&
-        home.proposal &&
-        (home.proposal.kind !== 'self' ||
-          (home.can_start_self_task && home.instruction_ref === home.proposal.source)) &&
-        (home.proposal.kind !== 'delegate' ||
-          home.delegation_instruction_ref === home.proposal.source) && (
-          <ProposedAction
-            key={JSON.stringify([execution, binding.main, home.proposal.request_id])}
-            proposal={home.proposal}
+        {ready &&
+          execution &&
+          binding &&
+          !separate &&
+          !keepDraft &&
+          !home.handover_required &&
+          !locked &&
+          home.proposal &&
+          (home.proposal.kind !== 'self' ||
+            (home.can_start_self_task && home.instruction_ref === home.proposal.source)) &&
+          (home.proposal.kind !== 'delegate' ||
+            home.delegation_instruction_ref === home.proposal.source) && (
+            <ProposedAction
+              key={JSON.stringify([execution, binding.main, home.proposal.request_id])}
+              proposal={home.proposal}
+              main={binding.main}
+              execution={execution}
+              owner={owner}
+              orgId={orgId}
+              refresh={refreshHome}
+            />
+          )}
+        {ready && home.handover_required && execution && binding && !separate && !keepDraft && (
+          <ContinueMain
+            key={JSON.stringify([execution, binding.main])}
+            conversation={execution}
             main={binding.main}
-            execution={execution}
-            owner={owner}
-            orgId={orgId}
             refresh={refreshHome}
           />
         )}
-      {ready && home.handover_required && execution && binding && !separate && !keepDraft && (
-        <ContinueMain
-          key={JSON.stringify([execution, binding.main])}
-          conversation={execution}
-          main={binding.main}
-          refresh={refreshHome}
-        />
-      )}
-      {query.isError && <ApiErrorState error={query.error} onRetry={() => void refreshHome()} />}
-      {!ready && !home.model_options && (
-        <div role="status" className="flex flex-wrap items-center gap-2 text-body">
-          {home.status === 'restricted' ? t('restricted') : t('setup')}
-          {home.status === 'setup_required' && (
-            <Button variant="outline" onClick={() => void refreshHome()}>
-              {t('reload')}
-            </Button>
-          )}
-        </div>
-      )}
-      {(ready || keepEditor) && (
-        <>
-          <Activity mode={separate ? 'hidden' : 'visible'}>
-            {execution && binding && home.agent_id && (separate || !keepDraft) ? (
-              <JotaiProvider key={JSON.stringify([orgId, owner, execution, binding.main])}>
-                <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-                  <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                    <MainConversation value={binding}>
-                      {transfers.dialogs}
-                      <MoldyChat
-                        preset="conversation"
-                        {...updates}
-                        commandActions={{
-                          createNewConversation: newTopic,
-                          openExportChooser: () => transfers.openExportDialog({ id: execution }),
-                        }}
-                        conversationId={execution}
-                        agentId={home.agent_id}
-                        features={{
-                          steer: binding.actions.includes('steer'),
-                          queue: binding.actions.includes('queue_edit'),
-                        }}
-                        emptyContent={<p className="text-heading">{t('title')}</p>}
-                      />
-                    </MainConversation>
-                  </div>
-                  <ChatWorkCommandConversationContext.Provider value={execution}>
-                    <ConversationDetailRail conversationId={execution} />
-                  </ChatWorkCommandConversationContext.Provider>
-                </div>
-              </JotaiProvider>
-            ) : (
-              <FirstMessage
-                {...composer}
-                separate={false}
-                onNew={keepDraft ? undefined : newTopic}
-                keepDraft={!separate && keepDraft}
-              />
+        {query.isError && <ApiErrorState error={query.error} onRetry={() => void refreshHome()} />}
+        {!ready && !home.model_options && (
+          <div role="status" className="flex flex-wrap items-center gap-2 text-body">
+            {home.status === 'restricted' ? t('restricted') : t('setup')}
+            {home.status === 'setup_required' && (
+              <Button variant="outline" onClick={() => void refreshHome()}>
+                {t('reload')}
+              </Button>
             )}
-          </Activity>
-          {topic !== undefined && (
-            <Activity
-              key={JSON.stringify([home.agent_id, home.main_generation])}
-              mode={separate ? 'visible' : 'hidden'}
-            >
-              <FirstMessage {...composer} separate keepDraft={separate && keepDraft} />
+          </div>
+        )}
+        {(ready || keepEditor) && (
+          <>
+            <Activity mode={separate ? 'hidden' : 'visible'}>
+              {execution && binding && home.agent_id && !editing && (separate || !keepDraft) ? (
+                <JotaiProvider key={JSON.stringify([orgId, owner, execution, binding.main])}>
+                  <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+                    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                      <MainConversation value={binding}>
+                        {transfers.dialogs}
+                        <MoldyChat
+                          preset="conversation"
+                          {...updates}
+                          commandActions={{
+                            createNewConversation: newTopic,
+                            openExportChooser: () => transfers.openExportDialog({ id: execution }),
+                          }}
+                          conversationId={execution}
+                          agentId={home.agent_id}
+                          features={{
+                            steer: binding.actions.includes('steer'),
+                            queue: binding.actions.includes('queue_edit'),
+                          }}
+                          emptyContent={<p className="text-heading">{t('title')}</p>}
+                        />
+                      </MainConversation>
+                    </div>
+                    <ChatWorkCommandConversationContext.Provider value={execution}>
+                      <ConversationDetailRail conversationId={execution} />
+                    </ChatWorkCommandConversationContext.Provider>
+                  </div>
+                </JotaiProvider>
+              ) : (
+                <FirstMessage
+                  {...composer}
+                  separate={false}
+                  setEditing={setEditing}
+                  onNew={keepDraft ? undefined : newTopic}
+                  keepDraft={!separate && keepDraft}
+                />
+              )}
             </Activity>
-          )}
-        </>
-      )}
-    </section>
+            {topic !== undefined && (
+              <Activity
+                key={JSON.stringify([home.agent_id, home.main_generation])}
+                mode={separate ? 'visible' : 'hidden'}
+              >
+                <FirstMessage {...composer} separate keepDraft={separate && keepDraft} />
+              </Activity>
+            )}
+          </>
+        )}
+      </section>
+    </MainChangesLocked>
   )
 }
 
@@ -495,8 +618,17 @@ function useFirstQuestions(scope: string, enabled: boolean) {
   return [...suggestions, ...(['summary', 'report', 'help'] as const)].slice(0, 3)
 }
 
-type Attempt = { requestId: string; commandId: string; session?: Session; attachmentId?: string }
+type Attempt = {
+  body?: string
+  initialMode?: string
+  requestId: string
+  commandId: string
+  session?: Session
+  attachmentIds: string[]
+}
 function FirstMessage({
+  settings,
+  setEditing,
   onNew,
   scope,
   home,
@@ -507,6 +639,8 @@ function FirstMessage({
   keepDraft,
   refresh,
 }: {
+  settings: ComposerSettings
+  setEditing?: (value: boolean) => void
   onNew?: () => void
   home: Home
   separate: boolean
@@ -518,6 +652,10 @@ function FirstMessage({
   refresh: () => Promise<unknown>
 }) {
   const t = useTranslations('moldyHome')
+  const { access } = settings
+  const accessText = useTranslations('moldyHome.access')
+  const readOnly = !separate && access.readOnly
+  const blocked = !separate && (access.blocked || !!settings.proposal.candidate)
   const chatText = useTranslations('chat.page')
   const gateText = useTranslations('chat.page.recovery')
   const router = useRouter()
@@ -527,10 +665,11 @@ function FirstMessage({
   )
   const [text, setText] = useState('')
   const [model, setModel] = useState('auto')
-  const [file, setFile] = useState<File>()
+  const [files, setFiles] = useState<File[]>([])
+  const hasFiles = files.length > 0
   const [error, setError] = useState<unknown>()
-  const [rejected, setRejected] = useState<{ text: string; file?: File; error: unknown }>()
-  const rejectedAgain = rejected && rejected.text === text.trim() && rejected.file === file
+  const [rejected, setRejected] = useState<{ text: string; files: File[]; error: unknown }>()
+  const rejectedAgain = rejected && rejected.text === text.trim() && rejected.files === files
   const reason = rejectedAgain ? rejected.error : error
   const failure = conversationGateFailureFromError(reason)
   const stalePolicy = failure?.code === 'CONVERSATION_GATE_STALE_POLICY'
@@ -549,13 +688,16 @@ function FirstMessage({
   const commandCopy = useCommandCopy()
   const [references, setReferences] = useState<readonly ResourceContextReference[]>([])
   const contextCopy = useTranslations('chat.resourceContext')
-  const draft = useCommandDraft(text, Boolean(file) || references.length > 0)
+  const draft = useCommandDraft(text, hasFiles || references.length > 0)
   const [commandError, setCommandError] = useState<string>()
   const [help, setHelp] = useState<string>()
-  const openFilePicker = () => picker?.click()
+  const canAttach = !!adapter && !readOnly && !blocked
+  const openFilePicker = () => {
+    if (canAttach) picker?.click()
+  }
   const commands = createChatCommands(
     {
-      openFilePicker,
+      openFilePicker: canAttach ? openFilePicker : undefined,
       createNewConversation: onNew,
       openHelp: setHelp,
     },
@@ -563,6 +705,8 @@ function FirstMessage({
     tCommands('unavailable'),
   )
   function edit() {
+    setEditing?.(true)
+    if (!separate) access.clear()
     setCommandError(undefined)
     setHelp(undefined)
     attempt.current = undefined
@@ -579,7 +723,9 @@ function FirstMessage({
     onRefs: () => {},
     resources: references.length,
     picker: {
-      attach: adapter ? openFilePicker : undefined,
+      integrated: access.supported && !separate,
+      readOnly,
+      attach: canAttach ? openFilePicker : undefined,
       addReference: (value) => {
         const result = addResourceContextReference(references, value)
         if (result.kind === 'added') {
@@ -589,10 +735,26 @@ function FirstMessage({
       },
     },
     disabled: sending,
-    suppressTriggers: draft.hidden || (draft.recognized && !file),
+    suppressTriggers: draft.hidden || (draft.recognized && !hasFiles),
   })
   async function send(plain = false) {
-    if (home.status !== 'ready' || !text.trim() || busy.current || mustEdit || changed) return
+    if (blocked) {
+      toast.message(
+        settings.proposal.candidate
+          ? t('finishModel')
+          : accessText(access.failedCheck ? 'error' : 'wait'),
+      )
+      return
+    }
+    if (
+      (readOnly && hasFiles) ||
+      home.status !== 'ready' ||
+      !text.trim() ||
+      busy.current ||
+      mustEdit ||
+      changed
+    )
+      return
     if (!plain && draft.leading && !choices.refs) {
       if (!draft.recognized) {
         draft.askPlain()
@@ -615,77 +777,163 @@ function FirstMessage({
     busy.current = true
     setSending(true)
     setError(undefined)
+    setEditing?.(true)
+    if (
+      !separate &&
+      access.first &&
+      attempt.current &&
+      attempt.current.initialMode !== access.initialMode
+    )
+      attempt.current = undefined
     const current: Attempt = attempt.current ?? {
+      initialMode: access.initialMode,
+      attachmentIds: [],
       requestId: crypto.randomUUID(),
       commandId: newWebCommandId(),
     }
     attempt.current = current
     try {
+      current.body ??= JSON.stringify({
+        request_id: current.requestId,
+        mode: separate ? 'separate' : 'main',
+        intent: hasFiles ? 'upload' : 'send',
+        ...(!separate && { expected_generation: home.main_generation }),
+        ...(!separate &&
+          access.supported &&
+          !home.execution_conversation_id && { initial_access: access.initialMode }),
+        ...(!home.execution_conversation_id &&
+          (model !== 'auto' || access.supported) && {
+            model_id: model !== 'auto' ? model : home.models[0]?.id,
+          }),
+      })
       current.session ??= await apiFetch<Session>('/api/moldy/sessions', {
         method: 'POST',
-        body: JSON.stringify({
-          request_id: current.requestId,
-          mode: separate ? 'separate' : 'main',
-          intent: file ? 'upload' : 'send',
-          ...(!separate && { expected_generation: home.main_generation }),
-          ...(model !== 'auto' && !home.execution_conversation_id && { model_id: model }),
-        }),
+        body: current.body,
       })
       if (!isOrgScopeCurrent(scope)) return
       const session = current.session
-      if (file && !current.attachmentId) current.attachmentId = (await uploadFile(file)).id
-      if (!isOrgScopeCurrent(scope)) return
       const conversationId = separate ? session.conversation_id : session.execution_conversation_id
       if (!conversationId) throw new Error('Missing execution conversation')
+      const revision = !separate && access.supported ? session.access_revision : undefined
+      if (!separate && access.supported && home.main_generation !== session.main_generation)
+        throw new ApiError(409, 'ACCESS_CHANGED', accessText('changed'))
+      if (
+        !separate &&
+        access.supported &&
+        (!session.capabilities.access_v1 ||
+          !revision ||
+          (home.execution_conversation_id &&
+            (conversationId !== home.execution_conversation_id ||
+              revision !== access.view?.revision)))
+      ) {
+        throw new ApiError(409, 'ACCESS_CHANGED', accessText('changed'))
+      }
+      for (const file of files.slice(current.attachmentIds.length)) {
+        if (!isOrgScopeCurrent(scope)) return
+        const result = revision
+          ? await uploadFile(file, undefined, { conversationId, accessRevision: revision })
+          : await uploadFile(file)
+        current.attachmentIds.push(result.id)
+      }
+      if (!isOrgScopeCurrent(scope)) return
       if ((choices.refs || references.length) && !session.capabilities.composer_refs_v1)
         throw new Error('Selection unavailable')
       await submitDraftMessage(conversationId, separate ? undefined : mainFor(session), {
+        ...(revision && { accessRevision: revision }),
         ...(choices.refs ? { composerRefs: choices.refs } : {}),
         ...(references.length ? { resourceContext: { resources: references } } : {}),
         id: current.commandId,
         text,
-        attachmentIds: current.attachmentId ? [current.attachmentId] : [],
+        attachmentIds: current.attachmentIds,
       })
       if (!isOrgScopeCurrent(scope)) return
       if (separate) router.push(session.url)
-      else await refresh()
+      else {
+        await refresh()
+        setEditing?.(false)
+      }
       setKeepDraft(false)
     } catch (reason) {
       if (isOrgScopeCurrent(scope)) {
         setKeepDraft(true)
         setError(reason)
+        if (reason instanceof ApiError && reason.code?.startsWith('ACCESS_')) {
+          attempt.current = undefined
+          await refresh()
+        }
         const gate = conversationGateFailureFromError(reason)
         if (gate && gate.notice !== 'gate_unavailable')
-          setRejected({ text: text.trim(), file, error: reason })
+          setRejected({ text: text.trim(), files, error: reason })
       }
     } finally {
       busy.current = false
       setSending(false)
     }
   }
-  const changed = !failure && error instanceof ApiError && [404, 409].includes(error.status)
+  const accessError =
+    error instanceof ApiError && error.code?.startsWith('ACCESS_')
+      ? accessNotice(error.code)
+      : undefined
+  const changed =
+    !accessError && !failure && error instanceof ApiError && [404, 409].includes(error.status)
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto my-auto flex w-full max-w-2xl flex-col gap-4 py-6">
+      <div
+        data-moldy-first-panel
+        className="mx-auto my-auto flex w-full min-w-0 max-w-3xl flex-col gap-4 py-6"
+      >
         <h2 className="text-heading">{t('title')}</h2>
-        <div className="flex flex-col gap-3 rounded-lg border bg-card p-3">
-          {choices.panel}
-          <ResourceContextChips
-            references={references}
-            labels={{
-              file: contextCopy('file'),
-              artifact: contextCopy('artifact'),
-              skill: contextCopy('skill'),
-              conversation: contextCopy('conversation'),
-            }}
-            removeLabel={(label) => contextCopy('remove', { label })}
-            onRemove={(ref) => {
-              edit()
-              setReferences(removeResourceContextReference(references, ref))
-            }}
-          />
+        {!separate && home.execution_conversation_id && !keepDraft && !sending && (
+          <p role="status" className="text-body">
+            {accessText('newDraft')}
+          </p>
+        )}
+        <div
+          data-moldy-first-composer
+          className="moldy-chat-card flex min-w-0 flex-col gap-2 p-2 @container"
+        >
+          <div data-main-selections>
+            {files.length > 0 && (
+              <div className="flex min-w-0 flex-wrap gap-1.5 px-2">
+                {files.map((file, index) => (
+                  <Button
+                    key={index}
+                    variant="outline"
+                    type="button"
+                    className="min-h-11 min-w-0 max-w-full gap-1.5"
+                    disabled={sending}
+                    aria-label={t('add.remove', { name: file.name })}
+                    onClick={() => {
+                      edit()
+                      setFiles((value) => value.filter((_, i) => i !== index))
+                    }}
+                  >
+                    <PaperclipIcon aria-hidden />
+                    <span className="truncate">{file.name}</span>
+                    <XIcon aria-hidden />
+                  </Button>
+                ))}
+              </div>
+            )}
+            {choices.panel}
+            <ResourceContextChips
+              references={references}
+              labels={{
+                file: contextCopy('file'),
+                artifact: contextCopy('artifact'),
+                skill: contextCopy('skill'),
+                conversation: contextCopy('conversation'),
+              }}
+              removeLabel={(label) => contextCopy('remove', { label })}
+              onRemove={(ref) => {
+                edit()
+                setReferences(removeResourceContextReference(references, ref))
+              }}
+            />
+          </div>
           <Textarea
             ref={input}
+            className="min-h-16 resize-none border-0 bg-transparent px-3.5 py-2.5 shadow-none dark:bg-transparent"
             value={text}
             disabled={sending}
             aria-label={t('hint')}
@@ -739,85 +987,80 @@ function FirstMessage({
                 ))}
             </ul>
           )}
-          {file && (
-            <div className="flex items-center gap-2">
-              <span className="truncate text-body">{file.name}</span>
-              <Button
-                variant="ghost"
-                disabled={sending}
-                onClick={() => {
-                  edit()
-                  setFile(undefined)
-                }}
-              >
-                {t('remove')}
-              </Button>
-            </div>
-          )}
-          <div className="flex flex-wrap items-center gap-2">
+          <div data-composer-actions className="flex min-w-0 flex-wrap items-center gap-1">
             <input
               type="file"
+              multiple
               hidden
               ref={setPicker}
               aria-label={t('attach')}
               accept={adapter?.accept}
               onChange={(event) => {
-                const selected = event.target.files?.[0]
-                if (selected) {
+                const selected = Array.from(event.target.files ?? [])
+                if (selected.length && canAttach) {
                   edit()
-                  setFile(selected)
+                  setFiles((value) => [...value, ...selected])
                 }
                 event.target.value = ''
               }}
             />
-            <Button
-              className="transition-colors"
-              variant="ghost"
-              disabled={sending || !adapter}
-              onClick={openFilePicker}
-            >
-              <PaperclipIcon aria-hidden />
-              {t('attach')}
-            </Button>
-            {!home.execution_conversation_id && (
-              <Select
-                value={model}
-                disabled={sending}
-                onValueChange={(value) => {
-                  if (value) {
+            {choices.add ?? (
+              <Button
+                className="min-h-11 transition-colors"
+                variant="ghost"
+                disabled={sending || !canAttach}
+                onClick={openFilePicker}
+              >
+                <PaperclipIcon aria-hidden />
+                {t('attach')}
+              </Button>
+            )}
+            {!(
+              home.status === 'setup_required' &&
+              !separate &&
+              !keepDraft &&
+              home.model_selection
+            ) && (
+              <ComposerControls
+                {...settings}
+                separate={separate}
+                initial={{
+                  model,
+                  choose: (value) => {
                     edit()
                     setModel(value)
-                  }
+                  },
                 }}
-                items={[
-                  { value: 'auto', label: t('auto') },
-                  ...home.models.map((item) => ({ value: item.id, label: item.display_name })),
-                ]}
-              >
-                <SelectTrigger aria-label={t('model')} className="min-w-0 max-w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="auto">{t('auto')}</SelectItem>
-                  {home.models.map((item) => (
-                    <SelectItem key={item.id} value={item.id}>
-                      {item.display_name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              />
             )}
             <Button
-              className="ml-auto transition-colors"
-              disabled={home.status !== 'ready' || sending || !text.trim() || changed || mustEdit}
+              className="ml-auto size-11 shrink-0 rounded-full transition-colors"
+              aria-label={sending ? t('busy') : t('send')}
+              disabled={
+                blocked ||
+                !!(readOnly && hasFiles) ||
+                home.status !== 'ready' ||
+                sending ||
+                !text.trim() ||
+                changed ||
+                mustEdit
+              }
               onClick={() => void send()}
             >
               <ArrowUpIcon aria-hidden />
-              {sending ? t('busy') : t('send')}
             </Button>
           </div>
         </div>
-        {failure ? (
+        {readOnly && hasFiles && (
+          <p role="status" className="text-body">
+            {accessText('readFile')}
+          </p>
+        )}
+        {accessError ? (
+          <p role="alert" className="text-body">
+            {accessText(accessError)}
+          </p>
+        ) : failure ? (
           <div role="alert" className="space-y-2 text-body">
             <p>{stalePolicy ? t('policyChanged') : gateText(failure.notice)}</p>
             {canRetry ? (
@@ -880,9 +1123,10 @@ function FirstMessage({
             disabled={sending}
             onClick={() => {
               edit()
-              setFile(undefined)
+              setFiles([])
               setText('')
               setRejected(undefined)
+              setEditing?.(false)
               setKeepDraft(false)
               input.current?.focus()
             }}
@@ -896,7 +1140,9 @@ function FirstMessage({
               key={key}
               className="transition-colors"
               variant="outline"
-              disabled={sending || text.length > 0 || references.length > 0 || keepDraft}
+              disabled={
+                sending || hasFiles || text.length > 0 || references.length > 0 || keepDraft
+              }
               onClick={() => {
                 edit()
                 setText(t(key))

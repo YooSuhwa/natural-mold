@@ -75,8 +75,10 @@ export interface LocalSendFailure {
 }
 export interface MoldyAgUiAgentOptions {
   readonly main?: MainContext
+  readonly accessRevision?: () => string | undefined
+  readonly onAccessConflict?: (errorCode: string, text?: string) => void
   readonly onMainConflict?: (text: string) => void
-  readonly onMainBlocked?: (text: string) => void
+  readonly onMainBlocked?: (text: string, reason?: 'quota') => void
   readonly onSendFailure?: (failure: LocalSendFailure) => void
   readonly gateNotice?: (notice: ConversationGateNotice) => string
   readonly workflowDraftRevision?: () => number | undefined
@@ -344,15 +346,23 @@ export class MoldyAgUiAgent extends HttpAgent {
     } catch {}
   }
 
-  private async submit(input: RunAgentInput, signal: AbortSignal, activate: boolean) {
+  private async submit(
+    input: RunAgentInput,
+    signal: AbortSignal,
+    activate: boolean,
+    retry?: { revision?: string; webCommandId?: string },
+  ) {
     const session = this.session
+    const revision = retry ? retry.revision : session.options.accessRevision?.()
+    const webCommandId = retry ? retry.webCommandId : this.webCommandId
     const command = enforceOutgoingInput(
       moldyCommandInput(
         input,
         session.options.conversationId,
         session.options.workflowDraftRevision?.(),
-        this.webCommandId,
+        webCommandId,
         session.options.main,
+        revision,
       ),
       { maxEntries: this.maxEnforcedEntries },
     )
@@ -365,7 +375,8 @@ export class MoldyAgUiAgent extends HttpAgent {
         ? input.messages.at(-1)?.id
         : undefined
     const display = session.localInput
-    if (localInputId && display?.policyVersion()) display.replace(localInputId, '')
+    const outputPolicy = localInputId ? display?.policyVersion() : undefined
+    if (localInputId && outputPolicy) display?.replace(localInputId, '')
     session.tickets = session.tickets.filter((t) => t.expires > Date.now())
     const proof = !command.resume?.length
       ? '1'
@@ -394,6 +405,20 @@ export class MoldyAgUiAgent extends HttpAgent {
     } catch (error) {
       if (!signal.aborted && !session.lifetime.signal.aborted && isOrgScopeCurrent(session.scope)) {
         if (
+          session.options.main &&
+          error instanceof ApiError &&
+          error.code?.startsWith('ACCESS_')
+        ) {
+          const message = command.messages[0]
+          session.options.onAccessConflict?.(
+            error.code,
+            localInputId && command.runId === webCommandId && message?.role === 'user'
+              ? messageText(message)
+              : undefined,
+          )
+          throw error
+        }
+        if (
           localInputId &&
           session.options.main &&
           command.runId === this.webCommandId &&
@@ -405,14 +430,16 @@ export class MoldyAgUiAgent extends HttpAgent {
             session.options.onMainConflict?.(text)
           if (
             text.trim() &&
-            error.status === 422 &&
-            error.code === 'CONVERSATION_GATE_POLICY_BLOCKED' &&
             !command.forwardedProps?.moldy?.attachmentIds?.length &&
             !command.forwardedProps?.moldy?.composerRefs &&
             !command.forwardedProps?.moldy?.resourceContext &&
-            display === session.localInput
+            display === session.localInput &&
+            outputPolicy === display?.policyVersion()
           ) {
-            session.options.onMainBlocked?.(text)
+            if (error.status === 422 && error.code === 'CONVERSATION_GATE_POLICY_BLOCKED')
+              session.options.onMainBlocked?.(text)
+            if (error.status === 429 && error.code === 'quota_exceeded')
+              session.options.onMainBlocked?.(text, 'quota')
           }
         }
         announceLinkRequired(
@@ -453,7 +480,10 @@ export class MoldyAgUiAgent extends HttpAgent {
                 throw new Error('Conversation changed')
               busy = true
               try {
-                const result = await this.submit(command, session.lifetime.signal, false)
+                const result = await this.submit(input, session.lifetime.signal, false, {
+                  revision,
+                  webCommandId,
+                })
                 void result.response.body?.cancel().catch(() => {})
                 session.options.onAccepted?.(result.receipt)
               } catch (retryError) {

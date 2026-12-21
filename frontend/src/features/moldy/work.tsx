@@ -1,5 +1,7 @@
 'use client'
 
+import type { MenuPanel } from './home-panels'
+import { HomeSheetContent } from './home-sheet'
 import { useRef, useState } from 'react'
 import { useFormatter, useTranslations } from 'next-intl'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -14,7 +16,6 @@ import {
 } from '@/lib/chat-runs/conversation-gate-error'
 import {
   Sheet,
-  SheetContent,
   SheetHeader,
   SheetTitle,
   SheetDescription,
@@ -44,6 +45,7 @@ type Work = {
 }
 type Page = { items: Work[]; next_cursor: string | null }
 type Props = {
+  panel?: MenuPanel
   owner: string
   orgId: string
   main: MainContext
@@ -61,6 +63,7 @@ export function WorkSheet(props: Props) {
   const [checking, setChecking] = useState(false)
   return (
     <Sheet
+      handle={props.panel?.handle}
       open={open}
       onOpenChange={(next) => {
         setOpen(next)
@@ -70,18 +73,29 @@ export function WorkSheet(props: Props) {
         }
       }}
     >
-      <SheetTrigger render={<Button variant="outline" />}>
-        <BriefcaseBusinessIcon aria-hidden />
-        {t('work')}
-        {!!props.unread && <span>{t('unreadResults', { count: props.unread })}</span>}
-      </SheetTrigger>
-      <SheetContent data-moldy-pilot="home" className="overflow-y-auto">
+      {props.panel ? (
+        props.unread ? (
+          <SheetTrigger render={<Button variant="soft" className="shrink-0" />}>
+            {t('nav.unread', { count: props.unread })}
+          </SheetTrigger>
+        ) : null
+      ) : (
+        <SheetTrigger render={<Button variant="outline" />}>
+          <BriefcaseBusinessIcon aria-hidden />
+          {t('work')}
+          {!!props.unread && <span>{t('unreadResults', { count: props.unread })}</span>}
+        </SheetTrigger>
+      )}
+      <HomeSheetContent
+        finalFocus={props.panel && !props.unread ? props.panel.focus : undefined}
+        className="overflow-y-auto"
+      >
         <SheetHeader>
           <SheetTitle>{t('work')}</SheetTitle>
           <SheetDescription>{t('workHelp')}</SheetDescription>
         </SheetHeader>
         {open && <WorkList {...props} checking={checking} />}
-      </SheetContent>
+      </HomeSheetContent>
     </Sheet>
   )
 }
@@ -220,6 +234,7 @@ function WorkList({
                 {format.dateTime(new Date(row.created_at), {
                   dateStyle: 'medium',
                   timeStyle: 'medium',
+                  timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
                 })}
               </time>
             )}
