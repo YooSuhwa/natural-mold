@@ -1,7 +1,7 @@
 import { defaultAppearance } from "@moldy/room-client/appearance";
 import { mountOffice, staff, studioShapes } from "./view";
 
-export type MeasureMode = "mesh" | "props" | "props-office" | "young";
+export type MeasureMode = "mesh" | "props" | "props-office" | "young" | "habits";
 
 export const MEASURE_PROPS = {
   top: "top-sunflower",
@@ -60,12 +60,26 @@ export async function measureScene(
 ) {
   signal.throwIfAborted();
   const scene = mountOffice(canvas, () => {}, dispatcherLabel);
+  const habits = ["face", "head", "hand"] as const;
+  const next = staff.map((_, index) => index % habits.length);
+  const plays = staff.map(() => 0);
+  function repeat() {
+    if (mode !== "habits") return;
+    staff.forEach((id, i) => {
+      const kind = scene.playEmployeeHabit(id, habits[next[i]]);
+      if (!kind) return;
+      const step = i < habits.length ? 1 : -1;
+      next[i] = (next[i] + step + habits.length) % habits.length;
+      plays[i]++;
+    });
+  }
   if (mode !== "mesh")
     staff.forEach((id, index) =>
       scene.setEmployeeAppearance(id, {
         ...defaultAppearance(id),
         shape: studioShapes[index],
-        ...(mode === "props-office" ? OFFICE_PROPS : MEASURE_PROPS),
+        ...(mode === "habits" ? { ...OFFICE_PROPS, hand: "mug" as const }
+          : mode === "props-office" ? OFFICE_PROPS : MEASURE_PROPS),
       }),
     );
   if (mode === "young") staff.forEach((id) => scene.setEmployeeYoung(id, true));
@@ -79,11 +93,13 @@ export async function measureScene(
   const frame = () =>
     new Promise<number>((resolve) => requestAnimationFrame(resolve));
   try {
+    repeat();
     const start = await frame();
     let previous = start;
     while (previous - start < 1000) {
       signal.throwIfAborted();
       previous = await frame();
+      repeat();
     }
     scene.startRenderTiming();
     const begin = previous;
@@ -93,6 +109,7 @@ export async function measureScene(
     while (end - begin < 4500) {
       signal.throwIfAborted();
       end = await frame();
+      repeat();
       if (interrupted) throw new Error("Scene measurement interrupted");
       if (scene.renderedFrames === rendered) continue;
       rendered = scene.renderedFrames;
@@ -100,6 +117,8 @@ export async function measureScene(
       previous = end;
     }
     scene.stopRenderTiming();
+    if (mode === "habits" && plays.some((count) => count < 3))
+      throw new Error("Incomplete gear habit measurement");
     for (let wait = 0; wait < 10 && scene.renderTimes().gpuPending; wait += 1)
       await frame();
     const times = scene.renderTimes();

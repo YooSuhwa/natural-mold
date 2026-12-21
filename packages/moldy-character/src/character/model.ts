@@ -36,6 +36,10 @@ const PEEK_SHIFT = { x: 0.2, y: -0.23, z: -0.05 };
 const COVER_SWEEP = { x: 0.05, y: -0.025, z: 0.15 };
 const TYPING_LIFT = [0.11, -0.025] as const;
 
+function officeGaze(value: number) {
+  return Math.round(T.MathUtils.clamp(value, -1, 1) * 3) / 3 || 0;
+}
+
 export function defaultLook(id: string) {
   const look = defaultAppearance(id);
   return { tint: look.tint, bow: look.neck === "bowtie" };
@@ -213,8 +217,8 @@ export function createEmployee(
     },
     lookAtPoint(point: T.Vector3 | null) {
       if (point) body.worldToLocal(gaze.copy(point));
-      const x = point ? Math.round(T.MathUtils.clamp(gaze.x, -1, 1) * 3) / 3 : 0;
-      const y = point ? Math.round(T.MathUtils.clamp(gaze.y - 0.6, -1, 1) * 3) / 3 : 0;
+      const x = point ? officeGaze(gaze.x) : 0;
+      const y = point ? officeGaze(gaze.y - 0.6) : 0;
       if (x === gazeX && y === gazeY) return;
       if (point && lastUpdate >= lastFaceUpdate && lastUpdate - lastFaceUpdate < 0.12) return;
       gazeX = x;
@@ -407,14 +411,15 @@ export function createEmployee(
       body.position.x = motion.x;
       body.position.y += motion.y;
       if (habit && pose) wardrobe.adjust(habit, (pose as HabitFrame).adjust);
-      const nextX = pose?.gazeX === undefined ? undefined : quantize(pose.gazeX * weight);
-      const nextY = pose?.gazeY === undefined ? undefined : quantize(pose.gazeY * weight);
-      if (faceOverride !== pose?.expression || eyeX !== nextX || eyeY !== nextY) {
-        faceOverride = pose?.expression;
-        eyeX = nextX;
-        eyeY = nextY;
-        redraw(elapsed);
-      }
+      const gazeStep = habit ? officeGaze : quantize;
+      const attention = habit ? Math.round(weight) : weight;
+      const nextX = pose?.gazeX === undefined ? undefined : gazeStep(pose.gazeX * attention);
+      const nextY = pose?.gazeY === undefined ? undefined : gazeStep(pose.gazeY * attention);
+      const faceChanged = (faceOverride ?? expression) !== (pose?.expression ?? expression) ||
+        (eyeX ?? gazeX) !== (nextX ?? gazeX) || (eyeY ?? gazeY) !== (nextY ?? gazeY);
+      faceOverride = pose?.expression;
+      eyeX = nextX;
+      eyeY = nextY;
       const lift = frame.cover;
       loginStill = frame.cover === 0 && frame.beat === 0;
       if (!tips && (frame.cover > 0 || frame.beat > 0)) tips = aimLogin(frame);
@@ -487,7 +492,7 @@ export function createEmployee(
       } else heart?.hide();
       const closed = elapsed % 4.1 < 0.12 || frame.lids > 0.5;
       if (
-        closed !== blink ||
+        faceChanged || closed !== blink ||
         ((faceOverride ?? expression) === "loading" && elapsed - lastFaceUpdate >= 1 / 12)
       ) {
         blink = closed;

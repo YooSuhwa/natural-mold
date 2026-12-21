@@ -1,4 +1,5 @@
-import { REST_PALM } from "../characters/moldy";
+import { GearHabits } from "./gear-habits";
+import { HABIT_DURATION, REST_PALM, type GearSlot } from "../characters/moldy";
 import { pairFocus, filingFocus, courierFocus, type WorkFocus } from "./work-focus";
 import { employeeFocus } from "./employee-focus";
 import { emerge, growthSeconds } from "./greenhouse-arrival";
@@ -784,13 +785,17 @@ export function mountOffice(
     return roomState?.synchronized && employees.get(id)?.work === "idle" &&
       roomState.reports?.some(row => row.employee === id && row.key === key);
   }
+  const gear = new GearHabits();
   const reactions = new Map<string, {
+    gearSlot?: GearSlot; gearDuration?: number;
     kind: Reaction; key?: string; target?: T.Vector3; expires: number; start?: number;
   }>();
   function stopReaction(id: string) {
     const actor = cast[seatIds.indexOf(id)];
-    if (reactions.get(id)?.start !== undefined && actor && "setAppearance" in actor)
-      resetLeisureActor(actor);
+    if (reactions.get(id)?.start !== undefined && actor && "setAppearance" in actor) {
+      if (reactions.get(id)?.gearSlot) actor.stopGearHabit();
+      else resetLeisureActor(actor);
+    }
     const i = seatIds.indexOf(id);
     if (i >= 0 && filed.has(id) && reactions.get(id)?.kind === "habit") files[i].open(1, false);
     reactions.delete(id);
@@ -813,19 +818,37 @@ export function mountOffice(
   function idleHabit() {
     if (!director || elapsed < nextHabit) return;
     nextHabit = elapsed + 6.2 + 2.5 * Math.abs(Math.sin(elapsed));
+    const available = (id: string) => {
+      const i = seatIds.indexOf(id);
+      return !!id && i >= 0 && !!director?.idleAtDesk(i) && !reactions.has(id) && !endings.has(id) &&
+        mannerFor(id) !== "off";
+    };
+    const wearsFreely = (id: string) => {
+      const i = seatIds.indexOf(id);
+      return available(id) && !editingSlots.has(i) && !collaboration?.owns(i);
+    };
+    for (const id of seatIds) if (id) gear.sync(id, mannerFor(id));
+    const due = gear.due(wearsFreely);
     for (let tries = 0; tries < seatIds.length; tries++) {
-      const i = habitSeat++ % seatIds.length;
+      const i = !tries && due ? seatIds.indexOf(due) : habitSeat++ % seatIds.length;
       const id = seatIds[i];
-      if (!id || !director.idleAtDesk(i) || reactions.has(id) || endings.has(id)) continue;
+      if (!available(id)) continue;
       const style = mannerFor(id);
-      if (style === "off") continue;
       let target: T.Vector3 | undefined;
       if (style === "social") {
         const peer = cast.find((actor, j) => j !== i && seatIds[j] && actor.root.visible &&
           actor.root.position.distanceTo(cast[i].root.position) < 4.5);
-        if (!peer) continue;
-        target = peer.root.position.clone().add(new T.Vector3(0, 0.7, 0));
+        if (peer) target = peer.root.position.clone().add(new T.Vector3(0, 0.7, 0));
       }
+      const personality = style !== "social" || !!target;
+      const gearSlot = wearsFreely(id)
+        ? gear.choose(id, fittedAppearances[i], style, personality)
+        : null;
+      if (gearSlot) {
+        reactions.set(id, { kind: "habit", gearSlot, expires: elapsed + 0.5 });
+        break;
+      }
+      if (!personality) continue;
       if (style === "tidy" || style === "thoughtful")
         target = room.workstations[i].group.localToWorld(new T.Vector3(0.64, 1.29, -0.28));
       reactions.set(id, { kind: "habit", target, expires: elapsed + 0.5 });
@@ -1061,6 +1084,7 @@ export function mountOffice(
       changed = true;
       stopEnding(seatIds[i]);
       stopReaction(seatIds[i]);
+      gear.clear(seatIds[i]);
       filed.delete(seatIds[i]);
       files[i].file.visible = false;
       growing.delete(seatIds[i]);
@@ -1513,13 +1537,22 @@ export function mountOffice(
             !director?.views().some(r => r.actors.includes(i));
           const current = employees.get(id)?.assignments;
           const changed = cue.key ? current?.length && !current.some(a => a.id === cue.key) : work !== "idle";
-          const duration = cue.kind === "answered" ? 0.92 : 1.48;
+          const duration = cue.gearDuration ?? (cue.kind === "answered" ? 0.92 : 1.48);
           if (reduced.matches || !roomState.synchronized || changed || endings.has(id) ||
+              (cue.gearSlot && (!autoEnabled || mannerFor(id) === "off")) ||
               (cue.start === undefined ? elapsed > cue.expires : !available || elapsed >= cue.start + duration)) {
             stopReaction(id);
           } else if (available) {
             cue.start ??= elapsed;
             if (workingPose.delete(i)) clearRoomWorkPose(actor);
+            if (cue.gearSlot) {
+              if (!cue.gearDuration) {
+                const kind = actor.gearHabit(cue.gearSlot);
+                if (kind) cue.gearDuration = HABIT_DURATION[kind];
+                else stopReaction(id);
+              }
+              continue;
+            }
             const phase = (elapsed - cue.start) / duration;
             if (cue.kind === "habit" && filed.has(id) && mannerFor(id) === "tidy")
               files[i].file.rotation.y = -0.08 + 0.09 * Math.sin(phase * Math.PI) ** 2;
@@ -1929,6 +1962,11 @@ export function mountOffice(
     setEmployeeAppearance(slotId: string, appearance: Appearance) {
       changeAppearance(seatIds.indexOf(slotId), appearance);
     },
+    playEmployeeHabit(slotId: string, slot: GearSlot) {
+      const actor = cast[seatIds.indexOf(slotId)];
+      if (!actor || !("gearHabit" in actor) || reduced.matches) return null;
+      return actor.gearHabit(slot);
+    },
     setEmployeeYoung(slotId: string, on: boolean) {
       const actor = cast[seatIds.indexOf(slotId)];
       if (!actor || !("setYoung" in actor)) throw new Error("Missing studio employee");
@@ -2014,7 +2052,10 @@ export function mountOffice(
       const index = seatIds.indexOf(id);
       if (index < 0) return;
       if (editing) editingSlots.add(index);
-      else editingSlots.delete(index);
+      else {
+        editingSlots.delete(index);
+        gear.sync(id, mannerFor(id));
+      }
       leisureDirector().setEditing(index, editing);
       if (collaboration) syncSeats();
       drawLeisure();

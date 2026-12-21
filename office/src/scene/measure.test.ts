@@ -45,6 +45,10 @@ function startMeasurement(
       gpuDropped: 0,
       gpuPending: 0,
     }),
+    playEmployeeHabit: vi.fn((_id: string, slot: "head" | "face" | "hand") => {
+      if (tick % 150 !== 0) return null;
+      return ({ head: "crown", face: "glasses", hand: "mug" } as const)[slot];
+    }),
     setEmployeeYoung: vi.fn(),
     setEmployeeAppearance: vi.fn(),
     diagnostics: () => ({
@@ -123,11 +127,13 @@ it("withholds GPU render time when fewer than 90 percent of frames have a valid 
 it.each([
   ["props", MEASURE_PROPS],
   ["young", MEASURE_PROPS],
+  ["habits", { top: "flower", head: "crown", face: "glasses", neck: "bell", hand: "mug" }],
   ["props-office", { top: "flower", head: "crown", face: "glasses", neck: "bell", hand: "pea-pod-cushion" }],
 ] as const)("dresses each of the six staff members with their own shape in %s", async (mode, props) => {
   const { result, scene } = startMeasurement(true, mode);
   await expect(result).resolves.toMatchObject({ mode });
   expect(scene.setEmployeeAppearance).toHaveBeenCalledTimes(6);
+  if (mode !== "habits") expect(scene.playEmployeeHabit).not.toHaveBeenCalled();
   expect(scene.setEmployeeYoung.mock.calls).toEqual(mode === "young" ? staff.map((id) => [id, true]) : []);
   staff.forEach((id, index) => {
     expect(scene.setEmployeeAppearance).toHaveBeenCalledWith(
@@ -151,4 +157,34 @@ it("keeps GPU render time from exactly 90 percent of frames and withholds it jus
   const gpu = Array.from({ length: 900 }, (_, i) => 1 + i / 1000);
   expect(gpuRenderSummary({ gpu, gpuSupported: true }, 1000).gpuRenderMs).not.toBeNull();
   expect(gpuRenderSummary({ gpu: gpu.slice(1), gpuSupported: true }, 1000).gpuRenderMs).toBeNull();
+});
+
+it("cycles through the three equipped habits per employee, advancing only when the actor accepts", async () => {
+  const { result, scene } = startMeasurement(true, "habits");
+  await result;
+  const plays = scene.playEmployeeHabit.mock;
+  const accepted = plays.calls.filter((_, index) => plays.results[index].value);
+  const sequences = staff.map((id) => accepted.filter(([who]) => who === id).map(([, slot]) => slot));
+  expect(sequences).toEqual([
+    ["face", "head", "hand", "face"], ["head", "hand", "face", "head"], ["hand", "face", "head", "hand"],
+    ["face", "hand", "head", "face"], ["head", "face", "hand", "head"], ["hand", "head", "face", "hand"],
+  ]);
+});
+
+it("rejects a measurement when an employee never repeats a gear habit", async () => {
+  const { result, scene } = startMeasurement(true, "habits");
+  const play = scene.playEmployeeHabit.getMockImplementation()!;
+  scene.playEmployeeHabit.mockImplementation((id, slot) => id === staff[2] ? null : play(id, slot));
+  await expect(result).rejects.toThrow("Incomplete gear habit measurement");
+  expect(scene.dispose).toHaveBeenCalledOnce();
+});
+
+it("requires every employee to start all three worn habits", async () => {
+  const { result, scene } = startMeasurement(true, "habits");
+  const play = scene.playEmployeeHabit.getMockImplementation()!;
+  scene.playEmployeeHabit.mockImplementation((id, slot) =>
+    id === staff[0] && slot === "hand" ? null : play(id, slot),
+  );
+  await expect(result).rejects.toThrow("Incomplete gear habit measurement");
+  expect(scene.dispose).toHaveBeenCalledOnce();
 });

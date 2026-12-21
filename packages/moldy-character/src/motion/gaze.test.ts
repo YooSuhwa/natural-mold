@@ -1,3 +1,4 @@
+import { defaultAppearance } from "../appearance";
 import * as T from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MoldyKit } from "../kit";
@@ -215,4 +216,24 @@ describe("login gaze", () => {
     moldy.dispose();
     kit.dispose();
   });
+});
+
+it.each(["head", "face", "hand"] as const)("limits face uploads during a %s habit without losing the expression", (slot) => {
+  const look = { ...defaultAppearance("gear"), head: "crown", face: "glasses", hand: "mug" } as const;
+  const kit = new MoldyKit();
+  const moldy = createEmployee(kit, new T.Group(), "gear", look);
+  moldy.update(0.5);
+  vi.mocked(paintFace).mockClear();
+  moldy.gearHabit(slot);
+  for (let tick = 0; tick <= 150; tick++) moldy.update(0.5 + tick / 60);
+  const calls = vi.mocked(paintFace).mock.calls;
+  expect(calls.length).toBeLessThanOrEqual(4);
+  expect(calls.map((args) => args[3])).toContain({ head: "happy", face: "wink", hand: "sleep" }[slot]);
+  const target = { head: [-1 / 3, 2 / 3], face: [-1 / 3, 0], hand: [1 / 3, -1 / 3] }[slot];
+  const looks = calls.map((args) => [args[5], args[6]]);
+  expect(looks).toContainEqual(target);
+  for (const look of looks) expect([[0, 0], target]).toContainEqual(look);
+  expect(eyes()).toEqual([0, 0]);
+  moldy.dispose();
+  kit.dispose();
 });

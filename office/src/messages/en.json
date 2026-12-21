@@ -50,7 +50,7 @@
   "measureTitle": "Office rendering measurements",
   "measureRunning": "Keep this page open until all scenes have been measured.",
   "measureDone": "Measurements complete.",
-  "measureFailed": "The {mode, select, young {young characters} props_office {original office props} props {heaviest props} other {default appearance}} measurement was interrupted. Reload if the screen was hidden or resized.",
+  "measureFailed": "The {mode, select, habits {gear habits} young {young characters} props_office {original office props} props {heaviest props} other {default appearance}} measurement was interrupted. Reload if the screen was hidden or resized.",
   "dispatcher": "Dispatcher",
   "roomList": "Rooms",
   "workWithoutTitle": "Assigned work",
