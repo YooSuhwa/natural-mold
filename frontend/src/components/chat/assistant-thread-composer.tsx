@@ -374,6 +374,19 @@ export function ThreadComposer({
   }
   if (binding?.handoverRequired) return <HandoverInput binding={binding} />
 
+  const attachments = enableAttachments && (
+    <ComposerPrimitive.Attachments>{() => <AttachmentChip />}</ComposerPrimitive.Attachments>
+  )
+  const references = (
+    <ResourceContextChips
+      selectionLabel={selectedRangeLabel}
+      references={resourceContext.regular.filter((reference) => !isMessageQuote(reference))}
+      labels={categoryLabels}
+      removeLabel={(label) => tContext('remove', { label })}
+      onRemove={resourceContext.remove}
+    />
+  )
+
   return (
     <ComposerPrimitive.Root
       className="moldy-chat-card relative z-20 overflow-visible @container"
@@ -486,9 +499,7 @@ export function ThreadComposer({
           />
         </>
       )}
-      {enableAttachments && (
-        <ComposerPrimitive.Attachments>{() => <AttachmentChip />}</ComposerPrimitive.Attachments>
-      )}
+      {!integrated && attachments}
       {binding?.readOnlyAccess && hasAttachments && (
         <p role="status" className="px-3 text-sm">
           {tChoice('access.readFile')}
@@ -500,6 +511,7 @@ export function ThreadComposer({
             choiceScope
               ? {
                   scope: choiceScope,
+                  selections: integrated ? { attachments, references } : undefined,
                   addHost,
                   input: composerTextareaRef,
                   picker: {
@@ -527,13 +539,7 @@ export function ThreadComposer({
           resourceLimitReason={tContext('limit')}
           onResourceSelect={(reference) => resourceContext.add(reference)}
         >
-          <ResourceContextChips
-            selectionLabel={selectedRangeLabel}
-            references={resourceContext.regular.filter((reference) => !isMessageQuote(reference))}
-            labels={categoryLabels}
-            removeLabel={(label) => tContext('remove', { label })}
-            onRemove={resourceContext.remove}
-          />
+          {!integrated && references}
           <QuoteComposerBridge
             context={resourceContext}
             inputRef={composerTextareaRef}

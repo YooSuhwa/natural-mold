@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useRef, useState, type Ref } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { useTranslations } from 'next-intl'
 import { apiFetch, ApiError } from '@/lib/api/client'
 import { currentOrgScope, isOrgScopeCurrent } from '@/lib/org-scope/org-scope-signal'
@@ -84,6 +84,21 @@ export function MainModelChoice({
   const trigger = useRef<HTMLButtonElement>(null)
   const [error, setError] = useState<'busyModel' | 'changed' | null>(null)
   const next = candidate?.id
+  useLayoutEffect(() => {
+    if (!next) return
+    const column = trigger.current?.closest<HTMLElement>('[data-moldy-composer-column]')
+    if (!column) return
+    const reveal = () => {
+      const send = column.querySelector('[data-main-send]')?.getBoundingClientRect()
+      if (!send) return
+      const bounds = column.getBoundingClientRect()
+      if (send.bottom > bounds.bottom) column.scrollTop += send.bottom - bounds.bottom + 4
+    }
+    reveal()
+    const resize = new ResizeObserver(reveal)
+    resize.observe(column)
+    return () => resize.disconnect()
+  }, [next])
   async function apply() {
     if (!next || next === current || disabled || locked || pending) return
     const scope = currentOrgScope()
@@ -159,37 +174,41 @@ export function MainModelChoice({
         </SelectContent>
       </Select>
       {!locked && (!current || candidate) && (
-        <div className="order-last flex min-w-0 basis-full flex-wrap items-center gap-1 px-1">
-          <p id={id} role="status" className="min-w-0 grow basis-48 break-all text-xs">
+        <div
+          data-model-review
+          className="order-last flex min-w-0 basis-full flex-wrap items-center gap-1 px-1 pb-1"
+        >
+          <p id={id} role="status" className="min-w-0 grow basis-48 break-words text-xs">
             {candidate && name
               ? t('reviewModel', { current: name, next: candidate.display_name })
               : t('chooseReplacement')}
           </p>
-          {candidate && (
+          <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1">
+            {candidate && (
+              <Button
+                type="button"
+                className="min-h-11"
+                variant="ghost"
+                disabled={pending}
+                aria-label={t('cancelModel')}
+                onClick={() => {
+                  choose(null)
+                  setError(null)
+                  trigger.current?.focus()
+                }}
+              >
+                {copy('cancel')}
+              </Button>
+            )}
             <Button
               type="button"
               className="min-h-11"
-              variant="ghost"
-              disabled={pending}
-              aria-label={t('cancelModel')}
-              onClick={() => {
-                choose(null)
-                setError(null)
-                trigger.current?.focus()
-              }}
+              disabled={!next || pending || disabled}
+              onClick={() => void apply()}
             >
-              {copy('cancel')}
+              {t('applyModel')}
             </Button>
-          )}
-          <Button
-            type="button"
-            className="min-h-11"
-            variant="outline"
-            disabled={!next || pending || disabled}
-            onClick={() => void apply()}
-          >
-            {t('applyModel')}
-          </Button>
+          </div>
           {error && (
             <p role="alert" className="basis-full text-body">
               {t(error)}

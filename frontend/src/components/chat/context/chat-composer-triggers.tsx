@@ -19,6 +19,7 @@ import type {
 
 type Inline = {
   addHost?: HTMLElement | null
+  selections?: { attachments: ReactNode; references: ReactNode }
   picker?: PickerOptions
   scope: string
   input: React.RefObject<HTMLTextAreaElement | null>
@@ -63,7 +64,15 @@ function MainTriggers({
       suggestions={choices.count < 8 ? choices.suggestions : undefined}
     >
       {choices.add && inline.addHost && createPortal(choices.add, inline.addHost)}
-      {choices.panel}
+      {inline.selections ? (
+        <div data-main-selections>
+          {inline.selections.attachments}
+          {choices.panel}
+          {inline.selections.references}
+        </div>
+      ) : (
+        choices.panel
+      )}
       {props.children}
     </Triggers>
   )

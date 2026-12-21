@@ -33,6 +33,63 @@
   padding-bottom: max(var(--space-8), env(safe-area-inset-bottom));
 }
 
+.surface [data-moldy-composer-column]:has([data-model-review]) {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.surface [data-main-selections] {
+  min-inline-size: 0;
+  max-block-size: clamp(4rem, 21dvh, 12rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--space-4);
+}
+
+.surface [data-main-selections]:is(:empty, :has(> :only-child:empty)) {
+  display: none;
+}
+
+.surface [data-main-selections] [data-composer-attachment] {
+  max-inline-size: calc(100% - var(--space-8));
+}
+
+.surface
+  [data-main-selections]
+  :is([data-composer-attachment], [data-resource-context-kind])
+  button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--target-touch, 2.75rem);
+  min-inline-size: var(--target-touch, 2.75rem);
+}
+
+.surface [data-moldy-first-composer] textarea {
+  max-block-size: min(10rem, 24dvh);
+  overflow-y: auto;
+}
+
+@media (max-height: 35rem) {
+  .surface [data-moldy-first-panel] {
+    padding-block: var(--space-4);
+    gap: var(--space-4);
+  }
+
+  .surface [data-moldy-first-panel]:has([data-main-selections] button) > h2 {
+    display: none;
+  }
+
+  .surface [data-main-selections] {
+    max-block-size: 4rem;
+  }
+
+  .surface :is([data-moldy-first-composer], [data-moldy-thread-composer]) textarea {
+    max-block-size: 4rem;
+  }
+}
+
 .surface [data-main-settings] {
   align-items: center;
 }

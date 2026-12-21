@@ -889,43 +889,45 @@ function FirstMessage({
           data-moldy-first-composer
           className="moldy-chat-card flex min-w-0 flex-col gap-2 p-2 @container"
         >
-          {files.length > 0 && (
-            <div className="flex min-w-0 flex-wrap gap-1.5 px-2">
-              {files.map((file, index) => (
-                <Button
-                  key={index}
-                  variant="outline"
-                  type="button"
-                  className="min-h-11 min-w-0 max-w-full gap-1.5"
-                  disabled={sending}
-                  aria-label={t('add.remove', { name: file.name })}
-                  onClick={() => {
-                    edit()
-                    setFiles((value) => value.filter((_, i) => i !== index))
-                  }}
-                >
-                  <PaperclipIcon aria-hidden />
-                  <span className="truncate">{file.name}</span>
-                  <XIcon aria-hidden />
-                </Button>
-              ))}
-            </div>
-          )}
-          {choices.panel}
-          <ResourceContextChips
-            references={references}
-            labels={{
-              file: contextCopy('file'),
-              artifact: contextCopy('artifact'),
-              skill: contextCopy('skill'),
-              conversation: contextCopy('conversation'),
-            }}
-            removeLabel={(label) => contextCopy('remove', { label })}
-            onRemove={(ref) => {
-              edit()
-              setReferences(removeResourceContextReference(references, ref))
-            }}
-          />
+          <div data-main-selections>
+            {files.length > 0 && (
+              <div className="flex min-w-0 flex-wrap gap-1.5 px-2">
+                {files.map((file, index) => (
+                  <Button
+                    key={index}
+                    variant="outline"
+                    type="button"
+                    className="min-h-11 min-w-0 max-w-full gap-1.5"
+                    disabled={sending}
+                    aria-label={t('add.remove', { name: file.name })}
+                    onClick={() => {
+                      edit()
+                      setFiles((value) => value.filter((_, i) => i !== index))
+                    }}
+                  >
+                    <PaperclipIcon aria-hidden />
+                    <span className="truncate">{file.name}</span>
+                    <XIcon aria-hidden />
+                  </Button>
+                ))}
+              </div>
+            )}
+            {choices.panel}
+            <ResourceContextChips
+              references={references}
+              labels={{
+                file: contextCopy('file'),
+                artifact: contextCopy('artifact'),
+                skill: contextCopy('skill'),
+                conversation: contextCopy('conversation'),
+              }}
+              removeLabel={(label) => contextCopy('remove', { label })}
+              onRemove={(ref) => {
+                edit()
+                setReferences(removeResourceContextReference(references, ref))
+              }}
+            />
+          </div>
           <Textarea
             ref={input}
             className="min-h-16 resize-none border-0 bg-transparent px-3.5 py-2.5 shadow-none dark:bg-transparent"
