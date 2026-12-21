@@ -1,3 +1,5 @@
+import { mainComposer } from "../scripts/moldy-composer.mjs";
+
 export default async function ({
   page,
   api,
@@ -7,6 +9,7 @@ export default async function ({
   messages,
   example,
 }) {
+  const controls = mainComposer({ page, messages, api, expect });
   const model_id = await scriptedModelId();
   const label = example.agent;
   const target = await api.post("/api/agents", {
@@ -54,11 +57,21 @@ export default async function ({
     await expect(initial).toHaveValue("@" + label + " ");
     await initial.press("End");
     await page.keyboard.insertText(example.meetingPrompt);
+    await controls.change("read_only");
+    await expect(initial).toHaveValue(
+      "@" + label + " " + example.meetingPrompt,
+    );
+    expect(commands).toHaveLength(0);
     await step("first-selection");
     await initial.press("Enter");
     await expect(completed).toHaveCount(1, { timeout: 60000 });
     expect(commands[0].forwardedProps.moldy.composerRefs.bindings[0].id).toBe(
       target.id,
+    );
+    const chosen = await api.get("/api/moldy/home");
+    expect(chosen.access.effective).toBe("read_only");
+    expect(commands[0].forwardedProps.moldy.accessRevision).toBe(
+      chosen.access.revision,
     );
     await step("first-answer");
     await page.reload();
@@ -68,6 +81,9 @@ export default async function ({
     .last();
   await expect(composer).toBeVisible({ timeout: 60000 });
   await page.setViewportSize({ width: 1024, height: 800 });
+  await controls.check("read_only");
+  await controls.change("standard");
+  const current = await api.get("/api/moldy/home");
   const before = await completed.count();
   await composer.fill(example.meetingPrompt + " ");
   await page.getByRole("button", { name: t.add.label, exact: true }).click();
@@ -83,6 +99,10 @@ export default async function ({
   expect(commands.at(-1).forwardedProps.moldy.composerRefs.bindings[0].id).toBe(
     target.id,
   );
+  expect(commands.at(-1).forwardedProps.moldy.accessRevision).toBe(
+    current.access.revision,
+  );
+  expect(commands).toHaveLength(2);
   await step("second-answer");
   await composer.fill("@" + label.slice(0, 2));
   const choice = page.getByRole("option", {
@@ -94,6 +114,24 @@ export default async function ({
   await step("mention");
   await choice.click();
   await expect(composer).toHaveValue("@" + label + " ");
+  expect(commands).toHaveLength(2);
   await step("mention-picked");
+  await composer.fill("@" + label.slice(0, 2));
+  await expect(choice).toBeVisible({ timeout: 10000 });
+  await composer.press("Enter");
+  await expect(composer).toHaveValue("@" + label + " ");
+  await composer.fill(example.meetingPrompt + " ");
+  await composer.press("End");
+  await page.keyboard.insertText("/");
+  const work = page.getByRole("option", { name: new RegExp(t.picker.work) });
+  await expect(work).toBeVisible();
+  await composer.press("ArrowDown");
+  await expect(work).toHaveAttribute("aria-selected", "true");
+  await composer.press("Enter");
+  await expect(composer).toHaveValue(
+    example.meetingPrompt + " /" + t.picker.work + " ",
+  );
+  expect(commands).toHaveLength(2);
+  await step("keyboard-choice");
   return { received: commands.length };
 }

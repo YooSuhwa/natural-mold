@@ -1,3 +1,5 @@
+import { mainComposer } from "../scripts/moldy-composer.mjs";
+
 export default async function ({
   page,
   api,
@@ -8,6 +10,7 @@ export default async function ({
   example,
 }) {
   const t = messages.moldyHome;
+  const controls = mainComposer({ page, messages, api, expect });
   const modelId = await scriptedModelId();
   const before = await api.get("/api/moldy/home");
   const model = before.models.find((item) => item.id === modelId);
@@ -19,12 +22,13 @@ export default async function ({
   await page.goto("/");
   const input = page.getByPlaceholder(t.hint);
   await expect(input).toBeVisible({ timeout: 90000 });
-  for (const width of [320, 390, 1440]) {
+  for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 850 });
     await expect(input).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
+    await controls.check("standard");
     await step("home-" + width);
   }
   const browse = page.getByRole("button", { name: t.search, exact: true });
@@ -46,6 +50,12 @@ export default async function ({
     .getByRole("option", { name: model.display_name, exact: true })
     .click();
   await input.fill(example.meetingPrompt);
+  await controls.change("read_only");
+  await expect(input).toHaveValue(example.meetingPrompt);
+  expect((await api.get("/api/moldy/home")).main_conversation_id).toBeNull();
+  await step("first-read-only");
+  await controls.change("standard");
+  await expect(input).toHaveValue(example.meetingPrompt);
   await step("before-send");
   await input.press("Enter");
   const assistant = page
@@ -56,12 +66,17 @@ export default async function ({
   const address = await api.get("/api/moldy/home");
   const id = address.main_conversation_id;
   expect(id).toBeTruthy();
+  expect(address.access.effective).toBe("standard");
+  expect(commands[0].forwardedProps.moldy.accessRevision).toBe(
+    address.access.revision,
+  );
   expect(commands).toHaveLength(1);
   expect(commands[0].threadId).toBe(address.execution_conversation_id);
   expect(commands[0].forwardedProps.moldy.main.main_conversation_id).toBe(id);
   await page.reload();
   await expect(assistant).toHaveCount(1, { timeout: 30000 });
   expect(commands).toHaveLength(1);
+  await controls.check("standard");
   await step("restored");
   const composer = page
     .locator('textarea[data-moldy-composer-input="true"]')
@@ -73,6 +88,10 @@ export default async function ({
   expect(commands[1].forwardedProps.moldy.main).toEqual(
     commands[0].forwardedProps.moldy.main,
   );
+  expect(commands[1].forwardedProps.moldy.accessRevision).toBe(
+    address.access.revision,
+  );
+  await controls.check("standard");
   await step("followup");
   const kept = "draft: 347";
   await composer.fill(kept);

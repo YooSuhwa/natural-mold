@@ -1,3 +1,5 @@
+import { mainComposer } from "../scripts/moldy-composer.mjs";
+
 export default async function privateChat({
   page,
   context,
@@ -8,6 +10,7 @@ export default async function privateChat({
   api,
   scriptedModelId,
 }) {
+  const controls = mainComposer({ page, messages, api, expect });
   const home = await api.get("/api/moldy/home");
   expect(home.models[0]?.id).toBe(await scriptedModelId());
   const t = messages.moldyHome.temporary;
@@ -26,6 +29,7 @@ export default async function privateChat({
     .locator("[data-main-header]")
     .getByRole("button", { name: messages.moldyHome.nav.more, exact: true });
   await expect(more).toBeVisible({ timeout: 90000 });
+  await controls.change("read_only");
   await more.focus();
   await more.press("Enter");
   const button = page.getByRole("menuitem", { name: t.title, exact: true });
@@ -97,6 +101,9 @@ export default async function privateChat({
   expect((await api.get("/api/moldy/home")).main_conversation_id).toBe(
     home.main_conversation_id,
   );
+  await controls.check("read_only");
+  expect((await api.get("/api/moldy/home")).access.effective).toBe("read_only");
   await step("private-ended");
+  await controls.change("standard");
   return { privatePosts: posts.length, mainUnchanged: true };
 }
