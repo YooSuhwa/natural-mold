@@ -11,14 +11,7 @@ import {
 import { useLocale, useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { DialogShell } from '@/components/shared/dialog-shell'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -201,45 +194,53 @@ export function AccessChoice({
           })}
         </DropdownMenuContent>
       </DropdownMenu>
-      <Dialog
+      <DialogShell
         open={!!prompt}
+        height="compact"
+        finalFocus={trigger}
+        className="max-h-dvh overflow-y-auto"
         onOpenChange={(open) => {
           if (!open) setPrompt(undefined)
         }}
       >
         {prompt && (
-          <DialogContent finalFocus={trigger} className="max-h-dvh overflow-y-auto sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>{t(preview ? 'review' : 'toStandard')}</DialogTitle>
-              <DialogDescription className="break-words">
-                {t('scope', { organization, user })}
-              </DialogDescription>
-            </DialogHeader>
-            {preview ? (
-              <div className="grid gap-3">
-                <label className="moldy-muted-panel flex min-h-11 items-center gap-3 p-3 font-medium">
-                  <Checkbox
-                    checked={accepted}
-                    onCheckedChange={setAccepted}
-                    disabled={expired || !!changed || failedCheck}
-                  />
-                  {t('draft')}
-                </label>
-                <p className="text-sm leading-relaxed">{t('draftHelp')}</p>
-                <div>
-                  <p className="font-medium">{t('duration', { time: time(preview.expires_at) })}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {t('deadline', { time: time(preview.preview_expires_at) })}
-                  </p>
+          <>
+            <DialogShell.Header
+              title={t(preview ? 'review' : 'toStandard')}
+              description={
+                <span className="wrap-anywhere">{t('scope', { organization, user })}</span>
+              }
+              className="shrink-0"
+            />
+            <DialogShell.Body className="shrink-0 flex-none space-y-3">
+              {preview ? (
+                <div className="grid gap-3">
+                  <label className="moldy-muted-panel flex min-h-11 items-center gap-3 p-3 font-medium">
+                    <Checkbox
+                      checked={accepted}
+                      onCheckedChange={setAccepted}
+                      disabled={expired || !!changed || failedCheck}
+                    />
+                    {t('draft')}
+                  </label>
+                  <p className="text-sm leading-relaxed">{t('draftHelp')}</p>
+                  <div>
+                    <p className="font-medium">
+                      {t('duration', { time: time(preview.expires_at) })}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {t('deadline', { time: time(preview.preview_expires_at) })}
+                    </p>
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <p>{t('standardDetail')}</p>
-            )}
-            {(expired || changed || failedCheck) && (
-              <p role="alert">{t(expired ? 'expired' : changed ? 'changed' : 'error')}</p>
-            )}
-            <DialogFooter>
+              ) : (
+                <p>{t('standardDetail')}</p>
+              )}
+              {(expired || changed || failedCheck) && (
+                <p role="alert">{t(expired ? 'expired' : changed ? 'changed' : 'error')}</p>
+              )}
+            </DialogShell.Body>
+            <DialogShell.Footer className="flex-wrap px-4">
               <Button
                 type="button"
                 className="min-h-11"
@@ -261,10 +262,10 @@ export function AccessChoice({
               >
                 {t(preview ? 'confirm' : 'switch')}
               </Button>
-            </DialogFooter>
-          </DialogContent>
+            </DialogShell.Footer>
+          </>
         )}
-      </Dialog>
+      </DialogShell>
     </>
   )
 }

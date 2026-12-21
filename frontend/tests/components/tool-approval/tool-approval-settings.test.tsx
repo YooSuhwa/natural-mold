@@ -1,3 +1,4 @@
+import { ChatConversationContext, ToolApprovalAgent } from '@/components/chat/conversation-context'
 import { ApiError } from '@/lib/api/client'
 import { toolApprovalApi } from '@/lib/api/tool-approval'
 import { ConversationGrantButton } from '@/features/tool-approval/components/conversation-tool-grants'
@@ -16,7 +17,6 @@ const state = vi.hoisted(() => ({
 }))
 
 vi.mock('next/navigation', () => ({ useParams: () => ({ agentId: 'agent-1' }) }))
-vi.mock('@/components/chat/conversation-context', () => ({ useChatConversationId: () => 'conv-1' }))
 vi.mock('@/lib/hooks/use-tool-approval', () => ({
   useToolApproval: () => ({
     data: { revision: 3, settings: null, tools: state.tools, parts: state.parts },
@@ -272,7 +272,36 @@ describe('ToolApprovalSettings keys', () => {
   })
 })
 
+function GrantInChat({ tool }: { tool: string }) {
+  return (
+    <ChatConversationContext value="conv-1">
+      <ToolApprovalAgent value="agent-1">
+        <ConversationGrantButton tool={tool} />
+      </ToolApprovalAgent>
+    </ChatConversationContext>
+  )
+}
+
 describe('ConversationGrantButton', () => {
+  it('does not infer the right to grant tools from an agent in the URL', () => {
+    state.grants = []
+    state.tools = [
+      {
+        key: 'tool:t1',
+        name: 'send_mail',
+        level: 'external_mutation',
+        locked: false,
+        grantable: true,
+        cells: [],
+      },
+    ]
+    render(
+      <ChatConversationContext value="conv-1">
+        <ConversationGrantButton tool="send_mail" />
+      </ChatConversationContext>,
+    )
+    expect(screen.queryByRole('button')).toBeNull()
+  })
   it('shows only for a grantable tool not granted yet', async () => {
     state.grant.mockReset()
     state.tools = [
@@ -294,13 +323,13 @@ describe('ConversationGrantButton', () => {
       },
     ]
     state.grants = []
-    const { rerender } = render(<ConversationGrantButton tool="run_code" />)
+    const { rerender } = render(<GrantInChat tool="run_code" />)
     expect(screen.queryByRole('button')).toBeNull()
-    rerender(<ConversationGrantButton tool="send_mail" />)
+    rerender(<GrantInChat tool="send_mail" />)
     await userEvent.click(screen.getByRole('button', { name: '이 대화 동안 이 도구는 묻지 않기' }))
     expect(state.grant.mock.calls[0][0]).toBe('tool:t1')
     state.grants = [{ id: 'g1', tool_name: 'tool:t1', created_at: '' }]
-    rerender(<ConversationGrantButton tool="send_mail" />)
+    rerender(<GrantInChat tool="send_mail" />)
     expect(screen.queryByRole('button')).toBeNull()
   })
 
@@ -315,7 +344,7 @@ describe('ConversationGrantButton', () => {
     })
     state.grants = []
     state.tools = [row('mcp:a'), row('mcp:b')]
-    render(<ConversationGrantButton tool="search" />)
+    render(<GrantInChat tool="search" />)
     expect(screen.queryByRole('button')).toBeNull()
   })
 })
