@@ -115,6 +115,7 @@ COMPANY_ADMINISTRATION_MODULES: Final[tuple[str, ...]] = (
     "tests/integration/test_jobs_postgres.py",
     "tests/integration/test_independent_chat_job_storage.py",
     "tests/integration/test_independent_delivery_lock.py",
+    "tests/integration/test_moldy_access_postgres.py",
     "tests/integration/test_moldy_marker.py",
     "tests/integration/test_moldy_response_loss.py",
     "tests/integration/test_async_task_concurrency.py",
