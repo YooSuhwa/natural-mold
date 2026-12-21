@@ -205,3 +205,18 @@ async def test_main_proposes_only_on_first_protected_answer(db, main_run, client
         assert not item
     else:
         assert item["kind"] == "self" and item["source"] == str(run.id)
+
+
+@pytest.mark.parametrize("action", ["redact", "block"])
+@pytest.mark.parametrize("read_only", [True, False])
+async def test_private_access_instructions_do_not_trigger_the_contact_filter(
+    db, main_run, action, read_only
+):
+    from app.agent_runtime.moldy_access import READ_RULE
+    from app.agent_runtime.moldy_draft_tool import PROMPT as DRAFT_PROMPT
+
+    base, _ = await assembled(db, main_run, "office")
+    rules = base + "\n\n" + (READ_RULE if read_only else DRAFT_PROMPT)
+    policy = replace(POLICY, surface="web_chat", action=action)
+    for direction in ("ingress", "egress"):
+        assert await ingress.inspect_model_system(policy, rules, direction=direction) == rules

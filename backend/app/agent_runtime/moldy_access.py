@@ -6,7 +6,8 @@ from app.approvals.moldy_access import observe, reviewed_read
 from app.chat_recovery.fence import current_run_fence, lock_run_fence, open_run_session
 
 READ_RULE = (
-    "읽기 전용 대화입니다. 대화 안에서 답변과 수정안을 작성하고 제공된 내부 조회만 사용하세요. "
+    "읽기 전용 대화입니다. 대화로 직접 답하고 제공된 내부 조회만 사용하세요. "
+    "글쓰기와 문장 수정은 도구 없이 질문과 같은 언어로 글을 완성하세요. "
     "파일 생성, 실행, 발송, 외부 조회, 위임, 기억 저장과 연결 변경은 할 수 없습니다. "
     "실행했다고 말하지 말고 변경이 필요하면 사용자가 기본 액세스로 전환하도록 안내하세요."
 )

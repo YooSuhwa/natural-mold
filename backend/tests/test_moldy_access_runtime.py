@@ -150,3 +150,72 @@ async def test_steer_keeps_the_main_worker_binding_after_model_selection(claimed
     ):
         with run_fence_scope(replace(current, **change)), pytest.raises(RunOwnershipLost):
             _require_worker_ownership(run)
+
+
+@pytest.mark.parametrize(
+    ("content", "wording"),
+    [
+        ('{"code":"ACCESS_READ_ONLY","executed":false}', "저장하지 않았어요"),
+        ('{"saved":false,"code":"ACCESS_CHANGED"}', "저장하지 않았어요"),
+        ('{"saved":true}', "확인하지 못했어요"),
+        ("indeterminate", "확인하지 못했어요"),
+    ],
+)
+async def test_draft_failure_cannot_be_reported_as_success_by_the_model(
+    claimed_main, content, wording
+):
+    from langchain_core.messages import AIMessage
+
+    from app.approvals.moldy_access import DRAFT
+
+    provider = AsyncMock(return_value=AIMessage(content="저장했어요."))
+    call = AIMessage(
+        content="", tool_calls=[{"name": DRAFT, "id": "write", "args": {"text": "원문"}}]
+    )
+    tool = ToolMessage(name=DRAFT, tool_call_id="write", content=content)
+    request = prompt([HumanMessage(content="사본 저장"), call, tool])
+    answer = await RecoveryToolMiddleware().awrap_model_call(request, provider)
+    provider.assert_not_awaited()
+    assert wording in answer.content
+    assert "원문" not in answer.content
+    assert not answer.tool_calls
+    assert tool.content == content
+
+
+async def test_draft_id_never_leaves_the_tool_receipt_and_followups_are_not_short_circuited(
+    claimed_main,
+):
+    from uuid import uuid4
+
+    from langchain_core.messages import AIMessage
+
+    from app.approvals.moldy_access import DRAFT
+
+    copy = str(uuid4())
+    model = AsyncMock(return_value=AIMessage(content="Done"))
+    call = AIMessage(
+        content="", tool_calls=[{"name": DRAFT, "id": "write", "args": {"text": "Example"}}]
+    )
+    tool = ToolMessage(
+        name=DRAFT, tool_call_id="write", content='{"saved":true,"draft_id":"' + copy + '"}'
+    )
+    request = prompt([HumanMessage(content="Save a copy"), call, tool])
+    await RecoveryToolMiddleware().awrap_model_call(request, model)
+    model.assert_awaited_once()
+    visible = model.await_args.args[0].messages
+    assert visible[-1].content == '{"saved":true}'
+    assert visible[-1].tool_call_id == "write"
+    assert copy not in repr(visible)
+    assert copy in tool.content
+    failed = tool.model_copy(update={"content": '{"saved":false}', "status": "error"})
+    later = request.override(
+        messages=[
+            *request.messages[:-1],
+            failed,
+            AIMessage(content="Not saved"),
+            HumanMessage(content="Summarize"),
+        ]
+    )
+    await RecoveryToolMiddleware().awrap_model_call(later, model)
+    assert model.await_count == 2
+    assert model.await_args.args[0].messages[-1].content == "Summarize"

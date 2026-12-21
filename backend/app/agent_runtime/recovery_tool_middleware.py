@@ -186,7 +186,14 @@ class RecoveryToolMiddleware(AgentMiddleware):
         await _require_owner(fence)
         if fence.result_notice is not None:
             request = request.override(tools=[], tool_choice=None)
-        elif fence.main_access and not fence.main_tool_owner:
+        elif fence.main_access and fence.main_tool_owner:
+            from app.agent_runtime.moldy_draft_tool import for_model
+
+            projected = for_model(request)
+            if isinstance(projected, AIMessage):
+                return projected
+            request = projected
+        elif fence.main_access:
             from app.agent_runtime.moldy_access import limit_model, read_only
 
             if await read_only():
