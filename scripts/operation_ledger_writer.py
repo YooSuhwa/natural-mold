@@ -179,11 +179,17 @@ def write_genesis(path: Path, entry: Mapping[str, JSONValue]) -> None:
     _validate_entry(dict(entry), expected_sequence=0, previous_hash=None)
     bound = create_exclusive(path)
     try:
-        line = canonical_line(entry)
-        write_all(bound.file_fd, line)
-        os.fsync(bound.file_fd)
-        validate_name(bound)
-        os.fsync(bound.parent_fd)
+        with evidence_writer_lock(path) as lock:
+            parent = os.fstat(lock.parent_descriptor)
+            if bound.parent_identity != (parent.st_dev, parent.st_ino):
+                raise LedgerError("locked evidence root pathname identity changed")
+            line = canonical_line(entry)
+            write_all(bound.file_fd, line)
+            os.fsync(bound.file_fd)
+            validate_name(bound)
+            _validate_writer_lock(lock)
+            _revalidate_evidence_root(lock)
+            os.fsync(bound.parent_fd)
     except (LedgerError, OSError):
         remove_created(bound)
         raise
