@@ -57,6 +57,7 @@ async def pg_saver(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[AsyncPostgr
             await connection.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(schema))
 
 
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
 @pytest.mark.parametrize("delegate", [False, True], ids=["root", "delegated"])
 async def test_prepared_worker_persists_model_and_delegated_graph_writes(
     db: AsyncSession,
