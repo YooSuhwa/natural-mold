@@ -1,4 +1,4 @@
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,6 +11,7 @@ from app.authz.service import AuthzService
 from app.config import settings
 from app.conversation_gate.ingress import inspect_text
 from app.conversation_gate.policy import GatePolicy, read_private_text_policy
+from app.conversation_gate.runtime_ids import new_model_call_id
 from app.error_codes import conversation_not_found
 from app.exceptions import ConflictError, ValidationError
 from app.feature_settings import MOLDY_MAIN, effective_setting
@@ -55,7 +56,7 @@ async def store_locked(
             raise ConflictError("MOLDY_REQUEST_CONFLICT", "이미 저장한 초안의 내용과 달라요.")
         return receipt.id
     draft = PrivateDraft(
-        id=uuid4(),
+        id=new_model_call_id(),
         **owner(ctx),
         preference_id=pref.id,
         command_id=command_id,

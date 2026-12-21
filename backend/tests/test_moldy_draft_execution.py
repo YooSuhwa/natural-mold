@@ -156,6 +156,25 @@ async def test_confirmed_direct_copy_uses_dispatch_receipt_and_private_storage(
     assert (await client.get("/api/moldy/drafts/" + str(draft.id))).json()["text"] == TEXT
 
 
+async def test_private_copy_receipt_survives_the_web_gate(db, client, queue, ready, monkeypatch):
+    from app.conversation_gate import runtime_ids
+    from app.conversation_gate.ingress import inspect_text
+    from tests.test_conversation_gate_model import POLICY
+
+    _, fence = await start(db, client, queue, ready)
+    policy = replace(POLICY, surface="web_chat", tenant_id=CTX.tenant_id)
+    ambiguous = UUID("b97cd123-456e-4a8b-bcaa-22cad5ae00fd")
+    stable = UUID("baacdeef-aaaa-4aaa-8bcc-cccccccccccc")
+    assert await inspect_text(policy, str(ambiguous), direction="egress") != str(ambiguous)
+    candidates = iter((ambiguous, stable))
+    monkeypatch.setattr(runtime_ids, "uuid4", lambda: next(candidates))
+    receipt = await invoke(fence)
+    assert receipt == {"saved": True, "draft_id": str(stable)}
+    assert await db.scalar(select(PrivateDraft.id)) == stable
+    content = json.dumps(receipt)
+    assert await inspect_text(policy, content, direction="egress") == content
+
+
 @pytest.mark.parametrize(
     "key", ["id", "command_id", "preference_id", "user_id", "org_id", "tenant_id"]
 )
@@ -240,18 +259,35 @@ async def test_standard_requires_exact_verified_approval(db, client, queue, read
 
 
 @pytest.mark.parametrize("full", [False, True])
-async def test_graph_applies_access_before_human_approval(db, client, queue, ready, full):
+async def test_graph_applies_access_before_human_approval(
+    db, client, queue, ready, full, monkeypatch
+):
     from langchain_core.messages import AIMessage, HumanMessage
     from langgraph.checkpoint.memory import InMemorySaver
 
     from app.agent_runtime.moldy_platform import main_tools_scope
+    from app.config import settings
+    from app.conversation_gate.policy import current_web_ingress_policy
+    from app.schemas.conversation_gate import ConversationGateConfig
+    from app.services.ag_ui_start_input import start_message_id
     from app.services.moldy_platform import read
-    from tests.test_conversation_gate_model import POLICY, _build_agent, _config, _RecordingModel
+    from tests.test_conversation_gate_model import _build_agent, _config, _RecordingModel
+    from tests.test_conversation_gate_web_input_shapes import _publish_policy
+    from tests.test_moldy_access_run import send
 
+    monkeypatch.setattr(settings, "conversation_gate_web_enabled", True)
+    await _publish_policy(db, ConversationGateConfig(web_mode="enforce", prohibit_original=True))
+    policy = await current_web_ingress_policy(db, CTX.tenant_id)
+    assert policy.mode == "enforce"
+    ready = await fresh(client)
     run, fence = await start(db, client, queue, ready, full=full)
     assert run.metadata_json
+    _, body = send(ready)
     message = HumanMessage(
         id=run.metadata_json["queue_input_id"], content="작업함에 사본을 저장해 줘"
+    )
+    assert message.id == start_message_id(
+        run.conversation_id, body["runId"], body["messages"][-1]["id"], protected=True
     )
     tools = []
     append_main_tools(tools, read, True, RELAXED, main_draft=True)
@@ -270,7 +306,7 @@ async def test_graph_applies_access_before_human_approval(db, client, queue, rea
             model,
             tools,
             "도와주세요.",
-            conversation_gate=replace(POLICY, surface="web_chat"),
+            conversation_gate=policy,
             checkpointer=InMemorySaver(),
             interrupt_on=interrupt_policy_for_tool(draft),
             tool_risk=RELAXED,
@@ -279,7 +315,10 @@ async def test_graph_applies_access_before_human_approval(db, client, queue, rea
     if full:
         assert not output.get("__interrupt__")
         assert len(model.seen) == 2
-        assert await db.scalar(select(PrivateDraft.id))
+        saved_id = await db.scalar(select(PrivateDraft.id))
+        assert saved_id and str(saved_id) not in repr(model.seen)
+        assert model.seen[-1][-1].content == '{"saved":true}'
+        assert output["messages"][-1].content == "완료"
     else:
         [pending] = output["__interrupt__"]
         assert pending.value["action_requests"][0]["name"] == DRAFT
