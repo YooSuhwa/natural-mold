@@ -259,12 +259,7 @@ async def live(
             raise stale_context()
         return Live("standard", pref, None, None)
     login_id = None
-    if (
-        row.grant_id
-        and run.source == "chat"
-        and not run.parent_run_id
-        and await untouched(db, ctx, run, row.input_id)
-    ):
+    if row.grant_id and draft_mode(run) == "full" and await untouched(db, ctx, run, row.input_id):
         login_id = await db.scalar(
             select(AccessSession.login_id).where(
                 private_scope_predicate(AccessSession, ctx),
@@ -366,4 +361,8 @@ def draft_mode(run: ConversationRun) -> Mode | None:
     bound = ceiling(run)
     if not bound.input_id or bound.mode == "read_only":
         return None
-    return bound.mode if run.source == "chat" else "standard"
+    if run.source == "resume":
+        return "standard" if run.parent_run_id else None
+    if run.parent_run_id or meta.get("queue_input_id") != str(bound.input_id):
+        return None
+    return bound.mode

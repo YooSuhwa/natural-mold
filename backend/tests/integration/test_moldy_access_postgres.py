@@ -76,7 +76,9 @@ async def test_contested_preview_and_revocation_across_fresh_workers(
 
     async def attempt(command: AccessUpdate) -> str:
         async with tenant_session(ctx, maker=sessions) as db:
-            workers.add(int(await db.scalar(sa.select(sa.func.pg_backend_pid()))))
+            pid = await db.scalar(sa.select(sa.func.pg_backend_pid()))
+            assert isinstance(pid, int)
+            workers.add(pid)
             await barrier.wait()
             try:
                 return (await moldy_access.change(db, ctx, authz, login, command)).access.effective
@@ -147,7 +149,9 @@ async def test_lost_copy_reply_same_command_has_one_receipt_no_cross_company_loo
     async def persist(text: str, *, race: bool = False) -> UUID:
         async with tenant_session(ctx, maker=sessions) as db:
             if race:
-                workers.add(int(await db.scalar(sa.select(sa.func.pg_backend_pid()))))
+                pid = await db.scalar(sa.select(sa.func.pg_backend_pid()))
+                assert isinstance(pid, int)
+                workers.add(pid)
                 await barrier.wait()
             row = (
                 await db.scalars(

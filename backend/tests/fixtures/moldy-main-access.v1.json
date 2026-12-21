@@ -1,0 +1,312 @@
+{
+  "version": 1,
+  "capability": "access_v1",
+  "run_metadata": "moldy_access_v1",
+  "main": {
+    "main_conversation_id": "10000000-0000-4000-8000-000000000001",
+    "main_generation": 1,
+    "context_revision": 2,
+    "checkpoint_id": "sample-4"
+  },
+  "client": {
+    "keyboard": "Enter",
+    "models": [
+      "default",
+      "alternate"
+    ],
+    "access": "standard",
+    "selected_device": null,
+    "granted_files": []
+  },
+  "grant": {
+    "action_id": "moldy_save_private_draft",
+    "action_version": "private-text-v1",
+    "preview_seconds": 300,
+    "expires_seconds": 1800
+  },
+  "evaluation": [
+    {
+      "case": "manual",
+      "requested": "standard",
+      "current": "standard",
+      "same_grant": false,
+      "decision": "ask"
+    },
+    {
+      "case": "live",
+      "requested": "full",
+      "current": "full",
+      "same_grant": true,
+      "decision": "auto"
+    },
+    {
+      "case": "no-transfer",
+      "requested": "standard",
+      "current": "full",
+      "same_grant": false,
+      "decision": "ask"
+    },
+    {
+      "case": "another-session",
+      "requested": "full",
+      "current": "full",
+      "same_grant": false,
+      "decision": "ask"
+    },
+    {
+      "case": "expired",
+      "requested": "full",
+      "current": "standard",
+      "same_grant": false,
+      "decision": "ask"
+    },
+    {
+      "case": "withdrawn",
+      "requested": "full",
+      "current": "read_only",
+      "same_grant": false,
+      "decision": "hidden"
+    },
+    {
+      "case": "read-before-switch",
+      "requested": "read_only",
+      "current": "full",
+      "same_grant": false,
+      "decision": "hidden"
+    }
+  ],
+  "runs": [
+    {
+      "case": "direct",
+      "run_source": "CHAT",
+      "source": "chat",
+      "has_parent": false,
+      "draft_mode": "full"
+    },
+    {
+      "case": "resume",
+      "run_source": "CHAT",
+      "source": "resume",
+      "has_parent": true,
+      "draft_mode": "standard"
+    },
+    {
+      "case": "orphan-resume",
+      "run_source": "CHAT",
+      "source": "resume",
+      "has_parent": false,
+      "draft_mode": null
+    },
+    {
+      "case": "child",
+      "run_source": "CHAT",
+      "source": "chat",
+      "has_parent": true,
+      "draft_mode": null
+    },
+    {
+      "case": "fork",
+      "run_source": "CHAT",
+      "source": "fork",
+      "has_parent": true,
+      "draft_mode": null
+    },
+    {
+      "case": "desktop",
+      "run_source": "DESKTOP",
+      "source": "chat",
+      "has_parent": false,
+      "draft_mode": null
+    },
+    {
+      "case": "room",
+      "run_source": "ROOM",
+      "source": "chat",
+      "has_parent": false,
+      "draft_mode": null
+    },
+    {
+      "case": "scheduled",
+      "run_source": "TRIGGER",
+      "source": "trigger",
+      "has_parent": false,
+      "draft_mode": null
+    },
+    {
+      "case": "timer",
+      "run_source": "WORKFLOW",
+      "source": "workflow",
+      "has_parent": false,
+      "draft_mode": null
+    },
+    {
+      "case": "external",
+      "run_source": "API",
+      "source": "api",
+      "has_parent": false,
+      "draft_mode": null
+    },
+    {
+      "case": "dm",
+      "run_source": "INBOX",
+      "source": "chat",
+      "has_parent": false,
+      "draft_mode": null
+    }
+  ],
+  "destinations": [
+    {
+      "stage": "F",
+      "group": "T01–10",
+      "action": "desktop.connect",
+      "path": "chat",
+      "extra": "device_id",
+      "web_grant": false
+    },
+    {
+      "stage": "F",
+      "group": "T11–20",
+      "action": "desktop.file.open",
+      "path": "chat",
+      "extra": "file_selection",
+      "web_grant": false
+    },
+    {
+      "stage": "F",
+      "group": "T14",
+      "action": "desktop.excerpt.send",
+      "path": "chat",
+      "extra": "destination_id",
+      "web_grant": false
+    },
+    {
+      "stage": "F",
+      "group": "T21–29",
+      "action": "desktop.index.retrieve",
+      "path": "chat",
+      "extra": "index_id",
+      "web_grant": false
+    },
+    {
+      "stage": "F",
+      "group": "T30–38",
+      "action": "desktop.file.write",
+      "path": "chat",
+      "extra": "document_revision",
+      "web_grant": false
+    },
+    {
+      "stage": "F",
+      "group": "T39–48",
+      "action": "desktop.browser.submit",
+      "path": "chat",
+      "extra": "window_generation",
+      "web_grant": false
+    },
+    {
+      "stage": "R2",
+      "group": "B01–50",
+      "action": "delegate.research",
+      "path": "chat",
+      "extra": "child_id",
+      "web_grant": false
+    },
+    {
+      "stage": "R2",
+      "group": "B01–50",
+      "action": "skill.install",
+      "path": "chat",
+      "extra": "package_version",
+      "web_grant": false
+    },
+    {
+      "stage": "R2",
+      "group": "B01–50",
+      "action": "mcp.invoke",
+      "path": "chat",
+      "extra": "server_id",
+      "web_grant": false
+    },
+    {
+      "stage": "R2",
+      "group": "B01–50",
+      "action": "workspace.edit",
+      "path": "chat",
+      "extra": "workspace_id",
+      "web_grant": false
+    },
+    {
+      "stage": "R2",
+      "group": "B01–50",
+      "action": "room.publish",
+      "path": "chat",
+      "extra": "room_id",
+      "web_grant": false
+    },
+    {
+      "stage": "R2",
+      "group": "B01–50",
+      "action": "memory.write",
+      "path": "chat",
+      "extra": "memory_owner",
+      "web_grant": false
+    },
+    {
+      "stage": "R3",
+      "group": "C01–50",
+      "action": "goal.extend",
+      "path": "workflow",
+      "extra": "goal_id",
+      "web_grant": false
+    },
+    {
+      "stage": "R3",
+      "group": "C01–50",
+      "action": "timer.replay",
+      "path": "trigger",
+      "extra": "timer_id",
+      "web_grant": false
+    },
+    {
+      "stage": "R3",
+      "group": "C01–50",
+      "action": "webhook.receive",
+      "path": "trigger",
+      "extra": "event_id",
+      "web_grant": false
+    },
+    {
+      "stage": "R3",
+      "group": "C01–50",
+      "action": "api.execute",
+      "path": "api",
+      "extra": "api_key_id",
+      "web_grant": false
+    },
+    {
+      "stage": "R3",
+      "group": "C01–50",
+      "action": "slack.dm",
+      "path": "chat",
+      "extra": "channel_id",
+      "web_grant": false
+    }
+  ],
+  "recovery": [
+    {
+      "event": "same-command",
+      "expected": "receipt",
+      "new_writes": 0
+    },
+    {
+      "event": "different-payload",
+      "expected": "conflict",
+      "new_writes": 0
+    },
+    {
+      "event": "unconfirmed",
+      "expected": "recovery_effect_unconfirmed",
+      "new_writes": 0
+    }
+  ]
+}

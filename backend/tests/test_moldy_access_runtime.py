@@ -202,6 +202,7 @@ async def test_draft_id_never_leaves_the_tool_receipt_and_followups_are_not_shor
     request = prompt([HumanMessage(content="Save a copy"), call, tool])
     await RecoveryToolMiddleware().awrap_model_call(request, model)
     model.assert_awaited_once()
+    assert model.await_args
     visible = model.await_args.args[0].messages
     assert visible[-1].content == '{"saved":true}'
     assert visible[-1].tool_call_id == "write"
@@ -218,4 +219,5 @@ async def test_draft_id_never_leaves_the_tool_receipt_and_followups_are_not_shor
     )
     await RecoveryToolMiddleware().awrap_model_call(later, model)
     assert model.await_count == 2
+    assert model.await_args
     assert model.await_args.args[0].messages[-1].content == "Summarize"

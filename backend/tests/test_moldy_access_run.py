@@ -10,7 +10,9 @@ from app.models.conversation_run import ConversationRun
 from app.models.message_attachment import MessageAttachment
 from app.models.moldy import MoldyWork
 from app.models.moldy_access import AccessInput
+from app.models.user import User
 from app.services import moldy_access_run as access
+from app.services.auth_service import end_login
 from app.services.conversation_resume_types import ResumePayload, SubmittedInterruptResponse
 from app.services.conversation_run_queue_claim import claim_next_input
 from tests.authz.unit_scope_fixture import unit_context
@@ -124,8 +126,9 @@ async def test_restriction_survives_queue_claim_edit_and_branch(db, client, read
         await access.require_main_action(db, CTX, "tool", run=run)
 
 
+@pytest.mark.parametrize("withdraw", ["mode", "logout"])
 async def test_session_grant_is_bound_to_direct_send_and_original_login(
-    db, client, accounts, ready, queue
+    db, client, accounts, ready, queue, withdraw
 ):
     await apply(client, await prepare(client, ready))
     view = await fresh(client)
@@ -141,7 +144,14 @@ async def test_session_grant_is_bound_to_direct_send_and_original_login(
     assert (await access.live(db, CTX, run, draft=True)).mode == "full"
     assert str(accounts[0]) not in str(run.metadata_json)
     await db.commit()
-    await apply(client, command(await fresh(client), "standard"))
+    if withdraw == "logout":
+        member = await db.get_one(User, TEST_USER_ID)
+        await end_login(db, TEST_USER_ID, member.session_version, accounts[0], None, None)
+        await db.commit()
+        accounts.reverse()
+        assert (await fresh(client))["access"]["effective"] == "standard"
+    else:
+        await apply(client, command(await fresh(client), "standard"))
     assert (await access.live(db, CTX, run, draft=True)).mode == "standard"
 
 
