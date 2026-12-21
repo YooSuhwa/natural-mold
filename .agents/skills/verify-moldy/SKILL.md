@@ -91,7 +91,7 @@ node $S/drive.mjs <journey> [--run RUN_ID] [--headed]
 
 | journey | feature file | proves |
 | --- | --- | --- |
-| `auth-login` | `features/auth-login.md` | wrong password rejected, seed user lands on dashboard |
+| `auth-login` | `features/auth-login.md` | wrong password rejected, seed user opens the dashboard from the main conversation |
 | `agent-create-manual` | `features/agent-create.md` | `/agents/new` → 직접 만들기 → 저장 persists |
 | `chat-send` | `features/chat-send.md` | composer send → streamed reply → survives reload + API |
 | `hitl-inbox` | `features/hitl-approval.md` | approve a weekly report, check the DOCX preview, reject a second request and verify both decisions |
