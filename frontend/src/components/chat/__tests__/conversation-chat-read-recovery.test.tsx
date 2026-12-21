@@ -6,6 +6,7 @@ import { createTestQueryClient, render, screen, waitFor } from '../../../../test
 import { installChatApi, storedAnswerId, threadId } from '../../../../tests/ag-ui/ordinary-chat-api'
 import { conversationKeys } from '@/lib/hooks/use-conversations'
 import * as historySession from '@/lib/ag-ui/chat-history'
+import '../ag-ui-runtime-section'
 import { ConversationChat } from '../presets/conversation-chat'
 import type { ConversationHistoryStatus } from '../moldy-chat-options'
 
