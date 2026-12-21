@@ -90,6 +90,15 @@ export function ChoiceSheet({
     if (!node || !viewport) return
     const resize = () => {
       const covered = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+      const compact = viewport.height < 560
+      if (node.hasAttribute('data-compact') !== compact) {
+        node.toggleAttribute('data-compact', compact)
+        if (compact)
+          node.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({
+            inline: 'nearest',
+            block: 'nearest',
+          })
+      }
       node.style.setProperty('--composer-visible-height', viewport.height + 'px')
       node.style.setProperty('--composer-keyboard-height', covered + 'px')
       active.current?.scrollIntoView?.({ block: 'nearest' })
@@ -133,6 +142,7 @@ export function ChoiceSheet({
         side="bottom"
         ref={sheet}
         showCloseButton={false}
+        data-integrated={integrated || undefined}
         initialFocus={input}
         finalFocus={false}
         className={

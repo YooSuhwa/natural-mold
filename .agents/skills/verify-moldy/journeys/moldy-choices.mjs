@@ -91,6 +91,39 @@ export default async function ({
     name: new RegExp(target.id.slice(0, 6)),
   });
   await expect(targetItem).toBeVisible();
+  const categories = page.getByRole("group", { name: t.picker.categories });
+  const filters = categories.getByRole("button");
+  await expect(filters.last()).toBeVisible();
+  for (const [width, height] of [
+    [320, 740],
+    [390, 844],
+    [320, 415],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect
+      .poll(() =>
+        categories.evaluate((group) => {
+          const buttons = [...group.querySelectorAll("button")];
+          return (
+            document.documentElement.scrollWidth <= innerWidth &&
+            (innerHeight < 560 || group.scrollWidth <= group.clientWidth) &&
+            buttons.every((item) => {
+              const rect = item.getBoundingClientRect();
+              return rect.width >= 44 && rect.height >= 44;
+            })
+          );
+        }),
+      )
+      .toBe(true);
+  }
+  await filters.last().click();
+  await expect(filters.last()).toHaveAttribute("aria-pressed", "true");
+  await expect(filters.last()).toBeInViewport({ ratio: 0.97 });
+  await filters.first().click();
+  await expect(filters.first()).toHaveAttribute("aria-pressed", "true");
+  await expect(filters.first()).toBeInViewport({ ratio: 0.97 });
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(targetItem).toBeVisible();
   await targetItem.click();
   await expect(composer).toHaveValue(new RegExp("@" + label));
   await step("restored-picker");
