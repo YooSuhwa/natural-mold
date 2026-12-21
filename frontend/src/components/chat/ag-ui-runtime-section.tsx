@@ -275,6 +275,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     activePhysicalRunId: state.physicalRunId,
     runtimeIsRunning: isRunning,
     conversationCommandsEnabled: !isDedicated,
+    historyPending: !isDedicated && !state.snapshot,
     queueEnabled:
       !isDedicated && !threadProps.readOnlyConversation && props.enableMessageQueue !== false,
     outputPolicyVersion: policyVersion ?? (isDedicated ? undefined : null),

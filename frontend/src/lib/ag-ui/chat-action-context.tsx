@@ -26,6 +26,7 @@ export interface AgUiChatActions {
   ) => Promise<RunConfig>
   readonly queueDraft: (message: AppendMessage, steer: boolean) => Promise<void>
   readonly shouldQueue: boolean
+  readonly historyPending?: boolean
   readonly canStopActiveRun?: boolean
   readonly attachmentAdapter?: AttachmentAdapter
   readonly stopActiveRun: () => Promise<void>

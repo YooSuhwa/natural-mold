@@ -32,6 +32,7 @@ interface ChatActionOptions {
   activePhysicalRunId: string | null
   onClaimedRun: (physicalRunId: string) => void
   runtimeIsRunning?: boolean
+  historyPending?: boolean
   queueEnabled?: boolean
   outputPolicyVersion?: string | null
   conversationCommandsEnabled?: boolean
@@ -68,6 +69,7 @@ export function useAgUiChatActions({
   activePhysicalRunId,
   onClaimedRun,
   runtimeIsRunning = false,
+  historyPending = false,
   conversationCommandsEnabled = true,
   queueEnabled = conversationCommandsEnabled,
   outputPolicyVersion,
@@ -309,6 +311,7 @@ export function useAgUiChatActions({
       resolveMessageId,
       stopActiveRun,
       shouldQueue,
+      historyPending,
       canStopActiveRun: Boolean(activeRunId || activePhysicalRunId),
     }),
     [
@@ -320,6 +323,7 @@ export function useAgUiChatActions({
       resolveMessageId,
       stopActiveRun,
       shouldQueue,
+      historyPending,
       activeRunId,
       activePhysicalRunId,
     ],

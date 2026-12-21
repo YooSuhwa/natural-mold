@@ -290,6 +290,13 @@ export function ThreadComposer({
   )
   const commandCopy = useCommandCopy()
   const draftText = useAuiState((state) => state.composer.text)
+  const canSend = useAuiState((state) => state.composer.canSend)
+  const [heldForHistory, setHeldForHistory] = useState<string | null>(null)
+  if (
+    heldForHistory &&
+    (heldForHistory !== conversationId || !draftText || blocked || keySend || isRunning)
+  )
+    setHeldForHistory(null)
   const hasInline = useAuiState((state) => Boolean(state.composer.runConfig.custom?.moldy_refs))
   const draft = useCommandDraft(
     draftText,
@@ -336,6 +343,10 @@ export function ThreadComposer({
       return true
     }
     const current = aui.composer.getState()
+    if (agUi?.historyPending && !keySend && !isRunning) {
+      if (conversationId && current.text.trim()) setHeldForHistory(conversationId)
+      return true
+    }
     if (
       !draft.leading ||
       current.text !== draftText ||
@@ -500,6 +511,11 @@ export function ThreadComposer({
         </>
       )}
       {!integrated && attachments}
+      {heldForHistory && (agUi?.historyPending || canSend) && (
+        <p role="status" className="px-3 text-sm text-muted-foreground">
+          {agUi?.historyPending ? t('historyNotSent') : t('historyReadyToRetry')}
+        </p>
+      )}
       {binding?.readOnlyAccess && hasAttachments && (
         <p role="status" className="px-3 text-sm">
           {tChoice('access.readFile')}
@@ -575,7 +591,10 @@ export function ThreadComposer({
               runningEnter={runningEnter}
               addAttachmentOnPaste={!binding || canAttach}
               onPaste={draft.onPaste}
-              onChange={draft.onChange}
+              onChange={(event) => {
+                if (heldForHistory) setHeldForHistory(null)
+                draft.onChange(event)
+              }}
               beforeTrigger={draft.beforeTrigger}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && !event.shiftKey && runCommand()) {

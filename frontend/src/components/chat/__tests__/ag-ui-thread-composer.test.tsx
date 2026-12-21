@@ -53,10 +53,13 @@ function setupComposer(
     stopActiveRun: vi.fn<AgUiChatActions['stopActiveRun']>().mockResolvedValue(undefined),
     getBranchRunConfig: vi.fn<AgUiChatActions['getBranchRunConfig']>(),
   }
+  let historyPending = false
   function ActiveComposer() {
     const isRunning = useAuiState((state) => state.thread.isRunning)
     return (
-      <AgUiChatActionContext.Provider value={{ ...actions, shouldQueue: shouldQueue || isRunning }}>
+      <AgUiChatActionContext.Provider
+        value={{ ...actions, historyPending, shouldQueue: shouldQueue || isRunning }}
+      >
         <DocumentRetries value={retries}>
           <ThreadComposer
             enableAttachments
@@ -72,6 +75,7 @@ function setupComposer(
   function Chat({ binding }: { binding?: MainBinding }) {
     const runtime = useAgUiRuntime({
       agent,
+      isSendDisabled: historyPending,
       getRunContext: webComposerContext,
       adapters: { attachments: actions.attachmentAdapter },
     })
@@ -111,6 +115,10 @@ function setupComposer(
     user: userEvent.setup(),
     actions,
     fetch,
+    setHistoryPending: (pending: boolean) => {
+      historyPending = pending
+      view.rerender(<Chat />)
+    },
     pause: (value: boolean) => {
       paused = value
       view.rerender(<Chat />)
@@ -141,6 +149,61 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('normal AG-UI chat composer', () => {
+  it.each(['Enter', 'submit'])(
+    'keeps an early %s visible until a manual retry after history loads',
+    async (method) => {
+      const { fetch, user, actions, setHistoryPending } = setupComposer(false)
+      setHistoryPending(true)
+      const input = screen.getByRole('textbox')
+      await user.type(input, '내일 일정')
+      if (method === 'Enter') await user.keyboard('{Enter}')
+      else act(() => input.closest('form')?.requestSubmit())
+      expect(input).toHaveValue('내일 일정')
+      expect(input).toHaveFocus()
+      expect(screen.getByText('대화를 불러오는 중이라 아직 보내지 않았어요.')).toBeVisible()
+      setHistoryPending(false)
+      expect(
+        await screen.findByText('대화를 불러왔어요. 입력한 내용을 확인하고 다시 보내 주세요.'),
+      ).toBeVisible()
+      expect(input).toHaveValue('내일 일정')
+      expect(fetch).not.toHaveBeenCalled()
+      expect(actions.queueDraft).not.toHaveBeenCalled()
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+      expect(
+        screen.queryByText('대화를 불러왔어요. 입력한 내용을 확인하고 다시 보내 주세요.'),
+      ).not.toBeInTheDocument()
+      expect(actions.queueDraft).not.toHaveBeenCalled()
+    },
+  )
+
+  it('clears the loading notice when a main conversation draft is edited', async () => {
+    const { user, fetch, actions, setHistoryPending } = setupComposer(false, [], true)
+    setHistoryPending(true)
+    const input = screen.getByRole('textbox')
+    await user.type(input, '원래 질문{Enter}')
+    expect(screen.getByText('대화를 불러오는 중이라 아직 보내지 않았어요.')).toBeVisible()
+    await user.keyboard('에 추가')
+    setHistoryPending(false)
+    expect(input).toHaveValue('원래 질문에 추가')
+    expect(
+      screen.queryByText('대화를 불러왔어요. 입력한 내용을 확인하고 다시 보내 주세요.'),
+    ).not.toBeInTheDocument()
+    expect(fetch).not.toHaveBeenCalled()
+    expect(actions.queueDraft).not.toHaveBeenCalled()
+  })
+
+  it('never asks the user to resend a draft that was only typed during history loading', async () => {
+    const { fetch, user, setHistoryPending } = setupComposer(false)
+    setHistoryPending(true)
+    await user.type(screen.getByRole('textbox'), '입력만')
+    setHistoryPending(false)
+    expect(
+      screen.queryByText('대화를 불러왔어요. 입력한 내용을 확인하고 다시 보내 주세요.'),
+    ).not.toBeInTheDocument()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
   it('uses only the active authorized main model to show the context limit', () => {
     const { bind } = setupComposer(false, [], true, undefined, true)
     const current: MainBinding = {

@@ -3954,6 +3954,8 @@
       "menu": "더보기 메뉴"
     },
     "input": {
+      "historyNotSent": "대화를 불러오는 중이라 아직 보내지 않았어요.",
+      "historyReadyToRetry": "대화를 불러왔어요. 입력한 내용을 확인하고 다시 보내 주세요.",
       "mainDraftRestored": "대화가 바뀌어 전송하지 못한 내용을 복원했어요. 첨부 파일과 대상을 다시 확인해 주세요.",
       "mainDraftConflict": "이전 대화에서 보내지 못한 내용이 있어요. 첨부 파일과 대상을 다시 확인해 주세요.",
       "mainDraftPrepend": "앞에 추가",

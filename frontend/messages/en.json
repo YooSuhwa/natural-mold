@@ -3954,6 +3954,8 @@
       "menu": "Menu"
     },
     "input": {
+      "historyNotSent": "Your message was not sent because the conversation is still loading.",
+      "historyReadyToRetry": "The conversation is ready. Review your message and send it again.",
       "mainDraftRestored": "The conversation changed. Your unsent text is back. Check the attachments and recipients before sending.",
       "mainDraftConflict": "There is unsent text from the previous conversation. Check attachments and recipients before sending.",
       "mainDraftPrepend": "Add before draft",
