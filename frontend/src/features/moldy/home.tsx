@@ -863,7 +863,10 @@ function FirstMessage({
     !accessError && !failure && error instanceof ApiError && [404, 409].includes(error.status)
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto my-auto flex w-full min-w-0 max-w-3xl flex-col gap-4 py-6">
+      <div
+        data-moldy-first-panel
+        className="mx-auto my-auto flex w-full min-w-0 max-w-3xl flex-col gap-4 py-6"
+      >
         <h2 className="text-heading">{t('title')}</h2>
         {!separate && home.execution_conversation_id && !keepDraft && !sending && (
           <p role="status" className="text-body">

@@ -35,7 +35,7 @@ export function BlockedMainEdit({
   const aui = useAui()
   const occupied = useAuiState(({ composer }) => hasDraft(composer))
   return (
-    <div className="flex flex-wrap items-center gap-2 px-3 py-1 text-sm">
+    <div data-send-recovery className="flex flex-wrap items-center gap-2 px-3 py-1 text-sm">
       {reason !== 'budget' && (
         <p role="status" className="text-muted-foreground">
           {reason === 'gate' ? notice('gate_blocked') : t('mainDraftLimit')}
@@ -109,6 +109,7 @@ export function LocalSendIssue({
   }
   return (
     <section
+      data-send-recovery
       aria-label={t('unsent')}
       className="mb-2 space-y-2 rounded-lg border border-border bg-card p-3 text-sm"
     >

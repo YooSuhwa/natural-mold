@@ -11,13 +11,21 @@
 .surface
   :is(
     [data-composer-actions],
-    [data-moldy-first-composer],
+    [data-moldy-first-panel],
     [data-moldy-thread-composer],
+    [data-send-recovery],
     [data-main-header],
     [data-main-menu]
   )
   button {
   --target-min: var(--target-touch, 2.75rem);
+}
+
+.surface :is([data-moldy-first-panel], [data-send-recovery]) a {
+  display: inline-flex;
+  align-items: center;
+  min-inline-size: var(--target-touch, 2.75rem);
+  min-block-size: var(--target-touch, 2.75rem);
 }
 
 .surface :is([data-moldy-first-composer], [data-moldy-thread-composer]) {
