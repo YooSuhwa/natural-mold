@@ -198,9 +198,9 @@ def build_memory_tools(
                 if run.agent_id != agent_uuid:
                     return payload("memory_rejected", reason_code="scope_not_allowed")
                 if fence.main_access:
-                    from app.services.moldy_access_run import live
+                    from app.chat_recovery.fence import main_read_only
 
-                    if (await live(db, context, run, lock=True)).mode == "read_only":
+                    if await main_read_only(db, fence, run, lock=True):
                         return payload("memory_rejected", reason_code="scope_not_allowed")
             policy = await memory_service.resolve_effective_policy(
                 db, context=context, agent_id=agent_uuid

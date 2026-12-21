@@ -253,6 +253,10 @@ async def _record_requests(
         origin=replace(base, agent_name=name),
         secret_values=secret_values or (),
     )
+    if rows and (run.metadata_json or {}).get("moldy_access_v1"):
+        from app.approvals.moldy_access import observe
+
+        observe("approval")
     unattended = [row for row in rows if row.source != "chat"]
     if unattended:
         await notify_requested(db, unattended)

@@ -16,11 +16,11 @@ async def read_only() -> bool:
     fence = current_run_fence()
     if not fence or not fence.main_access:
         return False
-    from app.services.moldy_access_run import live
+    from app.chat_recovery.fence import main_read_only
 
     async with open_run_session(fence) as db:
         run = await lock_run_fence(db, fence)
-        return (await live(db, fence.tenant, run)).mode == "read_only"
+        return await main_read_only(db, fence, run)
 
 
 def limit_model(request: ModelRequest) -> ModelRequest:

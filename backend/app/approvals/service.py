@@ -383,10 +383,6 @@ async def record_pending(
     await db.flush()
     for row in created:
         await _audit(db, row, APPROVAL_REQUESTED, outcome="success", actor_type="system")
-        if run and (run.metadata_json or {}).get("moldy_access_v1"):
-            from app.approvals.moldy_access import observe
-
-            observe("approval")
     return created
 
 

@@ -496,6 +496,16 @@ async def visible_main_messages(fence: RunFence) -> frozenset[str] | None:
         return frozenset(visible)
 
 
+async def main_read_only(
+    db: AsyncSession, fence: RunFence, run: ConversationRun, *, lock: bool = False
+) -> bool:
+    from app.services.moldy_access_run import live
+
+    if run.id != fence.run_id or run.conversation_id != fence.conversation_id:
+        raise ExecutionPermissionChanged("Conversation changed during execution")
+    return (await live(db, fence.tenant, run, lock=lock)).mode == "read_only"
+
+
 async def current_instructions(fence: RunFence) -> list[str]:
     from app.exceptions import AppError
     from app.services.execution_contract.identity import ContractError

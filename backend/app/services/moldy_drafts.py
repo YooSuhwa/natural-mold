@@ -1,6 +1,5 @@
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,23 +16,12 @@ from app.exceptions import ConflictError, ValidationError
 from app.feature_settings import MOLDY_MAIN, effective_setting
 from app.models.moldy_access import AccessPreference, PrivateDraft
 from app.schemas.moldy import DraftInfo, DraftPage, DraftText
-from app.security.cipher import CipherError, decrypt, encrypt
-from app.security.key_provider import get_active_key, get_keys
+from app.security.cipher import CipherError
+from app.security.moldy_draft_text import open_copy, seal_copy
 from app.services import audit_service
 from app.services.ag_ui_request_digest import ag_ui_request_digest as digest
 from app.services.moldy_access_state import preference, unavailable
 from app.services.moldy_sessions import owner, profile_for
-
-
-class Envelope(BaseModel):
-    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
-    id: UUID
-    preference_id: UUID
-    command_id: UUID
-    user_id: UUID
-    org_id: UUID
-    tenant_id: UUID
-    text: str
 
 
 async def _policy(db: AsyncSession, ctx: OrgContext) -> GatePolicy:
@@ -66,24 +54,19 @@ async def store_locked(
         if receipt.content_digest != content_digest:
             raise ConflictError("MOLDY_REQUEST_CONFLICT", "이미 저장한 초안의 내용과 달라요.")
         return receipt.id
-    data = Envelope(
-        id=uuid4(), **owner(ctx), preference_id=pref.id, command_id=command_id, text=safe
+    draft = PrivateDraft(
+        id=uuid4(),
+        **owner(ctx),
+        preference_id=pref.id,
+        command_id=command_id,
+        content_digest=content_digest,
+        policy_version=policy.version,
     )
     try:
-        sealed = encrypt(data.model_dump_json(), get_active_key())
-    except (CipherError, ValueError, RuntimeError) as exc:
-        raise unavailable() from exc
-    db.add(
-        PrivateDraft(
-            id=data.id,
-            **owner(ctx),
-            preference_id=pref.id,
-            command_id=command_id,
-            encrypted=sealed,
-            content_digest=content_digest,
-            policy_version=policy.version,
-        )
-    )
+        draft.encrypted = seal_copy(draft, safe)
+    except (CipherError, ValueError, RuntimeError):
+        raise unavailable() from None
+    db.add(draft)
     await audit_service.record_event(
         db,
         actor_type="user",
@@ -98,7 +81,7 @@ async def store_locked(
         request_id_override=str(command_id),
     )
     await db.flush()
-    return data.id
+    return draft.id
 
 
 async def _current(
@@ -164,13 +147,9 @@ async def open_draft(
         raise conversation_not_found()
     policy = await _policy(db, ctx)
     try:
-        data = Envelope.model_validate_json(decrypt(row.encrypted, get_keys()))
+        text = open_copy(row)
     except (CipherError, ValueError, RuntimeError):
         raise unavailable() from None
-    if data != Envelope(
-        id=row.id, **owner(ctx), preference_id=pref.id, command_id=row.command_id, text=data.text
-    ):
-        raise conversation_not_found()
-    return DraftText(
-        id=row.id, created_at=row.created_at, text=await inspect_text(policy, data.text)
-    )
+    if digest([str(pref.id), str(row.command_id), text]) != row.content_digest:
+        raise unavailable()
+    return DraftText(id=row.id, created_at=row.created_at, text=await inspect_text(policy, text))

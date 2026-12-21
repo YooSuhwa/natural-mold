@@ -2,7 +2,7 @@ import json
 from dataclasses import replace
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from langchain_core.messages import ToolMessage
@@ -156,6 +156,23 @@ async def test_confirmed_direct_copy_uses_dispatch_receipt_and_private_storage(
     assert (await client.get("/api/moldy/drafts/" + str(draft.id))).json()["text"] == TEXT
 
 
+@pytest.mark.parametrize(
+    "key", ["id", "command_id", "preference_id", "user_id", "org_id", "tenant_id"]
+)
+async def test_private_copy_cannot_move_to_a_different_address(db, client, queue, ready, key):
+    from app.security.moldy_draft_text import open_copy
+
+    _, fence = await start(db, client, queue, ready)
+    assert (await invoke(fence))["saved"]
+    stored = (await db.scalars(select(PrivateDraft))).one()
+    assert open_copy(stored) == TEXT
+    fields = ("id", "command_id", "preference_id", "user_id", "org_id", "tenant_id")
+    address = {field: getattr(stored, field) for field in fields}
+    address[key] = uuid4()
+    with pytest.raises(ValueError, match="Unavailable private copy"):
+        open_copy(PrivateDraft(**address, encrypted=stored.encrypted))
+
+
 @pytest.mark.parametrize("mode", ["legacy", "revoke", "expire", "read_only", "company", "logout"])
 async def test_recheck_at_effect_boundary(db, client, queue, ready, accounts, mode):
     _, fence = await start(db, client, queue, ready, full=mode != "legacy")
@@ -252,7 +269,8 @@ async def test_graph_applies_access_before_human_approval(db, client, queue, rea
 async def test_expiry_during_private_inspection_rolls_back_effect(
     db, client, queue, ready, monkeypatch
 ):
-    from app.services import moldy_access_state, moldy_draft_execution
+    from app.chat_recovery import moldy_draft_execution
+    from app.services import moldy_access_state
 
     _, fence = await start(db, client, queue, ready)
     active = (await db.scalars(select(AccessSession))).one()

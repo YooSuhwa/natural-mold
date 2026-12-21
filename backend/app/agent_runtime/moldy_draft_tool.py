@@ -75,7 +75,7 @@ def dispatched(request: ToolCallRequest, call: ToolDispatch) -> Iterator[None]:
 
 def tool() -> DraftTool:
     async def save(text: str) -> str:
-        from app.services.moldy_draft_execution import save_copy
+        from app.chat_recovery.moldy_draft_execution import save_copy
 
         fence = current_run_fence()
         current = _current.get()
