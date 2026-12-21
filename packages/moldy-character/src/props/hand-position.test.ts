@@ -42,6 +42,9 @@ const CENTER: Record<string, [number, number, number]> = {
   megaphone: [0.09, 0.108, 0.117],
   "folded-newspaper": [-0.021, 0.091, 0.058],
   laptop: [-0.143, 0.072, 0.09],
+  "paper-fan": [-0.029, 0.112, 0.092],
+  "watering-can": [-0.114, 0.049, 0.159],
+  "tulip-bouquet": [-0.022, 0.136, 0.084],
 };
 
 beforeEach(() => {

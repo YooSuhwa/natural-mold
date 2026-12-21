@@ -819,6 +819,51 @@
       "review": "5e-4"
     },
     {
+      "slot": "neck",
+      "id": "poppy-pin",
+      "ko": "양귀비 꽃 브로치",
+      "en": "Poppy brooch",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-5"
+    },
+    {
+      "slot": "neck",
+      "id": "moon-locket",
+      "ko": "초승달 로켓",
+      "en": "Crescent moon locket",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-5"
+    },
+    {
+      "slot": "neck",
+      "id": "climb-carabiner",
+      "ko": "등반 카라비너",
+      "en": "Climbing carabiner",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-5"
+    },
+    {
+      "slot": "neck",
+      "id": "scallop-pendant",
+      "ko": "가리비 목걸이",
+      "en": "Scallop shell pendant",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-5"
+    },
+    {
+      "slot": "neck",
+      "id": "honey-sling",
+      "ko": "꿀단지 주머니",
+      "en": "Honey pot sling",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-5"
+    },
+    {
       "slot": "hand",
       "id": "book",
       "ko": "책",
@@ -1087,6 +1132,33 @@
       "category": "work",
       "source": "new",
       "review": "5d-2"
+    },
+    {
+      "slot": "hand",
+      "id": "paper-fan",
+      "ko": "접이식 부채",
+      "en": "Folding paper fan",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-5"
+    },
+    {
+      "slot": "hand",
+      "id": "watering-can",
+      "ko": "정원 물뿌리개",
+      "en": "Garden watering can",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-5"
+    },
+    {
+      "slot": "hand",
+      "id": "tulip-bouquet",
+      "ko": "튤립 꽃다발",
+      "en": "Tulip bouquet",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-5"
     }
   ]
 }

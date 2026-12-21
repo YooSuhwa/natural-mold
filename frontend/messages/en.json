@@ -2731,7 +2731,12 @@
             "petal-collar": "Cream petal collar",
             "river-pearls": "Pebble pearl necklace",
             "desert-bolo": "Turquoise bolo tie",
-            "comet-medal": "Comet finisher’s medal"
+            "comet-medal": "Comet finisher’s medal",
+            "poppy-pin": "Poppy brooch",
+            "moon-locket": "Crescent moon locket",
+            "climb-carabiner": "Climbing carabiner",
+            "scallop-pendant": "Scallop shell pendant",
+            "honey-sling": "Honey pot sling"
           },
           "hand": {
             "none": "None",
@@ -2764,7 +2769,10 @@
             "desk-calendar": "Desk calendar",
             "megaphone": "Megaphone",
             "folded-newspaper": "Folded newspaper",
-            "laptop": "Laptop"
+            "laptop": "Laptop",
+            "paper-fan": "Folding paper fan",
+            "watering-can": "Garden watering can",
+            "tulip-bouquet": "Tulip bouquet"
           }
         }
       },

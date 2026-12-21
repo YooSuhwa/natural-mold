@@ -156,8 +156,17 @@ GENERAL: dict[str, tuple[str, ...]] = {
         "river-pearls",
         "desert-bolo",
         "comet-medal",
+        "poppy-pin",
+        "moon-locket",
+        "climb-carabiner",
+        "scallop-pendant",
+        "honey-sling",
     ),
-    "hand": (),
+    "hand": (
+        "paper-fan",
+        "watering-can",
+        "tulip-bouquet",
+    ),
 }
 
 PORTED_CATEGORY = {"top": "marker", "head": "work", "face": "work", "neck": "work", "hand": "work"}

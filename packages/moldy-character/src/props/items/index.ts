@@ -27,6 +27,7 @@ import * as handLaptop from "./hand/laptop";
 import * as handMegaphone from "./hand/megaphone";
 import * as handPadlock from "./hand/padlock";
 import * as handPaintPalette from "./hand/paint-palette";
+import * as handPaperFan from "./hand/paper-fan";
 import * as handPocketCassette from "./hand/pocket-cassette";
 import * as handPocketCompass from "./hand/pocket-compass";
 import * as handSandTimer from "./hand/sand-timer";
@@ -35,6 +36,8 @@ import * as handSmartphone from "./hand/smartphone";
 import * as handStageMic from "./hand/stage-mic";
 import * as handTapeCutter from "./hand/tape-cutter";
 import * as handTrailMap from "./hand/trail-map";
+import * as handTulipBouquet from "./hand/tulip-bouquet";
+import * as handWateringCan from "./hand/watering-can";
 import * as handWoodenStamp from "./hand/wooden-stamp";
 import * as headDragonBonnet from "./head/dragon-bonnet";
 import * as headFieldCap from "./head/field-cap";
@@ -54,17 +57,22 @@ import * as headTasselSquare from "./head/tassel-square";
 import * as headTowelCoils from "./head/towel-coils";
 import * as headVelvetTopper from "./head/velvet-topper";
 import * as neckBerryKerchief from "./neck/berry-kerchief";
+import * as neckClimbCarabiner from "./neck/climb-carabiner";
 import * as neckClinicStethoscope from "./neck/clinic-stethoscope";
 import * as neckCoinPouch from "./neck/coin-pouch";
 import * as neckCometMedal from "./neck/comet-medal";
 import * as neckDesertBolo from "./neck/desert-bolo";
 import * as neckFieldBinoculars from "./neck/field-binoculars";
 import * as neckFilmCamera from "./neck/film-camera";
+import * as neckHoneySling from "./neck/honey-sling";
 import * as neckLibraryPass from "./neck/library-pass";
+import * as neckMoonLocket from "./neck/moon-locket";
 import * as neckPetalCollar from "./neck/petal-collar";
 import * as neckPocketWatch from "./neck/pocket-watch";
+import * as neckPoppyPin from "./neck/poppy-pin";
 import * as neckPostalSatchel from "./neck/postal-satchel";
 import * as neckRiverPearls from "./neck/river-pearls";
+import * as neckScallopPendant from "./neck/scallop-pendant";
 import * as neckTidelineCollar from "./neck/tideline-collar";
 import * as neckWatercolourApron from "./neck/watercolour-apron";
 import * as topAcorn from "./top/top-acorn";
@@ -154,6 +162,11 @@ export const RECIPE_ITEMS: Readonly<Record<string, Recipe>> = {
   "neck/river-pearls": neckRiverPearls.recipe,
   "neck/desert-bolo": neckDesertBolo.recipe,
   "neck/comet-medal": neckCometMedal.recipe,
+  "neck/poppy-pin": neckPoppyPin.recipe,
+  "neck/moon-locket": neckMoonLocket.recipe,
+  "neck/climb-carabiner": neckClimbCarabiner.recipe,
+  "neck/scallop-pendant": neckScallopPendant.recipe,
+  "neck/honey-sling": neckHoneySling.recipe,
   "hand/brass-bell": handBrassBell.recipe,
   "hand/field-journal": handFieldJournal.recipe,
   "hand/folding-rule": handFoldingRule.recipe,
@@ -177,4 +190,7 @@ export const RECIPE_ITEMS: Readonly<Record<string, Recipe>> = {
   "hand/megaphone": handMegaphone.recipe,
   "hand/folded-newspaper": handFoldedNewspaper.recipe,
   "hand/laptop": handLaptop.recipe,
+  "hand/paper-fan": handPaperFan.recipe,
+  "hand/watering-can": handWateringCan.recipe,
+  "hand/tulip-bouquet": handTulipBouquet.recipe,
 };

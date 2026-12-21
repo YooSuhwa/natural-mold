@@ -24,8 +24,8 @@ const GENERAL = {
   top: [],
   head: ["sailor-cup", "ribbon-boater", "velvet-topper", "silk-alice", "sleeping-tassel", "field-cap", "rain-bucket", "ranger-hat", "polar-aviator", "swim-cap", "skate-helmet", "midnight-wizard", "paper-skiff", "towel-coils", "hare-bonnet", "dragon-bonnet"],
   face: ["aviator", "cateye", "browline", "honeycomb", "swim-goggles", "peach-petals", "orbital", "gingham-patch", "kitten-paint", "butterfly-clip"],
-  neck: ["berry-kerchief", "tideline-collar", "petal-collar", "river-pearls", "desert-bolo", "comet-medal"],
-  hand: [],
+  neck: ["berry-kerchief", "tideline-collar", "petal-collar", "river-pearls", "desert-bolo", "comet-medal", "poppy-pin", "moon-locket", "climb-carabiner", "scallop-pendant", "honey-sling"],
+  hand: ["paper-fan", "watering-can", "tulip-bouquet"],
 } as const;
 
 describe("generated catalog", () => {
@@ -70,7 +70,7 @@ describe("generated catalog", () => {
         );
         if (studio) expect(item.review).toMatch(slot === "top" ? /^5c-[1-3]$/ : /^5b-[1-4]$/);
         if (made) expect(item.review).toMatch(/^5d-[1-2]$/);
-        if (general) expect(item.review).toMatch(/^5e-[1-4]$/);
+        if (general) expect(item.review).toMatch(/^5e-[1-5]$/);
         expect(ITEM_LABELS[slot][item.id as keyof (typeof ITEM_LABELS)[typeof slot]]).toEqual({
           ko: item.ko, category: item.category,
         });

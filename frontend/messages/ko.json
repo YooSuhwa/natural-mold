@@ -2731,7 +2731,12 @@
             "petal-collar": "크림 꽃잎 칼라",
             "river-pearls": "조약돌 진주 목걸이",
             "desert-bolo": "터키석 볼로타이",
-            "comet-medal": "혜성 완주 메달"
+            "comet-medal": "혜성 완주 메달",
+            "poppy-pin": "양귀비 꽃 브로치",
+            "moon-locket": "초승달 로켓",
+            "climb-carabiner": "등반 카라비너",
+            "scallop-pendant": "가리비 목걸이",
+            "honey-sling": "꿀단지 주머니"
           },
           "hand": {
             "none": "없음",
@@ -2764,7 +2769,10 @@
             "desk-calendar": "탁상 달력",
             "megaphone": "확성기",
             "folded-newspaper": "접은 신문",
-            "laptop": "노트북"
+            "laptop": "노트북",
+            "paper-fan": "접이식 부채",
+            "watering-can": "정원 물뿌리개",
+            "tulip-bouquet": "튤립 꽃다발"
           }
         }
       },

@@ -3,8 +3,8 @@ export const APPEARANCE_OPTIONS = {
   top: ["sprout", "flower", "antenna", "top-clover", "top-ginkgo", "top-fern", "top-lotus-leaf", "top-maple", "top-bells", "top-sunflower", "top-tulip", "top-lavender", "top-cherries", "top-mandarin", "top-acorn", "top-peach", "top-strawberry", "top-windkey", "top-paper-crane", "top-pinwheel", "top-shell", "top-mushroom", "top-feather", "none"],
   head: ["none", "mailcap", "headphones", "hardhat", "beret", "crown", "ribbon", "beanie", "party", "chef", "tassel-square", "sailor-cup", "ribbon-boater", "velvet-topper", "silk-alice", "sleeping-tassel", "field-cap", "rain-bucket", "ranger-hat", "polar-aviator", "swim-cap", "skate-helmet", "midnight-wizard", "paper-skiff", "towel-coils", "hare-bonnet", "dragon-bonnet"],
   face: ["none", "glasses", "sunglasses", "monocle", "heart", "halfmoon", "labshield", "lapidary", "stage-mic", "aviator", "cateye", "browline", "honeycomb", "swim-goggles", "peach-petals", "orbital", "gingham-patch", "kitten-paint", "butterfly-clip"],
-  neck: ["none", "bowtie", "scarf", "tie", "bell", "library-pass", "film-camera", "field-binoculars", "postal-satchel", "watercolour-apron", "clinic-stethoscope", "pocket-watch", "coin-pouch", "berry-kerchief", "tideline-collar", "petal-collar", "river-pearls", "desert-bolo", "comet-medal"],
-  hand: ["none", "book", "mug", "wrench", "magnifier", "pencil", "pea-pod-cushion", "leaf-coaster", "field-journal", "fountain-pen", "paint-palette", "pocket-cassette", "wooden-stamp", "folding-rule", "tape-cutter", "trail-map", "sealed-letter", "pocket-compass", "stage-mic", "brass-bell", "sand-timer", "chart-board", "calculator", "globe", "padlock", "smartphone", "clipboard", "desk-calendar", "megaphone", "folded-newspaper", "laptop"],
+  neck: ["none", "bowtie", "scarf", "tie", "bell", "library-pass", "film-camera", "field-binoculars", "postal-satchel", "watercolour-apron", "clinic-stethoscope", "pocket-watch", "coin-pouch", "berry-kerchief", "tideline-collar", "petal-collar", "river-pearls", "desert-bolo", "comet-medal", "poppy-pin", "moon-locket", "climb-carabiner", "scallop-pendant", "honey-sling"],
+  hand: ["none", "book", "mug", "wrench", "magnifier", "pencil", "pea-pod-cushion", "leaf-coaster", "field-journal", "fountain-pen", "paint-palette", "pocket-cassette", "wooden-stamp", "folding-rule", "tape-cutter", "trail-map", "sealed-letter", "pocket-compass", "stage-mic", "brass-bell", "sand-timer", "chart-board", "calculator", "globe", "padlock", "smartphone", "clipboard", "desk-calendar", "megaphone", "folded-newspaper", "laptop", "paper-fan", "watering-can", "tulip-bouquet"],
 } as const;
 
 export const CATALOG_ITEMS = [
@@ -93,6 +93,11 @@ export const CATALOG_ITEMS = [
   { slot: "neck", id: "river-pearls", ko: "조약돌 진주 목걸이", en: "Pebble pearl necklace", category: "general", source: "studio", review: "5e-4", hidden: false },
   { slot: "neck", id: "desert-bolo", ko: "터키석 볼로타이", en: "Turquoise bolo tie", category: "general", source: "studio", review: "5e-4", hidden: false },
   { slot: "neck", id: "comet-medal", ko: "혜성 완주 메달", en: "Comet finisher’s medal", category: "general", source: "studio", review: "5e-4", hidden: false },
+  { slot: "neck", id: "poppy-pin", ko: "양귀비 꽃 브로치", en: "Poppy brooch", category: "general", source: "studio", review: "5e-5", hidden: false },
+  { slot: "neck", id: "moon-locket", ko: "초승달 로켓", en: "Crescent moon locket", category: "general", source: "studio", review: "5e-5", hidden: false },
+  { slot: "neck", id: "climb-carabiner", ko: "등반 카라비너", en: "Climbing carabiner", category: "general", source: "studio", review: "5e-5", hidden: false },
+  { slot: "neck", id: "scallop-pendant", ko: "가리비 목걸이", en: "Scallop shell pendant", category: "general", source: "studio", review: "5e-5", hidden: false },
+  { slot: "neck", id: "honey-sling", ko: "꿀단지 주머니", en: "Honey pot sling", category: "general", source: "studio", review: "5e-5", hidden: false },
   { slot: "hand", id: "book", ko: "책", en: "Book", category: "office", source: "office", review: null, hidden: false },
   { slot: "hand", id: "mug", ko: "머그컵", en: "Mug", category: "office", source: "office", review: null, hidden: false },
   { slot: "hand", id: "wrench", ko: "렌치", en: "Wrench", category: "office", source: "office", review: null, hidden: false },
@@ -123,6 +128,9 @@ export const CATALOG_ITEMS = [
   { slot: "hand", id: "megaphone", ko: "확성기", en: "Megaphone", category: "work", source: "new", review: "5d-2", hidden: false },
   { slot: "hand", id: "folded-newspaper", ko: "접은 신문", en: "Folded newspaper", category: "work", source: "new", review: "5d-2", hidden: false },
   { slot: "hand", id: "laptop", ko: "노트북", en: "Laptop", category: "work", source: "new", review: "5d-2", hidden: false },
+  { slot: "hand", id: "paper-fan", ko: "접이식 부채", en: "Folding paper fan", category: "general", source: "studio", review: "5e-5", hidden: false },
+  { slot: "hand", id: "watering-can", ko: "정원 물뿌리개", en: "Garden watering can", category: "general", source: "studio", review: "5e-5", hidden: false },
+  { slot: "hand", id: "tulip-bouquet", ko: "튤립 꽃다발", en: "Tulip bouquet", category: "general", source: "studio", review: "5e-5", hidden: false },
 ] as const;
 
 export const ITEM_LABELS = {
@@ -218,6 +226,11 @@ export const ITEM_LABELS = {
     "river-pearls": { ko: "조약돌 진주 목걸이", category: "general" },
     "desert-bolo": { ko: "터키석 볼로타이", category: "general" },
     "comet-medal": { ko: "혜성 완주 메달", category: "general" },
+    "poppy-pin": { ko: "양귀비 꽃 브로치", category: "general" },
+    "moon-locket": { ko: "초승달 로켓", category: "general" },
+    "climb-carabiner": { ko: "등반 카라비너", category: "general" },
+    "scallop-pendant": { ko: "가리비 목걸이", category: "general" },
+    "honey-sling": { ko: "꿀단지 주머니", category: "general" },
   },
   "hand": {
     "book": { ko: "책", category: "office" },
@@ -250,6 +263,9 @@ export const ITEM_LABELS = {
     "megaphone": { ko: "확성기", category: "work" },
     "folded-newspaper": { ko: "접은 신문", category: "work" },
     "laptop": { ko: "노트북", category: "work" },
+    "paper-fan": { ko: "접이식 부채", category: "general" },
+    "watering-can": { ko: "정원 물뿌리개", category: "general" },
+    "tulip-bouquet": { ko: "튤립 꽃다발", category: "general" },
   },
 } as const;
 

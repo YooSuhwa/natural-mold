@@ -66519,7 +66519,10 @@
             "desk-calendar",
             "megaphone",
             "folded-newspaper",
-            "laptop"
+            "laptop",
+            "paper-fan",
+            "watering-can",
+            "tulip-bouquet"
           ],
           "title": "Hand",
           "type": "string"
@@ -66577,7 +66580,12 @@
             "petal-collar",
             "river-pearls",
             "desert-bolo",
-            "comet-medal"
+            "comet-medal",
+            "poppy-pin",
+            "moon-locket",
+            "climb-carabiner",
+            "scallop-pendant",
+            "honey-sling"
           ],
           "title": "Neck",
           "type": "string"
