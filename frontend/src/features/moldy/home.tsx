@@ -13,6 +13,7 @@ import { useCommandDraft } from '@/components/chat/commands/use-command-draft'
 import { useConversationTransfers } from '@/components/chat/conversation-transfers'
 import { createChatCommands } from '@/lib/chat/commands/chat-command-catalog'
 import { dispatchChatCommand } from '@/lib/chat/commands/chat-command-dispatch'
+import { useComposerViewport } from '@/components/chat/context/use-composer-viewport'
 import { ResourceContextChips } from '@/components/chat/context/resource-context-chips'
 import {
   addResourceContextReference,
@@ -192,6 +193,7 @@ function ScopedHome({
 }) {
   const t = useTranslations('moldyHome')
   const panels = useHomePanels()
+  const setSurface = useComposerViewport<HTMLElement>()
   const [editing, setEditing] = useState(false)
   const [keepDraft, setKeepDraft] = useState(false)
   const [recovery, setRecovery] = useState<{
@@ -357,6 +359,7 @@ function ScopedHome({
   return (
     <MainChangesLocked value={locked}>
       <section
+        ref={setSurface}
         data-moldy-pilot="home"
         className={
           styles.surface +

@@ -9,7 +9,7 @@
   min-block-size: var(--target-touch, 2.75rem);
 }
 
-.panel[data-integrated]:not([data-compact]) [role='group'] {
+.panel[data-integrated]:not([data-composer-compact]) [role='group'] {
   flex-wrap: wrap;
 }
 

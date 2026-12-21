@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { PaperclipIcon, XIcon } from 'lucide-react'
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet'
@@ -14,6 +14,7 @@ import type {
   ResourceContextReference,
 } from '@/lib/chat/context/resource-context'
 import { filters, useChoiceCatalog, type Filter } from './choice-catalog'
+import { useComposerViewport } from './use-composer-viewport'
 import styles from './choice-sheet.module.css'
 
 export type PickerOptions = {
@@ -56,7 +57,6 @@ export function ChoiceSheet({
   const [composing, setComposing] = useState(false)
   const [reviewKey, setReviewKey] = useState<string>()
   const input = useRef<HTMLInputElement>(null)
-  const sheet = useRef<HTMLDivElement>(null)
   const active = useRef<HTMLButtonElement>(null)
   const list = useId()
   const { rows, busy, error, search } = useChoiceCatalog(
@@ -84,33 +84,16 @@ export function ChoiceSheet({
     if (f === 'links') return links && !readOnly
     return f !== 'conversation' || !!addReference
   })
-  useLayoutEffect(() => {
-    const viewport = window.visualViewport
-    const node = sheet.current
-    if (!node || !viewport) return
-    const resize = () => {
-      const covered = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
-      const compact = viewport.height < 560
-      if (node.hasAttribute('data-compact') !== compact) {
-        node.toggleAttribute('data-compact', compact)
-        if (compact)
-          node.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({
-            inline: 'nearest',
-            block: 'nearest',
-          })
-      }
-      node.style.setProperty('--composer-visible-height', viewport.height + 'px')
-      node.style.setProperty('--composer-keyboard-height', covered + 'px')
-      active.current?.scrollIntoView?.({ block: 'nearest' })
+  const revealChoice = useCallback((node: HTMLDivElement, enteringCompact: boolean) => {
+    if (enteringCompact) {
+      node.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({
+        inline: 'nearest',
+        block: 'nearest',
+      })
     }
-    resize()
-    viewport.addEventListener('resize', resize)
-    viewport.addEventListener('scroll', resize)
-    return () => {
-      viewport.removeEventListener('resize', resize)
-      viewport.removeEventListener('scroll', resize)
-    }
+    active.current?.scrollIntoView?.({ block: 'nearest' })
   }, [])
+  const setSheet = useComposerViewport(revealChoice)
   useLayoutEffect(() => {
     active.current?.scrollIntoView?.({ block: 'nearest' })
   }, [current, filter, rows.length])
@@ -140,7 +123,7 @@ export function ChoiceSheet({
     >
       <SheetContent
         side="bottom"
-        ref={sheet}
+        ref={setSheet}
         showCloseButton={false}
         data-integrated={integrated || undefined}
         initialFocus={input}

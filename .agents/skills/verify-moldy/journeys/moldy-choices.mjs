@@ -98,6 +98,7 @@ export default async function ({
     [320, 740],
     [390, 844],
     [320, 415],
+    [320, 360],
   ]) {
     await page.setViewportSize({ width, height });
     await expect
@@ -116,6 +117,7 @@ export default async function ({
       )
       .toBe(true);
   }
+  await expect(targetItem).toBeInViewport({ ratio: 0.75 });
   await filters.last().click();
   await expect(filters.last()).toHaveAttribute("aria-pressed", "true");
   await expect(filters.last()).toBeInViewport({ ratio: 0.97 });

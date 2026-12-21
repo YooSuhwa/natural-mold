@@ -1,3 +1,12 @@
+.surface {
+  margin-block-end: var(--composer-keyboard-height, 0px);
+}
+
+.actionPanel[data-side='right'] {
+  max-block-size: var(--composer-visible-height, 100dvh);
+  inset-block-start: var(--composer-visible-top, 0px);
+}
+
 .actionPanel
   :is(button, [data-slot='button'], [role='combobox'], [data-slot='input'], textarea, select) {
   --target-min: var(--target-touch, 2.75rem);
@@ -88,23 +97,30 @@
   overflow-y: auto;
 }
 
-@media (max-height: 35rem) {
-  .surface [data-moldy-first-panel] {
-    padding-block: var(--space-4);
-    gap: var(--space-4);
-  }
+.surface[data-composer-compact] {
+  padding-block: var(--space-4);
+  row-gap: var(--space-4);
+}
 
-  .surface [data-moldy-first-panel]:has([data-main-selections] button) > h2 {
-    display: none;
-  }
+.surface[data-composer-compact] [data-moldy-first-panel] {
+  padding-block: var(--space-4);
+  gap: var(--space-4);
+}
 
-  .surface [data-main-selections] {
-    max-block-size: 4rem;
-  }
+.surface[data-composer-compact]
+  [data-moldy-first-panel]:has([data-main-selections] button, textarea:focus)
+  > h2 {
+  display: none;
+}
 
-  .surface :is([data-moldy-first-composer], [data-moldy-thread-composer]) textarea {
-    max-block-size: 4rem;
-  }
+.surface[data-composer-compact] [data-main-selections] {
+  max-block-size: clamp(2.75rem, calc(var(--composer-visible-height) - 22rem), 4rem);
+}
+
+.surface[data-composer-compact]
+  :is([data-moldy-first-composer], [data-moldy-thread-composer])
+  textarea {
+  max-block-size: 4rem;
 }
 
 .surface [data-main-settings] {
