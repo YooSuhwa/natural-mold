@@ -1,6 +1,7 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
+import { ChevronDownIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import type { MainContext } from '@/lib/ag-ui/moldy-agent-input'
@@ -22,6 +23,35 @@ type Review = {
   instruction: string | null
 }
 type Operation = 'review' | 'link' | 'delegate' | 'reject'
+
+function Recipient({ name, target_id }: Pick<Review, 'name' | 'target_id'>) {
+  const t = useTranslations('moldyHome.research')
+  const id = useId()
+  const [open, setOpen] = useState(false)
+  const label = t('target', { name, id: target_id.slice(0, 8) })
+  return (
+    <div className="moldy-muted-panel">
+      <Button
+        type="button"
+        variant="ghost"
+        className="group h-auto min-h-11 w-full justify-between text-left whitespace-normal"
+        aria-label={[label, t('fullTargetId')].join(' ')}
+        aria-controls={id}
+        aria-expanded={open}
+        onClick={() => setOpen((visible) => !visible)}
+      >
+        <span className="min-w-0 wrap-anywhere">{label}</span>
+        <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+          {t('fullTargetId')}
+          <ChevronDownIcon aria-hidden className="group-aria-expanded:rotate-180" />
+        </span>
+      </Button>
+      <div id={id} hidden={!open} className="px-3 pb-3">
+        <code className="text-xs break-all select-all">{target_id}</code>
+      </div>
+    </div>
+  )
+}
 
 export function Delegation({
   main,
@@ -121,7 +151,7 @@ export function Delegation({
       )}
       {card ? (
         <>
-          <p className="break-all">{t('target', { name: card.name, id: card.target_id })}</p>
+          <Recipient key={card.confirmation_id} name={card.name} target_id={card.target_id} />
           <p>{t(card.action === 'link' ? 'linkHelp' : 'shareHelp')}</p>
           {card.action === 'delegate' && (
             <blockquote className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words border-l-2 pl-2">
@@ -130,19 +160,25 @@ export function Delegation({
           )}
           <div className="flex flex-wrap gap-2">
             <Button
+              className="h-auto min-h-11 max-w-full whitespace-normal"
               disabled={busy || (card.action === 'delegate' && !card.instruction)}
               onClick={() => void act(card.action === 'link' ? 'link' : 'delegate')}
             >
               {t(card.action)}
             </Button>
-            <Button variant="outline" disabled={busy} onClick={() => void act('reject')}>
+            <Button
+              className="h-auto min-h-11 max-w-full whitespace-normal"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void act('reject')}
+            >
               {t('reject')}
             </Button>
           </div>
         </>
       ) : (
         <Button
-          className="self-start"
+          className="h-auto min-h-11 max-w-full self-start whitespace-normal"
           variant="outline"
           disabled={busy}
           onClick={() => void act('review')}

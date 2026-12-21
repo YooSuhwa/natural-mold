@@ -10917,6 +10917,7 @@
       "readOnly": "A read-only request cannot be delegated. Switch to default access and send a new research request.",
       "review": "Check research eligibility",
       "target": "Researcher {name} · {id}",
+      "fullTargetId": "Full ID",
       "linkHelp": "Link this agent to Moldy? No message will be sent now. Only requests sent after linking can be delegated.",
       "link": "Link researcher",
       "next_turn": "Linked. Send a new request in the main chat and select the researcher again.",
