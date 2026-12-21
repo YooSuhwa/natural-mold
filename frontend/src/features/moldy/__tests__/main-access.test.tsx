@@ -83,7 +83,11 @@ function view(mode: Mode = 'standard', initial = false, reason?: string) {
     },
   }
 }
-function arrange(initial = view(), fail?: 'stale' | 'offline' | 'expired') {
+function arrange(
+  initial = view(),
+  fail?: 'stale' | 'offline' | 'expired',
+  pendingWrite?: Promise<void>,
+) {
   let current = initial
   const previewId = crypto.randomUUID()
   const calls = vi.spyOn(client, 'apiFetch').mockImplementation(async (path, request) => {
@@ -107,6 +111,7 @@ function arrange(initial = view(), fail?: 'stale' | 'offline' | 'expired') {
         expires_at: time(1800),
       }
     if (path === put) {
+      if (pendingWrite) await pendingWrite
       if (fail === 'stale') {
         current = view('read_only')
         throw new client.ApiError(409, 'ACCESS_CHANGED', 'Changed')
@@ -186,6 +191,32 @@ it('requires a separate explicit return from read-only, allows cancel and never 
   ])
   expect(writes(preview)).toHaveLength(0)
   expect(chat.submitDraftMessage).not.toHaveBeenCalled()
+})
+
+it('keeps the access trigger focused but inert until the confirmed change finishes', async () => {
+  let finish!: () => void
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  const { user, writes } = arrange(view('read_only'), undefined, pending)
+  await pick(user, /^기본 액세스/)
+  await user.click(await screen.findByRole('button', { name: '기본으로 전환' }))
+  const trigger = await menu(/액세스 · 읽기 전용/)
+  try {
+    await waitFor(() => expect(trigger).toHaveFocus())
+    expect(trigger).toHaveAttribute('aria-disabled', 'true')
+    await user.keyboard('{Enter} ')
+    await user.click(trigger)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(writes(put)).toHaveLength(1)
+  } finally {
+    await act(async () => finish())
+  }
+  expect(await menu(/액세스 · 기본 액세스/)).toHaveFocus()
+  expect(trigger).not.toHaveAttribute('aria-disabled', 'true')
+  await user.keyboard('{Enter}')
+  expect(await screen.findByRole('menu')).toBeInTheDocument()
+  expect(writes(put)).toHaveLength(1)
 })
 
 it('scopes the preview, starts unchecked even after cancel, confirms once and can revoke directly', async () => {

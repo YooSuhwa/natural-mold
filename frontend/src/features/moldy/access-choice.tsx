@@ -170,13 +170,21 @@ export function AccessChoice({
   }
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu
+        onOpenChange={(open, details) => {
+          if (open && busy) details.cancel()
+        }}
+      >
         <DropdownMenuTrigger
           ref={trigger}
           render={
-            <Button type="button" variant="ghost" className="min-h-11 min-w-0 gap-1 px-2 text-sm" />
+            <Button
+              type="button"
+              variant="ghost"
+              className="min-h-11 min-w-0 gap-1 px-2 text-sm aria-disabled:opacity-50"
+            />
           }
-          disabled={busy}
+          aria-disabled={busy || undefined}
           aria-describedby={id}
           aria-label={t('name') + ' · ' + t(mode)}
         >
