@@ -16,10 +16,12 @@ from app.exceptions import AppError
 from app.guardrails.tool_risk import ToolRiskPolicy
 from app.tools.risk import RISK_METADATA_KEY, risk_metadata_dict
 
-PROMPT = """사용자가 본인 작업함에 새 텍스트 초안 사본 저장을 요청한 경우에만
+PROMPT = """사용자가 본인의 ‘내 초안’에 새 텍스트 사본 저장을 직접 요청한 경우에만
 moldy_save_private_draft를 단독으로 한 번 호출하세요. 입력은 새 문안의 text뿐입니다.
+저장할 문장을 지정했다면 맞춤법, 어미, 문장 부호, 줄바꿈까지 그대로 복사하고 고쳐 쓰지 마세요.
 기존 문서를 수정하거나 공개·전송하지 않습니다. 단순 작성과 수정안 요청은 대화로 답변하세요.
-저장 결과가 확인된 경우에만 작업함에 저장했다고 답하세요. 실패한 저장 요청은 반복하지 마세요."""
+saved=true일 때만 ‘더보기 → 내 초안’에서 확인할 수 있다고 답하세요. 식별자와 도구 응답은
+그대로 보여 주지 마세요. 저장 여부가 불확실하거나 실패하면 다시 호출하지 마세요."""
 
 
 class DraftArguments(BaseModel):
@@ -93,7 +95,9 @@ def tool() -> DraftTool:
         name=DRAFT,
         description=(
             "Save a new private text copy in the user's own Moldy inbox only on explicit request. "
-            "Call alone once per turn. Never edits, shares, runs code, or accepts paths."
+            "Copy any supplied text verbatim, including punctuation and line breaks. "
+            "Call alone once per turn. Never edit, share, run code, or accept paths. "
+            "On success refer to More > My drafts without quoting an internal ID."
         ),
         args_schema=DraftArguments,
         metadata={

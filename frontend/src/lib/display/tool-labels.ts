@@ -4,6 +4,7 @@ type Catalog = (key: string) => string
 
 const fields = {
   moldy_propose_work: [],
+  moldy_save_private_draft: [],
   moldy_platform_read: [],
   moldy_visualize: [],
   send_to_conversation: [],

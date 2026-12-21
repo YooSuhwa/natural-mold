@@ -4429,6 +4429,8 @@
     "toolCall": {
       "pageNotFound": "Page not found (404)",
       "notStarted": "Not started",
+      "draftSaved": "Open My drafts in More to view your saved copy.",
+      "draftUnconfirmed": "Could not confirm the save. Check My drafts for a copy before trying again.",
       "proposalNotStarted": "Moldy could not prepare the proposal. No task or schedule was started by this request.",
       "notStartedDetail": "The tool did not run because its input was invalid.",
       "pageReadError": "Could not read the source",
@@ -5003,6 +5005,10 @@
     "catalog": {
       "categoriesLabel": "Categories",
       "builtins": {
+        "moldy_save_private_draft": {
+          "name": "Save a copy to My drafts",
+          "description": "Save one private text copy in this main chat. The original stays unchanged and nothing is sent externally."
+        },
         "moldy_propose_work": {
           "name": "Work proposal",
           "description": "Prepare a task or schedule for review before starting it."

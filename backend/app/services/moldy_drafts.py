@@ -17,7 +17,7 @@ from app.feature_settings import MOLDY_MAIN, effective_setting
 from app.models.moldy_access import AccessPreference, PrivateDraft
 from app.schemas.moldy import DraftInfo, DraftPage, DraftText
 from app.security.cipher import CipherError
-from app.security.moldy_draft_text import open_copy, seal_copy
+from app.security.moldy_draft_text import DraftBindingMismatch, open_copy, seal_copy
 from app.services import audit_service
 from app.services.ag_ui_request_digest import ag_ui_request_digest as digest
 from app.services.moldy_access_state import preference, unavailable
@@ -148,6 +148,8 @@ async def open_draft(
     policy = await _policy(db, ctx)
     try:
         text = open_copy(row)
+    except DraftBindingMismatch:
+        raise conversation_not_found() from None
     except (CipherError, ValueError, RuntimeError):
         raise unavailable() from None
     if digest([str(pref.id), str(row.command_id), text]) != row.content_digest:

@@ -7,6 +7,10 @@ from app.security.cipher import decrypt, encrypt
 from app.security.key_provider import get_active_key, get_keys
 
 
+class DraftBindingMismatch(ValueError):
+    pass
+
+
 class _SealedCopy(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
     id: UUID
@@ -37,5 +41,5 @@ def seal_copy(row: PrivateDraft, text: str) -> str:
 def open_copy(row: PrivateDraft) -> str:
     data = _SealedCopy.model_validate_json(decrypt(row.encrypted, get_keys()))
     if data != _copy(row, data.text):
-        raise ValueError("Unavailable private copy")
+        raise DraftBindingMismatch("Unavailable private copy")
     return data.text

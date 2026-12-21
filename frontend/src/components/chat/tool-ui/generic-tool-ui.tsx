@@ -4,6 +4,8 @@ import { useMemo } from 'react'
 import {
   isMainConversationTool,
   mainToolNotStarted,
+  privateDraftTool,
+  privateDraftSaved,
   toolResultFailed,
   webPageReadFailure,
 } from '@/lib/chat/tool-result-status'
@@ -154,14 +156,27 @@ function ToolFallbackBody({
 
 export function ToolFallbackPanel({
   toolName,
-  args,
-  result,
+  args: rawArgs,
+  result: rawResult,
   status: transportStatus,
   toolCallId,
 }: ToolFallbackPanelProps) {
   const t = useTranslations('chat.toolCall')
   const expansion = useToolExpansion('call', toolCallId)
-  const status = mainToolNotStarted(toolName, result) ? 'notStarted' : transportStatus
+  const draft = toolName === privateDraftTool
+  const args = draft ? {} : rawArgs
+  const status = mainToolNotStarted(toolName, rawResult)
+    ? 'notStarted'
+    : draft && transportStatus === 'complete' && !privateDraftSaved(rawResult)
+      ? 'error'
+      : transportStatus
+  const result = draft
+    ? status === 'complete'
+      ? t('draftSaved')
+      : status === 'error'
+        ? t('draftUnconfirmed')
+        : undefined
+    : rawResult
   const explanation =
     status === 'notStarted'
       ? t(toolName === 'moldy_propose_work' ? 'proposalNotStarted' : 'notStartedDetail')
@@ -173,7 +188,7 @@ export function ToolFallbackPanel({
   const isGroupChild = useIsToolGroupChild()
   const catalog = useTranslations('tool.catalog')
   const pillTitle =
-    (isGroupChild && status !== 'notStarted' ? toolCallChildLabel(args, result) : null) ??
+    (isGroupChild && !draft && status !== 'notStarted' ? toolCallChildLabel(args, result) : null) ??
     describeTool(toolName, catalog).display_name
   const hasArgs = args && Object.keys(args).length > 0
   const hasResult = result !== undefined && result !== null

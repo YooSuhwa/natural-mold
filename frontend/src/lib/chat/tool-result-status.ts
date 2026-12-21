@@ -42,7 +42,34 @@ export function webPageReadFailure(toolName: string, result: unknown) {
   return { code: match[1] ?? match[2] ?? null }
 }
 
-const mainTools = new Set(['moldy_propose_work', 'moldy_platform_read', 'moldy_visualize'])
+export const privateDraftTool = 'moldy_save_private_draft'
+const mainTools = new Set([
+  'moldy_propose_work',
+  'moldy_platform_read',
+  'moldy_visualize',
+  privateDraftTool,
+])
+
+export function privateDraftSaved(result: unknown) {
+  let value = result
+  if (typeof value === 'string') {
+    if (value.length > 4096) return false
+    try {
+      value = JSON.parse(value)
+    } catch {
+      return false
+    }
+  }
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    'saved' in value &&
+    value.saved === true &&
+    'draft_id' in value &&
+    typeof value.draft_id === 'string' &&
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value.draft_id)
+  )
+}
 
 export function isMainConversationTool(toolName: string): boolean {
   return mainTools.has(toolName)
@@ -70,6 +97,7 @@ export function mainToolNotStarted(toolName: string, result: unknown): boolean {
 }
 
 export function toolResultFailed(toolName: string, result: unknown) {
+  if (toolName === privateDraftTool && result != null) return !privateDraftSaved(result)
   if (
     typeof result === 'string' &&
     /^(?:Error: filesystem permission denied|도구 실행에 실패했습니다\.)$/.test(result)
