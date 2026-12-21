@@ -85,13 +85,13 @@ export function HomeHeader({
         )}
         <DropdownMenu>
           <DropdownMenuTrigger
-            render={
-              <Button variant="ghost" aria-label={t('nav.more')} ref={menu}>
-                <EllipsisIcon aria-hidden />
-                <span className="hidden md:inline">{t('nav.more')}</span>
-              </Button>
-            }
-          />
+            ref={menu}
+            aria-label={t('nav.more')}
+            render={(props, { open }) => <Button {...props} variant="ghost" aria-expanded={open} />}
+          >
+            <EllipsisIcon aria-hidden />
+            <span className="hidden md:inline">{t('nav.more')}</span>
+          </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className={styles.menu} data-main-menu>
             {mobile && !separate && (
               <DropdownMenuItem onClick={switchChat} disabled={switchDisabled}>

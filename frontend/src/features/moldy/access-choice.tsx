@@ -177,13 +177,15 @@ export function AccessChoice({
       >
         <DropdownMenuTrigger
           ref={trigger}
-          render={
+          render={(props, { open }) => (
             <Button
+              {...props}
               type="button"
               variant="ghost"
+              aria-expanded={open}
               className="min-h-11 min-w-0 gap-1 px-2 text-sm aria-disabled:opacity-50"
             />
-          }
+          )}
           aria-disabled={busy || undefined}
           onMouseDown={(event) => {
             if (busy) event.preventBaseUIHandler()

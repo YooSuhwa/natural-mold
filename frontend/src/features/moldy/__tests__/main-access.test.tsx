@@ -157,13 +157,17 @@ it('sets a local preference without creating a main until the committed first se
   expect(writes(put)).toHaveLength(0)
   expect(screen.getByRole('button', { name: '파일 첨부' })).toBeDisabled()
   const trigger = await menu(/액세스 · 읽기 전용/)
+  expect(trigger).toHaveAttribute('aria-expanded', 'false')
   trigger.focus()
   await user.keyboard('{ArrowDown}')
+  expect(trigger).toHaveAttribute('aria-expanded', 'true')
   expect(await screen.findByRole('menuitem', { name: /^전체 액세스/ })).toHaveAttribute(
     'aria-disabled',
     'true',
   )
   await user.keyboard('{Escape}')
+  await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'))
+  await waitFor(() => expect(trigger).toHaveFocus())
   await user.click(input)
   await user.keyboard('{Enter}')
   await waitFor(() => expect(chat.submitDraftMessage).toHaveBeenCalledTimes(1))
@@ -480,8 +484,11 @@ it('keeps unread work and private chat visible but blocks mutations in read-only
   render(<MoldyHome />)
   const more = await screen.findByRole('button', { name: '더보기' })
   expect(screen.getByRole('button', { name: '맡긴 일 1건' })).toBeVisible()
+  expect(more).toHaveAttribute('aria-expanded', 'false')
   await user.click(more)
   expect(await screen.findByRole('menuitem', { name: '시크릿 대화' })).toBeVisible()
+  expect(more).toHaveAttribute('aria-expanded', 'true')
+  expect(more).toHaveAttribute('aria-controls', screen.getByRole('menu').id)
   expect(screen.getByRole('menuitem', { name: '담당자·연결 관리' })).toHaveAttribute(
     'aria-disabled',
     'true',
@@ -492,6 +499,7 @@ it('keeps unread work and private chat visible but blocks mutations in read-only
   expect(dialog.querySelector('button:disabled')).toBeTruthy()
   await user.keyboard('{Escape}')
   await waitFor(() => expect(more).toHaveFocus())
+  expect(more).toHaveAttribute('aria-expanded', 'false')
   await user.click(more)
   await user.click(await screen.findByRole('menuitem', { name: '문서 스킬' }))
   expect(await screen.findByRole('dialog')).toHaveTextContent(/읽기 전용에서는/)

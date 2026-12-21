@@ -82,6 +82,24 @@ test('keyboard users can skip repeated navigation and return focus to the main c
   expect(errors.network).toEqual([])
 })
 
+test('main access reports its menu state and restores keyboard focus', async ({ page, errors }) => {
+  await openMainConversation(page)
+  const access = page.getByRole('main').getByRole('button', { name: /메인 대화 액세스/ })
+  const menu = page.getByRole('menu')
+  await expect(access).toHaveAttribute('aria-expanded', 'false')
+  await access.focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(menu).toBeVisible()
+  await expect(access).toHaveAttribute('aria-expanded', 'true')
+  await expect(menu.getByRole('menuitem', { name: /^읽기 전용/ })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
+  await expect(access).toHaveAttribute('aria-expanded', 'false')
+  await expect(access).toBeFocused()
+  expect(errors.console).toEqual([])
+  expect(errors.network).toEqual([])
+})
+
 for (const route of REPRESENTATIVE_ROUTES) {
   test(`${route} has no serious accessibility violations`, async ({ page, errors }, testInfo) => {
     if (route === '/') await openMainConversation(page)
@@ -119,7 +137,9 @@ for (const [route, name, heading] of [
       if (route === '/') {
         await openMainAgentsMenu(page)
         await page.keyboard.press('Escape')
-        await expect(mainNavigation(page).more).toBeFocused()
+        const { more } = mainNavigation(page)
+        await expect(more).toHaveAttribute('aria-expanded', 'false')
+        await expect(more).toBeFocused()
       }
       await page.evaluate(
         () =>
