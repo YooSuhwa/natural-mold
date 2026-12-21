@@ -35,8 +35,19 @@ function explanation(reason?: string | null) {
   }
 }
 
+function useClockTime() {
+  const locale = useLocale()
+  return (value: string) =>
+    new Date(value).toLocaleTimeString(locale, {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+}
+
 export function AccessNotice({ access }: { access: MainAccess }) {
   const t = useTranslations('moldyHome.access')
+  const time = useClockTime()
   const [waiting, setWaiting] = useState(false)
   useEffect(() => {
     if (!access.changing) return
@@ -47,15 +58,25 @@ export function AccessNotice({ access }: { access: MainAccess }) {
     }
   }, [access.changing])
   const reason = access.view?.reason
+  const deadline = access.mode === 'full' && access.view?.expires_at
+  const ending = access.expiry
+    ? 'soon'
+    : reason === 'revoked' || reason === 'expired'
+      ? reason
+      : null
+  const feedback = access.notice === 'saved' ? null : access.notice
   const text = access.failedCheck
     ? access.expiry?.expired
       ? 'expired'
       : 'error'
     : waiting && access.changing
       ? 'checking'
-      : (access.notice ??
-        (access.expiry ? 'soon' : reason === 'revoked' || reason === 'expired' ? reason : null))
+      : (feedback ?? ending ?? access.notice)
   if (!text) return null
+  const message =
+    deadline && (text === 'soon' || text === 'saved')
+      ? t(text === 'soon' ? 'soon' : 'granted', { time: time(deadline) })
+      : t(text)
   return (
     <div
       role="status"
@@ -63,7 +84,7 @@ export function AccessNotice({ access }: { access: MainAccess }) {
       data-main-access-notice
       className="flex w-full min-w-0 flex-wrap items-center gap-1 px-2 text-xs text-muted-foreground"
     >
-      <span>{t(text)}</span>
+      <span>{message}</span>
       {access.failedCheck || text === 'error' ? (
         <Button
           type="button"
@@ -77,8 +98,7 @@ export function AccessNotice({ access }: { access: MainAccess }) {
           {t('retry')}
         </Button>
       ) : (
-        access.notice &&
-        text !== 'checking' && (
+        access.notice === text && (
           <Button variant="ghost" className="min-h-11" type="button" onClick={access.clear}>
             {t('close')}
           </Button>
@@ -103,7 +123,7 @@ export function AccessChoice({
   disabled: boolean
 }) {
   const t = useTranslations('moldyHome.access')
-  const locale = useLocale()
+  const time = useClockTime()
   const trigger = useRef<HTMLButtonElement>(null)
   const [prompt, setPrompt] = useState<Prompt>()
   const [accepted, setAccepted] = useState(false)
@@ -111,12 +131,6 @@ export function AccessChoice({
   const preview = prompt?.mode === 'full' ? prompt.preview : undefined
   const id = useId()
   const { view, mode, failedCheck } = access
-  const time = (value: string) =>
-    new Date(value).toLocaleTimeString(locale, {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    })
   useEffect(() => {
     if (!preview) return
     const handle = window.setTimeout(

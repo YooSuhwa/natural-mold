@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ConversationGateNotice } from '@/lib/chat-runs/conversation-gate-error'
 import type { Message, MessagesEnvelope } from '@/lib/types'
 import { createAgUiChatSession } from './chat-history'
@@ -88,13 +88,16 @@ function createChatConnection(initial: ChatSessionOptions) {
 
 export function useChatSession(options: ChatSessionOptions) {
   const binding = useMainBinding(options.conversationId)
-  const current = {
-    ...options,
-    main: binding?.main,
-    onMainConflict: binding?.onMainConflict,
-    accessRevision: binding?.accessRevision,
-    onAccessConflict: binding?.onAccessConflict,
-  }
+  const current = useMemo(
+    () => ({
+      ...options,
+      main: binding?.main,
+      onMainConflict: binding?.onMainConflict,
+      accessRevision: binding?.accessRevision,
+      onAccessConflict: binding?.onAccessConflict,
+    }),
+    [options, binding],
+  )
   const [connection] = useState(() => createChatConnection(current))
   useLayoutEffect(() => {
     connection.update(current)

@@ -528,3 +528,35 @@ it('explains a pending settings check, keeps the draft and requires an explicit 
     expect(calls.mock.calls.filter(([path]) => path === sessions)).toHaveLength(1),
   )
 })
+
+it('keeps the confirmed deadline visible and lets the five-minute warning replace a save', async () => {
+  const { user, replace, writes } = arrange()
+  await pick(user, /전체 액세스/)
+  await user.click(await screen.findByRole('checkbox'))
+  await user.click(screen.getByRole('button', { name: '선택한 작업 허용' }))
+  await menu(/액세스 · 전체 액세스/)
+  const notice = () => document.querySelector('[data-main-access-notice] span')
+  await waitFor(() => expect(notice()).toBeVisible())
+  const ending = view('full')
+  ending.access.expires_at = time(150)
+  replace(ending)
+  await waitFor(() => expect(notice()).toHaveTextContent(/전체 액세스가 5분 안에/))
+  expect(notice()).toHaveTextContent(/\d+:\d+:\d+/)
+  const revoked = view()
+  const after = { ...revoked, access: { ...revoked.access, reason: 'expired' } }
+  replace(after)
+  await menu(/액세스 · 기본 액세스/)
+  await waitFor(() => expect(notice()).toHaveTextContent(/허용 시간이 끝났어요/))
+  expect(writes(put)).toHaveLength(1)
+})
+
+it('distinguishes the preview estimate and the confirmed grant deadline', async () => {
+  const { user } = arrange()
+  await pick(user, /전체 액세스/)
+  const review = await screen.findByRole('dialog')
+  expect(review).toHaveTextContent(/예상 종료/)
+  await user.click(await screen.findByRole('checkbox'))
+  await user.click(screen.getByRole('button', { name: '선택한 작업 허용' }))
+  await menu(/액세스 · 전체 액세스/)
+  await screen.findByText(/전체 액세스를 .*\d+:\d+:\d+까지 허용했어요/)
+})
