@@ -95,6 +95,8 @@ export default async function ({
   await step("followup");
   const kept = "draft: 347";
   await composer.fill(kept);
+  await controls.cancelModel(composer, kept);
+  expect(commands).toHaveLength(2);
   await browse.click();
   await page.getByRole("button", { name: t.history.open, exact: true }).click();
   const timeline = page.waitForResponse((response) =>

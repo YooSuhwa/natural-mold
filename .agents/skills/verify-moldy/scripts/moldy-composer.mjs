@@ -31,6 +31,8 @@ export function mainComposer({ page, messages, api, expect }) {
         .getByRole("button", { name: a.switch, exact: true })
         .click();
       await expect(confirm).toBeHidden();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(access(next)).toBeFocused();
     }
     await check(next);
     const after = await home();
@@ -42,5 +44,70 @@ export function mainComposer({ page, messages, api, expect }) {
       expect(after.access.revision).not.toBe(before.access.revision);
     }
   }
-  return { check, change };
+  async function cancelModel(input, draft) {
+    const before = await api.get("/api/moldy/home");
+    const current = before.models[0];
+    const other = before.model_options.find((item) => item.id !== current.id);
+    expect(other).toBeTruthy();
+    const model = bar.getByRole("combobox", { name: t.model });
+    const send = page.locator('[data-main-send] button[type="submit"]');
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ width: 320, height: 415 });
+    await page.getByRole("button", { name: t.add.label, exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: t.add.title });
+    const [picker] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      sheet.getByRole("button", { name: t.add.file, exact: true }).click(),
+    ]);
+    const files = ["meeting.txt", "agenda.txt"];
+    await picker.setFiles(
+      files.map((name) => ({
+        name,
+        mimeType: "text/plain",
+        buffer: Buffer.from(name),
+      })),
+    );
+    await expect(sheet).toHaveCount(0);
+    const attachments = page.locator(
+      "[data-main-selections] [data-composer-attachment]",
+    );
+    await expect(attachments).toHaveCount(files.length);
+    await expect(send).toBeEnabled();
+    await expect(model).toBeEnabled();
+    await model.click();
+    await page
+      .getByRole("option", {
+        name: other.display_name,
+        exact: true,
+      })
+      .click();
+    await expect(
+      bar.getByRole("button", { name: t.applyModel, exact: true }),
+    ).toBeEnabled();
+    await expect(send).toBeDisabled();
+    await expect(send).toBeInViewport({ ratio: 0.99 });
+    await expect(input).toBeInViewport({ ratio: 0.99 });
+    await input.press("Enter");
+    await expect(input).toHaveValue(draft);
+    await expect(send).toBeDisabled();
+    await bar.getByRole("button", { name: t.cancelModel }).click();
+    await expect(model).toBeFocused();
+    await expect(model).toContainText(current.display_name);
+    await expect(input).toHaveValue(draft);
+    await expect(send).toBeEnabled();
+    await expect(attachments).toHaveCount(files.length);
+    for (let remaining = files.length; remaining > 0; remaining--) {
+      const remove = attachments.last().getByRole("button");
+      await expect(remove).toBeEnabled();
+      const box = await remove.boundingBox();
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      await remove.click();
+      await expect(attachments).toHaveCount(remaining - 1);
+    }
+    await expect(input).toHaveValue(draft);
+    if (viewport) await page.setViewportSize(viewport);
+    const after = await api.get("/api/moldy/home");
+    expect(after.model_selection).toBe(before.model_selection);
+  }
+  return { check, change, cancelModel };
 }

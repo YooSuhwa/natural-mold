@@ -16,7 +16,7 @@ Open the home page. Choose the scripted model, send a message, reload and send a
 
 ## Driving it with verify-moldy
 
-Run `node .agents/skills/verify-moldy/scripts/drive.mjs moldy-main --run <RUN_ID>` on a fresh fixture. Check the two submissions and stored messages alongside the screenshots.
+Run `node .agents/skills/verify-moldy/scripts/drive.mjs moldy-main --run <RUN_ID>` on a fresh fixture. Check the two submissions and stored messages alongside the screenshots. After the second reply, the journey attaches two files at 320 × 415, selects another model without confirming, presses Enter, then cancels the change. The original model, draft, attachments and focus must survive without a third submission.
 
 ## Gotchas
 
