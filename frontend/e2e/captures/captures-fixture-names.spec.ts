@@ -67,7 +67,7 @@ test('captures the account, company, team and saved agent in the selected langua
   ).toBeVisible()
   if (locale === 'en') {
     await expect(
-      assistant.getByText("Describe what you'd like to change.", { exact: true }),
+      assistant.getByText('Pick an example to fill in the chat box.', { exact: true }),
     ).toBeVisible()
     await expect(assistant.getByRole('button', { name: 'Add Tavily web search' })).toBeVisible()
     await expect(
