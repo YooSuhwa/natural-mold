@@ -32,6 +32,15 @@ export const itemSlots = ['top', 'head', 'face', 'neck', 'hand'] as const
 export type ItemSlot = (typeof itemSlots)[number]
 type Outfit = Partial<Record<keyof Choices, string>>
 
+export function sameAppearance(a: Appearance | null, b: Appearance | null) {
+  if (!a || !b) return a === b
+  return (
+    a.tint.toLowerCase() === b.tint.toLowerCase() &&
+    a.shape === b.shape &&
+    itemSlots.every((slot) => a[slot] === b[slot])
+  )
+}
+
 export function conflictingSlots(look: Outfit, slot: keyof Choices, id: string): ItemSlot[] {
   const blocked = INCOMPATIBLE[slot + '/' + id]
   if (!blocked) return []

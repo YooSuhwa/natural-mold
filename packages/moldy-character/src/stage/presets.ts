@@ -1,8 +1,8 @@
 import * as T from "three";
 import { defaultAppearance, type Appearance, type Expression } from "../appearance";
-import { bodyDimensions } from "../character/shape";
 import { createEmployee } from "../character/model";
 import { MoldyKit } from "../kit";
+import { createRenderer, fitShape, lightScene, stageEnvironment, type MoldyCharacter } from "./scene";
 
 export type StagePreset = "editor" | "login" | "avatar";
 
@@ -70,8 +70,6 @@ export interface StageOptions {
   onContextLoss?: (lost: boolean) => void;
 }
 
-export type MoldyCharacter = ReturnType<typeof createEmployee>;
-
 export interface MoldyStage {
   readonly canvas: HTMLCanvasElement;
   readonly character: MoldyCharacter | null;
@@ -82,23 +80,6 @@ export interface MoldyStage {
   setBackground(color: string | null): void;
   render(): void;
   dispose(): void;
-}
-
-export function stageEnvironment() {
-  const sky = document.createElement("canvas");
-  sky.width = 256;
-  sky.height = 128;
-  const c = sky.getContext("2d")!;
-  const room = c.createLinearGradient(0, 0, 0, 128);
-  room.addColorStop(0, "#e6e4dc");
-  room.addColorStop(0.48, "#b9ab97");
-  room.addColorStop(1, "#6f5844");
-  c.fillStyle = room;
-  c.fillRect(0, 0, 256, 128);
-  const reflection = new T.CanvasTexture(sky);
-  reflection.colorSpace = T.SRGBColorSpace;
-  reflection.mapping = T.EquirectangularReflectionMapping;
-  return reflection;
 }
 
 export const AVATAR_FRAMING = {
@@ -144,11 +125,6 @@ function avatarFrame(character: MoldyCharacter, camera: T.OrthographicCamera, ta
   camera.updateProjectionMatrix();
 }
 
-function fitShape(character: MoldyCharacter, appearance: Appearance) {
-  const { widthScale, heightScale } = bodyDimensions(appearance.shape);
-  character.root.scale.set(widthScale, heightScale, widthScale);
-}
-
 export function createStage(
   preset: StagePreset,
   canvas: HTMLCanvasElement,
@@ -156,48 +132,19 @@ export function createStage(
 ): MoldyStage {
   const spec = PRESETS[preset];
   if (!spec) throw new Error(`Unknown stage preset: ${preset}`);
-  const renderer = new T.WebGLRenderer({
-    canvas,
-    antialias: true,
-    alpha: true,
+  const renderer = createRenderer(canvas, {
+    dpr: Math.min(window.devicePixelRatio || 1, options.maxDpr ?? spec.maxDpr),
+    background: options.background,
     failIfMajorPerformanceCaveat: options.failIfMajorPerformanceCaveat ?? spec.failIfMajorPerformanceCaveat,
   });
   const ownsKit = !options.kit;
   const kit = options.kit ?? new MoldyKit();
   const ownsEnvironment = !options.environment;
   const environment = options.environment ?? stageEnvironment();
-  if (options.background) renderer.setClearColor(options.background, 1);
-  else renderer.setClearColor(0x000000, 0);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, options.maxDpr ?? spec.maxDpr));
-  renderer.toneMapping = T.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = T.VSMShadowMap;
 
   const scene = new T.Scene();
   const turntable = kit.group(scene);
-  scene.environment = environment;
-  scene.environmentIntensity = 0.45;
-
-  const key = new T.DirectionalLight(0xfff4de, 2.6);
-  key.position.set(-2.2, 4, 3.5);
-  key.castShadow = true;
-  key.shadow.mapSize.set(spec.shadowMap, spec.shadowMap);
-  Object.assign(key.shadow.camera, {
-    left: -2,
-    right: 2,
-    top: 2.4,
-    bottom: -2,
-    near: 0.2,
-    far: 10,
-  });
-  key.shadow.camera.updateProjectionMatrix();
-  key.shadow.bias = -0.001;
-  key.shadow.normalBias = 0.014;
-  key.shadow.radius = 4;
-  const rim = new T.DirectionalLight(0xf7e6c6, 1.4);
-  rim.position.set(2, 3, -2);
-  scene.add(new T.HemisphereLight(0xfff7e7, 0xd5ba99, 1.45), key, rim);
+  const key = lightScene(scene, environment, { size: spec.shadowMap, radius: 4 });
 
   if (options.turntable ?? spec.turntable) {
     kit.cylinder(turntable, "#bb9671", 1.12, 1.07, 0.09, 0, -0.105, 0);

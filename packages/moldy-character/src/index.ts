@@ -9,12 +9,11 @@ export { itemsFor, type CatalogItem, type Slot } from "./catalog";
 export {
   AVATAR_FRAMING,
   createStage,
-  stageEnvironment,
-  type MoldyCharacter,
   type MoldyStage,
   type StageOptions,
   type StagePreset,
 } from "./stage/presets";
+export { stageEnvironment, type MoldyCharacter } from "./stage/scene";
 export {
   AVATAR_BACKGROUND_CONTRAST,
   AVATAR_BACKGROUNDS,
