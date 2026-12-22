@@ -1,0 +1,50 @@
+[
+  {
+    "slot": "head",
+    "id": "ribbed-beanie",
+    "studio": "hat/ribbedBeanie",
+    "target": "beanie"
+  },
+  {
+    "slot": "head",
+    "id": "post-cap",
+    "studio": "hat/postCap",
+    "target": "mailcap"
+  },
+  {
+    "slot": "head",
+    "id": "party-fanfare",
+    "studio": "hat/party-fanfare",
+    "target": "party"
+  },
+  {
+    "slot": "face",
+    "id": "heartwire",
+    "studio": "face/heartwire",
+    "target": "heart"
+  },
+  {
+    "slot": "face",
+    "id": "watchmaker",
+    "studio": "face/watchmaker",
+    "target": "monocle"
+  },
+  {
+    "slot": "neck",
+    "id": "regimental-tie",
+    "studio": "neck/regimental-tie",
+    "target": "tie"
+  },
+  {
+    "slot": "neck",
+    "id": "gingko-bell",
+    "studio": "neck/gingko-bell",
+    "target": "bell"
+  },
+  {
+    "slot": "hand",
+    "id": "field-loupe",
+    "studio": "hand/field-loupe",
+    "target": "magnifier"
+  }
+]

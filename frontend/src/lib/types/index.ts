@@ -88,6 +88,9 @@ export interface Agent {
   updated_at: string
   last_used_at?: string | null
   image_url: string | null
+  image_source?: AgentImageSource | null
+  image_appearance_version?: number | null
+  image_capture_version?: number | null
   opener_questions: string[] | null
   can_manage_model_connection?: boolean
   llm_credential_id?: string | null
@@ -98,6 +101,19 @@ export interface Agent {
   runtime_policy_source: 'legacy_compat' | 'stored'
   required_link_ids?: string[]
   tool_manifest_prompt_active?: boolean
+}
+
+export type AgentImageSource = '3d' | 'generated'
+
+export interface AgentImageUpload {
+  image_url: string | null
+  image_source: AgentImageSource
+  image_appearance_version: number
+  image_capture_version: number
+  image_etag: string
+  previous_image_etag: string
+  updated_at: string
+  previous_updated_at: string
 }
 
 export interface ToolManifestPreview {

@@ -128,6 +128,7 @@ class Settings(AuthzSettings):
     skill_draft_abandon_days: int = 14
     orphan_attachment_gc_cron: str = "30 * * * *"
     orphan_attachment_gc_retention_hours: int = 24
+    agent_avatar_gc_cron: str = "50 4 * * *"
     catalog_update_cron: str = "0 */6 * * *"
     health_check_history_retention_days: int = 90
 
@@ -297,6 +298,7 @@ class Settings(AuthzSettings):
     image_gen_base_url: str = "https://openrouter.ai/api/v1"
     image_gen_model: str = "google/gemini-3.1-flash-image-preview"
     agent_image_dir: str = "./data/agents"
+    agent_avatar_upload_enabled: bool = True
     user_avatar_dir: str = "./data/users"
 
     weekly_limit_writes_enabled: bool = True

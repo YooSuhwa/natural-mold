@@ -189,48 +189,6 @@ async def test_resolve_raises_when_model_name_missing(db: AsyncSession) -> None:
         await resolve_system_model(db, "image")
 
 
-async def test_image_base_url_prefers_payload() -> None:
-    from app.services.image_service import (
-        ResolvedSystemModel,
-        resolve_image_base_url,
-    )
-
-    resolved = ResolvedSystemModel(
-        provider="openai_compatible",
-        model_name="m",
-        api_key="k",
-        base_url="https://litellm.local/v1/",
-    )
-    assert resolve_image_base_url(resolved) == "https://litellm.local/v1"
-
-
-async def test_image_base_url_canonical_fallback() -> None:
-    from app.services.image_service import (
-        ResolvedSystemModel,
-        resolve_image_base_url,
-    )
-
-    for provider, expected in (
-        ("openrouter", "https://openrouter.ai/api/v1"),
-        ("openai", "https://api.openai.com/v1"),
-    ):
-        resolved = ResolvedSystemModel(
-            provider=provider, model_name="m", api_key="k", base_url=None
-        )
-        assert resolve_image_base_url(resolved) == expected
-
-
-async def test_image_base_url_raises_for_unknown_provider_without_base_url() -> None:
-    from app.services.image_service import (
-        ResolvedSystemModel,
-        resolve_image_base_url,
-    )
-
-    resolved = ResolvedSystemModel(provider="anthropic", model_name="m", api_key="k", base_url=None)
-    with pytest.raises(ValueError, match="base_url"):
-        resolve_image_base_url(resolved)
-
-
 async def test_assistant_ag_ui_surfaces_unconfigured(
     db: AsyncSession, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

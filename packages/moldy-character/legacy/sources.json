@@ -1,0 +1,103 @@
+{
+  "files": [
+    {
+      "path": "recipes/hats.js",
+      "commit": "85ef03a2465caed5a8af935565fdc1e8aa9cddde",
+      "source": "frontend/public/vendor/moldy-studio/wardrobe/hats.js",
+      "lines": [
+        [
+          1,
+          371
+        ]
+      ]
+    },
+    {
+      "path": "recipes/faces.js",
+      "commit": "85ef03a2465caed5a8af935565fdc1e8aa9cddde",
+      "source": "frontend/public/vendor/moldy-studio/wardrobe/faces.js",
+      "lines": [
+        [
+          1,
+          305
+        ]
+      ]
+    },
+    {
+      "path": "recipes/necks.js",
+      "commit": "85ef03a2465caed5a8af935565fdc1e8aa9cddde",
+      "source": "frontend/public/vendor/moldy-studio/wardrobe/necks.js",
+      "lines": [
+        [
+          1,
+          347
+        ]
+      ]
+    },
+    {
+      "path": "recipes/tops.js",
+      "commit": "85ef03a2465caed5a8af935565fdc1e8aa9cddde",
+      "source": "frontend/public/vendor/moldy-studio/wardrobe/tops.js",
+      "lines": [
+        [
+          1,
+          459
+        ]
+      ]
+    },
+    {
+      "path": "recipes/hands.js",
+      "commit": "85ef03a2465caed5a8af935565fdc1e8aa9cddde",
+      "source": "frontend/public/vendor/moldy-studio/wardrobe/hands.js",
+      "lines": [
+        [
+          1,
+          487
+        ]
+      ]
+    },
+    {
+      "path": "recipes/_shared/mesh.js",
+      "commit": "85ef03a2465caed5a8af935565fdc1e8aa9cddde",
+      "source": "frontend/public/vendor/moldy-studio/wardrobe/mesh.js",
+      "lines": [
+        [
+          1,
+          334
+        ]
+      ]
+    },
+    {
+      "path": "recipes/_shared/render.js",
+      "commit": "85ef03a2465caed5a8af935565fdc1e8aa9cddde",
+      "source": "frontend/public/vendor/moldy-studio/wardrobe/render.js",
+      "lines": [
+        [
+          1,
+          805
+        ]
+      ]
+    },
+    {
+      "path": "recipes/_shared/fallback.js",
+      "commit": "85ef03a2465caed5a8af935565fdc1e8aa9cddde",
+      "source": "frontend/public/vendor/moldy-studio/wardrobe/fallback.js",
+      "lines": [
+        [
+          1,
+          163
+        ]
+      ]
+    }
+  ],
+  "recipes": {
+    "items": 100,
+    "slots": {
+      "hat": 20,
+      "face": 16,
+      "neck": 20,
+      "top": 20,
+      "hand": 24
+    },
+    "sha256": "713532ee34fc048e6604dd541b1a3917c04e88e308490929966ccdb56b52c831"
+  }
+}

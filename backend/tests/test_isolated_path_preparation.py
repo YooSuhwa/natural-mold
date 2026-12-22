@@ -107,6 +107,48 @@ def test_preparation_ignores_stale_playwright_artifacts_from_source_tree(tmp_pat
     assert not (prepared_output / stale_output.name).exists()
 
 
+def test_mirrored_workspace_packages_resolve_dependencies_inside_the_run_root(
+    tmp_path: Path,
+) -> None:
+    source_root = tmp_path / "source"
+    source_frontend = source_root / "frontend"
+    (source_frontend / "node_modules" / "@moldy").mkdir(parents=True)
+    (source_root / ".node-version").write_text("26.15.0\n")
+    (source_frontend / "package.json").write_text("{}")
+    for name in ("room-client", "moldy-character"):
+        package = source_root / "packages" / name
+        (package / "src").mkdir(parents=True)
+        (package / "package.json").write_text("{}")
+        (package / "src" / "index.ts").write_text("export {}\n")
+    tokens = source_root / "packages" / "design-tokens"
+    tokens.mkdir()
+    for filename in ("package.json", "tokens.css", "scoped.css"):
+        (tokens / filename).write_text("")
+    run_root = tmp_path / ".moldy-test-run.workspace-packages"
+    run_root.mkdir()
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(REPO_ROOT / "scripts/prepare-isolated-run.py"),
+            str(run_root),
+            str(source_root),
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    modules = run_root / ".frontend-modules"
+    for name in ("room-client", "moldy-character"):
+        mirrored = run_root / "packages" / name
+        assert (mirrored / "src" / "index.ts").is_file()
+        assert (mirrored / "node_modules").resolve() == modules.resolve()
+        assert (modules / "@moldy" / name).resolve() == mirrored.resolve()
+
+
 def test_real_next_type_setup_writes_only_inside_frontend_mirror(tmp_path: Path) -> None:
     frontend = REPO_ROOT / "frontend"
     watched = [frontend / "tsconfig.json", frontend / "next-env.d.ts"]

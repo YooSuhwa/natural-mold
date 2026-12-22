@@ -1,6 +1,6 @@
 import { Group, MeshBasicMaterial, Vector3 } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { bodyDimensions } from "../characters/moldy/shape";
+import { bodyDimensions } from "../characters/moldy";
 import { ModelKit } from "./model";
 import { greenhouse } from "./nursery";
 import { approvalDesk } from "./stations";

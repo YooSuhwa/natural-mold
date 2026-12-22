@@ -15,5 +15,6 @@ class ToolNames:
     PROMPT_APPROVAL = "prompt_approval"
     IMAGE_CHOICE = "image_choice"
     IMAGE_APPROVAL = "image_approval"
+    AVATAR_PROPOSAL = "avatar_proposal"
     DRAFT_CONFIG_CARD = "draft_config_card"
     DRAFT_APPROVAL = "draft_approval"

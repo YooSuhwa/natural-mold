@@ -1,5 +1,5 @@
 import { MathUtils, Vector3 } from "three";
-import type { createEmployee } from "../characters/moldy/model";
+import type { createEmployee } from "../characters/moldy";
 import type {
   OfficeBoardExchange,
   OfficeCollaborationCue,

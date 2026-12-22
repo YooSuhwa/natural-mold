@@ -202,3 +202,143 @@ async def test_confirm_not_found(db: AsyncSession) -> None:
     with pytest.raises(AppError) as caught:
         await confirm_build(db, uuid.uuid4(), unit_context(TEST_USER_ID))
     assert (caught.value.status, caught.value.code) == (404, "SESSION_NOT_FOUND")
+
+
+BUILDER_OUTFIT = (
+    '{"tint": "#197DA4", "shape": "chubby", "top": "antenna", "head": "mailcap",'
+    ' "face": "monocle", "neck": "bell", "hand": "leaf-coaster"}'
+)
+
+
+async def _avatar_session(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> str:
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "agent_image_dir", str(tmp_path))
+    await _seed(db)
+    created = await client.post("/api/builder", json={"user_request": "아바타 빌더"})
+    assert created.status_code == 201, created.text
+    return created.json()["id"]
+
+
+async def _put_avatar(
+    client: AsyncClient,
+    session_id: str,
+    card_id: str,
+    *,
+    appearance: str = BUILDER_OUTFIT,
+    body: bytes | None = None,
+):
+    from tests.agent_avatar_support import builder_fields, png_bytes
+
+    return await client.put(
+        f"/api/builder/{session_id}/avatar",
+        data=builder_fields(card_id, appearance),
+        files={"file": ("avatar.png", body if body is not None else png_bytes(), "image/png")},
+    )
+
+
+@pytest.mark.asyncio
+async def test_builder_avatar_upload_keeps_one_file_per_look(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp_path
+):
+    import json
+
+    from app.schemas.office_appearance import builder_render_name
+    from tests.agent_avatar_support import png_bytes
+
+    session_id = await _avatar_session(client, db, monkeypatch, tmp_path)
+    card = str(uuid.uuid4())
+    outfit = {**json.loads(BUILDER_OUTFIT), "tint": "#197da4"}
+    name = builder_render_name(card, outfit, 1)
+    first = await _put_avatar(client, session_id, card.upper())
+    assert first.status_code == 200, first.text
+    assert first.headers["cache-control"] == "private, no-store"
+    assert first.json() == {"upload_id": name, "capture_version": 1}
+    folder = tmp_path / "_builder" / session_id
+    stored = (folder / f"{name}.png").read_bytes()
+
+    resent = await _put_avatar(client, session_id, card)
+    assert resent.json() == first.json()
+    assert [path.name for path in folder.iterdir()] == [f"{name}.png"]
+
+    changed = await _put_avatar(
+        client,
+        session_id,
+        card,
+        appearance=BUILDER_OUTFIT.replace("chubby", "mini"),
+        body=png_bytes(color=(9, 9, 9)),
+    )
+    other = builder_render_name(card, {**outfit, "shape": "mini"}, 1)
+    assert changed.status_code == 200 and changed.json()["upload_id"] == other != name
+    assert (folder / f"{name}.png").read_bytes() == stored
+    assert (folder / f"{other}.png").read_bytes() != stored
+    assert sorted(path.name for path in folder.iterdir()) == sorted([f"{name}.png", f"{other}.png"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("case", "status"),
+    [
+        ("not_png", 422),
+        ("small", 422),
+        ("translucent", 422),
+        ("large", 413),
+        ("unknown_item", 422),
+        ("extra_slot", 422),
+        ("card_not_uuid", 422),
+        ("future_capture", 422),
+    ],
+)
+async def test_builder_avatar_upload_rejects_bad_requests(
+    client: AsyncClient,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+    case: str,
+    status: int,
+):
+    from tests.agent_avatar_support import builder_fields, png_bytes
+
+    session_id = await _avatar_session(client, db, monkeypatch, tmp_path)
+    bodies = {
+        "not_png": b"GIF89a" + b"\0" * 64,
+        "small": png_bytes((511, 512)),
+        "translucent": png_bytes(mode="RGBA", color=(1, 2, 3, 0)),
+        "large": png_bytes() + b"\0" * (2 * 1024 * 1024),
+    }
+    appearance = {
+        "unknown_item": BUILDER_OUTFIT.replace("antenna", "rocket"),
+        "extra_slot": BUILDER_OUTFIT.replace("}", ', "expression": "wink"}'),
+    }.get(case, BUILDER_OUTFIT)
+    fields = builder_fields(
+        "card-1" if case == "card_not_uuid" else str(uuid.uuid4()),
+        appearance,
+        capture_version=99 if case == "future_capture" else 1,
+    )
+    response = await client.put(
+        f"/api/builder/{session_id}/avatar",
+        data=fields,
+        files={"file": ("avatar.png", bodies.get(case, png_bytes()), "image/png")},
+    )
+    assert response.status_code == status, response.text
+    folder = tmp_path / "_builder" / session_id
+    assert not folder.exists() or list(folder.iterdir()) == []
+
+
+@pytest.mark.asyncio
+async def test_builder_avatar_upload_is_owner_only_and_can_be_switched_off(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp_path
+):
+    from app.config import settings
+
+    session_id = await _avatar_session(client, db, monkeypatch, tmp_path)
+    missing = await _put_avatar(client, str(uuid.uuid4()), str(uuid.uuid4()))
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "SESSION_NOT_FOUND"
+    monkeypatch.setattr(settings, "agent_avatar_upload_enabled", False)
+    disabled = await _put_avatar(client, session_id, str(uuid.uuid4()))
+    assert disabled.status_code == 503
+    assert disabled.json()["error"]["code"] == "AVATAR_UPLOAD_DISABLED"
+    assert not (tmp_path / "_builder" / session_id).exists()

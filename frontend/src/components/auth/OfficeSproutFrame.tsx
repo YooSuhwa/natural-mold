@@ -1,20 +1,18 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import Image from 'next/image'
 
 import styles from './LoginMascot.module.css'
 import { LoginStudioRenderer } from './LoginStudioRenderer'
 import { OfficeSproutPortrait, type SproutPose } from './OfficeSproutPortrait'
+import { createPointerGaze } from './login-pointer-gaze'
 import { OfficeSproutSignals } from './office-sprout-signals'
 
 export function OfficeSproutFrame({
   children,
-  officeLogin = true,
   signedIn = false,
 }: {
   children: ReactNode
-  officeLogin?: boolean
   signedIn?: boolean
 }) {
   const frame = useRef<HTMLDivElement>(null)
@@ -41,6 +39,8 @@ export function OfficeSproutFrame({
     () => ({ lookAt, cover, failed: () => setFailures((count) => count + 1) }),
     [lookAt, cover],
   )
+  const pointer = useMemo(() => createPointerGaze(), [])
+  useEffect(() => pointer.attach(() => mascot.current?.getBoundingClientRect()), [pointer])
   const [compact, setCompact] = useState(false)
   useEffect(() => {
     const viewport = window.visualViewport
@@ -104,20 +104,13 @@ export function OfficeSproutFrame({
         onBlurCapture={(event) => focus(event.relatedTarget)}
       >
         <div ref={mascot} className={styles.character} aria-hidden>
-          <LoginStudioRenderer pose={pose} signedIn={signedIn} failures={failures}>
-            {officeLogin || pose.mode === 'covered' || pose.mode === 'revealed' ? (
-              <OfficeSproutPortrait pose={pose} />
-            ) : (
-              <Image
-                src="/moldy-mascot.webp"
-                alt=""
-                width={280}
-                height={280}
-                className={styles.image}
-                draggable={false}
-                priority
-              />
-            )}
+          <LoginStudioRenderer
+            pose={pose}
+            signedIn={signedIn}
+            failures={failures}
+            pointer={pointer}
+          >
+            <OfficeSproutPortrait pose={pose} pointer={pointer} />
           </LoginStudioRenderer>
         </div>
         {children}

@@ -6,7 +6,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz import denials
-from app.authz.agent_access import agent_object
+from app.authz.agent_access import agent_object, agents_permissions, is_owner
 from app.authz.execution_lock_cursor import ExecutionLockCursor
 from app.authz.office_access import office_writable
 from app.authz.org_context import OrgContext
@@ -19,6 +19,7 @@ from app.authz.room_work_provenance_scope import room_execution_period
 from app.authz.service import AuthzService
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import read_room_publication_policy
+from app.error_codes import agent_not_found
 from app.exceptions import ConflictError
 from app.models.agent import Agent
 from app.models.room import RoomAgent
@@ -28,6 +29,7 @@ from app.schemas.office_appearance import (
     SaveOfficeAppearance,
 )
 from app.services import room_authors, rooms
+from app.services.tenants.versioning import etag
 
 
 async def editable_agents(
@@ -84,7 +86,13 @@ async def _target(
         if period is None or period != directory.member_periods.get(actor.user_id):
             raise room_not_found()
     query = (
-        select(Agent.user_id, Agent.name, Agent.office_appearance, Agent.office_appearance_version)
+        select(
+            Agent.user_id,
+            Agent.name,
+            Agent.office_appearance,
+            Agent.office_appearance_version,
+            Agent.updated_at,
+        )
         .select_from(RoomAgent)
         .join(Agent, live_room_agent_predicate())
         .where(RoomAgent.room_id == room_id, RoomAgent.agent_id == agent_id)
@@ -117,6 +125,7 @@ async def _target(
         version=row.office_appearance_version,
         appearance=SavedOfficeAppearance.model_validate(saved) if saved is not None else None,
         can_edit=can_edit,
+        image_etag=etag(row.updated_at) if can_edit else None,
     )
 
 
@@ -135,25 +144,74 @@ async def save(
     body: SaveOfficeAppearance,
 ) -> AgentOfficeAppearance:
     await _target(db, actor, authz, room_id, agent_id, for_write=True)
+    return await _store(db, agent_id, body)
+
+
+async def require_room_write(
+    db: AsyncSession, actor: OrgContext, authz: AuthzService, room_id: UUID, agent_id: UUID
+) -> None:
+    await _target(db, actor, authz, room_id, agent_id, for_write=True)
+
+
+async def _store(
+    db: AsyncSession, agent_id: UUID, body: SaveOfficeAppearance
+) -> AgentOfficeAppearance:
     saved = body.appearance.model_dump() if body.appearance is not None else None
-    version = await db.scalar(
-        update(Agent)
-        .where(Agent.id == agent_id, Agent.office_appearance_version == body.expected_version)
-        .values(
-            office_appearance=saved,
-            office_appearance_version=Agent.office_appearance_version + 1,
-            updated_at=Agent.updated_at,
+    row = (
+        await db.execute(
+            update(Agent)
+            .where(Agent.id == agent_id, Agent.office_appearance_version == body.expected_version)
+            .values(
+                office_appearance=saved,
+                office_appearance_version=Agent.office_appearance_version + 1,
+                updated_at=Agent.updated_at,
+            )
+            .returning(Agent.office_appearance_version, Agent.updated_at)
         )
-        .returning(Agent.office_appearance_version)
-    )
-    if version is None:
+    ).one_or_none()
+    if row is None:
         raise ConflictError(
             "OFFICE_APPEARANCE_CONFLICT", "외형이 변경됐습니다. 최신 모습을 확인해 주세요."
         )
     await db.commit()
     return AgentOfficeAppearance(
         agent_id=agent_id,
-        version=version,
+        version=row.office_appearance_version,
         appearance=SavedOfficeAppearance.model_validate(saved) if saved is not None else None,
         can_edit=True,
+        image_etag=etag(row.updated_at),
     )
+
+
+async def _can_edit_agent(authz: AuthzService, actor: OrgContext, agent: Agent) -> bool:
+    permissions = await agents_permissions(authz, actor, [(agent.id, is_owner(agent, actor))])
+    return "can_edit" in permissions.get(agent.id, [])
+
+
+async def read_agent(
+    db: AsyncSession, actor: OrgContext, authz: AuthzService, agent: Agent
+) -> AgentOfficeAppearance:
+    row = (
+        await db.execute(
+            select(Agent.office_appearance, Agent.office_appearance_version, Agent.updated_at)
+            .where(Agent.id == agent.id, Agent.tenant_id == actor.tenant_id)
+            .execution_options(populate_existing=True)
+        )
+    ).one_or_none()
+    if row is None:
+        raise agent_not_found()
+    can_edit = await _can_edit_agent(authz, actor, agent)
+    saved = row.office_appearance
+    return AgentOfficeAppearance(
+        agent_id=agent.id,
+        version=row.office_appearance_version,
+        appearance=SavedOfficeAppearance.model_validate(saved) if saved is not None else None,
+        can_edit=can_edit,
+        image_etag=etag(row.updated_at) if can_edit else None,
+    )
+
+
+async def save_agent(
+    db: AsyncSession, agent: Agent, body: SaveOfficeAppearance
+) -> AgentOfficeAppearance:
+    return await _store(db, agent.id, body)

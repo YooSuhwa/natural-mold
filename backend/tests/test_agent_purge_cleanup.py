@@ -138,3 +138,84 @@ async def test_symlink_escape_fails_without_removing_conversation_bytes(
     assert result.state == "cleanup_pending"
     assert await AsyncPath(target).read_bytes() == b"must survive"
     assert await AsyncPath(link).is_symlink()
+
+
+def _avatar_folder(root: Path, agent_id: object) -> dict[str, Path]:
+    folder = root / str(agent_id)
+    (folder / ".previews").mkdir(parents=True)
+    paths = {
+        "render": folder / f"render-{uuid4()}.png",
+        "avatar": folder / "avatar.png",
+        "builder": folder / "avatar.builder.webp",
+        "preview": folder / ".previews" / "agent-x.webp",
+        "other": folder / "notes.txt",
+    }
+    for path in paths.values():
+        path.write_bytes(b"image")
+    return paths
+
+
+@pytest.mark.parametrize("shared", [True, False], ids=["same-root", "separate-roots"])
+def test_purge_collects_every_owned_image_and_previews_only_outside_the_files_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shared: bool
+) -> None:
+    from app.services import agent_purge_relational
+
+    agent_id = uuid4()
+    images = tmp_path / "agents"
+    files_root = (images if shared else tmp_path / "runtime" / "agents") / str(agent_id)
+    monkeypatch.setattr(agent_purge_relational, "agent_image_dir", lambda: images)
+    paths = _avatar_folder(images, agent_id)
+    collected = agent_purge_relational._agent_image_locators(agent_id, files_root.absolute())
+    expected = {paths["render"], paths["avatar"], paths["builder"]}
+    if not shared:
+        expected.add(paths["preview"].parent)
+    assert {Path(locator) for locator in collected} == {path.absolute() for path in expected}
+
+
+async def test_purge_cleanup_removes_render_files_avatars_and_previews_only(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    receipt, item = await seed_cleanup_receipt(db, "agent_image", "placeholder")
+    images = tmp_path / "agents"
+    monkeypatch.setattr(agent_purge_cleanup, "agent_image_dir", lambda: images)
+    paths = _avatar_folder(images, receipt.agent_id_snapshot)
+    targets = [paths["render"], paths["avatar"], paths["builder"], paths["preview"].parent]
+    item.locator = str(targets[0].absolute())
+    item.locator_sha256 = sha256(item.locator.encode()).hexdigest()
+    for target in targets[1:]:
+        locator = str(target.absolute())
+        db.add(
+            AgentPurgeCleanupItem(
+                receipt_id=receipt.id,
+                kind="agent_image",
+                locator=locator,
+                locator_sha256=sha256(locator.encode()).hexdigest(),
+            )
+        )
+    await db.commit()
+
+    result = await process_agent_purge_cleanup(db, receipt.id)
+    await db.commit()
+
+    assert result.state == "completed"
+    assert not any(target.exists() for target in targets)
+    assert paths["other"].read_bytes() == b"image"
+
+
+async def test_purge_cleanup_refuses_an_image_name_the_server_did_not_create(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    receipt, item = await seed_cleanup_receipt(db, "agent_image", "placeholder")
+    images = tmp_path / "agents"
+    monkeypatch.setattr(agent_purge_cleanup, "agent_image_dir", lambda: images)
+    paths = _avatar_folder(images, receipt.agent_id_snapshot)
+    item.locator = str(paths["other"].absolute())
+    item.locator_sha256 = sha256(item.locator.encode()).hexdigest()
+    await db.commit()
+
+    result = await process_agent_purge_cleanup(db, receipt.id)
+    await db.commit()
+
+    assert result.state == "cleanup_pending"
+    assert paths["other"].read_bytes() == b"image"

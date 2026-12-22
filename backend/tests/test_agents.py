@@ -714,3 +714,426 @@ async def test_sub_agent_cross_user_owner_rejected(client: AsyncClient):
     )
     assert resp.status_code == 400
     assert "Invalid or unauthorized" in resp.json()["error"]["message"]
+
+
+OUTFIT = {
+    "tint": "#197da4",
+    "shape": "chubby",
+    "top": "antenna",
+    "head": "mailcap",
+    "face": "monocle",
+    "neck": "bell",
+    "hand": "leaf-coaster",
+}
+
+
+async def _avatar_agent(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> tuple[str, Path]:
+    monkeypatch.setattr(settings, "agent_image_dir", str(tmp_path / "agents"))
+    model_id = await _create_model(client)
+    created = await client.post(
+        "/api/agents",
+        json={"name": "Avatar", "system_prompt": "p", "model_id": model_id},
+    )
+    assert created.status_code == 201, created.text
+    agent_id = created.json()["id"]
+    return agent_id, tmp_path / "agents" / agent_id
+
+
+async def _appearance(client: AsyncClient, agent_id: str) -> dict:
+    response = await client.get(f"/api/agents/{agent_id}/appearance")
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "private, no-store"
+    return response.json()
+
+
+async def _stored(agent_id: str) -> Agent:
+    async with TestSession() as db:
+        agent = await db.get(Agent, uuid.UUID(agent_id))
+        assert agent is not None
+        return agent
+
+
+def _renders(folder: Path) -> list[Path]:
+    return sorted(folder.glob("render-*.png")) if folder.is_dir() else []
+
+
+def _upload_temps(folder: Path) -> list[Path]:
+    return sorted(folder.glob(".upload-*.tmp")) if folder.is_dir() else []
+
+
+@pytest.mark.asyncio
+async def test_avatar_upload_replaces_the_image_and_reports_both_versions(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    from app.services.tenants.versioning import etag
+    from tests.agent_avatar_support import png_bytes, upload_image
+
+    agent_id, folder = await _avatar_agent(client, monkeypatch, tmp_path)
+    before = (await client.get(f"/api/agents/{agent_id}")).json()
+    first = await _appearance(client, agent_id)
+    assert first["version"] == 0 and first["can_edit"] is True
+    saved = await client.put(
+        f"/api/agents/{agent_id}/appearance", json={"expected_version": 0, "appearance": OUTFIT}
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json() == {**first, "version": 1, "appearance": OUTFIT}
+    assert (await client.get(f"/api/agents/{agent_id}")).json()["updated_at"] == before[
+        "updated_at"
+    ]
+
+    uploaded = await upload_image(client, agent_id, first["image_etag"], 1)
+    assert uploaded.status_code == 200, uploaded.text
+    body = uploaded.json()
+    stored = await _stored(agent_id)
+    assert body["image_source"] == "3d"
+    assert body["image_appearance_version"] == 1 and body["image_capture_version"] == 1
+    assert body["previous_image_etag"] == first["image_etag"]
+    assert body["image_etag"] == etag(stored.updated_at)
+    assert body["previous_updated_at"] == before["updated_at"]
+    assert (await _appearance(client, agent_id))["image_etag"] == body["image_etag"]
+    renders = _renders(folder)
+    assert [Path(stored.image_path or "")] == renders
+    assert stored.previous_image_path is None
+    with Image.open(renders[0]) as image, Image.open(BytesIO(png_bytes())) as sent:
+        assert image.mode == "RGB" and image.tobytes() == sent.convert("RGB").tobytes()
+        assert not {key for key in image.info if key not in ("dpi",)}
+
+    detail = (await client.get(f"/api/agents/{agent_id}")).json()
+    listed = (await client.get("/api/agents")).json()
+    summary = (await client.get("/api/agents/summary")).json()
+    assert detail["image_url"] == body["image_url"]
+    assert [item["image_url"] for item in listed] == [body["image_url"]]
+    assert [item["image_url"] for item in summary] == [body["image_url"]]
+    assert detail["image_source"] == "3d" and detail["image_capture_version"] == 1
+    served = await client.get(f"/api/agents/{agent_id}/image")
+    assert served.status_code == 200 and served.content == renders[0].read_bytes()
+
+    replay = await upload_image(client, agent_id, first["image_etag"], 1)
+    assert replay.status_code == 409, replay.text
+    assert _renders(folder) == renders
+    assert _upload_temps(folder) == []
+    assert (await client.get(f"/api/agents/{agent_id}")).json()["image_url"] == body["image_url"]
+
+    second = await upload_image(client, agent_id, body["image_etag"], 1)
+    assert second.status_code == 200, second.text
+    again = await _stored(agent_id)
+    assert again.previous_image_path == stored.image_path
+    assert len(_renders(folder)) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("case", "status", "code"),
+    [
+        ("jpeg", 422, "AVATAR_IMAGE_INVALID"),
+        ("small", 422, "AVATAR_IMAGE_INVALID"),
+        ("translucent", 422, "AVATAR_IMAGE_INVALID"),
+        ("color_key", 422, "AVATAR_IMAGE_INVALID"),
+        ("palette", 422, "AVATAR_IMAGE_INVALID"),
+        ("deep", 422, "AVATAR_IMAGE_INVALID"),
+        ("deep_rgb", 422, "AVATAR_IMAGE_INVALID"),
+        ("large", 413, "AVATAR_TOO_LARGE"),
+        ("no_if_match", 409, "stale_version"),
+        ("wrong_if_match", 409, "stale_version"),
+        ("appearance_version", 409, "OFFICE_APPEARANCE_CONFLICT"),
+        ("future_capture", 422, "CAPTURE_VERSION_UNSUPPORTED"),
+    ],
+)
+async def test_avatar_upload_rejections_leave_the_agent_untouched(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    case: str,
+    status: int,
+    code: str,
+):
+    from app.schemas.office_appearance_catalog import CAPTURE_VERSION
+    from tests.agent_avatar_support import deep_rgb_png, png_bytes, upload_image
+
+    agent_id, folder = await _avatar_agent(client, monkeypatch, tmp_path)
+    first = await _appearance(client, agent_id)
+    before = (await client.get(f"/api/agents/{agent_id}")).json()
+    jpeg = BytesIO()
+    Image.new("RGB", (512, 512)).save(jpeg, format="JPEG")
+    bodies = {
+        "jpeg": jpeg.getvalue(),
+        "small": png_bytes((256, 256)),
+        "translucent": png_bytes(mode="RGBA", color=(1, 2, 3, 254)),
+        "color_key": png_bytes(transparency=(244, 237, 227)),
+        "palette": png_bytes(mode="P", color=3),
+        "deep": png_bytes(mode="I;16", color=300),
+        "deep_rgb": deep_rgb_png(),
+        "large": png_bytes() + b"\0" * (2 * 1024 * 1024),
+    }
+    etag = {"no_if_match": None, "wrong_if_match": '"2001-01-01T00:00:00+00:00"'}.get(
+        case, first["image_etag"]
+    )
+    response = await upload_image(
+        client,
+        agent_id,
+        etag,
+        5 if case == "appearance_version" else 0,
+        body=bodies.get(case),
+        capture_version=CAPTURE_VERSION + 1 if case == "future_capture" else 1,
+    )
+    assert response.status_code == status, response.text
+    assert response.json()["error"]["code"] == code
+    after = (await client.get(f"/api/agents/{agent_id}")).json()
+    assert after["updated_at"] == before["updated_at"] and after["image_url"] is None
+    stored = await _stored(agent_id)
+    assert stored.image_path is None and stored.image_source is None
+    assert _renders(folder) == []
+    assert _upload_temps(folder) == []
+
+
+@pytest.mark.asyncio
+async def test_avatar_upload_rejects_an_older_capture_spec_for_the_same_outfit(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    from app.services import agent_avatar_upload
+    from tests.agent_avatar_support import upload_image
+
+    monkeypatch.setattr(agent_avatar_upload, "CAPTURE_VERSION", 2)
+    agent_id, folder = await _avatar_agent(client, monkeypatch, tmp_path)
+    first = await _appearance(client, agent_id)
+    newer = await upload_image(client, agent_id, first["image_etag"], 0, capture_version=2)
+    assert newer.status_code == 200, newer.text
+    late = await upload_image(client, agent_id, newer.json()["image_etag"], 0, capture_version=1)
+    assert late.status_code == 409
+    assert late.json()["error"]["code"] == "CAPTURE_VERSION_STALE"
+    assert (await _stored(agent_id)).image_capture_version == 2
+    assert len(_renders(folder)) == 1
+    assert _upload_temps(folder) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("origin", ["generated_row", "legacy_avatar_file"])
+async def test_generated_and_unlabelled_images_are_kept_until_the_switch_is_confirmed(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, origin: str
+):
+    from tests.agent_avatar_support import png_bytes, upload_image
+
+    agent_id, folder = await _avatar_agent(client, monkeypatch, tmp_path)
+    folder.mkdir(parents=True)
+    legacy = folder / "avatar.png"
+    legacy.write_bytes(png_bytes((64, 64), (30, 30, 200)))
+    async with TestSession() as db:
+        agent = await db.get(Agent, uuid.UUID(agent_id))
+        assert agent is not None
+        agent.image_appearance_version, agent.image_capture_version = 4, 1
+        if origin == "generated_row":
+            agent.image_path, agent.image_source = str(legacy), "generated"
+        await db.commit()
+    shown = (await client.get(f"/api/agents/{agent_id}")).json()["image_url"]
+    assert shown is not None
+    kept_bytes = (await client.get(f"/api/agents/{agent_id}/image")).content
+
+    confirmed = await _appearance(client, agent_id)
+    for replace in (None, False):
+        kept = await upload_image(
+            client, agent_id, confirmed["image_etag"], 0, replace_generated=replace
+        )
+        assert kept.status_code == 409, kept.text
+        assert kept.json()["error"]["code"] == "GENERATED_IMAGE_KEPT"
+    assert (await client.get(f"/api/agents/{agent_id}")).json()["image_url"] == shown
+    assert (await client.get(f"/api/agents/{agent_id}/image")).content == kept_bytes
+    assert _renders(folder) == []
+    assert _upload_temps(folder) == []
+
+    async with TestSession() as db:
+        agent = await db.get(Agent, uuid.UUID(agent_id))
+        assert agent is not None
+        agent.name = "Renamed"
+        await db.commit()
+    stale = await upload_image(client, agent_id, confirmed["image_etag"], 0, replace_generated=True)
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "stale_version"
+    assert _upload_temps(folder) == []
+    current = await _appearance(client, agent_id)
+    switched = await upload_image(
+        client, agent_id, current["image_etag"], 0, replace_generated=True
+    )
+    assert switched.status_code == 200, switched.text
+    assert (await _stored(agent_id)).image_source == "3d"
+    assert legacy.is_file()
+
+
+@pytest.mark.asyncio
+async def test_avatar_upload_failure_before_and_after_commit_shows_one_consistent_image(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    from app.services import agent_avatar_upload
+    from tests.agent_avatar_support import upload_image
+
+    agent_id, folder = await _avatar_agent(client, monkeypatch, tmp_path)
+    first = await upload_image(
+        client, agent_id, (await _appearance(client, agent_id))["image_etag"], 0
+    )
+    assert first.status_code == 200, first.text
+    original = (await _stored(agent_id)).image_path
+    real_move = agent_avatar_upload._move
+
+    def written_then_failed(source: Path, target: Path) -> None:
+        real_move(source, target)
+        raise RuntimeError("injected after the file write")
+
+    monkeypatch.setattr(agent_avatar_upload, "_move", written_then_failed)
+    with pytest.raises(RuntimeError, match="after the file write"):
+        await upload_image(client, agent_id, first.json()["image_etag"], 0)
+    assert (await _stored(agent_id)).image_path == original
+    detail = (await client.get(f"/api/agents/{agent_id}")).json()
+    assert detail["image_url"] == first.json()["image_url"]
+    served = await client.get(f"/api/agents/{agent_id}/image")
+    assert served.content == _bytes(original)
+    assert len(_renders(folder)) == 2
+
+    monkeypatch.setattr(agent_avatar_upload, "_move", real_move)
+
+    def committed_then_failed(*args: object, **kwargs: object) -> str:
+        raise RuntimeError("injected after the commit")
+
+    monkeypatch.setattr(agent_avatar_upload, "build_agent_image_url", committed_then_failed)
+    with pytest.raises(RuntimeError, match="after the commit"):
+        await upload_image(client, agent_id, first.json()["image_etag"], 0)
+    stored = await _stored(agent_id)
+    assert stored.image_path != original and stored.previous_image_path == original
+    detail = (await client.get(f"/api/agents/{agent_id}")).json()
+    assert detail["image_url"] != first.json()["image_url"]
+    served = await client.get(f"/api/agents/{agent_id}/image")
+    assert served.content == _bytes(stored.image_path)
+
+
+@pytest.mark.asyncio
+async def test_two_uploads_in_the_same_second_get_different_image_urls(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    from app.services.tenants import versioning
+    from tests.agent_avatar_support import upload_image
+
+    agent_id, _folder = await _avatar_agent(client, monkeypatch, tmp_path)
+    frozen = datetime(2030, 1, 1, 12, 0, 0, tzinfo=UTC)
+
+    class FrozenClock(datetime):
+        @classmethod
+        def now(cls, tz=None):  # type: ignore[override]
+            return frozen
+
+    monkeypatch.setattr(versioning, "datetime", FrozenClock)
+    etag = (await _appearance(client, agent_id))["image_etag"]
+    urls = []
+    for _ in range(2):
+        response = await upload_image(client, agent_id, etag, 0)
+        assert response.status_code == 200, response.text
+        urls.append(response.json()["image_url"])
+        etag = response.json()["image_etag"]
+    assert urls[0] != urls[1]
+    assert (await client.get(f"/api/agents/{agent_id}")).json()["image_url"] == urls[1]
+
+
+@pytest.mark.asyncio
+async def test_avatar_upload_rechecks_edit_rights_after_the_file_is_validated(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    from app.exceptions import ForbiddenError
+    from app.services import agent_access_views, agent_avatar_upload
+    from tests.agent_avatar_support import upload_image
+
+    agent_id, folder = await _avatar_agent(client, monkeypatch, tmp_path)
+    etag = (await _appearance(client, agent_id))["image_etag"]
+    before = (await client.get(f"/api/agents/{agent_id}")).json()
+    real = agent_access_views.authorized_agent
+    real_validate = agent_avatar_upload.validated_png
+    calls: list[str] = []
+
+    async def validated(file: object) -> bytes:
+        calls.append("validated")
+        return await real_validate(file)  # type: ignore[arg-type]
+
+    async def first_call_only(*args: object, **kwargs: object) -> Agent:
+        calls.append(str(args[4]))
+        if calls.count("can_edit") > 1:
+            raise ForbiddenError("AGENT_FORBIDDEN", "edit rights were revoked")
+        return await real(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(agent_access_views, "authorized_agent", first_call_only)
+    monkeypatch.setattr(agent_avatar_upload, "validated_png", validated)
+    response = await upload_image(client, agent_id, etag, 0)
+    assert response.status_code == 403, response.text
+    assert calls == ["can_edit", "validated", "can_edit"]
+    stored = await _stored(agent_id)
+    assert stored.image_path is None and stored.image_source is None
+    after = (await client.get(f"/api/agents/{agent_id}")).json()
+    assert after["updated_at"] == before["updated_at"]
+    assert not folder.exists() or not any(folder.rglob("*"))
+
+
+@pytest.mark.asyncio
+async def test_disabled_avatar_upload_returns_503_without_touching_the_agent(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    from tests.agent_avatar_support import upload_image
+
+    agent_id, folder = await _avatar_agent(client, monkeypatch, tmp_path)
+    etag = (await _appearance(client, agent_id))["image_etag"]
+    monkeypatch.setattr(settings, "agent_avatar_upload_enabled", False)
+    response = await upload_image(client, agent_id, etag, 0)
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "AVATAR_UPLOAD_DISABLED"
+    assert (await _stored(agent_id)).image_path is None and _renders(folder) == []
+
+
+@pytest.mark.asyncio
+async def test_3d_rows_never_fall_back_to_an_old_avatar_file(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    from tests.agent_avatar_support import png_bytes
+
+    agent_id, folder = await _avatar_agent(client, monkeypatch, tmp_path)
+    folder.mkdir(parents=True)
+    (folder / "avatar.png").write_bytes(png_bytes((64, 64)))
+    async with TestSession() as db:
+        agent = await db.get(Agent, uuid.UUID(agent_id))
+        assert agent is not None
+        agent.image_path = str(folder / f"render-{uuid.uuid4()}.png")
+        agent.image_source = "3d"
+        await db.commit()
+    assert (await client.get(f"/api/agents/{agent_id}")).json()["image_url"] is None
+    assert [item["image_url"] for item in (await client.get("/api/agents/summary")).json()] == [
+        None
+    ]
+    assert (await client.get(f"/api/agents/{agent_id}/image")).status_code == 204
+
+
+def _bytes(path: str | None) -> bytes:
+    return Path(path or "").read_bytes()
+
+
+@pytest.mark.asyncio
+async def test_company_export_carries_only_the_images_the_agent_row_points_at(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    from app.services.platform.tenant_files import company_files, export_entries
+    from tests.agent_avatar_support import png_bytes, upload_image
+
+    monkeypatch.setattr(settings, "data_root", str(tmp_path / "data"))
+    agent_id, folder = await _avatar_agent(client, monkeypatch, tmp_path)
+    etag = (await _appearance(client, agent_id))["image_etag"]
+    for _ in range(2):
+        response = await upload_image(client, agent_id, etag, 0)
+        assert response.status_code == 200, response.text
+        etag = response.json()["image_etag"]
+    stored = await _stored(agent_id)
+    stray = folder / f"render-{uuid.uuid4()}.png"
+    stray.write_bytes(png_bytes())
+    (folder / "avatar.png").write_bytes(png_bytes((64, 64)))
+    (folder / ".previews").mkdir()
+    (folder / ".previews" / "agent-x.webp").write_bytes(b"preview")
+    (folder / "notes.txt").write_text("kept")
+    async with TestSession() as db:
+        files = await company_files(db, TEST_TENANT_ID)
+    exported = {path.name for _name, path in export_entries(files)}
+    assert Path(stored.image_path or "").name in exported
+    assert Path(stored.previous_image_path or "").name in exported
+    assert "notes.txt" in exported
+    assert not {stray.name, "avatar.png", "agent-x.webp"} & exported

@@ -3,7 +3,7 @@
 - **상태**: 제안됨 (2026-05-26)
 - **DRI**: chester
 - **관련**: ADR-005 (Builder/Assistant), ADR-013 (Service LLM Key from Credentials), ADR-014 (Chat Model Factory)
-- **영역**: `app/models/system_llm_setting.py`(신규), `app/services/system_credential_resolver.py`, `app/agent_runtime/assistant/assistant_agent.py`, `app/agent_runtime/builder/sub_agents/helpers.py`, `app/services/image_service.py`, `app/agent_runtime/builder_v3/image_gen.py`, `app/routers/system_llm_settings.py`(신규), `frontend/src/app/.../system-llm`(신규)
+- **영역**: `app/models/system_llm_setting.py`(신규), `app/services/system_credential_resolver.py`, `app/agent_runtime/assistant/assistant_agent.py`, `app/agent_runtime/builder/sub_agents/helpers.py`, `app/routers/system_llm_settings.py`(신규), `frontend/src/app/.../system-llm`(신규)
 
 ---
 
@@ -97,7 +97,7 @@ async def resolve_system_model(
 | `assistant_agent.py:build_assistant_agent` | `resolve_system_model("text_primary")` → `create_chat_model(provider, model_name, api_key, base_url)` |
 | `builder/sub_agents/helpers.py:_get_builder_model` | `text_primary` |
 | `builder/sub_agents/helpers.py:_get_fallback_model` | `text_fallback` |
-| `image_service.py` / `builder_v3/image_gen.py` | `resolve_system_model("image")` → base_url + model_name 사용 |
+| `image` 역할 | [ADR-040](adr-040-moldy-character-package.md) 이후 에이전트 사진 생성에는 사용하지 않는다. 기존 설정과 관리 API는 [#640](https://github.com/YooSuhwa/natural-mold/issues/640)에서 이전을 다룰 때까지 유지한다. |
 
 - `_get_builder_model`/`_get_fallback_model`의 `@functools.cache`는 제거(설정이 런타임에 바뀌므로). 캐시가 필요하면 설정 `updated_at` 기반 무효화.
 
@@ -113,7 +113,7 @@ Alembic **M45** — `system_llm_settings` 테이블 생성 + 3개 role row 시�
 
 ## § 영향 / 리스크
 
-- **Breaking**: 머지 후 운영자가 System LLM 설정 화면에서 3슬롯을 선택하기 전까지 Builder/Assistant/이미지 생성이 동작하지 않는다(.env fallback 제거 결정에 따른 의도된 동작). 배포 노트에 "운영자 설정 필수" 명시.
+- Builder와 Assistant의 기본 모델은 `text_primary`로 지정하고 `text_fallback`은 선택해서 설정한다. 아바타 선택에 `image` 설정은 필요하지 않다.
 - **캐시 제거**로 builder 모델 인스턴스가 호출마다 생성될 수 있음 → `updated_at` 기반 경량 캐시로 완화.
 - credential 삭제 시 `SET NULL` → 해당 슬롯이 미설정 상태로 전이, 다음 호출에서 명확한 에러.
 

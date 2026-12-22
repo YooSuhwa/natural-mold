@@ -1,11 +1,11 @@
-import { createEmployee } from "../characters/moldy/model";
+import { createEmployee } from "../characters/moldy";
 import { appearanceOptions } from "@moldy/room-client/appearance";
 import { soloLeisureArt } from "./leisure-solo";
 import { Box3, Group, Mesh, MeshStandardMaterial, PerspectiveCamera, Raycaster, Vector3 } from "three";
 import { courierFocus } from "./work-focus";
-import { radiusAt } from "../characters/moldy/surface";
+import { radiusAt } from "../characters/moldy";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { bodyDimensions } from "../characters/moldy/shape";
+import { bodyDimensions } from "../characters/moldy";
 import { ModelKit } from "./model";
 import { clearPath } from "./navigation";
 import { liveReception } from "./live-reception";

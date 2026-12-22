@@ -218,6 +218,96 @@ describe('restoring pending AG-UI interrupts', () => {
     })
   })
 
+  it.each(['image_choice', 'image_approval'])(
+    'restores the pending %s response slot',
+    (toolName) => {
+      const card = {
+        type: 'tool-call' as const,
+        toolCallId: 'legacy-card',
+        toolName,
+        args: { phase: 6 },
+        argsText: '{"phase":6}',
+      }
+      const pending: Interrupt = {
+        id: 'legacy-review',
+        reason: 'moldy.tool_approval',
+        metadata: {
+          moldy: {
+            action_requests: [{ name: toolName, args: { phase: 6 } }],
+            review_configs: [{ action_name: toolName, allowed_decisions: ['respond'] }],
+          },
+        },
+      }
+      const [message] = restoreAgUiInterrupts(
+        [{ ...assistant('head'), content: [card] }],
+        [pending],
+        rootContext,
+      )
+      expect(message.content).toMatchObject([
+        {
+          toolName,
+          toolCallId: card.toolCallId,
+          args: { phase: 6, hitl_interrupt_id: pending.id, hitl_action_index: 0 },
+        },
+      ])
+    },
+  )
+
+  it('gives a pending avatar card the card id and look of the current interrupt', () => {
+    const look = { tint: '#5b8def', shape: 'normal', top: 'none', head: 'beret' }
+    const card = {
+      type: 'tool-call' as const,
+      toolCallId: 'avatar',
+      toolName: 'avatar_proposal',
+      args: {
+        phase: 6,
+        session_id: 'session',
+        agent_name: 'Guide',
+        card_id: 'card-a',
+        appearance: null,
+        reason: 'Why',
+      },
+      argsText: '{}',
+    }
+    const pending: Interrupt = {
+      id: 'avatar-review',
+      reason: 'moldy.tool_approval',
+      metadata: {
+        moldy: {
+          action_requests: [
+            {
+              name: 'avatar_proposal',
+              args: { phase: 6, card_id: 'card-b', appearance: look },
+            },
+          ],
+          review_configs: [{ action_name: 'avatar_proposal', allowed_decisions: ['respond'] }],
+        },
+      },
+    }
+    const [message] = restoreAgUiInterrupts(
+      [{ ...assistant('head'), content: [card] }],
+      [pending],
+      rootContext,
+    )
+    expect(message.content).toHaveLength(1)
+    expect(message.content[0]).toMatchObject({
+      toolCallId: 'avatar',
+      toolName: 'avatar_proposal',
+      args: {
+        session_id: 'session',
+        agent_name: 'Guide',
+        card_id: 'card-b',
+        appearance: look,
+        reason: 'Why',
+        hitl_interrupt_id: 'avatar-review',
+        hitl_action_index: 0,
+      },
+    })
+    expect((message.content[0] as { args: Record<string, unknown> }).args).not.toHaveProperty(
+      'tool_args',
+    )
+  })
+
   it('shows a read-only batch as notices across root and child while retaining both SDK IDs', () => {
     const rawForm = {
       type: 'tool-call' as const,

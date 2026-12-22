@@ -332,3 +332,87 @@ async def test_namecard_includes_only_the_current_viewers_safe_runner_descriptio
     cleaned = await load_room_authors(db, work.actor, work.room, work.authz)
     own = cleaned.get("agent", agent.id)
     assert own and own.description is None
+
+
+def _rgb(image: Image.Image, xy: tuple[int, int]) -> tuple[int, ...]:
+    pixel = image.convert("RGB").getpixel(xy)
+    assert isinstance(pixel, tuple)
+    return pixel
+
+
+async def test_agent_thumbnail_reads_the_stored_path_and_never_an_old_file_for_3d_rows(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "agent_image_dir", str(tmp_path))
+    work = await make_direct_work(db)
+    agent = work.agents[0]
+    folder = tmp_path / str(agent.id)
+    folder.mkdir()
+    Image.new("RGB", (64, 64), (0, 0, 255)).save(folder / "avatar.png")
+    render = folder / f"render-{uuid4()}.png"
+    Image.new("RGB", (512, 512), (255, 0, 0)).save(render)
+    agent.image_path, agent.image_source = str(render), "3d"
+    await db.flush()
+
+    body, mime = await read_room_avatar(db, work.actor, work.room, work.authz, "agent", agent.id)
+    assert mime == "image/webp"
+    with Image.open(BytesIO(body)) as preview:
+        red, _green, blue = _rgb(preview, (40, 40))
+        assert preview.size == (160, 160) and red > 200 and blue < 60
+
+    render.unlink()
+    with pytest.raises(NotFoundError):
+        await read_room_avatar(db, work.actor, work.room, work.authz, "agent", agent.id)
+
+    agent.image_source = None
+    await db.flush()
+    body, _ = await read_room_avatar(db, work.actor, work.room, work.authz, "agent", agent.id)
+    with Image.open(BytesIO(body)) as preview:
+        red, _green, blue = _rgb(preview, (30, 30))
+        assert blue > 200 and red < 60
+
+    agent.image_path = None
+    await db.flush()
+    authors = await load_room_authors(db, work.actor, work.room, work.authz)
+    entry = authors.get("agent", agent.id)
+    assert entry is not None and entry.avatar_ref is None
+    with pytest.raises(NotFoundError):
+        await read_room_avatar(db, work.actor, work.room, work.authz, "agent", agent.id)
+
+
+@pytest.mark.asyncio
+async def test_a_replayed_avatar_upload_keeps_one_image_in_the_room_thumbnail(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.exceptions import AppError
+    from app.services.agent_avatar_upload import replace_agent_image
+    from app.services.tenants.versioning import etag
+    from tests.agent_avatar_support import png_bytes
+
+    monkeypatch.setattr(settings, "agent_image_dir", str(tmp_path))
+    work = await make_direct_work(db)
+    agent = work.agents[0]
+    agent.image_path, agent.image_source = None, None
+    await db.flush()
+    sent = png_bytes(color=(255, 0, 0))
+    request = {
+        "if_match": etag(agent.updated_at),
+        "appearance_version": agent.office_appearance_version,
+        "capture_version": 1,
+        "replace_generated": False,
+    }
+    first = await replace_agent_image(db, agent.id, agent.tenant_id, sent, **request)
+    with pytest.raises(AppError) as replay:
+        await replace_agent_image(
+            db, agent.id, agent.tenant_id, png_bytes(color=(0, 0, 255)), **request
+        )
+    assert replay.value.status == 409 and replay.value.code == "stale_version"
+
+    renders = sorted((tmp_path / str(agent.id)).glob("render-*.png"))
+    await db.refresh(agent)
+    assert [Path(agent.image_path or "")] == renders and agent.image_source == "3d"
+    assert first.image_etag == etag(agent.updated_at)
+    body, _ = await read_room_avatar(db, work.actor, work.room, work.authz, "agent", agent.id)
+    with Image.open(BytesIO(body)) as preview:
+        red, _green, blue = _rgb(preview, (40, 40))
+        assert red > 200 and blue < 60

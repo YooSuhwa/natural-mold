@@ -1,7 +1,13 @@
-import { apiFetch } from './client'
+import {
+  parseAppearanceRecord,
+  type Appearance,
+  type AppearanceRecord,
+} from '@moldy/moldy-character/appearance'
+import { apiFetch, apiUpload } from './client'
 import type {
   Agent,
   AgentCreateRequest,
+  AgentImageUpload,
   AgentSummary,
   AgentUpdateRequest,
   ToolManifestPreview,
@@ -20,6 +26,14 @@ export interface PromptEstimate {
   warnings: string[]
   excluded: { reason: string }[]
 }
+export interface AgentImageUploadRequest {
+  image: Blob
+  appearanceVersion: number
+  captureVersion: number
+  imageEtag: string
+  replaceGenerated?: boolean
+}
+
 export const agentsApi = {
   preview: (agentId: string, draft: AgentUpdateRequest, timezone: string, signal?: AbortSignal) =>
     apiFetch<PromptEstimate>('/api/agents/prompt-preview', {
@@ -45,8 +59,35 @@ export const agentsApi = {
   delete: (id: string) => apiFetch<void>(`/api/agents/${id}`, { method: 'DELETE' }),
   toggleFavorite: (id: string) =>
     apiFetch<Agent>(`/api/agents/${id}/favorite`, { method: 'PATCH' }),
-  generateImage: (id: string) =>
-    apiFetch<{ image_url: string }>(`/api/agents/${id}/image`, { method: 'POST' }),
+  appearance: async (id: string, signal?: AbortSignal): Promise<AppearanceRecord> =>
+    parseAppearanceRecord(await apiFetch<unknown>(`/api/agents/${id}/appearance`, { signal }), id),
+  saveAppearance: async (
+    id: string,
+    expectedVersion: number,
+    appearance: Appearance | null,
+  ): Promise<AppearanceRecord> =>
+    parseAppearanceRecord(
+      await apiFetch<unknown>(`/api/agents/${id}/appearance`, {
+        method: 'PUT',
+        body: JSON.stringify({ expected_version: expectedVersion, appearance }),
+      }),
+      id,
+    ),
+  uploadImage: (id: string, upload: AgentImageUploadRequest) => {
+    const form = new FormData()
+    form.append('file', upload.image, 'avatar.png')
+    form.append('appearance_version', String(upload.appearanceVersion))
+    form.append('capture_version', String(upload.captureVersion))
+    if (upload.replaceGenerated) form.append('replace_generated', 'true')
+    return apiUpload<AgentImageUpload>(
+      `/api/agents/${id}/image`,
+      form,
+      undefined,
+      undefined,
+      'PUT',
+      upload.imageEtag,
+    )
+  },
   toolManifestPreview: (id: string) =>
     apiFetch<ToolManifestPreview>(`/api/agents/${id}/tool-manifest-preview`),
 }

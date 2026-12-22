@@ -45,7 +45,7 @@ from app.schemas.conversation_run import ConversationRunResponse
 from app.schemas.conversation_scope import ConversationMutation
 from app.services import agent_access_views, chat_service, conversation_run_service
 from app.services.ag_ui_read_target import conversation_output_policy
-from app.services.agent_image_paths import build_agent_image_url
+from app.services.agent_image_paths import visible_agent_image_url
 from app.services.chat.conversations import owned_agent_profile
 from app.services.conversation_audit_service import record_conversation_audit
 from app.services.retention.conversations import remove_conversation_files
@@ -82,11 +82,7 @@ async def _conversation_with_agent_response(
         else ConversationAgentBrief(
             id=agent.id,
             name=agent.name,
-            image_url=build_agent_image_url(
-                agent.id,
-                updated_at=agent.updated_at,
-                image_path=agent.image_path,
-            ),
+            image_url=visible_agent_image_url(agent),
         ),
     )
 

@@ -1,10 +1,20 @@
 """The seven saved slots of the office avatar. Expressions are transient."""
 
+import hashlib
+import json
 from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.office_appearance_catalog import (
+    OfficeFace,
+    OfficeHand,
+    OfficeHead,
+    OfficeNeck,
+    OfficeShape,
+    OfficeTop,
+)
 from app.schemas.room import RoomAgentRole, RoomTimestamp
 from app.schemas.room_authors import RoomRosterEntry
 
@@ -13,25 +23,17 @@ class OfficeAppearance(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     tint: Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$", min_length=7, max_length=7)]
-    shape: Literal["normal", "tall", "chubby", "mini"]
-    top: Literal["sprout", "flower", "antenna", "none"]
-    head: Literal[
-        "none",
-        "mailcap",
-        "headphones",
-        "hardhat",
-        "beret",
-        "crown",
-        "ribbon",
-        "beanie",
-        "party",
-        "chef",
-    ]
-    face: Literal["none", "glasses", "sunglasses", "monocle", "heart"]
-    neck: Literal["none", "bowtie", "scarf", "tie", "bell"]
-    hand: Literal[
-        "none", "book", "mug", "wrench", "magnifier", "pencil", "pea-pod-cushion", "leaf-coaster"
-    ]
+    shape: OfficeShape
+    top: OfficeTop
+    head: OfficeHead
+    face: OfficeFace
+    neck: OfficeNeck
+    hand: OfficeHand
+
+
+def builder_render_name(card_id: str, appearance: dict[str, str], capture_version: int) -> str:
+    look = json.dumps([appearance, capture_version], sort_keys=True)
+    return f"{card_id}-{hashlib.sha256(look.encode()).hexdigest()[:16]}"
 
 
 class SaveOfficeAppearance(BaseModel):
@@ -58,6 +60,7 @@ class AgentOfficeAppearance(BaseModel):
     version: int
     appearance: SavedOfficeAppearance | None
     can_edit: bool
+    image_etag: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class OfficeAgentMember(BaseModel):

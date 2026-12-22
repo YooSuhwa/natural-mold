@@ -49,6 +49,20 @@ def _build_draft(state: BuilderState) -> DraftAgentConfig:
     )
 
 
+def _draft_payload(state: BuilderState, draft: DraftAgentConfig) -> dict[str, Any]:
+    payload: dict[str, Any] = draft.model_dump(mode="json")
+    payload["image_url"] = state.get("image_url")
+    appearance = state.get("avatar_appearance")
+    if appearance:
+        uploaded = bool(state.get("avatar_uploaded") and state.get("avatar_upload_id"))
+        payload["avatar"] = {
+            "appearance": appearance,
+            "upload_id": state.get("avatar_upload_id") if uploaded else None,
+            "capture_version": state.get("avatar_capture_version") if uploaded else None,
+        }
+    return payload
+
+
 async def _persist_session(
     state: BuilderState,
     draft: DraftAgentConfig,
@@ -57,9 +71,7 @@ async def _persist_session(
     try:
         async with tenant_session(state_tenant(state), maker=async_session_factory) as db:
             row = await require_execution_session(db, state)
-            payload: dict[str, Any] = draft.model_dump(mode="json")
-            payload["image_url"] = state.get("image_url")
-            row.draft_config = payload
+            row.draft_config = _draft_payload(state, draft)
             row.system_prompt = draft.system_prompt
             row.tools_result = list(state.get("tools") or [])
             row.middlewares_result = list(state.get("middlewares") or [])
@@ -74,8 +86,7 @@ async def _persist_session(
 
 async def phase7_save(state: BuilderState) -> dict:
     draft = _build_draft(state)
-    draft_dict: dict[str, Any] = draft.model_dump(mode="json")
-    draft_dict["image_url"] = state.get("image_url")
+    draft_dict = _draft_payload(state, draft)
 
     await _persist_session(state, draft)
 

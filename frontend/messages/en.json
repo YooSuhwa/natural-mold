@@ -184,7 +184,6 @@
       "failed": "Could not complete the request. Try again shortly."
     },
     "login": {
-      "mascotTitle": "Moldy login character",
       "title": "Log in",
       "formTitle": "Log in to your account",
       "subtitle": "Enter your account details.",
@@ -1495,7 +1494,7 @@
       },
       "llm": {
         "title": "Service LLM",
-        "description": "Models used by service features such as the builder, assistant and images. Follow the platform default or override it for the company.",
+        "description": "Choose the models for the builder and assistant. Use the platform defaults or set company overrides. The image model is retained for existing configurations.",
         "platformDisabled": "This company cannot use the platform defaults. Set a company value for each role.",
         "role": {
           "text_primary": "Primary text model",
@@ -2177,7 +2176,7 @@
     },
     "conversational": {
       "welcomeTitle": "Create an Agent with Natural Language",
-      "welcomeDescription": "Describe the agent you want in natural language. We'll build it together in eight steps: intent analysis, tool recommendations, middleware, system prompt, and image generation.",
+      "welcomeDescription": "Describe the agent you want to build. Choose tools, refine the system prompt, and select a 3D avatar as you go.",
       "example": "Example: \"Create an agent that searches the web\" or \"Create an agent that sends stock prices every morning at 9.\"",
       "back": "Go back",
       "sessionLabel": "Session #{id}",
@@ -2214,6 +2213,70 @@
     },
     "detail": {
       "loadFailed": "Failed to load conversations."
+    },
+    "dressUp": {
+      "title": "Dress up {name}",
+      "picker": "Part to change",
+      "part": "{part}, {item}",
+      "parts": {
+        "shape": "Body",
+        "top": "Top",
+        "head": "Hat",
+        "face": "Face",
+        "neck": "Neck",
+        "hand": "Hand"
+      },
+      "itemsOf": "{part} items",
+      "none": "None",
+      "groups": {
+        "office": "Basics",
+        "work": "For work",
+        "general": "Everyday"
+      },
+      "worn": "Items worn",
+      "changeItem": "Change {item}",
+      "removed": "{items} can’t be worn with this, so it was taken off.",
+      "tint": "Body color",
+      "tints": {
+        "5fd6b4": "Mint",
+        "4cc3c9": "Teal",
+        "8fd36a": "Lime",
+        "7cbcf0": "Sky blue",
+        "b49ce0": "Lavender",
+        "ffaf85": "Apricot",
+        "f6a3c6": "Pink",
+        "f0d264": "Yellow",
+        "9aa3ad": "Gray"
+      },
+      "shape": "Body shape",
+      "shapes": {
+        "normal": "Classic",
+        "tall": "Tall",
+        "chubby": "Round",
+        "mini": "Mini"
+      },
+      "mixer": {
+        "open": "Mix a color",
+        "hue": "Hue",
+        "depth": "Depth",
+        "code": "Color code",
+        "codeHint": "Enter six letters or digits after the #."
+      },
+      "stage": "3D look. Select it for a reaction, or turn it with the left and right arrow keys.",
+      "unavailable": "This browser can’t show the 3D preview.\nThe look you choose is still saved.",
+      "tools": "Change the look",
+      "undo": "Undo",
+      "redo": "Redo",
+      "random": "Randomize",
+      "basic": "Default look",
+      "photo": "Profile photo",
+      "photoAlt": "Profile photo preview",
+      "cancel": "Cancel",
+      "saving": "Saving",
+      "close": {
+        "keep": "Keep dressing up",
+        "discard": "Close"
+      }
     },
     "settings": {
       "back": "Back",
@@ -2472,13 +2535,6 @@
       "testStarting": "Opening the test conversation.",
       "testUnavailable": "Could not open the test conversation.",
       "manageModels": "Manage Models",
-      "image": {
-        "generate": "Generate",
-        "regenerate": "Regenerate",
-        "generating": "Generating",
-        "success": "Success",
-        "failed": "Failed"
-      },
       "runtimePolicy": {
         "advancedTitle": "Advanced runtime settings",
         "title": "Runtime behavior",
@@ -2574,6 +2630,40 @@
         "connection": "Unverified connections will be checked at runtime.",
         "duplicate": "The instructions already include tool guidance. Check for duplication.",
         "limited": "Unverified connections or execution conditions were excluded."
+      },
+      "appearance": {
+        "title": "Appearance",
+        "dressUp": "Dress up",
+        "save": "Save",
+        "saved": "Look saved",
+        "scope": "This look also appears in the office and the chat list.",
+        "photoNote": "Also changes in the office and chats.",
+        "protectedNote": "Changes only in the office. The current image stays.",
+        "closeTitle": "Close without saving?",
+        "closeDescription": "The look you’ve chosen so far will be lost.",
+        "conflict": "A look was saved elsewhere first. Save again to replace it with the one you chose.",
+        "invalid": "This look can’t be saved. Change the color or an item and save again.",
+        "saveFailed": "The look couldn’t be saved. Please try again shortly."
+      },
+      "avatar": {
+        "syncPending": "The profile photo doesn’t show this look yet.",
+        "regenerate": "Recreate photo",
+        "regenerating": "Creating photo",
+        "regenerated": "Profile photo recreated",
+        "timeout": "Creating the photo took longer than 10 seconds, so only the look was saved.",
+        "stopped": "Creating the photo took more than 10 seconds and was stopped. The current image stays as it is.",
+        "stoppedWithoutImage": "Creating the photo took more than 10 seconds and was stopped.",
+        "noWebgl": "This browser can’t create 3D photos, so only the look was saved. Open settings in a browser that supports 3D graphics to create the photo.",
+        "autoPaused": "Creating the photo timed out twice in a row in this browser, so it won’t be recreated automatically.",
+        "kept": "The current image was kept.",
+        "protected": "This look appears only in the office. Saving it doesn’t change the current image.",
+        "convert": "Switch to the 3D look",
+        "convertDialog": {
+          "title": "Switch the avatar image to the 3D look",
+          "description": "The current image will be replaced with a photo of the saved look. After that, a new photo is created each time you save a look.",
+          "changed": "The image changed elsewhere while you were confirming. Review the new image and choose again.",
+          "confirm": "Switch"
+        }
       }
     },
     "visualSettings": {
@@ -4366,19 +4456,32 @@
       "phaseNumber": "Step {phase}",
       "next": "Review the instructions, then approve or request changes."
     },
-    "imageGeneration": {
-      "disabled": "Disabled",
+    "avatarProposal": {
+      "title": "Create an avatar",
+      "reviewRequired": "Review needed",
+      "agent": "your avatar",
+      "reason": "Why these items",
+      "noWebgl": "This browser can’t show the 3D preview. The look you choose is still saved, and the photo is made when the settings page is opened.",
+      "dressUp": "Dress up",
+      "another": "Suggest again",
       "skip": "Skip",
-      "generate": "Generate",
-      "choiceTitle": "Generate an image for this agent?",
-      "reviewRequired": "Review Required",
-      "autoPrompt": "Generated prompt (editable)",
-      "agentImageAlt": "Agent Image Alt",
-      "noImage": "No Image",
-      "regeneratePrompt": "Prompt for a new image (editable)",
-      "confirm": "Confirm",
-      "regenerate": "Regenerate",
-      "previewTitle": "Image preview"
+      "skipHint": "If you skip, the default look is saved.",
+      "confirm": "Use this look",
+      "saving": "Saving",
+      "photoNote": "This becomes the photo when you confirm.",
+      "photoAlt": "Avatar photo",
+      "closeTitle": "Close without confirming?",
+      "closeDescription": "Your changes will be lost, and the look on the card stays as it is.",
+      "stale": "This card can’t be answered anymore. Choose again on the newest card in the chat.",
+      "invalid": "This look can’t be saved. Change the color or an item and confirm again.",
+      "failed": "Your choice couldn’t be sent. Please try again.",
+      "result": {
+        "confirm": "You chose this look.",
+        "skip": "The default look will be saved.",
+        "another": "You asked for another suggestion.",
+        "cancelled": "No avatar was saved."
+      },
+      "chooseAgain": "Choose again in the new avatar editor"
     },
     "intentSummary": {
       "title": "Intent Summary",
@@ -4404,7 +4507,7 @@
         "3": "Tool recommendations",
         "4": "Middleware recommendations",
         "5": "System prompt writing",
-        "6": "Agent image generation",
+        "6": "Agent avatar",
         "7": "Save agent settings",
         "8": "Build agent"
       },
@@ -5708,8 +5811,8 @@
         "description": "Fallback model used when primary text generation fails."
       },
       "image": {
-        "label": "Label",
-        "description": "Model used for image generation."
+        "label": "Image model",
+        "description": "Retained for existing configurations. Agent avatars do not use this model."
       }
     },
     "toast": {

@@ -1,57 +1,46 @@
 'use client'
-import buildStyle from '@/components/chat/builder.module.css'
 
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
-import {
-  AlertTriangleIcon,
-  CheckIcon,
-  ImageIcon,
-  RotateCwIcon,
-  SkipForwardIcon,
-  SparklesIcon,
-} from 'lucide-react'
-import { resolveImageUrl } from '@/lib/utils'
 import { toRespond } from '@/lib/chat/decision-mappers'
 import { useHiTL, type HiTLContextValue } from '@/lib/chat/hitl-context'
 import { canRespondToAction, useApprovalGeneration } from '@/lib/chat/hitl-readiness'
-import { MintActionButton, OutlineActionButton } from './builder-form-controls'
-import {
-  BuilderActionRow,
-  BuilderBody,
-  BuilderHeaderIcon,
-  BuilderMuted,
-  BuilderPhaseLabel,
-  BuilderTextarea,
-  BuilderTitle,
-} from './builder-primitives'
-import { PhaseCard, PhaseCardFooter, PhaseCardHeader } from './phase-card'
+import { MintActionButton } from './builder-form-controls'
 
 interface ImageDecisionTarget {
+  phase: number
   hitl_interrupt_id?: string
   hitl_action_index?: number
 }
 
-function useImageDecisionKey(toolCallId: string, target: ImageDecisionTarget) {
+type ImageToolProps = ToolCallMessagePartProps<ImageDecisionTarget, unknown>
+
+function useImageDecisionKey({ toolCallId, args }: ImageToolProps) {
   const hitl = useHiTL()
   const generation = useApprovalGeneration(hitl)
   return hitl?.canRespond !== undefined || hitl?.canRespondTo
-    ? JSON.stringify([toolCallId, target.hitl_interrupt_id, target.hitl_action_index, generation])
+    ? JSON.stringify([toolCallId, args.hitl_interrupt_id, args.hitl_action_index, generation])
     : toolCallId
 }
 
-function useImageDecision(complete: boolean, target: ImageDecisionTarget, initialPrompt: string) {
+function LegacyImageAction({
+  target,
+  complete,
+  choice,
+}: {
+  target: ImageDecisionTarget
+  complete: boolean
+  choice: 'generate' | 'regenerate'
+}) {
   const hitl = useHiTL()
-  const t = useTranslations('chat.approval')
+  const t = useTranslations('chat.avatarProposal')
+  const label = t('chooseAgain')
   const [submitted, setSubmitted] = useState(false)
-  const [editPrompt, setPrompt] = useState(initialPrompt)
   const sending = useRef(false)
   const activeContext = useRef<HiTLContextValue | null>(null)
-  const scoped = hitl?.canRespond !== undefined || Boolean(hitl?.canRespondTo)
-  const ready =
-    !complete && canRespondToAction(hitl, target) && (!scoped || Boolean(hitl?.registerDecision))
+  const ready = !complete && !!hitl && canRespondToAction(hitl, target)
 
   useLayoutEffect(() => {
     activeContext.current = ready ? hitl : null
@@ -60,20 +49,24 @@ function useImageDecision(complete: boolean, target: ImageDecisionTarget, initia
     }
   }, [hitl, ready])
 
-  const canAct = () =>
-    ready && activeContext.current === hitl && !sending.current && canRespondToAction(hitl, target)
-
-  async function submit(payload: Record<string, unknown>, display: string) {
-    if (!hitl || !canAct()) return
-    const decision = toRespond(JSON.stringify(payload))
+  async function submit() {
+    if (
+      !hitl ||
+      !ready ||
+      activeContext.current !== hitl ||
+      sending.current ||
+      !canRespondToAction(hitl, target)
+    )
+      return
+    const decision = toRespond(JSON.stringify({ choice }))
     let send: () => Promise<void>
-    if (scoped) {
+    if (hitl.canRespond !== undefined || hitl.canRespondTo) {
       const { registerDecision } = hitl
       const { hitl_action_index: index, hitl_interrupt_id: id } = target
       if (!registerDecision || index === undefined || !id) return
-      send = () => registerDecision(index, decision, display, id)
+      send = () => registerDecision(index, decision, label, id)
     } else {
-      send = () => hitl.onResumeDecisions([decision], display)
+      send = () => hitl.onResumeDecisions([decision], label)
     }
     sending.current = true
     setSubmitted(true)
@@ -82,311 +75,36 @@ function useImageDecision(complete: boolean, target: ImageDecisionTarget, initia
     } catch {
       sending.current = false
       setSubmitted(false)
-      if (activeContext.current === hitl) toast.error(t('resumeFailed'))
+      if (activeContext.current === hitl) toast.error(t('failed'))
     }
   }
 
-  return {
-    finished: submitted || complete,
-    disabled: submitted || !ready,
-    submit,
-    editPrompt,
-    setEditPrompt: (value: string) => {
-      if (canAct()) setPrompt(value)
-    },
-  }
-}
-
-function ImageHeader({
-  phase,
-  title,
-  subtitle,
-}: {
-  phase: number
-  title: string
-  subtitle?: string
-}) {
-  const t = useTranslations('chat.builderApproval')
-  return (
-    <PhaseCardHeader>
-      <BuilderHeaderIcon>
-        <ImageIcon className="size-3" />
-      </BuilderHeaderIcon>
-      <BuilderTitle>{title}</BuilderTitle>
-      {subtitle && <BuilderMuted>· {subtitle}</BuilderMuted>}
-      <div className="flex-1" />
-      <BuilderPhaseLabel>{t('phaseNumber', { phase })}</BuilderPhaseLabel>
-    </PhaseCardHeader>
-  )
-}
-
-function PromptEditor({
-  label,
-  value,
-  onChange,
-  disabled,
-  rows = 3,
-}: {
-  label: string
-  value: string
-  onChange: (v: string) => void
-  disabled: boolean
-  rows?: number
-}) {
-  const composingRef = useRef(false)
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label className={`text-xs font-semibold ${buildStyle.colorMuted}`}>{label}</label>
-      <BuilderTextarea
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onCompositionStart={() => {
-          composingRef.current = true
-        }}
-        onCompositionEnd={() => {
-          composingRef.current = false
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && composingRef.current) e.stopPropagation()
-        }}
-        rows={rows}
-        disabled={disabled}
-        className={`bg-[var(--builder-surface-alt)] text-xs ${buildStyle.colorInk2} disabled:cursor-not-allowed`}
-      />
-    </div>
-  )
-}
-
-interface ImageChoiceArgs extends ImageDecisionTarget {
-  phase: number
-  title?: string
-  auto_prompt?: string
-  available?: boolean
-  options?: Array<{ value: string; label: string }>
-}
-
-function ImageChoiceUnavailable({ message }: { message?: string }) {
-  const t = useTranslations('chat.imageGeneration')
-  return (
-    <div className="moldy-chat-card my-3 flex items-start gap-2 px-3.5 py-3">
-      <AlertTriangleIcon className={`size-4 shrink-0 ${buildStyle.colorMuted}`} />
-      <div>
-        <div className={`text-xs font-semibold ${buildStyle.colorInk}`}>{t('disabled')}</div>
-        {message && (
-          <p className={`mt-1 text-xs leading-relaxed ${buildStyle.colorInk2}`}>{message}</p>
-        )}
-      </div>
-    </div>
-  )
-}
-
-function ImageChoice({
-  args,
-  status,
-}: {
-  args: ImageChoiceArgs
-  status: 'running' | 'complete' | 'incomplete' | 'requires-action'
-}) {
-  const t = useTranslations('chat.imageGeneration')
-  const { finished, disabled, submit, editPrompt, setEditPrompt } = useImageDecision(
-    status === 'complete',
-    args,
-    args.auto_prompt ?? '',
-  )
-  const available = args.available !== false
-
-  if (!available) {
-    return <ImageChoiceUnavailable message={args.auto_prompt} />
-  }
-
-  const handle = async (choice: 'skip' | 'generate') => {
-    const display = choice === 'skip' ? t('skip') : t('generate')
-    await submit({ choice, prompt: choice === 'generate' ? editPrompt : undefined }, display)
-  }
-
-  const title = args.title || t('choiceTitle')
-
+  if (complete || submitted) return null
   return (
     <div className="my-3">
-      <PhaseCard
-        header={
-          <ImageHeader
-            phase={args.phase}
-            title={title}
-            subtitle={finished ? undefined : t('reviewRequired')}
-          />
-        }
-        footer={
-          finished ? null : (
-            <PhaseCardFooter>
-              <BuilderActionRow className="justify-end">
-                <OutlineActionButton
-                  onClick={() => void handle('skip')}
-                  disabled={disabled}
-                  label={t('skip')}
-                  icon={<SkipForwardIcon className="size-3" strokeWidth={2.5} />}
-                />
-                <MintActionButton
-                  onClick={() => void handle('generate')}
-                  disabled={disabled}
-                  label={t('generate')}
-                  icon={<SparklesIcon className="size-3" strokeWidth={2.5} />}
-                />
-              </BuilderActionRow>
-            </PhaseCardFooter>
-          )
-        }
-      >
-        <BuilderBody loose>
-          <PromptEditor
-            label={t('autoPrompt')}
-            value={editPrompt}
-            onChange={setEditPrompt}
-            disabled={disabled}
-          />
-        </BuilderBody>
-      </PhaseCard>
+      <MintActionButton onClick={() => void submit()} disabled={!ready} label={label} />
     </div>
   )
 }
 
-export function ImageChoiceToolUI({
-  args,
-  status,
-  toolCallId,
-}: ToolCallMessagePartProps<ImageChoiceArgs, unknown>) {
+export function ImageChoiceToolUI(props: ImageToolProps) {
   return (
-    <ImageChoice key={useImageDecisionKey(toolCallId, args)} args={args} status={status.type} />
+    <LegacyImageAction
+      key={useImageDecisionKey(props)}
+      target={props.args}
+      complete={props.status.type === 'complete'}
+      choice="generate"
+    />
   )
 }
 
-interface ImageApprovalArgs extends ImageDecisionTarget {
-  phase: number
-  title?: string
-  image_url?: string | null
-  prompt?: string
-  error?: string
-  options?: Array<{ value: string; label: string }>
-}
-
-function ImageApprovalBody({
-  imageUrl,
-  error,
-  prompt,
-  setPrompt,
-  disabled,
-}: {
-  imageUrl: string | null
-  error?: string
-  prompt: string
-  setPrompt: (v: string) => void
-  disabled: boolean
-}) {
-  const t = useTranslations('chat.imageGeneration')
+export function ImageApprovalToolUI(props: ImageToolProps) {
   return (
-    <BuilderBody loose className="flex flex-col gap-3">
-      {error ? (
-        <div className="moldy-status-surface moldy-status-danger flex items-start gap-2 rounded-lg px-3 py-2.5 text-xs leading-normal">
-          <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0" />
-          <span>{error}</span>
-        </div>
-      ) : imageUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={resolveImageUrl(imageUrl) ?? ''}
-          alt={t('agentImageAlt')}
-          className="moldy-card mx-auto size-48 object-contain"
-        />
-      ) : (
-        <p className={`text-sm ${buildStyle.colorMutedSoft}`}>{t('noImage')}</p>
-      )}
-      <PromptEditor
-        label={t('regeneratePrompt')}
-        value={prompt}
-        onChange={setPrompt}
-        disabled={disabled}
-      />
-    </BuilderBody>
-  )
-}
-
-function ImageApproval({
-  args,
-  status,
-}: {
-  args: ImageApprovalArgs
-  status: 'running' | 'complete' | 'incomplete' | 'requires-action'
-}) {
-  const t = useTranslations('chat.imageGeneration')
-  const { finished, disabled, submit, editPrompt, setEditPrompt } = useImageDecision(
-    status === 'complete',
-    args,
-    args.prompt ?? '',
-  )
-
-  const handle = async (choice: 'confirm' | 'regenerate' | 'skip') => {
-    if (choice === 'confirm' && !args.image_url) return
-    const display = { confirm: t('confirm'), regenerate: t('regenerate'), skip: t('skip') }[choice]
-    await submit({ choice, prompt: editPrompt }, display)
-  }
-
-  const title = args.title || t('previewTitle')
-
-  return (
-    <div className="my-3">
-      <PhaseCard
-        header={
-          <ImageHeader
-            phase={args.phase}
-            title={title}
-            subtitle={finished ? undefined : t('reviewRequired')}
-          />
-        }
-        footer={
-          finished ? null : (
-            <PhaseCardFooter>
-              <BuilderActionRow className="flex-wrap justify-end">
-                <OutlineActionButton
-                  onClick={() => void handle('skip')}
-                  disabled={disabled}
-                  label={t('skip')}
-                  icon={<SkipForwardIcon className="size-3" strokeWidth={2.5} />}
-                />
-                <OutlineActionButton
-                  onClick={() => void handle('regenerate')}
-                  disabled={disabled}
-                  label={t('regenerate')}
-                  icon={<RotateCwIcon className="size-3" strokeWidth={2.5} />}
-                />
-                <MintActionButton
-                  onClick={() => void handle('confirm')}
-                  disabled={disabled || !args.image_url}
-                  label={t('confirm')}
-                  icon={<CheckIcon className="size-3" strokeWidth={3} />}
-                />
-              </BuilderActionRow>
-            </PhaseCardFooter>
-          )
-        }
-      >
-        <ImageApprovalBody
-          imageUrl={args.image_url ?? null}
-          error={args.error}
-          prompt={editPrompt}
-          setPrompt={setEditPrompt}
-          disabled={disabled}
-        />
-      </PhaseCard>
-    </div>
-  )
-}
-
-export function ImageApprovalToolUI({
-  args,
-  status,
-  toolCallId,
-}: ToolCallMessagePartProps<ImageApprovalArgs, unknown>) {
-  return (
-    <ImageApproval key={useImageDecisionKey(toolCallId, args)} args={args} status={status.type} />
+    <LegacyImageAction
+      key={useImageDecisionKey(props)}
+      target={props.args}
+      complete={props.status.type === 'complete'}
+      choice="regenerate"
+    />
   )
 }

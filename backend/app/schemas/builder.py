@@ -203,3 +203,8 @@ class BuilderStateSchema(BaseModel):
 
 
 BuilderSessionResponse.model_rebuild()
+
+
+class BuilderAvatarUploadResponse(BaseModel):
+    upload_id: str
+    capture_version: int

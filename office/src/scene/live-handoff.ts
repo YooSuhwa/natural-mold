@@ -1,11 +1,11 @@
-import { REST_PALM } from "../characters/moldy/jelly-hand";
+import { REST_PALM } from "../characters/moldy";
 import { Object3D, Quaternion, Vector3 } from "three";
 import type {
   OfficeRoomCollaboration,
   OfficeHandoff,
 } from "../room-collaboration";
 import { mannerFor } from "../manner";
-import type { createEmployee } from "../characters/moldy/model";
+import type { createEmployee } from "../characters/moldy";
 import type { OfficeTraffic } from "./traffic";
 import type { createRoom } from "./room";
 import type { Place } from "./office-floor";

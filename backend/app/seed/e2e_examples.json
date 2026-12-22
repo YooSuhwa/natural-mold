@@ -53,7 +53,7 @@
       "SUBAGENT": "이번 주 진행 상황을 조사해 주세요.",
       "SUBAGENT_SLOW": "이번 주 진행 상황을 항목별로 자세히 조사해 주세요."
     },
-    "workout": "# 이번 주 운동 계획\n\n- [x] 스트레칭 5분\n- [ ] 스쿼트와 런지\n\n| 운동 | 횟수 |\n| --- | --- |\n| 스쿼트 | 12회 |\n| 런지 | 양쪽 8회 |\n\n한 세트의 운동량은 $12 + 8 \\\\times 2 = 28$회예요.\n\n```ts\nconst totalReps = (sets: number) => sets * 28\n```\n\n![몰디](/moldy-mascot.webp)\n\n[운동 기록 예시](https://example.com/workout)\n\n> 무릎이 불편하면 잠시 쉬어 가세요.\n\n```mermaid\nflowchart LR\n  A[스트레칭] --> B[근력 운동] --> C[휴식]\n```"
+    "workout": "# 이번 주 운동 계획\n\n- [x] 스트레칭 5분\n- [ ] 스쿼트와 런지\n\n| 운동 | 횟수 |\n| --- | --- |\n| 스쿼트 | 12회 |\n| 런지 | 양쪽 8회 |\n\n한 세트의 운동량은 $12 + 8 \\\\times 2 = 28$회예요.\n\n```ts\nconst totalReps = (sets: number) => sets * 28\n```\n\n![몰디](/moldy-login/idle.webp)\n\n[운동 기록 예시](https://example.com/workout)\n\n> 무릎이 불편하면 잠시 쉬어 가세요.\n\n```mermaid\nflowchart LR\n  A[스트레칭] --> B[근력 운동] --> C[휴식]\n```"
   },
   "en": {
     "user": "Seoyun Kim",

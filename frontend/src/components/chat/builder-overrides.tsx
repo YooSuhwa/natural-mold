@@ -44,7 +44,7 @@ import {
 import { chatCancelInFlightAtom } from '@/lib/stores/chat-store'
 import { reportClientWarning } from '@/lib/logging/client-logger'
 
-const MASCOT_SRC = '/moldy-mascot.webp'
+const MASCOT_SRC = '/moldy-login/idle.webp'
 
 export function BuilderUserMessage({
   metaRow,

@@ -1,8 +1,8 @@
-import { REST_PALM } from "../characters/moldy/jelly-hand";
+import { REST_PALM } from "../characters/moldy";
 import { MathUtils, Vector3 } from "three";
 import { mannerFor } from "../manner";
-import type { createEmployee } from "../characters/moldy/model";
-import type { bodyDimensions } from "../characters/moldy/shape";
+import type { createEmployee } from "../characters/moldy";
+import type { bodyDimensions } from "../characters/moldy";
 
 export const growthSeconds = 5.2;
 type Newcomer = ReturnType<typeof createEmployee>;

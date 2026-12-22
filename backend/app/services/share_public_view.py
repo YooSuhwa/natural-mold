@@ -32,7 +32,7 @@ from app.schemas.share import SharedAgentBrief, SharedConversationView
 from app.services import artifact_service, chat_service, share_cache, share_service, trace_storage
 from app.services.ag_ui_read_target import conversation_output_policy
 from app.services.ag_ui_snapshot import require_snapshot_policy
-from app.services.agent_image_paths import build_agent_image_url
+from app.services.agent_image_paths import visible_agent_image_url
 from app.services.artifact_service import ArtifactNotFoundError, is_text_preview_artifact
 from app.services.artifacts.content import hwpx_preview
 from app.services.chat import secrets as chat_secrets
@@ -192,11 +192,7 @@ def shared_conversation_view(
         agent=SharedAgentBrief(
             name=agent.name,
             description=agent.description,
-            image_url=build_agent_image_url(
-                agent.id,
-                updated_at=agent.updated_at,
-                image_path=agent.image_path,
-            ),
+            image_url=visible_agent_image_url(agent),
         ),
         messages=messages,
         traces=traces,

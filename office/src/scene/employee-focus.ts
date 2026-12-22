@@ -1,5 +1,5 @@
 import { Mesh, Object3D, Raycaster, Vector3 } from "three";
-import type { createEmployee } from "../characters/moldy/model";
+import type { createEmployee } from "../characters/moldy";
 
 export function employeeFocus(
   actor: ReturnType<typeof createEmployee>, room: Object3D, aspect: number, resting = false,

@@ -94,7 +94,7 @@ async def phase5_approval(state: BuilderState) -> dict:
             5,
             ensure_todos(state),
             "[Phase 5 완료] 시스템 프롬프트 승인됨. "
-            "이제 Phase 6: 에이전트 이미지 생성을 시작하겠습니다.",
+            "이제 Phase 6: 에이전트 아바타 만들기를 시작하겠습니다.",
         )
         return {
             "messages": [*close_msgs, *complete_msgs],

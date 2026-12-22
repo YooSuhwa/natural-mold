@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
+from pydantic import ValidationError as SchemaError
 
 from app.agent_runtime.builder_v3.state import (
     BuilderState,
@@ -24,6 +26,15 @@ from app.agent_runtime.builder_v3.todos import (
     mark_completed_through,
     update_phase_status,
 )
+from app.schemas.office_appearance import OfficeAppearance, builder_render_name
+from app.schemas.office_appearance_catalog import CAPTURE_VERSION
+
+AVATAR_CANCELLED = {"choice": "skip", "cancelled": True}
+_AVATAR_FIELDS: dict[str, frozenset[str]] = {
+    "confirm": frozenset({"choice", "card_id", "appearance", "upload_id", "capture_version"}),
+    "another": frozenset({"choice", "card_id"}),
+    "skip": frozenset({"choice", "card_id"}),
+}
 
 
 def make_tool_card(
@@ -305,3 +316,96 @@ def ensure_todos(state: BuilderState) -> list[PhaseTodo]:
 def updated_todos_after(phase_id: int, todos: list[PhaseTodo] | None) -> list[PhaseTodo]:
     """Phase X 완료 후의 todos: 1..X completed, X+1 in_progress 후보(pending 유지)."""
     return mark_completed_through(todos, phase_id)
+
+
+def normalized_appearance(value: Any) -> dict[str, str] | None:
+    try:
+        appearance = OfficeAppearance.model_validate(value)
+    except SchemaError:
+        return None
+    outfit = appearance.model_dump()
+    outfit["tint"] = outfit["tint"].lower()
+    return outfit
+
+
+def _json_object(response: Any) -> dict[str, Any] | None:
+    if isinstance(response, dict):
+        return response
+    if not isinstance(response, str):
+        return None
+    try:
+        parsed = json.loads(response)
+    except (json.JSONDecodeError, ValueError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _card_id(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = uuid.UUID(value)
+    except ValueError:
+        return None
+    return str(parsed) if str(parsed) == value.lower() else None
+
+
+def read_avatar_answer(response: Any) -> dict[str, Any] | None:
+    answer = _json_object(response)
+    if answer is None:
+        return None
+    if answer == AVATAR_CANCELLED:
+        return {"choice": "skip", "cancelled": True}
+    choice = answer.get("choice")
+    fields = _AVATAR_FIELDS.get(choice) if isinstance(choice, str) else None
+    if fields is None or set(answer) != fields:
+        return None
+    card_id = _card_id(answer["card_id"])
+    if card_id is None:
+        return None
+    result: dict[str, Any] = {"choice": choice, "cancelled": False, "card_id": card_id}
+    if choice == "confirm":
+        appearance = normalized_appearance(answer["appearance"])
+        if appearance is None:
+            return None
+        result["appearance"] = appearance
+        upload_id, capture_version = answer["upload_id"], answer["capture_version"]
+        if upload_id is None and capture_version is None:
+            result.update(upload_id=None, capture_version=None)
+        elif (
+            isinstance(upload_id, str)
+            and 0 < len(upload_id) <= 64
+            and type(capture_version) is int
+            and 1 <= capture_version <= CAPTURE_VERSION
+        ):
+            result.update(upload_id=upload_id, capture_version=capture_version)
+        else:
+            return None
+    return result
+
+
+def answers_card(answer: dict[str, Any], card_id: Any) -> bool:
+    return bool(answer.get("cancelled")) or answer["card_id"] == card_id
+
+
+def parse_avatar_response(
+    response: Any, card_id: Any, *, has_upload: Callable[[str], bool]
+) -> dict[str, Any] | None:
+    answer = read_avatar_answer(response)
+    if answer is None or not answers_card(answer, card_id):
+        return None
+    if answer["choice"] != "confirm":
+        return answer
+    upload_id, capture_version = answer["upload_id"], answer["capture_version"]
+    uploaded = (
+        upload_id is not None
+        and upload_id
+        == builder_render_name(answer["card_id"], answer["appearance"], capture_version)
+        and has_upload(upload_id)
+    )
+    return {
+        **answer,
+        "upload_id": upload_id if uploaded else None,
+        "capture_version": capture_version if uploaded else None,
+        "uploaded": uploaded,
+    }

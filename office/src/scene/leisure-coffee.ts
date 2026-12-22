@@ -1,4 +1,4 @@
-import { REST_PALM } from "../characters/moldy/jelly-hand";
+import { REST_PALM } from "../characters/moldy";
 import { mannerFor } from "../manner";
 import * as T from "three";
 import type { createRoom } from "./room";

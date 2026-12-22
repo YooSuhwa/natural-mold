@@ -66,15 +66,15 @@ async function inspectScene({ saved, key, actorSlot, interrupt }) {
       "scene/traffic",
       "scene/water-break",
       "scene/water-props",
-      "characters/moldy/model",
-      "characters/moldy/shape",
+      "characters/moldy",
+      "characters/moldy",
       "scene/leisure",
       "scene/leisure-solo",
       "scene/leisure-pair",
     ].map(load),
   );
   const { radiusAt } = await import(
-    new URL("/office/src/characters/moldy/surface.js", location.href).href
+    new URL("/office/src/characters/moldy.ts", location.href).href
   );
   const kit = new ModelKit(),
     room = createRoom(kit, "디스패처"),
@@ -311,6 +311,14 @@ async function inspectScene({ saved, key, actorSlot, interrupt }) {
       .sub(root.worldToLocal(position(body)));
     return Math.atan2(up.z, up.y);
   }
+  function bodyRoll(i) {
+    const body = bodyGroup(i),
+      root = cast[i].root;
+    const up = root
+      .worldToLocal(inWorld(body, 0, 1, 0))
+      .sub(root.worldToLocal(position(body)));
+    return Math.atan2(up.x, up.y);
+  }
   function faceError(i, target) {
     const root = cast[i].root,
       at = position(root),
@@ -354,14 +362,15 @@ async function inspectScene({ saved, key, actorSlot, interrupt }) {
       measure("shoulder drift", anchor.distanceTo(joint), 1e-6);
       const steps = 24, sides = 16;
       const at = (i) => hand.localToWorld(vector.clone().fromBufferAttribute(vertices, i));
+      const span = Math.min(0.70, Math.max(0.26, 1.1 * start.distanceTo(end) / width + 0.03));
       let length = 0, prior = start;
       for (let row = 1; row < steps; row++) {
         const index = 1 + (row - 1) * sides;
         const a = at(index), b = at(index + sides / 2);
-        if (row >= 5 && row <= steps - 5) {
+        const t = row / steps;
+        const diameter = 0.192 + 0.036 * t * t * (3 - 2 * t);
+        if (span * t > 0.14 && span * (1 - t) > diameter / 2) {
           const w = at(index + 4).distanceTo(at(index + 12)) / width;
-          const t = row / steps;
-          const diameter = 0.192 + 0.036 * t * t * (3 - 2 * t);
           measure("palm width drift", Math.max(Math.abs(a.distanceTo(b) / width - diameter),
             Math.abs(w - diameter)), 1e-5);
         }
@@ -370,7 +379,7 @@ async function inspectScene({ saved, key, actorSlot, interrupt }) {
         prior = center;
       }
       length = (length + end.distanceTo(prior)) / width;
-      measure("palm length drift", Math.abs(length - 0.70), 0.002);
+      measure("palm length drift", Math.abs(length - span), 0.002);
       const direction = body.worldToLocal(end.clone()).sub(anchor).normalize();
       const previous = previousDirections.get(hand);
       if (previous) measure("palm turn in degrees", previous.angleTo(direction) * 180 / Math.PI, 100);
@@ -396,12 +405,17 @@ async function inspectScene({ saved, key, actorSlot, interrupt }) {
       const cup = object("coffee-cup");
       handDecoration(i, true);
       checkBodyClearance(i, cup, "coffee cup " + run.step, run.seconds);
-      trackTip(
-        "cup handle",
-        i,
-        1,
-        position(cup.getObjectByName("coffee-grip")),
-      );
+      const handle = position(cup.getObjectByName("coffee-grip"));
+      const brewing = run.step === "brewing";
+      if (!brewing || run.progress >= 0.7) trackTip("cup handle", i, 1, handle);
+      else if (run.progress < 0.51)
+        measure(
+          "cup waits on the machine",
+          Math.max(0, 0.2 - tip(i, 1).distanceTo(handle)),
+          0.00001,
+        );
+      if (brewing && run.progress >= 0.08 && run.progress < 0.24)
+        trackTip("coffee switch", i, 0, position(object("coffee-switch")));
       if (run.step === "brewing") {
         const nozzle = position(object("coffee-spout")),
           liquid = position(cup.getObjectByName("coffee-liquid"));
@@ -425,8 +439,16 @@ async function inspectScene({ saved, key, actorSlot, interrupt }) {
     if (key === "water") {
       handDecoration(i, true);
       const cup = object("dispenser-cup");
-      trackTip("water cup", i, 1, inWorld(cup, -0.09, 0.11, -0.035));
-      if (run.step === "filling")
+      const grip = inWorld(cup, -0.09, 0.11, -0.035);
+      const filling = run.step === "filling";
+      if (!filling || run.seconds >= 2.36) trackTip("water cup", i, 1, grip);
+      else if (run.seconds < 1.82)
+        measure(
+          "cup waits on the tray",
+          Math.max(0, 0.2 - tip(i, 1).distanceTo(grip)),
+          0.00001,
+        );
+      if (filling && run.seconds >= 0.32)
         trackTip("water button", i, 0, room.water.point("button"));
     }
     if (key === "plant") {
@@ -500,7 +522,23 @@ async function inspectScene({ saved, key, actorSlot, interrupt }) {
           Math.abs(tip(i, side).y - desk.y),
           0.03,
         );
-      measure("head bowed over desk", Math.max(0, 0.35 - bodyPitch(i)), 0.01);
+      measure(
+        "head resting to one side",
+        Math.max(0, 0.15 - Math.abs(bodyRoll(i))),
+        0.01,
+      );
+    }
+    if (key === "nap" && run.step === "sleeping") {
+      const desk = room.workstations[i].group;
+      for (const x of [-0.2, 0.2])
+        measure(
+          "sleepy eyes above keyboard",
+          Math.max(
+            0,
+            1.29 - desk.worldToLocal(cast[i].bodyPoint(vector.clone().set(x, 0.6, 0.44))).y,
+          ),
+          0.00001,
+        );
     }
     if (key === "fishtank") {
       handDecoration(i, false);
@@ -750,6 +788,8 @@ try {
       ["brewing", "sipping"],
       [
         "cup handle",
+        "cup waits on the machine",
+        "coffee switch",
         "coffee-stream",
         "extraction above cup",
         "cup rim at lips",
@@ -758,7 +798,7 @@ try {
     ],
     water: [
       ["filling", "drinking"],
-      ["water button", "water cup"],
+      ["water button", "water cup", "cup waits on the tray"],
     ],
     read: [
       ["collecting", "reading"],
@@ -769,7 +809,10 @@ try {
       ["stretching"],
       ["left palm above crown", "right palm above crown"],
     ],
-    nap: [["sleeping"], ["head bowed over desk", "palms resting on desk"]],
+    nap: [
+      ["sleeping"],
+      ["head resting to one side", "sleepy eyes above keyboard", "palms resting on desk"],
+    ],
     fishtank: [
       ["watching"],
       ["facing moving fish", "fish swims", "fish keeps swimming after the observer leaves"],

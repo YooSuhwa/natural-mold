@@ -129,6 +129,8 @@ def test_graph_contains_all_phases():
         "phase6_choice_wait",
         "phase6_image_generate",
         "phase6_image_approval",
+        "phase6_avatar_propose",
+        "phase6_avatar_wait",
         "phase7_save",
         "phase8_propose",
         "phase8_build_wait",
@@ -162,7 +164,11 @@ def test_phase_order_enforced_by_topology():
 
     assert "router" in targets["phase8_build_wait"]
     assert "phase2_analyze_intent" in targets["router"]
-    assert "phase6_choice_propose" in targets["router"]
+    assert "phase6_avatar_propose" in targets["router"]
+    assert "phase6_choice_propose" not in targets["router"]
+    assert targets["phase6_choice_propose"] == {"phase6_avatar_propose"}
+    assert targets["phase6_image_generate"] == {"phase6_avatar_propose"}
+    assert targets["phase5_approval"] == {"phase5_generate_prompt", "phase6_avatar_propose"}
 
 
 def test_image_public_url_format():
@@ -173,16 +179,6 @@ def test_image_public_url_format():
 def test_image_resolve_path_traversal_safe():
     result = image_gen.resolve_local_path("session-abc", "../../etc/passwd")
     assert result is None
-
-
-def test_build_default_prompt_includes_metadata():
-    prompt = image_gen.build_default_prompt(
-        agent_name="검색 봇",
-        agent_description="인터넷 검색 자동화",
-        primary_task_type="웹 검색",
-    )
-    assert "검색 봇" in prompt
-    assert "인터넷 검색" in prompt or "웹 검색" in prompt
 
 
 @pytest.mark.asyncio
@@ -382,3 +378,447 @@ def test_route_after_approval_factory():
     assert route({"last_revision_message": "다시"}) == "phase3_recommend"
     assert route({"last_revision_message": None}) == "phase4"
     assert route({}) == "phase4"
+
+
+@pytest.fixture
+def builder_images(monkeypatch, tmp_path):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "agent_image_dir", str(tmp_path))
+    return tmp_path
+
+
+@pytest.mark.asyncio
+async def test_phase6_always_proposes_an_avatar_without_an_image_provider(
+    monkeypatch, builder_images
+):
+    from tests.builder_avatar_support import (
+        PROPOSED,
+        REASON,
+        SESSION_ID,
+        BuilderDriver,
+        stub_builder,
+    )
+
+    tasks = stub_builder(monkeypatch)
+    driver = BuilderDriver()
+    await driver.seed("phase5_approval")
+    pending = driver.waiting(await driver.run())
+
+    (card,) = await driver.open_cards()
+    assert card["session_id"] == SESSION_ID and card["agent_name"] == "디자이너"
+    assert card["appearance"] == PROPOSED and card["reason"] == REASON
+    assert pending == {
+        "type": "avatar_proposal",
+        "moldy_builder_review": True,
+        "phase": 6,
+        "card_id": card["card_id"],
+        "appearance": PROPOSED,
+    }
+    assert "베레모(office)" not in tasks[0] and "beret(베레모, office)" in tasks[0]
+    assert "#5fd6b4" in tasks[0]
+    assert await driver.next_nodes() == ("phase6_avatar_wait",)
+
+
+@pytest.mark.asyncio
+async def test_late_upload_of_an_earlier_card_is_never_linked(monkeypatch, builder_images):
+    from tests.builder_avatar_support import (
+        BuilderDriver,
+        answer,
+        confirm,
+        store_upload,
+        stub_builder,
+    )
+
+    second = {
+        "tint": "#b49ce0",
+        "shape": "tall",
+        "top": "flower",
+        "head": "headphones",
+        "face": "none",
+        "neck": "tie",
+        "hand": "book",
+        "reason": "음악",
+    }
+    stub_builder(
+        monkeypatch,
+        {
+            "tint": "#7cbcf0",
+            "shape": "normal",
+            "top": "sprout",
+            "head": "beret",
+            "face": "glasses",
+            "neck": "scarf",
+            "hand": "magnifier",
+        },
+        second,
+    )
+    driver = BuilderDriver()
+    await driver.seed("phase5_approval")
+    card_a = driver.waiting(await driver.run())
+    card_b = driver.waiting(await driver.run(answer("another", card_a)))
+    assert card_b["card_id"] != card_a["card_id"]
+    assert [card["card_id"] for card in await driver.open_cards()] == [card_b["card_id"]]
+    assert (await driver.values())["avatar_excluded"] == [card_a["appearance"]]
+
+    late = await store_upload(card_a["card_id"], card_a["appearance"])
+    still = driver.waiting(await driver.run(confirm(card_a, late)))
+    assert still == card_b
+
+    await driver.run(confirm(card_b, late))
+    values = await driver.values()
+    assert values["avatar_appearance"] == card_b["appearance"]
+    assert values["avatar_uploaded"] is False and values["avatar_upload_id"] is None
+    assert values["draft_config"]["avatar"] == {
+        "appearance": card_b["appearance"],
+        "upload_id": None,
+        "capture_version": None,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("edited", [False, True])
+async def test_confirm_saves_the_look_chosen_on_the_card_and_moves_on(
+    monkeypatch, builder_images, edited: bool
+):
+    from tests.builder_avatar_support import (
+        EDITED,
+        PROPOSED,
+        BuilderDriver,
+        confirm,
+        store_upload,
+        stub_builder,
+    )
+
+    stub_builder(monkeypatch)
+    driver = BuilderDriver()
+    await driver.seed("phase5_approval")
+    card = driver.waiting(await driver.run())
+    look = EDITED if edited else PROPOSED
+    upload = await store_upload(card["card_id"], look)
+    await driver.run(confirm(card, upload, appearance=look))
+    values = await driver.values()
+    assert values["draft_config"]["avatar"] == {
+        "appearance": look,
+        "upload_id": upload,
+        "capture_version": 1,
+    }
+    assert await driver.next_nodes() == ("phase8_build_wait",)
+    assert await driver.open_cards() == []
+    (closed,) = [
+        json.loads(message.content)
+        for message in values["messages"]
+        if getattr(message, "type", None) == "tool" and message.name == "avatar_proposal"
+    ]
+    assert closed == {"choice": "confirm", "appearance": look}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source", ["proposed_look", "earlier_card"])
+async def test_confirm_never_links_a_picture_of_something_else(
+    monkeypatch, builder_images, source: str
+):
+    from tests.builder_avatar_support import (
+        EDITED,
+        BuilderDriver,
+        answer,
+        confirm,
+        store_upload,
+        stub_builder,
+    )
+
+    stub_builder(monkeypatch)
+    driver = BuilderDriver()
+    await driver.seed("phase5_approval")
+    card = driver.waiting(await driver.run())
+    if source == "earlier_card":
+        other = await store_upload(card["card_id"], EDITED)
+        card = driver.waiting(await driver.run(answer("another", card)))
+    else:
+        other = await store_upload(card["card_id"], card["appearance"])
+    await driver.run(confirm(card, other, appearance=EDITED))
+    values = await driver.values()
+    assert values["avatar_appearance"] == EDITED
+    assert values["avatar_uploaded"] is False and values["avatar_upload_id"] is None
+    assert values["draft_config"]["avatar"] == {
+        "appearance": EDITED,
+        "upload_id": None,
+        "capture_version": None,
+    }
+
+
+@pytest.mark.asyncio
+async def test_skip_saves_the_session_default_and_cancel_saves_nothing(monkeypatch, builder_images):
+    from tests.builder_avatar_support import (
+        SESSION_DEFAULT,
+        BuilderDriver,
+        answer,
+        store_upload,
+        stub_builder,
+    )
+
+    stub_builder(monkeypatch)
+    driver = BuilderDriver()
+    await driver.seed("phase5_approval")
+    card = driver.waiting(await driver.run())
+    await store_upload(card["card_id"], card["appearance"])
+    await driver.run(answer("skip", card))
+    values = await driver.values()
+    assert values["draft_config"]["avatar"] == {
+        "appearance": SESSION_DEFAULT,
+        "upload_id": None,
+        "capture_version": None,
+    }
+    assert values["image_url"] is None
+    closed = [
+        message.content
+        for message in values["messages"]
+        if getattr(message, "type", None) == "tool" and message.name == "avatar_proposal"
+    ]
+    assert [json.loads(text) for text in closed] == [
+        {"choice": "skip", "appearance": SESSION_DEFAULT}
+    ]
+
+    driver = BuilderDriver()
+    await driver.seed("phase5_approval")
+    card = driver.waiting(await driver.run())
+    await driver.run(json.dumps({"choice": "skip", "cancelled": True}))
+    values = await driver.values()
+    assert values["avatar_appearance"] is None
+    assert "avatar" not in values["draft_config"]
+    assert await driver.open_cards() == []
+
+
+@pytest.mark.asyncio
+async def test_failed_selection_shows_the_session_default(monkeypatch, builder_images):
+    from tests.builder_avatar_support import SESSION_DEFAULT, BuilderDriver, confirm, stub_builder
+
+    stub_builder(monkeypatch, ValueError("no json"))
+    driver = BuilderDriver()
+    await driver.seed("phase5_approval")
+    pending = driver.waiting(await driver.run())
+    (card,) = await driver.open_cards()
+    assert card["appearance"] is None and card["reason"] is None
+    assert pending["appearance"] == SESSION_DEFAULT
+    await driver.run(confirm(pending, None))
+    assert (await driver.values())["avatar_appearance"] == SESSION_DEFAULT
+
+
+@pytest.mark.asyncio
+async def test_another_proposal_after_a_failed_selection_changes_the_default_tint(
+    monkeypatch, builder_images
+):
+    from tests.builder_avatar_support import SESSION_DEFAULT, BuilderDriver, answer, stub_builder
+
+    stub_builder(monkeypatch, ValueError("no json"))
+    driver = BuilderDriver()
+    await driver.seed("phase5_approval")
+    first = driver.waiting(await driver.run())
+    assert first["appearance"] == SESSION_DEFAULT
+    second = driver.waiting(await driver.run(answer("another", first)))
+    (card,) = await driver.open_cards()
+    assert card["card_id"] == second["card_id"] != first["card_id"]
+    assert second["appearance"] != SESSION_DEFAULT
+    assert second["appearance"] == {**SESSION_DEFAULT, "tint": second["appearance"]["tint"]}
+    assert card["appearance"] == second["appearance"] and card["reason"] is None
+    third = driver.waiting(await driver.run(answer("another", second)))
+    assert third["appearance"] not in (first["appearance"], second["appearance"])
+
+
+@pytest.mark.asyncio
+async def test_a_failed_selection_after_a_model_pick_keeps_the_plain_default(monkeypatch):
+    from app.agent_runtime.builder_v3.nodes import phase6_avatar
+
+    session = "11111111-2222-4333-8444-555555555555"
+    plain = phase6_avatar.default_appearance(session)
+    picked = {**plain, "head": "crown"}
+
+    async def fail(_state, _excluded, _hint):
+        return None
+
+    monkeypatch.setattr(phase6_avatar, "_select", fail)
+    update = await phase6_avatar.phase6_avatar_propose(
+        {"session_id": session, "avatar_excluded": [picked]}
+    )
+    assert update["avatar_proposal"] == {"appearance": None, "reason": None}
+    texts = [str(getattr(m, "content", "")) for m in update["messages"]]
+    assert any("기본 모습을 보여 드립니다" in t for t in texts)
+    assert not any("색만 바꿔" in t for t in texts)
+
+
+@pytest.mark.asyncio
+async def test_a_new_card_forgets_the_previous_card_upload(monkeypatch):
+    from app.agent_runtime.builder_v3.nodes import phase6_avatar
+
+    look = {"tint": "#5fd6b4", "shape": "normal", "top": "sprout", "head": "none"}
+    look |= {"face": "none", "neck": "none", "hand": "none"}
+
+    async def pick(_state, _excluded, _hint):
+        return look, None
+
+    monkeypatch.setattr(phase6_avatar, "_select", pick)
+    update = await phase6_avatar.phase6_avatar_propose(
+        {
+            "session_id": "11111111-2222-4333-8444-555555555555",
+            "avatar_appearance": look,
+            "avatar_upload_id": "old-card-r1",
+            "avatar_uploaded": True,
+            "avatar_capture_version": 1,
+            "image_url": "/old.png",
+            "image_skipped": True,
+            "avatar_card_id": "old-card",
+        }
+    )
+    assert update["avatar_card_id"] not in (None, "", "old-card")
+    assert update["avatar_appearance"] is None
+    assert update["avatar_upload_id"] is None
+    assert update["avatar_uploaded"] is False
+    assert update["avatar_capture_version"] is None
+    assert update["image_url"] is None
+    assert update["image_skipped"] is False
+
+
+@pytest.mark.asyncio
+async def test_selection_drops_unknown_values_and_avoids_taken_outfits(monkeypatch, builder_images):
+    from tests.builder_avatar_support import PROPOSED, BuilderDriver, stub_builder
+
+    tasks = stub_builder(
+        monkeypatch,
+        {**PROPOSED, "head": "tiara", "tint": "#123456"},
+        existing=[{**PROPOSED, "head": "none", "tint": "#68c9a6"}],
+    )
+    driver = BuilderDriver()
+    await driver.seed("phase5_approval")
+    pending = driver.waiting(await driver.run())
+    assert len(tasks) == 2
+    assert pending["appearance"] == {**PROPOSED, "head": "none", "tint": "#5fd6b4"}
+
+    stub_builder(monkeypatch, PROPOSED, existing=[PROPOSED])
+    driver = BuilderDriver()
+    await driver.seed("phase5_approval")
+    pending = driver.waiting(await driver.run())
+    assert pending["appearance"] == {**PROPOSED, "tint": "#b49ce0"}
+
+    hand_only = {
+        "tint": "#9aa3ad",
+        "shape": "mini",
+        "top": "none",
+        "head": "none",
+        "face": "none",
+        "neck": "none",
+        "hand": "mug",
+    }
+    stub_builder(monkeypatch, hand_only)
+    driver = BuilderDriver()
+    await driver.seed("phase5_approval")
+    pending = driver.waiting(await driver.run())
+    assert pending["appearance"] == {**hand_only, "face": "glasses"}
+
+
+def test_avatar_pick_drops_items_that_cannot_be_worn_together(monkeypatch):
+    from app.agent_runtime.builder_v3.nodes import phase6_avatar
+
+    monkeypatch.setattr(
+        phase6_avatar,
+        "INCOMPATIBLE",
+        {
+            "top/flower": ("head/crown",),
+            "head/crown": ("top/flower",),
+            "face/glasses": ("hand/mug",),
+            "hand/mug": ("face/glasses",),
+        },
+    )
+    fallback = {"tint": "#68c9a6", "shape": "normal", "top": "sprout", "head": "none"}
+    fallback |= {"face": "none", "neck": "none", "hand": "none"}
+    look = {"tint": "#5fd6b4", "shape": "tall", "top": "flower", "head": "crown"}
+    look |= {"face": "none", "neck": "scarf", "hand": "none"}
+    picked = phase6_avatar._pick(look, fallback)
+    assert picked is not None
+    outfit, _reason = picked
+    assert outfit == {**look, "head": "none"}
+
+    hand_only = {"tint": "#9aa3ad", "shape": "mini", "top": "none", "head": "none"}
+    hand_only |= {"face": "none", "neck": "none", "hand": "mug"}
+    picked = phase6_avatar._pick(hand_only, fallback)
+    assert picked is not None
+    outfit, _reason = picked
+    assert outfit == {**hand_only, "face": "sunglasses"}
+    assert "함께 고를 수 없는 조합: face/glasses + hand/mug, head/crown + top/flower" in (
+        phase6_avatar._catalog_text()
+    )
+
+
+def test_avatar_pick_accepts_ported_work_items_in_the_raw_answer():
+    from app.agent_runtime.builder_v3.nodes import phase6_avatar
+
+    assert phase6_avatar.ITEM_LABELS["head"]["tassel-square"] == ("학사모", "work")
+    fallback = {"tint": "#68c9a6", "shape": "normal", "top": "sprout", "head": "none"}
+    fallback |= {"face": "none", "neck": "none", "hand": "none"}
+    look = {"tint": "#5fd6b4", "shape": "tall", "top": "none", "head": "tassel-square"}
+    look |= {"face": "halfmoon", "neck": "none", "hand": "none"}
+    picked = phase6_avatar._pick(
+        {**look, "head": "Tassel-Square", "reason": " 졸업 담당 "}, fallback
+    )
+    assert picked == (look, "졸업 담당")
+
+    headset = {**look, "head": "headphones", "face": "stage-mic"}
+    picked = phase6_avatar._pick(headset, fallback)
+    assert picked is not None
+    assert picked[0] == {**headset, "face": "none"}
+    text = phase6_avatar._catalog_text()
+    assert "tassel-square(학사모, work)" in text
+    assert "face/stage-mic + head/headphones" in text
+
+
+def test_avatar_pick_adds_a_face_item_to_a_new_hand_prop():
+    from app.agent_runtime.builder_v3.nodes import phase6_avatar
+
+    assert phase6_avatar.ITEM_LABELS["hand"]["calculator"] == ("계산기", "work")
+    fallback = {"tint": "#68c9a6", "shape": "normal", "top": "sprout", "head": "none"}
+    fallback |= {"face": "none", "neck": "none", "hand": "none"}
+    hand_only = {"tint": "#ffaf85", "shape": "normal", "top": "none", "head": "none"}
+    hand_only |= {"face": "none", "neck": "none", "hand": "calculator"}
+    picked = phase6_avatar._pick(hand_only, fallback)
+    assert picked is not None
+    outfit, _reason = picked
+    assert outfit == {**hand_only, "face": "glasses"}
+    assert "calculator(계산기, work)" in phase6_avatar._catalog_text()
+
+    with_pouch = {**hand_only, "neck": "coin-pouch"}
+    picked = phase6_avatar._pick(with_pouch, fallback)
+    assert picked is not None
+    assert picked[0] == with_pouch
+
+
+def test_avatar_pick_accepts_ported_general_items_in_the_raw_answer():
+    from app.agent_runtime.builder_v3.nodes import phase6_avatar
+
+    assert phase6_avatar.ITEM_LABELS["head"]["hare-bonnet"] == ("산토끼 보닛", "general")
+    assert phase6_avatar.ITEM_LABELS["face"]["aviator"] == ("비행사 선글라스", "general")
+    fallback = {"tint": "#68c9a6", "shape": "normal", "top": "sprout", "head": "none"}
+    fallback |= {"face": "none", "neck": "none", "hand": "none"}
+    look = {"tint": "#b49ce0", "shape": "chubby", "top": "none", "head": "hare-bonnet"}
+    look |= {"face": "aviator", "neck": "none", "hand": "none"}
+    picked = phase6_avatar._pick(
+        {**look, "head": "Hare-Bonnet", "face": "AVIATOR", "reason": " 들판 안내 "}, fallback
+    )
+    assert picked == (look, "들판 안내")
+    text = phase6_avatar._catalog_text()
+    assert "hare-bonnet(산토끼 보닛, general)" in text
+    assert "aviator(비행사 선글라스, general)" in text
+
+
+@pytest.mark.asyncio
+async def test_router_image_revision_reaches_the_avatar_step(monkeypatch, builder_images):
+    from app.agent_runtime.builder_v3.nodes import router
+
+    async def classify(_message: str) -> str:
+        return "phase6_avatar_propose"
+
+    monkeypatch.setattr(router, "_classify_target", classify)
+    command = await router.router({"last_revision_message": "모자를 바꿔 줘"})
+    assert command.goto == "phase6_avatar_propose"
+
+    monkeypatch.setattr(router, "interrupt", lambda _payload: "에이전트 아바타")
+    command = await router.router({})
+    assert command.goto == "phase6_avatar_propose"

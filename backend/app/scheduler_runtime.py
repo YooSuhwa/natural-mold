@@ -19,6 +19,7 @@ from app.database_errors import CONNECTION_ERRORS
 from app.models.agent_trigger import AgentTrigger
 from app.scheduler import (
     add_trigger_job,
+    agent_avatar_gc_run,
     authz_job_run,
     build_trigger_schedule_fingerprint,
     cleanup_skill_runtime_roots,
@@ -38,6 +39,7 @@ from app.scheduler import (
     recover_owner_room_memberships,
     recover_room_work,
     refresh_token_gc_run,
+    register_agent_avatar_gc_job,
     register_approval_sweep_job,
     register_archive_expiry_job,
     register_authz_jobs,
@@ -178,6 +180,8 @@ async def run_leader_scheduler_job(job_id: LeaderSchedulerJobId) -> None:
             await tenant_purge_run()
         case LeaderSchedulerJobId.TENANT_EXPORT_GC:
             await tenant_export_gc_run()
+        case LeaderSchedulerJobId.AGENT_AVATAR_GC:
+            await agent_avatar_gc_run()
         case unreachable:
             assert_never(unreachable)
 
@@ -268,6 +272,7 @@ def _register_leader_jobs() -> None:
     register_refresh_token_gc_job()
     register_draft_conversation_gc_job()
     register_orphan_attachment_gc_job()
+    register_agent_avatar_gc_job()
     register_skill_draft_gc_job()
     cleanup_skill_runtime_roots()
     register_skill_catalog_job()

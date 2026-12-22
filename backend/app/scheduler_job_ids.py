@@ -40,3 +40,4 @@ class LeaderSchedulerJobId(StrEnum):
     WORKFLOW_CHAT_RESUME = "workflow_chat_resume"
     WORKFLOW_SCHEDULES = "workflow_schedules"
     TOOL_CONNECTION_WAIT_CHECK = "tool_connection_wait_check"
+    AGENT_AVATAR_GC = "agent_avatar_gc"

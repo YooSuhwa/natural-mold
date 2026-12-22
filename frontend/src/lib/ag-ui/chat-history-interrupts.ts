@@ -21,6 +21,16 @@ interface RestoreContext {
 const waiting = { type: 'requires-action', reason: 'interrupt' } as const
 const decisionToolNames = new Set(['ask_user', 'request_approval', AUTH_REQUIRED_ACTION])
 const jsonArguments = z.record(z.string(), z.json())
+const builderRespondCards = new Set(['image_choice', 'image_approval', 'avatar_proposal'])
+const avatarCardFields = ['card_id', 'appearance'] as const
+
+function avatarCardArgs(toolArgs: unknown): Record<string, unknown> {
+  if (!toolArgs || typeof toolArgs !== 'object' || Array.isArray(toolArgs)) return {}
+  const source = toolArgs as Record<string, unknown>
+  return Object.fromEntries(
+    avatarCardFields.filter((field) => field in source).map((field) => [field, source[field]]),
+  )
+}
 
 function builderCardName(action: { name: string; args: Record<string, unknown> }) {
   const phase = action.args.phase
@@ -29,8 +39,7 @@ function builderCardName(action: { name: string; args: Record<string, unknown> }
     if (phase === 5) return 'prompt_approval'
     if (phase === 8) return 'draft_approval'
   }
-  if (phase === 6 && (action.name === 'image_choice' || action.name === 'image_approval'))
-    return action.name
+  if (phase === 6 && builderRespondCards.has(action.name)) return action.name
   return null
 }
 
@@ -73,14 +82,16 @@ function pendingCards(
             : [],
         )
         const match = matches.length === 1 ? matches[0] : undefined
-        const image = builderName === 'image_choice' || builderName === 'image_approval'
+        const image = builderRespondCards.has(builderName)
         if (match || image) {
           const metadata = { ...args.data }
+          const avatar = builderName === 'avatar_proposal' ? avatarCardArgs(metadata.tool_args) : {}
           delete metadata.tool_name
           delete metadata.tool_args
           const toolCallId = match?.part.toolCallId ?? call.id
           const cardArgs = {
             ...(match?.part.args ?? { phase: 6 }),
+            ...avatar,
             ...metadata,
             approval_id: toolCallId,
           }
