@@ -14,17 +14,18 @@ LAST_LINES: Final = 60
 
 
 def _load(path: Path) -> dict[str, Any]:
-    """Read a Playwright report, which is missing or empty when Playwright stopped early."""
+    """Read a Playwright report, which is missing or cut off when Playwright stopped early."""
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(errors="replace"))
     except (FileNotFoundError, json.JSONDecodeError):
         return {"errors": [], "suites": []}
 
 
 def _error(error: dict[str, Any]) -> str:
-    message = error["message"].partition("\nCall log:")[0].strip()
+    message = error.get("message") or error.get("value", "")
+    message = message.partition("\nCall log:")[0].strip()
     if location := error.get("location"):
-        message += f"\nat e2e/{location['file'].rpartition('/e2e/')[2]}:{location['line']}"
+        message += f"\nat {location['file'].rpartition('/frontend/')[2]}:{location['line']}"
     return message
 
 
@@ -52,14 +53,11 @@ def print_failures(manifest: dict[str, Any]) -> None:
                 if log.is_file():
                     lines = log.read_text(errors="replace").splitlines()[-LAST_LINES:]
                     print(hide_credentials("\n".join((f"end of {log.name}:", *lines))))
-            failures = [_error(error) for report in reports for error in report["errors"]]
+        failures += [_error(error) for report in reports for error in report["errors"]]
     else:
-        failures = [
-            f"FAILED {failure['node_id']} (line {failure.get('location', {}).get('line')})"
-            for failure in manifest["unexpected_failures"]
-        ]
+        failures = [f"FAILED {failure['node_id']}" for failure in manifest["unexpected_failures"]]
     for failure in failures:
         print(hide_credentials(failure))
     reason = f"{manifest['project']}: {manifest['failure_reason']}"
     print(reason)
-    announce(hide_credentials("\n".join((reason, *failures[:1]))))
+    announce("\n".join((reason, *failures[:1])))

@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import print_e2e_failures  # noqa: E402
 
 _LOCATION = {"file": "/tmp/run-root/frontend/e2e/smoke.spec.ts", "line": 99, "column": 53}
+_HELPER = "/tmp/run-root/frontend/src/lib/time.ts"
 _MESSAGE = (
     "Error: \x1b[2mexpect(\x1b[22mlocator).toBeVisible() failed\n\nExpected: visible\n"
     "Error: element(s) not found\n\nCall log:\n  - waiting for getByText('새 도구')\n"
@@ -70,7 +71,10 @@ def test_failed_test_is_named_with_its_place_and_message(
     monkeypatch.setattr(print_e2e_failures, "REPO_ROOT", tmp_path)
     summary = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
-    report = _report(("dashboard loads", "expected"), ("tools page loads", "unexpected"))
+    thrown = {"value": "'teardown failed'", "location": {**_LOCATION, "file": _HELPER, "line": 4}}
+    report = _report(
+        ("dashboard loads", "expected"), ("tools page loads", "unexpected"), errors=[thrown]
+    )
 
     print_e2e_failures.print_failures(_manifest(tmp_path, execution__json=report))
 
@@ -79,8 +83,9 @@ def test_failed_test_is_named_with_its_place_and_message(
         "Error: expect(locator).toBeVisible() failed\n\n"
         "Expected: visible\nError: element(s) not found\nat e2e/smoke.spec.ts:99\n"
     )
+    teardown = "'teardown failed'\nat src/lib/time.ts:4\n"
     shown = capsys.readouterr().out
-    assert shown.startswith(f"{failure}scripted-smoke: playwright_failed\n::error::")
+    assert shown.startswith(f"{failure}{teardown}scripted-smoke: playwright_failed\n::error::")
     assert "dashboard" not in shown
     assert f"scripted-smoke: playwright_failed\n{failure}" in summary.read_text()
 
@@ -113,9 +118,11 @@ def test_run_without_a_report_shows_why_the_test_list_failed(
 ) -> None:
     monkeypatch.setattr(print_e2e_failures, "REPO_ROOT", tmp_path)
 
-    print_e2e_failures.print_failures(
-        _manifest(tmp_path, selection__json="", selection__log="Error: bad playwright.config")
-    )
+    manifest = _manifest(tmp_path, selection__log="Error: bad playwright.config")
+    cut_off = '{"suites": [{"title": "가'.encode()[:-1]
+    (tmp_path / "output/run/results/selection.json").write_bytes(cut_off)
+
+    print_e2e_failures.print_failures(manifest)
 
     assert "Error: bad playwright.config" in capsys.readouterr().out.splitlines()
 
@@ -133,11 +140,10 @@ def test_rejected_results_are_not_read(
         manifest["export"]["secret_scan_passed"] = False
     else:
         manifest["export"]["source_rejection"] = {"code": "forbidden_source"}
-    node = {"node_id": "scripted-smoke::e2e/smoke.spec.ts::loads", "location": {"line": 99}}
-    manifest["unexpected_failures"] = [node]
+    manifest["unexpected_failures"] = [{"node_id": "scripted-smoke::e2e/smoke.spec.ts::loads"}]
 
     print_e2e_failures.print_failures(manifest)
 
     shown = capsys.readouterr().out
-    assert "FAILED scripted-smoke::e2e/smoke.spec.ts::loads (line 99)" in shown.splitlines()
+    assert "FAILED scripted-smoke::e2e/smoke.spec.ts::loads" in shown.splitlines()
     assert "canary" not in shown
