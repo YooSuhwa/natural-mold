@@ -83,17 +83,20 @@ def test_cleanup_continues_after_each_destructive_step_raises(
     assert "credential-canary" not in json.dumps(receipt)
 
 
-@pytest.mark.parametrize(("status", "output"), [(1, ""), (0, "unexpected\n")])
+@pytest.mark.parametrize(
+    ("status", "output", "reason"), [(1, "", "no daemon"), (0, "unexpected\n", "")]
+)
 def test_baseline_rejects_failed_or_malformed_snapshot(
-    monkeypatch: pytest.MonkeyPatch, status: int, output: str
+    monkeypatch: pytest.MonkeyPatch, status: int, output: str, reason: str
 ) -> None:
     monkeypatch.setattr(
         runtime,
         "run_command",
-        lambda argv, **_kwargs: subprocess.CompletedProcess(argv, status, output, ""),
+        lambda argv, **_kwargs: subprocess.CompletedProcess(argv, status, output, reason),
     )
-    with pytest.raises(runtime.RunnerError):
+    with pytest.raises(runtime.RunnerError) as error:
         runtime.docker_baseline_ids()
+    assert error.value.output == reason
 
 
 @pytest.mark.parametrize("kind", ["document", "fga-test"])

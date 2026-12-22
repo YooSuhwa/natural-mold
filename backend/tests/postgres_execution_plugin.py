@@ -7,13 +7,19 @@ import gc
 import hashlib
 import json
 import os
+import sys
 import tempfile
 import time
+from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
 from typing import Literal, Protocol, TypedDict, runtime_checkable
 
 import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+
+from ci_failure_output import describe_failure  # noqa: E402
 
 type ProgressPhase = Literal[
     "collection", "start", "setup", "call", "teardown", "finish", "session_finish"
@@ -57,11 +63,10 @@ _active_node_id: str | None = None
 _active_phase: ProgressPhase = "collection"
 
 _PAUSE_NS = 200_000_000
-_BEAT_SECONDS = 0.05
 _pauses: list[dict[str, str | int | None]] = []
 _collection_ms = 0
 _collection_started_ns = 0
-_run_forever = asyncio.BaseEventLoop.run_forever
+_run_callback = asyncio.Handle._run
 
 
 @runtime_checkable
@@ -89,21 +94,11 @@ def _time_garbage_collection(phase: str, _info: dict[str, int]) -> None:
         _record_pause("gc", time.monotonic_ns() - _collection_started_ns)
 
 
-def _run_forever_with_heartbeat(self: asyncio.BaseEventLoop) -> None:
-    due = time.monotonic_ns()
-
-    def beat() -> None:
-        nonlocal due, timer
-        _record_pause("event_loop", time.monotonic_ns() - due)
-        due = time.monotonic_ns() + int(_BEAT_SECONDS * 1e9)
-        timer = self.call_later(_BEAT_SECONDS, beat)
-
-    timer = self.call_soon(beat)
-    try:
-        _run_forever(self)
-    finally:
-        timer.cancel()
-        _record_pause("event_loop", time.monotonic_ns() - due)
+def _time_callback(self: asyncio.Handle) -> None:
+    """Time a callback from outside: a timer would wake the loop and hide a lost wakeup."""
+    started = time.monotonic_ns()
+    _run_callback(self)
+    _record_pause("event_loop", time.monotonic_ns() - started)
 
 
 def _destination() -> Path | None:
@@ -111,7 +106,7 @@ def _destination() -> Path | None:
     return Path(raw) if raw else None
 
 
-def _atomic_publish(destination: Path, payload: _PostgresTestReceipt) -> None:
+def _atomic_publish(destination: Path, payload: Mapping[str, object]) -> None:
     descriptor, temporary_raw = tempfile.mkstemp(
         prefix=f".{destination.name}.", suffix=".tmp", dir=destination.parent
     )
@@ -190,7 +185,7 @@ def pytest_sessionstart() -> None:
     _session_started_ns = time.monotonic_ns()
     if _destination() is not None:
         gc.callbacks.append(_time_garbage_collection)
-        asyncio.BaseEventLoop.run_forever = _run_forever_with_heartbeat
+        asyncio.Handle._run = _time_callback
 
 
 @pytest.hookimpl(trylast=True)
@@ -259,6 +254,7 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
         _executed.append(report.nodeid)
     if report.failed:
         _failed.append(report.nodeid)
+        print(f"\n{describe_failure(report.nodeid, report.longrepr)}", flush=True)
     if report.skipped:
         _skipped.append(report.nodeid)
     phase: ProgressPhase = report.when
@@ -281,8 +277,9 @@ def pytest_sessionfinish() -> None:
     destination = _destination()
     if destination is None:
         return
-    destination.with_name("timings.json").write_text(
-        json.dumps({"collection_ms": _collection_ms, "pauses": _pauses})
+    _atomic_publish(
+        destination.with_name("timings.json"),
+        {"collection_ms": _collection_ms, "pauses": _pauses},
     )
     from app import database
     from app.agent_runtime import checkpointer

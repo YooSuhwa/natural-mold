@@ -101,7 +101,12 @@ def test_child_records_the_test_that_a_long_pause_interrupted(tmp_path: Path) ->
         "async def block():\n"
         "    time.sleep(0.3)\n"
         "def test_blocked_loop():\n"
-        "    asyncio.run(block())\n",
+        "    asyncio.run(block())\n"
+        "async def idle():\n"
+        "    await asyncio.sleep(0.3)\n"
+        "    assert not asyncio.get_running_loop()._scheduled, 'only the test sets timers'\n"
+        "def test_idle_loop():\n"
+        "    asyncio.run(idle())\n",
         encoding="utf-8",
     )
 
@@ -122,6 +127,33 @@ def test_child_records_the_test_that_a_long_pause_interrupted(tmp_path: Path) ->
     }
     assert inside == {("gc", "test_slow_collection"), ("event_loop", "test_blocked_loop")}
     assert timings["collection_ms"] >= 0
+
+
+def test_child_shows_why_a_test_failed_before_a_later_test_kills_it(tmp_path: Path) -> None:
+    test_file = tmp_path / "test_dies.py"
+    test_file.write_text(
+        "import os\n"
+        "def test_first():\n"
+        "    assert False, 'the first reason'\n"
+        "def test_second():\n"
+        "    os._exit(7)\n",
+        encoding="utf-8",
+    )
+
+    child = subprocess.run(
+        _pytest_command(test_file),
+        cwd=BACKEND_ROOT,
+        env=_child_environment(tmp_path / "receipt.json"),
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert child.returncode == 7
+    failed = [line for line in child.stdout.splitlines() if line.startswith("FAILED ")]
+    assert len(failed) == 1
+    assert failed[0].endswith("::test_first - AssertionError: the first reason")
 
 
 def test_terminated_child_retains_atomic_call_progress_without_values(tmp_path: Path) -> None:

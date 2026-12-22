@@ -104,6 +104,30 @@ def test_normal_child_rejects_unfinished_progress_receipt(
     assert outcome["cleanup_run_root_removed"] is True
 
 
+def test_child_that_dies_leaves_its_running_test_and_earlier_failures_in_the_log(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, "unused")
+    earlier = "FAILED tests/example.py::test_earlier - AssertionError: why"
+
+    def killed_child(environment: dict[str, str], _kind: str) -> tuple[int, str]:
+        Path(environment["MOLDY_PG_TEST_RECEIPT"]).write_text(
+            json.dumps(_test_receipt(state="running")), encoding="utf-8"
+        )
+        return -9, f"F\n{earlier}\n"
+
+    monkeypatch.setattr(postgres_test_runner, "run_test_child", killed_child)
+
+    postgres_test_runner._run_scenario(
+        "agent-lifecycle", process_id=999999, process_identity="d" * 64
+    )
+
+    shown = capsys.readouterr().out.splitlines()
+    assert earlier in shown
+    running = "tests/example.py::test_failure (call)"
+    assert f"PostgreSQL agent-lifecycle: unfinished_progress_receipt {running}" in shown
+
+
 def test_normal_child_rejects_untrusted_resource_keys_and_values(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

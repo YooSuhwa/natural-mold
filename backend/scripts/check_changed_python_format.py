@@ -52,7 +52,10 @@ def _run_ruff(paths: tuple[Path, ...]) -> int:
     print(f"changed-python-format selected={len(paths)} status={status}")
     if failures := json.loads(result.stdout or "[]"):
         report_failures(
-            [(item["filename"], item["location"]["row"], item["code"]) for item in failures]
+            [
+                (item["filename"], (item["location"] or {"row": 1})["row"], item["code"])
+                for item in failures
+            ]
         )
     return 0 if status == "passed" else 1
 

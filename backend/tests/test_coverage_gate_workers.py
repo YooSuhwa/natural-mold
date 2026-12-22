@@ -54,6 +54,23 @@ def test_coverage_runner_rejects_invalid_worker_request(
         run_coverage_gate.run_gate(kind, repo, workers=workers)
 
 
+def _run_unit_shard(tests: Path) -> tuple[str, str]:
+    """Run the tests in two workers and return the output and the run summary."""
+    summary = tests / "summary.md"
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-n", "2", "-p", "tests.unit_shard_plugin"]
+        + ["--unit-shard=1", f"--unit-receipt={tests / 'receipt.json'}"]
+        + ["--rootdir", str(tests), "-c", os.devnull, str(tests)],
+        cwd=Path(__file__).resolve().parents[1],
+        env={**os.environ, "GITHUB_STEP_SUMMARY": str(summary)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    return result.stdout, summary.read_text()
+
+
 def test_failed_unit_test_is_named_once_while_the_run_goes_on(tmp_path: Path) -> None:
     for number in range(8):
         (tmp_path / f"test_trial_{number}.py").write_text(
@@ -61,27 +78,27 @@ def test_failed_unit_test_is_named_once_while_the_run_goes_on(tmp_path: Path) ->
             "def test_fails():\n"
             "    assert 'GITHUB_STEP_SUMMARY' in os.environ, 'tests cannot see it'\n"
         )
-    summary = tmp_path / "summary.md"
 
-    result = subprocess.run(
-        [sys.executable, "-m", "pytest", "-n", "2", "-p", "tests.unit_shard_plugin"]
-        + ["--unit-shard=1", f"--unit-receipt={tmp_path / 'receipt.json'}"]
-        + ["--rootdir", str(tmp_path), "-c", os.devnull, str(tmp_path)],
-        cwd=Path(__file__).resolve().parents[1],
-        env={**os.environ, "GITHUB_STEP_SUMMARY": str(summary)},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    output, summary = _run_unit_shard(tmp_path)
 
-    during, _, details = result.stdout.partition("= FAILURES =")
+    during, _, details = output.partition("= FAILURES =")
     failed = [line for line in during.splitlines() if line.startswith("FAILED ")]
     assert failed and f"{len(failed)} failed" in details
     assert len(set(failed)) == len(failed)
     assert all(line.endswith("AssertionError: tests cannot see it") for line in failed)
-    errors = [line for line in result.stdout.splitlines() if line.startswith("::error::")]
+    errors = [line for line in output.splitlines() if line.startswith("::error::")]
     assert errors == [f"::error::{failed[0]}"]
-    assert failed[0] in summary.read_text()
+    assert failed[0] in summary
+
+
+def test_module_that_cannot_be_imported_is_named_on_the_run_page(tmp_path: Path) -> None:
+    (tmp_path / "test_trial.py").write_text("import nosuchmodule\n")
+
+    output, summary = _run_unit_shard(tmp_path)
+
+    failure = "FAILED test_trial.py - ModuleNotFoundError: No module named 'nosuchmodule'"
+    assert output.splitlines().count(f"::error::{failure}") == 1
+    assert failure in summary
 
 
 def test_failed_run_ends_with_its_exit_code(tmp_path: Path) -> None:

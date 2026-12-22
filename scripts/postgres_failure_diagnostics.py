@@ -134,5 +134,5 @@ def print_failed_output(output: str, *secrets: str) -> str:
     text = hide_credentials(output, *secrets)
     section = _FAILURE_SECTION.search(text)
     print(text[section.start() :] if section else "\n".join(text.splitlines()[-LAST_LINES:]))
-    failed = _FAILED_TEST.search(text)
+    failed = _FAILED_TEST.search(text.rpartition("short test summary info")[2])
     return failed.group() if failed else ""

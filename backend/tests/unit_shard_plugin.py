@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-from ci_failure_output import announce  # noqa: E402
+from ci_failure_output import announce, describe_failure  # noqa: E402
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -74,10 +74,14 @@ class UnitShard:
         )
         if report.when == "teardown":
             self.finished.append(report.nodeid)
+        self.show_failure(report)
+
+    def pytest_collectreport(self, report: pytest.CollectReport) -> None:
+        self.show_failure(report)
+
+    def show_failure(self, report: pytest.TestReport | pytest.CollectReport) -> None:
         if report.failed and self.terminal:
-            crash = getattr(report.longrepr, "reprcrash", None)
-            reason = crash.message if crash else str(report.longrepr)
-            failure = f"FAILED {report.nodeid} - {reason.partition('\n')[0]}"
+            failure = describe_failure(report.nodeid, report.longrepr)
             self.terminal.write_line(f"\n{failure}")
             if not self.failed:
                 announce(failure, self.terminal.write_line)

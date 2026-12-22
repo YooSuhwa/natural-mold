@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import time
 import traceback
+from contextlib import suppress
 from pathlib import Path
 
 import psycopg
@@ -23,7 +24,11 @@ from postgres_manifest_io import (
     defer_cleanup_signals,
     run_cli,
 )
-from postgres_progress_receipt import ProgressReceiptError, load_progress_receipt
+from postgres_progress_receipt import (
+    PostgresTestReceipt,
+    ProgressReceiptError,
+    load_progress_receipt,
+)
 from postgres_runner_cleanup import CleanupContext, cleanup_scenario_resources
 from postgres_runner_contract import (
     build_lane_dsns,
@@ -99,6 +104,11 @@ def _record_timings(outcome: dict[str, object], path: Path) -> None:
         )
 
 
+def _running_test(receipt: PostgresTestReceipt) -> str:
+    progress = receipt["progress"]
+    return f"{progress['active_node_id']} ({progress['active_phase']})"
+
+
 def _run_scenario(
     kind: ScenarioKind, *, process_id: int, process_identity: str
 ) -> dict[str, object]:
@@ -114,7 +124,7 @@ def _run_scenario(
         kind, run_id, None, process_id=process_id, process_identity=process_identity
     )
     password = secrets.token_urlsafe(24)
-    failed_test = ""
+    detail = ""
     started = time.monotonic()
     try:
         run_root = Path(tempfile.mkdtemp(prefix=".moldy-test-run.pg-"))
@@ -193,10 +203,7 @@ def _run_scenario(
                 try:
                     progress_receipt = load_progress_receipt(receipt, require_finished=False)
                     failure_reason = "child_timeout"
-                    progress = progress_receipt["progress"]
-                    failed_test = f"{progress['active_node_id']} ({progress['active_phase']})"
-                    for node in progress_receipt["failed_node_ids"]:
-                        print(f"FAILED {node}")
+                    detail = _running_test(progress_receipt)
                 except ProgressReceiptError as error:
                     progress_receipt = None
                     failure_reason = f"child_timeout_{error}"
@@ -245,7 +252,11 @@ def _run_scenario(
             _record_timings(outcome, timings)
         if exit_code != expected:
             outcome["child_failure_diagnostics"] = build_child_failure_diagnostics(output)
-            failed_test = print_failed_output(output, password)
+            detail = print_failed_output(output, password)
+            with suppress(ProgressReceiptError):
+                progress_receipt = load_progress_receipt(receipt, require_finished=False)
+                if progress_receipt["progress"]["state"] == "running":
+                    detail = _running_test(progress_receipt)
         task7_history_receipt = (
             _capture_task7_history_receipt(
                 run_root,
@@ -334,6 +345,7 @@ def _run_scenario(
         if not cleanup_receipt_succeeded(outcome):
             if outcome.get("failure_reason"):
                 outcome["failure_before_cleanup"] = outcome["failure_reason"]
+                detail = f"after {outcome['failure_reason']} {detail}"
             outcome.update({"status": "failed", "failure_reason": "cleanup_failed"})
         elif deferred_signals:
             strongest = max(deferred_signals)
@@ -345,7 +357,7 @@ def _run_scenario(
                 }
             )
         if outcome["status"] == "failed":
-            failure = f"PostgreSQL {kind}: {outcome['failure_reason']} {failed_test}".rstrip()
+            failure = f"PostgreSQL {kind}: {outcome['failure_reason']} {detail}".rstrip()
             print(failure)
             announce(failure)
     return outcome

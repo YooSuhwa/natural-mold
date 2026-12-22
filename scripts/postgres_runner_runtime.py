@@ -119,7 +119,7 @@ def _docker_neighbors() -> dict[str, str]:
     template = '{{.ID}}\t{{.Names}}\t{{json (.Label "' + OWNER_LABEL + '")}}'
     result = run_command(["docker", "ps", "-a", "--no-trunc", "--format", template], timeout=20)
     if result.returncode != 0:
-        raise RunnerError("docker_unavailable")
+        raise RunnerError("docker_unavailable", result.stderr)
     baseline: dict[str, str] = {}
     for line in result.stdout.splitlines():
         fields = line.split("\t")

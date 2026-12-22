@@ -153,6 +153,16 @@ def test_format_checker_rejects_real_format_error(git_repo: tuple[Path, str]) ->
     assert "value" not in result.stdout + result.stderr
 
 
+def test_format_checker_names_a_file_that_ruff_cannot_read(git_repo: tuple[Path, str]) -> None:
+    repo, base = git_repo
+    (repo / "broken.py").write_bytes(b"\xff\xfe")
+
+    result = _run(FORMAT_CHECKER, repo, base)
+
+    assert result.returncode == 1
+    assert "broken.py:1: " in result.stdout
+
+
 @pytest.mark.parametrize("checker", CHECKERS)
 def test_checker_names_the_file_without_its_source_or_temp_path(
     checker: Path, git_repo: tuple[Path, str]

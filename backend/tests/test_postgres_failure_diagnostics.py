@@ -150,6 +150,8 @@ def test_failed_run_shows_the_failure_in_its_own_log_without_credentials(
             "Authorization: Bearer dummy-bearer-secret",
             "Cookie: theme=dark; moldy_at=dummy-cookie-secret",
             "E   assert {'api_key': 'dummy-api-key'} == {}",
+            "ERROR: printed by the test",
+            "=========================== short test summary info ============================",
             failed,
         ]
     )
@@ -195,7 +197,7 @@ def test_failure_before_the_tests_keeps_its_code_and_shows_its_error(
 
 
 def test_company_failure_survives_cleanup_failure_without_message_text(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     output = "app/conversation_gate/ingress.py:303: GateRejected: private-canary"
     _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, output)
@@ -214,6 +216,8 @@ def test_company_failure_survives_cleanup_failure_without_message_text(
     assert diagnostics["records"] == ["app/conversation_gate/ingress.py:303:GateRejected"]
     assert outcome["failure_before_cleanup"] == "child_exit"
     assert "private-canary" not in json.dumps(outcome)
+    shown = capsys.readouterr().out.splitlines()
+    assert "PostgreSQL company-administration: cleanup_failed after child_exit" in shown
 
 
 def test_recovery_timings_accept_only_known_phases_and_bounded_milliseconds() -> None:
