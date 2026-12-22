@@ -9,6 +9,7 @@ export interface FakeRenderer {
   draws: number;
   disposed: boolean;
   forcedLoss: boolean;
+  clear: readonly [T.ColorRepresentation, number];
   scene: T.Scene | null;
   camera: T.OrthographicCamera | null;
 }
@@ -24,13 +25,16 @@ export function withFakeRenderer(three: typeof T) {
     draws = 0;
     disposed = false;
     forcedLoss = false;
+    clear: readonly [T.ColorRepresentation, number] = ["#000000", 1];
     scene: T.Scene | null = null;
     camera: T.OrthographicCamera | null = null;
     shadowMap = { enabled: false, type: 0 };
     constructor() {
       renderers.push(this);
     }
-    setClearColor() {}
+    setClearColor(color: T.ColorRepresentation, alpha: number) {
+      this.clear = [color, alpha];
+    }
     setPixelRatio(ratio: number) {
       this.ratio = ratio;
     }
@@ -108,13 +112,17 @@ export function openPage(options: { reducedMotion?: boolean; ratio?: number } = 
   );
   let now = 1000;
   vi.spyOn(performance, "now").mockImplementation(() => now);
-  vi.stubGlobal("document", {
-    createElement: () => {
-      const canvas = new FakeCanvas(undefined, context);
-      canvases.push(canvas);
-      return canvas;
-    },
-  });
+  vi.stubGlobal(
+    "document",
+    Object.assign(new Listeners(), {
+      hidden: false,
+      createElement: () => {
+        const canvas = new FakeCanvas(undefined, context);
+        canvases.push(canvas);
+        return canvas;
+      },
+    }),
+  );
   vi.stubGlobal("window", { devicePixelRatio: options.ratio ?? 2, matchMedia: () => motion });
   vi.stubGlobal(
     "ResizeObserver",

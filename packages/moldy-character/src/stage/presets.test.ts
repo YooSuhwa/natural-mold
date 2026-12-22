@@ -70,7 +70,8 @@ vi.mock("three", async (load) => {
   return { ...real, WebGLRenderer };
 });
 
-const { AVATAR_FRAMING, createStage } = await import("./presets");
+const { createStage } = await import("./presets");
+const { AVATAR_FRAMING } = await import("./avatar-camera");
 const { HOLD_UP } = await import("../motion/hold-up");
 
 it("frames avatars with the margins recorded in ADR-040", () => {

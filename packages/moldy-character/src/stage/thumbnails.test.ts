@@ -1,6 +1,7 @@
 import * as T from "three";
 import { afterEach, expect, it, vi } from "vitest";
-import { itemSlots } from "../appearance";
+import { appearanceOptions, itemSlots, type Appearance } from "../appearance";
+import { avatarBackground } from "../capture";
 import { itemsFor } from "../catalog";
 import { closePage, openPage, renderers } from "./fake-page";
 
@@ -10,6 +11,7 @@ vi.mock("three", async (load) => {
 });
 
 const { createThumbnailRig } = await import("./thumbnails");
+const { createStage } = await import("./presets");
 
 afterEach(closePage);
 
@@ -62,6 +64,36 @@ it("puts on only the item in the picture", async () => {
   const picture = await rig.shoot({ part: "neck", id: "scarf", tint: "#7cbcf0" });
   expect(itemSlots.map((name) => slot(name).userData.item)).toEqual(["none", "none", "none", "scarf", "none"]);
   expect(picture?.type).toBe("image/webp");
+});
+
+it("frames a portrait like the photo that is saved, then clears the backdrop", () => {
+  const { rig, renderer, flesh } = open();
+  const stage = createStage("avatar", document.createElement("canvas"), {
+    manual: true,
+    onDemand: true,
+    size: { width: 512, height: 512 },
+    time: 0.5,
+  });
+  const saved = renderers[1];
+  const view = ({ camera }: typeof saved) => {
+    const { left, right, top, bottom, position, quaternion } = camera!;
+    return [left, right, top, bottom, ...position, ...quaternion];
+  };
+  const mug = ({ scene }: typeof saved) =>
+    scene!.getObjectByName("wardrobe-hand")!.getWorldPosition(new T.Vector3());
+  for (const shape of appearanceOptions.shape) {
+    const look: Appearance = { tint: "#f6a3c6", shape, top: "sprout", head: "chef", face: "none", neck: "scarf", hand: "mug" };
+    void rig.shoot({ part: "hand", id: "mug", tint: "#7cbcf0" });
+    void rig.portrait(look);
+    stage.show("agent", look).holdUp(true);
+    stage.render();
+    view(renderer).forEach((value, index) => expect(value).toBeCloseTo(view(saved)[index], 5));
+    expect(mug(renderer).distanceTo(mug(saved))).toBeLessThan(0.02);
+    expect(renderer.clear).toEqual([avatarBackground(look.tint), 1]);
+    expect(flesh().every((part) => part.visible)).toBe(true);
+  }
+  void rig.shoot({ part: "head", id: "beret", tint: "#7cbcf0" });
+  expect(renderer.clear[1]).toBe(0);
 });
 
 it("reports a lost context and gives the context back when it is done", () => {

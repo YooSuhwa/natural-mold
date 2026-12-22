@@ -1,7 +1,9 @@
 import * as T from "three";
 import type { Appearance } from "../appearance";
+import { avatarBackground } from "../capture";
 import { createEmployee } from "../character/model";
 import { MoldyKit } from "../kit";
+import { aimAvatarCamera } from "./avatar-camera";
 import type { DressUpView } from "./dress-up";
 import { createRenderer, fitShape, lightScene, stageEnvironment } from "./scene";
 
@@ -17,6 +19,7 @@ export interface ThumbnailShot {
 export interface ThumbnailRig {
   readonly lost: boolean;
   shoot(shot: ThumbnailShot): Promise<Blob | null>;
+  portrait(look: Appearance): Promise<Blob | null>;
   dispose(): void;
 }
 
@@ -98,24 +101,38 @@ export function createThumbnailRig(): ThumbnailRig {
     Object.assign(camera, { left: -half, right: half, bottom: -half, top: half });
   }
 
+  function pose(look: Appearance, holding: boolean) {
+    fitShape(character, look);
+    character.setAppearance(look);
+    character.holdUp(holding);
+    character.update(POSE_TIME);
+  }
+  function develop() {
+    renderer.render(scene, camera);
+    return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", 0.92));
+  }
+
   return {
     get lost() {
       return lost || renderer.getContext().isContextLost();
     },
     shoot({ part, id, tint, alone = false }) {
-      const look = { ...bareLook(tint), [part]: id };
-      fitShape(character, look);
-      character.setAppearance(look);
-      character.holdUp(part === "hand");
-      character.update(POSE_TIME);
+      pose({ ...bareLook(tint), [part]: id }, part === "hand");
       const closeUp = alone ? undefined : CLOSE_UPS[part];
       const subject = id === "none" ? paw : body.getObjectByName("wardrobe-" + part)!;
       for (const piece of flesh) piece.visible = Boolean(closeUp) || piece === subject;
       if (closeUp) frameBody(closeUp);
       else frameItem(subject);
       camera.updateProjectionMatrix();
-      renderer.render(scene, camera);
-      return new Promise((resolve) => canvas.toBlob(resolve, "image/webp", 0.92));
+      renderer.setClearColor(0x000000, 0);
+      return develop();
+    },
+    portrait(look) {
+      pose(look, true);
+      for (const piece of flesh) piece.visible = true;
+      aimAvatarCamera(character, camera);
+      renderer.setClearColor(avatarBackground(look.tint), 1);
+      return develop();
     },
     dispose() {
       if (disposed) return;

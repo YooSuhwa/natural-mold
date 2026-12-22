@@ -7,12 +7,12 @@ export { createEmployee as createMoldy } from "./character/model";
 export { MoldyKit, type HolidaySkin } from "./kit";
 export { itemsFor, type CatalogItem, type Slot } from "./catalog";
 export {
-  AVATAR_FRAMING,
   createStage,
   type MoldyStage,
   type StageOptions,
   type StagePreset,
 } from "./stage/presets";
+export { AVATAR_FRAMING } from "./stage/avatar-camera";
 export { stageEnvironment, type MoldyCharacter } from "./stage/scene";
 export {
   AVATAR_BACKGROUND_CONTRAST,

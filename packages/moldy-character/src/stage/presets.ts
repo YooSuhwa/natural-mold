@@ -2,6 +2,7 @@ import * as T from "three";
 import { defaultAppearance, type Appearance, type Expression } from "../appearance";
 import { createEmployee } from "../character/model";
 import { MoldyKit } from "../kit";
+import { AVATAR_VIEW, aimAvatarCamera } from "./avatar-camera";
 import { createRenderer, fitShape, lightScene, stageEnvironment, type MoldyCharacter } from "./scene";
 
 export type StagePreset = "editor" | "login" | "avatar";
@@ -41,8 +42,7 @@ const PRESETS: Record<StagePreset, PresetSpec> = {
   },
   avatar: {
     turntable: false,
-    camera: [0.5, 1.98, 4.2],
-    target: [0, 1.32, 0],
+    ...AVATAR_VIEW,
     halfHeight: () => 1.19,
     maxDpr: 1,
     onDemand: true,
@@ -82,49 +82,6 @@ export interface MoldyStage {
   dispose(): void;
 }
 
-export const AVATAR_FRAMING = {
-  topMargin: 0.06,
-  mouthAboveCenter: 0,
-  minHalfHeight: 0.8,
-} as const;
-
-const framingCorner = new T.Vector3();
-const framingBox = new T.Box3();
-const framingMouth = new T.Vector3();
-
-function avatarFrame(character: MoldyCharacter, camera: T.OrthographicCamera, target: T.Vector3) {
-  character.root.updateMatrixWorld(true);
-  const up = new T.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
-  let top = -Infinity;
-  character.root.traverseVisible((object) => {
-    const mesh = object as T.Mesh;
-    if (!mesh.isMesh || !mesh.geometry) return;
-    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-    framingBox.copy(mesh.geometry.boundingBox!).applyMatrix4(mesh.matrixWorld);
-    for (let corner = 0; corner < 8; corner++) {
-      framingCorner.set(
-        corner & 1 ? framingBox.max.x : framingBox.min.x,
-        corner & 2 ? framingBox.max.y : framingBox.min.y,
-        corner & 4 ? framingBox.max.z : framingBox.min.z,
-      );
-      top = Math.max(top, framingCorner.dot(up));
-    }
-  });
-  const mouth = character.mouthPoint(framingMouth).dot(up);
-  const scale = character.root.scale.y / 1.32;
-  const { topMargin, mouthAboveCenter, minHalfHeight } = AVATAR_FRAMING;
-  const halfHeight = Math.max(minHalfHeight * scale, (top - mouth) / (1 - topMargin - mouthAboveCenter));
-  const center = top - (1 - topMargin) * halfHeight;
-  const shift = center - target.dot(up);
-  camera.position.addScaledVector(up, shift);
-  target.addScaledVector(up, shift);
-  camera.left = -halfHeight;
-  camera.right = halfHeight;
-  camera.top = halfHeight;
-  camera.bottom = -halfHeight;
-  camera.updateProjectionMatrix();
-}
-
 export function createStage(
   preset: StagePreset,
   canvas: HTMLCanvasElement,
@@ -151,16 +108,8 @@ export function createStage(
     kit.cylinder(turntable, "#e7cbaa", 1.14, 1.14, 0.075, 0, -0.038, 0);
   }
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 20);
-  const aim = new T.Vector3(...spec.target);
   camera.position.set(...spec.camera);
-  camera.lookAt(aim);
-  function frame() {
-    if (!spec.framing || !character) return;
-    camera.position.set(...spec.camera);
-    aim.set(...spec.target);
-    camera.lookAt(aim);
-    avatarFrame(character, camera, aim);
-  }
+  camera.lookAt(...spec.target);
 
   let character: MoldyCharacter | null = null;
   let lost = false;
@@ -192,7 +141,7 @@ export function createStage(
       options.time ??
       (live ? milliseconds / 1000 : motion.matches ? 0.5 : milliseconds / 1000);
     character?.update(time);
-    frame();
+    if (spec.framing && character) aimAvatarCamera(character, camera);
     renderer.render(scene, camera);
   }
   function changed() {
