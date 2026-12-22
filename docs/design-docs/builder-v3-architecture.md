@@ -194,14 +194,15 @@ async def phase3_tools(state: BuilderState) -> dict | Command:
 
 #### Phase 6: 3D 아바타 선택
 
-`phase6_avatar_propose`에서 에이전트의 이름과 업무에 맞춰 색, 체형, 머리 위, 모자, 얼굴, 목, 손의 일곱 칸을 제안한다. 제안에 실패하면 기본 외형을 표시한다. `phase6_avatar_wait`에서 카드 ID와 판본을 기준으로 응답을 처리한다.
+`phase6_avatar_propose`에서 에이전트의 이름과 업무에 맞춰 색, 체형, 머리 위, 모자, 얼굴, 목, 손의 일곱 칸을 제안한다. 제안에 실패하면 기본 외형을 표시한다. `phase6_avatar_wait`에서 카드 ID를 기준으로 응답을 처리한다.
 
 | 선택 | 다음 단계 |
 |---|---|
-| 확정 (`confirm`) | 선택한 외형과 캡처 업로드 결과를 저장 단계로 전달한다. |
-| 직접 수정 (`edit`) | 같은 카드의 판본을 올리고 이전 업로드 정보를 비운 뒤 응답을 기다린다. |
+| 확정 (`confirm`) | 응답에 담긴 외형과 캡처 업로드 결과를 저장 단계로 전달한다. 외형은 제안과 달라도 된다. |
 | 다른 제안 (`another`) | 현재 외형을 제외하고 새 카드로 다시 제안한다. |
 | 넘어가기 (`skip`) | 세션의 기본 외형으로 저장 단계에 진입한다. |
+
+직접 고치는 일은 프런트의 꾸미기 창에서 끝낸다. 창에서 확정하면 고친 외형을 `confirm`으로 보내고 바로 저장 단계로 진행한다. 응답을 보내지 못하면 카드가 고친 외형을 보여 주며 다시 묻는다.
 
 #### Phase 7: 설정 저장
 
@@ -307,13 +308,13 @@ interrupt({
 
 #### 아바타 제안 (Phase 6)
 
-`avatar_proposal`에는 `card_id`, `proposal_revision`, `appearance`가 포함된다. 형식이 맞지 않는 응답은 422, 카드 ID 또는 판본이 다른 응답은 409로 거절하고 현재 카드를 유지한다.
+`avatar_proposal`에는 `card_id`와 `appearance`가 포함된다. 형식이 맞지 않는 응답은 422, 카드 ID가 다른 응답은 409로 거절하고 현재 카드를 유지한다.
 
 ### 6. 카드 응답과 대화 재개
 
 프런트에서는 새 아바타 카드와 이전 이미지 카드 모두 대화의 AG-UI 실행 경로로 응답한다. `POST /api/conversations/{conversation_id}/ag-ui/runs` 요청의 `threadId`는 대화 ID다. `resume` 배열에는 대기 중인 요청마다 `interruptId`, `status: "resolved"`, `payload: { decisions }`를 전달한다. 중단 요청 ID와 아바타 카드 ID는 서로 다른 값이다.
 
-6단계 아바타 응답에는 카드 ID와 판본, 선택한 동작을 담는다. 수정과 확정에는 외형을 포함한다. 캡처 업로드와 대화 재개는 별도 요청이다.
+6단계 아바타 응답에는 카드 ID와 선택한 동작을 담는다. 확정에는 외형과 캡처 업로드 결과를 포함한다. 캡처 업로드와 대화 재개는 별도 요청이다.
 
 ### 7. SSE 이벤트 형식 (기존 streaming.py 호환)
 
@@ -336,7 +337,7 @@ NoCodeGraph 노드 함수에서 `state["messages"]` 갱신 → 기존 `streaming
 
 ### 8. 아바타 저장과 이전 세션 재개
 
-브라우저에서 공통 모듈로 외형을 그린 뒤 캡처를 업로드한다. 외형과 사진의 버전 및 기존 사진 보호 규칙은 [ADR-040](adr-040-moldy-character-package.md)을 따른다. 이미지 생성 모델은 호출하지 않는다.
+브라우저에서 공통 모듈로 외형을 그린 뒤 캡처를 업로드한다. 업로드 이름은 카드 ID와 외형, 캡처 규격 번호로 계산한다. 서버는 확정한 외형으로 같은 이름을 다시 계산해 일치하는 사진만 연결하고, 없거나 다르면 외형만 저장한다. 외형과 사진의 버전 및 기존 사진 보호 규칙은 [ADR-040](adr-040-moldy-character-package.md)을 따른다. 이미지 생성 모델은 호출하지 않는다.
 
 이전 체크포인트에서 다음 노드가 `phase6_choice_propose` 또는 `phase6_image_generate`이면 새 제안으로 연결한다. `phase6_choice_wait`와 `phase6_image_approval`은 기존 중단 형식을 유지한다. 이전 카드에서 넘어가면 사진 없이 진행하고, 기존 사진을 확정하면 해당 사진을 보존한다. 생성과 재생성 요청은 새 아바타 제안으로 전환한다. 이전 세션의 임시 사진은 `GET /api/builder/{session_id}/image/{filename}`으로 조회한다.
 
@@ -348,7 +349,7 @@ NoCodeGraph 노드 함수에서 `state["messages"]` 갱신 → 기존 `streaming
 | `GET /api/builder/{session_id}` | 세션 조회 |
 | `PUT /api/builder/{session_id}/conversation` | 대화 연결 |
 | `GET /api/builder/{session_id}/room-return` | 룸 복귀 정보 조회 |
-| `PUT /api/builder/{session_id}/avatar` | PNG 파일과 `card_id`, `proposal_revision`, `appearance`, `capture_version`을 전송하고 `upload_id`와 `capture_version`을 받는다. |
+| `PUT /api/builder/{session_id}/avatar` | PNG 파일과 `card_id`, `appearance`, `capture_version`을 전송하고 `upload_id`와 `capture_version`을 받는다. |
 | `GET /api/builder/{session_id}/image/{filename}` | 이전 세션의 사진 조회 |
 | `POST /api/conversations/{conversation_id}/ag-ui/runs` | 대화 실행과 중단된 카드 재개 |
 
@@ -504,7 +505,7 @@ async def phase_X(state: BuilderState) -> dict | Command:
 2. **승인/수정 루프**
    - Phase 3에서 "수정 의견" 입력 → 같은 phase 재실행 → 새 추천 표시
 3. **Phase 6 아바타 선택**
-   - 수정, 다른 제안, 확정과 기본 외형 저장을 확인한다.
+   - 꾸미기 창에서 고친 외형의 확정, 다른 제안과 기본 외형 저장을 확인한다.
    - 이전 카드의 응답과 연결 노드에서 재개한 세션을 확인한다.
 
 4. **Phase 8 router**
