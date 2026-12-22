@@ -18,14 +18,13 @@ from app.error_codes import agent_not_found
 from app.exceptions import AppError, ConflictError, ValidationError
 from app.models.agent import Agent
 from app.schemas.agent import AgentImageUploadResponse
-from app.schemas.office_appearance import OfficeAppearance
+from app.schemas.office_appearance import OfficeAppearance, builder_render_name
 from app.schemas.office_appearance_catalog import CAPTURE_VERSION
 from app.services.agent_image_paths import (
     IMAGE_SOURCE_3D,
     IMAGE_SOURCE_GENERATED,
     agent_image_dir,
     build_agent_image_url,
-    builder_render_name,
     render_file_name,
     resolve_agent_image_path,
 )

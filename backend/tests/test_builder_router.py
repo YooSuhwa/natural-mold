@@ -245,7 +245,7 @@ async def test_builder_avatar_upload_keeps_one_file_per_look(
 ):
     import json
 
-    from app.services.agent_image_paths import builder_render_name
+    from app.schemas.office_appearance import builder_render_name
     from tests.agent_avatar_support import png_bytes
 
     session_id = await _avatar_session(client, db, monkeypatch, tmp_path)

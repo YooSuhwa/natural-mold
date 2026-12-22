@@ -26,9 +26,8 @@ from app.agent_runtime.builder_v3.todos import (
     mark_completed_through,
     update_phase_status,
 )
-from app.schemas.office_appearance import OfficeAppearance
+from app.schemas.office_appearance import OfficeAppearance, builder_render_name
 from app.schemas.office_appearance_catalog import CAPTURE_VERSION
-from app.services.agent_image_paths import builder_render_name
 
 AVATAR_CANCELLED = {"choice": "skip", "cancelled": True}
 _AVATAR_FIELDS: dict[str, frozenset[str]] = {

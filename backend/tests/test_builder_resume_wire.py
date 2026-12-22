@@ -203,7 +203,7 @@ PENDING = {"card_id": CARD, "appearance": OUTFIT}
 
 
 def _upload(card_id: str = CARD, **changes: str) -> str:
-    from app.services.agent_image_paths import builder_render_name
+    from app.schemas.office_appearance import builder_render_name
 
     return builder_render_name(card_id, {**OUTFIT, **changes}, 1)
 

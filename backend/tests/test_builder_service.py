@@ -752,7 +752,7 @@ async def _avatar_preview(db: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp
 
 
 def _builder_render(card_id: str, appearance=AVATAR_OUTFIT) -> str:
-    from app.services.agent_image_paths import builder_render_name
+    from app.schemas.office_appearance import builder_render_name
 
     return builder_render_name(card_id, appearance, 1)
 

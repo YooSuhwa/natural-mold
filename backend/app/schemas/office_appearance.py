@@ -1,5 +1,7 @@
 """The seven saved slots of the office avatar. Expressions are transient."""
 
+import hashlib
+import json
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -27,6 +29,11 @@ class OfficeAppearance(BaseModel):
     face: OfficeFace
     neck: OfficeNeck
     hand: OfficeHand
+
+
+def builder_render_name(card_id: str, appearance: dict[str, str], capture_version: int) -> str:
+    look = json.dumps([appearance, capture_version], sort_keys=True)
+    return f"{card_id}-{hashlib.sha256(look.encode()).hexdigest()[:16]}"
 
 
 class SaveOfficeAppearance(BaseModel):

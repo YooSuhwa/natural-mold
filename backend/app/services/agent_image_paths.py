@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import hashlib
-import json
 import re
 import uuid
 from collections.abc import Iterable
@@ -10,6 +8,7 @@ from pathlib import Path
 
 from app.config import settings
 from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
+from app.schemas.office_appearance import builder_render_name
 from app.services.tenants.versioning import utc_timestamp
 
 _IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
@@ -88,11 +87,6 @@ def is_render_name(name: str) -> bool:
 
 def render_file_name() -> str:
     return f"render-{uuid.uuid4()}.png"
-
-
-def builder_render_name(card_id: str, appearance: dict[str, str], capture_version: int) -> str:
-    look = json.dumps([appearance, capture_version], sort_keys=True)
-    return f"{card_id}-{hashlib.sha256(look.encode()).hexdigest()[:16]}"
 
 
 def is_builder_render_of(name: str, appearance: dict[str, str], capture_version: int) -> bool:
