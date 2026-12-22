@@ -133,6 +133,8 @@ def print_failed_output(output: str, *secrets: str) -> str:
     """Print why pytest failed and return the first failed test, or how the output ended."""
     text = hide_credentials(output, *secrets)
     section = _FAILURE_SECTION.search(text)
-    print(text[section.start() :] if section else "\n".join(text.splitlines()[-LAST_LINES:]))
+    lines = text.splitlines()
+    earlier = [line for line in lines[:-LAST_LINES] if line.startswith("FAILED ")]
+    print(text[section.start() :] if section else "\n".join(earlier + lines[-LAST_LINES:]))
     failed = _FAILED_TEST.search(text.rpartition("short test summary info")[2])
     return failed.group() if failed else text.rstrip().rpartition("\n")[2]

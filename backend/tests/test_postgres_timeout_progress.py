@@ -114,7 +114,7 @@ def test_child_that_dies_leaves_its_running_test_and_earlier_failures_in_the_log
         Path(environment["MOLDY_PG_TEST_RECEIPT"]).write_text(
             json.dumps(_test_receipt(state="running")), encoding="utf-8"
         )
-        return -9, f"F\n{earlier}\n"
+        return -9, f"F\n{earlier}\n" + "stack of a thread\n" * 200
 
     monkeypatch.setattr(postgres_test_runner, "run_test_child", killed_child)
 
