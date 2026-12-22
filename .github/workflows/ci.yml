@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -12,6 +15,7 @@ concurrency:
 jobs:
   authz-model:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - name: Cache OpenFGA CLI 0.8.1
@@ -45,7 +49,7 @@ jobs:
 
   backend-static:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: backend
@@ -77,7 +81,6 @@ jobs:
       - name: Install comment parsers for repository checks
         run: uv pip install --python .venv/bin/python --requirement ../scripts/comment_audit/requirements.txt
       - name: Changed Python type ratchet
-        continue-on-error: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 300 }}
         run: uv run python scripts/check_changed_python_types.py --base "$QUALITY_BASE_SHA"
       - name: Changed Python format ratchet
         run: uv run python scripts/check_changed_python_format.py --base "$QUALITY_BASE_SHA"
@@ -149,11 +152,14 @@ jobs:
 
   backend:
     needs: [backend-static, backend-unit]
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Require static checks and all unit shards
-        run: test "${{ needs.backend-static.result }}" = success && test "${{ needs.backend-unit.result }}" = success
+        run: |
+          test "${{ needs.backend-static.result }}" = success
+          test "${{ needs.backend-unit.result }}" = success
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
@@ -240,8 +246,9 @@ jobs:
 
   backend-postgres:
     needs: postgres-shard
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Require all PostgreSQL jobs
         run: test "${{ needs.postgres-shard.result }}" = success
@@ -265,6 +272,7 @@ jobs:
 
   backend-typecheck:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: backend
@@ -334,6 +342,7 @@ jobs:
 
   office:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
         with:
@@ -355,6 +364,7 @@ jobs:
 
   frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: frontend
@@ -419,6 +429,7 @@ jobs:
   pr-scripted-smoke:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7

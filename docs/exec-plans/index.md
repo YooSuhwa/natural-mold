@@ -9,6 +9,7 @@ The active organization authorization program follows the supplied
 
 ## Active
 
+- [테스트·CI 개선 계획](active/2026-12-22-test-ci-plan.md) — PR 28개의 작업과 확인 방법, 목표, 병합 뒤 측정 기록.
 - [에이전트 간 메시지 구현 계획](active/2026-12-14-subagent-messaging.html) · [Markdown 원본](active/2026-12-14-subagent-messaging.md) — 작업 중 질문과 회신, 출처 표시, 실행 권한과 단계별 검수.
 
 - [몰디 API 접근 제어](active/2026-12-13-moldy-api-access-plan.html) — 파일 캐시, 회사 격리와 로그인 폐기의 단계별 구현 및 검증 기록.

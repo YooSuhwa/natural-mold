@@ -1,319 +1,552 @@
+"""Rules the GitHub Actions workflows must keep, checked on the parsed YAML.
+
+A rule looks for commands and conditions, never for step names, positions or shard counts, and
+returns the places that break it. DEFECTS puts one broken setting at a time into a copy of the
+real workflows, so a rule that stops noticing its defect fails here.
+
+The office job stays outside the required checks until the frontend split in
+docs/exec-plans/active/2026-12-22-test-ci-plan.md connects it.
+"""
+
 from __future__ import annotations
 
+import copy
+import json
 import re
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+type Block = dict[str, Any]
+type Workflows = dict[str, Block]
+type Rule = Callable[[Workflows], list[str]]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SECRET_EXPRESSION = re.compile(r"\$\{\{\s*secrets\.[^}]+\}\}")
+OUTSIDE_REQUIRED_CHECKS = {"office"}
+SECRET = re.compile(r"\$\{\{[^}]*\bsecrets\b(?!\.GITHUB_TOKEN\b)")
+TEST_RUNNER = r"(?:pytest|vitest|playwright|test:e2e|run_coverage_gate)"
+RUN_AGAIN = re.compile(rf"\|\|.*{TEST_RUNNER}(?:\.py)?(?![\w./-])")
+RETRY = re.compile(
+    r"\b(?:retries|retry|reruns)\b\W{0,4}[1-9]"
+    r"|\b(?:retries|retry)\s*:(?!\s*(?:0\b|executionPolicy\.retries\b))"
+)
+IGNORED_FAILURE = re.compile(
+    r"\|\|\s*(?:(?:true|echo|printf|exit 0)\b|:(?!\w))"
+    r"|\|\|\s*\{(?:(?!\bexit\b|=\$\?)[\s\S])*?[;\n]\s*\}"
+    r"|\bset \+e\b(?![\s\S]*\bexit \"?\$)"
+)
+IGNORES_EARLIER_FAILURES = re.compile(r"(?:always|cancelled|failure)\(\)")
+AFTER_FAILURE = r"(?:always|!cancelled)\(\)(?: && steps\.[\w-]+\.outcome != 'skipped')?"
 
+SCRIPTED_E2E = r"test:e2e:scripted"
+LIVE_E2E = r"test:e2e:live"
+E2E_CHECK = r"check-isolation-cleanup\.py --print-artifact-metadata .*>> \"\$GITHUB_OUTPUT\""
+POSTGRES_LANE = r"run-isolated-postgres-tests\.sh"
+UPLOAD = r"^actions/upload-artifact@"
+FULL_HISTORY = r"actions/checkout@.*\"fetch-depth\": 0"
+PINNED_NODE = r"actions/setup-node@.*\"node-version-file\": \"\.node-version\""
+PYTHON_PACKAGES = r"uv sync --frozen"
 
-def _workflow(name: str) -> str:
-    return (REPO_ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
-
-
-def _workflow_steps(workflow: str) -> tuple[str, ...]:
-    """Parse the six-space-indented GitHub Actions step blocks."""
-    lines = workflow.splitlines()
-    starts = [index for index, line in enumerate(lines) if line.startswith("      - ")]
-    return tuple(
-        "\n".join(lines[start:end])
-        for start, end in zip(starts, [*starts[1:], len(lines)], strict=True)
-    )
-
-
-def _job(name: str) -> str:
-    """Return one top-level ci.yml job block, from its key to the next job key."""
-    workflow = _workflow("ci.yml")
-    lines = workflow.splitlines(keepends=True)
-    starts = [
-        index
-        for index, line in enumerate(lines)
-        if line.startswith("  ") and not line.startswith("   ") and line.rstrip().endswith(":")
-    ]
-    start = next(index for index in starts if lines[index] == f"  {name}:\n")
-    end = next((index for index in starts if index > start), len(lines))
-    return "".join(lines[start:end])
-
-
-def _named_step(steps: tuple[str, ...], name: str) -> str:
-    """Return one named step or fail the structural contract."""
-    matching = tuple(step for step in steps if f"- name: {name}" in step.splitlines()[0])
-    assert len(matching) == 1
-    return matching[0]
-
-
-def _run_body(step: str) -> str:
-    """Extract a literal or block run body from one parsed workflow step."""
-    lines = step.splitlines()
-    run_index = next(index for index, line in enumerate(lines) if line.startswith("        run:"))
-    body = []
-    for line in lines[run_index + 1 :]:
-        if not line.startswith("          "):
-            break
-        body.append(line[10:])
-    if body:
-        return "\n".join(body).strip()
-    return lines[run_index].removeprefix("        run: ").strip()
-
-
-def test_ci_lanes_are_exact_and_mutually_exclusive() -> None:
-    pull_request = _workflow("ci.yml")
-    nightly = _workflow("nightly-e2e.yml")
-    live = _workflow("live-e2e.yml")
-
-    assert "if: github.event_name == 'pull_request'" in pull_request
-    assert "--project=scripted-smoke --workers=1" in pull_request
-    assert "schedule:" not in pull_request
-    assert "--project=scripted-full --workers=1" in nightly
-    assert "schedule:" in nightly and "workflow_dispatch:" in nightly
-    assert "pull_request:" not in nightly
-    assert "--project=live-manual --workers=1" in live
-    assert "schedule:" not in live and "pull_request:" not in live
-    trigger_start = live.index("on:\n")
-    trigger_end = live.index("concurrency:", trigger_start)
-    assert live[trigger_start:trigger_end] == "on:\n  workflow_dispatch:\n\n"
-
-    steps = _workflow_steps(live)
-    execution = _named_step(steps, "Run the exact four-case live allowlist")
-    secret_steps = tuple(step for step in steps if SECRET_EXPRESSION.search(step))
-    assert secret_steps == (execution,)
-    assert {
-        match.group(1) for match in re.finditer(r"^\s+(E2E_LLM_[A-Z_]+):", execution, re.MULTILINE)
-    } == {"E2E_LLM_BASE_URL", "E2E_LLM_API_KEY", "E2E_LLM_MODEL"}
-    assert set(SECRET_EXPRESSION.findall(execution)) == {
-        "${{ secrets.E2E_LLM_BASE_URL }}",
-        "${{ secrets.E2E_LLM_API_KEY }}",
-        "${{ secrets.E2E_LLM_MODEL }}",
-    }
-    assert _run_body(execution).splitlines() == [
-        'E2E_RUN_MANIFEST="$PWD/.omo/evidence/project-restart-consolidated-roadmap/'
-        'ci-live-manual.json" ' + "\\",
-        "  bun run --cwd frontend test:e2e:live --project=live-manual --workers=1",
-    ]
-    assert all(not SECRET_EXPRESSION.search(step) for step in steps if step != execution)
-    assert _run_body(_named_step(steps, "Govern skips")) == "bun run --cwd frontend lint:e2e-skips"
-
-
-def test_nightly_runs_goal_notifications_and_org_accessibility() -> None:
-    workflow = _workflow("nightly-e2e.yml")
-    _, matrix = workflow.split("matrix:\n", 1)
-    full, goals, axe = re.split(
-        r"^          - name: (?:scripted-full|goal-notifications|org-authz-axe)\n",
-        matrix,
-        maxsplit=3,
-        flags=re.MULTILINE,
-    )[1:]
-
-    assert "controls: {}" in full and "specs: []" in full
-    assert 'E2E_CHAT_GOAL_NOTIFICATIONS: "1"' in goals and "E2E_ORG_AUTHZ:" not in goals
-    assert _nightly_spec_filters(goals) == [
+RUN_ONCE_IN_CI = (
+    r"check_changed_python_types\.py --base",
+    r"run-isolated-command\.sh .*run_coverage_gate\.py backend .*--shard .*matrix\.shard",
+    r"combine_backend_coverage\.py",
+    r"run_coverage_gate\.py frontend",
+    rf"{POSTGRES_LANE} .*matrix\.shard",
+    rf"{SCRIPTED_E2E} --project=scripted-smoke",
+)
+PREPARATION = {
+    r"run_coverage_gate\.py": (
+        FULL_HISTORY,
+        PINNED_NODE,
+        PYTHON_PACKAGES,
+        r"bun install --frozen-lockfile",
+    ),
+    rf"combine_backend_coverage\.py|resolve_quality_base\.py|{POSTGRES_LANE}": (
+        FULL_HISTORY,
+        PYTHON_PACKAGES,
+    ),
+    r"test:e2e:": (PINNED_NODE, r"playwright install .*chromium", r"lint:e2e-skips"),
+}
+EVIDENCE_AFTER_FAILURE = {
+    SCRIPTED_E2E: (
+        E2E_CHECK,
+        rf"{UPLOAD}.*artifact_scope == 'manifest-only'",
+        rf"{UPLOAD}.*artifact_scope == 'full'",
+    ),
+    POSTGRES_LANE: (
+        r"check-isolation-cleanup\.py (?!--)",
+        r"check-isolation-cleanup\.py --discover",
+    ),
+}
+WEBKIT_ROW = (
+    r"matrix\.name \}\}\" == \"([\w-]+)\".*\n.*--project=scripted-protected-webkit .*matrix\.specs"
+)
+NIGHTLY_ONLY_SPECS = {
+    ("Chromium", "E2E_PROTECTED_HTTPS"): {"e2e/protected-files.spec.ts"},
+    ("WebKit", "E2E_PROTECTED_HTTPS"): {"e2e/protected-files.spec.ts"},
+    ("Chromium", "E2E_CHAT_GOAL_NOTIFICATIONS"): {
         "e2e/chat-goal-approval-notification.spec.ts",
         "e2e/chat-goal-notifications.spec.ts",
         "e2e/chat-goal-steer-notice.spec.ts",
-    ]
-    assert 'E2E_ORG_AUTHZ: "1"' in axe and "E2E_CHAT_GOAL_NOTIFICATIONS:" not in axe
-    assert _nightly_spec_filters(axe) == ["e2e/a11y/org-authz-axe.spec.ts"]
-    steps = _workflow_steps(workflow)
-    execution = _named_step(steps, "Govern skips and run deterministic full suite")
-    assert "env: ${{ matrix.controls }}" in execution
-    assert "join(matrix.specs, ' ')" in _run_body(execution)
+    },
+    ("Chromium", "E2E_ORG_AUTHZ"): {"e2e/a11y/org-authz-axe.spec.ts"},
+}
 
 
-def _nightly_spec_filters(matrix_row: str) -> list[str]:
-    return re.findall(r"^              - (e2e/[^\n]+\.spec\.ts)$", matrix_row, re.MULTILINE)
+def _load_workflows() -> Workflows:
+    workflows = {}
+    for path in sorted((REPO_ROOT / ".github/workflows").glob("*.y*ml")):
+        workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+        triggers = workflow.pop(True, None) or workflow["on"]
+        workflow["on"] = {triggers: None} if isinstance(triggers, str) else triggers
+        workflows[path.name] = workflow
+    return workflows
 
 
-def test_all_browser_e2e_workflows_install_locked_chromium_before_execution() -> None:
-    execution_steps = {
-        "ci.yml": "Govern skips and run deterministic PR smoke",
-        "nightly-e2e.yml": "Govern skips and run deterministic full suite",
-        "live-e2e.yml": "Run the exact four-case live allowlist",
+def _required_checks() -> set[str]:
+    ruleset = json.loads((REPO_ROOT / ".github/rulesets/required-ci.json").read_text("utf-8"))
+    return {
+        check["context"]
+        for rule in ruleset["rules"]
+        if rule["type"] == "required_status_checks"
+        for check in rule["parameters"]["required_status_checks"]
     }
-    for workflow_name, execution_name in execution_steps.items():
-        steps = _workflow_steps(_workflow(workflow_name))
-        install = _named_step(steps, "Install Playwright Chromium")
-        execution = _named_step(steps, execution_name)
-
-        assert _run_body(install) == (
-            "bun run --cwd frontend playwright install --with-deps chromium"
-        )
-        assert steps.index(install) < steps.index(execution)
 
 
-def test_artifacts_upload_only_after_redaction_cleanup_with_fixed_retention() -> None:
-    expected = {"ci.yml": "14", "nightly-e2e.yml": "30", "live-e2e.yml": "30"}
-    for name, days in expected.items():
-        workflow = _workflow(name)
-        validation = workflow.index("Validate cleanup and redacted artifact contract")
-        upload = workflow.index("actions/upload-artifact@", validation)
-        assert validation < upload
-        assert f"retention-days: {days}" in workflow
-        assert "if-no-files-found: error" in workflow
+def _jobs(workflows: Workflows) -> Iterator[tuple[str, Block]]:
+    for name, workflow in workflows.items():
+        for job_id, job in workflow["jobs"].items():
+            yield f"{name}:{job_id}", job
 
 
-def test_pr_smoke_preserves_failure_artifacts_for_diagnosis() -> None:
-    workflow_steps = _workflow_steps(_job("pr-scripted-smoke"))
-    validation = _named_step(workflow_steps, "Validate cleanup and redacted artifact contract")
-    uploads = tuple(step for step in workflow_steps if "actions/upload-artifact@" in step)
-    diagnostic_upload, full_upload = uploads[:2]
-
-    assert "id: pr_smoke_artifact_contract" in validation
-    assert "if: ${{ always() }}" in validation
-    assert "--print-artifact-metadata" in validation
-    assert "outputs.artifact_scope == 'manifest-only'" in diagnostic_upload
-    assert "outputs.artifact_scope == 'full'" in full_upload
-    assert "output/e2e-captures/" not in diagnostic_upload
-    assert "outputs.artifact_directory" in full_upload
-    assert "output/e2e-captures/" not in full_upload
-    assert "ci-pr-smoke.json" in diagnostic_upload
-    assert "ci-pr-smoke.json" in full_upload
+def _needs(job: Block) -> list[str]:
+    needs = job.get("needs", [])
+    return [needs] if isinstance(needs, str) else needs
 
 
-def test_changed_python_type_ratchet_bootstrap_exception_is_bounded() -> None:
-    type_ratchet = _named_step(_workflow_steps(_workflow("ci.yml")), "Changed Python type ratchet")
-    expected_exception = (
-        "continue-on-error: ${{ github.event_name == 'pull_request' && "
-        "github.event.pull_request.number == 300 }}"
-    )
-
-    assert _run_body(type_ratchet) == (
-        'uv run python scripts/check_changed_python_types.py --base "$QUALITY_BASE_SHA"'
-    )
-    assert expected_exception in type_ratchet
-    assert "continue-on-error: true" not in type_ratchet
-    assert "|| true" not in _run_body(type_ratchet)
+def _condition(block: Block) -> str:
+    return str(block.get("if", "")).removeprefix("${{").removesuffix("}}").strip()
 
 
-def test_all_deterministic_profiles_forbid_retries() -> None:
-    config = (REPO_ROOT / "scripts/project-gates.json").read_text(encoding="utf-8")
-    playwright = (REPO_ROOT / "frontend/playwright.config.mts").read_text(encoding="utf-8")
-
-    assert '"retries": 0' in config
-    assert "retries: executionPolicy.retries" in playwright
-    for workflow_name in ("ci.yml", "nightly-e2e.yml", "live-e2e.yml"):
-        assert "--workers=1" in _workflow(workflow_name)
+def _text(step: Block) -> str:
+    """Return the shell text without comments, or the action with its condition and options."""
+    if "uses" in step:
+        return f"{step['uses']} {json.dumps([step.get('if'), step.get('with')])}"
+    joined = re.sub(r"\\\n\s*", "", step.get("run", ""))
+    return "\n".join(line for line in joined.splitlines() if not line.lstrip().startswith("#"))
 
 
-def test_ci_runs_both_provenance_bound_coverage_gates_with_full_history() -> None:
-    workflow = _workflow("ci.yml")
-
-    assert "uv run python ../scripts/run_coverage_gate.py backend --workers 4" in workflow
-    assert "python3 ../scripts/run_coverage_gate.py frontend" in workflow
-    frontend = workflow[workflow.index("  frontend:") : workflow.index("  pr-scripted-smoke:")]
-    assert "fetch-depth: 0" in frontend
+def _name(block: Block) -> str:
+    return block.get("name") or _text(block) or "the whole job"
 
 
-def test_frontend_ci_provisions_backend_python_before_script_tests() -> None:
-    workflow = _workflow("ci.yml")
-    frontend = workflow[workflow.index("  frontend:") : workflow.index("  pr-scripted-smoke:")]
-    backend_sync = "\n".join(
-        (
-            "      - run: uv sync --frozen --all-extras",
-            "        working-directory: backend",
-        )
-    )
-
-    assert "- uses: astral-sh/setup-uv@" in frontend
-    assert "cache-dependency-glob: backend/uv.lock" in frontend
-    assert backend_sync in frontend
-    assert frontend.index(backend_sync) < frontend.index("run_coverage_gate.py frontend")
-    assert "- run: bun run vitest run" not in frontend
+def _steps(job: Block, pattern: str) -> list[int]:
+    return [i for i, step in enumerate(job["steps"]) if re.search(pattern, _text(step))]
 
 
-def test_backend_ci_provisions_frontend_dependencies_before_isolated_pytest() -> None:
-    backend = _job("backend-unit")
-    workspace_install = "\n".join(
-        (
-            "      - run: bun install --frozen-lockfile",
-            "        working-directory: .",
-        )
-    )
-    isolated_pytest = "bash scripts/run-isolated-command.sh --cwd backend -- \\"
-
-    assert "- uses: oven-sh/setup-bun@" in backend
-    assert "- uses: actions/setup-node@" in backend
-    assert "node-version-file: .node-version" in backend
-    assert workspace_install in backend
-    assert backend.index(workspace_install) < backend.index(isolated_pytest)
-
-
-def test_backend_suite_is_measured_once_per_shard_and_the_floor_is_enforced() -> None:
-    unit = _job("backend-unit")
-    gate = _named_step(_workflow_steps(unit), "Measure the backend unit shard")
-    assert "shard: [1, 2, 3, 4]" in unit
-    assert "fail-fast: false" in unit
-    assert "bash scripts/run-isolated-command.sh --cwd backend" in _run_body(gate)
-    assert _run_body(gate).count("run_coverage_gate.py backend --workers 4") == 1
-    assert "--shard ${{ matrix.shard }}" in _run_body(gate)
-    aggregate = _job("backend")
-    assert "needs: [backend-static, backend-unit]" in aggregate
-    assert 'needs.backend-unit.result }}" = success' in aggregate
-    assert 'needs.backend-static.result }}" = success' in aggregate
-    assert "combine_backend_coverage.py" in aggregate
-    assert "pytest" not in aggregate
-
-
-def test_postgres_lane_runs_in_its_own_parallel_job() -> None:
-    backend = _job("backend")
-    postgres = _job("postgres-shard")
-
-    assert "run-isolated-postgres-tests.sh" not in backend
-    assert "check-isolation-cleanup.py" not in backend
-    assert "run-isolated-postgres-tests.sh ${{ matrix.shard }}" in postgres
-    assert "needs:" not in postgres
-    assert "timeout-minutes: 45" in postgres
-    assert "fetch-depth: 0" in postgres
-    assert "- run: uv sync --frozen --all-extras" in postgres
-
-
-def test_backend_ci_validates_postgres_receipt_and_cleanup_after_lane_failure() -> None:
-    steps = _workflow_steps(_job("postgres-shard"))
-    execution = _named_step(steps, "Run disposable PostgreSQL integration lane")
-    receipt = _named_step(steps, "Validate PostgreSQL integration receipt")
-    cleanup = _named_step(steps, "Verify PostgreSQL integration cleanup")
-
-    assert "id: postgres_lane" in execution
-    assert _run_body(execution).splitlines() == [
-        "bash scripts/run-isolated-postgres-tests.sh ${{ matrix.shard }} \\",
-        "  --manifest .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json",
+def workflows_only_read_the_repository(workflows: Workflows) -> list[str]:
+    return [
+        f"{name} must limit every job to `contents: read` and not use pull_request_target"
+        for name, workflow in workflows.items()
+        if workflow.get("permissions") != {"contents": "read"}
+        or any("permissions" in job for job in workflow["jobs"].values())
+        or "pull_request_target" in workflow["on"]
     ]
-    expected_followup_condition = "if: ${{ always() && steps.postgres_lane.outcome != 'skipped' }}"
-    assert expected_followup_condition in receipt
-    assert "check-isolation-cleanup.py" in _run_body(receipt)
-    assert "ci-postgres.json" in _run_body(receipt)
-    assert expected_followup_condition in cleanup
-    assert "--discover" in _run_body(cleanup)
-    assert steps.index(execution) < steps.index(receipt) < steps.index(cleanup)
 
 
-def test_pr_smoke_uploads_only_the_validated_export_directory() -> None:
-    workflow_steps = _workflow_steps(_job("pr-scripted-smoke"))
-    validation = _named_step(workflow_steps, "Validate cleanup and redacted artifact contract")
-    uploads = tuple(step for step in workflow_steps if "actions/upload-artifact@" in step)
-    full_upload = uploads[1]
+def live_model_only_by_hand(workflows: Workflows) -> list[str]:
+    problems = []
+    for name, workflow in workflows.items():
+        shared = copy.deepcopy(workflow)
+        steps = [step for job in shared["jobs"].values() for step in job.pop("steps")]
+        live = [step for step in steps if re.search(LIVE_E2E, _text(step))]
+        readers = [step for step in steps if SECRET.search(json.dumps(step))]
+        if live and set(workflow["on"]) != {"workflow_dispatch"}:
+            problems.append(f"{name} calls the real model without a person starting it")
+        if SECRET.search(json.dumps(shared)):
+            problems.append(f"{name} shares a secret with a whole job")
+        if len(readers) > 1 or any(step not in live for step in readers):
+            problems.append(f"{name} reads a secret outside the single {LIVE_E2E} step")
+    return problems
 
-    assert "--print-artifact-metadata" in validation
-    assert '>> "$GITHUB_OUTPUT"' in validation
-    assert "steps.pr_smoke_artifact_contract.outputs.artifact_directory" in full_upload
-    assert "output/e2e-captures/" not in full_upload
+
+def e2e_files_leave_only_after_the_check(workflows: Workflows) -> list[str]:
+    problems = []
+    for label, job in _jobs(workflows):
+        if not (executions := _steps(job, r"test:e2e:")):
+            continue
+        checks = [i for i in _steps(job, E2E_CHECK) if i > executions[-1]]
+        if not checks or not _steps(job, UPLOAD):
+            problems.append(f"{label} must check its E2E files and then upload them")
+        for i in _steps(job, UPLOAD):
+            if not checks or i < checks[0]:
+                problems.append(f"{label} uploads E2E files before the redaction and cleanup check")
+                continue
+            check, upload = job["steps"][checks[0]], job["steps"][i]
+            result, condition = f"steps.{check.get('id')}", _condition(upload)
+            directory = f"${{{{ {result}.outputs.artifact_directory }}}}"
+            paths = set(upload["with"]["path"].split("\n")) - {""}
+            if IGNORES_EARLIER_FAILURES.search(condition) and (
+                f"{result}.outcome == 'success'" not in condition or "||" in condition
+            ):
+                problems.append(f"{label} uploads E2E files that the check rejected")
+            read = {path for path in paths if path.endswith(".json") and path in check["run"]}
+            if not paths <= {directory, *read}:
+                problems.append(f"{label} uploads E2E files that the check did not read")
+            if directory in paths and f"{result}.outputs.artifact_scope == 'full'" not in condition:
+                problems.append(f"{label} uploads a directory that the check did not approve")
+            if "artifact_scope == 'full'" in condition and directory not in paths:
+                problems.append(f"{label} leaves out the directory that the check approved")
+            if upload["with"].get("if-no-files-found") != "error":
+                problems.append(f"{label} must fail when an E2E upload finds no files")
+            if "retention-days" not in upload["with"]:
+                problems.append(f"{label} keeps E2E files without a limit")
+    return problems
 
 
-def test_nightly_preserves_validated_failure_artifacts_for_diagnosis() -> None:
-    steps = _workflow_steps(_workflow("nightly-e2e.yml"))
-    validation = _named_step(steps, "Validate cleanup and redacted artifact contract")
-    uploads = tuple(step for step in steps if "actions/upload-artifact@" in step)
+def checks_are_never_softened(workflows: Workflows) -> list[str]:
+    problems = []
+    for label, job in _jobs(workflows):
+        for block in (job, *job["steps"]):
+            text = _text(block)
+            piped = "| tee" in text and "pipefail" not in text and block.get("shell") != "bash"
+            if block.get("continue-on-error") or IGNORED_FAILURE.search(text) or piped:
+                problems.append(f"{label} ignores a failure in: {_name(block)}")
+    return problems
 
-    assert "id: nightly_artifact_contract" in validation
-    assert "if: ${{ always() }}" in validation
-    assert "--print-artifact-metadata" in validation
-    assert '>> "$GITHUB_OUTPUT"' in validation
-    assert len(uploads) == 2
-    diagnostic_upload, full_upload = uploads
-    for upload in uploads:
-        assert "always()" in upload
-        assert "steps.nightly_artifact_contract.outcome == 'success'" in upload
-        assert "ci-nightly-full.json" in upload
-        assert "output/e2e-captures/" not in upload
-    assert "outputs.artifact_scope == 'manifest-only'" in diagnostic_upload
-    assert "outputs.artifact_scope == 'full'" in full_upload
-    assert "steps.nightly_artifact_contract.outputs.artifact_directory" in full_upload
+
+def every_job_decides_a_required_check(workflows: Workflows) -> list[str]:
+    jobs = workflows["ci.yml"]["jobs"]
+    required = _required_checks()
+    reported = {job.get("name", job_id) for job_id, job in jobs.items()}
+    problems = [f"no job reports the required check {name}" for name in required - reported]
+    covered = set(required)
+    for name in required & jobs.keys():
+        job, needs = jobs[name], _needs(jobs[name])
+        covered.update(needs)
+        allowed = {"!cancelled()"} if needs else {""}
+        if not needs and _steps(job, SCRIPTED_E2E):
+            allowed.add("github.event_name == 'pull_request'")
+        if _condition(job) not in allowed:
+            problems.append(f"{name} may pass by being skipped or fail on a cancelled run")
+        steps = [_text(step) for step in job["steps"] if "if" not in step]
+        lines = {line for text in steps for line in text.splitlines()}
+        problems += [
+            f"{name} needs {need}, so a step without a condition must run this line: {line}"
+            for need in needs
+            if (line := f'test "${{{{ needs.{need}.result }}}}" = success') not in lines
+        ]
+    loose = jobs.keys() - covered
+    problems += [
+        f"{job_id} decides no required check: add it to the needs of one, "
+        "or to OUTSIDE_REQUIRED_CHECKS in this file"
+        for job_id in sorted(loose - OUTSIDE_REQUIRED_CHECKS)
+    ]
+    problems += [
+        f"{job_id} now decides a required check: remove it from OUTSIDE_REQUIRED_CHECKS"
+        for job_id in sorted(OUTSIDE_REQUIRED_CHECKS - loose)
+    ]
+    return problems
+
+
+def retried_tests_count_as_failures(workflows: Workflows) -> list[str]:
+    problems = []
+    for label, job in _jobs(workflows):
+        for step in job["steps"]:
+            tests = [line for line in _text(step).splitlines() if re.search(TEST_RUNNER, line)]
+            if "retry" in step.get("uses", "") or any(
+                RETRY.search(line) or RUN_AGAIN.search(line) for line in tests
+            ):
+                problems.append(f"{label} retries a failed test in: {_name(step)}")
+    return problems
+
+
+def every_job_has_a_time_limit(workflows: Workflows) -> list[str]:
+    return [
+        f"{label} has no timeout-minutes"
+        for label, job in _jobs(workflows)
+        if not isinstance(job.get("timeout-minutes"), int)
+    ]
+
+
+def ci_runs_each_gate_once(workflows: Workflows) -> list[str]:
+    ci = workflows["ci.yml"]
+    problems = []
+    if set(ci["on"]) != {"pull_request", "push"}:
+        problems.append("ci.yml must run on pull requests and pushes only")
+    for command in RUN_ONCE_IN_CI:
+        found = [job["steps"][i] for job in ci["jobs"].values() for i in _steps(job, command)]
+        if len(found) != 1 or _condition(found[0]) not in {"", "!cancelled()"}:
+            problems.append(f"ci.yml must run {command} once and unconditionally")
+    return problems
+
+
+def lanes_are_prepared_first(workflows: Workflows) -> list[str]:
+    problems = []
+    for label, job in _jobs(workflows):
+        script = "\n".join(_text(step) for step in job["steps"])
+        for lane, preparations in PREPARATION.items():
+            if found := re.search(lane, script):
+                problems += [
+                    f"{label} runs {found[0]} before a step that matches {preparation}"
+                    for preparation in preparations
+                    if not re.search(preparation, script[: found.start()])
+                ]
+    return problems
+
+
+def shard_results_are_merged(workflows: Workflows) -> list[str]:
+    problems = [
+        f"{label} hides the other failures when one row fails"
+        for label, job in _jobs(workflows)
+        if "matrix" in job.get("strategy", {}) and job["strategy"].get("fail-fast") is not False
+    ]
+    jobs = workflows["ci.yml"]["jobs"]
+    for job_id, job in jobs.items():
+        merges = [
+            i < len(other["steps"]) - 1
+            for other in jobs.values()
+            if job_id in _needs(other)
+            for i in _steps(other, r"^actions/download-artifact@")
+        ]
+        if "matrix" in job.get("strategy", {}) and not any(merges):
+            problems.append(f"nothing checks the combined results of the {job_id} shards")
+    return problems
+
+
+def _runs_after_failure(step: Block) -> bool:
+    """Accept only a condition that a failed lane meets; an upload may also wait for its check."""
+    matches = re.search if "uses" in step else re.fullmatch
+    return bool(matches(AFTER_FAILURE, _condition(step)))
+
+
+def failed_lanes_leave_evidence(workflows: Workflows) -> list[str]:
+    problems = []
+    for label, job in _jobs(workflows):
+        for lane, evidence in EVIDENCE_AFTER_FAILURE.items():
+            executions = _steps(job, lane)
+            for pattern in evidence if executions else ():
+                after = [job["steps"][i] for i in _steps(job, pattern) if i > executions[-1]]
+                if not after or not all(_runs_after_failure(step) for step in after):
+                    problems.append(f"{label} skips {pattern} when {lane} fails")
+    return problems
+
+
+def nightly_covers_every_target(workflows: Workflows) -> list[str]:
+    nightly = workflows["nightly-e2e.yml"]
+    problems = []
+    if set(nightly["on"]) != {"schedule", "workflow_dispatch"}:
+        problems.append("nightly E2E must run every night and on request only")
+    rows, webkit = [], []
+    for job in nightly["jobs"].values():
+        for i in _steps(job, SCRIPTED_E2E):
+            step, text = job["steps"][i], _text(job["steps"][i])
+            rows += job.get("strategy", {}).get("matrix", {}).get("include", [])
+            webkit += re.findall(WEBKIT_ROW, text)
+            if "if" in job or "if" in step:
+                problems.append("nightly E2E skips some of its rows")
+            if step.get("env") != "${{ matrix.controls }}" or not re.search(
+                r"--project=scripted-full .*matrix\.specs", text
+            ):
+                problems.append("nightly E2E ignores the switches or specs of its rows")
+    if not any(not row["controls"] and not row.get("specs") for row in rows):
+        problems.append("no nightly row runs the whole scripted suite")
+    for (browser, switch), specs in NIGHTLY_ONLY_SPECS.items():
+        enabled = [
+            row.get("specs", [])
+            for row in rows
+            if row["controls"].get(switch) == "1"
+            and (row["name"] in webkit) == (browser == "WebKit")
+        ]
+        problems += [
+            f"no nightly row runs {spec} in {browser}" for spec in specs.difference(*enabled)
+        ]
+    return problems
+
+
+def _job(workflows: Workflows, pattern: str) -> Block:
+    return next(job for _, job in _jobs(workflows) if _steps(job, pattern))
+
+
+def _step(workflows: Workflows, pattern: str) -> Block:
+    job = _job(workflows, pattern)
+    return job["steps"][_steps(job, pattern)[0]]
+
+
+def _smoke_upload(workflows: Workflows) -> Block:
+    return _step(workflows, rf"{UPLOAD}.*artifact_scope == 'full'")
+
+
+def _nightly_step(workflows: Workflows) -> Block:
+    return _step({"nightly": workflows["nightly-e2e.yml"]}, SCRIPTED_E2E)
+
+
+def _nightly_rows(workflows: Workflows) -> list[Block]:
+    job = _job({"nightly": workflows["nightly-e2e.yml"]}, SCRIPTED_E2E)
+    return job["strategy"]["matrix"]["include"]
+
+
+def _edit(step: Block, pattern: str, replacement: str, key: str = "run") -> None:
+    step[key], count = re.subn(pattern, replacement, step[key])
+    assert count, (pattern, step)
+
+
+def _remove(workflows: Workflows, lane: str, pattern: str) -> None:
+    job = _job(workflows, lane)
+    del job["steps"][_steps(job, pattern)[0]]
+
+
+ALWAYS = {"if": "${{ always() }}"}
+MAIN_ONLY = {"if": "github.event_name == 'push'"}
+PULL_REQUEST_ONLY = {"if": "github.event_name == 'pull_request'"}
+SECRET_ENV = {"env": {"E2E_LLM_API_KEY": "${{ secrets.E2E_LLM_API_KEY }}"}}
+ONE_PULL_REQUEST = {"continue-on-error": "${{ github.event.pull_request.number == 300 }}"}
+READS_UNIT = r"(?m)^test .*needs\.backend-unit\.result"
+TYPE_CHECK = r"run pyright"
+UNIT_TESTS = r"uv run pytest"
+
+DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
+    workflows_only_read_the_repository: {
+        "default permissions": lambda w: w["ci.yml"].pop("permissions"),
+        "job may write": lambda w: _job(w, TYPE_CHECK).update(permissions="write-all"),
+        "forks run with secrets": lambda w: w["ci.yml"]["on"].update(pull_request_target=None),
+    },
+    live_model_only_by_hand: {
+        "scheduled": lambda w: w["live-e2e.yml"]["on"].update(schedule=[]),
+        "secret for the whole job": lambda w: _job(w, LIVE_E2E).update(SECRET_ENV),
+        "secret in a second step": lambda w: _job(w, LIVE_E2E)["steps"][0].update(SECRET_ENV),
+        "secret on pull requests": lambda w: _step(w, r"run_coverage_gate").update(SECRET_ENV),
+    },
+    e2e_files_leave_only_after_the_check: {
+        "uploaded before the check": lambda w: _job(w, E2E_CHECK)["steps"].reverse(),
+        "uploaded after a rejection": lambda w: _smoke_upload(w).update(ALWAYS),
+        "unread folder": lambda w: _smoke_upload(w)["with"].update(path="output/e2e-captures/"),
+        "unapproved folder": lambda w: _edit(_smoke_upload(w), r" == 'full'", "", "if"),
+        "folder left out": lambda w: _edit(
+            _smoke_upload(w)["with"], r".*artifact_directory.*", "", "path"
+        ),
+        "live run leaves nothing": lambda w: _remove(w, LIVE_E2E, UPLOAD),
+        "kept forever": lambda w: _smoke_upload(w)["with"].pop("retention-days"),
+        "nothing to upload": lambda w: _smoke_upload(w)["with"].update(
+            {"if-no-files-found": "warn"}
+        ),
+    },
+    checks_are_never_softened: {
+        "one pull request exempt": lambda w: _step(w, TYPE_CHECK).update(ONE_PULL_REQUEST),
+        "job allowed to fail": lambda w: _job(w, TYPE_CHECK).update(ONE_PULL_REQUEST),
+        "exit code dropped": lambda w: _edit(_step(w, TYPE_CHECK), r"$", " || true; date"),
+        "only a warning": lambda w: _edit(_step(w, TYPE_CHECK), r"$", " || echo '::warning::'"),
+        "exit code of tee": lambda w: _job(w, TYPE_CHECK)["steps"].append(
+            {"run": "uv run pyright | tee pyright.log"}
+        ),
+    },
+    every_job_decides_a_required_check: {
+        "job nobody needs": lambda w: w["ci.yml"]["jobs"].update(extra={"steps": []}),
+        "exception no longer true": lambda w: w["ci.yml"]["jobs"].pop("office"),
+        "required name changed": lambda w: w["ci.yml"]["jobs"]["backend"].update(name="Backend"),
+        "not run on main": lambda w: w["ci.yml"]["jobs"]["frontend"].update(PULL_REQUEST_ONLY),
+        "skipped when a job fails": lambda w: w["ci.yml"]["jobs"]["backend"].pop("if"),
+        "red on a cancelled run": lambda w: w["ci.yml"]["jobs"]["backend"].update(ALWAYS),
+        "results not always read": lambda w: _step(w, READS_UNIT).update(MAIN_ONLY),
+        "one result not read": lambda w: _edit(_step(w, READS_UNIT), rf"{READS_UNIT}.*", ""),
+        "skipped job accepted": lambda w: _edit(_step(w, READS_UNIT), "= success", "!= failure"),
+    },
+    retried_tests_count_as_failures: {
+        "Playwright": lambda w: _edit(_step(w, SCRIPTED_E2E), SCRIPTED_E2E, r"\g<0> --retries=1"),
+        "pytest": lambda w: _edit(_step(w, UNIT_TESTS), UNIT_TESTS, r"\g<0> --reruns 2"),
+        "second run": lambda w: _edit(_step(w, UNIT_TESTS), rf"{UNIT_TESTS}.*", r"\g<0> || \g<0>"),
+        "action": lambda w: _step(w, UNIT_TESTS).update(uses="nick-fields/retry@v3"),
+    },
+    every_job_has_a_time_limit: {
+        "missing": lambda w: _job(w, TYPE_CHECK).pop("timeout-minutes"),
+    },
+    ci_runs_each_gate_once: {
+        "commented out": lambda w: _edit(_step(w, r"gate\.py frontend"), r"(?m)^", "# "),
+        "conditional": lambda w: _step(w, r"combine_backend_coverage").update(MAIN_ONLY),
+        "twice": lambda w: _job(w, TYPE_CHECK)["steps"].append(_step(w, r"gate\.py frontend")),
+        "scheduled": lambda w: w["ci.yml"]["on"].update(schedule=[]),
+    },
+    lanes_are_prepared_first: {
+        "shallow checkout": lambda w: _remove(w, POSTGRES_LANE, FULL_HISTORY),
+        "other Node version": lambda w: _remove(w, SCRIPTED_E2E, PINNED_NODE),
+        "no packages": lambda w: _remove(w, r"gate\.py backend", r"bun install"),
+        "no browser": lambda w: _remove(w, SCRIPTED_E2E, r"playwright install"),
+        "unchecked skips": lambda w: _edit(_step(w, r"lint:e2e-skips"), "lint:e2e-skips", "lint"),
+    },
+    shard_results_are_merged: {
+        "stops at one failure": lambda w: _job(w, POSTGRES_LANE)["strategy"].pop("fail-fast"),
+        "not combined": lambda w: _remove(w, READS_UNIT, r"^actions/download-artifact@"),
+    },
+    failed_lanes_leave_evidence: {
+        "PostgreSQL cleanup": lambda w: _step(w, r"cleanup\.py --discover").pop("if"),
+        "PostgreSQL receipt": lambda w: _edit(
+            _step(w, r"cleanup\.py (?!--)"), "!= 'skipped'", "== 'success'", "if"
+        ),
+        "E2E files": lambda w: _edit(_smoke_upload(w), r"(always|!cancelled)\(\)", "true", "if"),
+        "E2E that never started": lambda w: _remove(w, SCRIPTED_E2E, UPLOAD),
+    },
+    nightly_covers_every_target: {
+        "specs removed": lambda w: [row.pop("specs", None) for row in _nightly_rows(w)],
+        "WebKit removed": lambda w: _edit(
+            _nightly_step(w), "scripted-protected-webkit", "scripted-full"
+        ),
+        "no full run": lambda w: [
+            row.update(specs=[*row.get("specs", []), "e2e/a.spec.ts"]) for row in _nightly_rows(w)
+        ],
+        "switches ignored": lambda w: _nightly_step(w).pop("env"),
+        "only some rows": lambda w: _nightly_step(w).update({"if": "matrix.name != 'a'"}),
+        "on pull requests": lambda w: w["nightly-e2e.yml"]["on"].update(pull_request=None),
+    },
+}
+
+
+def _problems(workflows: Workflows) -> list[str]:
+    return [problem for rule in DEFECTS for problem in rule(workflows)]
+
+
+def test_workflows_keep_every_rule() -> None:
+    assert _problems(_load_workflows()) == []
+
+
+@pytest.mark.parametrize(
+    ("rule", "put_back"),
+    [
+        pytest.param(rule, put_back, id=f"{rule.__name__}: {defect}")
+        for rule, defects in DEFECTS.items()
+        for defect, put_back in defects.items()
+    ],
+)
+def test_rule_notices_its_defect(rule: Rule, put_back: Callable[[Workflows], object]) -> None:
+    workflows = _load_workflows()
+    put_back(workflows)
+    assert rule(workflows), "The rule misses this defect, or the entry no longer breaks anything"
+
+
+def test_rules_accept_harmless_edits() -> None:
+    workflows = _load_workflows()
+    for _, job in _jobs(workflows):
+        job["timeout-minutes"] += 5
+        job["steps"].insert(0, {"run": "echo added"})
+        for number, step in enumerate(job["steps"]):
+            step["name"] = f"Renamed {number}"
+    _step(workflows, RUN_ONCE_IN_CI[0]).update({"if": "${{ !cancelled() }}"})
+    _job(workflows, r"gate\.py backend")["strategy"]["matrix"]["shard"].append("added")
+    assert _problems(workflows) == []
+
+
+def test_test_runners_are_not_set_to_retry() -> None:
+    settings = (
+        "backend/pyproject.toml",
+        "frontend/package.json",
+        "frontend/vitest.config.ts",
+        "frontend/playwright.config.mts",
+        "frontend/scripts/e2e-lane-runtime.mjs",
+    )
+    specs = (REPO_ROOT / "frontend/e2e").rglob("*.spec.ts")
+    files = [*(REPO_ROOT / name for name in settings), *specs]
+    assert [str(path) for path in files if RETRY.search(path.read_text(encoding="utf-8"))] == []
+    assert RETRY.search("retries: process.env.CI ? 2 : 0")
