@@ -28,8 +28,8 @@ _CREDENTIALS: Final = tuple(
         (r"\b((?:set-)?cookie|authorization)(['\"]?\s*[:=](?!=)\s*).+", r"\1\2[hidden]"),
         (r"\b(bearer)\s+[\w.~+/=-]+", r"\1 [hidden]"),
         (rf"\b({_NAMED_VALUE}\s*[:=]\s*)b?(?:'[^']*'|\\?\"[^\"]*\")", r"\1[hidden]"),
-        (rf"\b({_NAMED_VALUE}[:=])(?!=)[^\s'\",;&)}}\[\]]+", r"\1[hidden]"),
-        (r"(?<![\w-])eyJ[\w-]{8,}(?:\.[\w-]+)+", "[hidden]"),
+        (rf"\b({_NAMED_VALUE}[:=])(?![:=])[^\s'\";&)}}\[\]]+", r"\1[hidden]"),
+        (r"\beyJ[\w-]{8,}(?:\.[\w-]+)+", "[hidden]"),
         (r"\b(?:sk-|gh[opsu]_|github_pat_|xox[abp]-|AKIA)[\w-]{12,}", "[hidden]"),
     )
 )
@@ -38,7 +38,8 @@ _CREDENTIALS: Final = tuple(
 def hide_credentials(text: str, *values: str) -> str:
     """Mask the given values and everything that looks like an address, password or token.
 
-    A pytest diff splits a long string over several lines, so its parts are joined first.
+    A pytest diff splits a long string over several lines, so its parts are joined first. Where
+    the lines of two similar strings alternate, the end of a value can stay visible.
     """
     text = _TERMINAL_CODES.sub("", text)
     while (joined := _SPLIT_LITERAL.sub(r"\1\2", text)) != text:

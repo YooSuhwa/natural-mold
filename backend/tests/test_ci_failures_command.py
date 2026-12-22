@@ -12,6 +12,7 @@ case "$*" in
   "pr view 7 "*) echo head ;;
   *"/commits/head/check-runs"*) printf '1 failure frontend\\n2 cancelled backend-unit (1)\\n' ;;
   *"/jobs/1/logs") cat log.txt ;;
+  *"/jobs/2/logs") echo '##[error]The operation was canceled.' ;;
   *"/check-runs/2/annotations"*) echo 'exceeded the maximum execution time of 45m0s' ;;
   *) exit 1 ;;
 esac
@@ -26,6 +27,8 @@ def test_failed_names_long_errors_and_time_limits_are_shown(tmp_path: Path) -> N
     (tmp_path / "log.txt").write_text(
         f"{stamp}##[group]Run tests\n"
         f"{stamp} FAIL  src/a.test.ts > first\n"
+        f"{stamp}ERROR tests/a.py - boom\n"
+        f"{stamp}  a.py:1:1 - error: bad\n"
         f"{stamp}##[error]the first error\n"
         f"{noise}{stamp}##[error]\x1b[31mthe last error\n"
         "goes on without a time\n"
@@ -47,12 +50,15 @@ def test_failed_names_long_errors_and_time_limits_are_shown(tmp_path: Path) -> N
     assert [line for line in shown if line != "noise"] == [
         "=== frontend: failure",
         " FAIL  src/a.test.ts > first",
+        "ERROR tests/a.py - boom",
+        "  a.py:1:1 - error: bad",
         "##[error]the first error",
         "##[error]the last error",
         "goes on without a time",
         "##[error]Process completed with exit code 1.",
         "##[error]Process completed with exit code 2.",
         "=== backend-unit (1): cancelled",
+        "##[error]The operation was canceled.",
         "exceeded the maximum execution time of 45m0s",
     ]
     assert 60 < shown.count("noise") < 120
