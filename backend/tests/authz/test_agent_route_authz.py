@@ -11,6 +11,7 @@ from httpx import AsyncClient
 from app.authz.service import AuthzService, ShadowSample, Verdict
 from app.models.agent import Agent
 from app.schemas.agent import AgentResponse, AgentSummaryResponse
+from tests.agent_avatar_support import upload_image
 from tests.authz.agent_route_fixture import (
     ME,
     OTHER_USER_ID,
@@ -82,7 +83,7 @@ async def test_enforce_runner_cannot_edit_and_gets_403(client: AsyncClient, test
     agent_id = await seed_agent(owner=OTHER_USER_ID, grant_to_me=True)
     with authz_override(test_app, enforce((ME, "can_run", uuid.UUID(agent_id)))):
         put = await client.put(f"/api/agents/{agent_id}", json={"name": "x"})
-        image = await client.post(f"/api/agents/{agent_id}/image")
+        image = await upload_image(client, agent_id, await _image_etag(agent_id), 0)
     for response in (put, image):
         assert response.status_code == 403
         assert response.json()["error"]["code"] == "permission_required"
@@ -164,3 +165,104 @@ async def test_shared_editor_cannot_replace_owners_model_connection(
     assert body["llm_credential_id"] is None
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "AGENT_NOT_FOUND"
+
+
+async def _image_etag(agent_id: str) -> str:
+    from app.services.tenants.versioning import etag
+
+    async with TestSession() as db:
+        agent = await db.get(Agent, uuid.UUID(agent_id))
+        assert agent is not None
+        return etag(agent.updated_at)
+
+
+async def test_enforce_runner_reads_the_outfit_but_cannot_save_it_or_upload(
+    client: AsyncClient, test_app: FastAPI, monkeypatch: pytest.MonkeyPatch, tmp_path
+):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "agent_image_dir", str(tmp_path))
+    agent_id = await seed_agent(owner=OTHER_USER_ID, grant_to_me=True)
+    stamp = await _image_etag(agent_id)
+    with authz_override(test_app, enforce((ME, "can_run", uuid.UUID(agent_id)))):
+        read = await client.get(f"/api/agents/{agent_id}/appearance")
+        save = await client.put(
+            f"/api/agents/{agent_id}/appearance", json={"expected_version": 0, "appearance": None}
+        )
+        image = await upload_image(client, agent_id, stamp, 0)
+    assert read.status_code == 200
+    assert read.json() == {
+        "agent_id": agent_id,
+        "version": 0,
+        "appearance": None,
+        "can_edit": False,
+    }
+    for response in (save, image):
+        assert response.status_code == 403, response.text
+        assert response.json()["error"]["code"] == "permission_required"
+    async with TestSession() as db:
+        agent = await db.get(Agent, uuid.UUID(agent_id))
+        assert agent is not None and agent.office_appearance_version == 0
+        assert agent.image_path is None
+    assert not (tmp_path / agent_id).exists()
+
+
+async def test_enforce_without_can_run_hides_the_outfit_and_upload_routes(
+    client: AsyncClient, test_app: FastAPI, monkeypatch: pytest.MonkeyPatch, tmp_path
+):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "agent_image_dir", str(tmp_path))
+    agent_id = await seed_agent(owner=OTHER_USER_ID, grant_to_me=True)
+    stamp = await _image_etag(agent_id)
+    with authz_override(test_app, enforce()):
+        responses = [
+            await client.get(f"/api/agents/{agent_id}/appearance"),
+            await client.put(
+                f"/api/agents/{agent_id}/appearance",
+                json={"expected_version": 0, "appearance": None},
+            ),
+            await upload_image(client, agent_id, stamp, 0),
+        ]
+    assert [r.status_code for r in responses] == [404, 404, 404]
+    assert {r.json()["error"]["code"] for r in responses} == {"AGENT_NOT_FOUND"}
+    assert not (tmp_path / agent_id).exists()
+
+
+async def test_another_orgs_agent_hides_the_outfit_and_upload_routes(
+    client: AsyncClient, test_app: FastAPI, monkeypatch: pytest.MonkeyPatch, tmp_path
+):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "agent_image_dir", str(tmp_path))
+    agent_id = await seed_agent(owner=TEST_USER_ID)
+    async with TestSession() as db:
+        agent = await db.get(Agent, uuid.UUID(agent_id))
+        assert agent is not None
+        agent.org_id = uuid.UUID("00000000-0000-0000-0000-0000000000f2")
+        await db.commit()
+    stamp = await _image_etag(agent_id)
+    target = uuid.UUID(agent_id)
+    everything = enforce((ME, "can_run", target), (ME, "can_edit", target))
+
+    async def attempt() -> list:
+        return [
+            await client.get(f"/api/agents/{agent_id}/appearance"),
+            await client.put(
+                f"/api/agents/{agent_id}/appearance",
+                json={"expected_version": 0, "appearance": None},
+            ),
+            await upload_image(client, agent_id, stamp, 0),
+        ]
+
+    legacy = await attempt()
+    with authz_override(test_app, everything):
+        enforced = await attempt()
+    for response in (*legacy, *enforced):
+        assert response.status_code == 404, response.text
+        assert response.json()["error"]["code"] == "AGENT_NOT_FOUND"
+    async with TestSession() as db:
+        stored = await db.get(Agent, target)
+        assert stored is not None and stored.office_appearance_version == 0
+        assert stored.image_path is None and stored.image_source is None
+    assert not (tmp_path / agent_id).exists()

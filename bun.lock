@@ -35,6 +35,7 @@
         "@langchain/core": "^1.1.48",
         "@langchain/react": "^1.0.35",
         "@moldy/design-tokens": "workspace:*",
+        "@moldy/moldy-character": "workspace:*",
         "@moldy/room-client": "workspace:*",
         "@radix-ui/react-collapsible": "^1.1.12",
         "@radix-ui/react-tabs": "^1.1.13",
@@ -82,6 +83,7 @@
         "sonner": "^2.0.7",
         "streamdown": "^2.5.0",
         "tailwind-merge": "^3.5.0",
+        "three": "0.187.0",
         "tw-animate-css": "^1.4.0",
         "xlsx": "file:../vendor/xlsx-0.20.3.tgz",
         "yaml": "^2.9.0",
@@ -100,6 +102,7 @@
         "@types/react": "^19",
         "@types/react-dom": "^19",
         "@types/react-syntax-highlighter": "^15.5.13",
+        "@types/three": "^0.187.0",
         "@vitest/coverage-v8": "^4.1.12",
         "eslint": "^9",
         "eslint-config-next": "16.5.1",
@@ -117,6 +120,7 @@
       "name": "@moldy/office",
       "dependencies": {
         "@moldy/design-tokens": "workspace:*",
+        "@moldy/moldy-character": "workspace:*",
         "@moldy/room-client": "workspace:*",
         "@tanstack/react-query": "^5.96.1",
         "@tanstack/react-router": "^1.170.46",
@@ -133,6 +137,7 @@
         "@types/react-dom": "^19",
         "@types/three": "^0.187.0",
         "@vitejs/plugin-react": "^6",
+        "jsdom": "^29.0.1",
         "tailwindcss": "^4",
         "typescript": "^5",
         "vite": "^8",
@@ -142,11 +147,24 @@
     "packages/design-tokens": {
       "name": "@moldy/design-tokens",
     },
+    "packages/moldy-character": {
+      "name": "@moldy/moldy-character",
+      "dependencies": {
+        "three": "0.187.0",
+        "zod": "^4",
+      },
+      "devDependencies": {
+        "@types/three": "^0.187.0",
+        "typescript": "^5",
+        "vitest": "^4.1.2",
+      },
+    },
     "packages/room-client": {
       "name": "@moldy/room-client",
       "dependencies": {
         "@ag-ui/client": "1.0.5",
         "@ag-ui/core": "1.0.5",
+        "@moldy/moldy-character": "workspace:*",
         "rxjs": "7.8.1",
         "zod": "^4",
       },
@@ -488,6 +506,8 @@
     "@modelcontextprotocol/server": ["@modelcontextprotocol/server@2.5.0", "", { "dependencies": { "@modelcontextprotocol/core": "2.5.0", "@opentelemetry/api": "~1.9.0", "zod": "^4.2.0" } }, "sha512-+dFfxiExDbgLF9rvHgEHbgXUwtl2aGjHNcnPZpnlakm8CSqGj6a47tOJhHAvyk2dwiwZurvtszEtmfrfn3iI5g=="],
 
     "@moldy/design-tokens": ["@moldy/design-tokens@workspace:packages/design-tokens"],
+
+    "@moldy/moldy-character": ["@moldy/moldy-character@workspace:packages/moldy-character"],
 
     "@moldy/office": ["@moldy/office@workspace:office"],
 

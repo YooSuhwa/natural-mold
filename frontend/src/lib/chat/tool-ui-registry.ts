@@ -23,6 +23,7 @@ import {
   ImageChoiceToolUI,
   ImageApprovalToolUI,
 } from '@/components/chat/tool-ui/image-generation-ui'
+import { AvatarProposalToolUI } from '@/components/chat/tool-ui/avatar-proposal-ui'
 import {
   DraftConfigCardToolUI,
   DraftApprovalToolUI,
@@ -87,6 +88,7 @@ export const BUILDER_TOOLKIT = defineToolkit({
   prompt_approval: backendRenderer(PromptApprovalToolUI),
   image_choice: backendRenderer(ImageChoiceToolUI),
   image_approval: backendRenderer(ImageApprovalToolUI),
+  avatar_proposal: backendRenderer(AvatarProposalToolUI),
   draft_config_card: backendRenderer(DraftConfigCardToolUI),
   draft_approval: backendRenderer(DraftApprovalToolUI),
 })

@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import type { createEmployee } from "../characters/moldy/model";
+import type { createEmployee } from "../characters/moldy";
 import type { ModelKit } from "./model";
 import type { createRoom } from "./room";
 

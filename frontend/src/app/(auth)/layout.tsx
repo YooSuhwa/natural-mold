@@ -142,7 +142,7 @@ function AuthShell({ children }: { children: ReactNode }) {
         </div>
 
         <div className="auth-card-column">
-          <CardFrame login={isLogin} officeLogin={Boolean(officeReturn)} signedIn={leavingLogin}>
+          <CardFrame login={isLogin} signedIn={leavingLogin}>
             <div
               className="auth-card"
               inert={leavingLogin}
@@ -187,27 +187,20 @@ function AuthShell({ children }: { children: ReactNode }) {
 
 function CardFrame({
   login,
-  officeLogin,
   signedIn,
   children,
 }: {
   login: boolean
-  officeLogin: boolean
   signedIn: boolean
   children: ReactNode
 }) {
-  if (login)
-    return (
-      <OfficeSproutFrame officeLogin={officeLogin} signedIn={signedIn}>
-        {children}
-      </OfficeSproutFrame>
-    )
+  if (login) return <OfficeSproutFrame signedIn={signedIn}>{children}</OfficeSproutFrame>
   return (
     <div className="auth-card-wrap">
       <div aria-hidden className="auth-mascot">
         <div className="auth-mascot-halo" />
         <Image
-          src="/moldy-mascot.webp"
+          src="/moldy-login/idle.webp"
           alt=""
           width={170}
           height={170}

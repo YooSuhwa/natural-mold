@@ -42,3 +42,4 @@
 | ADR-037 | [스킬 스튜디오의 편집과 평가](adr-037-skill-authoring-and-evaluation.md) | 적용됨 |
 | ADR-038 | [모델 카탈로그의 출처와 선택 기준](adr-038-model-catalog.md) | 적용됨 |
 | ADR-039 | [리서치 검색의 기간 검증과 공급자 호출](adr-039-research-search.md) | 적용됨 |
+| ADR-040 | [몰디 캐릭터 단일 패키지](adr-040-moldy-character-package.md) | 승인됨 |

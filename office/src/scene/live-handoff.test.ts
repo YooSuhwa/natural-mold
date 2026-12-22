@@ -1,8 +1,9 @@
+import { defaultAppearance } from "@moldy/room-client/appearance";
 import { Box3, Matrix4, Mesh, Vector3 } from "three";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
-import { createEmployee } from "../characters/moldy/model";
-import { radiusAt } from "../characters/moldy/surface";
-import { bodyDimensions, type MoldyShape } from "../characters/moldy/shape";
+import { createEmployee } from "../characters/moldy";
+import { radiusAt } from "../characters/moldy";
+import { bodyDimensions, type MoldyShape } from "../characters/moldy";
 import type { OfficeRoomCollaboration } from "../room-collaboration";
 import { ModelKit } from "./model";
 import { createRoom } from "./room";
@@ -623,4 +624,31 @@ it.each([true, false])("serializes simultaneous handoffs and rechecks the queued
   expect(h.snapshot()?.id).toBe(allowed ? "second" : undefined);
   sync(blank);
   expect(h.snapshot()).toBeNull();
+});
+
+it.each([false, true])("restores the worn hand props after a handoff (cancel: %s)", cancel => {
+  const { h, sync, actors, tick } = office();
+  const hands = [actors[0], actors[2]].map((actor, index) => {
+    actor.setAppearance({ ...defaultAppearance("carrier"), shape: index ? "chubby" : "mini", hand: "sealed-letter" });
+    const slot = actor.root.getObjectByName("wardrobe-hand")!;
+    expect(slot.visible).toBe(true);
+    expect(slot.children[0]).toBeDefined();
+    return slot;
+  });
+  const worn = hands.map(hand => hand.children[0]);
+  sync(blank);
+  sync(live);
+  const owners = new Set<string>();
+  for (let i = 0; i < 1200 && h.snapshot(); i++) {
+    tick();
+    const owner = h.snapshot()?.owner;
+    if (owner !== "from" && owner !== "to") continue;
+    owners.add(owner);
+    expect(hands[owner === "from" ? 0 : 1].visible).toBe(false);
+    if (cancel && owner === "to") sync(blank);
+  }
+  expect(owners).toEqual(new Set(["from", "to"]));
+  expect(h.snapshot()).toBeNull();
+  expect(hands.map(hand => hand.visible)).toEqual([true, true]);
+  hands.forEach((hand, index) => expect(hand.children[0]).toBe(worn[index]));
 });

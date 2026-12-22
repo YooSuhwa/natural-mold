@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { Commute, onShift, validShift } from "./commute";
-import { bodyDimensions } from "../characters/moldy/shape";
+import { bodyDimensions } from "../characters/moldy";
 import { ModelKit } from "./model";
 import { officeFloor } from "./office-floor";
 import { createRoom } from "./room";

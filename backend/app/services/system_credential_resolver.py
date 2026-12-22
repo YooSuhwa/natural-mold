@@ -2,8 +2,6 @@
 
 Used by every system-billed flow:
 - Fix Agent (``app.agent_runtime.assistant.assistant_agent``)
-- Image generation (``app.services.image_service``,
-  ``app.agent_runtime.builder_v3.image_gen``)
 - Future builder / bootstrap flows
 
 Tiered policy (mirror of the user-side

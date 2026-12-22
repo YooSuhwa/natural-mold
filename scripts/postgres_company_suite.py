@@ -153,6 +153,7 @@ COMPANY_ADMINISTRATION_MODULES: Final[tuple[str, ...]] = (
     "tests/integration/test_tool_manifest_pin_pg.py",
     "tests/integration/test_rls_lab_template.py",
     "tests/integration/test_spend_delivery.py",
+    "tests/integration/test_agent_avatar_gc_rls_postgres.py",
 )
 COMPANY_ADMINISTRATION_LEGACY_NODES: Final[tuple[str, ...]] = (
     (

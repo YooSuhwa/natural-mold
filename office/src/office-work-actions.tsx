@@ -1,8 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { WorkText } from "./work-text";
-import { DecisionPortrait } from "./decision-portrait";
-import type { Appearance } from "@moldy/room-client/appearance";
+import { DecisionAvatar } from "./decision-avatar";
 import { OfficeIcon } from "./office-icon";
 import { apiFetch, ApiError } from "@moldy/room-client/api-client";
 import { currentOrgScope, signalForOrgScope } from "@moldy/room-client/org-scope-signal";
@@ -14,7 +13,7 @@ import {
   readRoomAssignmentSnapshot,
   submitRoomCommand,
 } from "@moldy/room-client/room-client";
-import type { RoomTimelineItem } from "@moldy/room-client/room-types";
+import type { RoomRosterEntry, RoomTimelineItem } from "@moldy/room-client/room-types";
 import "./office-work-actions.css";
 
 export type WorkCommand = Extract<RoomCommand, {
@@ -52,10 +51,10 @@ function findWait(items: readonly RoomTimelineItem[], target: DecisionTarget) {
     (!target.waitId || item.id === target.waitId) && (item.answer || item.approval));
 }
 
-export function WorkDecision({ roomId, target, look, onClose, onChanged, onApprovalConfirmed, onResolved }: {
+export function WorkDecision({ roomId, target, author, onClose, onChanged, onApprovalConfirmed, onResolved }: {
   roomId: string;
   target: DecisionTarget;
-  look?: Appearance;
+  author?: RoomRosterEntry;
   onClose: () => void;
   onChanged: () => void;
   onResolved?: (kind: "approved" | "answered" | "rejected") => void;
@@ -147,7 +146,8 @@ export function WorkDecision({ roomId, target, look, onClose, onChanged, onAppro
   return <dialog ref={ref} className="office-decision office-paper" data-office-decision={target.kind}
     aria-labelledby={title} aria-busy={saving} onCancel={(event) => { event.preventDefault(); if (!saving) onClose(); }}>
     <header className="office-paper-heading">
-      <DecisionPortrait look={look} ready={!!questionAnswer} />
+      <DecisionAvatar src={author?.avatarRef} initials={author?.avatarInitials} color={author?.avatarColor}
+        name={author?.displayName ?? target.name} />
       <div className="office-decision-title">
         <h2 id={title}><OfficeIcon name={target.kind === "approval" ? "stamp" : target.kind === "connection" ? "route" : "chat"} />{t("decision." + target.kind)}</h2>
         <p>{target.name}</p>

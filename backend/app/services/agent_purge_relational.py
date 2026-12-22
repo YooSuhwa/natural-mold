@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from hashlib import sha256
+from pathlib import Path
+from uuid import UUID
 
 from sqlalchemy import delete, select, update
 
@@ -18,7 +20,7 @@ from app.models.agent import Agent
 from app.models.agent_purge import AgentPurgeCleanupItem, AgentPurgeReceipt
 from app.models.conversation import Conversation
 from app.models.share_link import ShareLink
-from app.services.agent_image_paths import find_agent_avatar_path
+from app.services.agent_image_paths import agent_image_dir, is_render_name
 from app.services.agent_lifecycle_projection import lifecycle_state, lock_lifecycle_target
 from app.services.agent_purge_retained import detach_retained_agent_references
 from app.services.agent_purge_types import AgentPurgeCommand, PreparedAgentPurge
@@ -75,10 +77,10 @@ async def finalize_agent_purge(
         raise agent_lifecycle_execution_pending()
     await require_complete_agent_history(db, command.agent_id, conversation_ids)
     cleanup_targets: list[tuple[str, str]] = []
-    avatar = find_agent_avatar_path(command.agent_id)
-    if avatar is not None and not avatar.is_symlink():
-        cleanup_targets.append(("agent_image", str(avatar.absolute())))
     files_root = (runtime_data_dir() / "agents" / str(command.agent_id)).absolute()
+    cleanup_targets.extend(
+        ("agent_image", locator) for locator in _agent_image_locators(command.agent_id, files_root)
+    )
     cleanup_targets.append(("agent_files", str(files_root)))
     cleanup_targets.extend(("raw_checkpoint", str(item)) for item in conversation_ids)
     db.add_all(
@@ -113,6 +115,25 @@ async def finalize_agent_purge(
     receipt.failure_code = None
     receipt.failure_message = None
     await db.flush()
+
+
+def _agent_image_locators(agent_id: UUID, files_root: Path) -> list[str]:
+    image_root = (agent_image_dir() / str(agent_id)).absolute()
+    if not image_root.is_dir() or image_root.is_symlink():
+        return []
+    found: list[str] = []
+    for candidate in sorted(image_root.iterdir()):
+        if candidate.is_symlink():
+            continue
+        if candidate.is_file() and (
+            candidate.name.startswith("avatar.") or is_render_name(candidate.name)
+        ):
+            found.append(str(candidate))
+    previews = image_root / ".previews"
+    shared = previews.resolve(strict=False).is_relative_to(files_root.resolve(strict=False))
+    if previews.is_dir() and not previews.is_symlink() and not shared:
+        found.append(str(previews))
+    return found
 
 
 __all__ = ["finalize_agent_purge"]

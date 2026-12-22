@@ -20,7 +20,7 @@ from app.agent_runtime.runtime_config import runtime_data_dir
 from app.models.agent_purge import AgentPurgeCleanupItem, AgentPurgeReceipt
 from app.models.conversation import Conversation
 from app.models.conversation_run import utc_now_naive
-from app.services.agent_image_paths import agent_image_dir
+from app.services.agent_image_paths import agent_image_dir, is_render_name
 from app.services.agent_purge_history_validation import verified_manifests
 from app.services.conversation_history_snapshot import HistorySnapshotIncompleteError
 
@@ -64,6 +64,10 @@ def _owned_agent_root(base: Path, agent_id: UUID) -> Path:
     return expected
 
 
+def _owned_image_name(name: str) -> bool:
+    return name.startswith("avatar.") or is_render_name(name) or name == ".previews"
+
+
 def _matches_resolved_path(target: Path, expected: Path) -> bool:
     return target.resolve(strict=False) == expected.resolve(strict=False)
 
@@ -82,7 +86,7 @@ async def _execute_cleanup_item(
             expected_parent = _owned_agent_root(agent_image_dir(), receipt.agent_id_snapshot)
             if (
                 target.parent != expected_parent
-                or not target.name.startswith("avatar.")
+                or not _owned_image_name(target.name)
                 or not _matches_resolved_path(target, expected_parent / target.name)
             ):
                 raise InvalidCleanupItemError("cleanup image locator is outside the Agent root")

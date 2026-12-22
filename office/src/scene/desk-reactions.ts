@@ -1,7 +1,7 @@
-import { REST_PALM } from "../characters/moldy/jelly-hand";
+import { REST_PALM } from "../characters/moldy";
 import { MathUtils, Vector3, type Group } from "three";
 import { mannerFor } from "../manner";
-import type { createEmployee } from "../characters/moldy/model";
+import type { createEmployee } from "../characters/moldy";
 import type { ModelKit } from "./model";
 
 export type Ending = "completed" | "failed" | "canceled" | "rejected";

@@ -21,7 +21,7 @@ _VALID_TARGETS = {
     "phase3_recommend_tools",
     "phase4_recommend_middlewares",
     "phase5_generate_prompt",
-    "phase6_choice_propose",
+    "phase6_avatar_propose",
 }
 
 _LABEL_TO_NODE = {
@@ -29,7 +29,7 @@ _LABEL_TO_NODE = {
     "tools": "phase3_recommend_tools",
     "middlewares": "phase4_recommend_middlewares",
     "prompt": "phase5_generate_prompt",
-    "image": "phase6_choice_propose",
+    "image": "phase6_avatar_propose",
 }
 
 _SYSTEM_PROMPT = (
@@ -40,7 +40,7 @@ _SYSTEM_PROMPT = (
     " - tools: 도구 추천 변경\n"
     " - middlewares: 실행 보조 기능(미들웨어) 추천 변경\n"
     " - prompt: 시스템 프롬프트 수정\n"
-    " - image: 에이전트 이미지 변경\n\n"
+    " - image: 에이전트 아바타(외형) 변경\n\n"
     '응답 형식: {"target": "<label>", "reason": "<짧은 설명>"}'
 )
 
@@ -83,7 +83,7 @@ async def router(state: BuilderState) -> Command:
                 "도구 추천",
                 "실행 보조 기능 추천",
                 "시스템 프롬프트",
-                "에이전트 이미지",
+                "에이전트 아바타",
             ],
         }
     )
@@ -98,8 +98,8 @@ async def router(state: BuilderState) -> Command:
         fallback_target = "phase4_recommend_middlewares"
     elif "프롬프트" in text or "prompt" in text:
         fallback_target = "phase5_generate_prompt"
-    elif "이미지" in text or "image" in text:
-        fallback_target = "phase6_choice_propose"
+    elif any(label in text for label in ("아바타", "외형", "이미지", "avatar", "image")):
+        fallback_target = "phase6_avatar_propose"
 
     return Command(
         goto=fallback_target,

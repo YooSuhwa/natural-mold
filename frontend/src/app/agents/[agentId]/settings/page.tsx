@@ -234,6 +234,7 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
             agentId={agentId}
             agentName={agent?.name ?? ''}
             agentImageUrl={agent?.image_url ?? null}
+            agentImage={agent}
             savedAgentVersion={agent?.updated_at}
             identityMode={draft.identityMode}
             onIdentityModeChange={draftActions.setIdentityMode}

@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 
 interface DialogShellProps {
   handle?: ComponentProps<typeof Dialog>['handle']
+  initialFocus?: ComponentProps<typeof DialogContent>['initialFocus']
   finalFocus?: ComponentProps<typeof DialogContent>['finalFocus']
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -19,6 +20,7 @@ interface DialogShellProps {
 
 function Root({
   handle,
+  initialFocus,
   finalFocus,
   open,
   onOpenChange,
@@ -30,6 +32,7 @@ function Root({
   return (
     <Dialog handle={handle} open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        initialFocus={initialFocus}
         finalFocus={finalFocus}
         className={cn(
           'moldy-dialog-shell flex min-w-0 max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[calc(100%-2rem)]',

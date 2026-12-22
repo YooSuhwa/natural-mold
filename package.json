@@ -60,6 +60,7 @@
     "frontend",
     "office",
     "packages/room-client",
+    "packages/moldy-character",
     "packages/design-tokens",
     "backend/skill-node"
   ]

@@ -38,7 +38,11 @@ from app.models.message_attachment import MessageAttachment
 from app.models.room_file import RoomFileObject
 from app.models.skill import Skill
 from app.models.tenant_export import TenantExport
-from app.services.agent_image_paths import agent_image_dir
+from app.services.agent_image_paths import (
+    agent_image_dir,
+    is_render_name,
+    resolve_agent_image_path,
+)
 from app.services.retention.conversations import (
     DeletedConversation,
     _artifact_root,
@@ -56,6 +60,7 @@ class CompanyFiles:
     attachments: list[tuple[UUID, Path]] = field(default_factory=list)
     room_objects: list[tuple[UUID, UUID]] = field(default_factory=list)
     agent_dirs: list[tuple[str, Path]] = field(default_factory=list)
+    agent_images: list[Path] = field(default_factory=list)
     skill_dirs: list[tuple[UUID, Path]] = field(default_factory=list)
     exports: list[Path] = field(default_factory=list)
     company_dirs: list[tuple[str, Path]] = field(default_factory=list)
@@ -71,6 +76,7 @@ def files_to_json(files: CompanyFiles) -> dict[str, list[list[str]]]:
         "attachments": [[str(i), str(p)] for i, p in files.attachments],
         "room_objects": [[str(room), str(obj)] for room, obj in files.room_objects],
         "agent_dirs": [[name, str(p)] for name, p in files.agent_dirs],
+        "agent_images": [[str(p)] for p in files.agent_images],
         "skill_dirs": [[str(i), str(p)] for i, p in files.skill_dirs],
         "exports": [[str(p)] for p in files.exports],
         "company_dirs": [[name, str(p)] for name, p in files.company_dirs],
@@ -89,6 +95,7 @@ def files_from_json(raw: Mapping[str, Any]) -> CompanyFiles:
         attachments=[(UUID(i), Path(p)) for i, p in rows("attachments")],
         room_objects=[(UUID(room), UUID(obj)) for room, obj in rows("room_objects")],
         agent_dirs=[(name, Path(p)) for name, p in rows("agent_dirs")],
+        agent_images=[Path(row[0]) for row in rows("agent_images")],
         skill_dirs=[(UUID(i), Path(p)) for i, p in rows("skill_dirs")],
         exports=[Path(row[0]) for row in rows("exports")],
         company_dirs=[(name, Path(p)) for name, p in rows("company_dirs")],
@@ -160,10 +167,18 @@ async def company_files(db: AsyncSession, tenant_id: UUID) -> CompanyFiles:
     for conversation_id, owner_id in conversations.all():
         paths = tuple(by_conversation.get(conversation_id, ()))
         found.conversations.append(DeletedConversation(conversation_id, owner_id, paths, tenant_id))
-    for agent_id in await db.scalars(select(Agent.id).where(Agent.tenant_id == tenant_id)):
+    agents = await db.execute(
+        select(Agent.id, Agent.image_path, Agent.image_source, Agent.previous_image_path).where(
+            Agent.tenant_id == tenant_id
+        )
+    )
+    for agent_id, image_path, image_source, previous_path in agents.all():
         found.agent_dirs.append((f"agent_images/{agent_id}", agent_image_dir() / str(agent_id)))
         found.agent_dirs.append(
             (f"agents/{agent_id}", runtime_data_dir() / "agents" / str(agent_id))
+        )
+        found.agent_images += await run_sync(
+            _referenced_images, agent_id, image_path, image_source, previous_path
         )
     skills = await db.execute(
         select(Skill.id, Skill.storage_path).where(Skill.tenant_id == tenant_id)
@@ -178,6 +193,27 @@ async def company_files(db: AsyncSession, tenant_id: UUID) -> CompanyFiles:
     )
     found.exports = [path for raw in exports if raw and (path := local_path(raw)) is not None]
     return found
+
+
+def _referenced_images(
+    agent_id: UUID, image_path: str | None, image_source: str | None, previous: str | None
+) -> list[Path]:
+    current = resolve_agent_image_path(image_path, agent_id=agent_id, image_source=image_source)
+    earlier = resolve_agent_image_path(previous) if previous else None
+    return [path.resolve() for path in (current, earlier) if path is not None]
+
+
+def _unreferenced_image(path: Path, referenced: set[Path]) -> bool:
+    image_root = agent_image_dir().resolve()
+    canonical = path.resolve()
+    relative = canonical.relative_to(image_root) if canonical.is_relative_to(image_root) else None
+    if relative is None or len(relative.parts) < 2:
+        return False
+    if relative.parts[1] == ".previews":
+        return True
+    name = relative.parts[-1]
+    owned_image = len(relative.parts) == 2 and (is_render_name(name) or name.startswith("avatar."))
+    return owned_image and canonical not in referenced
 
 
 def _room_object(path: Path) -> bool:
@@ -201,12 +237,16 @@ def export_entries(files: CompanyFiles) -> Iterator[tuple[str, Path]]:
     roots += [(f"files/skills/{skill_id}", path) for skill_id, path in files.skill_dirs]
     roots += [(f"files/company/{name}", path) for name, path in files.company_dirs]
     seen = {path.resolve() for _, path in files.attachments}
+    referenced = {path.resolve() for path in files.agent_images}
+    agent_roots = {f"files/{name}" for name, _ in files.agent_dirs}
     for prefix, root in roots:
         if root is None or not root.is_dir():
             continue
         for path in sorted(root.rglob("*")):
             canonical = path.resolve()
             if canonical in seen or _room_object(canonical):
+                continue
+            if prefix in agent_roots and _unreferenced_image(path, referenced):
                 continue
             if path.is_file() and not path.is_symlink():
                 seen.add(canonical)

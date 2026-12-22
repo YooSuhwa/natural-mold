@@ -24,6 +24,7 @@ IGNORED_DIRECTORIES = {
     "test-results",
 }
 IGNORED_FILES = {"next-env.d.ts"}
+WORKSPACE_PACKAGES = ("room-client", "moldy-character", "design-tokens")
 PREPARED_DIRECTORIES = (
     "backend/data/skills",
     "backend/data/upstreams/k-skill",
@@ -148,7 +149,7 @@ def _link_frontend_dependencies(
         try:
             scope = modules / "@moldy"
             targets = {item.name: item for item in scope.iterdir()} if scope.is_dir() else {}
-            for name in ("room-client", "design-tokens"):
+            for name in WORKSPACE_PACKAGES:
                 if (packages / name).is_dir():
                     targets[name] = run_root / "packages" / name
             for name, target in targets.items():
@@ -188,7 +189,7 @@ def prepare_run_root(run_root: Path, repo_root: Path) -> None:
         packages = repo_root / "packages"
         if packages.is_symlink():
             raise OSError("workspace package root is a symbolic link")
-        for name in ("room-client", "design-tokens"):
+        for name in WORKSPACE_PACKAGES:
             source = packages / name
             if source.is_symlink():
                 raise OSError("workspace package is a symbolic link")
@@ -206,7 +207,7 @@ def prepare_run_root(run_root: Path, repo_root: Path) -> None:
                     else:
                         _copy_tree(source, package_fd)
                         os.symlink(
-                            modules,
+                            run_root / ".frontend-modules",
                             "node_modules",
                             target_is_directory=True,
                             dir_fd=package_fd,

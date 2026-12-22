@@ -107,6 +107,7 @@ async def _pending(
     legacy: bool = False,
     recorded: bool = True,
     session_offer: str | None = None,
+    builder: bool = False,
 ) -> PendingRun:
     context = await ensure_unit_scope(db, await override_get_current_user())
     conversation = await seed_conversation(db)
@@ -142,7 +143,9 @@ async def _pending(
         kinds: dict[str, str] = {}
         for slot in slots:
             ident = slot["id"]
-            kind, value = ag_ui_pending_checkpoint._interrupt_value(ident, slot["value"])
+            kind, value = ag_ui_pending_checkpoint._interrupt_value(
+                ident, slot["value"], builder=builder
+            )
             if ident == session_offer:
                 value["review_configs"] = [
                     {**config, "session_consent_eligible": True}
@@ -691,3 +694,99 @@ async def test_verified_legacy_delegate_can_consume_only_a_new_record_for_its_cu
     assert (row.status, row.decisions, row.resumed_run_id) == ("approved", ["approve"], child.id)
     assert row.actions[0]["allowed_decisions"] == ["approve"]
     assert row.actions[0]["name"] == row.actions[0]["args"] == "<redacted>"
+
+
+AVATAR_CARD = "6f1c1b2e-3c9a-4a7e-9d65-0f6f6d2b8a11"
+AVATAR_OUTFIT = {
+    "tint": "#7cbcf0",
+    "shape": "normal",
+    "top": "sprout",
+    "head": "beret",
+    "face": "glasses",
+    "neck": "scarf",
+    "hand": "magnifier",
+}
+
+
+async def _avatar_card(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> PendingRun:
+    raw = {
+        "type": "avatar_proposal",
+        "moldy_builder_review": True,
+        "phase": 6,
+        "card_id": AVATAR_CARD,
+        "appearance": AVATAR_OUTFIT,
+    }
+    return await _pending(db, monkeypatch, _slot(FIRST, raw), recorded=False, builder=True)
+
+
+def _avatar_answer(**body: Any) -> dict[str, Any]:
+    import json
+
+    return {"type": "respond", "message": json.dumps(body)}
+
+
+def _current(choice: str, **extra: Any) -> dict[str, Any]:
+    return {"choice": choice, "card_id": AVATAR_CARD, **extra}
+
+
+def _avatar_confirm(**changes: str) -> dict[str, Any]:
+    look = {**AVATAR_OUTFIT, **changes}
+    return _current("confirm", appearance=look, upload_id=None, capture_version=None)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        _current("regenerate"),
+        {"choice": "another"},
+        _current("confirm", appearance=AVATAR_OUTFIT, upload_id=None),
+        _avatar_confirm(hand="sword"),
+        _avatar_confirm(tint="blue"),
+        _current("skip", reason="later"),
+        {"choice": "skip", "card_id": "not-a-card"},
+        {"choice": "skip", "cancelled": False},
+    ],
+)
+async def test_avatar_answer_with_an_invalid_shape_is_rejected_before_resuming(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, body: dict[str, Any]
+) -> None:
+    waiting = await _avatar_card(db, monkeypatch)
+    with pytest.raises(AppError) as bad:
+        await waiting.verify(_resolved(FIRST, _avatar_answer(**body)))
+    assert bad.value.status == 422
+    with pytest.raises(AppError) as plain:
+        await waiting.verify(_resolved(FIRST, {"type": "respond", "message": "confirm"}))
+    assert plain.value.status == 422
+
+
+@pytest.mark.parametrize("body", [_current("another"), _current("skip"), _avatar_confirm()])
+async def test_avatar_answer_for_another_card_is_a_conflict(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, body: dict[str, Any]
+) -> None:
+    waiting = await _avatar_card(db, monkeypatch)
+    other = {**body, "card_id": "00000000-0000-0000-0000-000000000001"}
+    with pytest.raises(AppError) as stale:
+        await waiting.verify(_resolved(FIRST, _avatar_answer(**other)))
+    assert stale.value.status == 409
+
+
+async def test_current_avatar_answers_and_cancellation_resume_the_graph(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    waiting = await _avatar_card(db, monkeypatch)
+    answers = [
+        {**_avatar_confirm(), "upload_id": "uploaded-picture", "capture_version": 1},
+        _avatar_confirm(head="crown", hand="book"),
+        _current("another"),
+        _current("skip"),
+    ]
+    for body in answers:
+        answer = _avatar_answer(**body)
+        verified = await waiting.verify(_resolved(FIRST, answer))
+        assert verified.input_payload == {FIRST: {"decisions": [answer]}}
+    cancelled = await waiting.verify(_cancelled(FIRST))
+    (decision,) = cancelled.input_payload[FIRST]["decisions"]
+    assert decision["type"] == "respond"
+    assert json.loads(decision["message"]) == {"choice": "skip", "cancelled": True}

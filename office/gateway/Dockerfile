@@ -3,6 +3,7 @@ WORKDIR /app
 RUN npm install --global bun@1.4.5
 COPY package.json bun.lock bunfig.toml ./
 COPY packages/room-client/package.json ./packages/room-client/
+COPY packages/moldy-character/package.json ./packages/moldy-character/
 COPY packages/design-tokens/package.json ./packages/design-tokens/
 COPY office/package.json ./office/
 COPY frontend/package.json ./frontend/
@@ -11,6 +12,7 @@ COPY vendor/ ./vendor/
 RUN --mount=type=cache,target=/root/.bun/install/cache \
     BUN_CONFIG_HTTP_IDLE_TIMEOUT=30 bun install --network-concurrency 8 --frozen-lockfile
 COPY packages/room-client/src ./packages/room-client/src
+COPY packages/moldy-character/src ./packages/moldy-character/src
 COPY packages/design-tokens/tokens.css ./packages/design-tokens/
 COPY office/index.html office/tsconfig.json office/vite.config.ts ./office/
 COPY office/public ./office/public

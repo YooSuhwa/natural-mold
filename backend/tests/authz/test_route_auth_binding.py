@@ -124,7 +124,8 @@ def check(app, enabled):
         "POST /api/moldy/access/preview",
         "PUT /api/moldy/access",
     } <= seen
-    assert len(seen) == (757 if enabled else 752)
+    assert "POST /api/agents/{agent_id}/image" not in seen
+    assert len(seen) == (760 if enabled else 755)
     return seen
 
 
@@ -242,7 +243,7 @@ async def test_anonymous_requests(monkeypatch, db):
                 expected = 404 if policy_kind(route.endpoint) == "SHARE_TOKEN" else 401
                 if response.status_code != expected or (spy and spy.await_count != 1):
                     failures[key] = response.status_code
-    assert checked == 735
+    assert checked == 738
     assert not failures, str(failures)
     intake_denials = await db.scalars(
         select(AuditEvent).filter_by(

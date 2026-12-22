@@ -1,7 +1,7 @@
 import * as T from "three";
 import type { createRoom } from "./room";
 import { ModelKit } from "./model";
-import { mouthHeight, radiusAt } from "../characters/moldy/surface";
+import { mouthHeight, radiusAt } from "../characters/moldy";
 import type { LeisureRunView } from "./leisure";
 import {
   actorPoint,

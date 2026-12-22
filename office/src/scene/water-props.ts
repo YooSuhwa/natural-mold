@@ -1,8 +1,8 @@
-import { REST_PALM } from "../characters/moldy/jelly-hand";
+import { REST_PALM } from "../characters/moldy";
 import * as T from "three";
 import type { WaterBreak } from "./water-break";
 import type { createRoom } from "./room";
-import { mouthHeight, radiusAt } from "../characters/moldy/surface";
+import { mouthHeight, radiusAt } from "../characters/moldy";
 
 interface Actor {
   root: T.Group;

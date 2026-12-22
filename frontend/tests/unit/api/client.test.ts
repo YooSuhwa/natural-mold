@@ -51,6 +51,31 @@ describe('apiFetch', () => {
     }
   })
 
+  it('sends an upload as PUT with the given If-Match and keeps POST as the default', async () => {
+    const seen: Array<{ method: string; ifMatch: string | null; key: string | null }> = []
+    const record = ({ request }: { request: Request }) => {
+      seen.push({
+        method: request.method,
+        ifMatch: request.headers.get('If-Match'),
+        key: request.headers.get('Idempotency-Key'),
+      })
+      return HttpResponse.json({ ok: true })
+    }
+    server.use(
+      http.put(`${API_BASE}/api/agents/a-1/image`, record),
+      http.post(`${API_BASE}/api/agents/a-1/files`, record),
+    )
+
+    const etag = '"2026-12-20T01:02:03.000004+00:00"'
+    await apiUpload('/api/agents/a-1/image', new FormData(), undefined, 'k-1', 'PUT', etag)
+    await apiUpload('/api/agents/a-1/files', new FormData())
+
+    expect(seen).toEqual([
+      { method: 'PUT', ifMatch: etag, key: 'k-1' },
+      { method: 'POST', ifMatch: null, key: null },
+    ])
+  })
+
   it('throws ApiError with detail on 400 (old format)', async () => {
     server.use(
       http.post(`${API_BASE}/api/test`, () => {

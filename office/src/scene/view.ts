@@ -1,4 +1,5 @@
-import { REST_PALM } from "../characters/moldy/jelly-hand";
+import { GearHabits } from "./gear-habits";
+import { HABIT_DURATION, REST_PALM, type GearSlot } from "../characters/moldy";
 import { pairFocus, filingFocus, courierFocus, type WorkFocus } from "./work-focus";
 import { employeeFocus } from "./employee-focus";
 import { emerge, growthSeconds } from "./greenhouse-arrival";
@@ -13,8 +14,8 @@ import type {
   OfficeRoomObject,
 } from "../room-collaboration";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { createEmployee } from "../characters/moldy/model";
-import { bodyDimensions, type MoldyShape } from "../characters/moldy/shape";
+import { createEmployee } from "../characters/moldy";
+import { bodyDimensions, type MoldyShape } from "../characters/moldy";
 import { ModelKit } from "./model";
 import { createRoom, desks } from "./room";
 
@@ -44,6 +45,7 @@ import { deskReaction, endingDuration, foldedReport, type Reaction } from "./des
 import { applyRoomWorkPose, clearRoomWorkPose } from "./room-work-pose";
 import type { SceneAssignment } from "./room-activity-eligibility";
 import type { CompletedReport } from "./live-handoff";
+import { collectGpuTimes, type RenderTiming, type TimerQueryExtension } from "./render-timing";
 import {
   createRoomCollaborationScene,
   pickRoomObject,
@@ -118,8 +120,6 @@ export function mountRealRoomScene(
   return mountOffice(
     canvas,
     onSelect,
-    undefined,
-    false,
     dispatcherLabel,
     null,
     initial,
@@ -137,7 +137,7 @@ export const staff = desks.map((_, index) =>
   index === 0 ? "studio-guide" : "studio-" + (index + 1),
 );
 
-const studioShapes: readonly MoldyShape[] = [
+export const studioShapes: readonly MoldyShape[] = [
   "normal",
   "mini",
   "normal",
@@ -149,10 +149,6 @@ const studioShapes: readonly MoldyShape[] = [
 export function mountOffice(
   canvas: HTMLCanvasElement,
   onSelect: (id: string, key?: string) => void,
-  portrait:
-    | typeof import("../characters/portrait/actor").createPortrait
-    | undefined,
-  compare: boolean,
   dispatcherLabel: string,
   pose?: string | null,
   initialRoom?: RoomSceneState,
@@ -202,17 +198,13 @@ export function mountOffice(
   const fittedAppearances = samples.map((appearance) => ({ ...appearance }));
   const pendingFits = new Map<number, Appearance>();
   const cast: Array<
-    | ReturnType<typeof createEmployee>
-    | ReturnType<NonNullable<typeof portrait>>
-    | ReturnType<typeof emptyDesk>
+    ReturnType<typeof createEmployee> | ReturnType<typeof emptyDesk>
   > = [];
   try {
     for (const [i, id] of seatIds.entries()) {
       const member = seats
         ? emptyDesk()
-        : portrait && (!compare || i % 2 === 1)
-          ? portrait(room.root, id)
-          : createEmployee(kit, room.root, id, samples[i]);
+        : createEmployee(kit, room.root, id, samples[i]);
       member.root.position.copy(room.workstations[i].point("seat"));
       const { widthScale, heightScale } = bodyDimensions(fittedShapes[i]);
       member.root.scale.set(widthScale, heightScale, widthScale);
@@ -793,13 +785,17 @@ export function mountOffice(
     return roomState?.synchronized && employees.get(id)?.work === "idle" &&
       roomState.reports?.some(row => row.employee === id && row.key === key);
   }
+  const gear = new GearHabits();
   const reactions = new Map<string, {
+    gearSlot?: GearSlot; gearDuration?: number;
     kind: Reaction; key?: string; target?: T.Vector3; expires: number; start?: number;
   }>();
   function stopReaction(id: string) {
     const actor = cast[seatIds.indexOf(id)];
-    if (reactions.get(id)?.start !== undefined && actor && "setAppearance" in actor)
-      resetLeisureActor(actor);
+    if (reactions.get(id)?.start !== undefined && actor && "setAppearance" in actor) {
+      if (reactions.get(id)?.gearSlot) actor.stopGearHabit();
+      else resetLeisureActor(actor);
+    }
     const i = seatIds.indexOf(id);
     if (i >= 0 && filed.has(id) && reactions.get(id)?.kind === "habit") files[i].open(1, false);
     reactions.delete(id);
@@ -822,19 +818,37 @@ export function mountOffice(
   function idleHabit() {
     if (!director || elapsed < nextHabit) return;
     nextHabit = elapsed + 6.2 + 2.5 * Math.abs(Math.sin(elapsed));
+    const available = (id: string) => {
+      const i = seatIds.indexOf(id);
+      return !!id && i >= 0 && !!director?.idleAtDesk(i) && !reactions.has(id) && !endings.has(id) &&
+        mannerFor(id) !== "off";
+    };
+    const wearsFreely = (id: string) => {
+      const i = seatIds.indexOf(id);
+      return available(id) && !editingSlots.has(i) && !collaboration?.owns(i);
+    };
+    for (const id of seatIds) if (id) gear.sync(id, mannerFor(id));
+    const due = gear.due(wearsFreely);
     for (let tries = 0; tries < seatIds.length; tries++) {
-      const i = habitSeat++ % seatIds.length;
+      const i = !tries && due ? seatIds.indexOf(due) : habitSeat++ % seatIds.length;
       const id = seatIds[i];
-      if (!id || !director.idleAtDesk(i) || reactions.has(id) || endings.has(id)) continue;
+      if (!available(id)) continue;
       const style = mannerFor(id);
-      if (style === "off") continue;
       let target: T.Vector3 | undefined;
       if (style === "social") {
         const peer = cast.find((actor, j) => j !== i && seatIds[j] && actor.root.visible &&
           actor.root.position.distanceTo(cast[i].root.position) < 4.5);
-        if (!peer) continue;
-        target = peer.root.position.clone().add(new T.Vector3(0, 0.7, 0));
+        if (peer) target = peer.root.position.clone().add(new T.Vector3(0, 0.7, 0));
       }
+      const personality = style !== "social" || !!target;
+      const gearSlot = wearsFreely(id)
+        ? gear.choose(id, fittedAppearances[i], style, personality)
+        : null;
+      if (gearSlot) {
+        reactions.set(id, { kind: "habit", gearSlot, expires: elapsed + 0.5 });
+        break;
+      }
+      if (!personality) continue;
       if (style === "tidy" || style === "thoughtful")
         target = room.workstations[i].group.localToWorld(new T.Vector3(0.64, 1.29, -0.28));
       reactions.set(id, { kind: "habit", target, expires: elapsed + 0.5 });
@@ -1070,6 +1084,7 @@ export function mountOffice(
       changed = true;
       stopEnding(seatIds[i]);
       stopReaction(seatIds[i]);
+      gear.clear(seatIds[i]);
       filed.delete(seatIds[i]);
       files[i].file.visible = false;
       growing.delete(seatIds[i]);
@@ -1347,7 +1362,9 @@ export function mountOffice(
     if (showApproval && !arrivalCamera && !pullBack && !reduced.matches) pressSince = stampTime;
   }
   let nextFitCheck = 0;
+  let renderTiming: RenderTiming | undefined;
   const tick = (ms: number) => {
+    const frameStart = renderTiming?.recording ? performance.now() : 0;
     const dt = last ? Math.min(0.05, (ms - last) / 1000) : 0;
     last = ms;
     elapsed += dt;
@@ -1504,7 +1521,7 @@ export function mountOffice(
     }
     overlay?.draw();
     cast.forEach((c, i) =>
-      c.update(reduced.matches ? 0.5 : elapsed + i * 0.71, camera),
+      c.update(reduced.matches ? 0.5 : elapsed + i * 0.71),
     );
     if (roomState && traffic) {
       for (const [i, actor] of cast.entries()) {
@@ -1520,13 +1537,22 @@ export function mountOffice(
             !director?.views().some(r => r.actors.includes(i));
           const current = employees.get(id)?.assignments;
           const changed = cue.key ? current?.length && !current.some(a => a.id === cue.key) : work !== "idle";
-          const duration = cue.kind === "answered" ? 0.92 : 1.48;
+          const duration = cue.gearDuration ?? (cue.kind === "answered" ? 0.92 : 1.48);
           if (reduced.matches || !roomState.synchronized || changed || endings.has(id) ||
+              (cue.gearSlot && (!autoEnabled || mannerFor(id) === "off")) ||
               (cue.start === undefined ? elapsed > cue.expires : !available || elapsed >= cue.start + duration)) {
             stopReaction(id);
           } else if (available) {
             cue.start ??= elapsed;
             if (workingPose.delete(i)) clearRoomWorkPose(actor);
+            if (cue.gearSlot) {
+              if (!cue.gearDuration) {
+                const kind = actor.gearHabit(cue.gearSlot);
+                if (kind) cue.gearDuration = HABIT_DURATION[kind];
+                else stopReaction(id);
+              }
+              continue;
+            }
             const phase = (elapsed - cue.start) / duration;
             if (cue.kind === "habit" && filed.has(id) && mannerFor(id) === "tidy")
               files[i].file.rotation.y = -0.08 + 0.09 * Math.sin(phase * Math.PI) ** 2;
@@ -1614,7 +1640,16 @@ export function mountOffice(
       const normal = wallNormals[index];
       wall.visible = normal.dot(shot.position) >= normal.dot(wall.position);
     });
+    const timer = renderTiming?.recording ? renderTiming.timer : undefined;
+    const query = timer?.gl.createQuery();
+    if (timer && query) timer.gl.beginQuery(timer.ext.TIME_ELAPSED_EXT, query);
     renderer.render(scene, shot);
+    if (timer && query) {
+      timer.gl.endQuery(timer.ext.TIME_ELAPSED_EXT);
+      renderTiming?.pending.push(query);
+    }
+    if (renderTiming?.recording) renderTiming.cpu.push(performance.now() - frameStart);
+    collectGpuTimes(renderTiming);
     if (roomState && traffic) {
       const hobbies = new Map<number, string>();
       for (const activity of director?.views() ?? []) {
@@ -1927,6 +1962,16 @@ export function mountOffice(
     setEmployeeAppearance(slotId: string, appearance: Appearance) {
       changeAppearance(seatIds.indexOf(slotId), appearance);
     },
+    playEmployeeHabit(slotId: string, slot: GearSlot) {
+      const actor = cast[seatIds.indexOf(slotId)];
+      if (!actor || !("gearHabit" in actor) || reduced.matches) return null;
+      return actor.gearHabit(slot);
+    },
+    setEmployeeYoung(slotId: string, on: boolean) {
+      const actor = cast[seatIds.indexOf(slotId)];
+      if (!actor || !("setYoung" in actor)) throw new Error("Missing studio employee");
+      actor.setYoung(on);
+    },
     resetEmployeeAppearance(slotId: string) {
       const index = seatIds.indexOf(slotId);
       if (index >= 0) changeAppearance(index, samples[index]);
@@ -2007,7 +2052,10 @@ export function mountOffice(
       const index = seatIds.indexOf(id);
       if (index < 0) return;
       if (editing) editingSlots.add(index);
-      else editingSlots.delete(index);
+      else {
+        editingSlots.delete(index);
+        gear.sync(id, mannerFor(id));
+      }
       leisureDirector().setEditing(index, editing);
       if (collaboration) syncSeats();
       drawLeisure();
@@ -2052,13 +2100,32 @@ export function mountOffice(
     get renderedFrames() {
       return renderer.info.render.frame;
     },
+    startRenderTiming() {
+      const gl = renderer.getContext();
+      const ext = gl instanceof WebGL2RenderingContext
+        ? (gl.getExtension("EXT_disjoint_timer_query_webgl2") as TimerQueryExtension | null)
+        : null;
+      renderTiming = {
+        recording: true, cpu: [], gpu: [], gpuDropped: 0, pending: [],
+        timer: ext ? { gl: gl as WebGL2RenderingContext, ext } : undefined,
+      };
+    },
+    stopRenderTiming() {
+      if (renderTiming) renderTiming.recording = false;
+    },
+    renderTimes() {
+      collectGpuTimes(renderTiming);
+      return {
+        cpu: [...(renderTiming?.cpu ?? [])],
+        gpu: [...(renderTiming?.gpu ?? [])],
+        gpuSupported: Boolean(renderTiming?.timer),
+        gpuDropped: renderTiming?.gpuDropped ?? 0,
+        gpuPending: renderTiming?.pending.length ?? 0,
+      };
+    },
     diagnostics() {
       return {
-        contextsIntact:
-          !renderer.getContext().isContextLost() &&
-          cast.every(
-            (member) => !("contextIntact" in member) || member.contextIntact(),
-          ),
+        contextsIntact: !renderer.getContext().isContextLost(),
         daypart,
         weather,
         memory: { ...renderer.info.memory },
@@ -2190,6 +2257,7 @@ export function mountOffice(
     },
     dispose() {
       renderer.setAnimationLoop(null);
+      for (const query of renderTiming?.pending.splice(0) ?? []) renderTiming?.timer?.gl.deleteQuery(query);
       document.removeEventListener("visibilitychange", visibility);
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointermove", move);

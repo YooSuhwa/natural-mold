@@ -260,16 +260,6 @@
     },
     {
       "rule": "runtime_to_services",
-      "importer": "app.agent_runtime.builder_v3.image_gen",
-      "imported": "app.services.image_service"
-    },
-    {
-      "rule": "runtime_to_services",
-      "importer": "app.agent_runtime.builder_v3.image_gen",
-      "imported": "app.services.system_credential_resolver"
-    },
-    {
-      "rule": "runtime_to_services",
       "importer": "app.agent_runtime.builder_v3.nodes.phase8_build",
       "imported": "app.services.builder_service"
     },

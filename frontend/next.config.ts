@@ -34,7 +34,7 @@ if (isAbsolute(nextDistDir) || nextDistDir === '..' || nextDistDir.startsWith(`.
 const nextConfig: NextConfig = {
   env: documentViewers(frontendRoot, process.env),
   ...(isolatedFrontendRoot ? {} : { output: "standalone" }),
-  transpilePackages: ['@moldy/room-client'],
+  transpilePackages: ['@moldy/moldy-character', '@moldy/room-client'],
   distDir: nextDistDir,
   allowedDevOrigins: ['127.0.0.1', ...(isolatedFrontendRoot && process.env.E2E_BASE_URL
     ? [new URL(process.env.E2E_BASE_URL).hostname] : [])],
