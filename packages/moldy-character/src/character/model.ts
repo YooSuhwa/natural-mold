@@ -31,10 +31,10 @@ export interface CharacterOptions {
   reducedMotion?: () => boolean;
 }
 
-const HAND_JUMP = 0.2;
+const HAND_JUMP = 0.15;
 const HAND_JUMP_SPEED = 5;
 const HAND_SETTLED = 2e-5;
-const HAND_RETURN = 0.4;
+const HAND_TRAVEL = 0.4;
 
 const COVER_TIP = { x: 0.12, y: 0.65, z: 0.485 };
 const PEEK_SHIFT = { x: 0.2, y: -0.23, z: -0.05 };
@@ -97,11 +97,13 @@ export function createEmployee(
   const glideFrom: [T.Vector3, T.Vector3] = [new T.Vector3(), new T.Vector3()];
   const glideTips: [T.Vector3, T.Vector3] = [new T.Vector3(), new T.Vector3()];
   const glideAt: [number | null, number | null] = [null, null];
+  const priorFrom: [T.Vector3, T.Vector3] = [new T.Vector3(), new T.Vector3()];
+  const priorAt: [number | null, number | null] = [null, null];
   let frameStep = 0;
   function glided(i: 0 | 1, target: T.Vector3, at: number) {
     const start = glideAt[i];
     if (start === null) return target;
-    const carry = 1 - ease((at - start) / HAND_RETURN);
+    const carry = 1 - ease((at - start) / HAND_TRAVEL);
     if (carry * glideFrom[i].length() < HAND_SETTLED) {
       glideAt[i] = null;
       return target;
@@ -330,6 +332,7 @@ export function createEmployee(
     ) {
       posture.position.copy(poseOrigin);
       const targets = [button, cup];
+      const holding = contact === "contact" || (handOccupied && contact !== "typing");
       if (contact === "contact") {
         for (let pass = 0; pass < 12; pass++) {
           let settled = true;
@@ -356,7 +359,9 @@ export function createEmployee(
         home[i].copy(tip);
         homeGrip[i] = [contact === "typing", cradle?.[i] ?? 0];
         if (armsPosed || gestures.playing) continue;
-        if (target) glideAt[i] = null;
+        glideAt[i] = priorAt[i];
+        glideFrom[i].copy(priorFrom[i]);
+        if (target && holding) glideAt[i] = null;
         else if (frameStep > 0 && !reduced && tip.distanceTo(priorHome[i]) > Math.max(HAND_JUMP, HAND_JUMP_SPEED * frameStep)) {
           glideFrom[i].copy(priorShown[i]).sub(tip);
           glideAt[i] = lastUpdate;
@@ -478,7 +483,7 @@ export function createEmployee(
       } else if (glideAt[0] !== null || glideAt[1] !== null) {
         for (const i of [0, 1] as const) {
           if (glideAt[i] === null) continue;
-          if (!frameStep) glideAt[i] = null;
+          if (!frameStep || reduced) glideAt[i] = null;
           shown[i].copy(glided(i, home[i], elapsed));
           hands[i].update(shown[i], root.scale.x, ...homeGrip[i]);
         }
@@ -488,6 +493,8 @@ export function createEmployee(
       for (const i of [0, 1] as const) {
         priorHome[i].copy(home[i]);
         priorShown[i].copy(shown[i]);
+        priorFrom[i].copy(glideFrom[i]);
+        priorAt[i] = glideAt[i];
       }
       body.rotation.z = frame.tilt - 0.024 * frame.dip + 0.071 * frame.reveal;
       body.scale.y =

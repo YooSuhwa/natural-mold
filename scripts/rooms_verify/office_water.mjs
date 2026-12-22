@@ -291,6 +291,7 @@ try {
       r.samples > 0 &&
         r.sipSamples > 0 &&
         r.gripSamples > 0 &&
+        Number.isFinite(r.minWaitGap) &&
         r.minWaitGap > 0.2 &&
         r.maxMouthGap < 0.02 &&
         Math.max(r.maxButtonError, r.maxGripError, r.maxNozzleError) < 0.00001,

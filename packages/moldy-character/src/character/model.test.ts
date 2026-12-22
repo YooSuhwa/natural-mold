@@ -95,7 +95,7 @@ describe("characters sharing one kit", () => {
   });
 });
 
-describe("hands going back to rest", () => {
+describe("hands moving between poses", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   function staged(reducedMotion = false) {
@@ -135,6 +135,101 @@ describe("hands going back to rest", () => {
       }
       expect(frame).toBeLessThan(30);
       expect(hand().distanceTo(rest)).toBeLessThan(0.01);
+    } finally {
+      actor.dispose();
+      kit.dispose();
+    }
+  });
+
+  it("keeps a freed hand travelling while the next pose steers it", () => {
+    const { kit, actor, hand } = staged();
+    const walking = () => actor.bodyPoint(new T.Vector3(0.44, 0.2, 0.5));
+    try {
+      actor.update(0);
+      actor.reach(null, actor.bodyPoint(new T.Vector3(0.6, 0.68, 0.21)), "contact");
+      actor.update(1 / 60);
+      let prior = hand();
+      actor.reach(null, null);
+      for (let frame = 2; frame < 40; frame++) {
+        actor.reach(null, walking());
+        actor.update(frame / 60);
+        expect(hand().distanceTo(prior)).toBeLessThan(0.05);
+        prior = hand();
+      }
+      expect(actor.busy(40 / 60)).toBe(false);
+      expect(hand().distanceTo(walking())).toBeLessThan(0.01);
+    } finally {
+      actor.dispose();
+      kit.dispose();
+    }
+  });
+
+  it.each([
+    ["free", undefined, false],
+    ["typing", "typing", true],
+  ] as const)("lets a %s hand travel to a new pose", (_, contact, occupied) => {
+    const { kit, actor, hand } = staged();
+    const pose = () => actor.bodyPoint(new T.Vector3(0.22, 0.62, 0.55));
+    try {
+      actor.update(0);
+      actor.update(1 / 60);
+      actor.setHandOccupied(occupied);
+      let prior = hand();
+      for (let frame = 2; frame < 40; frame++) {
+        actor.reach(null, pose(), contact);
+        actor.update(frame / 60);
+        expect(hand().distanceTo(prior)).toBeLessThan(0.05);
+        prior = hand();
+      }
+      expect(hand().distanceTo(pose())).toBeLessThan(0.01);
+    } finally {
+      actor.dispose();
+      kit.dispose();
+    }
+  });
+
+  it.each([
+    ["presses", "contact", false],
+    ["holds", undefined, true],
+  ] as const)("places a hand that %s something at once, even on its way back", (_, contact, occupied) => {
+    const { kit, actor, hand } = staged();
+    const grip = () => actor.bodyPoint(new T.Vector3(0.3, 0.5, 0.6));
+    try {
+      actor.update(0);
+      actor.reach(null, actor.bodyPoint(new T.Vector3(0.6, 0.68, 0.21)), "contact");
+      actor.update(1 / 60);
+      actor.reach(null, null);
+      actor.update(2 / 60);
+      expect(actor.busy(2 / 60)).toBe(true);
+      actor.setHandOccupied(occupied);
+      actor.reach(null, grip(), contact);
+      expect(hand().distanceTo(grip())).toBeLessThan(0.01);
+      actor.update(3 / 60);
+      expect(actor.busy(3 / 60)).toBe(false);
+    } finally {
+      actor.dispose();
+      kit.dispose();
+    }
+  });
+
+  it("follows the last pose when a frame sets two", () => {
+    const { kit, actor, hand } = staged();
+    const walking = () => actor.bodyPoint(new T.Vector3(0.22, 0.24, 0.555));
+    const waving = () => actor.bodyPoint(new T.Vector3(0.6, 0.62, 0.21));
+    try {
+      actor.update(0);
+      actor.reach(null, walking());
+      actor.update(1 / 60);
+      let prior = hand();
+      for (let frame = 2; frame < 60; frame++) {
+        actor.reach(null, walking());
+        actor.reach(null, waving());
+        actor.update(frame / 60);
+        expect(hand().distanceTo(prior)).toBeLessThan(0.05);
+        prior = hand();
+      }
+      expect(actor.busy(1)).toBe(false);
+      expect(hand().distanceTo(waving())).toBeLessThan(0.01);
     } finally {
       actor.dispose();
       kit.dispose();

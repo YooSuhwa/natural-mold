@@ -24,7 +24,7 @@ export function applyRoomWorkPose(
     return;
   }
 
-  const frame = Math.floor(elapsed * 12);
+  const frame = state === "idle" ? elapsed : Math.floor(elapsed * 12);
   const previous = lastPose.get(actor);
   if (previous?.state === state && previous.frame === frame) return;
   if (previous?.state !== state) {

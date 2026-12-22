@@ -7,7 +7,7 @@ import { bodyDimensions } from "../characters/moldy";
 import { deskFixture } from "./fixtures";
 import { ModelKit } from "./model";
 import { deskReaction, foldedReport, type Reaction } from "./desk-reactions";
-import { saveManner } from "../manner";
+import { saveManner, type Manner } from "../manner";
 import { applyRoomWorkPose, clearRoomWorkPose } from "./room-work-pose";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -163,5 +163,79 @@ it("keeps the paper above the desk and both arm anchors fixed across desk reacti
   } finally {
     worker.dispose();
     k.dispose();
+  }
+});
+
+function steadyWorker(manner: Manner) {
+  const brush = new Proxy({}, {
+    get: (_, name) => name === "createLinearGradient" || name === "createRadialGradient"
+      ? () => ({ addColorStop() {} }) : () => {},
+  });
+  vi.stubGlobal("document", { createElement: () => ({ getContext: () => brush }) });
+  const kit = new ModelKit(), room = new Group(), station = new Group();
+  room.add(station);
+  station.position.set(-3.7, 0.08, 1.65);
+  const desk = deskFixture(station);
+  const actor = createEmployee(kit, room, "steady");
+  actor.root.position.copy(desk.point("seat"));
+  saveManner("steady", manner);
+  const arms: Mesh[] = [];
+  actor.root.traverse((part) => {
+    if (part instanceof Mesh && part.userData.character === "steady") arms.push(part);
+  });
+  const palms = () => arms.map((arm) => {
+    const position = arm.geometry.getAttribute("position");
+    return new Vector3().fromBufferAttribute(position, position.count - 1)
+      .applyMatrix4(arm.matrix).applyMatrix4(arm.parent!.matrix);
+  });
+  return { actor, desk, palms, dispose() { actor.dispose(); kit.dispose(); } };
+}
+
+it("carries the hands between work states and into the finishing reaction without a jump", () => {
+  const { actor, desk, palms, dispose } = steadyWorker("bouncy");
+  try {
+    for (const shape of appearanceOptions.shape) {
+      const { widthScale, heightScale } = bodyDimensions(shape);
+      actor.root.scale.set(widthScale, heightScale, widthScale);
+      actor.reach(null, null);
+      let seconds = 0;
+      actor.update(seconds);
+      let prior = palms();
+      const step = (pose: () => void, label: string) => {
+        seconds += 1 / 60;
+        actor.update(seconds);
+        pose();
+        const now = palms();
+        now.forEach((palm, i) => expect(palm.distanceTo(prior[i]), `${shape} ${label}`).toBeLessThan(0.1));
+        prior = now;
+      };
+      for (const state of ["queued", "running", "waiting", "running"] as const)
+        for (let frame = 0; frame < 45; frame++)
+          step(() => applyRoomWorkPose(actor, state, seconds, desk), state);
+      for (let frame = 0; frame < 120; frame++)
+        step(() => {
+          clearRoomWorkPose(actor);
+          deskReaction(actor, "steady", "completed", frame / 119);
+        }, "completed");
+    }
+  } finally {
+    dispose();
+  }
+});
+
+it("raises the greeting hand all the way when a letter arrives", () => {
+  const { actor, desk, palms, dispose } = steadyWorker("social");
+  try {
+    let highest = 0;
+    actor.update(0);
+    for (let frame = 1; frame <= 77; frame++) {
+      actor.update(frame / 60);
+      applyRoomWorkPose(actor, "idle", frame / 60, desk, frame / 60 / 1.28);
+      highest = Math.max(highest, palms()[0].y);
+    }
+    expect(highest).toBeGreaterThan(0.77);
+    expect(palms()[0].y).toBeLessThan(0.2);
+  } finally {
+    dispose();
   }
 });
