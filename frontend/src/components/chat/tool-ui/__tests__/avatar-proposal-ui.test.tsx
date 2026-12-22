@@ -1,5 +1,5 @@
 import { act, fireEvent } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultAppearance } from '@moldy/moldy-character/appearance'
 import { stages } from '../../../../../tests/mocks/moldy-dress-up'
 import { render, screen, userEvent, waitFor, within } from '../../../../../tests/test-utils'
@@ -124,6 +124,8 @@ async function confirmCrown(user: User) {
 
 const dialogClosed = () =>
   waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+beforeAll(() => import('@/components/agent/dress-up/dress-up-dialog'))
 
 beforeEach(() => {
   vi.stubGlobal('IntersectionObserver', Watching)

@@ -82,6 +82,8 @@ async function settle() {
   })
 }
 
+beforeAll(() => import('@/components/agent/dress-up/dress-up-dialog'))
+
 beforeEach(() => {
   moldy.version = 1
   moldy.capture.mockReset()
