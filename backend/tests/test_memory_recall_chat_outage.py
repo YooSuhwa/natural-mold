@@ -78,6 +78,8 @@ async def test_regular_chat_completes_with_only_keyword_memory_after_embedding_o
     monkeypatch.setattr(settings, "guardrail_pii_model_url", "")
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
     monkeypatch.setattr(settings, "memory_recall_quality_dir", tmp_path)
+    monkeypatch.setattr(settings, "memory_recall_statement_timeout_ms", 10_000)
+    monkeypatch.setattr(settings, "memory_embedding_timeout_seconds", 10.0)
     runtime_data = tmp_path / "runtime-data"
     monkeypatch.setattr("app.agent_runtime.runtime_component_builder._DATA_DIR", runtime_data)
     monkeypatch.setattr("app.agent_runtime.runtime_config._DATA_DIR", runtime_data)
@@ -109,7 +111,7 @@ async def test_regular_chat_completes_with_only_keyword_memory_after_embedding_o
         keep = await _save(db, approved)
         remove = await _save(db, revoked)
         assert await memory_lifecycle.revoke(db, context=context, memory_id=remove.id, reason=None)
-        async with asyncio.timeout(10):
+        async with asyncio.timeout(40):
             response = await client.post(
                 f"/api/conversations/{conversation_id}/ag-ui/runs",
                 json=ag_ui_run_input(

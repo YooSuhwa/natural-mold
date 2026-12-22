@@ -94,7 +94,7 @@ PR을 병합할 때 실제로 잰 값을 적습니다. 효과가 예상보다 �
 
 | PR | GitHub | 잰 값 | 계획과 달라진 점 |
 |---|---|---|---|
-| 1 | [#643](https://github.com/YooSuhwa/natural-mold/pull/643) | 일부러 어긴 설정 55가지를 모두 잡고, 단계 이름을 모두 바꾸거나 단위 묶음을 5개로 늘려도 통과합니다. 고치기 전인 12월에는 취소된 실행 230번 중 227번에 빨간 집계 잡이 남았고, 그중 103번은 실패한 잡이 없었습니다. 고친 뒤 이 PR에서 push를 연달아 두 번 해 보니, 취소된 실행의 집계 잡 두 개는 빨간 실패가 아니라 취소로 끝났습니다 | 실제 모델 E2E(`live-e2e.yml`)도 검증을 통과한 폴더만 올리게 고쳤습니다 |
+| 1 | [#643](https://github.com/YooSuhwa/natural-mold/pull/643) | 일부러 어긴 설정 55가지를 모두 잡고, 단계 이름을 모두 바꾸거나 단위 묶음을 5개로 늘려도 통과합니다. 고치기 전인 12월에는 취소된 실행 230번 중 227번에 빨간 집계 잡이 남았고, 그중 103번은 실패한 잡이 없었습니다. 고친 뒤 이 PR에서 push를 연달아 두 번 해 보니, 취소된 실행의 집계 잡 두 개는 빨간 실패가 아니라 취소로 끝났습니다 | 실제 모델 E2E(`live-e2e.yml`)도 검증을 통과한 폴더만 올리게 고쳤습니다. 이 PR의 CI에서 난 간헐 실패(`test_memory_recall_chat_outage.py`)는 PR 6을 기다리지 않고 고쳤습니다 |
 
 ## 실행 순서
 
@@ -280,6 +280,7 @@ DB 연결만 나누면 느린 환경에서 35개 중 17개가 여전히 실패�
 - 제한 시간을 넘기는 동작 자체를 확인하는 테스트에는 `real_deadlines` 표시를 답니다. 전체를 돌려 9개를 찾았습니다. 4개는 표시가 없으면 실패하고, 5개는 통과하지만 제한이 끝나기를 기다리느라 최대 2초에서 20초로 느려집니다.
 - LangGraph 그래프를 저장소에 연결하는 함수를 하나로 모아 제품과 테스트가 모두 동기 저장을 쓰게 합니다. 제품 동작은 지금과 같습니다.
 - 단위 테스트에서만 `uuid4`를 테스트 이름으로 시드해 같은 테스트는 늘 같은 ID를 씁니다. 숫자가 다섯 자리 이상 이어지는 ID는 건너뜁니다. 개인정보 검사가 우편번호나 전화번호로 착각하기 때문입니다. 알려진 실패는 이미 고쳤고, 이것은 새 테스트에서 다시 생기지 않게 하는 장치입니다. 그런 ID가 제품에서 문제가 되는지는 PR 9의 야간 실행이 따로 확인합니다. ID가 늘 같으면 앞선 실행이 남긴 파일과 이름이 겹치므로, 파일을 임시 폴더로 보내는 PR 3이 먼저 들어가야 합니다. 시험 코드에서 이 순서를 지키지 않자 두 번째 실행부터 테스트 1개가 실패했습니다.
+- 기억 검색 전체에 걸린 제한은 사라져도 실패하는 단위 테스트가 없습니다. 지금 테스트는 시간 초과 예외를 직접 던지기만 합니다. 실제로 끝나지 않는 검색으로 바꿔 제한이 끊는지 확인합니다.
 - `pytest-timeout`으로 300초 넘게 멈춘 테스트를 끊습니다. 늘린 제한보다 길어야 합니다. 지금은 900초 뒤에 스택만 출력합니다.
 
 **확인 방법**
@@ -292,7 +293,7 @@ DB 연결만 나누면 느린 환경에서 35개 중 17개가 여전히 실패�
 
 **되돌리기** 픽스처를 지우면 됩니다. 제품의 제한 값은 건드리지 않습니다.
 
-**고칠 파일** `backend/tests/time_limits.py` (새 파일), `backend/tests/conftest.py`, `backend/app/agent_runtime/runtime_agent_preparation.py`, `backend/app/agent_runtime/prepared_run_materializer.py`, `backend/tests/test_model_test.py`, `backend/tests/test_conversation_gate_history_budget.py`, `backend/tests/agent_runtime/test_mcp_runtime_cache.py`, `backend/tests/test_agent_lifecycle_run_cancellation.py`, `backend/tests/test_moldy_main_prompt.py`, `backend/tests/test_memory_recall_shadow.py`, `backend/tests/test_conversation_gate_korean_detector.py`, `backend/tests/rooms/test_room_timeline_stream.py`, `backend/tests/rooms/test_member_projection.py`, `backend/tests/rooms/test_room_clock_checkpoint.py`, `backend/tests/rooms/test_room_model_choices.py`, `backend/tests/rooms/test_room_model_questions.py`, `backend/tests/rooms/test_room_control_provider.py`, `backend/pyproject.toml`, `backend/uv.lock`
+**고칠 파일** `backend/tests/time_limits.py` (새 파일), `backend/tests/conftest.py`, `backend/app/agent_runtime/runtime_agent_preparation.py`, `backend/app/agent_runtime/prepared_run_materializer.py`, `backend/tests/test_model_test.py`, `backend/tests/test_conversation_gate_history_budget.py`, `backend/tests/agent_runtime/test_mcp_runtime_cache.py`, `backend/tests/test_agent_lifecycle_run_cancellation.py`, `backend/tests/test_moldy_main_prompt.py`, `backend/tests/test_memory_recall.py`, `backend/tests/test_memory_recall_shadow.py`, `backend/tests/test_conversation_gate_korean_detector.py`, `backend/tests/rooms/test_room_timeline_stream.py`, `backend/tests/rooms/test_member_projection.py`, `backend/tests/rooms/test_room_clock_checkpoint.py`, `backend/tests/rooms/test_room_model_choices.py`, `backend/tests/rooms/test_room_model_questions.py`, `backend/tests/rooms/test_room_control_provider.py`, `backend/pyproject.toml`, `backend/uv.lock`
 
 #### PR 7. PostgreSQL 테스트의 멈춤과 짧은 제한 고치기
 
@@ -345,6 +346,7 @@ DB 연결만 나누면 느린 환경에서 35개 중 17개가 여전히 실패�
 지금의 간헐 실패는 CI가 느릴 때만 나타났습니다. 느린 환경을 일부러 만들면 병합하기 전에 볼 수 있습니다.
 
 - 야간에 단위 테스트의 `authz`, `rooms`, `agent_runtime` 폴더를 느린 환경으로 돌립니다. SQL 6~25ms, 체크포인트 저장 150ms, 개인정보 검사 0.2초를 더하고, 우편번호나 전화번호처럼 보이는 ID를 일부러 섞습니다. 시간 제한은 60분으로 둡니다. 일정에 넣기 전에 한 번 돌려 걸리는 시간을 재고 범위를 정합니다.
+- 한 곳에서 3초 멈추는 방식도 함께 돌립니다. PR 1의 CI에서 난 간헐 실패는 SQL을 고르게 늦춰서는 같은 증상이 나오지 않았고, 기억 검색을 한 번 멈추자 그대로 나왔습니다.
 - 같은 야간 실행에서 Vitest는 파일 순서를 섞어 돌리고 시드를 출력합니다.
 - PR에서 새로 만들거나 고친 테스트를 함수 단위로 10번 반복합니다. ID를 만드는 시드는 회차마다 바꿉니다. 단위 테스트와 Vitest만 대상이고, 전체 3분을 넘으면 멈추고 못 돌린 이름을 출력합니다. PostgreSQL 테스트는 한 번이 길어 3번만 반복합니다.
 
