@@ -50,8 +50,9 @@ function hexMix(a, b, t) {
   return '#' + ca.lerp(cb, t).getHexString();
 }
 const BODY_WASH = ['#fff7e9', .14];
+const ARM_WASH = .1;
 export function armTint(base) {
-  return new THREE.Color(hexMix(base, ...BODY_WASH));
+  return new THREE.Color(hexMix(base, BODY_WASH[0], ARM_WASH));
 }
 const INK = '#2a1a12';
 function drawFace(ctx, expr, { blink, t = 0, gazeX = 0, gazeY = 0, young }) {

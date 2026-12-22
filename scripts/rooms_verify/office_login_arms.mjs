@@ -31,6 +31,8 @@ function traceLoginArms() {
         for (let i = 1; i < centers.length; i++) length += centers[i].distanceTo(centers[i - 1])
         draw['shoulder' + side] = vector().setFromMatrixPosition(arm.matrix).toArray()
         draw['length' + side] = length
+        draw['reach' + side] = vector().fromBufferAttribute(arm.geometry.getAttribute('position'), centers.length * 16 + 1).length()
+        draw['rows' + side] = centers.length
         draw['gap' + side] = moldy.handPoint(index ? 'right' : 'left', vector()).distanceTo(eye(index ? 1 : -1))
       }
       window.armFrames.push(draw)
@@ -100,8 +102,10 @@ try {
       for (const side of ['L', 'R']) {
         const moved = Math.hypot(...draw['shoulder' + side].map((v, i) => v - draws[0]['shoulder' + side][i]))
         assert.ok(moved < 1e-9, 'Login shoulder moved ' + moved)
-        assert.ok(Math.abs(draw['length' + side] - draws[0]['length' + side]) < 0.01,
-          'Unexpected login arm length ' + draw['length' + side])
+        const fitted = Math.min(0.70, Math.max(0.26, 1.1 * draw['reach' + side] + 0.03))
+        const between = fitted * (draw['rows' + side] - 1) / (draw['rows' + side] + 1)
+        assert.ok(Math.abs(draw['length' + side] - between) < 0.004,
+          'Login arm length ' + draw['length' + side] + ' does not fit a reach of ' + draw['reach' + side])
       }
     }
     console.log(mobile ? 'office' : 'ordinary', draws.length, 'draws verified')

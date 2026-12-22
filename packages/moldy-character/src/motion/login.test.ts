@@ -18,10 +18,10 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-function character() {
+function character(length: "fixed" | "fitted" = "fitted") {
   const kit = new MoldyKit();
   const scene = new T.Group();
-  const moldy = createEmployee(kit, scene, "login-test");
+  const moldy = createEmployee(kit, scene, "login-test", undefined, { arms: length });
   const arms: T.Mesh[] = [];
   moldy.root.traverse((node) => {
     if (node instanceof T.Mesh && node.material.userData.palm) arms.push(node);
@@ -41,6 +41,11 @@ function arcLength(mesh: T.Mesh) {
   let length = 0;
   for (let row = 2; row < ARM_ROWS; row++) length += ring(mesh, row).distanceTo(ring(mesh, row - 1));
   return length;
+}
+
+function tip(mesh: T.Mesh) {
+  const points = mesh.geometry.getAttribute("position");
+  return new T.Vector3().fromBufferAttribute(points, points.count - 1);
 }
 
 function pad(mesh: T.Mesh) {
@@ -64,16 +69,25 @@ function run(moldy: ReturnType<typeof createEmployee>, from: number, to: number,
 }
 
 describe("login arms", () => {
-  it("bends around fixed shoulders to cover both eyes and only releases the right eye on reveal", () => {
-    const { moldy, kit, scene, arms } = character();
+  it.each(["fixed", "fitted"] as const)("bends %s arms around fixed shoulders to cover both eyes and only releases the right eye on reveal", (mode) => {
+    const { moldy, kit, scene, arms } = character(mode);
     moldy.update(0);
     const shoulders = arms.map((arm) => new T.Vector3().setFromMatrixPosition(arm.matrix));
     const lengths = arms.map(arcLength);
-    expect(lengths[0]).toBeLessThan(ARM_LENGTH);
+    const tips = arms.map(tip);
+    if (mode === "fixed") expect(lengths[0]).toBeGreaterThan(ARM_LENGTH - 0.07);
+    else expect(lengths[0]).toBeLessThan(ARM_LENGTH - 0.2);
     const check = () => {
       for (const [i, arm] of arms.entries()) {
         expect(new T.Vector3().setFromMatrixPosition(arm.matrix).distanceTo(shoulders[i])).toBeLessThan(1e-9);
-        expect(arcLength(arm)).toBeLessThan(ARM_LENGTH);
+        const length = arcLength(arm), at = tip(arm);
+        if (mode === "fixed") expect(length).toBeCloseTo(lengths[i], 2);
+        else {
+          expect(length).toBeLessThan(ARM_LENGTH);
+          expect(Math.abs(length - lengths[i])).toBeLessThan(1.1 * at.distanceTo(tips[i]) + 0.004);
+          lengths[i] = length;
+          tips[i] = at;
+        }
       }
     };
     moldy.setEyesCovered(true);

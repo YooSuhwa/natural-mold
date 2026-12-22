@@ -2,6 +2,7 @@ import { mouthHeight, radiusAt } from "../character/surface";
 import * as T from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultAppearance } from "../appearance";
+import { ARM_LENGTH, ARM_ROWS, ARM_SIDES, armSpan } from "../character/jelly-hand";
 import { bodyDimensions } from "../character/shape";
 import { MoldyKit } from "../kit";
 
@@ -214,6 +215,37 @@ describe("editor stage", () => {
     expect(bases()).toBe(2);
     expect(bases(true)).toBe(2);
     expect(bases(false)).toBe(0);
+  });
+
+  it.each([
+    ["editor", {}],
+    ["avatar", { time: 0.5 }],
+    ["login", { clock: () => 0 }],
+    ["login", {}],
+  ] as const)("fits the arms of a %s stage character to its hands", (preset, options) => {
+    const { canvas } = fakeCanvas();
+    const stage = createStage(preset, canvas, { size: { width: 64, height: 64 }, ...options });
+    const character = stage.show("agent");
+    const arms: T.Mesh[] = [];
+    character.root.traverse((node) => {
+      if (node instanceof T.Mesh && node.userData.character === "agent") arms.push(node);
+    });
+    expect(arms).toHaveLength(2);
+    for (const arm of arms) {
+      const points = arm.geometry.getAttribute("position");
+      const at = (i: number) => new T.Vector3().fromBufferAttribute(points, i);
+      let length = 0, prior = at(0);
+      for (let row = 1; row < ARM_ROWS; row++) {
+        const index = 1 + (row - 1) * ARM_SIDES;
+        const center = at(index).lerp(at(index + ARM_SIDES / 2), 0.5);
+        length += center.distanceTo(prior);
+        prior = center;
+      }
+      length += at(points.count - 1).distanceTo(prior);
+      expect(Math.abs(length - armSpan(at(points.count - 1).length()))).toBeLessThan(0.002);
+      expect(length).toBeLessThan(ARM_LENGTH - 0.1);
+    }
+    stage.dispose();
   });
 
   it("draws the body shape of the appearance it is shown with", () => {

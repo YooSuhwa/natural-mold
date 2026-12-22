@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { radiusAt } from './surface';
 
 export function createJellySkin(options = {}) {
   const material = new THREE.MeshPhongMaterial({
@@ -66,6 +67,14 @@ const PAD_RADIUS = .114;
 const ARM_SLACK = 1.1;
 const ARM_EASE = .03;
 const ARM_SHORTEST = .26;
+export const JOINT_START = .044;
+export const JOINT_END = .14;
+export const JOINT_FLARE = .25;
+const JOINT_FLARE_BAND = .08;
+const JOINT_NORMAL_BAND = .14;
+function melt(clearance, band) {
+  return clearance <= 0 ? 1 : clearance >= band ? 0 : (1 - clearance / band) ** 2;
+}
 export function armSpan(chord) {
   return Math.min(ARM_LENGTH, Math.max(ARM_SHORTEST, ARM_SLACK * chord + ARM_EASE));
 }
@@ -102,7 +111,7 @@ function halfAngle(chord, span) {
   return (low + high) * .5;
 }
 
-export function createJellyHand(material, side, character) {
+export function createJellyHand(material, side, character, fitted = false) {
   const mount = new THREE.Group();
   const geometry = new THREE.BufferGeometry();
   const points = new THREE.BufferAttribute(new Float32Array(3 * (last + 1)), 3).setUsage(THREE.DynamicDrawUsage);
@@ -128,7 +137,7 @@ export function createJellyHand(material, side, character) {
   const center = new THREE.Vector3(), radial = new THREE.Vector3(), vertex = new THREE.Vector3();
   const inverse = new THREE.Matrix4(), basis = new THREE.Matrix3();
   const lastTarget = new THREE.Vector3(), wrist = new THREE.Vector3(), palm = new THREE.Vector3();
-  const scale = new THREE.Vector3();
+  const scale = new THREE.Vector3(), skin = new THREE.Vector3();
   const previousAxis = new THREE.Vector3(Infinity, 0, 0), previousBow = new THREE.Vector3();
   let previousLength = 0, typing = false, underhand = 0, raise = 0;
   function aim(target, widthScale, reserve = 0) {
@@ -149,8 +158,13 @@ export function createJellyHand(material, side, character) {
     return out.copy(tip).applyMatrix3(basis.invert()).add(shoulder);
   }
 
+  function clearance(point) {
+    skin.copy(point).applyMatrix4(mesh.matrix).applyMatrix4(mount.matrix);
+    return Math.hypot(skin.x, skin.z) - radiusAt(THREE.MathUtils.clamp(skin.y, 0, 1));
+  }
+
   function sweep(length) {
-    const span = typing ? ARM_LENGTH : armSpan(length);
+    const span = fitted ? armSpan(length) : ARM_LENGTH;
     const a = halfAngle(length, span);
     const r = span / (2 * a);
     const mid = Math.cos(a);
@@ -169,7 +183,16 @@ export function createJellyHand(material, side, character) {
       }
       if (i === ARM_ROWS - 4) palm.copy(center);
       const cap = Math.max(0, 1 - span * Math.min(t, 1 - t) / girths[i]);
-      const radius = girths[i] * Math.sqrt(1 - cap * cap);
+      let radius = girths[i] * Math.sqrt(1 - cap * cap);
+      const flare = JOINT_FLARE * (1 - THREE.MathUtils.smoothstep(t * span, JOINT_START, JOINT_END));
+      if (flare > 0) {
+        let buried = 0;
+        for (let j = 0; j < ARM_SIDES; j++) {
+          vertex.copy(center).addScaledVector(radial, radius * cos[j]).addScaledVector(normal, radius * sin[j]);
+          buried += melt(clearance(vertex), JOINT_FLARE_BAND);
+        }
+        radius *= 1 + flare * buried / ARM_SIDES;
+      }
       for (let j = 0; j < ARM_SIDES; j++) {
         vertex.copy(center).addScaledVector(radial, radius * cos[j]).addScaledVector(normal, radius * sin[j]);
         points.setXYZ(1 + (i - 1) * ARM_SIDES + j, vertex.x, vertex.y, vertex.z);
@@ -177,6 +200,20 @@ export function createJellyHand(material, side, character) {
     }
     points.needsUpdate = true;
     geometry.computeVertexNormals();
+    const normals = geometry.getAttribute('normal');
+    const joint = Math.min(last, 1 + Math.ceil(JOINT_END / span * ARM_ROWS) * ARM_SIDES);
+    for (let k = 0; k < joint; k++) {
+      const t = k ? (1 + Math.floor((k - 1) / ARM_SIDES)) / ARM_ROWS : 0;
+      const weight = (1 - THREE.MathUtils.smoothstep(t * span, JOINT_START, JOINT_END)) *
+        melt(clearance(vertex.fromBufferAttribute(points, k)), JOINT_NORMAL_BAND);
+      if (weight <= 0) continue;
+      const rho = Math.hypot(skin.x, skin.z) || 1, y = THREE.MathUtils.clamp(skin.y, .01, .99);
+      radial.set(skin.x / rho, (radiusAt(y - .01) - radiusAt(y + .01)) / .02, skin.z / rho)
+        .normalize().applyMatrix3(basis).normalize();
+      vertex.fromBufferAttribute(normals, k).lerp(radial, weight).normalize();
+      normals.setXYZ(k, vertex.x, vertex.y, vertex.z);
+    }
+    normals.needsUpdate = true;
   }
 
   function repose(widthScale) {

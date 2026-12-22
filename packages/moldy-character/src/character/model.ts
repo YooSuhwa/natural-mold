@@ -29,6 +29,7 @@ import { createGaze, quantize, type GazeTarget } from "../motion/gaze";
 export interface CharacterOptions {
   clock?: () => number;
   reducedMotion?: () => boolean;
+  arms?: "fixed" | "fitted";
 }
 
 const COVER_TIP = { x: 0.12, y: 0.65, z: 0.485 };
@@ -71,7 +72,7 @@ export function createEmployee(
   body.add(mesh);
   const palm = createJellySkin({ color: armTint(tint) });
   const hands = [-1, 1].map((side) => {
-    const hand = createJellyHand(palm, side, id);
+    const hand = createJellyHand(palm, side, id, options.arms === "fitted");
     body.add(hand.mount);
     hand.update(new T.Vector3(side * REST_PALM.x, REST_PALM.y, REST_PALM.z));
     return hand;
