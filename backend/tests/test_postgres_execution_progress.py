@@ -83,6 +83,47 @@ def test_completed_child_preserves_normal_receipt_contract(tmp_path: Path) -> No
     }
 
 
+def test_child_records_the_test_that_a_long_pause_interrupted(tmp_path: Path) -> None:
+    test_file = tmp_path / "test_pauses.py"
+    receipt = tmp_path / "receipt.json"
+    test_file.write_text(
+        "import asyncio\n"
+        "import gc\n"
+        "import time\n"
+        "class SlowToCollect:\n"
+        "    def __init__(self):\n"
+        "        self.cycle = self\n"
+        "    def __del__(self):\n"
+        "        time.sleep(0.3)\n"
+        "def test_slow_collection():\n"
+        "    SlowToCollect()\n"
+        "    gc.collect()\n"
+        "async def block():\n"
+        "    time.sleep(0.3)\n"
+        "def test_blocked_loop():\n"
+        "    asyncio.run(block())\n",
+        encoding="utf-8",
+    )
+
+    subprocess.run(
+        _pytest_command(test_file),
+        cwd=BACKEND_ROOT,
+        env=_child_environment(receipt),
+        capture_output=True,
+        timeout=60,
+        check=True,
+    )
+
+    timings = json.loads((tmp_path / "timings.json").read_text())
+    inside = {
+        (pause["kind"], pause["test"].rpartition("::")[2])
+        for pause in timings["pauses"]
+        if pause["phase"] == "call" and pause["ms"] >= 300
+    }
+    assert inside == {("gc", "test_slow_collection"), ("event_loop", "test_blocked_loop")}
+    assert timings["collection_ms"] >= 0
+
+
 def test_terminated_child_retains_atomic_call_progress_without_values(tmp_path: Path) -> None:
     test_file = tmp_path / "test_progress_blocked.py"
     receipt = tmp_path / "blocked-receipt.json"

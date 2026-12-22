@@ -7,9 +7,14 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Final
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+
+from ci_failure_output import announce  # noqa: E402
 
 BASE_PATTERN: Final = re.compile(r"[0-9a-fA-F]{7,40}\Z")
 PYTHON_SUFFIXES: Final = frozenset({".py", ".pyi"})
@@ -147,6 +152,17 @@ def _regular_contained_python(repo: Path, relative: str) -> Path | None:
     if os.path.commonpath((repo, current)) != str(repo):
         raise ChangedPythonError("changed path escapes repository")
     return current
+
+
+def report_failures(failures: list[tuple[str, int, str]]) -> None:
+    """Print the file, line and rule of each failure, never the source text."""
+    root = _repository_root()
+    lines = [
+        re.sub(r"[\x00-\x1f\x7f]", "?", f"{Path(file).relative_to(root)}:{line}: {rule}")
+        for file, line, rule in failures
+    ]
+    print("\n".join(lines))
+    announce(lines[0])
 
 
 def collect_changed_python(base: str) -> tuple[Path, ...]:

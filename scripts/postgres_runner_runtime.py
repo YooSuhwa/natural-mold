@@ -93,7 +93,11 @@ class OwnedContainer:
 
 
 class RunnerError(RuntimeError):
-    """Stable runner failure without credential-bearing input."""
+    """Stable runner failure code; `output` is for the log and may still hold credentials."""
+
+    def __init__(self, code: str, output: str = "") -> None:
+        super().__init__(code)
+        self.output = output
 
 
 def docker_baseline_ids() -> set[str]:
@@ -290,22 +294,27 @@ def _fingerprint(dsn: str) -> str:
     return hashlib.sha256(json.dumps(rows, default=str).encode()).hexdigest()
 
 
-def alembic_state(env: dict[str, str]) -> tuple[str, str, str, bool]:
+def _alembic(env: dict[str, str], failure: str, *arguments: str, timeout: float = 120) -> str:
     executable = str(BACKEND_ROOT / ".venv/bin/alembic")
-    heads = run_command([executable, "heads"], env=env)
-    head_lines = [line.split()[0] for line in heads.stdout.splitlines() if "(head)" in line]
-    if heads.returncode != 0 or len(head_lines) != 1:
-        raise RunnerError("alembic_head_count")
+    result = run_command([executable, *arguments], env=env, timeout=timeout)
+    if result.returncode != 0:
+        raise RunnerError(failure, result.stdout + result.stderr)
+    return result.stdout
+
+
+def alembic_state(env: dict[str, str]) -> tuple[str, str, str, bool]:
+    heads = _alembic(env, "alembic_head_count", "heads")
+    head_lines = [line.split()[0] for line in heads.splitlines() if "(head)" in line]
+    if len(head_lines) != 1:
+        raise RunnerError("alembic_head_count", heads)
     head = head_lines[0]
-    if run_command([executable, "upgrade", "head"], env=env, timeout=180).returncode != 0:
-        raise RunnerError("alembic_upgrade_failed")
-    current = run_command([executable, "current"], env=env)
-    if current.returncode != 0 or head not in current.stdout:
-        raise RunnerError("alembic_current_mismatch")
+    _alembic(env, "alembic_upgrade_failed", "upgrade", "head", timeout=180)
+    current = _alembic(env, "alembic_current_mismatch", "current")
+    if head not in current:
+        raise RunnerError("alembic_current_mismatch", current)
     fingerprint = _fingerprint(env["DATABASE_URL_SYNC"])
-    if run_command([executable, "upgrade", "head"], env=env, timeout=180).returncode != 0:
-        raise RunnerError("alembic_second_upgrade_failed")
-    second_current = run_command([executable, "current"], env=env)
+    _alembic(env, "alembic_second_upgrade_failed", "upgrade", "head", timeout=180)
+    second_current = run_command([str(BACKEND_ROOT / ".venv/bin/alembic"), "current"], env=env)
     unchanged = second_current.returncode == 0 and head in second_current.stdout
     unchanged = unchanged and fingerprint == _fingerprint(env["DATABASE_URL_SYNC"])
     return head, head, fingerprint, unchanged
@@ -334,7 +343,8 @@ def alembic_migration_roundtrip(
 
 
 def lane_env(dsns: LaneDsns, run_root: Path, receipt: Path) -> dict[str, str]:
-    allowed = {"PATH", "TMPDIR", "LANG", "LC_ALL", "TZ", "HOME", "USER", "LOGNAME"}
+    """Pass on only what the tests need. Without CI, pytest shortens failure messages."""
+    allowed = {"PATH", "TMPDIR", "LANG", "LC_ALL", "TZ", "HOME", "USER", "LOGNAME", "CI"}
     env = {key: value for key, value in os.environ.items() if key in allowed}
     env.update(
         {

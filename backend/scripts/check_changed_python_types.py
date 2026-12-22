@@ -7,9 +7,9 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from typing import Final, TypedDict
+from typing import Any, Final, TypedDict
 
-from changed_python_files import ChangedPythonError, collect_changed_python
+from changed_python_files import ChangedPythonError, collect_changed_python, report_failures
 
 TOOL_TIMEOUT_SECONDS: Final = 180
 
@@ -20,6 +20,7 @@ class _PyrightSummary(TypedDict):
 
 
 class _PyrightOutput(TypedDict):
+    generalDiagnostics: list[dict[str, Any]]
     summary: _PyrightSummary
 
 
@@ -57,6 +58,11 @@ def _run_pyright(paths: tuple[Path, ...]) -> int:
         output: _PyrightOutput = json.loads(result.stdout)
         errors = int(output["summary"]["errorCount"])
         warnings = int(output["summary"]["warningCount"])
+        failures = [
+            (item["file"], item["range"]["start"]["line"] + 1, item.get("rule", "error"))
+            for item in output["generalDiagnostics"]
+            if item["severity"] == "error"
+        ]
     except (json.JSONDecodeError, KeyError, TypeError, ValueError):
         print(f"changed-python-types selected={len(paths)} status=tool-error")
         return 2
@@ -65,6 +71,8 @@ def _run_pyright(paths: tuple[Path, ...]) -> int:
         f"changed-python-types selected={len(paths)} errors={errors} "
         f"warnings={warnings} status={status}"
     )
+    if failures:
+        report_failures(failures)
     return 0 if status == "passed" else 1
 
 

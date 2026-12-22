@@ -17,7 +17,7 @@ from tests.postgres_failure_diagnostics_support import (
 
 
 def test_timeout_salvages_valid_running_progress_before_cleanup(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, "unused")
 
@@ -26,7 +26,7 @@ def test_timeout_salvages_valid_running_progress_before_cleanup(
             json.dumps(_test_receipt(state="running")),
             encoding="utf-8",
         )
-        raise subprocess.TimeoutExpired(["pytest"], 600)
+        raise subprocess.TimeoutExpired(["pytest"], 600, output=b"tests/example.py ")
 
     monkeypatch.setattr(postgres_test_runner, "run_test_child", timeout_child)
 
@@ -34,6 +34,11 @@ def test_timeout_salvages_valid_running_progress_before_cleanup(
         "agent-lifecycle", process_id=999999, process_identity="d" * 64
     )
 
+    shown = capsys.readouterr().out.splitlines()
+    assert "tests/example.py " in shown
+    assert (
+        "PostgreSQL agent-lifecycle: child_timeout tests/example.py::test_failure (call)" in shown
+    )
     assert outcome["status"] == "failed"
     assert outcome["failure_reason"] == "child_timeout"
     assert outcome["child_exit_code"] == 70
@@ -94,7 +99,7 @@ def test_normal_child_rejects_unfinished_progress_receipt(
     )
 
     assert outcome["status"] == "failed"
-    assert outcome["failure_reason"] == "ProgressReceiptError"
+    assert outcome["failure_reason"] == "unfinished_progress_receipt"
     assert outcome["test_receipt"] is None
     assert outcome["cleanup_run_root_removed"] is True
 
@@ -124,7 +129,7 @@ def test_normal_child_rejects_untrusted_resource_keys_and_values(
     )
 
     assert outcome["status"] == "failed"
-    assert outcome["failure_reason"] == "ProgressReceiptError"
+    assert outcome["failure_reason"] == "invalid_progress_receipt"
     assert outcome["test_receipt"] is None
     assert outcome["cleanup_run_root_removed"] is True
     assert "secret-resource-key" not in json.dumps(outcome, sort_keys=True)

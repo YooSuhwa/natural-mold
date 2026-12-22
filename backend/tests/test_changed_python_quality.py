@@ -137,6 +137,7 @@ def test_type_checker_rejects_real_type_error(git_repo: tuple[Path, str]) -> Non
 
     assert result.returncode != 0
     assert "errors=" in result.stdout
+    assert "broken.py:1: reportAssignmentType" in result.stdout.splitlines()
     assert "not an int" not in result.stdout + result.stderr
 
 
@@ -148,22 +149,23 @@ def test_format_checker_rejects_real_format_error(git_repo: tuple[Path, str]) ->
 
     assert result.returncode != 0
     assert "status=failed" in result.stdout
+    assert "broken.py:1: unformatted" in result.stdout.splitlines()
     assert "value" not in result.stdout + result.stderr
 
 
 @pytest.mark.parametrize("checker", CHECKERS)
-def test_checker_redacts_sensitive_filename_and_temp_path(
+def test_checker_names_the_file_without_its_source_or_temp_path(
     checker: Path, git_repo: tuple[Path, str]
 ) -> None:
     repo, base = git_repo
-    name = "Bearer_DUMMY_SECRET_PRIVATE_KEY.py"
-    (repo / name).write_text('"-----BEGIN PRIVATE KEY-----\n')
+    (repo / "folder").mkdir()
+    (repo / "folder/two\nlines.py").write_text('"-----BEGIN PRIVATE KEY-----\n')
 
     result = _run(checker, repo, base)
 
     output = result.stdout + result.stderr
     assert result.returncode != 0
-    assert all(marker not in output for marker in ("DUMMY_SECRET", "Bearer", "PRIVATE_KEY"))
+    assert "folder/two?lines.py:1: " in output
     assert "BEGIN PRIVATE KEY" not in output
     assert str(repo.parent) not in output
 

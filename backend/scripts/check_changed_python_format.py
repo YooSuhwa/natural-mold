@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import sys
 from pathlib import Path
 from typing import Final
 
-from changed_python_files import ChangedPythonError, collect_changed_python
+from changed_python_files import ChangedPythonError, collect_changed_python, report_failures
 
 TOOL_TIMEOUT_SECONDS: Final = 180
 
@@ -31,6 +32,7 @@ def _run_ruff(paths: tuple[Path, ...]) -> int:
                 str(executable),
                 "format",
                 "--check",
+                "--output-format=json",
                 "--config",
                 str(backend / "pyproject.toml"),
                 "--force-exclude",
@@ -48,6 +50,10 @@ def _run_ruff(paths: tuple[Path, ...]) -> int:
         return 2
     status = "passed" if result.returncode == 0 else "failed"
     print(f"changed-python-format selected={len(paths)} status={status}")
+    if failures := json.loads(result.stdout or "[]"):
+        report_failures(
+            [(item["filename"], item["location"]["row"], item["code"]) for item in failures]
+        )
     return 0 if status == "passed" else 1
 
 

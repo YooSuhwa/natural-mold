@@ -26,7 +26,9 @@ ISOLATED_RUN_ROOT_PREFIX = ".moldy-test-run."
 
 
 def _run_measurement(argv: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> None:
-    subprocess.run(argv, cwd=cwd, env=env, check=True)
+    result = subprocess.run(argv, cwd=cwd, env=env, check=False)
+    if result.returncode:
+        raise SystemExit(f"tests ended with exit code {result.returncode}")
 
 
 def _require_fresh_report(path: Path) -> None:
@@ -139,7 +141,7 @@ def run_gate(
                 coverage_args = [
                     "-p",
                     "tests.unit_shard_plugin",
-                    "-rsxX",
+                    "-rfEsxX",
                     "--ignore=tests/external",
                     "--ignore=tests/authz/test_i09_tls_lane.py",
                     f"--unit-shard={shard}",

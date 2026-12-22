@@ -214,11 +214,6 @@ jobs:
         run: |
           uv run python ../scripts/check-isolation-cleanup.py \
             --discover ../.omo/evidence/project-restart-consolidated-roadmap
-      - name: Show failed PostgreSQL nodes and diagnostics
-        if: ${{ failure() && steps.postgres_lane.outcome == 'failure' }}
-        working-directory: .
-        run: python3 scripts/postgres_failure_diagnostics.py .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
-
       - name: Validate and anonymize postgres timings
         id: timings
         if: ${{ !cancelled() && steps.postgres_lane.outcome != 'skipped' }}
