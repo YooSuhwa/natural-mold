@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
+import gc
 import json
 import os
 import socket
 import subprocess
 import sys
+import weakref
 from pathlib import Path
 
 import pytest
@@ -128,6 +131,30 @@ def test_child_records_the_test_that_a_long_pause_interrupted(tmp_path: Path) ->
     assert inside == {("gc", "test_slow_collection"), ("event_loop", "test_blocked_loop")}
     assert timings["collection_ms"] > 0
     assert all(pause["ms"] >= 200 for pause in timings["pauses"])
+
+
+def test_timed_task_that_fails_is_freed_without_garbage_collection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.postgres_execution_plugin import _time_callback
+
+    resources: list[weakref.ref[set[int]]] = []
+
+    async def fail() -> None:
+        resource: set[int] = set()
+        resources.append(weakref.ref(resource))
+        raise ValueError
+
+    async def run() -> None:
+        await asyncio.gather(fail(), return_exceptions=True)
+
+    monkeypatch.setattr(asyncio.Handle, "_run", _time_callback)
+    gc.disable()
+    try:
+        asyncio.run(run())
+        assert resources[0]() is None
+    finally:
+        gc.enable()
 
 
 def test_child_shows_why_a_test_failed_before_a_later_test_kills_it(tmp_path: Path) -> None:

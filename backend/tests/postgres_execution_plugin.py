@@ -95,9 +95,14 @@ def _time_garbage_collection(phase: str, _info: dict[str, int]) -> None:
 
 
 def _time_callback(self: asyncio.Handle) -> None:
-    """Time a callback from outside: a timer would wake the loop and hide a lost wakeup."""
+    """Time a callback from outside: a timer would wake the loop and hide a lost wakeup.
+
+    Like the callback itself, let go of the handle, or a failed task lives until the next
+    garbage collection.
+    """
     started = time.monotonic_ns()
     _run_callback(self)
+    del self
     _record_pause("event_loop", time.monotonic_ns() - started)
 
 
