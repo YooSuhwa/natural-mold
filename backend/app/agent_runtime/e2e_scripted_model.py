@@ -227,7 +227,7 @@ CHAT_RICH_OUTPUT_CONTENT = "\n".join(
         "a^2 + b^2 = c^2",
         "$$",
         "",
-        "![E2E rich output image](/moldy-mascot.webp)",
+        "![E2E rich output image](/moldy-login/idle.webp)",
         "",
         "[E2E reference link](https://example.com/e2e-chat-rich-output)",
         "",

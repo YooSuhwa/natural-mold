@@ -1,0 +1,24 @@
+{
+  "name": "@moldy/moldy-character",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p .",
+    "generate": "node catalog/generate.mjs",
+    "check": "node catalog/generate.mjs --check && node scripts/check-excluded.mjs"
+  },
+  "dependencies": {
+    "three": "0.187.0",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "^5",
+    "vitest": "^4.1.2"
+  }
+}

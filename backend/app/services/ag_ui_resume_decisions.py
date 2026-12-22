@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from app.agent_runtime.ag_ui_v1_memo_files import private_memo_file_call
+from app.agent_runtime.builder_v3.interrupts import AVATAR_PROPOSAL
+from app.agent_runtime.builder_v3.nodes._helpers import (
+    AVATAR_CANCELLED,
+    answers_card,
+    read_avatar_answer,
+)
 from app.exceptions import ConflictError, ValidationError
 from app.services.conversation_resume_decisions import INVALID, STALE, decision_problem
 from app.services.conversation_resume_redaction import (
@@ -47,6 +54,25 @@ def _tool_actions(value: Mapping[str, Any]) -> list[dict[str, Any]]:
     ):
         raise _invalid("The pending action cannot be read")
     return actions
+
+
+_BUILDER_RESPOND_ACTIONS = frozenset({"image_choice", "image_approval", AVATAR_PROPOSAL})
+
+
+def _cancelled_builder_answer(name: str) -> dict[str, Any]:
+    if name == AVATAR_PROPOSAL:
+        return {"type": "respond", "message": json.dumps(AVATAR_CANCELLED)}
+    return {"type": "respond", "message": "skip"}
+
+
+def _validate_avatar_answer(decision: dict[str, Any], action: dict[str, Any]) -> None:
+    if decision.get("type") != "respond" or not isinstance(decision.get("message"), str):
+        raise _invalid("An avatar card requires one text response")
+    answer = read_avatar_answer(decision["message"])
+    if answer is None:
+        raise _invalid("The avatar response is not valid")
+    if not answers_card(answer, action["args"].get("card_id")):
+        raise ConflictError(STALE, "The avatar card has changed")
 
 
 def _validate_tool_answer(decision: dict[str, Any], action: dict[str, Any], *, config: Any) -> None:
@@ -124,8 +150,8 @@ def checkpoint_response(
         actions = _tool_actions(value)
         if cancelled:
             decisions = [
-                {"type": "respond", "message": "skip"}
-                if kind == "builder" and action["name"] in {"image_choice", "image_approval"}
+                _cancelled_builder_answer(action["name"])
+                if kind == "builder" and action["name"] in _BUILDER_RESPOND_ACTIONS
                 else {"type": "reject"}
                 for action in actions
             ]
@@ -135,6 +161,8 @@ def checkpoint_response(
         for index, (decision, action) in enumerate(zip(decisions, actions, strict=True)):
             config = configs[index] if index < len(configs) else None
             _validate_tool_answer(decision, action, config=config)
+            if kind == "builder" and action["name"] == AVATAR_PROPOSAL:
+                _validate_avatar_answer(decision, action)
     else:
         raise _invalid("The interrupt cannot be answered by a chat client")
     response = {"decisions": decisions}

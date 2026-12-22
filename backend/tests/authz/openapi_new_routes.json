@@ -1976,6 +1976,100 @@
         ]
       }
     },
+    "/api/agents/{agent_id}/appearance": {
+      "get": {
+        "operationId": "read_agent_appearance_api_agents__agent_id__appearance_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentOfficeAppearance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Agent Appearance",
+        "tags": [
+          "agents"
+        ]
+      },
+      "put": {
+        "operationId": "save_agent_appearance_api_agents__agent_id__appearance_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveOfficeAppearance"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentOfficeAppearance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Agent Appearance",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
     "/api/agents/{agent_id}/assistant/conversation/{panel}": {
       "put": {
         "operationId": "bind_assistant_panel_api_agents__agent_id__assistant_conversation__panel__put",
@@ -2535,8 +2629,8 @@
           "agents"
         ]
       },
-      "post": {
-        "operationId": "generate_agent_image_api_agents__agent_id__image_post",
+      "put": {
+        "operationId": "upload_agent_image_api_agents__agent_id__image_put",
         "parameters": [
           {
             "in": "path",
@@ -2549,12 +2643,22 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_agent_image_api_agents__agent_id__image_put"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GenerateImageResponse"
+                  "$ref": "#/components/schemas/AgentImageUploadResponse"
                 }
               }
             },
@@ -2571,7 +2675,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Generate Agent Image",
+        "summary": "Upload Agent Image",
         "tags": [
           "agents"
         ]
@@ -7125,6 +7229,59 @@
           }
         },
         "summary": "Get Build Session",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
+    "/api/builder/{session_id}/avatar": {
+      "put": {
+        "operationId": "upload_builder_avatar_api_builder__session_id__avatar_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_builder_avatar_api_builder__session_id__avatar_put"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuilderAvatarUploadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Builder Avatar",
         "tags": [
           "builder"
         ]
@@ -42404,6 +42561,39 @@
           "title": "Identity Mode",
           "type": "string"
         },
+        "image_appearance_version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Image Appearance Version"
+        },
+        "image_capture_version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Image Capture Version"
+        },
+        "image_source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Image Source"
+        },
         "image_url": {
           "anyOf": [
             {
@@ -43826,6 +44016,63 @@
       "title": "AgentGuardrailUpdate",
       "type": "object"
     },
+    "AgentImageUploadResponse": {
+      "properties": {
+        "image_appearance_version": {
+          "title": "Image Appearance Version",
+          "type": "integer"
+        },
+        "image_capture_version": {
+          "title": "Image Capture Version",
+          "type": "integer"
+        },
+        "image_etag": {
+          "title": "Image Etag",
+          "type": "string"
+        },
+        "image_source": {
+          "title": "Image Source",
+          "type": "string"
+        },
+        "image_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Image Url"
+        },
+        "previous_image_etag": {
+          "title": "Previous Image Etag",
+          "type": "string"
+        },
+        "previous_updated_at": {
+          "format": "date-time",
+          "title": "Previous Updated At",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "image_url",
+        "image_source",
+        "image_appearance_version",
+        "image_capture_version",
+        "image_etag",
+        "previous_image_etag",
+        "updated_at",
+        "previous_updated_at"
+      ],
+      "title": "AgentImageUploadResponse",
+      "type": "object"
+    },
     "AgentLifecycleMetadataResponse": {
       "additionalProperties": false,
       "properties": {
@@ -44287,6 +44534,17 @@
           "title": "Can Edit",
           "type": "boolean"
         },
+        "image_etag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Image Etag"
+        },
         "version": {
           "title": "Version",
           "type": "integer"
@@ -44437,6 +44695,39 @@
         "identity_mode": {
           "title": "Identity Mode",
           "type": "string"
+        },
+        "image_appearance_version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Image Appearance Version"
+        },
+        "image_capture_version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Image Capture Version"
+        },
+        "image_source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Image Source"
         },
         "image_url": {
           "anyOf": [
@@ -47332,6 +47623,51 @@
       "title": "Body_propose_file_change_api_artifacts__artifact_id__file_proposals_post",
       "type": "object"
     },
+    "Body_upload_agent_image_api_agents__agent_id__image_put": {
+      "properties": {
+        "appearance_version": {
+          "exclusiveMaximum": 2147483647.0,
+          "minimum": 0.0,
+          "title": "Appearance Version",
+          "type": "integer"
+        },
+        "capture_version": {
+          "exclusiveMaximum": 2147483647.0,
+          "minimum": 1.0,
+          "title": "Capture Version",
+          "type": "integer"
+        },
+        "file": {
+          "contentMediaType": "application/octet-stream",
+          "title": "File",
+          "type": "string"
+        },
+        "replace_generated": {
+          "default": false,
+          "title": "Replace Generated",
+          "type": "boolean"
+        },
+        "source_room_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Room Id"
+        }
+      },
+      "required": [
+        "file",
+        "appearance_version",
+        "capture_version"
+      ],
+      "title": "Body_upload_agent_image_api_agents__agent_id__image_put",
+      "type": "object"
+    },
     "Body_upload_api_skill_intakes_post": {
       "properties": {
         "file": {
@@ -47372,6 +47708,39 @@
         "file"
       ],
       "title": "Body_upload_avatar_image_endpoint_api_auth_me_avatar_image_post",
+      "type": "object"
+    },
+    "Body_upload_builder_avatar_api_builder__session_id__avatar_put": {
+      "properties": {
+        "appearance": {
+          "maxLength": 4096,
+          "title": "Appearance",
+          "type": "string"
+        },
+        "capture_version": {
+          "exclusiveMaximum": 2147483647.0,
+          "minimum": 1.0,
+          "title": "Capture Version",
+          "type": "integer"
+        },
+        "card_id": {
+          "format": "uuid",
+          "title": "Card Id",
+          "type": "string"
+        },
+        "file": {
+          "contentMediaType": "application/octet-stream",
+          "title": "File",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "card_id",
+        "appearance",
+        "capture_version"
+      ],
+      "title": "Body_upload_builder_avatar_api_builder__session_id__avatar_put",
       "type": "object"
     },
     "Body_upload_package_skill_api_skills_upload_post": {
@@ -47826,6 +48195,24 @@
         "version"
       ],
       "title": "Builder",
+      "type": "object"
+    },
+    "BuilderAvatarUploadResponse": {
+      "properties": {
+        "capture_version": {
+          "title": "Capture Version",
+          "type": "integer"
+        },
+        "upload_id": {
+          "title": "Upload Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "upload_id",
+        "capture_version"
+      ],
+      "title": "BuilderAvatarUploadResponse",
       "type": "object"
     },
     "BuilderConversationResponse": {
@@ -54812,19 +55199,6 @@
         "arguments"
       ],
       "title": "FunctionCall",
-      "type": "object"
-    },
-    "GenerateImageResponse": {
-      "properties": {
-        "image_url": {
-          "title": "Image Url",
-          "type": "string"
-        }
-      },
-      "required": [
-        "image_url"
-      ],
-      "title": "GenerateImageResponse",
       "type": "object"
     },
     "GitHub": {
@@ -66033,7 +66407,21 @@
             "glasses",
             "sunglasses",
             "monocle",
-            "heart"
+            "heart",
+            "halfmoon",
+            "labshield",
+            "lapidary",
+            "stage-mic",
+            "aviator",
+            "cateye",
+            "browline",
+            "honeycomb",
+            "swim-goggles",
+            "peach-petals",
+            "orbital",
+            "gingham-patch",
+            "kitten-paint",
+            "butterfly-clip"
           ],
           "title": "Face",
           "type": "string"
@@ -66047,7 +66435,40 @@
             "magnifier",
             "pencil",
             "pea-pod-cushion",
-            "leaf-coaster"
+            "leaf-coaster",
+            "field-journal",
+            "fountain-pen",
+            "paint-palette",
+            "pocket-cassette",
+            "wooden-stamp",
+            "folding-rule",
+            "tape-cutter",
+            "trail-map",
+            "sealed-letter",
+            "pocket-compass",
+            "stage-mic",
+            "brass-bell",
+            "sand-timer",
+            "chart-board",
+            "calculator",
+            "globe",
+            "padlock",
+            "smartphone",
+            "clipboard",
+            "desk-calendar",
+            "megaphone",
+            "folded-newspaper",
+            "laptop",
+            "paper-fan",
+            "watering-can",
+            "tulip-bouquet",
+            "potted-succulent",
+            "firefly-jar",
+            "camp-lantern",
+            "small-ukulele",
+            "soft-serve",
+            "wood-tambourine",
+            "picnic-basket"
           ],
           "title": "Hand",
           "type": "string"
@@ -66063,7 +66484,24 @@
             "ribbon",
             "beanie",
             "party",
-            "chef"
+            "chef",
+            "tassel-square",
+            "sailor-cup",
+            "ribbon-boater",
+            "velvet-topper",
+            "silk-alice",
+            "sleeping-tassel",
+            "field-cap",
+            "rain-bucket",
+            "ranger-hat",
+            "polar-aviator",
+            "swim-cap",
+            "skate-helmet",
+            "midnight-wizard",
+            "paper-skiff",
+            "towel-coils",
+            "hare-bonnet",
+            "dragon-bonnet"
           ],
           "title": "Head",
           "type": "string"
@@ -66074,7 +66512,26 @@
             "bowtie",
             "scarf",
             "tie",
-            "bell"
+            "bell",
+            "library-pass",
+            "film-camera",
+            "field-binoculars",
+            "postal-satchel",
+            "watercolour-apron",
+            "clinic-stethoscope",
+            "pocket-watch",
+            "coin-pouch",
+            "berry-kerchief",
+            "tideline-collar",
+            "petal-collar",
+            "river-pearls",
+            "desert-bolo",
+            "comet-medal",
+            "poppy-pin",
+            "moon-locket",
+            "climb-carabiner",
+            "scallop-pendant",
+            "honey-sling"
           ],
           "title": "Neck",
           "type": "string"
@@ -66101,6 +66558,26 @@
             "sprout",
             "flower",
             "antenna",
+            "top-clover",
+            "top-ginkgo",
+            "top-fern",
+            "top-lotus-leaf",
+            "top-maple",
+            "top-bells",
+            "top-sunflower",
+            "top-tulip",
+            "top-lavender",
+            "top-cherries",
+            "top-mandarin",
+            "top-acorn",
+            "top-peach",
+            "top-strawberry",
+            "top-windkey",
+            "top-paper-crane",
+            "top-pinwheel",
+            "top-shell",
+            "top-mushroom",
+            "top-feather",
             "none"
           ],
           "title": "Top",

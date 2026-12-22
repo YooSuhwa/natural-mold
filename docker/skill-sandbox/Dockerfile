@@ -10,6 +10,7 @@ COPY package.json bun.lock bunfig.toml ./
 COPY frontend/package.json ./frontend/package.json
 COPY office/package.json ./office/package.json
 COPY packages/room-client/package.json ./packages/room-client/package.json
+COPY packages/moldy-character/package.json ./packages/moldy-character/package.json
 COPY packages/design-tokens/package.json ./packages/design-tokens/package.json
 COPY backend/skill-node/package.json ./backend/skill-node/package.json
 COPY vendor/ ./vendor/

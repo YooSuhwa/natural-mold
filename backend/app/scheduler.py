@@ -762,6 +762,25 @@ def register_orphan_attachment_gc_job() -> None:
     )
 
 
+async def agent_avatar_gc_run() -> int:
+    from app.services.agent_avatar_gc import run_agent_avatar_gc
+
+    try:
+        return await run_agent_avatar_gc()
+    except Exception:
+        logger.exception("agent avatar GC failed; will retry next run")
+        return 0
+
+
+def register_agent_avatar_gc_job() -> None:
+    _register_cron_job(
+        job_id=LeaderSchedulerJobId.AGENT_AVATAR_GC,
+        cron_expr=settings.agent_avatar_gc_cron,
+        cron_setting_name="agent_avatar_gc_cron",
+        log_label="agent avatar GC",
+    )
+
+
 MCP_HEALTH_JOB_ID = "mcp_health_poll"
 
 

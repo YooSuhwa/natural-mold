@@ -756,7 +756,7 @@ def test_e2e_scripted_model_emits_rich_chat_output_fixture() -> None:
     assert "| Table | E2E table cell |" in str(result.content)
     assert "```ts" in str(result.content)
     assert "$$" in str(result.content)
-    assert "![E2E rich output image](/moldy-mascot.webp)" in str(result.content)
+    assert "![E2E rich output image](/moldy-login/idle.webp)" in str(result.content)
 
 
 def test_e2e_scripted_model_emits_daily_greeting_fixture() -> None:

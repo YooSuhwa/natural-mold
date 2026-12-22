@@ -1,26 +1,44 @@
 'use client'
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { useTranslations } from 'next-intl'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 
+import {
+  LoginMoldyCanvas,
+  type LoginMoldyGaze,
+  type LoginMoldyPose,
+  type LoginMoldyReaction,
+} from './LoginMoldyCanvas'
 import type { SproutPose } from './OfficeSproutPortrait'
+import type { PointerGaze } from './login-pointer-gaze'
+
+function canvasPose(pose: SproutPose): LoginMoldyPose {
+  return pose.mode === 'email' ? (pose.typing ? 'typing' : 'email') : pose.mode
+}
 
 export function LoginStudioRenderer({
   children,
   pose,
   failures,
   signedIn,
+  pointer,
 }: {
   children: ReactNode
   pose: SproutPose
   failures: number
   signedIn: boolean
+  pointer?: PointerGaze
 }) {
-  const t = useTranslations('auth.login')
-  const frame = useRef<HTMLIFrameElement>(null)
   const celebrated = useRef(false)
   const previousFailures = useRef(failures)
   const [state, setState] = useState<'off' | 'loading' | 'ready'>('off')
+  const [gaze, setGaze] = useState<LoginMoldyGaze>(null)
+  const [reaction, setReaction] = useState<LoginMoldyReaction>(null)
+  const [seenPose, setSeenPose] = useState(pose)
+  if (pose !== seenPose) {
+    setSeenPose(pose)
+    if (pose.mode === 'email') setGaze({ x: pose.x, y: pose.y, source: 'caret' })
+    else if (pose.mode === 'idle') setGaze(null)
+  }
 
   useEffect(() => {
     if (process.env.NEXT_PUBLIC_MOLDY_LOGIN_3D === 'false') return
@@ -29,17 +47,9 @@ export function LoginStudioRenderer({
     const onPreference = () => setState(preference.matches ? 'off' : 'loading')
     const schedule = window.requestAnimationFrame(onPreference)
     preference.addEventListener('change', onPreference)
-    const onMessage = (event: MessageEvent<{ type?: string }>) => {
-      if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow)
-        return
-      if (event.data?.type === 'moldy-login-ready') setState('ready')
-      if (event.data?.type === 'moldy-login-unavailable') setState('off')
-    }
-    window.addEventListener('message', onMessage)
     return () => {
       window.cancelAnimationFrame(schedule)
       preference.removeEventListener('change', onPreference)
-      window.removeEventListener('message', onMessage)
     }
   }, [])
 
@@ -50,19 +60,9 @@ export function LoginStudioRenderer({
   }, [state])
 
   useEffect(() => {
-    if (state !== 'ready') return
-    frame.current?.contentWindow?.postMessage(
-      pose.mode === 'email'
-        ? {
-            type: 'moldy-login-pose',
-            pose: pose.typing ? 'typing' : pose.mode,
-            x: pose.x,
-            y: pose.y,
-          }
-        : { type: 'moldy-login-pose', pose: pose.mode },
-      window.location.origin,
-    )
-  }, [pose, state])
+    if (state !== 'ready' || !pointer) return
+    return pointer.subscribe((target) => setGaze(target && { ...target, source: 'pointer' }))
+  }, [pointer, state])
 
   useEffect(() => {
     const failed = failures > previousFailures.current
@@ -71,33 +71,25 @@ export function LoginStudioRenderer({
     const celebrate = () => {
       if (celebrated.current) return
       celebrated.current = true
-      frame.current?.contentWindow?.postMessage(
-        { type: 'moldy-login-reaction', reaction: 'success' },
-        window.location.origin,
-      )
+      setReaction({ kind: 'success', count: failures })
     }
     if (signedIn) celebrate()
-    else if (failed) {
-      frame.current?.contentWindow?.postMessage(
-        { type: 'moldy-login-reaction', reaction: 'failure' },
-        window.location.origin,
-      )
-    }
+    else if (failed) setReaction({ kind: 'failure', count: failures })
     window.addEventListener('moldy-login-success', celebrate)
     return () => window.removeEventListener('moldy-login-success', celebrate)
   }, [failures, signedIn, state])
+
+  const onState = useCallback((next: 'ready' | 'off') => setState(next), [])
 
   return (
     <div className="auth-login-renderer" data-renderer={state === 'ready' ? 'webgl2' : 'fallback'}>
       <div className={state === 'ready' ? 'invisible' : undefined}>{children}</div>
       {state === 'off' ? null : (
-        <iframe
-          ref={frame}
-          src="/moldy-login-renderer/index.html"
-          title={t('mascotTitle')}
-          tabIndex={-1}
-          aria-hidden
-          className="auth-login-renderer-frame"
+        <LoginMoldyCanvas
+          pose={canvasPose(pose)}
+          gaze={gaze}
+          reaction={reaction}
+          onState={onState}
         />
       )}
     </div>

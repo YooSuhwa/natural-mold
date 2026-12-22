@@ -34,9 +34,14 @@ async function runSession(options, run) {
     })
     const page = await context.newPage()
     const officeAssets = []
+    const poseImages = new Map()
     page.on('request', req => {
       const path = new URL(req.url()).pathname
       if (/^\/office\/assets\/|\.(?:glb|gltf|ktx2)$/i.test(path)) officeAssets.push(path)
+    })
+    page.on('response', res => {
+      const path = new URL(res.url()).pathname
+      if (path.startsWith('/moldy-login/')) poseImages.set(path, res.status())
     })
     const email = page.locator('#login-email'), password = page.locator('#login-password')
     const portrait = page.locator('[data-office-sprout]')
@@ -54,7 +59,17 @@ async function runSession(options, run) {
         'The mascot must be centered above the sign-in card')
       assert.ok(mascot.width >= card.width / 2, 'The mascot should span at least half the card on these viewports')
     }
-    await run({ page, email, password, portrait, reveal, form, checkLoginResources })
+    const shown = () => portrait.getAttribute('data-image')
+    const checkPoseImages = async () => {
+      await expect.poll(() => poseImages.size).toBe(13)
+      assert.ok([...poseImages.values()].every(status => status === 200 || status === 304), 'Every pose image must load: ' + JSON.stringify([...poseImages]))
+      const visible = await portrait.locator('img[data-shown]').evaluateAll(images =>
+        images.map(image => [image.getAttribute('src'), image.complete && image.naturalWidth]))
+      assert.equal(visible.length, 1, 'Exactly one pose image is shown')
+      assert.equal(visible[0][1], 584)
+      assert.equal(visible[0][0], '/moldy-login/' + await shown() + '.webp')
+    }
+    await run({ page, email, password, portrait, reveal, form, checkLoginResources, shown, checkPoseImages, poseImages })
   } finally {
     await context.close()
   }
@@ -65,20 +80,31 @@ async function capture(page, filename) {
 }
 
 try {
-  await runSession({}, async ({ page, email, portrait, checkLoginResources }) => {
-    for (const path of ['/login', '/login?callbackUrl=%2Fprojects', '/login?callbackUrl=https%3A%2F%2Fexample.invalid%2Foffice%2F', '/login?callbackUrl=%2Foffice%2F..%2Fprojects', '/register?callbackUrl=%2Foffice%2F']) {
+  await runSession({}, async ({ page, email, portrait, checkLoginResources, shown, checkPoseImages, poseImages }) => {
+    for (const path of ['/login', '/login?callbackUrl=%2Fprojects', '/login?callbackUrl=https%3A%2F%2Fexample.invalid%2Foffice%2F', '/login?callbackUrl=%2Foffice%2F..%2Fprojects']) {
+      poseImages.clear()
       await page.goto(path)
-      await expect(page.locator('.auth-mascot img, .auth-login-renderer img').first()).toBeVisible()
+      await expect(portrait).toBeVisible()
+      await expect(email).toBeFocused()
+      await expect.poll(shown).toMatch(/^look-/)
+      await checkPoseImages()
+      if (path === '/login') await capture(page, 'ordinary-login')
+      await checkLoginResources()
+    }
+    for (const path of ['/register?callbackUrl=%2Foffice%2F', '/forgot-password']) {
+      await page.goto(path)
+      const mascot = page.locator('.auth-mascot img')
+      await expect(mascot).toBeVisible()
+      assert.match(await mascot.getAttribute('src'), /moldy-login%2Fidle\.webp|\/moldy-login\/idle\.webp/)
+      assert.ok(await mascot.evaluate(image => image.complete && image.naturalWidth > 0), path + ' mascot image did not load')
       await expect(portrait).toHaveCount(0)
-      if (path === '/login') {
-        await expect(email).toBeVisible()
-        await capture(page, 'ordinary-login')
-      }
+      await capture(page, path.slice(1).split('?')[0])
       await checkLoginResources()
     }
     results.ordinaryAndOtherDestinations = true
+    results.poseImagesLoad = true
   })
-  await runSession({}, async ({ page, email, password, reveal, form, portrait, checkLoginResources }) => {
+  await runSession({}, async ({ page, email, password, reveal, form, portrait, checkLoginResources, shown, checkPoseImages }) => {
     await page.goto(loginPath)
     await expect(portrait).toBeVisible()
     await email.focus()
@@ -88,48 +114,34 @@ try {
     ])
     const initialGaze = await gaze()
     assert.ok(initialGaze.every(n => Number.isFinite(n) && Math.abs(n) <= 1), 'Expected normalized email gaze')
+    await expect.poll(shown).toMatch(/^look-left-/)
+    await email.press('a')
+    await expect.poll(shown).toBe('typing')
+    await expect.poll(shown, { timeout: 2000 }).toMatch(/^look-/)
     await email.fill(demoAddress)
     await expect.poll(gaze).not.toEqual(initialGaze)
     const endX = (await gaze())[0]
     await email.press('Home')
     await expect.poll(async () => (await gaze())[0]).toBeLessThan(endX)
     const homeX = (await gaze())[0]
+    await expect.poll(shown).toMatch(/^look-left-/)
     await email.press('ArrowRight')
     await expect.poll(async () => (await gaze())[0]).toBeGreaterThan(homeX)
     await email.press('ArrowLeft')
     await expect.poll(async () => (await gaze())[0]).toBe(homeX)
     await email.press('End')
     await expect.poll(async () => (await gaze())[0]).toBe(endX)
-    const eye = portrait.locator('[data-sprout-part="eyes"]')
-    const hands = async () => {
-      const arms = await portrait.locator('[data-hand] path:last-of-type').evaluateAll(paths =>
-        paths.map(path => {
-          const length = path.getTotalLength()
-          const { x, y } = path.getPointAtLength(0)
-          const end = path.getPointAtLength(length)
-          return { d: path.getAttribute('d'), length, x, y, width: getComputedStyle(path).strokeWidth,
-            palm: [end.x, end.y] }
-        }))
-      assert.equal(arms.length, 2)
-      const state = await portrait.getAttribute('data-pose')
-      arms.forEach((arm, i) => {
-        assert.deepEqual([arm.x, arm.y, arm.width], [i ? 88.5 : 31.5, 81, '12.75px'])
-        assert.ok(Math.abs(arm.length - 24.5) < 0.03)
-        const distance = Math.hypot(arm.palm[0] - (i ? 70.3 : 49.7), arm.palm[1] - 67.5)
-        if (state === 'covered' || (state === 'revealed' && !i)) assert.ok(distance < 0.05)
-        else assert.ok(distance > 6.375)
-      })
-      return arms.map(arm => arm.d)
-    }
-    const typingHands = await hands()
-    assert.equal(typingHands.length, 2)
+    await expect.poll(shown).toMatch(/^look-right-/)
+    await checkPoseImages()
     await capture(page, 'email')
     await password.focus()
     await expect(portrait).toHaveAttribute('data-pose', 'covered')
     await expect(reveal).toHaveAccessibleName('비밀번호 표시')
+    await expect.poll(shown).toBe('covered')
     await capture(page, 'covered')
     await reveal.click()
     await expect(portrait).toHaveAttribute('data-pose', 'revealed')
+    await expect.poll(shown).toBe('revealed')
     await capture(page, 'revealed')
     await reveal.click()
     await expect(password).toBeFocused()
@@ -137,9 +149,7 @@ try {
     await expect(password).toBeFocused()
     await expect(password).toHaveAttribute('aria-invalid', 'true')
     await expect(portrait).toHaveAttribute('data-pose', 'covered')
-    await expect(eye.locator('g[opacity="1"] > ellipse')).toHaveCount(0)
-    const coveredHands = await hands()
-    assert.ok(coveredHands.every((path, i) => path !== typingHands[i]))
+    await expect.poll(shown).toBe('covered')
     const covered = await portrait.evaluate(el => el.outerHTML)
     await password.fill(dummyPassword)
     await expect.poll(() => portrait.evaluate(el => el.outerHTML)).toBe(covered)
@@ -149,16 +159,16 @@ try {
     await expect(password).toHaveAttribute('type', 'text')
     await expect(portrait).toHaveAttribute('data-pose', 'revealed')
     await expect(reveal).toHaveAccessibleName('비밀번호 숨김')
-    const revealedHands = await hands()
-    assert.equal(revealedHands[0], coveredHands[0])
-    assert.notEqual(revealedHands[1], coveredHands[1])
-    await expect(eye.locator('g[opacity="1"] > ellipse')).toHaveCount(1)
+    await expect.poll(shown).toBe('revealed')
+    assert.ok(!(await portrait.evaluate(el => el.outerHTML)).includes(dummyPassword))
+    await checkPoseImages()
     await reveal.focus()
     await reveal.press('Enter')
     await expect(password).toHaveAttribute('type', 'password')
     await expect(portrait).toHaveAttribute('data-pose', 'covered')
     await reveal.press('Tab')
     await expect(portrait).toHaveAttribute('data-pose', 'idle')
+    await expect.poll(shown).toBe('idle')
     await password.fill(dummyPassword)
     const rejected = page.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/login' && r.request().method() === 'POST')
     await form.locator('button[type=submit]').click()
@@ -178,6 +188,7 @@ try {
     results.roomReturn = true
     results.keyboardRevealAndGaze = true
     results.passwordValueNeverInPortrait = true
+    results.typingImageReturnsToGaze = true
     results.authenticationFailurePreservesForm = true
   })
   await runSession({ locale: 'en-US' }, async ({ page, email, portrait, password, reveal, checkLoginResources }) => {

@@ -1,0 +1,1237 @@
+{
+  "shapes": [
+    "normal",
+    "tall",
+    "chubby",
+    "mini"
+  ],
+  "slots": [
+    {
+      "slot": "top",
+      "none": "last"
+    },
+    {
+      "slot": "head",
+      "none": "first"
+    },
+    {
+      "slot": "face",
+      "none": "first"
+    },
+    {
+      "slot": "neck",
+      "none": "first"
+    },
+    {
+      "slot": "hand",
+      "none": "first"
+    }
+  ],
+  "tints": [
+    "#5fd6b4",
+    "#4cc3c9",
+    "#8fd36a",
+    "#7cbcf0",
+    "#b49ce0",
+    "#ffaf85",
+    "#f6a3c6",
+    "#f0d264",
+    "#9aa3ad"
+  ],
+  "employeeTints": [
+    "#68c9a6",
+    "#74b8ca",
+    "#a9bd76",
+    "#dba877",
+    "#b098ce",
+    "#efa8ad"
+  ],
+  "items": [
+    {
+      "slot": "top",
+      "id": "sprout",
+      "ko": "새싹",
+      "en": "Sprout",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "top",
+      "id": "flower",
+      "ko": "꽃",
+      "en": "Flower",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "top",
+      "id": "antenna",
+      "ko": "안테나",
+      "en": "Antenna",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "top",
+      "id": "top-clover",
+      "ko": "네잎클로버",
+      "en": "Four-leaf clover",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-1"
+    },
+    {
+      "slot": "top",
+      "id": "top-ginkgo",
+      "ko": "은행잎",
+      "en": "Ginkgo leaf",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-1"
+    },
+    {
+      "slot": "top",
+      "id": "top-fern",
+      "ko": "고사리",
+      "en": "Fern frond",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-1"
+    },
+    {
+      "slot": "top",
+      "id": "top-lotus-leaf",
+      "ko": "이슬 맺힌 연잎",
+      "en": "Dewy lotus leaf",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-1"
+    },
+    {
+      "slot": "top",
+      "id": "top-maple",
+      "ko": "가을 단풍잎",
+      "en": "Autumn maple leaf",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-1"
+    },
+    {
+      "slot": "top",
+      "id": "top-bells",
+      "ko": "은방울꽃",
+      "en": "Lily of the valley",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-1"
+    },
+    {
+      "slot": "top",
+      "id": "top-sunflower",
+      "ko": "해바라기",
+      "en": "Sunflower",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-1"
+    },
+    {
+      "slot": "top",
+      "id": "top-tulip",
+      "ko": "튤립 봉오리",
+      "en": "Tulip bud",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-2"
+    },
+    {
+      "slot": "top",
+      "id": "top-lavender",
+      "ko": "라벤더 두 줄기",
+      "en": "Two lavender sprigs",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-2"
+    },
+    {
+      "slot": "top",
+      "id": "top-cherries",
+      "ko": "쌍둥이 체리",
+      "en": "Twin cherries",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-2"
+    },
+    {
+      "slot": "top",
+      "id": "top-mandarin",
+      "ko": "귤 한 알",
+      "en": "Mandarin orange",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-2"
+    },
+    {
+      "slot": "top",
+      "id": "top-acorn",
+      "ko": "토실한 도토리",
+      "en": "Plump acorn",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-2"
+    },
+    {
+      "slot": "top",
+      "id": "top-peach",
+      "ko": "복숭아",
+      "en": "Peach",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-2"
+    },
+    {
+      "slot": "top",
+      "id": "top-strawberry",
+      "ko": "딸기",
+      "en": "Strawberry",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-2"
+    },
+    {
+      "slot": "top",
+      "id": "top-windkey",
+      "ko": "태엽 열쇠",
+      "en": "Wind-up key",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-3"
+    },
+    {
+      "slot": "top",
+      "id": "top-paper-crane",
+      "ko": "종이학",
+      "en": "Paper crane",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-3"
+    },
+    {
+      "slot": "top",
+      "id": "top-pinwheel",
+      "ko": "색종이 바람개비",
+      "en": "Paper pinwheel",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-3"
+    },
+    {
+      "slot": "top",
+      "id": "top-shell",
+      "ko": "진주 조개",
+      "en": "Pearl shell",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-3"
+    },
+    {
+      "slot": "top",
+      "id": "top-mushroom",
+      "ko": "버섯 정원",
+      "en": "Mushroom garden",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-3"
+    },
+    {
+      "slot": "top",
+      "id": "top-feather",
+      "ko": "깃펜 장식",
+      "en": "Quill feather",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-3"
+    },
+    {
+      "slot": "head",
+      "id": "mailcap",
+      "ko": "우편모자",
+      "en": "Postal cap",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "head",
+      "id": "headphones",
+      "ko": "헤드폰",
+      "en": "Headphones",
+      "category": "office",
+      "source": "office",
+      "review": null,
+      "incompatible": [
+        "face/stage-mic",
+        "neck/watercolour-apron"
+      ]
+    },
+    {
+      "slot": "head",
+      "id": "hardhat",
+      "ko": "안전모",
+      "en": "Hard hat",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "head",
+      "id": "beret",
+      "ko": "베레모",
+      "en": "Beret",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "head",
+      "id": "crown",
+      "ko": "왕관",
+      "en": "Crown",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "head",
+      "id": "ribbon",
+      "ko": "리본",
+      "en": "Ribbon",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "head",
+      "id": "beanie",
+      "ko": "털모자",
+      "en": "Beanie",
+      "category": "office",
+      "source": "office",
+      "review": null,
+      "incompatible": [
+        "face/cateye"
+      ]
+    },
+    {
+      "slot": "head",
+      "id": "party",
+      "ko": "고깔모자",
+      "en": "Party hat",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "head",
+      "id": "chef",
+      "ko": "셰프모자",
+      "en": "Chef’s hat",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "head",
+      "id": "tassel-square",
+      "ko": "학사모",
+      "en": "Graduation cap",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-1"
+    },
+    {
+      "slot": "head",
+      "id": "sailor-cup",
+      "ko": "세일러 모자",
+      "en": "Sailor cap",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-1"
+    },
+    {
+      "slot": "head",
+      "id": "ribbon-boater",
+      "ko": "밀짚 리본 모자",
+      "en": "Ribbon straw boater",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-1"
+    },
+    {
+      "slot": "head",
+      "id": "velvet-topper",
+      "ko": "벨벳 실크 해트",
+      "en": "Velvet top hat",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-1"
+    },
+    {
+      "slot": "head",
+      "id": "silk-alice",
+      "ko": "실크 리본 머리띠",
+      "en": "Silk bow headband",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-1"
+    },
+    {
+      "slot": "head",
+      "id": "sleeping-tassel",
+      "ko": "술 달린 수면 모자",
+      "en": "Tasselled nightcap",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-1"
+    },
+    {
+      "slot": "head",
+      "id": "field-cap",
+      "ko": "숲빛 야구 모자",
+      "en": "Forest baseball cap",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-1"
+    },
+    {
+      "slot": "head",
+      "id": "rain-bucket",
+      "ko": "산딸기 비 모자",
+      "en": "Raspberry rain hat",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-1"
+    },
+    {
+      "slot": "head",
+      "id": "ranger-hat",
+      "ko": "들길 탐험모",
+      "en": "Trail ranger hat",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-1"
+    },
+    {
+      "slot": "head",
+      "id": "polar-aviator",
+      "ko": "눈길 비행모",
+      "en": "Snowy aviator hat",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-2"
+    },
+    {
+      "slot": "head",
+      "id": "swim-cap",
+      "ko": "물결 수영모",
+      "en": "Wave swim cap",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-2"
+    },
+    {
+      "slot": "head",
+      "id": "skate-helmet",
+      "ko": "롤러 스케이트 헬멧",
+      "en": "Roller skate helmet",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-2"
+    },
+    {
+      "slot": "head",
+      "id": "midnight-wizard",
+      "ko": "한밤의 마법사 모자",
+      "en": "Midnight wizard hat",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-2"
+    },
+    {
+      "slot": "head",
+      "id": "paper-skiff",
+      "ko": "접은 종이배 모자",
+      "en": "Folded paper boat hat",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-2"
+    },
+    {
+      "slot": "head",
+      "id": "towel-coils",
+      "ko": "포근한 양머리 수건",
+      "en": "Cosy rolled towel",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-2"
+    },
+    {
+      "slot": "head",
+      "id": "hare-bonnet",
+      "ko": "산토끼 보닛",
+      "en": "Hare bonnet",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-2"
+    },
+    {
+      "slot": "head",
+      "id": "dragon-bonnet",
+      "ko": "동화 속 용 보닛",
+      "en": "Storybook dragon bonnet",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-2"
+    },
+    {
+      "slot": "face",
+      "id": "glasses",
+      "ko": "동그란 안경",
+      "en": "Round glasses",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "face",
+      "id": "sunglasses",
+      "ko": "선글라스",
+      "en": "Sunglasses",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "face",
+      "id": "monocle",
+      "ko": "외눈 안경",
+      "en": "Monocle",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "face",
+      "id": "heart",
+      "ko": "하트 안경",
+      "en": "Heart glasses",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "face",
+      "id": "halfmoon",
+      "ko": "반달 독서경",
+      "en": "Half-moon reading glasses",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-1"
+    },
+    {
+      "slot": "face",
+      "id": "labshield",
+      "ko": "실험실 보안경",
+      "en": "Lab safety goggles",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-1"
+    },
+    {
+      "slot": "face",
+      "id": "lapidary",
+      "ko": "세공사 루페",
+      "en": "Jeweller’s loupe",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-1"
+    },
+    {
+      "slot": "face",
+      "id": "stage-mic",
+      "ko": "무대용 헤드 마이크",
+      "en": "Headset microphone",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-1",
+      "incompatible": [
+        "head/headphones"
+      ]
+    },
+    {
+      "slot": "face",
+      "id": "aviator",
+      "ko": "비행사 선글라스",
+      "en": "Aviator sunglasses",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-3"
+    },
+    {
+      "slot": "face",
+      "id": "cateye",
+      "ko": "고양이눈 안경",
+      "en": "Cat-eye glasses",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-3",
+      "incompatible": [
+        "head/beanie"
+      ]
+    },
+    {
+      "slot": "face",
+      "id": "browline",
+      "ko": "호박색 브로라인",
+      "en": "Amber browline glasses",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-3"
+    },
+    {
+      "slot": "face",
+      "id": "honeycomb",
+      "ko": "육각 유리테",
+      "en": "Hexagon glasses",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-3"
+    },
+    {
+      "slot": "face",
+      "id": "swim-goggles",
+      "ko": "물안경",
+      "en": "Swim goggles",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-3"
+    },
+    {
+      "slot": "face",
+      "id": "peach-petals",
+      "ko": "살구꽃 볼 장식",
+      "en": "Apricot blossom cheek charm",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-3"
+    },
+    {
+      "slot": "face",
+      "id": "orbital",
+      "ko": "궤도별 볼 장식",
+      "en": "Orbit star cheek charm",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-3"
+    },
+    {
+      "slot": "face",
+      "id": "gingham-patch",
+      "ko": "격자 반창고",
+      "en": "Gingham bandage",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-3"
+    },
+    {
+      "slot": "face",
+      "id": "kitten-paint",
+      "ko": "고양이 분장",
+      "en": "Kitten face paint",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-4"
+    },
+    {
+      "slot": "face",
+      "id": "butterfly-clip",
+      "ko": "나비 옆핀",
+      "en": "Butterfly hair clip",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-4"
+    },
+    {
+      "slot": "neck",
+      "id": "bowtie",
+      "ko": "보타이",
+      "en": "Bow tie",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "neck",
+      "id": "scarf",
+      "ko": "목도리",
+      "en": "Scarf",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "neck",
+      "id": "tie",
+      "ko": "넥타이",
+      "en": "Tie",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "neck",
+      "id": "bell",
+      "ko": "방울",
+      "en": "Bell",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "neck",
+      "id": "library-pass",
+      "ko": "도서관 출입증",
+      "en": "Library pass",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-2"
+    },
+    {
+      "slot": "neck",
+      "id": "film-camera",
+      "ko": "필름 카메라",
+      "en": "Film camera",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-2"
+    },
+    {
+      "slot": "neck",
+      "id": "field-binoculars",
+      "ko": "탐조 쌍안경",
+      "en": "Birding binoculars",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-2"
+    },
+    {
+      "slot": "neck",
+      "id": "postal-satchel",
+      "ko": "우편 배달 가방",
+      "en": "Postal satchel",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-2"
+    },
+    {
+      "slot": "neck",
+      "id": "watercolour-apron",
+      "ko": "물감 앞치마",
+      "en": "Paint apron",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-2",
+      "incompatible": [
+        "head/headphones"
+      ]
+    },
+    {
+      "slot": "neck",
+      "id": "clinic-stethoscope",
+      "ko": "청진기",
+      "en": "Stethoscope",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-2"
+    },
+    {
+      "slot": "neck",
+      "id": "pocket-watch",
+      "ko": "회중시계",
+      "en": "Pocket watch",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-2"
+    },
+    {
+      "slot": "neck",
+      "id": "coin-pouch",
+      "ko": "동전 주머니",
+      "en": "Coin pouch",
+      "category": "work",
+      "source": "new",
+      "review": "5d-1"
+    },
+    {
+      "slot": "neck",
+      "id": "berry-kerchief",
+      "ko": "산딸기 반다나",
+      "en": "Raspberry bandana",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-4"
+    },
+    {
+      "slot": "neck",
+      "id": "tideline-collar",
+      "ko": "물결 세일러 칼라",
+      "en": "Wave sailor collar",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-4"
+    },
+    {
+      "slot": "neck",
+      "id": "petal-collar",
+      "ko": "크림 꽃잎 칼라",
+      "en": "Cream petal collar",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-4"
+    },
+    {
+      "slot": "neck",
+      "id": "river-pearls",
+      "ko": "조약돌 진주 목걸이",
+      "en": "Pebble pearl necklace",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-4"
+    },
+    {
+      "slot": "neck",
+      "id": "desert-bolo",
+      "ko": "터키석 볼로타이",
+      "en": "Turquoise bolo tie",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-4"
+    },
+    {
+      "slot": "neck",
+      "id": "comet-medal",
+      "ko": "혜성 완주 메달",
+      "en": "Comet finisher’s medal",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-4"
+    },
+    {
+      "slot": "neck",
+      "id": "poppy-pin",
+      "ko": "양귀비 꽃 브로치",
+      "en": "Poppy brooch",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-5"
+    },
+    {
+      "slot": "neck",
+      "id": "moon-locket",
+      "ko": "초승달 로켓",
+      "en": "Crescent moon locket",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-5"
+    },
+    {
+      "slot": "neck",
+      "id": "climb-carabiner",
+      "ko": "등반 카라비너",
+      "en": "Climbing carabiner",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-5"
+    },
+    {
+      "slot": "neck",
+      "id": "scallop-pendant",
+      "ko": "가리비 목걸이",
+      "en": "Scallop shell pendant",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-5"
+    },
+    {
+      "slot": "neck",
+      "id": "honey-sling",
+      "ko": "꿀단지 주머니",
+      "en": "Honey pot sling",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-5"
+    },
+    {
+      "slot": "hand",
+      "id": "book",
+      "ko": "책",
+      "en": "Book",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "hand",
+      "id": "mug",
+      "ko": "머그컵",
+      "en": "Mug",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "hand",
+      "id": "wrench",
+      "ko": "렌치",
+      "en": "Wrench",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "hand",
+      "id": "magnifier",
+      "ko": "돋보기",
+      "en": "Magnifier",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "hand",
+      "id": "pencil",
+      "ko": "연필",
+      "en": "Pencil",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "hand",
+      "id": "pea-pod-cushion",
+      "ko": "완두 꼬투리 쿠션",
+      "en": "Pea pod cushion",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "hand",
+      "id": "leaf-coaster",
+      "ko": "두 잎 펠트 컵받침",
+      "en": "Felt leaf coaster",
+      "category": "office",
+      "source": "office",
+      "review": null
+    },
+    {
+      "slot": "hand",
+      "id": "field-journal",
+      "ko": "책갈피 수첩",
+      "en": "Bookmarked notebook",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-3"
+    },
+    {
+      "slot": "hand",
+      "id": "fountain-pen",
+      "ko": "잉크 만년필",
+      "en": "Fountain pen",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-3"
+    },
+    {
+      "slot": "hand",
+      "id": "paint-palette",
+      "ko": "나무 팔레트",
+      "en": "Wooden palette",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-3"
+    },
+    {
+      "slot": "hand",
+      "id": "pocket-cassette",
+      "ko": "포켓 카세트",
+      "en": "Pocket cassette recorder",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-3"
+    },
+    {
+      "slot": "hand",
+      "id": "wooden-stamp",
+      "ko": "나무 도장",
+      "en": "Wooden stamp",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-3"
+    },
+    {
+      "slot": "hand",
+      "id": "folding-rule",
+      "ko": "접는 나무 자",
+      "en": "Folding ruler",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-3"
+    },
+    {
+      "slot": "hand",
+      "id": "tape-cutter",
+      "ko": "테이프 커터",
+      "en": "Tape dispenser",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-4"
+    },
+    {
+      "slot": "hand",
+      "id": "trail-map",
+      "ko": "접이식 산책 지도",
+      "en": "Folding trail map",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-4"
+    },
+    {
+      "slot": "hand",
+      "id": "sealed-letter",
+      "ko": "밀랍 봉인 편지",
+      "en": "Wax-sealed letter",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-4"
+    },
+    {
+      "slot": "hand",
+      "id": "pocket-compass",
+      "ko": "황동 나침반",
+      "en": "Brass compass",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-4"
+    },
+    {
+      "slot": "hand",
+      "id": "stage-mic",
+      "ko": "무대 마이크",
+      "en": "Stage microphone",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-4"
+    },
+    {
+      "slot": "hand",
+      "id": "brass-bell",
+      "ko": "손잡이 종",
+      "en": "Hand bell",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-4"
+    },
+    {
+      "slot": "hand",
+      "id": "sand-timer",
+      "ko": "작은 모래시계",
+      "en": "Small hourglass",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-4"
+    },
+    {
+      "slot": "hand",
+      "id": "chart-board",
+      "ko": "차트판",
+      "en": "Chart board",
+      "category": "work",
+      "source": "new",
+      "review": "5d-1"
+    },
+    {
+      "slot": "hand",
+      "id": "calculator",
+      "ko": "계산기",
+      "en": "Calculator",
+      "category": "work",
+      "source": "new",
+      "review": "5d-1"
+    },
+    {
+      "slot": "hand",
+      "id": "globe",
+      "ko": "지구본",
+      "en": "Globe",
+      "category": "work",
+      "source": "new",
+      "review": "5d-1"
+    },
+    {
+      "slot": "hand",
+      "id": "padlock",
+      "ko": "자물쇠",
+      "en": "Padlock",
+      "category": "work",
+      "source": "new",
+      "review": "5d-1"
+    },
+    {
+      "slot": "hand",
+      "id": "smartphone",
+      "ko": "스마트폰",
+      "en": "Smartphone",
+      "category": "work",
+      "source": "new",
+      "review": "5d-1"
+    },
+    {
+      "slot": "hand",
+      "id": "clipboard",
+      "ko": "클립보드",
+      "en": "Clipboard",
+      "category": "work",
+      "source": "new",
+      "review": "5d-2"
+    },
+    {
+      "slot": "hand",
+      "id": "desk-calendar",
+      "ko": "탁상 달력",
+      "en": "Desk calendar",
+      "category": "work",
+      "source": "new",
+      "review": "5d-2"
+    },
+    {
+      "slot": "hand",
+      "id": "megaphone",
+      "ko": "확성기",
+      "en": "Megaphone",
+      "category": "work",
+      "source": "new",
+      "review": "5d-2"
+    },
+    {
+      "slot": "hand",
+      "id": "folded-newspaper",
+      "ko": "접은 신문",
+      "en": "Folded newspaper",
+      "category": "work",
+      "source": "new",
+      "review": "5d-2"
+    },
+    {
+      "slot": "hand",
+      "id": "laptop",
+      "ko": "노트북",
+      "en": "Laptop",
+      "category": "work",
+      "source": "new",
+      "review": "5d-2"
+    },
+    {
+      "slot": "hand",
+      "id": "paper-fan",
+      "ko": "접이식 부채",
+      "en": "Folding paper fan",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-5"
+    },
+    {
+      "slot": "hand",
+      "id": "watering-can",
+      "ko": "정원 물뿌리개",
+      "en": "Garden watering can",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-5"
+    },
+    {
+      "slot": "hand",
+      "id": "tulip-bouquet",
+      "ko": "튤립 꽃다발",
+      "en": "Tulip bouquet",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-5"
+    },
+    {
+      "slot": "hand",
+      "id": "potted-succulent",
+      "ko": "다육이 화분",
+      "en": "Potted succulent",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-6"
+    },
+    {
+      "slot": "hand",
+      "id": "firefly-jar",
+      "ko": "반딧불 유리병",
+      "en": "Firefly jar",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-6"
+    },
+    {
+      "slot": "hand",
+      "id": "camp-lantern",
+      "ko": "오두막 랜턴",
+      "en": "Cabin lantern",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-6"
+    },
+    {
+      "slot": "hand",
+      "id": "small-ukulele",
+      "ko": "우쿨렐레",
+      "en": "Ukulele",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-6"
+    },
+    {
+      "slot": "hand",
+      "id": "soft-serve",
+      "ko": "딸기 소프트콘",
+      "en": "Strawberry soft-serve cone",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-6"
+    },
+    {
+      "slot": "hand",
+      "id": "wood-tambourine",
+      "ko": "나무 탬버린",
+      "en": "Wooden tambourine",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-6"
+    },
+    {
+      "slot": "hand",
+      "id": "picnic-basket",
+      "ko": "소풍 바구니",
+      "en": "Picnic basket",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-6"
+    }
+  ]
+}

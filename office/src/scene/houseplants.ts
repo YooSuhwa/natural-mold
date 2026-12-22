@@ -1,4 +1,5 @@
 import * as T from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { ModelKit } from "./model";
 
 type Species = "rubber" | "pothos" | "snake";
@@ -141,9 +142,10 @@ export function foliage(
   );
   pot.material.roughness = hanging ? 0.36 : 0.77;
   k.cylinder(g, "#5a4030", 0.292, 0.29, 0.022, 0, 0.386, 0);
+  const stems = new T.Group();
   const count = upright ? 11 : 9;
   for (let i = 0; i < count; i++) {
-    const stem = k.group(g, 0, 0.39, 0);
+    const stem = k.group(stems, 0, 0.39, 0);
     stem.rotation.y = i * 2.39996 + (upright ? 0.8 : 0.21);
     const inner = i / count;
     const h = upright ? 0.07 : 0.1 + inner * 0.42;
@@ -171,11 +173,31 @@ export function foliage(
     for (let i = 0; i < 8; i++) {
       const y = 0.34 - i * 0.12,
         x = -0.15 + Math.sin(i * 0.8) * 0.08;
-      k.cylinder(g, "#627345", 0.013, 0.014, 0.15, x, y, 0.34);
-      const leaf = blade(k, g, species);
+      k.cylinder(stems, "#627345", 0.013, 0.014, 0.15, x, y, 0.34);
+      const leaf = blade(k, stems, species);
       leaf.position.set(x, y, 0.34);
       leaf.scale.set(0.49, 0.57, 0.7);
       leaf.rotation.set(0, -0.55, i % 2 ? -0.85 : -2.45);
     }
+  }
+  stems.updateMatrixWorld(true);
+  const batches = new Map<T.MeshStandardMaterial, T.Mesh[]>();
+  stems.traverse((node) => {
+    if (!(node instanceof T.Mesh)) return;
+    const parts = batches.get(node.material) ?? [];
+    parts.push(node);
+    batches.set(node.material, parts);
+  });
+  for (const [material, parts] of batches) {
+    const key = ["foliage", species, upright, material.uuid].join("/");
+    const combined = k.shape(g, key, () => {
+      const copies = parts.map((part) => part.geometry.clone().applyMatrix4(part.matrixWorld));
+      try {
+        return mergeGeometries(copies);
+      } finally {
+        for (const copy of copies) copy.dispose();
+      }
+    }, "#fffef8", 0, 0, 0);
+    combined.material = material;
   }
 }

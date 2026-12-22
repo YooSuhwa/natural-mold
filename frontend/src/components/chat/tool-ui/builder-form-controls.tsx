@@ -51,18 +51,36 @@ interface ActionButtonProps {
   icon?: ReactNode
 }
 
-export function MintActionButton({ onClick, disabled, label, icon }: ActionButtonProps) {
+export function MintActionButton({
+  onClick,
+  disabled,
+  label,
+  icon,
+  describedBy,
+}: ActionButtonProps & { describedBy?: string }) {
   return (
-    <BuilderButton tone="primary" onClick={onClick} disabled={disabled} className="px-4">
+    <BuilderButton
+      tone="primary"
+      onClick={onClick}
+      disabled={disabled}
+      aria-describedby={describedBy}
+      className="px-4"
+    >
       {icon}
       {label}
     </BuilderButton>
   )
 }
 
-export function OutlineActionButton({ onClick, disabled, label, icon }: ActionButtonProps) {
+export function OutlineActionButton({
+  onClick,
+  disabled,
+  label,
+  icon,
+  expanded,
+}: ActionButtonProps & { expanded?: boolean }) {
   return (
-    <BuilderButton tone="secondary" onClick={onClick} disabled={disabled}>
+    <BuilderButton tone="secondary" onClick={onClick} disabled={disabled} aria-expanded={expanded}>
       {icon}
       {label}
     </BuilderButton>

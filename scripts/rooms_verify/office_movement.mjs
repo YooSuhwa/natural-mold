@@ -14,7 +14,7 @@ try {
   const { gatherings, passages } = await page.evaluate(async () => {
     const load = path => import(new URL('/office/src/' + path + '.ts', location.href).href)
     const [{ ModelKit }, { createRoom }, { bodyDimensions }, { officeFloor }, nav, { OfficeTraffic }] =
-      await Promise.all(['scene/model', 'scene/room', 'characters/moldy/shape', 'scene/office-floor',
+      await Promise.all(['scene/model', 'scene/room', 'characters/moldy', 'scene/office-floor',
         'scene/navigation', 'scene/traffic'].map(load))
     const kit = new ModelKit(), room = createRoom(kit, '디스패처'), floor = officeFloor(room)
     const gatherings = [], passages = []

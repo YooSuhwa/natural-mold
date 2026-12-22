@@ -971,6 +971,8 @@ function RoomOffice({
               edit(null);
               reader.deny();
             }}
+            onStored={reader.saved}
+            onAvatarSynced={() => void reader.refresh()}
             onSaved={(record) => {
               reader.saved(record);
               edit(null);
@@ -1004,7 +1006,7 @@ function RoomOffice({
         canCompose={canCompose} canRequest={inboxCanRequest} connected={verified}
         hidden={!staff || !!(edited || entry || welcomed || greenhouse || building)} loadOlder={reader.loadOlder} />}
       {deciding && decisionAllowed && <WorkDecision key={deciding.assignmentId + "/" + deciding.kind + "/" + (deciding.waitId ?? "")}
-        look={decisionRow?.assignee.kind === "agent" ? scene.employees.find((person) => person.id === decisionRow.assignee.id)?.appearance : undefined}
+        author={decisionRow?.assignee.kind === "agent" ? staff?.employees.find((person) => person.agentId === decisionRow.assignee.id)?.author : undefined}
         roomId={roomId} target={deciding} onClose={() => decideWork(null)} onChanged={() => void reader.refresh()}
         onResolved={(kind) => {
           if (decisionRow) setResolved(previous => {

@@ -6,7 +6,7 @@ import type {
 } from "../room-collaboration";
 import { findRoomObject } from "../room-collaboration";
 import { ApprovalArrival, type ApprovalReading } from "../approval-arrival";
-import type { createEmployee } from "../characters/moldy/model";
+import type { createEmployee } from "../characters/moldy";
 import type { ModelKit } from "./model";
 import type { createRoom } from "./room";
 import type { OfficeTraffic } from "./traffic";

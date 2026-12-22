@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import uuid
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,11 +20,13 @@ from app.error_codes import (
     session_not_found,
 )
 from app.schemas.builder import (
+    BuilderAvatarUploadResponse,
     BuilderConversationResponse,
     BuilderRoomReturn,
     BuilderSessionResponse,
     BuilderStartRequest,
 )
+from app.services import agent_avatar_upload as avatar_upload
 from app.services import builder_service
 from app.services.builder_conversation import (
     bind_builder_conversation,
@@ -145,3 +147,31 @@ async def serve_builder_image(
         raise image_not_found()
 
     return FileResponse(path)
+
+
+@router.put("/{session_id}/avatar", response_model=BuilderAvatarUploadResponse)
+@authz_policy(PRIVATE("builder_sessions", param="session_id"))
+async def upload_builder_avatar(
+    session_id: uuid.UUID,
+    response: Response,
+    file: UploadFile = File(),
+    card_id: uuid.UUID = Form(),
+    appearance: str = Form(max_length=4096),
+    capture_version: int = Form(ge=1, lt=2_147_483_647),
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+) -> BuilderAvatarUploadResponse:
+    response.headers["Cache-Control"] = "private, no-store"
+    avatar_upload.require_upload_enabled()
+    session = await builder_service.get_session(db, session_id, context)
+    if not session:
+        raise session_not_found()
+    outfit = avatar_upload.parse_builder_appearance(appearance)
+    avatar_upload.require_capture_version(capture_version)
+    contents = await avatar_upload.validated_png(file)
+    upload_id = await avatar_upload.store_builder_avatar(
+        session.id, card_id, outfit, capture_version, contents
+    )
+    return BuilderAvatarUploadResponse(upload_id=upload_id, capture_version=capture_version)

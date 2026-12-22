@@ -722,3 +722,234 @@ async def test_get_agent_by_id_not_found(db: AsyncSession) -> None:
     await _seed_user(db)
     found = await get_agent_by_id(db, _uuid.uuid4(), unit_context(TEST_USER_ID))
     assert found is None
+
+
+AVATAR_OUTFIT = {
+    "tint": "#7cbcf0",
+    "shape": "normal",
+    "top": "sprout",
+    "head": "beret",
+    "face": "glasses",
+    "neck": "scarf",
+    "hand": "magnifier",
+}
+
+
+async def _avatar_preview(db: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp_path, avatar):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "agent_image_dir", str(tmp_path))
+    await _seed_user(db)
+    await _seed_model(db)
+    await db.commit()
+    context = unit_context(TEST_USER_ID)
+    session = await create_session(db, context, "디자이너")
+    session.status = BuilderStatus.PREVIEW
+    session.draft_config = {"name": "Designer", "name_ko": "디자이너", "avatar": avatar(session.id)}
+    session_id = session.id
+    await db.commit()
+    return session_id, context
+
+
+def _builder_render(card_id: str, appearance=AVATAR_OUTFIT) -> str:
+    from app.schemas.office_appearance import builder_render_name
+
+    return builder_render_name(card_id, appearance, 1)
+
+
+async def _builder_upload(session_id, card_id, appearance, contents: bytes) -> str:
+    from app.schemas.office_appearance import OfficeAppearance
+    from app.services.agent_avatar_upload import store_builder_avatar
+
+    return await store_builder_avatar(
+        session_id,
+        uuid.UUID(card_id),
+        OfficeAppearance.model_validate(appearance),
+        1,
+        contents,
+    )
+
+
+def _renders(tmp_path, agent_id) -> list:
+    return sorted((tmp_path / str(agent_id)).glob("render-*.png"))
+
+
+@pytest.mark.asyncio
+async def test_confirm_copies_only_the_confirmed_card_upload_once(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    card_a, card_b = str(uuid.uuid4()), str(uuid.uuid4())
+    late = {**AVATAR_OUTFIT, "head": "crown"}
+    names: dict[str, str] = {}
+
+    def avatar(_session_id):
+        return {
+            "appearance": AVATAR_OUTFIT,
+            "upload_id": _builder_render(card_b),
+            "capture_version": 1,
+        }
+
+    session_id, context = await _avatar_preview(db, monkeypatch, tmp_path, avatar)
+    names["b"] = await _builder_upload(session_id, card_b, AVATAR_OUTFIT, b"card-b")
+    names["a"] = await _builder_upload(session_id, card_a, late, b"card-a")
+
+    agent = await confirm_build(db, session_id, context)
+    (render,) = _renders(tmp_path, agent.id)
+    assert render.read_bytes() == b"card-b"
+    assert agent.image_path == str(render)
+    assert (agent.image_source, agent.image_appearance_version, agent.image_capture_version) == (
+        "3d",
+        1,
+        1,
+    )
+    assert (agent.office_appearance, agent.office_appearance_version) == (AVATAR_OUTFIT, 1)
+    assert not (tmp_path / str(agent.id) / "avatar.builder.png").exists()
+
+    again = await confirm_build(db, session_id, context)
+    assert again.id == agent.id and again.image_path == str(render)
+    assert _renders(tmp_path, agent.id) == [render]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mismatch", ["other_look", "missing", "outside", "none"])
+async def test_confirm_saves_the_outfit_alone_without_a_matching_upload(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp_path, mismatch: str
+) -> None:
+    card, book = str(uuid.uuid4()), {**AVATAR_OUTFIT, "hand": "book"}
+    upload = {
+        "other_look": _builder_render(card, book),
+        "missing": _builder_render(card),
+        "outside": f"../{card}",
+        "none": None,
+    }[mismatch]
+
+    def avatar(_session_id):
+        return {
+            "appearance": AVATAR_OUTFIT,
+            "upload_id": upload,
+            "capture_version": 1 if upload else None,
+        }
+
+    session_id, context = await _avatar_preview(db, monkeypatch, tmp_path, avatar)
+    await _builder_upload(session_id, card, book, b"edited")
+    (tmp_path / "_builder" / f"{card}.png").write_bytes(b"outside")
+
+    agent = await confirm_build(db, session_id, context)
+    assert agent.image_path is None and agent.image_source is None
+    assert (agent.office_appearance, agent.office_appearance_version) == (AVATAR_OUTFIT, 1)
+    assert _renders(tmp_path, agent.id) == []
+
+
+@pytest.mark.asyncio
+async def test_confirm_retries_a_failed_avatar_copy_without_duplicates(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    card = str(uuid.uuid4())
+
+    def avatar(_session_id):
+        return {
+            "appearance": AVATAR_OUTFIT,
+            "upload_id": _builder_render(card),
+            "capture_version": 1,
+        }
+
+    session_id, context = await _avatar_preview(db, monkeypatch, tmp_path, avatar)
+    await _builder_upload(session_id, card, AVATAR_OUTFIT, b"card")
+    original = builder_agent_finalization._copy_builder_avatar
+    attempts: list[uuid.UUID] = []
+
+    def flaky(session, agent_id, value):
+        attempts.append(agent_id)
+        if len(attempts) == 1:
+            raise OSError("disk full")
+        return original(session, agent_id, value)
+
+    monkeypatch.setattr(builder_agent_finalization, "_copy_builder_avatar", flaky)
+    agent = await confirm_build(db, session_id, context)
+    assert agent.image_path is None and agent.office_appearance_version == 1
+    again = await confirm_build(db, session_id, context)
+    (render,) = _renders(tmp_path, agent.id)
+    assert again.image_path == str(render) and again.image_source == "3d"
+    third = await confirm_build(db, session_id, context)
+    assert third.image_path == str(render)
+    assert len(attempts) == 2
+    assert _renders(tmp_path, agent.id) == [render]
+
+
+@pytest.mark.asyncio
+async def test_two_confirms_racing_on_the_same_agent_copy_and_record_the_avatar_once(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    from tests.conftest import TestSession
+
+    card = str(uuid.uuid4())
+
+    def avatar(_session_id):
+        return {
+            "appearance": AVATAR_OUTFIT,
+            "upload_id": _builder_render(card),
+            "capture_version": 1,
+        }
+
+    session_id, context = await _avatar_preview(db, monkeypatch, tmp_path, avatar)
+    await _builder_upload(session_id, card, AVATAR_OUTFIT, b"card")
+    original_copy = builder_agent_finalization._copy_builder_avatar
+
+    def failing(session, agent_id, value):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(builder_agent_finalization, "_copy_builder_avatar", failing)
+    agent = await confirm_build(db, session_id, context)
+    assert agent.image_path is None
+    stamp = agent.updated_at
+    monkeypatch.setattr(builder_agent_finalization, "_copy_builder_avatar", original_copy)
+
+    real_transfer = builder_agent_finalization._transfer_builder_avatar
+    seen: list[str | None] = []
+
+    async def overlapping(session_db, session, target, value, scope):
+        seen.append(target.image_path)
+        if len(seen) == 1:
+            async with TestSession() as other:
+                await confirm_build(other, session_id, context)
+        await real_transfer(session_db, session, target, value, scope)
+
+    monkeypatch.setattr(builder_agent_finalization, "_transfer_builder_avatar", overlapping)
+    await confirm_build(db, session_id, context)
+    assert seen == [None, None]
+    (render,) = _renders(tmp_path, agent.id)
+    async with TestSession() as fresh:
+        stored = await fresh.get(Agent, agent.id)
+        assert stored is not None
+        assert stored.image_path == str(render) and stored.image_source == "3d"
+        assert stored.updated_at > stamp
+
+
+@pytest.mark.asyncio
+async def test_legacy_generated_builder_image_keeps_its_generated_provenance(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "agent_image_dir", str(tmp_path))
+    await _seed_user(db)
+    await _seed_model(db)
+    await db.commit()
+    context = unit_context(TEST_USER_ID)
+    session = await create_session(db, context, "Weather bot")
+    folder = tmp_path / "_builder" / str(session.id)
+    folder.mkdir(parents=True)
+    (folder / "old.png").write_bytes(b"generated")
+    session.status = BuilderStatus.PREVIEW
+    session.draft_config = {
+        "name": "Weather bot",
+        "image_url": f"/api/builder/{session.id}/image/old.png",
+    }
+    session_id = session.id
+    await db.commit()
+
+    agent = await confirm_build(db, session_id, context)
+    assert agent.image_path == str(tmp_path / str(agent.id) / "avatar.builder.png")
+    assert agent.image_source == "generated"
+    assert agent.office_appearance is None and agent.office_appearance_version == 0
+    assert _renders(tmp_path, agent.id) == []

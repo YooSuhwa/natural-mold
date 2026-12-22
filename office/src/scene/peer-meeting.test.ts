@@ -1,7 +1,7 @@
 import { Mesh, Vector3 } from "three";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
-import { createEmployee } from "../characters/moldy/model";
-import { bodyDimensions, type MoldyShape } from "../characters/moldy/shape";
+import { createEmployee } from "../characters/moldy";
+import { bodyDimensions, type MoldyShape } from "../characters/moldy";
 import type {
   OfficeBoardExchange,
   OfficeCollaborationCue,

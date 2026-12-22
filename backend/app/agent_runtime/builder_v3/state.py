@@ -21,7 +21,7 @@ PHASE_DEFINITIONS: list[dict[str, Any]] = [
     {"id": 3, "name": "도구 추천", "label_en": "Tool Recommendation"},
     {"id": 4, "name": "실행 보조 기능 추천", "label_en": "Middleware Recommendation"},
     {"id": 5, "name": "시스템 프롬프트 작성", "label_en": "System Prompt"},
-    {"id": 6, "name": "에이전트 이미지 생성", "label_en": "Agent Image"},
+    {"id": 6, "name": "에이전트 아바타 만들기", "label_en": "Agent Avatar"},
     {"id": 7, "name": "에이전트 설정 저장", "label_en": "Save Configuration"},
     {"id": 8, "name": "에이전트 빌드", "label_en": "Build Agent"},
 ]
@@ -71,6 +71,14 @@ class BuilderState(TypedDict, total=False):
     phase2_name_options: list[str]
 
     image_skipped: bool
+
+    avatar_card_id: str | None
+    avatar_proposal: dict[str, Any] | None
+    avatar_excluded: list[dict[str, str]]
+    avatar_upload_id: str | None
+    avatar_appearance: dict[str, str] | None
+    avatar_uploaded: bool
+    avatar_capture_version: int | None
 
     pending_tool_call_id: str | None
 

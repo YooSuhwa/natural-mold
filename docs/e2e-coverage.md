@@ -290,7 +290,7 @@ after the i55 migration. Provider-side policy refusal was not observed in this c
 | Approval inbox | `/approvals` | pending approvals | `design-baseline` | ✅ live inbox and two pending requests in both languages and themes |
 | Workflow rejection, cancellation and webhook | workflow runs | workflows, approvals | `workflow-inquiry`, `workflow-starts` | ✅ confirms rejection, checks audit records and uses the public webhook through Portless |
 | Agent creation pages | `/agents/new{,/manual,/template,/conversational}` | `agents`, `builder` | `smoke` | 🟦 |
-| Conversational builder (real flow) | `/agents/new/conversational` | `builder` | `builder`, `builder-ag-ui` | ✅ verifies each approval stream through final approval and recovery from failed status lookups |
+| Conversational builder (real flow) | `/agents/new/conversational` | `builder` | `builder`, `builder-ag-ui` | ✅ verifies each approval stream through final approval, dressing the avatar and confirming it in one step, and recovery from failed status lookups |
 | Agent settings — system prompt edit | `/agents/[id]/settings` | `agents` | `agent-settings` | ✅ |
 | Manual creation — runtime policy | `/agents/new/manual` | `agents` | `agent-settings` | ✅ checks the selection before and after visiting the visual panel and the saved policy |
 | Attach sub-agent | `/agents/[id]/settings` | `agent_subagents` | `agent-settings` | ✅ |

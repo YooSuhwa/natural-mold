@@ -2,19 +2,43 @@ import assert from 'node:assert/strict'
 import { chromium, expect } from './office_live_session.mjs'
 
 function traceLoginArms() {
-  const proto = WebGL2RenderingContext.prototype
-  const locations = new WeakMap(), frame = {}
   window.armFrames = []
-  for (const key of ['getUniformLocation', 'uniform3fv', 'uniform4fv', 'drawArrays']) {
-    const original = proto[key]
-    proto[key] = function (...args) {
-      const result = original.apply(this, args)
-      if (key === 'getUniformLocation' && result) locations.set(result, args[1])
-      const name = locations.get(args[0])
-      if (/^u(Shoulder|LoginArc|Palm)[LR]$/.test(name)) frame[name] = Array.from(args[1])
-      if (key === 'drawArrays' && frame.uLoginArcL) window.armFrames.push({ ...frame })
-      return result
+  window.__moldyLoginProbe = (moldy) => {
+    const vector = () => moldy.root.position.clone()
+    const arms = []
+    moldy.root.traverse((node) => {
+      if (node.isMesh && node.material?.userData?.palm) arms.push(node)
+    })
+    const rings = (arm) => {
+      const points = arm.geometry.getAttribute('position')
+      const sides = 16
+      const rows = (points.count - 2) / sides
+      const centers = []
+      for (let row = 0; row < rows; row++) {
+        const center = vector().set(0, 0, 0)
+        for (let j = 0; j < sides; j++) center.add(vector().fromBufferAttribute(points, 1 + row * sides + j))
+        centers.push(center.divideScalar(sides))
+      }
+      return centers
     }
+    const eye = (side) => moldy.bodyPoint(vector().set(side * 0.12, 0.65, 0.485))
+    const sample = () => {
+      const draw = {}
+      for (const [index, side] of ['L', 'R'].entries()) {
+        const arm = arms[index]
+        const centers = rings(arm)
+        let length = 0
+        for (let i = 1; i < centers.length; i++) length += centers[i].distanceTo(centers[i - 1])
+        draw['shoulder' + side] = vector().setFromMatrixPosition(arm.matrix).toArray()
+        draw['length' + side] = length
+        draw['reach' + side] = vector().fromBufferAttribute(arm.geometry.getAttribute('position'), centers.length * 16 + 1).length()
+        draw['rows' + side] = centers.length
+        draw['gap' + side] = moldy.handPoint(index ? 'right' : 'left', vector()).distanceTo(eye(index ? 1 : -1))
+      }
+      window.armFrames.push(draw)
+      requestAnimationFrame(sample)
+    }
+    requestAnimationFrame(sample)
   }
 }
 
@@ -27,15 +51,16 @@ try {
   await fallback.addInitScript(() => {
     const getContext = HTMLCanvasElement.prototype.getContext
     HTMLCanvasElement.prototype.getContext = function (type, options) {
-      if (type === 'webgl2' && location.pathname === '/moldy-login-renderer/index.html') {
-        parent.document.body.dataset.loginCaveat = String(options?.failIfMajorPerformanceCaveat)
+      if (type === 'webgl2' && this.classList.contains('auth-login-renderer-canvas')) {
+        document.documentElement.dataset.loginCaveat ??= String(options?.failIfMajorPerformanceCaveat)
         return null
       }
       return getContext.call(this, type, options)
     }
   })
   await fallback.goto('/login')
-  await expect(fallback.locator('body')).toHaveAttribute('data-login-caveat', 'true')
+  await expect(fallback.locator('html')).toHaveAttribute('data-login-caveat', 'true')
+  await expect(fallback.locator('.auth-login-renderer canvas')).toHaveCount(0)
   await expect(fallback.locator('.auth-login-renderer iframe')).toHaveCount(0)
   await fallback.locator('#login-password').fill('sample')
   const portrait = fallback.locator('[data-office-sprout]')
@@ -56,19 +81,14 @@ try {
     await page.route('**/api/**', route => route.fulfill({ status: 401, json: {} }))
     await page.goto(mobile ? '/login?callbackUrl=%2Foffice%2F' : '/login')
     await page.locator('[data-renderer=webgl2]').waitFor()
-    const frame = page.frames().find(f => f.url().includes('/moldy-login-renderer/'))
-    assert.ok(frame)
+    await expect(page.locator('.auth-login-renderer iframe')).toHaveCount(0)
     const toggle = page.locator('[data-login-password-toggle]')
     const password = page.locator('#login-password')
-    const waitForEyes = (peek) => frame.waitForFunction(revealed => {
+    const waitForEyes = (revealed) => page.waitForFunction(peek => {
       const draw = window.armFrames.at(-1)
       if (!draw) return false
-      return [['L', -0.196], ['R', 0.236]].every(([side, eye]) => {
-        const [x, y, z] = draw['uPalm' + side]
-        const gap = Math.hypot(x - eye, y - 0.584, z - 0.705)
-        return side === 'R' && revealed ? gap > 0.30 : gap < 1e-4
-      })
-    }, peek, { timeout: 6000 })
+      return draw.gapL < 0.03 && (peek ? draw.gapR > 0.2 : draw.gapR < 0.03)
+    }, revealed, { timeout: 6000 })
     await page.locator('#login-email').fill('test@example.invalid')
     await password.fill('sample')
     await waitForEyes(false)
@@ -76,16 +96,16 @@ try {
     await waitForEyes(true)
     await toggle.click()
     await waitForEyes(false)
-    const draws = await frame.evaluate(() => window.armFrames)
+    const draws = await page.evaluate(() => window.armFrames)
+    assert.ok(draws.length > 30, 'Too few login frames ' + draws.length)
     for (const draw of draws) {
       for (const side of ['L', 'R']) {
-        const shoulder = draw['uShoulder' + side]
-        assert.deepEqual(shoulder, draws[0]['uShoulder' + side])
-        const palm = draw['uPalm' + side]
-        const chord = Math.hypot(...shoulder.map((v, i) => v - palm[i]))
-        const [x, y, z, height] = draw['uLoginArc' + side]
-        const length = 2 * Math.hypot(x, y, z) * Math.atan2(chord / 2, height)
-        assert.ok(Math.abs(length - 0.765) < 1e-5, 'Unexpected login arm length ' + length)
+        const moved = Math.hypot(...draw['shoulder' + side].map((v, i) => v - draws[0]['shoulder' + side][i]))
+        assert.ok(moved < 1e-9, 'Login shoulder moved ' + moved)
+        const fitted = Math.min(0.70, Math.max(0.26, 1.1 * draw['reach' + side] + 0.03))
+        const between = fitted * (draw['rows' + side] - 1) / (draw['rows' + side] + 1)
+        assert.ok(Math.abs(draw['length' + side] - between) < 0.004,
+          'Login arm length ' + draw['length' + side] + ' does not fit a reach of ' + draw['reach' + side])
       }
     }
     console.log(mobile ? 'office' : 'ordinary', draws.length, 'draws verified')

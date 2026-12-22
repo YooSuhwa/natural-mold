@@ -6,6 +6,7 @@
     "./*": "./src/*.ts"
   },
   "dependencies": {
+    "@moldy/moldy-character": "workspace:*",
     "@ag-ui/client": "1.0.5",
     "@ag-ui/core": "1.0.5",
     "rxjs": "7.8.1",
