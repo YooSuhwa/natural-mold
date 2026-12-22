@@ -29,9 +29,7 @@ interface AppearanceEditorPanelProps {
   onChange: (next: Appearance | null) => void
   disabled?: boolean
   resetLabel?: string
-  /** Extra buttons placed before Random and Reset, such as a new suggestion. */
   actions?: ReactNode
-  /** Show the Random and Reset row above the fields instead of below them. */
   actionsFirst?: boolean
 }
 

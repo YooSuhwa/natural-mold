@@ -66,7 +66,6 @@ export interface StageOptions {
   time?: number;
   clock?: () => number;
   manual?: boolean;
-  /** Draw the wooden base under the character. Defaults to the preset (only the editor has one). */
   turntable?: boolean;
   onContextLoss?: (lost: boolean) => void;
 }
