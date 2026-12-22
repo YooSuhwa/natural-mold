@@ -516,3 +516,10 @@ test.describe('Smoke Test - Conversational Creation', () => {
     expect(errors.network).toEqual([])
   })
 })
+
+test('deliberate browser failure', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'deliberate failure' })).toBeVisible({
+    timeout: 1_000,
+  })
+})
