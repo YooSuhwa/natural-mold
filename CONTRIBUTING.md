@@ -37,6 +37,8 @@ cd frontend && bun install && bun run dev
 - [ ] PR 본문에 변경 의도 + 검증 결과 명시
 - [ ] 관련 이슈 번호 연결 (있을 경우)
 
+CI가 실패하면 `scripts/ci-failures.sh PR번호`로 이유를 본다. 끝난 잡의 실패를 보여 주므로 나머지 잡을 기다리지 않아도 된다.
+
 ## 보안 이슈
 
 보안 취약점은 공개 Issue로 보고하지 마시고 [`SECURITY.md`](./SECURITY.md)의 절차를 따라주세요.
