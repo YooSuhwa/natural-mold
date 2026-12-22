@@ -126,7 +126,8 @@ def test_child_records_the_test_that_a_long_pause_interrupted(tmp_path: Path) ->
         if pause["phase"] == "call" and pause["ms"] >= 300
     }
     assert inside == {("gc", "test_slow_collection"), ("event_loop", "test_blocked_loop")}
-    assert timings["collection_ms"] >= 0
+    assert timings["collection_ms"] > 0
+    assert all(pause["ms"] >= 200 for pause in timings["pauses"])
 
 
 def test_child_shows_why_a_test_failed_before_a_later_test_kills_it(tmp_path: Path) -> None:

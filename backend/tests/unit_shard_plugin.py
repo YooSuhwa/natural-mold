@@ -21,7 +21,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Register the shard, and keep tests, which run in workers, from writing to the run summary."""
+    """Register the shard, and keep the tests in the workers from writing to the run summary."""
     shard: int = config.getoption("--unit-shard")
     receipt: Path = config.getoption("--unit-receipt")
     if not shard or not receipt:
@@ -42,7 +42,6 @@ class UnitShard:
         self.failed = False
 
     def pytest_sessionstart(self, session: pytest.Session) -> None:
-        """Find the terminal, which only the main process has: workers send it their reports."""
         self.terminal = session.config.pluginmanager.get_plugin("terminalreporter")
 
     @pytest.hookimpl(trylast=True)

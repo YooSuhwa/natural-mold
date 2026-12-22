@@ -129,7 +129,10 @@ def test_tool_failure_is_bounded_and_redacted(
     assert str(tmp_path) not in output
 
 
-def test_type_checker_rejects_real_type_error(git_repo: tuple[Path, str]) -> None:
+def test_type_checker_rejects_real_type_error(
+    git_repo: tuple[Path, str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary.md"))
     repo, base = git_repo
     (repo / "broken.py").write_text('value: int = "not an int"\n')
 
@@ -138,6 +141,7 @@ def test_type_checker_rejects_real_type_error(git_repo: tuple[Path, str]) -> Non
     assert result.returncode != 0
     assert "errors=" in result.stdout
     assert "broken.py:1: reportAssignmentType" in result.stdout.splitlines()
+    assert "::error::broken.py:1: reportAssignmentType" in result.stdout.splitlines()
     assert "not an int" not in result.stdout + result.stderr
 
 

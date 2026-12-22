@@ -130,9 +130,9 @@ def build_child_failure_diagnostics(output: str) -> ChildFailureDiagnostics:
 
 
 def print_failed_output(output: str, *secrets: str) -> str:
-    """Print why pytest failed and return the first failed test that it named."""
+    """Print why pytest failed and return the first failed test, or how the output ended."""
     text = hide_credentials(output, *secrets)
     section = _FAILURE_SECTION.search(text)
     print(text[section.start() :] if section else "\n".join(text.splitlines()[-LAST_LINES:]))
     failed = _FAILED_TEST.search(text.rpartition("short test summary info")[2])
-    return failed.group() if failed else ""
+    return failed.group() if failed else text.rstrip().rpartition("\n")[2]

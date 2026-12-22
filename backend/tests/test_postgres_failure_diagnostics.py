@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -159,11 +160,13 @@ def test_failed_run_shows_the_failure_in_its_own_log_without_credentials(
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, child_output)
 
-    postgres_test_runner._run_scenario(
+    outcome = postgres_test_runner._run_scenario(
         "agent-lifecycle", process_id=999999, process_identity="d" * 64
     )
 
     shown = capsys.readouterr().out
+    assert outcome["collection_ms"] == 1500
+    assert "gc pauses over 200 ms: 2, inside a test: 1, longest 250 ms" in shown.splitlines()
     assert "E   OperationalError: [address] refused" in shown.splitlines()
     assert "progress before the failures" not in shown
     error = f"PostgreSQL agent-lifecycle: child_exit {failed}"
@@ -196,6 +199,53 @@ def test_failure_before_the_tests_keeps_its_code_and_shows_its_error(
     assert "database-password" not in shown + json.dumps(outcome)
 
 
+def test_container_that_docker_refuses_shows_the_answer_of_docker(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, "unused")
+    refused = subprocess.CompletedProcess(["docker"], 125, "", "pull rate limit")
+    monkeypatch.setattr(postgres_test_runner, "run_command", lambda *_args, **_kwargs: refused)
+
+    postgres_test_runner._run_scenario(
+        "agent-lifecycle", process_id=999999, process_identity="d" * 64
+    )
+
+    shown = capsys.readouterr().out.splitlines()
+    assert "pull rate limit" in shown
+    assert "PostgreSQL agent-lifecycle: container_create_failed" in shown
+
+
+def test_unexpected_error_shows_its_traceback_without_the_password(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, "unused")
+
+    def broken(_id: str, _url: str) -> str:
+        raise ValueError("rejected database-password")
+
+    monkeypatch.setattr(postgres_test_runner, "wait_ready", broken)
+
+    postgres_test_runner._run_scenario(
+        "agent-lifecycle", process_id=999999, process_identity="d" * 64
+    )
+
+    shown = capsys.readouterr().out
+    assert "ValueError: rejected [hidden]" in shown.splitlines()
+    assert "PostgreSQL agent-lifecycle: ValueError" in shown.splitlines()
+    assert "database-password" not in shown
+
+
+def test_failed_migration_command_keeps_its_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    import postgres_runner_runtime as runtime
+
+    failed = subprocess.CompletedProcess(["alembic"], 1, "", "bad revision")
+    monkeypatch.setattr(runtime, "run_command", lambda *_args, **_kwargs: failed)
+
+    with pytest.raises(runtime.RunnerError, match="alembic_head_count") as error:
+        runtime.alembic_state({})
+    assert error.value.output == "bad revision"
+
+
 def test_company_failure_survives_cleanup_failure_without_message_text(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -217,7 +267,8 @@ def test_company_failure_survives_cleanup_failure_without_message_text(
     assert outcome["failure_before_cleanup"] == "child_exit"
     assert "private-canary" not in json.dumps(outcome)
     shown = capsys.readouterr().out.splitlines()
-    assert "PostgreSQL company-administration: cleanup_failed after child_exit" in shown
+    failure = f"PostgreSQL company-administration: cleanup_failed after child_exit {output}"
+    assert failure in shown
 
 
 def test_recovery_timings_accept_only_known_phases_and_bounded_milliseconds() -> None:

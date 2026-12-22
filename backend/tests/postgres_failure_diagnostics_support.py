@@ -33,6 +33,15 @@ __all__ = [
 ]
 
 
+_TIMINGS = {
+    "collection_ms": 1500,
+    "pauses": [
+        {"kind": "gc", "ms": 900, "test": None, "phase": "collection"},
+        {"kind": "gc", "ms": 250, "test": "tests/example.py::test_failure", "phase": "call"},
+    ],
+}
+
+
 @dataclass(frozen=True, slots=True)
 class _TimeoutReceiptCase:
     receipt_bytes: bytes | None
@@ -93,6 +102,7 @@ def _configure_failed_lifecycle_scenario(
     def failed_child(environment: dict[str, str], _kind: str) -> tuple[int, str]:
         receipt = Path(environment["MOLDY_PG_TEST_RECEIPT"])
         receipt.write_text(json.dumps(_test_receipt()), encoding="utf-8")
+        receipt.with_name("timings.json").write_text(json.dumps(_TIMINGS))
         return 1, child_output
 
     def remove_owned_root(context: CleanupContext) -> dict[str, bool]:
