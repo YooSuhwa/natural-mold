@@ -70,12 +70,11 @@ export function useAgentAvatarSync(
   const [webgl, setWebgl] = useState<boolean | null>(null)
   const [captureVersion, setCaptureVersion] = useState<number | null>(null)
   const [autoPaused, setAutoPaused] = useState(false)
-  const running = useRef(false)
+  const running = useRef<Promise<AvatarSyncOutcome> | null>(null)
   const entered = useRef<string | null>(null)
 
-  const sync = useCallback(
-    async (saved: AppearanceRecord, options: SyncOptions = {}): Promise<AvatarSyncOutcome> => {
-      if (running.current) return 'skipped'
+  const takePhoto = useCallback(
+    async (saved: AppearanceRecord, options: SyncOptions): Promise<AvatarSyncOutcome> => {
       if (!supportsWebGL()) {
         setNotice('noWebgl')
         return 'skipped'
@@ -85,7 +84,6 @@ export function useAgentAvatarSync(
         setNotice('pending')
         return 'skipped'
       }
-      running.current = true
       setBusy('capturing')
       setNotice(null)
       try {
@@ -127,11 +125,26 @@ export function useAgentAvatarSync(
           return 'pending'
         }
       } finally {
-        running.current = false
         setBusy(null)
       }
     },
     [agentId, upload],
+  )
+
+  const sync = useCallback(
+    async (saved: AppearanceRecord, options: SyncOptions = {}): Promise<AvatarSyncOutcome> => {
+      const before = running.current
+      if (before && !options.lookSaved) return 'skipped'
+      const shoot = () => takePhoto(saved, options)
+      const photo = before ? before.then(shoot, shoot) : shoot()
+      running.current = photo
+      try {
+        return await photo
+      } finally {
+        if (running.current === photo) running.current = null
+      }
+    },
+    [takePhoto],
   )
 
   useEffect(() => {

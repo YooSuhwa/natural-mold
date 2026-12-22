@@ -1,4 +1,5 @@
 import { act } from '@testing-library/react'
+import { toast } from 'sonner'
 import { render, screen, userEvent, waitFor, within } from '../test-utils'
 import { defaultAppearance } from '@moldy/moldy-character/appearance'
 import { AgentAppearancePanel } from '@/app/agents/[agentId]/settings/_components/right-panel/agent-appearance-panel'
@@ -10,16 +11,7 @@ import {
   type AvatarServerOptions,
 } from '../mocks/agent-avatar-server'
 
-const moldy = vi.hoisted(() => ({
-  version: 1,
-  capture: vi.fn(),
-  createStage: vi.fn(() => ({
-    show: vi.fn(),
-    setAppearance: vi.fn(),
-    setExpression: vi.fn(),
-    dispose: vi.fn(),
-  })),
-}))
+const moldy = vi.hoisted(() => ({ version: 1, capture: vi.fn() }))
 const gl = vi.hoisted(() => ({ available: true }))
 
 vi.mock('@moldy/moldy-character', () => ({
@@ -27,18 +19,20 @@ vi.mock('@moldy/moldy-character', () => ({
     return moldy.version
   },
   capture: moldy.capture,
-  createStage: moldy.createStage,
 }))
+vi.mock('@moldy/moldy-character/dress-up', () => import('../mocks/moldy-dress-up'))
 vi.mock('@/lib/agents/avatar-capture', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/agents/avatar-capture')>()),
   supportsWebGL: () => gl.available,
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
-const SYNC_PENDING = '외형 저장됨 · 사진 동기화 필요'
-const LOOK_ONLY = '사진 만들기가 10초를 넘어 외형만 저장했습니다.'
-const STOPPED = '사진 만들기가 10초를 넘어 멈췄습니다. 기존 이미지는 그대로입니다.'
-const STOPPED_WITHOUT_IMAGE = '사진 만들기가 10초를 넘어 멈췄습니다.'
+const SYNC_PENDING = '프로필 사진에 아직 이 외형이 담기지 않았어요.'
+const LOOK_ONLY = '사진 만들기가 10초를 넘어 외형만 저장했어요.'
+const STOPPED = '사진 만들기가 10초를 넘어 멈췄어요. 기존 이미지는 그대로예요.'
+const STOPPED_WITHOUT_IMAGE = '사진 만들기가 10초를 넘어 멈췄어요.'
+const PROTECTED = '외형은 오피스에서만 보여요. 지금 쓰는 이미지는 외형을 저장해도 바뀌지 않아요.'
+const REGENERATE = '사진 다시 만들기'
 const TIMEOUTS_KEY = `moldy.avatarRecaptureTimeouts.${AVATAR_AGENT_ID}`
 const png = () => new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' })
 
@@ -58,7 +52,7 @@ function timesOut() {
 function Harness() {
   const { data } = useAgent(AVATAR_AGENT_ID)
   if (!data) return null
-  return <AgentAppearancePanel agentId={AVATAR_AGENT_ID} name="몰디" image={data} active />
+  return <AgentAppearancePanel agentId={AVATAR_AGENT_ID} name="몰디" image={data} />
 }
 
 function renderPanel(options: AvatarServerOptions = {}) {
@@ -67,10 +61,20 @@ function renderPanel(options: AvatarServerOptions = {}) {
   return { ...fake, view }
 }
 
-async function openEditorAndPickTint(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('button', { name: '외형 꾸미기' }))
-  await user.click(screen.getByRole('button', { name: '살구 선택' }))
+async function dressUpInApricot(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: '꾸미기' }))
+  const dialog = await screen.findByRole('dialog', { name: '몰디 꾸미기' })
+  await user.click(within(dialog).getByRole('radio', { name: '살구' }))
+  return within(dialog)
 }
+
+async function saveApricot(user: ReturnType<typeof userEvent.setup>) {
+  const dialog = await dressUpInApricot(user)
+  await user.click(dialog.getByRole('button', { name: '저장' }))
+  return dialog
+}
+
+const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
 async function settle() {
   await act(async () => {
@@ -82,7 +86,7 @@ beforeEach(() => {
   moldy.version = 1
   moldy.capture.mockReset()
   moldy.capture.mockImplementation(async () => [png()])
-  moldy.createStage.mockClear()
+  vi.mocked(toast.success).mockClear()
   gl.available = true
   window.localStorage.clear()
 })
@@ -102,13 +106,13 @@ describe('AgentAppearancePanel saving', () => {
     )
     const user = userEvent.setup()
     const { state } = renderPanel()
-    await openEditorAndPickTint(user)
     const etag = etagOf(state.updatedAt)
-    await user.click(screen.getByRole('button', { name: '외형 저장' }))
+    const dialog = await saveApricot(user)
 
-    const busy = await screen.findByRole('button', { name: '사진 만드는 중…' })
+    const busy = await dialog.findByRole('button', { name: '저장하는 중' })
     expect(busy).toHaveAttribute('aria-busy', 'true')
     expect(busy).toBeDisabled()
+    await waitFor(() => expect(moldy.capture).toHaveBeenCalledTimes(1))
     expect(state.log).toEqual(['appearance'])
     expect(moldy.capture).toHaveBeenCalledWith([
       { id: AVATAR_AGENT_ID, appearance: expect.objectContaining({ tint: '#ffaf85' }) },
@@ -121,6 +125,8 @@ describe('AgentAppearancePanel saving', () => {
     expect(state.uploads[0].get('capture_version')).toBe('1')
     expect(state.uploads[0].has('replace_generated')).toBe(false)
     expect(state.uploadHeaders[0]).toBe(etag)
+    await closed()
+    expect(toast.success).toHaveBeenCalledWith('외형을 저장했어요')
     await waitFor(() =>
       expect(screen.getByRole('img', { name: '몰디' }).getAttribute('src')).toContain(
         `v=${state.clock}`,
@@ -134,11 +140,16 @@ describe('AgentAppearancePanel saving', () => {
     moldy.capture.mockImplementation(timesOut)
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     const { state } = renderPanel()
-    await openEditorAndPickTint(user)
-    await user.click(screen.getByRole('button', { name: '외형 저장' }))
-    expect(await screen.findByRole('button', { name: '사진 만드는 중…' })).toBeInTheDocument()
+    await saveApricot(user)
+    await waitFor(() => expect(moldy.capture).toHaveBeenCalledTimes(1))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
 
-    await act(() => vi.advanceTimersByTimeAsync(10_000))
+    await act(() => vi.advanceTimersByTimeAsync(3_000))
+    await closed()
+    expect(await screen.findByRole('button', { name: '사진 만드는 중' })).toBeDisabled()
+    expect(screen.queryByText(SYNC_PENDING)).not.toBeInTheDocument()
+
+    await act(() => vi.advanceTimersByTimeAsync(7_000))
     expect(await screen.findByText(SYNC_PENDING)).toBeInTheDocument()
     expect(screen.getByText(LOOK_ONLY)).toBeInTheDocument()
     expect(state.version).toBe(3)
@@ -157,38 +168,35 @@ describe('AgentAppearancePanel saving', () => {
     const { state } = renderPanel()
     state.uploadError = error
     const before = (await screen.findByRole('img', { name: '몰디' })).getAttribute('src')
-    await openEditorAndPickTint(user)
-    await user.click(screen.getByRole('button', { name: '외형 저장' }))
+    await saveApricot(user)
     expect(await screen.findByText(SYNC_PENDING)).toBeInTheDocument()
+    await closed()
     expect(state.version).toBe(3)
     expect(state.imageVersion).toBe(2)
     expect(screen.getByRole('img', { name: '몰디' }).getAttribute('src')).toBe(before)
-    expect(screen.getByRole('button', { name: '아바타 이미지 다시 만들기' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: REGENERATE })).toBeInTheDocument()
   })
 
   it('saves only the look without WebGL', async () => {
     gl.available = false
     const user = userEvent.setup()
     const { state } = renderPanel()
-    await openEditorAndPickTint(user)
-    await user.click(screen.getByRole('button', { name: '외형 저장' }))
+    await saveApricot(user)
     expect(await screen.findByText(SYNC_PENDING)).toBeInTheDocument()
     expect(screen.getByText(/3D 그래픽을 지원하는 브라우저/)).toBeInTheDocument()
+    await closed()
     expect(state.version).toBe(3)
     expect(moldy.capture).not.toHaveBeenCalled()
     expect(state.log).toEqual(['appearance'])
-    expect(
-      screen.queryByRole('button', { name: '아바타 이미지 다시 만들기' }),
-    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: REGENERATE })).not.toBeInTheDocument()
   })
 
   it('does not report a kept generated image as an error', async () => {
     const user = userEvent.setup()
     const { state } = renderPanel()
     state.uploadError = { status: 409, code: 'GENERATED_IMAGE_KEPT' }
-    await openEditorAndPickTint(user)
-    await user.click(screen.getByRole('button', { name: '외형 저장' }))
-    expect(await screen.findByText('기존 이미지는 그대로 두었습니다.')).toBeInTheDocument()
+    await saveApricot(user)
+    expect(await screen.findByText('기존 이미지는 그대로 두었어요.')).toBeInTheDocument()
     expect(state.log).toEqual(['appearance', 'image'])
     expect(screen.queryByText(SYNC_PENDING)).not.toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -197,15 +205,65 @@ describe('AgentAppearancePanel saving', () => {
   it('keeps the draft and reports a conflict when another tab saved the look first', async () => {
     const user = userEvent.setup()
     const { state } = renderPanel()
-    await openEditorAndPickTint(user)
+    const dialog = await dressUpInApricot(user)
     state.version = 5
-    await user.click(screen.getByRole('button', { name: '외형 저장' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('먼저 저장했습니다')
+    await user.click(dialog.getByRole('button', { name: '저장' }))
+    expect(await dialog.findByRole('alert')).toHaveTextContent('먼저 저장한 모습이 있어요')
     expect(moldy.capture).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: '살구 선택' })).toHaveAttribute(
-      'aria-pressed',
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(dialog.getByRole('radio', { name: '살구' })).toBeChecked()
+
+    await user.click(dialog.getByRole('button', { name: '저장' }))
+    await closed()
+    expect(state.version).toBe(6)
+    expect(state.appearance).toEqual(expect.objectContaining({ tint: '#ffaf85' }))
+  })
+
+  it('photographs the saved look after a running entry capture of the older one', async () => {
+    const shots: ((images: Blob[]) => void)[] = []
+    moldy.capture.mockImplementation(() => new Promise<Blob[]>((resolve) => shots.push(resolve)))
+    const user = userEvent.setup()
+    const { state } = renderPanel({ version: 4, imageVersion: 3 })
+    await waitFor(() => expect(shots).toHaveLength(1))
+    await saveApricot(user)
+    await waitFor(() => expect(state.version).toBe(5))
+    await settle()
+    expect(shots).toHaveLength(1)
+
+    await act(async () => shots[0]([png()]))
+    await waitFor(() => expect(shots).toHaveLength(2))
+    expect(moldy.capture).toHaveBeenLastCalledWith([
+      { id: AVATAR_AGENT_ID, appearance: expect.objectContaining({ tint: '#ffaf85' }) },
+    ])
+    await act(async () => shots[1]([png()]))
+    await waitFor(() => expect(state.imageVersion).toBe(5))
+    await closed()
+    expect(screen.queryByText(SYNC_PENDING)).not.toBeInTheDocument()
+  })
+
+  it('stores the basic look as no look of its own', async () => {
+    const user = userEvent.setup()
+    const { state } = renderPanel({ appearance: { tint: '#ffaf85', head: 'beret' } })
+    await user.click(await screen.findByRole('button', { name: '베레모 바꾸기' }))
+    const dialog = within(await screen.findByRole('dialog', { name: '몰디 꾸미기' }))
+    expect(dialog.getByRole('tab', { name: '모자, 베레모' })).toHaveAttribute(
+      'aria-selected',
       'true',
     )
+    await user.click(dialog.getByRole('button', { name: '기본 모습' }))
+    await user.click(dialog.getByRole('button', { name: '저장' }))
+    await closed()
+    expect(state.version).toBe(3)
+    expect(state.appearance).toBeNull()
+  })
+
+  it('shows the look without a way to change it when editing is not allowed', async () => {
+    renderPanel({ appearance: { tint: '#ffaf85', head: 'beret' }, canEdit: false })
+    const worn = await screen.findByRole('list', { name: '입고 있는 소품' })
+    expect(within(worn).getByText('베레모')).toBeInTheDocument()
+    expect(within(worn).queryByRole('button')).not.toBeInTheDocument()
+    for (const name of ['꾸미기', '몰디 꾸미기'])
+      expect(screen.getByRole('button', { name })).toBeDisabled()
   })
 })
 
@@ -223,7 +281,7 @@ describe('AgentAppearancePanel entry recapture', () => {
   ])('%s', async (_, options, captureVersion, uploads) => {
     moldy.version = captureVersion
     const { state } = renderPanel(options)
-    await screen.findByRole('button', { name: '외형 꾸미기' })
+    await screen.findByRole('button', { name: '꾸미기' })
     await settle()
     await waitFor(() => expect(state.uploads).toHaveLength(uploads))
     await settle()
@@ -271,7 +329,7 @@ describe('AgentAppearancePanel entry recapture', () => {
   it('skips entry capture without WebGL', async () => {
     gl.available = false
     const { state } = renderPanel({ hasImage: false, imageSource: null })
-    await screen.findByRole('button', { name: '외형 꾸미기' })
+    await screen.findByRole('button', { name: '꾸미기' })
     await settle()
     expect(moldy.capture).not.toHaveBeenCalled()
     expect(state.log).toEqual([])
@@ -291,7 +349,7 @@ describe('AgentAppearancePanel entry recapture', () => {
 
     moldy.capture.mockImplementation(async () => [png()])
     const { state } = renderPanel(options)
-    const button = await screen.findByRole('button', { name: '아바타 이미지 다시 만들기' })
+    const button = await screen.findByRole('button', { name: REGENERATE })
     expect(screen.getByText(/두 번 연속 시간을 넘겨/)).toBeInTheDocument()
     await settle()
     expect(moldy.capture).toHaveBeenCalledTimes(2)
@@ -308,7 +366,7 @@ describe('AgentAppearancePanel entry recapture', () => {
     window.localStorage.setItem(TIMEOUTS_KEY, '2')
     const options: AvatarServerOptions = { hasImage: false, imageSource: null }
     const first = renderPanel(options)
-    const button = await screen.findByRole('button', { name: '아바타 이미지 다시 만들기' })
+    const button = await screen.findByRole('button', { name: REGENERATE })
     expect(screen.getByText(/두 번 연속 시간을 넘겨/)).toBeInTheDocument()
     await settle()
     expect(moldy.capture).not.toHaveBeenCalled()
@@ -331,7 +389,7 @@ describe('AgentAppearancePanel entry recapture', () => {
   it('keeps the timeout count when the entry capture never starts', async () => {
     window.localStorage.setItem(TIMEOUTS_KEY, '1')
     const { state } = renderPanel({ hasImage: false, imageSource: null, withImageEtag: false })
-    await screen.findByRole('button', { name: '외형 꾸미기' })
+    await screen.findByRole('button', { name: '꾸미기' })
     await settle()
     await waitFor(() => expect(screen.getByText(SYNC_PENDING)).toBeInTheDocument())
     expect(moldy.capture).not.toHaveBeenCalled()
@@ -400,13 +458,10 @@ describe('AgentAppearancePanel generated image', () => {
   it('keeps a generated image when the look is saved', async () => {
     const user = userEvent.setup()
     const { state } = renderPanel({ imageSource: 'generated', imageVersion: null })
-    expect(
-      await screen.findByText('지금 쓰는 이미지는 외형을 저장해도 바뀌지 않습니다.'),
-    ).toBeInTheDocument()
-    await openEditorAndPickTint(user)
-    await user.click(screen.getByRole('button', { name: '외형 저장' }))
-    await waitFor(() => expect(state.version).toBe(3))
-    await settle()
+    expect(await screen.findByText(PROTECTED)).toBeInTheDocument()
+    await saveApricot(user)
+    await closed()
+    expect(state.version).toBe(3)
     expect(moldy.capture).not.toHaveBeenCalled()
     expect(state.imageSource).toBe('generated')
   })
@@ -414,14 +469,11 @@ describe('AgentAppearancePanel generated image', () => {
   it('keeps an image of unknown origin when the look is saved and offers the switch', async () => {
     const user = userEvent.setup()
     const { state } = renderPanel({ imageSource: null, imageVersion: null })
-    expect(
-      await screen.findByText('지금 쓰는 이미지는 외형을 저장해도 바뀌지 않습니다.'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(PROTECTED)).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: '3D 외형으로 바꾸기' })).toBeInTheDocument()
-    await openEditorAndPickTint(user)
-    await user.click(screen.getByRole('button', { name: '외형 저장' }))
-    await waitFor(() => expect(state.version).toBe(3))
-    await settle()
+    await saveApricot(user)
+    await closed()
+    expect(state.version).toBe(3)
     expect(moldy.capture).not.toHaveBeenCalled()
     expect(state.uploads).toHaveLength(0)
     expect(state.log).toEqual(['appearance'])
@@ -454,7 +506,7 @@ describe('AgentAppearancePanel generated image', () => {
     await user.click(within(dialog).getByRole('button', { name: '바꾸기' }))
 
     expect(
-      await screen.findByText(/확인하는 사이 다른 곳에서 이미지가 바뀌었습니다/),
+      await screen.findByText(/확인하는 사이 다른 곳에서 이미지가 바뀌었어요/),
     ).toBeInTheDocument()
     expect(state.conflicts).toBe(1)
     expect(state.uploadHeaders[0]).toBe(seen)

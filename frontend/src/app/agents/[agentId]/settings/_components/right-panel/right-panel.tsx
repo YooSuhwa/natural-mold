@@ -183,7 +183,6 @@ export function RightPanel({
               agentId={agentId}
               imageUrl={agentImageUrl}
               agentImage={agentImage}
-              active={tab === 'settings'}
               name={agentName}
               identityMode={identityMode}
               onIdentityModeChange={onIdentityModeChange}

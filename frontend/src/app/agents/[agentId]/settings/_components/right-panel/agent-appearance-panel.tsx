@@ -1,21 +1,25 @@
 'use client'
+import lookCard from '@/components/agent/dress-up/look-card.module.css'
 
-import { useId, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 import { BoxIcon, Loader2Icon, PaletteIcon, RefreshCwIcon } from 'lucide-react'
 import {
   defaultAppearance,
-  expressions,
+  sameAppearance,
   type Appearance,
   type AppearanceRecord,
-  type Expression,
 } from '@moldy/moldy-character/appearance'
-import { AgentAppearancePreview } from '@/components/agent/agent-appearance-preview'
 import { AgentAvatar } from '@/components/agent/agent-avatar'
-import { AppearanceEditorPanel, sameAppearance } from '@/components/agent/appearance-editor-panel'
+import { DressUpDialog } from '@/components/agent/dress-up/lazy-dialog'
+import { LookCard } from '@/components/agent/dress-up/look-card'
+import { useVisible } from '@/components/agent/dress-up/use-visible'
+import { WornItems } from '@/components/agent/dress-up/worn-items'
 import { DeleteConfirmDialog } from '@/components/shared/delete-confirm-dialog'
 import { Button } from '@/components/ui/button'
+import { within } from '@/lib/agents/avatar-capture'
+import type { DressUpPart } from '@/lib/agents/dress-up/outfit'
 import { ApiError } from '@/lib/api/client'
 import { useAgentAppearance, useSaveAgentAppearance } from '@/lib/hooks/use-agents'
 import type { Agent } from '@/lib/types'
@@ -30,21 +34,21 @@ export type AgentAppearanceImage = Pick<
   'image_url' | 'image_source' | 'image_appearance_version' | 'image_capture_version'
 >
 
-const SELECT_CLASS = 'h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
-
-type SaveMessage = 'conflict' | 'invalid' | 'saveFailed' | null
+const PHOTO_WAIT_MS = 3_000
 
 interface AgentAppearancePanelProps {
   agentId: string
   name: string
   image: AgentAppearanceImage
-  active: boolean
 }
 
-export function AgentAppearancePanel({ agentId, name, image, active }: AgentAppearancePanelProps) {
+export function AgentAppearancePanel({ agentId, name, image }: AgentAppearancePanelProps) {
   const t = useTranslations('agent.settings.appearance')
   const ta = useTranslations('agent.settings.avatar')
+  const td = useTranslations('agent.dressUp')
   const headingId = useId()
+  const host = useRef<HTMLDivElement>(null)
+  const visible = useVisible(host)
   const appearanceQuery = useAgentAppearance(agentId)
   const record = appearanceQuery.data
   const saveAppearance = useSaveAgentAppearance(agentId)
@@ -53,139 +57,125 @@ export function AgentAppearancePanel({ agentId, name, image, active }: AgentAppe
     image,
     record,
   )
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState<Appearance | null | undefined>(undefined)
-  const [expression, setExpression] = useState<Expression>('neutral')
-  const [message, setMessage] = useState<SaveMessage>(null)
+  const [part, setPart] = useState<DressUpPart | null>(null)
   const [convert, setConvert] = useState<'ask' | 'changed' | null>(null)
+  const [firstImage] = useState(image.image_url)
 
   const canEdit = record?.can_edit === true
   const imageProtected = protectedAgentImage(image)
-  const saved = record?.appearance ?? null
-  const current = draft === undefined ? saved : draft
-  const look = current ?? defaultAppearance(agentId)
-  const dirty = draft !== undefined && !sameAppearance(draft, saved)
-  const working = saveAppearance.isPending || busy !== null
-  const outOfSync =
-    notice === 'pending' ||
-    notice === 'timeout' ||
-    notice === 'stopped' ||
-    autoPaused ||
-    (!!record && captureVersion !== null && avatarRecaptureNeeded(image, record, captureVersion))
-  const showRegenerate = canEdit && webgl !== false && !imageProtected && outOfSync
+  const basic = useMemo(() => defaultAppearance(agentId), [agentId])
+  const look = record?.appearance ?? basic
+  const title = td('title', { name })
   const syncPending =
     notice === 'pending' ||
     notice === 'timeout' ||
     notice === 'stopped' ||
     notice === 'noWebgl' ||
     autoPaused
+  const outOfSync =
+    (syncPending && notice !== 'noWebgl') ||
+    (!!record && captureVersion !== null && avatarRecaptureNeeded(image, record, captureVersion))
+  const showRegenerate = canEdit && webgl !== false && !imageProtected && outOfSync
 
-  function edit(next: Appearance | null) {
-    setMessage(null)
-    setDraft(next)
-  }
-
-  async function handleSave() {
-    if (!record || !dirty || working) return
-    setMessage(null)
+  async function save(next: Appearance, cheer: () => Promise<void>) {
+    if (!record) return t('saveFailed')
     let stored: AppearanceRecord
     try {
       stored = await saveAppearance.mutateAsync({
         expectedVersion: record.version,
-        appearance: draft ?? null,
+        appearance: sameAppearance(next, basic) ? null : next,
       })
     } catch (error) {
-      if (error instanceof ApiError && error.status === 409) {
-        setMessage('conflict')
-        void appearanceQuery.refetch()
-      } else if (error instanceof ApiError && [400, 422].includes(error.status)) {
-        setMessage('invalid')
-      } else {
-        setMessage('saveFailed')
-      }
-      return
+      const status = error instanceof ApiError ? error.status : null
+      if (status !== 409) return t(status === 400 || status === 422 ? 'invalid' : 'saveFailed')
+      await appearanceQuery.refetch()
+      return t('conflict')
     }
-    setDraft(undefined)
+    const photo = imageProtected ? Promise.resolve() : sync(stored, { lookSaved: true })
+    await Promise.all([within<unknown>(photo, PHOTO_WAIT_MS), cheer()])
     toast.success(t('saved'))
-    if (!imageProtected) await sync(stored, { lookSaved: true })
+    return null
   }
 
   async function handleRegenerate() {
-    if (!record || working) return
+    if (!record || busy) return
     if ((await sync(record)) === 'uploaded') toast.success(ta('regenerated'))
   }
 
   async function handleConvert() {
     const imageEtag = record?.image_etag
-    if (!record || !imageEtag || working) return
+    if (!record || !imageEtag || busy) return
     setConvert(null)
     const outcome = await sync(record, { imageEtag, replaceGenerated: true })
     if (outcome === 'conflict') setConvert('changed')
     else if (outcome === 'uploaded') toast.success(ta('regenerated'))
   }
 
-  const saveLabel = saveAppearance.isPending
-    ? t('saving')
-    : busy === 'capturing'
-      ? t('capturing')
-      : busy === 'uploading'
-        ? t('uploading')
-        : t('save')
-
   return (
-    <div role="region" className="moldy-card flex flex-col gap-4 p-6" aria-labelledby={headingId}>
+    <div
+      ref={host}
+      role="region"
+      className="moldy-card flex flex-col gap-4 p-6"
+      aria-labelledby={headingId}
+    >
       <h3 id={headingId} className="text-sm font-semibold">
         {t('title')}
       </h3>
-      <div className="flex flex-col items-center gap-3">
-        <div className="relative">
-          <AgentAvatar imageUrl={image.image_url} name={name} size="xl" />
-        </div>
+      <LookCard
+        picture={
+          <button
+            type="button"
+            className={lookCard.photo}
+            data-fresh={image.image_url === firstImage ? undefined : ''}
+            aria-label={title}
+            disabled={!canEdit}
+            onClick={() => setPart('shape')}
+          >
+            <AgentAvatar key={image.image_url} imageUrl={image.image_url} name={name} size="xl" />
+          </button>
+        }
+      >
+        {record ? (
+          <WornItems look={look} wanted={visible} onPick={canEdit ? setPart : undefined} />
+        ) : null}
+        <p className={lookCard.note}>{imageProtected ? ta('protected') : t('scope')}</p>
         {syncPending ? (
-          <div role="status" className="flex flex-col items-center gap-1 text-center">
-            <p className="text-sm font-medium">{ta('syncPending')}</p>
+          <div role="status" className={lookCard.note}>
+            <p className={lookCard.strong}>{ta('syncPending')}</p>
             {notice === 'timeout' || notice === 'stopped' || notice === 'noWebgl' ? (
-              <p className="text-xs text-muted-foreground">
-                {ta(notice === 'stopped' && !image.image_url ? 'stoppedWithoutImage' : notice)}
-              </p>
+              <p>{ta(notice === 'stopped' && !image.image_url ? 'stoppedWithoutImage' : notice)}</p>
             ) : null}
-            {autoPaused ? (
-              <p className="text-xs text-muted-foreground">{ta('autoPaused')}</p>
-            ) : null}
+            {autoPaused ? <p>{ta('autoPaused')}</p> : null}
           </div>
         ) : notice === 'kept' ? (
-          <p role="status" className="text-center text-xs text-muted-foreground">
+          <p role="status" className={lookCard.note}>
             {ta('kept')}
           </p>
         ) : null}
-        {imageProtected ? (
-          <p className="text-center text-xs text-muted-foreground">{ta('protected')}</p>
-        ) : null}
-        <div className="flex flex-wrap justify-center gap-2">
+        <div className={lookCard.actions}>
           <Button
             type="button"
             variant="outline"
-            size="sm"
-            aria-expanded={editing}
+            size="lg"
             disabled={!canEdit}
-            onClick={() => setEditing((open) => !open)}
+            onClick={() => setPart('shape')}
           >
-            <PaletteIcon className="size-4" />
-            {editing ? t('closeEditor') : t('edit')}
+            <PaletteIcon aria-hidden />
+            {t('dressUp')}
           </Button>
           {showRegenerate ? (
             <Button
               type="button"
-              variant="outline"
-              size="sm"
-              disabled={working}
-              aria-busy={busy !== null && !editing}
+              variant="ghost"
+              size="lg"
+              disabled={busy !== null}
+              aria-busy={busy !== null}
               onClick={() => void handleRegenerate()}
             >
-              {busy !== null && !saveAppearance.isPending ? (
-                <Loader2Icon className="size-4 animate-spin" />
+              {busy !== null ? (
+                <Loader2Icon className="animate-spin" aria-hidden />
               ) : (
-                <RefreshCwIcon className="size-4" />
+                <RefreshCwIcon aria-hidden />
               )}
               {busy !== null ? ta('regenerating') : ta('regenerate')}
             </Button>
@@ -193,78 +183,34 @@ export function AgentAppearancePanel({ agentId, name, image, active }: AgentAppe
           {canEdit && imageProtected && webgl !== false ? (
             <Button
               type="button"
-              variant="outline"
-              size="sm"
-              disabled={working}
+              variant="ghost"
+              size="lg"
+              disabled={busy !== null}
               onClick={() => setConvert('ask')}
             >
-              <BoxIcon className="size-4" />
+              <BoxIcon aria-hidden />
               {ta('convert')}
             </Button>
           ) : null}
         </div>
-      </div>
+      </LookCard>
 
-      {editing && canEdit ? (
-        <form
-          className="flex flex-col gap-4 border-t border-border/60 pt-4"
-          onSubmit={(event) => {
-            event.preventDefault()
-            void handleSave()
-          }}
-        >
-          {active ? (
-            <AgentAppearancePreview
-              agentId={agentId}
-              appearance={look}
-              expression={expression}
-              label={t('preview', { name })}
-              unavailableLabel={t('noPreview')}
-            />
-          ) : null}
-          <label className="flex flex-col gap-1 text-xs font-medium">
-            {t('expression')}
-            <select
-              className={SELECT_CLASS}
-              value={expression}
-              onChange={(event) => setExpression(event.target.value as Expression)}
-            >
-              {expressions.map((id) => (
-                <option key={id} value={id}>
-                  {t(`options.${id}`)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <AppearanceEditorPanel appearance={look} onChange={edit} disabled={working} />
-          {message ? (
-            <p role="alert" className="text-xs text-destructive">
-              {t(message)}
-            </p>
-          ) : null}
-          <p className="text-xs text-muted-foreground">{t('scope')}</p>
-          <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={working}
-              onClick={() => {
-                setDraft(undefined)
-                setMessage(null)
-                setEditing(false)
-              }}
-            >
-              {t('cancel')}
-            </Button>
-            <Button type="submit" size="sm" disabled={!dirty || working} aria-busy={working}>
-              {working ? <Loader2Icon className="size-4 animate-spin" /> : null}
-              {saveLabel}
-            </Button>
-          </div>
-        </form>
-      ) : null}
-
+      <DressUpDialog
+        at={part}
+        onClose={() => setPart(null)}
+        agentId={agentId}
+        look={look}
+        basic={basic}
+        photoFollows={!imageProtected}
+        words={{
+          title,
+          save: t('save'),
+          note: imageProtected ? t('protectedNote') : t('photoNote'),
+          closeTitle: t('closeTitle'),
+          closeDescription: t('closeDescription'),
+        }}
+        onSave={save}
+      />
       <DeleteConfirmDialog
         destructive={false}
         open={convert !== null && imageProtected}

@@ -14,7 +14,6 @@ interface SettingsPanelProps {
   agentId: string
   imageUrl: string | null
   agentImage?: AgentAppearanceImage
-  active?: boolean
   name: string
   identityMode: AgentIdentityMode
   onIdentityModeChange: (mode: AgentIdentityMode) => void
@@ -29,7 +28,6 @@ export function SettingsPanel({
   agentId,
   imageUrl,
   agentImage,
-  active = true,
   name,
   identityMode,
   onIdentityModeChange,
@@ -47,7 +45,6 @@ export function SettingsPanel({
         agentId={agentId}
         name={name}
         image={agentImage ?? { image_url: imageUrl }}
-        active={active}
       />
 
       <IdentitySettingsSection
