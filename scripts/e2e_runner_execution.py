@@ -19,11 +19,10 @@ def read_execution_receipt(
     try:
         report = parse_playwright_execution_json(path, max_bytes=MAX_FILE_BYTES)
     except PlaywrightReceiptError as error:
-        if isinstance(error.__cause__, FileNotFoundError) and child_exit_code != 0:
-            print(
-                "Playwright execution report unavailable: missing_playwright_receipt",
-                file=sys.stderr,
-            )
+        missing = isinstance(error.__cause__, FileNotFoundError)
+        if child_exit_code != 0 and (missing or str(error) == "empty_playwright_selection"):
+            reason = "missing_playwright_receipt" if missing else error
+            print(f"Playwright execution report unavailable: {reason}", file=sys.stderr)
             return (), (), (), 0
         print(f"Playwright execution report rejected: {error}", file=sys.stderr)
         raise

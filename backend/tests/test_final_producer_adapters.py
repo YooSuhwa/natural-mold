@@ -537,6 +537,38 @@ def test_e2e_cli_revalidates_final_binding_before_resource_callback(
     assert called is False
 
 
+def test_e2e_cli_prints_why_the_run_failed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import e2e_runner_cli
+
+    repo, evidence, attempt_id, _head = _attempt(tmp_path, monkeypatch)
+    destination = evidence / "final-attempts" / attempt_id / "f3-scripted.json"
+    manifest: dict[str, object] = {"status": "failed"}
+    printed: list[object] = []
+
+    def runner(
+        lane: Lane,
+        project: Project,
+        arguments: tuple[str, ...],
+        self_test: SelfTest,
+        final_run: FinalE2eRun | None,
+    ) -> tuple[dict[str, object], int]:
+        del lane, project, arguments, self_test, final_run
+        return manifest, 1
+
+    monkeypatch.setattr(e2e_runner_cli, "REPO_ROOT", repo)
+    monkeypatch.setattr(e2e_runner_cli, "write_manifest", lambda *_args: None)
+    monkeypatch.setattr(e2e_runner_cli, "print_failures", printed.append)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["runner", "scripted", "--project", "scripted-full", "--manifest", str(destination)],
+    )
+    monkeypatch.setenv("E2E_EXPORT_SLUG", f"runtime-policy-final-{attempt_id}-scripted")
+
+    assert e2e_runner_cli.run_cli(runner) == 1
+    assert printed == [manifest]
+
+
 def test_postgres_cli_revalidates_final_binding_before_scenario_callback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

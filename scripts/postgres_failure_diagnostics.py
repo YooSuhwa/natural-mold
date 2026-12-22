@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import re
-import sys
-from pathlib import Path
 from typing import Final, TypedDict
 
+from ci_failure_output import hide_credentials
+
+LAST_LINES: Final = 100
 STRUCTURAL_RECORD_LIMIT: Final = 64
 STRUCTURAL_RECORD_CHAR_LIMIT: Final = 512
 SCHEMA_IDENTIFIER_LIMIT: Final = 16
@@ -45,12 +45,8 @@ _HEARTBEAT_RECORD: Final = re.compile(
     r"release lock and drain worker|dispose database engine) / "
     r"(?:[A-Za-z][A-Za-z0-9_]{0,64}Error|ExceptionGroup|Exception)"
 )
-_NODE_ID: Final = re.compile(r"tests/[A-Za-z0-9_/]+\.py::[A-Za-z0-9_\[\]@.\-]+")
-_CI_LOCATION: Final = re.compile(
-    r"(?:tests|app|scripts)/[A-Za-z0-9_./-]+\.py:[1-9][0-9]*"
-    r"(?::in [A-Za-z_][A-Za-z0-9_]*|:[A-Za-z_][A-Za-z0-9_.]*"
-    r"(?:Error|Exception|Failed|Failure|Rejected))?"
-)
+_FAILURE_SECTION: Final = re.compile(r"^=+ (?:ERRORS|FAILURES) =+$", re.MULTILINE)
+_FAILED_TEST: Final = re.compile(r"^(?:FAILED|ERROR):? \S.*$", re.MULTILINE)
 
 
 class ChildFailureDiagnostics(TypedDict):
@@ -133,28 +129,12 @@ def build_child_failure_diagnostics(output: str) -> ChildFailureDiagnostics:
     }
 
 
-def print_ci_failures(path: Path) -> None:
-    data = json.loads(path.read_text()) if path.is_file() else {}
-    for scenario in data.get("scenarios", []):
-        receipt = scenario.get("test_receipt") or {}
-        for node in receipt.get("failed_node_ids", []):
-            if isinstance(node, str) and _NODE_ID.fullmatch(node):
-                print(f"failed node: {node}")
-        diagnostics = scenario.get("child_failure_diagnostics") or {}
-        for record in diagnostics.get("records", []):
-            if isinstance(record, str) and (
-                _HEARTBEAT_RECORD.fullmatch(record)
-                or _RECOVERY_RECORD.fullmatch(record)
-                or _CI_LOCATION.fullmatch(record)
-                or (
-                    record.startswith("FAILED ")
-                    and " - " in record
-                    and _structural_record(record) == record
-                )
-                or re.fullmatch(r"[A-Za-z_.]*(Error|Exception|Timeout)", record)
-            ):
-                print(f"failure record: {record}")
-
-
-if __name__ == "__main__":
-    print_ci_failures(Path(sys.argv[1]))
+def print_failed_output(output: str, *secrets: str) -> str:
+    """Print why pytest failed and return the first failed test, or how the output ended."""
+    text = hide_credentials(output, *secrets)
+    section = _FAILURE_SECTION.search(text)
+    lines = text.splitlines()
+    earlier = [line for line in lines[:-LAST_LINES] if line.startswith("FAILED ")]
+    print(text[section.start() :] if section else "\n".join(earlier + lines[-LAST_LINES:]))
+    failed = _FAILED_TEST.search(text.rpartition("short test summary info")[2])
+    return failed.group() if failed else text.rstrip().rpartition("\n")[2]

@@ -89,11 +89,13 @@ def test_lane_dsn_rejects_unsafe_or_mismatched_input_without_url(
 
 def test_lane_env_does_not_inherit_provider_credentials(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "canary-must-not-cross")
+    monkeypatch.setenv("CI", "true")
     dsns = build_lane_dsns(user="runner", password="dummy", port=49152, database="moldy_pg_lane_a1")
 
     child = lane_env(dsns, tmp_path, tmp_path / "receipt.json")
 
     assert "OPENAI_API_KEY" not in child
+    assert child["CI"] == "true", "pytest cuts failure messages short outside CI"
     assert child["DATABASE_URL"] == dsns.async_url
 
 

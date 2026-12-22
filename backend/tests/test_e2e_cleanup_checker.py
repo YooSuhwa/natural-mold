@@ -246,9 +246,12 @@ def _selection_failure_manifest(repository: Path) -> dict[str, object]:
     return payload
 
 
-def _execution_startup_failure_manifest(repository: Path) -> dict[str, object]:
+def _execution_startup_failure_manifest(
+    repository: Path, project: str = "scripted-smoke"
+) -> dict[str, object]:
     """Build a Playwright web-server failure after selection but before test execution."""
-    payload = _manifest(repository)
+    payload = _manifest(repository, project=project)
+    payload["selected_ids"] = [f"{project}::e2e/smoke.spec.ts::works"]
     export = payload["export"]
     assert isinstance(export, dict)
     directory = repository / str(export["export_directory"])
@@ -320,8 +323,11 @@ def test_validate_payload_accepts_exported_scripted_smoke_selection_failure(
     assert scope == "full"
 
 
-def test_validate_payload_accepts_exported_execution_startup_failure(tmp_path: Path) -> None:
-    payload = _execution_startup_failure_manifest(tmp_path)
+@pytest.mark.parametrize("project", ["scripted-smoke", "scripted-full"])
+def test_validate_payload_accepts_exported_execution_startup_failure(
+    tmp_path: Path, project: str
+) -> None:
+    payload = _execution_startup_failure_manifest(tmp_path, project)
 
     scope = validate_payload(payload, repository_root=tmp_path)
 
@@ -1076,6 +1082,27 @@ def test_validate_payload_accepts_normal_playwright_failure_receipt(tmp_path: Pa
     )
 
     validate_payload(payload, repository_root=tmp_path)
+
+
+@pytest.mark.parametrize("status", ["failed", "passed"])
+def test_only_a_failed_run_may_leave_selected_tests_unexecuted(tmp_path: Path, status: str) -> None:
+    payload = _manifest(tmp_path)
+    works = "scripted-smoke::e2e/smoke.spec.ts::works"
+    payload["selected_ids"] = ["scripted-smoke::e2e/smoke.spec.ts::later in the group", works]
+    if status == "passed":
+        with pytest.raises(ManifestValidationError, match="node_execution_mismatch"):
+            validate_payload(payload, repository_root=tmp_path)
+        return
+    payload.update(
+        {
+            "status": "failed",
+            "failure_reason": "playwright_failed",
+            "child_exit_code": 1,
+            "unexpected_failures": [{"node_id": works, "status": "failed"}],
+        }
+    )
+
+    assert validate_payload(payload, repository_root=tmp_path) == "full"
 
 
 def test_validate_payload_rejects_normal_playwright_failure_without_diagnostics(

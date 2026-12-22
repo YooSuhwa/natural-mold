@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Final
 
 import psycopg
+from ci_failure_output import hide_credentials
 from e2e_cleanup_contract import provisioning_failure_reason
 from e2e_runner_contract import (
     E2eDsns,
@@ -30,6 +31,7 @@ from postgres_manifest_io import RunnerInterrupted
 from postgres_runner_runtime import (
     OWNER_LABEL,
     OwnedContainer,
+    RunnerError,
     alembic_state,
     build_docker_env,
     build_docker_run_argv,
@@ -229,14 +231,14 @@ def provision_resources(lane: Lane, project: Project) -> E2eResources:
     run_root, root_stat = _prepare_run_root()
     before: set[str] | None = None
     database_created = False
+    password = secrets.token_urlsafe(24)
     try:
         before = docker_baseline_ids()
-        password = secrets.token_urlsafe(24)
         created = run_command(
             build_docker_run_argv(owner), env=build_docker_env(password), timeout=60
         )
         if created.returncode != 0:
-            raise RuntimeError("container_create_failed")
+            raise RunnerError("container_create_failed", created.stderr)
         owner.container_id = created.stdout.strip()
         if inspect_identity(owner.container_id) != (owner.container_id, owner_token):
             raise RuntimeError("container_identity_mismatch")
@@ -272,6 +274,8 @@ def provision_resources(lane: Lane, project: Project) -> E2eResources:
             postgres_password=password,
         )
     except BaseException as error:
+        if isinstance(error, RunnerError):
+            print(hide_credentials(error.output, password))
         container_removed, foreign_preserved = remove_owned_container(owner, before)
         try:
             root_removed = cleanup_run_root(run_root, root_stat.st_dev, root_stat.st_ino)

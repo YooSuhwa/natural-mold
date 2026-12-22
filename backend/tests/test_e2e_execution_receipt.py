@@ -32,6 +32,15 @@ def test_failed_start_without_a_report_preserves_empty_execution(
     assert "missing_playwright_receipt" in capsys.readouterr().err
 
 
+def test_only_a_failed_start_may_report_no_tests(tmp_path: Path) -> None:
+    path = tmp_path / "execution.json"
+    path.write_text(json.dumps({"suites": [], "errors": [{"message": "web server failed"}]}))
+
+    assert read_execution_receipt(path, 1) == ((), (), (), 0)
+    with pytest.raises(PlaywrightReceiptError, match="empty_playwright_selection"):
+        read_execution_receipt(path, 0)
+
+
 def test_failed_full_run_retains_ids_and_diagnostics_with_large_attachments(tmp_path: Path) -> None:
     result = {"status": "failed", "attachments": [{"body": "A" * MAX_PLAYWRIGHT_RECEIPT_BYTES}]}
     spec = {

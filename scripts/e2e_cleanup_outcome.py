@@ -166,7 +166,6 @@ def validate_outcome(
             return "selection-failure"
         execution_startup_failed = (
             lane == "scripted"
-            and project == "scripted-smoke"
             and status == "failed"
             and reason == "playwright_failed"
             and exit_code == 1
@@ -189,7 +188,11 @@ def validate_outcome(
             status == "failed" and (playwright_failed or artifact_export_failed),
             "self_test",
         )
-        require(bool(selected) and selected == executed, "node_execution_mismatch")
+        serial_group_may_stop_early = playwright_failed and set(executed) <= set(selected)
+        require(
+            bool(selected) and (selected == executed or serial_group_may_stop_early),
+            "node_execution_mismatch",
+        )
         if lane == "live":
             require(selected == list(LIVE_NODES), "live_selection")
         return "standard"

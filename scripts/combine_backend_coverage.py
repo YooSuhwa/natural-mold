@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 from coverage import Coverage, CoverageData
@@ -15,21 +15,26 @@ from check_coverage_baseline import (
     baseline_source_commit,
     check_backend,
 )
+from ci_failure_output import announce
 from project_gate_toolchain import resolve_provenance, verify_provenance
 
 
 def verified_test_count(shards: list[Path], commit: str) -> int:
-    receipts = [json.loads((shard / "receipt.json").read_text()) for shard in shards]
-    nodes = sorted(node for receipt in receipts for node in receipt["executed"])
-    digest = hashlib.sha256("\n".join(nodes).encode()).hexdigest()
-    if len(nodes) != len(set(nodes)) or not all(
-        receipt["executed"]
-        and receipt["collection_sha256"] == digest
-        and receipt["commit"] == commit
-        for receipt in receipts
-    ):
-        raise CoverageContractError("incomplete, overlapping or mismatched unit shards")
-    return len(nodes)
+    receipts = {shard.name: json.loads((shard / "receipt.json").read_text()) for shard in shards}
+    runs = Counter(node for receipt in receipts.values() for node in receipt["executed"])
+    problems = [f"run {count} times: {node}" for node, count in runs.items() if count > 1]
+    for shard, receipt in receipts.items():
+        collected = set(receipt["collected"])
+        if receipt["commit"] != commit:
+            problems.append(f"{shard} tested another commit: {receipt['commit']}")
+        if not receipt["executed"]:
+            problems.append(f"{shard} ran no tests")
+        problems += [f"collected by {shard} but never run: {n}" for n in collected - runs.keys()]
+        problems += [f"run but not collected by {shard}: {n}" for n in runs.keys() - collected]
+    if problems:
+        shown = "\n".join(sorted(problems)[:40])
+        raise CoverageContractError(f"{len(problems)} mismatches between unit shards\n{shown}")
+    return len(runs)
 
 
 def merge_coverage(shards: list[Path], config: Path, report: Path) -> None:
@@ -64,4 +69,8 @@ def combine(artifacts: Path) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("artifacts", type=Path)
-    combine(parser.parse_args().artifacts)
+    try:
+        combine(parser.parse_args().artifacts)
+    except CoverageContractError as error:
+        announce(str(error))
+        raise SystemExit(str(error)) from error

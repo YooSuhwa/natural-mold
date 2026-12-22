@@ -359,6 +359,7 @@ describe('E2E lane contract', () => {
       MOLDY_GATE_DOCKER_IDENTITY: 'a'.repeat(64),
       E2E_RUN_MANIFEST: '/tmp/manifest.json',
       E2E_TEST_TIMEOUT_MS: '60000',
+      GITHUB_STEP_SUMMARY: '/tmp/summary.md',
       NEXT_PUBLIC_CHAT_RUNTIME: 'langgraph_v3',
       OPENAI_API_KEY: 'provider-sentinel',
       TAVILY_API_KEY: 'tool-sentinel',
@@ -381,6 +382,7 @@ describe('E2E lane contract', () => {
       MOLDY_GATE_DOCKER_IDENTITY: inheritedEnvironment.MOLDY_GATE_DOCKER_IDENTITY,
       E2E_RUN_MANIFEST: inheritedEnvironment.E2E_RUN_MANIFEST,
       E2E_TEST_TIMEOUT_MS: '60000',
+      GITHUB_STEP_SUMMARY: inheritedEnvironment.GITHUB_STEP_SUMMARY,
     })
     expect(environment.NEXT_PUBLIC_CHAT_RUNTIME).toBeUndefined()
     expect(environment.OPENAI_API_KEY).toBeUndefined()

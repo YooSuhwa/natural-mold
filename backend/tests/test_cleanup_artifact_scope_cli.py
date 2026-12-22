@@ -147,7 +147,11 @@ def test_e2e_failure_diagnostic_never_reflects_receipt_values() -> None:
     assert "must-not-appear" not in diagnostic
 
 
-def test_postgres_failure_diagnostic_projects_only_bounded_states() -> None:
+@pytest.mark.parametrize(
+    "reason",
+    ["child_exit", "child_timeout_unfinished_progress_receipt", "postgres_not_ready"],
+)
+def test_postgres_failure_diagnostic_projects_only_bounded_states(reason: str) -> None:
     module = _cleanup_cli()
     payload = {
         "schema_version": 1,
@@ -157,7 +161,7 @@ def test_postgres_failure_diagnostic_projects_only_bounded_states() -> None:
             {
                 "scenario": "all",
                 "status": "failed",
-                "failure_reason": "child_exit",
+                "failure_reason": reason,
                 "child_exit_code": 1,
                 "container_id": "secret-container-id",
                 "test_receipt": {
@@ -179,7 +183,7 @@ def test_postgres_failure_diagnostic_projects_only_bounded_states() -> None:
     diagnostic = module._postgres_failure_diagnostic(payload)
 
     assert diagnostic == (
-        "status=failed mode=all scenario=all reason=child_exit exit=1 "
+        f"status=failed mode=all scenario=all reason={reason} exit=1 "
         "selected=present executed=present failed=present cleanup=complete"
     )
     assert "secret" not in diagnostic

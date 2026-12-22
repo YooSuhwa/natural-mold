@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -52,20 +54,86 @@ def test_coverage_runner_rejects_invalid_worker_request(
         run_coverage_gate.run_gate(kind, repo, workers=workers)
 
 
-@pytest.mark.parametrize("problem", ["none", "missing", "duplicate", "wrong_head", "wrong_suite"])
+def _run_unit_shard(tests: Path) -> tuple[str, str]:
+    """Run the tests in two workers and return the output and the run summary."""
+    summary = tests / "summary.md"
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-n", "2", "-p", "tests.unit_shard_plugin"]
+        + ["--unit-shard=1", f"--unit-receipt={tests / 'receipt.json'}"]
+        + ["--rootdir", str(tests), "-c", os.devnull, str(tests)],
+        cwd=Path(__file__).resolve().parents[1],
+        env={
+            **os.environ,
+            "GITHUB_STEP_SUMMARY": str(summary),
+            "MOLDY_UNIT_TIMINGS": str(tests / "timings.json"),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    return result.stdout, summary.read_text()
+
+
+def test_failed_unit_test_is_named_once_while_the_run_goes_on(tmp_path: Path) -> None:
+    for number in range(8):
+        (tmp_path / f"test_trial_{number}.py").write_text(
+            "import os\n"
+            "def test_fails():\n"
+            "    seen = {'GITHUB_STEP_SUMMARY', 'MOLDY_UNIT_TIMINGS'} & os.environ.keys()\n"
+            "    assert seen, 'tests see neither file'\n"
+        )
+
+    output, summary = _run_unit_shard(tmp_path)
+
+    during, _, details = output.partition("= FAILURES =")
+    failed = [line for line in during.splitlines() if line.startswith("FAILED ")]
+    assert failed and f"{len(failed)} failed" in details
+    assert len(set(failed)) == len(failed)
+    assert all(line.endswith("AssertionError: tests see neither file") for line in failed)
+    errors = [line for line in output.splitlines() if line.startswith("::error::")]
+    assert errors == [f"::error::{failed[0]}"]
+    assert failed[0] in summary
+
+
+def test_module_that_cannot_be_imported_is_named_on_the_run_page(tmp_path: Path) -> None:
+    (tmp_path / "test_trial.py").write_text("import nosuchmodule\n")
+
+    output, summary = _run_unit_shard(tmp_path)
+
+    failure = "FAILED test_trial.py - ModuleNotFoundError: No module named 'nosuchmodule'"
+    assert output.splitlines().count(f"::error::{failure}") == 1
+    assert failure in summary
+
+
+def test_failed_run_ends_with_its_exit_code(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit, match="exit code 3"):
+        run_coverage_gate._run_measurement(
+            [sys.executable, "-c", "raise SystemExit(3)"], cwd=tmp_path
+        )
+
+
+@pytest.mark.parametrize(
+    ("problem", "message"),
+    [
+        ("none", ""),
+        ("missing", "collected by one but never run: b"),
+        ("duplicate", "run 2 times: a"),
+        ("wrong_head", "two tested another commit: old"),
+        ("wrong_suite", "run but not collected by two: b"),
+    ],
+)
 def test_combined_unit_receipt_requires_the_full_collection_once(
-    tmp_path: Path, problem: str
+    tmp_path: Path, problem: str, message: str
 ) -> None:
-    import hashlib
     import json
 
     from combine_backend_coverage import verified_test_count
 
-    digest = hashlib.sha256(b"a\nb").hexdigest()
     shards = [tmp_path / "one", tmp_path / "two"]
     for path, nodes in zip(shards, [["a"], ["b"]], strict=True):
         path.mkdir()
-        receipt = {"collection_sha256": digest, "commit": "head", "executed": nodes}
+        receipt = {"collected": ["a", "b"], "commit": "head", "executed": nodes}
         if path == shards[1]:
             if problem == "missing":
                 receipt["executed"] = []
@@ -74,12 +142,12 @@ def test_combined_unit_receipt_requires_the_full_collection_once(
             elif problem == "wrong_head":
                 receipt["commit"] = "old"
             elif problem == "wrong_suite":
-                receipt["collection_sha256"] = "different"
+                receipt["collected"] = ["a", "c"]
         (path / "receipt.json").write_text(json.dumps(receipt))
     if problem == "none":
         assert verified_test_count(shards, "head") == 2
     else:
-        with pytest.raises(CoverageContractError, match="unit shards"):
+        with pytest.raises(CoverageContractError, match=message):
             verified_test_count(shards, "head")
 
 

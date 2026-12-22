@@ -1167,7 +1167,6 @@ for lane in migration-roundtrip company-administration; do
   validation=0
   backend/.venv/bin/python scripts/check-isolation-cleanup.py &quot;$manifest&quot; || validation=$?
   if [ &quot;$result&quot; -ne 0 ] || [ &quot;$validation&quot; -ne 0 ]; then
-    backend/.venv/bin/python scripts/postgres_failure_diagnostics.py &quot;$manifest&quot;
     exit 1
   fi
 done

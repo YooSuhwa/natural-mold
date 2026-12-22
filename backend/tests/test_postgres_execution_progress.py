@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
+import gc
 import json
 import os
 import socket
 import subprocess
 import sys
+import weakref
 from pathlib import Path
 
 import pytest
@@ -81,6 +84,104 @@ def test_completed_child_preserves_normal_receipt_contract(tmp_path: Path) -> No
         "conversation_tasks_active": 0,
         "skill_worker_task_active": False,
     }
+
+
+def test_child_records_the_test_that_a_long_pause_interrupted(tmp_path: Path) -> None:
+    test_file = tmp_path / "test_pauses.py"
+    receipt = tmp_path / "receipt.json"
+    test_file.write_text(
+        "import asyncio\n"
+        "import gc\n"
+        "import time\n"
+        "class SlowToCollect:\n"
+        "    def __init__(self):\n"
+        "        self.cycle = self\n"
+        "    def __del__(self):\n"
+        "        time.sleep(0.3)\n"
+        "def test_slow_collection():\n"
+        "    SlowToCollect()\n"
+        "    gc.collect()\n"
+        "async def block():\n"
+        "    time.sleep(0.3)\n"
+        "def test_blocked_loop():\n"
+        "    asyncio.run(block())\n"
+        "async def idle():\n"
+        "    await asyncio.sleep(0.3)\n"
+        "    assert not asyncio.get_running_loop()._scheduled, 'only the test sets timers'\n"
+        "def test_idle_loop():\n"
+        "    asyncio.run(idle())\n",
+        encoding="utf-8",
+    )
+
+    subprocess.run(
+        _pytest_command(test_file),
+        cwd=BACKEND_ROOT,
+        env=_child_environment(receipt),
+        capture_output=True,
+        timeout=60,
+        check=True,
+    )
+
+    timings = json.loads((tmp_path / "timings.json").read_text())
+    inside = {
+        (pause["kind"], pause["test"].rpartition("::")[2])
+        for pause in timings["pauses"]
+        if pause["phase"] == "call" and pause["ms"] >= 300
+    }
+    assert inside == {("gc", "test_slow_collection"), ("event_loop", "test_blocked_loop")}
+    assert timings["collection_ms"] > 0
+    assert all(pause["ms"] >= 200 for pause in timings["pauses"])
+
+
+def test_timed_task_that_fails_is_freed_without_garbage_collection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.postgres_execution_plugin import _time_callback
+
+    resources: list[weakref.ref[set[int]]] = []
+
+    async def fail() -> None:
+        resource: set[int] = set()
+        resources.append(weakref.ref(resource))
+        raise ValueError
+
+    async def run() -> None:
+        await asyncio.gather(fail(), return_exceptions=True)
+
+    monkeypatch.setattr(asyncio.Handle, "_run", _time_callback)
+    gc.disable()
+    try:
+        asyncio.run(run())
+        assert resources[0]() is None
+    finally:
+        gc.enable()
+
+
+def test_child_shows_why_a_test_failed_before_a_later_test_kills_it(tmp_path: Path) -> None:
+    test_file = tmp_path / "test_dies.py"
+    test_file.write_text(
+        "import os\n"
+        "def test_first():\n"
+        "    assert False, 'the first reason'\n"
+        "def test_second():\n"
+        "    os._exit(7)\n",
+        encoding="utf-8",
+    )
+
+    child = subprocess.run(
+        _pytest_command(test_file),
+        cwd=BACKEND_ROOT,
+        env=_child_environment(tmp_path / "receipt.json"),
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert child.returncode == 7
+    failed = [line for line in child.stdout.splitlines() if line.startswith("FAILED ")]
+    assert len(failed) == 1
+    assert failed[0].endswith("::test_first - AssertionError: the first reason")
 
 
 def test_terminated_child_retains_atomic_call_progress_without_values(tmp_path: Path) -> None:

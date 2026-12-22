@@ -2,16 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
+import gc
 import hashlib
 import json
 import os
+import sys
 import tempfile
 import time
+from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
 from typing import Literal, Protocol, TypedDict, runtime_checkable
 
 import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+
+from ci_failure_output import describe_failure  # noqa: E402
 
 type ProgressPhase = Literal[
     "collection", "start", "setup", "call", "teardown", "finish", "session_finish"
@@ -52,6 +60,13 @@ _node_elapsed_ns: dict[str, int] = {}
 _sequence = 0
 _session_started_ns = time.monotonic_ns()
 _active_node_id: str | None = None
+_active_phase: ProgressPhase = "collection"
+
+_PAUSE_NS = 200_000_000
+_pauses: list[dict[str, str | int | None]] = []
+_collection_ms = 0
+_collection_started_ns = 0
+_run_callback = asyncio.Handle._run
 
 
 @runtime_checkable
@@ -59,12 +74,44 @@ class _CheckedOutPool(Protocol):
     def checkedout(self) -> int: ...
 
 
+def _record_pause(kind: Literal["gc", "event_loop"], elapsed_ns: int) -> None:
+    if elapsed_ns > _PAUSE_NS:
+        _pauses.append(
+            {
+                "kind": kind,
+                "ms": elapsed_ns // 1_000_000,
+                "test": _active_node_id,
+                "phase": _active_phase,
+            }
+        )
+
+
+def _time_garbage_collection(phase: str, _info: dict[str, int]) -> None:
+    global _collection_started_ns
+    if phase == "start":
+        _collection_started_ns = time.monotonic_ns()
+    else:
+        _record_pause("gc", time.monotonic_ns() - _collection_started_ns)
+
+
+def _time_callback(self: asyncio.Handle) -> None:
+    """Time a callback from outside: a timer would wake the loop and hide a lost wakeup.
+
+    Like the callback itself, let go of the handle, or a failed task lives until the next
+    garbage collection.
+    """
+    started = time.monotonic_ns()
+    _run_callback(self)
+    del self
+    _record_pause("event_loop", time.monotonic_ns() - started)
+
+
 def _destination() -> Path | None:
     raw = os.environ.get("MOLDY_PG_TEST_RECEIPT")
     return Path(raw) if raw else None
 
 
-def _atomic_publish(destination: Path, payload: _PostgresTestReceipt) -> None:
+def _atomic_publish(destination: Path, payload: Mapping[str, object]) -> None:
     descriptor, temporary_raw = tempfile.mkstemp(
         prefix=f".{destination.name}.", suffix=".tmp", dir=destination.parent
     )
@@ -119,7 +166,8 @@ def _checkpoint(
     state: Literal["running", "finished"] = "running",
     resource_receipt: dict[str, bool | int] | None = None,
 ) -> None:
-    global _sequence
+    global _active_phase, _sequence
+    _active_phase = phase
     destination = _destination()
     if destination is None:
         return
@@ -140,10 +188,15 @@ def pytest_sessionstart() -> None:
     _active_node_id = None
     _sequence = 0
     _session_started_ns = time.monotonic_ns()
+    if _destination() is not None:
+        gc.callbacks.append(_time_garbage_collection)
+        asyncio.Handle._run = _time_callback
 
 
 @pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    global _collection_ms
+    _collection_ms = (time.monotonic_ns() - _session_started_ns) // 1_000_000
     shard = os.environ.get("MOLDY_PG_SHARD")
     if shard:
         shards = ("shard-1", "shard-2", "shard-3", "shard-4")
@@ -206,6 +259,7 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
         _executed.append(report.nodeid)
     if report.failed:
         _failed.append(report.nodeid)
+        print(f"\n{describe_failure(report.nodeid, report.longrepr)}", flush=True)
     if report.skipped:
         _skipped.append(report.nodeid)
     phase: ProgressPhase = report.when
@@ -225,8 +279,13 @@ def pytest_runtest_logfinish(nodeid: str, location: tuple[str, int | None, str])
 
 def pytest_sessionfinish() -> None:
     global _active_node_id
-    if _destination() is None:
+    destination = _destination()
+    if destination is None:
         return
+    _atomic_publish(
+        destination.with_name("timings.json"),
+        {"collection_ms": _collection_ms, "pauses": _pauses},
+    )
     from app import database
     from app.agent_runtime import checkpointer
     from app.services.conversation_run_worker import get_run_task_registry

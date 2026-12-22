@@ -5,9 +5,14 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sys
 from pathlib import Path
 
 import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+
+from ci_failure_output import announce, describe_failure  # noqa: E402
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -16,10 +21,14 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    """Register the shard, and hide the files of its main process from the tests."""
     shard: int = config.getoption("--unit-shard")
     receipt: Path = config.getoption("--unit-receipt")
     if not shard or not receipt:
         raise pytest.UsageError("unit shard and receipt are required")
+    if hasattr(config, "workerinput"):
+        os.environ.pop("GITHUB_STEP_SUMMARY", None)
+        os.environ.pop("MOLDY_UNIT_TIMINGS", None)
     config.pluginmanager.register(UnitShard(shard, receipt))
 
 
@@ -30,10 +39,15 @@ class UnitShard:
         self.collection = receipt.with_suffix(".collection")
         self.finished: list[str] = []
         self.timings: dict[str, dict[str, tuple[str, int, str]]] = {}
+        self.terminal: pytest.TerminalReporter | None = None
+        self.failed = False
+
+    def pytest_sessionstart(self, session: pytest.Session) -> None:
+        self.terminal = session.config.pluginmanager.get_plugin("terminalreporter")
 
     @pytest.hookimpl(trylast=True)
     def pytest_collection_modifyitems(self, items: list[pytest.Item]) -> None:
-        universe = "\n".join(sorted(item.nodeid for item in items))
+        collected = sorted(item.nodeid for item in items)
         items[:] = [
             item
             for item in items
@@ -43,7 +57,7 @@ class UnitShard:
             self.collection.write_text(
                 json.dumps(
                     {
-                        "collection_sha256": hashlib.sha256(universe.encode()).hexdigest(),
+                        "collected": collected,
                         "selected": sorted(item.nodeid for item in items),
                     }
                 )
@@ -60,6 +74,18 @@ class UnitShard:
         )
         if report.when == "teardown":
             self.finished.append(report.nodeid)
+        self.show_failure(report)
+
+    def pytest_collectreport(self, report: pytest.CollectReport) -> None:
+        self.show_failure(report)
+
+    def show_failure(self, report: pytest.TestReport | pytest.CollectReport) -> None:
+        if report.failed and self.terminal:
+            failure = describe_failure(report.nodeid, report.longrepr)
+            self.terminal.write_line(f"\n{failure}")
+            if not self.failed:
+                announce(failure, self.terminal.write_line)
+            self.failed = True
 
     def pytest_sessionfinish(self, session: pytest.Session, exitstatus: int) -> None:
         if hasattr(session.config, "workerinput") or (exitstatus and not self.collection.exists()):
@@ -83,7 +109,7 @@ class UnitShard:
         self.receipt.write_text(
             json.dumps(
                 {
-                    "collection_sha256": expected["collection_sha256"],
+                    "collected": expected["collected"],
                     "executed": sorted(self.finished),
                 }
             )

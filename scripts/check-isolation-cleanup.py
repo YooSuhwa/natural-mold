@@ -21,7 +21,13 @@ from cleanup_discovery_claims import Claims
 from cleanup_docker import probe_docker
 from e2e_cleanup_checker import validate_live_absence as validate_e2e_live_absence
 from e2e_cleanup_checker import validate_payload as validate_e2e_payload
-from e2e_cleanup_contract import CLEANUP_FIELDS, PORTS, PROJECTS, require
+from e2e_cleanup_contract import (
+    CLEANUP_FIELDS,
+    PORTS,
+    PROJECTS,
+    PROVISIONING_FAILURE_REASONS,
+    require,
+)
 from e2e_cleanup_export_paths import _PinnedDirectory
 from e2e_failure_diagnostics import (
     FailureDiagnosticError,
@@ -63,6 +69,12 @@ _WRAPPER_COMMAND_PREFIX: Final = (
     "--cwd",
     "backend",
     "--",
+)
+_PROGRESS_RECEIPT_FAILURES: Final = (
+    "progress_receipt_missing",
+    "unsafe_progress_receipt",
+    "invalid_progress_receipt",
+    "unfinished_progress_receipt",
 )
 _KNOWN_E2E_PROJECTS: Final = frozenset(
     project for lane_projects in PROJECTS.values() for project in lane_projects
@@ -431,12 +443,17 @@ def _postgres_failure_diagnostic(payload: dict[str, object]) -> str | None:
             {
                 "not_started",
                 "child_exit",
+                "child_timeout",
                 "signal",
                 "cleanup_failed",
-                "RunnerError",
+                "docker_snapshot_invalid",
+                "lifecycle_graph_receipt_missing",
                 "RuntimeError",
                 "FileNotFoundError",
                 "JSONDecodeError",
+                *PROVISIONING_FAILURE_REASONS,
+                *_PROGRESS_RECEIPT_FAILURES,
+                *(f"child_timeout_{failure}" for failure in _PROGRESS_RECEIPT_FAILURES),
             }
         ),
     )

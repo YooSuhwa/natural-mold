@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -124,13 +123,8 @@ def test_failure_diagnostics_accepts_only_safe_pipe_indented_exception_group_lin
     assert "not-a-line" not in serialized
 
 
-def test_blocked_heartbeat_failure_reaches_ci_with_its_stage_and_reason(tmp_path: Path) -> None:
-    job = "conversation.room.run@v4"
-    node = (
-        "tests/integration/test_conversation_worker_ownership.py::"
-        f"test_a_blocked_database_heartbeat_cannot_extend_a_chat_lease_in_memory[{job}]"
-    )
-    record = f"heartbeat check: {job} / wait for lease loss (5s) / TimeoutError"
+def test_blocked_heartbeat_failure_keeps_its_stage_and_reason() -> None:
+    record = "heartbeat check: conversation.room.run@v4 / wait for lease loss (5s) / TimeoutError"
     output = "\n".join(
         [
             *["tests/other.py:11: in other_frame"] * STRUCTURAL_RECORD_LIMIT,
@@ -138,39 +132,122 @@ def test_blocked_heartbeat_failure_reaches_ci_with_its_stage_and_reason(tmp_path
             f"E           {record}: private exception detail",
         ]
     )
-    diagnostics = build_child_failure_diagnostics(output)
-    assert diagnostics["records"][0] == record
-    diagnostics["records"].extend(
+    records = build_child_failure_diagnostics(output)["records"]
+    assert records[0] == record
+    assert "private" not in json.dumps(records)
+
+
+def test_failed_run_shows_the_failure_in_its_own_log_without_credentials(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    failed = "FAILED tests/integration/test_chat_races.py::test_archive_first - OperationalError"
+    child_output = "\n".join(
         [
-            f"{record}: private manifest detail",
-            "FAILED tests/other.py::test_other - TimeoutError",
-            "FAILED tests/other.py::test_other - TimeoutError: private exception text",
+            "progress before the failures",
+            "=================================== FAILURES ===================================",
+            "_____ test_archive_first _____",
+            "E   OperationalError: postgresql+asyncpg://moldy:dummy-dsn@127.0.0.1:49152/db refused",
+            "E   password database-password was rejected",
+            "Authorization: Bearer dummy-bearer-secret",
+            "Cookie: theme=dark; moldy_at=dummy-cookie-secret",
+            "E   assert {'api_key': 'dummy-api-key'} == {}",
+            "ERROR: printed by the test",
+            "=========================== short test summary info ============================",
+            failed,
         ]
     )
-    manifest = tmp_path / "failed.json"
-    manifest.write_text(
-        json.dumps(
-            {
-                "scenarios": [
-                    {
-                        "test_receipt": {"failed_node_ids": [node]},
-                        "child_failure_diagnostics": diagnostics,
-                    }
-                ]
-            }
-        )
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, child_output)
+
+    outcome = postgres_test_runner._run_scenario(
+        "agent-lifecycle", process_id=999999, process_identity="d" * 64
     )
-    reporter = Path(__file__).resolve().parents[2] / "scripts/postgres_failure_diagnostics.py"
-    lines = subprocess.check_output([sys.executable, str(reporter), str(manifest)], text=True)
-    assert f"failed node: {node}" in lines.splitlines()
-    assert f"failure record: {record}" in lines.splitlines()
-    assert "failure record: tests/other.py:11:in other_frame" in lines.splitlines()
-    assert "failure record: FAILED tests/other.py::test_other - TimeoutError" in lines.splitlines()
-    assert "private" not in lines
+
+    shown = capsys.readouterr().out
+    assert outcome["collection_ms"] == 1500
+    assert "gc pauses over 200 ms: 2, inside a test: 1, longest 250 ms" in shown.splitlines()
+    assert "E   OperationalError: [address] refused" in shown.splitlines()
+    assert "progress before the failures" not in shown
+    error = f"PostgreSQL agent-lifecycle: child_exit {failed}"
+    assert f"::error::{error}" in shown.splitlines()
+    assert error in summary.read_text().splitlines()
+    for value in ("dummy-", "database-password", "49152"):
+        assert value not in shown + summary.read_text()
+
+
+def test_failure_before_the_tests_keeps_its_code_and_shows_its_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, "unused")
+
+    def two_heads(_environment: dict[str, str]) -> tuple[str, str, str, bool]:
+        raise postgres_test_runner.RunnerError(
+            "alembic_head_count", "m70 (head)\nm71 (head)\npassword database-password"
+        )
+
+    monkeypatch.setattr(postgres_test_runner, "alembic_state", two_heads)
+
+    outcome = postgres_test_runner._run_scenario(
+        "agent-lifecycle", process_id=999999, process_identity="d" * 64
+    )
+
+    shown = capsys.readouterr().out
+    assert outcome["failure_reason"] == "alembic_head_count"
+    assert "PostgreSQL agent-lifecycle: alembic_head_count" in shown.splitlines()
+    assert "m71 (head)" in shown.splitlines()
+    assert "database-password" not in shown + json.dumps(outcome)
+
+
+def test_container_that_docker_refuses_shows_the_answer_of_docker(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, "unused")
+    refused = subprocess.CompletedProcess(["docker"], 125, "", "pull rate limit")
+    monkeypatch.setattr(postgres_test_runner, "run_command", lambda *_args, **_kwargs: refused)
+
+    postgres_test_runner._run_scenario(
+        "agent-lifecycle", process_id=999999, process_identity="d" * 64
+    )
+
+    shown = capsys.readouterr().out.splitlines()
+    assert "pull rate limit" in shown
+    assert "PostgreSQL agent-lifecycle: container_create_failed" in shown
+
+
+def test_unexpected_error_shows_its_traceback_without_the_password(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, "unused")
+
+    def broken(_id: str, _url: str) -> str:
+        raise ValueError("rejected database-password")
+
+    monkeypatch.setattr(postgres_test_runner, "wait_ready", broken)
+
+    postgres_test_runner._run_scenario(
+        "agent-lifecycle", process_id=999999, process_identity="d" * 64
+    )
+
+    shown = capsys.readouterr().out
+    assert "ValueError: rejected [hidden]" in shown.splitlines()
+    assert "PostgreSQL agent-lifecycle: ValueError" in shown.splitlines()
+    assert "database-password" not in shown
+
+
+def test_failed_migration_command_keeps_its_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    import postgres_runner_runtime as runtime
+
+    failed = subprocess.CompletedProcess(["alembic"], 1, "", "bad revision")
+    monkeypatch.setattr(runtime, "run_command", lambda *_args, **_kwargs: failed)
+
+    with pytest.raises(runtime.RunnerError, match="alembic_head_count") as error:
+        runtime.alembic_state({})
+    assert error.value.output == "bad revision"
 
 
 def test_company_failure_survives_cleanup_failure_without_message_text(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     output = "app/conversation_gate/ingress.py:303: GateRejected: private-canary"
     _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, output)
@@ -189,6 +266,9 @@ def test_company_failure_survives_cleanup_failure_without_message_text(
     assert diagnostics["records"] == ["app/conversation_gate/ingress.py:303:GateRejected"]
     assert outcome["failure_before_cleanup"] == "child_exit"
     assert "private-canary" not in json.dumps(outcome)
+    shown = capsys.readouterr().out.splitlines()
+    failure = f"PostgreSQL company-administration: cleanup_failed after child_exit {output}"
+    assert failure in shown
 
 
 def test_recovery_timings_accept_only_known_phases_and_bounded_milliseconds() -> None:
