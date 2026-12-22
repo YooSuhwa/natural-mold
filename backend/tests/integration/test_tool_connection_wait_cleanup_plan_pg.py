@@ -47,6 +47,7 @@ from app.models.tool_connection_wait import ToolConnectionWait
 from app.models.user import User
 from app.schemas.conversation_gate import WEB_PUBLISHED_KEY
 from app.services import tool_connection_wait_cleanup as cleanup
+from tests.authz.organization_migration_fixture import async_organization_lab
 from tests.integration.test_conversation_queue_concurrency import _postgres_session_factory
 
 pytestmark = pytest.mark.integration
@@ -423,5 +424,12 @@ async def test_a_cycle_reads_a_few_rows_per_wait_however_many_rows_the_companies
 ) -> None:
     """Five waits in a published company with 2,000 members and 2,000 web chats with a chat
     input each: a check run once for all waits would read 2,000 users, members, chats or
-    inputs in every cycle; run per wait, each reads a few rows of each wait's own."""
-    await _assert_no_pairing(monkeypatch, per=_waits, members=2000, chats=2000, published=True)
+    inputs in every cycle; run per wait, each reads a few rows of each wait's own.
+
+    The company has a database to itself. PostgreSQL reads a small table whole when that
+    costs less than its index, so the rows other tests leave would count for every wait, and
+    it plans with the statistics of those rows until autovacuum looks again."""
+    async with async_organization_lab(at_head=True) as lab:
+        database = lab.engine.url.render_as_string(hide_password=False)
+        monkeypatch.setenv("INTEGRATION_DATABASE_URL", database)
+        await _assert_no_pairing(monkeypatch, per=_waits, members=2000, chats=2000, published=True)
