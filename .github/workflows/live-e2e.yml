@@ -1,7 +1,10 @@
-name: Manual credentialed live E2E
+name: Manual credentialed live E2E (unused until E2E_LLM_* secrets are registered)
 
 on:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: manual-live-e2e
@@ -10,6 +13,7 @@ concurrency:
 jobs:
   live-manual:
     runs-on: ubuntu-24.04
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
@@ -35,14 +39,18 @@ jobs:
           E2E_RUN_MANIFEST="$PWD/.omo/evidence/project-restart-consolidated-roadmap/ci-live-manual.json" \
             bun run --cwd frontend test:e2e:live --project=live-manual --workers=1
       - name: Validate cleanup and redacted artifact contract
-        run: >-
-          backend/.venv/bin/python scripts/check-isolation-cleanup.py
-          .omo/evidence/project-restart-consolidated-roadmap/ci-live-manual.json
+        id: live_artifact_contract
+        run: |
+          backend/.venv/bin/python scripts/check-isolation-cleanup.py \
+            --print-artifact-metadata \
+            .omo/evidence/project-restart-consolidated-roadmap/ci-live-manual.json \
+            >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v6
+        if: ${{ steps.live_artifact_contract.outputs.artifact_scope == 'full' }}
         with:
           name: live-manual-redacted
           path: |
             .omo/evidence/project-restart-consolidated-roadmap/ci-live-manual.json
-            output/e2e-captures/
+            ${{ steps.live_artifact_contract.outputs.artifact_directory }}
           if-no-files-found: error
           retention-days: 30

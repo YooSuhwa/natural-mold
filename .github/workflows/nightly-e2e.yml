@@ -5,6 +5,9 @@ on:
     - cron: "17 18 * * *"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: nightly-scripted-e2e
   cancel-in-progress: false
@@ -13,6 +16,7 @@ jobs:
   scripted-full:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
