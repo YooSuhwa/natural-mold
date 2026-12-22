@@ -2214,6 +2214,70 @@
     "detail": {
       "loadFailed": "대화를 불러오는 데 실패했습니다."
     },
+    "dressUp": {
+      "title": "{name} 꾸미기",
+      "picker": "꾸밀 곳",
+      "part": "{part}, {item}",
+      "parts": {
+        "shape": "몸",
+        "top": "머리 위",
+        "head": "모자",
+        "face": "얼굴",
+        "neck": "목",
+        "hand": "손"
+      },
+      "itemsOf": "{part} 소품",
+      "none": "없음",
+      "groups": {
+        "office": "기본",
+        "work": "일할 때",
+        "general": "일상"
+      },
+      "worn": "입고 있는 소품",
+      "changeItem": "{item} 바꾸기",
+      "removed": "{items} 소품은 함께 쓸 수 없어서 벗었어요.",
+      "tint": "몸 색",
+      "tints": {
+        "5fd6b4": "민트",
+        "4cc3c9": "청록",
+        "8fd36a": "연두",
+        "7cbcf0": "하늘",
+        "b49ce0": "라벤더",
+        "ffaf85": "살구",
+        "f6a3c6": "분홍",
+        "f0d264": "노랑",
+        "9aa3ad": "회색"
+      },
+      "shape": "체형",
+      "shapes": {
+        "normal": "기본",
+        "tall": "길쭉",
+        "chubby": "통통",
+        "mini": "꼬마"
+      },
+      "mixer": {
+        "open": "색 직접 만들기",
+        "hue": "색조",
+        "depth": "진하기",
+        "code": "색상 코드",
+        "codeHint": "# 뒤에 영문과 숫자 여섯 자리를 입력해 주세요."
+      },
+      "stage": "3D 모습. 누르면 반응하고, 왼쪽과 오른쪽 방향키로 돌려 볼 수 있어요.",
+      "unavailable": "이 브라우저에서는 3D 미리보기를 볼 수 없어요.\n고른 모습은 그대로 저장돼요.",
+      "tools": "모습 바꾸기",
+      "undo": "되돌리기",
+      "redo": "다시 하기",
+      "random": "무작위",
+      "basic": "기본 모습",
+      "photo": "프로필 사진",
+      "photoAlt": "프로필 사진 미리보기",
+      "cancel": "취소",
+      "saving": "저장하는 중",
+      "close": {
+        "keep": "계속 꾸미기",
+        "discard": "닫기"
+      }
+    },
     "settings": {
       "back": "돌아가기",
       "moreActions": "에이전트 더 보기",

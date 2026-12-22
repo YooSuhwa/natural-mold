@@ -2214,6 +2214,70 @@
     "detail": {
       "loadFailed": "Failed to load conversations."
     },
+    "dressUp": {
+      "title": "Dress up {name}",
+      "picker": "Part to change",
+      "part": "{part}, {item}",
+      "parts": {
+        "shape": "Body",
+        "top": "Top",
+        "head": "Hat",
+        "face": "Face",
+        "neck": "Neck",
+        "hand": "Hand"
+      },
+      "itemsOf": "{part} items",
+      "none": "None",
+      "groups": {
+        "office": "Basics",
+        "work": "For work",
+        "general": "Everyday"
+      },
+      "worn": "Items worn",
+      "changeItem": "Change {item}",
+      "removed": "{items} can’t be worn with this, so it was taken off.",
+      "tint": "Body color",
+      "tints": {
+        "5fd6b4": "Mint",
+        "4cc3c9": "Teal",
+        "8fd36a": "Lime",
+        "7cbcf0": "Sky blue",
+        "b49ce0": "Lavender",
+        "ffaf85": "Apricot",
+        "f6a3c6": "Pink",
+        "f0d264": "Yellow",
+        "9aa3ad": "Gray"
+      },
+      "shape": "Body shape",
+      "shapes": {
+        "normal": "Classic",
+        "tall": "Tall",
+        "chubby": "Round",
+        "mini": "Mini"
+      },
+      "mixer": {
+        "open": "Mix a color",
+        "hue": "Hue",
+        "depth": "Depth",
+        "code": "Color code",
+        "codeHint": "Enter six letters or digits after the #."
+      },
+      "stage": "3D look. Select it for a reaction, or turn it with the left and right arrow keys.",
+      "unavailable": "This browser can’t show the 3D preview.\nThe look you choose is still saved.",
+      "tools": "Change the look",
+      "undo": "Undo",
+      "redo": "Redo",
+      "random": "Randomize",
+      "basic": "Default look",
+      "photo": "Profile photo",
+      "photoAlt": "Profile photo preview",
+      "cancel": "Cancel",
+      "saving": "Saving",
+      "close": {
+        "keep": "Keep dressing up",
+        "discard": "Close"
+      }
+    },
     "settings": {
       "back": "Back",
       "moreActions": "More agent actions",
