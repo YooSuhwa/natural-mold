@@ -21,13 +21,14 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Register the shard, and keep the tests in the workers from writing to the run summary."""
+    """Register the shard, and hide the files of its main process from the tests."""
     shard: int = config.getoption("--unit-shard")
     receipt: Path = config.getoption("--unit-receipt")
     if not shard or not receipt:
         raise pytest.UsageError("unit shard and receipt are required")
     if hasattr(config, "workerinput"):
         os.environ.pop("GITHUB_STEP_SUMMARY", None)
+        os.environ.pop("MOLDY_UNIT_TIMINGS", None)
     config.pluginmanager.register(UnitShard(shard, receipt))
 
 

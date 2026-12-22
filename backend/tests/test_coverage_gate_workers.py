@@ -62,7 +62,11 @@ def _run_unit_shard(tests: Path) -> tuple[str, str]:
         + ["--unit-shard=1", f"--unit-receipt={tests / 'receipt.json'}"]
         + ["--rootdir", str(tests), "-c", os.devnull, str(tests)],
         cwd=Path(__file__).resolve().parents[1],
-        env={**os.environ, "GITHUB_STEP_SUMMARY": str(summary)},
+        env={
+            **os.environ,
+            "GITHUB_STEP_SUMMARY": str(summary),
+            "MOLDY_UNIT_TIMINGS": str(tests / "timings.json"),
+        },
         capture_output=True,
         text=True,
         check=False,
@@ -76,7 +80,8 @@ def test_failed_unit_test_is_named_once_while_the_run_goes_on(tmp_path: Path) ->
         (tmp_path / f"test_trial_{number}.py").write_text(
             "import os\n"
             "def test_fails():\n"
-            "    assert 'GITHUB_STEP_SUMMARY' in os.environ, 'tests cannot see it'\n"
+            "    seen = {'GITHUB_STEP_SUMMARY', 'MOLDY_UNIT_TIMINGS'} & os.environ.keys()\n"
+            "    assert seen, 'tests see neither file'\n"
         )
 
     output, summary = _run_unit_shard(tmp_path)
@@ -85,7 +90,7 @@ def test_failed_unit_test_is_named_once_while_the_run_goes_on(tmp_path: Path) ->
     failed = [line for line in during.splitlines() if line.startswith("FAILED ")]
     assert failed and f"{len(failed)} failed" in details
     assert len(set(failed)) == len(failed)
-    assert all(line.endswith("AssertionError: tests cannot see it") for line in failed)
+    assert all(line.endswith("AssertionError: tests see neither file") for line in failed)
     errors = [line for line in output.splitlines() if line.startswith("::error::")]
     assert errors == [f"::error::{failed[0]}"]
     assert failed[0] in summary
