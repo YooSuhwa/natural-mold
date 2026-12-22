@@ -78,7 +78,7 @@ async def _capture(
             principal_id=CALLER,
         )
     )
-    await db.flush()
+    await db.commit()
     service = enforce(
         (f"user:{CALLER}", "can_view", f"room:{rows.room.id}"),
         (f"user:{CALLER}", "can_request", f"room:{rows.room.id}"),

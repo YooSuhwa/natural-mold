@@ -1,65 +1,89 @@
-"""The shared in-memory SQLite engine of the unit suite.
+"""The unit suite's SQLite database: a new file for every test, a connection for every session.
 
-A plain ``sqlite+aiosqlite://`` engine keeps the whole database in its single
-StaticPool connection. When a task is cancelled mid-statement SQLAlchemy
-invalidates that connection, the pool opens a new one — and with it a new, empty
-database: every later test of the worker failed with ``no such table`` (PR #314 CI).
-
-The database is a named shared-cache in-memory database instead, held open by an
-anchor connection for the life of the process, so a replaced connection reattaches
-to the same tables and rows — as a pooled PostgreSQL connection would. Each
-replacement is logged with the test that caused it.
+While all sessions shared one connection, a rollback, an error or a cancellation in one of them
+reached the others. Now each has its own transaction, as on PostgreSQL. SQLite still takes one
+writer at a time: a second one waits five seconds and then fails with a warning in its test.
 """
 
 from __future__ import annotations
 
-import logging
-import os
+import atexit
+import shutil
 import sqlite3
-from collections.abc import AsyncIterator
-from contextlib import closing
+import tempfile
+import warnings
 from pathlib import Path
+from typing import Any
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import create_engine, event
+from sqlalchemy.engine import ExceptionContext
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.pool import StaticPool
 
-logger = logging.getLogger(__name__)
-_NAME = f"moldy-unit-{os.getpid()}"
-_anchor = sqlite3.connect(f"file:{_NAME}?mode=memory&cache=shared", uri=True)
+_root = Path(tempfile.mkdtemp(prefix="moldy-unit-"))
+atexit.register(shutil.rmtree, _root, ignore_errors=True)
+_empty = _root / "empty.sqlite"
+_current: Path | None = None
+
+
+class UnitConnection(sqlite3.Connection):
+    """Do not wait for the disk, and end a cancelled write on closing.
+
+    SQLite keeps a closed connection and its write lock for as long as a cursor refers to it.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.execute("PRAGMA synchronous = OFF")
+
+    def close(self) -> None:
+        if self.in_transaction:
+            self.rollback()
+        super().close()
+
 
 engine = create_async_engine(
-    f"sqlite+aiosqlite:///file:{_NAME}?mode=memory&cache=shared&uri=true",
-    echo=False,
-    poolclass=StaticPool,
+    "sqlite+aiosqlite:///chosen/by/do_connect",
+    connect_args={"factory": UnitConnection},
+    max_overflow=-1,
 )
 TestSession = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-_connects = 0
 
 
-@event.listens_for(engine.sync_engine, "connect")
-def _log_replaced_connection(_dbapi_connection: object, _record: object) -> None:
-    global _connects
-    _connects += 1
-    if _connects > 1:
-        logger.warning(
-            "unit-test SQLite connection replaced (a task was cancelled mid-statement?) test=%s",
-            os.environ.get("PYTEST_CURRENT_TEST", "?"),
-        )
+@event.listens_for(engine.sync_engine, "do_connect")
+def _open_current_file(
+    _dialect: object, _record: object, arguments: list[Any], _options: object
+) -> None:
+    arguments[0] = _current
+
+
+@event.listens_for(engine.sync_engine, "handle_error")
+def _warn_about_lock(context: ExceptionContext) -> None:
+    if "database is locked" in str(context.original_exception):
+        warnings.warn(f"another session held the write lock: {context.statement}", stacklevel=1)
+
+
+def start_empty_database() -> None:
+    """Give new connections a copy of the empty schema; earlier ones keep their own file."""
+    global _current
+    if not _empty.exists():
+        _create_schema()
+    if _current is not None:
+        shutil.rmtree(_current.parent, ignore_errors=True)
+    _current = Path(tempfile.mkdtemp(dir=_root)) / "unit.sqlite"
+    shutil.copyfile(_empty, _current)
+
+
+def _create_schema() -> None:
+    from app.database import Base
+
+    schema = create_engine(f"sqlite:///{_empty}", connect_args={"factory": UnitConnection})
+    with schema.begin() as connection:
+        connection.exec_driver_sql("PRAGMA journal_mode = WAL")
+        Base.metadata.create_all(connection)
+    schema.dispose()
 
 
 @pytest.fixture
-async def concurrent_sqlite_sessions(tmp_path: Path, setup_db: None) -> AsyncIterator[None]:
-    """Give concurrent HTTP, worker and observer sessions independent transactions."""
-    path = tmp_path / "concurrent.sqlite"
-    with closing(sqlite3.connect(path)) as copy:
-        _anchor.backup(copy)
-        copy.execute("PRAGMA journal_mode=WAL")
-    pooled = create_async_engine(f"sqlite+aiosqlite:///{path}")
-    TestSession.configure(bind=pooled)
-    try:
-        yield
-    finally:
-        TestSession.configure(bind=engine)
-        await pooled.dispose()
+def concurrent_sqlite_sessions() -> None:
+    """Kept for the tests that still ask for it: every session has its own connection now."""

@@ -324,6 +324,7 @@ async def test_org_recall_update_preserves_company_authority(
     client: AsyncClient, db: AsyncSession
 ) -> None:
     await seed_agent(db)
+    await db.commit()
     route = "/api/me/memory-vector"
     body = {
         "model_id": None,

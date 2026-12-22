@@ -59,7 +59,7 @@ async def _ensure_test_user(db: AsyncSession) -> None:
                 is_super_user=True,
             )
         )
-        await db.flush()
+        await db.commit()
 
 
 def _skill_md(name: str = "demo") -> str:

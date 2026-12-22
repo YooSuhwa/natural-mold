@@ -128,6 +128,7 @@ async def test_real_prepared_chat_adapter_freezes_and_tracks_only_linked_child(
             seeded.request.conversation_id, seeded.graph.agent_id, context, "chat", None
         ),
     )
+    await db.commit()
     seeded = replace(
         seeded, run_id=accepted.run_id, request=replace(seeded.request, run_id=accepted.run_id)
     )

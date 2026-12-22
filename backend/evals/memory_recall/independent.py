@@ -31,7 +31,7 @@ from app.models.organization import Tenant
 from app.services import memory_embedder, memory_embedding_access, memory_recall, memory_vectors
 from app.text import korean_terms
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
-from tests.conftest import TEST_USER_ID, TestSession, _clear_database, _ensure_schema
+from tests.conftest import TEST_USER_ID, TestSession, _clear_database
 from tests.test_memory_service import _seed_agent
 
 CORPUS = run.HERE / "independent_ko.json"
@@ -217,7 +217,6 @@ async def collect(data: dict, candidate: Candidate | None) -> dict[str, dict]:
     if candidate is not None:
         results["hybrid"] = {}
     now = datetime.fromisoformat(data["today"] + "T12:00:00")
-    await _ensure_schema()
     for person in data["people"]:
         await _clear_database()
         mine = [m for m in data["memories"] if m["person"] == person["id"]]

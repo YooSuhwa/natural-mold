@@ -78,12 +78,7 @@ async def _fail(runtime: OwnedRuntime, _error: BaseException) -> None:
 
 
 class _CancelPoller:
-    """The cancel poll beside the body, stopped and joined before the terminal write.
-
-    A poll still reading the run while ``finish`` writes would use the connection
-    concurrently; on the shared unit-test SQLite connection its session close rolls
-    back ``finish``'s uncommitted terminal update.
-    """
+    """The cancel poll beside the body, stopped and joined before the terminal write."""
 
     def __init__(self) -> None:
         self._scope = anyio.CancelScope()

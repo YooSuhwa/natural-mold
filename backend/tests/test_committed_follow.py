@@ -1,7 +1,6 @@
 """Following a run's committed events from another process, one step at a time.
 
-The writer here commits only while the reader sleeps: the SQLite test database is one
-shared connection.
+The writer here commits only while the reader sleeps.
 """
 
 from __future__ import annotations

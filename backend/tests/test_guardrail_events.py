@@ -116,6 +116,7 @@ async def test_a_block_is_audited(db: AsyncSession) -> None:
 
 async def test_a_thread_that_is_not_a_conversation_still_records(db: AsyncSession) -> None:
     await seed_agent(db)
+    await db.commit()
     scope = RunScope(unit_context(TEST_USER_ID), uuid.uuid4(), None, "run-3")
 
     await _run(f"주민번호 {RRN}", scope)

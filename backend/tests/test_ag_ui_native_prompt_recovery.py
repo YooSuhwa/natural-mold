@@ -104,6 +104,7 @@ async def test_native_question_and_same_named_middleware_approval_have_distinct_
         {"ask_user": {"allowed_decisions": ["respond"]}} if review_tool else {},
     ).agent
     monkeypatch.setattr(checkpointer, "_checkpointer", graph.checkpointer)
+    await db.commit()
     await _sign_in(raw_client)
     native = await _pause(db, graph, run, {"messages": [("user", "과일을 고를게요.")]})
     saved = await _get_public_prompt(raw_client, run, native)
@@ -133,6 +134,7 @@ async def test_auth_retry_restores_only_the_current_slot_and_decision_attempt(
         [guard(ledger, guarded={"lookup": guarded("lookup", "account")})],
     ).agent
     monkeypatch.setattr(checkpointer, "_checkpointer", graph.checkpointer)
+    await db.commit()
     await _sign_in(raw_client)
     first = await _pause(db, graph, run, {"messages": [("user", "연결을 확인해 주세요.")]})
     first_prompt = await _get_public_prompt(raw_client, run, first)

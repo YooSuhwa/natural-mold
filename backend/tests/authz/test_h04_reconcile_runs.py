@@ -68,6 +68,7 @@ async def test_one_live_run_at_a_time_and_the_slot_is_released(db: AsyncSession)
     fx = await _bootstrapped(db)
     run = await _claim(db)
     assert await claim_run(db, trigger="manual") is None
+    await db.commit()
     status = await reconcile_status(db)
     assert status.active is not None and status.active.id == run.id and status.last is None
     await execute_run(TestSession, fx.store, run.id, drain=True, now=START)

@@ -12,10 +12,10 @@ from app.models.organization import OrganizationMember
 from app.tenancy import limit_capacity
 from tests.authz.e01_support import add_agent, seed
 from tests.authz.h03_support import TEST_ORG_ID, TEST_USER_ID
-from tests.authz.h06_support import fresh_limits, set_agent_limit, spend
+from tests.authz.h06_support import fresh_limits, muted_alerts, set_agent_limit, spend
 from tests.authz.test_f08_trigger_blocked import _fire, _install, _runnable, _state, _trigger
 
-__all__ = ["fresh_limits"]
+__all__ = ["fresh_limits", "muted_alerts"]
 pytestmark = pytest.mark.usefixtures("fresh_limits")
 
 
@@ -24,6 +24,7 @@ def test_quota_is_a_transient_block_reason() -> None:
     assert block_reason(error) == "quota_exceeded" and "quota_exceeded" in TRANSIENT
 
 
+@pytest.mark.usefixtures("muted_alerts")
 @pytest.mark.parametrize("weekly", [True, False])
 @pytest.mark.parametrize("mode", ["enforce", "legacy"])
 async def test_trigger_over_its_limit_is_skipped_and_never_pauses(

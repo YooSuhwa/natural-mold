@@ -398,6 +398,7 @@ async def test_a_step_envelope_only_accepts_its_own_agent(
 ) -> None:
     workflow_id, agent = await _published(client, db)
     _, _, other_agent = await seed_agent(db, name="다른 에이전트")
+    await db.commit()
     run = await _start(client, workflow_id)
     stored = await db.get(WorkflowRun, uuid.UUID(run["id"]))
     assert stored is not None
