@@ -62,7 +62,7 @@ export function applyRoomWorkPose(
     const width = actor.root.scale.x;
     const lean = Math.min(0.2, 0.82 / width - 0.52);
     actor.setLeisurePose(actor.root.scale.y < 1.2 ? 0.018 : 0.085, -0.012, 0, -0.07, lean);
-    const keyHeight = (actor.root.scale.y < 1.2 ? 1.348 : 1.344) + 0.02 * (width - 1.32) + 0.32 * Math.max(0, 1.19 - actor.root.scale.y);
+    const keyHeight = (actor.root.scale.y < 1.2 ? 1.359 : 1.386) + 0.225 * (width - 1.32) + 0.91 * Math.max(0, 1.19 - actor.root.scale.y);
     desk.group.localToWorld(
       left.set(workKeyboard.x - 0.16, keyHeight + 0.06 * Math.max(0, tap), workKeyboard.z),
     );

@@ -8,12 +8,11 @@ import { bodyDimensions } from "./shape";
 
 const shapes = ["normal", "tall", "mini", "chubby"] as const;
 
-it.each(shapes.flatMap((shape) => [[shape, "fixed"], [shape, "fitted"]] as const))(
-  "bends from the chest with even thickness on a %s body with %s arms",
-  (shape, arms) => {
-    const fitted = arms === "fitted";
+it.each(shapes)(
+  "bends from the chest with even thickness on a %s body",
+  (shape) => {
     const material = createJellySkin();
-    const arm = createJellyHand(material, 1, "employee", fitted);
+    const arm = createJellyHand(material, 1, "employee");
     const body = new Group(), posture = new Group();
     const { widthScale, heightScale } = bodyDimensions(shape);
     body.scale.set(widthScale, heightScale, widthScale);
@@ -38,7 +37,7 @@ it.each(shapes.flatMap((shape) => [[shape, "fixed"], [shape, "fitted"]] as const
         expect(local.y).toBeLessThan(0.45);
         expect(local.x).toBeGreaterThan(0.29);
         expect(Math.hypot(local.x, local.z)).toBeLessThan(radiusAt(local.y));
-        const span = fitted ? armSpan(root.distanceTo(tip) / widthScale) : ARM_LENGTH;
+        const span = armSpan(root.distanceTo(tip) / widthScale);
         let previous = root, length = 0;
         for (let row = 1; row < ARM_ROWS; row++) {
           const index = 1 + (row - 1) * ARM_SIDES;
@@ -53,18 +52,17 @@ it.each(shapes.flatMap((shape) => [[shape, "fixed"], [shape, "fitted"]] as const
             expect(width).toBeGreaterThan(diameter - 1e-5);
             expect(width).toBeLessThan(widest + 1e-5);
           }
-          if (!fitted && row >= 5 && row <= ARM_ROWS - 5) expect(width).toBeCloseTo(diameter, 5);
           const center = a.lerp(b, 0.5);
           if (row === ARM_ROWS / 3)
             expect(arm.cuff.getWorldPosition(new Vector3()).distanceTo(center)).toBeLessThan(1e-6);
           if (row === ARM_ROWS / 2 && frame === 0)
-            expect(center.distanceTo(root.clone().lerp(tip, 0.5)) / widthScale).toBeGreaterThan(fitted ? 0.1 : 0.15);
+            expect(center.distanceTo(root.clone().lerp(tip, 0.5)) / widthScale).toBeGreaterThan(0.1);
           length += previous.distanceTo(center);
           previous = center;
         }
         length += previous.distanceTo(tip);
         expect(Math.abs(length / widthScale - span)).toBeLessThan(0.002);
-        if (frame === 0 && fitted) expect(span).toBeLessThan(ARM_LENGTH - 0.1);
+        if (frame === 0) expect(span).toBeLessThan(ARM_LENGTH - 0.1);
         if (frame === 40) {
           expect(span).toBe(ARM_LENGTH);
           expect(tip.distanceTo(arm.mount.localToWorld(target))).toBeGreaterThan(widthScale);
@@ -77,7 +75,7 @@ it.each(shapes.flatMap((shape) => [[shape, "fixed"], [shape, "fitted"]] as const
   },
 );
 
-it("keeps a fitted hand held near the body short and lets it out as the hand moves away", () => {
+it("keeps a hand held near the body short and lets it out as the hand moves away", () => {
   const rest = armSpan(0.37);
   expect(rest).toBeGreaterThan(0.37);
   expect(rest).toBeLessThan(0.45);
@@ -90,9 +88,9 @@ it("keeps a fitted hand held near the body short and lets it out as the hand mov
   expect(armSpan(ARM_LENGTH)).toBe(ARM_LENGTH);
 });
 
-it.each(["fixed", "fitted"] as const)("takes the length of %s arms from the hand alone, at the keyboard or away from it", (arms) => {
+it("takes the arm length from the hand alone, at the keyboard or away from it", () => {
   const material = createJellySkin();
-  const hand = createJellyHand(material, 1, "typing", arms === "fitted");
+  const hand = createJellyHand(material, 1, "typing");
   const points = hand.mesh.geometry.getAttribute("position");
   const length = () => {
     let total = 0;
@@ -108,7 +106,7 @@ it.each(["fixed", "fitted"] as const)("takes the length of %s arms from the hand
   try {
     for (const keys of [new Vector3(0.2, 0.3, 0.6), new Vector3(0.46, 0.16, 0.49), new Vector3(0.3, 0.5, 1.2)]) {
       const chord = hand.limit(keys, 1, new Vector3()).distanceTo(new Vector3(0.34, 0.44, 0.276));
-      const expected = arms === "fitted" ? armSpan(chord) : ARM_LENGTH;
+      const expected = armSpan(chord);
       for (const typing of [true, false, true]) {
         hand.update(keys, 1, typing);
         expect(Math.abs(length() - expected)).toBeLessThan(0.002);
@@ -120,11 +118,11 @@ it.each(["fixed", "fitted"] as const)("takes the length of %s arms from the hand
   }
 });
 
-it.each([[-1, "fixed"], [1, "fixed"], [-1, "fitted"], [1, "fitted"]] as const)(
-  "keeps the elbow continuous as the palm crosses the skin on side %i with %s arms",
-  (side, arms) => {
+it.each([-1, 1] as const)(
+  "keeps the elbow continuous as the palm crosses the skin on side %i",
+  (side) => {
     const material = createJellySkin();
-    const hand = createJellyHand(material, side, "crossing", arms === "fitted");
+    const hand = createJellyHand(material, side, "crossing");
     const points = hand.mesh.geometry.getAttribute("position");
     const middle = 1 + (ARM_ROWS / 2 - 1) * ARM_SIDES;
     let prior: Vector3 | undefined;
@@ -135,11 +133,8 @@ it.each([[-1, "fixed"], [1, "fixed"], [-1, "fitted"], [1, "fitted"]] as const)(
         expect(hand.tipWorld(new Vector3()).distanceTo(target)).toBeLessThan(1e-6);
         const elbow = hand.mesh.localToWorld(new Vector3().fromBufferAttribute(points, middle)
           .lerp(new Vector3().fromBufferAttribute(points, middle + ARM_SIDES / 2), 0.5));
-        if (arms === "fixed") expect(side * elbow.x).toBeGreaterThan(radiusAt(elbow.y));
-        else {
-          expect(side * elbow.x).toBeGreaterThan(0.34);
-          expect(Math.hypot(elbow.x, elbow.z) - radiusAt(elbow.y)).toBeGreaterThan(-0.01);
-        }
+        expect(side * elbow.x).toBeGreaterThan(0.34);
+        expect(Math.hypot(elbow.x, elbow.z) - radiusAt(elbow.y)).toBeGreaterThan(-0.01);
         if (prior) expect(prior.distanceTo(elbow)).toBeLessThan(0.012);
         prior = elbow;
       }
@@ -150,17 +145,17 @@ it.each([[-1, "fixed"], [1, "fixed"], [-1, "fitted"], [1, "fitted"]] as const)(
   },
 );
 
-it.each(["fixed", "fitted"] as const)(
-  "widens only the buried root of %s arms around its own centre and shades it like the body there",
-  (arms) => {
+it(
+  "widens only the buried root of the arm around its own centre and shades it like the body there",
+  () => {
     const material = createJellySkin();
-    const hand = createJellyHand(material, 1, "joint", arms === "fitted");
+    const hand = createJellyHand(material, 1, "joint");
     const points = hand.mesh.geometry.getAttribute("position");
     const world = (i: number) => hand.mesh.localToWorld(new Vector3().fromBufferAttribute(points, i));
     try {
       hand.update(new Vector3(0.6, 0.3, 0.42), 1);
       const normals = hand.mesh.geometry.getAttribute("normal");
-      const span = arms === "fitted" ? armSpan(world(points.count - 1).distanceTo(world(0))) : ARM_LENGTH;
+      const span = armSpan(world(points.count - 1).distanceTo(world(0)));
       let buried = 0, widened = 0;
       for (let row = 1; row < ARM_ROWS; row++) {
         const u = row / ARM_ROWS, along = u * span;

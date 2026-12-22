@@ -338,10 +338,10 @@ export function createStage(
         id,
         appearance,
         live
-          ? { clock, reducedMotion: () => motion.matches, arms: "fitted" }
+          ? { clock, reducedMotion: () => motion.matches }
           : options.clock
-            ? { clock: options.clock, arms: "fitted" }
-            : { arms: "fitted" },
+            ? { clock: options.clock }
+            : {},
       );
       fitShape(character, appearance);
       unsubscribe = live ? character.onMotion(() => wake()) : null;

@@ -354,14 +354,15 @@ async function inspectScene({ saved, key, actorSlot, interrupt }) {
       measure("shoulder drift", anchor.distanceTo(joint), 1e-6);
       const steps = 24, sides = 16;
       const at = (i) => hand.localToWorld(vector.clone().fromBufferAttribute(vertices, i));
+      const span = Math.min(0.70, Math.max(0.26, 1.1 * start.distanceTo(end) / width + 0.03));
       let length = 0, prior = start;
       for (let row = 1; row < steps; row++) {
         const index = 1 + (row - 1) * sides;
         const a = at(index), b = at(index + sides / 2);
-        if (row >= 5 && row <= steps - 5) {
+        const t = row / steps;
+        const diameter = 0.192 + 0.036 * t * t * (3 - 2 * t);
+        if (span * t > 0.14 && span * (1 - t) > diameter / 2) {
           const w = at(index + 4).distanceTo(at(index + 12)) / width;
-          const t = row / steps;
-          const diameter = 0.192 + 0.036 * t * t * (3 - 2 * t);
           measure("palm width drift", Math.max(Math.abs(a.distanceTo(b) / width - diameter),
             Math.abs(w - diameter)), 1e-5);
         }
@@ -370,7 +371,7 @@ async function inspectScene({ saved, key, actorSlot, interrupt }) {
         prior = center;
       }
       length = (length + end.distanceTo(prior)) / width;
-      measure("palm length drift", Math.abs(length - 0.70), 0.002);
+      measure("palm length drift", Math.abs(length - span), 0.002);
       const direction = body.worldToLocal(end.clone()).sub(anchor).normalize();
       const previous = previousDirections.get(hand);
       if (previous) measure("palm turn in degrees", previous.angleTo(direction) * 180 / Math.PI, 100);

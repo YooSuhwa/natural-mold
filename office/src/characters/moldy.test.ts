@@ -2,7 +2,7 @@ import { Group, Mesh, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultAppearance } from "@moldy/room-client/appearance";
 import { ModelKit } from "../scene/model";
-import { ARM_LENGTH, ARM_ROWS, ARM_SIDES, bodyDimensions, createEmployee } from "./moldy";
+import { ARM_LENGTH, ARM_ROWS, ARM_SIDES, armSpan, bodyDimensions, createEmployee } from "./moldy";
 
 beforeEach(() => {
   const gradient = { addColorStop() {} };
@@ -85,7 +85,7 @@ describe("office employee decorations", () => {
 
 describe("office employee arms", () => {
   it.each(["normal", "tall", "mini", "chubby"] as const)(
-    "keeps both arms of a %s employee one length while the hands rest, tuck, wave, touch and type",
+    "fits both arms of a %s employee to the hands while they rest, tuck, wave, touch and type",
     (shape) => {
       const kit = new ModelKit();
       const parent = new Group();
@@ -121,13 +121,22 @@ describe("office employee arms", () => {
         () => actor.reach(null, point(0.3, 0.45, 0.5), "contact"),
         () => actor.reach(null, null),
       ];
+      const reach = (arm: Mesh) =>
+        new Vector3().fromBufferAttribute(arm.geometry.getAttribute("position"), arm.geometry.getAttribute("position").count - 1).length();
       try {
+        const spans: number[] = [];
         for (const [step, pose] of poses.entries()) {
           pose();
-          actor.update(step / 25);
+          actor.update(step * 0.5);
           parent.updateMatrixWorld(true);
-          for (const arm of arms) expect(Math.abs(length(arm) - ARM_LENGTH)).toBeLessThan(0.002);
+          for (const arm of arms) {
+            expect(Math.abs(length(arm) - armSpan(reach(arm)))).toBeLessThan(0.002);
+            spans.push(length(arm));
+          }
         }
+        expect(spans[0]).toBeLessThan(ARM_LENGTH - 0.15);
+        expect(Math.max(...spans)).toBeLessThanOrEqual(ARM_LENGTH + 0.002);
+        expect(spans.at(-1)).toBeCloseTo(spans[0], 3);
       } finally {
         actor.dispose();
         kit.dispose();

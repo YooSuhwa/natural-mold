@@ -111,7 +111,7 @@ function halfAngle(chord, span) {
   return (low + high) * .5;
 }
 
-export function createJellyHand(material, side, character, fitted = false) {
+export function createJellyHand(material, side, character) {
   const mount = new THREE.Group();
   const geometry = new THREE.BufferGeometry();
   const points = new THREE.BufferAttribute(new Float32Array(3 * (last + 1)), 3).setUsage(THREE.DynamicDrawUsage);
@@ -164,7 +164,7 @@ export function createJellyHand(material, side, character, fitted = false) {
   }
 
   function sweep(length) {
-    const span = fitted ? armSpan(length) : ARM_LENGTH;
+    const span = armSpan(length);
     const a = halfAngle(length, span);
     const r = span / (2 * a);
     const mid = Math.cos(a);

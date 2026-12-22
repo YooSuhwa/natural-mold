@@ -29,8 +29,12 @@ import { createGaze, quantize, type GazeTarget } from "../motion/gaze";
 export interface CharacterOptions {
   clock?: () => number;
   reducedMotion?: () => boolean;
-  arms?: "fixed" | "fitted";
 }
+
+const HAND_JUMP = 0.2;
+const HAND_JUMP_SPEED = 5;
+const HAND_SETTLED = 2e-5;
+const HAND_RETURN = 0.4;
 
 const COVER_TIP = { x: 0.12, y: 0.65, z: 0.485 };
 const PEEK_SHIFT = { x: 0.2, y: -0.23, z: -0.05 };
@@ -72,7 +76,7 @@ export function createEmployee(
   body.add(mesh);
   const palm = createJellySkin({ color: armTint(tint) });
   const hands = [-1, 1].map((side) => {
-    const hand = createJellyHand(palm, side, id, options.arms === "fitted");
+    const hand = createJellyHand(palm, side, id);
     body.add(hand.mount);
     hand.update(new T.Vector3(side * REST_PALM.x, REST_PALM.y, REST_PALM.z));
     return hand;
@@ -88,6 +92,22 @@ export function createEmployee(
   const releaseFrom: [T.Vector3, T.Vector3] = [new T.Vector3(), new T.Vector3()];
   let releaseAt: number | null = null;
   let releasing = false;
+  const priorHome: [T.Vector3, T.Vector3] = [home[0].clone(), home[1].clone()];
+  const priorShown: [T.Vector3, T.Vector3] = [home[0].clone(), home[1].clone()];
+  const glideFrom: [T.Vector3, T.Vector3] = [new T.Vector3(), new T.Vector3()];
+  const glideTips: [T.Vector3, T.Vector3] = [new T.Vector3(), new T.Vector3()];
+  const glideAt: [number | null, number | null] = [null, null];
+  let frameStep = 0;
+  function glided(i: 0 | 1, target: T.Vector3, at: number) {
+    const start = glideAt[i];
+    if (start === null) return target;
+    const carry = 1 - ease((at - start) / HAND_RETURN);
+    if (carry * glideFrom[i].length() < HAND_SETTLED) {
+      glideAt[i] = null;
+      return target;
+    }
+    return glideTips[i].copy(target).addScaledVector(glideFrom[i], carry);
+  }
   const motion = new T.Vector4(0, 0, 0, 0);
   const outgoing = new T.Vector4(0, 0, 0, 0);
   let carryAt: number | null = null;
@@ -327,7 +347,8 @@ export function createEmployee(
           if (settled) break;
         }
       }
-      for (const [i, target] of targets.entries()) {
+      for (const i of [0, 1] as const) {
+        const target = targets[i];
         const arm = hands[i];
         const tip = target
           ? arm.mount.worldToLocal(target.clone())
@@ -335,8 +356,14 @@ export function createEmployee(
         home[i].copy(tip);
         homeGrip[i] = [contact === "typing", cradle?.[i] ?? 0];
         if (armsPosed || gestures.playing) continue;
-        shown[i].copy(tip);
-        arm.update(tip, root.scale.x, contact === "typing", cradle?.[i] ?? 0);
+        if (target) glideAt[i] = null;
+        else if (frameStep > 0 && !reduced && tip.distanceTo(priorHome[i]) > Math.max(HAND_JUMP, HAND_JUMP_SPEED * frameStep)) {
+          glideFrom[i].copy(priorShown[i]).sub(tip);
+          glideAt[i] = lastUpdate;
+        }
+        const place = glided(i, tip, lastUpdate);
+        shown[i].copy(place);
+        arm.update(place, root.scale.x, contact === "typing", cradle?.[i] ?? 0);
         if (i === 1) {
           wardrobe.moveHand(body.worldToLocal(arm.tipWorld(wanted)));
         }
@@ -354,6 +381,7 @@ export function createEmployee(
       const lag: T.Vector2 = skin.userData.gelLag;
       const step = elapsed - lastUpdate;
       if (step < 0) blending = releasing = false;
+      frameStep = step > 0 && step < 0.1 ? step : 0;
       if (step > 0 && step < 0.1) {
         lag.multiplyScalar(Math.exp(-step * 7));
         lag.x += (posture.rotation.z - lastRoll) * 0.45;
@@ -446,6 +474,20 @@ export function createEmployee(
         wardrobe.moveHand(body.worldToLocal(hands[1].tipWorld(wanted)));
         shadeHands();
         armsPosed = tips !== null;
+        glideAt[0] = glideAt[1] = null;
+      } else if (glideAt[0] !== null || glideAt[1] !== null) {
+        for (const i of [0, 1] as const) {
+          if (glideAt[i] === null) continue;
+          if (!frameStep) glideAt[i] = null;
+          shown[i].copy(glided(i, home[i], elapsed));
+          hands[i].update(shown[i], root.scale.x, ...homeGrip[i]);
+        }
+        wardrobe.moveHand(body.worldToLocal(hands[1].tipWorld(wanted)));
+        shadeHands();
+      }
+      for (const i of [0, 1] as const) {
+        priorHome[i].copy(home[i]);
+        priorShown[i].copy(shown[i]);
       }
       body.rotation.z = frame.tilt - 0.024 * frame.dip + 0.071 * frame.reveal;
       body.scale.y =
@@ -568,7 +610,7 @@ export function createEmployee(
       if (tracker.set(target, now())) moved();
     },
     busy(at = now()) {
-      return (state !== "idle" && !options.reducedMotion?.()) || gestures.playing || releasing || (armsPosed && loginStill) || login.busy(at) || tracker.busy(at);
+      return (state !== "idle" && !options.reducedMotion?.()) || gestures.playing || releasing || glideAt[0] !== null || glideAt[1] !== null || (armsPosed && loginStill) || login.busy(at) || tracker.busy(at);
     },
     wakeAt() {
       return tracker.wakeAt();

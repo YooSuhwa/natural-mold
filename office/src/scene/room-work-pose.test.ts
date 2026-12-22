@@ -79,6 +79,7 @@ it("keeps typing hands above the desktop on all four seated bodies and releases 
     expect(key, shape).toBeLessThan(1.28);
     expect(actor.root.getObjectByName("wardrobe-hand")!.visible).toBe(false);
     applyRoomWorkPose(actor, "queued", 2, desk);
+    actor.update(2);
     expect(actor.root.getObjectByName("wardrobe-hand")!.visible).toBe(true);
     const rest = actor.handPoint("left", new Vector3()).clone();
     for (const arm of arms) {
