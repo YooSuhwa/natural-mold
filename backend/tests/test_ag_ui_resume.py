@@ -714,7 +714,6 @@ async def _avatar_card(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> Pen
         "moldy_builder_review": True,
         "phase": 6,
         "card_id": AVATAR_CARD,
-        "proposal_revision": 2,
         "appearance": AVATAR_OUTFIT,
     }
     return await _pending(db, monkeypatch, _slot(FIRST, raw), recorded=False, builder=True)
@@ -727,21 +726,24 @@ def _avatar_answer(**body: Any) -> dict[str, Any]:
 
 
 def _current(choice: str, **extra: Any) -> dict[str, Any]:
-    return {"choice": choice, "card_id": AVATAR_CARD, "proposal_revision": 2, **extra}
+    return {"choice": choice, "card_id": AVATAR_CARD, **extra}
+
+
+def _avatar_confirm(**changes: str) -> dict[str, Any]:
+    look = {**AVATAR_OUTFIT, **changes}
+    return _current("confirm", appearance=look, upload_id=None, capture_version=None)
 
 
 @pytest.mark.parametrize(
     "body",
     [
         _current("regenerate"),
-        {"choice": "another", "card_id": AVATAR_CARD},
-        _current("edit"),
+        {"choice": "another"},
         _current("confirm", appearance=AVATAR_OUTFIT, upload_id=None),
-        _current("edit", appearance={**AVATAR_OUTFIT, "hand": "sword"}),
-        _current("edit", appearance={**AVATAR_OUTFIT, "tint": "blue"}),
+        _avatar_confirm(hand="sword"),
+        _avatar_confirm(tint="blue"),
         _current("skip", reason="later"),
-        {"choice": "skip", "card_id": "not-a-card", "proposal_revision": 2},
-        {"choice": "skip", "card_id": AVATAR_CARD, "proposal_revision": 0},
+        {"choice": "skip", "card_id": "not-a-card"},
         {"choice": "skip", "cancelled": False},
     ],
 )
@@ -757,26 +759,14 @@ async def test_avatar_answer_with_an_invalid_shape_is_rejected_before_resuming(
     assert plain.value.status == 422
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        {**_current("another"), "card_id": "00000000-0000-0000-0000-000000000001"},
-        {**_current("skip"), "proposal_revision": 1},
-        {**_current("edit", appearance=AVATAR_OUTFIT), "proposal_revision": 3},
-        _current(
-            "confirm",
-            appearance={**AVATAR_OUTFIT, "head": "crown"},
-            upload_id=None,
-            capture_version=None,
-        ),
-    ],
-)
-async def test_avatar_answer_for_another_card_or_revision_is_a_conflict(
+@pytest.mark.parametrize("body", [_current("another"), _current("skip"), _avatar_confirm()])
+async def test_avatar_answer_for_another_card_is_a_conflict(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch, body: dict[str, Any]
 ) -> None:
     waiting = await _avatar_card(db, monkeypatch)
+    other = {**body, "card_id": "00000000-0000-0000-0000-000000000001"}
     with pytest.raises(AppError) as stale:
-        await waiting.verify(_resolved(FIRST, _avatar_answer(**body)))
+        await waiting.verify(_resolved(FIRST, _avatar_answer(**other)))
     assert stale.value.status == 409
 
 
@@ -787,13 +777,8 @@ async def test_current_avatar_answers_and_cancellation_resume_the_graph(
 
     waiting = await _avatar_card(db, monkeypatch)
     answers = [
-        _current(
-            "confirm",
-            appearance=AVATAR_OUTFIT,
-            upload_id=f"{AVATAR_CARD}-r2",
-            capture_version=1,
-        ),
-        _current("edit", appearance={**AVATAR_OUTFIT, "hand": "book"}),
+        {**_avatar_confirm(), "upload_id": "uploaded-picture", "capture_version": 1},
+        _avatar_confirm(head="crown", hand="book"),
         _current("another"),
         _current("skip"),
     ]

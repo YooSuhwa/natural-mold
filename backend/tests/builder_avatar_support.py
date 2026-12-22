@@ -78,13 +78,10 @@ def stub_builder(monkeypatch: Any, *answers: Any, existing: list[dict[str, str]]
     return tasks
 
 
-async def store_upload(
-    card_id: str, revision: int, appearance: dict[str, str], contents: bytes = b"png"
-) -> str:
+async def store_upload(card_id: str, appearance: dict[str, str], contents: bytes = b"png") -> str:
     return await store_builder_avatar(
         uuid.UUID(SESSION_ID),
         uuid.UUID(card_id),
-        revision,
         OfficeAppearance.model_validate(appearance),
         1,
         contents,
@@ -95,7 +92,6 @@ def confirm(card: dict[str, Any], upload_id: str | None, **override: Any) -> dic
     return {
         "choice": "confirm",
         "card_id": card["card_id"],
-        "proposal_revision": card["proposal_revision"],
         "appearance": card["appearance"],
         "upload_id": upload_id,
         "capture_version": 1 if upload_id else None,
@@ -104,12 +100,7 @@ def confirm(card: dict[str, Any], upload_id: str | None, **override: Any) -> dic
 
 
 def answer(choice: str, card: dict[str, Any], **extra: Any) -> dict[str, Any]:
-    return {
-        "choice": choice,
-        "card_id": card["card_id"],
-        "proposal_revision": card["proposal_revision"],
-        **extra,
-    }
+    return {"choice": choice, "card_id": card["card_id"], **extra}
 
 
 class BuilderDriver:

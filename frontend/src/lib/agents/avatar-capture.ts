@@ -51,3 +51,10 @@ export function captureTimedOut(error: unknown): boolean {
     (error as Error & { reason?: unknown }).reason === 'timeout'
   )
 }
+
+export function within<Value>(work: Promise<Value>, limitMs: number): Promise<Value | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), limitMs)
+    work.then(resolve, () => resolve(null)).finally(() => clearTimeout(timer))
+  })
+}

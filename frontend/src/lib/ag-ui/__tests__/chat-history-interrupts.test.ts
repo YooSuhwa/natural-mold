@@ -253,9 +253,8 @@ describe('restoring pending AG-UI interrupts', () => {
     },
   )
 
-  it('moves a pending avatar card to the revision and look of the current interrupt', () => {
-    const proposed = { tint: '#5b8def', shape: 'normal', top: 'none', head: 'beret' }
-    const edited = { ...proposed, head: 'none' }
+  it('gives a pending avatar card the card id and look of the current interrupt', () => {
+    const look = { tint: '#5b8def', shape: 'normal', top: 'none', head: 'beret' }
     const card = {
       type: 'tool-call' as const,
       toolCallId: 'avatar',
@@ -263,9 +262,9 @@ describe('restoring pending AG-UI interrupts', () => {
       args: {
         phase: 6,
         session_id: 'session',
+        agent_name: 'Guide',
         card_id: 'card-a',
-        proposal_revision: 1,
-        appearance: proposed,
+        appearance: null,
         reason: 'Why',
       },
       argsText: '{}',
@@ -278,7 +277,7 @@ describe('restoring pending AG-UI interrupts', () => {
           action_requests: [
             {
               name: 'avatar_proposal',
-              args: { phase: 6, card_id: 'card-a', proposal_revision: 2, appearance: edited },
+              args: { phase: 6, card_id: 'card-b', appearance: look },
             },
           ],
           review_configs: [{ action_name: 'avatar_proposal', allowed_decisions: ['respond'] }],
@@ -296,9 +295,9 @@ describe('restoring pending AG-UI interrupts', () => {
       toolName: 'avatar_proposal',
       args: {
         session_id: 'session',
-        card_id: 'card-a',
-        proposal_revision: 2,
-        appearance: edited,
+        agent_name: 'Guide',
+        card_id: 'card-b',
+        appearance: look,
         reason: 'Why',
         hitl_interrupt_id: 'avatar-review',
         hitl_action_index: 0,

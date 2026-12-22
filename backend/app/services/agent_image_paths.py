@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import uuid
 from collections.abc import Iterable
@@ -14,9 +16,9 @@ _IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
 IMAGE_SOURCE_3D = "3d"
 IMAGE_SOURCE_GENERATED = "generated"
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
-_RENDER_NAME = re.compile(
-    r"render-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.png"
-)
+_UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+_RENDER_NAME = re.compile(rf"render-{_UUID}\.png")
+_BUILDER_RENDER_NAME = re.compile(rf"({_UUID})-[0-9a-f]{{16}}")
 
 
 def _backend_root() -> Path:
@@ -86,6 +88,16 @@ def is_render_name(name: str) -> bool:
 
 def render_file_name() -> str:
     return f"render-{uuid.uuid4()}.png"
+
+
+def builder_render_name(card_id: str, appearance: dict[str, str], capture_version: int) -> str:
+    look = json.dumps([appearance, capture_version], sort_keys=True)
+    return f"{card_id}-{hashlib.sha256(look.encode()).hexdigest()[:16]}"
+
+
+def is_builder_render_of(name: str, appearance: dict[str, str], capture_version: int) -> bool:
+    match = _BUILDER_RENDER_NAME.fullmatch(name)
+    return match is not None and name == builder_render_name(match[1], appearance, capture_version)
 
 
 def resolve_agent_image_path(

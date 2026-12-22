@@ -4,7 +4,6 @@ import type { BuilderConversation, BuilderSession } from '@/lib/types'
 
 export interface BuilderAvatarUploadRequest {
   cardId: string
-  proposalRevision: number
   appearance: Appearance
   captureVersion: number
   image: Blob
@@ -57,7 +56,6 @@ export const builderApi = {
     const form = new FormData()
     form.append('file', upload.image, 'avatar.png')
     form.append('card_id', upload.cardId)
-    form.append('proposal_revision', String(upload.proposalRevision))
     form.append('appearance', JSON.stringify(upload.appearance))
     form.append('capture_version', String(upload.captureVersion))
     return apiUpload<BuilderAvatarUpload>(

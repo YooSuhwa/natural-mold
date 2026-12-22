@@ -73,7 +73,6 @@ class BuilderState(TypedDict, total=False):
     image_skipped: bool
 
     avatar_card_id: str | None
-    proposal_revision: int | None
     avatar_proposal: dict[str, Any] | None
     avatar_excluded: list[dict[str, str]]
     avatar_upload_id: str | None

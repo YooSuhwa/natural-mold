@@ -78,12 +78,9 @@ async def upload_image(
     )
 
 
-def builder_fields(
-    card_id: str, proposal_revision: int, appearance: str, capture_version: int = 1
-) -> dict[str, str]:
+def builder_fields(card_id: str, appearance: str, capture_version: int = 1) -> dict[str, str]:
     return {
         "card_id": card_id,
-        "proposal_revision": str(proposal_revision),
         "appearance": appearance,
         "capture_version": str(capture_version),
     }

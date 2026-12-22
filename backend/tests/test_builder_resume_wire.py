@@ -189,6 +189,7 @@ class TestPhase6JsonStringFallback:
 
 
 CARD = "6f1c1b2e-3c9a-4a7e-9d65-0f6f6d2b8a11"
+OTHER_CARD = "00000000-0000-0000-0000-000000000001"
 OUTFIT = {
     "tint": "#7cbcf0",
     "shape": "normal",
@@ -198,7 +199,13 @@ OUTFIT = {
     "neck": "scarf",
     "hand": "magnifier",
 }
-PENDING = {"card_id": CARD, "proposal_revision": 2, "appearance": OUTFIT}
+PENDING = {"card_id": CARD, "appearance": OUTFIT}
+
+
+def _upload(card_id: str = CARD, **changes: str) -> str:
+    from app.services.agent_image_paths import builder_render_name
+
+    return builder_render_name(card_id, {**OUTFIT, **changes}, 1)
 
 
 def _confirm(**override: object) -> str:
@@ -207,9 +214,8 @@ def _confirm(**override: object) -> str:
     body = {
         "choice": "confirm",
         "card_id": CARD,
-        "proposal_revision": 2,
         "appearance": OUTFIT,
-        "upload_id": f"{CARD}-r2",
+        "upload_id": _upload(),
         "capture_version": 1,
         **override,
     }
@@ -217,75 +223,72 @@ def _confirm(**override: object) -> str:
 
 
 class TestParseAvatarResponse:
-    def _parse(self, response: object, record: object = None):
+    def _parse(self, response: object, *stored: str):
         from app.agent_runtime.builder_v3.nodes._helpers import parse_avatar_response
 
-        reads: list[str] = []
+        return parse_avatar_response(response, CARD, has_upload=stored.__contains__)
 
-        def read(name: str) -> object:
-            reads.append(name)
-            return record
-
-        return parse_avatar_response(response, PENDING, read_upload=read), reads
-
-    def test_links_the_upload_of_the_current_card_revision(self):
-        record = {"appearance": OUTFIT, "capture_version": 1}
-        parsed, reads = self._parse(_confirm(), record)
-        assert reads == [f"{CARD}-r2"]
+    def test_links_the_upload_of_the_confirmed_outfit(self):
+        parsed = self._parse(_confirm(), _upload())
         assert parsed is not None
+        assert parsed["appearance"] == OUTFIT
         assert (parsed["upload_id"], parsed["capture_version"], parsed["uploaded"]) == (
-            f"{CARD}-r2",
+            _upload(),
             1,
             True,
         )
 
+    def test_confirms_an_outfit_changed_on_the_card(self):
+        upload = _upload(tint="#f0d264", hand="book")
+        parsed = self._parse(
+            _confirm(
+                card_id=CARD.upper(),
+                appearance={**OUTFIT, "tint": "#F0D264", "hand": "book"},
+                upload_id=upload,
+            ),
+            upload,
+        )
+        assert parsed is not None
+        assert parsed["card_id"] == CARD
+        assert parsed["appearance"] == {**OUTFIT, "tint": "#f0d264", "hand": "book"}
+        assert (parsed["upload_id"], parsed["uploaded"]) == (upload, True)
+
     @pytest.mark.parametrize(
-        ("override", "record"),
+        ("override", "stored"),
         [
-            ({"upload_id": f"{CARD}-r1"}, {"appearance": OUTFIT, "capture_version": 1}),
-            ({}, {"appearance": {**OUTFIT, "head": "crown"}, "capture_version": 1}),
+            ({"upload_id": _upload(head="crown")}, _upload(head="crown")),
+            ({"upload_id": _upload(OTHER_CARD)}, _upload(OTHER_CARD)),
+            ({"upload_id": "../../agent"}, "../../agent"),
             ({}, None),
-            ({"upload_id": None, "capture_version": None}, None),
+            ({"upload_id": None, "capture_version": None}, _upload()),
         ],
     )
-    def test_saves_the_outfit_without_an_unmatched_upload(self, override, record):
-        parsed, _ = self._parse(_confirm(**override), record)
+    def test_saves_the_outfit_without_an_unmatched_upload(self, override, stored):
+        parsed = self._parse(_confirm(**override), stored)
         assert parsed is not None
         assert parsed["appearance"] == OUTFIT
-        assert (parsed["upload_id"], parsed["uploaded"]) == (None, False)
+        assert (parsed["upload_id"], parsed["capture_version"], parsed["uploaded"]) == (
+            None,
+            None,
+            False,
+        )
 
     @pytest.mark.parametrize(
         "response",
         [
-            _confirm(card_id="00000000-0000-0000-0000-000000000001"),
-            _confirm(proposal_revision=1),
-            _confirm(appearance={**OUTFIT, "hand": "book"}),
+            _confirm(card_id=OTHER_CARD),
             _confirm(choice="regenerate"),
             _confirm(appearance={**OUTFIT, "hand": "sword"}),
-            '{"choice": "edit"}',
+            _confirm(capture_version=99),
+            '{"choice": "another"}',
             "skip",
         ],
     )
     def test_rejects_stale_or_malformed_answers(self, response):
-        parsed, reads = self._parse(response)
-        assert parsed is None and reads == []
+        assert self._parse(response, _upload()) is None
 
-    def test_reads_choices_and_the_cancelled_card(self):
-        import json
-
-        edit, _ = self._parse(
-            json.dumps(
-                {
-                    "choice": "edit",
-                    "card_id": CARD.upper(),
-                    "proposal_revision": 2,
-                    "appearance": {**OUTFIT, "tint": "#F0D264"},
-                }
-            )
-        )
-        assert edit is not None and edit["appearance"]["tint"] == "#f0d264"
-        assert edit["card_id"] == CARD
-        cancelled, _ = self._parse('{"choice": "skip", "cancelled": true}')
+    def test_reads_the_cancelled_card(self):
+        cancelled = self._parse('{"choice": "skip", "cancelled": true}')
         assert cancelled == {"choice": "skip", "cancelled": True}
 
 
@@ -369,7 +372,6 @@ async def test_waiting_legacy_cards_resume_into_the_avatar_flow(legacy_graph, no
     values = await legacy_graph.values()
     if after == "phase6_avatar_wait":
         assert legacy_graph.waiting(result)["appearance"] == PROPOSED
-        assert values["proposal_revision"] == 1
         assert values["image_url"] is None
         return
     draft = values["draft_config"]

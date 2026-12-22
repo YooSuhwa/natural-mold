@@ -183,7 +183,7 @@ async def test_enforce_other_users_builder_session_stays_404(
             await client.put(f"/api/builder/{session_id}/conversation"),
             await client.put(
                 f"/api/builder/{session_id}/avatar",
-                data=builder_fields(str(uuid.uuid4()), 1, OUTFIT_JSON),
+                data=builder_fields(str(uuid.uuid4()), OUTFIT_JSON),
                 files={"file": ("avatar.png", png_bytes(), "image/png")},
             ),
         ]
@@ -202,7 +202,7 @@ async def test_my_builder_session_in_another_org_rejects_the_avatar_upload(
     async def upload():
         return await client.put(
             f"/api/builder/{session_id}/avatar",
-            data=builder_fields(str(uuid.uuid4()), 1, OUTFIT_JSON),
+            data=builder_fields(str(uuid.uuid4()), OUTFIT_JSON),
             files={"file": ("avatar.png", png_bytes(), "image/png")},
         )
 

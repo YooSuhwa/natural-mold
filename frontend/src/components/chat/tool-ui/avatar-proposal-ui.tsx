@@ -1,9 +1,9 @@
 'use client'
-import buildStyle from '@/components/chat/builder.module.css'
+import lookCard from '@/components/agent/dress-up/look-card.module.css'
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
-import { useLocale, useTranslations } from 'next-intl'
+import { useTranslations } from 'next-intl'
 import {
   CheckIcon,
   Loader2Icon,
@@ -15,25 +15,28 @@ import {
 import {
   defaultAppearance,
   parseAppearanceRecord,
+  sameAppearance,
   type Appearance,
 } from '@moldy/moldy-character/appearance'
-import { itemsFor, type Slot } from '@moldy/moldy-character/catalog'
-import { AgentAppearancePreview } from '@/components/agent/agent-appearance-preview'
-import {
-  APPEARANCE_SLOTS,
-  AppearanceEditorPanel,
-  sameAppearance,
-} from '@/components/agent/appearance-editor-panel'
+import { DressUpDialog } from '@/components/agent/dress-up/lazy-dialog'
+import { LiveMoldy } from '@/components/agent/dress-up/live-moldy'
+import { LookCard } from '@/components/agent/dress-up/look-card'
+import { usePortrait } from '@/components/agent/dress-up/picture'
+import { useVisible } from '@/components/agent/dress-up/use-visible'
+import { WornItems } from '@/components/agent/dress-up/worn-items'
 import { Button } from '@/components/ui/button'
-import { captureAvatar, supportsWebGL } from '@/lib/agents/avatar-capture'
-import { ApiError } from '@/lib/api/client'
-import { toRespond } from '@/lib/chat/decision-mappers'
-import { useHiTL, type HiTLContextValue } from '@/lib/chat/hitl-context'
-import { canRespondToAction, useApprovalGeneration } from '@/lib/chat/hitl-readiness'
+import { captureAvatar, supportsWebGL, within } from '@/lib/agents/avatar-capture'
+import type { DressUpPart } from '@/lib/agents/dress-up/outfit'
 import { useBuilderAvatarUpload } from '@/lib/hooks/use-builder-avatar'
+import { cn } from '@/lib/utils'
+import {
+  useAvatarDecision,
+  type AvatarChoice,
+  type AvatarProblem,
+  type AvatarProposalArgs,
+} from './avatar-proposal-decision'
 import { MintActionButton, OutlineActionButton } from './builder-form-controls'
 import {
-  BuilderActionRow,
   BuilderBody,
   BuilderHeaderIcon,
   BuilderMuted,
@@ -43,34 +46,13 @@ import {
 import { PhaseCard, PhaseCardFooter, PhaseCardHeader } from './phase-card'
 
 export const AVATAR_SAVE_LIMIT_MS = 10_000
-export const AVATAR_EQUIP_STEP_MS = 250
-const EQUIP_ORDER = ['tint', 'top', 'head', 'face', 'neck', 'hand'] as const
-const BARE_TINT = '#d9dde2'
-const ITEM_SLOTS = APPEARANCE_SLOTS.filter((slot): slot is Slot => slot !== 'shape')
-
-interface AvatarProposalArgs {
-  phase?: number
-  session_id?: string
-  card_id?: string
-  proposal_revision?: number
-  appearance?: unknown
-  reason?: string | null
-  hitl_interrupt_id?: string
-  hitl_action_index?: number
-}
-
-type CardStatus = 'running' | 'complete' | 'incomplete' | 'requires-action'
-type Problem = 'stale' | 'invalid' | 'failed'
-type Choice = 'confirm' | 'edit' | 'another' | 'skip'
-
-interface Shot {
-  key: string
-  image: Blob
-  url: string
-  captureVersion: number
-}
-
 const NIL_ID = '00000000-0000-0000-0000-000000000000'
+const RESULTS = ['confirm', 'skip', 'another', 'cancelled'] as const
+
+interface Outcome {
+  choice: (typeof RESULTS)[number] | null
+  look: Appearance | null
+}
 
 function readAppearance(value: unknown, seed: string): Appearance | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
@@ -84,144 +66,23 @@ function readAppearance(value: unknown, seed: string): Appearance | null {
   }
 }
 
-function lookKey(look: Appearance) {
-  return JSON.stringify([look.tint.toLowerCase(), ...APPEARANCE_SLOTS.map((slot) => look[slot])])
-}
-
-function staged(look: Appearance, step: number): Appearance {
-  const shown: Appearance = {
-    ...look,
-    tint: step >= 1 ? look.tint : BARE_TINT,
-    top: 'none',
-    head: 'none',
-    face: 'none',
-    neck: 'none',
-    hand: 'none',
-  }
-  for (const slot of EQUIP_ORDER.slice(1, step)) Object.assign(shown, { [slot]: look[slot] })
-  return shown
-}
-
-function prefersReducedMotion() {
-  return (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  )
-}
-
-function within<T>(work: Promise<T>, limit: number): Promise<T | null> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(null), limit)
-    work.then(
-      (value) => {
-        clearTimeout(timer)
-        resolve(value)
-      },
-      () => {
-        clearTimeout(timer)
-        resolve(null)
-      },
-    )
-  })
-}
-
-function problemOf(error: unknown): Problem {
-  if (error instanceof ApiError && error.status === 409) return 'stale'
-  if (error instanceof ApiError && error.status === 422) return 'invalid'
-  return 'failed'
-}
-
-function readResult(result: unknown): { choice?: unknown; appearance?: unknown } {
+function readOutcome(result: unknown, seed: string): Outcome {
   let value = result
   if (typeof value === 'string') {
     try {
       value = JSON.parse(value)
     } catch {
-      return {}
+      value = null
     }
   }
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as { choice?: unknown; appearance?: unknown })
-    : {}
-}
-
-function useAvatarDecision(complete: boolean, target: AvatarProposalArgs) {
-  const hitl = useHiTL()
-  const [submitted, setSubmitted] = useState(false)
-  const sending = useRef(false)
-  const activeContext = useRef<HiTLContextValue | null>(null)
-  const scoped = hitl?.canRespond !== undefined || Boolean(hitl?.canRespondTo)
-  const ready =
-    !complete && canRespondToAction(hitl, target) && (!scoped || Boolean(hitl?.registerDecision))
-
-  useLayoutEffect(() => {
-    activeContext.current = ready ? hitl : null
-    return () => {
-      activeContext.current = null
-    }
-  }, [hitl, ready])
-
-  const canAct = () =>
-    ready && activeContext.current === hitl && !sending.current && canRespondToAction(hitl, target)
-
-  async function submit(
-    payload: Record<string, unknown>,
-    display: string,
-  ): Promise<Problem | null> {
-    if (!hitl || !canAct()) return null
-    const decision = toRespond(JSON.stringify(payload))
-    let send: () => Promise<void>
-    if (scoped) {
-      const { registerDecision } = hitl
-      const { hitl_action_index: index, hitl_interrupt_id: id } = target
-      if (!registerDecision || index === undefined || !id) return null
-      send = () => registerDecision(index, decision, display, id)
-    } else {
-      send = () => hitl.onResumeDecisions([decision], display)
-    }
-    sending.current = true
-    setSubmitted(true)
-    try {
-      await send()
-      return null
-    } catch (error) {
-      sending.current = false
-      setSubmitted(false)
-      return activeContext.current === hitl ? problemOf(error) : null
-    }
+  const { choice, appearance } =
+    value && typeof value === 'object'
+      ? (value as { choice?: unknown; appearance?: unknown })
+      : { choice: null, appearance: null }
+  return {
+    choice: RESULTS.find((known) => known === choice) ?? null,
+    look: readAppearance(appearance, seed),
   }
-
-  return { finished: submitted || complete, disabled: submitted || !ready, ready, canAct, submit }
-}
-
-function useDecisionKey(toolCallId: string, args: AvatarProposalArgs) {
-  const hitl = useHiTL()
-  const generation = useApprovalGeneration(hitl)
-  return JSON.stringify([
-    toolCallId,
-    args.card_id,
-    args.proposal_revision,
-    args.hitl_interrupt_id,
-    args.hitl_action_index,
-    hitl?.canRespond !== undefined || hitl?.canRespondTo ? generation : null,
-  ])
-}
-
-function OutfitSummary({ look }: { look: Appearance }) {
-  const t = useTranslations('chat.avatarProposal')
-  const locale = useLocale()
-  const names = ITEM_SLOTS.flatMap((slot) => {
-    if (look[slot] === 'none') return []
-    const item = itemsFor(slot, { includeHidden: true }).find((entry) => entry.id === look[slot])
-    return item ? [locale.startsWith('en') ? item.en : item.ko] : []
-  })
-  return (
-    <p className={`text-xs ${buildStyle.colorMuted}`}>
-      <span className="sr-only">{t('items')}: </span>
-      {names.length ? names.join(' · ') : t('noItem')}
-    </p>
-  )
 }
 
 function AvatarHeader({ phase, live }: { phase: number; live: boolean }) {
@@ -240,325 +101,260 @@ function AvatarHeader({ phase, live }: { phase: number; live: boolean }) {
   )
 }
 
-function CompletedAvatar({
-  args,
-  result,
-  seed,
-}: {
-  args: AvatarProposalArgs
-  result: unknown
-  seed: string
-}) {
+interface AvatarResultProps {
+  phase: number
+  choice: Outcome['choice']
+  look: Appearance
+  fresh?: boolean
+}
+
+function AvatarResult({ phase, choice, look, fresh = false }: AvatarResultProps) {
   const t = useTranslations('chat.avatarProposal')
-  const outcome = readResult(result)
-  const look =
-    readAppearance(outcome.appearance, seed) ??
-    readAppearance(args.appearance, seed) ??
-    defaultAppearance(seed)
-  const label =
-    outcome.choice === 'confirm' ||
-    outcome.choice === 'skip' ||
-    outcome.choice === 'another' ||
-    outcome.choice === 'cancelled'
-      ? t(`result.${outcome.choice}`)
-      : null
+  const host = useRef<HTMLDivElement>(null)
+  const visible = useVisible(host)
+  const dressed = choice !== 'cancelled'
+  const photo = usePortrait(look, visible && dressed)
   return (
-    <div className="my-3">
-      <PhaseCard header={<AvatarHeader phase={args.phase ?? 6} live={false} />}>
-        <BuilderBody loose className="flex flex-col gap-2">
-          {label ? <p className={`text-xs font-medium ${buildStyle.colorInk}`}>{label}</p> : null}
-          {outcome.choice === 'cancelled' ? null : <OutfitSummary look={look} />}
-        </BuilderBody>
-      </PhaseCard>
+    <PhaseCard header={<AvatarHeader phase={phase} live={false} />}>
+      <BuilderBody loose>
+        <div ref={host} className={lookCard.result} data-fresh={fresh ? '' : undefined}>
+          {dressed && photo !== null ? (
+            <span className={lookCard.face}>
+              {photo ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={photo} alt={t('photoAlt')} />
+              ) : null}
+            </span>
+          ) : null}
+          <div>
+            {choice ? <p>{t(`result.${choice}`)}</p> : null}
+            {dressed && choice !== 'another' ? (
+              <WornItems look={look} small wanted={visible} />
+            ) : null}
+          </div>
+        </div>
+      </BuilderBody>
+    </PhaseCard>
+  )
+}
+
+interface AvatarQuestionProps {
+  args: AvatarProposalArgs
+  phase: number
+  seed: string
+  proposed: Appearance
+  reason: string | null
+  outcome: Outcome | null
+}
+
+function AvatarQuestion({ args, phase, seed, proposed, reason, outcome }: AvatarQuestionProps) {
+  const t = useTranslations('chat.avatarProposal')
+  const td = useTranslations('agent.dressUp')
+  const sessionId = args.session_id ?? ''
+  const cardId = args.card_id ?? ''
+  const host = useRef<HTMLDivElement>(null)
+  const { ready, waiting, canAnswer, answer } = useAvatarDecision(args)
+  const upload = useBuilderAvatarUpload(sessionId)
+  const basic = useMemo(() => defaultAppearance(seed), [seed])
+  const [dressed, setDressed] = useState<Appearance | null>(null)
+  const [part, setPart] = useState<DressUpPart | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [sent, setSent] = useState<Outcome | null>(null)
+  const [problem, setProblem] = useState<AvatarProblem | null>(null)
+  const [available, setAvailable] = useState(supportsWebGL)
+  const look = dressed ?? proposed
+  const locked = !ready || saving
+  const title = td('title', { name: args.agent_name?.trim() || t('agent') })
+  const unsettled = problem ? null : outcome
+  const settled = outcome?.choice ? outcome : waiting ? sent : unsettled
+  const asking = settled === null
+
+  useEffect(() => {
+    if (sent && document.activeElement === document.body)
+      host.current?.focus({ preventScroll: true })
+  }, [sent, asking])
+
+  async function send(choice: AvatarChoice, chosen: Appearance, extra?: Record<string, unknown>) {
+    setSaving(false)
+    setProblem(null)
+    setSent({ choice, look: chosen })
+    setProblem(await answer({ choice, card_id: cardId, ...extra }, t(choice)))
+  }
+  async function savePhoto(chosen: Appearance) {
+    if (!sessionId || !cardId || !supportsWebGL()) return null
+    const { image, captureVersion } = await captureAvatar(seed, chosen)
+    return upload.mutateAsync({ cardId, appearance: chosen, captureVersion, image })
+  }
+  function takePhoto(chosen: Appearance) {
+    setSaving(true)
+    setProblem(null)
+    return within(savePhoto(chosen), AVATAR_SAVE_LIMIT_MS)
+  }
+  function confirm(chosen: Appearance, photo: Awaited<ReturnType<typeof takePhoto>>) {
+    return send('confirm', chosen, {
+      appearance: chosen,
+      upload_id: photo?.upload_id ?? null,
+      capture_version: photo?.capture_version ?? null,
+    })
+  }
+  async function confirmShown() {
+    await confirm(look, await takePhoto(look))
+  }
+  async function confirmDressed(chosen: Appearance, cheer: () => Promise<void>) {
+    if (!canAnswer()) return t(outcome ? 'stale' : 'failed')
+    const [photo] = await Promise.all([takePhoto(chosen), cheer()])
+    setDressed(chosen)
+    void confirm(chosen, photo)
+    return null
+  }
+
+  return (
+    <div ref={host} tabIndex={-1} className={cn('my-3', lookCard.host)}>
+      {settled ? (
+        <AvatarResult
+          phase={phase}
+          choice={settled.choice}
+          look={settled.look ?? proposed}
+          fresh={sent !== null}
+        />
+      ) : (
+        <PhaseCard
+          header={<AvatarHeader phase={phase} live />}
+          footer={
+            <PhaseCardFooter className={lookCard.frame}>
+              <div className={lookCard.answer}>
+                <p className={lookCard.note}>{t('skipHint')}</p>
+                <div>
+                  <OutlineActionButton
+                    onClick={() => void send('skip', basic)}
+                    disabled={locked}
+                    label={t('skip')}
+                    icon={<SkipForwardIcon className="size-3" strokeWidth={2.5} />}
+                  />
+                  <MintActionButton
+                    onClick={() => void confirmShown()}
+                    disabled={locked}
+                    label={saving ? t('saving') : t('confirm')}
+                    icon={
+                      saving ? (
+                        <Loader2Icon className="size-3 animate-spin" />
+                      ) : (
+                        <CheckIcon className="size-3" strokeWidth={3} />
+                      )
+                    }
+                  />
+                </div>
+              </div>
+            </PhaseCardFooter>
+          }
+        >
+          <BuilderBody loose>
+            <LookCard
+              picture={
+                <button
+                  type="button"
+                  className={lookCard.open}
+                  aria-label={title}
+                  disabled={locked}
+                  onClick={() => setPart('shape')}
+                >
+                  <LiveMoldy
+                    agentId={seed}
+                    look={look}
+                    entrance={sent ? 'greet' : 'arrive'}
+                    available={available}
+                    paused={part !== null}
+                    onUnavailable={() => setAvailable(false)}
+                  />
+                </button>
+              }
+            >
+              {reason && sameAppearance(look, proposed) ? (
+                <p className={lookCard.reason}>
+                  <span className="sr-only">{t('reason')}: </span>
+                  {reason}
+                </p>
+              ) : null}
+              <WornItems look={look} disabled={locked} onPick={setPart} />
+              {available ? null : <p className={lookCard.note}>{t('noWebgl')}</p>}
+              <div className={lookCard.actions}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  disabled={locked}
+                  onClick={() => setPart('shape')}
+                >
+                  <PaletteIcon aria-hidden />
+                  {t('dressUp')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="lg"
+                  disabled={locked}
+                  onClick={() => void send('another', proposed)}
+                >
+                  <RefreshCwIcon aria-hidden />
+                  {t('another')}
+                </Button>
+              </div>
+            </LookCard>
+            {problem ? (
+              <p role="alert" className={lookCard.problem}>
+                {t(problem === 'stale' && ready ? 'failed' : problem)}
+              </p>
+            ) : null}
+          </BuilderBody>
+        </PhaseCard>
+      )}
+      <DressUpDialog
+        at={part}
+        onClose={() => setPart(null)}
+        finalFocus={() => (settled ? host.current : null) ?? true}
+        agentId={seed}
+        look={look}
+        basic={basic}
+        saveUnchanged
+        words={{
+          title,
+          save: t('confirm'),
+          note: t('photoNote'),
+          closeTitle: t('closeTitle'),
+          closeDescription: t('closeDescription'),
+        }}
+        onSave={confirmDressed}
+      />
     </div>
   )
 }
 
-function AvatarProposal({ args }: { args: AvatarProposalArgs }) {
-  const t = useTranslations('chat.avatarProposal')
-  const sessionId = typeof args.session_id === 'string' ? args.session_id : ''
-  const seed = sessionId || NIL_ID
-  const cardId = typeof args.card_id === 'string' ? args.card_id : ''
-  const revision =
-    typeof args.proposal_revision === 'number' && args.proposal_revision >= 1
-      ? args.proposal_revision
-      : 1
-  const proposedJson = JSON.stringify(args.appearance ?? null)
-  const proposed = useMemo(
-    () => readAppearance(JSON.parse(proposedJson) as unknown, seed),
-    [proposedJson, seed],
-  )
-  const look = useMemo(() => proposed ?? defaultAppearance(seed), [proposed, seed])
-  const key = lookKey(look)
-  const decision = useAvatarDecision(false, args)
-  const upload = useBuilderAvatarUpload(sessionId)
-  const [webgl] = useState<boolean | null>(() =>
-    typeof document === 'undefined' ? null : supportsWebGL(),
-  )
-  const [animate] = useState(() => revision === 1 && !prefersReducedMotion())
-  const [step, setStep] = useState<number>(animate ? 0 : EQUIP_ORDER.length)
-  const [shot, setShot] = useState<Shot | null>(null)
-  const [preparing, setPreparing] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState<Appearance>(look)
-  const [problem, setProblem] = useState<Problem | null>(null)
-  const pendingShot = useRef<{ key: string; work: Promise<Shot> } | null>(null)
-  const mounted = useRef(true)
-
-  useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-    }
-  }, [])
-
-  useEffect(() => {
-    return () => {
-      if (shot) URL.revokeObjectURL(shot.url)
-    }
-  }, [shot])
-
-  const shoot = useCallback(
-    (target: Appearance): Promise<Shot> => {
-      const targetKey = lookKey(target)
-      if (pendingShot.current?.key === targetKey) return pendingShot.current.work
-      const work = captureAvatar(seed, target).then(({ image, captureVersion }) => {
-        const next = { key: targetKey, image, captureVersion, url: URL.createObjectURL(image) }
-        if (!mounted.current) URL.revokeObjectURL(next.url)
-        return next
-      })
-      pendingShot.current = { key: targetKey, work }
-      work.catch(() => {
-        if (pendingShot.current?.work === work) pendingShot.current = null
-      })
-      return work
-    },
-    [seed],
-  )
-
-  useEffect(() => {
-    if (webgl !== true || !decision.ready) return
-    let cancelled = false
-    const total = EQUIP_ORDER.length
-    const timers = animate
-      ? EQUIP_ORDER.map((_, index) =>
-          setTimeout(() => setStep(index + 1), (index + 1) * AVATAR_EQUIP_STEP_MS),
-        )
-      : []
-    const begin = setTimeout(
-      () => {
-        setPreparing(true)
-        shoot(look)
-          .then((next) => {
-            if (!cancelled) setShot(next)
-          })
-          .catch(() => undefined)
-          .finally(() => {
-            if (!cancelled) setPreparing(false)
-          })
-      },
-      animate ? total * AVATAR_EQUIP_STEP_MS : 0,
+function AvatarCard({ args, outcome }: { args: AvatarProposalArgs; outcome: Outcome | null }) {
+  const seed = args.session_id || NIL_ID
+  const phase = args.phase ?? 6
+  const proposal = JSON.stringify(args.appearance ?? null)
+  const read = useMemo(() => readAppearance(JSON.parse(proposal), seed), [proposal, seed])
+  const proposed = useMemo(() => read ?? defaultAppearance(seed), [read, seed])
+  const [asked, setAsked] = useState(outcome === null)
+  if (outcome === null && !asked) setAsked(true)
+  if (asked)
+    return (
+      <AvatarQuestion
+        args={args}
+        phase={phase}
+        seed={seed}
+        proposed={proposed}
+        reason={read && typeof args.reason === 'string' ? args.reason : null}
+        outcome={outcome}
+      />
     )
-    return () => {
-      cancelled = true
-      timers.forEach(clearTimeout)
-      clearTimeout(begin)
-    }
-  }, [webgl, decision.ready, look, animate, shoot])
-
-  async function uploadCurrent() {
-    if (!sessionId || !cardId || webgl !== true) return null
-    const current = shot?.key === key ? shot : await shoot(look)
-    return upload.mutateAsync({
-      cardId,
-      proposalRevision: revision,
-      appearance: look,
-      captureVersion: current.captureVersion,
-      image: current.image,
-    })
-  }
-
-  async function send(choice: Choice, extra: Record<string, unknown>, display: string) {
-    setProblem(null)
-    const failure = await decision.submit(
-      { choice, card_id: cardId, proposal_revision: revision, ...extra },
-      display,
-    )
-    if (failure) setProblem(failure)
-  }
-
-  async function handleConfirm() {
-    if (!decision.canAct() || saving) return
-    setProblem(null)
-    setSaving(true)
-    const stored = await within(uploadCurrent(), AVATAR_SAVE_LIMIT_MS)
-    setSaving(false)
-    await send(
-      'confirm',
-      {
-        appearance: look,
-        upload_id: stored?.upload_id ?? null,
-        capture_version: stored?.capture_version ?? null,
-      },
-      t('confirm'),
-    )
-  }
-
-  const busy = saving || decision.disabled
-  const unapplied = editing && !decision.finished && !sameAppearance(draft, look)
-  const unappliedId = useId()
-  const editorOpen = editing && !decision.finished
-  const shown = unapplied ? draft : look
-  const showImage = !unapplied && shot !== null && shot.key === key
-  const reason = revision === 1 && typeof args.reason === 'string' ? args.reason : null
-
   return (
     <div className="my-3">
-      <PhaseCard
-        header={<AvatarHeader phase={args.phase ?? 6} live={!decision.finished} />}
-        footer={
-          decision.finished ? null : (
-            <PhaseCardFooter>
-              <BuilderActionRow className="flex-wrap justify-end">
-                <OutlineActionButton
-                  onClick={() => void send('skip', {}, t('skip'))}
-                  disabled={busy}
-                  label={t('skip')}
-                  icon={<SkipForwardIcon className="size-3" strokeWidth={2.5} />}
-                />
-                <OutlineActionButton
-                  onClick={() => {
-                    if (!decision.canAct()) return
-                    setDraft(look)
-                    setEditing((open) => !open)
-                  }}
-                  disabled={busy}
-                  expanded={editing}
-                  label={editing ? t('closeEditor') : t('edit')}
-                  icon={<PaletteIcon className="size-3" strokeWidth={2.5} />}
-                />
-                <MintActionButton
-                  onClick={() => void handleConfirm()}
-                  disabled={busy || unapplied}
-                  describedBy={unapplied ? unappliedId : undefined}
-                  label={saving ? t('saving') : t('confirm')}
-                  icon={
-                    saving ? (
-                      <Loader2Icon className="size-3 animate-spin" />
-                    ) : (
-                      <CheckIcon className="size-3" strokeWidth={3} />
-                    )
-                  }
-                />
-              </BuilderActionRow>
-            </PhaseCardFooter>
-          )
-        }
-      >
-        <BuilderBody loose className="flex flex-col gap-3">
-          <div className="avatar-proposal-frame">
-            <div className="avatar-proposal-layout" data-editing={editorOpen ? 'true' : 'false'}>
-              <div className="flex flex-col items-center gap-2 text-center">
-                <div className="avatar-proposal-stage" data-state={showImage ? 'image' : 'stage'}>
-                  {showImage ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={shot.url} alt={t('imageAlt')} className="avatar-proposal-image" />
-                  ) : webgl === true && decision.ready ? (
-                    <AgentAppearancePreview
-                      agentId={seed}
-                      appearance={unapplied ? draft : staged(look, step)}
-                      expression="happy"
-                      label={t('previewLabel')}
-                      unavailableLabel={t('noWebgl')}
-                    />
-                  ) : (
-                    <div className="avatar-proposal-placeholder" aria-hidden>
-                      <UserRoundIcon className="size-8" />
-                    </div>
-                  )}
-                </div>
-                {editorOpen ? null : (
-                  <>
-                    {reason ? (
-                      <p className={`max-w-md text-xs leading-relaxed ${buildStyle.colorInk2}`}>
-                        <span className="sr-only">{t('reason')}: </span>
-                        {reason}
-                      </p>
-                    ) : null}
-                    <OutfitSummary look={shown} />
-                  </>
-                )}
-                {webgl === false ? (
-                  <p className={`max-w-md text-xs leading-relaxed ${buildStyle.colorMuted}`}>
-                    {t('noWebgl')}
-                  </p>
-                ) : null}
-              </div>
-              {editorOpen ? (
-                <form
-                  className="avatar-proposal-editor flex min-w-0 flex-col gap-3"
-                  onSubmit={(event) => {
-                    event.preventDefault()
-                    if (sameAppearance(draft, look)) return
-                    void send('edit', { appearance: draft }, t('apply'))
-                  }}
-                >
-                  <AppearanceEditorPanel
-                    appearance={draft}
-                    onChange={(next) => setDraft(next ?? defaultAppearance(seed))}
-                    disabled={busy}
-                    resetLabel={t('resetToDefault')}
-                    actionsFirst
-                    actions={
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => void send('another', {}, t('another'))}
-                      >
-                        <RefreshCwIcon className="size-4" />
-                        {t('another')}
-                      </Button>
-                    }
-                  />
-                  <div className="flex flex-wrap items-center justify-end gap-2">
-                    {unapplied ? (
-                      <p
-                        id={unappliedId}
-                        aria-live="polite"
-                        className={`text-xs ${buildStyle.colorMuted}`}
-                      >
-                        {t('unapplied')}
-                      </p>
-                    ) : null}
-                    <Button type="submit" size="sm" disabled={busy || sameAppearance(draft, look)}>
-                      {t('apply')}
-                    </Button>
-                  </div>
-                </form>
-              ) : null}
-            </div>
-          </div>
-          {preparing || saving ? (
-            <p
-              role="status"
-              className={`flex items-center gap-1.5 text-xs ${buildStyle.colorMuted}`}
-            >
-              <Loader2Icon className="size-3 animate-spin" />
-              {saving ? t('saving') : t('preparing')}
-            </p>
-          ) : null}
-          {decision.finished ? null : (
-            <p className={`text-xs ${buildStyle.colorMuted}`}>{t('skipHint')}</p>
-          )}
-          {problem ? (
-            <p role="alert" className="text-xs text-destructive">
-              {t(problem)}
-            </p>
-          ) : null}
-        </BuilderBody>
-      </PhaseCard>
+      <AvatarResult
+        phase={phase}
+        choice={outcome?.choice ?? null}
+        look={outcome?.look ?? proposed}
+      />
     </div>
   )
 }
@@ -569,10 +365,12 @@ export function AvatarProposalToolUI({
   result,
   toolCallId,
 }: ToolCallMessagePartProps<AvatarProposalArgs, unknown>) {
-  const key = useDecisionKey(toolCallId, args)
-  const seed = typeof args.session_id === 'string' && args.session_id ? args.session_id : NIL_ID
-  const cardStatus: CardStatus = status.type
-  if (cardStatus === 'complete' || result !== undefined)
-    return <CompletedAvatar args={args} result={result} seed={seed} />
-  return <AvatarProposal key={key} args={args} />
+  const outcome = useMemo(
+    () =>
+      status.type === 'complete' || result !== undefined
+        ? readOutcome(result, args.session_id || NIL_ID)
+        : null,
+    [status.type, result, args.session_id],
+  )
+  return <AvatarCard key={`${toolCallId}/${args.card_id}`} args={args} outcome={outcome} />
 }

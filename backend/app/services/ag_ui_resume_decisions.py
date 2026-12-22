@@ -10,7 +10,7 @@ from app.agent_runtime.ag_ui_v1_memo_files import private_memo_file_call
 from app.agent_runtime.builder_v3.interrupts import AVATAR_PROPOSAL
 from app.agent_runtime.builder_v3.nodes._helpers import (
     AVATAR_CANCELLED,
-    avatar_answer_conflict,
+    answers_card,
     read_avatar_answer,
 )
 from app.exceptions import ConflictError, ValidationError
@@ -71,8 +71,8 @@ def _validate_avatar_answer(decision: dict[str, Any], action: dict[str, Any]) ->
     answer = read_avatar_answer(decision["message"])
     if answer is None:
         raise _invalid("The avatar response is not valid")
-    if conflict := avatar_answer_conflict(answer, action["args"]):
-        raise ConflictError(STALE, conflict)
+    if not answers_card(answer, action["args"].get("card_id")):
+        raise ConflictError(STALE, "The avatar card has changed")
 
 
 def _validate_tool_answer(decision: dict[str, Any], action: dict[str, Any], *, config: Any) -> None:

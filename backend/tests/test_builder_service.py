@@ -751,14 +751,19 @@ async def _avatar_preview(db: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp
     return session_id, context
 
 
-async def _builder_upload(session_id, card_id, revision, appearance, contents: bytes) -> str:
+def _builder_render(card_id: str, appearance=AVATAR_OUTFIT) -> str:
+    from app.services.agent_image_paths import builder_render_name
+
+    return builder_render_name(card_id, appearance, 1)
+
+
+async def _builder_upload(session_id, card_id, appearance, contents: bytes) -> str:
     from app.schemas.office_appearance import OfficeAppearance
     from app.services.agent_avatar_upload import store_builder_avatar
 
     return await store_builder_avatar(
         session_id,
         uuid.UUID(card_id),
-        revision,
         OfficeAppearance.model_validate(appearance),
         1,
         contents,
@@ -778,11 +783,15 @@ async def test_confirm_copies_only_the_confirmed_card_upload_once(
     names: dict[str, str] = {}
 
     def avatar(_session_id):
-        return {"appearance": AVATAR_OUTFIT, "upload_id": f"{card_b}-r1", "capture_version": 1}
+        return {
+            "appearance": AVATAR_OUTFIT,
+            "upload_id": _builder_render(card_b),
+            "capture_version": 1,
+        }
 
     session_id, context = await _avatar_preview(db, monkeypatch, tmp_path, avatar)
-    names["b"] = await _builder_upload(session_id, card_b, 1, AVATAR_OUTFIT, b"card-b")
-    names["a"] = await _builder_upload(session_id, card_a, 1, late, b"card-a")
+    names["b"] = await _builder_upload(session_id, card_b, AVATAR_OUTFIT, b"card-b")
+    names["a"] = await _builder_upload(session_id, card_a, late, b"card-a")
 
     agent = await confirm_build(db, session_id, context)
     (render,) = _renders(tmp_path, agent.id)
@@ -802,14 +811,19 @@ async def test_confirm_copies_only_the_confirmed_card_upload_once(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mismatch", ["record", "missing", "none"])
+@pytest.mark.parametrize("mismatch", ["other_look", "missing", "outside", "none"])
 async def test_confirm_saves_the_outfit_alone_without_a_matching_upload(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp_path, mismatch: str
 ) -> None:
-    card = str(uuid.uuid4())
+    card, book = str(uuid.uuid4()), {**AVATAR_OUTFIT, "hand": "book"}
+    upload = {
+        "other_look": _builder_render(card, book),
+        "missing": _builder_render(card),
+        "outside": f"../{card}",
+        "none": None,
+    }[mismatch]
 
     def avatar(_session_id):
-        upload = None if mismatch == "none" else f"{card}-r2"
         return {
             "appearance": AVATAR_OUTFIT,
             "upload_id": upload,
@@ -817,9 +831,8 @@ async def test_confirm_saves_the_outfit_alone_without_a_matching_upload(
         }
 
     session_id, context = await _avatar_preview(db, monkeypatch, tmp_path, avatar)
-    if mismatch == "record":
-        await _builder_upload(session_id, card, 2, {**AVATAR_OUTFIT, "hand": "book"}, b"edited")
-    await _builder_upload(session_id, card, 1, AVATAR_OUTFIT, b"previous")
+    await _builder_upload(session_id, card, book, b"edited")
+    (tmp_path / "_builder" / f"{card}.png").write_bytes(b"outside")
 
     agent = await confirm_build(db, session_id, context)
     assert agent.image_path is None and agent.image_source is None
@@ -834,10 +847,14 @@ async def test_confirm_retries_a_failed_avatar_copy_without_duplicates(
     card = str(uuid.uuid4())
 
     def avatar(_session_id):
-        return {"appearance": AVATAR_OUTFIT, "upload_id": f"{card}-r1", "capture_version": 1}
+        return {
+            "appearance": AVATAR_OUTFIT,
+            "upload_id": _builder_render(card),
+            "capture_version": 1,
+        }
 
     session_id, context = await _avatar_preview(db, monkeypatch, tmp_path, avatar)
-    await _builder_upload(session_id, card, 1, AVATAR_OUTFIT, b"card")
+    await _builder_upload(session_id, card, AVATAR_OUTFIT, b"card")
     original = builder_agent_finalization._copy_builder_avatar
     attempts: list[uuid.UUID] = []
 
@@ -868,10 +885,14 @@ async def test_two_confirms_racing_on_the_same_agent_copy_and_record_the_avatar_
     card = str(uuid.uuid4())
 
     def avatar(_session_id):
-        return {"appearance": AVATAR_OUTFIT, "upload_id": f"{card}-r1", "capture_version": 1}
+        return {
+            "appearance": AVATAR_OUTFIT,
+            "upload_id": _builder_render(card),
+            "capture_version": 1,
+        }
 
     session_id, context = await _avatar_preview(db, monkeypatch, tmp_path, avatar)
-    await _builder_upload(session_id, card, 1, AVATAR_OUTFIT, b"card")
+    await _builder_upload(session_id, card, AVATAR_OUTFIT, b"card")
     original_copy = builder_agent_finalization._copy_builder_avatar
 
     def failing(session, agent_id, value):

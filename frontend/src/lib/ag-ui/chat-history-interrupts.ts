@@ -22,7 +22,7 @@ const waiting = { type: 'requires-action', reason: 'interrupt' } as const
 const decisionToolNames = new Set(['ask_user', 'request_approval', AUTH_REQUIRED_ACTION])
 const jsonArguments = z.record(z.string(), z.json())
 const builderRespondCards = new Set(['image_choice', 'image_approval', 'avatar_proposal'])
-const avatarCardFields = ['card_id', 'proposal_revision', 'appearance'] as const
+const avatarCardFields = ['card_id', 'appearance'] as const
 
 function avatarCardArgs(toolArgs: unknown): Record<string, unknown> {
   if (!toolArgs || typeof toolArgs !== 'object' || Array.isArray(toolArgs)) return {}

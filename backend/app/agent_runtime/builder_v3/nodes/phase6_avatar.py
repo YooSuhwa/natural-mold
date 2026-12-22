@@ -12,7 +12,7 @@ from sqlalchemy import select
 from app.agent_runtime.builder.sub_agents.helpers import invoke_with_json_retry
 from app.agent_runtime.builder_v3.constants import ToolNames
 from app.agent_runtime.builder_v3.default_appearance import default_appearance
-from app.agent_runtime.builder_v3.image_gen import builder_upload_record
+from app.agent_runtime.builder_v3.image_gen import has_builder_upload
 from app.agent_runtime.builder_v3.interrupts import AVATAR_PROPOSAL, BUILDER_REVIEW
 from app.agent_runtime.builder_v3.nodes._helpers import (
     build_phase_complete,
@@ -87,11 +87,16 @@ def _blocked(worn: dict[str, str], slot: str, item: str) -> bool:
     return any(f"{other}/{value}" in others for other, value in worn.items() if other != slot)
 
 
+def _agent_name(state: BuilderState) -> str:
+    intent = state.get("intent") or {}
+    return intent.get("agent_name_ko") or intent.get("agent_name") or ""
+
+
 def _task(state: BuilderState, taken: list[dict[str, str]], hint: str | None) -> str:
     intent = state.get("intent") or {}
     use_cases = intent.get("use_cases") or []
     parts = [
-        f"에이전트 이름: {intent.get('agent_name_ko') or intent.get('agent_name') or ''}",
+        f"에이전트 이름: {_agent_name(state)}",
         f"설명: {intent.get('agent_description') or ''}",
         f"주요 작업: {intent.get('primary_task_type') or ''}",
     ]
@@ -215,8 +220,8 @@ async def phase6_avatar_propose(state: BuilderState) -> dict:
         {
             "phase": 6,
             "session_id": state.get("session_id", ""),
+            "agent_name": _agent_name(state),
             "card_id": card_id,
-            "proposal_revision": 1,
             "appearance": appearance,
             "reason": reason,
         },
@@ -230,7 +235,6 @@ async def phase6_avatar_propose(state: BuilderState) -> dict:
         "messages": msgs,
         "pending_tool_call_id": tool_call_id,
         "avatar_card_id": card_id,
-        "proposal_revision": 1,
         "avatar_proposal": {"appearance": appearance, "reason": reason},
         "avatar_appearance": None,
         "avatar_upload_id": None,
@@ -272,14 +276,10 @@ def _finish(state: BuilderState, summary: str, done: str, **avatar: Any) -> Comm
 
 async def phase6_avatar_wait(state: BuilderState) -> Command:
     session_id = state.get("session_id", "")
-    pending = {
-        "card_id": state.get("avatar_card_id"),
-        "proposal_revision": state.get("proposal_revision") or 1,
-        "appearance": current_appearance(state),
-    }
+    pending = {"card_id": state.get("avatar_card_id"), "appearance": current_appearance(state)}
     response = interrupt({"type": AVATAR_PROPOSAL, BUILDER_REVIEW: True, "phase": 6, **pending})
     answer = parse_avatar_response(
-        response, pending, read_upload=partial(builder_upload_record, session_id)
+        response, pending["card_id"], has_upload=partial(has_builder_upload, session_id)
     )
     if answer is None:
         return Command(goto="phase6_avatar_wait")
@@ -307,18 +307,6 @@ async def phase6_avatar_wait(state: BuilderState) -> Command:
             _summary("skip", fallback),
             "[Phase 6 완료] 기본 모습으로 저장합니다. 이제 Phase 7: 설정 저장을 진행합니다.",
             appearance=fallback,
-        )
-    if choice == "edit":
-        proposal = state.get("avatar_proposal") or {}
-        return Command(
-            goto="phase6_avatar_wait",
-            update={
-                "proposal_revision": pending["proposal_revision"] + 1,
-                "avatar_proposal": {**proposal, "appearance": answer["appearance"]},
-                "avatar_upload_id": None,
-                "avatar_uploaded": False,
-                "avatar_capture_version": None,
-            },
         )
     close_msgs = close_pending_tool_card(
         state.get("pending_tool_call_id"), ToolNames.AVATAR_PROPOSAL, _summary("another")

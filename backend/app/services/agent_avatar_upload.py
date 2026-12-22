@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
-import os
 import struct
 import uuid
 from datetime import datetime
@@ -27,6 +25,7 @@ from app.services.agent_image_paths import (
     IMAGE_SOURCE_GENERATED,
     agent_image_dir,
     build_agent_image_url,
+    builder_render_name,
     render_file_name,
     resolve_agent_image_path,
 )
@@ -222,45 +221,21 @@ def parse_builder_appearance(raw: str) -> OfficeAppearance:
     return appearance.model_copy(update={"tint": appearance.tint.lower()})
 
 
-def _claim_record(meta: Path, temp: Path, record: str) -> None:
+def _store_builder_upload(directory: Path, name: str, contents: bytes) -> None:
+    temp = _write_temp(directory, contents)
     try:
-        os.link(temp, meta)
-    except FileExistsError:
-        if meta.read_text(encoding="utf-8") != record:
-            raise ConflictError(
-                "AVATAR_UPLOAD_CONFLICT", "같은 카드에 다른 외형이 이미 저장됐습니다."
-            ) from None
-
-
-def _store_builder_upload(directory: Path, name: str, contents: bytes, record: str) -> None:
-    directory.mkdir(parents=True, exist_ok=True)
-    image_temp = directory / f".{name}-{uuid.uuid4()}.png.tmp"
-    meta_temp = directory / f".{name}-{uuid.uuid4()}.json.tmp"
-    try:
-        image_temp.write_bytes(contents)
-        meta_temp.write_text(record, encoding="utf-8")
-        _claim_record(directory / f"{name}.json", meta_temp, record)
-        image_temp.replace(directory / f"{name}.png")
+        _move(temp, directory / f"{name}.png")
     finally:
-        image_temp.unlink(missing_ok=True)
-        meta_temp.unlink(missing_ok=True)
+        _discard(temp)
 
 
 async def store_builder_avatar(
     session_id: uuid.UUID,
     card_id: uuid.UUID,
-    proposal_revision: int,
     appearance: OfficeAppearance,
     capture_version: int,
     contents: bytes,
 ) -> str:
-    name = f"{card_id}-r{proposal_revision}"
-    record = json.dumps(
-        {"appearance": appearance.model_dump(), "capture_version": capture_version},
-        sort_keys=True,
-        ensure_ascii=False,
-    )
-    await asyncio.to_thread(
-        _store_builder_upload, builder_upload_dir(session_id), name, contents, record
-    )
+    name = builder_render_name(str(card_id), appearance.model_dump(), capture_version)
+    await asyncio.to_thread(_store_builder_upload, builder_upload_dir(session_id), name, contents)
     return name

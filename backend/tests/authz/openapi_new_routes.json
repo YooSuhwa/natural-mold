@@ -47732,18 +47732,11 @@
           "contentMediaType": "application/octet-stream",
           "title": "File",
           "type": "string"
-        },
-        "proposal_revision": {
-          "exclusiveMaximum": 2147483647.0,
-          "minimum": 1.0,
-          "title": "Proposal Revision",
-          "type": "integer"
         }
       },
       "required": [
         "file",
         "card_id",
-        "proposal_revision",
         "appearance",
         "capture_version"
       ],

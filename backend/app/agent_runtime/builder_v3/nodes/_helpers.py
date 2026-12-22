@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
@@ -27,17 +28,14 @@ from app.agent_runtime.builder_v3.todos import (
 )
 from app.schemas.office_appearance import OfficeAppearance
 from app.schemas.office_appearance_catalog import CAPTURE_VERSION
+from app.services.agent_image_paths import builder_render_name
 
 AVATAR_CANCELLED = {"choice": "skip", "cancelled": True}
 _AVATAR_FIELDS: dict[str, frozenset[str]] = {
-    "confirm": frozenset(
-        {"choice", "card_id", "proposal_revision", "appearance", "upload_id", "capture_version"}
-    ),
-    "edit": frozenset({"choice", "card_id", "proposal_revision", "appearance"}),
-    "another": frozenset({"choice", "card_id", "proposal_revision"}),
-    "skip": frozenset({"choice", "card_id", "proposal_revision"}),
+    "confirm": frozenset({"choice", "card_id", "appearance", "upload_id", "capture_version"}),
+    "another": frozenset({"choice", "card_id"}),
+    "skip": frozenset({"choice", "card_id"}),
 }
-_MAX_REVISION = 2_147_483_647
 
 
 def make_tool_card(
@@ -364,21 +362,14 @@ def read_avatar_answer(response: Any) -> dict[str, Any] | None:
     if fields is None or set(answer) != fields:
         return None
     card_id = _card_id(answer["card_id"])
-    revision = answer["proposal_revision"]
-    if card_id is None or type(revision) is not int or not 1 <= revision < _MAX_REVISION:
+    if card_id is None:
         return None
-    result: dict[str, Any] = {
-        "choice": choice,
-        "cancelled": False,
-        "card_id": card_id,
-        "proposal_revision": revision,
-    }
-    if "appearance" in fields:
+    result: dict[str, Any] = {"choice": choice, "cancelled": False, "card_id": card_id}
+    if choice == "confirm":
         appearance = normalized_appearance(answer["appearance"])
         if appearance is None:
             return None
         result["appearance"] = appearance
-    if choice == "confirm":
         upload_id, capture_version = answer["upload_id"], answer["capture_version"]
         if upload_id is None and capture_version is None:
             result.update(upload_id=None, capture_version=None)
@@ -394,45 +385,28 @@ def read_avatar_answer(response: Any) -> dict[str, Any] | None:
     return result
 
 
-def avatar_answer_conflict(answer: dict[str, Any], pending: dict[str, Any]) -> str | None:
-    if answer.get("cancelled"):
-        return None
-    if answer["card_id"] != pending.get("card_id") or answer["proposal_revision"] != pending.get(
-        "proposal_revision"
-    ):
-        return "The avatar card has changed"
-    if answer["choice"] == "confirm" and answer["appearance"] != normalized_appearance(
-        pending.get("appearance")
-    ):
-        return "The confirmed appearance differs from the card"
-    return None
-
-
-def avatar_upload_name(card_id: str, revision: int) -> str:
-    return f"{card_id}-r{revision}"
+def answers_card(answer: dict[str, Any], card_id: Any) -> bool:
+    return bool(answer.get("cancelled")) or answer["card_id"] == card_id
 
 
 def parse_avatar_response(
-    response: Any,
-    pending: dict[str, Any],
-    *,
-    read_upload: Any,
+    response: Any, card_id: Any, *, has_upload: Callable[[str], bool]
 ) -> dict[str, Any] | None:
     answer = read_avatar_answer(response)
-    if answer is None or avatar_answer_conflict(answer, pending) is not None:
+    if answer is None or not answers_card(answer, card_id):
         return None
     if answer["choice"] != "confirm":
         return answer
-    name = avatar_upload_name(answer["card_id"], answer["proposal_revision"])
-    record = read_upload(name) if answer["upload_id"] == name else None
+    upload_id, capture_version = answer["upload_id"], answer["capture_version"]
     uploaded = (
-        isinstance(record, dict)
-        and record.get("appearance") == answer["appearance"]
-        and record.get("capture_version") == answer["capture_version"]
+        upload_id is not None
+        and upload_id
+        == builder_render_name(answer["card_id"], answer["appearance"], capture_version)
+        and has_upload(upload_id)
     )
     return {
         **answer,
-        "upload_id": name if uploaded else None,
-        "capture_version": answer["capture_version"] if uploaded else None,
+        "upload_id": upload_id if uploaded else None,
+        "capture_version": capture_version if uploaded else None,
         "uploaded": uploaded,
     }

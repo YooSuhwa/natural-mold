@@ -6,7 +6,7 @@ from app.schemas.conversation_resume import Decision
 
 BUILDER_REVIEW = "moldy_builder_review"
 AVATAR_PROPOSAL = "avatar_proposal"
-AVATAR_CARD_FIELDS = ("card_id", "proposal_revision", "appearance")
+AVATAR_CARD_FIELDS = ("card_id", "appearance")
 
 
 def builder_review_payload(raw: dict[str, Any]) -> dict[str, Any] | None:

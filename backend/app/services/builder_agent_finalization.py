@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
-import re
 import shutil
 import uuid
 from dataclasses import dataclass
@@ -48,11 +46,11 @@ from app.models.skill import AgentSkillLink
 from app.models.tool import AgentToolLink
 from app.schemas.builder import BuilderStatus
 from app.schemas.office_appearance import OfficeAppearance
-from app.schemas.office_appearance_catalog import CAPTURE_VERSION
 from app.services.agent_image_paths import (
     IMAGE_SOURCE_3D,
     IMAGE_SOURCE_GENERATED,
     agent_image_dir,
+    is_builder_render_of,
     render_file_name,
 )
 from app.services.builder_resource_resolution import _resolve_tools
@@ -61,10 +59,6 @@ from app.services.model_service import resolve_model
 from app.services.tenants.versioning import bump_timestamp
 
 logger = logging.getLogger("app.services.builder_service")
-
-_UPLOAD_NAME = re.compile(
-    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-r[1-9][0-9]{0,9}"
-)
 
 
 @dataclass(frozen=True)
@@ -85,9 +79,8 @@ def _builder_avatar(raw: Any) -> BuilderAvatar | None:
     upload_id, capture_version = raw.get("upload_id"), raw.get("capture_version")
     if (
         isinstance(upload_id, str)
-        and _UPLOAD_NAME.fullmatch(upload_id)
         and type(capture_version) is int
-        and 1 <= capture_version <= CAPTURE_VERSION
+        and is_builder_render_of(upload_id, appearance, capture_version)
     ):
         return BuilderAvatar(appearance, upload_id, capture_version)
     return BuilderAvatar(appearance, None, None)
@@ -310,17 +303,9 @@ async def _transfer_builder_image(
 def _copy_builder_avatar(
     session_id: uuid.UUID, agent_id: uuid.UUID, avatar: BuilderAvatar
 ) -> Path | None:
-    source_dir = agent_image_dir() / "_builder" / str(session_id)
-    image = source_dir / f"{avatar.upload_id}.png"
-    record = source_dir / f"{avatar.upload_id}.json"
-    try:
-        stored = json.loads(record.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        logger.warning("Builder avatar record not found for session %s", session_id)
-        return None
-    expected = {"appearance": avatar.appearance, "capture_version": avatar.capture_version}
-    if stored != expected or not image.is_file():
-        logger.warning("Builder avatar record differs for session %s", session_id)
+    image = agent_image_dir() / "_builder" / str(session_id) / f"{avatar.upload_id}.png"
+    if not image.is_file():
+        logger.warning("Builder avatar image not found for session %s", session_id)
         return None
     target_dir = agent_image_dir() / str(agent_id)
     target_dir.mkdir(parents=True, exist_ok=True)

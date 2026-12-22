@@ -1,22 +1,20 @@
 import { act, fireEvent } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, userEvent, waitFor } from '../../../../../tests/test-utils'
+import { defaultAppearance } from '@moldy/moldy-character/appearance'
+import { stages } from '../../../../../tests/mocks/moldy-dress-up'
+import { render, screen, userEvent, waitFor, within } from '../../../../../tests/test-utils'
 import { HiTLContext, type HiTLContextValue } from '@/lib/chat/hitl-context'
 import { ApiError } from '@/lib/api/client'
-import {
-  AVATAR_EQUIP_STEP_MS,
-  AVATAR_SAVE_LIMIT_MS,
-  AvatarProposalToolUI,
-} from '../avatar-proposal-ui'
+import { AVATAR_SAVE_LIMIT_MS, AvatarProposalToolUI } from '../avatar-proposal-ui'
 
-const harness = vi.hoisted(() => ({
-  webgl: true,
-  capture: vi.fn(),
-  upload: vi.fn(),
-  shown: [] as unknown[],
-}))
+const harness = vi.hoisted(() => ({ webgl: true, capture: vi.fn(), upload: vi.fn() }))
 
-vi.mock('@/lib/agents/avatar-capture', () => ({
+vi.mock(
+  '@moldy/moldy-character/dress-up',
+  () => import('../../../../../tests/mocks/moldy-dress-up'),
+)
+vi.mock('@/lib/agents/avatar-capture', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/agents/avatar-capture')>()),
   supportsWebGL: () => harness.webgl,
   captureAvatar: harness.capture,
 }))
@@ -25,15 +23,11 @@ vi.mock('@/lib/hooks/use-builder-avatar', () => ({
     mutateAsync: (request: unknown) => harness.upload(sessionId, request),
   }),
 }))
-vi.mock('@/components/agent/agent-appearance-preview', () => ({
-  AgentAppearancePreview: ({ appearance, label }: { appearance: unknown; label: string }) => {
-    harness.shown.push(appearance)
-    return <div role="img" aria-label={label} />
-  },
-}))
 
 const SESSION = '11111111-2222-4333-8444-555555555555'
 const CARD = '9b0c1d2e-3f40-4a51-8b62-7c83d94ea5b6'
+const NEXT_CARD = 'a71c0d3e-4f50-4b61-9c72-8d94ea5b6c70'
+const REASON = '분석 일을 하니 안경을 골랐습니다.'
 const LOOK = {
   tint: '#5b8def',
   shape: 'normal',
@@ -42,33 +36,36 @@ const LOOK = {
   face: 'glasses',
   neck: 'none',
   hand: 'none',
+} as const
+const UPLOAD = `${CARD}-0123456789abcdef`
+
+class Watching {
+  constructor(private readonly report: IntersectionObserverCallback) {}
+  observe() {
+    this.report([{ isIntersecting: true } as IntersectionObserverEntry], this as never)
+  }
+  unobserve() {}
+  disconnect() {}
 }
 
-function png() {
-  return new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' })
+interface CardOptions {
+  id?: string
+  appearance?: Record<string, string> | null
+  result?: string | Record<string, unknown>
+  complete?: boolean
 }
 
 function card(
   hitl: HiTLContextValue,
-  {
-    revision = 2,
-    appearance = LOOK as Record<string, string> | null,
-    result,
-    complete = false,
-  }: {
-    revision?: number
-    appearance?: Record<string, string> | null
-    result?: string | Record<string, unknown>
-    complete?: boolean
-  } = {},
+  { id = CARD, appearance = LOOK, result, complete = false }: CardOptions = {},
 ) {
   const args = {
     phase: 6,
     session_id: SESSION,
-    card_id: CARD,
-    proposal_revision: revision,
+    agent_name: '방문객 안내원',
+    card_id: id,
     appearance,
-    reason: '분석 일을 하니 안경을 골랐습니다.',
+    reason: REASON,
     hitl_interrupt_id: 'avatar-review',
     hitl_action_index: 0,
   }
@@ -90,17 +87,22 @@ function card(
   )
 }
 
-function live() {
+function live(generation = 'checkpoint-1') {
   return {
     canRespond: true,
-    approvalGeneration: 'checkpoint-1',
+    approvalGeneration: generation,
     canRespondTo: (id?: string | null, index?: number) => id === 'avatar-review' && index === 0,
     onResumeDecisions: vi.fn(),
     registerDecision: vi.fn().mockResolvedValue(undefined),
   }
 }
 
-function sent(hitl: ReturnType<typeof live>) {
+type Live = ReturnType<typeof live>
+type User = ReturnType<typeof userEvent.setup>
+
+const closed = (hitl: Live) => ({ ...hitl, canRespondTo: () => false })
+
+function sent(hitl: Live) {
   return hitl.registerDecision.mock.calls.map(([index, decision, , id]) => ({
     index,
     id,
@@ -108,32 +110,62 @@ function sent(hitl: ReturnType<typeof live>) {
   }))
 }
 
+async function dressUp(user: User, opener = '꾸미기') {
+  await user.click(screen.getByRole('button', { name: opener }))
+  return within(await screen.findByRole('dialog', { name: '방문객 안내원 꾸미기' }))
+}
+
+async function confirmCrown(user: User) {
+  const dialog = await dressUp(user, '베레모 바꾸기')
+  await user.click(dialog.getByRole('radio', { name: '왕관' }))
+  await user.click(dialog.getByRole('button', { name: '이 모습으로 확정' }))
+  return dialog
+}
+
+const dialogClosed = () =>
+  waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
 beforeEach(() => {
+  vi.stubGlobal('IntersectionObserver', Watching)
+  stages.length = 0
   harness.webgl = true
-  harness.shown = []
-  harness.capture.mockReset().mockResolvedValue({ image: png(), captureVersion: 1 })
-  harness.upload.mockReset().mockResolvedValue({ upload_id: `${CARD}-r2`, capture_version: 1 })
-  URL.createObjectURL = vi.fn(() => 'blob:avatar')
-  URL.revokeObjectURL = vi.fn()
+  harness.capture.mockReset().mockResolvedValue({
+    image: new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' }),
+    captureVersion: 1,
+  })
+  harness.upload.mockReset().mockResolvedValue({ upload_id: UPLOAD, capture_version: 1 })
 })
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 describe('avatar proposal card', () => {
+  it('lets the proposed look arrive on the stage with its items and reason', async () => {
+    render(card(live()))
+    await waitFor(() => expect(stages).toHaveLength(1))
+    expect(stages[0].agentId).toBe(SESSION)
+    expect(stages[0].arrive).toHaveBeenCalledWith(LOOK)
+    expect(stages[0].greet).not.toHaveBeenCalled()
+    expect(screen.getByText(REASON)).toBeVisible()
+    const worn = within(screen.getByRole('list', { name: '입고 있는 소품' }))
+    expect(worn.getAllByRole('button').map((item) => item.textContent)).toEqual([
+      '베레모',
+      '동그란 안경',
+    ])
+    expect(harness.capture).not.toHaveBeenCalled()
+  })
+
   it('uploads the shown look for this card and confirms with its upload id', async () => {
     const hitl = live()
     render(card(hitl))
-    expect(await screen.findByRole('img', { name: '만든 아바타' })).toBeVisible()
-    expect(screen.queryByText('분석 일을 하니 안경을 골랐습니다.')).not.toBeInTheDocument()
-    await userEvent.setup().click(screen.getByRole('button', { name: '확정' }))
+    await userEvent.setup().click(screen.getByRole('button', { name: '이 모습으로 확정' }))
     await waitFor(() => expect(hitl.registerDecision).toHaveBeenCalledTimes(1))
     expect(harness.capture).toHaveBeenCalledTimes(1)
     expect(harness.capture).toHaveBeenCalledWith(SESSION, LOOK)
     expect(harness.upload).toHaveBeenCalledWith(SESSION, {
       cardId: CARD,
-      proposalRevision: 2,
       appearance: LOOK,
       captureVersion: 1,
       image: expect.any(Blob),
@@ -145,13 +177,51 @@ describe('avatar proposal card', () => {
         payload: {
           choice: 'confirm',
           card_id: CARD,
-          proposal_revision: 2,
           appearance: LOOK,
-          upload_id: `${CARD}-r2`,
+          upload_id: UPLOAD,
           capture_version: 1,
         },
       },
     ])
+    expect(await screen.findByText('이 모습으로 정했어요.')).toBeVisible()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('confirms the look made in the dressing window without another step', async () => {
+    const user = userEvent.setup()
+    const hitl = live()
+    render(card(hitl))
+    const dialog = await dressUp(user, '베레모 바꾸기')
+    expect(dialog.getByRole('tab', { name: '모자, 베레모' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await user.click(dialog.getByRole('radio', { name: '왕관' }))
+    await user.click(dialog.getByRole('button', { name: '이 모습으로 확정' }))
+    await dialogClosed()
+    const crowned = { ...LOOK, head: 'crown' }
+    expect(harness.capture).toHaveBeenCalledWith(SESSION, crowned)
+    expect(sent(hitl).map(({ payload }) => payload)).toEqual([
+      {
+        choice: 'confirm',
+        card_id: CARD,
+        appearance: crowned,
+        upload_id: UPLOAD,
+        capture_version: 1,
+      },
+    ])
+    expect(screen.getByText('이 모습으로 정했어요.')).toBeVisible()
+    expect(screen.getByText('왕관')).toBeVisible()
+    expect(screen.queryByText('베레모')).not.toBeInTheDocument()
+  })
+
+  it('confirms the proposed look from the dressing window as it is', async () => {
+    const user = userEvent.setup()
+    const hitl = live()
+    render(card(hitl))
+    const dialog = await dressUp(user)
+    await user.click(dialog.getByRole('button', { name: '이 모습으로 확정' }))
+    await waitFor(() => expect(sent(hitl)[0]?.payload).toMatchObject({ appearance: LOOK }))
   })
 
   it('saves only the look when the picture is not ready within the limit', async () => {
@@ -159,18 +229,11 @@ describe('avatar proposal card', () => {
     harness.upload.mockReturnValue(new Promise(() => undefined))
     const hitl = live()
     render(card(hitl))
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0)
-    })
-    fireEvent.click(screen.getByRole('button', { name: '확정' }))
-    expect(screen.getByRole('status')).toHaveTextContent('아바타를 저장하는 중입니다.')
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(AVATAR_SAVE_LIMIT_MS - 1)
-    })
+    fireEvent.click(screen.getByRole('button', { name: '이 모습으로 확정' }))
+    expect(screen.getByRole('button', { name: '저장하는 중' })).toBeDisabled()
+    await act(() => vi.advanceTimersByTimeAsync(AVATAR_SAVE_LIMIT_MS - 1))
     expect(hitl.registerDecision).not.toHaveBeenCalled()
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1)
-    })
+    await act(() => vi.advanceTimersByTimeAsync(1))
     expect(sent(hitl)[0]?.payload).toMatchObject({
       choice: 'confirm',
       appearance: LOOK,
@@ -183,185 +246,160 @@ describe('avatar proposal card', () => {
     harness.webgl = false
     const hitl = live()
     render(card(hitl))
-    expect(screen.getByText(/3D 미리보기를 볼 수 없습니다/)).toBeVisible()
-    await userEvent.setup().click(screen.getByRole('button', { name: '확정' }))
+    expect(screen.getByText(/3D 미리보기를 볼 수 없어요/)).toBeVisible()
+    await userEvent.setup().click(screen.getByRole('button', { name: '이 모습으로 확정' }))
     await waitFor(() => expect(hitl.registerDecision).toHaveBeenCalledTimes(1))
+    expect(stages).toHaveLength(0)
     expect(harness.capture).not.toHaveBeenCalled()
     expect(harness.upload).not.toHaveBeenCalled()
     expect(sent(hitl)[0]?.payload).toMatchObject({ upload_id: null, capture_version: null })
   })
 
   it.each([
-    ['다시 추천', 'another', true],
-    ['넘어가기', 'skip', false],
-  ])('sends %s for the current card revision', async (label, choice, inEditor) => {
-    const user = userEvent.setup()
+    ['다시 추천', 'another', '다시 추천을 요청했어요.'],
+    ['넘어가기', 'skip', '기본 모습으로 저장해요.'],
+  ])('sends %s for this card and says what happens next', async (label, choice, text) => {
     const hitl = live()
     render(card(hitl))
-    expect(screen.queryByRole('button', { name: '다시 추천' })).toBeNull()
-    if (inEditor) await user.click(screen.getByRole('button', { name: '수정' }))
-    await user.click(screen.getByRole('button', { name: label }))
+    await userEvent.setup().click(screen.getByRole('button', { name: label }))
     expect(sent(hitl)).toEqual([
-      {
-        index: 0,
-        id: 'avatar-review',
-        payload: { choice, card_id: CARD, proposal_revision: 2 },
-      },
+      { index: 0, id: 'avatar-review', payload: { choice, card_id: CARD } },
     ])
     expect(harness.upload).not.toHaveBeenCalled()
+    expect(await screen.findByText(text)).toBeVisible()
   })
 
-  it('sends a hand-edited look', async () => {
+  it('starts over with the look of the next card', async () => {
     const user = userEvent.setup()
     const hitl = live()
-    render(card(hitl))
-    await user.click(screen.getByRole('button', { name: '수정' }))
-    const apply = screen.getByRole('button', { name: '이 모습으로 바꾸기' })
-    expect(apply).toBeDisabled()
-    await user.selectOptions(screen.getByRole('combobox', { name: '모자' }), 'none')
-    await user.click(apply)
-    expect(sent(hitl)[0]?.payload).toEqual({
-      choice: 'edit',
-      card_id: CARD,
-      proposal_revision: 2,
-      appearance: { ...LOOK, head: 'none' },
-    })
+    const { rerender } = render(card(hitl))
+    await user.click(screen.getByRole('button', { name: '다시 추천' }))
+    await screen.findByText('다시 추천을 요청했어요.')
+    const next = { ...LOOK, head: 'hardhat' }
+    rerender(card(live('checkpoint-2'), { id: NEXT_CARD, appearance: next }))
+    await waitFor(() => expect(stages.at(-1)?.arrive).toHaveBeenCalledWith(next))
+    expect(screen.getByRole('button', { name: '안전모 바꾸기' })).toBeEnabled()
   })
+})
 
-  it('previews the unapplied draft and holds the confirmation until it is applied', async () => {
-    const user = userEvent.setup()
-    const hitl = live()
-    render(card(hitl))
-    await screen.findByRole('img', { name: '만든 아바타' })
-    const toggle = screen.getByRole('button', { name: '수정' })
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByRole('combobox')).toBeNull()
-    expect(screen.queryByText('몸 색')).toBeNull()
-    await user.click(toggle)
-    expect(screen.getByRole('combobox', { name: '모자' })).toBeVisible()
-    expect(screen.getByRole('button', { name: '다시 추천' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: '무작위' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: '수정 닫기' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    )
-    expect(screen.getByRole('button', { name: '확정' })).toBeEnabled()
-    await user.selectOptions(screen.getByRole('combobox', { name: '모자' }), 'none')
-    expect(screen.queryByRole('img', { name: '만든 아바타' })).toBeNull()
-    expect(harness.shown.at(-1)).toEqual({ ...LOOK, head: 'none' })
-    expect(screen.getByRole('button', { name: '확정' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '확정' })).toHaveAccessibleDescription(
-      '확정하려면 먼저 ‘이 모습으로 바꾸기’를 눌러 주세요.',
-    )
-    await user.selectOptions(screen.getByRole('combobox', { name: '모자' }), 'beret')
-    expect(screen.getByRole('button', { name: '확정' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: '확정' })).not.toHaveAttribute('aria-describedby')
-    expect(await screen.findByRole('img', { name: '만든 아바타' })).toBeVisible()
-  })
-
-  it('releases a picture that finishes after the card is gone', async () => {
-    let finish: (value: { image: Blob; captureVersion: number }) => void = () => {}
-    harness.capture.mockReturnValue(new Promise((resolve) => (finish = resolve)))
-    const { unmount } = render(card(live()))
-    await waitFor(() => expect(harness.capture).toHaveBeenCalled())
-    unmount()
-    await act(async () => finish({ image: png(), captureVersion: 1 }))
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:avatar')
-  })
-
+describe('when an answer does not get through', () => {
   it.each([
-    [409, '카드가 바뀌었습니다'],
-    [422, '선택한 외형을 확인하지 못했습니다'],
-    [500, '선택을 보내지 못했습니다'],
-  ])('keeps the card open and explains a %s rejection', async (status, text) => {
+    [409, '선택을 보내지 못했어요'],
+    [422, '고른 모습을 저장할 수 없어요'],
+    [500, '선택을 보내지 못했어요'],
+  ])('asks again with the look the user made after a %s', async (status, text) => {
+    const user = userEvent.setup()
     const hitl = live()
     hitl.registerDecision.mockRejectedValueOnce(new ApiError(status, 'REJECTED', 'rejected'))
     render(card(hitl))
-    await userEvent.setup().click(screen.getByRole('button', { name: '넘어가기' }))
+    await confirmCrown(user)
+    await dialogClosed()
     expect(await screen.findByRole('alert')).toHaveTextContent(text)
-    expect(screen.getByRole('button', { name: '넘어가기' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '왕관 바꾸기' })).toBeEnabled()
+    expect(screen.queryByText(REASON)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '이 모습으로 확정' }))
+    await waitFor(() => expect(hitl.registerDecision).toHaveBeenCalledTimes(2))
+    expect(sent(hitl)[1].payload).toMatchObject({ appearance: { ...LOOK, head: 'crown' } })
+    expect(await screen.findByText('이 모습으로 정했어요.')).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('stays inert until this exact slot is confirmed', () => {
-    const hitl = { ...live(), canRespondTo: () => false }
+  it('sends the user to the newer card when this one is over', async () => {
+    const hitl = live()
+    let reject: (error: Error) => void = () => {}
+    hitl.registerDecision.mockReturnValue(new Promise((_, fail) => (reject = fail)))
+    const { rerender } = render(card(hitl))
+    await userEvent.setup().click(screen.getByRole('button', { name: '넘어가기' }))
+    rerender(card(closed(hitl)))
+    await act(async () => reject(new ApiError(409, 'CONFLICT', 'The avatar card has changed')))
+    expect(await screen.findByRole('alert')).toHaveTextContent('대화에 새로 나온 카드에서')
+    expect(screen.getByRole('button', { name: '넘어가기' })).toBeDisabled()
+  })
+
+  it('asks again with the same look when the run stops after taking the answer', async () => {
+    const user = userEvent.setup()
+    const hitl = live()
+    const { rerender } = render(card(hitl))
+    await confirmCrown(user)
+    await dialogClosed()
+    rerender(card(closed(hitl)))
+    expect(screen.getByText('이 모습으로 정했어요.')).toBeVisible()
+    rerender(card(live('checkpoint-2')))
+    expect(await screen.findByRole('button', { name: '왕관 바꾸기' })).toBeEnabled()
+    expect(stages.at(-1)?.greet).toHaveBeenCalled()
+    expect(stages.at(-1)?.arrive).not.toHaveBeenCalled()
+  })
+
+  it('keeps the dressing window open while the card cannot take an answer', async () => {
+    const user = userEvent.setup()
+    const hitl = live()
+    const { rerender } = render(card(hitl))
+    const dialog = await dressUp(user, '베레모 바꾸기')
+    await user.click(dialog.getByRole('radio', { name: '왕관' }))
+    rerender(card(closed(hitl)))
+    await user.click(dialog.getByRole('button', { name: '이 모습으로 확정' }))
+    expect(await dialog.findByRole('alert')).toHaveTextContent('선택을 보내지 못했어요')
+    expect(harness.capture).not.toHaveBeenCalled()
+    expect(hitl.registerDecision).not.toHaveBeenCalled()
+    rerender(card(hitl))
+    await user.click(dialog.getByRole('button', { name: '이 모습으로 확정' }))
+    await waitFor(() =>
+      expect(sent(hitl)[0]?.payload).toMatchObject({ appearance: { ...LOOK, head: 'crown' } }),
+    )
+  })
+})
+
+describe('what an avatar card shows', () => {
+  it('stays inert until this exact slot is confirmed', async () => {
+    const hitl = closed(live())
     render(card(hitl))
+    await waitFor(() => expect(stages).toHaveLength(1))
     for (const button of screen.getAllByRole('button')) expect(button).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: '확정' }))
+    fireEvent.click(screen.getByRole('button', { name: '이 모습으로 확정' }))
     expect(hitl.registerDecision).not.toHaveBeenCalled()
     expect(harness.capture).not.toHaveBeenCalled()
   })
 
-  it('equips items one by one on the first proposal', async () => {
-    vi.useFakeTimers()
-    render(card(live(), { revision: 1 }))
-    expect(harness.shown.at(-1)).toMatchObject({ top: 'none', head: 'none', face: 'none' })
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(AVATAR_EQUIP_STEP_MS * 3)
-    })
-    expect(harness.shown.at(-1)).toMatchObject({ tint: LOOK.tint, head: 'beret', face: 'none' })
-    expect(harness.capture).not.toHaveBeenCalled()
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(AVATAR_EQUIP_STEP_MS * 3)
-    })
-    expect(harness.capture).toHaveBeenCalledWith(SESSION, LOOK)
-  })
-
-  it('skips the equip animation when motion is reduced', async () => {
-    const original = window.matchMedia
-    window.matchMedia = ((query: string) => ({
-      matches: query.includes('reduce'),
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    })) as typeof window.matchMedia
-    try {
-      render(card(live(), { revision: 1 }))
-      expect(harness.shown[0]).toEqual(LOOK)
-      expect(screen.getByText('분석 일을 하니 안경을 골랐습니다.')).toBeVisible()
-      expect(screen.getByText(/베레모/)).toBeVisible()
-      await waitFor(() => expect(harness.capture).toHaveBeenCalledTimes(1))
-    } finally {
-      window.matchMedia = original
-    }
-  })
-
-  it('falls back to the session default look when the proposal is unreadable', () => {
-    harness.webgl = false
+  it('uses the basic look without a reason when there is no proposed look', async () => {
     render(card(live(), { appearance: null }))
-    expect(screen.getByText(/새싹/)).toBeVisible()
-    expect(screen.queryByText('분석 일을 하니 안경을 골랐습니다.')).toBeNull()
+    await waitFor(() => expect(stages[0]?.arrive).toHaveBeenCalledWith(defaultAppearance(SESSION)))
+    expect(screen.queryByText(REASON)).not.toBeInTheDocument()
   })
 
-  it('shows the closed card result without actions', () => {
+  it('leaves out an item this page does not know', async () => {
+    render(card(live(), { appearance: { ...LOOK, head: 'not-in-this-catalog' } }))
+    await waitFor(() => expect(stages[0]?.arrive).toHaveBeenCalledWith({ ...LOOK, head: 'none' }))
+    expect(screen.getByRole('button', { name: '동그란 안경 바꾸기' })).toBeVisible()
+  })
+
+  it('shows how a finished card ended without any action', () => {
+    const over = { canRespond: false, onResumeDecisions: vi.fn() }
     const { rerender } = render(
-      card(
-        { canRespond: false, onResumeDecisions: vi.fn() },
-        {
-          complete: true,
-          result: JSON.stringify({ choice: 'skip', appearance: { ...LOOK, head: 'none' } }),
-        },
-      ),
+      card(over, {
+        complete: true,
+        result: JSON.stringify({ choice: 'skip', appearance: { ...LOOK, head: 'crown' } }),
+      }),
     )
-    expect(screen.getByText('기본 모습으로 저장합니다.')).toBeVisible()
+    expect(screen.getByText('기본 모습으로 저장해요.')).toBeVisible()
+    expect(screen.getByText('왕관')).toBeVisible()
+    rerender(card(over, { complete: true, result: JSON.stringify({ choice: 'cancelled' }) }))
+    expect(screen.getByText('아바타를 저장하지 않았어요.')).toBeVisible()
+    expect(screen.queryByRole('list')).not.toBeInTheDocument()
+    rerender(card(over, { complete: true, result: { choice: 'confirm', appearance: LOOK } }))
+    expect(screen.getByText('이 모습으로 정했어요.')).toBeVisible()
+    expect(screen.getByText('베레모')).toBeVisible()
+    rerender(card(over, { complete: true, result: 'not json' }))
+    expect(screen.queryByText('이 모습으로 정했어요.')).not.toBeInTheDocument()
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
-    rerender(
-      card(
-        { canRespond: false, onResumeDecisions: vi.fn() },
-        { complete: true, result: JSON.stringify({ choice: 'cancelled' }) },
-      ),
-    )
-    expect(screen.getByText('아바타를 저장하지 않았습니다.')).toBeVisible()
-    rerender(
-      card(
-        { canRespond: false, onResumeDecisions: vi.fn() },
-        { complete: true, result: { choice: 'confirm', appearance: LOOK } },
-      ),
-    )
-    expect(screen.getByText('확정한 아바타입니다.')).toBeVisible()
-    expect(screen.getByText(/베레모/)).toBeVisible()
+    expect(stages).toHaveLength(0)
+  })
+
+  it('takes the ending from the server over the one it was waiting on', async () => {
+    const hitl = live()
+    const { rerender } = render(card(hitl))
+    await userEvent.setup().click(screen.getByRole('button', { name: '이 모습으로 확정' }))
+    await screen.findByText('이 모습으로 정했어요.')
+    rerender(card(closed(hitl), { complete: true, result: { choice: 'cancelled' } }))
+    expect(screen.getByText('아바타를 저장하지 않았어요.')).toBeVisible()
   })
 })

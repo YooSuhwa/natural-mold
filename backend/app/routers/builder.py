@@ -156,7 +156,6 @@ async def upload_builder_avatar(
     response: Response,
     file: UploadFile = File(),
     card_id: uuid.UUID = Form(),
-    proposal_revision: int = Form(ge=1, lt=2_147_483_647),
     appearance: str = Form(max_length=4096),
     capture_version: int = Form(ge=1, lt=2_147_483_647),
     db: AsyncSession = Depends(get_db),
@@ -173,6 +172,6 @@ async def upload_builder_avatar(
     avatar_upload.require_capture_version(capture_version)
     contents = await avatar_upload.validated_png(file)
     upload_id = await avatar_upload.store_builder_avatar(
-        session.id, card_id, proposal_revision, outfit, capture_version, contents
+        session.id, card_id, outfit, capture_version, contents
     )
     return BuilderAvatarUploadResponse(upload_id=upload_id, capture_version=capture_version)

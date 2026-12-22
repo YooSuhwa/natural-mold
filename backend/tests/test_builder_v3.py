@@ -406,14 +406,13 @@ async def test_phase6_always_proposes_an_avatar_without_an_image_provider(
     pending = driver.waiting(await driver.run())
 
     (card,) = await driver.open_cards()
-    assert card["session_id"] == SESSION_ID
+    assert card["session_id"] == SESSION_ID and card["agent_name"] == "디자이너"
     assert card["appearance"] == PROPOSED and card["reason"] == REASON
     assert pending == {
         "type": "avatar_proposal",
         "moldy_builder_review": True,
         "phase": 6,
         "card_id": card["card_id"],
-        "proposal_revision": 1,
         "appearance": PROPOSED,
     }
     assert "베레모(office)" not in tasks[0] and "beret(베레모, office)" in tasks[0]
@@ -458,15 +457,15 @@ async def test_late_upload_of_an_earlier_card_is_never_linked(monkeypatch, build
     await driver.seed("phase5_approval")
     card_a = driver.waiting(await driver.run())
     card_b = driver.waiting(await driver.run(answer("another", card_a)))
-    assert card_b["card_id"] != card_a["card_id"] and card_b["proposal_revision"] == 1
+    assert card_b["card_id"] != card_a["card_id"]
     assert [card["card_id"] for card in await driver.open_cards()] == [card_b["card_id"]]
     assert (await driver.values())["avatar_excluded"] == [card_a["appearance"]]
 
-    late = await store_upload(card_a["card_id"], 1, card_a["appearance"])
+    late = await store_upload(card_a["card_id"], card_a["appearance"])
     still = driver.waiting(await driver.run(confirm(card_a, late)))
     assert still == card_b
 
-    await driver.run(confirm(card_b, late, appearance=card_b["appearance"]))
+    await driver.run(confirm(card_b, late))
     values = await driver.values()
     assert values["avatar_appearance"] == card_b["appearance"]
     assert values["avatar_uploaded"] is False and values["avatar_upload_id"] is None
@@ -478,7 +477,47 @@ async def test_late_upload_of_an_earlier_card_is_never_linked(monkeypatch, build
 
 
 @pytest.mark.asyncio
-async def test_confirm_links_only_the_current_card_revision_upload(monkeypatch, builder_images):
+@pytest.mark.parametrize("edited", [False, True])
+async def test_confirm_saves_the_look_chosen_on_the_card_and_moves_on(
+    monkeypatch, builder_images, edited: bool
+):
+    from tests.builder_avatar_support import (
+        EDITED,
+        PROPOSED,
+        BuilderDriver,
+        confirm,
+        store_upload,
+        stub_builder,
+    )
+
+    stub_builder(monkeypatch)
+    driver = BuilderDriver()
+    await driver.seed("phase5_approval")
+    card = driver.waiting(await driver.run())
+    look = EDITED if edited else PROPOSED
+    upload = await store_upload(card["card_id"], look)
+    await driver.run(confirm(card, upload, appearance=look))
+    values = await driver.values()
+    assert values["draft_config"]["avatar"] == {
+        "appearance": look,
+        "upload_id": upload,
+        "capture_version": 1,
+    }
+    assert await driver.next_nodes() == ("phase8_build_wait",)
+    assert await driver.open_cards() == []
+    (closed,) = [
+        json.loads(message.content)
+        for message in values["messages"]
+        if getattr(message, "type", None) == "tool" and message.name == "avatar_proposal"
+    ]
+    assert closed == {"choice": "confirm", "appearance": look}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source", ["proposed_look", "earlier_card"])
+async def test_confirm_never_links_a_picture_of_something_else(
+    monkeypatch, builder_images, source: str
+):
     from tests.builder_avatar_support import (
         EDITED,
         BuilderDriver,
@@ -491,77 +530,21 @@ async def test_confirm_links_only_the_current_card_revision_upload(monkeypatch, 
     stub_builder(monkeypatch)
     driver = BuilderDriver()
     await driver.seed("phase5_approval")
-    first = driver.waiting(await driver.run())
-    old = await store_upload(first["card_id"], 1, first["appearance"])
-    edited = driver.waiting(await driver.run(answer("edit", first, appearance=EDITED)))
-    assert edited["card_id"] == first["card_id"]
-    assert (edited["proposal_revision"], edited["appearance"]) == (2, EDITED)
-    (card,) = await driver.open_cards()
-    assert card["card_id"] == first["card_id"]
-
-    stale = driver.waiting(await driver.run(confirm(first, old)))
-    assert stale == edited
-    await driver.run(confirm(edited, old))
+    card = driver.waiting(await driver.run())
+    if source == "earlier_card":
+        other = await store_upload(card["card_id"], EDITED)
+        card = driver.waiting(await driver.run(answer("another", card)))
+    else:
+        other = await store_upload(card["card_id"], card["appearance"])
+    await driver.run(confirm(card, other, appearance=EDITED))
     values = await driver.values()
-    assert values["avatar_appearance"] == EDITED and values["avatar_uploaded"] is False
-
-    driver = BuilderDriver()
-    await driver.seed("phase5_approval")
-    first = driver.waiting(await driver.run())
-    edited = driver.waiting(await driver.run(answer("edit", first, appearance=EDITED)))
-    lagging = await store_upload(first["card_id"], 1, EDITED)
-    await driver.run(confirm(edited, lagging))
-    values = await driver.values()
-    assert values["avatar_appearance"] == EDITED and values["avatar_uploaded"] is False
-    assert values["draft_config"]["avatar"]["upload_id"] is None
-
-    driver = BuilderDriver()
-    await driver.seed("phase5_approval")
-    card_a = driver.waiting(await driver.run())
-    card_b = driver.waiting(await driver.run(answer("another", card_a)))
-    assert card_b["card_id"] != card_a["card_id"]
-    late_a = await store_upload(card_a["card_id"], 1, card_b["appearance"])
-    await driver.run(confirm(card_b, late_a))
-    values = await driver.values()
-    assert values["avatar_appearance"] == card_b["appearance"]
+    assert values["avatar_appearance"] == EDITED
     assert values["avatar_uploaded"] is False and values["avatar_upload_id"] is None
-
-    driver = BuilderDriver()
-    await driver.seed("phase5_approval")
-    first = driver.waiting(await driver.run())
-    edited = driver.waiting(await driver.run(answer("edit", first, appearance=EDITED)))
-    current = await store_upload(edited["card_id"], 2, EDITED)
-    await driver.run(confirm(edited, current))
-    values = await driver.values()
-    assert (values["avatar_upload_id"], values["avatar_uploaded"]) == (current, True)
     assert values["draft_config"]["avatar"] == {
         "appearance": EDITED,
-        "upload_id": current,
-        "capture_version": 1,
+        "upload_id": None,
+        "capture_version": None,
     }
-    assert await driver.next_nodes() == ("phase8_build_wait",)
-    assert await driver.open_cards() == []
-
-
-@pytest.mark.asyncio
-async def test_confirm_ignores_an_upload_whose_record_differs(monkeypatch, builder_images):
-    from tests.builder_avatar_support import (
-        EDITED,
-        BuilderDriver,
-        confirm,
-        store_upload,
-        stub_builder,
-    )
-
-    stub_builder(monkeypatch)
-    driver = BuilderDriver()
-    await driver.seed("phase5_approval")
-    card = driver.waiting(await driver.run())
-    mismatched = await store_upload(card["card_id"], 1, EDITED)
-    await driver.run(confirm(card, mismatched))
-    values = await driver.values()
-    assert values["avatar_appearance"] == card["appearance"]
-    assert values["avatar_uploaded"] is False and values["avatar_upload_id"] is None
 
 
 @pytest.mark.asyncio
@@ -578,7 +561,7 @@ async def test_skip_saves_the_session_default_and_cancel_saves_nothing(monkeypat
     driver = BuilderDriver()
     await driver.seed("phase5_approval")
     card = driver.waiting(await driver.run())
-    await store_upload(card["card_id"], 1, card["appearance"])
+    await store_upload(card["card_id"], card["appearance"])
     await driver.run(answer("skip", card))
     values = await driver.values()
     assert values["draft_config"]["avatar"] == {
@@ -684,10 +667,8 @@ async def test_a_new_card_forgets_the_previous_card_upload(monkeypatch):
             "image_url": "/old.png",
             "image_skipped": True,
             "avatar_card_id": "old-card",
-            "proposal_revision": 3,
         }
     )
-    assert update["proposal_revision"] == 1
     assert update["avatar_card_id"] not in (None, "", "old-card")
     assert update["avatar_appearance"] is None
     assert update["avatar_upload_id"] is None
