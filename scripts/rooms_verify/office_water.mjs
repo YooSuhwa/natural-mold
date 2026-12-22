@@ -113,6 +113,8 @@ try {
         let maxButtonError = 0,
           maxNozzleError = 0,
           maxGripError = 0,
+          gripSamples = 0,
+          minWaitGap = Infinity,
           maxMouthGap = 0,
           sipSamples = 0,
           previousYaw = 0,
@@ -147,34 +149,37 @@ try {
                 .length !== 1
             )
               throw Error("Duplicate cup");
-            if (stream.visible) {
-              samples++;
-              const actor = cast[action.owner];
-              const hands = [];
-              actor.root.traverse((m) => {
+            const hands = [];
+            if (cup.visible && action.owner !== null)
+              cast[action.owner].root.traverse((m) => {
                 if (m.userData.character === traffic.members[action.owner].id)
                   hands.push(m);
               });
+            const tip = (mesh) => {
+              const points = mesh.geometry.attributes.position;
+              return mesh.localToWorld(
+                mesh.position
+                  .clone()
+                  .fromBufferAttribute(points, points.count - 1),
+              );
+            };
+            if (hands.length === 2 && action.phase !== "approaching") {
+              const gap = tip(hands[1]).distanceTo(
+                cup.localToWorld(cup.position.clone().set(-0.09, 0.11, -0.035)),
+              );
+              if (action.phase === "drinking" || action.elapsed >= 2.36) {
+                gripSamples++;
+                maxGripError = Math.max(maxGripError, gap);
+              } else if (action.elapsed < 1.82)
+                minWaitGap = Math.min(minWaitGap, gap);
+            }
+            if (stream.visible) {
+              samples++;
               if (hands.length !== 2)
                 throw Error("Missing animated hand geometry");
-              const tip = (mesh) => {
-                const points = mesh.geometry.attributes.position;
-                return mesh.localToWorld(
-                  mesh.position
-                    .clone()
-                    .fromBufferAttribute(points, points.count - 1),
-                );
-              };
               maxButtonError = Math.max(
                 maxButtonError,
                 tip(hands[0]).distanceTo(room.water.point("button")),
-              );
-              const grip = cup.localToWorld(
-                cup.position.clone().set(-0.09, 0.11, -0.035),
-              );
-              maxGripError = Math.max(
-                maxGripError,
-                tip(hands[1]).distanceTo(grip),
               );
               const nozzle = room.water.point("nozzle");
               maxNozzleError = Math.max(
@@ -264,6 +269,8 @@ try {
             maxButtonError,
             maxNozzleError,
             maxGripError,
+            gripSamples,
+            minWaitGap,
             maxMouthGap,
             sipSamples,
             settledAfter,
@@ -283,6 +290,8 @@ try {
     assert.ok(
       r.samples > 0 &&
         r.sipSamples > 0 &&
+        r.gripSamples > 0 &&
+        r.minWaitGap > 0.2 &&
         r.maxMouthGap < 0.02 &&
         Math.max(r.maxButtonError, r.maxGripError, r.maxNozzleError) < 0.00001,
       JSON.stringify(r),
