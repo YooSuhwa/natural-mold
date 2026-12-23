@@ -40,8 +40,22 @@ IGNORED_FAILURE = re.compile(
     r"|\|\|\s*\{(?:(?!\bexit\b|=\$\?)[\s\S])*?[;\n]\s*\}"
     r"|\bset \+e\b(?![\s\S]*\bexit \"?\$)"
 )
+EVENT_VALUE = re.compile(r"\$\{\{[^}]*\bgithub\.(?:event|head_ref|ref|ref_name)\b")
 IGNORES_EARLIER_FAILURES = re.compile(r"(?:always|cancelled|failure)\(\)")
 AFTER_FAILURE = r"(?:always|!cancelled)\(\)(?: && steps\.[\w-]+\.outcome != 'skipped')?"
+
+WATCH = "ci-watch.yml"
+MORE_PERMISSIONS = {WATCH: {"contents": "read", "actions": "read", "issues": "write"}}
+WATCHED = ("ci.yml", "nightly-e2e.yml")
+FROM_MAIN = {
+    "github.event.workflow_run.event != 'pull_request'",
+    "github.event.workflow_run.head_branch == 'main'",
+    "github.event.workflow_run.head_repository.full_name == github.repository",
+}
+ONE_TURN_PER = (
+    "github.event.workflow_run.workflow_id",
+    "github.event.workflow_run.event == 'pull_request'",
+)
 
 SCRIPTED_E2E = r"test:e2e:scripted"
 LIVE_E2E = r"test:e2e:live"
@@ -157,9 +171,51 @@ def workflows_only_read_the_repository(workflows: Workflows) -> list[str]:
     return [
         f"{name} must limit every job to `contents: read` and not use pull_request_target"
         for name, workflow in workflows.items()
-        if workflow.get("permissions") != {"contents": "read"}
+        if workflow.get("permissions") != MORE_PERMISSIONS.get(name, {"contents": "read"})
         or any("permissions" in job for job in workflow["jobs"].values())
         or "pull_request_target" in workflow["on"]
+    ]
+
+
+def the_watch_reports_main_only(workflows: Workflows) -> list[str]:
+    """A fork can call its branch main too, so the branch filter of the trigger is not enough.
+
+    Only one run can wait for its turn, so a pull request must not wait in the place of main.
+    """
+    watch = workflows[WATCH]
+    watched = set(watch["on"]["workflow_run"]["workflows"])
+    names = {workflow.get("name") for workflow in workflows.values()}
+    problems = [
+        f"{WATCH} waits for {name}, but no workflow has that name" for name in watched - names
+    ]
+    problems += [
+        f"nobody hears about a failure of {name} on main"
+        for name in WATCHED
+        if workflows[name]["name"] not in watched
+    ]
+    if set(watch["on"]) != {"workflow_run"}:
+        problems.append(f"{WATCH} must start only when another workflow has ended")
+    turns = watch.get("concurrency", {})
+    if turns.get("cancel-in-progress") or any(
+        part not in turns.get("group", "") for part in ONE_TURN_PER
+    ):
+        problems.append(f"{WATCH} must finish the runs of a workflow one after the other")
+    for job_id, job in watch["jobs"].items():
+        problems += [
+            f"{WATCH}:{job_id} must also require {part}"
+            for part in FROM_MAIN - set(_condition(job).split(" && "))
+        ]
+        if any({"ref", "repository"} & set(step.get("with", {})) for step in job["steps"]):
+            problems.append(f"{WATCH}:{job_id} may run code that is not on main")
+    return problems
+
+
+def event_values_stay_out_of_shell_lines(workflows: Workflows) -> list[str]:
+    return [
+        f"{label} must pass the event value through env in: {_name(step)}"
+        for label, job in _jobs(workflows)
+        for step in job["steps"]
+        if EVENT_VALUE.search(step.get("run", ""))
     ]
 
 
@@ -409,6 +465,10 @@ def _smoke_upload(workflows: Workflows) -> Block:
     return _step(workflows, rf"{UPLOAD}.*artifact_scope == 'full'")
 
 
+def _watch_job(workflows: Workflows) -> Block:
+    return _job({WATCH: workflows[WATCH]}, r"ci_watch\.py")
+
+
 def _nightly_step(workflows: Workflows) -> Block:
     return _step({"nightly": workflows["nightly-e2e.yml"]}, SCRIPTED_E2E)
 
@@ -442,6 +502,36 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "default permissions": lambda w: w["ci.yml"].pop("permissions"),
         "job may write": lambda w: _job(w, TYPE_CHECK).update(permissions="write-all"),
         "forks run with secrets": lambda w: w["ci.yml"]["on"].update(pull_request_target=None),
+        "watch may change code": lambda w: w[WATCH]["permissions"].update(contents="write"),
+        "tests may write issues": lambda w: w["ci.yml"]["permissions"].update(issues="write"),
+    },
+    the_watch_reports_main_only: {
+        "started by a pull request": lambda w: w[WATCH]["on"].update(pull_request=None),
+        "runs of pull requests": lambda w: _edit(
+            _watch_job(w), r"\S+\.event != 'pull_request' && ", "", "if"
+        ),
+        "other branches": lambda w: _edit(
+            _watch_job(w), r"\S+\.head_branch == 'main' && ", "", "if"
+        ),
+        "other repositories": lambda w: _edit(_watch_job(w), r" && \S+\.full_name == .*", "", "if"),
+        "conditions skipped": lambda w: _edit(_watch_job(w), r"$", " || success()", "if"),
+        "name no workflow has": lambda w: w[WATCH]["on"]["workflow_run"]["workflows"].append("E2E"),
+        "nightly not watched": lambda w: w[WATCH]["on"]["workflow_run"]["workflows"].pop(),
+        "watched workflow renamed": lambda w: w["ci.yml"].update(name="Checks"),
+        "two at a time": lambda w: w[WATCH].pop("concurrency"),
+        "stopped halfway": lambda w: w[WATCH]["concurrency"].update({"cancel-in-progress": True}),
+        "pull request takes the turn of main": lambda w: _edit(
+            w[WATCH]["concurrency"], r"-\$\{\{ \S+\.event == .*", "", "group"
+        ),
+        "code of the failed run": lambda w: _watch_job(w)["steps"][0].update(
+            {"with": {"ref": "${{ github.event.workflow_run.head_sha }}"}}
+        ),
+    },
+    event_values_stay_out_of_shell_lines: {
+        "number of the run": lambda w: _edit(
+            _step(w, r"ci_watch\.py"), r'"\$RUN_ID"', "${{ github.event.workflow_run.id }}"
+        ),
+        "branch of a fork": lambda w: _edit(_step(w, TYPE_CHECK), "$", " ${{ github.head_ref }}"),
     },
     live_model_only_by_hand: {
         "scheduled": lambda w: w["live-e2e.yml"]["on"].update(schedule=[]),
