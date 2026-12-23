@@ -69,14 +69,16 @@ CHECKS = (
         r"^backend/app/|^scripts/.*authz.predicate",
         "backend",
         f"{UV} python ../scripts/check_authz_predicates.py",
-        "소유권 비교를 backend/app/authz의 함수로 바꿉니다",
+        "소유권 비교를 backend/app/authz의 함수로 바꿉니다. 사라진 것은 "
+        "scripts/authz-predicate-baseline.json에서 지웁니다",
     ),
     Check(
         "rooms",
         ROOM_CODE,
         "backend",
         f"{UV} python ../scripts/rooms_contract/source_inventory.py",
-        "scripts/rooms_contract/source_inventory.tsv에 새 위치와 방에서의 동작을 적습니다",
+        "cd backend && uv run python ../scripts/contracts.py update를 실행하고 "
+        "REVIEW 자리에 방에서의 동작을 적습니다",
     ),
     Check(
         "runtime-dependencies",
@@ -98,7 +100,7 @@ CHECKS = (
         "",
         "backend",
         f"{UV} python ../scripts/check_docs_consistency.py",
-        "docs/document-inventory.yaml과 그 문서의 목차를 고칩니다",
+        "끊어진 링크, docs/document-inventory.yaml이나 그 문서의 목차를 고칩니다",
     ),
     frontend_check("i18n", "lint:i18n", FRONTEND),
     frontend_check("design-system", "lint:design-system", FRONTEND),

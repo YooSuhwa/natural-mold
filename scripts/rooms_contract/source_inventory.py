@@ -1,8 +1,8 @@
 """Review the Rooms source matrix against production Python and TypeScript.
 
-Run with Python 3.12+ from any directory. --list regenerates TSV rows, preserving
-reviewed expectations and marking new expressions REVIEW. Keep the manifest
-legend and assign a Rooms expectation before accepting the generated diff.
+Run with Python 3.12+ from any directory. scripts/contracts.py updates the TSV,
+preserving reviewed expectations and marking new expressions REVIEW. Assign a Rooms
+expectation from the legend before accepting the generated diff.
 The inventory is a design contract. The private route and worker matrices exercise
 distinct runtime authority checks.
 """
@@ -17,9 +17,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 if __package__:
+    from .source_inventory_frontend import UPDATE
     from .source_inventory_frontend import inventory as frontend_inventory
     from .source_inventory_switches import SWITCHES
 else:
+    from source_inventory_frontend import UPDATE
     from source_inventory_frontend import inventory as frontend_inventory
     from source_inventory_switches import SWITCHES
 
@@ -725,7 +727,7 @@ def verify(root: Path = ROOT) -> list[Site]:
     _, rows = read_manifest()
     error = differences([key for key, _ in rows], [site.key for site in sites])
     if error:
-        raise ValueError(f"Review Rooms source matrix changes:\n{error}")
+        raise ValueError(f"Review Rooms source matrix changes:\n{error}\n{UPDATE}")
     actual_switches = {
         (s.file, s.scope, s.expression, s.switch_expectation) for s in sites if s.switch_expectation
     }
@@ -745,18 +747,7 @@ def verify(root: Path = ROOT) -> list[Site]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--list",
-        action="store_true",
-        help="regenerate backend TSV body; unreviewed discoveries are marked REVIEW",
-    )
-    args = parser.parse_args()
-    if args.list:
-        _, rows = read_manifest()
-        known = dict(rows)
-        for site in discover(ROOT):
-            print(f"{site.key}\t{known.get(site.key, 'REVIEW')}")
-        return
+    parser.parse_args()
     try:
         sites = verify()
         frontend = frontend_inventory(ROOT)

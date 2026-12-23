@@ -1,8 +1,8 @@
 """Audit Rooms provenance references in shipped frontend source with Python alone.
 
---list prints the observed expressions for review. Each entry in the adjacent JSON
-file records a Rooms decision. Keep declarations/transport, UI gates and queue input
-sources distinct: only the backend can authorize a hidden conversation.
+Each entry in the adjacent JSON file records a Rooms decision, and scripts/contracts.py
+updates the entries. Keep declarations/transport, UI gates and queue input sources
+distinct: only the backend can authorize a hidden conversation.
 """
 
 from __future__ import annotations
@@ -15,6 +15,10 @@ from pathlib import Path
 
 MANIFEST = Path(__file__).with_suffix(".json")
 ROOT = Path(__file__).resolve().parents[2]
+UPDATE = (
+    "Run `cd backend && uv run python ../scripts/contracts.py update`, "
+    "then write a decision in place of each REVIEW."
+)
 SUFFIXES = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".mts", ".cts", ".cjs"}
 SENTINEL = re.compile(
     r"""\b(?:conversation_source|conversationSource|run_path|runPath|runSource|run_source|
@@ -177,7 +181,7 @@ def inventory(root: Path, manifest: Path = MANIFEST) -> dict[str, str]:
     decisions = {}
     expected: Counter[str] = Counter()
     for record in reviews:
-        if not record["rooms"].strip():
+        if record["rooms"].strip() in {"", "REVIEW"}:
             raise ValueError(f"Missing Rooms expectation: {record}")
         key = f"{record['file']} :: {record['expression']}"
         if key in decisions:
@@ -191,19 +195,14 @@ def inventory(root: Path, manifest: Path = MANIFEST) -> dict[str, str]:
     if actual != expected:
         drift = [f"added {key} x{n}" for key, n in (actual - expected).items()]
         drift += [f"missing {key} x{n}" for key, n in (expected - actual).items()]
-        raise ValueError("Frontend source inventory changed:\n" + "\n".join(drift))
+        raise ValueError("\n".join(["Frontend source inventory changed:", *drift, UPDATE]))
     return decisions
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--list", action="store_true")
-    args = parser.parse_args()
-    if args.list:
-        for entry, count in discover(ROOT).items():
-            print(f"{entry} (x{count})")
-    else:
-        try:
-            print(f"Reviewed {len(inventory(ROOT))} frontend source expressions.")
-        except ValueError as error:
-            parser.exit(1, f"{error}\n")
+    parser.parse_args()
+    try:
+        print(f"Reviewed {len(inventory(ROOT))} frontend source expressions.")
+    except ValueError as error:
+        parser.exit(1, f"{error}\n")

@@ -1,4 +1,4 @@
-# Rooms R18 source and execution path decisions. See source_inventory.py --list.
+# Rooms R18 source and execution path decisions. scripts/contracts.py updates the rows.
 # Tab-separated columns are backend/app file, qualified scope, predicate/contract, and expectation.
 # Repeated rows designate distinct source sites in the same function.
 @approval	An authorized decider may list/decide only the bound room approval. Hide its private chat link; record a decision before any independently reauthorized resume.

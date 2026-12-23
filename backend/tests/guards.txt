@@ -42,6 +42,7 @@ tests/rooms/test_source_inventory_frontend.py
 tests/rooms/test_system_inventory.py
 tests/rooms/test_system_proof_handoffs.py
 tests/test_branding.py
+tests/test_contracts.py
 tests/test_conversation_gate_boundary.py
 tests/test_db_session_scope_ratchet.py
 tests/test_deepagents_private_boundary.py
