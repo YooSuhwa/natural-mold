@@ -143,6 +143,7 @@ async def graph(
     seeded = await _seed(pg_factory)
     yield seeded
     async with pg_factory() as db:
+        await db.execute(text("SET LOCAL lock_timeout = '30s'"))
         await db.execute(
             delete(ConversationRun).where(ConversationRun.conversation_id == seeded.conversation_id)
         )
