@@ -7,9 +7,10 @@ import json
 import os
 import subprocess
 import sys
-from datetime import timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -26,6 +27,7 @@ from postgres_cleanup_checker import (  # noqa: E402
 from postgres_test_runner import _show_quarantined  # noqa: E402
 
 MOST_TESTS = 10
+TODAY = date(2026, 1, 31)
 FILE = "test_trial.py"
 REASON = "두 요청의 순서가 바뀐다"
 LINK = "https://github.com/example/repository/issues/1"
@@ -42,7 +44,7 @@ TROUBLED = {
 
 
 def _entry(test: str, days: int = 14, **changes: object) -> dict[str, Any]:
-    expires = quarantine.today() + timedelta(days=days)
+    expires = TODAY + timedelta(days=days)
     return {"test": test, "reason": REASON, "link": LINK, "expires": expires, **changes}
 
 
@@ -87,23 +89,32 @@ def test_the_list_is_complete_and_names_tests_that_exist() -> None:
     ],
 )
 def test_an_entry_with_a_flaw_is_refused(
-    entries: list[dict[str, Any]], problem: str | None
+    entries: list[dict[str, Any]], problem: str | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(quarantine, "today", lambda: TODAY)
     problems = _problems(entries)
     assert problems == [] if problem is None else problem in problems[0]
+
+
+def test_a_day_ends_at_midnight_in_korea(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Mock(now=lambda zone: datetime(2026, 1, 31, 15, tzinfo=UTC).astimezone(zone))
+    monkeypatch.setattr(quarantine, "datetime", clock)
+    assert quarantine.today() == date(2026, 2, 1)
 
 
 def _write(folder: Path, bodies: dict[str, str], **days_left: int) -> None:
     (folder / FILE).write_text("import time\nimport pytest\n" + "".join(bodies.values()))
     (folder / "conftest.py").write_text(
+        "import datetime\n"
         "from pathlib import Path\n"
         "from tests import quarantine\n"
+        f"quarantine.today = lambda: {TODAY!r}\n"
         "quarantine.LIST = Path(__file__).with_name('quarantine.toml')\n"
     )
     (folder / "quarantine.toml").write_text(
         "".join(
             f'[[tests]]\ntest = "{FILE}::{name}"\nreason = "{REASON}"\nlink = "{LINK}"\n'
-            f"expires = {quarantine.today() + timedelta(days=days_left.get(name, 0))}\n"
+            f"expires = {TODAY + timedelta(days=days_left.get(name, 0))}\n"
             for name in bodies
         )
     )
@@ -120,22 +131,24 @@ def _run_shard(folder: Path, **environment: str) -> subprocess.CompletedProcess[
 
 
 def test_a_unit_run_shows_quarantined_tests_and_passes(tmp_path: Path) -> None:
-    _write(tmp_path, TROUBLED)
+    _write(tmp_path, TROUBLED, test_call=3, test_number=4)
 
     run = _run_shard(tmp_path)
 
     assert run.returncode == 0, run.stdout
-    reason = f"\n  {REASON} ({LINK}, {quarantine.today()}까지 격리)\n"
-    for outcome in (
-        f"FAILED {FILE}::test_call - AssertionError: now and then",
-        f"PASSED {FILE}::test_number[1]",
-        f"FAILED {FILE}::test_number[2] - assert 2 == 1",
-        f"FAILED {FILE}::test_setup - OSError: no setup",
-        f"FAILED {FILE}::test_teardown - OSError: no end",
-        f"FAILED {FILE}::test_hangs - Failed: Timeout (>1.0s) from pytest-timeout.",
+    for days, outcome in (
+        (3, f"FAILED {FILE}::test_call - AssertionError: now and then"),
+        (4, f"PASSED {FILE}::test_number[1]"),
+        (4, f"FAILED {FILE}::test_number[2] - assert 2 == 1"),
+        (0, f"FAILED {FILE}::test_setup - OSError: no setup"),
+        (0, f"FAILED {FILE}::test_teardown - OSError: no end"),
+        (0, f"FAILED {FILE}::test_hangs - Failed: Timeout (>1.0s) from pytest-timeout."),
     ):
-        assert f"격리한 테스트: {outcome}{reason}" in run.stdout
-    assert f"\n{FILE}::test_call의 격리가 {quarantine.today()}에 끝납니다." in run.stdout
+        reason = f"{REASON} ({LINK}, {TODAY + timedelta(days=days)}까지 격리)"
+        assert f"격리한 테스트: {outcome}\n  {reason}\n" in run.stdout
+    assert f"\n{FILE}::test_setup의 격리가 {TODAY}에 끝납니다." in run.stdout
+    assert f"\n{FILE}::test_call의 격리가 " in run.stdout
+    assert f"\n{FILE}::test_number의 격리가 " not in run.stdout
     assert len(json.loads((tmp_path / "receipt.json").read_text())["executed"]) == 6
     assert len(unit_rows(json.loads((tmp_path / "timings.json").read_text()), True)) == 6
 
@@ -147,7 +160,7 @@ def test_a_test_blocks_again_after_its_last_day(tmp_path: Path) -> None:
 
     assert run.returncode == 1
     assert f"\nFAILED {FILE}::test_call - AssertionError: now and then\n" in run.stdout
-    yesterday = quarantine.today() - timedelta(days=1)
+    yesterday = TODAY - timedelta(days=1)
     warning = f"\n::warning::{FILE}::test_call의 격리가 {yesterday}에 끝났습니다."
     assert run.stdout.count(warning) == 1
 
