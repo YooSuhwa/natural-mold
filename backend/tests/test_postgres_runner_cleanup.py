@@ -182,6 +182,20 @@ def test_preservation_covers_every_foreign_container_at_teardown(
     assert receipt["foreign_containers_at_cleanup"] == 2
 
 
+def test_a_peer_runner_that_ends_during_teardown_is_no_lost_container(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    steady = f'{"1" * 64}\tpermanent\t""\n'
+    peer = f'{"2" * 64}\tmoldy-pg-{"a" * 24}\t"{"b" * 64}"\n'
+    snapshots = iter((steady + peer, steady))
+    monkeypatch.setattr(
+        runtime,
+        "run_command",
+        lambda argv, **_kwargs: subprocess.CompletedProcess(argv, 0, next(snapshots), ""),
+    )
+    assert runtime.docker_ids() == runtime.docker_ids() == {"1" * 64}
+
+
 @pytest.mark.parametrize("known_id", [True, False])
 def test_never_remove_preexisting_id_even_if_resolved_by_name(
     monkeypatch: pytest.MonkeyPatch, known_id: bool

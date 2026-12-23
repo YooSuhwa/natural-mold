@@ -140,10 +140,8 @@ def _docker_neighbors() -> dict[str, str]:
 
 
 def docker_ids() -> set[str]:
-    result = run_command(["docker", "ps", "-aq", "--no-trunc"], timeout=20)
-    if result.returncode != 0:
-        raise RunnerError("docker_unavailable")
-    return {line for line in result.stdout.splitlines() if line}
+    """List what teardown must leave alone; a peer runner may end in the same second."""
+    return set(_docker_neighbors())
 
 
 def ensure_image() -> None:
