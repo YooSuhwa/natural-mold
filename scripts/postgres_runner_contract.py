@@ -111,7 +111,7 @@ def ensure_evidence_root(repo_root: Path) -> Path:
         try:
             metadata = os.lstat(current)
         except FileNotFoundError:
-            current.mkdir(mode=0o700)
+            current.mkdir(mode=0o700, exist_ok=True)
             metadata = os.lstat(current)
         if not current.is_dir() or current.is_symlink() or metadata.st_nlink < 1:
             raise DsnContractError("evidence_component")
