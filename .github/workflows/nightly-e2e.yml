@@ -52,6 +52,11 @@ jobs:
             controls: {}
             specs:
               - e2e/independent-chat-jobs.spec.ts
+          - name: account-mail
+            project: scripted-smoke
+            controls: {}
+            specs:
+              - e2e/account-mail.spec.ts
     steps: &steps
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7

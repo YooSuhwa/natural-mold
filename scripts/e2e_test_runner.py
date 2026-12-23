@@ -285,13 +285,13 @@ def _run(
     except (E2eContractError, PlaywrightReceiptError, RuntimeError) as error:
         reason = (
             preexecution_failure_reason(str(error))
-            if resources is None and lane == "scripted" and project == "scripted-smoke"
+            if resources is None and lane == "scripted"
             else str(error)
         )
     except OSError:
         reason = (
             "runner_preflight_failed"
-            if resources is None and lane == "scripted" and project == "scripted-smoke"
+            if resources is None and lane == "scripted"
             else "child_start_failed"
         )
     finally:

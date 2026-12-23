@@ -77,7 +77,7 @@ RUN_ONCE_IN_CI = (
     r"run_coverage_gate\.py frontend .*--shard .*matrix\.shard",
     r"combine_frontend_coverage\.py",
     rf"{POSTGRES_LANE} .*matrix\.shard",
-    rf"{SCRIPTED_E2E} --project=scripted-smoke",
+    SCRIPTED_E2E + r" --project=scripted-full .*\$\{flows\[@\]\}",
 )
 PREPARATION = {
     r"run_coverage_gate\.py": (
@@ -120,6 +120,7 @@ RUNS_ITS_ROW = (
 SHARD_CHECK = r"e2e-shard\.mjs --check"
 LEFT_OUT_BY_THE_SHARDS = {
     ("scripted-full", ""): {"e2e/independent-chat-jobs.spec.ts"},
+    ("scripted-smoke", ""): {"e2e/account-mail.spec.ts"},
 }
 DAILY_SPECS = {
     ("scripted-full", "E2E_PROTECTED_HTTPS"): {"e2e/protected-files.spec.ts"},
@@ -592,6 +593,11 @@ def _merge_rows(workflows: Workflows) -> list[Block]:
     return _nightly_job(workflows, SCRIPTED_E2E)["strategy"]["matrix"]["include"]
 
 
+def _drop_row(workflows: Workflows, spec: str) -> None:
+    rows = _merge_rows(workflows)
+    rows.remove(next(row for row in rows if spec in row.get("specs", [])))
+
+
 def _edit(step: Block, pattern: str, replacement: str, key: str = "run") -> None:
     step[key], count = re.subn(pattern, replacement, step[key])
     assert count, (pattern, step)
@@ -721,6 +727,9 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "conditional": lambda w: _step(w, r"combine_backend_coverage").update(MAIN_ONLY),
         "twice": lambda w: _job(w, TYPE_CHECK)["steps"].append(_step(w, r"gate\.py frontend")),
         "scheduled": lambda w: w["ci.yml"]["on"].update(schedule=[]),
+        "whole E2E suite on a pull request": lambda w: _edit(
+            _step(w, SCRIPTED_E2E), r"\S+flows\S+", ""
+        ),
     },
     fast_checks_all_report: {
         "hidden by an earlier failure": lambda w: _step(w, r"lint:i18n").pop("if"),
@@ -774,7 +783,8 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "merge finds its own run": lambda w: _nightly_job(w, r"event=push").pop("if"),
         "one shard less": lambda w: _merge_rows(w).pop(0),
         "same shard twice": lambda w: _merge_rows(w)[0].update(shard="2/4"),
-        "independent jobs left out": lambda w: _merge_rows(w).pop(),
+        "independent jobs left out": lambda w: _drop_row(w, "e2e/independent-chat-jobs.spec.ts"),
+        "account mail left out": lambda w: _drop_row(w, "e2e/account-mail.spec.ts"),
         "row without specs": lambda w: [row.pop("specs", None) for row in _nightly_rows(w)],
         "WebKit removed": lambda w: [
             row.update(project="scripted-full") for row in _nightly_rows(w)

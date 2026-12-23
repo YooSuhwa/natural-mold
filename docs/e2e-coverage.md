@@ -23,14 +23,20 @@ and restore the previous effective configuration at teardown.
 
 ## When GitHub runs these tests
 
-`nightly-e2e.yml` (`Scripted E2E`) runs the whole scripted suite after every merge to `main`.
-A failure opens or updates an issue ([CI watch](../.github/workflows/ci-watch.yml)).
+A pull request runs what people do most, and `nightly-e2e.yml` (`Scripted E2E`) runs the whole
+scripted suite after every merge to `main`. A failure on `main` opens or updates an issue
+([CI watch](../.github/workflows/ci-watch.yml)).
 
+- **Pull request.** `pr-scripted-smoke` in `ci.yml` opens the main pages and goes through sign-in,
+  creating an agent, chat, reconnecting, subagents, approvals, installing a skill, attachments,
+  sharing, switching the organization, memory and schedules. Its list of specs is in the workflow.
+  The conversational builder takes a minute per test and runs after the merge.
 - **Four shards.** `frontend/scripts/e2e-shard.mjs` divides the spec files by the seconds recorded in
   `frontend/scripts/e2e-spec-seconds.json`. A new file counts as a usual one, so it needs no entry.
   The last job, `scripted-full`, compares the shards with the whole list and fails when a test ran
   in none of them or twice.
-- **A job of its own.** `independent-chat-jobs.spec.ts` needs other worker settings than the rest.
+- **Two jobs of their own.** `independent-chat-jobs.spec.ts` needs other worker settings than the
+  rest, and `account-mail.spec.ts` needs a test inbox and sign-up by mail.
 - **Once a day.** `protected-chromium`, `protected-webkit`, `goal-notifications` and `org-authz-axe`
   start at 18:17 UTC. The shards join them only when no merge has tested that commit yet.
 - **By hand.** `gh workflow run nightly-e2e.yml --ref <branch>` runs everything on a branch and does
