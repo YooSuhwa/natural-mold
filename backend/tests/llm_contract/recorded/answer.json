@@ -1,0 +1,52 @@
+{
+  "about": "일반 답변",
+  "recorded_on": "2026-12-24",
+  "request": {
+    "model": "claude-sonnet-5-5",
+    "messages": [
+      {
+        "role": "user",
+        "content": "주간 회의를 알리는 문장을 한 줄로 써 주세요."
+      }
+    ],
+    "max_completion_tokens": 1024,
+    "stream": false
+  },
+  "status": 200,
+  "response": {
+    "id": "chatcmpl-recorded",
+    "created": 1767225600,
+    "model": "claude-sonnet-5-5",
+    "object": "chat.completion",
+    "choices": [
+      {
+        "finish_reason": "stop",
+        "index": 0,
+        "message": {
+          "content": "주간 회의는 이번 주 금요일 오후 2시에 회의실에서 진행되오니, 참석 가능 여부를 미리 알려 주시기 바랍니다.",
+          "role": "assistant"
+        }
+      }
+    ],
+    "usage": {
+      "completion_tokens": 64,
+      "prompt_tokens": 35,
+      "total_tokens": 99,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0,
+        "text_tokens": 64
+      },
+      "prompt_tokens_details": {
+        "cached_tokens": 0,
+        "text_tokens": 35,
+        "cache_write_tokens": 0,
+        "cache_creation_tokens": 0
+      },
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0
+    }
+  },
+  "shapes": [
+    {"choices": [{"finish_reason": "stop", "index": "number", "message": {"content": "text", "role": "assistant"}}], "created": "number", "id": "text", "model": "text", "object": "chat.completion", "usage": {"cache_creation_input_tokens": "number", "cache_read_input_tokens": "number", "completion_tokens": "number", "completion_tokens_details": {"reasoning_tokens": "number", "text_tokens": "number"}, "prompt_tokens": "number", "prompt_tokens_details": {"cache_creation_tokens": "number", "cache_write_tokens": "number", "cached_tokens": "number", "text_tokens": "number"}, "total_tokens": "number"}}
+  ]
+}

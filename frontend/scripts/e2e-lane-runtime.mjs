@@ -9,6 +9,9 @@ export const REQUIRED_LIVE_LLM_VARIABLES = Object.freeze([
   'E2E_LLM_API_KEY',
   'E2E_LLM_MODEL',
 ])
+const DEFAULT_LIVE_LLM_MODEL = 'claude-sonnet-5-5'
+const DEFAULT_LIVE_LLM_MAX_CALLS = '250'
+const LIVE_LLM_MODELS_FILE = 'backend/app/seed/e2e_llm_models.json'
 
 const LANE_PROJECTS = Object.freeze({
   scripted: Object.freeze(['scripted-smoke', 'scripted-full', 'scripted-capture', 'scripted-protected-webkit']),
@@ -75,12 +78,42 @@ function hasNonEmptyValue(environment, name) {
   return typeof environment[name] === 'string' && environment[name].trim().length > 0
 }
 
-export function assertE2ELaneNodeVersion(version) {
+function readRepositoryFile(name) {
   const scriptDir = path.dirname(fileURLToPath(import.meta.url))
-  const required = readFileSync(path.resolve(scriptDir, '../../.node-version'), 'utf8').trim()
+  return readFileSync(path.resolve(scriptDir, '../..', name), 'utf8')
+}
+
+export function assertE2ELaneNodeVersion(version) {
+  const required = readRepositoryFile('.node-version').trim()
   if (version !== `v${required}`) {
-    throw new Error(`E2E lanes require Node.js ${required}.`)
+    throw new Error(
+      `E2E는 Node.js ${required}으로 실행합니다. 지금 버전은 ${version}입니다.\n` +
+        `nvm을 쓰면 nvm install ${required}을 실행한 뒤 다시 시작하세요.\n` +
+        `nvm 명령이 없는 셸에서는 E2E 명령 앞에 PATH="$HOME/.nvm/versions/node/v${required}/bin:$PATH"를 붙이세요.`,
+    )
   }
+}
+
+export function resolveLiveLlmEnvironment(inheritedEnvironment) {
+  const has = (name) => hasNonEmptyValue(inheritedEnvironment, name)
+  const explicit = ['E2E_LLM_BASE_URL', 'E2E_LLM_API_KEY']
+  const pair = explicit.some(has) ? explicit : ['LITELLM_BASE_URL', 'LITELLM_API_KEY']
+  if (!pair.every(has)) {
+    throw new Error(
+      '실제 모델 E2E에는 주소와 키가 한 쌍으로 필요합니다. E2E_LLM_BASE_URL과 E2E_LLM_API_KEY를 함께 지정하세요. ' +
+        '둘 다 비워 두면 LITELLM_BASE_URL과 LITELLM_API_KEY를 한 쌍으로 씁니다.',
+    )
+  }
+  const model = inheritedEnvironment.E2E_LLM_MODEL?.trim() || DEFAULT_LIVE_LLM_MODEL
+  const priced = Object.keys(JSON.parse(readRepositoryFile(LIVE_LLM_MODELS_FILE)))
+  if (!priced.includes(model)) {
+    throw new Error(
+      `${model}의 토큰당 단가가 없어 실제 모델 E2E를 시작하지 않습니다. E2E_LLM_MODEL에 ${priced.join(', ')} 중 하나를 지정하거나 ` +
+        `${LIVE_LLM_MODELS_FILE}에 단가를 더하세요.`,
+    )
+  }
+  const [baseUrl, apiKey] = pair.map((name) => inheritedEnvironment[name])
+  return { E2E_LLM_BASE_URL: baseUrl, E2E_LLM_API_KEY: apiKey, E2E_LLM_MODEL: model }
 }
 
 export function resolveE2EProject(lane, project) {
@@ -322,21 +355,12 @@ export function buildE2ELauncherEnvironment(lane, project, inheritedEnvironment)
     if (hasNonEmptyValue(inheritedEnvironment, name)) environment[name] = inheritedEnvironment[name]
   }
   if (lane === 'live') {
-    if (
-      !REQUIRED_LIVE_LLM_VARIABLES.every((name) => hasNonEmptyValue(inheritedEnvironment, name))
-    ) {
-      throw new Error(
-        'The live E2E lane requires non-empty E2E_LLM_BASE_URL, E2E_LLM_API_KEY, and E2E_LLM_MODEL.',
-      )
+    Object.assign(environment, resolveLiveLlmEnvironment(inheritedEnvironment))
+    const cap = inheritedEnvironment.E2E_LLM_MAX_CALLS ?? DEFAULT_LIVE_LLM_MAX_CALLS
+    if (!/^[1-9][0-9]*$/.test(cap) || !Number.isSafeInteger(Number(cap))) {
+      throw new Error('Invalid E2E_LLM_MAX_CALLS')
     }
-    for (const name of REQUIRED_LIVE_LLM_VARIABLES) environment[name] = inheritedEnvironment[name]
-    const cap = inheritedEnvironment.E2E_LLM_MAX_CALLS
-    if (cap !== undefined) {
-      if (!/^[1-9][0-9]*$/.test(cap) || !Number.isSafeInteger(Number(cap))) {
-        throw new Error('Invalid E2E_LLM_MAX_CALLS')
-      }
-      environment.E2E_LLM_MAX_CALLS = cap
-    }
+    environment.E2E_LLM_MAX_CALLS = cap
     if (inheritedEnvironment.E2E_EGRESS_ALLOW_OWNED_LOOPBACK === '1') {
       environment.E2E_EGRESS_ALLOW_OWNED_LOOPBACK = '1'
     }

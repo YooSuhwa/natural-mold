@@ -1,0 +1,10 @@
+{
+  "claude-sonnet-5-5": {
+    "cost_per_input_token": "0.000002",
+    "cost_per_output_token": "0.00001"
+  },
+  "claude-sonnet-4-6": {
+    "cost_per_input_token": "0.000003",
+    "cost_per_output_token": "0.000015"
+  }
+}

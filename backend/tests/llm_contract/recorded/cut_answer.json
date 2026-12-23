@@ -1,0 +1,41 @@
+{
+  "about": "출력 한도에 걸려 잘린 답변",
+  "recorded_on": "2026-12-24",
+  "request": {
+    "model": "claude-sonnet-5-5",
+    "messages": [
+      {
+        "role": "user",
+        "content": "아래 글을 그대로 옮겨 적어 주세요.\n\n봄 행사는 4월 둘째 주 토요일에 엽니다. 오전에는 개회 인사와 동아리 공연이 있습니다. 점심에는 운동장에서 도시락을 나눠 먹습니다. 오후에는 만들기 교실과 책 바꿔 읽기를 엽니다. 비가 오면 모든 순서를 체육관으로 옮깁니다. 준비물은 편한 신발과 물병입니다."
+      }
+    ],
+    "max_completion_tokens": 60,
+    "stream": true,
+    "stream_options": {
+      "include_usage": true
+    }
+  },
+  "status": 200,
+  "response": [
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "봄 행사는 4", "role": "assistant"}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "월 둘째 주 "}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "토요일에 "}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "엽니다. 오전에"}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "는 개회 인사와"}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": " 동아리 공연이"}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": " 있습니다. 점"}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "심에는 운동"}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"finish_reason": "length", "index": 0, "delta": {}}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {}, "finish_reason": null}], "usage": {"completion_tokens": 60, "prompt_tokens": 187, "total_tokens": 247, "completion_tokens_details": {"reasoning_tokens": 0, "text_tokens": 60}, "prompt_tokens_details": {"cached_tokens": 0, "text_tokens": 187, "cache_write_tokens": 0, "cache_creation_tokens": 0}, "cost": 0.000974, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}},
+    "[DONE]"
+  ],
+  "shapes": [
+    [
+      {"choices": [{"delta": {"content": "text", "role": "assistant"}, "finish_reason": null, "index": "number"}], "created": "number", "id": "text", "model": "text", "object": "chat.completion.chunk"},
+      {"choices": [{"delta": {"content": "text"}, "finish_reason": null, "index": "number"}], "created": "number", "id": "text", "model": "text", "object": "chat.completion.chunk"},
+      {"choices": [{"delta": {}, "finish_reason": "length", "index": "number"}], "created": "number", "id": "text", "model": "text", "object": "chat.completion.chunk"},
+      {"choices": [{"delta": {}, "finish_reason": null, "index": "number"}], "created": "number", "id": "text", "model": "text", "object": "chat.completion.chunk", "usage": {"cache_creation_input_tokens": "number", "cache_read_input_tokens": "number", "completion_tokens": "number", "completion_tokens_details": {"reasoning_tokens": "number", "text_tokens": "number"}, "cost": "number", "prompt_tokens": "number", "prompt_tokens_details": {"cache_creation_tokens": "number", "cache_write_tokens": "number", "cached_tokens": "number", "text_tokens": "number"}, "total_tokens": "number"}},
+      "[DONE]"
+    ]
+  ]
+}

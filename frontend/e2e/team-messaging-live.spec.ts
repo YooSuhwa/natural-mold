@@ -187,7 +187,7 @@ for (const scenario of scenarios) {
     const csrf = await loginApi(request)
     const models = records(await apiGetJson(request, API_BASE + '/api/models'), 'models')
     const model = models.find(
-      (m) => m.provider === 'openai_compatible' && m.model_name === 'claude-sonnet-4-6',
+      (m) => m.provider === 'openai_compatible' && m.model_name === process.env.E2E_LLM_MODEL,
     )
     const code = scenario.title.slice(0, 3)
     for (const round of [1, 2, 3]) {
