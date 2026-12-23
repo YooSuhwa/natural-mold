@@ -7,11 +7,11 @@ releases; keeping them behind one module keeps an upgrade to one file.
 from __future__ import annotations
 
 import ast
-from pathlib import Path
 
 import pytest
 
-APP = Path(__file__).resolve().parents[1] / "app"
+from tests.app_sources import app_sources_with
+
 SDK_MODULES = ("mcp", "fastmcp", "langchain.mcp", "langchain_mcp_adapters")
 ALLOWED = {"mcp/sdk.py"}
 
@@ -43,9 +43,8 @@ def test_the_scanner_finds_sdk_imports(source: str, expected: list[str]) -> None
 
 def test_only_the_sdk_module_imports_the_sdk() -> None:
     offenders = {
-        path.relative_to(APP).as_posix(): found
-        for path in sorted(APP.rglob("*.py"))
-        if path.relative_to(APP).as_posix() not in ALLOWED
-        and (found := _sdk_imports(path.read_text()))
+        module: found
+        for module, source in app_sources_with({name.split(".")[-1] for name in SDK_MODULES})
+        if module not in ALLOWED and (found := _sdk_imports(source))
     }
     assert offenders == {}

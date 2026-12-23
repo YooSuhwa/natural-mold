@@ -13,7 +13,8 @@ Flags, outside the storage layer and ``credentials/boundary.py``:
 """
 
 import ast
-from pathlib import Path
+
+from tests.app_sources import app_sources_with
 
 PRIMITIVES = frozenset(
     {
@@ -144,13 +145,12 @@ def scan_module(rel: str, source: str) -> list[str]:
     return [f"{rel}:{line} {item}" for line, item in sorted(found)]
 
 
-def decrypt_calls_outside_boundary(root: Path) -> list[str]:
+def decrypt_calls_outside_boundary() -> list[str]:
     found: list[str] = []
-    for path in sorted(root.rglob("*.py")):
-        rel = path.relative_to(root).as_posix()
+    for rel, source in app_sources_with(PRIMITIVES | {"decrypt", "open_values"}):
         if rel in STORAGE or rel.startswith("security/"):
             continue
-        found += scan_module(rel, path.read_text(encoding="utf-8"))
+        found += scan_module(rel, source)
     return found
 
 

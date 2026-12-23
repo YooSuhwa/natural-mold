@@ -38,8 +38,13 @@ from rooms_contract.entry_tools import (
 )
 
 
-def test_registered_tool_entries_have_reviewed_room_contracts() -> None:
-    assert check(discover()) == []
+@pytest.fixture(scope="module")
+def registered() -> set[Entry]:
+    return discover()
+
+
+def test_registered_tool_entries_have_reviewed_room_contracts(registered: set[Entry]) -> None:
+    assert check(registered) == []
 
 
 @pytest.mark.parametrize(
@@ -117,7 +122,7 @@ def test_implicit_tool_and_changed_selector_fail_the_review() -> None:
 
 
 def test_room_execution_selectors_require_review_but_room_directory_ids_do_not(
-    tmp_path: Path,
+    tmp_path: Path, registered: set[Entry]
 ) -> None:
     (tmp_path / "tools.py").write_text(
         dedent("""
@@ -150,7 +155,7 @@ def test_room_execution_selectors_require_review_but_room_directory_ids_do_not(
     }
     actual = discover(tmp_path)
     assert actual == expected
-    changed = check(discover() | actual)
+    changed = check(registered | actual)
     assert set(changed) == {f"unreviewed: {entry}" for entry in expected}
 
 

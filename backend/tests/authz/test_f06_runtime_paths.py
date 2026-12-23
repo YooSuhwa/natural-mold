@@ -13,6 +13,8 @@ from typing import NamedTuple
 
 import pytest
 
+from tests.app_sources import app_sources, app_sources_with
+
 APP = Path(__file__).resolve().parents[2] / "app"
 BOUNDARY = "prepare_authorized_runtime"
 BOUNDARY_CALLS = {BOUNDARY, "plan_authorized_runtime", "bind_authorized_runtime"}
@@ -201,13 +203,10 @@ def test_carriers_enter_the_boundary(carrier: str) -> None:
 
 
 def test_guarded_builders_are_only_called_from_listed_sites() -> None:
-    sources = {
-        str(path.relative_to(APP)): path.read_text()
-        for path in APP.rglob("*.py")
-        if "__pycache__" not in path.parts
-    }
-    assert offenders(sources) == []
-    stale = [site for site in ALLOWED if site not in {(m, n) for m in sources for n in GUARDED}]
+    assert offenders(dict(app_sources_with(GUARDED))) == []
+    stale = [
+        site for site in ALLOWED if site not in {(m, n) for m in app_sources() for n in GUARDED}
+    ]
     assert stale == []
 
 

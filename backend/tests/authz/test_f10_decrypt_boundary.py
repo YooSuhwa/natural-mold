@@ -6,18 +6,15 @@ attribute or ``getattr``; each ``open_values`` purpose is pinned to its modules.
 """
 
 import uuid
-from pathlib import Path
 
 import pytest
 
 from app.credentials.boundary import ResolvedCredential, SecretValues
 from tests.authz.f10_decrypt_scan import decrypt_calls_outside_boundary, scan_module
 
-APP = Path(__file__).resolve().parents[2] / "app"
-
 
 def test_no_decryption_outside_the_boundary() -> None:
-    assert decrypt_calls_outside_boundary(APP) == []
+    assert decrypt_calls_outside_boundary() == []
 
 
 @pytest.mark.parametrize(

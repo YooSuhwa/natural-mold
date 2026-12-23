@@ -14,10 +14,10 @@ from __future__ import annotations
 import ast
 import re
 from collections import Counter
-from pathlib import Path
+from collections.abc import Collection, Iterator
 
-APP = Path(__file__).resolve().parents[1] / "app"
-DATABASE = APP / "database.py"
+from tests.app_sources import app_sources, app_sources_with
+
 SCOPED = frozenset(
     {
         "tenant_session",
@@ -149,27 +149,25 @@ ENGINE_ALLOWLIST: Counter[tuple[str, str]] = Counter(
 ENGINE_CALLS = frozenset(
     {"AsyncSession", "Session", "async_sessionmaker", "sessionmaker", "create_async_engine"}
 )
+ENGINE_CALL = re.compile(rf"\b(?:{'|'.join(ENGINE_CALLS)})(?:[\s\\)]|#.*\n)*\(")
 SESSION_SETTING = re.compile(
     r"set_config\(\s*'[^']*'\s*,[^,)]*,(?!\s*true\s*\))[^)]*\)|\bSET\s+(LOCAL\s+)?app\.", re.I
 )
 
 
-def _sources() -> list[tuple[str, ast.Module, str]]:
-    found = []
-    for path in sorted(APP.rglob("*.py")):
-        if path != DATABASE:
-            source = path.read_text()
-            found.append((path.relative_to(APP).as_posix(), ast.parse(source), source))
-    return found
+def _trees(names: Collection[str | re.Pattern[str]]) -> Iterator[tuple[str, ast.Module]]:
+    for rel, source in app_sources_with(names):
+        if rel != "database.py":
+            yield rel, ast.parse(source)
 
 
-def _raw_names(sources: list[tuple[str, ast.Module, str]]) -> frozenset[str]:
+def _raw_names() -> frozenset[str]:
     names = {"async_session"}
-    for _rel, tree, _source in sources:
+    for _rel, tree in _trees({"async_session"}):
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.module == "app.database":
                 names.update(a.asname or a.name for a in node.names if a.name == "async_session")
-    for _rel, tree, _source in sources:
+    for _rel, tree in _trees(names):
         for node in tree.body:
             if isinstance(node, ast.Assign) and _is_raw(node.value, frozenset(names)):
                 names.update(t.id for t in node.targets if isinstance(t, ast.Name))
@@ -214,15 +212,14 @@ def _violations(rel: str, tree: ast.Module, raw: frozenset[str]) -> list[str]:
 
 
 def test_no_unscoped_session_factory_escapes_database_module() -> None:
-    sources = _sources()
-    raw = _raw_names(sources)
-    found = [v for rel, tree, _source in sources for v in _violations(rel, tree, raw)]
+    raw = _raw_names()
+    found = [v for rel, tree in _trees(raw) for v in _violations(rel, tree, raw)]
     assert found == []
 
 
 def test_platform_sessions_name_a_documented_reason() -> None:
     found = []
-    for rel, tree, _source in _sources():
+    for rel, tree in _trees(PLATFORM):
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and _callee(node) in PLATFORM:
                 index = 1 if _callee(node) in SESSION_BINDERS else 0
@@ -249,8 +246,9 @@ def test_engine_detection_covers_attribute_access() -> None:
 
 
 def test_direct_engine_connections_are_limited_to_the_documented_exceptions() -> None:
+    """Most modules name ``AsyncSession`` just in annotations, so ENGINE_CALL finds the calls."""
     seen: Counter[tuple[str, str]] = Counter()
-    for rel, tree, _source in _sources():
+    for rel, tree in _trees({"engine", ENGINE_CALL}):
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
@@ -285,15 +283,14 @@ def test_set_config_detector_rejects_bound_is_local() -> None:
 
 
 def test_company_settings_are_never_session_wide() -> None:
-    found = [rel for rel, _tree, source in _sources() if SESSION_SETTING.search(source)]
-    found += [rel for rel, tree, _source in _sources() if _non_local_set_config(tree)]
-    found += ["database.py"] if SESSION_SETTING.search(DATABASE.read_text()) else []
+    found = [rel for rel, source in app_sources().items() if SESSION_SETTING.search(source)]
+    found += [rel for rel, tree in _trees({"set_config"}) if _non_local_set_config(tree)]
     assert found == []
 
 
 def test_unbound_company_sessions_are_tracked() -> None:
     seen: Counter[str] = Counter()
-    for rel, tree, _source in _sources():
+    for rel, tree in _trees({"tenant_session"}):
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and _callee(node) == "tenant_session" and node.args:
                 first = node.args[0]

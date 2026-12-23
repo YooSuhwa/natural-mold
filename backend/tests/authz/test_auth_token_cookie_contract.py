@@ -23,6 +23,7 @@ from app.auth.cookies import (
     set_auth_cookies,
 )
 from app.config import settings
+from tests.app_sources import app_sources_with
 
 _IDENTITY = {"sub", "type", "iat", "exp", "jti", "session_version", "sid"}
 EXPECTED_CLAIMS = {
@@ -169,15 +170,15 @@ _SIGN_ONLY = "mcp_runtime/tokens.py"
 
 def test_application_reads_only_identity_claims() -> None:
     offenders = {
-        path.relative_to(APP_ROOT).as_posix(): reads
-        for path in sorted(APP_ROOT.rglob("*.py"))
-        if path.relative_to(APP_ROOT).as_posix() not in {"auth/jwt.py", _SIGN_ONLY}
+        module: reads
+        for module, source in app_sources_with({"jwt", "decode_token"})
+        if module not in {"auth/jwt.py", _SIGN_ONLY}
         and (
             reads := _claim_reads(
-                path.read_text(),
+                source,
                 readable=(
                     READABLE_CLAIMS | {"session_version", "sid"}
-                    if path.relative_to(APP_ROOT).as_posix() in SESSION_VERSION_READERS
+                    if module in SESSION_VERSION_READERS
                     else READABLE_CLAIMS
                 ),
             )
