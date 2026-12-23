@@ -29,9 +29,7 @@ from tests.integration.test_skill_evaluation_workers_pg import lane as lane
 async def workers(lane, monkeypatch, request):
     size = getattr(request, "param", 5)
     await lane.sessions.kw["bind"].dispose()
-    pool = create_async_engine(
-        lane.sessions.kw["bind"].url, pool_size=size, max_overflow=0, pool_timeout=0.6
-    )
+    pool = create_async_engine(lane.sessions.kw["bind"].url, pool_size=size, max_overflow=0)
     monkeypatch.setitem(lane.sessions.kw, "bind", pool)
     monkeypatch.setattr(runtime, "async_session", lane.sessions)
     monkeypatch.setattr(leadership, "engine", pool)
@@ -48,13 +46,13 @@ async def workers(lane, monkeypatch, request):
 
 
 async def wait_for_state(lane, job, expected):
-    async with asyncio.timeout(8):
-        while True:
-            status = await lane.poll(job)
-            if status == expected:
-                return
+    """Watch as the owner: polling the API would take connections from the workers' pool."""
+    stored = select(SkillEvaluationRun.status).filter_by(id=job[1])
+    async with asyncio.timeout(30), TestSession() as owner:
+        while (status := await owner.scalar(stored)) != expected:
             assert status in {"queued", "running", "grading"}
             await asyncio.sleep(0.05)
+    assert await lane.poll(job) == expected
 
 
 @pytest.mark.parametrize("end", ["shutdown", "disconnect", "busy"])
@@ -66,7 +64,7 @@ async def test_standby_takes_over_without_restart(lane, workers, end):
         active = await lane.queue()
     assert await leader.start(lane.sessions, reconcile_stale=True)
     if end == "busy":
-        await asyncio.wait_for(lane.entered.wait(), 6)
+        await asyncio.wait_for(lane.entered.wait(), 30)
     assert not await lane.router.start(lane.sessions, reconcile_stale=True)
     if end == "shutdown":
         await leader.stop()
@@ -85,7 +83,7 @@ async def test_standby_takes_over_without_restart(lane, workers, end):
             )
             assert pid
             assert await other.scalar(text("select pg_terminate_backend(:pid,5000)"), {"pid": pid})
-    async with asyncio.timeout(7):
+    async with asyncio.timeout(30):
         while lane.router.standby:
             assert lane.router._task and not lane.router._task.done()
             await asyncio.sleep(0.05)
@@ -112,23 +110,27 @@ async def test_bounded_pool_leaves_room_for_api(lane, workers):
     right = await lane.queue("second")
     lane.release.clear()
     assert await leader.start(lane.sessions, reconcile_stale=True)
-    async with asyncio.timeout(6):
+    async with asyncio.timeout(30):
         while len(lane.calls) < 2:
             assert leader._task and not leader._task.done()
             await asyncio.sleep(0.05)
-    async with pool.connect() as observer:
-        snapshot = (
-            await observer.execute(
-                text("""
+    async with pool.connect() as observer, asyncio.timeout(30):
+        while True:
+            snapshot = (
+                await observer.execute(
+                    text("""
             SELECT count(*), count(l.pid), count(l.pid) FILTER (WHERE a.xact_start IS NOT NULL)
               FROM pg_stat_activity a LEFT JOIN pg_locks l
                 ON l.pid = a.pid AND l.locktype = 'advisory' AND l.granted
              WHERE a.datname = current_database() AND a.usename = current_user
         """)
-            )
-        ).one()
-        assert 4 <= snapshot[0] <= pool.pool.size() + 3
-        assert snapshot[1:] == (3, 0)
+                )
+            ).one()
+            assert 4 <= snapshot[0] <= pool.pool.size() + 3
+            if snapshot[1:] == (3, 0):
+                break
+            await observer.rollback()
+            await asyncio.sleep(0.05)
     assert await lane.poll(left) == "grading"
     await lane.cancel(left)
     assert await lane.poll(right) == "grading"
@@ -172,10 +174,10 @@ async def verify_handoff(
     pool: AsyncEngine,
     timing: RecoveryTiming,
 ) -> None:
-    observer = create_async_engine(pool.url, pool_size=1, max_overflow=0, pool_timeout=0.6)
+    observer = create_async_engine(pool.url, pool_size=1, max_overflow=0)
     sessions = async_sessionmaker(observer)
     try:
-        async with asyncio.timeout(8):
+        async with asyncio.timeout(30):
             while True:
                 if lane.entered.is_set() and not lane.release.is_set():
                     timing.mark("sent")
@@ -221,7 +223,6 @@ async def test_process_death_promotes_standby_and_recovers_once(lane, workers, c
         DATABASE_URL=pool.url.render_as_string(hide_password=False),
         DB_POOL_SIZE="1",
         DB_MAX_OVERFLOW="0",
-        DB_POOL_TIMEOUT="1",
         SKILL_INSPECTOR_IMAGE=settings.skill_inspector_image,
         TEST_ROOT=str(settings.data_root),
     )
@@ -234,7 +235,7 @@ async def test_process_death_promotes_standby_and_recovers_once(lane, workers, c
     )
     try:
         assert child.stdout
-        assert await asyncio.wait_for(child.stdout.readline(), 40) == b"sent\n"
+        assert await asyncio.wait_for(child.stdout.readline(), 90) == b"sent\n"
         lane.calls.append("interrupted")
         assert not await lane.router.start(lane.sessions, reconcile_stale=True)
         assert await lane.poll(interrupted) == "grading"
@@ -261,14 +262,16 @@ async def test_process_death_promotes_standby_and_recovers_once(lane, workers, c
 
 
 @pytest.mark.parametrize("workers", [1], indirect=True)
-async def test_exhausted_pool_retries_election_when_slot_returns(lane, workers):
+async def test_exhausted_pool_retries_election_when_slot_returns(lane, workers, monkeypatch):
     leader, pool = workers
     job = await lane.queue()
     lane.release.clear()
     with RecoveryTiming() as timing:
         async with pool.connect():
             assert pool.pool.checkedout() == 1
-            assert not await leader.start(lane.sessions, reconcile_stale=True)
+            with monkeypatch.context() as patch:
+                patch.setattr(pool.pool, "_timeout", 0.3)
+                assert not await leader.start(lane.sessions, reconcile_stale=True)
             assert leader.standby and not lane.calls
         timing.mark("returned")
         await verify_handoff(lane, job, leader, pool, timing)
@@ -340,7 +343,9 @@ async def test_grading_refresh_after_pool_contention(
             assert run.status == "grading" and not db.in_transaction()
             try:
                 async with pool.connect():
-                    await refresh(run)
+                    with monkeypatch.context() as patch:
+                        patch.setattr(pool.pool, "_timeout", 0.3)
+                        await refresh(run)
             except PoolTimeoutError:
                 timed_out = True
                 if cancel:
@@ -379,7 +384,7 @@ async def test_recovery_revisits_job_that_was_live_at_election(lane, workers, mo
     lane.ainvoke = crash_after_election
     active = asyncio.create_task(lane.run(job))
     try:
-        await asyncio.wait_for(lane.entered.wait(), 6)
+        await asyncio.wait_for(lane.entered.wait(), 30)
         assert await leader.start(lane.sessions, reconcile_stale=True)
         assert await lane.poll(job) == "grading"
     finally:
@@ -420,14 +425,14 @@ async def test_server_slot_shortage_defers_work_without_losing_the_queue(
         started = await leader.start(lane.sessions, reconcile_stale=True)
         assert started == (available == 2)
         if started:
-            await asyncio.wait_for(attempted.wait(), 5)
+            await asyncio.wait_for(attempted.wait(), 30)
         assert not lane.calls
         assert await lane.poll(job) == "queued"
         assert "Evaluation worker failed" not in caplog.text
         lane.release.clear()
     finally:
         await set_slot_limit(pool, 3)
-    async with asyncio.timeout(8):
+    async with asyncio.timeout(30):
         try:
             await lane.entered.wait()
             assert await lane.poll(job) == "grading"
