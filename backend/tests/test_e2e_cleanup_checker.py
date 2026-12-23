@@ -959,6 +959,7 @@ def test_validate_payload_fails_closed_on_export_ancestor_swap_back(
         (b"Cookie: session=canary\n", "sensitive_word"),
         (b"postgresql+asyncpg://runner:canary@127.0.0.1/db\n", "connection_address"),
         (b"sk-canary-canary-canary\n", "api_key"),
+        (b"AKIACANARYCANARY0000\n", "api_key"),
     ],
 )
 def test_validate_payload_rejects_secret_shaped_persistent_content(
