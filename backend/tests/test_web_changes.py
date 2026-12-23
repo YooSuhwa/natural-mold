@@ -4,19 +4,23 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.conversation_gate.policy import current_web_ingress_policy
+from app.conversation_runs.site import RUN_JOB
 from app.guardrails.pinning import ADMISSION_METADATA_KEY
+from app.jobs.worker import Worker
 from app.models.conversation import Conversation
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.conversation_run_steer import ConversationRunSteer
+from app.models.job import JobWorker
 from app.models.web_change_receipt import WebChangeReceipt
 from app.schemas.conversation_gate import ConversationGateConfig
 from app.services.ag_ui_start_input import start_message_id
 from tests.authz.g03_support import ag_ui_run_input
+from tests.conftest import TestSession
 from tests.test_ag_ui_command_http import detached_reader as detached_reader
 from tests.test_chat_steer_routes import enabled as enabled
 from tests.test_chat_steer_routes import steer_envelope, steer_receipt
@@ -587,7 +591,7 @@ async def test_only_masked_web_text_reaches_the_model_tool_and_reopened_views(
     assert "정원" not in caplog.text
 
 
-@pytest.mark.parametrize("reason", ["block", "detector", "paused", "steer_off"])
+@pytest.mark.parametrize("reason", ["block", "detector", "old_worker", "paused", "steer_off"])
 async def test_refused_change_keeps_original_queue_and_can_retry_after_recovery(
     client: AsyncClient,
     db: AsyncSession,
@@ -604,7 +608,7 @@ async def test_refused_change_keeps_original_queue_and_can_retry_after_recovery(
     request = steer_envelope(cid, run, key=uuid4(), text=MARKER)
     url = f"/api/conversations/{cid}/run-inputs/{item}"
     patch = edit(uuid4(), item, MARKER)
-    status = {"block": 422, "detector": 503, "paused": 503, "steer_off": 404}[reason]
+    status = {"block": 422, "steer_off": 404}.get(reason, 503)
     with monkeypatch.context() as options:
         if reason == "block":
             await _publish_policy(
@@ -614,6 +618,8 @@ async def test_refused_change_keeps_original_queue_and_can_retry_after_recovery(
             await _publish_policy(
                 db, ConversationGateConfig(web_mode="enforce", required_detector="kr_model")
             )
+        elif reason == "old_worker":
+            await Worker(worker_id="old", maker=TestSession, types=(RUN_JOB,))._beat_worker()
         else:
             flag = "conversation_gate_web_enabled" if reason == "paused" else "chat_steer_enabled"
             options.setattr(settings, flag, False)
@@ -633,6 +639,7 @@ async def test_refused_change_keeps_original_queue_and_can_retry_after_recovery(
         assert not await claim_steers_for_model(db, conversation_id=cid, run_id=run)
         assert MARKER not in caplog.text
         await db.rollback()
+    await db.execute(delete(JobWorker))
     await _publish_policy(db, ConversationGateConfig(web_mode="enforce", prohibit_original=True))
     retried = await client.post(_endpoint(cid), json=request)
     assert retried.status_code == 200 and MARKER not in retried.text
