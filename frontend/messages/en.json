@@ -9542,6 +9542,11 @@
         "oauthStartFailed": "Operation failed."
       },
       "loading": "Loading",
+      "replaceValues": "Change values",
+      "replaceNotice": {
+        "shared": "This credential is shared with you, so every stored secret must be entered again.",
+        "disabled": "This credential is inactive and stays inactive after you change its values."
+      },
       "enable": "Enable",
       "disable": "Disable",
       "reauthorize": "Reauthorize",
@@ -9560,6 +9565,20 @@
         "errorHidden": "Only the owner can see the error"
       },
       "entity": "Credentials"
+    },
+    "replace": {
+      "loading": "Loading the credential",
+      "replaceTitle": "Change values for {name}",
+      "replaceDescription": "Once saved, the new values apply right away to every tool and agent that uses this credential.",
+      "replaceSave": "Change values",
+      "replaceKeepHint": "Fields you leave blank keep their current values.",
+      "replaceConfirmTitle": "Change the credential's values?",
+      "replaceConfirmBody": "Every tool and agent that uses this credential will use the new values right away. The old values of the fields you changed can't be restored.",
+      "replaceConfirmAction": "Change",
+      "replaced": "Changed the credential's values",
+      "replaceFailed": "Couldn't change the credential's values. Try again in a moment.",
+      "replaceUnavailable": "This credential's values can't be changed right now. It may have been deleted, or your access may have changed.",
+      "replaceSecretsRequired": "Every stored secret must be entered again. Missing: {fields}"
     },
     "picker": {
       "placeholder": "Select a credential",

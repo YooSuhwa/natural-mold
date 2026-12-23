@@ -9,6 +9,7 @@ vi.mock('@/lib/hooks/use-credentials', () => ({
   useCredentialAuditLogs: () => ({ data: [] }),
   useDeleteCredential: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useUpdateCredential: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useCredentialTypes: () => ({ data: [] }),
 }))
 vi.mock('@/lib/hooks/use-credential-test', () => ({
   useStartOAuth2: () => ({ mutateAsync: vi.fn(), isPending: false }),
