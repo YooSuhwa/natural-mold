@@ -11,6 +11,7 @@ import { DynamicFieldsForm, validateFields } from '@/components/shared/dynamic-f
 import { FormFooter } from '@/components/shared/form-footer'
 import {
   canRetryCredentialUpdate,
+  missingCredentialSecrets,
   useCredential,
   useCredentialTypes,
   useUpdateCredential,
@@ -30,9 +31,11 @@ interface SharedKeyReplaceDialogProps {
   readonly onOpenChange: (open: boolean) => void
   readonly credentialId: string
   readonly resourceName: string
+  readonly purpose?: 'reconnect' | 'edit'
+  readonly requireStoredSecrets?: boolean
   readonly notice?: ReactNode
   readonly canContinue?: () => boolean
-  readonly onReplaced: () => void
+  readonly onReplaced?: () => void
 }
 
 export function SharedKeyReplaceDialog({
@@ -40,13 +43,15 @@ export function SharedKeyReplaceDialog({
   onOpenChange,
   credentialId,
   resourceName,
+  purpose = 'reconnect',
+  requireStoredSecrets = false,
   notice,
   canContinue,
   onReplaced,
 }: SharedKeyReplaceDialogProps) {
-  const t = useTranslations('readiness.binding')
+  const t = useTranslations(purpose === 'edit' ? 'credentials.replace' : 'readiness.binding')
   const tValidation = useTranslations('shared.validation')
-  const { data: credential, isError: credentialFailed } = useCredential(credentialId)
+  const { data: credential, isError: credentialFailed, refetch } = useCredential(credentialId)
   const { data: definitions, isError: definitionsFailed } = useCredentialTypes()
   const update = useUpdateCredential()
   const [data, setData] = useState<Record<string, unknown>>({})
@@ -58,46 +63,72 @@ export function SharedKeyReplaceDialog({
   )
   const unavailable =
     credentialFailed || definitionsFailed || (!!credential && !!definitions && !definition)
-  const fields = useMemo(
-    () =>
-      ((definition?.properties ?? []) as FieldDef[]).map((field) =>
-        isSecret(field) ? field : { ...field, required: false, placeholder: null },
-      ),
-    [definition],
-  )
+  const fields = useMemo(() => {
+    const declared = definition?.properties ?? []
+    const stored = requireStoredSecrets ? (credential?.field_keys ?? []) : []
+    const undeclared = stored
+      .filter((name) => !declared.some((field) => field.name === name))
+      .map((name): FieldDef => ({ name, display_name: name, kind: 'password' }))
+    return [...declared, ...undeclared].map((field) =>
+      isSecret(field)
+        ? { ...field, required: field.required || stored.includes(field.name) }
+        : { ...field, required: false, placeholder: null },
+    )
+  }, [definition, credential?.field_keys, requireStoredSecrets])
   const errors = useMemo(
     () => (definition ? validateFields(fields, data, tValidation) : {}),
     [definition, fields, data, tValidation],
   )
-  const canSubmit = definition !== null && Object.keys(errors).length === 0
+  const changed = Object.fromEntries(Object.entries(data).filter(([, value]) => isFilled(value)))
+  const hasChanges = Object.keys(changed).length > 0
+  const canSubmit =
+    definition !== null &&
+    Object.keys(errors).length === 0 &&
+    (hasChanges || purpose === 'reconnect')
+  const refused = credential?.status === 'auth_needed' || credential?.status === 'expired'
+
+  function reportFailure(error: unknown) {
+    const missing = purpose === 'edit' ? missingCredentialSecrets(error) : []
+    if (missing.length === 0) {
+      toast.error(t(canRetryCredentialUpdate(error) ? 'replaceFailed' : 'replaceUnavailable'))
+      return
+    }
+    const labels = missing.map(
+      (name) => fields.find((field) => field.name === name)?.display_name ?? name,
+    )
+    toast.error(t('replaceSecretsRequired', { fields: labels.join(', ') }))
+    void refetch()
+  }
 
   async function replace() {
     setConfirming(false)
     if (canContinue?.() === false) return
-    const changed = Object.fromEntries(Object.entries(data).filter(([, value]) => isFilled(value)))
     try {
       await update.mutateAsync({
         id: credentialId,
-        data:
-          Object.keys(changed).length > 0
-            ? { data: changed, merge_data: true, status: 'active' }
-            : { status: 'active' },
+        data: {
+          ...(hasChanges ? { data: changed, merge_data: true } : {}),
+          ...(purpose === 'reconnect' || refused ? { status: 'active' } : {}),
+        },
       })
     } catch (error) {
-      if (canContinue?.() !== false) {
-        toast.error(t(canRetryCredentialUpdate(error) ? 'replaceFailed' : 'replaceUnavailable'))
-      }
+      if (canContinue?.() !== false) reportFailure(error)
       return
     }
     if (canContinue?.() === false) return
     toast.success(t('replaced'))
     onOpenChange(false)
-    onReplaced()
+    onReplaced?.()
   }
 
   return (
     <>
-      <DialogShell open={open} onOpenChange={onOpenChange} size="sm" height="auto">
+      <DialogShell
+        open={open}
+        onOpenChange={onOpenChange}
+        size="sm"
+        height={purpose === 'edit' ? 'compact' : 'auto'}
+      >
         <DialogShell.Header
           icon={<KeyRoundIcon className="size-5" />}
           title={t('replaceTitle', { name: resourceName })}

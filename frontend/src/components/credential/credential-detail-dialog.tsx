@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
-import { KeyRound, Power, Trash2 } from 'lucide-react'
+import { KeyRound, Pencil, Power, Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -13,6 +13,7 @@ import { StatusChip } from '@/components/shared/status-chip'
 import { DomainIconTile } from '@/components/shared/icon'
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { DeleteConfirmInline } from '@/components/shared/delete-confirm-inline'
+import { SharedKeyReplaceDialog } from '@/components/readiness/shared-key-replace-dialog'
 import { ResourceShareButton } from '@/components/sharing/resource-share-button'
 import { isSharedWithMe } from '@/components/sharing/share-permissions'
 import { useApiErrorMessage } from '@/components/shared/api-error-state'
@@ -24,6 +25,7 @@ import { PersonalAccountBadge } from './personal-account-badge'
 import { CredentialTestButton } from './credential-test-button'
 import {
   useCredential,
+  useCredentialTypes,
   useDeleteCredential,
   useUpdateCredential,
 } from '@/lib/hooks/use-credentials'
@@ -47,6 +49,7 @@ function CredentialDetailDialogInner({ credentialId, open, onOpenChange }: Props
   const t = useTranslations('credentials.detail')
   const tc = useTranslations('common')
   const { data: credential, isLoading } = useCredential(credentialId)
+  const { data: types } = useCredentialTypes()
   const permissions = useResourcePermissions('credential', [credentialId])
   const { permissionsOf } = permissions
   const can = usePermissionCheck()
@@ -56,6 +59,7 @@ function CredentialDetailDialogInner({ credentialId, open, onOpenChange }: Props
   const remove = useDeleteCredential()
   const oauth = useStartOAuth2()
   const [confirming, setConfirming] = useState(false)
+  const [replacing, setReplacing] = useState(false)
   const source = {
     myPermissions: permissionsOf(credential?.id),
     ownerId: credential?.user_id ?? null,
@@ -64,6 +68,13 @@ function CredentialDetailDialogInner({ credentialId, open, onOpenChange }: Props
   const shared = isSharedWithMe(credential?.user_id, user?.id)
   const canEdit = !!credential && can(source, 'can_edit') && !(shared && credential.personal)
   const canDelete = !!credential && can(source, 'can_delete')
+  const type = types?.find((item) => item.key === credential?.definition_key)
+  const canReplace = canEdit && !!type && !type.has_oauth
+  const canReauthorize = !shared && (!types || !!type?.has_oauth)
+  const replaceNotices = [
+    shared ? t('replaceNotice.shared') : null,
+    credential?.status === 'disabled' ? t('replaceNotice.disabled') : null,
+  ].filter(Boolean)
 
   async function toggleStatus() {
     if (!credential) return
@@ -142,16 +153,22 @@ function CredentialDetailDialogInner({ credentialId, open, onOpenChange }: Props
             {canEdit ? (
               <div className="flex flex-wrap gap-2">
                 <CredentialTestButton credentialId={credential.id} />
+                {canReplace ? (
+                  <Button variant="outline" size="sm" onClick={() => setReplacing(true)}>
+                    <Pencil className="size-3.5" />
+                    {t('replaceValues')}
+                  </Button>
+                ) : null}
                 <Button variant="outline" size="sm" onClick={toggleStatus}>
                   <Power className="size-3.5" />
                   {credential.status === 'disabled' ? t('enable') : t('disable')}
                 </Button>
-                {shared ? null : (
+                {canReauthorize ? (
                   <Button variant="outline" size="sm" onClick={handleOAuth}>
                     <KeyRound className="size-3.5" />
                     {t('reauthorize')}
                   </Button>
-                )}
+                ) : null}
               </div>
             ) : (
               <p className="text-xs text-muted-foreground">{t('sharedMetadataOnly')}</p>
@@ -188,6 +205,17 @@ function CredentialDetailDialogInner({ credentialId, open, onOpenChange }: Props
             </div>
 
             {canEdit ? <CredentialAuditSection credentialId={credential.id} /> : null}
+            {canReplace && replacing ? (
+              <SharedKeyReplaceDialog
+                open
+                purpose="edit"
+                requireStoredSecrets={shared}
+                credentialId={credential.id}
+                resourceName={credential.name}
+                notice={replaceNotices.join(' ')}
+                onOpenChange={setReplacing}
+              />
+            ) : null}
           </DialogShell.Body>
           <DialogShell.Footer>
             {!canDelete ? (

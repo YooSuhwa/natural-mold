@@ -5,6 +5,7 @@ import type { Credential } from '@/lib/types/credential'
 
 const state = vi.hoisted(() => ({
   credential: null as unknown,
+  types: undefined as { key: string; has_oauth: boolean }[] | undefined,
   auditLogs: [] as unknown[],
   permissions: [] as { id: string; my_permissions: string[] }[],
   user: { id: 'user-me', is_super_user: false } as { id: string; is_super_user: boolean },
@@ -17,7 +18,7 @@ vi.mock('@/lib/hooks/use-credentials', () => ({
   useCredentialAuditLogs: () => ({ data: state.auditLogs }),
   useDeleteCredential: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useUpdateCredential: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useCredentialTypes: () => ({ data: [] }),
+  useCredentialTypes: () => ({ data: state.types }),
   useDeleteSystemCredential: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useSystemCredentials: () => state.systemList(),
 }))
@@ -55,6 +56,11 @@ function makeCredential(overrides: Partial<Credential> = {}): Credential {
   } as Credential
 }
 
+const types = [
+  { key: 'naver_search', has_oauth: false },
+  { key: 'ktx_account', has_oauth: false },
+  { key: 'mcp_oauth2', has_oauth: true },
+]
 const share = { name: 'Naver key 공유 설정 열기' }
 const managed = ['can_use', 'can_edit', 'can_share', 'can_delete']
 
@@ -68,23 +74,58 @@ describe('credential detail by permission (plan 13.9 자격 증명)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     state.auditLogs = []
+    state.types = types
   })
 
-  it('owner: test, status, re-auth, delete and share', () => {
+  it('owner: test, values, status, delete and share', () => {
     renderDialog(makeCredential())
     expect(screen.getByRole('button', { name: '시험' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '값 바꾸기' })).toBeVisible()
     expect(screen.getByRole('button', { name: /비활성화/ })).toBeVisible()
-    expect(screen.getByRole('button', { name: '다시 인증' })).toBeVisible()
     expect(screen.getByRole('button', { name: /삭제/ })).toBeInTheDocument()
     expect(screen.getByRole('button', share)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '다시 인증' })).toBeNull()
   })
 
-  it('manager of a shared credential: the same actions except re-auth', async () => {
+  it('manager of a shared credential: the same actions', async () => {
     renderDialog(makeCredential({ user_id: 'user-other' }), managed)
     expect(await screen.findByRole('button', share)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '시험' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '값 바꾸기' })).toBeVisible()
     expect(screen.getByRole('button', { name: /비활성화/ })).toBeVisible()
     expect(screen.getByRole('button', { name: /삭제/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '다시 인증' })).toBeNull()
+  })
+
+  it('owner of a personal account that is not OAuth: values, no re-auth', () => {
+    renderDialog(makeCredential({ personal: true, definition_key: 'ktx_account' }))
+    expect(screen.getByRole('button', { name: '값 바꾸기' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: '다시 인증' })).toBeNull()
+  })
+
+  it('owner of an OAuth account: re-auth, no values', () => {
+    renderDialog(makeCredential({ personal: true, definition_key: 'mcp_oauth2' }))
+    expect(screen.getByRole('button', { name: '다시 인증' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: '값 바꾸기' })).toBeNull()
+  })
+
+  it('owner of a type no longer offered: neither values nor re-auth', () => {
+    renderDialog(makeCredential({ definition_key: 'a_type_no_longer_offered' }))
+    expect(screen.getByRole('button', { name: /비활성화/ })).toBeVisible()
+    expect(screen.queryByRole('button', { name: '값 바꾸기' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '다시 인증' })).toBeNull()
+  })
+
+  it('owner of an OAuth account: re-auth even when the types did not load', () => {
+    state.types = undefined
+    renderDialog(makeCredential({ personal: true, definition_key: 'mcp_oauth2' }))
+    expect(screen.getByRole('button', { name: '다시 인증' })).toBeVisible()
+  })
+
+  it('manager: no re-auth even when the types did not load', async () => {
+    state.types = undefined
+    renderDialog(makeCredential({ user_id: 'user-other' }), managed)
+    expect(await screen.findByRole('button', { name: /비활성화/ })).toBeVisible()
     expect(screen.queryByRole('button', { name: '다시 인증' })).toBeNull()
   })
 
@@ -93,6 +134,7 @@ describe('credential detail by permission (plan 13.9 자격 증명)', () => {
     expect(await screen.findByRole('button', { name: /삭제/ })).toBeInTheDocument()
     expect(screen.getByText(/정보만 볼 수 있어요/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '시험' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '값 바꾸기' })).toBeNull()
     expect(screen.queryByText('최근 감사 로그')).toBeNull()
   })
 
@@ -111,6 +153,7 @@ describe('credential detail by permission (plan 13.9 자격 증명)', () => {
     renderDialog(makeCredential({ user_id: 'user-other' }), ['can_use'])
     expect(await screen.findByText(/정보만 볼 수 있어요/)).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole('button', { name: /비활성화/ })).toBeNull())
+    expect(screen.queryByRole('button', { name: '값 바꾸기' })).toBeNull()
     expect(screen.queryByRole('button', { name: /삭제/ })).toBeNull()
     expect(screen.queryByRole('button', share)).toBeNull()
   })
