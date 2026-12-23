@@ -58,6 +58,16 @@ async def test_queries_run_on_the_event_loop_and_everything_else_on_the_thread()
     assert on_loop == {"BEGIN": False, "INSERT": False, "SELECT": True, "COMMIT": False}
 
 
+async def test_a_query_gives_other_tasks_a_turn() -> None:
+    """Otherwise a task that repeats a query until another one is done would never see it done."""
+    other = asyncio.Event()
+    async with TestSession() as session:
+        await session.scalar(COUNT)
+        asyncio.get_running_loop().call_soon(other.set)
+        await session.scalar(COUNT)
+        assert other.is_set()
+
+
 async def test_a_query_waits_for_the_statement_that_a_cancelled_task_left_running() -> None:
     running, finish = threading.Event(), threading.Event()
 
