@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.cleanup_discovery_support import wait_for_later_file_times
 from tests.e2e_port_fixtures import LanePorts
 from tests.e2e_port_fixtures import reserved_e2e_ports as reserved_e2e_ports
 
@@ -932,6 +933,7 @@ def test_validate_payload_fails_closed_on_export_ancestor_swap_back(
     replacement.mkdir()
     marker = replacement / "attacker-marker.txt"
     marker.write_text("must remain untouched")
+    wait_for_later_file_times(directory)
     monkeypatch.setenv(
         "MOLDY_E2E_FS_TEST_SWAP_JSON",
         json.dumps(
