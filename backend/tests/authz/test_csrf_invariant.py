@@ -3,7 +3,7 @@
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute
 
-from app.main import create_app
+from app.main import app
 
 
 def dependency_calls(dependant: Dependant) -> tuple[str, ...]:
@@ -13,7 +13,7 @@ def dependency_calls(dependant: Dependant) -> tuple[str, ...]:
 
 
 def test_cookie_mutations_require_csrf_when_registered():
-    routes = [route for route in create_app().routes if isinstance(route, APIRoute)]
+    routes = [route for route in app.routes if isinstance(route, APIRoute)]
     missing = []
     for route in routes:
         if route.methods <= {"GET", "HEAD", "OPTIONS"}:

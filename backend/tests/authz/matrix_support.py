@@ -33,7 +33,7 @@ from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
 from app.database import Base
 from app.dependencies import CurrentUser, get_current_user
-from app.main import create_app
+from app.main import app
 from app.models.authz import ResourceGrant
 from tests.authz.authz_service_testkit import RecordingClient
 from tests.authz.d04_support import OTHER_ORG_ID, OTHER_USER_ID
@@ -78,7 +78,7 @@ class Probe:
 @cache
 def _policies() -> Mapping[str, RoutePolicy]:
     found: dict[str, RoutePolicy] = {}
-    for route in create_app().routes:
+    for route in app.routes:
         if isinstance(route, APIRoute) and (policy := policy_of(route.endpoint)) is not None:
             found.update({f"{method} {route.path}": policy for method in route.methods})
     return found
