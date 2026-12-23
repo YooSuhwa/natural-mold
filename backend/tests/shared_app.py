@@ -59,6 +59,7 @@ class SharedApp(FastAPI):
         self.exception_handlers.update(product_app.exception_handlers)
         for name in product_app.state:
             self.state[name] = product_app.state[name]
+        assert "room_timeline" in self.state, "create_app() no longer installs the room timeline"
         install_room_timeline(self)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
