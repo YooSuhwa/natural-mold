@@ -42,3 +42,17 @@ def test_duplicate_predicate_is_rejected_when_added_at_a_second_site():
     added = scanner.additions((repeated,), (old,))
     assert len(added) == 1
     assert added[0].count == 1
+
+
+def test_baseline_rows_that_the_code_outgrew_are_reported():
+    scanner = load_module("check_authz_predicates")
+    kept = scanner.PredicateRecord(
+        file="service.py", expression="Agent.user_id == caller.id", count=1
+    )
+    gone = kept.model_copy(update={"expression": "Skill.user_id == caller.id"})
+    twice = kept.model_copy(update={"count": 2})
+    assert scanner.problems((kept,), (kept,)) == []
+    assert scanner.problems((kept,), (twice, gone)) == [
+        "service.py: Agent.user_id == caller.id (-1), no longer in the code",
+        "service.py: Skill.user_id == caller.id (-1), no longer in the code",
+    ]

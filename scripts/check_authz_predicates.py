@@ -2,7 +2,7 @@
 # requires-python = ">=3.12"
 # dependencies = ["pydantic>=2.0"]
 # ///
-"""Reject new ownership predicates outside the shared authorization package."""
+"""Reject new ownership predicates outside the shared authorization package, and unused rows."""
 
 from __future__ import annotations
 
@@ -74,6 +74,19 @@ def additions(
     )
 
 
+def problems(
+    current: tuple[PredicateRecord, ...], baseline: tuple[PredicateRecord, ...]
+) -> list[str]:
+    """Name the predicates that the baseline lacks and the rows that the code outgrew."""
+    return [
+        *(f"{row.file}: {row.expression} (+{row.count})" for row in additions(current, baseline)),
+        *(
+            f"{row.file}: {row.expression} (-{row.count}), no longer in the code"
+            for row in additions(baseline, current)
+        ),
+    ]
+
+
 def main() -> int:
     """Inspect this checkout with the reviewed, never auto-increased baseline."""
     root = Path(__file__).resolve().parents[1]
@@ -81,11 +94,11 @@ def main() -> int:
         (root / "scripts/authz-predicate-baseline.json").read_text()
     )
     current = collect_predicates(root / "backend/app")
-    extra = additions(current, baseline)
-    print(f"authz ownership predicates={sum(row.count for row in current)} additions={len(extra)}")
-    for row in extra:
-        print(f"{row.file}: {row.expression} (+{row.count})")
-    return int(bool(extra))
+    found = problems(current, baseline)
+    print(f"authz ownership predicates={sum(row.count for row in current)} problems={len(found)}")
+    for line in found:
+        print(line)
+    return int(bool(found))
 
 
 if __name__ == "__main__":
