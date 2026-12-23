@@ -67,13 +67,32 @@ def _pytest(*arguments: str, **environment: str) -> subprocess.CompletedProcess[
     )
 
 
+def _unknown(entries: list[dict[str, Any]]) -> list[str]:
+    """Return the entries that would change nothing, because no test has that name."""
+    files = {entry["test"].partition("::")[0] for entry in entries}
+    existing = [file for file in files if (BACKEND / file).is_file()]
+    tests = _pytest("--collect-only", "-q", "-m", "", *existing).stdout.splitlines()
+    tests += [test.partition("[")[0] for test in tests]
+    return [entry["test"] for entry in entries if entry["test"] not in tests]
+
+
 def test_the_list_is_complete_and_names_tests_that_exist() -> None:
     entries = quarantine.entries()
     problems = _problems(entries)
     if entries and not problems:
-        found = _pytest("--collect-only", "-q", "-m", "", *(entry["test"] for entry in entries))
-        problems += [line for line in found.stderr.splitlines() if line.startswith("ERROR")]
+        problems = [
+            f"{test}: 이런 테스트가 없습니다. CI 로그에서 FAILED 뒤에 나오는 이름을 적으세요"
+            for test in _unknown(entries)
+        ]
     assert not problems, "\n".join(["tests/quarantine.toml을 고치세요.", *problems])
+
+
+def test_an_entry_has_to_name_a_test() -> None:
+    file = "tests/test_quarantine.py"
+    test = f"{file}::test_an_entry_with_a_flaw_is_refused"
+    unknown = [file, f"{test}_twice", "tests/test_deleted.py::test_deleted"]
+    entries = [_entry(name) for name in (test, f"{test}[entries3-None]", *unknown)]
+    assert _unknown(entries) == unknown
 
 
 @pytest.mark.parametrize(
