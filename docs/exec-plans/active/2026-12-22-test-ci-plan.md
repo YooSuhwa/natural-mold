@@ -34,7 +34,7 @@ PR을 올렸을 때 첫 CI가 통과하는 비율은 35%이고, 통과한 PR도 
 |---|---|---|
 | DB 연결 하나를 모든 세션이 함께 씀(`backend/tests/sqlite_test_engine.py`) | 읽기만 한 세션이 닫히면서 다른 작업이 아직 저장하지 않은 행까지 되돌립니다. 제품은 세션마다 연결을 따로 쓰므로 실제 서비스에서는 생기지 않습니다 | PR 5 |
 | 짧은 시간 제한이 느린 CI에서도 그대로임 | 제한을 넘기면 제품은 설계대로 결과를 건너뛰고, 테스트는 결과가 없다고 실패합니다 | PR 6, 7 |
-| 체크포인트 저장 순서가 제품과 다름 | 제품은 저장이 끝난 뒤 넘어가지만 일부 테스트는 기다리지 않습니다. 저장이 늦으면 다음 단계가 먼저 와서 거부합니다 | PR 6 |
+| 체크포인트 저장 순서가 제품과 다름 | 제품은 저장이 끝난 뒤 넘어가지만 일부 테스트는 기다리지 않습니다. 저장이 늦으면 다음 단계가 먼저 와서 거부합니다 | PR 5 |
 | 무작위 ID가 우편번호나 전화번호처럼 보임 | 개인정보 보호 기능이 막습니다. UUID 4만 개 중 2.86%가 해당했습니다 | PR 6 |
 | 메모리를 정리하느라 테스트가 멈춤 | 파이썬이 객체 수백만 개를 살피는 동안 모든 스레드가 멈추고, 그사이 0.3~3초짜리 제한을 넘깁니다. CI에서 재 보니 한 번에 최대 5초까지 걸렸고, 단위 테스트가 이 때문에 실패하는 순간도 잡았습니다 | PR 5 |
 
@@ -96,7 +96,7 @@ PR을 병합할 때 실제로 잰 값을 적습니다. 효과가 예상보다 �
 |---|---|---|---|
 | 1 | [#643](https://github.com/YooSuhwa/natural-mold/pull/643) | 일부러 어긴 설정 55가지를 모두 잡고, 단계 이름을 모두 바꾸거나 단위 묶음을 5개로 늘려도 통과합니다. 고치기 전인 12월에는 취소된 실행 230번 중 227번에 빨간 집계 잡이 남았고, 그중 103번은 실패한 잡이 없었습니다. 고친 뒤 이 PR에서 push를 연달아 두 번 해 보니, 취소된 실행의 집계 잡 두 개는 빨간 실패가 아니라 취소로 끝났습니다 | 실제 모델 E2E(`live-e2e.yml`)도 검증을 통과한 폴더만 올리게 고쳤습니다. 이 PR의 CI에서 난 간헐 실패 두 건(`test_memory_recall_chat_outage.py`, `test_tool_connection_wait_cleanup_plan_pg.py`)은 뒤의 PR을 기다리지 않고 고쳤습니다 |
 | 2 | [#646](https://github.com/YooSuhwa/natural-mold/pull/646) | 타입, 단위, PostgreSQL, 스모크를 일부러 한 번씩 실패시킨 CI에서 네 이유가 모두 로그와 실행 화면에 나왔습니다. 단위 묶음 두 개가 아직 돌고 있을 때 `scripts/ci-failures.sh`로도 볼 수 있었고, DB 접속 주소는 가려졌습니다. 그 뒤 CI에서 PostgreSQL 묶음 세 개를 재 보니 이벤트 루프가 200ms 넘게 멈춘 횟수는 묶음마다 99~141번이었습니다. 테스트 안에서는 69~105번이고 가장 긴 것은 7.2초였습니다. 메모리 정리로 멈춘 횟수는 67~81번이고, 테스트 안에서는 34~40번에 가장 긴 것이 3.6초였습니다. 테스트를 수집하는 데는 47~49초가 걸렸습니다 | `nightly-e2e.yml`은 같은 실행기를 써서 고치지 않아도 됐습니다. 글자를 가리고 첫 오류를 알리는 일은 `scripts/ci_failure_output.py` 한 곳에 모았습니다. 이벤트 루프는 타이머 대신 콜백 하나가 도는 시간으로 잽니다. 타이머를 두면 루프가 자꾸 깨어나 알림을 놓치는 결함을 가리기 때문입니다. 대신 루프가 쉬는 동안 다른 스레드 때문에 멈춘 시간은 재지 못합니다 |
-| 5 | [#647](https://github.com/YooSuhwa/natural-mold/pull/647) | CI에서 단위 묶음 네 개를 두 번 돌려 고치기 전과 비교했습니다. 러너마다 다른 속도를 감안하면 테스트 시간이 묶음마다 15~30% 줄었고, 쓰기 잠금 경고는 한 건도 없었습니다. 로컬에서 테스트 434개를 돌리면 준비와 정리 시간이 테스트당 173ms에서 55ms로 줄었습니다. 간헐 실패가 있었던 파일 10개(테스트 96개)에서 파일별 예외 처리를 끄고 SQL마다 6ms를 더하면, 고치기 전에는 17개가 실패하고 고친 뒤에는 0~2개가 실패합니다. 남은 실패는 짧은 시간 제한 때문입니다. SQL마다 25ms를 더한 35개도 같은 이유로 고치기 전후 모두 17개가 실패합니다. 공통 코드의 결함 12가지를 하나씩 되살려 새 테스트가 모두 잡는 것도 확인했습니다. 메모리 정리를 테스트 사이로 옮기자, CI의 PostgreSQL 묶음에서 테스트 도중 200ms 넘게 걸린 정리가 묶음마다 31~40번(최대 4.1초)에서 0번이 됐습니다 | 파일 하나를 비워 쓰지 않고 테스트마다 빈 파일을 복사합니다. 이 방법이 더 빠르고 코드도 적습니다. 이 PR의 CI에서 디자인 화면 검사가 1.5초 제한에 걸려 실패해 그 제한을 기본값으로 늘렸습니다. 단위 묶음 3은 개인정보 검사가 제품의 2초 제한을 넘겨 두 번 실패했습니다. 처음에는 실패한 테스트의 제한만 늘렸는데 다른 테스트가 같은 이유로 실패했습니다. CI에서 임시 측정을 열 번 돌려, 검사 도중 메모리 정리가 겹치면 2초를 넘긴다는 것을 확인했습니다. 고치기 전 엔진에서도 정리 한 번에 최대 5초가 걸렸으므로 이 PR에서 새로 생긴 문제는 아닙니다. PR 7에서 하려던 메모리 정리를 이 PR로 당기고, 검사 제한은 모든 테스트에서 함께 늘렸습니다. 묶음 1은 `test_team_takeover.py`가 스스로 건 12초 제한이 CI에서 모자라 한 번 실패했습니다. 단위 테스트 전체에서 시간 제한 382곳을 얼마나 쓰는지 재 보니, 계산이 오래 걸려 빠듯한 곳은 `test_team_takeover.py`와 `test_team_split.py`에 몰려 있어 두 파일의 제한을 함께 늘렸습니다 |
+| 5 | [#647](https://github.com/YooSuhwa/natural-mold/pull/647) | CI에서 단위 묶음 네 개를 두 번 돌려 고치기 전과 비교했습니다. 러너마다 다른 속도를 감안하면 테스트 시간이 묶음마다 15~30% 줄었고, 쓰기 잠금 경고는 한 건도 없었습니다. 로컬에서 테스트 434개를 돌리면 준비와 정리 시간이 테스트당 173ms에서 55ms로 줄었습니다. 간헐 실패가 있었던 파일 10개(테스트 96개)에서 파일별 예외 처리를 끄고 SQL마다 6ms를 더하면, 고치기 전에는 17개가 실패하고 고친 뒤에는 0~2개가 실패합니다. 남은 실패는 짧은 시간 제한 때문입니다. SQL마다 25ms를 더한 35개도 같은 이유로 고치기 전후 모두 17개가 실패합니다. 공통 코드의 결함 13가지를 하나씩 되살려 새 테스트가 모두 잡는 것도 확인했습니다. 메모리 정리를 테스트 사이로 옮기자, CI의 PostgreSQL 묶음에서 테스트 도중 200ms 넘게 걸린 정리가 묶음마다 31~40번(최대 4.1초)에서 0번이 됐습니다. 체크포인트 저장마다 50ms를 더하면 저장 순서가 제품과 다르던 테스트 83개 중 46개가 실패했는데, 고친 뒤에는 모두 통과합니다 | 파일 하나를 비워 쓰지 않고 테스트마다 빈 파일을 복사합니다. 이 방법이 더 빠르고 코드도 적습니다. 이 PR의 CI에서 디자인 화면 검사가 1.5초 제한에 걸려 실패해 그 제한을 기본값으로 늘렸습니다. 단위 묶음 3은 개인정보 검사가 제품의 2초 제한을 넘겨 두 번 실패했습니다. 처음에는 실패한 테스트의 제한만 늘렸는데 다른 테스트가 같은 이유로 실패했습니다. CI에서 임시 측정을 열 번 돌려, 검사 도중 메모리 정리가 겹치면 2초를 넘긴다는 것을 확인했습니다. 고치기 전 엔진에서도 정리 한 번에 최대 5초가 걸렸으므로 이 PR에서 새로 생긴 문제는 아닙니다. PR 7에서 하려던 메모리 정리를 이 PR로 당기고, 검사 제한은 모든 테스트에서 함께 늘렸습니다. 묶음 1은 `test_team_takeover.py`가 스스로 건 12초 제한이 CI에서 모자라 한 번 실패했습니다. 단위 테스트 전체에서 시간 제한 382곳을 얼마나 쓰는지 재 보니, 계산이 오래 걸려 빠듯한 곳은 `test_team_takeover.py`와 `test_team_split.py`에 몰려 있어 두 파일의 제한을 함께 늘렸습니다. 그 뒤 묶음 1이 `test_room_clock_checkpoint.py`에서 한 번 더 실패했습니다. 이 테스트는 제품과 달리 체크포인트 저장이 끝나기를 기다리지 않아서, 개인정보 검사가 60ms만 늦어도 실패합니다. 이 PR 이전 코드도 똑같이 실패합니다. PR 6에서 하려던 일을 이 PR로 당겨, 같은 방식으로 실패할 수 있는 테스트 파일 17개를 모두 고쳤습니다. 단위 테스트 전체를 일부러 느리게 돌려 보니 순서에 기대는 곳이 두 가지 더 나왔습니다. 이미 끝난 실행을 찾는 곳과, 두 작업이 같은 번호를 저장하려다 부딪히는 곳이며 함께 고쳤습니다 |
 
 ## 실행 순서
 
@@ -262,23 +262,27 @@ main이 이유 없이 빨개지는 일을 멈추는 단계입니다. 여기까�
 - 메모리 정리는 테스트 사이에만 합니다. 파이썬이 객체 전체를 살피는 정리는 CI에서 최대 5초가 걸리고, 그동안 모든 스레드가 멈춥니다. 저절로 시작되지 않게 기준값을 높이고, 새 테스트를 시작할 때 쌓인 양을 보고 정리합니다. 한 번 살아남은 객체는 다음부터 살피지 않습니다(`gc.freeze`). `conftest.py`에서 불러오므로 PostgreSQL 테스트에도 함께 적용됩니다.
 - 개인정보 검사의 2초 제한은 그 제한을 확인하는 테스트에서만 그대로 씁니다. 나머지 테스트에서는 60초로 늘립니다. 메모리 정리 말고도 러너가 잠깐 느려지면 제한을 넘길 수 있기 때문입니다. 탐지기 설정을 읽는 곳은 제품에 15초 제한이 따로 있어 그보다 길어지지 않습니다.
 - 팀 작업 테스트 두 파일(`test_team_takeover.py`, `test_team_split.py`)이 스스로 건 제한 12~30초를 60~120초로 늘립니다. 멈춘 테스트를 끊으려고 둔 제한인데, 로컬에서도 12초 중 5초, 30초 중 13초를 써서 CI에서는 모자랄 수 있습니다. 다른 테스트의 제한은 PR 6에서 다룹니다.
+- 체크포인트 저장을 기다리지 않던 테스트를 제품과 같은 순서로 돌립니다. 제품은 저장 순서를 확인하는 저장기를 쓸 때 늘 `durability="sync"`로 실행해, 저장이 끝난 뒤에 다음 단계로 넘어갑니다. 테스트 17개 파일은 LangGraph의 기본값을 그대로 썼습니다. 그래서 저장이 늦으면 저장기가 다음 쓰기를 거부하거나, 아직 저장되지 않은 내용을 읽었습니다. 그래프를 만들거나 실행하는 곳에 `sync`를 지정합니다. 제품 코드는 고치지 않습니다.
+- 시작하자마자 거부되는 실행은 `start_conversation_run`이 돌아오기 전에 끝날 수 있습니다. 세션마다 연결을 나누면 서로 기다리지 않기 때문입니다. 실행이 아직 돌고 있어야만 통과하던 세 곳은 이미 끝난 실행도 받아들이게 고칩니다.
+- 여러 세션이 같은 행을 두고 다투는 테스트에서는 `FOR UPDATE`가 쓰기 잠금을 잡게 합니다. SQLite는 `FOR UPDATE`를 무시하므로, 두 작업이 동시에 가장 큰 번호를 읽고 같은 번호를 저장하려다 한쪽이 실패할 수 있습니다. PostgreSQL에서는 행 잠금이 막아 줍니다. 모든 테스트에 적용하면 서로 다른 행을 쓰는 세션까지 막혀 28개가 실패합니다. 그래서 동시에 도는 세션이 필요하다고 표시한(`concurrent_sqlite_sessions`) 테스트에만 적용합니다.
 - 잠금을 끝내 얻지 못한 SQL은 테스트 이름과 함께 경고로 남깁니다. 제품이 먼저 포기해 오류를 받지 못한 때에도 남도록 연결의 스레드에서 알립니다. PostgreSQL에서는 기다릴 일이 없는 제품 코드도 SQLite에서는 기다릴 수 있고, 제품이 다시 시도해 정상으로 끝나기도 하므로 실패로 처리하지는 않습니다.
-- 평가 스크립트 3개도 같은 DB를 쓰므로 `_clear_database`의 이름과 호출 방식은 그대로 둡니다. 스키마를 미리 만들던 `_ensure_schema`는 필요 없어져 지웁니다. `concurrent_sqlite_sessions`는 아무 일도 하지 않는 표시로 남겨 두었다가 PR 8에서 지웁니다.
+- 평가 스크립트 3개도 같은 DB를 쓰므로 `_clear_database`의 이름과 호출 방식은 그대로 둡니다. 스키마를 미리 만들던 `_ensure_schema`는 필요 없어져 지웁니다.
 
 **확인 방법**
 
 - 네 묶음을 바꾸기 전과 후로 돌려 결과와 걸린 시간을 비교합니다. 잠금을 5초씩 기다리는 테스트는 통과하기 때문에 결과만 봐서는 드러나지 않습니다. `conftest.py`의 준비 코드는 PostgreSQL 테스트에도 적용되므로 PostgreSQL 네 묶음도 함께 비교합니다. 시험 코드에서는 910개가 모두 통과했습니다.
-- 공통 코드의 테스트를 함께 넣습니다. 세션 분리, 도중에 취소된 세션, 잠금을 기다리다 취소된 세션, 세이브포인트, 잠금을 얻지 못했을 때의 경고, 앞 테스트가 남긴 행과 끝나지 않은 쓰기를 확인합니다. 결함을 하나씩 되살려 이 테스트가 모두 잡는지 봅니다. 메모리 정리가 테스트 도중에 시작되지 않는지도 따로 확인합니다.
+- 공통 코드의 테스트를 함께 넣습니다. 세션 분리, 도중에 취소된 세션, 잠금을 기다리다 취소된 세션, 세이브포인트, 행 잠금, 잠금을 얻지 못했을 때의 경고, 앞 테스트가 남긴 행과 끝나지 않은 쓰기를 확인합니다. 결함을 하나씩 되살려 이 테스트가 모두 잡는지 봅니다. 메모리 정리가 테스트 도중에 시작되지 않는지도 따로 확인합니다.
 - SQL마다 6ms를 더해 간헐 실패가 있었던 파일 10개(테스트 96개)를 돌립니다. 짧은 시간 제한 때문에 남는 1~2개는 PR 6에서 없앱니다.
 - 개인정보 검사 하나를 일부러 2.3초 멈춰, CI에서 실패한 테스트를 돌립니다. 고치기 전에는 모두 실패하고 고친 뒤에는 모두 통과합니다.
+- 체크포인트 저장마다 50ms를 더해 저장 순서를 고친 17개 파일의 테스트 83개를 돌립니다. 고치기 전에는 46개가 실패하고 고친 뒤에는 모두 통과합니다. 같은 조건으로 단위 테스트 전체를 돌려, 저장 순서 때문에 실패하는 테스트가 더 없는지도 봅니다.
 
 **효과** 다른 세션 때문에 생기는 실패가 대부분 없어집니다. 파일별 예외 처리를 끄고 SQL마다 6ms를 더한 실험에서는 96개 중 18개였던 실패가 1개로 줄었습니다. 비우는 시간도 함께 줄어듭니다.
 
 **되돌리기** 엔진 파일과 `conftest.py`를 되돌리면 됩니다. 추가한 커밋 줄은 남겨도 문제없습니다.
 
-**고칠 파일** `backend/tests/sqlite_test_engine.py`, `backend/tests/conftest.py`, `backend/tests/authz/test_h04_reconcile_runs.py`, `backend/tests/authz/test_prepared_child_controls.py`, `backend/tests/authz/test_private_metadata_actor.py`, `backend/tests/rooms/test_room_resource_connections.py`, `backend/tests/test_ag_ui_mixed_root_approval_decisions_http.py`, `backend/tests/test_ag_ui_native_prompt_recovery.py`, `backend/tests/test_agent_memory_settings.py`, `backend/tests/test_audit_integration.py`, `backend/tests/test_guardrail_events.py`, `backend/tests/test_marketplace_publish.py`, `backend/tests/test_memory_vectors.py`, `backend/tests/test_moldy_history.py`, `backend/tests/test_workflow_runs.py`, `backend/tests/authz/test_h06_trigger_quota.py`, `backend/tests/authz/test_h06_run_gate.py`, `backend/tests/authz/test_stream_retry_authority.py`, `backend/tests/test_moldy_compaction_accounting.py`, `backend/tests/test_moldy_main_prompt.py`, `backend/tests/test_conversation_gate_contract.py`, `backend/tests/rooms/test_room_question_checkpoints.py`, `backend/tests/test_team_takeover.py`, `backend/tests/test_team_split.py`, `backend/tests/test_cancel_deferred.py`, `backend/tests/test_sqlite_test_engine.py` (새 파일), `backend/tests/garbage_collection.py` (새 파일), `backend/tests/test_garbage_collection.py` (새 파일), `frontend/e2e/helpers/design-baseline.ts`, `docs/design-docs/adr-032-verification-isolation.md`
+**고칠 파일** `backend/tests/sqlite_test_engine.py`, `backend/tests/conftest.py`, `backend/tests/authz/test_h04_reconcile_runs.py`, `backend/tests/authz/test_prepared_child_controls.py`, `backend/tests/authz/test_private_metadata_actor.py`, `backend/tests/rooms/test_room_resource_connections.py`, `backend/tests/test_ag_ui_mixed_root_approval_decisions_http.py`, `backend/tests/test_ag_ui_native_prompt_recovery.py`, `backend/tests/test_agent_memory_settings.py`, `backend/tests/test_audit_integration.py`, `backend/tests/test_guardrail_events.py`, `backend/tests/test_marketplace_publish.py`, `backend/tests/test_memory_vectors.py`, `backend/tests/test_moldy_history.py`, `backend/tests/test_workflow_runs.py`, `backend/tests/authz/test_h06_trigger_quota.py`, `backend/tests/authz/test_h06_run_gate.py`, `backend/tests/authz/test_stream_retry_authority.py`, `backend/tests/test_moldy_compaction_accounting.py`, `backend/tests/test_moldy_main_prompt.py`, `backend/tests/test_conversation_gate_contract.py`, `backend/tests/rooms/test_room_question_checkpoints.py`, `backend/tests/test_team_takeover.py`, `backend/tests/test_team_split.py`, `backend/tests/test_cancel_deferred.py`, `backend/tests/rooms/test_room_clock_checkpoint.py`, `backend/tests/rooms/test_room_native_connection_support.py`, `backend/tests/rooms/test_room_control_provider.py`, `backend/tests/rooms/test_room_model_choices.py`, `backend/tests/rooms/test_room_model_questions.py`, `backend/tests/agent_runtime/test_delegated_child_checkpoint.py`, `backend/tests/authz/test_child_parent_instruction_isolation.py`, `backend/tests/authz/test_lease_checkpoint_installed_graph.py`, `backend/tests/authz/test_lease_checkpoint_resume.py`, `backend/tests/test_chat_steer_runtime.py`, `backend/tests/test_conversation_queue_checkpoint_handoff.py`, `backend/tests/authz/prepared_entry_testkit.py`, `backend/tests/test_conversation_gate_worker_errors.py`, `backend/tests/test_conversation_run_output_fence.py`, `backend/tests/test_moldy_recipient.py`, `backend/tests/authz/h06_support.py`, `backend/tests/authz/test_organization_archive_concurrency.py`, `backend/tests/job_wait_helpers.py`, `backend/tests/test_agent_api_stream_jobs.py`, `backend/tests/test_committed_follow.py`, `backend/tests/test_conversations_router.py`, `backend/tests/test_memory_recall_prepared_shadow.py`, `backend/tests/test_migration_m20.py`, `backend/tests/test_skill_bindings.py`, `backend/tests/test_skills_api_regression.py`, `backend/tests/test_spend_writer.py`, `backend/tests/test_sqlite_test_engine.py` (새 파일), `backend/tests/garbage_collection.py` (새 파일), `backend/tests/test_garbage_collection.py` (새 파일), `backend/evals/memory_recall/run.py`, `backend/evals/memory_recall/independent.py`, `backend/evals/memory_writes/run.py`, `backend/app/services/agent_execution_lifecycle.py` (설명만), `frontend/e2e/helpers/design-baseline.ts`, `README.md`, `README_KO.md`, `docs/design-docs/adr-032-verification-isolation.md`
 
-#### PR 6. 시간 제한, 저장 순서, 무작위 ID를 테스트 환경에 맞추기
+#### PR 6. 시간 제한과 무작위 ID를 테스트 환경에 맞추기
 
 크기 중간 · PR 3, 5 뒤
 
@@ -289,7 +293,6 @@ DB 연결만 나누면 느린 환경에서 35개 중 17개가 여전히 실패�
 - 테스트 코드가 `asyncio.wait`에 직접 건 제한도 같은 배율로 늘립니다. PR 5의 CI에서 이런 12초 제한 하나가 모자라 실패했습니다. 이미 60초가 넘는 제한에는 배율을 쓰지 않습니다. 더 늘리면 멈춘 테스트를 300초에 끊는 제한보다 길어집니다.
 - PR 5가 `conftest.py`에 넣은 개인정보 검사 60초와 그 전부터 있던 권한 알림 60초는 배율이 들어가면 필요 없으므로 지웁니다.
 - 제한 시간을 넘기는 동작 자체를 확인하는 테스트에는 `real_deadlines` 표시를 답니다. 전체를 돌려 9개를 찾았습니다. 4개는 표시가 없으면 실패하고, 5개는 통과하지만 제한이 끝나기를 기다리느라 최대 2초에서 20초로 느려집니다.
-- LangGraph 그래프를 저장소에 연결하는 함수를 하나로 모아 제품과 테스트가 모두 동기 저장을 쓰게 합니다. 제품 동작은 지금과 같습니다.
 - 단위 테스트에서만 `uuid4`를 테스트 이름으로 시드해 같은 테스트는 늘 같은 ID를 씁니다. 숫자가 다섯 자리 이상 이어지는 ID는 건너뜁니다. 개인정보 검사가 우편번호나 전화번호로 착각하기 때문입니다. 알려진 실패는 이미 고쳤고, 이것은 새 테스트에서 다시 생기지 않게 하는 장치입니다. 그런 ID가 제품에서 문제가 되는지는 PR 9의 야간 실행이 따로 확인합니다. ID가 늘 같으면 앞선 실행이 남긴 파일과 이름이 겹치므로, 파일을 임시 폴더로 보내는 PR 3이 먼저 들어가야 합니다. 시험 코드에서 이 순서를 지키지 않자 두 번째 실행부터 테스트 1개가 실패했습니다.
 - 기억 검색 전체에 걸린 제한은 사라져도 실패하는 단위 테스트가 없습니다. 지금 테스트는 시간 초과 예외를 직접 던지기만 합니다. 실제로 끝나지 않는 검색으로 바꿔 제한이 끊는지 확인합니다.
 - `pytest-timeout`으로 300초 넘게 멈춘 테스트를 끊습니다. 늘린 제한보다 길어야 합니다. 지금은 900초 뒤에 스택만 출력합니다.
@@ -297,14 +300,14 @@ DB 연결만 나누면 느린 환경에서 35개 중 17개가 여전히 실패�
 **확인 방법**
 
 - 전체 24,312개의 결과를 바꾸기 전과 비교합니다. 시험 코드에서는 통과하던 테스트가 실패로 바뀐 것이 없었습니다.
-- SQL마다 25ms를 더한 35개와 6ms를 더한 96개, 체크포인트 저장마다 150ms를 더한 테스트에서 실패가 없는지 확인합니다. 로컬에서는 모두 통과했습니다.
+- SQL마다 25ms를 더한 35개와 6ms를 더한 96개에서 실패가 없는지 확인합니다. 로컬에서는 모두 통과했습니다.
 - 제한 하나를 일부러 없애고 `real_deadlines` 테스트가 실패하는지 봅니다.
 
 **효과** CI가 느려질 때마다 나타나던 시간 초과가 거의 나타나지 않게 됩니다.
 
 **되돌리기** 픽스처를 지우면 됩니다. 제품의 제한 값은 건드리지 않습니다.
 
-**고칠 파일** `backend/tests/time_limits.py` (새 파일), `backend/tests/conftest.py`, `backend/app/agent_runtime/runtime_agent_preparation.py`, `backend/app/agent_runtime/prepared_run_materializer.py`, `backend/tests/test_model_test.py`, `backend/tests/test_conversation_gate_history_budget.py`, `backend/tests/agent_runtime/test_mcp_runtime_cache.py`, `backend/tests/test_agent_lifecycle_run_cancellation.py`, `backend/tests/test_moldy_main_prompt.py`, `backend/tests/test_memory_recall.py`, `backend/tests/test_memory_recall_shadow.py`, `backend/tests/test_conversation_gate_korean_detector.py`, `backend/tests/rooms/test_room_timeline_stream.py`, `backend/tests/rooms/test_member_projection.py`, `backend/tests/rooms/test_room_clock_checkpoint.py`, `backend/tests/rooms/test_room_model_choices.py`, `backend/tests/rooms/test_room_model_questions.py`, `backend/tests/rooms/test_room_control_provider.py`, `backend/pyproject.toml`, `backend/uv.lock`
+**고칠 파일** `backend/tests/time_limits.py` (새 파일), `backend/tests/conftest.py`, `backend/tests/test_model_test.py`, `backend/tests/test_conversation_gate_history_budget.py`, `backend/tests/agent_runtime/test_mcp_runtime_cache.py`, `backend/tests/test_agent_lifecycle_run_cancellation.py`, `backend/tests/test_moldy_main_prompt.py`, `backend/tests/test_memory_recall.py`, `backend/tests/test_memory_recall_shadow.py`, `backend/tests/test_conversation_gate_korean_detector.py`, `backend/tests/rooms/test_room_timeline_stream.py`, `backend/tests/rooms/test_member_projection.py`, `backend/pyproject.toml`, `backend/uv.lock`
 
 #### PR 7. PostgreSQL 테스트의 짧은 제한 고치기
 
@@ -334,8 +337,8 @@ DB 연결만 나누면 느린 환경에서 35개 중 17개가 여전히 실패�
 
 간헐 실패의 78%는 테스트를 처음 쓸 때 이미 들어 있었다는 연구가 있습니다. 병합하기 전에 막아야 합니다.
 
-- 옛 방식이 돌아오면 실패하는 테스트를 하나 둡니다. 공유 연결 엔진, 새 `sleep`, 손으로 적은 짧은 제한, 도우미를 거치지 않은 그래프 연결이 지금보다 늘어나면 실패합니다.
-- 연결 하나를 함께 쓰던 때의 우회 코드를 지웁니다. 단위 테스트에서만 제품과 다른 길로 가는 `conversation_continuation_gate.py`와 `web_changes.py`의 SQLite 분기, 세션을 연결 하나에 묶는 `test_f08_trigger_blocked.py`의 `_fire`와 `test_child_followup_runtime.py`의 `scoped_session`, 아무 일도 하지 않는 `concurrent_sqlite_sessions`입니다. PR 5의 엔진에서 모두 지워 보니 관련 테스트가 그대로 통과했습니다.
+- 옛 방식이 돌아오면 실패하는 테스트를 하나 둡니다. 공유 연결 엔진, 새 `sleep`, 손으로 적은 짧은 제한, 저장 순서를 확인하는 저장기를 `sync` 없이 쓰는 그래프가 지금보다 늘어나면 실패합니다.
+- 연결 하나를 함께 쓰던 때의 우회 코드를 지웁니다. 단위 테스트에서만 제품과 다른 길로 가는 `conversation_continuation_gate.py`와 `web_changes.py`의 SQLite 분기, 세션을 연결 하나에 묶는 `test_f08_trigger_blocked.py`의 `_fire`와 `test_child_followup_runtime.py`의 `scoped_session`입니다. PR 5의 엔진에서 모두 지워 보니 관련 테스트가 그대로 통과했습니다.
 - 당장 고치기 어려운 테스트는 격리 목록에 이유, 이슈나 PR 번호, 만료일(14일)을 적습니다. 최대 10개이고 격리한 테스트도 계속 돌려 결과를 남깁니다. 만료 3일 전부터 경고하고, 만료되면 그 테스트가 다시 병합을 막습니다. 이 목록을 고치지 않은 PR은 만료 때문에 실패하지 않습니다.
 - [새 테스트를 쓸 때](#새-테스트를-쓸-때)의 규칙을 `AGENTS.md`에 옮겨 적습니다. 에이전트가 새 테스트를 쓸 때 가장 먼저 읽는 파일입니다.
 
@@ -348,7 +351,7 @@ DB 연결만 나누면 느린 환경에서 35개 중 17개가 여전히 실패�
 
 **되돌리기** 격리 목록과 테스트 파일 하나를 지우면 됩니다.
 
-**고칠 파일** `backend/tests/test_flaky_patterns.py` (새 파일), `backend/tests/quarantine.toml` (새 파일), `backend/tests/conftest.py`, `backend/tests/unit_shard_plugin.py`, `backend/tests/postgres_execution_plugin.py`, `backend/app/services/conversation_continuation_gate.py`, `backend/app/conversation_gate/web_changes.py`, `backend/tests/authz/test_f08_trigger_blocked.py`, `backend/tests/authz/test_child_followup_runtime.py`, `concurrent_sqlite_sessions`를 쓰는 테스트 파일, `AGENTS.md`
+**고칠 파일** `backend/tests/test_flaky_patterns.py` (새 파일), `backend/tests/quarantine.toml` (새 파일), `backend/tests/conftest.py`, `backend/tests/unit_shard_plugin.py`, `backend/tests/postgres_execution_plugin.py`, `backend/app/services/conversation_continuation_gate.py`, `backend/app/conversation_gate/web_changes.py`, `backend/tests/authz/test_f08_trigger_blocked.py`, `backend/tests/authz/test_child_followup_runtime.py`, `AGENTS.md`
 
 #### PR 9. 야간에 일부러 느린 환경에서 돌리고, 새 테스트는 반복해 보기
 
