@@ -26,6 +26,8 @@ echo "$*" >> calls
 case "$*" in
   "pr view 7 "*) answer=pull.json ;;
   "api repos/{owner}/{repo}/compare/main...head "*) answer=compare.json ;;
+  "api repos/{owner}/{repo}/contents/.github/rulesets/required-ci.json?ref=main "*)
+    answer=ruleset.json ;;
   "api --paginate repos/{owner}/{repo}/commits/head/check-runs?filter=all&per_page=100 "*)
     answer=checks.json ;;
   "pr merge "*) echo "$*" > merged; exit ;;
@@ -53,7 +55,7 @@ GREEN = [_check(158598674701, "unit"), _check(158598674702, "lint (web)")]
 
 @pytest.fixture
 def checkout(tmp_path: Path) -> Path:
-    """Copy the script next to a ruleset of its own, so a list inside the script would fail."""
+    """Keep the ruleset on main only: a list in the script or in a branch may be old or shorter."""
     (tmp_path / "scripts").mkdir()
     shutil.copy(REPO_ROOT / "scripts/merge-when-green.sh", tmp_path / "scripts")
     required = [{"context": check["name"], "integration_id": ACTIONS} for check in GREEN]
@@ -61,8 +63,7 @@ def checkout(tmp_path: Path) -> Path:
         "type": "required_status_checks",
         "parameters": {"required_status_checks": required},
     }
-    (tmp_path / RULESET).parent.mkdir(parents=True)
-    (tmp_path / RULESET).write_text(json.dumps({"rules": [{"type": "deletion"}, rule]}))
+    (tmp_path / "ruleset.json").write_text(json.dumps({"rules": [{"type": "deletion"}, rule]}))
     (tmp_path / "gh").write_text(GH)
     (tmp_path / "gh").chmod(0o755)
     (tmp_path / "pull.json").write_text(json.dumps(PULL_REQUEST))
@@ -176,7 +177,7 @@ def test_takes_one_number_and_no_options(checkout: Path, arguments: tuple[str, .
 
 def test_reads_the_ruleset_of_this_repository(checkout: Path) -> None:
     ruleset = (REPO_ROOT / RULESET).read_text(encoding="utf-8")
-    (checkout / RULESET).write_text(ruleset)
+    (checkout / "ruleset.json").write_text(ruleset)
     _report(checkout, [])
 
     code, shown, merged = _run(checkout, "7")
@@ -188,7 +189,15 @@ def test_reads_the_ruleset_of_this_repository(checkout: Path) -> None:
 
 
 def test_an_empty_ruleset_never_means_ready(checkout: Path) -> None:
-    (checkout / RULESET).write_text('{"rules": []}')
+    (checkout / "ruleset.json").write_text('{"rules": []}')
+
+    code, _, merged = _run(checkout, "7")
+
+    assert (code, merged) == (1, None)
+
+
+def test_a_listing_that_broke_off_never_means_ready(checkout: Path) -> None:
+    (checkout / "gh").write_text(GH + '[[ "$answer" != checks.json ]]\n')
 
     code, _, merged = _run(checkout, "7")
 

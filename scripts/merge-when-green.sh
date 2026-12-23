@@ -21,13 +21,10 @@ if [[ "$behind" != 0 ]]; then
   echo "이 브랜치에는 main의 최근 커밋 ${behind}개가 없습니다. 확인은 계속합니다."
 fi
 
-required="$(python3 -c '
-import json, sys
-for rule in json.load(sys.stdin)["rules"]:
-    if rule["type"] == "required_status_checks":
-        for check in rule["parameters"]["required_status_checks"]:
-            print(check["integration_id"], check["context"], sep="\t")
-' <.github/rulesets/required-ci.json)"
+required="$(gh api "repos/{owner}/{repo}/contents/.github/rulesets/required-ci.json?ref=main" \
+  --header 'Accept: application/vnd.github.raw+json' \
+  --jq '.rules[] | select(.type == "required_status_checks") |
+    .parameters.required_status_checks[] | [.integration_id, .context] | @tsv')"
 reported="$(gh api --paginate \
   "repos/{owner}/{repo}/commits/$head/check-runs?filter=all&per_page=100" \
   --jq '.check_runs[] | [.app.id, .name, .id, .conclusion // .status, .html_url] | @tsv')"
