@@ -841,13 +841,20 @@ def test_validate_payload_accepts_reconnect_and_account_mail_in_scripted_smoke(
     validate_payload(payload, repository_root=tmp_path)
 
 
-def test_validate_payload_rejects_non_smoke_scripted_smoke_node(tmp_path: Path) -> None:
+def test_validate_payload_leaves_the_choice_of_smoke_tests_to_playwright(tmp_path: Path) -> None:
     payload = _manifest(tmp_path)
-    nodes = ["scripted-smoke::e2e/unrelated.spec.ts::forged smoke"]
-    payload["selected_ids"] = nodes
-    payload["executed_ids"] = nodes
+    nodes = ["scripted-smoke::e2e/added-to-the-smoke-project.spec.ts::works"]
+    payload.update(selected_ids=nodes, executed_ids=nodes)
 
-    with pytest.raises(ManifestValidationError, match="smoke_selection"):
+    validate_payload(payload, repository_root=tmp_path)
+
+
+@pytest.mark.parametrize("field", ["selected_ids", "executed_ids"])
+def test_validate_payload_rejects_a_node_of_another_project(tmp_path: Path, field: str) -> None:
+    payload = _manifest(tmp_path)
+    payload[field] = ["scripted-full::e2e/smoke.spec.ts::works"]
+
+    with pytest.raises(ManifestValidationError, match="project_selection"):
         validate_payload(payload, repository_root=tmp_path)
 
 
