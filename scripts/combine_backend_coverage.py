@@ -53,7 +53,8 @@ def verified_test_count(shards: list[Path], commit: str, backend: Path) -> int:
 
 @cache
 def line_count(file: str) -> int:
-    return len(Path(file).read_bytes().splitlines())
+    """Python runs an empty file as one line."""
+    return len(Path(file).read_bytes().splitlines()) or 1
 
 
 def merge_coverage(shards: list[Path], config: Path, report: Path) -> None:

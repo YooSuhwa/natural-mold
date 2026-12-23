@@ -197,13 +197,14 @@ def test_backend_shards_combine_distinct_lines_and_require_both_files(
     source = tmp_path / "app"
     source.mkdir()
     (source / "example.py").write_text("a = 1\nb = 2\nc = 3\n")
+    (source / "__init__.py").touch()
     config = Path(__file__).resolve().parents[1] / "quality/shard.coveragerc"
     report = tmp_path / "result.json"
     shards = [tmp_path / "one", tmp_path / "two"]
     for shard, lines in zip(shards, [{1, 2}, {2, 3}], strict=True):
         shard.mkdir()
         data = CoverageData(basename=str(shard / "coverage.db"))
-        data.add_lines({"app/example.py": lines})
+        data.add_lines({"app/example.py": lines, "app/__init__.py": {1}})
         data.write()
     merge_coverage(shards, config, report)
     totals = json.loads(report.read_text())["totals"]
