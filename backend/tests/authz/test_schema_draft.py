@@ -1,16 +1,18 @@
 """A-13 schema contracts are separate from the live m77 application metadata."""
 
+from pathlib import Path
+
 from sqlalchemy import MetaData
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from schema_drafts.org_authz.schema import NEW_TABLES, schema_metadata
 
 
-async def test_complete_new_schema_compiles_and_creates_on_sqlite() -> None:
+async def test_complete_new_schema_compiles_and_creates_on_sqlite(tmp_path: Path) -> None:
     metadata = schema_metadata()
     assert len(NEW_TABLES) == 22
     assert len(metadata.tables) == 85
-    engine = create_async_engine("sqlite+aiosqlite://")
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/test.db")
     try:
         async with engine.begin() as conn:
             await conn.run_sync(metadata.create_all)

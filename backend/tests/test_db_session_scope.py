@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import pytest
 from sqlalchemy import event, text
@@ -34,9 +35,11 @@ USER = uuid.UUID("00000000-0000-0000-0000-0000000000c3")
 
 
 @pytest.fixture
-async def recording_engine() -> AsyncIterator[tuple[AsyncEngine, list[tuple[str, str, int]]]]:
+async def recording_engine(
+    tmp_path: Path,
+) -> AsyncIterator[tuple[AsyncEngine, list[tuple[str, str, int]]]]:
     calls: list[tuple[str, str, int]] = []
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/test.db")
 
     def _register(dbapi_connection: object, _record: object) -> None:
         def set_config(name: str, value: str, is_local: int) -> str:

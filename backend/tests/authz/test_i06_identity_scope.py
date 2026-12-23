@@ -48,9 +48,11 @@ Calls = list[tuple[str, str, int]]
 
 
 @pytest.fixture
-async def recorded(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[tuple[AsyncEngine, Calls]]:
+async def recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[tuple[AsyncEngine, Calls]]:
     calls: Calls = []
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/test.db")
 
     def _register(dbapi_connection: object, _record: object) -> None:
         def set_config(name: str, value: str, is_local: int) -> str:

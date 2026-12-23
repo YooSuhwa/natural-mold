@@ -227,10 +227,10 @@ def test_upgrade_adds_columns_and_one_grant_per_delegated_connection(lane: Lane)
     assert UUID(str(owner)) == lane.owner
 
 
-async def test_orm_link_defaults_and_delegator_set_null() -> None:
+async def test_orm_link_defaults_and_delegator_set_null(tmp_path: Path) -> None:
     from sqlalchemy.ext.asyncio import create_async_engine
 
-    engine = create_async_engine("sqlite+aiosqlite://")
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/test.db")
     async with engine.begin() as connection:
         await connection.exec_driver_sql("PRAGMA foreign_keys = ON")
         await connection.run_sync(Base.metadata.create_all)

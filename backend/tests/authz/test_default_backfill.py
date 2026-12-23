@@ -1,5 +1,7 @@
 """m82 preserves API callers, inherited side-chat ownership and hidden-session users."""
 
+from pathlib import Path
+
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -16,8 +18,8 @@ from tests.authz.backfill_fixture import seed
 from tests.authz.test_schema_draft_migrations import execute
 
 
-async def test_backfill_preserves_creator_precedence_and_is_idempotent() -> None:
-    engine = create_async_engine("sqlite+aiosqlite://")
+async def test_backfill_preserves_creator_precedence_and_is_idempotent(tmp_path: Path) -> None:
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/test.db")
     try:
         async with engine.begin() as conn:
             await conn.run_sync(baseline_metadata().create_all)
@@ -71,8 +73,10 @@ async def test_backfill_preserves_creator_precedence_and_is_idempotent() -> None
         await engine.dispose()
 
 
-async def test_unresolved_hidden_session_aborts_instead_of_assigning_agent_owner() -> None:
-    engine = create_async_engine("sqlite+aiosqlite://")
+async def test_unresolved_hidden_session_aborts_instead_of_assigning_agent_owner(
+    tmp_path: Path,
+) -> None:
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/test.db")
     try:
         async with engine.begin() as conn:
             await conn.run_sync(baseline_metadata().create_all)
