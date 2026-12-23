@@ -74,7 +74,7 @@ def _development_registration_contract(monkeypatch):
 
 @pytest.fixture(autouse=True)
 async def setup_db():
-    """Start from an empty database: what the last test left running wrote until its loop closed."""
+    """Start from an empty database: tasks left by the last test wrote until its loop closed."""
     await _clear_database()
     share_cache.clear_all()
     yield
@@ -160,7 +160,7 @@ def _clear_event_broker_registry():
 
 @pytest.fixture(autouse=True)
 def _patch_conversation_run_worker_session(monkeypatch):
-    """Detached chat run workers must use the same in-memory DB as router tests."""
+    """Detached chat run workers must use the same database as router tests."""
 
     monkeypatch.setattr("app.services.conversation_run_worker.async_session", TestSession)
     monkeypatch.setattr("app.chat_recovery.fence.async_session", TestSession)

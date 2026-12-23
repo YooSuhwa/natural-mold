@@ -28,6 +28,7 @@ from tests.conftest import TestSession
 def use_test_database(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.database.async_session", TestSession)
     monkeypatch.setattr("app.services.agent_execution_runtime._CANCEL_POLL_SECONDS", 60)
+    monkeypatch.setattr("app.services.conversation_run_transitions._CANCEL_POLL_SECONDS", 60)
 
 
 @pytest.mark.parametrize("prepared", [True, False])

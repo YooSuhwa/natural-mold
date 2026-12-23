@@ -10,7 +10,7 @@ existing Skill / AgentSkillLink contracts.
 * 신규 row의 server_default가 instance attribute로도 일관되게 회수됨
 
 These tests do NOT exercise the alembic upgrade path (conftest uses
-``Base.metadata.create_all`` against in-memory aiosqlite). The migration
+``Base.metadata.create_all`` against SQLite). The migration
 file ``m41_skills_marketplace_columns.py`` ships the backfill SQL; here
 we ensure the SAME SQL applied to the test schema produces the documented
 result, so a divergence in semantics surfaces immediately.

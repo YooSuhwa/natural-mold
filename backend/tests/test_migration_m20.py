@@ -1,7 +1,7 @@
 """m20 alembic migration — round-trip + metadata sanity tests.
 
-The migration runs against the in-memory SQLite engine the rest of the suite
-uses, so we don't need a Postgres container. The goal is to catch any
+The migration runs against its own in-memory SQLite engine, so we don't need
+a Postgres container. The goal is to catch any
 ``upgrade`` / ``downgrade`` regression and confirm the ORM matches the
 migration's column set.
 """

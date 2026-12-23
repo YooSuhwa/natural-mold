@@ -1,6 +1,6 @@
 """Unit tests for ``app.services.spend_writer.DailySpendUpdateQueue``.
 
-The queue is exercised against the in-memory aiosqlite DB so we don't need
+The queue is exercised against the unit suite's SQLite DB so we don't need
 PostgreSQL — the dialect-aware UPSERT path is hit through the SQLite branch
 of ``_upsert``. A separate Postgres round-trip is covered by
 ``test_migration_m21.py``.

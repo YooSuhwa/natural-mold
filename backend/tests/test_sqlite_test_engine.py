@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 import threading
 import uuid
 
+import anyio
 import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import OperationalError
 
 from app.models.memory import UserMemorySettings
 from tests.conftest import _clear_database
-from tests.sqlite_test_engine import TestSession
+from tests.sqlite_test_engine import TestSession, UnitConnection
 
+pytestmark = pytest.mark.filterwarnings("error::pytest.PytestUnhandledThreadExceptionWarning")
 COUNT = select(func.count()).select_from(UserMemorySettings)
 
 
@@ -65,17 +68,60 @@ async def test_a_cancelled_session_leaves_neither_a_lock_nor_a_row() -> None:
     assert await _count_rows() == 1
 
 
-async def test_a_writer_that_never_gets_its_turn_is_reported() -> None:
+def test_an_event_loop_ends_after_a_waiting_writer_was_cancelled() -> None:
+    async def cancel_a_waiting_writer() -> None:
+        async with TestSession() as first:
+            first.add(UserMemorySettings(user_id=uuid.uuid4()))
+            await first.flush()
+            with anyio.move_on_after(0.5):
+                await _add_row()
+
+    loop = threading.Thread(target=asyncio.run, args=(cancel_a_waiting_writer(),), daemon=True)
+    loop.start()
+    loop.join(30)
+    assert not loop.is_alive()
+
+
+def test_a_connection_may_be_closed_twice() -> None:
+    """SQLAlchemy does it to a cancelled connection, and sqlite3 allows it."""
+    connection = sqlite3.connect(":memory:", factory=UnitConnection)
+    connection.close()
+    connection.close()
+
+
+async def test_a_savepoint_belongs_to_the_transaction_of_its_session() -> None:
+    async with TestSession() as session:
+        async with session.begin_nested():
+            session.add(UserMemorySettings(user_id=uuid.uuid4()))
+        await session.rollback()
+    assert await _count_rows() == 0
+
+
+@pytest.mark.parametrize("gives_up", [False, True])
+async def test_a_writer_that_never_gets_its_turn_is_reported(gives_up: bool) -> None:
+    """Product code often gives up before SQLite does, and then drops the error."""
+    waiting = threading.Event()
     async with TestSession() as first, TestSession() as second:
         first.add(UserMemorySettings(user_id=uuid.uuid4()))
         await first.flush()
-        await second.execute(text("PRAGMA busy_timeout = 1"))
+        await second.execute(text("PRAGMA busy_timeout = 200"))
+        raw = await (await second.connection()).get_raw_connection()
+        assert raw.driver_connection is not None
+        await raw.driver_connection.set_trace_callback(lambda _sql: waiting.set())
         second.add(UserMemorySettings(user_id=uuid.uuid4()))
+
+        async def write() -> None:
+            writing = asyncio.create_task(second.flush())
+            await asyncio.to_thread(waiting.wait, 5)
+            if gives_up:
+                writing.cancel()
+            await writing
+
         with (
-            pytest.warns(UserWarning, match="INSERT INTO user_memory_settings"),
-            pytest.raises(OperationalError, match="database is locked"),
+            pytest.warns(UserWarning, match="held the write lock: .*INSERT INTO user_memory"),
+            pytest.raises((OperationalError, asyncio.CancelledError)),
         ):
-            await second.flush()
+            await write()
 
 
 async def test_a_session_left_open_keeps_the_file_of_its_own_test() -> None:

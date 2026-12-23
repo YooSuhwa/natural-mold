@@ -666,7 +666,7 @@ retention settings are listed in full in
 
 | Suite | Command | Typical time |
 |---|---|---|
-| Backend unit (SQLite in memory) | `cd backend && uv run pytest -n 4` (up to `-n 8` on a fast machine) | about 5–7 min |
+| Backend unit (SQLite) | `cd backend && uv run pytest -n 4` (up to `-n 8` on a fast machine) | about 5–7 min |
 | Backend lint | `cd backend && uv run ruff check .` (Ruff 0.16.5) | seconds |
 | Frontend unit (vitest) | `cd frontend && bun run test -- --run` | about 2.5 min |
 | Frontend checks | `bun run lint`, `bun run tsc --noEmit`, `bun run build` | a few minutes |
