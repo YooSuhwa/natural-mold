@@ -150,6 +150,7 @@ def _run_scenario(
     outcome = _initial_outcome(
         kind, run_id, None, process_id=process_id, process_identity=process_identity
     )
+    workers = worker_count(kind)
     password = secrets.token_urlsafe(24)
     keep_out_of_manifest(password)
     detail = ""
@@ -212,7 +213,7 @@ def _run_scenario(
         head, current, fingerprint, idempotent = alembic_state(env)
         migrated = time.monotonic()
         print(f"migrations checked in {migrated - prepared:.1f} s")
-        if (workers := worker_count(kind)) > 1:
+        if workers > 1:
             copy_database(container_id, admin_url, database, workers)
             print(f"database copied for {workers} workers in {time.monotonic() - migrated:.1f} s")
         if kind == "migration-roundtrip":

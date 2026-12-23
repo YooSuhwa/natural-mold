@@ -114,7 +114,6 @@ def test_workers_share_nothing_and_leave_one_receipt(tmp_path: Path) -> None:
     child = _run_in_workers(
         tmp_path,
         "import os\n"
-        "import time\n"
         "from pathlib import Path\n"
         "import pytest\n"
         "from app.agent_runtime import checkpointer\n"
@@ -131,8 +130,7 @@ def test_workers_share_nothing_and_leave_one_receipt(tmp_path: Path) -> None:
         "    assert root.is_dir() and root.name == worker_id\n"
         "    if number == 0:\n"
         "        checkpointer._pool = object()\n"
-        "    kept.extend([] for _ in range(50_000))\n"
-        "    time.sleep(0.5)\n",
+        "    kept.extend([] for _ in range(50_000))\n",
     )
 
     assert child.returncode == 0, child.stdout + child.stderr
@@ -167,12 +165,10 @@ def test_a_worker_that_dies_fails_the_run(tmp_path: Path, death: str, completed:
     child = _run_in_workers(
         tmp_path,
         "import os\n"
-        "import time\n"
         "import pytest\n"
         "from tests import postgres_execution_plugin as plugin\n"
         "@pytest.mark.parametrize('number', range(2))\n"
         "def test_worker(number):\n"
-        "    time.sleep(1)\n"
         f"    if number:\n        {death}\n",
     )
 

@@ -445,6 +445,7 @@ def _postgres_failure_diagnostic(payload: dict[str, object]) -> str | None:
                 "cleanup_failed",
                 "docker_snapshot_invalid",
                 "lifecycle_graph_receipt_missing",
+                "worker_database_failed",
                 "RuntimeError",
                 "FileNotFoundError",
                 "JSONDecodeError",

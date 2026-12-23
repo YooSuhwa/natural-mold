@@ -83,11 +83,14 @@ def is_integration_file(path: Path) -> bool:
 
 
 def refuse_unseen_integration_tests(items: Iterable[pytest.Item]) -> None:
-    """Stop a run with an integration test that neither it nor the PostgreSQL run would run."""
+    """Stop a run with an integration test that neither it nor the PostgreSQL run would run.
+
+    pytest-xdist drops the message of a ``UsageError``.
+    """
     marked = {item.path for item in items if item.get_closest_marker("integration")}
     unseen = sorted(str(path) for path in marked if not is_integration_file(path))
     if unseen:
-        raise pytest.UsageError(
+        raise RuntimeError(
             f"{', '.join(unseen)}: integration 표시가 있지만 PostgreSQL 실행기가 찾지 못해 "
             "아무 데서도 돌지 않습니다. 파일 안에 pytest.mark.integration을 직접 적거나 "
             "tests/integration/으로 옮기세요."

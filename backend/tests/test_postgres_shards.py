@@ -12,7 +12,7 @@ import pytest
 
 from tests.integration_marker_scan import integration_modules
 from tests.project_gate_wave_support import load_module
-from tests.test_flaky_patterns import Source, fixed_sleeps
+from tests.test_flaky_patterns import Source, _polls, fixed_sleeps
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 SHORT_SECONDS = 3
@@ -36,7 +36,8 @@ def _limits(source: Source) -> Iterator[float]:
             case ast.Constant(value=str(text)):
                 yield from (int(n) * SQL_SECONDS[unit] for n, unit in SQL_LIMIT.findall(text))
             case ast.keyword(arg=str(name), value=value) if "timeout" in name:
-                yield source.seconds(value)
+                if not any(map(_polls, source.around(node))):
+                    yield source.seconds(value)
             case ast.Call(func=ast.Attribute(attr="setattr"), args=[*_, name, value]):
                 if "timeout" in str(source.value(name)).lower():
                     yield source.seconds(value)
@@ -47,13 +48,33 @@ def _depends_on_time(text: str) -> bool:
     return any(fixed_sleeps(source)) or any(0 < s <= SHORT_SECONDS for s in _limits(source))
 
 
+def _code(file: str) -> Iterator[str]:
+    """Yield a test file, and what it imports from each other test file."""
+    text = (BACKEND_ROOT / file).read_text()
+    yield text
+    for node in ast.walk(ast.parse(text)):
+        if not isinstance(node, ast.ImportFrom) or not node.module:
+            continue
+        helpers = BACKEND_ROOT / f"{node.module.replace('.', '/')}.py"
+        if node.module.startswith("tests.") and helpers.is_file():
+            names = {alias.name for alias in node.names}
+            used = [
+                part
+                for part in ast.parse(helpers.read_text()).body
+                if isinstance(part, ast.Assign | ast.AnnAssign)
+                or getattr(part, "name", None) in names
+            ]
+            yield ast.unparse(ast.Module(used, []))
+
+
 def test_time_sensitive_files_are_in_the_list() -> None:
     files = integration_modules(BACKEND_ROOT)
     listed = shards.time_sensitive_files()
-    found = {file for file in files if _depends_on_time((BACKEND_ROOT / file).read_text())}
+    found = {file for file in files if any(map(_depends_on_time, _code(file)))}
     problems = [
-        f"{file}: 3초 이하의 제한이나 정해진 시간의 sleep이 있어, 컴퓨터가 바쁘면 실패할 수 "
-        "있습니다. 제한은 30초로 늘리고 sleep은 조건을 기다리게 고치세요. 고칠 수 없으면 "
+        f"{file}: 이 파일이나 여기서 가져다 쓰는 도우미에 3초 이하의 제한이나 정해진 시간의 "
+        "sleep이 있어, 컴퓨터가 바쁘면 실패하거나 결함을 놓칠 수 있습니다. 제한은 30초로 늘리고 "
+        "sleep은 조건을 기다리게 고치세요. 고칠 수 없으면 "
         "tests/integration/time_sensitive.txt에 적어 한 번에 하나씩 돌게 합니다."
         for file in sorted(found - listed - LIMIT_THAT_HAS_TO_RUN_OUT)
     ]
@@ -87,10 +108,27 @@ def test_a_short_time_is_noticed(text: str) -> None:
         "create_async_engine(url, pool_timeout=30)",
         "monkeypatch.setattr(limit_alerts, 'ALERT_TIMEOUT', 30)",
         "row.expires_at = now - timedelta(seconds=1)",
+        "while not ready:\n    ready = httpx.get(url, timeout=1).is_success",
     ],
 )
 def test_a_long_limit_is_accepted(text: str) -> None:
     assert not _depends_on_time(text)
+
+
+@pytest.mark.parametrize(("helper", "noticed"), [("blocked", True), ("finished", False)])
+def test_a_short_time_in_an_imported_helper_is_noticed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, helper: str, noticed: bool
+) -> None:
+    monkeypatch.setitem(globals(), "BACKEND_ROOT", tmp_path)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/helpers.py").write_text(
+        "WAIT = 0.5\n"
+        "async def blocked(task):\n    await asyncio.sleep(WAIT)\n    assert not task.done()\n"
+        "async def finished(task):\n    await asyncio.wait_for(task, 30)\n"
+    )
+    (tmp_path / "tests/test_x.py").write_text(f"from tests.helpers import {helper}\n")
+
+    assert any(map(_depends_on_time, _code("tests/test_x.py"))) is noticed
 
 
 def test_every_file_runs_once_and_the_shards_take_as_long() -> None:

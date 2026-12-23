@@ -45,5 +45,5 @@ def test_mark_that_the_postgres_run_cannot_see_stops_the_unit_run(
     refuse_unseen_integration_tests([test])
     test.add_marker("integration")
 
-    with pytest.raises(pytest.UsageError, match=r"test_integration_marker_hook\.py: integration"):
+    with pytest.raises(RuntimeError, match=r"test_integration_marker_hook\.py: integration"):
         refuse_unseen_integration_tests([test])
