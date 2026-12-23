@@ -1,6 +1,7 @@
 """Execute live revisions with frozen legacy insertion defaults in owned databases."""
 
 from datetime import UTC, datetime
+from functools import cache
 from sqlite3 import Connection as SQLiteConnection
 from typing import Protocol, runtime_checkable
 
@@ -26,8 +27,13 @@ class RevisionOperations(Protocol):
     def downgrade(self) -> None: ...
 
 
+@cache
+def _revisions() -> ScriptDirectory:
+    return ScriptDirectory.from_config(Config("alembic.ini"))
+
+
 def live_revision(name: str) -> RevisionOperations:
-    revision = ScriptDirectory.from_config(Config("alembic.ini")).get_revision(name)
+    revision = _revisions().get_revision(name)
     assert revision is not None
     module = revision.module
     assert isinstance(module, RevisionOperations)
