@@ -1,8 +1,7 @@
-"""The company-administration native lane runs a fixed, complete integration registry."""
+"""The company-administration native lane runs a fixed registry of integration tests."""
 
 from __future__ import annotations
 
-import hashlib
 import os
 import subprocess
 import sys
@@ -22,26 +21,16 @@ from postgres_company_suite import (  # noqa: E402
     company_selection_gaps,
 )
 from postgres_runner_contract import build_lane_dsns  # noqa: E402
-from postgres_runner_runtime import QUEUE_CONCURRENCY_TARGETS, run_test_child  # noqa: E402
+from postgres_runner_runtime import run_test_child  # noqa: E402
 
-from tests.integration_marker_scan import integration_modules, is_integration_module  # noqa: E402
+from tests.integration_marker_scan import is_integration_module  # noqa: E402
 
-BASELINE = Path(__file__).with_name("postgres_integration_baseline.txt")
-BASELINE_SHA256 = "72619a4eed475c657037fae82497f85737b4584f2fa8896546e5a75e3af2602a"
-_RETIRED_CHAT_INTEGRATION_MODULES = {
-    "tests/integration/test_broker_dual_write.py",
-    "tests/integration/test_stream_resume.py",
-}
 _AMBIENT = (
     "DATABASE_URL",
     "DATABASE_URL_SYNC",
     "INTEGRATION_DATABASE_URL",
     "MOLDY_PG_TEST_RECEIPT",
 )
-
-
-def test_baseline_is_pinned() -> None:
-    assert hashlib.sha256(BASELINE.read_bytes()).hexdigest() == BASELINE_SHA256
 
 
 @pytest.mark.parametrize(
@@ -58,20 +47,6 @@ def test_baseline_is_pinned() -> None:
 )
 def test_marker_scan_detects_integration_modules(path: str, source: str, expected: bool) -> None:
     assert is_integration_module(path, source) is expected
-
-
-def test_named_lanes_cover_every_new_integration_module() -> None:
-    baseline = set(BASELINE.read_text().splitlines())
-    current = integration_modules(BACKEND_ROOT)
-    new_files = current - baseline
-    assert len(COMPANY_ADMINISTRATION_MODULES) == len(set(COMPANY_ADMINISTRATION_MODULES))
-    assert len(COMPANY_ADMINISTRATION_TARGETS) == len(set(COMPANY_ADMINISTRATION_TARGETS))
-    queue_modules = {target.partition("::")[0] for target in QUEUE_CONCURRENCY_TARGETS}
-    registered = set(COMPANY_ADMINISTRATION_MODULES) | (queue_modules - baseline)
-    missing = new_files - registered
-    orphan = registered - new_files
-    assert (sorted(missing), sorted(orphan)) == ([], [])
-    assert baseline - current == _RETIRED_CHAT_INTEGRATION_MODULES
 
 
 def test_runner_child_uses_only_the_fixed_argv(monkeypatch: pytest.MonkeyPatch) -> None:

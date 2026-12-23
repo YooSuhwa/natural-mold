@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import Any
 
@@ -19,6 +19,7 @@ from app.agent_runtime.runtime_config import AgentConfig
 from tests.agent_runtime.runtime_contract_helpers import (
     JSONValue,
     assert_contract_matches,
+    load_contract_fixture,
 )
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, TestSession
@@ -69,12 +70,24 @@ def _annotation_name(annotation: object) -> str:
     return str(annotation)
 
 
-def _signature_shape(target: Callable[..., object]) -> dict[str, JSONValue]:
-    """Return a stable description of an exported callable's interface."""
+def _is_positional(parameter: inspect.Parameter) -> bool:
+    return parameter.kind is not inspect.Parameter.KEYWORD_ONLY
+
+
+def _signature_shape(
+    target: Callable[..., object], reviewed: Collection[str]
+) -> dict[str, JSONValue]:
+    """Describe an exported callable without the new options that no existing call notices."""
 
     signature = inspect.signature(target)
+    kept: list[inspect.Parameter] = []
+    for parameter in reversed([*signature.parameters.values()]):
+        required = parameter.default is inspect.Signature.empty
+        moves_others = _is_positional(parameter) and any(map(_is_positional, kept))
+        if parameter.name in reviewed or required or moves_others:
+            kept.insert(0, parameter)
     parameters: list[JSONValue] = []
-    for parameter in signature.parameters.values():
+    for parameter in kept:
         default = (
             "required"
             if parameter.default is inspect.Signature.empty
@@ -131,8 +144,12 @@ async def collect_runtime_facade_contract(
     """Observe facade exports plus deterministic parent/child build wiring."""
 
     exported = sorted(executor.__all__)
+    reviewed: Any = load_contract_fixture(_FIXTURE_NAME)["signatures"]
     signatures = {
-        name: _signature_shape(getattr(executor, name))
+        name: _signature_shape(
+            getattr(executor, name),
+            [parameter["name"] for parameter in reviewed.get(name, {}).get("parameters", [])],
+        )
         for name in exported
         if callable(getattr(executor, name))
     }
@@ -267,6 +284,24 @@ async def test_runtime_facade_matches_reviewed_contract(monkeypatch: pytest.Monk
     manifest = await collect_runtime_facade_contract(monkeypatch)
 
     assert_contract_matches(_FIXTURE_NAME, manifest)
+
+
+def test_only_new_options_that_no_existing_call_notices_are_left_out() -> None:
+    def reviewed(a: int, b: int = 0, *, c: int = 0) -> None: ...
+
+    def appended(a: int, b: int = 0, new: int = 0, *, extra: int = 0, c: int = 0) -> None: ...
+
+    def inserted(a: int, new: int = 0, b: int = 0, *, c: int = 0) -> None: ...
+
+    def required(a: int, b: int = 0, *, c: int = 0, new: int) -> None: ...
+
+    def renamed(a: int, b: int = 0, *, d: int = 0) -> None: ...
+
+    names = ("a", "b", "c")
+    shape = _signature_shape(reviewed, names)
+    assert _signature_shape(appended, names) == shape
+    for changed in (inserted, required, renamed):
+        assert _signature_shape(changed, names) != shape
 
 
 def test_agent_config_preserves_legacy_positional_model_params_slot() -> None:

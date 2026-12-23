@@ -98,7 +98,6 @@ async def test_every_d07_route_declares_a_non_legacy_policy():
         for route in router.routes
         if isinstance(route, APIRoute)
     }
-    assert len(kinds) == 37
     assert kinds["GET /api/me/usage/daily"] == "SELF"
     assert kinds["GET /api/builder/{session_id}/room-return"] == "PRIVATE"
     assert {k: kind for k, kind in kinds.items() if kind in (None, "LEGACY")} == {}

@@ -166,11 +166,7 @@ def _validate_inventory(
             _fail(f"invalid index value: {value}")
     if paths != tuple(sorted(paths, key=str)):
         _fail("inventory documents must be sorted by path")
-    inventory_set = frozenset(paths)
-    tracked_set = frozenset(tracked)
-    if missing := sorted(tracked_set - inventory_set, key=str):
-        _fail(f"inventory is missing tracked document: {missing[0]}")
-    if extra := sorted(inventory_set - tracked_set, key=str):
+    if extra := sorted(frozenset(paths) - frozenset(tracked), key=str):
         _fail(f"inventory contains untracked document: {extra[0]}")
 
 

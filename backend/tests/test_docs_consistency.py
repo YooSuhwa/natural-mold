@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib.util
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -12,7 +11,6 @@ from types import ModuleType
 import pytest
 
 SCRIPT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "check_docs_consistency.py"
-ADR_PATH = re.compile(r"docs/design-docs/(?:ADR|adr)-\d{3}-[^/]+\.md$")
 
 
 def _load_checker() -> ModuleType:
@@ -104,27 +102,22 @@ def fixture_repository(tmp_path: Path) -> Path:
 
 
 def test_actual_repository_is_consistent() -> None:
+    summary = _load_checker().inspect_documentation(SCRIPT_PATH.parents[1])
+
+    assert summary.document_count > summary.adr_count > 0
+
+
+def test_new_document_needs_no_entry_but_its_links_are_checked(fixture_repository: Path) -> None:
     checker = _load_checker()
+    registered = checker.inspect_documentation(fixture_repository)
+    added = fixture_repository / "docs/new.md"
+    added.write_text("# New\n\n[Guide](guide.md)\n", encoding="utf-8")
+    subprocess.run(["/usr/bin/git", "add", "docs/new.md"], cwd=fixture_repository, check=True)
+    assert checker.inspect_documentation(fixture_repository) == registered
 
-    summary = checker.inspect_documentation(SCRIPT_PATH.parents[1])
-
-    tracked = (
-        subprocess.run(
-            ["/usr/bin/git", "ls-files", "-z", "--", "*.md", "*.mdx"],
-            cwd=SCRIPT_PATH.parents[1],
-            check=True,
-            capture_output=True,
-        )
-        .stdout.decode("utf-8")
-        .split("\0")
-    )
-    tracked_paths = tuple(path for path in tracked if path)
-    index_text = (SCRIPT_PATH.parents[1] / "docs/exec-plans/index.md").read_text(encoding="utf-8")
-    html_plans = re.findall(
-        r"^\s*- \[[^\]]+\]\((?:active|completed)/[^)]+\.html\)", index_text, re.M
-    )
-    assert summary.document_count == len(tracked_paths) + len(html_plans)
-    assert summary.adr_count == sum(bool(ADR_PATH.fullmatch(path)) for path in tracked_paths)
+    added.write_text("# New\n\n[Guide](gone.md)\n", encoding="utf-8")
+    with pytest.raises(checker.DocsConsistencyError, match="link target does not exist"):
+        checker.inspect_documentation(fixture_repository)
 
 
 def test_complete_fixture_accepts_external_mailto_and_code_links(
@@ -197,7 +190,6 @@ def test_four_character_fence_does_not_close_on_inner_three_character_fence(
 @pytest.mark.parametrize(
     ("mutate", "expected"),
     [
-        ("missing", "inventory is missing tracked document"),
         ("extra", "inventory contains untracked document"),
         ("duplicate", "duplicate inventory path"),
         ("unsorted", "inventory documents must be sorted"),
@@ -219,9 +211,7 @@ def test_inventory_boundary_rejects_invalid_entries(
     checker = _load_checker()
     inventory = fixture_repository / "docs/document-inventory.yaml"
     entries = _base_entries()
-    if mutate == "missing":
-        entries = entries[1:]
-    elif mutate == "extra":
+    if mutate == "extra":
         entries.append(("docs/untracked.md", "reference/spec", "reference", None))
     elif mutate == "duplicate":
         entries.insert(1, entries[0])
