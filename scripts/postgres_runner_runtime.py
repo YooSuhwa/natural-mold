@@ -438,6 +438,7 @@ def choose_tests(requested: list[str]) -> list[str]:
 
 
 def run_test_child(env: dict[str, str], kind: ScenarioKind, *targets: str) -> tuple[int, str]:
+    """Whoever names a test with "paths" wants to see it fail, even where xfail excuses it."""
     commands = {
         "all": [
             str(BACKEND_ROOT / ".venv/bin/pytest"),
@@ -453,6 +454,7 @@ def run_test_child(env: dict[str, str], kind: ScenarioKind, *targets: str) -> tu
             "-q",
             "-p",
             "tests.postgres_execution_plugin",
+            "--runxfail",
             *targets,
             "-m",
             "integration",

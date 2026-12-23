@@ -169,7 +169,9 @@ def test_runner_selects_all_marked_integration_nodes_not_only_directory(monkeypa
     assert "tests/integration" not in commands[0]
 
 
-def test_runner_selects_only_the_chosen_tests(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_runner_selects_only_the_chosen_tests_and_excuses_no_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     dsns = build_lane_dsns(user="runner", password="dummy", port=49152, database="moldy_pg_lane_a1")
     environment = lane_env(dsns, Path("/run-root"), Path("/run-root/receipt.json"))
     commands: list[list[str]] = []
@@ -186,6 +188,7 @@ def test_runner_selects_only_the_chosen_tests(monkeypatch: pytest.MonkeyPatch) -
     assert commands[0][2:] == [
         "-p",
         "tests.postgres_execution_plugin",
+        "--runxfail",
         *chosen,
         "-m",
         "integration",
