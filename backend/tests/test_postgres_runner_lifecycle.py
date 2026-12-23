@@ -8,6 +8,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import get_args
 
@@ -242,7 +243,11 @@ def test_child_timeout_budgets_cover_full_sharded_and_focused_lanes(monkeypatch)
     } == {600}
 
 
-_TESTS_WITH_DATABASE = """import pytest
+_TESTS_WITH_DATABASE = """import os
+import pytest
+
+if "DATABASE_URL" in os.environ:
+    raise RuntimeError("the lookup knows the database of the person")
 
 @pytest.mark.integration
 @pytest.mark.parametrize("kind", ["open", "a::b"])
@@ -273,6 +278,8 @@ def small_repository(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         monkeypatch.setattr(module, "REPO_ROOT", repository)
     for module in (postgres_runner_runtime, postgres_runner_process):
         monkeypatch.setattr(module, "BACKEND_ROOT", repository / "backend")
+    monkeypatch.setenv("DATABASE_URL", "the database of the person who runs the tests")
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     monkeypatch.chdir(repository)
     return repository
 
@@ -293,6 +300,7 @@ def test_a_test_is_found_from_the_folder_in_which_a_person_works(
     monkeypatch.chdir(small_repository / folder)
 
     assert choose_tests([given]) == [target]
+    assert list(small_repository.parent.glob(".moldy-test-run.*")) == []
 
 
 @pytest.mark.parametrize(
@@ -372,24 +380,43 @@ def test_chosen_tests_that_pass_are_counted_and_checked(
     assert "collection_sha256" not in scenarios[0], "CI would count this run as one of its shards"
 
 
+@pytest.mark.parametrize(
+    ("option", "name"),
+    [
+        ([], "paths-*.json"),
+        (
+            ["--manifest", ".omo/evidence/project-restart-consolidated-roadmap/own.json"],
+            "own.json",
+        ),
+    ],
+)
 def test_interrupt_while_the_tests_are_looked_up_is_recorded_as_chosen_tests(
-    monkeypatch: pytest.MonkeyPatch, small_repository: Path
+    monkeypatch: pytest.MonkeyPatch, small_repository: Path, option: list[str], name: str
 ) -> None:
     monkeypatch.setattr(
         postgres_test_runner, "choose_tests", lambda _requested: signal.raise_signal(signal.SIGINT)
     )
-    monkeypatch.setattr(sys, "argv", ["runner", "paths", "tests/test_rooms.py"])
+    monkeypatch.setattr(sys, "argv", ["runner", "paths", "tests/test_rooms.py", *option])
+    monkeypatch.chdir(small_repository / "backend")
 
     assert postgres_test_runner.main() == 130
 
-    (manifest,) = small_repository.glob(".omo/**/paths-*.json")
+    (manifest,) = small_repository.glob(f".omo/**/{name}")
     payload = json.loads(manifest.read_text())
     validate_payload(payload)
     assert (payload["mode"], payload["status"]) == ("paths", "interrupted")
 
 
 @pytest.mark.parametrize(
-    ("warnings", "exit_code", "reason"), [([], 0, ""), (["SAWarning"], 1, "resource_warning")]
+    ("warnings", "exit_code", "reason"),
+    [
+        ([], 0, ""),
+        (
+            ["SAWarning"],
+            1,
+            "resource_warning\npostgres diagnostic: status=interrupted mode=paths scenario=paths ",
+        ),
+    ],
 )
 def test_checker_of_ci_decides_how_the_command_ends(
     tmp_path: Path, warnings: list[str], exit_code: int, reason: str
@@ -467,6 +494,8 @@ def test_chosen_tests_do_not_stand_in_for_a_lane_of_ci(tmp_path: Path, lane: str
 
     with pytest.raises(ManifestValidationError):
         validate_payload({**payload, "mode": lane})
+    with pytest.raises(ManifestValidationError, match="^paths_scenarios$"):
+        validate_payload(_payload("paths", _scenario(lane)))
     with pytest.raises(ProjectGateError, match="invalid_child_receipt"):
         validate_postgres(manifest, tmp_path, lane, 0)
     with pytest.raises(postgres_manifest_io.ManifestPathError, match="final_postgres_manifest"):
