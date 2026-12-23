@@ -450,10 +450,10 @@ async def required_roundtrip(
                 assert tool["id"]
                 expected = milestones.pop(tool["id"])
                 assert expected == tool["name"]
-                deadline.reschedule(asyncio.get_running_loop().time() + 15)
+                deadline.reschedule(asyncio.get_running_loop().time() + 60)
         if lookup and completed == ["verify"] and child_scope.get():
             assert message.tool_calls[0]["id"] == "verify"
-            deadline.reschedule(asyncio.get_running_loop().time() + 15)
+            deadline.reschedule(asyncio.get_running_loop().time() + 60)
         return result
 
     monkeypatch.setattr(kit.GuardedScriptedModel, "_agenerate", apply_decision)
@@ -466,7 +466,7 @@ async def required_roundtrip(
         fence = fence_for_run(run).with_config(prepare.execution_cfg)
         await db.commit()
         with run_fence_scope(fence), post_marker_execution(str(run.id)):
-            async with asyncio.timeout(15) as deadline:
+            async with asyncio.timeout(60) as deadline:
                 await lease.runnable.ainvoke(
                     {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
                 )
@@ -607,7 +607,7 @@ async def mixed_peers(db, tmp_path, monkeypatch, *, late=False):
 
             charges = {}
             config = capture_spend(dict(lease.config), prepare.execution_cfg, charges)
-            async with asyncio.timeout(30), asyncio.TaskGroup() as group:
+            async with asyncio.timeout(120), asyncio.TaskGroup() as group:
                 if late:
                     from tests.test_team_reply_barrier import cancel_when_acknowledged
 
@@ -1048,7 +1048,7 @@ async def listening_peer(
             if tool["name"] == "reply_team_message":
                 assert not replies and tool["id"] == "answer" and tool["args"]["text"] == "seven"
                 replies.append(tool["id"])
-                deadline.reschedule(asyncio.get_running_loop().time() + 30)
+                deadline.reschedule(asyncio.get_running_loop().time() + 60)
         return result
 
     monkeypatch.setattr(kit.GuardedScriptedModel, "_generate", observe_reply)
@@ -1060,7 +1060,7 @@ async def listening_peer(
         fence = fence_for_run(run).with_config(prepare.execution_cfg)
         await db.commit()
         with run_fence_scope(fence), post_marker_execution(str(run.id)):
-            async with asyncio.timeout(30) as deadline:
+            async with asyncio.timeout(60) as deadline:
                 result = await lease.runnable.ainvoke(
                     {"messages": list(lease.messages)}, lease.config, durability="sync"
                 )

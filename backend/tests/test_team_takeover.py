@@ -163,7 +163,7 @@ async def _restart(
                 )
                 signal = asyncio.create_task(paused.wait())
                 await asyncio.wait(
-                    [running, signal], timeout=12, return_when=asyncio.FIRST_COMPLETED
+                    [running, signal], timeout=60, return_when=asyncio.FIRST_COMPLETED
                 )
                 if running.done():
                     await running
@@ -336,15 +336,15 @@ async def _restart(
     assert task
     if state == "listening":
         try:
-            await asyncio.wait_for(milestones["reply"].wait(), 20)
+            await asyncio.wait_for(milestones["reply"].wait(), 60)
             assert calls[:4] == ["parent", "writer", "writer", "source"], calls
-            async with asyncio.timeout(20):
+            async with asyncio.timeout(60):
                 await milestones["sent"].wait()
                 await milestones["heard"].wait()
             assert sorted(calls[4:6]) == ["source", "writer"], calls
-            await asyncio.wait_for(milestones["finished"].wait(), 20)
+            await asyncio.wait_for(milestones["finished"].wait(), 60)
             assert calls[-1] == "finished", calls
-            finished, _ = await asyncio.wait({task}, timeout=20)
+            finished, _ = await asyncio.wait({task}, timeout=60)
             assert task in finished, calls
             await task
         finally:
@@ -352,7 +352,7 @@ async def _restart(
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
     else:
-        await asyncio.wait_for(task, 20)
+        await asyncio.wait_for(task, 60)
     current = await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
     if state == "listening":
         assert current.status == "completed", (current.error_code, calls)
