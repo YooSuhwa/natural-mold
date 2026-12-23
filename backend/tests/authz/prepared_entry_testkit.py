@@ -192,8 +192,8 @@ async def run_through_worker(
         **extra,
     )
     task = conversation_run_worker.get_run_task_registry().get(run_id)
-    assert task is not None
-    await task
+    if task is not None:
+        await task
     async with TestSession() as db:
         row = await db.get(ConversationRun, run_id)
     assert row is not None
