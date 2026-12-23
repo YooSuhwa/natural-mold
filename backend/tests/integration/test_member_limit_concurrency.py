@@ -127,6 +127,44 @@ async def test_two_warning_writers_send_one_per_threshold_and_period(
             await engine.dispose()
 
 
+async def test_a_warning_that_waits_too_long_is_sent_by_the_next_check(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from app.authz.notifications import lock_notification_key
+    from app.models.notification import Notification
+    from app.tenancy import limit_alerts
+    from app.tenancy.limit_usage import LimitState, Subject, period_of
+
+    subject = Subject(TEST_TENANT_ID, TEST_ORG_ID, ME.id)
+    week = LimitState("user", ME.id, Decimal(10), Decimal(10), period_of({}, kind="week"))
+    turn = (limit_alerts.KIND, ME.id, limit_alerts.alert_target(week, 100, subject))
+    delivered = select(func.count()).select_from(Notification)
+    logger = limit_alerts.logger
+    monkeypatch.setattr(logger, "handlers", [*logger.handlers, caplog.handler])
+    with rls_lab() as lab:
+        engine = create_async_engine(async_url(lab.admin_url))
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        monkeypatch.setattr(limit_alerts, "async_session", sessions)
+        try:
+            async with sessions() as other:
+                await ensure_unit_scope(other, ME)
+                await other.commit()
+                await lock_notification_key(other, *turn)
+                with monkeypatch.context() as patch:
+                    patch.setattr(limit_alerts, "ALERT_TIMEOUT", 0.3)
+                    async with asyncio.timeout(30):
+                        await limit_alerts.send_alerts([week], subject)
+                failures = {record.exc_info[0] for record in caplog.records if record.exc_info}
+                assert failures == {TimeoutError}
+                assert await other.scalar(delivered) == 0
+                await other.rollback()
+
+                await limit_alerts.send_alerts([week], subject)
+                assert await other.scalar(delivered) == 1
+        finally:
+            await engine.dispose()
+
+
 async def test_concurrent_reader_cannot_restore_the_precommit_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -175,7 +213,7 @@ async def test_concurrent_reader_cannot_restore_the_precommit_budget(
                 monkeypatch.setattr(limits, "limit_states", delayed)
                 pending = asyncio.create_task(limits.UsageLimits.states(reader, subject))
                 try:
-                    await asyncio.wait_for(read.wait(), 5)
+                    await asyncio.wait_for(read.wait(), 30)
                     await set_week(10)
                 finally:
                     release.set()

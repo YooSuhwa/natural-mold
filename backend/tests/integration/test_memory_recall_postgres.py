@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app import database
 from app.authz.org_context import OrgContext
-from app.config import settings
+from app.config import Settings, settings
 from app.database import tenant_session
 from app.models.memory import (
     MemoryEmbedding,
@@ -167,9 +167,13 @@ async def test_recall_ranks_on_postgres_within_its_time_limit(
             timings.append(time.perf_counter() - started)
         assert [item.record.id for item in ranked.items][:1] == [wanted]
     print(f"recall over 1001 memories: best {min(timings) * 1000:.0f} ms")
+    limit = Settings.model_fields["memory_recall_statement_timeout_ms"].default
+    assert min(timings) * 1000 < limit
 
 
-@pytest.mark.parametrize(("prior", "effective_ms"), [("4s", 100), ("25ms", 25), ("0", 100)])
+@pytest.mark.parametrize(
+    ("prior", "effective_ms"), [("30s", 20_000), ("15s", 15_000), ("0", 20_000)]
+)
 async def test_vector_timeout_preserves_caller_and_keyword_fallback(
     lab: RlsLab, app_maker: Maker, monkeypatch: pytest.MonkeyPatch, prior: str, effective_ms: int
 ) -> None:
@@ -213,13 +217,12 @@ async def test_vector_timeout_preserves_caller_and_keyword_fallback(
             sqlstates.append(getattr(error.orig, "sqlstate", None))
             raise
 
-    monkeypatch.setattr(settings, "memory_recall_statement_timeout_ms", 100)
     monkeypatch.setattr(memory_recall, "_vector_scores", observe)
 
     query = memory_recall.Query.of(["cobalt"])
     filters = memory_recall.Filters("user", None)
 
-    async def rank() -> memory_recall.Ranked:
+    async def rank(limit_ms: int) -> memory_recall.Ranked:
         async with tenant_session(who, maker=app_maker) as db:
             await memory_recall._set_statement_timeout(db)
             keyword = await memory_recall.rank(db, who, query, filters, embedder=None)
@@ -230,7 +233,8 @@ async def test_vector_timeout_preserves_caller_and_keyword_fallback(
                 sa.text("SELECT set_config('statement_timeout', :prior, true)"), {"prior": prior}
             )
             pid = await db.scalar(sa.text("SELECT pg_backend_pid()"))
-            async with asyncio.timeout(6):
+            monkeypatch.setattr(settings, "memory_recall_statement_timeout_ms", limit_ms)
+            async with asyncio.timeout(30):
                 result = await memory_recall.rank(
                     db,
                     who,
@@ -245,13 +249,13 @@ async def test_vector_timeout_preserves_caller_and_keyword_fallback(
             assert [item.record.id for item in result.items] == [record_id]
             return result
 
-    healthy = await rank()
+    healthy = await rank(20_000)
     assert healthy.vector_used and healthy.fallback is None
     with lab.admin.begin() as blocker:
         blocker.execute(sa.text("LOCK TABLE memory_embeddings IN ACCESS EXCLUSIVE MODE"))
-        fallback = await rank()
+        fallback = await rank(100)
     assert not fallback.vector_used and fallback.fallback == "index_unavailable"
-    assert observed_budgets == [effective_ms, effective_ms]
+    assert observed_budgets == [effective_ms, 100]
     assert sqlstates == ["57014"]
 
 
@@ -283,7 +287,7 @@ async def test_opt_out_while_saving_and_retention_are_scoped(
     async def delayed(text: str, *, timeout_ms: int | None = None) -> tuple[str, ...]:
         assert text == marker
         async with tenant_session(owner, maker=app_maker) as switch:
-            async with asyncio.timeout(5):
+            async with asyncio.timeout(30):
                 await memory_service.update_user_settings(
                     switch, owner, UserMemorySettingsUpdate(memory_enabled=False)
                 )

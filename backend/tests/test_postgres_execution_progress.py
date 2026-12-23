@@ -133,6 +133,46 @@ def test_child_records_the_test_that_a_long_pause_interrupted(tmp_path: Path) ->
     assert all(pause["ms"] >= 200 for pause in timings["pauses"])
 
 
+def test_child_lengthens_product_limits_that_a_test_does_not_set(tmp_path: Path) -> None:
+    test_file = tmp_path / "test_limits.py"
+    test_file.write_text(
+        "import pytest\n"
+        "from app.authz import outbox\n"
+        "from app.config import settings\n"
+        "from app.conversation_gate import ingress, korean_detector\n"
+        "from app.tenancy import limit_alerts\n"
+        "def limits():\n"
+        "    return (\n"
+        "        limit_alerts.ALERT_TIMEOUT,\n"
+        "        settings.memory_recall_statement_timeout_ms,\n"
+        "        outbox.IMMEDIATE_TIMEOUT_SECONDS,\n"
+        "        ingress.INSPECTION_TIMEOUT_SECONDS,\n"
+        "        korean_detector._METADATA_TIMEOUT_SECONDS,\n"
+        "    )\n"
+        "def test_long():\n"
+        "    assert limits() == (30, 10_000, 60, 60, 60)\n"
+        "class TestShort:\n"
+        "    @pytest.fixture(autouse=True)\n"
+        "    def short(self, monkeypatch):\n"
+        "        monkeypatch.setattr(limit_alerts, 'ALERT_TIMEOUT', 0.3)\n"
+        "    def test_short(self):\n"
+        "        assert limits() == (0.3, 10_000, 60, 60, 60)\n",
+        encoding="utf-8",
+    )
+
+    child = subprocess.run(
+        _pytest_command(test_file),
+        cwd=BACKEND_ROOT,
+        env=_child_environment(tmp_path / "receipt.json"),
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert child.returncode == 0, child.stdout
+
+
 def test_timed_task_that_fails_is_freed_without_garbage_collection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -210,7 +250,7 @@ def test_terminated_child_retains_atomic_call_progress_without_values(tmp_path: 
         )
         child_end.close()
         try:
-            parent_end.settimeout(20)
+            parent_end.settimeout(60)
             assert parent_end.recv(1) == b"R", "pytest child exited before the call phase"
             child.terminate()
             child.wait(timeout=10)

@@ -175,6 +175,20 @@ def _checkpoint(
     _atomic_publish(destination, _payload(state, phase, resource_receipt))
 
 
+@pytest.fixture(autouse=True)
+def _long_product_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep a runner that pauses from cutting short work whose time limit the test does not check.
+
+    A test of such a limit sets its own short one.
+    """
+    monkeypatch.setattr("app.tenancy.limit_alerts.ALERT_TIMEOUT", 30.0)
+    monkeypatch.setattr("app.config.settings.memory_recall_statement_timeout_ms", 10_000)
+    monkeypatch.setattr("app.authz.outbox.IMMEDIATE_TIMEOUT_SECONDS", 60.0)
+    for module in ("ingress", "checkpoint", "egress", "native_delivery", "native_fields"):
+        monkeypatch.setattr(f"app.conversation_gate.{module}.INSPECTION_TIMEOUT_SECONDS", 60.0)
+    monkeypatch.setattr("app.conversation_gate.korean_detector._METADATA_TIMEOUT_SECONDS", 60.0)
+
+
 def pytest_sessionstart() -> None:
     global _active_node_id, _sequence, _session_started_ns
     _selected.clear()
