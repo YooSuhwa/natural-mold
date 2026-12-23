@@ -29,6 +29,9 @@ if [[ ! -f "$main_env" ]]; then
   exit 1
 fi
 
+git config extensions.worktreeConfig true
+git config --worktree core.hooksPath .husky
+
 worktree_data="$toplevel/backend/data"
 main_data="$main_path/backend/data"
 mkdir -p "$main_data" "$toplevel/backend"
@@ -66,6 +69,7 @@ fi
 if [[ ! -L "$worktree_data" ]]; then
   ln -s "$(relative_target "$main_data")" "$worktree_data"
 fi
+echo "✓ core.hooksPath → $(git config core.hooksPath)"
 echo "✓ backend/.env → $(readlink "$worktree_env")"
 echo "✓ backend/data → $(readlink "$worktree_data")"
 

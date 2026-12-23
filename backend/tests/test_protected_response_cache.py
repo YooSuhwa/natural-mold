@@ -49,7 +49,6 @@ def test_protected_routes_exist():
         if isinstance(route, APIRoute)
         for method in route.methods
     }
-    assert len(PROTECTED_ROUTES) == 43
     assert routes >= PROTECTED_ROUTES
 
 

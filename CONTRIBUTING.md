@@ -34,8 +34,11 @@ cd frontend && bun install && bun run dev
 
 ## PR 체크리스트
 
+- [ ] 저장소 루트에서 `bun run check` 통과 (정적 검사와 목록 검사, 2~4분)
 - [ ] PR 본문에 변경 의도 + 검증 결과 명시
 - [ ] 관련 이슈 번호 연결 (있을 경우)
+
+공통 코드를 크게 고쳤으면 `bun run check:full`로 백엔드 단위 테스트, 타입 검사, Vitest까지 돌린다. 소스 파일이나 API 경로 전체를 훑는 테스트를 새로 쓰면 [guards.txt](backend/tests/guards.txt)에 이름을 더한다.
 
 CI가 실패하면 `scripts/ci-failures.sh PR번호`로 이유를 본다. 끝난 잡의 실패를 보여 주므로 나머지 잡을 기다리지 않아도 된다.
 

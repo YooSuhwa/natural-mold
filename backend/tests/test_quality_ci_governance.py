@@ -20,6 +20,8 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.project_gate_wave_support import load_module
+
 type Block = dict[str, Any]
 type Workflows = dict[str, Block]
 type Rule = Callable[[Workflows], list[str]]
@@ -71,6 +73,9 @@ PREPARATION = {
     ),
     r"test:e2e:": (PINNED_NODE, r"playwright install .*chromium", r"lint:e2e-skips"),
 }
+FAST_CHECKS = {check.name for check in load_module("pre_push_checks").CHECKS}
+NOT_A_CI_STEP = {"docs", "rooms", "runtime-dependencies", "prettier"}
+SHOWS_FIXES = r"pre_push_checks\.py --fixes >> \"\$GITHUB_STEP_SUMMARY\""
 EVIDENCE_AFTER_FAILURE = {
     SCRIPTED_E2E: (
         E2E_CHECK,
@@ -285,6 +290,29 @@ def ci_runs_each_gate_once(workflows: Workflows) -> list[str]:
     return problems
 
 
+def fast_checks_all_report(workflows: Workflows) -> list[str]:
+    """One run shows every failed fast check and how to fix it."""
+    jobs = workflows["ci.yml"]["jobs"]
+    ids = {step.get("id") for job in jobs.values() for step in job["steps"]}
+    problems = [
+        f"no step of ci.yml has the id {name}, so its fix is never shown"
+        for name in sorted(FAST_CHECKS - NOT_A_CI_STEP - ids)
+    ]
+    for job_id, job in jobs.items():
+        checks = [i for i, step in enumerate(job["steps"]) if step.get("id") in FAST_CHECKS]
+        if not checks:
+            continue
+        problems += [
+            f"{job_id} hides the result of {_name(step)} when an earlier check fails"
+            for step in job["steps"][checks[0] + 1 : checks[-1] + 1]
+            if _condition(step) != "!cancelled()"
+        ]
+        fixes = [job["steps"][i] for i in _steps(job, SHOWS_FIXES) if i > checks[-1]]
+        if not any(_condition(step) == "failure()" for step in fixes):
+            problems.append(f"{job_id} does not show how to fix its failed checks")
+    return problems
+
+
 def lanes_are_prepared_first(workflows: Workflows) -> list[str]:
     problems = []
     for label, job in _jobs(workflows):
@@ -469,6 +497,12 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "conditional": lambda w: _step(w, r"combine_backend_coverage").update(MAIN_ONLY),
         "twice": lambda w: _job(w, TYPE_CHECK)["steps"].append(_step(w, r"gate\.py frontend")),
         "scheduled": lambda w: w["ci.yml"]["on"].update(schedule=[]),
+    },
+    fast_checks_all_report: {
+        "hidden by an earlier failure": lambda w: _step(w, r"lint:i18n").pop("if"),
+        "step without the name of its check": lambda w: _step(w, r"lint:i18n").update(id="text"),
+        "fixes not shown": lambda w: _remove(w, r"lint:i18n", SHOWS_FIXES),
+        "fixes only after success": lambda w: _step(w, SHOWS_FIXES).pop("if"),
     },
     lanes_are_prepared_first: {
         "shallow checkout": lambda w: _remove(w, POSTGRES_LANE, FULL_HISTORY),

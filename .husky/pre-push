@@ -4,4 +4,8 @@ ROOT="$(git rev-parse --show-toplevel)"
 GIT_LOCAL_ENV_VARS="$(git rev-parse --local-env-vars)"
 unset $GIT_LOCAL_ENV_VARS
 cd "$ROOT"
+if [ ! -f scripts/pre_push_checks.py ]; then
+  echo '이 브랜치에는 push 전 검사가 없어 건너뜁니다. main을 합치면 다시 돕니다.' >&2
+  exit 0
+fi
 exec python3 scripts/pre_push_checks.py "$1"

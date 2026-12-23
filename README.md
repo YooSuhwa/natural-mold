@@ -577,7 +577,8 @@ in with the E2E account, or disable the seed before the first start.
 
 **Worktrees.** In a git worktree, run `bash scripts/worktree-setup.sh` once. It
 links `backend/.env` to the main checkout so all worktrees share the same
-database, `ENCRYPTION_KEYS` and `JWT_SECRET`. When running several backends,
+database, `ENCRYPTION_KEYS` and `JWT_SECRET`, and makes Git use the hooks in that
+worktree's own `.husky`. When running several backends,
 keep the frontend port, backend port, `CORS_ALLOWED_ORIGINS` and
 `NEXT_PUBLIC_API_BASE_URL` matched, and fix the port with
 `bun run dev -- --port <port>`. A PostgreSQL advisory lock elects one scheduler
@@ -666,6 +667,8 @@ retention settings are listed in full in
 
 | Suite | Command | Typical time |
 |---|---|---|
+| Fast checks before a PR (static checks and reviewed lists) | `bun run check` | about 2–4 min |
+| Everything that needs no Docker | `bun run check:full` | as long as the backend unit suite |
 | Backend unit (SQLite) | `cd backend && uv run pytest -n 4` (up to `-n 8` on a fast machine) | about 5–7 min |
 | Backend lint | `cd backend && uv run ruff check .` (Ruff 0.16.5) | seconds |
 | Frontend unit (vitest) | `cd frontend && bun run test -- --run` | about 2.5 min |
@@ -683,7 +686,12 @@ retention settings are listed in full in
 - E2E uses a scripted model by default, so no LLM key is needed. See the [E2E coverage guide](docs/e2e-coverage.md) for lane and account setup.
 - CI runs the backend, PostgreSQL, type-check, frontend, OpenFGA model and E2E
   smoke jobs in parallel; a full run takes about 20 minutes.
-- `git push` runs the `.husky/pre-push` hook for pushed changes (matching backend tests and related frontend tests). The full suites run on PRs.
+- Running `bun install` at the repository root turns on the Git hooks.
+- `git push` runs the static checks that the pushed files need, then the related tests. Each failure
+  comes with its fix. The checks and fixes are listed in
+  [scripts/pre_push_checks.py](scripts/pre_push_checks.py). The full suites run on PRs.
+- GitHub closes an SSH connection that waits about six minutes for the hook. For a longer push use
+  `GIT_SSH_COMMAND="ssh -o ServerAliveInterval=30" git push`.
 
 ## Documentation
 

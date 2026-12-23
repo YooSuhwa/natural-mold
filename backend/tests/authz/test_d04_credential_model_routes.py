@@ -68,6 +68,17 @@ async def test_enforce_credential_grantee_reads_metadata_but_cannot_edit(
     assert edit.json()["error"]["details"]["required"] == "can_edit"
 
 
+async def test_enforce_credential_grantee_cannot_read_the_audit_log(
+    client: AsyncClient, db, authz: AuthzSwitch
+) -> None:
+    other = await _credential(db, OTHER_USER_ID)
+    await grant_to_me(db, "credential", other.id)
+    authz.use(allow(("can_use", f"credential:{other.id}")))
+    denied = await client.get(f"/api/credentials/{other.id}/audit-logs")
+    assert denied.status_code == 403
+    assert denied.json()["error"]["details"]["required"] == "can_edit"
+
+
 async def test_enforce_credential_without_tuple_is_the_existing_404(
     client: AsyncClient, db, authz: AuthzSwitch
 ) -> None:

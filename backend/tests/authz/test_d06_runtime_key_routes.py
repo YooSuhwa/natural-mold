@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
+from fastapi.routing import APIRoute
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_api import prepared_execution, runtime_service
 from app.authz import runtime
+from app.authz.policies import policy_kind
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
 from app.models.agent import Agent
@@ -19,16 +22,20 @@ from app.models.conversation import Conversation
 from tests.authz import prepared_agent_api_testkit as apikit
 from tests.authz import prepared_materialization_testkit as kit
 from tests.authz.authz_service_testkit import RecordingClient
-from tests.conftest import TestSession
+from tests.authz.unit_scope_fixture import TEST_TENANT_ID
+from tests.conftest import TEST_USER_ID, TestSession
 from tests.test_agent_runtime_public_api import _seed_deployed_agent_with_key
 
 MSG = [{"role": "user", "content": "x"}]
 DEPLOYMENT = "AGENT_DEPLOYMENT_NOT_FOUND"
+HIDDEN = {"thread": "AGENT_API_THREAD_NOT_FOUND", "run": "AGENT_API_RUN_NOT_FOUND"}
+RUN_ID = "run-of-this-key"
 RUN = {"agent_id": "{p}", "input": {"messages": MSG}}
 ROUTES = {
     "agents": ("GET", "/v1/agents", None),
     "threads": ("POST", "/v1/threads", {"agent_id": "{p}"}),
     "thread": ("GET", "/v1/threads/{t}", None),
+    "run": ("GET", "/v1/runs/{r}", None),
     "wait": ("POST", "/v1/runs/wait", RUN),
     "stream": ("POST", "/v1/runs/stream", RUN),
     "thread_wait": ("POST", "/v1/threads/{t}/runs/wait", RUN),
@@ -41,7 +48,7 @@ ROUTES = {
 
 def _fill(value: object, public_id: str, thread_id: str) -> object:
     if isinstance(value, str):
-        return value.replace("{p}", public_id).replace("{t}", thread_id)
+        return value.replace("{p}", public_id).replace("{t}", thread_id).replace("{r}", RUN_ID)
     if isinstance(value, dict):
         return {k: _fill(v, public_id, thread_id) for k, v in value.items()}
     return value
@@ -54,8 +61,17 @@ async def _counts(db: AsyncSession) -> tuple[int, ...]:
     )
 
 
-def test_every_key_route_is_covered() -> None:
-    assert len(ROUTES) == 10
+def test_every_key_route_is_covered(test_app: FastAPI) -> None:
+    declared = {
+        (method, route.path)
+        for route in test_app.routes
+        if isinstance(route, APIRoute) and policy_kind(route.endpoint) == "KEY"
+        for method in route.methods
+    }
+    covered = {(method, path) for method, path, _ in ROUTES.values()}
+    assert {(method, re.sub("{.+?}", "{}", path)) for method, path in declared} == {
+        (method, re.sub("{.+?}", "{}", path)) for method, path in covered
+    }
 
 
 @pytest.mark.anyio
@@ -72,6 +88,18 @@ async def test_key_route_denies_without_writing(
     auth = {"Authorization": f"Bearer {cleartext}"}
     seeded = await client.post("/v1/threads", headers=auth, json={"agent_id": deployment.public_id})
     thread_id = seeded.json()["id"]
+    db.add(
+        AgentApiRun(
+            public_id=RUN_ID,
+            user_id=TEST_USER_ID,
+            tenant_id=TEST_TENANT_ID,
+            deployment_id=deployment.id,
+            deployment_public_id_snapshot=deployment.public_id,
+            mode="wait",
+            status="succeeded",
+        )
+    )
+    await db.commit()
     before = await _counts(db)
     method, path, body = ROUTES[name]
     service = AuthzService(RecordingClient(), mode="enforce")
@@ -88,7 +116,7 @@ async def test_key_route_denies_without_writing(
     if name == "agents":
         assert response.status_code == 200 and response.json() == {"data": []}
     else:
-        code = "AGENT_API_THREAD_NOT_FOUND" if name == "thread" else DEPLOYMENT
+        code = HIDDEN.get(name, DEPLOYMENT)
         assert response.status_code == 404 and response.json()["error"]["code"] == code
     async with TestSession() as check:
         assert await _counts(check) == before

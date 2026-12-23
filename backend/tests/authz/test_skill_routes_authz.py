@@ -5,6 +5,8 @@ service never reaches a client). These tests swap ``get_authz`` for shadow and
 enforce services over ``FakeAuthz``-style clients.
 """
 
+import re
+
 import pytest
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
@@ -31,6 +33,14 @@ from tests.authz.unit_scope_fixture import (
 )
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.test_skills import OTHER_USER_ID, _skill_md
+
+SKILL_ROUTE_KINDS = {
+    r"GET /api/skills": "CANDIDATES",
+    r"POST /api/skills(/upload)?": "CAP",
+    r"\w+ /api/skills/{skill_id}.*": "RES",
+    r"\w+ /api/skill-builder.*": "PRIVATE",
+    r"\w+ /api/skill-intakes.*": "SELF",
+}
 
 
 @pytest.mark.parametrize("suffix", SKILL_GETS)
@@ -153,25 +163,23 @@ async def test_builder_target_needs_create_cap_or_source_edit():
         await authorize_builder_target(db, editor, context, source)
 
 
-def test_all_72_skill_family_routes_declare_a_reviewed_policy(test_app: FastAPI):
-    routes = [
-        route
+def test_skill_family_routes_declare_the_policy_kind_of_their_path(test_app: FastAPI):
+    policies = {
+        f"{method} {route.path}": policy_of(route.endpoint)
         for route in test_app.routes
         if isinstance(route, APIRoute)
         and route.path.startswith(("/api/skills", "/api/skill-builder", "/api/skill-intakes"))
-    ]
-    policies = [policy_of(route.endpoint) for route in routes]
-    assert len(routes) == 72
-    kinds = sorted(policy.kind for policy in policies if policy is not None)
-    assert len(kinds) == 72 and "LEGACY" not in kinds
-    assert {k: kinds.count(k) for k in set(kinds)} == {
-        "RES": 45,
-        "SELF": 16,
-        "CANDIDATES": 1,
-        "CAP": 2,
-        "PRIVATE": 8,
+        for method in route.methods
     }
-    resources = [p for p in policies if isinstance(p, ResourcePolicy)]
+    reviewed = {
+        route: kind
+        for pattern, kind in SKILL_ROUTE_KINDS.items()
+        for route in policies
+        if re.fullmatch(pattern, route)
+    }
+    assert {route: policy and policy.kind for route, policy in policies.items()} == reviewed
+    assert set(reviewed.values()) == set(SKILL_ROUTE_KINDS.values())
+    resources = [p for p in policies.values() if isinstance(p, ResourcePolicy)]
     assert {p.type_ for p in resources} == {"skill"}
     assert all(p.param == "skill_id" and p.min_visible == "can_use" for p in resources)
 

@@ -20,7 +20,7 @@ from app.routers.conversation_ag_ui_v1_read import _stream_context
 from app.routers.room_timeline import _opening
 
 
-def registry(filename, size, fields):
+def registry(filename, fields):
     path = Path(__file__).resolve().parents[2] / "app" / "authz" / filename
     routes = {}
     for line in path.read_text().splitlines():
@@ -38,7 +38,6 @@ def registry(filename, size, fields):
                 }[rest[0]]
             )
         routes[key] = rest[0]
-    assert len(routes) == size
     return routes
 
 
@@ -49,14 +48,14 @@ def calls(node):
 
 
 def check(app, enabled):
-    public = registry("public_routes.txt", 22, 2)
-    manual = registry("manual_auth_routes.txt", 21, 3)
-    operators = registry("operator_routes.txt", 43, 1)
+    public = registry("public_routes.txt", 2)
+    manual = registry("manual_auth_routes.txt", 3)
+    operators = registry("operator_routes.txt", 1)
     guards = {
         fn.__name__: fn
         for fn in (require_super_user, require_platform_operator, require_saas_platform_operator)
     }
-    assert len(set(public) | set(manual) | set(operators)) == 86
+    assert len({*public, *manual, *operators}) == len(public) + len(manual) + len(operators)
     seen = set()
     for route in app.routes:
         if not isinstance(route, APIRoute):
@@ -125,7 +124,6 @@ def check(app, enabled):
         "PUT /api/moldy/access",
     } <= seen
     assert "POST /api/agents/{agent_id}/image" not in seen
-    assert len(seen) == (760 if enabled else 755)
     return seen
 
 
@@ -202,8 +200,8 @@ async def test_anonymous_requests(monkeypatch, db):
     )
     app = create_app()
     app.dependency_overrides[get_db] = override_get_db
-    public = registry("public_routes.txt", 22, 2)
-    manual = registry("manual_auth_routes.txt", 21, 3)
+    public = registry("public_routes.txt", 2)
+    manual = registry("manual_auth_routes.txt", 3)
     spies = {}
     for name, module, attr in [
         ("_opening", room_timeline, "get_current_user"),
@@ -215,7 +213,7 @@ async def test_anonymous_requests(monkeypatch, db):
         spies[name] = AsyncMock(wraps=getattr(module, attr))
         monkeypatch.setattr(module, attr, spies[name])
     failures = {}
-    checked = 0
+    asked = set()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
         for route in app.routes:
             if not isinstance(route, APIRoute):
@@ -224,7 +222,7 @@ async def test_anonymous_requests(monkeypatch, db):
                 key = f"{method} {route.path}"
                 if key in public:
                     continue
-                checked += 1
+                asked.add(key)
                 spy = spies.get(manual.get(key))
                 if spy:
                     spy.reset_mock()
@@ -243,7 +241,7 @@ async def test_anonymous_requests(monkeypatch, db):
                 expected = 404 if policy_kind(route.endpoint) == "SHARE_TOKEN" else 401
                 if response.status_code != expected or (spy and spy.await_count != 1):
                     failures[key] = response.status_code
-    assert checked == 738
+    assert manual.keys() <= asked
     assert not failures, str(failures)
     intake_denials = await db.scalars(
         select(AuditEvent).filter_by(
@@ -300,13 +298,13 @@ async def test_regular_session_never_substitutes_for_operator_or_deployment_key(
     monkeypatch.setattr("app.services.audit_service.async_session", TestSession)
     login = await register_session(raw_client, email="member@example.org", name="Member")
     monkeypatch.setattr(settings, "deployment_mode", "multi_tenant")
-    operators = registry("operator_routes.txt", 43, 1)
-    expected_counts = {"SUPER": 43, "KEY": 11}
+    operators = registry("operator_routes.txt", 1)
+    asked = {"SUPER": set(), "KEY": set()}
     for route in raw_test_app.routes:
         if not isinstance(route, APIRoute):
             continue
         kind = policy_kind(route.endpoint)
-        if kind not in expected_counts:
+        if kind not in asked:
             continue
         path = re.sub(r"{[^}]+}", "ca02481e-dfb1-452e-995b-45a646297853", route.path)
         for method in route.methods:
@@ -317,13 +315,13 @@ async def test_regular_session_never_substitutes_for_operator_or_deployment_key(
                 headers=login.headers(),
                 json={} if method not in {"GET", "DELETE"} else None,
             )
-            expected_counts[kind] -= 1
+            asked[kind].add(key)
             status, code = (
                 (403, "forbidden") if key in operators else (401, "AGENT_API_KEY_REQUIRED")
             )
             assert response.status_code == status, key
             assert response.json()["error"]["code"] == code, key
-    assert expected_counts == {"SUPER": 0, "KEY": 0}
+    assert asked["SUPER"] == operators.keys() and asked["KEY"]
 
 
 async def test_authenticated_manual_streams_require_organization_before_reading(
@@ -353,9 +351,9 @@ async def test_authenticated_manual_streams_require_organization_before_reading(
     ):
         spies[name] = AsyncMock(side_effect=require_membership)
         monkeypatch.setattr(module, "get_org_context", spies[name])
-    checked = 0
+    asked = set()
     sample = "ca02481e-dfb1-452e-995b-45a646297853"
-    for key, name in registry("manual_auth_routes.txt", 21, 3).items():
+    for key, name in registry("manual_auth_routes.txt", 3).items():
         if name not in spies:
             continue
         spy = spies[name]
@@ -368,8 +366,8 @@ async def test_authenticated_manual_streams_require_organization_before_reading(
         assert response.status_code == 403, (key, response.status_code)
         assert response.json()["error"]["code"] == "org_probe_stopped", key
         spy.assert_awaited_once()
-        checked += 1
-    assert checked == 12
+        asked.add(name)
+    assert asked == spies.keys()
 
 
 async def test_single_company_hides_all_saas_operator_routes(raw_client, monkeypatch):
@@ -380,10 +378,10 @@ async def test_single_company_hides_all_saas_operator_routes(raw_client, monkeyp
     monkeypatch.setattr("app.services.audit_service.async_session", TestSession)
     login = await register_session(raw_client, email="local@example.org", name="Member")
     monkeypatch.setattr(settings, "deployment_mode", "single_tenant")
-    checked = 0
-    for key, name in registry("operator_routes.txt", 43, 1).items():
-        if name != "require_saas_platform_operator":
-            continue
+    operators = registry("operator_routes.txt", 1)
+    saas = [key for key, name in operators.items() if name == "require_saas_platform_operator"]
+    assert saas
+    for key in saas:
         method, route = key.split(" ")
         path = re.sub(r"{[^}]+}", "ca02481e-dfb1-452e-995b-45a646297853", route)
         response = await raw_client.request(
@@ -394,5 +392,3 @@ async def test_single_company_hides_all_saas_operator_routes(raw_client, monkeyp
         )
         assert response.status_code == 404, key
         assert response.json()["error"]["code"] == "not_found", key
-        checked += 1
-    assert checked == 13

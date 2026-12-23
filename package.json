@@ -5,15 +5,15 @@
     "dev": "uv run --no-project --python 3.12 --directory backend python -m scripts.portless_dev",
     "dev:status": "uv run --no-project --python 3.12 --directory backend python -m scripts.portless_dev --status",
     "dev:stop": "uv run --no-project --python 3.12 --directory backend python -m scripts.portless_dev --stop",
-    "prepare": "husky",
-    "check": "bun run lint:comments && bun run check:be && bun run check:fe",
+    "prepare": "git config core.hooksPath .husky || true",
+    "check": "python3 scripts/pre_push_checks.py --all",
+    "check:full": "python3 scripts/pre_push_checks.py --full",
     "lint:comments": "uv run --no-project --python 3.12 --with-requirements scripts/comment_audit/requirements.txt python scripts/comment_audit/lint.py",
     "check:be": "cd backend && uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest -q",
     "check:fe": "cd frontend && bun run lint && bun run format:check && bun run test --run",
     "check:e2e": "cd frontend && bun run test:e2e"
   },
   "devDependencies": {
-    "husky": "^9.1.7",
     "lint-staged": "^16.4.0",
     "portless": "0.19.0",
     "prettier": "^3.8.1"

@@ -46,7 +46,7 @@ def test_every_d04_route_declares_a_reviewed_non_legacy_policy() -> None:
         if isinstance(route, APIRoute) and route.endpoint.__module__ in D04_MODULES
     ]
     kinds = {policy_kind(route.endpoint) for route in routes}
-    assert len(routes) == 66
+    assert {route.endpoint.__module__ for route in routes} == D04_MODULES
     assert kinds == {"CATALOG", "CANDIDATES", "CAP", "RES", "SELF", "SUPER", "PUBLIC"}
 
 

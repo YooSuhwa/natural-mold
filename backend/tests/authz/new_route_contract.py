@@ -29,7 +29,7 @@ def references(value: JsonValue) -> set[str]:
             return set()
 
 
-def new_route_contract() -> dict[str, JsonValue]:
+def new_route_contract() -> dict[str, dict[str, JsonValue]]:
     app = create_app()
     document = DOCUMENT.validate_python(app.openapi())
     paths, components = document["paths"], document["components"]

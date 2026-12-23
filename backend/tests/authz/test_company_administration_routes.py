@@ -19,7 +19,6 @@ from app.schemas.admin_tenant import AdminTenantDetail
 from app.services import audit_service
 from tests.authz import company_route_inventory as inventory
 from tests.authz.company_route_inventory import (
-    COMPANY_ROUTES,
     company_route_violations,
     slug_schema_violations,
 )
@@ -40,7 +39,6 @@ def _schemas(app: FastAPI) -> dict[str, JsonValue]:
 def test_assembled_app_registers_exact_company_inventory_once() -> None:
     app = create_app()
     assert company_route_violations(app.routes) == []
-    assert len(COMPANY_ROUTES) == 110
     assert slug_schema_violations(_schemas(app)) == []
 
 

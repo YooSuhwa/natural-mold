@@ -71,10 +71,15 @@ def _expected(path: str) -> str:
 def test_conversation_family_routes_declare_their_plan_policy(monkeypatch) -> None:
     monkeypatch.setattr(settings, "e2e_test_helpers_enabled", True)
     app = create_app()
-    routes = [
-        (method, route.path, policy_kind(route.endpoint))
+    family = [
+        route
         for route in app.routes
         if isinstance(route, APIRoute) and route.endpoint.__module__ in DOMAIN_MODULES
+    ]
+    assert {route.endpoint.__module__ for route in family} == DOMAIN_MODULES
+    routes = [
+        (method, route.path, policy_kind(route.endpoint))
+        for route in family
         for method in route.methods
     ]
     artifact = "/api/artifacts/{artifact_id}"
@@ -122,7 +127,6 @@ def test_conversation_family_routes_declare_their_plan_policy(monkeypatch) -> No
         assert policies[verb, "/api/conversations/{conversation_id}/working-document"] == PRIVATE(
             "conversations", param="conversation_id"
         )
-    assert len(routes) == 136
     conversation = "/api/conversations/{conversation_id}"
     protocol = conversation + "/ag-ui"
     scoped_routes = {

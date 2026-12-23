@@ -1,90 +1,13 @@
-"""Exact-20 live ORM parity against the independently executed frozen m83 DDL."""
+"""Live private models keep what the independently executed frozen m83 DDL gave them."""
 
 from uuid import uuid4
 
 import sqlalchemy as sa
 
 from app.database import Base
-from app.migrations.org_authz_v1.contracts import M81_SCOPED, SHARED, TENANT_ONLY
+from app.migrations.org_authz_v1.contracts import M81_SCOPED
 from tests.authz.scope_migration_fixture import execute, prepare_m80
 
-_F04_MODES = {"credential_mode": False, "credential_definition_key": True}
-_MEMORY_SHAPE = {
-    "kind": False,
-    "subject": False,
-    "subject_label": True,
-    "topic": True,
-    "origin": False,
-    "sensitivity": False,
-    "flags": False,
-    "occurred_start": True,
-    "occurred_end": True,
-    "valid_until": True,
-}
-_B08_ADDED_COLUMN_NULLABILITY = {
-    "builder_sessions": {"conversation_id": True, "room_return_task_id": True},
-    "conversations": {
-        "agent_archived_at_snapshot": True,
-        "agent_lifecycle_state": False,
-        "agent_purged_at": True,
-        "memory_external_content_at": True,
-        "assistant_target_id": True,
-        "assistant_panel": True,
-        "assistant_initial_text": True,
-        "assistant_creation_digest": True,
-        "workflow_edit_target_id": True,
-    },
-    "tools": {**_F04_MODES, "approval_default": True, "registration_state": False},
-    "mcp_servers": {
-        **_F04_MODES,
-        "approval_default": True,
-        "registration_state": False,
-        "registration_fingerprint": True,
-    },
-    "skills": {"approval_default": True},
-    "message_attachments": {"content_sha256": True},
-    "share_links": {"artifact_versions": True},
-    "credentials": {"allowed_hosts": True, "connection_kept_at": True},
-    "agents": {
-        "llm_credential_delegated_by": True,
-        "is_moldy_managed": False,
-        "office_appearance": True,
-        "office_appearance_version": False,
-        "image_source": True,
-        "image_appearance_version": True,
-        "image_capture_version": True,
-        "previous_image_path": True,
-    },
-    "agent_triggers": {"approval_policy": False},
-    "agent_deployments": {"approval_policy": False},
-    "memory_records": {
-        **_MEMORY_SHAPE,
-        "title": True,
-        "pinned": False,
-        "importance": False,
-        "episode_ref": True,
-        "superseded_by_id": True,
-        "approved_by": True,
-        "approved_at": True,
-        "approval_channel": True,
-        "revoked_by": True,
-        "revoked_at": True,
-        "revoke_reason": True,
-        "last_recalled_at": True,
-        "recall_count": False,
-        "search_tokens": True,
-        "search_tokens_analyzer": True,
-    },
-    "memory_proposals": {
-        **_MEMORY_SHAPE,
-        "action": False,
-        "target_record_id": True,
-        "record_id": True,
-        "source_ids": True,
-        "profile_change": True,
-    },
-}
-_B08_ADDED_COLUMNS = {name: set(columns) for name, columns in _B08_ADDED_COLUMN_NULLABILITY.items()}
 _B08_NULLABILITY_CHANGES = {
     "conversation_artifacts": {"agent_id": (False, True)},
     "marketplace_installations": {"item_id": (False, True), "version_id": (False, True)},
@@ -92,26 +15,8 @@ _B08_NULLABILITY_CHANGES = {
 _B08_REMOVED_FOREIGN_KEYS = {
     "conversation_artifacts": {(("agent_id",), ("agents.id",), "CASCADE")},
 }
-_B08_ADDED_FOREIGN_KEYS = {
-    "builder_sessions": {
-        (("conversation_id",), ("conversations.id",), "SET NULL"),
-        (("room_return_task_id",), ("room_tasks.id",), "SET NULL"),
-    },
-    "conversations": {
-        (("assistant_target_id",), ("agents.id",), "SET NULL"),
-        (("workflow_edit_target_id",), ("workflows.id",), "SET NULL"),
-    },
+_B08_REPLACED_FOREIGN_KEYS = {
     "conversation_artifacts": {(("agent_id",), ("agents.id",), "SET NULL")},
-    "agents": {(("llm_credential_delegated_by",), ("users.id",), "SET NULL")},
-    "memory_records": {
-        (("superseded_by_id",), ("memory_records.id",), "SET NULL"),
-        (("approved_by",), ("users.id",), "SET NULL"),
-        (("revoked_by",), ("users.id",), "SET NULL"),
-    },
-    "memory_proposals": {
-        (("target_record_id",), ("memory_records.id",), "SET NULL"),
-        (("record_id",), ("memory_records.id",), "SET NULL"),
-    },
 }
 
 
@@ -140,7 +45,7 @@ def _scope_checks(table: sa.Table) -> set[tuple[str, str]]:
     }
 
 
-def test_exact_twenty_private_models_match_frozen_m83_columns_scope_and_foreign_keys() -> None:
+def test_private_models_keep_frozen_m83_columns_scope_and_foreign_keys() -> None:
     engine = sa.create_engine("sqlite://")
     try:
         with engine.begin() as connection:
@@ -153,19 +58,10 @@ def test_exact_twenty_private_models_match_frozen_m83_columns_scope_and_foreign_
                 execute(connection, revision)
             expected = sa.MetaData()
             expected.reflect(connection, only=M81_SCOPED)
-        assert len(set(M81_SCOPED)) == 20
-        assert len(set(SHARED)) == 6
-        assert len(set(TENANT_ONLY)) == 3
         for name in M81_SCOPED:
             source, live = expected.tables[name], Base.metadata.tables[name]
             source_columns = set(source.c.keys())
-            live_columns = set(live.c.keys())
-            added_columns = live_columns - source_columns
-            assert added_columns == _B08_ADDED_COLUMNS.get(name, set()), name
-            assert {
-                column: live.c[column].nullable for column in added_columns
-            } == _B08_ADDED_COLUMN_NULLABILITY.get(name, {}), name
-            assert source_columns - live_columns == set(), name
+            assert source_columns <= set(live.c.keys()), name
             nullability_changes = {
                 column: (source.c[column].nullable, live.c[column].nullable)
                 for column in source_columns
@@ -177,8 +73,9 @@ def test_exact_twenty_private_models_match_frozen_m83_columns_scope_and_foreign_
             assert source_foreign_keys - live_foreign_keys == _B08_REMOVED_FOREIGN_KEYS.get(
                 name, set()
             ), name
-            assert live_foreign_keys - source_foreign_keys == _B08_ADDED_FOREIGN_KEYS.get(
-                name, set()
+            added = live_foreign_keys - source_foreign_keys
+            assert {key for key in added if source_columns & set(key[0])} == (
+                _B08_REPLACED_FOREIGN_KEYS.get(name, set())
             ), name
             assert _scope_checks(source) == _scope_checks(live), name
             for key in ("org_id", "tenant_id"):

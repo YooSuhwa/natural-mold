@@ -44,17 +44,19 @@ from rooms_contract.entry_http import (
     room_management_writes,
     room_reads,
 )
+from rooms_contract.source_inventory_frontend import UPDATE
 
 
 def test_registered_operations_match_room_entry_contract(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "e2e_test_helpers_enabled", True)
     entries = reviewed()
     found = discover(create_app())
-    assert differences(found, entries) == []
+    assert differences(found, entries) == [], UPDATE
     assert [row for row in entries if not accepts_expectation(row)] == []
     for row in entries:
         misplaced = "deny-room-id" if row.room.startswith("decider-") else "decider-bound-resume"
         assert not accepts_expectation(replace(row, room=misplaced))
+        assert not accepts_expectation(replace(row, room="REVIEW"))
         assert differences(found, [other for other in entries if other != row]) == [
             f"{row.operation}: unreviewed {sorted(row.inputs)}"
         ]

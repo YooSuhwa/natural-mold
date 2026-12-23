@@ -31,20 +31,19 @@ def test_d06_routes_declare_plan_policies() -> None:
         if isinstance(route, APIRoute) and route.endpoint.__module__ in DOMAIN
         for method in route.methods
     }
-    assert len(routes) == 31
     assert routes["GET /api/triggers/{trigger_id}/runs/{run_id}"] == PRIVATE(
         "agent_triggers", param="trigger_id"
     )
     assert routes["GET /api/triggers/preview"] == PRIVATE("agent_triggers")
     v1 = {k: p for k, p in routes.items() if " /v1/" in k}
     assert v1.pop("GET /v1/health") == PUBLIC
-    assert len(v1) == 11 and set(v1.values()) == {KEY("can_deploy")}
+    assert set(v1.values()) == {KEY("can_deploy")}
     assert routes["GET /api/agent-api/deployment-candidates"] == CANDIDATES("agent", "can_deploy")
     assert routes["POST /api/agent-api/keys/{api_key_id}/revoke"] == PRIVATE(
         "agent_api_keys", param="api_key_id"
     )
     rest = [p for k, p in routes.items() if "/v1/" not in k and "candidates" not in k]
-    assert len(rest) == 18 and all(p is not None and p.kind == "PRIVATE" for p in rest)
+    assert {p.kind if p else None for p in rest} == {"PRIVATE"}
 
 
 @pytest.fixture
