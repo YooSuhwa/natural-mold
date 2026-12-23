@@ -113,6 +113,16 @@ async def test_for_update_waits_until_the_first_session_commits(
         assert (await waiting).one().memory_write_policy == "off"
 
 
+async def test_competing_sessions_wait_a_minute_on_any_connection(
+    request: pytest.FixtureRequest,
+) -> None:
+    """Also on one that other test setup opened first; five seconds were too short for them."""
+    await _count_rows()
+    request.getfixturevalue("concurrent_sqlite_sessions")
+    async with TestSession() as session:
+        assert await session.scalar(text("PRAGMA busy_timeout")) == 60_000
+
+
 @pytest.mark.parametrize("gives_up", [False, True])
 async def test_a_writer_that_never_gets_its_turn_is_reported(gives_up: bool) -> None:
     """Product code often gives up before SQLite does, and then drops the error."""

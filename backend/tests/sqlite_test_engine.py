@@ -23,6 +23,7 @@ import aiosqlite
 import pytest
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Connection
+from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 _root = Path(tempfile.mkdtemp(prefix="moldy-unit-"))
@@ -128,12 +129,19 @@ def _empty_database() -> Path:
     return path
 
 
+def _wait_a_minute(connection: DBAPIConnection, _record: Any, _proxy: Any) -> None:
+    connection.cursor().execute("PRAGMA busy_timeout = 60000")
+
+
 @pytest.fixture
 def concurrent_sqlite_sessions() -> Iterator[None]:
     """For sessions that compete for a row: SQLite ignores FOR UPDATE, so take its write lock.
 
-    Other tests do without it, because that lock also stops the sessions that use other rows.
+    They wait longer than five seconds: SQLite keeps no queue, so others can go first many times.
+    Other tests do without the lock, because it also stops the sessions that use other rows.
     """
+    event.listen(engine.sync_engine, "checkout", _wait_a_minute)
     event.listen(engine.sync_engine, "before_cursor_execute", _lock_for_update)
     yield
     event.remove(engine.sync_engine, "before_cursor_execute", _lock_for_update)
+    event.remove(engine.sync_engine, "checkout", _wait_a_minute)
