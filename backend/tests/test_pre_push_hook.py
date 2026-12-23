@@ -69,3 +69,16 @@ def test_pre_push_checks_only_changed_branch_tests(tmp_path: Path) -> None:
         "bun run eslint -- src/example.ts",
         "bun run vitest related --run --passWithNoTests src/example.ts",
     ]
+
+
+def test_older_branch_without_the_checks_is_pushed_with_a_notice(tmp_path: Path) -> None:
+    subprocess.run(["/usr/bin/git", "init", "-q", tmp_path], check=True)
+    result = subprocess.run(
+        ["/bin/sh", str(REPO / ".husky/pre-push"), "origin"],
+        cwd=tmp_path,
+        input="",
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "건너뜁니다" in result.stderr

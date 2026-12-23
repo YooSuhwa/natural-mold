@@ -1,1 +1,8 @@
-bun run lint-staged
+#!/bin/sh
+set -eu
+
+if [ ! -x node_modules/.bin/lint-staged ]; then
+  echo 'bun install을 먼저 실행하세요. 이 워크트리에는 커밋 전 검사에 필요한 패키지가 없습니다.' >&2
+  exit 1
+fi
+exec bun run lint-staged

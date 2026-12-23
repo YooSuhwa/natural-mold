@@ -535,8 +535,9 @@ bun run dev
 
 **worktree.** git worktree에서는 `bash scripts/worktree-setup.sh`를 한 번 실행합니다.
 `backend/.env`를 main checkout으로 연결해 모든 worktree가 같은 DB, `ENCRYPTION_KEYS`,
-`JWT_SECRET`을 씁니다. 백엔드를 여러 개 띄울 때는 프론트 포트, 백엔드 포트,
-`CORS_ALLOWED_ORIGINS`, `NEXT_PUBLIC_API_BASE_URL`을 한 쌍으로 맞추고
+`JWT_SECRET`을 쓰고, Git 훅은 그 worktree의 `.husky`에 있는 것을 씁니다. 백엔드를
+여러 개 띄울 때는 프론트 포트, 백엔드 포트, `CORS_ALLOWED_ORIGINS`,
+`NEXT_PUBLIC_API_BASE_URL`을 한 쌍으로 맞추고
 `bun run dev -- --port <port>`로 포트를 고정합니다. 같은 DB를 쓰는 백엔드 중 하나가
 PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연결을 잃으면 다른 백엔드가
 승계하며, 다른 백엔드를 통해 변경한 예약도 리더가 반영합니다.
@@ -695,6 +696,7 @@ API와 두 워커가 읽을 수 있는 동일한 서버 관리 파일을 `SKILL_
 - E2E는 기본으로 scripted 모델을 써서 LLM 키가 필요 없습니다. 포트 격리와 시드 계정은 [E2E 가이드](docs/e2e-coverage.md)를 참고하세요.
 - CI는 백엔드, PostgreSQL, 타입 검사, 프론트엔드, OpenFGA 모델, E2E smoke 작업을 병렬로
   돌리며 전체 약 20분 걸립니다.
+- Git 훅은 저장소 루트에서 `bun install`을 실행하면 켜집니다.
 - `git push`는 `.husky/pre-push` 훅에서 변경과 관련된 백엔드·프론트엔드 테스트를 실행합니다. 전체 테스트는 PR에서 실행합니다.
 
 ## 문서

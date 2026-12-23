@@ -577,7 +577,8 @@ in with the E2E account, or disable the seed before the first start.
 
 **Worktrees.** In a git worktree, run `bash scripts/worktree-setup.sh` once. It
 links `backend/.env` to the main checkout so all worktrees share the same
-database, `ENCRYPTION_KEYS` and `JWT_SECRET`. When running several backends,
+database, `ENCRYPTION_KEYS` and `JWT_SECRET`, and makes Git use the hooks in that
+worktree's own `.husky`. When running several backends,
 keep the frontend port, backend port, `CORS_ALLOWED_ORIGINS` and
 `NEXT_PUBLIC_API_BASE_URL` matched, and fix the port with
 `bun run dev -- --port <port>`. A PostgreSQL advisory lock elects one scheduler
@@ -683,6 +684,7 @@ retention settings are listed in full in
 - E2E uses a scripted model by default, so no LLM key is needed. See the [E2E coverage guide](docs/e2e-coverage.md) for lane and account setup.
 - CI runs the backend, PostgreSQL, type-check, frontend, OpenFGA model and E2E
   smoke jobs in parallel; a full run takes about 20 minutes.
+- Running `bun install` at the repository root turns on the Git hooks.
 - `git push` runs the `.husky/pre-push` hook for pushed changes (matching backend tests and related frontend tests). The full suites run on PRs.
 
 ## Documentation
