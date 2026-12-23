@@ -674,7 +674,7 @@ retention settings are listed in full in
 | Frontend unit (vitest) | `cd frontend && bun run test -- --run` | about 2.5 min |
 | Frontend checks | `bun run lint`, `bun run tsc --noEmit`, `bun run build` | a few minutes |
 | Chosen PostgreSQL integration tests (needs Docker) | `bash scripts/run-isolated-postgres-tests.sh paths tests/integration/test_x.py` | about 1 min plus the tests |
-| All PostgreSQL integration tests (needs Docker) | `bash scripts/run-isolated-postgres-tests.sh shard-1 --manifest <file>.json`, then the same with `shard-2`, `shard-3` and `shard-4` | 9–16 min per shard in CI |
+| All PostgreSQL integration tests (needs Docker) | `bash scripts/run-isolated-postgres-tests.sh shard-1 --manifest <file>.json`, then the same with `shard-2`, `shard-3` and `shard-4` | 7–8 min per shard in CI |
 | E2E (Playwright) | `cd frontend && bun run test:e2e` | depends on the project |
 
 - To fix a PostgreSQL test that failed in CI, copy its name from the log behind

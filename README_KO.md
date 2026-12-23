@@ -688,7 +688,7 @@ API와 두 워커가 읽을 수 있는 동일한 서버 관리 파일을 `SKILL_
 | 프론트엔드 단위(vitest) | `cd frontend && bun run test -- --run` | 약 2.5분 |
 | 프론트엔드 점검 | `bun run lint`, `bun run tsc --noEmit`, `bun run build` | 수 분 |
 | 고른 PostgreSQL 통합 테스트(Docker 필요) | `bash scripts/run-isolated-postgres-tests.sh paths tests/integration/test_x.py` | 약 1분 + 테스트 시간 |
-| PostgreSQL 통합 테스트 전체(Docker 필요) | `bash scripts/run-isolated-postgres-tests.sh shard-1 --manifest <file>.json`을 `shard-4`까지 차례로 실행 | CI에서 묶음마다 9~16분 |
+| PostgreSQL 통합 테스트 전체(Docker 필요) | `bash scripts/run-isolated-postgres-tests.sh shard-1 --manifest <file>.json`을 `shard-4`까지 차례로 실행 | CI에서 묶음마다 7~8분 |
 | E2E(Playwright) | `cd frontend && bun run test:e2e` | 프로젝트에 따라 다름 |
 
 - CI에서 실패한 PostgreSQL 테스트를 고칠 때는 로그에 나온 이름을 그대로 복사해 `paths` 뒤에
