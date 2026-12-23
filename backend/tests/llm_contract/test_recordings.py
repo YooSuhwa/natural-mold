@@ -10,7 +10,7 @@ import pytest
 
 from scripts.record_llm_contract import problems, shape
 from tests.llm_contract.conftest import RECORD_AGAIN, old_recordings
-from tests.llm_contract.recordings import EVERY, RECORDED
+from tests.llm_contract.recordings import EVERY, HANDWRITTEN, RECORDED
 
 
 @pytest.mark.parametrize("name", EVERY)
@@ -20,6 +20,10 @@ def test_a_recording_holds_nothing_that_may_not_be_public(name: str) -> None:
         "게이트웨이가 새로 보내는 항목이면 공개해도 되는지 본 뒤 "
         "scripts/record_llm_contract.py의 목록에 더하세요."
     )
+
+
+def test_no_recorded_answer_hides_behind_a_handwritten_one() -> None:
+    assert not RECORDED.keys() & HANDWRITTEN.keys()
 
 
 @pytest.mark.parametrize("name", RECORDED)
@@ -40,6 +44,7 @@ ADDRESSES = {
     "a web address": ["https://llm.corp.example/v1"],
     "a host name": ["주소는llm.corp.example입니다"],
     "a short host name": ["corp.example에 물어보세요"],
+    "a host name with an underscore": ["llm_gateway.corp.example"],
     "an IP address": ["주소는10.20.30.40입니다"],
     "an email address": ["me@localhost"],
     "a host name cut by the stream": ["주소는 llm.co", "rp.example"],
@@ -54,6 +59,13 @@ def test_a_field_that_is_not_in_the_list_is_found(field: str, value: Any) -> Non
     assert problems(recording) == [f"목록에 없는 항목: response[].choices[].delta.{field}"]
 
 
+def test_a_new_name_in_the_known_formats_is_found() -> None:
+    recording = copy.deepcopy(RECORDED["stream"])
+    recording["shapes"][-1][0]["choices"][0]["delta"]["server"] = "text"
+
+    assert problems(recording) == ["목록에 없는 항목: shapes[][].choices[].delta.server"]
+
+
 @pytest.mark.parametrize("pieces", ADDRESSES.values(), ids=ADDRESSES)
 def test_an_address_in_an_answer_is_found(pieces: list[str]) -> None:
     recording = copy.deepcopy(RECORDED["stream"])
@@ -61,6 +73,13 @@ def test_an_address_in_an_answer_is_found(pieces: list[str]) -> None:
         event["choices"][0]["delta"]["content"] = piece
 
     assert problems(recording) == ["주소나 키가 든 항목: response[].choices[].delta.content"]
+
+
+def test_the_name_of_another_model_is_found() -> None:
+    recording = copy.deepcopy(RECORDED["stream"])
+    recording["response"][0]["model"] = "team-a/claude-sonnet-5-5"
+
+    assert problems(recording) == ["요청한 모델과 다른 이름: response.model"]
 
 
 @pytest.mark.parametrize("field", ["id", "created"])

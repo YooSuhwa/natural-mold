@@ -12,6 +12,7 @@ import httpx
 import openai
 import pytest
 from langchain_core.messages import AIMessage, convert_to_messages
+from langchain_core.utils.json import parse_partial_json
 
 from app.agent_runtime.run_error_codes import run_error_code
 from app.agent_runtime.runtime.model_refusal import refusal_in_message
@@ -41,25 +42,32 @@ BROKEN = {"dropped_connection": httpx.RemoteProtocolError, "error_in_stream": op
 both_paths = pytest.mark.parametrize("leased", [False, True], ids=["chat", "leased"])
 
 
-async def _stream(events: list[Any]) -> AsyncIterator[bytes]:
+async def _stream(events: list[Any], order: list[str]) -> AsyncIterator[bytes]:
     for event in events:
         data = event if event == DONE else json.dumps(event, ensure_ascii=False)
+        order.append("sent")
         yield f"data: {data}\n\n".encode()
     if events[-1] != DONE:
         raise httpx.RemoteProtocolError("peer closed connection without sending complete body")
 
 
-async def ask(name: str, leased: bool, monkeypatch: pytest.MonkeyPatch) -> list[AIMessage]:
-    """Make the product send the recorded request, and return the pieces it made of the answer."""
+async def ask(
+    name: str, leased: bool, monkeypatch: pytest.MonkeyPatch, order: list[str] | None = None
+) -> list[AIMessage]:
+    """Make the product send the recorded request, and return the pieces it made of the answer.
+
+    ``order`` notes each event that the gateway sent and each piece of text that arrived.
+    """
     recording = EVERY[name]
     request, answer, sent = recording["request"], recording["response"], []
+    order = [] if order is None else order
 
     def respond(received: httpx.Request) -> httpx.Response:
         sent.append((str(received.url), json.loads(received.content)))
         if isinstance(answer, dict):
             return httpx.Response(recording["status"], json=answer)
         headers = {"content-type": "text/event-stream"}
-        return httpx.Response(recording["status"], headers=headers, content=_stream(answer))
+        return httpx.Response(recording["status"], headers=headers, content=_stream(answer, order))
 
     settings = {key: request[key] for key in ("temperature", "top_p") if key in request}
     settings["max_tokens"] = request["max_completion_tokens"]
@@ -74,9 +82,14 @@ async def ask(name: str, leased: bool, monkeypatch: pytest.MonkeyPatch) -> list[
             else:
                 asked = model
             try:
-                if request["stream"]:
-                    return [piece async for piece in asked.astream(messages)]
-                return [await asked.ainvoke(messages)]
+                if not request["stream"]:
+                    return [await asked.ainvoke(messages)]
+                pieces = []
+                async for piece in asked.astream(messages):
+                    pieces.append(piece)
+                    if piece.text:
+                        order.append("arrived")
+                return pieces
             finally:
                 assert sent == [(f"{BASE_URL}/chat/completions", request)], (
                     "제품이 보낸 요청이 녹화할 때와 다릅니다. 바꾼 것이 맞으면 녹화본의 request를 "
@@ -93,6 +106,19 @@ def said(name: str) -> tuple[str, dict[str, Any]]:
     text = "".join(event["choices"][0]["delta"].get("content") or "" for event in events)
     [usage] = [event["usage"] for event in events if "usage" in event]
     return text, usage
+
+
+def called(name: str) -> list[list[str]]:
+    """Read the id, the name and the whole arguments of each tool call without the product."""
+    answer = EVERY[name]["response"]
+    events = [answer] if isinstance(answer, dict) else [event for event in answer if event != DONE]
+    calls: dict[int, list[str]] = {}
+    for choice in (event["choices"][0] for event in events):
+        for piece in (choice.get("message") or choice["delta"]).get("tool_calls") or []:
+            tool = piece["function"]
+            call = calls.setdefault(piece["index"], [piece.get("id"), tool.get("name"), ""])
+            call[2] += tool["arguments"]
+    return list(calls.values())
 
 
 def test_every_recording_is_replayed() -> None:
@@ -130,9 +156,11 @@ async def test_a_stream_ends_with_its_price(
 async def test_a_stream_arrives_piece_by_piece(
     leased: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    pieces = await ask("stream", leased, monkeypatch)
+    order: list[str] = []
+    await ask("stream", leased, monkeypatch, order)
 
-    assert len([piece for piece in pieces if piece.text]) > 1
+    assert order.count("arrived") > 1
+    assert "sent" in order[order.index("arrived") :], "답이 모두 끝난 뒤에야 첫 글자가 왔습니다"
 
 
 @both_paths
@@ -142,9 +170,11 @@ async def test_tool_calls_arrive_whole_and_apart(
 ) -> None:
     message = reduce(add, await ask(name, leased, monkeypatch))
 
-    assert [call["name"] for call in message.tool_calls] == ["find_meeting"] * calls
-    assert all(call["args"]["title"] for call in message.tool_calls)
-    assert len({call["id"] for call in message.tool_calls}) == calls
+    recorded = called(name)
+    assert len(recorded) == calls
+    assert [[call["id"], call["name"], call["args"]] for call in message.tool_calls] == [
+        [call_id, tool, json.loads(arguments)] for call_id, tool, arguments in recorded
+    ]
     assert not message.invalid_tool_calls
 
 
@@ -155,9 +185,11 @@ async def test_only_the_reason_to_stop_tells_that_a_tool_call_was_cut(
 ) -> None:
     message = reduce(add, await ask(name, leased, monkeypatch))
 
-    [call] = message.tool_calls
+    [call], [[call_id, tool, arguments]] = message.tool_calls, called(name)
+    assert [call["id"], call["name"]] == [call_id, tool]
+    assert call["args"] == parse_partial_json(arguments)
     needed = RECORDED[name]["request"]["tools"][0]["function"]["parameters"]["required"]
-    assert set(call["args"]) < set(needed)
+    assert set() < set(call["args"]) < set(needed)
     assert message.response_metadata["finish_reason"] == "length"
 
 
@@ -176,6 +208,7 @@ async def test_a_rejected_request_fails_without_another_try(
     with pytest.raises(openai.BadRequestError) as caught:
         await ask(name, leased, monkeypatch)
 
+    assert caught.value.body == EVERY[name]["response"]["error"]
     assert not _is_retryable_model_error(caught.value)
     assert run_error_code(caught.value, "stream_error") == "stream_error"
 

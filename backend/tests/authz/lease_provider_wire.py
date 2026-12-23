@@ -29,7 +29,10 @@ from app.agent_runtime.lease_model_factory import (
     LeaseOwnedModel,
     create_lease_chat_model,
 )
-from app.agent_runtime.lease_provider_retry_policy import NO_APPLICATION_RETRY
+from app.agent_runtime.lease_provider_retry_policy import (
+    NO_APPLICATION_RETRY,
+    LeaseProviderRetryPolicy,
+)
 from app.agent_runtime.model_factory import clear_model_cache, create_chat_model
 
 Handler = Callable[[Any, ModuleType], Any]
@@ -175,7 +178,8 @@ async def model_for(
 
     if leased:
         spec = LeaseModelSpec(provider, model_name, "test", base, params)
-        owned = create_lease_chat_model(spec, guard=guard_for(Wire()))
+        guard = guard_for(Wire(), policy=LeaseProviderRetryPolicy())
+        owned = create_lease_chat_model(spec, guard=guard)
         try:
             yield owned.model
         finally:

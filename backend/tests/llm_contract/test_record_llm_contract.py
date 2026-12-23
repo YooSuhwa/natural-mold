@@ -117,23 +117,24 @@ def test_a_recording_keeps_every_format_it_saw(run: Run, tmp_path: Path) -> None
 
 
 @pytest.mark.parametrize(
-    "answer",
+    "answers",
     [
-        saying(f"열쇠는 {KEY.upper()}"),
-        saying(f"열쇠는 {KEY[:6]}", KEY[6:]),
-        saying("주소는 llm.corp.example"),
-        changed("stream", 0, "choices", 0, "delta", "team", value="kim"),
+        [saying(f"열쇠는 {KEY.upper()}")],
+        [saying(f"열쇠는 {KEY[:6]}", KEY[6:])],
+        [saying("주소는 llm.corp.example")],
+        [changed("stream", 0, "choices", 0, "delta", "team", value="kim")],
+        [saying(), changed("stream", 0, "choices", 0, "delta", "team", value="kim")],
     ],
-    ids=["the key", "the key in two pieces", "the address", "a new field"],
+    ids=["the key", "the key in two pieces", "the address", "a new field", "a later new field"],
 )
 def test_nothing_is_saved_when_an_answer_may_not_be_public(
-    run: Run, tmp_path: Path, answer: list[Any]
+    run: Run, tmp_path: Path, answers: list[Any]
 ) -> None:
     path = write(tmp_path, "stream")
     before = path.read_text(encoding="utf-8")
 
     with pytest.raises(SystemExit, match="^stream: 저장하지 않았습니다") as stopped:
-        run("stream", answers=[answer])
+        run("stream", answers=answers)
 
     assert path.read_text(encoding="utf-8") == before
     assert not any(value in str(stopped.value).lower() for value in (KEY, "corp", "kim"))
@@ -141,8 +142,8 @@ def test_nothing_is_saved_when_an_answer_may_not_be_public(
 
 @pytest.mark.parametrize(
     ("answers", "told"),
-    [([401], "401"), ([RECORDED["stream"]["response"], 429], "200, 429")],
-    ids=["a wrong key", "a busy gateway"],
+    [([401], "401"), ([RECORDED["stream"]["response"], 429], "200, 429"), ([400], "400")],
+    ids=["a wrong key", "a busy gateway", "a spent budget"],
 )
 def test_a_failed_call_is_not_a_recording(
     run: Run, tmp_path: Path, answers: list[Any], told: str
@@ -153,6 +154,15 @@ def test_a_failed_call_is_not_a_recording(
         run("stream", answers=answers)
 
     assert (tmp_path / "stream.json").read_text(encoding="utf-8") == before
+
+
+def test_a_rejection_is_recorded_where_the_file_expects_one(run: Run, tmp_path: Path) -> None:
+    path = write(tmp_path, "over_limit")
+
+    run("over_limit", answers=[400])
+
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved | {"recorded_on": ""} == RECORDED["over_limit"] | {"recorded_on": ""}
 
 
 @pytest.mark.parametrize(

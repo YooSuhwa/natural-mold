@@ -246,14 +246,16 @@ uv run python -m scripts.record_llm_contract stream   # one case, 5 calls
 every format in its `shapes`, and then ends with exit code 1. The `guards` job of CI warns
 when a recording is older than 60 days.
 
-To add a case, write `recorded/<name>.json` with `about` and `request`, record it and
-list it in `test_replay.py`. The repository is public, so use invented questions and read
+To add a case, write `recorded/<name>.json` with `about` and `request`, and with
+`"status": 400` if the gateway must reject it. Then record it and list it in
+`test_replay.py`. The repository is public, so use invented questions and read
 the new file before you push it. The recorder asks for a new answer and stops when the
 headers tell of a stored answer, a fallback or another model. It saves only the fields it
 knows, with fixed values for IDs, times, signatures and error texts, and leaves out
-`provider_specific_fields`, which the product ignores. It saves nothing when a call fails
-or when it finds another field, an address or the key. `test_recordings.py` looks for the
-same in every file, except for the key, which it does not know.
+`provider_specific_fields`, which the product ignores. It saves nothing when a call ends
+with another status or when it finds another field, the name of another model, an address
+or the key. `test_recordings.py` looks for the same in every file, except for the key,
+which it does not know. The push hook runs it and the replay when a recording changes.
 
 Response headers are not saved. The price of an answer that is not streamed comes in a
 header, so the replay does not cover it.
