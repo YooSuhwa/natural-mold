@@ -302,9 +302,13 @@ def _execution_startup_failure_manifest(
     return payload
 
 
-def test_validate_payload_accepts_scripted_smoke_preexecution_diagnostic(tmp_path: Path) -> None:
+@pytest.mark.parametrize("reason", ["node_major_mismatch", "image_pull_failed"])
+def test_validate_payload_accepts_scripted_smoke_preexecution_diagnostic(
+    tmp_path: Path, reason: str
+) -> None:
     """Given an empty controlled pre-execution receipt, when checked, then it remains failed."""
     payload = _preexecution_manifest(tmp_path)
+    payload["failure_reason"] = reason
 
     scope = validate_payload(payload, repository_root=tmp_path)
 

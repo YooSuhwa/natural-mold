@@ -79,6 +79,7 @@ def test_removal_preserves_every_container_present_at_cleanup(
     monkeypatch.setattr(cleanup, "ports_have_no_listener", lambda _ports: True)
     if partial:
         monkeypatch.setattr(runtime, "_prepare_run_root", lambda: (tmp_path, tmp_path.stat()))
+        monkeypatch.setattr(runtime, "ensure_image", lambda: None)
         monkeypatch.setattr(runtime, "build_docker_env", lambda _password: {})
         monkeypatch.setattr(runtime, "build_docker_run_argv", lambda _owner: ["docker", "run"])
         monkeypatch.setattr(runtime, "inspect_identity", lambda _id: None)

@@ -45,6 +45,7 @@ from postgres_runner_runtime import (
     build_docker_env,
     build_docker_run_argv,
     docker_baseline_ids,
+    ensure_image,
     inspect_identity,
     inspect_storage,
     lane_env,
@@ -142,6 +143,7 @@ def _run_scenario(
             }
         )
         before = docker_baseline_ids()
+        ensure_image()
         docker_env = build_docker_env(password)
         created = run_command(
             build_docker_run_argv(owner),

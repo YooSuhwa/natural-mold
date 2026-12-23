@@ -51,6 +51,7 @@ PROVISIONING_FAILURE_REASONS: Final = frozenset(
     {
         "run_root_prepare_failed",
         "run_root_identity_changed",
+        "image_pull_failed",
         "container_create_failed",
         "container_identity_mismatch",
         "container_storage_or_port_mismatch",
