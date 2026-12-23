@@ -682,7 +682,8 @@ retention settings are listed in full in
   name several files or tests, relative to the current folder, the repository
   root or `backend/`.
 - Use the four shards to run everything. `all` runs the same tests in one go, but
-  stops after 1,800 seconds, and the shards add up to about 45 minutes in CI.
+  stops after 1,800 seconds. That can be too short now: in CI the shards add up to
+  about 45 minutes.
 - Each of these commands starts a throwaway PostgreSQL 16 container, migrates it,
   runs the integration tests, and records what it created so it can be cleaned
   up. `paths` checks the cleanup itself. After a shard, check it with
