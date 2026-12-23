@@ -81,20 +81,23 @@ def test_unit_shard_loads_only_its_own_files(tmp_path: Path) -> None:
     from tests.unit_shard_plugin import UnitShard
 
     names = [f"test_trial_{number}.py" for number in range(8)]
-    shards = [UnitShard(number, tmp_path / "receipt.json", tmp_path) for number in (1, 2, 3, 4)]
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tmp_path / "outside.py").touch()
+    shards = [UnitShard(number, tests / "receipt.json", tests) for number in (1, 2, 3, 4)]
     own = [
-        [name for name in names if not shard.pytest_ignore_collect(tmp_path / name)]
+        [name for name in names if not shard.pytest_ignore_collect(tests / name)]
         for shard in shards
     ]
     assert sorted(sum(own, [])) == names
     for name in names:
         passing = "def test_passes():\n    pass\n"
-        (tmp_path / name).write_text(passing if name in own[0] else "import nosuchmodule\n")
+        (tests / name).write_text(passing if name in own[0] else "import nosuchmodule\n")
 
-    code, output, _ = _run_unit_shard(tmp_path)
+    code, output, _ = _run_unit_shard(tests)
 
     assert code == 0, output
-    receipt = json.loads((tmp_path / "receipt.json").read_text())
+    receipt = json.loads((tests / "receipt.json").read_text())
     assert receipt["files"] == own[0]
     assert receipt["executed"] == [f"{name}::test_passes" for name in own[0]]
 

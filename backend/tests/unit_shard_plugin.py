@@ -64,7 +64,7 @@ class UnitShard:
         self.files.append(self.name(module_path))
 
     def name(self, path: Path) -> str:
-        return path.relative_to(self.root).as_posix()
+        return os.path.relpath(path, self.root)
 
     @pytest.hookimpl(trylast=True)
     def pytest_collection_modifyitems(self, items: list[pytest.Item]) -> None:
