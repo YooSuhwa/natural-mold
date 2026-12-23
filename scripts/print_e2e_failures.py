@@ -56,6 +56,9 @@ def print_failures(manifest: dict[str, Any]) -> None:
         failures += [_error(error) for report in reports for error in report["errors"]]
     else:
         failures = [f"FAILED {failure['node_id']}" for failure in manifest["unexpected_failures"]]
+        if rejected := export["source_rejection"]:
+            rule, file = rejected["rule_id"], rejected["artifact_path"]
+            failures.append(f"secret_material: {rule} in {file}")
     for failure in failures:
         print(hide_credentials(failure))
     reason = f"{manifest['project']}: {manifest['failure_reason']}"
