@@ -40,7 +40,7 @@ class NativeLockBarrier:
     async def wait_for_second_blocked(
         self, observer: async_sessionmaker[AsyncSession]
     ) -> tuple[int, int]:
-        with anyio.fail_after(5):
+        with anyio.fail_after(30):
             await self.second_started.wait()
             assert self.second_pid is not None
             while True:

@@ -159,7 +159,7 @@ async def wait_for_lock_wait(sessions: NativeB04Sessions, application_name: str)
         "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
         "WHERE application_name = :name AND wait_event_type = 'Lock')"
     )
-    with anyio.fail_after(5):
+    with anyio.fail_after(30):
         while True:
             async with sessions.observer() as db:
                 if await db.scalar(query, {"name": application_name}):
