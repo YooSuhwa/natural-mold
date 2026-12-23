@@ -9,11 +9,8 @@ from sqlalchemy import Connection, bindparam, inspect, text
 from sqlalchemy.exc import IntegrityError
 
 from alembic import command
-from tests.authz.company_administration_migration_fixture import (
-    company_migration_lane,
-    seed_company,
-)
-from tests.authz.organization_migration_fixture import alembic_head
+from tests.authz.company_administration_migration_fixture import seed_company
+from tests.authz.organization_migration_fixture import alembic_head, organization_lab
 
 pytestmark = pytest.mark.integration
 
@@ -70,7 +67,7 @@ def _item(connection: Connection, visibility: str, owner: UUID, org: UUID, tenan
 
 
 def test_native_acl_copy_roundtrip_and_constraints() -> None:
-    with company_migration_lane() as lane:
+    with organization_lab(at_head=True) as lane:
         command.downgrade(lane.config, "b11_company_administration")
         with lane.engine.begin() as connection:
             assert not CORE_TABLES & set(inspect(connection).get_table_names())

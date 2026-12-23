@@ -21,6 +21,7 @@ from contextlib import AbstractContextManager, ExitStack, asynccontextmanager, c
 from pathlib import Path
 
 import anyio
+import pytest
 import sqlalchemy as sa
 from alembic.config import Config
 from alembic.script import ScriptDirectory
@@ -73,8 +74,13 @@ def _head(config: Config) -> str:
     return head
 
 
-def _upgrade(config: Config, revision: str) -> None:
-    with ThreadPoolExecutor(1) as pool:
+def upgrade_empty(config: Config, revision: str) -> None:
+    """Migrate as if the environment named no setting.
+
+    A migration reads which settings are named, and a test that changes one leaves its name.
+    """
+    with pytest.MonkeyPatch.context() as patch, ThreadPoolExecutor(1) as pool:
+        patch.setattr(settings, "__pydantic_fields_set__", set())
         pool.submit(command.upgrade, config, revision).result()
 
 
@@ -101,7 +107,7 @@ def _build_template(admin: sa.Engine, source: URL, template: str, revision: str)
         connection.execute(sa.text(f"CREATE DATABASE {_quote(build)}"))
     try:
         target = source.set(database=build)
-        _upgrade(alembic_config(target), revision)
+        upgrade_empty(alembic_config(target), revision)
         probe = sa.create_engine(target, poolclass=sa.NullPool)
         try:
             with probe.connect() as connection:
