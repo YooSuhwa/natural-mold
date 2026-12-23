@@ -38,7 +38,12 @@ _TIMINGS = {
     "collection_ms": 1500,
     "pauses": [
         {"kind": "gc", "ms": 900, "test": None, "phase": "collection"},
-        {"kind": "gc", "ms": 250, "test": "tests/example.py::test_failure", "phase": "call"},
+        {
+            "kind": "gc",
+            "ms": 250,
+            "test": "tests/example.py::test_failure[database-password]",
+            "phase": "call",
+        },
     ],
 }
 

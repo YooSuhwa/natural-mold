@@ -93,7 +93,7 @@ def _initial_outcome(
     return outcome
 
 
-def _record_timings(outcome: dict[str, object], path: Path) -> None:
+def _record_timings(outcome: dict[str, object], path: Path, password: str) -> None:
     """Keep the pauses that can outlast a short time limit inside a test."""
     timings = json.loads(path.read_text())
     outcome.update(timings)
@@ -105,6 +105,10 @@ def _record_timings(outcome: dict[str, object], path: Path) -> None:
             f"{kind} pauses over 200 ms: {len(pauses)}, "
             f"inside a test: {len(inside)}, longest {max(inside, default=0)} ms"
         )
+    in_tests = [pause for pause in timings["pauses"] if pause["phase"] == "call"]
+    for pause in sorted(in_tests, key=lambda pause: pause["ms"], reverse=True)[:5]:
+        test = hide_credentials(pause["test"], password)
+        print(f"{pause['kind']} pause of {pause['ms']} ms in {test}")
 
 
 def _show_memory_left(path: Path) -> None:
@@ -260,7 +264,7 @@ def _run_scenario(
         }[kind]
         print(f"tests ended with exit code {exit_code} in {time.monotonic() - migrated:.1f} s")
         if (timings := run_root / "timings.json").is_file():
-            _record_timings(outcome, timings)
+            _record_timings(outcome, timings, password)
         if (blocks_left := run_root / "blocks-left.json").is_file():
             _show_memory_left(blocks_left)
         if exit_code != expected:
