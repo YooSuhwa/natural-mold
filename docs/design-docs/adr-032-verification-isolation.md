@@ -72,7 +72,7 @@ CI 로그는 영수증과 따로 다룬다. PostgreSQL 실행기는 실패한 �
 
 동시성을 검증할 때는 경과 시간보다 DB가 관찰한 경합을 사용한다. 마이그레이션이 실제 잠금 대기에 들어간 뒤 워커를 커밋하고, 삭제와 삽입의 충돌은 해당 삽입 세션의 잠금 제한시간으로 확인한다. 알림 발행 중단 검사는 삽입 뒤 커밋 전에 트리거에서 잠금 대기를 만든다. 별도 연결에서는 아직 그 행을 볼 수 없기 때문이다.
 
-SQLite에서 운영 스키마의 제약을 검증하는 사례는 필요한 트리거, 시간 함수와 부분 유일 인덱스를 직접 설치한다. 단위 테스트는 사례마다 빈 스키마를 복사한 SQLite 파일을 새로 만들고 세션마다 연결을 따로 연다. 다른 세션에는 커밋한 내용만 보인다. SQLite는 쓰기를 한 번에 하나만 받으므로, 한 세션이 쓰고 커밋하지 않은 동안 다른 세션이 쓰면 5초를 기다리다 실패하고 그 테스트에 경고가 남는다. SQLite는 `FOR UPDATE`를 무시하므로, 여러 세션이 같은 행을 두고 다투는 사례는 `concurrent_sqlite_sessions`를 요청해 행 잠금 대신 쓰기 잠금을 잡는다. 자식 실행은 짧은 DB 작업만 직렬화해 그래프 호출이 겹치게 하고, 실행 종료 검증은 폴링 세션과 워커 종료 쓰기가 겹치지 않도록 한다.
+SQLite에서 운영 스키마의 제약을 검증하는 사례는 필요한 트리거, 시간 함수와 부분 유일 인덱스를 직접 설치한다. 단위 테스트는 사례마다 빈 스키마를 복사한 SQLite 파일을 새로 만들고 세션마다 연결을 따로 연다. 다른 세션에는 커밋한 내용만 보인다. SQLite는 쓰기를 한 번에 하나만 받으므로, 한 세션이 쓰고 커밋하지 않은 동안 다른 세션이 쓰면 5초를 기다리다 실패하고 그 테스트에 경고가 남는다. SQLite는 `FOR UPDATE`를 무시하므로, 여러 세션이 같은 행을 두고 다투는 사례는 `concurrent_sqlite_sessions`를 요청해 행 잠금 대신 쓰기 잠금을 잡고, 차례를 60초까지 기다린다. 자식 실행은 짧은 DB 작업만 직렬화해 그래프 호출이 겹치게 하고, 실행 종료 검증은 폴링 세션과 워커 종료 쓰기가 겹치지 않도록 한다.
 
 [이전 큐 스키마](../../backend/tests/authz/test_ag_ui_queue_guard_migration_integration.py) · [보관된 승인 재개](../../backend/tests/integration/test_ag_ui_archived_child_approval.py) · [중단 체크포인트](../../backend/tests/agent_runtime/test_recovery_checkpoint_graph.py) · [마이그레이션 잠금](../../backend/tests/authz/test_ag_ui_queue_guard_migration_integration.py) · [알림 커밋 경계](../../backend/tests/integration/notification_process.py) · [SQLite 자식 실행](../../backend/tests/authz/test_child_followup_runtime.py) · [SQLite 원복 스키마](../../backend/tests/authz/scope_migration_fixture.py)
 
