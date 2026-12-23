@@ -132,6 +132,7 @@ async def test_pair_is_bound_and_separate_from_delegation(
     await db.commit()
     with pytest.raises(AppError):
         await require_job_authority(db, job, unit_context(TEST_USER_ID))
+    await db.rollback()
     assert (await client.post(URL, json=confirm)).status_code in (404, 409)
 
 

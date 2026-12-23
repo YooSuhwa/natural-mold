@@ -97,6 +97,22 @@ async def test_a_savepoint_belongs_to_the_transaction_of_its_session() -> None:
     assert await _count_rows() == 0
 
 
+async def test_for_update_waits_until_the_first_session_commits(
+    concurrent_sqlite_sessions: None,
+) -> None:
+    """Product code locks a row, reads the highest number and adds one."""
+    row = select(UserMemorySettings).with_for_update()
+    await _add_row()
+    async with TestSession() as first, TestSession() as second:
+        held = (await first.scalars(row)).one()
+        waiting = asyncio.create_task(second.scalars(row))
+        done, _ = await asyncio.wait({waiting}, timeout=0.2)
+        assert not done
+        held.memory_write_policy = "off"
+        await first.commit()
+        assert (await waiting).one().memory_write_policy == "off"
+
+
 @pytest.mark.parametrize("gives_up", [False, True])
 async def test_a_writer_that_never_gets_its_turn_is_reported(gives_up: bool) -> None:
     """Product code often gives up before SQLite does, and then drops the error."""

@@ -13,7 +13,7 @@ import shutil
 import sqlite3
 import tempfile
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import suppress
 from functools import cache, partial
 from pathlib import Path
@@ -86,12 +86,24 @@ engine = create_async_engine(
 TestSession = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
 
-@event.listens_for(engine.sync_engine, "savepoint")
-def _begin_before_savepoint(connection: Connection, _name: object) -> None:
-    """A savepoint outside a transaction commits when it is released; on PostgreSQL none does."""
+def _begin_writing(connection: Connection) -> None:
     driver = connection.connection.driver_connection
     if driver is not None and not driver.in_transaction:
         connection.exec_driver_sql("BEGIN IMMEDIATE")
+
+
+@event.listens_for(engine.sync_engine, "savepoint")
+def _begin_before_savepoint(connection: Connection, _name: object) -> None:
+    """A savepoint outside a transaction commits when it is released; on PostgreSQL none does."""
+    _begin_writing(connection)
+
+
+def _lock_for_update(
+    connection: Connection, _cursor: object, _sql: str, _values: object, context: Any, _many: bool
+) -> None:
+    lock = getattr(getattr(context.compiled, "statement", None), "_for_update_arg", None)
+    if lock is not None and not (lock.read or lock.nowait or lock.skip_locked):
+        _begin_writing(connection)
 
 
 def start_empty_database() -> None:
@@ -117,5 +129,11 @@ def _empty_database() -> Path:
 
 
 @pytest.fixture
-def concurrent_sqlite_sessions() -> None:
-    """Kept for the tests that still ask for it: every session has its own connection now."""
+def concurrent_sqlite_sessions() -> Iterator[None]:
+    """For sessions that compete for a row: SQLite ignores FOR UPDATE, so take its write lock.
+
+    Other tests do without it, because that lock also stops the sessions that use other rows.
+    """
+    event.listen(engine.sync_engine, "before_cursor_execute", _lock_for_update)
+    yield
+    event.remove(engine.sync_engine, "before_cursor_execute", _lock_for_update)
