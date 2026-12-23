@@ -91,7 +91,9 @@ async def test_two_inflight_steers_are_delivered_in_order_and_survive_compaction
         "configurable": run_configurable(str(conversation_id), run.id, context.tenant_id)
     }
     task = asyncio.create_task(
-        graph.ainvoke({"messages": [HumanMessage(content="find suppliers")]}, config)
+        graph.ainvoke(
+            {"messages": [HumanMessage(content="find suppliers")]}, config, durability="sync"
+        )
     )
     try:
         await asyncio.wait_for(started.wait(), 20)
@@ -236,7 +238,7 @@ async def test_an_instruction_sent_during_the_final_answer_is_applied_in_the_sam
     projector = AgUiV1Projector(thread_id=str(conversation_id), run_id=str(run.id))
     frames = []
     async for item in iter_ingested_protocol_events(
-        graph,
+        graph.bind(durability="sync"),
         {"messages": [HumanMessage(content="요약해줘")]},
         dict(config),
         run_id=str(run.id),

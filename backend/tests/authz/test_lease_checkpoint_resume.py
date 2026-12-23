@@ -50,7 +50,7 @@ def _double_gate_graph(saver: Any) -> Any:
     graph.add_node("gate", _two_interrupts)
     graph.add_edge(START, "gate")
     graph.add_edge("gate", END)
-    return graph.compile(checkpointer=saver)
+    return graph.compile(checkpointer=saver).bind(durability="sync")
 
 
 @pytest.mark.asyncio
@@ -93,7 +93,7 @@ def _parent_graph(saver: Any, calls: list[str]) -> Any:
     graph.add_node("child", _child_graph(calls))
     graph.add_edge(START, "child")
     graph.add_edge("child", END)
-    return graph.compile(checkpointer=saver)
+    return graph.compile(checkpointer=saver).bind(durability="sync")
 
 
 @pytest.mark.asyncio

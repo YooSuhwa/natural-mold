@@ -156,6 +156,7 @@ async def test_concurrent_parent_and_child_followups_have_distinct_delivery_proo
     role = make_agent_runtime_name(child_case.child_id)
     root = RecordingRootModel(responses=parallel_root(role).responses)
     graph = compile_with_steer(child_case, root, child, research, saver, prepared, tmp_path)
+    graph = graph.bind(durability="sync")
     cfg = {
         "configurable": run_configurable(str(conversation_id), child_case.run_id, context.tenant_id)
     }

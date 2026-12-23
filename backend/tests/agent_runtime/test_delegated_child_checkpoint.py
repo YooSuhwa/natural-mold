@@ -157,5 +157,7 @@ async def test_proof_uses_active_child_saver_and_answered_message(
     parent.add_edge(START, "tools")
     parent.add_edge("tools", END)
     await parent.compile(checkpointer=saver).ainvoke(
-        {"messages": [HumanMessage(content="discuss")]}, {"configurable": config}
+        {"messages": [HumanMessage(content="discuss")]},
+        {"configurable": config},
+        durability="sync",
     )

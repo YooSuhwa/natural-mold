@@ -78,7 +78,7 @@ def _graph(saver: LeaseCheckpointSaver, *, with_gate: bool = False) -> Any:
         graph.add_edge("gate", END)
     else:
         graph.add_edge("child", END)
-    return graph.compile(checkpointer=saver)
+    return graph.compile(checkpointer=saver).bind(durability="sync")
 
 
 async def _lease(
