@@ -337,10 +337,10 @@ async def test_the_next_queued_message_of_a_worker_run_is_a_worker_job_too(
     await db.commit()
     await conversation_run_queue_worker.dispatch_next_for_conversation(conversation_id)
 
-    for _ in range(3):
-        if not await worker.run_once():
-            break
-        await worker.drain()
+    async with asyncio.timeout(60):
+        while len(seen) < 2:
+            await worker.run_once()
+            await worker.drain()
 
     jobs = await _jobs()
     assert sorted(job.state for job in jobs) == ["succeeded", "succeeded"]
