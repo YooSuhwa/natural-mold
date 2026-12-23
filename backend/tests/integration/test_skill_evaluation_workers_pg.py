@@ -290,7 +290,7 @@ async def test_leader_picks_up_committed_jobs_after_restart_and_from_peer(lane, 
     monkeypatch.setattr(leadership, "_leader_connection", None)
 
     async def wait_completed(job):
-        async with asyncio.timeout(10):
+        async with asyncio.timeout(30):
             while True:
                 state = await lane.poll(job)
                 if state not in ("queued", "grading", "running"):

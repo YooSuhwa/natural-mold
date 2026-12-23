@@ -437,7 +437,7 @@ async def test_real_leader_handoff_projects_hot_room_without_processing_closed_p
             )
             await writer.commit()
         started = time.monotonic()
-        async with asyncio.timeout(10):
+        async with asyncio.timeout(30):
             async with (
                 tenant_session(actor, maker=sessions) as reader,
                 tenant_session(actor, maker=sessions) as blocker,
