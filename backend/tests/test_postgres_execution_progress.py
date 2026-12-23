@@ -133,6 +133,36 @@ def test_child_records_the_test_that_a_long_pause_interrupted(tmp_path: Path) ->
     assert all(pause["ms"] >= 200 for pause in timings["pauses"])
 
 
+def test_child_records_how_much_memory_each_file_leaves_in_use(tmp_path: Path) -> None:
+    bodies = {
+        "test_1_starts.py": "def test_starts():\n    pass\n",
+        "test_2_keeps.py": "kept = []\n"
+        "def test_keeps():\n"
+        "    kept.extend([] for _ in range(50_000))\n",
+        "test_3_frees.py": "def test_frees():\n"
+        "    cycles = [[] for _ in range(50_000)]\n"
+        "    for cycle in cycles:\n"
+        "        cycle.append(cycles)\n",
+    }
+    for name, body in bodies.items():
+        (tmp_path / name).write_text(body, encoding="utf-8")
+
+    subprocess.run(
+        _pytest_command(tmp_path),
+        cwd=BACKEND_ROOT,
+        env=_child_environment(tmp_path / "receipt.json"),
+        capture_output=True,
+        timeout=60,
+        check=True,
+    )
+
+    left = json.loads((tmp_path / "blocks-left.json").read_text())
+    by_file = {Path(name).name: blocks for name, blocks in left.items()}
+    assert by_file.keys() == bodies.keys()
+    assert by_file["test_2_keeps.py"] > 49_000
+    assert by_file["test_3_frees.py"] < 1_000
+
+
 def test_child_lengthens_product_limits_that_a_test_does_not_set(tmp_path: Path) -> None:
     test_file = tmp_path / "test_limits.py"
     test_file.write_text(
