@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Literal, assert_never
 from uuid import UUID, uuid4
 
@@ -22,8 +23,8 @@ from tests.authz.test_schema_draft_migrations import execute
 
 
 @pytest.fixture
-async def prepared_connection() -> AsyncIterator[AsyncConnection]:
-    engine = create_async_engine("sqlite+aiosqlite://")
+async def prepared_connection(tmp_path: Path) -> AsyncIterator[AsyncConnection]:
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/test.db")
     try:
         async with engine.begin() as connection:
             await connection.run_sync(baseline_metadata().create_all)

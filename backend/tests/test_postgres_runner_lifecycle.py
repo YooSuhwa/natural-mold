@@ -8,6 +8,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import get_args
 
@@ -15,16 +16,22 @@ import pytest
 
 from tests.postgres_failure_diagnostics_support import (
     _configure_failed_lifecycle_scenario,
+    _run_chosen_tests,
     _test_receipt,
 )
+from tests.test_postgres_run_lifecycle_composite_contract import _isolated_script
+from tests.test_postgres_stream_resume_contract import _payload, _scenario
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_ROOT.parent / "scripts"))
 
 import postgres_manifest_io  # noqa: E402
 import postgres_runner_cleanup  # noqa: E402
+import postgres_runner_process  # noqa: E402
 import postgres_runner_runtime  # noqa: E402
 import postgres_test_runner  # noqa: E402
+from cleanup_discovery import discover_claims  # noqa: E402
+from postgres_cleanup_checker import ManifestValidationError, validate_payload  # noqa: E402
 from postgres_manifest_io import on_signal  # noqa: E402
 from postgres_runner_contract import (  # noqa: E402
     DsnContractError,
@@ -38,11 +45,14 @@ from postgres_runner_runtime import (  # noqa: E402
     ScenarioKind,
     build_docker_env,
     build_docker_run_argv,
+    choose_tests,
     ensure_image,
     lane_env,
     run_test_child,
 )
 from postgres_test_runner import _run_scenario  # noqa: E402
+from project_gate_receipts import validate_postgres  # noqa: E402
+from project_gate_runtime import ProjectGateError  # noqa: E402
 
 
 def test_lane_dsns_round_trip_when_generated_for_loopback() -> None:
@@ -159,6 +169,32 @@ def test_runner_selects_all_marked_integration_nodes_not_only_directory(monkeypa
     assert "tests/integration" not in commands[0]
 
 
+def test_runner_selects_only_the_chosen_tests_and_excuses_no_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dsns = build_lane_dsns(user="runner", password="dummy", port=49152, database="moldy_pg_lane_a1")
+    environment = lane_env(dsns, Path("/run-root"), Path("/run-root/receipt.json"))
+    commands: list[list[str]] = []
+
+    def record_command(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        commands.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr("postgres_runner_runtime.run_command", record_command)
+    chosen = ["tests/integration/test_a.py", "tests/authz/test_b.py::test_b[1]"]
+
+    run_test_child(environment, "paths", *chosen)
+
+    assert commands[0][2:] == [
+        "-p",
+        "tests.postgres_execution_plugin",
+        "--runxfail",
+        *chosen,
+        "-m",
+        "integration",
+    ]
+
+
 def test_child_timeout_budgets_cover_full_sharded_and_focused_lanes(monkeypatch) -> None:
     dsns = build_lane_dsns(user="runner", password="dummy", port=49152, database="moldy_pg_lane_a1")
     environment = {
@@ -186,6 +222,7 @@ def test_child_timeout_budgets_cover_full_sharded_and_focused_lanes(monkeypatch)
     assert set(observed) == set(modes)
     assert (
         observed["all"]
+        == observed["paths"]
         == observed["shard-1"]
         == observed["shard-2"]
         == observed["shard-3"]
@@ -196,8 +233,277 @@ def test_child_timeout_budgets_cover_full_sharded_and_focused_lanes(monkeypatch)
     assert {
         timeout
         for mode, timeout in observed.items()
-        if mode not in {"all", "shard-1", "shard-2", "shard-3", "shard-4", "company-administration"}
+        if mode
+        not in {
+            "all",
+            "paths",
+            "shard-1",
+            "shard-2",
+            "shard-3",
+            "shard-4",
+            "company-administration",
+        }
     } == {600}
+
+
+_TESTS_WITH_DATABASE = """import os
+import pytest
+
+if "DATABASE_URL" in os.environ:
+    raise RuntimeError("the lookup knows the database of the person")
+
+@pytest.mark.integration
+@pytest.mark.parametrize("kind", ["open", "a::b"])
+def test_join(kind): pass
+
+def test_name(): pass
+"""
+
+
+@pytest.fixture
+def small_repository(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Let the real pytest read a few files, in a repository that a test may break."""
+    repository = tmp_path / "repository"
+    for name, content in {
+        "../test_outside.py": _TESTS_WITH_DATABASE,
+        "scripts/tool.py": "",
+        "backend/pytest.ini": "[pytest]\nmarkers = integration\naddopts = -m 'not integration'\n",
+        "backend/tests/test_rooms.py": _TESTS_WITH_DATABASE,
+        "backend/tests/test_unit.py": "def test_unit(): pass\n",
+        "backend/tests/test_broken.py": "import module_that_nobody_wrote\n",
+        "backend/tests/notes.txt": "",
+    }.items():
+        (repository / name).parent.mkdir(parents=True, exist_ok=True)
+        (repository / name).write_text(content)
+    (repository / "backend/.venv").symlink_to(BACKEND_ROOT / ".venv")
+    (repository / "backend/tests/test_link.py").symlink_to(tmp_path / "test_outside.py")
+    for module in (postgres_runner_runtime, postgres_manifest_io, postgres_test_runner):
+        monkeypatch.setattr(module, "REPO_ROOT", repository)
+    for module in (postgres_runner_runtime, postgres_runner_process):
+        monkeypatch.setattr(module, "BACKEND_ROOT", repository / "backend")
+    monkeypatch.setenv("DATABASE_URL", "the database of the person who runs the tests")
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.chdir(repository)
+    return repository
+
+
+@pytest.mark.parametrize(
+    ("folder", "given", "target"),
+    [
+        (".", "tests/test_rooms.py::test_join[open]", "tests/test_rooms.py::test_join[open]"),
+        ("backend", "backend/tests/test_rooms.py::test_join", "tests/test_rooms.py::test_join"),
+        ("backend/tests", "test_rooms.py", "tests/test_rooms.py"),
+        ("scripts", "../backend/tests/test_rooms.py", "tests/test_rooms.py"),
+        ("..", "tests/test_rooms.py::test_join[a::b]", "tests/test_rooms.py::test_join[a::b]"),
+    ],
+)
+def test_a_test_is_found_from_the_folder_in_which_a_person_works(
+    monkeypatch: pytest.MonkeyPatch, small_repository: Path, folder: str, given: str, target: str
+) -> None:
+    monkeypatch.chdir(small_repository / folder)
+
+    assert choose_tests([given]) == [target]
+    assert list(small_repository.parent.glob(".moldy-test-run.*")) == []
+
+
+@pytest.mark.parametrize(
+    ("given", "reason"),
+    [
+        ("tests/test_gone.py", "없는 파일입니다"),
+        ("tests", "폴더입니다"),
+        ("../test_outside.py", "저장소 밖에 있는 파일입니다"),
+        ("tests/test_link.py", "저장소 밖에 있는 파일입니다"),
+        ("scripts/tool.py", "backend/tests의 테스트 파일이 아닙니다"),
+        ("tests/notes.txt", "backend/tests의 테스트 파일이 아닙니다"),
+        ("tests/test_unit.py", "PostgreSQL 통합 테스트가 없는 파일입니다"),
+        ("tests/test_rooms.py::test_name", "이런 이름의 PostgreSQL 통합 테스트가 없습니다"),
+        ("tests/test_rooms.py::test_jo", "이런 이름의 PostgreSQL 통합 테스트가 없습니다"),
+        ("tests/test_rooms.py::test_join[x]", "이런 이름의 PostgreSQL 통합 테스트가 없습니다"),
+    ],
+)
+def test_refused_name_is_explained_before_a_container_starts(
+    monkeypatch: pytest.MonkeyPatch,
+    small_repository: Path,
+    capsys: pytest.CaptureFixture[str],
+    given: str,
+    reason: str,
+) -> None:
+    started: list[str] = []
+    monkeypatch.setattr(
+        postgres_test_runner, "_run_scenario", lambda kind, *_targets, **_kw: started.append(kind)
+    )
+    monkeypatch.setattr(sys, "argv", ["runner", "paths", "tests/test_rooms.py", given])
+
+    with pytest.raises(SystemExit) as refused:
+        postgres_test_runner.main()
+
+    assert refused.value.code == 64
+    assert capsys.readouterr().err.startswith(f"{given}: {reason}")
+    assert started == []
+    assert list(small_repository.glob(".omo/**/*.json")) == []
+
+
+def test_file_that_does_not_load_shows_its_error_instead_of_a_container(
+    small_repository: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as refused:
+        choose_tests(["tests/test_rooms.py", "tests/test_broken.py"])
+
+    assert refused.value.code == 64
+    shown = capsys.readouterr()
+    assert "No module named 'module_that_nobody_wrote'" in shown.out
+    assert "테스트 파일을 불러오지 못해" in shown.err
+
+
+def test_shell_hands_over_the_names_as_typed(tmp_path: Path) -> None:
+    script = _isolated_script(tmp_path)
+
+    def run(*arguments: str) -> subprocess.CompletedProcess[str]:
+        command = ["/bin/bash", str(script), *arguments]
+        return subprocess.run(command, capture_output=True, text=True, check=False)
+
+    typed = ["paths", "tests/a.py", "tests/b.py::test_x[two words]", "--manifest", "x.json"]
+    assert run(*typed).stdout.splitlines()[1:] == typed
+    assert run("paths").returncode == run("paths", "--manifest", "x.json").returncode == 64
+
+
+def test_chosen_tests_that_pass_are_counted_and_checked(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    receipt = {**_test_receipt(), "failed_node_ids": []}
+
+    exit_code, payload, checked = _run_chosen_tests(monkeypatch, tmp_path, receipt, 0, "")
+
+    assert (exit_code, checked) == (0, True)
+    assert capsys.readouterr().out.splitlines()[-1] == "테스트 1개 가운데 1개가 통과했습니다."
+    validate_payload(payload)
+    assert payload["mode"] == "paths"
+    scenarios = payload["scenarios"]
+    assert isinstance(scenarios, list)
+    assert "collection_sha256" not in scenarios[0], "CI would count this run as one of its shards"
+
+
+@pytest.mark.parametrize(
+    ("option", "name"),
+    [
+        ([], "paths-*.json"),
+        (
+            ["--manifest", ".omo/evidence/project-restart-consolidated-roadmap/own.json"],
+            "own.json",
+        ),
+    ],
+)
+def test_interrupt_while_the_tests_are_looked_up_is_recorded_as_chosen_tests(
+    monkeypatch: pytest.MonkeyPatch, small_repository: Path, option: list[str], name: str
+) -> None:
+    monkeypatch.setattr(
+        postgres_test_runner, "choose_tests", lambda _requested: signal.raise_signal(signal.SIGINT)
+    )
+    monkeypatch.setattr(sys, "argv", ["runner", "paths", "tests/test_rooms.py", *option])
+    monkeypatch.chdir(small_repository / "backend")
+
+    assert postgres_test_runner.main() == 130
+
+    (manifest,) = small_repository.glob(f".omo/**/{name}")
+    payload = json.loads(manifest.read_text())
+    validate_payload(payload)
+    assert (payload["mode"], payload["status"]) == ("paths", "interrupted")
+
+
+@pytest.mark.parametrize(
+    ("warnings", "exit_code", "reason"),
+    [
+        ([], 0, ""),
+        (
+            ["SAWarning"],
+            1,
+            "resource_warning\npostgres diagnostic: status=interrupted mode=paths scenario=paths ",
+        ),
+    ],
+)
+def test_checker_of_ci_decides_how_the_command_ends(
+    tmp_path: Path, warnings: list[str], exit_code: int, reason: str
+) -> None:
+    """The manifest names the process that asks, which the checker refuses while it lives."""
+    program = """
+import json, os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import postgres_test_runner as runner
+from postgres_runner_runtime import process_identity_sha256
+scenario = runner._early_interrupt_outcome(
+    2, process_id=os.getpid(), process_identity=process_identity_sha256(), mode="paths"
+)
+scenario["warning_hits"] = json.loads(sys.argv[3])
+manifest = Path(sys.argv[2])
+manifest.write_text(
+    json.dumps(
+        {
+            "schema_version": 1,
+            "mode": "paths",
+            "status": "interrupted",
+            "concurrent_pair": False,
+            "scenarios": [scenario],
+        }
+    )
+)
+print("shown before")
+runner._check_like_ci(manifest)
+"""
+    scripts = str(BACKEND_ROOT.parent / "scripts")
+    manifest = str(tmp_path / "paths.json")
+
+    ended = subprocess.run(
+        [sys.executable, "-c", program, scripts, manifest, json.dumps(warnings)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert (ended.returncode, ended.stdout) == (exit_code, "shown before\n"), ended.stderr
+    assert reason in ended.stderr
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({"executed_node_ids": []}, "node_execution_mismatch"),
+        ({"selected_node_ids": [], "executed_node_ids": []}, "node_execution_mismatch"),
+        ({"deselected_node_ids": ["tests/a.py::test_a"]}, "deselected_nodes"),
+        ({"failed_node_ids": ["tests/a.py::test_a"]}, "failed_nodes"),
+        ({"skipped_node_ids": ["tests/a.py::test_a"]}, "skipped_nodes"),
+    ],
+)
+@pytest.mark.parametrize("mode", ["paths", "shard-1"])
+def test_chosen_tests_follow_the_rules_of_a_shard(
+    mode: str, change: dict[str, list[str]], reason: str
+) -> None:
+    scenario = _scenario(mode)
+    validate_payload(_payload(mode, scenario))
+    receipt = scenario["test_receipt"]
+    assert isinstance(receipt, dict)
+    receipt.update(change)
+
+    with pytest.raises(ManifestValidationError, match=f"^{reason}$"):
+        validate_payload(_payload(mode, scenario))
+
+
+@pytest.mark.parametrize("lane", ["all", "shard-1"])
+def test_chosen_tests_do_not_stand_in_for_a_lane_of_ci(tmp_path: Path, lane: str) -> None:
+    payload = _payload("paths", _scenario("paths"))
+    manifest = tmp_path / "f2-static.postgres-all.0123456789abcdef.json"
+    manifest.write_text(json.dumps(payload))
+    final_attempt = postgres_manifest_io.EvidenceDirectory(tmp_path, -1, 1, 1, attempt_id="a" * 64)
+
+    with pytest.raises(ManifestValidationError):
+        validate_payload({**payload, "mode": lane})
+    with pytest.raises(ManifestValidationError, match="^paths_scenarios$"):
+        validate_payload(_payload("paths", _scenario(lane)))
+    with pytest.raises(ProjectGateError, match="invalid_child_receipt"):
+        validate_postgres(manifest, tmp_path, lane, 0)
+    with pytest.raises(postgres_manifest_io.ManifestPathError, match="final_postgres_manifest"):
+        postgres_manifest_io._validate_final_postgres_manifest(manifest, final_attempt, "paths")
+    assert discover_claims(tmp_path, temp_parents=())[1].receipts == ()
 
 
 def _missing_image(monkeypatch: pytest.MonkeyPatch, *answers: str) -> list[list[str]]:
@@ -315,7 +621,7 @@ def test_parent_signal_after_container_create_emits_progressive_cleanup_receipt(
     container_id = "a" * 64
     captured_owner: list[OwnedContainer] = []
     monkeypatch.setattr(postgres_test_runner, "start_process_scope", lambda: None)
-    monkeypatch.setattr(postgres_test_runner, "docker_baseline_ids", lambda: {"foreign"})
+    monkeypatch.setattr(postgres_test_runner, "docker_ids", lambda: {"foreign"})
     monkeypatch.setattr(postgres_test_runner, "ensure_image", lambda: None)
     monkeypatch.setattr(postgres_runner_cleanup, "process_groups_stopped", lambda: True)
     monkeypatch.setattr(postgres_test_runner, "build_docker_env", lambda _password: {})
@@ -394,7 +700,7 @@ def test_cleanup_failure_overrides_child_success(monkeypatch, tmp_path: Path) ->
             "child_exit_code": 0,
         },
     )
-    monkeypatch.setattr(postgres_test_runner, "docker_baseline_ids", lambda: {"foreign"})
+    monkeypatch.setattr(postgres_test_runner, "docker_ids", lambda: {"foreign"})
     monkeypatch.setattr(postgres_test_runner, "ensure_image", lambda: None)
     monkeypatch.setattr(postgres_test_runner, "build_docker_env", lambda _password: {})
     monkeypatch.setattr(
@@ -426,7 +732,7 @@ def test_cleanup_failure_overrides_child_success(monkeypatch, tmp_path: Path) ->
 def test_second_signal_during_cleanup_is_deferred_until_all_cleanup_finishes(monkeypatch) -> None:
     cleanup_steps: list[str] = []
     monkeypatch.setattr(postgres_test_runner, "start_process_scope", lambda: None)
-    monkeypatch.setattr(postgres_test_runner, "docker_baseline_ids", lambda: {"foreign"})
+    monkeypatch.setattr(postgres_test_runner, "docker_ids", lambda: {"foreign"})
     monkeypatch.setattr(postgres_test_runner, "ensure_image", lambda: None)
     monkeypatch.setattr(postgres_runner_cleanup, "docker_ids", lambda: {"foreign"})
     monkeypatch.setattr(postgres_test_runner, "build_docker_env", lambda _password: {})

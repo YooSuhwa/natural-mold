@@ -1,5 +1,6 @@
 """Enterprise connection storage rejects plaintext LDAP and preserves identity."""
 
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -10,9 +11,9 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from schema_drafts.org_authz.schema import schema_metadata
 
 
-async def test_ldap_configuration_is_complete_and_transport_is_encrypted() -> None:
+async def test_ldap_configuration_is_complete_and_transport_is_encrypted(tmp_path: Path) -> None:
     metadata = schema_metadata()
-    engine = create_async_engine("sqlite+aiosqlite://")
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/test.db")
     tenant = uuid4()
     connection = metadata.tables["sso_connections"]
     try:

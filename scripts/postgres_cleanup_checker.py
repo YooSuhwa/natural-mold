@@ -249,6 +249,7 @@ def validate_payload(payload: dict[str, object], file: str = "manifest") -> None
     match payload.get("mode"):
         case (
             "all"
+            | "paths"
             | "shard-1"
             | "shard-2"
             | "shard-3"
@@ -263,6 +264,8 @@ def validate_payload(payload: dict[str, object], file: str = "manifest") -> None
             _require(payload.get("concurrent_pair") is False, "concurrent_pair")
             if mode == "all":
                 scenario_reason = "all_scenarios"
+            elif mode == "paths":
+                scenario_reason = "paths_scenarios"
             elif mode in {"shard-1", "shard-2", "shard-3", "shard-4"}:
                 scenario_reason = "shard_scenarios"
             elif mode == "migration-roundtrip":

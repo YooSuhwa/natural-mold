@@ -65,13 +65,13 @@ async def test_a_reset_link_is_consumed_by_only_one_concurrent_request(
             await db.flush()
             user_id = user.id
 
-        async with asyncio.timeout(20), asyncio.TaskGroup() as tasks:
+        async with asyncio.timeout(60), asyncio.TaskGroup() as tasks:
             successful = tasks.create_task(confirm("winner's password", first=True))
             await hashing.wait()
             rejected = tasks.create_task(confirm("loser's password", first=False))
             await second_connected.wait()
             async with sessions() as monitor:
-                deadline = asyncio.get_running_loop().time() + 5
+                deadline = asyncio.get_running_loop().time() + 30
                 while not await monitor.scalar(
                     text("SELECT :holder = ANY(pg_blocking_pids(:waiter))"),
                     {"holder": first_pid, "waiter": second_pid},

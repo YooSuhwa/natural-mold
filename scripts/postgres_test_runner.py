@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -9,12 +10,14 @@ import re
 import secrets
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 import traceback
 from collections import Counter
 from contextlib import suppress
 from pathlib import Path
+from typing import NoReturn, cast
 
 import psycopg
 from ci_failure_output import announce, hide_credentials
@@ -34,9 +37,11 @@ from postgres_progress_receipt import (
 from postgres_runner_cleanup import CleanupContext, cleanup_scenario_resources
 from postgres_runner_contract import (
     build_lane_dsns,
+    ensure_evidence_root,
     parse_lane_dsns,
 )
 from postgres_runner_runtime import (
+    REPO_ROOT,
     ExternalScenarioKind,
     OwnedContainer,
     RunnerError,
@@ -45,7 +50,8 @@ from postgres_runner_runtime import (
     alembic_state,
     build_docker_env,
     build_docker_run_argv,
-    docker_baseline_ids,
+    choose_tests,
+    docker_ids,
     ensure_image,
     inspect_identity,
     inspect_storage,
@@ -117,13 +123,19 @@ def _show_memory_left(path: Path) -> None:
         print(f"memory blocks left in use by {file}: {blocks}")
 
 
+def _show_quarantined(path: Path, password: str) -> None:
+    """Show how the tests ended whose failures do not count for a while."""
+    for outcome in json.loads(path.read_text())["outcomes"]:
+        print(hide_credentials(outcome, password))
+
+
 def _running_test(receipt: PostgresTestReceipt) -> str:
     progress = receipt["progress"]
     return f"{progress['active_node_id']} ({progress['active_phase']})"
 
 
 def _run_scenario(
-    kind: ScenarioKind, *, process_id: int, process_identity: str
+    kind: ScenarioKind, *targets: str, process_id: int, process_identity: str
 ) -> dict[str, object]:
     start_process_scope()
     owner_token = secrets.token_hex(32)
@@ -153,7 +165,7 @@ def _run_scenario(
                 "run_root_inode": root_stat.st_ino,
             }
         )
-        before = docker_baseline_ids()
+        before = docker_ids()
         ensure_image()
         docker_env = build_docker_env(password)
         created = run_command(
@@ -204,7 +216,7 @@ def _run_scenario(
         else:
             migration_roundtrip = None
             try:
-                exit_code, output = run_test_child(env, kind)
+                exit_code, output = run_test_child(env, kind, *targets)
             except subprocess.TimeoutExpired as timeout:
                 partial = "\n".join(
                     part.decode(errors="replace") if isinstance(part, bytes) else part
@@ -248,6 +260,7 @@ def _run_scenario(
         )
         expected = {
             "all": 0,
+            "paths": 0,
             "migration-roundtrip": 0,
             "shard-1": 0,
             "shard-2": 0,
@@ -267,6 +280,8 @@ def _run_scenario(
             _record_timings(outcome, timings, password)
         if (blocks_left := run_root / "blocks-left.json").is_file():
             _show_memory_left(blocks_left)
+        if (quarantined := run_root / "quarantined.json").is_file():
+            _show_quarantined(quarantined, password)
         if exit_code != expected:
             outcome["child_failure_diagnostics"] = build_child_failure_diagnostics(output)
             detail = print_failed_output(output, password)
@@ -299,6 +314,7 @@ def _run_scenario(
                 if kind
                 in {
                     "all",
+                    "paths",
                     "shard-1",
                     "shard-2",
                     "shard-3",
@@ -413,7 +429,49 @@ def _early_interrupt_outcome(
     return outcome
 
 
+def _check_like_ci(manifest: Path) -> NoReturn:
+    """Become the checker, because it refuses a manifest whose runner is still alive."""
+    sys.stdout.flush()
+    os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
+    checker = str(REPO_ROOT / "scripts/check-isolation-cleanup.py")
+    os.execv(sys.executable, [sys.executable, checker, str(manifest)])
+
+
+def _run_chosen_tests(arguments: list[str]) -> int:
+    """Run the tests that a person names, for the one who fixes a failure of CI."""
+    parser = argparse.ArgumentParser(prog="run-isolated-postgres-tests.sh paths")
+    parser.add_argument("tests", nargs="+")
+    parser.add_argument("--manifest", type=Path)
+    args = parser.parse_args(arguments)
+    name = f"paths-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.json"
+    manifest = REPO_ROOT / (args.manifest or ensure_evidence_root(REPO_ROOT) / name)
+    outcome: dict[str, object] = {}
+
+    def run_chosen(
+        kind: ScenarioKind, *, process_id: int, process_identity: str
+    ) -> dict[str, object]:
+        targets = choose_tests(args.tests)
+        outcome.update(
+            _run_scenario(kind, *targets, process_id=process_id, process_identity=process_identity)
+        )
+        return outcome
+
+    exit_code = run_cli(
+        run_chosen, _early_interrupt_outcome, ["paths", "--manifest", str(manifest)]
+    )
+    if receipt := cast(PostgresTestReceipt | None, outcome.get("test_receipt")):
+        selected = receipt["selected_node_ids"]
+        others = {*receipt["failed_node_ids"], *receipt["skipped_node_ids"]}
+        passed = set(receipt["executed_node_ids"]) - others
+        print(f"테스트 {len(selected)}개 가운데 {len(passed)}개가 통과했습니다.")
+    if exit_code == 0:
+        _check_like_ci(manifest)
+    return exit_code
+
+
 def main() -> int:
+    if sys.argv[1:2] == ["paths"]:
+        return _run_chosen_tests(sys.argv[2:])
     return run_cli(_run_scenario, _early_interrupt_outcome)
 
 

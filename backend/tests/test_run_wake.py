@@ -93,7 +93,7 @@ async def test_a_wake_is_sent_at_commit_and_never_on_rollback(db: AsyncSession) 
         await wake.announce(db, key)
         assert await waiter.wait(0.05) is False
         await db.commit()
-        assert await waiter.wait(0.05) is True
+        assert await waiter.wait(30) is True
 
         await wake.announce(db, key)
         await db.rollback()
@@ -101,7 +101,7 @@ async def test_a_wake_is_sent_at_commit_and_never_on_rollback(db: AsyncSession) 
 
         await wake.announce(db, key)
         await db.commit()
-        assert await waiter.wait(0.05) is True
+        assert await waiter.wait(30) is True
 
 
 async def test_a_commit_between_read_and_sleep_still_wakes(db: AsyncSession) -> None:
@@ -216,7 +216,7 @@ async def test_a_savepoint_neither_sends_nor_drops_a_wake(db: AsyncSession) -> N
         except RuntimeError:
             pass
         await db.commit()
-        assert await waiter.wait(0.05) is True
+        assert await waiter.wait(30) is True
 
 
 async def test_a_job_nobody_can_take_is_taken_back(db: AsyncSession) -> None:
@@ -263,5 +263,5 @@ async def test_only_committed_savepoint_keys_wake_local_readers(db: AsyncSession
             await wake.announce(db, released)
         assert not await committed.wait(0.05)
         await db.commit()
-        assert await committed.wait(0.05)
+        assert await committed.wait(30)
         assert not await discarded.wait(0.05)

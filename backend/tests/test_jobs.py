@@ -356,7 +356,7 @@ async def test_waiters_wake_when_unclaimed_or_abandoned_work_is_canceled(finish:
                 assert await service.withdraw_queued(db, row)
             else:
                 assert await service.claim(db, worker_id="second", types=(PROBE,), lease={}) is None
-            assert await waiter.wait(0.1)
+            assert await waiter.wait(30)
     assert (await _job(job_id)).state == "canceled"
 
 

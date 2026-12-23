@@ -197,9 +197,9 @@ def test_m2_bearer_does_not_eat_following_json_field() -> None:
 
 def test_m2_bearer_body_is_linear_on_adversarial_run() -> None:
     blob = "Bearer " + "aA0-_." * 12000
-    start = time.perf_counter()
+    start = time.process_time()
     redact_protocol_data("custom", {"detail": blob})
-    elapsed = time.perf_counter() - start
+    elapsed = time.process_time() - start
     assert elapsed < 1.0, f"Bearer redaction took {elapsed:.2f}s — possible ReDoS regression"
 
 
@@ -318,7 +318,7 @@ def test_plain_url_without_credentials_is_preserved() -> None:
     ],
 )
 def test_redaction_is_not_quadratic(blob: str) -> None:
-    start = time.perf_counter()
+    start = time.process_time()
     redact_protocol_data("custom", {"detail": blob})
-    elapsed = time.perf_counter() - start
+    elapsed = time.process_time() - start
     assert elapsed < 1.0, f"redaction took {elapsed:.2f}s — possible ReDoS regression"

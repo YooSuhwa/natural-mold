@@ -1,5 +1,7 @@
 """All staged drafts compile; data cleanup remains operationally gated."""
 
+from pathlib import Path
+
 import pytest
 import sqlalchemy as sa
 from alembic.migration import MigrationContext
@@ -34,25 +36,25 @@ def test_revision_chain_is_complete_and_has_one_deferred_head() -> None:
     assert previous == "m91_drop_shadow_diffs"
 
 
-async def test_full_reversible_draft_chain_and_deferred_cleanup_on_sqlite() -> None:
-    engine = create_async_engine("sqlite+aiosqlite://")
+def test_full_reversible_draft_chain_and_deferred_cleanup_on_sqlite() -> None:
+    engine = sa.create_engine("sqlite://")
     try:
-        async with engine.begin() as connection:
-            await connection.run_sync(baseline_metadata().create_all)
+        with engine.begin() as connection:
+            baseline_metadata().create_all(connection)
             for draft in DRAFTS[:4]:
-                await connection.run_sync(execute_draft, draft)
-            expected = await connection.run_sync(seed, schema_metadata(scope_columns=True))
+                execute_draft(connection, draft)
+            expected = seed(connection, schema_metadata(scope_columns=True))
             for draft in DRAFTS[4:12]:
-                await connection.run_sync(execute_draft, draft)
+                execute_draft(connection, draft)
                 if draft.revision == "m84_authz_core":
-                    expected_grants = await connection.run_sync(
-                        seed_marketplace, schema_metadata(scope_columns=True)
+                    expected_grants = seed_marketplace(
+                        connection, schema_metadata(scope_columns=True)
                     )
                 if draft.revision == "m85_marketplace_acl_to_grants":
                     grants = schema_metadata().tables["resource_grants"]
                     actual = (
                         (
-                            await connection.execute(
+                            connection.execute(
                                 sa.select(
                                     grants.c.resource_id,
                                     grants.c.relation,
@@ -65,10 +67,10 @@ async def test_full_reversible_draft_chain_and_deferred_cleanup_on_sqlite() -> N
                         .all()
                     )
                     assert set(actual) == expected_grants
-                    await connection.run_sync(execute_draft, draft)
+                    execute_draft(connection, draft)
                     repeated = (
                         (
-                            await connection.execute(
+                            connection.execute(
                                 sa.select(
                                     grants.c.resource_id,
                                     grants.c.relation,
@@ -81,29 +83,31 @@ async def test_full_reversible_draft_chain_and_deferred_cleanup_on_sqlite() -> N
                         .all()
                     )
                     assert set(repeated) == expected_grants
-            tables = await connection.run_sync(lambda conn: sa.inspect(conn).get_table_names())
+            tables = sa.inspect(connection).get_table_names()
             assert len(tables) == 85
             with pytest.raises(ValueError, match="actual org-authz rollout receipt"):
-                await connection.run_sync(execute_draft, DRAFTS[12])
+                execute_draft(connection, DRAFTS[12])
             for draft in DRAFTS[12:]:
-                await connection.run_sync(execute_draft, draft, disposable=True)
-            tables = await connection.run_sync(lambda conn: sa.inspect(conn).get_table_names())
+                execute_draft(connection, draft, disposable=True)
+            tables = sa.inspect(connection).get_table_names()
             assert len(tables) == 83
             assert "marketplace_item_acl" not in tables
             assert "authz_shadow_diffs" not in tables
             conversations = schema_metadata(scope_columns=True).tables["conversations"]
             rows = (
-                (await connection.execute(sa.select(conversations.c.id, conversations.c.user_id)))
+                connection.execute(sa.select(conversations.c.id, conversations.c.user_id))
                 .tuples()
                 .all()
             )
             assert dict(rows) == expected
     finally:
-        await engine.dispose()
+        engine.dispose()
 
 
-async def test_reversible_drafts_return_to_original_schema_without_losing_content() -> None:
-    engine = create_async_engine("sqlite+aiosqlite://")
+async def test_reversible_drafts_return_to_original_schema_without_losing_content(
+    tmp_path: Path,
+) -> None:
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/test.db")
     try:
         async with engine.begin() as connection:
             await connection.run_sync(baseline_metadata().create_all)

@@ -30,12 +30,7 @@ async def fork_policy(
 
     if current.surface != "web_chat" or not settings.conversation_gate_web_enabled:
         raise GateRejected(GateReason.ROLLOUT_PAUSED)
-    if db.get_bind().dialect.name == "sqlite":
-        from contextlib import nullcontext
-
-        await require_gate_capable_workers(lambda: nullcontext(db))
-    else:
-        await require_gate_capable_workers(_session_factory())
+    await require_gate_capable_workers(_session_factory())
     await recheck_policy_dependencies(db, current)
     return current
 

@@ -393,17 +393,11 @@ async def _enabled(db: AsyncSession, ctx: OrgContext, change: Change) -> None:
         raise HTTPException(404, "Conversation not found")
 
 
-async def _workers(db: AsyncSession) -> None:
-    from contextlib import nullcontext
-
+async def _workers() -> None:
     from app.conversation_runs import site
     from app.services.conversation_run_queue_worker import _session_factory
 
-    if db.get_bind().dialect.name == "sqlite":
-        await site.require_gate_capable_workers(lambda: nullcontext(db))
-        await db.rollback()
-    else:
-        await site.require_gate_capable_workers(_session_factory())
+    await site.require_gate_capable_workers(_session_factory())
 
 
 async def prepare_change(
@@ -492,7 +486,7 @@ async def prepare_change(
             if not text:
                 raise GateRejected(GateReason.UNSUPPORTED_FIELD)
             await db.rollback()
-            await _workers(db)
+            await _workers()
             checked = await _inspect(ctx, change, basis, digests, text)
         else:
             await db.rollback()

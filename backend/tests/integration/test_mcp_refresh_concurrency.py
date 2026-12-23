@@ -426,7 +426,9 @@ async def test_an_auth_needed_mark_waiting_on_a_refresh_keeps_the_revision(
                 await db.rollback()
 
         async def mark() -> None:
-            await asyncio.sleep(0.1)
+            async with asyncio.timeout(30):
+                while not calls:  # noqa: ASYNC110
+                    await asyncio.sleep(0.01)
             await mcp_auth_context.mark_credential_auth_needed(_marked(credential_id))
 
         await asyncio.gather(refresh(), mark())

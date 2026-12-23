@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
 
 import pytest
 from httpx import AsyncClient
@@ -291,7 +292,7 @@ async def test_role_unique_constraint(db: AsyncSession) -> None:
         await db.commit()
 
 
-async def test_credential_delete_sets_slot_null() -> None:
+async def test_credential_delete_sets_slot_null(tmp_path: Path) -> None:
     """Deleting the bound credential transitions the slot to NULL (FK SET NULL).
 
     Uses a *dedicated* engine with ``PRAGMA foreign_keys=ON`` — the shared
@@ -302,16 +303,11 @@ async def test_credential_delete_sets_slot_null() -> None:
     """
     from sqlalchemy import event, select
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-    from sqlalchemy.pool import StaticPool
 
     from app.database import Base
     from app.models.credential import Credential
 
-    eng = create_async_engine(
-        "sqlite+aiosqlite://",
-        poolclass=StaticPool,
-        connect_args={"check_same_thread": False},
-    )
+    eng = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/test.db")
 
     @event.listens_for(eng.sync_engine, "connect")
     def _fk_on(dbapi_conn, _record):

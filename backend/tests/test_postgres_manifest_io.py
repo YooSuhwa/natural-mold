@@ -177,6 +177,19 @@ def test_cleanup_run_root_refuses_symlink_replacement(tmp_path: Path) -> None:
     assert sentinel.read_text() == "preserve"
 
 
+def test_two_runs_may_create_the_evidence_root_together(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    create = Path.mkdir
+
+    def create_after_another_run(folder: Path, mode: int, exist_ok: bool = False) -> None:
+        create(folder)
+        create(folder, mode, exist_ok=exist_ok)
+
+    monkeypatch.setattr(Path, "mkdir", create_after_another_run)
+    assert ensure_evidence_root(tmp_path).is_dir()
+
+
 def test_ensure_evidence_root_rejects_symlink_component(tmp_path: Path) -> None:
     foreign = tmp_path / "foreign"
     foreign.mkdir()

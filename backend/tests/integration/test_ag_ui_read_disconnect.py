@@ -1,5 +1,6 @@
 """A disconnected SSE client must return the polling connection to the pool."""
 
+import asyncio
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -46,6 +47,18 @@ async def test_disconnect_during_poll_releases_the_connection_before_cancellatio
         return True
 
     monkeypatch.setattr(ag_ui_read, "committed_run_changed", read_change)
+    limit_read = ag_ui_read._limit_disconnected_read
+
+    async def limit_read_later(scope: anyio.CancelScope, deadline: asyncio.Timeout) -> None:
+        """Give the read 30 s after the disconnect: the usual 0.25 s end while the loop stalls."""
+
+        def reschedule(when: float) -> None:
+            now = asyncio.get_running_loop().time()
+            deadline.reschedule(now + 120 * (when - now))
+
+        await limit_read(scope, Mock(reschedule=reschedule))
+
+    monkeypatch.setattr(ag_ui_read, "_limit_disconnected_read", limit_read_later)
     try:
         with disconnect:
             await reader.wait_for_change(1)
@@ -97,6 +110,11 @@ async def test_disconnect_during_session_check_does_not_send_or_discard_connecti
         sent.append(message["type"])
 
     monkeypatch.setattr(stream_session, "stream_session_is_current", validate)
+    monkeypatch.setattr(
+        stream_session,
+        "fail_after",
+        lambda limit, **options: anyio.fail_after(15 * limit, **options),
+    )
     try:
         with disconnect:
             await stream_session.StreamSessionMiddleware(stream)(

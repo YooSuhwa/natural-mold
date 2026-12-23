@@ -673,15 +673,25 @@ retention settings are listed in full in
 | Backend lint | `cd backend && uv run ruff check .` (Ruff 0.16.5) | seconds |
 | Frontend unit (vitest) | `cd frontend && bun run test -- --run` | about 2.5 min |
 | Frontend checks | `bun run lint`, `bun run tsc --noEmit`, `bun run build` | a few minutes |
-| Native PostgreSQL lane (needs Docker) | `bash scripts/run-isolated-postgres-tests.sh all --manifest <file>.json` | about 6 min with the cached template database (PR #315); longer without it |
+| Chosen PostgreSQL integration tests (needs Docker) | `bash scripts/run-isolated-postgres-tests.sh paths tests/integration/test_x.py` | about 1 min plus the tests |
+| All PostgreSQL integration tests (needs Docker) | `bash scripts/run-isolated-postgres-tests.sh shard-1 --manifest <file>.json`, then the same with `shard-2`, `shard-3` and `shard-4` | 9–16 min per shard in CI |
 | E2E (Playwright) | `cd frontend && bun run test:e2e` | depends on the project |
 
-- The PostgreSQL lane starts a throwaway PostgreSQL 16 container, migrates it,
+- To fix a PostgreSQL test that failed in CI, copy its name from the log behind
+  `paths`, in quotes: `"tests/integration/test_x.py::test_name[param]"`. You can
+  name several files or tests, relative to the current folder, the repository
+  root or `backend/`.
+- Use the four shards to run everything. `all` runs the same tests in one go, but
+  stops after 1,800 seconds. That can be too short now: in CI the shards add up to
+  about 45 minutes.
+- Each of these commands starts a throwaway PostgreSQL 16 container, migrates it,
   runs the integration tests, and records what it created so it can be cleaned
-  up. Check the cleanup with
+  up. `paths` checks the cleanup itself. After a shard, check it with
   `cd backend && uv run python ../scripts/check-isolation-cleanup.py ../<file>.json`.
-- `tests/integration/` is excluded from the default pytest run; run it with
-  `-m integration`.
+  `<file>.json` has to be a new file in
+  `.omo/evidence/project-restart-consolidated-roadmap/`.
+- The default pytest run leaves `tests/integration/` out. Run those tests with the
+  commands above, because they need the database that the runner starts.
 - Local E2E and [verify-moldy](.agents/skills/verify-moldy/SKILL.md) each start a private Portless HTTPS origin with run-scoped TLS. Use `E2E_PORTLESS=0` for fixed-port E2E.
 - E2E uses a scripted model by default, so no LLM key is needed. See the [E2E coverage guide](docs/e2e-coverage.md) for lane and account setup.
 - CI runs the backend, PostgreSQL, type-check, frontend, OpenFGA model and E2E

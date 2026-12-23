@@ -37,7 +37,6 @@ from postgres_runner_runtime import (
     build_docker_run_argv,
     cleanup_container,
     cleanup_run_root,
-    docker_baseline_ids,
     docker_ids,
     ensure_image,
     inspect_identity,
@@ -234,7 +233,7 @@ def provision_resources(lane: Lane, project: Project) -> E2eResources:
     database_created = False
     password = secrets.token_urlsafe(24)
     try:
-        before = docker_baseline_ids()
+        before = docker_ids()
         ensure_image()
         created = run_command(
             build_docker_run_argv(owner), env=build_docker_env(password), timeout=60

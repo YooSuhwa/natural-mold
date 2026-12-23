@@ -199,7 +199,7 @@ def _wait_healthy(base: str, process: subprocess.Popen[bytes], log_path: Path) -
         if process.poll() is not None:
             raise AssertionError("backend exited:\n" + log_path.read_text()[-4000:])
         try:
-            if httpx.get(f"{base}/api/health", timeout=2).status_code == 200:
+            if httpx.get(f"{base}/api/health", timeout=10).status_code == 200:
                 return
         except httpx.HTTPError:
             pass

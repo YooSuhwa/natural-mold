@@ -11,8 +11,10 @@ from starlette.requests import Request
 
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import GatePolicy
+from app.conversation_runs.site import RUN_JOB
 from app.dependencies import CurrentUser
 from app.guardrails.pinning import ADMISSION_METADATA_KEY
+from app.jobs.worker import Worker
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import Conversation
@@ -27,6 +29,7 @@ from app.services.ag_ui_submission import submit_ag_ui_run
 from app.services.conversation_resume_execution import resume_conversation
 from app.tenancy.checkpoint_audit import run_configurable
 from tests.authz.execution_gateway_testkit import seed_graph
+from tests.conftest import TestSession
 from tests.test_ag_ui_fork_checkpoints import conversation_graph
 from tests.test_ag_ui_resume import FIRST, _approval, _pending, _resolved, _slot
 
@@ -94,16 +97,23 @@ async def test_published_policy_rejects_missing_head_but_recovers_committed_bind
         )
         == bound
     )
-    with pytest.raises(GateRejected) as denied:
-        await submit_ag_ui_run(
-            db,
-            context=ctx,
-            user=user,
-            conversation=conv,
-            request=request,
-            run_input=body.model_copy(update={"run_id": "fresh"}),
-        )
-    assert denied.value.reason == GateReason.UNSUPPORTED_FIELD
+
+    async def refusal() -> GateReason:
+        with pytest.raises(GateRejected) as denied:
+            await submit_ag_ui_run(
+                db,
+                context=ctx,
+                user=user,
+                conversation=conv,
+                request=request,
+                run_input=body.model_copy(update={"run_id": "fresh"}),
+            )
+        return denied.value.reason
+
+    assert await refusal() == GateReason.UNSUPPORTED_FIELD
+    await Worker(worker_id="old", maker=TestSession, types=(RUN_JOB,))._beat_worker()
+    await db.refresh(conv)
+    assert await refusal() == GateReason.WORKER_INCOMPATIBLE
     assert await db.scalar(select(func.count()).select_from(ConversationRun)) == 1
     assert await db.scalar(select(func.count()).select_from(AgUiCommandReceipt)) == 1
 

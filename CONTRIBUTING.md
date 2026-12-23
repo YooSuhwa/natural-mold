@@ -42,6 +42,10 @@ cd frontend && bun install && bun run dev
 
 CI가 실패하면 `scripts/ci-failures.sh PR번호`로 이유를 본다. 끝난 잡의 실패를 보여 주므로 나머지 잡을 기다리지 않아도 된다.
 
+PR은 `bash scripts/merge-when-green.sh PR번호`로 병합한다. 마지막 커밋에서 필수 체크가 모두 통과했을 때만 병합하고, 그렇지 않으면 통과하지 않은 체크와 주소를 보여 준다.
+
+첫 CI 통과율과 CI에 걸린 시간은 `python3 scripts/ci_flake_report.py`로 본다.
+
 ## 보안 이슈
 
 보안 취약점은 공개 Issue로 보고하지 마시고 [`SECURITY.md`](./SECURITY.md)의 절차를 따라주세요.

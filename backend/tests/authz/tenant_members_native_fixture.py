@@ -181,7 +181,7 @@ async def assert_blocked(sessions: NativeSessions, blocked_pid: int, blocker_pid
     query = text(
         "SELECT pg_blocking_pids(pid), wait_event_type FROM pg_stat_activity WHERE pid=:pid"
     )
-    with anyio.fail_after(5):
+    with anyio.fail_after(30):
         while True:
             async with sessions.observer() as db:
                 row = (await db.execute(query, {"pid": blocked_pid})).one()

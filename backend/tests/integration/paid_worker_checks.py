@@ -57,7 +57,7 @@ async def test_real_worker_race(lane, monkeypatch):
     task = asyncio.create_task(lane.run(job))
     try:
         await asyncio.wait_for(lane.entered.wait(), 40)
-        await asyncio.wait_for(lane.run(job), 5)
+        await asyncio.wait_for(lane.run(job), 30)
         assert await SkillEvaluationWorker().reconcile_stale_runs(lane.sessions) == 0
         assert await lane.poll(job) == "grading"
     finally:

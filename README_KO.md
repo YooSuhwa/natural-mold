@@ -687,13 +687,21 @@ API와 두 워커가 읽을 수 있는 동일한 서버 관리 파일을 `SKILL_
 | 백엔드 린트 | `cd backend && uv run ruff check .` (Ruff 0.16.5) | 수 초 |
 | 프론트엔드 단위(vitest) | `cd frontend && bun run test -- --run` | 약 2.5분 |
 | 프론트엔드 점검 | `bun run lint`, `bun run tsc --noEmit`, `bun run build` | 수 분 |
-| 네이티브 PostgreSQL 레인(Docker 필요) | `bash scripts/run-isolated-postgres-tests.sh all --manifest <file>.json` | 템플릿 DB 캐시(PR #315)가 있으면 약 6분, 없으면 더 걸림 |
+| 고른 PostgreSQL 통합 테스트(Docker 필요) | `bash scripts/run-isolated-postgres-tests.sh paths tests/integration/test_x.py` | 약 1분 + 테스트 시간 |
+| PostgreSQL 통합 테스트 전체(Docker 필요) | `bash scripts/run-isolated-postgres-tests.sh shard-1 --manifest <file>.json`을 `shard-4`까지 차례로 실행 | CI에서 묶음마다 9~16분 |
 | E2E(Playwright) | `cd frontend && bun run test:e2e` | 프로젝트에 따라 다름 |
 
-- PostgreSQL 레인은 일회용 PostgreSQL 16 컨테이너를 띄워 마이그레이션하고 통합
-  테스트를 돌린 뒤, 만든 것을 기록해 정리할 수 있게 합니다. 정리 확인:
-  `cd backend && uv run python ../scripts/check-isolation-cleanup.py ../<file>.json`.
-- `tests/integration/`은 기본 pytest 실행에서 빠집니다. `-m integration`으로 실행합니다.
+- CI에서 실패한 PostgreSQL 테스트를 고칠 때는 로그에 나온 이름을 그대로 복사해 `paths` 뒤에
+  따옴표로 묶어 적습니다. 예: `"tests/integration/test_x.py::test_name[param]"`. 파일이나 테스트를
+  여러 개 적을 수 있고, 경로는 지금 폴더, 저장소 루트, `backend/` 가운데 어디를 기준으로 적어도 됩니다.
+- 전체를 돌릴 때는 네 묶음(`shard-1`~`shard-4`)을 씁니다. `all`은 같은 테스트를 한 번에 돌리지만
+  1,800초가 지나면 멈춥니다. CI에서 네 묶음의 시간을 더하면 약 45분이라 다 돌기 전에 끊길 수 있습니다.
+- 이 명령들은 일회용 PostgreSQL 16 컨테이너를 띄워 마이그레이션하고 통합 테스트를 돌린 뒤, 만든
+  것을 기록해 정리할 수 있게 합니다. `paths`는 정리까지 스스로 확인합니다. 묶음을 돌린 뒤에는
+  `cd backend && uv run python ../scripts/check-isolation-cleanup.py ../<file>.json`으로 확인합니다.
+  `<file>.json`은 `.omo/evidence/project-restart-consolidated-roadmap/`에 새로 만들 파일이어야 합니다.
+- `tests/integration/`은 기본 pytest 실행에서 빠집니다. 실행기가 띄우는 DB가 있어야 하므로 위
+  명령으로 실행합니다.
 - 로컬 E2E와 [verify-moldy](.agents/skills/verify-moldy/SKILL.md)는 실행마다 별도 Portless HTTPS 주소와 임시 인증서를 사용합니다. 개발 서버를 미리 켤 필요가 없습니다. 고정 포트로 E2E를 실행하려면 `E2E_PORTLESS=0`을 지정하세요.
 - E2E는 기본으로 scripted 모델을 써서 LLM 키가 필요 없습니다. 포트 격리와 시드 계정은 [E2E 가이드](docs/e2e-coverage.md)를 참고하세요.
 - CI는 백엔드, PostgreSQL, 타입 검사, 프론트엔드, OpenFGA 모델, E2E smoke 작업을 병렬로

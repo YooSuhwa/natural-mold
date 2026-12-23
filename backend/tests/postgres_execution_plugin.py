@@ -22,6 +22,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 from ci_failure_output import describe_failure  # noqa: E402
 
+from tests import quarantine  # noqa: E402
+
 type ProgressPhase = Literal[
     "collection", "start", "setup", "call", "teardown", "finish", "session_finish"
 ]
@@ -55,6 +57,7 @@ _deselected: list[str] = []
 _executed: list[str] = []
 _failed: list[str] = []
 _skipped: list[str] = []
+_quarantined: list[str] = []
 _completed: list[str] = []
 _node_started_ns: dict[str, int] = {}
 _node_elapsed_ns: dict[str, int] = {}
@@ -218,6 +221,7 @@ def pytest_sessionstart() -> None:
     _executed.clear()
     _failed.clear()
     _skipped.clear()
+    _quarantined.clear()
     _completed.clear()
     _node_started_ns.clear()
     _node_elapsed_ns.clear()
@@ -292,12 +296,15 @@ def pytest_runtest_teardown(item: pytest.Item, nextitem: pytest.Item | None) -> 
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
     global _active_node_id
     _active_node_id = report.nodeid
-    if report.when == "call":
+    quarantined = quarantine.outcome(report)
+    if quarantined:
+        _quarantined.append(quarantined)
+    if report.when == "call" or quarantined:
         _executed.append(report.nodeid)
     if report.failed:
         _failed.append(report.nodeid)
         print(f"\n{describe_failure(report.nodeid, report.longrepr)}", flush=True)
-    if report.skipped:
+    if report.skipped and not quarantined:
         _skipped.append(report.nodeid)
     phase: ProgressPhase = report.when
     _checkpoint(phase)
@@ -325,6 +332,7 @@ def pytest_sessionfinish() -> None:
     )
     _count_blocks_left(None)
     _atomic_publish(destination.with_name("blocks-left.json"), _blocks_left)
+    _atomic_publish(destination.with_name("quarantined.json"), {"outcomes": _quarantined})
     from app import database
     from app.agent_runtime import checkpointer
     from app.services.conversation_run_worker import get_run_task_registry

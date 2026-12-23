@@ -10,6 +10,7 @@ import pytest
 
 from tests.postgres_failure_diagnostics_support import (
     _configure_failed_lifecycle_scenario,
+    _run_chosen_tests,
     _test_receipt,
     _TimeoutReceiptCase,
     postgres_test_runner,
@@ -44,6 +45,20 @@ def test_timeout_salvages_valid_running_progress_before_cleanup(
     assert outcome["child_exit_code"] == 70
     assert outcome["test_receipt"] == _test_receipt(state="running")
     assert outcome["cleanup_run_root_removed"] is True
+
+
+def test_chosen_test_that_runs_out_of_time_does_not_count_as_passed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    receipt = _test_receipt(state="running")
+
+    exit_code, payload, checked = _run_chosen_tests(monkeypatch, tmp_path, receipt, None, "")
+
+    assert (exit_code, payload["status"], checked) == (1, "failed", False)
+    assert capsys.readouterr().out.splitlines()[-2:] == [
+        "PostgreSQL paths: child_timeout tests/example.py::test_failure (call)",
+        "테스트 1개 가운데 0개가 통과했습니다.",
+    ]
 
 
 @pytest.mark.parametrize(

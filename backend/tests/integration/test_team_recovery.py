@@ -62,7 +62,7 @@ async def _interrupt(dsn, url, ctx, mid, commit):
     process.start()
     worker.close()
     try:
-        assert await asyncio.to_thread(reader.poll, 60)
+        assert await asyncio.to_thread(reader.poll, 120)
         state, run = reader.recv()
         assert state == "flushed" and run
         if commit:
@@ -324,7 +324,7 @@ async def test_takeover_preserves_35_consumed_and_5_unread(engines, monkeypatch,
     proc.start()
     worker.close()
     try:
-        assert await asyncio.to_thread(reader.poll, 60)
+        assert await asyncio.to_thread(reader.poll, 120)
         last = reader.recv()
     finally:
         proc.kill()

@@ -1,6 +1,7 @@
 """Execute m78–m80 drafts through real Alembic Operations without activating head."""
 
 from collections.abc import Callable
+from pathlib import Path
 
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -20,8 +21,8 @@ def execute(connection: Connection, operation: Callable[[], None]) -> None:
         operation()
 
 
-async def test_initial_drafts_upgrade_downgrade_and_repeat_on_sqlite() -> None:
-    engine = create_async_engine("sqlite+aiosqlite://")
+async def test_initial_drafts_upgrade_downgrade_and_repeat_on_sqlite(tmp_path: Path) -> None:
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/test.db")
     try:
         async with engine.begin() as conn:
             await conn.run_sync(baseline_metadata().create_all)

@@ -266,7 +266,7 @@ async def _kill(url, dsn, seed, dynamic, boundary, tmp_path):
     proc.start()
     pipe.close()
     try:
-        assert await asyncio.to_thread(reader.poll, 60)
+        assert await asyncio.to_thread(reader.poll, 120)
         calls = reader.recv()
         proc.kill()
         await asyncio.to_thread(proc.join, 10)

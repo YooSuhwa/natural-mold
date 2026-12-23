@@ -152,6 +152,8 @@ def test_provisioning_error_preserves_only_allowlisted_failure_reasons(
             (f"moldy-{kind}-{'a' * 24}", "b" * 64, True)
             for kind in ("e2e", "pg", "browser", "inbox")
         ),
+        *((f"moldy-{kind}-{'a' * 32}", "", True) for kind in ("document", "fga-test")),
+        ("moldy-document-manual", "", False),
         ("moldy-e2e-" + "a" * 24, "", False),
         ("moldy-pg-" + "a" * 24, "invalid", False),
         ("moldy-e2e-manual", "b" * 64, False),
@@ -172,12 +174,10 @@ def test_partial_cleanup_when_another_container_exits(
             return subprocess.CompletedProcess(argv, 0, "", "")
         assert argv[1] == "ps"
         snapshots += 1
-        output = stable + "\n"
+        assert runtime.OWNER_LABEL in argv[-1]
+        output = f'{stable}\tpermanent\t""\n'
         if snapshots == 1:
-            output += disappearing + "\n"
-            if "--format" in argv:
-                assert runtime.OWNER_LABEL in argv[-1]
-                output = f'{stable}\tpermanent\t""\n{disappearing}\t{name}\t"{label}"\n'
+            output += f'{disappearing}\t{name}\t"{label}"\n'
         return subprocess.CompletedProcess(argv, 0, output, "")
 
     monkeypatch.setattr(runtime, "_prepare_run_root", lambda: (tmp_path, tmp_path.stat()))

@@ -1,6 +1,7 @@
 """16.4 / D12 / 8.6: a pending revocation marker denies even while OpenFGA still allows."""
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -129,8 +130,8 @@ async def test_list_paths_drop_only_revoked_objects(db: AsyncSession):
     assert await svc.my_permissions(user(), AGENT, ["can_run", "can_edit"], legacy=[]) == []
 
 
-async def test_marker_storage_failure_fails_closed():
-    broken = create_async_engine("sqlite+aiosqlite://")
+async def test_marker_storage_failure_fails_closed(tmp_path: Path):
+    broken = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/test.db")
     try:
         overlay = DbRevocationOverlay(async_sessionmaker(broken), hint=PendingMarkers())
         svc = AuthzService(_stale(), mode="enforce", overlay=overlay)

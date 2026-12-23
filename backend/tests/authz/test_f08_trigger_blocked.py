@@ -5,7 +5,6 @@ audit, never an invoke; OpenFGA down is ``skipped``; legacy keeps the silent ski
 """
 
 from collections.abc import Iterable
-from functools import partial
 from typing import Any
 from unittest.mock import AsyncMock, patch
 from uuid import UUID
@@ -26,7 +25,7 @@ from app.models.tool import AgentToolLink, Tool
 from tests.authz.authz_service_testkit import RecordingClient
 from tests.authz.e01_support import THIRD_USER_ID, add_agent, add_member, seed
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
-from tests.conftest import TEST_USER_ID, TestSession, engine
+from tests.conftest import TEST_USER_ID, TestSession
 
 ME = f"user:{TEST_USER_ID}"
 
@@ -65,16 +64,14 @@ async def _trigger(db: AsyncSession, agent: Agent, *, pause_after: int | None = 
 
 async def _fire(trigger: AgentTrigger) -> AsyncMock:
     invoke = AsyncMock(return_value="never")
-    async with engine.connect() as connection:
-        sessions = partial(TestSession, bind=connection)
-        with (
-            patch("app.agent_runtime.trigger_executor.execute_agent_invoke", invoke),
-            patch("app.agent_runtime.trigger_executor.async_session", sessions),
-            patch("app.agent_runtime.runtime.usage_guard.async_session", sessions),
-        ):
-            from app.agent_runtime.trigger_executor import execute_trigger
+    with (
+        patch("app.agent_runtime.trigger_executor.execute_agent_invoke", invoke),
+        patch("app.agent_runtime.trigger_executor.async_session", TestSession),
+        patch("app.agent_runtime.runtime.usage_guard.async_session", TestSession),
+    ):
+        from app.agent_runtime.trigger_executor import execute_trigger
 
-            await execute_trigger(str(trigger.id))
+        await execute_trigger(str(trigger.id))
     return invoke
 
 

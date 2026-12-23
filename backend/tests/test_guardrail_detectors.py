@@ -88,11 +88,11 @@ def test_same_span_from_two_detectors_is_reported_once() -> None:
     ["sk-" + "a-" * 50_000, "a.b." * 25_000, "?token=" + "x" * 100_000, "a" * 100_000],
 )
 def test_secret_patterns_stay_linear_on_long_runs(blob: str) -> None:
-    started = time.perf_counter()
+    started = time.process_time()
     for pattern in detectors._SECRET_PATTERNS:
         list(pattern.finditer(blob))
 
-    assert time.perf_counter() - started < 0.5
+    assert time.process_time() - started < 0.5
 
 
 def test_joint_local_packs_scan_once_but_keep_cross_pack_overlaps(

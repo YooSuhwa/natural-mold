@@ -1,5 +1,7 @@
 """Stale FGA allows must not survive a committed revocation marker."""
 
+from pathlib import Path
+
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
@@ -10,8 +12,10 @@ from tests.authz.revocation_prototype import check_with_overlay
 
 
 @pytest.mark.parametrize("scope", ["grant", "membership", "group_member", "role", "capability"])
-async def test_committed_marker_blocks_stale_allow_until_finalized(scope: str) -> None:
-    engine = create_async_engine("sqlite+aiosqlite://")
+async def test_committed_marker_blocks_stale_allow_until_finalized(
+    scope: str, tmp_path: Path
+) -> None:
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/test.db")
     query = CheckQuery(user="user:u", relation="can_run", object="agent:a")
     fga = FakeAuthz(frozenset({("user:u", "can_run", "agent:a")}))
     try:
@@ -41,8 +45,8 @@ async def test_committed_marker_blocks_stale_allow_until_finalized(scope: str) -
         await engine.dispose()
 
 
-async def test_revocation_storage_failure_never_becomes_allow() -> None:
-    engine = create_async_engine("sqlite+aiosqlite://")
+async def test_revocation_storage_failure_never_becomes_allow(tmp_path: Path) -> None:
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/test.db")
     try:
         async with AsyncSession(engine) as db:
             query = CheckQuery(user="user:u", relation="can_run", object="agent:a")

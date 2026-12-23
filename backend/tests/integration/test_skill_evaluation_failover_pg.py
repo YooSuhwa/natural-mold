@@ -56,8 +56,15 @@ async def wait_for_state(lane, job, expected):
 
 
 @pytest.mark.parametrize("end", ["shutdown", "disconnect", "busy"])
-async def test_standby_takes_over_without_restart(lane, workers, end):
+async def test_standby_takes_over_without_restart(lane, workers, monkeypatch, end):
     leader, pool = workers
+    campaign = SkillEvaluationWorker._campaign
+
+    async def only_the_standby(worker, stopping):
+        """A leader that lost its connection may win again, and then the standby never leads."""
+        await (stopping.wait() if worker is leader else campaign(worker, stopping))
+
+    monkeypatch.setattr(SkillEvaluationWorker, "_campaign", only_the_standby)
     if end == "busy":
         leader.max_concurrent = 1
         lane.release.clear()

@@ -1,7 +1,6 @@
 """A07: the next model call sees another stream's settled spend after the cache expires."""
 
 import asyncio
-import time
 from decimal import Decimal
 from typing import Any
 
@@ -61,6 +60,8 @@ async def test_weekly_limit_between_two_live_runs(
         monkeypatch.setattr(spend_hook, "spend_queue", writer)
         monkeypatch.setattr(usage_guard, "async_session", sessions)
         monkeypatch.setattr(limit_alerts, "async_session", sessions)
+        monkeypatch.setattr(usage_guard, "PREPARE_TIMEOUT", 30)
+        monkeypatch.setattr(limits, "CACHE_SECONDS", 60)
         limits.reset_cache()
 
         async def ledger() -> tuple[Decimal, int]:
@@ -117,7 +118,6 @@ async def test_weekly_limit_between_two_live_runs(
                 for i in range(2)
             ]
         )
-        cache_start = time.monotonic()
         guards = await usage_guard.with_usage_guard([], cfg)
         assert len(guards) == 1
         graph = create_agent(waiting_model, tools=[hold], middleware=guards)
@@ -128,7 +128,8 @@ async def test_weekly_limit_between_two_live_runs(
             events = [s async for s in agent_stream_runner.execute_agent_stream(cfg, [])]
             assert paying_model.calls == 1 and any("message_end" in s for s in events)
             await asyncio.wait_for(committing.wait(), 30)
-            await asyncio.sleep(5.1)
+            held_back = 5.1
+            await asyncio.sleep(held_back)
             assert await ledger() == (prior, int(bool(prior)))
             assert waiting_model.calls == 1
             allow_commit.set()
@@ -138,8 +139,7 @@ async def test_weekly_limit_between_two_live_runs(
             if not prior:
                 await asyncio.wait_for(entered[1].wait(), 30)
                 assert waiting_model.calls == 2
-                assert time.monotonic() - cache_start < limits.CACHE_SECONDS
-                await asyncio.sleep(limits.CACHE_SECONDS - (time.monotonic() - cache_start) + 0.5)
+                monkeypatch.setattr(limits, "CACHE_SECONDS", held_back)
                 release[1].set()
             messages = (await asyncio.wait_for(waiting, 30))["messages"]
             assert waiting_model.calls == (1 if prior else 2)

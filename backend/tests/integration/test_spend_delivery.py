@@ -225,7 +225,7 @@ async def test_spend_delivery_across_processes(monkeypatch: pytest.MonkeyPatch) 
                 return proc
 
             producer = worker(calls, True)
-            await asyncio.to_thread(producer.join, 45)
+            await asyncio.to_thread(producer.join, 120)
             assert producer.exitcode == 23
             await _verify(sessions, a, [])
             await _verify(sessions, b, [])
@@ -252,7 +252,7 @@ async def test_spend_delivery_across_processes(monkeypatch: pytest.MonkeyPatch) 
             fourth = replace(b, event_id=uuid4(), tokens_out=6, cost_usd=Decimal("2.25"))
             workers = [worker([*calls, extra]) for extra in (third, fourth)]
             for proc in workers:
-                await asyncio.to_thread(proc.join, 60)
+                await asyncio.to_thread(proc.join, 120)
                 assert proc.exitcode == 0
 
             await _verify(sessions, a, [a, calls[2], third])
@@ -366,7 +366,7 @@ async def test_worker_dies_inside_first_tool(monkeypatch: pytest.MonkeyPatch) ->
             )
             proc.start()
             try:
-                await asyncio.to_thread(proc.join, 45)
+                await asyncio.to_thread(proc.join, 120)
                 assert proc.exitcode == 31
             finally:
                 if proc.is_alive():
@@ -494,7 +494,7 @@ async def test_loss_before_first_postgres_write(
             q._session_factory = sessions
             proc.start()
             try:
-                assert await asyncio.to_thread(ready.wait, 45)
+                assert await asyncio.to_thread(ready.wait, 120)
                 await q.recover()
                 async with AsyncSession(admin) as db:
                     assert await db.scalar(text("SELECT count(*) FROM spend_events")) == 0

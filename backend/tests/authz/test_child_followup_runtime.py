@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import replace
+from functools import partial
 from typing import Any
 from uuid import UUID
 
@@ -212,16 +213,10 @@ def child_graph(
 
 @pytest.fixture
 def scoped_session(monkeypatch: pytest.MonkeyPatch) -> SessionScope:
-    sqlite_session_lock = asyncio.Lock()
-
-    @asynccontextmanager
-    async def scoped_session(ctx: OrgContext) -> AsyncIterator[AsyncSession]:
-        async with sqlite_session_lock, database.tenant_session(ctx, maker=TestSession) as session:
-            yield session
-
-    monkeypatch.setattr(delegated_child_control, "tenant_session", scoped_session)
+    sessions = partial(database.tenant_session, maker=TestSession)
+    monkeypatch.setattr(delegated_child_control, "tenant_session", sessions)
     enable_child_instructions(monkeypatch, True)
-    return scoped_session
+    return sessions
 
 
 @pytest.mark.parametrize("prepared", [False, True], ids=["ordinary", "prepared"])

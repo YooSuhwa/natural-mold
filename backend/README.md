@@ -34,19 +34,14 @@ uv run ruff check .          # 린트
 uv run ruff format .         # 포맷
 uv run alembic revision -m "..." --autogenerate  # 새 마이그레이션
 
-# disposable PostgreSQL 통합 테스트는 저장소 루트 runner로 실행한다.
-(
-  cd ..
-  manifest=".omo/evidence/project-restart-consolidated-roadmap/local-postgres-$(date +%s).json"
-  bash scripts/run-isolated-postgres-tests.sh all --manifest "$manifest"
-  (cd backend && uv run python ../scripts/check-isolation-cleanup.py "../$manifest")
-)
+# PostgreSQL 통합 테스트는 일회용 DB를 띄우는 runner로 실행한다.
+bash ../scripts/run-isolated-postgres-tests.sh paths tests/integration/test_name.py
 ```
 
-runner는 `backend/tests` 전체에서 `integration` 마커가 붙은 테스트를 선택하므로
-`tests/integration/` 디렉토리만 직접 지정하는 것보다 canonical integration lane의
-검증 범위를 정확히 반영한다. 특정 테스트를 빠르게 디버깅할 때만 backend 디렉토리에서
-`uv run pytest -q tests/integration/test_name.py -m integration`을 사용한다.
+`paths` 뒤에는 파일이나 `"파일::테스트[인자]"`를 여러 개 적을 수 있다. runner는 그 가운데
+`integration` 마커가 붙은 테스트만 새 DB에서 돌리고, 끝나면 컨테이너를 지운 뒤 결과를 CI와
+같은 방식으로 검사한다. 전체를 돌리는 방법은 루트 [`README_KO.md`](../README_KO.md#테스트)를
+참조한다.
 
 ## 디렉토리 구조
 

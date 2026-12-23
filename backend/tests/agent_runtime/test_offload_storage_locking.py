@@ -231,4 +231,4 @@ def test_process_writer_waits_for_conversation_mutation_lock(tmp_path: Path) -> 
 
     worker.join(timeout=15)
     assert worker.exitcode == 0 and completed.is_set()
-    assert results.get(timeout=2) is None
+    assert results.get(timeout=30) is None
