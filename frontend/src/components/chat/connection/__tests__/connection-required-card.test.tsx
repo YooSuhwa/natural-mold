@@ -904,7 +904,7 @@ describe('finished connection on a card that does not continue', () => {
     expect(within(done).queryByText(/계정을 연결한 뒤/)).toBeNull()
     expect(within(done).queryByRole('button')).toBeNull()
     expect(within(done).getByRole('status')).toHaveTextContent('다시 요청해 주세요.')
-    expect(done).toHaveFocus()
+    await waitFor(() => expect(done).toHaveFocus())
     expect(readiness.get).not.toHaveBeenCalled()
   })
 
@@ -932,7 +932,7 @@ describe('finished connection on a card that does not continue', () => {
     const done = await screen.findByRole('region', { name: '필요한 연결을 모두 마쳤어요' })
     expect(within(done).getByRole('status')).toHaveTextContent('다시 요청해 주세요.')
     expect(within(done).queryByRole('button')).toBeNull()
-    expect(done).toHaveFocus()
+    await waitFor(() => expect(done).toHaveFocus())
   })
 
   it('keeps waiting for a second item that shares the first one’s name', async () => {

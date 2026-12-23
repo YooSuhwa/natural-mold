@@ -1,7 +1,7 @@
 import { focusManager } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
 import { it, expect, vi } from 'vitest'
-import { render, screen, userEvent, within, waitFor } from '../../../../tests/test-utils'
+import { render, screen, userEvent, waitFor, within } from '../../../../tests/test-utils'
 import { server } from '../../../../tests/setup'
 import { TeamMessages } from '../team-messages'
 vi.mock('@/lib/auth/session', () => ({
@@ -109,7 +109,7 @@ it('shows delayed messages outside the summary and deduplicates replayed events'
   const dialog = within(await screen.findByRole('dialog'))
   expect(dialog.getAllByRole('article')).toHaveLength(40)
   await user.click(dialog.getByRole('button', { name: /리서처 1.*반영 여부 확인 필요/ }))
-  expect(dialog.getByText('자료 1').closest('article')).toHaveFocus()
+  await waitFor(() => expect(dialog.getByText('자료 1').closest('article')).toHaveFocus())
 })
 
 it('recovers a gap once and drops previously visible rows after a cursor reset', async () => {

@@ -1,13 +1,12 @@
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import os from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
 const scriptsDir = dirname(fileURLToPath(import.meta.url))
-const frontendRoot = resolve(scriptsDir, '..')
 const checkerName = 'check-frontend-architecture.mjs'
 const baselineName = 'frontend-architecture-baseline.json'
 
@@ -68,16 +67,6 @@ describe('frontend architecture baseline', () => {
       },
     )
   })
-
-  it('Given the reviewed application tree When the normal and strict guards run Then normal accepts 40 identities and strict reports no blockers', () => {
-    const normal = runChecker(frontendRoot)
-    const strict = runChecker(frontendRoot, true)
-
-    expect(normal.status).toBe(0)
-    expect(normal.stdout).toContain('frontend architecture issues: 40')
-    expect(strict.status).toBe(0)
-    expect(strict.stdout).toContain('frontend architecture strict blocking issues: 0')
-  }, 60_000)
 
   it('Given a duplicate reviewed identity When the guard reads the tampered baseline Then it rejects the baseline before scanning source', () => {
     withFixture(

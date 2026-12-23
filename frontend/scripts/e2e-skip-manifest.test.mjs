@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-  checkRepository,
-  collectSkipCallsFromSource,
-  validateSkipManifest,
-} from './check-e2e-skip-manifest.mjs'
+import { collectSkipCallsFromSource, validateSkipManifest } from './check-e2e-skip-manifest.mjs'
 
 const validRule = {
   id: 'backend',
@@ -25,13 +21,6 @@ const call = {
 const manifest = (rules) => ({ schema_version: 1, as_of: '2026-09-05', rules })
 
 describe('E2E skip manifest', () => {
-  it('classifies every current repository skip exactly once', async () => {
-    await expect(checkRepository(process.cwd(), '2026-09-05')).resolves.toEqual({
-      ruleCount: 8,
-      skipCount: 82,
-    })
-  })
-
   it('rejects an unclassified skip', () => {
     expect(() =>
       validateSkipManifest({

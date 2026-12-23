@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   authz-model:
@@ -317,6 +317,8 @@ jobs:
           cache-dependency-glob: backend/uv.lock
       - run: uv sync --frozen --all-extras
       - name: pyright
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
         run: uv run pyright
 
   external-services:
@@ -395,9 +397,9 @@ jobs:
       - name: Build the Office gateway image
         run: docker build -f office/gateway/Dockerfile .
 
-  frontend:
+  frontend-static:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: frontend
@@ -405,10 +407,6 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v7
-        with:
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
@@ -417,8 +415,6 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
         working-directory: .
-      - run: uv sync --frozen --all-extras
-        working-directory: backend
       - run: bun run preflight
       - id: eslint
         if: ${{ !cancelled() }}
@@ -443,9 +439,6 @@ jobs:
       - id: frontend-architecture
         if: ${{ !cancelled() }}
         run: bun run lint:frontend-architecture:strict
-      - id: a11y
-        if: ${{ !cancelled() }}
-        run: bun run lint:a11y
       - id: type-safety
         if: ${{ !cancelled() }}
         run: bun run lint:type-safety
@@ -460,26 +453,97 @@ jobs:
         env:
           STEPS: ${{ toJSON(steps) }}
         run: python3 ../scripts/pre_push_checks.py --fixes >> "$GITHUB_STEP_SUMMARY"
-      - name: Enforce reviewed frontend coverage floor
-        id: vitest_lane
-        env:
-          MOLDY_VITEST_TIMINGS: ${{ runner.temp }}/vitest-private.json
-        run: python3 ../scripts/run_coverage_gate.py frontend
-      - name: Validate and anonymize frontend timings
-        id: timings
-        if: ${{ !cancelled() && steps.vitest_lane.outcome != 'skipped' }}
-        working-directory: .
+
+  frontend-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run --cwd frontend build
+
+  frontend-unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
+      - name: Measure the frontend unit shard
         run: |
-          backend/.venv/bin/python scripts/ci_timings.py frontend "${{ steps.vitest_lane.outcome }}" \
+          python3 scripts/run_coverage_gate.py frontend \
+            --shard ${{ matrix.shard }} --artifact "$RUNNER_TEMP/frontend-unit-${{ matrix.shard }}"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: frontend-unit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/frontend-unit-${{ matrix.shard }}
+          if-no-files-found: error
+          retention-days: 3
+
+  frontend:
+    needs: [office, frontend-static, frontend-build, frontend-unit]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require the Office checks, static checks, the build and all unit shards
+        run: |
+          test "${{ needs.office.result }}" = success
+          test "${{ needs.frontend-static.result }}" = success
+          test "${{ needs.frontend-build.result }}" = success
+          test "${{ needs.frontend-unit.result }}" = success
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: frontend-unit-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/frontend-shards
+      - name: Verify test execution and enforce merged frontend coverage
+        run: |
+          python3 scripts/combine_frontend_coverage.py \
+            "$RUNNER_TEMP/frontend-shards" "$RUNNER_TEMP/vitest-private.json"
+      - name: Validate and anonymize frontend timings
+        run: |
+          python3 scripts/ci_timings.py frontend success \
             "$RUNNER_TEMP/vitest-private.json" "$RUNNER_TEMP/frontend.json"
       - uses: actions/upload-artifact@v6
-        if: ${{ !cancelled() && steps.timings.outcome == 'success' }}
         with:
           name: timings-frontend
           path: ${{ runner.temp }}/frontend.json
           if-no-files-found: error
           retention-days: 7
-      - run: bun run build
 
   pr-scripted-smoke:
     if: github.event_name == 'pull_request'

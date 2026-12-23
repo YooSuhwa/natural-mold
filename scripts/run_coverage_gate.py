@@ -23,6 +23,7 @@ FRONTEND_COVERAGE_DIRECTORY = "MOLDY_VITEST_COVERAGE_DIRECTORY"
 GATE_UV_ENVIRONMENT_NAME = "MOLDY_GATE_UV"
 ISOLATED_RUN_ROOT_ENVIRONMENT_NAME = "MOLDY_TEST_RUN_ROOT"
 ISOLATED_RUN_ROOT_PREFIX = ".moldy-test-run."
+SHARDS = {"backend": 4, "frontend": 3}
 
 
 def _run_measurement(argv: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> None:
@@ -111,10 +112,10 @@ def run_gate(
     artifact: Path | None = None,
 ) -> None:
     if (shard is None) != (artifact is None) or (
-        shard is not None and (kind != "backend" or shard not in (1, 2, 3, 4))
+        shard is not None and not 1 <= shard <= SHARDS[kind]
     ):
         raise CoverageContractError(
-            "backend shards require an artifact directory and index 1 through 4"
+            f"{kind} shards require an artifact directory and index 1 through {SHARDS[kind]}"
         )
     if workers is not None and (kind != "backend" or workers < 1):
         raise CoverageContractError("parallel coverage workers apply only to the backend")
@@ -175,6 +176,14 @@ def run_gate(
                 if timings
                 else []
             )
+            if shard is not None:
+                report = report_root / "blob.json"
+                reporters = [
+                    "--reporter=default",
+                    "--reporter=blob",
+                    f"--outputFile.blob={report}",
+                    f"--shard={shard}/{SHARDS[kind]}",
+                ]
             _run_measurement(
                 [
                     bun,
@@ -192,7 +201,10 @@ def run_gate(
         verify_provenance(provenance, repo_root)
         _require_fresh_report(report)
         verify_provenance(provenance, repo_root)
-        if artifact is not None:
+        if artifact is not None and kind == "frontend":
+            artifact.mkdir()
+            shutil.copyfile(report, artifact / f"{provenance.head_sha}-{shard}.json")
+        elif artifact is not None:
             receipt = report_root / "receipt.json"
             _require_fresh_report(receipt)
             data = json.loads(receipt.read_text())
@@ -214,7 +226,7 @@ def main() -> int:
         type=int,
         help="backend only: measure with pytest-xdist so one run is both suite and gate",
     )
-    parser.add_argument("--shard", type=int, choices=(1, 2, 3, 4))
+    parser.add_argument("--shard", type=int)
     parser.add_argument("--artifact", type=Path)
     args = parser.parse_args()
     repo_root = Path(__file__).resolve().parent.parent

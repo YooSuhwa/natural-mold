@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { ApprovalShortcut, ThreadScope, useApprovalNavigation } from '../approval-navigation'
 
@@ -24,7 +24,7 @@ function Thread({ id, pending = true }: { id: string; pending?: boolean }) {
   )
 }
 
-it('only jumps to the request in the same thread and unregisters it on removal', () => {
+it('only jumps to the request in the same thread and unregisters it on removal', async () => {
   const view = render(
     <>
       <Thread id="main" />
@@ -36,7 +36,7 @@ it('only jumps to the request in the same thread and unregisters it on removal',
   Object.defineProperty(card, 'getClientRects', { value: () => [{}] })
   expect(card).not.toHaveFocus()
   fireEvent.click(side.getByRole('button', { name: 'goToRequest' }))
-  expect(card).toHaveFocus()
+  await waitFor(() => expect(card).toHaveFocus())
   fireEvent.click(side.getByText('send'))
   expect(side.getByRole('status')).toHaveTextContent('rejected')
   expect(

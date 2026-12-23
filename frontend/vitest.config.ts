@@ -11,14 +11,36 @@ if (
   throw new Error('MOLDY_VITEST_COVERAGE_DIRECTORY must be an absolute path')
 }
 
+const exclude = ['e2e/**', 'e2e-demo/**', 'node_modules/**', '.next-verify/**']
+const failsInVmContext = [
+  'scripts/**/*.test.{mjs,ts}',
+  'src/components/chat/artifacts/__tests__/artifact-preview.test.tsx',
+  'src/lib/ag-ui/__tests__/widget-ui-parity.test.tsx',
+  'src/lib/api/__tests__/document-session.test.ts',
+  'src/lib/api/__tests__/slide-preview.test.ts',
+  'src/lib/chat/__tests__/chat-route-replacement.test.ts',
+  'src/lib/chat/mcp-apps/__tests__/renderer-integration.test.tsx',
+  'tests/components/invite/invitation-accept.test.tsx',
+  'tests/components/layout/org-switch-reset.test.tsx',
+  'tests/unit/hooks/use-mobile.test.ts',
+]
+
 export default defineConfig({
   test: {
     environment: 'jsdom',
-    setupFiles: ['./tests/setup.ts'],
+    setupFiles: ['./tests/vm-globals.ts', './tests/setup.ts'],
     globals: true,
     css: false,
-    exclude: ['e2e/**', 'e2e-demo/**', 'node_modules/**', '.next-verify/**'],
+    testTimeout: 15_000,
     maxWorkers,
+    vmMemoryLimit: '1GB',
+    projects: [
+      {
+        extends: true,
+        test: { name: 'vm', pool: 'vmForks', exclude: [...exclude, ...failsInVmContext] },
+      },
+      { extends: true, test: { name: 'forks', pool: 'forks', include: failsInVmContext } },
+    ],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json-summary'],

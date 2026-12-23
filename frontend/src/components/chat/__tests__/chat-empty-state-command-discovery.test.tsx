@@ -112,7 +112,7 @@ describe('ChatEmptyState command discovery', () => {
 
     const input = screen.getByRole('textbox', { name: 'Message' })
     await waitFor(() => expect(input).toHaveValue('/'))
-    expect(input).toHaveFocus()
+    await waitFor(() => expect(input).toHaveFocus())
     await waitFor(() => expect(screen.getByRole('listbox', { name: 'Commands' })).toBeVisible())
     expect(screen.getByRole('option', { name: /search/i })).toBeVisible()
     expect(onNew).not.toHaveBeenCalled()

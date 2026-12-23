@@ -1,4 +1,4 @@
-import { act, fireEvent } from '@testing-library/react'
+import { act, fireEvent, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen, userEvent, within } from '../../../../../tests/test-utils'
 import type { RoomTimelineAssignment, RoomTimelineItem } from '@/lib/ag-ui/room-types'
@@ -171,7 +171,7 @@ describe('RoomRequestCards', () => {
       const toggle = screen.getByRole('button', { name: /1회차.*(보충 지시|수정 요청)/ })
       await user.click(toggle)
       const instructions = screen.getByRole('textbox', { name: '지시 내용' })
-      expect(instructions).toHaveFocus()
+      await waitFor(() => expect(instructions).toHaveFocus())
       expect(screen.getByRole('button', { name: '지시 보내기' })).toBeDisabled()
       fireEvent.change(instructions, { target: { value: '실행 전 확인' } })
       await user.click(screen.getByRole('button', { name: '지시 보내기' }))

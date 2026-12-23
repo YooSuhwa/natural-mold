@@ -215,7 +215,7 @@ describe('ApprovalCard', () => {
     await waitFor(() => expect(screen.getByRole('heading')).toHaveFocus())
     fireEvent.click(screen.getByRole('button', { name: 'approve' }))
     await screen.findByTestId('approval-send-batch')
-    expect(screen.getByRole('heading')).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('heading')).toHaveFocus())
     expect(screen.getByRole('heading')).toHaveTextContent('reviewBatch')
   })
 

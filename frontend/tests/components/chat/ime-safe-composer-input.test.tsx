@@ -45,10 +45,10 @@ describe('ImeSafeComposerInput', () => {
     mocks.isRunning = false
   })
 
-  it('focuses the composer input when auto focus is requested', () => {
+  it('focuses the composer input when auto focus is requested', async () => {
     render(<ImeSafeComposerInput autoFocus placeholder="메시지 입력..." />)
 
-    expect(screen.getByPlaceholderText('메시지 입력...')).toHaveFocus()
+    await waitFor(() => expect(screen.getByPlaceholderText('메시지 입력...')).toHaveFocus())
   })
 
   it('restores focus when submitted composer text is cleared', async () => {

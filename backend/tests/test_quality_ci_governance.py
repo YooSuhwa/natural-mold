@@ -3,9 +3,6 @@
 A rule looks for commands and conditions, never for step names, positions or shard counts, and
 returns the places that break it. DEFECTS puts one broken setting at a time into a copy of the
 real workflows, so a rule that stops noticing its defect fails here.
-
-The office job stays outside the required checks until the frontend split in
-docs/exec-plans/active/2026-12-22-test-ci-plan.md connects it.
 """
 
 from __future__ import annotations
@@ -27,7 +24,7 @@ type Workflows = dict[str, Block]
 type Rule = Callable[[Workflows], list[str]]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-OUTSIDE_REQUIRED_CHECKS = {"office"}
+OUTSIDE_REQUIRED_CHECKS: set[str] = set()
 SECRET = re.compile(r"\$\{\{[^}]*\bsecrets\b(?!\.GITHUB_TOKEN\b)")
 TEST_RUNNER = r"(?:pytest|vitest|playwright|test:e2e|run_coverage_gate)"
 RUN_AGAIN = re.compile(rf"\|\|.*{TEST_RUNNER}(?:\.py)?(?![\w./-])")
@@ -56,7 +53,8 @@ RUN_ONCE_IN_CI = (
     r"check_changed_python_types\.py --base",
     r"run-isolated-command\.sh .*run_coverage_gate\.py backend .*--shard .*matrix\.shard",
     r"combine_backend_coverage\.py",
-    r"run_coverage_gate\.py frontend",
+    r"run_coverage_gate\.py frontend .*--shard .*matrix\.shard",
+    r"combine_frontend_coverage\.py",
     rf"{POSTGRES_LANE} .*matrix\.shard",
     rf"{SCRIPTED_E2E} --project=scripted-smoke",
 )
@@ -67,9 +65,12 @@ PREPARATION = {
         PYTHON_PACKAGES,
         r"bun install --frozen-lockfile",
     ),
-    rf"combine_backend_coverage\.py|resolve_quality_base\.py|{POSTGRES_LANE}": (
+    rf"combine_backend_coverage\.py|{POSTGRES_LANE}": (FULL_HISTORY, PYTHON_PACKAGES),
+    r"resolve_quality_base\.py": (FULL_HISTORY,),
+    r"combine_frontend_coverage\.py": (
         FULL_HISTORY,
-        PYTHON_PACKAGES,
+        PINNED_NODE,
+        r"bun install --frozen-lockfile",
     ),
     r"test:e2e:": (PINNED_NODE, r"playwright install .*chromium", r"lint:e2e-skips"),
 }
@@ -255,6 +256,19 @@ def every_job_decides_a_required_check(workflows: Workflows) -> list[str]:
         f"{job_id} now decides a required check: remove it from OUTSIDE_REQUIRED_CHECKS"
         for job_id in sorted(OUTSIDE_REQUIRED_CHECKS - loose)
     ]
+    return problems
+
+
+def every_commit_on_main_is_tested(workflows: Workflows) -> list[str]:
+    """A waiting run is replaced by the next one of its group even when nothing is cancelled."""
+    concurrency = workflows["ci.yml"]["concurrency"]
+    problems = []
+    if concurrency["group"] != (
+        "ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}"
+    ):
+        problems.append("ci.yml must group pull requests by branch and main by commit")
+    if concurrency["cancel-in-progress"] != "${{ github.event_name == 'pull_request' }}":
+        problems.append("ci.yml must cancel earlier runs of pull requests only")
     return problems
 
 
@@ -474,7 +488,6 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
     },
     every_job_decides_a_required_check: {
         "job nobody needs": lambda w: w["ci.yml"]["jobs"].update(extra={"steps": []}),
-        "exception no longer true": lambda w: w["ci.yml"]["jobs"].pop("office"),
         "required name changed": lambda w: w["ci.yml"]["jobs"]["backend"].update(name="Backend"),
         "not run on main": lambda w: w["ci.yml"]["jobs"]["frontend"].update(PULL_REQUEST_ONLY),
         "skipped when a job fails": lambda w: w["ci.yml"]["jobs"]["backend"].pop("if"),
@@ -482,6 +495,17 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "results not always read": lambda w: _step(w, READS_UNIT).update(MAIN_ONLY),
         "one result not read": lambda w: _edit(_step(w, READS_UNIT), rf"{READS_UNIT}.*", ""),
         "skipped job accepted": lambda w: _edit(_step(w, READS_UNIT), "= success", "!= failure"),
+    },
+    every_commit_on_main_is_tested: {
+        "waiting run replaced": lambda w: w["ci.yml"]["concurrency"].update(
+            group="ci-${{ github.ref }}"
+        ),
+        "pull request runs pile up": lambda w: w["ci.yml"]["concurrency"].update(
+            group="ci-${{ github.sha }}"
+        ),
+        "running commit cancelled": lambda w: w["ci.yml"]["concurrency"].update(
+            {"cancel-in-progress": True}
+        ),
     },
     retried_tests_count_as_failures: {
         "Playwright": lambda w: _edit(_step(w, SCRIPTED_E2E), SCRIPTED_E2E, r"\g<0> --retries=1"),
@@ -514,6 +538,9 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
     shard_results_are_merged: {
         "stops at one failure": lambda w: _job(w, POSTGRES_LANE)["strategy"].pop("fail-fast"),
         "not combined": lambda w: _remove(w, READS_UNIT, r"^actions/download-artifact@"),
+        "frontend not combined": lambda w: _remove(
+            w, r"combine_frontend_coverage", r"^actions/download-artifact@"
+        ),
     },
     failed_lanes_leave_evidence: {
         "PostgreSQL cleanup": lambda w: _step(w, r"cleanup\.py --discover").pop("if"),
@@ -558,6 +585,13 @@ def test_rule_notices_its_defect(rule: Rule, put_back: Callable[[Workflows], obj
     workflows = _load_workflows()
     put_back(workflows)
     assert rule(workflows), "The rule misses this defect, or the entry no longer breaks anything"
+
+
+def test_exception_that_is_no_longer_true_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(globals(), "OUTSIDE_REQUIRED_CHECKS", {"office"})
+    assert every_job_decides_a_required_check(_load_workflows()) == [
+        "office now decides a required check: remove it from OUTSIDE_REQUIRED_CHECKS"
+    ]
 
 
 def test_rules_accept_harmless_edits() -> None:

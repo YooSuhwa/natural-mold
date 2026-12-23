@@ -9,7 +9,7 @@ beforeEach(() => vi.resetAllMocks())
 it.each([
   undefined,
   {
-    main_conversation_id: crypto.randomUUID(),
+    main_conversation_id: 'b8d9b683-3ec1-4365-8284-724d307db5d7',
     main_generation: 3,
     context_revision: 1,
     checkpoint_id: null,

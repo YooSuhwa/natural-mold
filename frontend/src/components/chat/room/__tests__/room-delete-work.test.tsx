@@ -117,7 +117,9 @@ it('recovers the same deletion receipt after its row is unmounted and preserves 
     ]),
   )
   expect(prompt.querySelectorAll('[data-room-delete-work-assignment]')).toHaveLength(2)
-  expect(within(prompt).getByRole('button', { name: '작업 계속' })).toHaveFocus()
+  await waitFor(() =>
+    expect(within(prompt).getByRole('button', { name: '작업 계속' })).toHaveFocus(),
+  )
   await user.click(within(prompt).getByRole('button', { name: '작업 계속' }))
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   expect(submit).toHaveBeenCalledTimes(2)

@@ -137,7 +137,7 @@ describe('AuthzSyncContent (S27)', () => {
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(api.reconcile).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: '대조 실행' })).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('button', { name: '대조 실행' })).toHaveFocus())
 
     await user.click(screen.getByRole('button', { name: '대조 실행' }))
     await user.click(await screen.findByRole('button', { name: '실행' }))

@@ -379,7 +379,7 @@ CATALOG: Final[dict[str, GateNode]] = {
             "--base",
             "7a9cee88c772e29c830cd84fb5578d06d753e080",
         ),
-        _isolated("final-frontend-a11y", "frontend", "lint:a11y"),
+        _isolated("final-frontend-a11y", "frontend", "lint"),
         _isolated("final-frontend-design", "frontend", "lint:design-system"),
         _isolated(
             "final-frontend-architecture",

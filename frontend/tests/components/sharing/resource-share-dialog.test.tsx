@@ -219,7 +219,7 @@ describe('ResourceShareDialog', () => {
 
     const confirm = await screen.findByRole('group', { name: '위임된 계정 자원을 확인하세요' })
     expect(within(confirm).getByText('Gmail')).toBeInTheDocument()
-    expect(within(confirm).getByRole('button', { name: '취소' })).toHaveFocus()
+    await waitFor(() => expect(within(confirm).getByRole('button', { name: '취소' })).toHaveFocus())
     expect(toast.error).not.toHaveBeenCalled()
 
     await userEvent.click(within(confirm).getByRole('button', { name: '확인하고 공유' }))

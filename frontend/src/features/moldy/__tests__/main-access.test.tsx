@@ -216,7 +216,8 @@ it('keeps the access trigger focused but inert until the confirmed change finish
   } finally {
     await act(async () => finish())
   }
-  expect(await menu(/액세스 · 기본 액세스/)).toHaveFocus()
+  const current = await menu(/액세스 · 기본 액세스/)
+  await waitFor(() => expect(current).toHaveFocus())
   expect(trigger).not.toHaveAttribute('aria-disabled', 'true')
   await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
   expect(screen.queryByRole('menu')).not.toBeInTheDocument()
@@ -534,7 +535,7 @@ it('holds the draft until a model change is confirmed or cancelled', async () =>
   await user.keyboard('{Escape}')
   await user.click(screen.getByRole('button', { name: '모델 변경 취소' }))
   expect(selector).toHaveTextContent('Reader')
-  expect(selector).toHaveFocus()
+  await waitFor(() => expect(selector).toHaveFocus())
   expect(send).toBeEnabled()
   expect(writes(sessions)).toHaveLength(0)
   expect(writes(preview)).toHaveLength(0)

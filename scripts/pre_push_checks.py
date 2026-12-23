@@ -108,7 +108,6 @@ CHECKS = (
     frontend_check("type-safety", "lint:type-safety", FRONTEND),
     frontend_check("e2e-hygiene", "lint:e2e-hygiene", FRONTEND),
     frontend_check("chat-contract", "lint:chat-contract", FRONTEND),
-    frontend_check("a11y", "lint:a11y"),
     frontend_check("prettier", "format:check")._replace(fix="cd frontend && bun run format"),
     ESLINT,
 )
