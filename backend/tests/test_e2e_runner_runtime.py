@@ -152,6 +152,8 @@ def test_provisioning_error_preserves_only_allowlisted_failure_reasons(
             (f"moldy-{kind}-{'a' * 24}", "b" * 64, True)
             for kind in ("e2e", "pg", "browser", "inbox")
         ),
+        *((f"moldy-{kind}-{'a' * 32}", "", True) for kind in ("document", "fga-test")),
+        ("moldy-document-manual", "", False),
         ("moldy-e2e-" + "a" * 24, "", False),
         ("moldy-pg-" + "a" * 24, "invalid", False),
         ("moldy-e2e-manual", "b" * 64, False),

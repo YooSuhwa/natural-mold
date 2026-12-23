@@ -51,7 +51,7 @@ from postgres_runner_runtime import (
     build_docker_env,
     build_docker_run_argv,
     choose_tests,
-    docker_baseline_ids,
+    docker_ids,
     ensure_image,
     inspect_identity,
     inspect_storage,
@@ -165,7 +165,7 @@ def _run_scenario(
                 "run_root_inode": root_stat.st_ino,
             }
         )
-        before = docker_baseline_ids()
+        before = docker_ids()
         ensure_image()
         docker_env = build_docker_env(password)
         created = run_command(

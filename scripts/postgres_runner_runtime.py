@@ -105,27 +105,16 @@ class RunnerError(RuntimeError):
         self.output = output
 
 
-def docker_baseline_ids() -> set[str]:
-    """Take the baseline before provisioning, after short-lived jobs have had time to exit."""
-    for attempt in range(21):
-        neighbors = _docker_neighbors()
-        if not any(
-            re.fullmatch(r"moldy-(?:document|fga-test)-[0-9a-f]{32}", name)
-            for name in neighbors.values()
-        ):
-            break
-        if attempt < 20:
-            time.sleep(0.5)
-    return set(neighbors)
+def docker_ids() -> set[str]:
+    """List the containers that this run must leave alone.
 
-
-def _docker_neighbors() -> dict[str, str]:
-    """Only labeled peer runners are exempt from preservation."""
+    Labeled peer runners and Moldy's short jobs end on their own, also during a teardown.
+    """
     template = '{{.ID}}\t{{.Names}}\t{{json (.Label "' + OWNER_LABEL + '")}}'
     result = run_command(["docker", "ps", "-a", "--no-trunc", "--format", template], timeout=20)
     if result.returncode != 0:
         raise RunnerError("docker_unavailable", result.stderr)
-    baseline: dict[str, str] = {}
+    lasting: set[str] = set()
     for line in result.stdout.splitlines():
         fields = line.split("\t")
         if len(fields) != 3 or not re.fullmatch(r"[0-9a-f]{64}", fields[0]):
@@ -135,13 +124,10 @@ def _docker_neighbors() -> dict[str, str]:
             r'"[0-9a-f]{64}"', encoded_owner
         ):
             continue
-        baseline[container_id] = name
-    return baseline
-
-
-def docker_ids() -> set[str]:
-    """List what teardown must leave alone; a peer runner may end in the same second."""
-    return set(_docker_neighbors())
+        if re.fullmatch(r"moldy-(?:document|fga-test)-[0-9a-f]{32}", name):
+            continue
+        lasting.add(container_id)
+    return lasting
 
 
 def ensure_image() -> None:

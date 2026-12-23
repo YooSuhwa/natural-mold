@@ -86,7 +86,7 @@ def test_cleanup_continues_after_each_destructive_step_raises(
 @pytest.mark.parametrize(
     ("status", "output", "reason"), [(1, "", "no daemon"), (0, "unexpected\n", "")]
 )
-def test_baseline_rejects_failed_or_malformed_snapshot(
+def test_listing_rejects_failed_or_malformed_snapshot(
     monkeypatch: pytest.MonkeyPatch, status: int, output: str, reason: str
 ) -> None:
     monkeypatch.setattr(
@@ -95,33 +95,8 @@ def test_baseline_rejects_failed_or_malformed_snapshot(
         lambda argv, **_kwargs: subprocess.CompletedProcess(argv, status, output, reason),
     )
     with pytest.raises(runtime.RunnerError) as error:
-        runtime.docker_baseline_ids()
+        runtime.docker_ids()
     assert error.value.output == reason
-
-
-@pytest.mark.parametrize("kind", ["document", "fga-test"])
-@pytest.mark.parametrize("finished", [True, False])
-def test_wait_for_short_jobs_before_recording_all_remaining_neighbors(
-    monkeypatch: pytest.MonkeyPatch, kind: str, finished: bool
-) -> None:
-    stable, job, late = "1" * 64, "2" * 64, "3" * 64
-    reads = 0
-
-    def snapshot(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        nonlocal reads
-        assert argv[:2] == ["docker", "ps"]
-        reads += 1
-        output = f'{stable}\tpermanent\t""\n'
-        if reads == 1 or not finished:
-            output += f'{job}\tmoldy-{kind}-{"a" * 32}\t""\n'
-        if reads > 1:
-            output += f'{late}\tneighbor\t""\n'
-        return subprocess.CompletedProcess(argv, 0, output, "")
-
-    monkeypatch.setattr(runtime, "run_command", snapshot)
-    monkeypatch.setattr(runtime.time, "sleep", lambda _delay: None)
-    assert runtime.docker_baseline_ids() == ({stable, late} if finished else {stable, job, late})
-    assert 1 < reads <= 30
 
 
 @pytest.mark.parametrize("resolve_by_name", [True, False])
@@ -182,12 +157,20 @@ def test_preservation_covers_every_foreign_container_at_teardown(
     assert receipt["foreign_containers_at_cleanup"] == 2
 
 
-def test_a_peer_runner_that_ends_during_teardown_is_no_lost_container(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("name", "label"),
+    [
+        (f"moldy-pg-{'a' * 24}", "b" * 64),
+        (f"moldy-document-{'a' * 32}", ""),
+        (f"moldy-fga-test-{'a' * 32}", ""),
+    ],
+)
+def test_a_container_that_ends_on_its_own_during_teardown_is_not_lost(
+    monkeypatch: pytest.MonkeyPatch, name: str, label: str
 ) -> None:
     steady = f'{"1" * 64}\tpermanent\t""\n'
-    peer = f'{"2" * 64}\tmoldy-pg-{"a" * 24}\t"{"b" * 64}"\n'
-    snapshots = iter((steady + peer, steady))
+    ending = f'{"2" * 64}\t{name}\t"{label}"\n'
+    snapshots = iter((steady + ending, steady))
     monkeypatch.setattr(
         runtime,
         "run_command",
