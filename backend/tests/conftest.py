@@ -13,7 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 pytest.register_assert_rewrite("tests.authz")
 
-pytest_plugins = ["tests.agent_lifecycle_sqlite_lock_adapter", "tests.feature_setting_helpers"]
+pytest_plugins = [
+    "tests.agent_lifecycle_sqlite_lock_adapter",
+    "tests.feature_setting_helpers",
+    "tests.garbage_collection",
+]
 
 os.environ.setdefault("DOCUMENT_READ_V2", "true")
 os.environ.setdefault("DOCUMENT_RANGE_TOOLS", "true")
