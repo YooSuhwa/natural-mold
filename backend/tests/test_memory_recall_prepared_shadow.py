@@ -10,13 +10,12 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import select, text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.pool import NullPool
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.memory import MemoryRecall, MemoryRecallRun, MemoryRecord
 from app.services import memory_embedder, memory_recall, memory_recall_shadow
 from app.text import korean_terms
-from tests.sqlite_test_engine import engine
+from tests.sqlite_test_engine import TestSession
 from tests.test_memory_recall import _count, _embed, _run, _save
 from tests.test_memory_recall_shadow import (
     CONTEXT,
@@ -33,7 +32,6 @@ pytestmark = pytest.mark.asyncio
 
 @dataclass
 class PreparedCase:
-    sessions: async_sessionmaker[AsyncSession]
     run_id: str
     fact_id: UUID
     filters: memory_recall.Filters
@@ -42,7 +40,7 @@ class PreparedCase:
 
     async def prepare(self, owner: AsyncSession) -> memory_recall.RunRecall:
         return await memory_recall.prepared_recall_for_run(
-            owner, self.sessions, CONTEXT, run_id=self.run_id, filters=self.filters
+            owner, TestSession, CONTEXT, run_id=self.run_id, filters=self.filters
         )
 
 
@@ -64,19 +62,12 @@ async def case(
     schedule = Mock(wraps=memory_recall_shadow.schedule)
     monkeypatch.setattr(memory_recall_shadow, "schedule", schedule)
 
-    readers = create_async_engine(engine.url, poolclass=NullPool)
     try:
         yield PreparedCase(
-            async_sessionmaker(readers, expire_on_commit=False),
-            str(run.id),
-            fact.id,
-            memory_recall.Filters("both", agent),
-            schedule,
-            embed,
+            str(run.id), fact.id, memory_recall.Filters("both", agent), schedule, embed
         )
     finally:
         await _drain_shadow()
-        await readers.dispose()
 
 
 @pytest.mark.parametrize("in_savepoint", [False, True])
@@ -162,7 +153,7 @@ async def test_local_preparation_keeps_keyword_recall_without_provider_or_shadow
     await db.commit()
 
     result = await memory_recall.prepared_recall_for_run(
-        db, case.sessions, CONTEXT, run_id=case.run_id, filters=case.filters, local_only=True
+        db, TestSession, CONTEXT, run_id=case.run_id, filters=case.filters, local_only=True
     )
     assert result.mode == "fresh" and [row.id for row in result.records] == [case.fact_id]
     await db.commit()

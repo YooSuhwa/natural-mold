@@ -833,7 +833,7 @@ async def _send_chat(client: AsyncClient, cid: uuid.UUID | str, text: str) -> Re
 
 @pytest.fixture
 def completed_local_run(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Let the writer finish before an ASGI reader shares the SQLite connection."""
+    """Let the writer finish before an ASGI reader starts."""
     monkeypatch.setattr(checkpointer, "_checkpointer", InMemorySaver())
     registry = conversation_run_worker.RunTaskRegistry(worker_instance_id="conversation-http-test")
     monkeypatch.setattr(conversation_run_worker, "_registry", registry)

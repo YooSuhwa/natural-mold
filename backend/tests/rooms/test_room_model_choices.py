@@ -146,6 +146,7 @@ async def test_native_suggested_answers_obey_policy_at_each_boundary(
                 model, [room_ask_user], "Write a summary", checkpointer=saver, guard=guard
             )
         saver.bind_graph(graph)
+        graph = graph.bind(durability="sync")
         with run_fence_scope(owner):
             start = graph.ainvoke({"messages": [HumanMessage("Summarize the document")]}, config)
             if block_at in ("tool_args", "output"):

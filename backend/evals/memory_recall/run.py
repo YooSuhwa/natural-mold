@@ -3,7 +3,7 @@
     cd backend && .venv/bin/python -m evals.memory_recall.build   # once (cached)
     cd backend && .venv/bin/python -m evals.memory_recall.run
 
-The real ``memory_recall.rank`` and ``select_within_budget`` run on the unit suite's in-memory
+The real ``memory_recall.rank`` and ``select_within_budget`` run on the unit suite's
 SQLite; each person's memories go in through ``memory_writes.write_memory``. Vectors come from
 the build's cache, so this makes no network call. The floors are monkeypatched per config.
 """
@@ -35,7 +35,7 @@ from app.services.memory_recall import Filters, Query, Scored
 from app.services.memory_service import MemoryShape
 from evals.memory_recall import build, gateway
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
-from tests.conftest import TEST_USER_ID, TestSession, _clear_database, _ensure_schema
+from tests.conftest import TEST_USER_ID, TestSession, _clear_database
 from tests.test_memory_service import _seed_agent
 
 HERE = Path(__file__).parent
@@ -155,7 +155,6 @@ async def evaluate(data: dict, configs: list[Config], split: str) -> tuple[dict,
     embedders = {m: CachedEmbedder(gateway.Vectors(m)) for m in build.EMBEDDING_MODELS}
     results: dict[str, dict[str, dict]] = {c.name: {} for c in configs}
     skipped_all = []
-    await _ensure_schema()
     for person in data["people"]:
         await _clear_database()
         mine = [m for m in data["memories"] if m["person"] == person["id"]]

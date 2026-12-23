@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from decimal import Decimal
+from unittest.mock import AsyncMock
 from uuid import UUID
 
 import pytest
@@ -31,6 +32,12 @@ def fresh_limits(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     limits.reset_cache()
     limit_alerts.reset_sent()
     limit_capacity.reset_rate_windows()
+
+
+@pytest.fixture
+def muted_alerts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The alert writes in a second session while the caller still holds SQLite's write lock."""
+    monkeypatch.setattr(limits, "send_alerts", AsyncMock())
 
 
 async def set_tenant_limits(db: AsyncSession, **values: JsonValue) -> None:

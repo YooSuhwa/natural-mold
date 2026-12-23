@@ -21,6 +21,7 @@ from app.agent_runtime.runtime.prompts import (
 )
 from app.conversation_gate import ingress
 from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS
 from app.conversation_gate.policy import GatePolicy
 from app.guardrails.detectors import Finding
 from app.models.agent import Agent
@@ -115,9 +116,7 @@ async def test_main_system_blocks_still_check_dynamic_names_and_contacts(
     main_run: dict[str, str],
     action: Literal["redact", "block"],
     extra: str,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(ingress, "INSPECTION_TIMEOUT_SECONDS", 5.0)
     graph, model, state = await _contact_graph(db, main_run, action, extra)
     if action == "block":
         with pytest.raises(GateRejected) as blocked:
@@ -140,7 +139,8 @@ async def test_main_system_waiting_for_contact_scan_times_out_before_model(
 ) -> None:
     email = "sample@example.invalid"
     graph, model, state = await _contact_graph(db, main_run, "block", f" {email}")
-    assert ingress.INSPECTION_TIMEOUT_SECONDS == 2.0
+    assert INSPECTION_TIMEOUT_SECONDS == 2.0
+    monkeypatch.setattr(ingress, "INSPECTION_TIMEOUT_SECONDS", INSPECTION_TIMEOUT_SECONDS)
     original = ingress._local_findings
     waiting = asyncio.Event()
 

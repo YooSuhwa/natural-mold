@@ -1,9 +1,8 @@
 """A streaming Agent API call whose run a worker executes: the same frames, read from
 what the worker stored.
 
-The request's reads are gated until the worker is done (the SQLite test database is one
-shared connection); the follower itself is covered step by step in
-``test_committed_follow.py``.
+The request's reads are gated until the worker is done; the follower itself is covered
+step by step in ``test_committed_follow.py``.
 """
 
 from __future__ import annotations

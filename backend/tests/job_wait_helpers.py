@@ -1,8 +1,4 @@
-"""Tell a test when a request has started waiting for its job.
-
-The in-memory test database is one shared connection: a test that reads it while a request
-is still writing would end the request's transaction. Tests wait for this signal instead.
-"""
+"""Tell a test when a request has started waiting for its job."""
 
 from __future__ import annotations
 

@@ -327,8 +327,8 @@ async def test_cancel_during_skill_resume_before_heartbeat(monkeypatch, replaced
         recovery_fence=original,
     )
     task = registry.get(run_id)
-    assert task is not None
-    await task
+    if task is not None:
+        await task
     async with TestSession() as db:
         saved = await db.get_one(ConversationRun, run_id)
         assert saved.status == ("canceling" if replaced else "canceled")

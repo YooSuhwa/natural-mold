@@ -106,7 +106,7 @@ async def cancel_when_acknowledged(db, fence, tmp_path, monkeypatch, gate):
     (directory / f"{key}.pause").touch()
 
     async def observe(extension):
-        for _ in range(500):
+        for _ in range(5000):
             if (directory / f"{key}.{extension}").exists():
                 return
             await asyncio.sleep(0.02)

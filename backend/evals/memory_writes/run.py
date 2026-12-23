@@ -6,7 +6,7 @@
 Writes: one model turn per case with the real memory tools (``build_memory_tools``) and the
 real prompt blocks; the tool calls are judged by the other model and checked without a model
 (``grounded_line``, the server's text checks). Consolidation: each person's memories go in
-through ``memory_writes.write_memory`` on the unit suite's in-memory SQLite, then the real
+through ``memory_writes.write_memory`` on the unit suite's SQLite, then the real
 ``run_consolidation`` runs with the model under test. Every reply is cached in ``cache/``.
 """
 
@@ -48,7 +48,7 @@ from app.services import (
 from app.services.memory_consolidation import grounded_line
 from evals.memory_writes import build, gateway
 from tests.authz.unit_scope_fixture import TEST_TENANT_ID, unit_context
-from tests.conftest import TEST_USER_ID, TestSession, _clear_database, _ensure_schema
+from tests.conftest import TEST_USER_ID, TestSession, _clear_database
 from tests.test_memory_service import _seed_agent
 
 HERE = Path(__file__).parent
@@ -245,7 +245,6 @@ async def _enable(db) -> None:
 
 async def evaluate_consolidation(data: dict, model: str) -> list[dict]:
     rows = []
-    await _ensure_schema()
     for person in data["people"]:
         await _clear_database()
         pairs = [p for p in data["pairs"] if p["person"] == person["id"]]

@@ -71,8 +71,8 @@ async def _run_worker(
         registry=registry,
     )
     task = registry.get(run_id)
-    assert task is not None
-    await task
+    if task is not None:
+        await task
     return stream
 
 

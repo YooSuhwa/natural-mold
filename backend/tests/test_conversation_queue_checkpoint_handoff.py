@@ -58,7 +58,9 @@ async def test_committed_tool_result_survives_cancellation_handoff_without_repla
     config: RunnableConfig = {"configurable": {"thread_id": "queue-checkpoint-handoff"}}
 
     first = asyncio.create_task(
-        graph.ainvoke({"messages": [HumanMessage(content="initial request")]}, config)
+        graph.ainvoke(
+            {"messages": [HumanMessage(content="initial request")]}, config, durability="sync"
+        )
     )
     with anyio.fail_after(2):
         await blocked.wait()

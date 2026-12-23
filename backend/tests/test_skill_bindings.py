@@ -10,7 +10,7 @@ Covers:
 * ``DELETE`` — idempotent (missing key returns 204, not 404)
 
 Test layout follows existing patterns (``tests/test_skills.py``,
-``tests/test_credential_resolver.py``): SQLite in-memory + ``client``
+``tests/test_credential_resolver.py``): SQLite + ``client``
 fixture from ``conftest`` (auth + CSRF overridden) + direct DB writes
 for fixture setup.
 """

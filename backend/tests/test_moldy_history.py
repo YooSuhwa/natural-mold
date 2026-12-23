@@ -205,6 +205,7 @@ async def test_lookup_excludes_running_and_cross_owner_turns_and_rechecks_off(
     monkeypatch.setattr(moldy_history, "load_ag_ui_snapshot", snapshot)
     request = ReadRequest(kind="decisions", query="행사")
     result = await moldy_history.lookup(db, ctx, conversation, main, request)
+    await db.commit()
     assert [r["message_id"] for r in result["items"]] == ["mine"]
     payload = {
         "conversation_id": str(cid),

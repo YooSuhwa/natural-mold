@@ -151,7 +151,8 @@ async def test_unfinished_required_scans_return_only_retryable_reason(
         (policy, late, GateReason.TIMEOUT),
     ):
         monkeypatch.setattr(ingress, "detect", detector)
-        monkeypatch.setattr(ingress, "INSPECTION_TIMEOUT_SECONDS", 0.01)
+        if detector is late:
+            monkeypatch.setattr(ingress, "INSPECTION_TIMEOUT_SECONDS", 0.01)
         with pytest.raises(GateRejected) as refused:
             await admit(config, scope, _body())
         assert refused.value.reason is reason and refused.value.status == 503

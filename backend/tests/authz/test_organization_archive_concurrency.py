@@ -1,6 +1,6 @@
 """Deterministic archive ordering/outcome tests on the shared aiosqlite engine (I22).
 
-aiosqlite shares one connection, so true row-lock barriers are impossible here:
+SQLite has no row locks, so true row-lock barriers are impossible here:
 each race is proven by running both winner orders sequentially and checking
 the exact outcome, plus a runtime trace of every canonical locking statement.
 """

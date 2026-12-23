@@ -86,7 +86,7 @@ async def test_guarded_private_loader_and_fresh_http_controls(
             .values(status="removed")
             .execution_options(synchronize_session=False)
         )
-        await db.commit()
+    await db.commit()
     denied = False
     try:
         loaded = await conversation_scope.require_private_conversation(db, row.id, own)

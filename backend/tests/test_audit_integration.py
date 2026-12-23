@@ -894,6 +894,7 @@ async def test_guardrail_block_writes_audit_without_the_value(db: AsyncSession) 
     from tests.conftest import seed_agent
 
     await seed_agent(db)
+    await db.commit()
     secret = "sk-abcdefghijklmnopqrstuvwx"
     guard = Guard(
         BUILTIN_TEMPLATES["kr-default"],

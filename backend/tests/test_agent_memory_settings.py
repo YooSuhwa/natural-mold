@@ -21,6 +21,7 @@ async def test_settings_duplicate_recovery_returns_missing_when_owner_was_delete
     agent_id = agent.id
 
     async def deletion_wins_commit() -> None:
+        await db.rollback()
         async with TestSession() as other:
             await other.execute(delete(Agent).where(Agent.id == agent_id))
             await other.commit()

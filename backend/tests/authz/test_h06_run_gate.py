@@ -31,6 +31,7 @@ from tests.authz.h03_support import (
 from tests.authz.h06_support import (
     attribution,
     fresh_limits,
+    muted_alerts,
     set_agent_limit,
     set_member_limit,
     set_org_limit,
@@ -38,7 +39,7 @@ from tests.authz.h06_support import (
     spend,
 )
 
-__all__ = ["fresh_limits"]
+__all__ = ["fresh_limits", "muted_alerts"]
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("fresh_limits")]
 
 
@@ -200,6 +201,7 @@ async def test_chat_start_answers_429_with_the_scope(
     )
 
 
+@pytest.mark.usefixtures("muted_alerts")
 async def test_weekly_start_refuses_without_accepting_a_run(
     client: AsyncClient, db: AsyncSession, agent: Agent
 ) -> None:

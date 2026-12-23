@@ -13,7 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 pytest.register_assert_rewrite("tests.authz")
 
-pytest_plugins = ["tests.agent_lifecycle_sqlite_lock_adapter", "tests.feature_setting_helpers"]
+pytest_plugins = [
+    "tests.agent_lifecycle_sqlite_lock_adapter",
+    "tests.feature_setting_helpers",
+    "tests.garbage_collection",
+]
 
 os.environ.setdefault("DOCUMENT_READ_V2", "true")
 os.environ.setdefault("DOCUMENT_RANGE_TOOLS", "true")
@@ -29,7 +33,6 @@ os.environ["SKILL_EVALUATION_ENABLED"] = "true"
 from app.auth import password as password_module  # noqa: E402
 from app.authz.org_context import OrgContext  # noqa: E402
 from app.config import settings  # noqa: E402
-from app.database import Base  # noqa: E402
 from app.dependencies import (  # noqa: E402
     CurrentUser,
     get_current_user,
@@ -42,7 +45,7 @@ from app.main import create_app  # noqa: E402
 from app.rate_limit import limiter  # noqa: E402
 from app.security import key_provider  # noqa: E402
 from app.services import share_cache  # noqa: E402
-from tests.sqlite_test_engine import TestSession, engine  # noqa: E402
+from tests.sqlite_test_engine import TestSession, engine, start_empty_database  # noqa: E402
 from tests.sqlite_test_engine import (  # noqa: E402
     concurrent_sqlite_sessions as concurrent_sqlite_sessions,
 )
@@ -62,23 +65,10 @@ key_provider.reset_cache()
 
 TEST_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 
-_schema_ready = False
-
-
-async def _ensure_schema() -> None:
-    global _schema_ready
-    if _schema_ready:
-        return
-
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    _schema_ready = True
-
 
 async def _clear_database() -> None:
-    async with engine.begin() as conn:
-        for table in reversed(Base.metadata.sorted_tables):
-            await conn.execute(table.delete())
+    await engine.dispose()
+    start_empty_database()
 
 
 @pytest.fixture(autouse=True)
@@ -88,10 +78,10 @@ def _development_registration_contract(monkeypatch):
 
 @pytest.fixture(autouse=True)
 async def setup_db():
-    await _ensure_schema()
+    """Start from an empty database: tasks left by the last test wrote until its loop closed."""
+    await _clear_database()
     share_cache.clear_all()
     yield
-    await _clear_database()
     share_cache.clear_all()
 
 
@@ -152,12 +142,22 @@ def _stub_llm_credential_resolution(monkeypatch):
 def _no_wall_clock_outbox_budget(monkeypatch):
     """Keep the 2 s immediate authz delivery budget out of tests that do not test it.
 
-    On a loaded CI runner the budget can expire mid-statement. The cancel then breaks the
-    single shared SQLite connection (tests/sqlite_test_engine.py) under the test's own
-    session (``no active connection``, PR #346 CI), which a pooled PostgreSQL connection
-    would not do. The timeout path itself is tested in tests/authz/test_outbox_budget.py.
+    On a loaded CI runner the budget can expire before the delivery that a test expects.
+    The timeout path itself is tested in tests/authz/test_outbox_budget.py.
     """
     monkeypatch.setattr("app.authz.outbox.IMMEDIATE_TIMEOUT_SECONDS", 60.0)
+
+
+@pytest.fixture(autouse=True)
+def _no_wall_clock_inspection_budget(monkeypatch):
+    """Keep the 2 s privacy inspection budget out of tests that do not test it.
+
+    When a CI runner pauses, the budget expires and the product rejects harmless text.
+    A test of the budget sets its own.
+    """
+    for module in ("ingress", "checkpoint", "egress", "native_delivery", "native_fields"):
+        monkeypatch.setattr(f"app.conversation_gate.{module}.INSPECTION_TIMEOUT_SECONDS", 60.0)
+    monkeypatch.setattr("app.conversation_gate.korean_detector._METADATA_TIMEOUT_SECONDS", 60.0)
 
 
 @pytest.fixture(autouse=True)
@@ -176,7 +176,7 @@ def _clear_event_broker_registry():
 
 @pytest.fixture(autouse=True)
 def _patch_conversation_run_worker_session(monkeypatch):
-    """Detached chat run workers must use the same in-memory DB as router tests."""
+    """Detached chat run workers must use the same database as router tests."""
 
     monkeypatch.setattr("app.services.conversation_run_worker.async_session", TestSession)
     monkeypatch.setattr("app.chat_recovery.fence.async_session", TestSession)

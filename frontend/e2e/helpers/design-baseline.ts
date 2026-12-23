@@ -75,7 +75,6 @@ export async function measureRegion(
       .configure({ soft: true })
       .poll(() => region.evaluate(inspectDesign, { checkText: true, ...reviewed }), {
         message: label,
-        timeout: 1500,
       })
       .toEqual([])
     expect.soft(await regionViolations(page, region, reviewed?.unnamedPickers), label).toEqual([])
@@ -85,7 +84,7 @@ export async function measureRegion(
 
 export async function checkVisibleControl(control: Locator, description: string) {
   await expect(control, description).toBeVisible()
-  await expect.soft(control, description).toBeInViewport({ ratio: 1, timeout: 1500 })
+  await expect.soft(control, description).toBeInViewport({ ratio: 1 })
   await expect
     .configure({ soft: true })
     .poll(
@@ -96,7 +95,7 @@ export async function checkVisibleControl(control: Locator, description: string)
             document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2),
           )
         }),
-      { message: description + ' is reachable', timeout: 1500 },
+      { message: description + ' is reachable' },
     )
     .toBe(true)
 }

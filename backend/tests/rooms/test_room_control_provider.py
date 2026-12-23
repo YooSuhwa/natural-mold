@@ -133,6 +133,7 @@ async def test_room_tool_client_waits_for_complete_checked_arguments(
                 model, [room_ask_user], "Ask", checkpointer=saver, middleware=middleware
             )
         saver.bind_graph(graph)
+        graph = graph.bind(durability="sync")
 
         async def run_stream(value: dict | Command) -> tuple[list[dict], str]:
             trace = []
