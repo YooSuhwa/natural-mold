@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.candidates import candidate_predicate
+from app.authz.denials import permission_required
 from app.authz.org_context import OrgContext
 from app.authz.platform_scope import PlatformScope
 from app.authz.private_actor import (
@@ -33,10 +34,14 @@ from app.credentials.external_secrets import resolve_external_refs
 from app.credentials.mutation_scope import (
     CredentialAuditQuery,
     CredentialPatch,
+    CredentialScope,
     CredentialTestRecord,
     load_scoped_credential,
+    manages_for_owner,
+    require_actor,
 )
-from app.error_codes import credential_not_found
+from app.credentials.registry import registry
+from app.error_codes import credential_secrets_required
 from app.models.credential import Credential
 from app.models.credential_audit_log import CredentialAuditLog
 from app.security import cipher
@@ -365,7 +370,6 @@ async def create(
         case unreachable:
             assert_never(unreachable)
 
-    from app.credentials.registry import registry
     from app.exceptions import AppError
 
     definition = registry.get(creation.definition_key)
@@ -403,12 +407,28 @@ async def create(
     return cred
 
 
-async def update(
-    db: AsyncSession, patch: CredentialPatch, context: OrgContext | PlatformScope
-) -> Credential:
-    if isinstance(context, OrgContext) and patch.actor_user_id != context.user_id:
-        raise credential_not_found()
+async def _require_manager_patch(
+    db: AsyncSession, credential: Credential, patch: CredentialPatch
+) -> None:
+    """Someone who manages another member's credential cannot share it, and replaces every
+    stored secret with its values: one that stayed would be sent to the address they set."""
+    if patch.is_shared not in (None, credential.is_shared):
+        raise permission_required("can_share", request_access=False)
+    if patch.data is None:
+        return
+    definition = registry.get(credential.definition_key)
+    plain = definition.plain_fields() if definition else set()
+    stored = await tenant_encryption.open_payload(credential, db=db)
+    kept = {name for name, value in stored.items() if value} - plain - patch.data.keys()
+    if kept:
+        raise credential_secrets_required(sorted(kept))
+
+
+async def update(db: AsyncSession, patch: CredentialPatch, context: CredentialScope) -> Credential:
+    require_actor(context, patch.actor_user_id)
     credential = await load_scoped_credential(db, patch.credential_id, context)
+    if manages_for_owner(credential, context):
+        await _require_manager_patch(db, credential, patch)
     metadata: dict[str, Any] = {}
     calendar = credential.definition_key == "google_calendar_read_oauth2"
     if calendar and patch.is_shared:
@@ -458,10 +478,9 @@ async def update(
 
 
 async def record_test(
-    db: AsyncSession, record: CredentialTestRecord, context: OrgContext | PlatformScope
+    db: AsyncSession, record: CredentialTestRecord, context: CredentialScope
 ) -> None:
-    if isinstance(context, OrgContext) and record.actor_user_id != context.user_id:
-        raise credential_not_found()
+    require_actor(context, record.actor_user_id)
     credential = await load_scoped_credential(db, record.credential_id, context)
     result = dict(record.result)
     message = result.get("message")
@@ -516,7 +535,7 @@ async def re_encrypt_with_active_key(
 
 
 async def list_audit_logs(
-    db: AsyncSession, target: CredentialAuditQuery, context: OrgContext
+    db: AsyncSession, target: CredentialAuditQuery, context: CredentialScope
 ) -> list[CredentialAuditLog]:
     await load_scoped_credential(db, target.credential_id, context)
     result = await db.execute(

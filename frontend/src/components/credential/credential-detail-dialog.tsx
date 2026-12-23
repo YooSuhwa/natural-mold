@@ -14,7 +14,9 @@ import { DomainIconTile } from '@/components/shared/icon'
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { DeleteConfirmInline } from '@/components/shared/delete-confirm-inline'
 import { ResourceShareButton } from '@/components/sharing/resource-share-button'
+import { isSharedWithMe } from '@/components/sharing/share-permissions'
 import { useApiErrorMessage } from '@/components/shared/api-error-state'
+import { useSession } from '@/lib/auth/session'
 import { usePermissionCheck } from '@/lib/authz/use-permission'
 import { useResourcePermissions } from '@/lib/hooks/use-resource-permissions'
 import { CredentialAuditSection } from './credential-audit-section'
@@ -48,6 +50,7 @@ function CredentialDetailDialogInner({ credentialId, open, onOpenChange }: Props
   const permissions = useResourcePermissions('credential', [credentialId])
   const { permissionsOf } = permissions
   const can = usePermissionCheck()
+  const { data: user } = useSession()
   const errorMessage = useApiErrorMessage()
   const update = useUpdateCredential()
   const remove = useDeleteCredential()
@@ -58,7 +61,8 @@ function CredentialDetailDialogInner({ credentialId, open, onOpenChange }: Props
     ownerId: credential?.user_id ?? null,
     isSystem: credential?.is_system,
   }
-  const canEdit = !!credential && can(source, 'can_edit')
+  const shared = isSharedWithMe(credential?.user_id, user?.id)
+  const canEdit = !!credential && can(source, 'can_edit') && !(shared && credential.personal)
   const canDelete = !!credential && can(source, 'can_delete')
 
   async function toggleStatus() {
@@ -142,10 +146,12 @@ function CredentialDetailDialogInner({ credentialId, open, onOpenChange }: Props
                   <Power className="size-3.5" />
                   {credential.status === 'disabled' ? t('enable') : t('disable')}
                 </Button>
-                <Button variant="outline" size="sm" onClick={handleOAuth}>
-                  <KeyRound className="size-3.5" />
-                  {t('reauthorize')}
-                </Button>
+                {shared ? null : (
+                  <Button variant="outline" size="sm" onClick={handleOAuth}>
+                    <KeyRound className="size-3.5" />
+                    {t('reauthorize')}
+                  </Button>
+                )}
               </div>
             ) : (
               <p className="text-xs text-muted-foreground">{t('sharedMetadataOnly')}</p>

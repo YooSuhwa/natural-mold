@@ -74,10 +74,10 @@ RES_PROBES: tuple[tuple[str, Probe], ...] = (
     ("mcp_server", Probe("GET /api/mcp-servers/{server_id}")),
     ("mcp_server", Probe("PATCH /api/mcp-servers/{server_id}", {"name": "renamed"})),
     ("credential", Probe("GET /api/credentials/{credential_id}")),
-    (
-        "credential",
-        Probe("PATCH /api/credentials/{credential_id}", {"name": "x"}, known=OWNER_ONLY_WRITE),
-    ),
+    ("credential", Probe("GET /api/credentials/{credential_id}/audit-logs")),
+    ("credential", Probe("PATCH /api/credentials/{credential_id}", {"name": "x"})),
+    ("credential", Probe("POST /api/credentials/{credential_id}/test")),
+    ("credential", Probe("DELETE /api/credentials/{credential_id}", ok=204)),
     ("skill", Probe("GET /api/skills/{skill_id}", known=SKILL_PREFILTER)),
     (
         "skill",

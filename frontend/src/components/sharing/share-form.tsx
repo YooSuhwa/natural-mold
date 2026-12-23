@@ -19,7 +19,7 @@ import {
   shareErrorMessage,
   type PersonalAccountUse,
 } from './share-error'
-import { levelLabelKey } from './share-labels'
+import { levelHelpKey, levelLabelKey } from './share-labels'
 
 const PERSONAL_TYPES = new Set(['credential', 'tool', 'mcp_server', 'agent', 'skill'])
 
@@ -167,7 +167,7 @@ export function ShareForm({ backend, excludeKeys, requiresAccountAck }: ShareFor
                   {t(levelLabelKey(backend.surface, value))}
                 </span>
                 <span className="block text-xs text-muted-foreground">
-                  {t(`levelHelp.${value}`)}
+                  {t(levelHelpKey(backend.surface, value))}
                 </span>
               </span>
             </label>

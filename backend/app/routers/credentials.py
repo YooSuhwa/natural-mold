@@ -16,7 +16,7 @@ Endpoints:
 from __future__ import annotations
 
 import uuid
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -35,8 +35,11 @@ from app.credentials.company_use import usable_company_credentials
 from app.credentials.creation import CredentialCreation
 from app.credentials.mutation_scope import (
     CredentialAuditQuery,
+    CredentialEditScope,
     CredentialPatch,
+    CredentialScope,
     CredentialTestRecord,
+    load_scoped_credential,
 )
 from app.credentials.registry import registry
 from app.credentials.tester import CredentialTester
@@ -78,7 +81,21 @@ catalog_router = APIRouter(prefix="/api/credential-types", tags=["credentials"])
 crud_router = APIRouter(prefix="/api/credentials", tags=["credentials"])
 
 
-def _to_response(cred: Credential) -> CredentialResponse:
+def _reads_raw_text(cred: Credential, viewer_id: uuid.UUID | None) -> bool:
+    """What a call sent, got back or failed with can hold the key (Google takes it in the
+    address) or another person's query: only the owner, or a system row's operator, reads it."""
+    return cred.is_system or cred.user_id == viewer_id
+
+
+def _visible_test(
+    cred: Credential, result: dict[str, Any], viewer_id: uuid.UUID | None
+) -> dict[str, Any]:
+    if _reads_raw_text(cred, viewer_id):
+        return result
+    return {key: value for key, value in result.items() if key != "details"}
+
+
+def _to_response(cred: Credential, viewer_id: uuid.UUID | None = None) -> CredentialResponse:
     return CredentialResponse(
         id=cred.id,
         user_id=cred.user_id,
@@ -91,7 +108,8 @@ def _to_response(cred: Credential) -> CredentialResponse:
         key_id=cred.key_id,
         last_used_at=cred.last_used_at,
         last_tested_at=cred.last_tested_at,
-        last_test_result=cred.last_test_result,
+        last_test_result=cred.last_test_result
+        and _visible_test(cred, cred.last_test_result, viewer_id),
         created_at=cred.created_at,
         updated_at=cred.updated_at,
     )
@@ -118,6 +136,15 @@ async def _load_owned(
         return cred
 
     return await gate_row(authz, db, context, CREDENTIAL, credential_id, permission, legacy)
+
+
+async def _load_editable(
+    db: AsyncSession, credential_id: uuid.UUID, context: OrgContext, authz: AuthzService
+) -> tuple[Credential, CredentialScope]:
+    """The row and the scope its services need: enforced, ``can_edit`` also admits a manager."""
+    cred = await _load_owned(db, credential_id, context, authz, "can_edit")
+    enforced = authz.enforces(CREDENTIAL.fga_type)
+    return cred, CredentialEditScope(cred.id, context) if enforced else context
 
 
 async def _request_checks(db: AsyncSession, context: OrgContext, credential_id: uuid.UUID) -> None:
@@ -177,7 +204,7 @@ async def list_credentials(
         lambda cred: cred.id,
         candidates=lambda: credential_service.list_candidates(db, context),
     )
-    return [_to_response(c) for c in creds]
+    return [_to_response(c, context.user_id) for c in creds]
 
 
 @crud_router.get("/company-shared", response_model=list[CompanySharedCredentialResponse])
@@ -229,7 +256,7 @@ async def create_credential(
     await db.refresh(cred)
     await apply_lifecycle(change, authz)
     await _maybe_sync_env_fallback(db, payload.definition_key)
-    response = _to_response(cred)
+    response = _to_response(cred, context.user_id)
     await _request_checks(db, context, cred.id)
     return response
 
@@ -243,7 +270,7 @@ async def get_credential(
     authz: AuthzService = Depends(get_authz),
 ) -> CredentialResponse:
     cred = await _load_owned(db, credential_id, context, authz)
-    return _to_response(cred)
+    return _to_response(cred, context.user_id)
 
 
 @crud_router.patch("/{credential_id}", response_model=CredentialResponse)
@@ -257,7 +284,7 @@ async def update_credential(
     _csrf: None = Depends(verify_csrf),
     authz: AuthzService = Depends(get_authz),
 ) -> CredentialResponse:
-    cred = await _load_owned(db, credential_id, context, authz, "can_edit")
+    cred, scope = await _load_editable(db, credential_id, context, authz)
     if payload.name is not None:
         from app.schemas.markers import check_reserved_marker
 
@@ -273,12 +300,12 @@ async def update_credential(
             is_shared=payload.is_shared,
             status=payload.status,
         ),
-        context,
+        scope,
     )
     await db.commit()
     await db.refresh(cred)
     await _maybe_sync_env_fallback(db, cred.definition_key)
-    response = _to_response(cred)
+    response = _to_response(cred, context.user_id)
     await _request_checks(db, context, cred.id)
     return response
 
@@ -426,7 +453,8 @@ async def test_credential(
     _csrf: None = Depends(verify_csrf),
     authz: AuthzService = Depends(get_authz),
 ) -> CredentialTestResponse:
-    cred = await _load_owned(db, credential_id, context, authz, "can_edit")
+    cred, scope = await _load_editable(db, credential_id, context, authz)
+    await load_scoped_credential(db, cred.id, scope, for_update=False)
     definition = registry.get(cred.definition_key)
     if definition is None:
         raise HTTPException(
@@ -438,11 +466,10 @@ async def test_credential(
     data = await open_values(cred, "probe")
     result = await CredentialTester().run(definition, data)
     payload = result.to_dict()
-    await credential_service.record_test(
-        db, CredentialTestRecord(cred.id, user.id, payload), context
-    )
+    await credential_service.record_test(db, CredentialTestRecord(cred.id, user.id, payload), scope)
+    visible = _visible_test(cred, payload, user.id)
     await db.commit()
-    return CredentialTestResponse(**payload)
+    return CredentialTestResponse(**visible)
 
 
 @crud_router.post("/preview-test", response_model=CredentialTestResponse)
@@ -533,10 +560,11 @@ async def list_audit_logs(
     context: OrgContext = Depends(get_org_context),
     authz: AuthzService = Depends(get_authz),
 ) -> list[CredentialAuditLogResponse]:
-    await _load_owned(db, credential_id, context, authz, "can_edit")
+    cred, scope = await _load_editable(db, credential_id, context, authz)
     logs = await credential_service.list_audit_logs(
-        db, CredentialAuditQuery(credential_id, limit), context
+        db, CredentialAuditQuery(credential_id, limit), scope
     )
+    raw = _reads_raw_text(cred, context.user_id)
     return [
         CredentialAuditLogResponse(
             id=log.id,
@@ -546,8 +574,8 @@ async def list_audit_logs(
             source=log.source,
             ip=log.ip,
             user_agent=log.user_agent,
-            error=log.error,
-            log_metadata=log.log_metadata,
+            error=log.error if raw else log.error and "<redacted>",
+            log_metadata=log.log_metadata if raw else None,
             created_at=log.created_at,
         )
         for log in logs

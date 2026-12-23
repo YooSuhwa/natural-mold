@@ -85,6 +85,15 @@ describe('ResourceShareDialog', () => {
     expect(screen.getByRole('note')).toHaveTextContent('비밀 값은 누구에게도 보이지 않아요')
   })
 
+  it.each([
+    ['credential', '값을 바꾸고, 감사 기록을 보고, 삭제할 수 있어요. 공유는 할 수 없어요.'],
+    ['tool', '편집하고 다른 사람에게 공유할 수 있어요.'],
+  ] as const)('tells the owner what a manager of a %s may do', async (resourceType, help) => {
+    renderDialog({ resourceType })
+    const manager = await screen.findByRole('radio', { name: '관리' })
+    expect(manager.closest('label')).toHaveTextContent(help)
+  })
+
   it('changes an existing room role atomically and preserves its expiry', async () => {
     const invalidation = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
     const existingExpiry = '2099-03-09T09:13:24.000Z'

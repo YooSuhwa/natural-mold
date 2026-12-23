@@ -5,6 +5,7 @@ import type { Credential } from '@/lib/types/credential'
 
 const state = vi.hoisted(() => ({
   credential: null as unknown,
+  auditLogs: [] as unknown[],
   permissions: [] as { id: string; my_permissions: string[] }[],
   user: { id: 'user-me', is_super_user: false } as { id: string; is_super_user: boolean },
   replace: vi.fn(),
@@ -13,7 +14,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock('@/lib/hooks/use-credentials', () => ({
   useCredential: () => ({ data: state.credential, isLoading: false }),
-  useCredentialAuditLogs: () => ({ data: [] }),
+  useCredentialAuditLogs: () => ({ data: state.auditLogs }),
   useDeleteCredential: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useUpdateCredential: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useCredentialTypes: () => ({ data: [] }),
@@ -55,6 +56,7 @@ function makeCredential(overrides: Partial<Credential> = {}): Credential {
 }
 
 const share = { name: 'Naver key 공유 설정 열기' }
+const managed = ['can_use', 'can_edit', 'can_share', 'can_delete']
 
 function renderDialog(credential: Credential, permissions?: string[]) {
   state.credential = credential
@@ -63,26 +65,46 @@ function renderDialog(credential: Credential, permissions?: string[]) {
 }
 
 describe('credential detail by permission (plan 13.9 자격 증명)', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.clearAllMocks()
+    state.auditLogs = []
+  })
 
   it('owner: test, status, re-auth, delete and share', () => {
     renderDialog(makeCredential())
     expect(screen.getByRole('button', { name: '시험' })).toBeVisible()
     expect(screen.getByRole('button', { name: /비활성화/ })).toBeVisible()
+    expect(screen.getByRole('button', { name: '다시 인증' })).toBeVisible()
     expect(screen.getByRole('button', { name: /삭제/ })).toBeInTheDocument()
     expect(screen.getByRole('button', share)).toBeInTheDocument()
   })
 
-  it('manager of a shared credential: the same actions', async () => {
-    renderDialog(makeCredential({ user_id: 'user-other' }), [
-      'can_use',
-      'can_edit',
-      'can_share',
-      'can_delete',
-    ])
+  it('manager of a shared credential: the same actions except re-auth', async () => {
+    renderDialog(makeCredential({ user_id: 'user-other' }), managed)
     expect(await screen.findByRole('button', share)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '시험' })).toBeVisible()
     expect(screen.getByRole('button', { name: /비활성화/ })).toBeVisible()
     expect(screen.getByRole('button', { name: /삭제/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '다시 인증' })).toBeNull()
+  })
+
+  it('manager left from sharing a personal account: metadata only', async () => {
+    renderDialog(makeCredential({ user_id: 'user-other', personal: true }), managed)
+    expect(await screen.findByRole('button', { name: /삭제/ })).toBeInTheDocument()
+    expect(screen.getByText(/정보만 볼 수 있어요/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '시험' })).toBeNull()
+    expect(screen.queryByText('최근 감사 로그')).toBeNull()
+  })
+
+  it('says who can read an error the server withheld', () => {
+    const log = { action: 'invoke', source: 'runtime', created_at: '2026-12-23T00:00:00' }
+    state.auditLogs = [
+      { ...log, id: 'log-1', error: '<redacted>' },
+      { ...log, id: 'log-2', error: 'HTTP 401' },
+    ]
+    renderDialog(makeCredential())
+    expect(screen.getByText('runtime · 오류 내용은 소유자만 볼 수 있어요')).toBeInTheDocument()
+    expect(screen.getByText('runtime · HTTP 401')).toBeInTheDocument()
   })
 
   it('consumer of a shared credential: metadata only', async () => {

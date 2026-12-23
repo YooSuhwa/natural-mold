@@ -46,6 +46,7 @@ tuples:
   - { user: organization:acme, relation: org, object: credential:bob-slack }
   - { user: user:bob, relation: owner, object: credential:bob-slack }
   - { user: agent:hr-bot, relation: consumer, object: credential:bob-slack }
+  - { user: user:carol, relation: manager, object: credential:bob-slack }
   - { user: organization:acme, relation: org, object: mcp_server:slack }
   - { user: user:bob, relation: owner, object: mcp_server:slack }
   - { user: group:hr#member, relation: consumer, object: mcp_server:slack }
@@ -312,6 +313,9 @@ tests:
       - user: user:alice
         object: credential:bob-slack
         assertions: { can_use: false, can_edit: false, can_delete: true, can_govern: true }
+      - user: user:carol
+        object: credential:bob-slack
+        assertions: { can_use: true, can_edit: true, can_delete: true, can_govern: false }
       - user: agent:hr-bot
         object: skill:hwp
         assertions: { can_use: true, can_view: false }
