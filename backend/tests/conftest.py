@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import atexit
 import os
 import secrets
+import shutil
+import tempfile
 import uuid
 from collections.abc import AsyncGenerator
 
@@ -25,6 +28,10 @@ os.environ.setdefault("DOCUMENT_PARSE_FORMATS", "docx,pptx,xlsx,hwp,hwpx")
 os.environ.setdefault("ARTIFACT_REVISIONS", "true")
 os.environ.setdefault("MOLDY_DISABLE_ENV_FILE", "true")
 os.environ.setdefault("PYTHON_DOTENV_DISABLED", "1")
+
+if "PYTEST_VERSION" in os.environ and "MOLDY_TEST_RUN_ROOT" not in os.environ:
+    os.environ["MOLDY_TEST_RUN_ROOT"] = tempfile.mkdtemp(prefix=".moldy-test-run.")
+    atexit.register(shutil.rmtree, os.environ["MOLDY_TEST_RUN_ROOT"], ignore_errors=True)
 
 os.environ.setdefault("ENCRYPTION_KEYS", secrets.token_hex(32))
 
