@@ -40,7 +40,9 @@ IGNORED_FAILURE = re.compile(
     r"|\|\|\s*\{(?:(?!\bexit\b|=\$\?)[\s\S])*?[;\n]\s*\}"
     r"|\bset \+e\b(?![\s\S]*\bexit \"?\$)"
 )
-EVENT_VALUE = re.compile(r"\$\{\{[^}]*\bgithub\.(?:event|head_ref|ref|ref_name)\b")
+EVENT_VALUE = re.compile(
+    r"\$\{\{(?:(?!\}\})[\s\S])*\bgithub(?:\.(?:event|head_ref|ref|ref_name)\b|\s*[\[)])"
+)
 IGNORES_EARLIER_FAILURES = re.compile(r"(?:always|cancelled|failure)\(\)")
 AFTER_FAILURE = r"(?:always|!cancelled)\(\)(?: && steps\.[\w-]+\.outcome != 'skipped')?"
 
@@ -533,6 +535,10 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
             _step(w, r"ci_watch\.py"), r'"\$RUN_ID"', "${{ github.event.workflow_run.id }}"
         ),
         "branch of a fork": lambda w: _edit(_step(w, TYPE_CHECK), "$", " ${{ github.head_ref }}"),
+        "inside a format": lambda w: _edit(
+            _step(w, TYPE_CHECK), "$", " ${{ format('{0}', github.head_ref) }}"
+        ),
+        "the whole event": lambda w: _edit(_step(w, TYPE_CHECK), "$", " '${{ toJSON(github) }}'"),
     },
     live_model_only_by_hand: {
         "scheduled": lambda w: w["live-e2e.yml"]["on"].update(schedule=[]),
