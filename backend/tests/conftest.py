@@ -14,7 +14,7 @@ from httpx import ASGITransport, AsyncClient
 from passlib.context import CryptContext
 from sqlalchemy.ext.asyncio import AsyncSession
 
-pytest.register_assert_rewrite("tests.authz")
+pytest.register_assert_rewrite("tests.authz", "tests.time_limits")
 
 pytest_plugins = [
     "tests.agent_lifecycle_sqlite_lock_adapter",
@@ -32,6 +32,12 @@ os.environ.setdefault("PYTHON_DOTENV_DISABLED", "1")
 if "PYTEST_VERSION" in os.environ and "MOLDY_TEST_RUN_ROOT" not in os.environ:
     os.environ["MOLDY_TEST_RUN_ROOT"] = tempfile.mkdtemp(prefix=".moldy-test-run.")
     atexit.register(shutil.rmtree, os.environ["MOLDY_TEST_RUN_ROOT"], ignore_errors=True)
+
+if "PYTEST_VERSION" in os.environ and "INTEGRATION_DATABASE_URL" not in os.environ:
+    from tests import time_limits
+
+    time_limits.install()
+    pytest_plugins.append("tests.time_limits")
 
 os.environ.setdefault("ENCRYPTION_KEYS", secrets.token_hex(32))
 
@@ -143,28 +149,6 @@ def _stub_llm_credential_resolution(monkeypatch):
         "app.services.agent_invocation_service.resolve_llm_api_key_for_agent",
         _fake_resolve,
     )
-
-
-@pytest.fixture(autouse=True)
-def _no_wall_clock_outbox_budget(monkeypatch):
-    """Keep the 2 s immediate authz delivery budget out of tests that do not test it.
-
-    On a loaded CI runner the budget can expire before the delivery that a test expects.
-    The timeout path itself is tested in tests/authz/test_outbox_budget.py.
-    """
-    monkeypatch.setattr("app.authz.outbox.IMMEDIATE_TIMEOUT_SECONDS", 60.0)
-
-
-@pytest.fixture(autouse=True)
-def _no_wall_clock_inspection_budget(monkeypatch):
-    """Keep the 2 s privacy inspection budget out of tests that do not test it.
-
-    When a CI runner pauses, the budget expires and the product rejects harmless text.
-    A test of the budget sets its own.
-    """
-    for module in ("ingress", "checkpoint", "egress", "native_delivery", "native_fields"):
-        monkeypatch.setattr(f"app.conversation_gate.{module}.INSPECTION_TIMEOUT_SECONDS", 60.0)
-    monkeypatch.setattr("app.conversation_gate.korean_detector._METADATA_TIMEOUT_SECONDS", 60.0)
 
 
 @pytest.fixture(autouse=True)

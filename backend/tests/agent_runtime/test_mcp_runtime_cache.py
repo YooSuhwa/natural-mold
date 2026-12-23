@@ -119,6 +119,7 @@ async def test_mcp_tool_with_retry_preserves_content_and_artifact_after_retry() 
     assert result.artifact == {"structured_content": {"temperature": 72}}
 
 
+@pytest.mark.real_deadlines
 @pytest.mark.asyncio
 async def test_mcp_app_timeout_does_not_repeat_accepted_side_effect() -> None:
     from app.agent_runtime.mcp_cache import MCPToolWithRetry

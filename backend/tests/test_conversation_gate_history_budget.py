@@ -210,7 +210,7 @@ async def test_stalled_checkpoint_still_times_out_and_retries_from_unverified_te
     saver, config = await _history(policy, [HumanMessage(text)])
 
     def stall(*args: object) -> list[Finding]:
-        time.sleep(0.1)
+        time.sleep(0.5)
         return []
 
     with historical_input_scope(AsyncMock(), tenant_id=policy.tenant_id):
@@ -224,6 +224,7 @@ async def test_stalled_checkpoint_still_times_out_and_retries_from_unverified_te
         assert scans[text] == 1
 
 
+@pytest.mark.real_deadlines
 @pytest.mark.parametrize(
     ("size", "count", "completes"),
     [(16, 4, False), (256 * 1024, 4, True), (256 * 1024, 18, False)],
@@ -235,13 +236,19 @@ async def test_checkpoint_requires_verified_progress_and_has_an_absolute_deadlin
     count: int,
     completes: bool,
 ) -> None:
+    loop = asyncio.get_running_loop()
+    clock = loop.time()
+
     async def project(policy: GatePolicy, message: BaseMessage, *, direction: str) -> BaseMessage:
-        await asyncio.sleep(0.06)
+        nonlocal clock
+        clock += 0.06
+        await asyncio.sleep(0)
         return message
 
     saver, config = await _history(policy, [HumanMessage("a" * size)] * count)
     monkeypatch.setattr(checkpoint, "INSPECTION_TIMEOUT_SECONDS", 0.2)
     monkeypatch.setattr(checkpoint, "safe_history_message", project)
+    monkeypatch.setattr(loop, "time", lambda: clock)
     if completes:
         assert len(await _read(saver, config)) == count
     else:

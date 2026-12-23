@@ -79,9 +79,11 @@ asyncio_mode = "auto"
 testpaths = ["tests"]
 markers = [
     "integration: tests requiring live Postgres (skipped by default via addopts)",
+    "real_deadlines: check a time limit at its real length",
 ]
 addopts = "-m 'not integration'"
 faulthandler_timeout = 900
+timeout = 300
 filterwarnings = [
     "ignore:'crypt' is deprecated and slated for removal in Python 3.13:DeprecationWarning:passlib\\.utils",
 ]
@@ -154,6 +156,7 @@ dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
     "pytest-cov>=7.1.0",
+    "pytest-timeout>=2.4,<3",
     "pytest-xdist>=3.8,<4",
     "reportlab==4.4.9",
     "resvg-py==0.5.0",

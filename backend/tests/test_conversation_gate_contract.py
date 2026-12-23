@@ -142,7 +142,7 @@ async def test_unfinished_required_scans_return_only_retryable_reason(
         raise ValueError(MARKER)
 
     def late(*args: Any) -> list[Any]:
-        time.sleep(0.05)
+        time.sleep(0.5)
         return []
 
     for config, detector, reason in (

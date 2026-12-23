@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from app.agent_runtime import langgraph_event_delivery
 from app.agent_runtime.event_broker import EventBroker
 from app.agent_runtime.langgraph_event_delivery import ProtocolEventDelivery
 from app.agent_runtime.protocol_events import StoredProtocolEvent, stored_protocol_event
@@ -13,6 +14,12 @@ from tests.agent_runtime.test_chat_recovery_delivery import fenced
 
 pytestmark = pytest.mark.asyncio
 INTERVAL = 0.025
+
+
+@pytest.fixture(autouse=True)
+def _ordinary_run_flushes_after_a_minute(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A flush within the time a test waits then comes from the journal interval."""
+    monkeypatch.setattr(langgraph_event_delivery, "_FLUSH_INTERVAL_SECONDS", 60)
 
 
 def frame(seq: int) -> StoredProtocolEvent:
