@@ -15,7 +15,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, Protocol
+from typing import Final, Protocol, get_args
 
 from final_attempt_authority import (
     FinalAttemptAuthorityError,
@@ -475,21 +475,7 @@ def run_cli(
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "mode",
-        choices=(
-            "all",
-            "paths",
-            "shard-1",
-            "shard-2",
-            "shard-3",
-            "shard-4",
-            "migration-roundtrip",
-            "self-test",
-            "stream-resume",
-            "run-lifecycle+stream-resume",
-            "queue-concurrency",
-            "agent-lifecycle",
-            "company-administration",
-        ),
+        choices=(*get_args(ExternalScenarioKind), "self-test"),
     )
     parser.add_argument("--manifest", required=True, type=Path)
     args = parser.parse_args(arguments)
@@ -518,20 +504,7 @@ def run_cli(
     manifest_mode = args.mode
     try:
         try:
-            if args.mode in {
-                "all",
-                "paths",
-                "shard-1",
-                "shard-2",
-                "shard-3",
-                "shard-4",
-                "migration-roundtrip",
-                "stream-resume",
-                "run-lifecycle+stream-resume",
-                "queue-concurrency",
-                "agent-lifecycle",
-                "company-administration",
-            }:
+            if args.mode != "self-test":
                 verify_evidence_directory(evidence)
                 scenarios = [
                     run_scenario(
@@ -554,24 +527,7 @@ def run_cli(
                         break
             concurrent_pair = False
         except RunnerInterrupted as interrupted:
-            early_mode: ExternalScenarioKind = (
-                args.mode
-                if args.mode
-                in {
-                    "paths",
-                    "shard-1",
-                    "shard-2",
-                    "shard-3",
-                    "shard-4",
-                    "migration-roundtrip",
-                    "stream-resume",
-                    "run-lifecycle+stream-resume",
-                    "queue-concurrency",
-                    "agent-lifecycle",
-                    "company-administration",
-                }
-                else "all"
-            )
+            early_mode: ExternalScenarioKind = "all" if args.mode == "self-test" else args.mode
             scenarios = [
                 build_early_interrupt(
                     interrupted.signal_number,

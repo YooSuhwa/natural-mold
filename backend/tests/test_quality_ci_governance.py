@@ -92,6 +92,7 @@ PREPARATION = {
 }
 FAST_CHECKS = {check.name for check in load_module("pre_push_checks").CHECKS}
 COUNTED_ONCE = load_module("ci_flake_report").SHARDS_OF_COLLECTING_JOB
+POSTGRES_SHARDS = list(load_module("postgres_shards").SHARDS)
 NOT_A_CI_STEP = {"docs", "rooms", "runtime-dependencies", "prettier"}
 SHOWS_FIXES = r"pre_push_checks\.py --fixes >> \"\$GITHUB_STEP_SUMMARY\""
 EVIDENCE_AFTER_FAILURE = {
@@ -428,6 +429,13 @@ def shard_results_are_merged(workflows: Workflows) -> list[str]:
     return problems
 
 
+def every_postgres_shard_runs(workflows: Workflows) -> list[str]:
+    rows = _job(workflows, POSTGRES_LANE)["strategy"]["matrix"]["shard"]
+    if rows == POSTGRES_SHARDS:
+        return []
+    return [f"the PostgreSQL shards are {POSTGRES_SHARDS} in postgres_shards.py, not {rows}"]
+
+
 def the_report_counts_a_failed_shard_once(workflows: Workflows) -> list[str]:
     jobs = workflows["ci.yml"]["jobs"]
     return [
@@ -659,6 +667,9 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "frontend not combined": lambda w: _remove(
             w, r"combine_frontend_coverage", r"^actions/download-artifact@"
         ),
+    },
+    every_postgres_shard_runs: {
+        "one shard less": lambda w: _job(w, POSTGRES_LANE)["strategy"]["matrix"]["shard"].pop(),
     },
     the_report_counts_a_failed_shard_once: {
         "new collecting job": lambda w: w["ci.yml"]["jobs"].update(

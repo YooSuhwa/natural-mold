@@ -20,6 +20,8 @@ import psycopg
 from postgres_company_suite import company_administration_argv
 from postgres_failure_diagnostics import print_failed_output
 from postgres_runner_contract import LaneDsns, parse_lane_dsns
+from postgres_shards import SHARDS, Shard, worker_count
+from psycopg import sql
 
 process_groups_stopped = postgres_runner_process.process_groups_stopped
 process_identity_sha256 = postgres_runner_process.process_identity_sha256
@@ -58,10 +60,7 @@ QUEUE_CONCURRENCY_TARGETS: Final = (
 ExternalScenarioKind = Literal[
     "all",
     "paths",
-    "shard-1",
-    "shard-2",
-    "shard-3",
-    "shard-4",
+    Shard,
     "migration-roundtrip",
     "stream-resume",
     "run-lifecycle+stream-resume",
@@ -69,23 +68,7 @@ ExternalScenarioKind = Literal[
     "agent-lifecycle",
     "company-administration",
 ]
-ScenarioKind = Literal[
-    "all",
-    "paths",
-    "shard-1",
-    "shard-2",
-    "shard-3",
-    "shard-4",
-    "migration-roundtrip",
-    "stream-resume",
-    "run-lifecycle+stream-resume",
-    "queue-concurrency",
-    "agent-lifecycle",
-    "company-administration",
-    "success",
-    "child_failure",
-    "sigint",
-]
+ScenarioKind = Literal[ExternalScenarioKind, "success", "child_failure", "sigint"]
 
 
 @dataclass(slots=True)
@@ -291,6 +274,23 @@ def wait_ready(container_id: str, dsn: str) -> str:
                 pass
         time.sleep(0.2)
     raise RunnerError("postgres_not_ready")
+
+
+def copy_database(container_id: str, admin_url: str, database: str, workers: int) -> None:
+    """Give every worker its own copy, and lock the original so that nobody shares it."""
+    template = sql.Identifier(database)
+    try:
+        with psycopg.connect(admin_url, autocommit=True) as connection:
+            connection.execute(
+                sql.SQL("ALTER DATABASE {} ALLOW_CONNECTIONS false").format(template)
+            )
+            for number in range(workers):
+                copy = sql.Identifier(f"{database}_gw{number}")
+                connection.execute(sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(copy, template))
+    except psycopg.Error as error:
+        logs = run_command(["docker", "logs", "--tail", "50", container_id], timeout=20)
+        output = f"{error}\n{logs.stdout}{logs.stderr}"
+        raise RunnerError("worker_database_failed", output) from error
 
 
 def _fingerprint(dsn: str) -> str:
@@ -522,8 +522,11 @@ def run_test_child(env: dict[str, str], kind: ScenarioKind, *targets: str) -> tu
         ],
     }
     timeout = {"all": 1800, "paths": 1800, "company-administration": 1200}.get(kind, 600)
-    if kind in {"shard-1", "shard-2", "shard-3", "shard-4"}:
+    if kind in SHARDS:
         command = commands["all"]
+        if (workers := worker_count(kind)) > 1:
+            options = ("--dist", "worksteal", "--max-worker-restart", "0")
+            command = [*command, "-n", str(workers), *options]
         env = {**env, "MOLDY_PG_SHARD": kind}
         timeout = 1800
     else:

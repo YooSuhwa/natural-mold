@@ -7,7 +7,7 @@ import json
 import re
 import subprocess
 from pathlib import Path
-from typing import Final
+from typing import Final, get_args
 
 from cleanup_docker import probe_docker
 from postgres_company_suite import company_selection_gaps
@@ -15,6 +15,8 @@ from postgres_manifest_io import (
     ManifestPathError,
     read_manifest_bytes,
 )
+from postgres_runner_runtime import ExternalScenarioKind
+from postgres_shards import SHARDS
 
 _HEX_64: Final = re.compile(r"[0-9a-f]{64}")
 type SecretRules = dict[str, re.Pattern[bytes]]
@@ -247,26 +249,13 @@ def validate_payload(payload: dict[str, object], file: str = "manifest") -> None
     _require(payload.get("schema_version") == 1, "schema_version")
     scenarios = _mapping_list(payload.get("scenarios"), "scenarios")
     match payload.get("mode"):
-        case (
-            "all"
-            | "paths"
-            | "shard-1"
-            | "shard-2"
-            | "shard-3"
-            | "shard-4"
-            | "migration-roundtrip"
-            | "stream-resume"
-            | "run-lifecycle+stream-resume"
-            | "queue-concurrency"
-            | "agent-lifecycle"
-            | "company-administration"
-        ) as mode:
+        case str() as mode if mode in get_args(ExternalScenarioKind):
             _require(payload.get("concurrent_pair") is False, "concurrent_pair")
             if mode == "all":
                 scenario_reason = "all_scenarios"
             elif mode == "paths":
                 scenario_reason = "paths_scenarios"
-            elif mode in {"shard-1", "shard-2", "shard-3", "shard-4"}:
+            elif mode in SHARDS:
                 scenario_reason = "shard_scenarios"
             elif mode == "migration-roundtrip":
                 scenario_reason = "migration_roundtrip_scenarios"

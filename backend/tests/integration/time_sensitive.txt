@@ -1,0 +1,40 @@
+# PostgreSQL test files that a busy computer can make fail, or make miss what they look for.
+# They run one test after another in the serial shard; all other files run several at once.
+# tests/test_postgres_shards.py fails when a file that has to be here is missing.
+
+# Failed now and then in CI
+tests/integration/test_ag_ui_read_disconnect.py
+tests/integration/test_agent_purge_retention.py
+tests/integration/test_conversation_worker_ownership.py
+tests/integration/test_member_limit_settlement.py
+tests/integration/test_prepared_checkpoint_pg.py
+tests/integration/test_room_grant_period_concurrency.py
+tests/integration/test_room_timeline_shared_reader.py
+
+# Can fail when the event loop stops for seconds
+tests/integration/test_skill_connection_wait_pg.py
+tests/integration/test_steer_recovery.py
+tests/integration/test_tool_connection_wait_cleanup_plan_pg.py
+
+# Set a limit of three seconds or less
+tests/integration/test_conversation_gate_detector_setting.py
+tests/integration/test_member_limit_concurrency.py
+tests/integration/test_postgres_runtime_lifecycle.py
+tests/integration/test_run_wake_postgres.py
+tests/integration/test_skill_evaluation_failover_pg.py
+tests/integration/test_skill_intake_pg.py
+
+# Sleep for a fixed time, in which another task has to get ahead
+tests/authz/test_task10_chat_integration.py
+tests/authz/test_tenant_member_exit_invitation_accept_first_integration.py
+tests/authz/test_tenant_member_exit_invitation_remove_first_integration.py
+tests/authz/test_tenant_member_exit_races_integration.py
+tests/integration/test_agent_lifecycle_trigger_races.py
+tests/integration/test_mcp_refresh_concurrency.py
+tests/integration/test_refresh_company_exit_race.py
+tests/integration/test_room_membership_projection_recovery.py
+tests/integration/test_tool_connection_wait_cancel_concurrency.py
+tests/integration/test_tool_connection_wait_check_concurrency.py
+tests/integration/test_tool_connection_wait_checkpoint_pg.py
+tests/integration/test_tool_connection_wait_creation_pg.py
+tests/integration/test_tool_connection_wait_submission_concurrency.py

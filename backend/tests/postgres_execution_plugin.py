@@ -1,4 +1,9 @@
-"""Structured execution receipt for the canonical PostgreSQL lane."""
+"""Structured execution receipt for the canonical PostgreSQL lane.
+
+When pytest-xdist runs the tests in several workers, every worker measures its own process and
+hands the numbers over at its end. The main process follows the tests of all workers and writes
+one receipt, which looks the same as for tests that ran one after another.
+"""
 
 from __future__ import annotations
 
@@ -14,13 +19,14 @@ from collections import Counter
 from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
-from typing import Literal, Protocol, TypedDict, runtime_checkable
+from typing import Any, Literal, Protocol, TypedDict, runtime_checkable
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 from ci_failure_output import describe_failure  # noqa: E402
+from postgres_shards import SHARDS, divide  # noqa: E402
 
 from tests import quarantine  # noqa: E402
 from tests.integration_marker_scan import is_integration_file  # noqa: E402
@@ -53,6 +59,23 @@ class _PostgresTestReceipt(TypedDict):
     progress: _ProgressState
 
 
+class _Measurements(TypedDict):
+    """What only a process that runs tests knows."""
+
+    collection_sha256: str
+    collection_ms: int
+    pauses: list[dict[str, str | int | None]]
+    blocks_left: dict[str, int]
+    deselected: list[str]
+    resources: dict[str, bool | int]
+
+
+_NEXT_PHASE: dict[str | None, ProgressPhase] = {
+    "setup": "call",
+    "call": "teardown",
+    "teardown": "finish",
+}
+
 _selected: list[str] = []
 _deselected: list[str] = []
 _executed: list[str] = []
@@ -64,17 +87,27 @@ _node_started_ns: dict[str, int] = {}
 _node_elapsed_ns: dict[str, int] = {}
 _sequence = 0
 _session_started_ns = time.monotonic_ns()
+_running: dict[str, ProgressPhase] = {}
 _active_node_id: str | None = None
 _active_phase: ProgressPhase = "collection"
+_is_worker = False
+_worker_count = 0
+_from_workers: list[_Measurements] = []
 
 _PAUSE_NS = 200_000_000
 _pauses: list[dict[str, str | int | None]] = []
 _collection_ms = 0
+_collection_sha256 = ""
 _collection_started_ns = 0
 _run_callback = asyncio.Handle._run
 
 _blocks_in_use = 0
 _blocks_left: Counter[str] = Counter()
+
+
+@runtime_checkable
+class _WorkerConfig(Protocol):
+    workeroutput: dict[str, object]
 
 
 @runtime_checkable
@@ -195,7 +228,7 @@ def _checkpoint(
     global _active_phase, _sequence
     _active_phase = phase
     destination = _destination()
-    if destination is None:
+    if destination is None or _is_worker:
         return
     _sequence += 1
     _atomic_publish(destination, _payload(state, phase, resource_receipt))
@@ -213,10 +246,27 @@ def _long_product_limits(monkeypatch: pytest.MonkeyPatch) -> None:
     for module in ("ingress", "checkpoint", "egress", "native_delivery", "native_fields"):
         monkeypatch.setattr(f"app.conversation_gate.{module}.INSPECTION_TIMEOUT_SECONDS", 60.0)
     monkeypatch.setattr("app.conversation_gate.korean_detector._METADATA_TIMEOUT_SECONDS", 60.0)
+    monkeypatch.setattr("app.agent_runtime.runtime.usage_guard.PREPARE_TIMEOUT", 60.0)
+    monkeypatch.setattr(
+        "app.agent_runtime.runtime.connection_guard_items.OWNER_NOTIFY_TIMEOUT", 60.0
+    )
 
 
-def pytest_sessionstart() -> None:
-    global _active_node_id, _sequence, _session_started_ns
+@pytest.hookimpl(tryfirst=True)
+def pytest_load_initial_conftests() -> None:
+    """Give a worker its own database and folder before the app reads its settings."""
+    worker = os.environ.get("PYTEST_XDIST_WORKER")
+    if worker is None or "MOLDY_PG_SHARD" not in os.environ:
+        return
+    for name in ("DATABASE_URL", "DATABASE_URL_SYNC", "INTEGRATION_DATABASE_URL"):
+        os.environ[name] += f"_{worker}"
+    root = Path(os.environ["MOLDY_TEST_RUN_ROOT"], worker)
+    root.mkdir()
+    os.environ["MOLDY_TEST_RUN_ROOT"] = str(root)
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    global _active_node_id, _is_worker, _sequence, _session_started_ns, _worker_count
     _selected.clear()
     _deselected.clear()
     _executed.clear()
@@ -226,10 +276,14 @@ def pytest_sessionstart() -> None:
     _completed.clear()
     _node_started_ns.clear()
     _node_elapsed_ns.clear()
+    _running.clear()
+    _from_workers.clear()
+    _is_worker = isinstance(session.config, _WorkerConfig)
+    _worker_count = getattr(session.config.option, "numprocesses", None) or 0
     _active_node_id = None
     _sequence = 0
     _session_started_ns = time.monotonic_ns()
-    if _destination() is not None:
+    if _destination() is not None and not _worker_count:
         gc.callbacks.append(_time_garbage_collection)
         asyncio.Handle._run = _time_callback
 
@@ -243,24 +297,24 @@ def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool 
 
 @pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    global _collection_ms
+    global _collection_ms, _collection_sha256
     _collection_ms = (time.monotonic_ns() - _session_started_ns) // 1_000_000
     shard = os.environ.get("MOLDY_PG_SHARD")
     if shard:
-        shards = ("shard-1", "shard-2", "shard-3", "shard-4")
-        if shard not in shards:
+        if shard not in SHARDS:
             raise pytest.UsageError(f"Unknown PostgreSQL shard {shard}")
         universe = "\n".join(sorted(item.nodeid for item in items))
-        root = Path(os.environ["MOLDY_TEST_RUN_ROOT"])
-        (root / "collection.sha256").write_text(hashlib.sha256(universe.encode()).hexdigest())
-        index = shards.index(shard)
-        items[:] = [
-            item
-            for item in items
-            if hashlib.sha256(item.nodeid.split("::", 1)[0].encode()).digest()[3] % len(shards)
-            == index
-        ]
+        _collection_sha256 = hashlib.sha256(universe.encode()).hexdigest()
+        division = divide({item.nodeid.split("::", 1)[0] for item in items})
+        items[:] = [item for item in items if division[item.nodeid.split("::", 1)[0]] == shard]
     _selected[:] = sorted(item.nodeid for item in items)
+    _checkpoint("collection")
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_xdist_node_collection_finished(ids: list[str]) -> None:
+    """Take the tests from a worker: the main process collects none, and xdist compares them."""
+    _selected[:] = sorted(ids)
     _checkpoint("collection")
 
 
@@ -271,17 +325,20 @@ def pytest_deselected(items: list[pytest.Item]) -> None:
 
 
 def pytest_runtest_logstart(nodeid: str, location: tuple[str, int | None, str]) -> None:
-    global _active_node_id
     del location
-    _count_blocks_left(nodeid.split("::", 1)[0])
-    _active_node_id = nodeid
+    if not _worker_count:
+        _count_blocks_left(nodeid.split("::", 1)[0])
     _node_started_ns[nodeid] = time.monotonic_ns()
-    _checkpoint("start")
+    _mark_phase(nodeid, "start")
 
 
 def _mark_phase(nodeid: str, phase: ProgressPhase) -> None:
+    """Show the test that has run for the longest time, or else the last one to finish."""
     global _active_node_id
-    _active_node_id = nodeid
+    _running[nodeid] = phase
+    if phase == "finish":
+        del _running[nodeid]
+    _active_node_id, phase = next(iter(_running.items()), (nodeid, phase))
     _checkpoint(phase)
 
 
@@ -302,8 +359,6 @@ def pytest_runtest_teardown(item: pytest.Item, nextitem: pytest.Item | None) -> 
 
 
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
-    global _active_node_id
-    _active_node_id = report.nodeid
     quarantined = quarantine.outcome(report)
     if quarantined:
         _quarantined.append(quarantined)
@@ -314,33 +369,27 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
         print(f"\n{describe_failure(report.nodeid, report.longrepr)}", flush=True)
     if report.skipped and not quarantined:
         _skipped.append(report.nodeid)
-    phase: ProgressPhase = report.when
-    _checkpoint(phase)
+    _mark_phase(report.nodeid, _NEXT_PHASE.get(report.when, "finish"))
 
 
 def pytest_runtest_logfinish(nodeid: str, location: tuple[str, int | None, str]) -> None:
-    global _active_node_id
     del location
     started = _node_started_ns.pop(nodeid, time.monotonic_ns())
     _node_elapsed_ns[nodeid] = max(0, time.monotonic_ns() - started)
     if nodeid not in _completed:
         _completed.append(nodeid)
-    _active_node_id = nodeid
-    _checkpoint("finish")
+    _mark_phase(nodeid, "finish")
 
 
-def pytest_sessionfinish() -> None:
-    global _active_node_id
-    destination = _destination()
-    if destination is None:
-        return
-    _atomic_publish(
-        destination.with_name("timings.json"),
-        {"collection_ms": _collection_ms, "pauses": _pauses},
-    )
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node: Any) -> None:
+    """Take over what a worker measured. One that died has nothing to hand over."""
+    if measured := getattr(node, "workeroutput", {}).get("measured"):
+        _from_workers.append(measured)
+
+
+def _measure() -> _Measurements:
     _count_blocks_left(None)
-    _atomic_publish(destination.with_name("blocks-left.json"), _blocks_left)
-    _atomic_publish(destination.with_name("quarantined.json"), {"outcomes": _quarantined})
     from app import database
     from app.agent_runtime import checkpointer
     from app.services.conversation_run_worker import get_run_task_registry
@@ -348,12 +397,54 @@ def pytest_sessionfinish() -> None:
 
     pool = database.engine.pool
     checked_out = pool.checkedout() if isinstance(pool, _CheckedOutPool) else -1
-    resource_receipt: dict[str, bool | int] = {
-        "database_checked_out": checked_out,
-        "checkpointer_pool_published": checkpointer._pool is not None,
-        "checkpointer_published": checkpointer._checkpointer is not None,
-        "conversation_tasks_active": len(get_run_task_registry().active_run_ids()),
-        "skill_worker_task_active": skill_evaluation_worker._task is not None,
+    return {
+        "collection_sha256": _collection_sha256,
+        "collection_ms": _collection_ms,
+        "pauses": _pauses,
+        "blocks_left": dict(_blocks_left),
+        "deselected": _deselected,
+        "resources": {
+            "database_checked_out": checked_out,
+            "checkpointer_pool_published": checkpointer._pool is not None,
+            "checkpointer_published": checkpointer._checkpointer is not None,
+            "conversation_tasks_active": len(get_run_task_registry().active_run_ids()),
+            "skill_worker_task_active": skill_evaluation_worker._task is not None,
+        },
     }
+
+
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    """Write the receipt. A worker that ended without its measurements fails the run."""
+    global _active_node_id
+    destination = _destination()
+    if destination is None:
+        return
+    measured = _from_workers if _worker_count else [_measure()]
+    if isinstance(session.config, _WorkerConfig):
+        session.config.workeroutput["measured"] = measured[0]
+        return
+    if died := max(0, _worker_count - len(measured)):
+        print(f"\nFAILED {died} of {_worker_count} test processes died", flush=True)
+        session.exitstatus = 1
+        if not measured:
+            return
+    _deselected[:] = [test for part in measured for test in part["deselected"]]
+    blocks_left: Counter[str] = Counter()
+    for part in measured:
+        blocks_left.update(part["blocks_left"])
+    resource_receipt = {
+        name: max((part["resources"][name] for part in measured), key=abs)
+        for name in measured[0]["resources"]
+    }
+    _atomic_publish(
+        destination.with_name("timings.json"),
+        {
+            "collection_ms": max(part["collection_ms"] for part in measured),
+            "pauses": [pause for part in measured for pause in part["pauses"]],
+        },
+    )
+    _atomic_publish(destination.with_name("blocks-left.json"), blocks_left)
+    _atomic_publish(destination.with_name("quarantined.json"), {"outcomes": _quarantined})
+    destination.with_name("collection.sha256").write_text(measured[0]["collection_sha256"])
     _active_node_id = None
     _checkpoint("session_finish", "finished", resource_receipt)

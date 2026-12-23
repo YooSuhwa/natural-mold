@@ -147,7 +147,7 @@ async def _publish(turn: Turn, db: AsyncSession) -> None:
 
 def _revoke(lab: RlsLab, actor: OrgContext) -> None:
     with lab.admin.begin() as db:
-        db.execute(sa.text("SET LOCAL lock_timeout = '1s'"))
+        db.execute(sa.text("SET LOCAL lock_timeout = '30s'"))
         db.execute(
             sa.update(OrganizationMember)
             .where(

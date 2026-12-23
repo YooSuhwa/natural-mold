@@ -294,13 +294,12 @@ jobs:
         run: |
           python3 - <<'PYTHON'
           import hashlib, json, pathlib
-          root = pathlib.Path("receipts")
-          receipts = [json.loads((root / f"shard-{n}.json").read_text()) for n in (1, 2, 3, 4)]
+          receipts = [json.loads(path.read_text()) for path in pathlib.Path("receipts").glob("*.json")]
           nodes = sorted(node for r in receipts for node in r["executed"])
           digest = hashlib.sha256("\n".join(nodes).encode()).hexdigest()
-          if len(nodes) != len(set(nodes)) or not all(r["executed"] and r["collection_sha256"] == digest for r in receipts):
+          if not nodes or len(nodes) != len(set(nodes)) or not all(r["executed"] and r["collection_sha256"] == digest for r in receipts):
               raise SystemExit("Incomplete, overlapping or inconsistent PostgreSQL shards")
-          print(f"{len(nodes)} integration tests passed across four databases")
+          print(f"{len(nodes)} integration tests passed in {len(receipts)} shards")
           PYTHON
 
   backend-typecheck:

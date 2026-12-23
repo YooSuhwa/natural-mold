@@ -42,6 +42,7 @@
 - LangGraph 그래프를 직접 돌릴 때는 `durability="sync"`를 준다.
 - 두 세션이 같은 행을 두고 다투는 단위 테스트는 `concurrent_sqlite_sessions`를 요청한다. SQLite 엔진을 따로 만들 때는 메모리 대신 `tmp_path`에 파일로 만든다.
 - 필요한 데이터는 테스트가 직접 만든다. 다른 테스트의 순서나 남은 데이터에 기대지 않는다.
+- PostgreSQL 통합 테스트는 여러 개가 한 서버에서 함께 돈다. 역할과 DB의 이름은 겹치지 않게 짓고, `pg_stat_activity`처럼 서버 전체를 보여 주는 표는 자기 DB로 좁혀 읽는다. 짧은 시간에 기댈 수밖에 없는 파일은 `backend/tests/integration/time_sensitive.txt`에 적어 한 번에 하나씩 돌게 한다.
 - 사용자나 호출하는 쪽이 볼 수 있는 결과를 확인한다. 파일 개수, 호출 횟수, 전체 목록을 그대로 비교하지 않는다. 실제 모델의 답변으로 PR 통과 여부를 정하지 않는다.
 - 실패 메시지만 보고 고칠 수 있게 쓴다. 고치는 명령이 있으면 함께 적는다.
 - 가끔 실패하게 만드는 코드는 `backend/tests/test_flaky_patterns.py`가 막는다. 막히면 `KNOWN` 표를 늘리지 말고 안내대로 고친다.

@@ -9,15 +9,13 @@ from typing import Final
 
 from e2e_cleanup_contract import PORTS, RUN_ID, require
 from postgres_cleanup_checker import ManifestValidationError
+from postgres_shards import SHARDS
 
 MAX_CLAIMS: Final = 2_048
 _HEX_64: Final = re.compile(r"[0-9a-f]{64}")
 _PG_MODES: Final = frozenset(
     {
-        "shard-1",
-        "shard-2",
-        "shard-3",
-        "shard-4",
+        *SHARDS,
         "all",
         "migration-roundtrip",
         "stream-resume",

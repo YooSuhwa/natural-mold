@@ -41,6 +41,7 @@ from postgres_cleanup_checker import (
     validate_payload,
 )
 from postgres_runner_runtime import OWNER_LABEL
+from postgres_shards import SHARDS
 
 SYSTEM_TEMP: Path = Path(tempfile.gettempdir()).resolve(strict=True)
 LEGACY_TEMP_PARENTS: tuple[Path, ...] = tuple(
@@ -402,10 +403,7 @@ def _postgres_failure_diagnostic(payload: dict[str, object]) -> str | None:
         payload.get("mode"),
         frozenset(
             {
-                "shard-1",
-                "shard-2",
-                "shard-3",
-                "shard-4",
+                *SHARDS,
                 "all",
                 "paths",
                 "migration-roundtrip",
@@ -423,10 +421,7 @@ def _postgres_failure_diagnostic(payload: dict[str, object]) -> str | None:
         scenario.get("scenario"),
         frozenset(
             {
-                "shard-1",
-                "shard-2",
-                "shard-3",
-                "shard-4",
+                *SHARDS,
                 "all",
                 "paths",
                 "migration-roundtrip",
