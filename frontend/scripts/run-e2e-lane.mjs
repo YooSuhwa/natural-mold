@@ -14,7 +14,6 @@ import {
   normalizePlaywrightArguments,
   resolveE2EProject,
 } from './e2e-lane-contract.mjs'
-import { resolveLiveLlmEnvironment } from './e2e-lane-runtime.mjs'
 
 const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const repoRoot = path.resolve(frontendRoot, '..')
@@ -75,8 +74,7 @@ export function collectJsonNodes(report) {
   return [...nodes].sort()
 }
 
-function runResourceFreeLiveList(project, forwarded) {
-  resolveLiveLlmEnvironment(process.env)
+export function runResourceFreeLiveList(project, forwarded, spawnImplementation = spawnSync) {
   const environment = buildLaneEnvironment(
     'live',
     {
@@ -91,7 +89,7 @@ function runResourceFreeLiveList(project, forwarded) {
   environment.E2E_SELECTION_ONLY = '1'
   environment.E2E_LIVE_CASES_JSON = JSON.stringify(LIVE_E2E_CASES)
   environment.E2E_LIVE_TITLE_FILTER = buildExactLiveTitleFilter()
-  const result = spawnSync(
+  const result = spawnImplementation(
     'bun',
     [
       'run',
@@ -122,13 +120,15 @@ function runResourceFreeLiveList(project, forwarded) {
 function reportModelCalls(manifest, limit) {
   const manifestPath = path.resolve(repoRoot, manifest)
   if (!existsSync(manifestPath)) return
-  const { records } = JSON.parse(readFileSync(manifestPath, 'utf8')).egress
-  const count = (pathClass) =>
-    records
-      .filter((record) => record.path_class === pathClass)
-      .reduce((total, record) => total + record.count, 0)
-  console.log(`실제 모델 호출: ${count('chat_completions')}번 (한도 ${limit}번)`)
-  if (count(CALL_LIMIT_DENIED) > 0) {
+  const { clean_stop: complete, records } = JSON.parse(readFileSync(manifestPath, 'utf8')).egress
+  if (!complete) return console.log('실제 모델을 몇 번 불렀는지 확인하지 못했습니다.')
+  const answered = records
+    .filter(({ status }) => status >= 200 && status < 300)
+    .reduce((total, { count }) => total + count, 0)
+  console.log(
+    `실제 모델이 답한 호출: ${answered}번. 한도 ${limit}번에는 취소하거나 실패한 호출도 들어갑니다.`,
+  )
+  if (records.some((record) => record.path_class === CALL_LIMIT_DENIED)) {
     console.log('호출 한도를 다 썼습니다. 더 부르려면 E2E_LLM_MAX_CALLS를 늘려 다시 실행하세요.')
   }
 }

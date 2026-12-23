@@ -154,15 +154,16 @@ another address. `E2E_LLM_MODEL` defaults to `claude-sonnet-5-5`.
 
 The fixed live lane selects eleven tests. The original five remain in the lane.
 The six cases in `team-messaging-live.spec.ts` each start three fresh conversations
-with synthetic data. Listing them runs no models. A full run needs a separate
-allowance for the original tests and all eighteen messaging rounds, including
-failed calls. Check the allowance before launching the lane.
+with synthetic data. Listing them runs no models and needs no address or key.
+A full run needs a separate allowance for the original tests and all eighteen
+messaging rounds, including failed calls. Check the allowance before launching
+the lane.
 
 One live run sends at most 250 upstream attempts. Set `E2E_LLM_MAX_CALLS` to a
-positive integer to change the cap. The proxy counts failed calls too. The command
-prints the number of calls when it ends, and `호출 한도를 다 썼습니다` if the cap
-refused a request. Reserve a separate allowance for each run and include prior
-attempts when applying a cumulative limit.
+positive integer to change the cap. The proxy counts cancelled and failed calls
+too. When it ends, the command prints how many calls the model answered, and
+`호출 한도를 다 썼습니다` if the cap refused a request. Reserve a separate
+allowance for each run and include prior attempts when applying a cumulative limit.
 The live runner permits two simultaneous upstream requests. Up to six
 additional requests can wait within their original 120-second deadline.
 Cancelled requests leave the queue without forwarding their bodies.

@@ -68,10 +68,10 @@ def test_proxy_invalid_ready_reaps_partial_process(
     assert log.closed is True
 
 
-def test_proxy_forwards_only_exact_owned_loopback_opt_in(
+def test_proxy_forwards_only_the_call_limit_and_the_exact_owned_loopback_opt_in(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Given a live opt-in, when the proxy starts, then its child gets only the exact flag."""
+    """Given both live settings, when the proxy starts, then its child gets only these two."""
     captured_environment: dict[str, str] = {}
     log = io.BytesIO()
 
@@ -88,6 +88,7 @@ def test_proxy_forwards_only_exact_owned_loopback_opt_in(
     inherited = {
         **_inherited(),
         "E2E_EGRESS_ALLOW_OWNED_LOOPBACK": "1",
+        "E2E_LLM_MAX_CALLS": "250",
         "OPENAI_API_KEY": "unrelated-provider-secret",
         "E2E_LLM_MODEL_EXTRA": "unrelated-live-control",
     }
@@ -95,6 +96,7 @@ def test_proxy_forwards_only_exact_owned_loopback_opt_in(
     proxy = start_live_proxy(SimpleNamespace(run_root=tmp_path), inherited)  # type: ignore[arg-type]
 
     assert captured_environment["E2E_EGRESS_ALLOW_OWNED_LOOPBACK"] == "1"
+    assert captured_environment["E2E_LLM_MAX_CALLS"] == "250"
     assert "E2E_EGRESS_PORT" not in captured_environment
     assert "OPENAI_API_KEY" not in captured_environment
     assert "E2E_LLM_MODEL_EXTRA" not in captured_environment
