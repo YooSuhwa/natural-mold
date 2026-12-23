@@ -2,7 +2,7 @@
 
 2026-12-22 · 기준 [main bdda208d7](https://github.com/YooSuhwa/natural-mold/tree/bdda208d7ee07124f3a0387bdc3921654b344ef6) · 진행 중
 
-PR을 올렸을 때 첫 CI가 통과하는 비율은 35%이고, 통과한 PR도 22분을 기다립니다. 12월에 첫 CI가 실패한 실행 가운데 원인을 나눠 본 245번 중 160번은 제품 결함이 아니라 목록·형식 검사나 간헐 실패(같은 코드가 어떤 때는 통과하고 어떤 때는 실패하는 것) 때문이었습니다. GitHub 설정은 그대로 두고 저장소 코드만 고쳐 이런 실패와 기다리는 시간을 줄입니다. 작업은 PR 28개로 나눴습니다.
+PR을 올렸을 때 첫 CI가 통과하는 비율은 35%이고, 통과한 PR도 22분을 기다립니다. 12월에 첫 CI가 실패한 실행 가운데 원인을 나눠 본 245번 중 160번은 제품 결함이 아니라 목록·형식 검사나 간헐 실패(같은 코드가 어떤 때는 통과하고 어떤 때는 실패하는 것) 때문이었습니다. GitHub 설정은 그대로 두고 저장소 코드만 고쳐 이런 실패와 기다리는 시간을 줄입니다. 작업은 28개로 나눠 번호를 붙였고, GitHub PR은 [14개로 묶어](#실행-순서) 올립니다. 이 문서의 "PR 3"은 GitHub 번호가 아니라 작업 번호입니다.
 
 모든 PR이 지킬 원칙입니다.
 
@@ -96,29 +96,37 @@ PR을 병합할 때 실제로 잰 값을 적습니다. 효과가 예상보다 �
 |---|---|---|---|
 | 1 | [#643](https://github.com/YooSuhwa/natural-mold/pull/643) | 일부러 어긴 설정 55가지를 모두 잡고, 단계 이름을 모두 바꾸거나 단위 묶음을 5개로 늘려도 통과합니다. 고치기 전인 12월에는 취소된 실행 230번 중 227번에 빨간 집계 잡이 남았고, 그중 103번은 실패한 잡이 없었습니다. 고친 뒤 이 PR에서 push를 연달아 두 번 해 보니, 취소된 실행의 집계 잡 두 개는 빨간 실패가 아니라 취소로 끝났습니다 | 실제 모델 E2E(`live-e2e.yml`)도 검증을 통과한 폴더만 올리게 고쳤습니다. 이 PR의 CI에서 난 간헐 실패 두 건(`test_memory_recall_chat_outage.py`, `test_tool_connection_wait_cleanup_plan_pg.py`)은 뒤의 PR을 기다리지 않고 고쳤습니다 |
 | 2 | [#646](https://github.com/YooSuhwa/natural-mold/pull/646) | 타입, 단위, PostgreSQL, 스모크를 일부러 한 번씩 실패시킨 CI에서 네 이유가 모두 로그와 실행 화면에 나왔습니다. 단위 묶음 두 개가 아직 돌고 있을 때 `scripts/ci-failures.sh`로도 볼 수 있었고, DB 접속 주소는 가려졌습니다. 그 뒤 CI에서 PostgreSQL 묶음 세 개를 재 보니 이벤트 루프가 200ms 넘게 멈춘 횟수는 묶음마다 99~141번이었습니다. 테스트 안에서는 69~105번이고 가장 긴 것은 7.2초였습니다. 메모리 정리로 멈춘 횟수는 67~81번이고, 테스트 안에서는 34~40번에 가장 긴 것이 3.6초였습니다. 테스트를 수집하는 데는 47~49초가 걸렸습니다 | `nightly-e2e.yml`은 같은 실행기를 써서 고치지 않아도 됐습니다. 글자를 가리고 첫 오류를 알리는 일은 `scripts/ci_failure_output.py` 한 곳에 모았습니다. 이벤트 루프는 타이머 대신 콜백 하나가 도는 시간으로 잽니다. 타이머를 두면 루프가 자꾸 깨어나 알림을 놓치는 결함을 가리기 때문입니다. 대신 루프가 쉬는 동안 다른 스레드 때문에 멈춘 시간은 재지 못합니다 |
+| 3 | [#649](https://github.com/YooSuhwa/natural-mold/pull/649) | 이름에 `password`나 `cookie`가 들어간 테스트를 실제 PostgreSQL 컨테이너에서 돌렸습니다. 고치기 전에는 모두 통과하고도 검사 단계가 실패로 바꿨고, 고친 뒤에는 통과합니다. 이번 실행에서 만든 비밀번호가 테스트 이름에 들어가면 고치기 전에는 결과 파일에 그대로 남았고, 고친 뒤에는 파일을 만들지 않고 실패합니다. 검사에 걸리면 `secret_material: connection_address in ci-postgres.json`처럼 규칙과 파일 이름이 나옵니다. 되살린 결함 76가지 중 75가지를 테스트가 잡고, 나머지 하나는 이 작업이 약속한 동작이 아닙니다. 단위 테스트 전체를 pytest로 바로 돌린 뒤 `backend/data`에 남는 파일은 1,951개에서 0개가 됐습니다 | E2E에서는 결과 파일의 테스트 이름 항목만 단어 검사에서 뺐습니다. 함께 올리는 로그에는 그대로 적용하므로, 제목에 `password: 값`처럼 적은 브라우저 테스트는 여전히 막힙니다. 지금은 그런 제목이 없습니다. PostgreSQL 결과에서는 `postgres://` 주소도 새로 막습니다. 임시 폴더는 pytest가 돌 때만 만듭니다. 기억 평가 스크립트도 `conftest.py`를 불러오기 때문입니다. 없는 이미지를 실제로 내려받아 성공하는 경우는 가짜 Docker로만 확인했습니다 |
+| 6 | [#649](https://github.com/YooSuhwa/natural-mold/pull/649) | 간헐 실패가 있었던 테스트에 SQL마다 6ms를 더한 96개와 25ms를 더한 35개가 모두 통과합니다. PR 5까지만 들어간 코드에서는 6ms에서 최대 2개, 25ms에서 17개가 실패했습니다. 제품의 짧은 제한에 걸리던 테스트에 2.4초 멈춤을 넣어도 다섯 번 모두 통과합니다. 제품의 제한을 없애면 그 제한을 확인하는 테스트 11개가 실패합니다. 배율을 두 배로 더 올려 단위 테스트 전체 24,659개를 돌렸을 때, 이 Mac에서 원래 실패하던 34개를 빼면 두 개가 실패했습니다. 하나는 3초 제한이 60초가 되면서 테스트의 5초 지연보다 길어진 것이라 실제 배율에서는 통과하고, 다른 하나는 시험 환경이 `ps` 실행을 막은 탓입니다 | `real_deadlines` 표시는 9개가 아니라 6개에만 달았습니다. 표시를 달면 그 테스트의 DB 작업 제한까지 짧아져, 느린 환경에서 오히려 실패하기 때문입니다. 대신 `test_memory_recall_shadow.py`의 제한 확인 하나가 0.9초에서 8.2초로 느려졌습니다. 제한을 늘리면 결함을 놓치는 테스트 5개와 여유가 없어지는 테스트 3개를 검토에서 찾아 함께 고쳤습니다. 0.2초마다 저장하는 동작을 네 가지 방법으로 망가뜨리면 이 5개가 모두 실패합니다. 대화 전체 검사에 걸린 8초는 제품이 시계와 직접 비교하는 값이라 배율이 닿지 않아 그대로입니다 |
+| 7 | [#649](https://github.com/YooSuhwa/natural-mold/pull/649) | 이벤트 루프를 2.4초 멈추면 고치기 전에는 CI에서 실패했던 테스트 5개가 모두 실패하고, 고친 뒤에는 모두 통과합니다. 실제 PostgreSQL에서 묶음 네 개(테스트 912개)도 모두 통과했습니다. 작업 임대 테스트는 잡 종류 10개 가운데 9개가 3초쯤에서 0.3초로 줄었고, 전에는 놓치던 결함(DB가 답하기 전에 임대를 연장하는 것)도 잡습니다. PR 5의 마지막 CI에서 테스트 도중 이벤트 루프가 200ms 넘게 멈춘 횟수는 묶음마다 58~92번, 가장 긴 것은 8.6초이고 메모리 정리 때문에 멈춘 것은 없었습니다. 로컬에서 테스트별로 재 보니 오래 멈춘 곳은 대부분 테스트 안에서 DB를 새로 만들어 마이그레이션하는 동안(최대 15.8초)이나 앱을 조립하는 동안(최대 1.3초)이었습니다 | 짧은 대기가 카드에 적은 곳 말고도 31개 파일에 더 있어 함께 늘렸습니다. `test_prepared_checkpoint_pg.py`는 원인이 이미 고쳐져 있어 그대로입니다. 남은 객체 대신 남은 메모리 블록을 셉니다. 객체를 세면 묶음마다 8~11초가 더 걸리는데, 블록은 0.03초면 되고 파일의 순위도 거의 같습니다. 세 테스트는 특정한 순간에 더 오래 멈추면 여전히 실패할 수 있습니다. `test_standby_takes_over_without_restart[busy]`는 2초, `test_disconnect_during_session_check_does_not_send_or_discard_connection`은 2.4초, `test_weekly_limit_between_two_live_runs[cached]`는 4.5초입니다. 첫 번째는 12월 CI에서 실패한 적이 없고, 나머지 둘은 그 순간에 오래 멈춘 기록이 없습니다 |
 | 5 | [#647](https://github.com/YooSuhwa/natural-mold/pull/647) | CI에서 단위 묶음 네 개를 두 번 돌려 고치기 전과 비교했습니다. 러너마다 다른 속도를 감안하면 테스트 시간이 묶음마다 15~30% 줄었고, 쓰기 잠금 경고는 한 건도 없었습니다. 로컬에서 테스트 434개를 돌리면 준비와 정리 시간이 테스트당 173ms에서 55ms로 줄었습니다. 간헐 실패가 있었던 파일 10개(테스트 96개)에서 파일별 예외 처리를 끄고 SQL마다 6ms를 더하면, 고치기 전에는 17개가 실패하고 고친 뒤에는 0~2개가 실패합니다. 남은 실패는 짧은 시간 제한 때문입니다. SQL마다 25ms를 더한 35개도 같은 이유로 고치기 전후 모두 17개가 실패합니다. 공통 코드의 결함 14가지를 하나씩 되살려 새 테스트가 모두 잡는 것도 확인했습니다. 메모리 정리를 테스트 사이로 옮기자, CI의 PostgreSQL 묶음에서 테스트 도중 200ms 넘게 걸린 정리가 묶음마다 31~40번(최대 4.1초)에서 0번이 됐습니다. 체크포인트 저장마다 50ms를 더하면 저장 순서가 제품과 다르던 테스트 83개 중 46개가 실패했는데, 고친 뒤에는 모두 통과합니다. 스레드와 SQL을 무작위로 늦추면 교대 테스트가 40번 중 6번 실패했는데, 쓰기 차례를 기다리는 시간을 늘린 뒤에는 40번 모두 통과합니다. 같은 방식으로 단위 테스트 전체를 되풀이해 돌리며 고쳤고, 마지막에 돌린 17,938개에서는 새로 실패한 테스트가 없었습니다 | 파일 하나를 비워 쓰지 않고 테스트마다 빈 파일을 복사합니다. 이 방법이 더 빠르고 코드도 적습니다. 이 PR의 CI에서 디자인 화면 검사가 1.5초 제한에 걸려 실패해 그 제한을 기본값으로 늘렸습니다. 단위 묶음 3은 개인정보 검사가 제품의 2초 제한을 넘겨 두 번 실패했습니다. 처음에는 실패한 테스트의 제한만 늘렸는데 다른 테스트가 같은 이유로 실패했습니다. CI에서 임시 측정을 열 번 돌려, 검사 도중 메모리 정리가 겹치면 2초를 넘긴다는 것을 확인했습니다. 고치기 전 엔진에서도 정리 한 번에 최대 5초가 걸렸으므로 이 PR에서 새로 생긴 문제는 아닙니다. PR 7에서 하려던 메모리 정리를 이 PR로 당기고, 검사 제한은 모든 테스트에서 함께 늘렸습니다. 묶음 1은 `test_team_takeover.py`가 스스로 건 12초 제한이 CI에서 모자라 한 번 실패했습니다. 단위 테스트 전체에서 시간 제한 382곳을 얼마나 쓰는지 재 보니, 계산이 오래 걸려 빠듯한 곳은 `test_team_takeover.py`와 `test_team_split.py`에 몰려 있어 두 파일의 제한을 함께 늘렸습니다. 그 뒤 묶음 1이 `test_room_clock_checkpoint.py`에서 한 번 더 실패했습니다. 이 테스트는 제품과 달리 체크포인트 저장이 끝나기를 기다리지 않아서, 개인정보 검사가 60ms만 늦어도 실패합니다. 이 PR 이전 코드도 똑같이 실패합니다. PR 6에서 하려던 일을 이 PR로 당겨, 같은 방식으로 실패할 수 있는 테스트 파일 17개를 모두 고쳤습니다. 단위 테스트 전체를 일부러 느리게 여러 번 돌려 보니 순서에 기대는 곳이 다섯 가지 더 나와 함께 고쳤습니다. 이미 끝난 실행을 찾는 곳, 두 작업이 같은 번호를 저장하려다 부딪히는 곳, 다음 메시지가 작업으로 바뀌기 전에 확인을 끝내는 곳, 답장을 10초까지만 기다리는 곳, 테스트가 부른 복구와 백그라운드 복구가 겹치는 곳입니다. 번호가 부딪히지 않게 넣은 잠금이 처음에는 5초만 기다려, 지연이 심하면 차례를 얻지 못하고 실패하는 것도 이때 드러나 60초로 늘렸습니다 |
 
 ## 실행 순서
 
-PR 1~4를 먼저 차례로 병합합니다. "바로 시작 가능"인 PR은 그 전에 작업을 시작해도 되지만 병합은 PR 1~4 다음에 합니다. PR 5는 예외로, 간헐 실패의 가장 큰 원인이라 PR 3, 4보다 먼저 올렸습니다. 나머지 줄기는 함께 진행할 수 있지만, 러너를 기다리지 않도록 한 번에 두세 줄기까지만 진행합니다.
+1, 2, 5번은 GitHub PR을 하나씩 따로 올렸습니다. 요청을 받고 나서 마지막 CI가 통과할 때까지 평균 7시간이 걸렸고, 그중 약 80%는 PR을 연 뒤 CI를 기다리고 고친 시간이었습니다. 남은 25개도 하나씩 올리면 이 시간이 25번 듭니다. 그래서 고치는 파일과 목적이 가까운 것끼리 모아 GitHub PR 11개로 올립니다. 커밋은 번호별로 나눠, 되돌릴 때도 번호 단위로 할 수 있게 합니다.
 
-| 줄기 | 순서 | 다른 줄기에서 먼저 끝나야 하는 PR |
-|---|---|---|
-| 먼저 | 1 → 2 → 3 → 4 | |
-| 단위 테스트 | 5 → 6 → 14 → 15 → 20 | 15는 13 뒤, 20은 18 뒤 |
-| PostgreSQL | 7 → 12 → 16 → 17 | |
-| 목록·로컬 도구 | 10 → 11 → 13 | |
-| 프론트엔드 | 18 → 19 | |
-| E2E | 21 → 22 → 23 | |
-| 모델 | 24, 25 → 26 | |
-| 재발 방지 | 8 → 9 | 8은 6, 7 뒤 |
-| 마무리 | 27 → 28 | 같은 파일을 고치는 PR이 모두 끝난 뒤 |
+| 차례 | GitHub PR 하나로 올릴 번호 | 하는 일 | 먼저 병합해야 하는 번호 |
+|---|---|---|---|
+| 1차 | 3, 6, 7 | 간헐 실패 마무리 | |
+| 1차 | 10, 11, 13 | 목록·형식 검사를 push 전으로 당기기 | |
+| 2차 | 4, 8, 12 | 간헐 실패가 다시 들어오지 않게 막고, 병합 조건을 스크립트로 확인하기 | 3, 6, 7 |
+| 2차 | 18, 19 | 프론트엔드 테스트 시간 줄이기 | |
+| 3차 | 14, 15 | 단위 테스트 시간 줄이기 | 3, 6, 7, 10, 11, 13 |
+| 3차 | 16, 17 | PostgreSQL 테스트 시간 줄이기 | 3, 4, 6, 7, 8, 12 |
+| 그다음 | 21, 22, 23 | E2E를 제때 돌리기 | 4, 8, 12 |
+| 그다음 | 24, 25 | 실제 모델 테스트 | |
+| 그다음 | 26 | 제품 보강 | 24, 25 |
+| 그다음 | 9, 20 | 야간 실행과 커버리지 하한 | 4, 8, 12, 14, 15, 18, 19 |
+| 마지막 | 27, 28 | 끝난 도구 정리 | 나머지 모두 |
 
-여러 줄기가 함께 고치는 파일은 이렇게 합칩니다.
+- 러너를 기다리지 않도록 GitHub PR은 한 번에 두 개까지만 함께 진행합니다.
+- CI가 통과하면 바로 병합합니다. 그 뒤에 더 찾은 문제는 다음 GitHub PR에 넣습니다.
+
+여러 PR이 함께 고치는 파일은 이렇게 합칩니다.
 
 - `.github/workflows/ci.yml`은 잡마다 구역이 나뉘어 있습니다. 나중에 병합하는 쪽이 main을 합칩니다.
 - 새 잡은 필수 체크의 `needs`에 넣습니다. 넣지 않을 잡은 `backend/tests/test_quality_ci_governance.py`의 `OUTSIDE_REQUIRED_CHECKS`에 이름을 적습니다.
-- `backend/tests/conftest.py`는 PR 5와 6을, `backend/tests/postgres_execution_plugin.py`는 PR 7을, `backend/tests/rooms/test_source_inventory.py`는 PR 13을 먼저 병합합니다.
+- `backend/tests/rooms/test_source_inventory.py`는 PR 13을 먼저 병합합니다.
 - `scripts/run_coverage_gate.py`와 `backend/tests/test_coverage_gate_workers.py`는 PR 18을 먼저 병합하면 충돌이 적습니다.
 
 ## 새 테스트를 쓸 때
@@ -135,6 +143,7 @@ PR 1~4를 먼저 차례로 병합합니다. "바로 시작 가능"인 PR은 그 
 | 실제 모델 | 녹화로 확인할 수 없는 연결, 답변 품질의 성공률 | PR 통과 여부 |
 
 - 시간이 아니라 조건을 기다립니다. `sleep`이나 1~3초짜리 제한을 새로 쓰지 않습니다.
+- 단위 테스트에서는 `asyncio.timeout` 같은 제한이 저절로 길어집니다. 제품 코드의 제한은 10배, 테스트 코드의 제한은 5배이고 60초를 넘지 않습니다. 그래서 제한만으로 "곧 일어난다"를 확인할 수 없습니다. 늦게 일어나게 하는 쪽의 간격을 60초로 미뤄 두고 확인합니다. 제한을 실제 시간과 비교해야 하면 `real_deadlines` 표시를 답니다.
 - LangGraph 그래프를 직접 돌릴 때는 제품처럼 `durability="sync"`로 실행합니다. 기본값은 체크포인트 저장이 끝나기 전에 다음 단계로 넘어갑니다.
 - 동시에 도는 세션이 같은 행을 두고 다투는 단위 테스트는 `concurrent_sqlite_sessions`를 요청합니다. 요청하지 않으면 SQLite가 `FOR UPDATE`를 무시합니다.
 - 필요한 데이터는 테스트가 직접 만듭니다. 다른 테스트의 순서나 남은 데이터에 기대지 않습니다.
@@ -207,7 +216,7 @@ PR 1~4를 먼저 차례로 병합합니다. "바로 시작 가능"인 PR은 그 
 - 검사기에 따로 적어 둔 스모크 파일 목록을 지웁니다. Playwright 설정이 이미 같은 목록을 정합니다.
 - 비밀값 검사에 걸리면 파일 이름과 걸린 규칙 이름을 출력합니다. 내용은 출력하지 않습니다.
 - 테스트가 만드는 파일을 모두 임시 폴더로 보냅니다. CI의 실행기는 `MOLDY_TEST_RUN_ROOT`를 정해 주지만, 로컬에서 pytest를 바로 부르면 개발용 폴더인 `backend/data`에 쌓입니다. push 전 검사도 이렇게 부릅니다. 이 값이 없으면 `conftest.py`가 앱을 불러오기 전에 임시 폴더를 만들어 넣고, 끝날 때 지웁니다. 폴더 이름은 실행기와 똑같이 `.moldy-test-run.`으로 시작해야 합니다. 커버리지 실행기가 이름을 확인하기 때문입니다. 지금은 `test_private_skill_scope.py`의 폴더 설정이 전체 실행에서 그 뒤의 테스트 21,686개에까지 번져 일부가 가려져 있으므로, 이 설정은 필요한 테스트에만 적용되게 좁힙니다.
-- DB 이미지는 `docker run` 전에 `docker pull`로 따로 받고, 실패하면 세 번까지 다시 시도합니다. 지금은 이미지를 내려받는 시간까지 60초 제한에 포함됩니다.
+- DB 이미지가 없으면 `docker run` 전에 `docker pull`로 따로 받고, 실패하면 세 번까지 시도합니다. 지금은 이미지를 내려받는 시간까지 60초 제한에 포함됩니다.
 
 **확인 방법**
 
@@ -219,7 +228,7 @@ PR 1~4를 먼저 차례로 병합합니다. "바로 시작 가능"인 PR은 그 
 
 **되돌리기** 검사 규칙만 되돌리면 됩니다.
 
-**고칠 파일** `scripts/postgres_cleanup_checker.py`, `scripts/postgres_test_runner.py`, `scripts/postgres_manifest_io.py`, `scripts/e2e_runner_runtime.py`, `scripts/e2e_cleanup_outcome.py`, `scripts/e2e_cleanup_export.py`, `scripts/e2e_cleanup_checker.py`, `backend/tests/test_isolation_cleanup.py`, `backend/tests/test_e2e_cleanup_checker.py`, `backend/tests/test_postgres_runner_lifecycle.py`, `backend/tests/conftest.py`, `backend/tests/authz/test_private_skill_scope.py`
+**고칠 파일** `backend/tests/conftest.py`, `backend/tests/authz/test_private_skill_scope.py`, `scripts/postgres_cleanup_checker.py`, `scripts/postgres_manifest_io.py`, `scripts/postgres_runner_runtime.py`, `scripts/postgres_test_runner.py`, `scripts/check-isolation-cleanup.py`, `scripts/e2e_cleanup_checker.py`, `scripts/e2e_cleanup_contract.py`, `scripts/e2e_cleanup_export.py`, `scripts/e2e_cleanup_outcome.py`, `scripts/e2e_runner_runtime.py`, `scripts/e2e_test_runner.py`, `scripts/print_e2e_failures.py`, 이 스크립트들의 테스트 10개
 
 #### PR 4. 주간 보고서와 병합 확인 스크립트 만들기
 
@@ -295,46 +304,50 @@ DB 연결만 나누면 느린 환경에서 35개 중 17개가 여전히 실패�
 
 - `asyncio.timeout`, `timeout_at`, `wait_for`와 `anyio.fail_after`, `move_on_after`를 감싸 제품 코드가 건 제한은 10배, 테스트 코드가 건 제한은 5배로 늘립니다. 도중에 제한을 다시 잡는 코드(`reschedule`)에도 같은 배율을 씁니다. 앱을 불러오기 전에 바꿔야 함수를 이름으로 가져다 쓰는 코드에도 적용됩니다.
 - 제품의 `asyncio.wait`와 `Event.wait`는 늘리지 않습니다. 주기적으로 확인하는 데 쓰는 코드라 늘리면 오히려 8개가 더 실패했습니다. 같은 `conftest.py`를 쓰는 PostgreSQL 실행에서는 이 파일을 불러오지 않습니다.
-- 테스트 코드가 `asyncio.wait`에 직접 건 제한도 같은 배율로 늘립니다. PR 5의 CI에서 이런 12초 제한 하나가 모자라 실패했습니다. 이미 60초가 넘는 제한에는 배율을 쓰지 않습니다. 더 늘리면 멈춘 테스트를 300초에 끊는 제한보다 길어집니다.
+- 테스트 코드가 `asyncio.wait`에 직접 건 제한도 같은 배율로 늘립니다. PR 5의 CI에서 이런 12초 제한 하나가 모자라 실패했습니다. 늘린 제한은 60초를 넘지 않게 합니다. 더 길어지면 멈춘 테스트를 300초에 끊는 제한에 가까워집니다. 처음부터 60초가 넘는 제한은 그대로 둡니다.
+- 스레드나 프로세스를 기다리는 `threading.Event.wait` 같은 제한에는 배율이 닿지 않습니다. 성공을 기다리면서 5초 이하로 건 곳만 30초로 직접 늘립니다.
 - PR 5가 `conftest.py`에 넣은 개인정보 검사 60초와 그 전부터 있던 권한 알림 60초는 배율이 들어가면 필요 없으므로 지웁니다.
-- 제한 시간을 넘기는 동작 자체를 확인하는 테스트에는 `real_deadlines` 표시를 답니다. 전체를 돌려 9개를 찾았습니다. 4개는 표시가 없으면 실패하고, 5개는 통과하지만 제한이 끝나기를 기다리느라 최대 2초에서 20초로 느려집니다.
+- 제한을 다른 실제 시간과 비교하는 테스트에는 `real_deadlines` 표시를 달아 배율을 끕니다. 표시를 달면 그 테스트가 쓰는 DB 작업의 제한까지 짧아지므로 꼭 필요한 6개에만 답니다. 나머지는 확인할 제한의 값만 작게 두고 표시 없이 돌립니다.
+- "곧 일어난다"를 짧은 제한으로 확인하던 테스트 5개는 제한이 늘어나면 결함을 놓칩니다. 0.2초마다 저장하는지 보는 테스트가 5초를 기다리면, 평소의 2초 저장만으로도 통과하기 때문입니다. 이런 테스트에서는 평소의 저장 간격을 60초로 미룹니다.
 - 단위 테스트에서만 `uuid4`를 테스트 이름으로 시드해 같은 테스트는 늘 같은 ID를 씁니다. 숫자가 다섯 자리 이상 이어지는 ID는 건너뜁니다. 개인정보 검사가 우편번호나 전화번호로 착각하기 때문입니다. 알려진 실패는 이미 고쳤고, 이것은 새 테스트에서 다시 생기지 않게 하는 장치입니다. 그런 ID가 제품에서 문제가 되는지는 PR 9의 야간 실행이 따로 확인합니다. ID가 늘 같으면 앞선 실행이 남긴 파일과 이름이 겹치므로, 파일을 임시 폴더로 보내는 PR 3이 먼저 들어가야 합니다. 시험 코드에서 이 순서를 지키지 않자 두 번째 실행부터 테스트 1개가 실패했습니다.
 - 기억 검색 전체에 걸린 제한은 사라져도 실패하는 단위 테스트가 없습니다. 지금 테스트는 시간 초과 예외를 직접 던지기만 합니다. 실제로 끝나지 않는 검색으로 바꿔 제한이 끊는지 확인합니다.
-- `pytest-timeout`으로 300초 넘게 멈춘 테스트를 끊습니다. 늘린 제한보다 길어야 합니다. 지금은 900초 뒤에 스택만 출력합니다.
+- `pytest-timeout`으로 300초 넘게 멈춘 테스트를 끊습니다. 늘린 제한보다 길어야 합니다. 스레드가 멈춘 경우는 끊지 못하므로, 900초 뒤에 스택을 출력하는 지금 설정도 그대로 둡니다.
 
 **확인 방법**
 
-- 전체 24,312개의 결과를 바꾸기 전과 비교합니다. 시험 코드에서는 통과하던 테스트가 실패로 바뀐 것이 없었습니다.
-- SQL마다 25ms를 더한 35개와 6ms를 더한 96개에서 실패가 없는지 확인합니다. 로컬에서는 모두 통과했습니다.
-- 제한 하나를 일부러 없애고 `real_deadlines` 테스트가 실패하는지 봅니다.
+- 단위 테스트 전체의 결과를 바꾸기 전과 비교합니다. 배율을 두 배로 더 올려서도 돌려, 제한이 길어지면 실패하는 테스트가 있는지 봅니다.
+- SQL마다 25ms를 더한 35개와 6ms를 더한 96개에서 실패가 없는지 확인합니다.
+- 제품의 제한을 하나씩 없애고, 제한을 확인하는 테스트가 실패하는지 봅니다.
+- 0.2초마다 저장하는 동작을 일부러 2초로 늦추고, "곧 일어난다"를 확인하는 테스트가 실패하는지 봅니다.
 
 **효과** CI가 느려질 때마다 나타나던 시간 초과가 거의 나타나지 않게 됩니다.
 
 **되돌리기** 픽스처를 지우면 됩니다. 제품의 제한 값은 건드리지 않습니다.
 
-**고칠 파일** `backend/tests/time_limits.py` (새 파일), `backend/tests/conftest.py`, `backend/tests/test_model_test.py`, `backend/tests/test_conversation_gate_history_budget.py`, `backend/tests/agent_runtime/test_mcp_runtime_cache.py`, `backend/tests/test_agent_lifecycle_run_cancellation.py`, `backend/tests/test_moldy_main_prompt.py`, `backend/tests/test_memory_recall.py`, `backend/tests/test_memory_recall_shadow.py`, `backend/tests/test_conversation_gate_korean_detector.py`, `backend/tests/rooms/test_room_timeline_stream.py`, `backend/tests/rooms/test_member_projection.py`, `backend/pyproject.toml`, `backend/uv.lock`
+**고칠 파일** `backend/tests/time_limits.py` (새 파일), `backend/tests/test_time_limits.py` (새 파일), `backend/tests/conftest.py`, `backend/tests/test_model_test.py`, `backend/tests/test_conversation_gate_contract.py`, `backend/tests/test_conversation_gate_history_budget.py`, `backend/tests/test_conversation_gate_korean_detector.py`, `backend/tests/test_conversions.py`, `backend/tests/test_goal_sandbox_runner.py`, `backend/tests/test_legacy_stream_journal_gap.py`, `backend/tests/test_scheduler_dispatch.py`, `backend/tests/test_sqlite_test_engine.py`, `backend/tests/test_agent_lifecycle_run_cancellation.py`, `backend/tests/test_moldy_main_prompt.py`, `backend/tests/test_memory_recall.py`, `backend/tests/agent_runtime/test_ag_ui_journal_scope.py`, `backend/tests/agent_runtime/test_mcp_runtime_cache.py`, `backend/tests/agent_runtime/test_protocol_journal_flush_interval.py`, `backend/tests/external/test_object_store_s3.py`, `backend/tests/rooms/test_room_timeline_stream.py`, `backend/pyproject.toml`, `backend/uv.lock`
 
 #### PR 7. PostgreSQL 테스트의 짧은 제한 고치기
 
 크기 중간 · PR 2 뒤
 
-12월의 PostgreSQL 간헐 실패는 대부분 0.3~3초짜리 제한을 넘긴 것이었습니다. 원인으로 본 메모리 정리는 PR 5에서 테스트 사이로 옮겼고, 이 PR에서는 제한을 고칩니다. 메모리 정리가 없어도 러너가 느려지면 같은 제한에 걸리기 때문입니다.
+12월의 PostgreSQL 간헐 실패는 대부분 0.3~3초짜리 제한을 넘긴 것이었습니다. 원인으로 본 메모리 정리는 PR 5에서 테스트 사이로 옮겼습니다. 그 뒤에도 CI에서는 테스트 도중에 이벤트 루프가 묶음마다 58~92번, 최대 8.6초씩 멈춥니다. 대부분 테스트 안에서 DB를 새로 만들거나 앱을 조립하는 시간입니다. 그래서 이 PR에서는 제한을 그보다 길게 고칩니다.
 
-- 테스트가 쓰는 제품 제한 두 개를 길게 잡습니다. 한도 알림은 2초에서 30초로, 기억 검색은 0.3초에서 10초로 바꿉니다. 제한 시간을 넘기는 경우는 짧고 확실한 테스트를 따로 둡니다.
-- 테스트가 직접 건 제한도 두 곳 고칩니다. 방 공유 확인은 1초에서 30초로 늘립니다. 작업 임대(3초)는 잡 종류 하나만 실제 시간(임대 10초, 대기 15초)으로 확인하고, 나머지 아홉은 기다리지 않고 확인합니다.
+- 제품 제한 두 개를 PostgreSQL 실행 전체에서 길게 잡습니다. 한도 알림은 2초에서 30초로, 기억 검색은 0.3초에서 10초로 바꿉니다. 한도 알림이 제한을 넘기는 경우를 확인하는 테스트가 없어 새로 만듭니다. PR 6이 `conftest.py`에서 지우는 권한 알림 60초와 개인정보 검사 60초도 여기로 옮깁니다. PR 6의 배율은 단위 테스트에만 들어가기 때문입니다.
+- 테스트가 직접 건 제한도 두 곳 고칩니다. 방 공유 확인은 1초에서 30초로 늘립니다. 작업 임대(3초)는 잡 종류 하나만 실제 시간(임대 10초, 대기 15초)으로 확인하고, 나머지 아홉은 이벤트 루프의 시계를 앞으로 돌려 기다리지 않고 확인합니다.
+- 그 밖에 0.5~8초로 건 대기는 대부분 30초로 늘립니다. 알림이 와서 깨어나는지 보는 대기는 15초로 합니다. 30초마다 하는 연결 확인이 대신 깨우면 알림이 사라져도 통과하기 때문입니다.
 - 작업자가 쓰는 연결 풀로 상태를 확인하던 테스트는 소유자 연결로 확인합니다.
-- 모듈이 끝날 때 남은 객체가 가장 많은 파일을 기록해, 객체가 계속 쌓이는 원인도 찾을 수 있게 합니다.
+- 테스트 파일이 끝날 때마다 쓰고 있는 메모리가 얼마나 늘었는지 재서, 가장 많이 늘린 파일 다섯 개를 로그에 출력합니다. 메모리가 계속 쌓이는 원인을 찾는 데 씁니다. 가장 오래 멈춘 테스트 다섯 개의 이름도 함께 출력합니다.
 
 **확인 방법**
 
-- PR 2의 기록에서 이벤트 루프가 오래 멈춘 테스트를 찾아 제한이 충분한지 봅니다. PR 5 뒤에도 CI에서는 묶음마다 58~92번, 최대 8.3초씩 멈춥니다. 메모리 정리는 아니고, 무엇 때문인지는 아직 확인하지 않았습니다.
+- PR 2의 기록에서 이벤트 루프가 오래 멈춘 테스트를 찾아 제한이 충분한지 봅니다.
 - CI에서 실패했던 테스트 6개를 2.4초 멈춤을 넣고 다시 돌립니다. 지금 코드에서는 CI에서 실패한 5개가 모두 실패했습니다.
 
 **효과** PR 5와 합쳐 12월에 반복된 PostgreSQL 간헐 실패 대부분이 없어질 것으로 봅니다.
 
 **되돌리기** 늘린 제한은 파일마다 따로 되돌릴 수 있습니다.
 
-**고칠 파일** `backend/tests/postgres_execution_plugin.py`, `backend/tests/integration/test_member_limit_concurrency.py`, `backend/tests/integration/test_room_grant_period_concurrency.py`, `backend/tests/integration/test_conversation_run_delete_races.py`, `backend/tests/integration/test_conversation_worker_ownership.py`, `backend/tests/integration/test_skill_evaluation_failover_pg.py`, `backend/tests/integration/test_prepared_checkpoint_pg.py`
+**고칠 파일** `backend/tests/postgres_execution_plugin.py`, `backend/tests/test_postgres_execution_progress.py`, `backend/tests/test_postgres_failure_diagnostics.py`, `scripts/postgres_test_runner.py`, `backend/tests/integration/`의 테스트 28개, `backend/tests/authz/`의 PostgreSQL 테스트 8개
 
 #### PR 8. 간헐 실패가 다시 들어오지 않게 막기
 
@@ -858,7 +871,7 @@ CI가 쓰는 스크립트 9곳이 끝난 계획의 증빙 도구를 불러 씁�
 - SQLite는 쓰기를 한 번에 하나만 받습니다. 첫 세션이 저장하기 전에 다른 세션으로 쓰는 제품 코드는 새 테스트 DB에서 5초를 기다립니다. 전체를 돌려 찾은 3개는 PR 5에서 고치고, 새로 생기면 경고에 테스트 이름이 나옵니다.
 - PostgreSQL을 병렬로 돌리면 남은 짧은 제한이 더 빡빡해집니다. PR 7을 먼저 병합하고, 시간에 민감한 파일은 한 줄로 도는 묶음에 모으고, 한 묶음만 20번 돌려 본 뒤 넓힙니다.
 - 로컬에서 줄어든 비율이 CI와 다를 수 있습니다. PR마다 묶음별 시간을 전후로 비교하고, 줄지 않으면 되돌립니다.
-- 러너를 기다리는 시간이 늘 수 있습니다. PR 하나의 잡이 17개에서 24개쯤으로 늘고 병합마다 E2E가 돕니다. 한 번에 두세 줄기만 진행하고, 주간 보고서에서 기다린 시간을 함께 봅니다.
+- 러너를 기다리는 시간이 늘 수 있습니다. PR 하나의 잡이 17개에서 24개쯤으로 늘고 병합마다 E2E가 돕니다. GitHub PR은 한 번에 두 개까지만 진행하고, 주간 보고서에서 기다린 시간을 함께 봅니다.
 - 전체 E2E가 한꺼번에 실패할 수 있습니다. 시험용 로그인은 60분 동안만 유효한데 최근 야간 실행은 55분까지 걸렸습니다. PR 21에서 먼저 유효 시간을 늘립니다.
 
 ## 나중에 다시 볼 것
