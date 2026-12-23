@@ -131,7 +131,7 @@ async def test_a_blocked_database_heartbeat_cannot_extend_a_chat_lease_in_memory
     from app.jobs.worker import Worker
 
     real_time = run_job == CHAT_JOBS[0]
-    lease_seconds = 10 if real_time else 60
+    lease_seconds = 15 if real_time else 60
     with _heartbeat_check(run_job, "open database"):
         sessions, engine = _postgres_session_factory()
     try:
