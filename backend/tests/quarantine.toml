@@ -1,0 +1,13 @@
+guide = """
+가끔 실패하지만 바로 고칠 수 없는 테스트의 목록입니다. 최대 10개, 하나에 최대 14일입니다.
+테스트는 그대로 돌고 결과도 CI 로그에 나오지만, 실패해도 실행을 막지 않습니다.
+끝나는 날(한국 날짜)이 지나면 다시 막습니다.
+매개변수가 있는 테스트는 [ 앞까지만 적으면 모든 경우를 격리합니다.
+이 안내 아래에 이렇게 적습니다.
+
+[[tests]]
+test = "tests/test_example.py::test_it_sometimes_fails"
+reason = "두 요청이 거의 동시에 끝나면 순서가 바뀐다"
+link = "https://github.com/YooSuhwa/natural-mold/issues/123"
+expires = 2026-01-31
+"""

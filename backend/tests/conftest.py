@@ -20,6 +20,7 @@ pytest_plugins = [
     "tests.agent_lifecycle_sqlite_lock_adapter",
     "tests.feature_setting_helpers",
     "tests.garbage_collection",
+    "tests.quarantine",
 ]
 
 os.environ.setdefault("DOCUMENT_READ_V2", "true")

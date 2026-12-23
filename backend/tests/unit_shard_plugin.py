@@ -14,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 from ci_failure_output import announce, describe_failure  # noqa: E402
 
+from tests import quarantine  # noqa: E402
+
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--unit-shard", type=int, choices=(1, 2, 3, 4))
@@ -75,6 +77,8 @@ class UnitShard:
         if report.when == "teardown":
             self.finished.append(report.nodeid)
         self.show_failure(report)
+        if self.terminal and (outcome := quarantine.outcome(report)):
+            self.terminal.write_line(f"\n{outcome}")
 
     def pytest_collectreport(self, report: pytest.CollectReport) -> None:
         self.show_failure(report)

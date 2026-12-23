@@ -123,6 +123,12 @@ def _show_memory_left(path: Path) -> None:
         print(f"memory blocks left in use by {file}: {blocks}")
 
 
+def _show_quarantined(path: Path, password: str) -> None:
+    """Show how the tests ended whose failures do not count for a while."""
+    for outcome in json.loads(path.read_text())["outcomes"]:
+        print(hide_credentials(outcome, password))
+
+
 def _running_test(receipt: PostgresTestReceipt) -> str:
     progress = receipt["progress"]
     return f"{progress['active_node_id']} ({progress['active_phase']})"
@@ -274,6 +280,8 @@ def _run_scenario(
             _record_timings(outcome, timings, password)
         if (blocks_left := run_root / "blocks-left.json").is_file():
             _show_memory_left(blocks_left)
+        if (quarantined := run_root / "quarantined.json").is_file():
+            _show_quarantined(quarantined, password)
         if exit_code != expected:
             outcome["child_failure_diagnostics"] = build_child_failure_diagnostics(output)
             detail = print_failed_output(output, password)
