@@ -93,7 +93,7 @@ def started(jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def seconds_until_first_failure(jobs: list[dict[str, Any]]) -> float:
     return seconds(
-        min(job["started_at"] for job in started(jobs)),
+        min(job["started_at"] for job in started(jobs) or jobs),
         min(job["completed_at"] for job in failed_jobs(jobs)),
     )
 

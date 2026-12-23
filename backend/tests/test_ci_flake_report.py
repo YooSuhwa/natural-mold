@@ -240,6 +240,16 @@ def test_a_list_that_lost_a_run_stops_the_report(github: GitHub, show: Any) -> N
         show("--since", "2026-12-14", "--until", "2026-12-14")
 
 
+def test_a_run_that_no_runner_took_is_a_failed_run(github: GitHub, show: Any) -> None:
+    jobs = [_job("lint", "failure", start=1, end=3, runner=None)]
+    github.add("pull_request", "2026-12-14T12:00:00", jobs)
+
+    shown = show("--since", "2026-12-14", "--until", "2026-12-14")
+
+    assert shown["PR 첫 CI 통과율"] == "0% (1번 중 0번)"
+    assert shown["첫 실패가 보일 때까지"] == "2.0분 (1번의 중앙값)"
+
+
 def test_a_period_without_runs_has_no_rates(github: GitHub, show: Any) -> None:
     shown = show("--since", "2026-12-14", "--until", "2026-12-14")
 
