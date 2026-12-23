@@ -16,6 +16,7 @@ from check_coverage_baseline import CoverageContractError
 
 from tests.test_coverage_governance import (
     _coverage_repo,
+    _git,
     _write_measurement_report,
 )
 
@@ -177,3 +178,99 @@ def test_backend_shards_combine_distinct_lines_and_require_both_files(
     (shards[1] / "coverage.db").unlink()
     with pytest.raises(CoverageContractError, match="empty or missing coverage"):
         merge_coverage(shards, config, report)
+
+
+def test_frontend_shard_leaves_its_blob_without_judging_the_partial_coverage(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    repo, _ = _coverage_repo(tmp_path, "frontend")
+    commands: list[list[str]] = []
+
+    def measure(argv: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> None:
+        commands.append(argv)
+        prefix = "--outputFile.blob="
+        blob = next(value for value in argv if value.startswith(prefix)).removeprefix(prefix)
+        Path(blob).write_text("blob")
+
+    monkeypatch.setattr(run_coverage_gate.shutil, "which", lambda _command: "/fixture/bun")
+    monkeypatch.setattr(run_coverage_gate, "_run_measurement", measure)
+    monkeypatch.setattr(run_coverage_gate, "check_frontend", pytest.fail)
+
+    run_coverage_gate.run_gate("frontend", repo, shard=3, artifact=tmp_path / "artifact")
+
+    head = _git(repo, "rev-parse", "HEAD")
+    assert [path.name for path in (tmp_path / "artifact").iterdir()] == [f"{head}-3.json"]
+    assert "--shard=3/3" in commands[0] and "--coverage" in commands[0]
+
+
+@pytest.mark.parametrize(("kind", "shard"), [("frontend", 0), ("frontend", 4), ("backend", 5)])
+def test_shard_outside_the_split_is_rejected(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kind: str, shard: int
+) -> None:
+    repo, _ = _coverage_repo(tmp_path, kind)
+    monkeypatch.setattr(run_coverage_gate, "_run_measurement", pytest.fail)
+
+    with pytest.raises(CoverageContractError, match="index 1 through"):
+        run_coverage_gate.run_gate(kind, repo, shard=shard, artifact=tmp_path / "artifact")
+
+
+@pytest.mark.parametrize(
+    ("names", "message"),
+    [
+        (["head-1.json", "head-2.json", "head-3.json"], ""),
+        (["head-1.json", "head-3.json"], r"missing Vitest shards: \['head-2.json'\]"),
+        (["head-1.json", "head-2.json", "old-3.json"], r"unexpected: \['old-3.json'\]"),
+    ],
+)
+def test_combined_frontend_run_requires_every_shard_of_this_commit(
+    tmp_path: Path, names: list[str], message: str
+) -> None:
+    from combine_frontend_coverage import require_every_shard
+
+    for name in names:
+        (tmp_path / name).touch()
+    if not message:
+        require_every_shard(tmp_path, "head")
+    else:
+        with pytest.raises(CoverageContractError, match=message):
+            require_every_shard(tmp_path, "head")
+
+
+@pytest.mark.parametrize(
+    ("ran", "success", "message"),
+    [
+        (["src/a.test.ts", "scripts/b.spec.mjs"], True, ""),
+        (["src/a.test.ts"], True, "never run: scripts/b.spec.mjs"),
+        (["src/a.test.ts", "scripts/b.spec.mjs", "src/a.test.ts"], True, "run 2 times: src/a"),
+        (["src/a.test.ts", "scripts/b.spec.mjs", "src/c.test.ts"], True, "not tracked by Git"),
+        (["src/a.test.ts", "scripts/b.spec.mjs"], False, "contains a failure"),
+        (["src/a.test.ts", "scripts/b.spec.mjs", "empty"], True, "no tests in"),
+    ],
+)
+def test_combined_frontend_run_covers_every_tracked_test_file_once(
+    tmp_path: Path, ran: list[str], success: bool, message: str
+) -> None:
+    import json
+
+    from combine_frontend_coverage import verified_test_count
+
+    frontend = tmp_path / "frontend"
+    tracked = ["src/a.test.ts", "scripts/b.spec.mjs", "src/a.ts", "e2e/login.spec.ts"]
+    for name in tracked:
+        (frontend / name).parent.mkdir(parents=True, exist_ok=True)
+        (frontend / name).touch()
+    _git(frontend, "init", "-q")
+    _git(frontend, "add", ".")
+    results = [
+        {"name": str(frontend / name), "assertionResults": [{}] if name != "empty" else []}
+        for name in ran
+    ]
+    report = tmp_path / "report.json"
+    report.write_text(
+        json.dumps({"testResults": results, "success": success, "numTotalTests": len(results)})
+    )
+    if not message:
+        assert verified_test_count(report, frontend) == 2
+    else:
+        with pytest.raises(CoverageContractError, match=message):
+            verified_test_count(report, frontend)
