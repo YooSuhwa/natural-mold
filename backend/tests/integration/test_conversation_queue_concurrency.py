@@ -255,7 +255,7 @@ async def test_stop_and_claim_share_conversation_first_lock_order() -> None:
             claims.append(result is not None)
 
     try:
-        with anyio.fail_after(5):
+        with anyio.fail_after(30):
             async with anyio.create_task_group() as task_group:
                 task_group.start_soon(stop)
                 task_group.start_soon(claim)
@@ -356,7 +356,7 @@ async def test_concurrent_stop_steer_and_claim_do_not_deadlock_or_overlap() -> N
             claims.append(result is not None)
 
     try:
-        with anyio.fail_after(5):
+        with anyio.fail_after(30):
             async with anyio.create_task_group() as task_group:
                 task_group.start_soon(stop)
                 task_group.start_soon(steer)

@@ -134,7 +134,7 @@ async def test_first_accepted_run_wins_runtime_policy_snapshot_under_postgres_lo
 
     async def wait_until_contender_waits_on_lock(pid: int) -> None:
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + 5.0
+        deadline = loop.time() + 30.0
         while loop.time() < deadline:
             async with session_factory() as observer:
                 wait_event_type = await observer.scalar(

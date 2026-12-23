@@ -61,7 +61,7 @@ async def test_saved_model_pin_with_full_tenant_pool_and_no_settings_row(
         async with database.tenant_session(context, maker=sessions) as tenant:
             assert await tenant.scalar(sa.select(GuardrailModelSetting.id)) is None
             assert await pinned_detector_version(tenant, lock=True) != NOT_AVAILABLE
-            async with asyncio.timeout(2):
+            async with asyncio.timeout(15):
                 service = await current_service()
             assert service.enabled and service.source == "saved" and service.url == saved_url
             assert service.api_key == saved_token

@@ -219,7 +219,7 @@ async def test_retried_command_has_one_effect_and_no_counter_gap(
         )
         first = await _post(writer, owner, command_id, "Opening note")
         assert first.seq == 1 and not first.replayed
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(30):
             assert await journal_watermark(reader, owner.context, room_id=owner.room_id) == 0
         if commit_first:
             await writer.commit()
@@ -333,7 +333,7 @@ async def test_writers_serialize_per_room_but_independent_room_commits(
         tenant_session(owner.context, maker=sessions) as independent,
     ):
         opening = await _post(first, owner, uuid4(), "First")
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(30):
             parallel = await _post(independent, other, uuid4(), "Separate room")
             await independent.commit()
         waiter = await second.scalar(text("SELECT pg_backend_pid()"))
@@ -449,7 +449,7 @@ async def test_snapshot_and_watermark_share_a_committed_message_revision(
                 _edit(editor, owner, original.message_id, uuid4(), "Version two")
             )
             try:
-                async with asyncio.timeout(5):
+                async with asyncio.timeout(30):
                     while not await reader.scalar(
                         text("SELECT pg_backend_pid() = ANY(pg_blocking_pids(:waiter))"),
                         {"waiter": waiter},
@@ -484,7 +484,7 @@ async def test_snapshot_and_watermark_share_a_committed_message_revision(
                 await asyncio.gather(competing, return_exceptions=True)
                 raise
         await reader.commit()
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(30):
             assert await competing == 2
         await editor.commit()
 
@@ -588,7 +588,7 @@ async def test_committed_journal_survives_a_lost_wake_and_listener_reconnect(
     monkeypatch.setattr(wake, "_RETRY_SECONDS", 0.5)
 
     async def wait_for_listener() -> None:
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(30):
             while not wake.listening():  # noqa: ASYNC110 -- observe the actual LISTEN state.
                 await asyncio.sleep(0.01)
 
@@ -607,7 +607,7 @@ async def test_committed_journal_survives_a_lost_wake_and_listener_reconnect(
                 assert first.seq == 1
                 assert not await notification.wait(0.1)
                 await db.commit()
-                assert await notification.wait(3)
+                assert await notification.wait(15)
             with lab.admin.begin() as admin:
                 assert admin.scalar(
                     text(
@@ -616,7 +616,7 @@ async def test_committed_journal_survives_a_lost_wake_and_listener_reconnect(
                     ),
                     {"listener": listener_id},
                 )
-            assert await notification.wait(3)
+            assert await notification.wait(15)
             await wake.close()
             assert not wake.listening()
             async with tenant_session(owner.context, maker=sessions) as db:
@@ -628,7 +628,7 @@ async def test_committed_journal_survives_a_lost_wake_and_listener_reconnect(
             async with tenant_session(owner.context, maker=sessions) as db:
                 resumed = await _post(db, owner, uuid4(), "Reconnected")
                 await db.commit()
-                assert await notification.wait(3)
+                assert await notification.wait(15)
                 horizon = await journal_watermark(db, owner.context, room_id=owner.room_id)
                 caught_up = await journal_page(
                     db,

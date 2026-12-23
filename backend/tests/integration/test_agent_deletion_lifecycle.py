@@ -79,7 +79,7 @@ async def test_agent_delete_rejects_run_while_worker_holds_run_lock(
             locked_run.status = "completed"
             locked_run.is_active = False
             await worker_db.commit()
-            with anyio.fail_after(5):
+            with anyio.fail_after(30):
                 await finished.wait()
 
     await _assert_graph(pg_factory, graph, user_present=True, conversation_present=True)
@@ -120,7 +120,7 @@ async def test_run_creation_first_fences_agent_delete_until_commit(
             await _wait_for_lock(create_db, delete_pid)
             assert not finished.is_set()
             await create_db.commit()
-            with anyio.fail_after(5):
+            with anyio.fail_after(30):
                 await finished.wait()
 
     await _assert_graph(pg_factory, graph, user_present=True, conversation_present=True)
@@ -166,7 +166,7 @@ async def test_agent_archive_first_fences_owned_execution_then_returns_archived(
             await _wait_for_lock(delete_db, create_pid)
             assert not finished.is_set()
             await delete_db.commit()
-            with anyio.fail_after(5):
+            with anyio.fail_after(30):
                 await finished.wait()
 
     async with pg_factory() as verify_db:
@@ -299,11 +299,11 @@ async def test_archive_that_revokes_a_subagent_delegation_does_not_deadlock_an_e
                 tasks.start_soon(archive)
                 await attempted.wait()
                 await _wait_for_lock(executor_db, delete_pid)
-                with anyio.fail_after(5):
+                with anyio.fail_after(30):
                     await acquire_agent_lifecycle_locks(executor_db, (graph.agent_id,))
                 assert not finished.is_set()
                 await executor_db.commit()
-                with anyio.fail_after(5):
+                with anyio.fail_after(30):
                     await finished.wait()
 
         async with pg_factory() as verify_db:

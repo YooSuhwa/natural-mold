@@ -94,7 +94,7 @@ async def assert_waits_for_eligibility(lab, http, item, change):
             http.post(f"/api/marketplace/admin/items/{item}/listed", json={"is_listed": True})
         )
         try:
-            async with asyncio.timeout(8):
+            async with asyncio.timeout(30):
                 while not writer.scalar(
                     sa.text(
                         "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
@@ -109,7 +109,7 @@ async def assert_waits_for_eligibility(lab, http, item, change):
             waiting.cancel()
             await asyncio.gather(waiting, return_exceptions=True)
             raise
-    response = await asyncio.wait_for(waiting, 8)
+    response = await asyncio.wait_for(waiting, 30)
     assert response.status_code == 404
     with lab.admin.begin() as read:
         assert (

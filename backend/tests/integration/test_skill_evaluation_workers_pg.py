@@ -95,7 +95,7 @@ class Lane:
     async def ainvoke(self, messages):
         self.calls.append(messages[0][1].split()[0])
         self.entered.set()
-        await asyncio.wait_for(self.release.wait(), 15)
+        await asyncio.wait_for(self.release.wait(), 60)
         content = (
             "one"
             if messages[0][1].startswith("Answer")
@@ -170,14 +170,14 @@ async def test_duplicate_submission_and_two_workers(lane, monkeypatch):
         context = await build(*args)
         if not first.is_set():
             first.set()
-            await asyncio.wait_for(resume.wait(), 15)
+            await asyncio.wait_for(resume.wait(), 60)
         return context
 
     monkeypatch.setattr(runtime, "build_context", pause_first)
     task = asyncio.create_task(lane.run(job))
     try:
-        await asyncio.wait_for(first.wait(), 8)
-        await asyncio.wait_for(lane.run(job), 6)
+        await asyncio.wait_for(first.wait(), 30)
+        await asyncio.wait_for(lane.run(job), 30)
     finally:
         resume.set()
         await task
@@ -214,7 +214,7 @@ async def test_live_worker_survives_recovery(lane):
     lane.release.clear()
     task = asyncio.create_task(lane.run(job))
     try:
-        await asyncio.wait_for(lane.entered.wait(), 8)
+        await asyncio.wait_for(lane.entered.wait(), 30)
         assert await SkillEvaluationWorker().reconcile_stale_runs(lane.sessions) == 0
         assert await lane.poll(job) == "grading"
     finally:

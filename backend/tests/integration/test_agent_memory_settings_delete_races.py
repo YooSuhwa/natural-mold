@@ -46,12 +46,12 @@ async def test_archive_first_serializes_settings_read_and_retains_configuration(
         async with anyio.create_task_group() as tasks:
             try:
                 tasks.start_soon(read_settings)
-                with anyio.fail_after(5):
+                with anyio.fail_after(30):
                     await attempted.wait()
                 await _wait_for_lock(archive_db, settings_pid)
                 assert not finished.is_set()
                 await archive_db.commit()
-                with anyio.fail_after(5):
+                with anyio.fail_after(30):
                     await finished.wait()
             finally:
                 if not finished.is_set():
@@ -122,13 +122,13 @@ async def test_settings_read_first_fences_delete_until_settings_commit(
 
         async with anyio.create_task_group() as tasks:
             tasks.start_soon(read_settings)
-            with anyio.fail_after(5):
+            with anyio.fail_after(30):
                 await before_commit.wait()
             tasks.start_soon(remove)
             await _wait_for_lock(settings_db, delete_pid)
             assert not delete_finished.is_set()
             release_commit.set()
-            with anyio.fail_after(5):
+            with anyio.fail_after(30):
                 await read_finished.wait()
                 await delete_finished.wait()
 

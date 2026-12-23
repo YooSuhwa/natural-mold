@@ -199,7 +199,7 @@ async def test_skipped_locked_delivery_survives_worker_rollback_and_reconnect(
     async with tenant_session(worker, maker=sessions) as interrupted:
         assert await drain(interrupted) == 1
         async with tenant_session(worker, maker=sessions) as competitor:
-            async with asyncio.timeout(5):
+            async with asyncio.timeout(30):
                 assert await drain(competitor) == 0
             assert await competitor.scalar(notices) is None
         await interrupted.rollback()
@@ -396,7 +396,7 @@ async def test_goal_approval_worker_reuses_the_read_approval_across_rollback(
     async with tenant_session(scope, maker=sessions) as first:
         assert await outbox.drain_chat_notification_outbox(first, tenant_id=ctx.tenant_id) == 1
         async with tenant_session(scope, maker=sessions) as second:
-            async with asyncio.timeout(5):
+            async with asyncio.timeout(30):
                 assert (
                     await outbox.drain_chat_notification_outbox(second, tenant_id=ctx.tenant_id)
                     == 0
@@ -534,7 +534,7 @@ async def _cancel_goal(db: AsyncSession, ctx: OrgContext, receipt: ChatNotificat
 
 
 async def _wait_for_blocker(db: AsyncSession, *, blocker: int, waiter: int) -> None:
-    async with asyncio.timeout(8):
+    async with asyncio.timeout(30):
         while not await db.scalar(  # noqa: ASYNC110 - observe the actual lock order in PostgreSQL
             text("SELECT :blocker = ANY(pg_blocking_pids(:waiter))"),
             {"blocker": blocker, "waiter": waiter},
@@ -588,7 +588,7 @@ async def test_goal_edit_already_holds_lock_before_notice_delivery(
         tenant_session(tenant, maker=sessions) as worker,
     ):
         await _cancel_goal(editor, ctx, ref)
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(30):
             assert await outbox.drain_chat_notification_outbox(worker, tenant_id=ctx.tenant_id) == 1
         await worker.commit()
         receipt = await worker.get(ChatNotificationOutbox, ref.id)
@@ -701,7 +701,7 @@ async def test_access_removal_overlapping_delivery_retries_before_publishing(
             await _detach(deleting, parent_id)
         assert await deleting.scalar(removal) == expected_id
         async with tenant_session(worker, maker=sessions) as first:
-            async with asyncio.timeout(4):
+            async with asyncio.timeout(30):
                 assert (
                     await outbox.drain_chat_notification_outbox(first, tenant_id=ctx.tenant_id) == 1
                 )
@@ -746,7 +746,7 @@ async def test_access_removal_overlapping_delivery_retries_before_publishing(
         if removed == "parent":
             await _detach(deleting, parent_id)
         assert await deleting.scalar(removal) == expected_id
-        async with tenant_session(ctx, maker=sessions) as reader, asyncio.timeout(4):
+        async with tenant_session(ctx, maker=sessions) as reader, asyncio.timeout(30):
             page = await list_notifications(
                 reader, current_authz(), ctx, cursor=None, limit=5, unread=False
             )

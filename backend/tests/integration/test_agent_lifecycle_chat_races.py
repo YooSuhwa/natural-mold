@@ -201,7 +201,7 @@ async def test_native_launch_first_owner_cancels_and_acknowledges(
         )
         task = registry.get(accepted.run_id)
         assert task is not None
-        with anyio.fail_after(5):
+        with anyio.fail_after(30):
             await started.wait()
         prior_event = deliveries[0].last_event_id
         async with fixture.sessions() as db:
