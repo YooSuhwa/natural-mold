@@ -317,6 +317,8 @@ jobs:
           cache-dependency-glob: backend/uv.lock
       - run: uv sync --frozen --all-extras
       - name: pyright
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
         run: uv run pyright
 
   external-services:
