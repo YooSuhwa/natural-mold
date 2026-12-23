@@ -1,6 +1,7 @@
 """A-05 real SDK bootstrap, model pinning and transactional version records."""
 
 import os
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -20,7 +21,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.mark.parametrize("dialect", ["sqlite", "postgresql"])
 async def test_bootstrap_empty_store_then_reuses_exact_model(
-    openfga_url: str, dialect: str
+    openfga_url: str, dialect: str, tmp_path: Path
 ) -> None:
     settings = AuthzSettings(
         openfga_api_url=openfga_url,
@@ -32,7 +33,7 @@ async def test_bootstrap_empty_store_then_reuses_exact_model(
     engine = create_async_engine(
         os.environ["INTEGRATION_DATABASE_URL"]
         if dialect == "postgresql"
-        else "sqlite+aiosqlite://",
+        else f"sqlite+aiosqlite:///{tmp_path}/test.db",
         execution_options={"schema_translate_map": {None: schema}}
         if dialect == "postgresql"
         else {},

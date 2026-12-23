@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import ast
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import NamedTuple
 
@@ -22,7 +22,7 @@ SUSPECT = re.compile(
     r"|monotonic|perf_counter|current_time|\.time\(\)|\.(?:wait|join|result)\(\s*[\d.A-Z]"
     r"|(?:Lease|Protected)CheckpointSaver"
 )
-MEMORY_DATABASE = re.compile(r"sqlite\+aiosqlite://(?:$|\?|/:memory:|.*mode=memory)")
+MEMORY_DATABASE = re.compile(r"sqlite\+aiosqlite://(?:['\"?]|/:memory:|[^'\"]*mode=memory)")
 NEVER_SECONDS = 30
 UNIT_SECONDS = 5
 POSTGRES_SECONDS = 10
@@ -39,14 +39,16 @@ def _name(node: ast.AST | None) -> str | None:
     return getattr(node, "attr", getattr(node, "id", None))
 
 
-def _assigned(nodes: Iterator[ast.AST] | list[ast.stmt]) -> dict[str, ast.expr]:
-    return {
-        target.id: node.value
-        for node in nodes
-        if isinstance(node, ast.Assign)
-        for target in node.targets
-        if isinstance(target, ast.Name)
-    }
+def _assigned(nodes: Iterable[ast.AST]) -> dict[str, ast.expr]:
+    values = {}
+    for node in nodes:
+        match node:
+            case (
+                ast.Assign(targets=[ast.Name(id=name)], value=value)
+                | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
+            ):
+                values[name] = value
+    return values
 
 
 class Source:
@@ -60,10 +62,16 @@ class Source:
         self.parents = {child: node for node in self.nodes for child in ast.iter_child_nodes(node)}
         self.constants = _assigned(tree.body)
 
+    def meaning(self, node: ast.AST) -> ast.AST:
+        """Return what a name was given in its function or at the top of the file."""
+        if not isinstance(node, ast.Name):
+            return node
+        function = list(self.around(node))[-1]
+        return _assigned(ast.walk(function)).get(node.id) or self.constants.get(node.id, node)
+
     def value(self, node: ast.AST | None) -> object:
-        """Return a literal, also one that has a name at the top of the file."""
-        if isinstance(node, ast.Name):
-            node = self.constants.get(node.id)
+        """Return a literal, also one that has a name."""
+        node = node and self.meaning(node)
         return node.value if isinstance(node, ast.Constant) else None
 
     def seconds(self, node: ast.AST | None) -> float:
@@ -84,9 +92,10 @@ def shared_connections(source: Source) -> Iterator[int]:
         if isinstance(node, ast.Name | ast.Attribute) and _name(node) == "StaticPool":
             yield node.lineno
     for call in source.calls:
-        url = source.value(next(iter(call.args), None))
-        if _name(call.func) == "create_async_engine" and MEMORY_DATABASE.match(str(url)):
-            yield call.lineno
+        if _name(call.func) == "create_async_engine":
+            urls = [*call.args[:1], *(word.value for word in call.keywords if word.arg == "url")]
+            if any(MEMORY_DATABASE.search(ast.unparse(source.meaning(url))) for url in urls):
+                yield call.lineno
 
 
 def _sleeps(call: ast.Call) -> bool:
@@ -122,7 +131,7 @@ def _has_to_run_out(source: Source, limit: ast.AST) -> bool:
     statement = next((node for node in around if isinstance(node, ast.stmt)), None)
     return (denied and isinstance(statement, ast.Assert | ast.While)) or any(
         _name(getattr(item.context_expr, "func", None)) == "raises"
-        and "Timeout" in ast.unparse(item.context_expr)
+        and re.search("Timeout|Empty", ast.unparse(item.context_expr))
         for node in around
         if isinstance(node, ast.With | ast.AsyncWith)
         for item in node.items
@@ -157,7 +166,7 @@ def _reads_clock(node: ast.AST) -> bool:
 def _clock_limits(source: Source) -> Iterator[tuple[ast.expr | ast.stmt, float]]:
     elapsed = {
         name
-        for name, value in _assigned(iter(source.nodes)).items()
+        for name, value in _assigned(source.nodes).items()
         if isinstance(value, ast.BinOp) and isinstance(value.op, ast.Sub) and _reads_clock(value)
     }
     for node in source.nodes:
@@ -181,10 +190,8 @@ def short_limits(source: Source) -> Iterator[int]:
 
 
 def _plain_saver(source: Source, value: ast.expr) -> bool:
-    if isinstance(value, ast.Name):
-        function = list(source.around(value))[-1]
-        value = _assigned(ast.walk(function)).get(value.id, value)
-    return isinstance(value, ast.Call) and _name(value.func) in {"InMemorySaver", "MemorySaver"}
+    saver = source.meaning(value)
+    return isinstance(saver, ast.Call) and _name(saver.func) in {"InMemorySaver", "MemorySaver"}
 
 
 def unordered_checkpoints(source: Source) -> Iterator[int]:
@@ -217,6 +224,8 @@ RULES = {
         "시간이 아니라 조건을 기다리세요. 일이 끝나는 곳에 끼어들 수 있으면 asyncio.Event로 "
         "알리고, 아니면 `while not 조건: await asyncio.sleep(0.01)`로 확인합니다. 대화 실행은 "
         "tests/integration/run_status_wait.py의 wait_for_run_status로 기다립니다.\n"
+        "아무 일도 없어야 맞으면 pytest.raises(TimeoutError) 안에서 "
+        "asyncio.wait_for(event.wait(), 0.1)로 확인합니다.\n"
         f"끝나지 않는 일을 흉내 낼 때는 {NEVER_SECONDS}초 이상 자게 합니다.",
     ),
     "short limit": Rule(
@@ -335,11 +344,17 @@ def test_no_test_gets_a_new_way_to_fail_now_and_then() -> None:
         ("shared connection", "engine = create_async_engine('sqlite+aiosqlite://')"),
         ("shared connection", "engine = create_async_engine(url, poolclass=StaticPool)"),
         ("shared connection", "URL = 'sqlite+aiosqlite:///:memory:'\ncreate_async_engine(URL)"),
+        ("shared connection", "create_async_engine(dsn if postgres else 'sqlite+aiosqlite://')"),
+        (
+            "shared connection",
+            "def test():\n    url = 'sqlite+aiosqlite://'\n    create_async_engine(url=url)",
+        ),
         ("fixed sleep", "async def test():\n    await asyncio.sleep(0.05)"),
         ("fixed sleep", "async def test():\n    for _ in range(3):\n        time.sleep(DELAY)"),
         ("short limit", "async def test():\n    async with asyncio.timeout(5):\n        pass"),
         ("short limit", "async def test():\n    await asyncio.wait_for(done.wait(), 1)"),
         ("short limit", "LIMIT = 2\ndef test():\n    worker.join(timeout=LIMIT)"),
+        ("short limit", "def test():\n    limit: float = 2\n    worker.join(timeout=limit)"),
         ("short limit", "def test():\n    if not ready.wait(3):\n        pytest.fail('late')"),
         ("short limit", "deadline = time.monotonic() + 5"),
         ("short limit", "assert loop.time() - started < 1"),
@@ -371,6 +386,7 @@ def test_a_pattern_is_refused(rule: str, text: str) -> None:
         "def test():\n    assert ready.wait(0.05) is False",
         "async def test():\n    with pytest.raises(TimeoutError):\n"
         "        await asyncio.wait_for(done.wait(), 0.1)",
+        "def test():\n    with pytest.raises(queue.Empty):\n        results.get(timeout=0.2)",
         "started = time.process_time()\nassert time.process_time() - started < 0.5",
         "saver = LeaseCheckpointSaver(store)\n"
         "graph = builder.compile(checkpointer=saver).bind(durability='sync')",
