@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -434,6 +435,7 @@ async def test_include_history_finds_a_replaced_memory(db: AsyncSession) -> None
 
 
 @pytest.mark.asyncio
+@pytest.mark.real_deadlines
 async def test_a_recall_timeout_falls_back_to_the_profile_only(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -441,7 +443,7 @@ async def test_a_recall_timeout_falls_back_to_the_profile_only(
     run = await _run(db, conversation_id, agent_id, "세션 규칙")
 
     async def stuck(*args, **kwargs):
-        raise TimeoutError
+        await asyncio.Event().wait()
 
     monkeypatch.setattr(memory_recall, "recall_for_run", stuck)
     from tests.sqlite_test_engine import TestSession
