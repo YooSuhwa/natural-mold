@@ -182,9 +182,9 @@ def test_two_runs_may_create_the_evidence_root_together(
 ) -> None:
     create = Path.mkdir
 
-    def create_after_another_run(folder: Path, **options: int) -> None:
+    def create_after_another_run(folder: Path, mode: int, exist_ok: bool = False) -> None:
         create(folder)
-        create(folder, **options)
+        create(folder, mode, exist_ok=exist_ok)
 
     monkeypatch.setattr(Path, "mkdir", create_after_another_run)
     assert ensure_evidence_root(tmp_path).is_dir()
