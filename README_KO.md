@@ -707,6 +707,7 @@ API와 두 워커가 읽을 수 있는 동일한 서버 관리 파일을 `SKILL_
   명령으로 실행합니다.
 - 로컬 E2E와 [verify-moldy](.agents/skills/verify-moldy/SKILL.md)는 실행마다 별도 Portless HTTPS 주소와 임시 인증서를 사용합니다. 개발 서버를 미리 켤 필요가 없습니다. 고정 포트로 E2E를 실행하려면 `E2E_PORTLESS=0`을 지정하세요.
 - E2E는 기본으로 scripted 모델을 써서 LLM 키가 필요 없습니다. 포트 격리와 시드 계정은 [E2E 가이드](docs/e2e-coverage.md)를 참고하세요.
+- 실제 모델로 확인할 때는 셸에 `LITELLM_BASE_URL`과 `LITELLM_API_KEY`를 두고 `bun run --cwd frontend test:e2e:live`를 실행합니다. 모델 사용료가 들고, 한 번에 250번까지 부릅니다.
 - CI는 백엔드, PostgreSQL, 타입 검사, 프론트엔드, OpenFGA 모델, E2E smoke 작업을 병렬로
   돌리며 전체 약 20분 걸립니다.
 - Git 훅은 저장소 루트에서 `bun install`을 실행하면 켜집니다.

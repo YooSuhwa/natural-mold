@@ -72,6 +72,10 @@ describe('live E2E egress guard', () => {
     expect((await guardedFetch(guard, '/v1/chat/completions')).status).toBe(503)
     expect((await guardedFetch(guard, '/v1/chat/completions')).status).toBe(403)
     expect(count).toBe(1)
+    expect(guard.receipt().records.map(({ path_class, status }) => [path_class, status])).toEqual([
+      ['call_limit_denied', 403],
+      ['chat_completions', 503],
+    ])
   })
 
   it('pauses and resumes an upstream response for a slow downstream consumer', async () => {

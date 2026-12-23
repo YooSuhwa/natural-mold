@@ -146,17 +146,25 @@ resolves natural requests to the internal scenarios without adding markers to ch
 
 ## Team messaging live selection, 2026-12-17
 
+Run the live lane from the repository root with
+`bun run --cwd frontend test:e2e:live`. It uses `E2E_LLM_BASE_URL` and
+`E2E_LLM_API_KEY`, or the `LITELLM_BASE_URL` and `LITELLM_API_KEY` pair when both
+are empty. It refuses an address or key on its own so that a key never goes to
+another address. `E2E_LLM_MODEL` defaults to `claude-sonnet-5-5`.
+
 The fixed live lane selects eleven tests. The original five remain in the lane.
 The six cases in `team-messaging-live.spec.ts` each start three fresh conversations
 with synthetic data. Listing them runs no models. A full run needs a separate
 allowance for the original tests and all eighteen messaging rounds, including
 failed calls. Check the allowance before launching the lane.
 
-Set `E2E_LLM_MAX_CALLS` to a positive integer to cap upstream attempts in one
-live run. The proxy counts failed calls too. Reserve a separate allowance for
-each run and include prior attempts when applying a cumulative limit.
+One live run sends at most 250 upstream attempts. Set `E2E_LLM_MAX_CALLS` to a
+positive integer to change the cap. The proxy counts failed calls too. The command
+prints the number of calls when it ends, and `호출 한도를 다 썼습니다` if the cap
+refused a request. Reserve a separate allowance for each run and include prior
+attempts when applying a cumulative limit.
 The live runner permits two simultaneous upstream requests. Up to six
-additional requests can wait within their original 30-second deadline.
+additional requests can wait within their original 120-second deadline.
 Cancelled requests leave the queue without forwarding their bodies.
 For a dedicated local Portless pair, `E2E_LOCAL_SLOT=13` selects 3313 and
 8313 while retaining the per-run HTTPS listener. Keep the same two-digit
@@ -164,11 +172,13 @@ slot in the environment when checking its cleanup manifest separately.
 `E2E_DATABASE_SUFFIX=abcd_c` appends a label to the random database name.
 Use up to 16 lowercase letters, digits or underscores, starting with a letter.
 
-The isolated live seed uses a 32,768 token context and at most 1,024 output
-tokens for `claude-sonnet-4-6`. The [public reference rates](https://platform.claude.com/docs/en/about-claude/pricing)
-are USD 3 per million input tokens and USD 15 per million output tokens. Verify
-the actual gateway tariff separately. A zero or unknown price cannot authorize
-a paid team wakeup.
+The isolated live seed uses a 32,768 token context and at most 8,192 output
+tokens. `backend/app/seed/e2e_llm_models.json` lists the usable models and their
+[public reference rates](https://platform.claude.com/docs/en/about-claude/pricing).
+For `claude-sonnet-5-5` they are USD 2 per million input tokens and USD 10 per
+million output tokens. The launcher stops before starting anything when the model
+has no listed rate. Verify the actual gateway tariff separately. A zero or unknown
+price cannot authorize a paid team wakeup.
 
 In L03, only a first description line beginning with `공개 업무 범위 · ` declares
 the public assignment shown to peers. Keep private data in the assigned
@@ -250,7 +260,7 @@ after the i55 migration. Provider-side policy refusal was not observed in this c
   Chat flows run a real start→stream→create turn deterministically with **no LLM
   API key** (the scripted model is keyless — `credential_resolution` bypasses it).
 - **Live lane:** uses dynamic ports locally (fixed mode `3200/8201`), a separate
-  `moldy_e2e_live` or `moldy_e2e_live_*` database, all three `E2E_LLM_*` values,
+  `moldy_e2e_live` or `moldy_e2e_live_*` database, a model address and key,
   and only its fixed compatible scenarios. It is never a substitute for the scripted
   regression lane.
 - **Mock-only specs** layer `page.route` on top of the live backend. They must

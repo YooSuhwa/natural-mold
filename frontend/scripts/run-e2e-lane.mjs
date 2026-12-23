@@ -1,8 +1,10 @@
 
 import { spawnSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { CALL_LIMIT_DENIED } from './e2e-egress-policy.mjs'
 import {
   assertE2ELaneNodeVersion,
   buildE2ELauncherEnvironment,
@@ -12,6 +14,7 @@ import {
   normalizePlaywrightArguments,
   resolveE2EProject,
 } from './e2e-lane-contract.mjs'
+import { resolveLiveLlmEnvironment } from './e2e-lane-runtime.mjs'
 
 const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const repoRoot = path.resolve(frontendRoot, '..')
@@ -73,14 +76,7 @@ export function collectJsonNodes(report) {
 }
 
 function runResourceFreeLiveList(project, forwarded) {
-  const required = ['E2E_LLM_BASE_URL', 'E2E_LLM_API_KEY', 'E2E_LLM_MODEL']
-  if (
-    !required.every((name) => typeof process.env[name] === 'string' && process.env[name].trim())
-  ) {
-    throw new Error(
-      'The live E2E lane requires non-empty E2E_LLM_BASE_URL, E2E_LLM_API_KEY, and E2E_LLM_MODEL.',
-    )
-  }
+  resolveLiveLlmEnvironment(process.env)
   const environment = buildLaneEnvironment(
     'live',
     {
@@ -123,6 +119,20 @@ function runResourceFreeLiveList(project, forwarded) {
   return 0
 }
 
+function reportModelCalls(manifest, limit) {
+  const manifestPath = path.resolve(repoRoot, manifest)
+  if (!existsSync(manifestPath)) return
+  const { records } = JSON.parse(readFileSync(manifestPath, 'utf8')).egress
+  const count = (pathClass) =>
+    records
+      .filter((record) => record.path_class === pathClass)
+      .reduce((total, record) => total + record.count, 0)
+  console.log(`실제 모델 호출: ${count('chat_completions')}번 (한도 ${limit}번)`)
+  if (count(CALL_LIMIT_DENIED) > 0) {
+    console.log('호출 한도를 다 썼습니다. 더 부르려면 E2E_LLM_MAX_CALLS를 늘려 다시 실행하세요.')
+  }
+}
+
 export function runIsolatedLane(
   lane,
   project,
@@ -141,6 +151,7 @@ export function runIsolatedLane(
     { cwd: repoRoot, env: environment, stdio: 'inherit' },
   )
   if (result.error) throw result.error
+  if (lane === 'live') reportModelCalls(manifest, environment.E2E_LLM_MAX_CALLS)
   return result.status ?? 1
 }
 
