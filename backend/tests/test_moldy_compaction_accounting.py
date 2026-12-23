@@ -165,7 +165,6 @@ async def test_reopening_compressed_main_preserves_charges_and_rechecks_access(
     assert isinstance(role, OrganizationRoleGrant)
     cid = ended.parent_conversation_id
     enable_company_work_notifications(monkeypatch)
-    monkeypatch.setattr("app.conversation_gate.ingress.INSPECTION_TIMEOUT_SECONDS", 30)
     child = await db.get_one(ConversationRun, ended.child_run_id)
     for _ in range(2):
         await project_job_terminal(db, child)

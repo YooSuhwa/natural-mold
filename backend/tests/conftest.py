@@ -145,6 +145,18 @@ def _no_wall_clock_outbox_budget(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_wall_clock_inspection_budget(monkeypatch):
+    """Keep the 2 s privacy inspection budget out of tests that do not test it.
+
+    When a CI runner pauses, the budget expires and the product rejects harmless text.
+    A test of the budget sets its own.
+    """
+    for module in ("ingress", "checkpoint", "egress", "native_delivery", "native_fields"):
+        monkeypatch.setattr(f"app.conversation_gate.{module}.INSPECTION_TIMEOUT_SECONDS", 60.0)
+    monkeypatch.setattr("app.conversation_gate.korean_detector._METADATA_TIMEOUT_SECONDS", 60.0)
+
+
+@pytest.fixture(autouse=True)
 def _clear_event_broker_registry():
     """W3-out M2 — module-level ``event_broker.registry`` is process-local and
     persists across tests. Without this fixture, any test that creates a
