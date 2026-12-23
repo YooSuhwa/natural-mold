@@ -1,97 +1,260 @@
-"""Run fast checks on the committed changes being pushed. Full suites run in CI."""
+"""Run the fast checks on this machine before the full suites run in CI.
+
+CHECKS is the only list of them: which changed files need a check, how it runs and how to fix what
+it finds. A row without a pattern is too slow for every push. The pre-push hook runs the rows that
+match the pushed files and then the related tests, `bun run check` runs every row, and a CI step
+whose id is the name of a row gets the fix of that row in the run summary.
+"""
 
 from __future__ import annotations
 
+import json
 import os
+import re
+import shlex
 import subprocess
 import sys
+import time
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+from typing import NamedTuple
+
+MOST_RELATED_FILES = 60
+UV = "uv run --locked --extra dev"
+PYTHON = r"\.pyi?$"
+FRONTEND = r"^(frontend|office|packages)/"
+ROOM_CODE = (
+    r"^(backend/app|frontend/src|office/src|packages/room-client/src|scripts/rooms_contract)/"
+)
 
 
-def git(*args: str) -> str:
-    return subprocess.check_output(["git", *args], text=True).strip()
+class Check(NamedTuple):
+    name: str
+    changed: str | None
+    directory: str
+    command: str
+    fix: str
 
 
-def main(remote: str) -> None:
-    head = git("rev-parse", "HEAD")
-    paths: set[str] = set()
+def frontend_check(name: str, script: str, changed: str | None = None) -> Check:
+    return Check(name, changed, "frontend", f"bun run {script}", f"cd frontend && bun run {script}")
+
+
+ESLINT = frontend_check("eslint", "lint")
+CHECKS = (
+    Check(
+        "ruff",
+        r"^backend/.*\.(pyi?|toml)$",
+        "backend",
+        f"{UV} ruff check .",
+        "cd backend && uv run ruff check --fix .",
+    ),
+    Check(
+        "format",
+        PYTHON,
+        "backend",
+        f"{UV} python scripts/check_changed_python_format.py --base BASE",
+        "cd backend && uv run ruff format --config pyproject.toml . ../scripts",
+    ),
+    Check(
+        "types",
+        PYTHON,
+        "backend",
+        f"{UV} python scripts/check_changed_python_types.py --base BASE",
+        "cd backend && uv run pyright 파일",
+    ),
+    Check(
+        "authz",
+        r"^backend/app/|^scripts/.*authz.predicate",
+        "backend",
+        f"{UV} python ../scripts/check_authz_predicates.py",
+        "소유권 비교를 backend/app/authz의 함수로 바꿉니다",
+    ),
+    Check(
+        "rooms",
+        ROOM_CODE,
+        "backend",
+        f"{UV} python ../scripts/rooms_contract/source_inventory.py",
+        "scripts/rooms_contract/source_inventory.tsv에 새 위치와 방에서의 동작을 적습니다",
+    ),
+    Check(
+        "runtime-dependencies",
+        r"^backend/(app|scripts)/",
+        "backend",
+        f"{UV} python scripts/check_runtime_dependencies.py",
+        "금지된 방향의 import를 없앱니다. 사라진 것은 "
+        "backend/scripts/runtime-dependency-baseline.json에서 지웁니다",
+    ),
+    Check(
+        "comments",
+        "",
+        ".",
+        "bun run lint:comments --base BASE",
+        "새 주석을 지웁니다. 이유는 이름, 테스트, 커밋 메시지, ADR에 남깁니다",
+    ),
+    Check(
+        "docs",
+        "",
+        "backend",
+        f"{UV} python ../scripts/check_docs_consistency.py",
+        "docs/document-inventory.yaml과 그 문서의 목차를 고칩니다",
+    ),
+    frontend_check("i18n", "lint:i18n", FRONTEND),
+    frontend_check("design-system", "lint:design-system", FRONTEND),
+    frontend_check("frontend-architecture", "lint:frontend-architecture:strict", FRONTEND),
+    frontend_check("type-safety", "lint:type-safety", FRONTEND),
+    frontend_check("e2e-hygiene", "lint:e2e-hygiene", FRONTEND),
+    frontend_check("chat-contract", "lint:chat-contract", FRONTEND),
+    frontend_check("a11y", "lint:a11y"),
+    frontend_check("prettier", "format:check")._replace(fix="cd frontend && bun run format"),
+    ESLINT,
+)
+GUARDS = Check(
+    "guards",
+    None,
+    "backend",
+    f"{UV} pytest -q -n 4 --dist worksteal @tests/guards.txt",
+    "실패한 테스트가 알려 준 목록이나 코드를 고칩니다. 테스트가 하나도 돌지 않았으면 "
+    "cd backend && uv run pytest tests/test_guard_list.py",
+)
+FULL_SUITES = (
+    Check("pytest", None, "backend", f"{UV} pytest -q -n 4", "cd backend && uv run pytest 파일"),
+    Check("pyright", None, "backend", f"{UV} pyright", "cd backend && uv run pyright 파일"),
+    frontend_check("tsc", "tsc --noEmit"),
+    frontend_check("vitest", "test --run"),
+)
+
+
+def git(*arguments: str) -> str:
+    return subprocess.check_output(["git", *arguments], text=True).strip()
+
+
+def changed_files(old: str, new: str) -> set[str]:
+    """Name every file that differs, including deleted files and both names of a moved one."""
+    names = subprocess.check_output(["git", "diff", "--name-only", "--no-renames", "-z", old, new])
+    return {os.fsdecode(name) for name in names.split(b"\0") if name}
+
+
+def branch_start(remote: str, tip: str) -> str:
+    """Return the newest commit of main that the branch already contains."""
+    for name in (remote, "origin"):
+        main = f"refs/remotes/{name}/main"
+        start = subprocess.run(["git", "merge-base", main, tip], capture_output=True, text=True)
+        if start.returncode == 0:
+            return start.stdout.strip()
+    raise SystemExit("main과 비교할 수 없습니다. git fetch origin main을 먼저 실행하세요.")
+
+
+def pushed_files(remote: str) -> tuple[str, set[str]]:
+    """Read the pushed refs and return the files that differ from main and were not pushed yet."""
+    head, base, files = git("rev-parse", "HEAD"), "", set()
     for update in sys.stdin:
         _, tip, destination, old = update.split()
         if not destination.startswith("refs/heads/") or not tip.strip("0"):
             continue
-        if not old.strip("0"):
-            main_ref = f"refs/remotes/{remote}/main"
-            base = subprocess.run(["git", "merge-base", main_ref, tip], capture_output=True)
-            old = (
-                base.stdout.decode().strip()
-                if base.returncode == 0
-                else git("hash-object", "-t", "tree", os.devnull)
-            )
-        subprocess.run(["git", "diff", "--check", old, tip], check=True)
-        if tip != head:
-            continue
-        changed = subprocess.check_output(
-            ["git", "diff", "--name-only", "--diff-filter=ACMR", "-z", old, tip]
-        )
-        paths.update(os.fsdecode(name) for name in changed.split(b"\0") if name)
+        start = branch_start(remote, tip)
+        if subprocess.run(["git", "diff", "--check", start, tip]).returncode:
+            raise SystemExit("위 줄의 공백을 고치세요.")
+        if tip == head:
+            base, branch = start, changed_files(start, tip)
+            files |= branch & changed_files(old, tip) if old.strip("0") else branch
+    return base, files
 
-    backend = Path("backend")
-    unit = backend / "tests"
-    tests: set[str] = set()
-    stems: set[str] = set()
-    for path in map(Path, paths):
-        if path.suffix != ".py" or not path.is_file():
+
+def related_tests(files: Iterable[str]) -> list[str]:
+    """Return the changed backend tests and the tests named after a changed module."""
+    unit, integration = Path("backend/tests"), Path("backend/tests/integration")
+    tests, names = set(), set()
+    for path in map(Path, files):
+        if path.suffix != ".py" or path.is_relative_to(integration):
             continue
         if path.is_relative_to(unit):
-            if path.name.startswith("test_") and not path.is_relative_to(unit / "integration"):
-                tests.add(str(path.relative_to(backend)))
-        elif path.is_relative_to(backend / "app") or path.is_relative_to("scripts"):
-            stems.add("test_" + path.stem + ".py")
+            if path.name.startswith("test_") and path.is_file():
+                tests.add(path)
+        elif path.is_relative_to("backend/app") or path.is_relative_to("scripts"):
+            names.add(f"test_{path.name}")
     tests.update(
-        str(test.relative_to(backend))
+        test
         for test in unit.rglob("test_*.py")
-        if test.name in stems and not test.is_relative_to(unit / "integration")
+        if test.name in names and not test.is_relative_to(integration)
     )
-    python_files = sorted(
-        str(path.relative_to(backend))
-        for path in map(Path, paths)
-        if path.is_relative_to(backend) and path.suffix == ".py" and path.is_file()
-    )
-    if python_files:
-        subprocess.run(
-            ["uv", "run", "--locked", "--extra", "dev", "ruff", "check", "--", *python_files],
-            cwd=backend,
-            check=True,
+    return sorted(str(test.relative_to("backend")) for test in tests)
+
+
+def run_checks(checks: Iterable[Check], base: str) -> None:
+    """Run the checks side by side, then show the output and the fix of every failed one."""
+
+    def run(check: Check) -> tuple[Check, float, subprocess.CompletedProcess[str]]:
+        started = time.monotonic()
+        result = subprocess.run(
+            shlex.split(check.command.replace("BASE", base)),
+            cwd=check.directory,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
         )
-    if tests:
-        subprocess.run(
-            ["uv", "run", "--locked", "--extra", "dev", "pytest", "-q", *sorted(tests)],
-            cwd=backend,
-            check=True,
-        )
-    frontend = Path("frontend")
+        return check, time.monotonic() - started, result
+
+    failed = []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for done in as_completed([pool.submit(run, check) for check in checks]):
+            check, seconds, result = done.result()
+            print(f"{'실패' if result.returncode else '통과'} {check.name} ({seconds:.0f}초)")
+            if result.returncode:
+                failed.append(f"  {check.name}: {check.fix}")
+                print(result.stdout)
+    if failed:
+        raise SystemExit("\n".join(["고치는 방법", *failed]))
+
+
+def check_push(remote: str) -> None:
+    base, files = pushed_files(remote)
+    checks = [
+        check
+        for check in CHECKS
+        if check.changed is not None and any(re.search(check.changed, file) for file in files)
+    ]
     sources = sorted(
-        str(path.relative_to(frontend))
-        for path in map(Path, paths)
-        if path.is_relative_to(frontend)
+        str(path.relative_to("frontend"))
+        for path in map(Path, files)
+        if path.is_relative_to("frontend")
         and path.suffix in {".ts", ".tsx", ".js", ".jsx", ".mjs"}
         and path.is_file()
     )
     if sources:
-        subprocess.run(["bun", "run", "eslint", "--", *sources], cwd=frontend, check=True)
-        subprocess.run(
-            [
-                "bun",
-                "run",
-                "vitest",
-                "related",
-                "--run",
-                "--passWithNoTests",
-                *sources,
-            ],
-            cwd=frontend,
-            check=True,
-        )
+        command = shlex.join(["bun", "run", "eslint", "--", *sources])
+        checks.append(ESLINT._replace(command=command))
+    run_checks(checks, base)
+    tests = related_tests(files)
+    if len(tests) + len(sources) > MOST_RELATED_FILES:
+        print("관련 테스트가 많아 push 전에는 정적 검사만 했습니다. 테스트는 CI가 모두 돌립니다.")
+        return
+    if tests:
+        subprocess.run([*shlex.split(UV), "pytest", "-q", *tests], cwd="backend", check=True)
+    if sources:
+        related = ["bun", "run", "vitest", "related", "--run", "--passWithNoTests", *sources]
+        subprocess.run(related, cwd="frontend", check=True)
+
+
+def print_fixes() -> None:
+    """Print the fixes of the CI steps that failed, read from the `steps` of the job."""
+    steps = json.loads(os.environ["STEPS"])
+    for check in CHECKS:
+        if steps.get(check.name, {}).get("outcome") == "failure":
+            print(f"- 고치는 방법({check.name}): `{check.fix}`")
+
+
+def main(argument: str) -> None:
+    os.environ.pop("PYTHONDONTWRITEBYTECODE", None)
+    if argument == "--fixes":
+        print_fixes()
+    elif argument == "--all":
+        run_checks([GUARDS, *CHECKS], branch_start("origin", "HEAD"))
+    elif argument == "--full":
+        run_checks([*FULL_SUITES, *CHECKS], branch_start("origin", "HEAD"))
+    else:
+        check_push(argument)
 
 
 if __name__ == "__main__":

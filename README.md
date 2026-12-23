@@ -667,6 +667,8 @@ retention settings are listed in full in
 
 | Suite | Command | Typical time |
 |---|---|---|
+| Fast checks before a PR (static checks and reviewed lists) | `bun run check` | about 2–4 min |
+| Everything that needs no Docker | `bun run check:full` | as long as the backend unit suite |
 | Backend unit (SQLite) | `cd backend && uv run pytest -n 4` (up to `-n 8` on a fast machine) | about 5–7 min |
 | Backend lint | `cd backend && uv run ruff check .` (Ruff 0.16.5) | seconds |
 | Frontend unit (vitest) | `cd frontend && bun run test -- --run` | about 2.5 min |
@@ -685,7 +687,11 @@ retention settings are listed in full in
 - CI runs the backend, PostgreSQL, type-check, frontend, OpenFGA model and E2E
   smoke jobs in parallel; a full run takes about 20 minutes.
 - Running `bun install` at the repository root turns on the Git hooks.
-- `git push` runs the `.husky/pre-push` hook for pushed changes (matching backend tests and related frontend tests). The full suites run on PRs.
+- `git push` runs the static checks that the pushed files need, then the related tests. Each failure
+  comes with its fix. The checks and fixes are listed in
+  [scripts/pre_push_checks.py](scripts/pre_push_checks.py). The full suites run on PRs.
+- GitHub closes an SSH connection that waits about six minutes for the hook. For a longer push use
+  `GIT_SSH_COMMAND="ssh -o ServerAliveInterval=30" git push`.
 
 ## Documentation
 

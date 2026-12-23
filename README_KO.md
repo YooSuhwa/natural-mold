@@ -681,6 +681,8 @@ API와 두 워커가 읽을 수 있는 동일한 서버 관리 파일을 `SKILL_
 
 | 묶음 | 명령 | 걸리는 시간 |
 |---|---|---|
+| PR을 올리기 전 빠른 점검(정적 검사와 목록 검사) | `bun run check` | 약 2~4분 |
+| Docker 없이 돌릴 수 있는 전체 점검 | `bun run check:full` | 백엔드 단위 테스트 전체와 비슷함 |
 | 백엔드 단위(SQLite) | `cd backend && uv run pytest -n 4` (빠른 장비는 `-n 8`까지) | 약 5~7분 |
 | 백엔드 린트 | `cd backend && uv run ruff check .` (Ruff 0.16.5) | 수 초 |
 | 프론트엔드 단위(vitest) | `cd frontend && bun run test -- --run` | 약 2.5분 |
@@ -697,7 +699,11 @@ API와 두 워커가 읽을 수 있는 동일한 서버 관리 파일을 `SKILL_
 - CI는 백엔드, PostgreSQL, 타입 검사, 프론트엔드, OpenFGA 모델, E2E smoke 작업을 병렬로
   돌리며 전체 약 20분 걸립니다.
 - Git 훅은 저장소 루트에서 `bun install`을 실행하면 켜집니다.
-- `git push`는 `.husky/pre-push` 훅에서 변경과 관련된 백엔드·프론트엔드 테스트를 실행합니다. 전체 테스트는 PR에서 실행합니다.
+- `git push`를 하면 push하는 파일에 필요한 정적 검사와 관련 테스트가 먼저 돕니다. 실패하면 고치는
+  방법도 함께 나옵니다. 검사와 고치는 방법은 [scripts/pre_push_checks.py](scripts/pre_push_checks.py)에
+  모여 있습니다. 전체 테스트는 PR에서 실행합니다.
+- 훅이 6분쯤 넘게 걸리면 GitHub이 기다리던 SSH 연결을 끊습니다. 오래 걸리는 push는
+  `GIT_SSH_COMMAND="ssh -o ServerAliveInterval=30" git push`로 보냅니다.
 
 ## 문서
 

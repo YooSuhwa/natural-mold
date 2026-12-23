@@ -21,6 +21,12 @@
 - 종료할 때는 같은 워크트리 루트에서 `bun run dev:stop`을 실행하거나 원래 터미널에서 Ctrl+C를 누른다. 다른 워크트리와 공용 Portless 프록시는 계속 실행된다.
 - Next.js 코드를 수정하기 전에는 `frontend/node_modules/next/dist/docs/`에서 설치된 버전의 해당 가이드를 읽는다.
 
+## 검사
+
+- API 경로, 모델, 마이그레이션, 문서를 고친 뒤와 PR을 올리기 전에는 저장소 루트에서 `bun run check`로 정적 검사와 목록 검사를 돌린다. 공통 코드를 크게 고쳤으면 `bun run check:full`로 백엔드 단위 테스트, 타입 검사, Vitest까지 돌린다.
+- push 훅은 push하는 파일에 필요한 검사와 관련 테스트만 돌린다. 실패하면 함께 나오는 고치는 방법을 따른다. 정적 검사를 더하거나 바꿀 때는 `scripts/pre_push_checks.py`의 표를 함께 고친다.
+- 소스 파일이나 API 경로 전체를 훑는 테스트를 새로 쓰면 `backend/tests/guards.txt`에 이름을 더한다.
+
 ## 로컬 E2E와 브라우저 검증
 
 - [E2E 가이드](docs/e2e-coverage.md)의 격리 실행기와 [verify-moldy](.agents/skills/verify-moldy/SKILL.md)는 각자 전용 Portless HTTPS 주소를 만든다. 실행 중인 개발 서버 주소를 재사용하지 않는다.
