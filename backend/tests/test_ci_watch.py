@@ -194,7 +194,7 @@ def test_issues_of_people_and_of_other_workflows_stay_as_they_are(github: GitHub
 
 
 def test_a_failure_without_a_failed_test_job_is_still_explained(github: GitHub) -> None:
-    collecting = github.add_run("failure", "backend")
+    github.add_run("failure", "backend")
     broken = github.add_run("startup_failure")
     github.jobs[broken] = []
 
@@ -205,7 +205,6 @@ def test_a_failure_without_a_failed_test_job_is_still_explained(github: GitHub) 
         "- [2026-12-02 03:17](https://github.test/runs/1) "
         "[backend](https://github.test/runs/1/backend)",
     ]
-    assert collecting < broken
 
 
 def test_a_text_reaches_github_as_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

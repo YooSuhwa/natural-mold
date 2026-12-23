@@ -169,9 +169,10 @@ def _steps(job: Block, pattern: str) -> list[int]:
 
 def workflows_only_read_the_repository(workflows: Workflows) -> list[str]:
     return [
-        f"{name} must limit every job to `contents: read` and not use pull_request_target"
+        f"{name} must limit every job to {allowed} and not use pull_request_target"
         for name, workflow in workflows.items()
-        if workflow.get("permissions") != MORE_PERMISSIONS.get(name, {"contents": "read"})
+        for allowed in [MORE_PERMISSIONS.get(name, {"contents": "read"})]
+        if workflow.get("permissions") != allowed
         or any("permissions" in job for job in workflow["jobs"].values())
         or "pull_request_target" in workflow["on"]
     ]
