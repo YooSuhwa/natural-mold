@@ -117,4 +117,4 @@ async def compile_news_graph(
             checkpointer=saved,
         )
     saved.bind_graph(graph)
-    return graph
+    return graph.bind(durability="sync")

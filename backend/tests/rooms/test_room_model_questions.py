@@ -112,6 +112,7 @@ async def test_v5_deep_agent_passes_only_the_checked_question_and_returns_the_na
             model, [room_ask_user], "Draft helper", checkpointer=saver, interrupt_on=interrupts
         )
     saver.bind_graph(graph)
+    graph = graph.bind(durability="sync")
     config: RunnableConfig = {
         "configurable": {"thread_id": str(room.conversation_id), "moldy_run_id": str(room.run_id)}
     }

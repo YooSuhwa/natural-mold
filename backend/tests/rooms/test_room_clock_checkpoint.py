@@ -80,7 +80,7 @@ def _graph(
     assert not clock_checkpoint_enabled(graph, policy)
     graph._moldy_room_datetime_approval = True
     saver.bind_graph(graph)
-    return graph
+    return graph.bind(durability="sync")
 
 
 @pytest.mark.parametrize("deep", [False, True], ids=["guarded", "deepagents"])
