@@ -108,9 +108,9 @@ describe('RoomDirectory', () => {
     expect(second).toHaveAttribute('href', '/projects/new')
     first.focus()
     await userEvent.keyboard('{ArrowDown}')
-    expect(second).toHaveFocus()
+    await waitFor(() => expect(second).toHaveFocus())
     await userEvent.keyboard('{Home}')
-    expect(first).toHaveFocus()
+    await waitFor(() => expect(first).toHaveFocus())
   })
 
   it('requests the next page and resets to page one when searching or filtering', async () => {

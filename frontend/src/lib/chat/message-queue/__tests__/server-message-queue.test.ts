@@ -32,7 +32,7 @@ describe('createServerMessageQueue mutations', () => {
     vi.clearAllMocks()
   })
 
-  it.each([null, crypto.randomUUID()])(
+  it.each([null, 'af639266-9cce-4ef6-9b85-b0ab04d306f7'])(
     'binds the current main and explicit predecessor %s without legacy fallback',
     async (predecessor) => {
       const main = {

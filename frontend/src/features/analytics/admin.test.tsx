@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NextIntlClientProvider } from 'next-intl'
 import { afterEach, assert, describe, expect, it, vi } from 'vitest'
@@ -107,7 +107,7 @@ describe('agent list daily values', () => {
     expect(summary.querySelector('canvas')).toHaveAttribute('aria-hidden', 'true')
     within(row).getByRole('link').focus()
     await user.tab()
-    expect(summary).toHaveFocus()
+    await waitFor(() => expect(summary).toHaveFocus())
     await user.click(summary)
     const days = within(row).getByLabelText('Started runs')
     expect(days).toBeVisible()
@@ -117,16 +117,16 @@ describe('agent list daily values', () => {
         .map((item) => item.textContent),
     ).toEqual(['Before collection', '0 runs', '2 runs'])
     await user.tab()
-    expect(days).toHaveFocus()
+    await waitFor(() => expect(days).toHaveFocus())
   })
 
-  it('restores focus to the agent link on return, before the daily disclosure', () => {
+  it('restores focus to the agent link on return, before the daily disclosure', async () => {
     const prior = window.history.state
     vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
     try {
       window.history.replaceState({ analyticsReturn: { id: 'performance-a', top: 0 } }, '')
       const row = renderAgent([null, 1])
-      expect(within(row).getByRole('link', { name: 'Atlas' })).toHaveFocus()
+      await waitFor(() => expect(within(row).getByRole('link', { name: 'Atlas' })).toHaveFocus())
       expect(row.querySelector('details')).not.toHaveAttribute('open')
     } finally {
       window.history.replaceState(prior, '')

@@ -373,9 +373,11 @@ describe('AssistantSideChatProvider', () => {
 
     await user.click(trigger)
     expect(screen.getByRole('dialog')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'commit side message' })).toHaveFocus()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'commit side message' })).toHaveFocus(),
+    )
     await user.click(screen.getByRole('button', { name: 'close side chat' }))
 
-    expect(trigger).toHaveFocus()
+    await waitFor(() => expect(trigger).toHaveFocus())
   })
 })

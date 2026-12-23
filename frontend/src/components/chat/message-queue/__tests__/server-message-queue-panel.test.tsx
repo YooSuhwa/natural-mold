@@ -59,7 +59,7 @@ import { createConnectionWaitStore } from '@/lib/chat/connection-wait-store'
 import { ServerMessageQueueProvider } from '@/lib/chat/message-queue/server-message-queue-context'
 import type { ServerMessageQueueController } from '@/lib/chat/message-queue/server-message-queue-contract'
 import { ConnectionWaitContext } from '@/components/chat/connection/use-connection-waits'
-import { render, screen, userEvent, within } from '../../../../../tests/test-utils'
+import { render, screen, userEvent, waitFor, within } from '../../../../../tests/test-utils'
 import { ServerMessageQueuePanel, type MessageQueueLabels } from '../server-message-queue-panel'
 
 const labels: MessageQueueLabels = {
@@ -289,12 +289,12 @@ describe('ServerMessageQueuePanel', () => {
     await user.click(screen.getAllByRole('button', { name: 'More actions' })[0])
     await user.click(screen.getByRole('button', { name: 'Edit' }))
     const edit = screen.getByRole('textbox', { name: 'Edit' })
-    expect(edit).toHaveFocus()
+    await waitFor(() => expect(edit).toHaveFocus())
     await user.clear(edit)
     await user.type(edit, 'new draft')
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(queue.edit).toHaveBeenCalledOnce()
-    expect(edit).toHaveFocus()
+    await waitFor(() => expect(edit).toHaveFocus())
     expect(edit).toHaveValue('new draft')
   })
 

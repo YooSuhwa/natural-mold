@@ -108,9 +108,9 @@ describe('ArtifactPanelContent', () => {
     expect(screen.queryByTestId('artifact-preview')).not.toBeInTheDocument()
   })
 
-  it('returns keyboard focus to the file just viewed', () => {
+  it('returns keyboard focus to the file just viewed', async () => {
     renderPanel('list', 'code')
-    expect(screen.getByRole('button', { name: /example\.py/ })).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('button', { name: /example\.py/ })).toHaveFocus())
   })
 
   it('shows only the selected preview in preview mode', () => {

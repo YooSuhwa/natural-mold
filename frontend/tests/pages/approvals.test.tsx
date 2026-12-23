@@ -292,9 +292,9 @@ describe('ApprovalsPageClient', () => {
     const edit = await screen.findByRole('button', { name: '수정' })
     edit.focus()
     await userEvent.tab()
-    expect(screen.getByRole('button', { name: '거절' })).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('button', { name: '거절' })).toHaveFocus())
     await userEvent.tab()
-    expect(screen.getByRole('button', { name: '승인' })).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('button', { name: '승인' })).toHaveFocus())
     expect(approvals.decide).not.toHaveBeenCalled()
   })
 

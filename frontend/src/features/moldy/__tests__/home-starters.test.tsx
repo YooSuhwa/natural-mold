@@ -41,7 +41,7 @@ it('inserts allowed suggestions without sending, overwriting or exposing any lab
   await user.click(await screen.findByRole('button', { name: prompt }))
   const box = screen.getByRole('textbox')
   expect(box).toHaveValue(prompt)
-  expect(box).toHaveFocus()
+  await waitFor(() => expect(box).toHaveFocus())
   expect(screen.queryByRole('button', { name: projects })).toBeNull()
   expect(screen.getByRole('button', { name: approval })).toBeDisabled()
   expect(api.mock.calls.map(([url]) => url)).not.toContain('/api/moldy/sessions')

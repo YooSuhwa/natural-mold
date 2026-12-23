@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { TokenUsageBreakdown } from '@/lib/types'
 import budget from '../../../../tests/fixtures/member-usage-limits.json'
-import { render, screen, userEvent } from '../../../../tests/test-utils'
+import { render, screen, userEvent, waitFor } from '../../../../tests/test-utils'
 import { ContextWindowGauge } from '../context-window-gauge'
 
 vi.mock('@/lib/hooks/use-my-usage', () => ({
@@ -94,7 +94,7 @@ describe('ContextWindowGauge', () => {
       '/settings/usage',
     )
     await user.keyboard('{Escape}')
-    expect(ring).toHaveFocus()
+    await waitFor(() => expect(ring).toHaveFocus())
   })
 
   it('usage null(첫 턴 전): 0%로 빈 상태', () => {

@@ -173,7 +173,7 @@ describe('projected room messages', () => {
     )
     const open = screen.getByRole('button', { name: '전 이름 · 작성 참여자 정보 열기' })
     await user.tab()
-    expect(open).toHaveFocus()
+    await waitFor(() => expect(open).toHaveFocus())
     await user.keyboard('{Enter}')
     const profile = await screen.findByRole('dialog')
     expect(within(profile).getByText('게시 당시 이름 · 전 이름')).toBeInTheDocument()

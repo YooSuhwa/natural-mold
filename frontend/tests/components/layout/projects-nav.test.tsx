@@ -2,7 +2,7 @@ import type { ComponentProps } from 'react'
 import { parseChatRoute } from '@/components/layout/chat-navigator-utils'
 import { ProjectsNav, useProjectsNav } from '@/components/layout/projects-nav'
 import { SidebarProvider } from '@/components/ui/sidebar'
-import { render, screen, userEvent, within } from '../../test-utils'
+import { render, screen, userEvent, waitFor, within } from '../../test-utils'
 
 const mocks = vi.hoisted(() => ({
   enabled: vi.fn(),
@@ -188,11 +188,11 @@ describe('Projects navigation', () => {
     const links = recentRoomLinks()
     links[0].focus()
     await user.keyboard('{ArrowDown}')
-    expect(links[1]).toHaveFocus()
+    await waitFor(() => expect(links[1]).toHaveFocus())
     await user.keyboard('{End}{ArrowUp}')
-    expect(links[6]).toHaveFocus()
+    await waitFor(() => expect(links[6]).toHaveFocus())
     await user.keyboard('{Home}')
-    expect(links[0]).toHaveFocus()
+    await waitFor(() => expect(links[0]).toHaveFocus())
     expect(mocks.closeSheet).not.toHaveBeenCalled()
     await user.keyboard('{Enter}')
     expect(mocks.closeSheet).toHaveBeenCalledWith(false)

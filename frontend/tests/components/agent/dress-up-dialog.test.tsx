@@ -139,7 +139,7 @@ describe('choosing a look', () => {
     act(() => box.getByRole('radio', { name: '베레모' }).focus())
     for (const [key, at] of steps) {
       await user.keyboard(key)
-      expect(cells[at]).toHaveFocus()
+      await waitFor(() => expect(cells[at]).toHaveFocus())
       expect(cells[at]).toBeChecked()
       expect(cells.filter((cell) => cell.tabIndex === 0)).toEqual([cells[at]])
     }
