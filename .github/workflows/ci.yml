@@ -90,6 +90,25 @@ jobs:
           backend/.venv/bin/python -m unittest discover -s scripts/comment_audit
           backend/.venv/bin/python scripts/comment_audit/lint.py --base "$QUALITY_BASE_SHA"
 
+  guards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --all-extras
+      - name: Compare the source tree and the API routes with the reviewed lists
+        run: uv run pytest -q -n 4 --dist worksteal @tests/guards.txt
+      - name: Name the listed tests that do not exist
+        if: ${{ failure() }}
+        run: uv run pytest -q tests/test_guard_list.py
+
   backend-unit:
     strategy:
       fail-fast: false
@@ -151,14 +170,15 @@ jobs:
           retention-days: 3
 
   backend:
-    needs: [backend-static, backend-unit]
+    needs: [backend-static, guards, backend-unit]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Require static checks and all unit shards
+      - name: Require static checks, guards and all unit shards
         run: |
           test "${{ needs.backend-static.result }}" = success
+          test "${{ needs.guards.result }}" = success
           test "${{ needs.backend-unit.result }}" = success
       - uses: actions/checkout@v5
         with:
