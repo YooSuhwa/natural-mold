@@ -22,13 +22,25 @@ from e2e_failure_diagnostics import (
     SourceRejection,
     parse_source_rejection,
 )
-from postgres_cleanup_checker import ManifestValidationError
-
-SECRET: Final = re.compile(
-    rb"(?:postgres(?:ql)?(?:\+[^:]*)?://|(?:api[_-]?key|password|authorization|cookie|token)"
-    rb"\s*[:=]|bearer\s+[a-z0-9._~-]+|\bsk-[a-z0-9_-]{12,}|\bAKIA[0-9A-Z]{16}\b)",
-    re.IGNORECASE,
+from postgres_cleanup_checker import (
+    CONNECTION_ADDRESS,
+    ManifestValidationError,
+    SecretRules,
+    refuse_manifest_secrets,
+    refuse_secrets,
 )
+
+SECRET_VALUES: Final[SecretRules] = {
+    **CONNECTION_ADDRESS,
+    "api_key": re.compile(rb"\bsk-[a-z0-9_-]{12,}|\bAKIA[0-9A-Z]{16}\b", re.IGNORECASE),
+}
+SENSITIVE_WORDS: Final[SecretRules] = {
+    "sensitive_word": re.compile(
+        rb"(?:api[_-]?key|password|authorization|cookie|token)\s*[:=]|bearer\s+[a-z0-9._~-]+",
+        re.IGNORECASE,
+    )
+}
+TEST_NAME_FIELDS: Final = frozenset({"selected_ids", "executed_ids", "skipped_ids", "node_id"})
 
 
 def _mappings(value: object, reason: str) -> list[dict[str, object]]:
@@ -58,6 +70,9 @@ def _validate_export_manifest(
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise ManifestValidationError("export_manifest_json") from error
     manifest = mapping(decoded, "export_manifest")
+    refuse_manifest_secrets(
+        manifest, "export-manifest.json", SECRET_VALUES, SENSITIVE_WORDS, TEST_NAME_FIELDS
+    )
     manifest_keys = {
         "schema_version",
         "project",
@@ -191,7 +206,9 @@ def validate_export(export: object, project: str, repository_root: Path) -> Sour
             len(content) == size and hashlib.sha256(content).hexdigest() == digest,
             "export_file_hash",
         )
-        require(SECRET.search(content) is None, "secret_material")
+        refuse_secrets(content, SECRET_VALUES, path)
+        if path != "export-manifest.json":
+            refuse_secrets(content, SENSITIVE_WORDS, path)
         content_by_path[path] = content
     rejection = _validate_export_manifest(content_by_path["export-manifest.json"], project, listed)
     receipt_rejection_value = receipt.get("source_rejection")

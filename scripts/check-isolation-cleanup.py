@@ -504,7 +504,7 @@ def _validate_manifest(manifest: Path) -> ManifestValidationResult:
             return ManifestValidationResult(
                 scope, directory if isinstance(directory, str) else None
             )
-        validate_payload(payload)
+        validate_payload(payload, manifest.name)
         validate_live_absence(payload)
         return ManifestValidationResult("full", None)
     except ManifestValidationError as error:

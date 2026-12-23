@@ -17,9 +17,27 @@ from postgres_manifest_io import (
 )
 
 _HEX_64: Final = re.compile(r"[0-9a-f]{64}")
-_SECRET_MATERIAL: Final = re.compile(
-    r"postgresql(?:\+[^:]*)?://|DATABASE_URL|PASSWORD|authorization|cookie",
-    re.IGNORECASE,
+type SecretRules = dict[str, re.Pattern[bytes]]
+CONNECTION_ADDRESS: Final[SecretRules] = {
+    "connection_address": re.compile(rb"postgres(?:ql)?(?:\+[^:]*)?://", re.IGNORECASE)
+}
+_SENSITIVE_WORDS: Final[SecretRules] = {
+    "sensitive_word": re.compile(rb"DATABASE_URL|PASSWORD|authorization|cookie", re.IGNORECASE)
+}
+_TEST_NAME_FIELDS: Final = frozenset(
+    {
+        "selected_node_ids",
+        "executed_node_ids",
+        "deselected_node_ids",
+        "failed_node_ids",
+        "skipped_node_ids",
+        "completed_node_ids",
+        "active_node_id",
+        "node_elapsed_ns",
+        "test",
+        "records",
+        "schema_identifiers",
+    }
 )
 _PS: Final = "/bin/ps"
 
@@ -31,6 +49,25 @@ class ManifestValidationError(RuntimeError):
 def _require(condition: bool, reason: str) -> None:
     if not condition:
         raise ManifestValidationError(reason)
+
+
+def refuse_secrets(content: bytes, rules: SecretRules, file: str) -> None:
+    """Name the rule and the file, never the content."""
+    for rule, pattern in rules.items():
+        _require(pattern.search(content) is None, f"secret_material: {rule} in {file}")
+
+
+def refuse_manifest_secrets(
+    manifest: object, file: str, values: SecretRules, words: SecretRules, names: frozenset[str]
+) -> None:
+    """Look for values everywhere, but for words only outside the fields that hold test names."""
+    encoded = json.dumps(manifest)
+    refuse_secrets(encoded.encode(), values, file)
+    unnamed = json.loads(
+        encoded,
+        object_hook=lambda part: {key: part[key] for key in part if key not in names},
+    )
+    refuse_secrets(json.dumps(unnamed).encode(), words, file)
 
 
 def _string(value: object, reason: str) -> str:
@@ -205,9 +242,8 @@ def _validate_interrupted_scenario(scenario: dict[str, object]) -> None:
     _require(scenario.get("warning_scan_complete") is False, "warning_observation")
 
 
-def validate_payload(payload: dict[str, object]) -> None:
-    encoded = json.dumps(payload, sort_keys=True)
-    _require(_SECRET_MATERIAL.search(encoded) is None, "secret_material")
+def validate_payload(payload: dict[str, object], file: str = "manifest") -> None:
+    refuse_manifest_secrets(payload, file, CONNECTION_ADDRESS, _SENSITIVE_WORDS, _TEST_NAME_FIELDS)
     _require(payload.get("schema_version") == 1, "schema_version")
     scenarios = _mapping_list(payload.get("scenarios"), "scenarios")
     match payload.get("mode"):
@@ -351,5 +387,5 @@ def load_manifest(path: Path) -> dict[str, object]:
 
 def load_and_validate(path: Path) -> None:
     payload = load_manifest(path)
-    validate_payload(payload)
+    validate_payload(payload, path.name)
     validate_live_absence(payload)

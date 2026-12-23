@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 from typing import Final, Literal
 
 from e2e_cleanup_contract import require
-from e2e_cleanup_export import SECRET, validate_export
+from e2e_cleanup_export import (
+    SECRET_VALUES,
+    SENSITIVE_WORDS,
+    TEST_NAME_FIELDS,
+    validate_export,
+)
 from e2e_cleanup_lifecycle import validate_lifecycle, validate_live_absence
 from e2e_cleanup_outcome import validate_cleanup, validate_egress, validate_outcome
 from e2e_failure_diagnostics import (
@@ -18,7 +22,11 @@ from e2e_failure_diagnostics import (
 )
 from e2e_runner_contract import FINAL_CAPTURE_SPECS
 from e2e_runner_manifest import FINAL_E2E_EXPORT_KEYS, FINAL_E2E_TOP_KEYS
-from postgres_cleanup_checker import ManifestValidationError, load_manifest
+from postgres_cleanup_checker import (
+    ManifestValidationError,
+    load_manifest,
+    refuse_manifest_secrets,
+)
 from project_gate_catalog import CATALOG
 
 REPO_ROOT: Final = Path(__file__).resolve().parents[1]
@@ -137,8 +145,13 @@ def validate_payload(
     receipt_path: Path | None = None,
 ) -> ArtifactScope:
     """Validate logical E2E facts and their persistent redacted export."""
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-    require(SECRET.search(encoded) is None, "secret_material")
+    refuse_manifest_secrets(
+        payload,
+        receipt_path.name if receipt_path else "manifest",
+        SECRET_VALUES,
+        SENSITIVE_WORDS,
+        TEST_NAME_FIELDS,
+    )
     require(
         payload.get("schema_version") == 1 and payload.get("runner") == "moldy-isolated-e2e",
         "runner",
