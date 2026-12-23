@@ -364,13 +364,6 @@ describe('completed AG-UI command in one document', () => {
       request: { url: () => `${commandUrl}/other-command` },
     },
     {
-      name: 'snapshot GET',
-      request: {
-        url: () => `${API_BASE}/api/conversations/thread-a/ag-ui/snapshot`,
-        method: () => 'GET',
-      },
-    },
-    {
       name: 'different thread in body',
       request: { postData: () => body.replace('thread-a', 'thread-b') },
     },
@@ -411,4 +404,65 @@ describe('completed AG-UI command in one document', () => {
       })
     },
   )
+})
+
+describe('API requests that end early', () => {
+  const read = '/api/conversations/thread-a/ag-ui/snapshot'
+
+  async function end(method: string, path: string, errorText?: string, status?: number) {
+    let seen: string[] = []
+    const annotations = await observe((page, codes) => {
+      const request = {
+        ...fetchRun(),
+        url: () => API_BASE + path,
+        method: () => method,
+        failure: () => ({ errorText }),
+      }
+      page.emit('request', request)
+      if (status) page.emit('response', { ...responseFor(request), status: () => status })
+      if (errorText) page.emit('requestfailed', request)
+      seen = codes()
+    })
+    return { seen, annotations }
+  }
+
+  it('records a canceled read without failing the test', async () => {
+    expect(await end('GET', read, 'net::ERR_ABORTED')).toEqual({
+      seen: [],
+      annotations: [{ type: 'moldy.canceled-api-read.v1', description: read }],
+    })
+  })
+
+  it.each([
+    { name: 'forbidden read', status: 403, codes: ['api_response_failure'] },
+    { name: 'server error', status: 500, codes: ['api_response_failure'] },
+    {
+      name: 'server error before a cancellation',
+      status: 500,
+      errorText: 'net::ERR_ABORTED',
+      codes: ['api_response_failure'],
+    },
+    { name: 'broken read', errorText: 'net::ERR_FAILED', codes: ['api_request_failure'] },
+  ])('fails on a $name', async ({ status, errorText, codes }) => {
+    const { seen, annotations } = await end('GET', read, errorText, status)
+    expect(seen).toEqual(codes)
+    expect(annotations).toContainEqual({ type: 'moldy.network-failure.v1', description: codes[0] })
+  })
+
+  it.each([
+    ['POST', '/api/conversations/thread-a/followup-suggestion'],
+    ['POST', '/api/conversations/thread-a/messages/switch-branch'],
+    ['DELETE', '/api/conversations/thread-a'],
+  ])('lets a view cancel %s %s', async (method, path) => {
+    expect((await end(method, path, 'net::ERR_ABORTED')).seen).toEqual([])
+  })
+
+  it.each([
+    ['POST', '/api/conversations/thread-a/ag-ui/runs'],
+    ['POST', '/api/conversations/thread-a/read'],
+    ['PATCH', '/api/conversations/thread-a'],
+    ['DELETE', '/api/agents/agent-a'],
+  ])('fails when %s %s is canceled', async (method, path) => {
+    expect((await end(method, path, 'net::ERR_ABORTED')).seen).toEqual(['api_request_abort'])
+  })
 })

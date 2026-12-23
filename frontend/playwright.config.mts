@@ -61,7 +61,8 @@ const sandboxEnv: Record<string,string> = e2eLane === 'scripted' && process.env.
   sandboxImage && /^sha256:[0-9a-f]{64}$/.test(sandboxImage)
   ? { SKILL_SANDBOX_IMAGE: sandboxImage }
   : {}
-const backendEnv = { ...sandboxEnv, ...independentJobEnv, ...attachmentSearchEnvironment(e2eProject, args), ...documentEditorEnv }
+const sessionEnv = { ACCESS_TOKEN_EXPIRE_MINUTES: '240', CSRF_TOKEN_EXPIRE_MINUTES: '240' }
+const backendEnv = { ...sessionEnv, ...sandboxEnv, ...independentJobEnv, ...attachmentSearchEnvironment(e2eProject, args), ...documentEditorEnv }
 const workerEnvironment = sanitizePlaywrightEnvironment(e2eLane, process.env, e2eProject)
 for (const name of Object.keys(process.env)) delete process.env[name]
 Object.assign(process.env, workerEnvironment)
@@ -213,6 +214,7 @@ const projects = [
   {
     name: E2E_PROJECTS[1],
     testIgnore: scriptedFullIgnore,
+    grepInvert: requireEngines ? /@no-document-engines/ : /@document-engines/,
     use: {
       ...buildPlaywrightProjectUse(E2E_PROJECTS[1]),
       ...(process.env.E2E_LOCAL_TRACE === '1' ? { trace: 'retain-on-failure' as const } : {}),

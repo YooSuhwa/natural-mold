@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Final
@@ -11,6 +12,7 @@ from ci_failure_output import announce, hide_credentials
 
 REPO_ROOT: Final = Path(__file__).resolve().parents[1]
 LAST_LINES: Final = 60
+CANCELED_READ: Final = "moldy.canceled-api-read.v1"
 
 
 def _load(path: Path) -> dict[str, Any]:
@@ -39,6 +41,34 @@ def _failed_tests(suites: list[dict[str, Any]], parents: tuple[str, ...] = ()) -
                     yield "\n".join((f"FAILED e2e/{spec['file']}:{spec['line']} {title}", *errors))
         for child in suite.get("suites", []):
             yield from _failed_tests([child], (*parents, child["title"]))
+
+
+def _canceled_reads(suites: list[dict[str, Any]]) -> int:
+    count = 0
+    for suite in suites:
+        for spec in suite.get("specs", []):
+            for test in spec["tests"]:
+                count += sum(note["type"] == CANCELED_READ for note in test["annotations"])
+        count += _canceled_reads(suite.get("suites", []))
+    return count
+
+
+def print_canceled_reads(manifest: dict[str, Any]) -> None:
+    """Show how many reads the browser canceled, which no longer fails a test.
+
+    A view that cancels its own read and never asks again shows up here as a higher number.
+    """
+    export = manifest["export"]
+    if not export["secret_scan_passed"] or export["source_rejection"]:
+        return
+    suites = _load(REPO_ROOT / export["export_directory"] / "results/execution.json")["suites"]
+    if not suites:
+        return
+    line = f"{manifest['project']}: {_canceled_reads(suites)} canceled reads"
+    print(line)
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with Path(summary).open("a", encoding="utf-8") as stream:
+            stream.write(f"{line}\n\n")
 
 
 def print_failures(manifest: dict[str, Any]) -> None:

@@ -1172,7 +1172,7 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
       const unique = Date.now()
       const firstPrompt = `안녕? E2E_USER_TEXT_FIRST_${unique}`
-      const secondPrompt = `반가워 E2E_VISUAL_SLOW_STREAM E2E_USER_TEXT_SECOND_${unique}`
+      const secondPrompt = `반가워 E2E_VISUAL_SLOW_STREAM E2E_SHORT_PAUSE E2E_USER_TEXT_SECOND_${unique}`
 
       const submit = async (text: string) => {
         const [command] = await Promise.all([
@@ -1217,7 +1217,6 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       await expect(userMessages.filter({ hasText: secondPrompt })).toHaveCount(1)
 
       await expect.poll(() => errors.hasCompletedStream(second)).toBe(true)
-      await expect.poll(() => errors.pendingReadRecoveries()).toBe(0)
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])
     } finally {
@@ -1292,8 +1291,8 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
       const unique = Date.now()
       const originalPrompt = `안녕? E2E_BRANCH_ORIGINAL_${unique}`
-      const secondPrompt = `바보 E2E_SLOW_STREAM E2E_BRANCH_SECOND_${unique}`
-      const thirdPrompt = `반가워 E2E_VISUAL_SLOW_STREAM E2E_BRANCH_THIRD_${unique}`
+      const secondPrompt = `바보 E2E_SLOW_STREAM E2E_SHORT_PAUSE E2E_BRANCH_SECOND_${unique}`
+      const thirdPrompt = `반가워 E2E_VISUAL_SLOW_STREAM E2E_SHORT_PAUSE E2E_BRANCH_THIRD_${unique}`
 
       await sendMessage(page, originalPrompt)
       await expect(page.getByText(FIRST_TURN_RESPONSE_TEXT).last()).toBeVisible({

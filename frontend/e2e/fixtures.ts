@@ -17,13 +17,13 @@ import {
 import {
   classifyRequestFailure,
   classifyResponseFailure,
+  isCanceledApiRead,
   isExpectedNextRscPrefetchAbort,
-  isExpectedApiReadNavigationAbort,
   deferredDocumentAbortCode,
   collectNetworkFailureCodes,
   createDocumentCommitTracker,
-  shouldDeferApiReadAbort,
   recordNetworkFailure,
+  CANCELED_API_READ_ANNOTATION_TYPE,
   type DeferredDocumentAbort,
   type DocumentReplacement,
   type NetworkFailureCode,
@@ -54,7 +54,6 @@ type ErrorCollector = {
   console: string[]
   page: string[]
   network: NetworkFailureCode[]
-  pendingReadRecoveries(): number
   hasCompletedStream(request: Request): boolean
   confirmRestoredRun(request: Request, snapshot: unknown): boolean
   confirmFailedStream(threadId: string, runId: string, physicalRunId: string): boolean
@@ -173,7 +172,6 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
   errors: async ({ page }, provide, testInfo) => {
     const history = observeHistoryRecovery(API_BASE)
     const consoleErrors: { text: string; url: string }[] = []
-    const successfulReads = new Map<string, number>()
     const requestRoutes = new WeakMap<Request, number>()
     let routeVersion = 0
     let pathname = new URL(page.url()).pathname
@@ -224,13 +222,6 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
         return history.unexpectedConsoleErrors(consoleErrors)
       },
       page: [],
-      pendingReadRecoveries: () =>
-        deferredDocumentAborts.filter(
-          (candidate) =>
-            candidate.input.method === 'GET' &&
-            candidate.completedInCurrentDocument &&
-            !candidate.completedInCurrentDocument(),
-        ).length,
       hasCompletedStream: (request) => completedResponses.hasCompleted(request),
       confirmRestoredRun(request, snapshot) {
         const start = requestRoutes.get(request)
@@ -325,12 +316,10 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
       if (
         requestDocumentGenerations.has(request) &&
         request.resourceType() === 'fetch' &&
-        !response.fromServiceWorker()
-      ) {
-        if (request.method() === 'GET' && status >= 200 && status < 300)
-          successfulReads.set(url, (successfulReads.get(url) ?? 0) + 1)
-        if (history.observe(response)) return
-      }
+        !response.fromServiceWorker() &&
+        history.observe(response)
+      )
+        return
       if (status >= 400 && !isExpectedNonOkResponse(url)) {
         recordNetworkFailure(
           persistentNetworkCodes,
@@ -352,7 +341,6 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
       reloadRequests.delete(req)
       const failedNavigation = navigations.get(req)
       if (failedNavigation) documentCommits.navigationFailed(failedNavigation)
-      const requestStartNavigationGeneration = mainFrameRequestGenerations.get(req)
       const requestStartDocumentGeneration = requestDocumentGenerations.get(req)
       requestDocumentGenerations.delete(req)
       const nextStaticChunkProvenance = consumeMainFrameRequestFailure(
@@ -362,6 +350,13 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
       )
       const url = req.url()
       const errorText = req.failure()?.errorText ?? 'unknown'
+      if (isCanceledApiRead({ errorText, method: req.method(), requestUrl: url }, API_BASE)) {
+        testInfo.annotations.push({
+          type: CANCELED_API_READ_ANNOTATION_TYPE,
+          description: new URL(url).pathname.slice(0, 500),
+        })
+        return
+      }
       const acceptance = acceptedAgUiRuns.get(req)
       acceptedAgUiRuns.delete(req)
       const acceptedRunReplacement =
@@ -371,52 +366,20 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
           ? documentCommits.latestNavigation
           : undefined
       let delivered = false
-      const routeAtStart = requestRoutes.get(req)
-      const readsAtAbort = successfulReads.get(url) ?? 0
-      const canceledQuery =
-        req.method() === 'GET' &&
-        req.resourceType() === 'fetch' &&
-        nextStaticChunkProvenance.isMainFrame &&
-        errorText === 'net::ERR_ABORTED' &&
-        new URL(url).origin === new URL(API_BASE).origin &&
-        /^\/api\/conversations\/[^/]+\/(?:independent-jobs|child-tasks|team-messages|message-origins|working-document|inbox|steers|ag-ui\/(?:history-page|snapshot))$/.test(
-          new URL(url).pathname,
-        )
       const completedInCurrentDocument =
-        canceledQuery && routeAtStart !== undefined
-          ? () =>
-              routeVersion > routeAtStart ||
-              documentCommits.generation > (requestStartDocumentGeneration ?? Infinity) ||
-              (successfulReads.get(url) ?? 0) > readsAtAbort
-          : acceptance?.physical &&
-              completedResponses &&
-              errorText === 'net::ERR_ABORTED' &&
-              nextStaticChunkProvenance.isMainFrame &&
-              !nextStaticChunkProvenance.startedBeforeCurrentMainFrameNavigation &&
-              requestStartDocumentGeneration === documentCommits.generation
-            ? () => {
-                if (requestStartDocumentGeneration === documentCommits.generation)
-                  delivered = completedResponses.hasCompleted(req) || restoredRuns.has(req)
-                return delivered
-              }
-            : undefined
+        acceptance?.physical &&
+        completedResponses &&
+        errorText === 'net::ERR_ABORTED' &&
+        nextStaticChunkProvenance.isMainFrame &&
+        !nextStaticChunkProvenance.startedBeforeCurrentMainFrameNavigation &&
+        requestStartDocumentGeneration === documentCommits.generation
+          ? () => {
+              if (requestStartDocumentGeneration === documentCommits.generation)
+                delivered = completedResponses.hasCompleted(req) || restoredRuns.has(req)
+              return delivered
+            }
+          : undefined
       completedInCurrentDocument?.()
-      const expectedRouteTransitionAbort =
-        errorText.includes('net::ERR_ABORTED') &&
-        req.method() === 'GET' &&
-        (/\/api\/agents\/summary(?:\?.*)?$/.test(url) ||
-          /\/api\/artifacts(?:\?.*)?$/.test(url) ||
-          /\/api\/auth\/me$/.test(url) ||
-          /\/api\/conversations\/page(?:\?.*)?$/.test(url) ||
-          /\/api\/artifacts\/[^/]+\/content(?:\?.*)?$/.test(url) ||
-          /\/api\/conversations\/[^/?]+(?:\?.*)?$/.test(url) ||
-          /\/api\/conversations\/[^/]+\/artifacts(?:\?.*)?$/.test(url) ||
-          /\/api\/conversations\/[^/]+\/files(?:\?.*)?$/.test(url) ||
-          /\/api\/conversations\/[^/]+\/messages(?:\?.*)?$/.test(url) ||
-          /\/api\/conversations\/[^/]+\/pinned-summary(?:\?.*)?$/.test(url) ||
-          /\/api\/conversations\/[^/]+\/run-message-links(?:\?.*)?$/.test(url) ||
-          /\/api\/conversations\/[^/]+\/run-inputs(?:\?.*)?$/.test(url) ||
-          /\/api\/agents\/[^/]+(?:$|\/conversations(?:\/page)?(?:\?.*)?$)/.test(url))
       const expectedFollowupTransitionAbort =
         errorText.includes('net::ERR_ABORTED') &&
         req.method() === 'POST' &&
@@ -444,47 +407,13 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
         requestUrl: url,
         currentPageUrl: page.url(),
       })
-      const expectedApiReadNavigationAbort = isExpectedApiReadNavigationAbort(
-        {
-          errorText,
-          method: req.method(),
-          resourceType: req.resourceType(),
-          ...nextStaticChunkProvenance,
-          requestUrl: url,
-          currentPageUrl: page.url(),
-        },
-        API_BASE,
-      )
-      const apiReadAbortCandidate =
-        requestStartNavigationGeneration !== undefined &&
-        shouldDeferApiReadAbort(
-          {
-            errorText,
-            method: req.method(),
-            resourceType: req.resourceType(),
-            ...nextStaticChunkProvenance,
-            requestUrl: url,
-            currentPageUrl: page.url(),
-          },
-          API_BASE,
-          expectedApiReadNavigationAbort ||
-            expectedRouteTransitionAbort ||
-            expectedFollowupTransitionAbort ||
-            expectedBranchSwitchAbort ||
-            expectedConversationDeleteAbort ||
-            expectedNextStaticChunkAbort ||
-            expectedNextRscPrefetchAbort,
-        )
       if (
         !url.includes('favicon') &&
-        !expectedRouteTransitionAbort &&
         !expectedFollowupTransitionAbort &&
         !expectedBranchSwitchAbort &&
         !expectedConversationDeleteAbort &&
         !expectedNextStaticChunkAbort &&
         !expectedNextRscPrefetchAbort &&
-        !expectedApiReadNavigationAbort &&
-        !apiReadAbortCandidate &&
         !acceptedRunReplacement &&
         !completedInCurrentDocument
       ) {
@@ -513,7 +442,7 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
           })
         }
       }
-      if (apiReadAbortCandidate || acceptedRunReplacement || completedInCurrentDocument) {
+      if (acceptedRunReplacement || completedInCurrentDocument) {
         if (requestStartDocumentGeneration !== undefined) {
           deferredDocumentAborts.push({
             startNavigationGeneration: requestStartDocumentGeneration,

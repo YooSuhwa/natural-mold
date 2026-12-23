@@ -13,7 +13,7 @@ export default {
   timeout: 180000,
   outputDir: path.join(reports, 'results'),
   reporter: [['list'], ['json', { outputFile: path.join(reports, 'report.json') }]],
-  projects: [{ name: 'scripted-full' }],
+  projects: [{ name: 'scripted-full', grepInvert: /@no-document-engines/ }],
   metadata: {
     requireEngines: true,
     hangulImport: true,

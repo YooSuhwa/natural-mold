@@ -543,6 +543,7 @@ def test_e2e_cli_prints_why_the_run_failed(tmp_path: Path, monkeypatch: pytest.M
     repo, evidence, attempt_id, _head = _attempt(tmp_path, monkeypatch)
     destination = evidence / "final-attempts" / attempt_id / "f3-scripted.json"
     manifest: dict[str, object] = {"status": "failed"}
+    counted: list[object] = []
     printed: list[object] = []
 
     def runner(
@@ -557,6 +558,7 @@ def test_e2e_cli_prints_why_the_run_failed(tmp_path: Path, monkeypatch: pytest.M
 
     monkeypatch.setattr(e2e_runner_cli, "REPO_ROOT", repo)
     monkeypatch.setattr(e2e_runner_cli, "write_manifest", lambda *_args: None)
+    monkeypatch.setattr(e2e_runner_cli, "print_canceled_reads", counted.append)
     monkeypatch.setattr(e2e_runner_cli, "print_failures", printed.append)
     monkeypatch.setattr(
         sys,
@@ -566,7 +568,7 @@ def test_e2e_cli_prints_why_the_run_failed(tmp_path: Path, monkeypatch: pytest.M
     monkeypatch.setenv("E2E_EXPORT_SLUG", f"runtime-policy-final-{attempt_id}-scripted")
 
     assert e2e_runner_cli.run_cli(runner) == 1
-    assert printed == [manifest]
+    assert counted == printed == [manifest]
 
 
 def test_postgres_cli_revalidates_final_binding_before_scenario_callback(

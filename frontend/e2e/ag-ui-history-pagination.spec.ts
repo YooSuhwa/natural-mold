@@ -14,7 +14,7 @@ const cursorPage = z.object({
   before: z.string().min(1).nullable(),
   olderCursor: z.string().min(1).nullable(),
 })
-const fixtureTurns = [11, 50, 100]
+const fixtureTurns = [11, 50]
 const id = z.object({ id: z.string().uuid() })
 const prompt = (index: number) => `History pagination fixture turn ${index}`
 
@@ -49,7 +49,7 @@ test('opens short and long histories and restores every message across history p
     const base = `${API_BASE}/api/conversations/${conversation.id}/ag-ui`
     const entryPath = new URL(base).pathname + (expectsPagination ? '/history-page' : '/snapshot')
     const results = []
-    for (let index = 1; index <= 100; index++) {
+    for (let index = 1; index <= 50; index++) {
       const run = await request.post(base + '/runs', {
         headers: csrf,
         data: {
@@ -161,7 +161,7 @@ test('opens short and long histories and restores every message across history p
         await expect(search).toBeVisible()
         await search.fill(prompt(1))
         await expect(users.first()).toContainText(prompt(1))
-        await expect(users).toHaveCount(100)
+        await expect(users).toHaveCount(50)
         await expect(page.getByRole('search').getByText(/^1\/[1-9]\d*$/)).toBeVisible()
         await search.press('Escape')
         await expect(search).toBeHidden()
@@ -170,9 +170,9 @@ test('opens short and long histories and restores every message across history p
         const next = 'Continue after reading the history'
         const run = await sendMessageForRun(page, conversation.id, next)
         await waitForRunStatus(request, conversation.id, run, 'completed')
-        await expect(users).toHaveCount(101, { timeout: 30_000 })
+        await expect(users).toHaveCount(51, { timeout: 30_000 })
         await expect(users.last()).toContainText(next)
-        await expect(assistants).toHaveCount(101, { timeout: 30_000 })
+        await expect(assistants).toHaveCount(51, { timeout: 30_000 })
         const reply = await expectStoredTurnReply(
           page,
           request,

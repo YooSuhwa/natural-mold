@@ -5,7 +5,7 @@
 Living record of Playwright E2E coverage across Moldy's feature surface.
 Update this whenever you add/change a spec or ship a user-facing feature.
 
-The scripted `ag-ui-history-pagination.spec.ts` opens 11-, 50- and 100-turn private conversations, verifies page cursors and restores earlier turns even when the window regains focus during loading, searches the full conversation and sends another turn from the bottom. The Rooms browser scenarios cover independent room and thread read positions, restoration and membership changes. [Rooms acceptance plan](exec-plans/active/projects-rooms.md)
+The scripted `ag-ui-history-pagination.spec.ts` opens 11- and 50-turn private conversations, verifies page cursors and restores earlier turns even when the window regains focus during loading, searches the full conversation and sends another turn from the bottom. The Rooms browser scenarios cover independent room and thread read positions, restoration and membership changes. [Rooms acceptance plan](exec-plans/active/projects-rooms.md)
 
 
 > Goal: every feature that *can* be tested end-to-end has a real E2E test.
