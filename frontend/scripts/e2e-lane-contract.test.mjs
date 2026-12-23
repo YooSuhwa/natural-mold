@@ -165,14 +165,14 @@ describe('E2E lane contract', () => {
       'Only --workers=1 and --retries=0',
     )
   })
-  it('fails before lane startup unless the launcher uses Node 26.15.0', () => {
+  it('fails before lane startup unless the launcher uses Node 26.15.1', () => {
 
-    expect(() => assertE2ELaneNodeVersion('v26.15.0')).not.toThrow()
-    for (const version of ['v26.14.0', 'not-a-version']) {
+    expect(() => assertE2ELaneNodeVersion('v26.15.1')).not.toThrow()
+    for (const version of ['v26.15.0', 'not-a-version']) {
       const start = () => assertE2ELaneNodeVersion(version)
       expect(start).toThrow(`지금 버전은 ${version}입니다`)
-      expect(start).toThrow('nvm install 26.15.0')
-      expect(start).toThrow('PATH="$HOME/.nvm/versions/node/v26.15.0/bin:$PATH"')
+      expect(start).toThrow('nvm install 26.15.1')
+      expect(start).toThrow('PATH="$HOME/.nvm/versions/node/v26.15.1/bin:$PATH"')
     }
   })
 

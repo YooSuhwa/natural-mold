@@ -37,7 +37,7 @@ The closed-chat goal case approves the initial write and edit through the inbox,
 
 ## How to run (owned throwaway stack)
 
-Use Node 26.15.0, install locked dependencies (`uv sync --frozen` in backend,
+Use Node 26.15.1, install locked dependencies (`uv sync --frozen` in backend,
 `bun install --frozen-lockfile` at the root), and start Docker. From the repo root:
 
 ```bash
@@ -265,7 +265,7 @@ all-time totals. Filters apply to the history, chart and CSV. The legacy
 `GET /api/usage/daily` still includes all organizations for the caller.
 
 Run `bun run test:e2e:scripted --project=scripted-full e2e/member-usage-limits.spec.ts`
-from `frontend/` with Node 26.15.0. Separate administrator and member sessions verify
+from `frontend/` with Node 26.15.1. Separate administrator and member sessions verify
 weekly and monthly balances, mobile and keyboard interaction, a rejected submission,
 and a provider call stopped on resume. The second scenario compares the chart, table
 and downloaded CSV with the scoped API across both organizations and all three axes.

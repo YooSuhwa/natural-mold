@@ -325,7 +325,7 @@ def execute(args: argparse.Namespace, record: dict) -> None:
         env = build_lane_environment("scripted", "scripted-full", dsns, root)
         node = shutil.which("node", path=env.get("PATH"))
         if node is None:
-            raise RuntimeError("Node 26.15.0 is required for actual skill processes")
+            raise RuntimeError("Node 26.15.1 is required for actual skill processes")
         env.update(docx_attempt_environment(root, node))
         a, b, proxy, web = ports(4)
         frontend_url = f"http://localhost:{web}"
