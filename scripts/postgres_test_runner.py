@@ -22,6 +22,7 @@ from postgres_manifest_io import (
     RunnerInterrupted,
     cleanup_receipt_succeeded,
     defer_cleanup_signals,
+    keep_out_of_manifest,
     run_cli,
 )
 from postgres_progress_receipt import (
@@ -124,6 +125,7 @@ def _run_scenario(
         kind, run_id, None, process_id=process_id, process_identity=process_identity
     )
     password = secrets.token_urlsafe(24)
+    keep_out_of_manifest(password)
     detail = ""
     started = time.monotonic()
     try:
@@ -358,6 +360,7 @@ def _run_scenario(
             )
         if outcome["status"] == "failed":
             failure = f"PostgreSQL {kind}: {outcome['failure_reason']} {detail}".rstrip()
+            failure = hide_credentials(failure, password)
             print(failure)
             announce(failure)
     return outcome

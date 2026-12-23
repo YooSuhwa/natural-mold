@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import signal
 import stat
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
@@ -317,6 +320,36 @@ def test_write_manifest_writes_private_bound_regular_file(tmp_path: Path) -> Non
     assert metadata.st_uid == os.geteuid()
     assert metadata.st_nlink == 1
     assert not metadata.st_mode & 0o022
+
+
+@pytest.mark.parametrize(
+    "holding",
+    [
+        lambda secret: {"selected_node_ids": [f"tests/test_x.py::test_x[{secret}]"]},
+        lambda secret: {"node_elapsed_ns": {f"tests/test_x.py::test_x[{secret}]": 80}},
+        lambda secret: {"failure_reason": secret},
+    ],
+    ids=["name", "duration", "reason"],
+)
+def test_write_manifest_refuses_a_value_generated_for_this_run(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    holding: Callable[[str], dict[str, object]],
+) -> None:
+    secret = secrets.token_urlsafe(24)
+    assert quote(secret, safe="") == json.dumps(secret)[1:-1] == secret
+    monkeypatch.setattr(postgres_manifest_io, "_RUN_SECRETS", set())
+    postgres_manifest_io.keep_out_of_manifest(secret)
+    trusted = open_evidence_directory(tmp_path)
+    try:
+        with pytest.raises(RuntimeError) as caught:
+            write_manifest(tmp_path / "result.json", holding(secret), trusted)
+        write_manifest(tmp_path / "other.json", holding("another value"), trusted)
+    finally:
+        close_evidence_directory(trusted)
+
+    assert str(caught.value) == "secret_material: exact_secret in result.json"
+    assert [path.name for path in tmp_path.iterdir()] == ["other.json"]
 
 
 def test_load_manifest_reads_once_from_nofollow_descriptor(

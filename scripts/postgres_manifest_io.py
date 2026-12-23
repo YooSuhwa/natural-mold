@@ -37,6 +37,7 @@ _CLEANUP_FIELDS: Final = (
     "cleanup_run_root_removed",
 )
 _SIGNALS: Final = (signal.SIGINT, signal.SIGTERM)
+_RUN_SECRETS: Final[set[str]] = set()
 EVIDENCE_ROOT: Final = REPO_ROOT / ".omo/evidence/project-restart-consolidated-roadmap"
 LIFECYCLE_EVIDENCE_ROOT: Final = REPO_ROOT / ".omo/evidence/b08"
 
@@ -349,6 +350,11 @@ def _unlink_manifest_if_owned(
             return
 
 
+def keep_out_of_manifest(*secrets: str) -> None:
+    """Let write_manifest refuse the values that only the runner of this run knows."""
+    _RUN_SECRETS.update(secrets)
+
+
 def write_manifest(
     destination: Path, payload: dict[str, object], evidence: EvidenceDirectory
 ) -> None:
@@ -360,6 +366,8 @@ def write_manifest(
         raise ManifestPathError("manifest_boundary")
     _verify_evidence_directory(evidence)
     encoded = (json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n").encode()
+    if any(secret.encode() in encoded for secret in _RUN_SECRETS):
+        raise RuntimeError(f"secret_material: exact_secret in {destination.name}")
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
     descriptor = os.open(destination.name, flags, 0o600, dir_fd=evidence.descriptor)
     try:

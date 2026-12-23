@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import secrets
 import shutil
 import signal
 import subprocess
@@ -11,9 +13,15 @@ from typing import get_args
 
 import pytest
 
+from tests.postgres_failure_diagnostics_support import (
+    _configure_failed_lifecycle_scenario,
+    _test_receipt,
+)
+
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_ROOT.parent / "scripts"))
 
+import postgres_manifest_io  # noqa: E402
 import postgres_runner_cleanup  # noqa: E402
 import postgres_test_runner  # noqa: E402
 from postgres_manifest_io import on_signal  # noqa: E402
@@ -186,6 +194,35 @@ def test_child_timeout_budgets_cover_full_sharded_and_focused_lanes(monkeypatch)
         for mode, timeout in observed.items()
         if mode not in {"all", "shard-1", "shard-2", "shard-3", "shard-4", "company-administration"}
     } == {600}
+
+
+def test_runner_neither_shows_nor_writes_the_password_it_generated(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    password = secrets.token_urlsafe(24)
+    _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, "unused")
+    monkeypatch.setattr(postgres_test_runner.secrets, "token_urlsafe", lambda _size: password)
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    destination = evidence / "ci-postgres.json"
+    monkeypatch.setattr(postgres_manifest_io, "ensure_evidence_root", lambda _repo: evidence)
+    monkeypatch.setattr(sys, "argv", ["runner", "all", "--manifest", str(destination)])
+
+    def slow_child(environment: dict[str, str], _kind: str) -> tuple[int, str]:
+        receipt = _test_receipt(state="running", name=f"tests/example.py::test_x[{password}]")
+        Path(environment["MOLDY_PG_TEST_RECEIPT"]).write_text(json.dumps(receipt))
+        raise subprocess.TimeoutExpired(["pytest"], 1800)
+
+    monkeypatch.setattr(postgres_test_runner, "run_test_child", slow_child)
+
+    with pytest.raises(RuntimeError) as caught:
+        postgres_test_runner.main()
+
+    assert str(caught.value) == "secret_material: exact_secret in ci-postgres.json"
+    assert not destination.exists()
+    shown = capsys.readouterr().out
+    assert "PostgreSQL all: child_timeout tests/example.py::test_x[" in shown
+    assert password not in shown
 
 
 def test_parent_signal_after_container_create_emits_progressive_cleanup_receipt(

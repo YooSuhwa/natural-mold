@@ -9,12 +9,19 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
+import e2e_test_runner as runner
+import postgres_manifest_io
 from e2e_runner_contract import build_e2e_dsns
+from e2e_runner_process import ProcessResult
 from e2e_runner_runtime import E2eResources
 from e2e_runner_scenario import secrets_from_environment
 from postgres_runner_runtime import OwnedContainer
+
+from tests.test_e2e_runner_lifecycle import _install_common_fakes, _write_receipt
 
 
 def _resources(tmp_path: Path, password: str) -> E2eResources:
@@ -108,3 +115,36 @@ def test_password_only_artifact_is_rejected_by_real_scanner(tmp_path: Path) -> N
     )
 
     assert result.returncode != 0
+
+
+@pytest.mark.parametrize("name", ["E2E_USER_PASSWORD", "ENCRYPTION_KEYS", "JWT_SECRET"])
+def test_generated_secret_in_a_test_title_never_reaches_the_manifest(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
+) -> None:
+    _install_common_fakes(monkeypatch, tmp_path)
+    monkeypatch.setattr(postgres_manifest_io, "_RUN_SECRETS", set())
+
+    def child(
+        argv: list[str], *, cwd: Path, env: dict[str, str], stdout_path: Path, stderr_path: Path
+    ) -> ProcessResult:
+        del cwd
+        _write_receipt(argv, stdout_path, stderr_path, tmp_path)
+        report = tmp_path / "frontend/test-results/scripted-smoke/execution.json"
+        for path in filter(Path.is_file, (stdout_path, report)):
+            path.write_text(path.read_text().replace("smoke works", env[name]))
+        return ProcessResult(0, True)
+
+    monkeypatch.setattr(runner, "run_owned_process", child)
+    manifest, _exit_code = runner._run("scripted", "scripted-smoke", ())
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    trusted = postgres_manifest_io.open_evidence_directory(evidence)
+    try:
+        with pytest.raises(RuntimeError) as caught:
+            postgres_manifest_io.write_manifest(evidence / "smoke.json", manifest, trusted)
+    finally:
+        postgres_manifest_io.close_evidence_directory(trusted)
+
+    assert manifest["status"] == "passed"
+    assert str(caught.value) == "secret_material: exact_secret in smoke.json"
+    assert not (evidence / "smoke.json").exists()
