@@ -9542,6 +9542,11 @@
         "oauthStartFailed": "OAuth 시작에 실패했습니다"
       },
       "loading": "자격증명 불러오는 중...",
+      "replaceValues": "값 바꾸기",
+      "replaceNotice": {
+        "shared": "공유받은 자격증명이라 저장된 비밀값은 모두 새로 넣어야 해요.",
+        "disabled": "비활성 상태인 자격증명이에요. 값을 바꿔도 비활성 상태로 남아요."
+      },
       "enable": "활성화",
       "disable": "비활성화",
       "reauthorize": "다시 인증",
@@ -9560,6 +9565,20 @@
         "errorHidden": "오류 내용은 소유자만 볼 수 있어요"
       },
       "entity": "자격증명"
+    },
+    "replace": {
+      "loading": "자격증명을 불러오는 중이에요",
+      "replaceTitle": "{name} 값 바꾸기",
+      "replaceDescription": "저장하면 이 자격증명을 쓰는 모든 도구와 에이전트에 바로 적용돼요.",
+      "replaceSave": "값 바꾸기",
+      "replaceKeepHint": "비워 둔 항목은 지금 값을 그대로 써요.",
+      "replaceConfirmTitle": "자격증명 값을 바꿀까요?",
+      "replaceConfirmBody": "이 자격증명을 쓰는 모든 도구와 에이전트가 바로 새 값을 써요. 바꾼 항목의 이전 값은 되돌릴 수 없어요.",
+      "replaceConfirmAction": "바꾸기",
+      "replaced": "자격증명 값을 바꿨어요",
+      "replaceFailed": "자격증명 값을 바꾸지 못했어요. 잠시 뒤 다시 시도해 주세요.",
+      "replaceUnavailable": "지금은 이 자격증명의 값을 바꿀 수 없어요. 삭제됐거나 내 권한이 바뀌었을 수 있어요.",
+      "replaceSecretsRequired": "저장된 비밀값은 모두 새로 넣어야 해요. 빠진 항목: {fields}"
     },
     "picker": {
       "placeholder": "자격증명 선택",

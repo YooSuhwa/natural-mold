@@ -31,12 +31,12 @@ definition = CredentialDefinition(
         ),
         FieldDef(
             name="api_key",
-            display_name="API Key (optional)",
+            display_name="API Key",
             kind=FieldKind.PASSWORD,
             required=False,
             type_options={"password": True},
             description=(
-                "Bearer token for the endpoint. Leave blank for unauthenticated deployments."
+                "Bearer token for the endpoint. Unauthenticated deployments do not need one."
             ),
         ),
         FieldDef(
@@ -45,7 +45,7 @@ definition = CredentialDefinition(
             kind=FieldKind.STRING,
             required=False,
             placeholder="gpt-image-2",
-            description="비워 두면 기본 이미지 모델을 사용합니다.",
+            description="정하지 않으면 기본 이미지 모델을 사용합니다.",
         ),
     ],
     authenticate=GenericAuth(

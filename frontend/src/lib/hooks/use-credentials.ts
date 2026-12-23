@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { credentialsApi, systemCredentialsApi } from '@/lib/api/credentials'
 import { mapApiErrorToUiState } from '@/lib/api/error-ui'
+import { ApiError } from '@/lib/api/errors'
 import { credentialQueryKeys } from '@/lib/query-keys/credentials'
 import { toolQueryKeys } from '@/lib/query-keys/tools'
 import type { CredentialCreateRequest, CredentialUpdateRequest } from '@/lib/types/credential'
@@ -13,6 +14,12 @@ const FINAL_UPDATE_STATUSES: ReadonlySet<number> = new Set([403, 404, 422])
 export function canRetryCredentialUpdate(error: unknown): boolean {
   const { retryable, error: apiError } = mapApiErrorToUiState(error)
   return retryable && !(apiError && FINAL_UPDATE_STATUSES.has(apiError.status))
+}
+
+export function missingCredentialSecrets(error: unknown): string[] {
+  if (!(error instanceof ApiError) || error.code !== 'CREDENTIAL_SECRETS_REQUIRED') return []
+  const fields = error.details?.fields
+  return Array.isArray(fields) ? fields.map(String) : []
 }
 
 export function useCredentialTypes(company = false) {
@@ -75,6 +82,7 @@ export function useUpdateCredential() {
     onSuccess: (_data, { id }) => {
       qc.invalidateQueries({ queryKey: credentialQueryKeys.all })
       qc.invalidateQueries({ queryKey: credentialQueryKeys.detail(id) })
+      qc.invalidateQueries({ queryKey: credentialQueryKeys.auditLogs(id) })
     },
   })
 }

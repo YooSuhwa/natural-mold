@@ -33,7 +33,7 @@ definition = CredentialDefinition(
             required=False,
             default="https://openrouter.ai/api/v1",
             placeholder="https://openrouter.ai/api/v1",
-            description=("Override the OpenRouter endpoint. Leave blank for the public host."),
+            description="Override the OpenRouter endpoint. The public host is the default.",
         ),
     ],
     authenticate=GenericAuth(

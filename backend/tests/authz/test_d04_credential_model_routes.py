@@ -178,6 +178,7 @@ async def test_credential_manager_cannot_keep_a_secret_while_changing_values(
     refused = await client.patch(path, json={"data": address, "merge_data": merge})
     assert refused.status_code == 422
     assert refused.json()["error"]["code"] == "CREDENTIAL_SECRETS_REQUIRED"
+    assert refused.json()["error"]["details"] == {"fields": ["api_key"]}
     assert (await _stored(path))[1] == ENDPOINT
     await client.post(f"{path}/test")
     assert sent == [("https://owner.example/v1/models", "Bearer owner-secret")]
@@ -206,6 +207,18 @@ async def test_a_field_the_definition_does_not_declare_counts_as_a_secret(
     refused = await client.patch(path, json={"data": data, "merge_data": True})
     assert refused.status_code == 422
     assert "extra_header" in refused.json()["error"]["message"]
+    assert refused.json()["error"]["details"] == {"fields": ["extra_header"]}
+
+
+async def test_changing_values_leaves_a_disabled_credential_disabled(
+    client: AsyncClient, db, authz: AuthzSwitch
+) -> None:
+    path = await _managed(db, authz)
+    await client.patch(path, json={"status": "disabled"})
+    data = {"api_key": "manager-secret"}
+    changed = await client.patch(path, json={"data": data, "merge_data": True})
+    assert (changed.status_code, changed.json()["status"]) == (200, "disabled")
+    assert (await _stored(path))[1] == {**ENDPOINT, **data}
 
 
 async def test_credential_manager_cannot_change_sharing(
