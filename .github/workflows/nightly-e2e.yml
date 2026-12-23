@@ -74,6 +74,7 @@ jobs:
         if: "!startsWith(matrix.name, 'protected-')"
         run: bun run --cwd frontend playwright install --with-deps chromium
       - name: Govern skips and run deterministic full suite
+        timeout-minutes: 80
         env: ${{ matrix.controls }}
         run: |
           bun run --cwd frontend lint:e2e-skips

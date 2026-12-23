@@ -90,6 +90,7 @@ PREPARATION = {
     r"test:e2e:": (PINNED_NODE, r"playwright install .*chromium", r"lint:e2e-skips"),
 }
 FAST_CHECKS = {check.name for check in load_module("pre_push_checks").CHECKS}
+COUNTED_ONCE = load_module("ci_flake_report").SHARDS_OF_COLLECTING_JOB
 NOT_A_CI_STEP = {"docs", "rooms", "runtime-dependencies", "prettier"}
 SHOWS_FIXES = r"pre_push_checks\.py --fixes >> \"\$GITHUB_STEP_SUMMARY\""
 EVIDENCE_AFTER_FAILURE = {
@@ -330,11 +331,19 @@ def retried_tests_count_as_failures(workflows: Workflows) -> list[str]:
 
 
 def every_job_has_a_time_limit(workflows: Workflows) -> list[str]:
-    return [
+    """GitHub cancels a job at its limit, and nobody hears about a cancelled nightly run."""
+    problems = [
         f"{label} has no timeout-minutes"
         for label, job in _jobs(workflows)
         if not isinstance(job.get("timeout-minutes"), int)
     ]
+    problems += [
+        "nightly E2E must reach a time limit of its own before the job does"
+        for job in workflows["nightly-e2e.yml"]["jobs"].values()
+        for i in _steps(job, SCRIPTED_E2E)
+        if job["steps"][i].get("timeout-minutes", 360) >= job.get("timeout-minutes", 0)
+    ]
+    return problems
 
 
 def ci_runs_each_gate_once(workflows: Workflows) -> list[str]:
@@ -403,6 +412,16 @@ def shard_results_are_merged(workflows: Workflows) -> list[str]:
         if "matrix" in job.get("strategy", {}) and not any(merges):
             problems.append(f"nothing checks the combined results of the {job_id} shards")
     return problems
+
+
+def the_report_counts_a_failed_shard_once(workflows: Workflows) -> list[str]:
+    jobs = workflows["ci.yml"]["jobs"]
+    return [
+        f"SHARDS_OF_COLLECTING_JOB in ci_flake_report.py must say that {job_id} collects {shards}"
+        for job_id, job in jobs.items()
+        for shards in _needs(job)
+        if "matrix" in jobs[shards].get("strategy", {}) and COUNTED_ONCE.get(job_id) != shards
+    ]
 
 
 def _runs_after_failure(step: Block) -> bool:
@@ -588,6 +607,7 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
     },
     every_job_has_a_time_limit: {
         "missing": lambda w: _job(w, TYPE_CHECK).pop("timeout-minutes"),
+        "nightly run that hangs": lambda w: _nightly_step(w).pop("timeout-minutes"),
     },
     ci_runs_each_gate_once: {
         "commented out": lambda w: _edit(_step(w, r"gate\.py frontend"), r"(?m)^", "# "),
@@ -611,6 +631,11 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
     shard_results_are_merged: {
         "stops at one failure": lambda w: _job(w, POSTGRES_LANE)["strategy"].pop("fail-fast"),
         "not combined": lambda w: _remove(w, READS_UNIT, r"^actions/download-artifact@"),
+    },
+    the_report_counts_a_failed_shard_once: {
+        "new collecting job": lambda w: w["ci.yml"]["jobs"].update(
+            extra={"needs": "backend-unit", "steps": []}
+        ),
     },
     failed_lanes_leave_evidence: {
         "PostgreSQL cleanup": lambda w: _step(w, r"cleanup\.py --discover").pop("if"),

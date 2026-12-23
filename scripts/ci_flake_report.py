@@ -20,7 +20,11 @@ from urllib.parse import urlencode
 
 KST = timezone(timedelta(hours=9))
 FAILED = {"failure", "timed_out"}
-SHARDS_OF_COLLECTING_JOB = {"backend": "backend-unit", "backend-postgres": "postgres-shard"}
+SHARDS_OF_COLLECTING_JOB = {
+    "backend": "backend-unit",
+    "backend-postgres": "postgres-shard",
+    "frontend": "frontend-unit",
+}
 MOST_LISTED_RUNS = 1000
 
 
