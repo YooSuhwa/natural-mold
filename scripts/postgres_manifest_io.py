@@ -467,12 +467,17 @@ def defer_cleanup_signals() -> Iterator[list[int]]:
             signal.signal(number, handler)
 
 
-def run_cli(run_scenario: ScenarioRunner, build_early_interrupt: EarlyInterruptBuilder) -> int:
+def run_cli(
+    run_scenario: ScenarioRunner,
+    build_early_interrupt: EarlyInterruptBuilder,
+    arguments: list[str] | None = None,
+) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "mode",
         choices=(
             "all",
+            "paths",
             "shard-1",
             "shard-2",
             "shard-3",
@@ -487,7 +492,7 @@ def run_cli(run_scenario: ScenarioRunner, build_early_interrupt: EarlyInterruptB
         ),
     )
     parser.add_argument("--manifest", required=True, type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(arguments)
     match args.mode:
         case "agent-lifecycle":
             LIFECYCLE_EVIDENCE_ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -515,6 +520,7 @@ def run_cli(run_scenario: ScenarioRunner, build_early_interrupt: EarlyInterruptB
         try:
             if args.mode in {
                 "all",
+                "paths",
                 "shard-1",
                 "shard-2",
                 "shard-3",
@@ -552,6 +558,7 @@ def run_cli(run_scenario: ScenarioRunner, build_early_interrupt: EarlyInterruptB
                 args.mode
                 if args.mode
                 in {
+                    "paths",
                     "shard-1",
                     "shard-2",
                     "shard-3",

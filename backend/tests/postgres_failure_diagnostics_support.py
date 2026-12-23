@@ -164,3 +164,38 @@ def _configure_failed_lifecycle_scenario(
     )
     monkeypatch.setattr(postgres_test_runner, "run_test_child", failed_child)
     monkeypatch.setattr(postgres_test_runner, "cleanup_scenario_resources", remove_owned_root)
+
+
+def _run_chosen_tests(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    receipt: dict[str, object],
+    exit_code: int | None,
+    output: str,
+) -> tuple[int, dict[str, object], bool]:
+    """Name one test to a runner without a container; without an exit code its time runs out.
+
+    Returns the exit code, the manifest, and whether the checker was asked.
+    """
+    _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, output)
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    for module in (postgres_manifest_io, postgres_test_runner):
+        monkeypatch.setattr(module, "ensure_evidence_root", lambda _repo: evidence)
+    monkeypatch.setattr(postgres_test_runner, "choose_tests", lambda requested: requested)
+
+    def child(environment: dict[str, str], *command: str) -> tuple[int, str]:
+        assert command == ("paths", "tests/example.py::test_failure")
+        Path(environment["MOLDY_PG_TEST_RECEIPT"]).write_text(json.dumps(receipt))
+        if exit_code is None:
+            raise subprocess.TimeoutExpired(["pytest"], 1800, output=output.encode())
+        return exit_code, output
+
+    monkeypatch.setattr(postgres_test_runner, "run_test_child", child)
+    checked: list[Path] = []
+    monkeypatch.setattr(postgres_test_runner, "_check_like_ci", checked.append)
+    monkeypatch.setattr(sys, "argv", ["runner", "paths", "tests/example.py::test_failure"])
+    result = postgres_test_runner.main()
+    (manifest,) = evidence.iterdir()
+    assert checked in ([], [manifest])
+    return result, json.loads(manifest.read_text()), checked == [manifest]

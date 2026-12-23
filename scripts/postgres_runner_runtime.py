@@ -9,14 +9,16 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, Literal
+from typing import Final, Literal, NoReturn
 
 import postgres_runner_process
 import psycopg
 from postgres_company_suite import company_administration_argv
+from postgres_failure_diagnostics import print_failed_output
 from postgres_runner_contract import LaneDsns, parse_lane_dsns
 
 process_groups_stopped = postgres_runner_process.process_groups_stopped
@@ -55,6 +57,7 @@ QUEUE_CONCURRENCY_TARGETS: Final = (
 )
 ExternalScenarioKind = Literal[
     "all",
+    "paths",
     "shard-1",
     "shard-2",
     "shard-3",
@@ -68,6 +71,7 @@ ExternalScenarioKind = Literal[
 ]
 ScenarioKind = Literal[
     "all",
+    "paths",
     "shard-1",
     "shard-2",
     "shard-3",
@@ -360,7 +364,7 @@ def alembic_migration_roundtrip(
     )
 
 
-def lane_env(dsns: LaneDsns, run_root: Path, receipt: Path) -> dict[str, str]:
+def _pytest_env(run_root: Path) -> dict[str, str]:
     """Pass on only what the tests need. Without CI, pytest shortens failure messages."""
     allowed = {"PATH", "TMPDIR", "LANG", "LC_ALL", "TZ", "HOME", "USER", "LOGNAME", "CI"}
     env = {key: value for key, value in os.environ.items() if key in allowed}
@@ -369,6 +373,15 @@ def lane_env(dsns: LaneDsns, run_root: Path, receipt: Path) -> dict[str, str]:
             "MOLDY_DISABLE_ENV_FILE": "true",
             "PYTHON_DOTENV_DISABLED": "1",
             "MOLDY_TEST_RUN_ROOT": str(run_root),
+        }
+    )
+    return env
+
+
+def lane_env(dsns: LaneDsns, run_root: Path, receipt: Path) -> dict[str, str]:
+    env = _pytest_env(run_root)
+    env.update(
+        {
             "DATABASE_URL": dsns.async_url,
             "DATABASE_URL_SYNC": dsns.sync_url,
             "INTEGRATION_DATABASE_URL": dsns.integration_url,
@@ -380,7 +393,51 @@ def lane_env(dsns: LaneDsns, run_root: Path, receipt: Path) -> dict[str, str]:
     return env
 
 
-def run_test_child(env: dict[str, str], kind: ScenarioKind) -> tuple[int, str]:
+def _refuse(reason: str) -> NoReturn:
+    print(reason, file=sys.stderr)
+    raise SystemExit(64)
+
+
+def choose_tests(requested: list[str]) -> list[str]:
+    """Turn what a person types or copies from a log into pytest targets, or say what is wrong."""
+    targets = []
+    for given in requested:
+        name, separator, test = given.partition("::")
+        places = [folder / name for folder in (Path.cwd(), REPO_ROOT, BACKEND_ROOT)]
+        file = next((place.resolve() for place in places if place.exists()), None)
+        if file is None:
+            _refuse(f"{name}: 없는 파일입니다. 지금 폴더, 저장소 루트, backend/에서 찾아봤습니다.")
+        if not file.is_relative_to(REPO_ROOT):
+            _refuse(f"{name}: 저장소 밖에 있는 파일입니다. 이 저장소의 테스트만 돌립니다.")
+        if file.is_dir():
+            _refuse(f"{name}: 폴더입니다. 돌릴 테스트 파일을 적어 주세요.")
+        if file.suffix != ".py" or not file.is_relative_to(BACKEND_ROOT / "tests"):
+            _refuse(f"{name}: backend/tests의 테스트 파일이 아닙니다.")
+        targets.append(f"{file.relative_to(BACKEND_ROOT).as_posix()}{separator}{test}")
+    files = dict.fromkeys(target.partition("::")[0] for target in targets)
+    pytest = str(BACKEND_ROOT / ".venv/bin/pytest")
+    with tempfile.TemporaryDirectory(prefix=".moldy-test-run.pg-") as run_root:
+        collected = run_command(
+            [pytest, "-q", "--collect-only", *files, "-m", "integration"],
+            env=_pytest_env(Path(run_root)),
+        )
+    if collected.returncode not in {0, 5}:
+        print_failed_output(collected.stdout + collected.stderr)
+        _refuse("테스트 파일을 불러오지 못해 데이터베이스를 띄우지 않았습니다.")
+    found = collected.stdout.splitlines()
+    for target in targets:
+        if any(line == target or line.startswith((f"{target}::", f"{target}[")) for line in found):
+            continue
+        if "::" in target:
+            _refuse(f"{target}: 이런 이름의 PostgreSQL 통합 테스트가 없습니다.")
+        _refuse(
+            f"{target}: PostgreSQL 통합 테스트가 없는 파일입니다. "
+            "단위 테스트는 backend/에서 uv run pytest로 돌립니다."
+        )
+    return targets
+
+
+def run_test_child(env: dict[str, str], kind: ScenarioKind, *targets: str) -> tuple[int, str]:
     commands = {
         "all": [
             str(BACKEND_ROOT / ".venv/bin/pytest"),
@@ -388,6 +445,15 @@ def run_test_child(env: dict[str, str], kind: ScenarioKind) -> tuple[int, str]:
             "-p",
             "tests.postgres_execution_plugin",
             "tests",
+            "-m",
+            "integration",
+        ],
+        "paths": [
+            str(BACKEND_ROOT / ".venv/bin/pytest"),
+            "-q",
+            "-p",
+            "tests.postgres_execution_plugin",
+            *targets,
             "-m",
             "integration",
         ],
@@ -458,7 +524,7 @@ def run_test_child(env: dict[str, str], kind: ScenarioKind) -> tuple[int, str]:
             "import os,signal;os.kill(os.getpid(),signal.SIGINT)",
         ],
     }
-    timeout = {"all": 1800, "company-administration": 1200}.get(kind, 600)
+    timeout = {"all": 1800, "paths": 1800, "company-administration": 1200}.get(kind, 600)
     if kind in {"shard-1", "shard-2", "shard-3", "shard-4"}:
         command = commands["all"]
         env = {**env, "MOLDY_PG_SHARD": kind}

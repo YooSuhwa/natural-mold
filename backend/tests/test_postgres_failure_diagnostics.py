@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 from pathlib import Path
@@ -12,6 +13,8 @@ from tests.postgres_failure_diagnostics_support import (
     STRUCTURAL_RECORD_CHAR_LIMIT,
     STRUCTURAL_RECORD_LIMIT,
     _configure_failed_lifecycle_scenario,
+    _run_chosen_tests,
+    _test_receipt,
     build_child_failure_diagnostics,
     postgres_test_runner,
 )
@@ -178,6 +181,31 @@ def test_failed_run_shows_the_failure_in_its_own_log_without_credentials(
     assert error in summary.read_text().splitlines()
     for value in ("dummy-", "database-password", "49152"):
         assert value not in shown + summary.read_text()
+
+
+def test_failed_chosen_tests_show_their_output_and_then_how_many_passed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    failed = "FAILED tests/example.py::test_failure - AssertionError: why"
+    output = f"=== FAILURES ===\nE   AssertionError: why\n=== short test summary info ===\n{failed}"
+    names = [f"tests/example.py::test_{ending}" for ending in ("failure", "pass", "skip_in_body")]
+    receipt = {
+        **_test_receipt(),
+        "selected_node_ids": names,
+        "executed_node_ids": names,
+        "skipped_node_ids": names[2:],
+        "selected_sha256": hashlib.sha256("\n".join(names).encode()).hexdigest(),
+    }
+
+    exit_code, payload, checked = _run_chosen_tests(monkeypatch, tmp_path, receipt, 1, output)
+
+    assert (exit_code, payload["status"], checked) == (1, "failed", False)
+    shown = capsys.readouterr().out.splitlines()
+    assert "E   AssertionError: why" in shown
+    assert shown[-2:] == [
+        f"PostgreSQL paths: child_exit {failed}",
+        "테스트 3개 가운데 1개가 통과했습니다.",
+    ]
 
 
 def test_failure_before_the_tests_keeps_its_code_and_shows_its_error(
