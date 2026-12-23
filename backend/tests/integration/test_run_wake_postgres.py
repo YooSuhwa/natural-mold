@@ -126,6 +126,7 @@ async def test_peer_keepalive_cannot_confirm_an_unanswered_probe(
                     {"channel": wake.CHANNEL, "value": payload},
                 )
         assert await waiting.wait(15)
+        await asyncio.sleep(0)
         assert not wake.listening()
 
 
