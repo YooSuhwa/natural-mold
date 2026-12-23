@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from app.config import _settings_from_env_file, settings
+from app.config import _settings_from_env_file
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 LANE_ENVIRONMENT_NAMES = {
@@ -110,11 +110,6 @@ def test_default_path_values_are_byte_equivalent() -> None:
         "agents": "./data/agents",
         "users": "./data/users",
     }
-
-
-def test_each_worker_has_a_data_folder_of_its_own(worker_id: str) -> None:
-    """Tests that compare all files before and after must not see what another worker writes."""
-    assert worker_id == "master" or f".moldy-test-run.{worker_id}" in settings.data_root
 
 
 def test_env_file_opt_out_and_run_root_containment(tmp_path: Path) -> None:

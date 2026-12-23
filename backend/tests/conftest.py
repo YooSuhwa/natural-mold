@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import atexit
 import os
+import pkgutil
 import secrets
 import shutil
 import tempfile
 import uuid
 from collections.abc import AsyncGenerator
+from importlib import import_module
 
 import pytest
 from fastapi import Depends, FastAPI
@@ -47,6 +49,7 @@ os.environ.setdefault("ENCRYPTION_KEYS", secrets.token_hex(32))
 
 os.environ["SKILL_EVALUATION_ENABLED"] = "true"
 
+from app import __path__ as product_path  # noqa: E402
 from app.auth import password as password_module  # noqa: E402
 from app.authz.org_context import OrgContext  # noqa: E402
 from app.config import settings  # noqa: E402
@@ -66,6 +69,15 @@ from tests.sqlite_test_engine import TestSession, engine, start_empty_database  
 from tests.sqlite_test_engine import (  # noqa: E402
     concurrent_sqlite_sessions as concurrent_sqlite_sessions,
 )
+
+
+def _import_every_product_module() -> None:
+    """A module that a test is the first to import would keep that test's stand-ins for good."""
+    for module in pkgutil.walk_packages(product_path, "app."):
+        import_module(module.name)
+
+
+_import_every_product_module()
 
 limiter.enabled = False
 
