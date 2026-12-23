@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gc
 import os
 import subprocess
 import sys
@@ -38,3 +39,8 @@ def test_a_full_collection_waits_until_the_test_is_over(tmp_path: Path) -> None:
     )
 
     assert child.returncode == 0, child.stdout
+
+
+def test_this_suite_runs_with_the_plug_in() -> None:
+    assert gc.get_threshold()[2] == 1_000_000
+    assert gc.get_freeze_count() > 100_000
