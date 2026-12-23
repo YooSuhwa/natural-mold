@@ -1,0 +1,27 @@
+{
+  "about": "모델이 허용하는 것보다 큰 출력 한도를 적은 요청",
+  "recorded_on": "2026-12-24",
+  "request": {
+    "model": "claude-sonnet-5-5",
+    "messages": [
+      {
+        "role": "user",
+        "content": "안녕하세요."
+      }
+    ],
+    "max_completion_tokens": 10000000,
+    "stream": false
+  },
+  "status": 400,
+  "response": {
+    "error": {
+      "message": "recorded error message",
+      "type": "invalid_request_error",
+      "param": null,
+      "code": "400"
+    }
+  },
+  "shapes": [
+    {"error": {"code": "400", "message": "text", "param": null, "type": "invalid_request_error"}}
+  ]
+}

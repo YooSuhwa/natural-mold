@@ -220,6 +220,43 @@ The index files have these SHA-256 digests.
 | `Q35.json` | `8bad5493fb3c4f157111dfc433871358a76be749371da7eb4b266c150bdbf2c2` |
 | `index.json` | `8b0723293894be33f8f7af4ea497dde3b945544350b96abfa2e094b7cb0ea9f6` |
 
+## Recorded model responses, 2026-12-24
+
+`backend/tests/llm_contract/` replays answers of `claude-sonnet-5-5` from a LiteLLM
+gateway through the model of a chat and the one of a leased run. When a new SDK or
+LangChain version reads stream events, tool calls, prices or errors differently, these
+unit tests fail without a key or a network call. They also compare the request that the
+product sends with the recorded one. After an intended change, edit `request` in the
+file and record it again.
+
+`recorded/` holds real answers. `handwritten/` holds a dropped connection, an error
+inside a stream and a refusal, which a recording cannot produce on demand.
+
+Run the recorder from `backend` with `LITELLM_BASE_URL` and `LITELLM_API_KEY` set.
+Every call is paid.
+
+```bash
+uv run python -m scripts.record_llm_contract --check  # 12 calls, about USD 0.02
+uv run python -m scripts.record_llm_contract          # 60 calls, about USD 0.09
+uv run python -m scripts.record_llm_contract stream   # one case, 5 calls
+```
+
+`--check` saves nothing. It names a case only after three answers in a row differ from
+every format in its `shapes`, and then ends with exit code 1. The `guards` job of CI warns
+when a recording is older than 60 days.
+
+To add a case, write `recorded/<name>.json` with `about` and `request`, record it and
+list it in `test_replay.py`. The repository is public, so use invented questions and read
+the new file before you push it. The recorder asks for a new answer and stops when the
+headers tell of a stored answer, a fallback or another model. It saves only the fields it
+knows, with fixed values for IDs, times, signatures and error texts, and leaves out
+`provider_specific_fields`, which the product ignores. It saves nothing when a call fails
+or when it finds another field, an address or the key. `test_recordings.py` looks for the
+same in every file, except for the key, which it does not know.
+
+Response headers are not saved. The price of an answer that is not streamed comes in a
+header, so the replay does not cover it.
+
 ## Member spending limits, 2026-12-04
 
 The personal usage page now reports the current organization's billing month. Its cost,

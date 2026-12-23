@@ -1,0 +1,22 @@
+{
+  "about": "답변을 받는 도중 연결이 끊긴 경우. 마지막 조각이 [DONE]이 아니면 그 자리에서 끊습니다.",
+  "request": {
+    "model": "claude-sonnet-5-5",
+    "messages": [
+      {
+        "role": "user",
+        "content": "주간 회의를 알리는 문장을 한 줄로 써 주세요."
+      }
+    ],
+    "max_completion_tokens": 1024,
+    "stream": true,
+    "stream_options": {
+      "include_usage": true
+    }
+  },
+  "status": 200,
+  "response": [
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "주간 회의는", "role": "assistant"}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": " 매주 월요일"}, "finish_reason": null}]}
+  ]
+}

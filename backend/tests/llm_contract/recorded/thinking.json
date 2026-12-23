@@ -1,0 +1,48 @@
+{
+  "about": "생각이 필요한 질문",
+  "recorded_on": "2026-12-24",
+  "request": {
+    "model": "claude-sonnet-5-5",
+    "messages": [
+      {
+        "role": "user",
+        "content": "'사과', '배', '사과와 배'라고 적힌 상자 세 개의 이름표가 모두 틀렸습니다. '사과와 배' 상자에서 사과 하나가 나왔습니다. 세 상자에 무엇이 들었는지 차근차근 따져 보고 결론만 한 문장으로 답해 주세요."
+      }
+    ],
+    "max_completion_tokens": 4096,
+    "stream": true,
+    "stream_options": {
+      "include_usage": true
+    }
+  },
+  "status": 200,
+  "response": [
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"reasoning_content": "", "thinking_blocks": [{"type": "thinking", "index": 0, "thinking": ""}], "content": "", "role": "assistant"}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"reasoning_content": "", "thinking_blocks": [{"type": "thinking", "index": 0, "signature": "recorded-signature", "thinking": ""}], "content": ""}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "'"}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "사과와"}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": " 배' 상자는"}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": " 사과만"}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": ","}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": " '배"}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "' 상자는 사"}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "과와"}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": " 배가 섞인"}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": " 상자, '사과'"}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": " 상자는 배만 "}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "들어 있습니다."}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"finish_reason": "stop", "index": 0, "delta": {}}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {}, "finish_reason": null}], "usage": {"completion_tokens": 293, "prompt_tokens": 126, "total_tokens": 419, "completion_tokens_details": {}, "prompt_tokens_details": {"cached_tokens": 0, "text_tokens": 126, "cache_write_tokens": 0, "cache_creation_tokens": 0}, "cost": 0.0031820000000000004, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}},
+    "[DONE]"
+  ],
+  "shapes": [
+    [
+      {"choices": [{"delta": {"content": "text", "reasoning_content": "text", "role": "assistant", "thinking_blocks": [{"index": "number", "thinking": "text", "type": "thinking"}]}, "finish_reason": null, "index": "number"}], "created": "number", "id": "text", "model": "text", "object": "chat.completion.chunk"},
+      {"choices": [{"delta": {"content": "text", "reasoning_content": "text", "thinking_blocks": [{"index": "number", "signature": "text", "thinking": "text", "type": "thinking"}]}, "finish_reason": null, "index": "number"}], "created": "number", "id": "text", "model": "text", "object": "chat.completion.chunk"},
+      {"choices": [{"delta": {"content": "text"}, "finish_reason": null, "index": "number"}], "created": "number", "id": "text", "model": "text", "object": "chat.completion.chunk"},
+      {"choices": [{"delta": {}, "finish_reason": "stop", "index": "number"}], "created": "number", "id": "text", "model": "text", "object": "chat.completion.chunk"},
+      {"choices": [{"delta": {}, "finish_reason": null, "index": "number"}], "created": "number", "id": "text", "model": "text", "object": "chat.completion.chunk", "usage": {"cache_creation_input_tokens": "number", "cache_read_input_tokens": "number", "completion_tokens": "number", "completion_tokens_details": {}, "cost": "number", "prompt_tokens": "number", "prompt_tokens_details": {"cache_creation_tokens": "number", "cache_write_tokens": "number", "cached_tokens": "number", "text_tokens": "number"}, "total_tokens": "number"}},
+      "[DONE]"
+    ]
+  ]
+}
