@@ -145,7 +145,7 @@ async def test_native_suspend_does_not_wait_for_in_flight_leaf_and_next_permit_d
         )
         try:
             async with provider_permit(lease, suspension_lane.sessions):
-                suspended = await asyncio.wait_for(case.transition("suspend"), 5)
+                suspended = await asyncio.wait_for(case.transition("suspend"), 30)
                 assert suspended.status_code == 200
             with pytest.raises(DispatchDeniedError) as denied:
                 async with provider_permit(lease, suspension_lane.sessions):

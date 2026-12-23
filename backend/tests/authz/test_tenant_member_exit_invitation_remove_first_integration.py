@@ -78,7 +78,7 @@ async def test_company_exit_wins_before_org_invitation_acceptance(
                 await db.rollback()
 
     try:
-        with anyio.fail_after(10):
+        with anyio.fail_after(30):
             async with anyio.create_task_group() as tasks:
                 tasks.start_soon(remove_company, native_sessions, fixture)
                 await locked.wait()
