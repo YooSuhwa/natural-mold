@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.policies import policy_kind
 from app.authz.service_types import Verdict
-from app.main import create_app
+from app.main import app
 from tests.authz.d04_support import (
     OTHER_ORG_ID,
     OTHER_USER_ID,
@@ -42,7 +42,7 @@ async def _scope(db: AsyncSession) -> None:
 def test_every_d04_route_declares_a_reviewed_non_legacy_policy() -> None:
     routes = [
         route
-        for route in create_app().routes
+        for route in app.routes
         if isinstance(route, APIRoute) and route.endpoint.__module__ in D04_MODULES
     ]
     kinds = {policy_kind(route.endpoint) for route in routes}

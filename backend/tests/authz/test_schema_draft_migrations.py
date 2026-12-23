@@ -1,13 +1,11 @@
 """Execute m78–m80 drafts through real Alembic Operations without activating head."""
 
 from collections.abc import Callable
-from pathlib import Path
 
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from sqlalchemy import inspect
+from sqlalchemy import create_engine, inspect
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import create_async_engine
 
 from schema_drafts.org_authz import m78_tenants_organizations as m78
 from schema_drafts.org_authz import m79_groups as m79
@@ -21,27 +19,19 @@ def execute(connection: Connection, operation: Callable[[], None]) -> None:
         operation()
 
 
-async def test_initial_drafts_upgrade_downgrade_and_repeat_on_sqlite(tmp_path: Path) -> None:
-    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/test.db")
+def test_initial_drafts_upgrade_downgrade_and_repeat_on_sqlite() -> None:
+    engine = create_engine("sqlite://")
     try:
-        async with engine.begin() as conn:
-            await conn.run_sync(baseline_metadata().create_all)
+        with engine.begin() as conn:
+            baseline_metadata().create_all(conn)
             for _ in range(2):
                 for operation in (m78.upgrade, m79.upgrade, m80.upgrade, m81.upgrade):
-                    await conn.run_sync(execute, operation)
-                tables = await conn.run_sync(
-                    lambda connection: inspect(connection).get_table_names()
-                )
-                assert len(tables) == 76
-                columns = await conn.run_sync(
-                    lambda connection: inspect(connection).get_columns("users")
-                )
+                    execute(conn, operation)
+                assert len(inspect(conn).get_table_names()) == 76
+                columns = inspect(conn).get_columns("users")
                 assert "last_active_org_id" in {column["name"] for column in columns}
                 for operation in (m81.downgrade, m80.downgrade, m79.downgrade, m78.downgrade):
-                    await conn.run_sync(execute, operation)
-                tables = await conn.run_sync(
-                    lambda connection: inspect(connection).get_table_names()
-                )
-                assert set(tables) == set(baseline_metadata().tables)
+                    execute(conn, operation)
+                assert set(inspect(conn).get_table_names()) == set(baseline_metadata().tables)
     finally:
-        await engine.dispose()
+        engine.dispose()

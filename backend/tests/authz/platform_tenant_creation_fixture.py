@@ -15,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.cookies import ACTIVE_ORG_COOKIE
 from app.config import settings
 from app.dependencies import get_db
-from app.main import create_app
 from app.models.audit_event import AuditEvent
 from app.models.organization import (
     Organization,
@@ -30,6 +29,7 @@ from app.models.user import User
 from app.services import audit_service
 from tests.conftest import TestSession
 from tests.login_fixture import fixture_access, fixture_csrf
+from tests.shared_app import SharedApp
 
 ACTOR_ID = UUID("12121212-1212-4121-8121-121212121212")
 
@@ -163,7 +163,7 @@ async def platform_tenant_creation_case(
     db.add(actor)
     await db.commit()
 
-    app: FastAPI = create_app()
+    app: FastAPI = SharedApp()
 
     async def current_session() -> AsyncGenerator[AsyncSession, None]:
         yield db

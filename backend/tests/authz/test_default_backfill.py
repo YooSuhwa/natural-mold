@@ -4,27 +4,20 @@ from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
-from sqlalchemy.ext.asyncio import create_async_engine
 
-from schema_drafts.org_authz import m78_tenants_organizations as m78
-from schema_drafts.org_authz import m79_groups as m79
-from schema_drafts.org_authz import m80_org_capabilities_invitations as m80
-from schema_drafts.org_authz import m81_org_scope_columns as m81
 from schema_drafts.org_authz import m82_default_org_backfill as m82
 from schema_drafts.org_authz import m83_org_scope_not_null as m83
 from schema_drafts.org_authz.default_org_backfill import ORG
-from schema_drafts.org_authz.schema import baseline_metadata, schema_metadata
+from schema_drafts.org_authz.schema import schema_metadata
 from tests.authz.backfill_fixture import seed
+from tests.authz.org_authz_b02_fixture import m81_database, open_copy
 from tests.authz.test_schema_draft_migrations import execute
 
 
 async def test_backfill_preserves_creator_precedence_and_is_idempotent(tmp_path: Path) -> None:
-    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/test.db")
+    engine = open_copy(m81_database(), tmp_path)
     try:
         async with engine.begin() as conn:
-            await conn.run_sync(baseline_metadata().create_all)
-            for operation in (m78.upgrade, m79.upgrade, m80.upgrade, m81.upgrade):
-                await conn.run_sync(execute, operation)
             metadata = schema_metadata(scope_columns=True)
             expected = await conn.run_sync(seed, metadata)
             for _ in range(2):
@@ -76,12 +69,9 @@ async def test_backfill_preserves_creator_precedence_and_is_idempotent(tmp_path:
 async def test_unresolved_hidden_session_aborts_instead_of_assigning_agent_owner(
     tmp_path: Path,
 ) -> None:
-    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/test.db")
+    engine = open_copy(m81_database(), tmp_path)
     try:
         async with engine.begin() as conn:
-            await conn.run_sync(baseline_metadata().create_all)
-            for operation in (m78.upgrade, m79.upgrade, m80.upgrade, m81.upgrade):
-                await conn.run_sync(execute, operation)
             metadata = schema_metadata(scope_columns=True)
             await conn.run_sync(seed, metadata)
             await conn.execute(sa.delete(metadata.tables["skill_builder_sessions"]))

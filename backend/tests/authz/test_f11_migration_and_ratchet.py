@@ -15,6 +15,7 @@ from sqlalchemy import create_engine
 
 from alembic import op as alembic_op
 from app.credentials.registry import registry
+from tests.app_sources import app_sources_with
 
 BACKEND = Path(__file__).resolve().parents[2]
 VERSIONS = BACKEND / "alembic" / "versions"
@@ -114,9 +115,9 @@ def _constructions(tree: ast.AST) -> tuple[int, bool]:
 
 def test_http_clients_are_built_by_outbound_http_client_only() -> None:
     found: dict[str, int] = {}
-    for path in sorted((BACKEND / "app").rglob("*.py")):
-        relative = path.relative_to(BACKEND).as_posix()
-        count, verify_off = _constructions(ast.parse(path.read_text(encoding="utf-8")))
+    for module, source in app_sources_with({"httpx", "verify"}):
+        relative = f"app/{module}"
+        count, verify_off = _constructions(ast.parse(source))
         assert not verify_off, f"{relative}: verify=False is not allowed"
         if count and not relative.startswith("app/outbound/"):
             found[relative] = count

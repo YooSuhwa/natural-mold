@@ -44,8 +44,13 @@ def test_proof_sections_cannot_overwrite_other_consumers() -> None:
     assert len(FORWARDED) == sum(map(len, FORWARD_SECTIONS))
 
 
-def test_all_room_proof_callers_have_reviewed_row_bindings() -> None:
-    owners = {owner for owner, symbols in inspect_app(APP).items() if symbols & AUTHORITY_CALLS}
+@pytest.fixture(scope="module")
+def observed() -> dict[str, set[str]]:
+    return inspect_app(APP)
+
+
+def test_all_room_proof_callers_have_reviewed_row_bindings(observed: dict[str, set[str]]) -> None:
+    owners = {owner for owner, symbols in observed.items() if symbols & AUTHORITY_CALLS}
     assert owners == set(REVIEWED)
 
 
@@ -107,11 +112,11 @@ def test_replacing_the_verified_input_to_the_consumer_fails(owner: str, consumer
             setattr(value, field, original)
 
 
-def test_only_the_persisted_resolver_can_issue_a_room_execution_context() -> None:
+def test_only_the_persisted_resolver_can_issue_a_room_execution_context(
+    observed: dict[str, set[str]],
+) -> None:
     issuers = {
-        owner
-        for owner, symbols in inspect_app(APP).items()
-        if "issue:room_execution_context" in symbols
+        owner for owner, symbols in observed.items() if "issue:room_execution_context" in symbols
     }
     assert issuers == {"authz.room_execution_scope._resolve"}
 

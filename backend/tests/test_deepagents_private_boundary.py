@@ -9,14 +9,13 @@ from __future__ import annotations
 
 import ast
 import inspect
-from pathlib import Path
 from typing import Any
 
 import pytest
 
 from app.agent_runtime import deepagents_private
+from tests.app_sources import app_sources_with
 
-APP = Path(__file__).resolve().parents[1] / "app"
 ALLOWED = {"agent_runtime/deepagents_private.py"}
 
 
@@ -54,10 +53,9 @@ def test_the_scanner_finds_private_imports(source: str, expected: list[str]) -> 
 
 def test_only_the_boundary_module_imports_deepagents_internals() -> None:
     offenders = {
-        path.relative_to(APP).as_posix(): found
-        for path in sorted(APP.rglob("*.py"))
-        if path.relative_to(APP).as_posix() not in ALLOWED
-        and (found := _private_imports(path.read_text()))
+        module: found
+        for module, source in app_sources_with({"deepagents"})
+        if module not in ALLOWED and (found := _private_imports(source))
     }
     assert offenders == {}
 

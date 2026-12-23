@@ -18,6 +18,7 @@ from tests.sqlite_test_engine import TestSession, UnitConnection
 
 pytestmark = pytest.mark.filterwarnings("error::pytest.PytestUnhandledThreadExceptionWarning")
 COUNT = select(func.count()).select_from(UserMemorySettings)
+HOLD = "WITH held AS (SELECT hold()) SELECT * FROM held"
 
 
 async def _add_row() -> None:
@@ -41,8 +42,55 @@ async def test_a_session_neither_sees_nor_undoes_the_open_transaction_of_another
     assert await _count_rows() == 1
 
 
+async def test_queries_run_on_the_event_loop_and_everything_else_on_the_thread() -> None:
+    """Fails if aiosqlite stops using the private method that the test driver replaces."""
+    loop = threading.get_ident()
+    on_loop: dict[str, bool] = {}
+    async with TestSession() as session:
+        raw = await (await session.connection()).get_raw_connection()
+        assert raw.driver_connection is not None
+        await raw.driver_connection.set_trace_callback(
+            lambda sql: on_loop.update({sql.split()[0]: threading.get_ident() == loop})
+        )
+        session.add(UserMemorySettings(user_id=uuid.uuid4()))
+        assert await session.scalar(COUNT) == 1
+        await session.commit()
+    assert on_loop == {"BEGIN": False, "INSERT": False, "SELECT": True, "COMMIT": False}
+
+
+async def test_a_query_gives_other_tasks_a_turn() -> None:
+    """Otherwise a task that repeats a query until another one is done would never see it done."""
+    other = asyncio.Event()
+    async with TestSession() as session:
+        await session.scalar(COUNT)
+        asyncio.get_running_loop().call_soon(other.set)
+        await session.scalar(COUNT)
+        assert other.is_set()
+
+
+async def test_a_query_waits_for_the_statement_that_a_cancelled_task_left_running() -> None:
+    running, finish = threading.Event(), threading.Event()
+
+    def hold() -> None:
+        running.set()
+        finish.wait(30)
+
+    async with TestSession() as session:
+        driver = (await (await session.connection()).get_raw_connection()).driver_connection
+        assert driver is not None
+        await driver.create_function("hold", 0, hold)
+        holding = asyncio.create_task(driver.execute_fetchall(HOLD))
+        await asyncio.to_thread(running.wait, 30)
+        holding.cancel()
+        query = asyncio.create_task(driver.execute("SELECT 1"))
+        done, _ = await asyncio.wait({query}, timeout=0.2)
+        finish.set()
+        assert not done
+        assert await (await query).fetchone() == (1,)
+
+
 async def test_a_cancelled_session_leaves_neither_a_lock_nor_a_row() -> None:
-    """A read cancelled halfway leaves a cursor behind, and SQLite keeps the write lock with it."""
+    """A query cancelled halfway leaves a cursor behind, and SQLite keeps the write lock with it."""
     reading, finish = threading.Event(), threading.Event()
 
     def hold() -> None:
@@ -56,7 +104,7 @@ async def test_a_cancelled_session_leaves_neither_a_lock_nor_a_row() -> None:
             raw = await (await session.connection()).get_raw_connection()
             assert raw.driver_connection is not None
             await raw.driver_connection.create_function("hold", 0, hold)
-            await session.execute(text("SELECT hold()"))
+            await session.execute(text(HOLD))
 
     task = asyncio.create_task(write())
     await asyncio.to_thread(reading.wait, 30)

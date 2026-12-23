@@ -1,17 +1,23 @@
 """Real source-row fixtures for migration ownership precedence."""
 
+from collections.abc import Callable
 from datetime import datetime
+from functools import cache
+from pathlib import Path
+from sqlite3 import Connection as SQLiteConnection
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 import sqlalchemy as sa
 from alembic.migration import MigrationContext as AlembicContext
 from alembic.operations import Operations
 from sqlalchemy.engine import Connection
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from schema_drafts.org_authz import m78_tenants_organizations as m78
 from schema_drafts.org_authz import m79_groups as m79
 from schema_drafts.org_authz import m80_org_capabilities_invitations as m80
 from schema_drafts.org_authz import m81_org_scope_columns as m81
+from schema_drafts.org_authz import m82_default_org_backfill as m82
 from schema_drafts.org_authz.schema import baseline_metadata, schema_metadata
 
 IDS = {
@@ -35,11 +41,50 @@ IDS = {
 }
 
 
+def _driver(connection: Connection) -> SQLiteConnection:
+    driver = connection.connection.driver_connection
+    assert isinstance(driver, SQLiteConnection)
+    return driver
+
+
+def _build(start: Callable[[Connection], object], *upgrades: Callable[[], None]) -> bytes:
+    engine = sa.create_engine("sqlite://")
+    try:
+        with engine.connect() as connection:
+            start(connection)
+            with Operations.context(AlembicContext.configure(connection)):
+                for upgrade in upgrades:
+                    upgrade()
+            connection.commit()
+            return _driver(connection).serialize()
+    finally:
+        engine.dispose()
+
+
+@cache
+def m81_database() -> bytes:
+    """Run m78 to m81 once per process; tests copy the result and cannot change it."""
+    return _build(
+        baseline_metadata().create_all, m78.upgrade, m79.upgrade, m80.upgrade, m81.upgrade
+    )
+
+
+@cache
+def m82_database() -> bytes:
+    """Add the rows of ``seed`` and let m82 give them owners and a company."""
+    return _build(lambda connection: seed(connection, prepare(connection)), m82.upgrade)
+
+
+def open_copy(database: bytes, directory: Path) -> AsyncEngine:
+    """Open a file of the test's own: the bytes are the content of a database file."""
+    path = directory / "test.db"
+    path.write_bytes(database)
+    return create_async_engine(f"sqlite+aiosqlite:///{path}")
+
+
 def prepare(connection: Connection) -> sa.MetaData:
-    baseline_metadata().create_all(connection)
-    with Operations.context(AlembicContext.configure(connection)):
-        for operation in (m78.upgrade, m79.upgrade, m80.upgrade, m81.upgrade):
-            operation()
+    """Copy the schema after m81 into a new in-memory database."""
+    _driver(connection).deserialize(m81_database())
     return schema_metadata(scope_columns=True)
 
 

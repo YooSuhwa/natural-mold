@@ -15,6 +15,7 @@ from tests.cleanup_discovery_support import (
     discovery,
     e2e_payload,
     postgres_payload,
+    wait_for_later_file_times,
     write_payload,
 )
 from tests.cleanup_discovery_support import (
@@ -152,7 +153,7 @@ def test_discovery_detects_same_size_file_rewrite_at_race_seam(
 ) -> None:
     root = tmp_path / "evidence"
     root.mkdir(mode=0o700)
-    write_payload(root, "e2e.json", e2e_payload("a" * 24))
+    wait_for_later_file_times(write_payload(root, "e2e.json", e2e_payload("a" * 24)))
 
     with pytest.raises(ManifestValidationError, match=r"^discovery_file_changed$"):
         discovery.discover_and_probe(

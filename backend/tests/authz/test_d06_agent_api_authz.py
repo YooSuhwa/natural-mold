@@ -12,7 +12,7 @@ from sqlalchemy import select
 from app.authz.policies import CANDIDATES, KEY, PRIVATE, PUBLIC, policy_of
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService, ShadowSample, Verdict
-from app.main import create_app
+from app.main import app
 from app.models.audit_event import AuditEvent
 from tests.authz.authz_service_testkit import RecordingClient
 from tests.conftest import TEST_USER_ID
@@ -27,7 +27,7 @@ DOMAIN = {"app.routers.agent_api", "app.routers.agent_runtime_api", "app.routers
 def test_d06_routes_declare_plan_policies() -> None:
     routes = {
         f"{method} {route.path}": policy_of(route.endpoint)
-        for route in create_app().routes
+        for route in app.routes
         if isinstance(route, APIRoute) and route.endpoint.__module__ in DOMAIN
         for method in route.methods
     }

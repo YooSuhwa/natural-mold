@@ -10,6 +10,7 @@ from typing import get_args
 
 from app.conversation_runs.sources import AGENT_SOURCES
 from app.services.ag_ui_start_input import StartOperation
+from tests.app_sources import app_sources_with
 
 APP = Path(__file__).resolve().parents[1] / "app"
 
@@ -356,12 +357,23 @@ def _sites(source: str) -> set[tuple[str, str]]:
     return finder.sites
 
 
+def _names_of_sites() -> set[str]:
+    """Collect the names of which a module has at least one if ``_sites`` finds anything in it."""
+    names = {"record_conversation_audit", "record_self_event"}
+    for symbol in REGISTERED:
+        if symbol.endswith("="):
+            column = symbol.removesuffix("=")
+            names |= COLUMN_OWNERS.get(column, {column})
+        elif "." not in symbol:
+            names.add(symbol)
+    return names
+
+
 def test_registered_admission_callers_and_first_writers() -> None:
     found: dict[str, set[str]] = defaultdict(set)
-    for path in APP.rglob("*.py"):
-        module = path.relative_to(APP).with_suffix("").as_posix()
-        for symbol, function in _sites(path.read_text(encoding="utf-8")):
-            found[symbol].add(f"{module}:{function}")
+    for path, source in app_sources_with(_names_of_sites()):
+        for symbol, function in _sites(source):
+            found[symbol].add(f"{path.removesuffix('.py')}:{function}")
 
     assert {symbol: found[symbol] for symbol in REGISTERED} == REGISTERED
 

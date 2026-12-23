@@ -5,7 +5,7 @@ from fastapi.routing import APIRoute
 
 from app.authz.policies import RES, policy_of
 from app.dependencies import verify_csrf
-from app.main import create_app
+from app.main import app
 
 ROOM = "/api/rooms/{room_id}"
 POLICIES = {
@@ -42,7 +42,7 @@ def _has_csrf(dependency: Dependant) -> bool:
 
 def test_registered_room_routes_use_the_room_permission_and_verify_writes() -> None:
     found = set()
-    for route in create_app().routes:
+    for route in app.routes:
         if not isinstance(route, APIRoute) or not route.path_format.startswith(ROOM + "/"):
             continue
         for method in route.methods:

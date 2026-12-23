@@ -30,6 +30,7 @@ __all__ = (
     "discovery",
     "e2e_payload",
     "postgres_payload",
+    "wait_for_later_file_times",
     "write_payload",
 )
 
@@ -45,6 +46,15 @@ def write_payload(root: Path, name: str, payload: JSONObject) -> Path:
     path.write_text(json.dumps(payload), encoding="utf-8")
     path.chmod(0o600)
     return path
+
+
+def wait_for_later_file_times(path: Path) -> None:
+    """Linux stamps files with a clock that moves every few ms, so quick writes look like one."""
+    probe = path.with_name(f"{path.name}.clock")
+    probe.touch()
+    while probe.stat().st_ctime_ns <= path.stat().st_ctime_ns:
+        probe.touch()
+    probe.unlink()
 
 
 def e2e_payload(run_id: str = "a" * 24) -> JSONObject:

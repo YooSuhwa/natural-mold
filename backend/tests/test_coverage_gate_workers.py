@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -40,7 +41,7 @@ def test_backend_coverage_runner_measures_suite_with_xdist_workers(
 
     assert len(measured) == 1
     argv, env = measured[0]
-    assert argv[:6] == ["/fixture/uv", "run", "pytest", "-n", "4", "--cov=app"]
+    assert argv[:7] == ["/fixture/uv", "run", "pytest", "-n", "4", "--dist=worksteal", "--cov=app"]
     assert env is not None and Path(env["COVERAGE_FILE"]).parent == Path(env["TMPDIR"]).parent
 
 
@@ -55,9 +56,10 @@ def test_coverage_runner_rejects_invalid_worker_request(
         run_coverage_gate.run_gate(kind, repo, workers=workers)
 
 
-def _run_unit_shard(tests: Path) -> tuple[str, str]:
-    """Run the tests in two workers and return the output and the run summary."""
+def _run_unit_shard(tests: Path) -> tuple[int, str, str]:
+    """Run shard 1 in two workers and return the exit code, the output and the run summary."""
     summary = tests / "summary.md"
+    summary.touch()
     result = subprocess.run(
         [sys.executable, "-m", "pytest", "-n", "2", "-p", "tests.unit_shard_plugin"]
         + ["--unit-shard=1", f"--unit-receipt={tests / 'receipt.json'}"]
@@ -72,8 +74,32 @@ def _run_unit_shard(tests: Path) -> tuple[str, str]:
         text=True,
         check=False,
     )
-    assert result.returncode != 0
-    return result.stdout, summary.read_text()
+    return result.returncode, result.stdout, summary.read_text()
+
+
+def test_unit_shard_loads_only_its_own_files(tmp_path: Path) -> None:
+    from tests.unit_shard_plugin import UnitShard
+
+    names = [f"test_trial_{number}.py" for number in range(8)]
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tmp_path / "outside.py").touch()
+    shards = [UnitShard(number, tests / "receipt.json", tests) for number in (1, 2, 3, 4)]
+    own = [
+        [name for name in names if not shard.pytest_ignore_collect(tests / name)]
+        for shard in shards
+    ]
+    assert sorted(sum(own, [])) == names
+    for name in names:
+        passing = "def test_passes():\n    pass\n"
+        (tests / name).write_text(passing if name in own[0] else "import nosuchmodule\n")
+
+    code, output, _ = _run_unit_shard(tests)
+
+    assert code == 0, output
+    receipt = json.loads((tests / "receipt.json").read_text())
+    assert receipt["files"] == own[0]
+    assert receipt["executed"] == [f"{name}::test_passes" for name in own[0]]
 
 
 def test_failed_unit_test_is_named_once_while_the_run_goes_on(tmp_path: Path) -> None:
@@ -85,8 +111,9 @@ def test_failed_unit_test_is_named_once_while_the_run_goes_on(tmp_path: Path) ->
             "    assert seen, 'tests see neither file'\n"
         )
 
-    output, summary = _run_unit_shard(tmp_path)
+    code, output, summary = _run_unit_shard(tmp_path)
 
+    assert code != 0
     during, _, details = output.partition("= FAILURES =")
     failed = [line for line in during.splitlines() if line.startswith("FAILED ")]
     assert failed and f"{len(failed)} failed" in details
@@ -98,11 +125,12 @@ def test_failed_unit_test_is_named_once_while_the_run_goes_on(tmp_path: Path) ->
 
 
 def test_module_that_cannot_be_imported_is_named_on_the_run_page(tmp_path: Path) -> None:
-    (tmp_path / "test_trial.py").write_text("import nosuchmodule\n")
+    (tmp_path / "test_trial_1.py").write_text("import nosuchmodule\n")
 
-    output, summary = _run_unit_shard(tmp_path)
+    code, output, summary = _run_unit_shard(tmp_path)
 
-    failure = "FAILED test_trial.py - ModuleNotFoundError: No module named 'nosuchmodule'"
+    assert code != 0
+    failure = "FAILED test_trial_1.py - ModuleNotFoundError: No module named 'nosuchmodule'"
     assert output.splitlines().count(f"::error::{failure}") == 1
     assert failure in summary
 
@@ -115,48 +143,53 @@ def test_failed_run_ends_with_its_exit_code(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("problem", "message"),
+    ("change", "message"),
     [
-        ("none", ""),
-        ("missing", "collected by one but never run: b"),
-        ("duplicate", "run 2 times: a"),
-        ("wrong_head", "two tested another commit: old"),
-        ("wrong_suite", "run but not collected by two: b"),
+        ({}, ""),
+        ({"files": []}, "loaded by no shard: tests/authz/test_b.py"),
+        (
+            {"files": ["tests/authz/test_b.py", "tests/test_a.py"]},
+            "loaded by 2 shards: tests/test_a",
+        ),
+        (
+            {"files": ["tests/authz/test_b.py", "tests/test_c.py"]},
+            "not tracked by Git: tests/test_c",
+        ),
+        ({"executed": ["a", "b"]}, "run 2 times: a"),
+        ({"executed": []}, "two ran no tests"),
+        ({"commit": "old"}, "two tested another commit: old"),
     ],
 )
-def test_combined_unit_receipt_requires_the_full_collection_once(
-    tmp_path: Path, problem: str, message: str
+def test_combined_unit_shards_load_every_tracked_test_file_once(
+    tmp_path: Path, change: dict[str, object], message: str
 ) -> None:
-    import json
-
     from combine_backend_coverage import verified_test_count
 
+    backend = tmp_path / "backend"
+    for name in (
+        *("test_a.py", "authz/test_b.py", "conftest.py"),
+        *("external/test_provider.py", "authz/test_i09_tls_lane.py"),
+    ):
+        (backend / "tests" / name).parent.mkdir(parents=True, exist_ok=True)
+        (backend / "tests" / name).touch()
+    _git(backend, "init", "-q")
+    _git(backend, "add", ".")
+    first = {"files": ["tests/test_a.py"], "executed": ["a"], "commit": "head"}
+    second = {"files": ["tests/authz/test_b.py"], "executed": ["b"], "commit": "head", **change}
+    for shard, receipt in {"one": first, "two": second}.items():
+        (tmp_path / shard).mkdir()
+        (tmp_path / shard / "receipt.json").write_text(json.dumps(receipt))
     shards = [tmp_path / "one", tmp_path / "two"]
-    for path, nodes in zip(shards, [["a"], ["b"]], strict=True):
-        path.mkdir()
-        receipt = {"collected": ["a", "b"], "commit": "head", "executed": nodes}
-        if path == shards[1]:
-            if problem == "missing":
-                receipt["executed"] = []
-            elif problem == "duplicate":
-                receipt["executed"] = ["a", "b"]
-            elif problem == "wrong_head":
-                receipt["commit"] = "old"
-            elif problem == "wrong_suite":
-                receipt["collected"] = ["a", "c"]
-        (path / "receipt.json").write_text(json.dumps(receipt))
-    if problem == "none":
-        assert verified_test_count(shards, "head") == 2
+    if not message:
+        assert verified_test_count(shards, "head", backend) == 2
     else:
         with pytest.raises(CoverageContractError, match=message):
-            verified_test_count(shards, "head")
+            verified_test_count(shards, "head", backend)
 
 
 def test_backend_shards_combine_distinct_lines_and_require_both_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import json
-
     from combine_backend_coverage import merge_coverage
     from coverage import CoverageData
 
@@ -164,17 +197,22 @@ def test_backend_shards_combine_distinct_lines_and_require_both_files(
     source = tmp_path / "app"
     source.mkdir()
     (source / "example.py").write_text("a = 1\nb = 2\nc = 3\n")
+    (source / "__init__.py").touch()
     config = Path(__file__).resolve().parents[1] / "quality/shard.coveragerc"
     report = tmp_path / "result.json"
     shards = [tmp_path / "one", tmp_path / "two"]
     for shard, lines in zip(shards, [{1, 2}, {2, 3}], strict=True):
         shard.mkdir()
         data = CoverageData(basename=str(shard / "coverage.db"))
-        data.add_lines({"app/example.py": lines})
+        data.add_lines({"app/example.py": lines, "app/__init__.py": {1}})
         data.write()
     merge_coverage(shards, config, report)
     totals = json.loads(report.read_text())["totals"]
     assert (totals["covered_lines"], totals["num_statements"]) == (3, 3)
+    data.add_lines({"app/example.py": {4}})
+    data.write()
+    with pytest.raises(CoverageContractError, match="two measured line 4 of app/example.py"):
+        merge_coverage(shards, config, report)
     (shards[1] / "coverage.db").unlink()
     with pytest.raises(CoverageContractError, match="empty or missing coverage"):
         merge_coverage(shards, config, report)
@@ -250,8 +288,6 @@ def test_combined_frontend_run_requires_every_shard_of_this_commit(
 def test_combined_frontend_run_covers_every_tracked_test_file_once(
     tmp_path: Path, ran: list[str], success: bool, message: str
 ) -> None:
-    import json
-
     from combine_frontend_coverage import verified_test_count
 
     frontend = tmp_path / "frontend"

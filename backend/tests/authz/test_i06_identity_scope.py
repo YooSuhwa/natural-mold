@@ -27,10 +27,10 @@ from app.database import (
     identity_scope,
     tenant_session,
 )
+from tests.app_sources import app_sources_with
 
 TENANT = uuid.UUID("00000000-0000-0000-0000-0000000000a1")
 USER = uuid.UUID("00000000-0000-0000-0000-0000000000c3")
-APP = Path(__file__).resolve().parents[2] / "app"
 IDENTITY_SITES = {
     ("dependencies.py", "identity_scope"): 3,
     ("dependencies.py", "bind_identity"): 1,
@@ -183,18 +183,20 @@ async def test_membership_write_keeps_bound_company_and_rejects_a_foreign_compan
 def _sites() -> dict[tuple[str, str], int]:
     names = {"identity_scope", "bind_identity", "get_identity_db", "identity_membership_tenant"}
     found: dict[tuple[str, str], int] = {}
-    for path in sorted(APP.rglob("*.py")):
-        if path.name == "database.py" and path.parent == APP:
+    for module, source in app_sources_with(names):
+        if module == "database.py":
             continue
-        for node in ast.walk(ast.parse(path.read_text())):
+        for node in ast.walk(ast.parse(source)):
             name = None
             if isinstance(node, ast.Call):
                 func = node.func
                 name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
                 if name == "Depends" and node.args and isinstance(node.args[0], ast.Name):
                     name = node.args[0].id
-            if name in names and not (name == "get_identity_db" and path.name == "dependencies.py"):
-                key = (path.relative_to(APP).as_posix(), name)
+            if name in names and not (
+                name == "get_identity_db" and Path(module).name == "dependencies.py"
+            ):
+                key = (module, name)
                 found[key] = found.get(key, 0) + 1
     return found
 

@@ -73,6 +73,7 @@ from app.services.agent_execution_acceptance import (
 from app.services.conversation_run_creation import create_run_from_locked_proof
 from app.services.room_journal import claim_command, command_digests
 from app.services.room_message_versions import append_message_version
+from tests.app_sources import app_sources_with
 from tests.authz.execution_gateway_testkit import seed_graph
 from tests.authz.g03_support import seed_conversation
 from tests.authz.unit_scope_fixture import unit_context
@@ -94,7 +95,7 @@ APP = Path(__file__).resolve().parents[2] / "app"
 
 
 def test_every_gateway_reference_has_a_channel_decision() -> None:
-    assert discover(APP) == EXPECTED
+    assert discover(app_sources_with(EXPECTED)) == EXPECTED
 
 
 @pytest.mark.parametrize("symbol", sorted(EXPECTED))

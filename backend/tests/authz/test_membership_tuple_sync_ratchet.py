@@ -6,9 +6,9 @@ capability rows (or flips a member's status) must capture and queue its subjects
 """
 
 import re
-from pathlib import Path
 
-APP = Path(__file__).parents[2] / "app"
+from tests.app_sources import app_sources
+
 _MODELS = (
     "OrganizationMember|TenantMember|GroupMember|OrganizationRoleGrant|TenantRoleGrant"
     "|OrgCapabilityGrant|Group|Organization"
@@ -43,17 +43,13 @@ WRITERS = {
 
 
 def _writers() -> set[str]:
-    return {
-        str(path.relative_to(APP))
-        for path in APP.rglob("*.py")
-        if WRITE.search(path.read_text(encoding="utf-8"))
-    }
+    return {module for module, source in app_sources().items() if WRITE.search(source)}
 
 
 def test_membership_writers_are_pinned_and_queue_their_tuples() -> None:
     found = _writers() - set(EXEMPT)
     assert found == WRITERS, "wire the new writer through membership_sync, then list it"
-    unsynced = sorted(p for p in WRITERS if not SYNC.search((APP / p).read_text("utf-8")))
+    unsynced = sorted(module for module in WRITERS if not SYNC.search(app_sources()[module]))
     assert unsynced == []
 
 

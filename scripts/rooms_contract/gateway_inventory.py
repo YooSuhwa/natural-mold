@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import ast
 from collections import defaultdict
-from pathlib import Path
+from collections.abc import Iterable
 
 ROOM_TEXT_MODELS = frozenset(
     {"RoomMessage", "RoomMessageVersion", "RoomInstructionVersion", "RoomSupplement"}
@@ -796,10 +796,9 @@ def gate_references(module: str, source: str) -> dict[str, set[str]]:
     return dict(finder.sites)
 
 
-def discover(app: Path) -> dict[str, set[str]]:
+def discover(sources: Iterable[tuple[str, str]]) -> dict[str, set[str]]:
     found = {symbol: set() for symbol in EXPECTED}
-    for path in app.rglob("*.py"):
-        module = path.relative_to(app).with_suffix("").as_posix()
-        for symbol, owners in gate_references(module, path.read_text(encoding="utf-8")).items():
+    for path, source in sources:
+        for symbol, owners in gate_references(path.removesuffix(".py"), source).items():
             found[symbol].update(owners)
     return found

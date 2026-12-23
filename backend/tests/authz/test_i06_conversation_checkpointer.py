@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import uuid
-from pathlib import Path
 
 import pytest
 
@@ -12,11 +11,11 @@ from app.agent_runtime.conversation_checkpointer import conversation_checkpointe
 from app.authz.org_context import OrgContext
 from app.database import SessionTenant
 from app.exceptions import NotFoundError
+from tests.app_sources import app_sources_with
 from tests.authz.agent_execution_runtime_fixture import seed_runtime_run
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession
 
-APP = Path(__file__).resolve().parents[2] / "app"
 SAVER = object()
 UNGATED_CHECKPOINTER_SITES = {
     "agent_runtime/checkpointer.py": 1,
@@ -125,13 +124,12 @@ async def test_company_only_scope_passes_for_its_own_conversation(
 
 def _calls(name: str) -> dict[str, int]:
     found: dict[str, int] = {}
-    for path in sorted(APP.rglob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text())):
+    for rel, source in app_sources_with({name}):
+        for node in ast.walk(ast.parse(source)):
             if isinstance(node, ast.Call):
                 func = node.func
                 callee = func.id if isinstance(func, ast.Name) else getattr(func, "attr", "")
                 if callee == name:
-                    rel = path.relative_to(APP).as_posix()
                     found[rel] = found.get(rel, 0) + 1
     return found
 

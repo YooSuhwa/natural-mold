@@ -48,20 +48,51 @@ class UnitConnection(sqlite3.Connection):
 
 
 class UnitDriver(aiosqlite.Connection):
-    """Stop once: SQLAlchemy may close a cancelled connection twice, and one would wait forever.
-
-    https://github.com/omnilib/aiosqlite/issues/403
-    """
+    """Read on the event loop: handing a query to the thread takes longer than the query itself."""
 
     _stopped: asyncio.Future[Any] | None = None
+    _handed_over = 0
+    _finished = 0
 
     def stop(self) -> asyncio.Future[Any] | None:
+        """Stop once: SQLAlchemy may close a cancelled connection twice, and one would wait forever.
+
+        https://github.com/omnilib/aiosqlite/issues/403
+        """
         if self._running:
             self._stopped = super().stop()
         return self._stopped and asyncio.shield(self._stopped)
 
     async def _execute(self, function: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-        return await super()._execute(partial(_warn_when_locked, function), *args, **kwargs)
+        """Other tasks get their turn before each query, as they do while PostgreSQL answers.
+
+        The thread may still run a write that was cancelled. Until it is idle it gets the reads too,
+        and it always writes, commits and closes: Python crashes if both use the connection at once.
+        """
+        call = partial(_warn_when_locked, function, *args, **kwargs)
+        if _reads(function, args):
+            if function.__name__ == "execute":
+                await asyncio.sleep(0)
+            if self._running and self._connection and self._finished == self._handed_over:
+                return call()
+        self._handed_over += 1
+        return await super()._execute(self._finish, call)
+
+    def _finish(self, call: Callable[[], Any]) -> Any:
+        try:
+            return call()
+        finally:
+            self._finished += 1
+
+
+def _reads(function: Callable[..., Any], args: tuple[Any, ...]) -> bool:
+    match function.__name__:
+        case "execute":
+            return args[0].lstrip()[:6].upper() == "SELECT"
+        case "close":
+            return isinstance(getattr(function, "__self__", None), sqlite3.Cursor)
+        case name:
+            return name in {"cursor", "fetchall", "fetchone", "fetchmany"}
 
 
 def _warn_when_locked(function: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
@@ -76,7 +107,8 @@ def _warn_when_locked(function: Callable[..., Any], *args: Any, **kwargs: Any) -
 
 async def _connect() -> aiosqlite.Connection:
     assert _current is not None, "call start_empty_database() first"
-    driver = UnitDriver(partial(sqlite3.connect, _current, factory=UnitConnection), 64)
+    connect = partial(sqlite3.connect, _current, factory=UnitConnection, check_same_thread=False)
+    driver = UnitDriver(connect, 64)
     driver._thread.daemon = True
     return await driver
 

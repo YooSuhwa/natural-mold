@@ -1,4 +1,8 @@
-"""Partition the normal pytest collection and verify what xdist actually ran."""
+"""Load only this shard's test files and verify what xdist actually ran.
+
+No shard sees the whole suite, so each receipt names the files that the shard loaded and
+``scripts/combine_backend_coverage.py`` compares all receipts with the test files in Git.
+"""
 
 from __future__ import annotations
 
@@ -31,12 +35,14 @@ def pytest_configure(config: pytest.Config) -> None:
     if hasattr(config, "workerinput"):
         os.environ.pop("GITHUB_STEP_SUMMARY", None)
         os.environ.pop("MOLDY_UNIT_TIMINGS", None)
-    config.pluginmanager.register(UnitShard(shard, receipt))
+    config.pluginmanager.register(UnitShard(shard, receipt, config.rootpath))
 
 
 class UnitShard:
-    def __init__(self, shard: int, receipt: Path) -> None:
+    def __init__(self, shard: int, receipt: Path, root: Path) -> None:
         self.index = shard - 1
+        self.root = root
+        self.files: list[str] = []
         self.receipt = receipt
         self.collection = receipt.with_suffix(".collection")
         self.finished: list[str] = []
@@ -47,19 +53,26 @@ class UnitShard:
     def pytest_sessionstart(self, session: pytest.Session) -> None:
         self.terminal = session.config.pluginmanager.get_plugin("terminalreporter")
 
+    def pytest_ignore_collect(self, collection_path: Path) -> bool | None:
+        """Leave out the files of other shards before Python imports them."""
+        if collection_path.suffix != ".py":
+            return None
+        digest = hashlib.sha256(self.name(collection_path).encode()).digest()
+        return None if digest[-1] % 4 == self.index else True
+
+    def pytest_pycollect_makemodule(self, module_path: Path) -> None:
+        self.files.append(self.name(module_path))
+
+    def name(self, path: Path) -> str:
+        return os.path.relpath(path, self.root)
+
     @pytest.hookimpl(trylast=True)
     def pytest_collection_modifyitems(self, items: list[pytest.Item]) -> None:
-        collected = sorted(item.nodeid for item in items)
-        items[:] = [
-            item
-            for item in items
-            if hashlib.sha256(item.nodeid.split("::", 1)[0].encode()).digest()[-1] % 4 == self.index
-        ]
         if os.getenv("PYTEST_XDIST_WORKER", "master") in {"gw0", "master"}:
             self.collection.write_text(
                 json.dumps(
                     {
-                        "collected": collected,
+                        "files": sorted(self.files),
                         "selected": sorted(item.nodeid for item in items),
                     }
                 )
@@ -113,7 +126,7 @@ class UnitShard:
         self.receipt.write_text(
             json.dumps(
                 {
-                    "collected": expected["collected"],
+                    "files": expected["files"],
                     "executed": sorted(self.finished),
                 }
             )

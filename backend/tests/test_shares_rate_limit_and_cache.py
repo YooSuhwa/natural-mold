@@ -11,7 +11,6 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.dependencies import get_current_user, get_db
-from app.main import create_app
 from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.models.model import Model
@@ -24,6 +23,7 @@ from tests.conftest import (
     override_get_current_user,
     override_get_db,
 )
+from tests.shared_app import SharedApp
 
 
 async def _seed_conversation() -> uuid.UUID:
@@ -136,7 +136,7 @@ async def test_public_share_rate_limit_returns_429_when_enabled():
         from app.dependencies import verify_csrf
         from tests.conftest import _bypass_verify_csrf
 
-        app = create_app()
+        app = SharedApp()
         app.dependency_overrides[get_db] = override_get_db
         from app.dependencies import get_org_context
         from tests.conftest import override_get_org_context

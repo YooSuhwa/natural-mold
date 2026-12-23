@@ -20,7 +20,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.dependencies import get_db
-from app.main import create_app
 from app.migrations.org_authz_v1.contracts import ORG, TENANT
 from app.models.organization import Tenant, TenantRoleGrant
 from app.models.user import User
@@ -29,6 +28,7 @@ from app.services.tenants.versioning import etag
 from tests import conftest as shared
 from tests.authz.registration_fixture import seed_registration_default
 from tests.login_fixture import fixture_access, fixture_csrf
+from tests.shared_app import SharedApp
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,7 +81,7 @@ async def lifecycle_case(
 ) -> AsyncGenerator[LifecycleCase, None]:
     monkeypatch.setattr(settings, "deployment_mode", "multi_tenant")
     monkeypatch.setattr(audit_service, "async_session", shared.TestSession)
-    app = create_app()
+    app = SharedApp()
     app.dependency_overrides[get_db] = shared.override_get_db
     await seed_registration_default(db)
     operator = User(

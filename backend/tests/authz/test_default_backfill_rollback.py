@@ -9,27 +9,20 @@ from uuid import UUID, uuid4
 import pytest
 import sqlalchemy as sa
 from pydantic import JsonValue
-from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncConnection
 
-from schema_drafts.org_authz import m78_tenants_organizations as m78
-from schema_drafts.org_authz import m79_groups as m79
-from schema_drafts.org_authz import m80_org_capabilities_invitations as m80
-from schema_drafts.org_authz import m81_org_scope_columns as m81
 from schema_drafts.org_authz import m82_default_org_backfill as m82
 from schema_drafts.org_authz.default_org_backfill import ORG, TENANT
-from schema_drafts.org_authz.schema import baseline_metadata, schema_metadata
-from tests.authz.backfill_fixture import seed
+from schema_drafts.org_authz.schema import schema_metadata
+from tests.authz.org_authz_b02_fixture import m81_database, m82_database, open_copy, seed
 from tests.authz.test_schema_draft_migrations import execute
 
 
 @pytest.fixture
 async def prepared_connection(tmp_path: Path) -> AsyncIterator[AsyncConnection]:
-    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/test.db")
+    engine = open_copy(m81_database(), tmp_path)
     try:
         async with engine.begin() as connection:
-            await connection.run_sync(baseline_metadata().create_all)
-            for operation in (m78.upgrade, m79.upgrade, m80.upgrade, m81.upgrade):
-                await connection.run_sync(execute, operation)
             await connection.run_sync(seed, schema_metadata(scope_columns=True))
             yield connection
     finally:
@@ -37,11 +30,13 @@ async def prepared_connection(tmp_path: Path) -> AsyncIterator[AsyncConnection]:
 
 
 @pytest.fixture
-async def migrated_connection(
-    prepared_connection: AsyncConnection,
-) -> AsyncConnection:
-    await prepared_connection.run_sync(execute, m82.upgrade)
-    return prepared_connection
+async def migrated_connection(tmp_path: Path) -> AsyncIterator[AsyncConnection]:
+    engine = open_copy(m82_database(), tmp_path)
+    try:
+        async with engine.begin() as connection:
+            yield connection
+    finally:
+        await engine.dispose()
 
 
 async def test_rollback_aborts_before_clearing_post_upgrade_conversation_owner(

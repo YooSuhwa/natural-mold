@@ -8,9 +8,9 @@ guarded (and how), or left out (and why).
 from __future__ import annotations
 
 import ast
-from pathlib import Path
 
-APP = Path(__file__).resolve().parents[1] / "app"
+from tests.app_sources import app_sources_with
+
 MODEL_ENTRY_POINTS = frozenset(
     {
         "create_chat_model",
@@ -54,15 +54,14 @@ REVIEWED: dict[str, str] = {
 
 def _call_sites() -> set[str]:
     found: set[str] = set()
-    for path in APP.rglob("*.py"):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
+    for module, source in app_sources_with(MODEL_ENTRY_POINTS):
+        for node in ast.walk(ast.parse(source)):
             if not isinstance(node, ast.Call):
                 continue
             func = node.func
             name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
             if name in MODEL_ENTRY_POINTS:
-                found.add(path.relative_to(APP).as_posix())
+                found.add(module)
     return found
 
 

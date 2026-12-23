@@ -37,7 +37,6 @@ from app.dependencies import (
     get_org_context,
     verify_csrf,
 )
-from app.main import create_app
 from app.models.marketplace import (
     MarketplaceItem,
     MarketplaceVersion,
@@ -54,6 +53,7 @@ from tests.authz.unit_scope_fixture import (
     unit_context,
 )
 from tests.conftest import TestSession, override_get_db
+from tests.shared_app import SharedApp
 
 
 def _now() -> datetime:
@@ -70,7 +70,7 @@ def _user(uid: uuid.UUID, *, is_super: bool = False) -> CurrentUser:
 
 
 async def _client_for(user: CurrentUser) -> AsyncClient:
-    app = create_app()
+    app = SharedApp()
     app.dependency_overrides[get_db] = override_get_db
 
     async def _override() -> CurrentUser:

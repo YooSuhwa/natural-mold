@@ -10,8 +10,11 @@ module — directly, via ``from`` imports, or through a ``pytest_plugins`` strin
 from __future__ import annotations
 
 import ast
+import unicodedata
 from collections.abc import Mapping
 from pathlib import Path
+
+from tests.app_sources import app_sources
 
 BACKEND = Path(__file__).resolve().parents[2]
 AUTHZ = "tests/authz"
@@ -63,6 +66,7 @@ SURFACES: dict[str, frozenset[str]] = {
     ),
 }
 NATIVE = frozenset(f"tests.authz.{name}" for name in SURFACES) | {FIXTURE}
+IMPORT_NAMES = {name.split(".")[-1] for name in NATIVE} | {"pytest_plugins"}
 
 
 def _is_integration_mark(node: ast.expr) -> bool:
@@ -119,7 +123,9 @@ def check_native_sources(
 ) -> list[str]:
     issues = [issue for name in SURFACES for issue in _module_issues(name, natives.get(name))]
     for path, source in sorted(ordinary.items()):
-        issues += [f"{LEAKED}:{path}:{hit}" for hit in sorted(_imported(source) & NATIVE)]
+        text = unicodedata.normalize("NFKC", source)
+        if any(name in text for name in IMPORT_NAMES):
+            issues += [f"{LEAKED}:{path}:{hit}" for hit in sorted(_imported(source) & NATIVE)]
     return issues
 
 
@@ -127,22 +133,26 @@ def _dotted(path: Path) -> str:
     return ".".join(path.relative_to(BACKEND).with_suffix("").parts)
 
 
-def _candidate() -> tuple[dict[str, str | None], dict[str, str]]:
+def _natives() -> dict[str, str | None]:
     natives: dict[str, str | None] = {}
     for name in SURFACES:
         path = BACKEND / AUTHZ / f"{name}.py"
         natives[name] = path.read_text() if path.is_file() else None
-    ordinary = {
+    return natives
+
+
+def _ordinary() -> dict[str, str]:
+    return {f"app/{module}": source for module, source in app_sources().items()} | {
         str(path.relative_to(BACKEND)): path.read_text()
-        for root in ("app", "tests", "scripts")
+        for root in ("tests", "scripts")
         for path in (BACKEND / root).rglob("*.py")
         if _dotted(path) not in NATIVE and "__pycache__" not in path.parts
     }
-    return natives, ordinary
 
 
 def test_native_sources_are_isolated_and_complete() -> None:
-    natives, ordinary = _candidate()
+    natives = _natives()
+    ordinary = _ordinary()
     assert check_native_sources(natives, ordinary) == []
 
     broken = dict(natives)
@@ -165,7 +175,7 @@ def test_native_sources_are_isolated_and_complete() -> None:
 
 
 def test_unmarked_or_fixtureless_native_module_is_incomplete() -> None:
-    natives, _ordinary = _candidate()
+    natives = _natives()
     source = natives["test_task10_authority_integration"]
     assert source is not None
     stripped = source.replace("pytestmark = pytest.mark.integration", "pytestmark = []")

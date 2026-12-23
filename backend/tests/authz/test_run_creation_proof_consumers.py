@@ -14,6 +14,7 @@ from app.models.agent import Agent
 from app.models.organization import Organization
 from app.schemas.agent import AgentCreate
 from app.services import agent_service
+from tests.app_sources import app_sources_with
 from tests.authz.execution_gateway_testkit import seed_graph
 
 APP = Path(__file__).resolve().parents[2] / "app"
@@ -37,14 +38,13 @@ CREATE_RUN_CALLERS = {
 
 def _calls(*names: str) -> set[str]:
     found: set[str] = set()
-    for path in APP.rglob("*.py"):
-        tree = ast.parse(path.read_text())
-        for node in ast.walk(tree):
+    for module, source in app_sources_with(names):
+        for node in ast.walk(ast.parse(source)):
             if isinstance(node, ast.Call):
                 func = node.func
                 called = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
                 if called in names:
-                    found.add(path.relative_to(APP).as_posix())
+                    found.add(module)
     return found
 
 

@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import atexit
 import os
+import pkgutil
 import secrets
 import shutil
 import tempfile
 import uuid
 from collections.abc import AsyncGenerator
+from importlib import import_module
 
 import pytest
 from fastapi import Depends, FastAPI
@@ -30,8 +32,11 @@ os.environ.setdefault("ARTIFACT_REVISIONS", "true")
 os.environ.setdefault("MOLDY_DISABLE_ENV_FILE", "true")
 os.environ.setdefault("PYTHON_DOTENV_DISABLED", "1")
 
-if "PYTEST_VERSION" in os.environ and "MOLDY_TEST_RUN_ROOT" not in os.environ:
-    os.environ["MOLDY_TEST_RUN_ROOT"] = tempfile.mkdtemp(prefix=".moldy-test-run.")
+unit_worker = (
+    "" if "INTEGRATION_DATABASE_URL" in os.environ else os.getenv("PYTEST_XDIST_WORKER", "")
+)
+if "PYTEST_VERSION" in os.environ and (unit_worker or "MOLDY_TEST_RUN_ROOT" not in os.environ):
+    os.environ["MOLDY_TEST_RUN_ROOT"] = tempfile.mkdtemp(prefix=f".moldy-test-run.{unit_worker}")
     atexit.register(shutil.rmtree, os.environ["MOLDY_TEST_RUN_ROOT"], ignore_errors=True)
 
 if "PYTEST_VERSION" in os.environ and "INTEGRATION_DATABASE_URL" not in os.environ:
@@ -44,6 +49,7 @@ os.environ.setdefault("ENCRYPTION_KEYS", secrets.token_hex(32))
 
 os.environ["SKILL_EVALUATION_ENABLED"] = "true"
 
+from app import __path__ as product_path  # noqa: E402
 from app.auth import password as password_module  # noqa: E402
 from app.authz.org_context import OrgContext  # noqa: E402
 from app.config import settings  # noqa: E402
@@ -55,14 +61,23 @@ from app.dependencies import (  # noqa: E402
     get_org_context,
     verify_csrf,
 )
-from app.main import create_app  # noqa: E402
 from app.rate_limit import limiter  # noqa: E402
 from app.security import key_provider  # noqa: E402
 from app.services import share_cache  # noqa: E402
+from tests.shared_app import SharedApp  # noqa: E402
 from tests.sqlite_test_engine import TestSession, engine, start_empty_database  # noqa: E402
 from tests.sqlite_test_engine import (  # noqa: E402
     concurrent_sqlite_sessions as concurrent_sqlite_sessions,
 )
+
+
+def _import_every_product_module() -> None:
+    """A module that a test is the first to import would keep that test's stand-ins for good."""
+    for module in pkgutil.walk_packages(product_path, "app."):
+        import_module(module.name)
+
+
+_import_every_product_module()
 
 limiter.enabled = False
 
@@ -272,9 +287,9 @@ async def override_get_org_context(
     return await ensure_unit_scope(db, user)
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture
 def test_app() -> FastAPI:
-    app = create_app()
+    app = SharedApp()
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_current_user] = override_get_current_user
     app.dependency_overrides[get_current_user_optional] = override_get_current_user
@@ -283,11 +298,11 @@ def test_app() -> FastAPI:
     return app
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture
 def raw_test_app() -> FastAPI:
     """App without auth/CSRF overrides — exercises real cookie + JWT flow."""
 
-    app = create_app()
+    app = SharedApp()
     app.dependency_overrides[get_db] = override_get_db
     return app
 

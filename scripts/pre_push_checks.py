@@ -120,7 +120,13 @@ GUARDS = Check(
     "cd backend && uv run pytest tests/test_guard_list.py",
 )
 FULL_SUITES = (
-    Check("pytest", None, "backend", f"{UV} pytest -q -n 4", "cd backend && uv run pytest 파일"),
+    Check(
+        "pytest",
+        None,
+        "backend",
+        f"{UV} pytest -q -n 4 --dist worksteal",
+        "cd backend && uv run pytest 파일",
+    ),
     Check("pyright", None, "backend", f"{UV} pyright", "cd backend && uv run pyright 파일"),
     frontend_check("tsc", "tsc --noEmit"),
     frontend_check("vitest", "test --run"),

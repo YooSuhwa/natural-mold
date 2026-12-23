@@ -1,13 +1,10 @@
 """All staged drafts compile; data cleanup remains operationally gated."""
 
-from pathlib import Path
-
 import pytest
 import sqlalchemy as sa
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import create_async_engine
 
 from schema_drafts.org_authz.chain import DRAFTS, Draft
 from schema_drafts.org_authz.schema import baseline_metadata, schema_metadata
@@ -104,24 +101,22 @@ def test_full_reversible_draft_chain_and_deferred_cleanup_on_sqlite() -> None:
         engine.dispose()
 
 
-async def test_reversible_drafts_return_to_original_schema_without_losing_content(
-    tmp_path: Path,
-) -> None:
-    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/test.db")
+def test_reversible_drafts_return_to_original_schema_without_losing_content() -> None:
+    engine = sa.create_engine("sqlite://")
     try:
-        async with engine.begin() as connection:
-            await connection.run_sync(baseline_metadata().create_all)
+        with engine.begin() as connection:
+            baseline_metadata().create_all(connection)
             for draft in DRAFTS[:4]:
-                await connection.run_sync(execute_draft, draft)
-            await connection.run_sync(seed, schema_metadata(scope_columns=True))
+                execute_draft(connection, draft)
+            seed(connection, schema_metadata(scope_columns=True))
             for draft in DRAFTS[4:12]:
-                await connection.run_sync(execute_draft, draft)
+                execute_draft(connection, draft)
             for draft in reversed(DRAFTS[:12]):
-                await connection.run_sync(execute_draft, draft, downgrade=True)
-            tables = await connection.run_sync(lambda conn: sa.inspect(conn).get_table_names())
+                execute_draft(connection, draft, downgrade=True)
+            tables = sa.inspect(connection).get_table_names()
             assert set(tables) == set(baseline_metadata().tables)
             assert (
-                await connection.scalar(
+                connection.scalar(
                     sa.select(sa.func.count()).select_from(
                         baseline_metadata().tables["conversations"]
                     )
@@ -129,4 +124,4 @@ async def test_reversible_drafts_return_to_original_schema_without_losing_conten
                 == 4
             )
     finally:
-        await engine.dispose()
+        engine.dispose()

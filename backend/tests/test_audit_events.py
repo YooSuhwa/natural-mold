@@ -8,11 +8,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import CurrentUser, get_current_user, get_db, verify_csrf
-from app.main import create_app
 from app.models.audit_event import AuditEvent
 from app.models.user import User
 from app.services import audit_service
 from tests.conftest import override_get_db
+from tests.shared_app import SharedApp
 
 
 def test_audit_event_table_contract() -> None:
@@ -167,7 +167,7 @@ async def test_list_events_mine_uses_owner_or_actor(db: AsyncSession) -> None:
 
 
 async def _client_for_audit_user(user: CurrentUser) -> AsyncClient:
-    app = create_app()
+    app = SharedApp()
     app.dependency_overrides[get_db] = override_get_db
 
     async def _override_user() -> CurrentUser:

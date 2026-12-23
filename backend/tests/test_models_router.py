@@ -19,7 +19,6 @@ from app.dependencies import (
     get_db,
     verify_csrf,
 )
-from app.main import create_app
 from app.models.agent import Agent
 from app.models.model import Model
 from app.models.user import User
@@ -29,6 +28,7 @@ from tests.conftest import (
     _bypass_verify_csrf,
     override_get_db,
 )
+from tests.shared_app import SharedApp
 
 
 @pytest.fixture(autouse=True)
@@ -285,7 +285,7 @@ async def non_super_client() -> AsyncGenerator[AsyncClient, None]:
             is_super_user=False,
         )
 
-    app = create_app()
+    app = SharedApp()
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_current_user] = _override
     app.dependency_overrides[get_current_user_optional] = _override
