@@ -13,6 +13,7 @@ import pytest
 from tests.project_gate_wave_support import load_module
 
 watch = load_module("ci_watch")
+BOT = "github-actions[bot]"
 REPOSITORY = {"full_name": "owner/moldy"}
 CI, NIGHTLY = 11, 22
 
@@ -81,12 +82,14 @@ class GitHub:
                 ]
                 return {"workflow_runs": listed}
             case "GET", ["issues"]:
-                return [issue for issue in self.issues if issue["state"] == "open"]
+                asked = parse_qs(query)
+                assert asked["creator"] == [BOT]
+                return [issue for issue in self.issues if [issue["state"]] == asked["state"]]
         assert payload is not None
         self.writes += 1
         match method, route.split("/"):
             case "POST", ["issues"]:
-                self.add_issue(watch.AUTHOR, "").update(payload)
+                self.add_issue(BOT, "").update(payload)
             case "PATCH", ["issues", number]:
                 self.issues[int(number) - 1].update(payload)
             case "POST", ["issues", number, "comments"]:
