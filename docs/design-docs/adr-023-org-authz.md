@@ -581,7 +581,7 @@ MCP 서버 위임은 허용한 실행 출처를 지정한다. 보관이나 정�
 
 소유자가 아닌 사람이 값을 고칠 때는 저장된 비밀값을 모두 새로 넣어야 한다. 비밀값을 남긴 채 주소만 바꾸면 다음 연결 테스트나 도구 호출이 그 키를 새 주소로 보내기 때문이다. 정의에 없는 필드도 비밀값으로 본다. 연결 테스트가 보내고 받은 내용, 감사 기록의 오류 원문과 세부 정보에는 키나 다른 사람의 검색어가 섞일 수 있어 소유자에게만 돌려준다. 감사 기록의 행위자, IP, 브라우저 정보는 관리로 공유받은 사람에게도 보인다.
 
-소유자와 관리로 공유받은 사람은 자격증명 상세 창에서 값을 바꾼다. OAuth 유형은 다시 인증으로 연결하므로 이 버튼이 없다. 값을 바꿔도 꺼 둔 자격증명은 꺼진 채로 남고, 거절된 키에 붙은 인증 필요와 만료 표시만 지운다. 이 표시가 남으면 새 키를 넣어도 에이전트가 연결이 필요하다고 안내한다. 채팅의 키 교체는 끊긴 연결을 되살리는 동작이므로 같은 창을 쓰되 자격증명을 함께 켠다. [값 바꾸기 창](../../frontend/src/components/readiness/shared-key-replace-dialog.tsx) · [값 바꾸기 검증](../../frontend/tests/components/credential/credential-value-replace.test.tsx)
+소유자와 관리로 공유받은 사람은 자격증명 상세 창에서 값을 바꾼다. OAuth 유형은 소유자가 다시 인증으로 연결하므로 이 버튼이 없고, 다시 인증은 OAuth 유형에만 있다. 유형 목록을 불러오지 못하면 소유자에게 다시 인증을 그대로 보인다. 값을 바꿔도 꺼 둔 자격증명은 꺼진 채로 남고, 거절된 키에 붙은 인증 필요와 만료 표시만 지운다. 이 표시가 남으면 새 키를 넣어도 에이전트가 연결이 필요하다고 안내한다. 채팅의 키 교체는 끊긴 연결을 되살리는 동작이므로 같은 창을 쓰되 자격증명을 함께 켠다. [값 바꾸기 창](../../frontend/src/components/readiness/shared-key-replace-dialog.tsx) · [값 바꾸기 검증](../../frontend/tests/components/credential/credential-value-replace.test.tsx)
 
 개인 계정 유형을 공유하지 못하게 하기 전에 만든 공유는 회수하지 않았다. 그렇게 남은 관리 권한으로는 수정과 연결 테스트를 하거나 감사 기록을 볼 수 없다. 서비스는 라우터가 `credential#can_edit`을 허용한 자격증명 하나에만 소유자 조건을 풀고, 요청한 사람이 지금도 조직 구성원인지 다시 확인한다. 연결 테스트는 이 확인을 마친 뒤에 키를 보낸다. [mutation_scope](../../backend/app/credentials/mutation_scope.py) · [service](../../backend/app/credentials/service.py) · [credentials](../../backend/app/routers/credentials.py) · [관리 권한 검증](../../backend/tests/authz/test_d04_credential_model_routes.py) · [자격증명 화면 권한](../../frontend/tests/pages/authz/credentials-permissions.test.tsx)
 

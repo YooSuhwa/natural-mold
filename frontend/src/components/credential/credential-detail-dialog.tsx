@@ -70,6 +70,7 @@ function CredentialDetailDialogInner({ credentialId, open, onOpenChange }: Props
   const canDelete = !!credential && can(source, 'can_delete')
   const type = types?.find((item) => item.key === credential?.definition_key)
   const canReplace = canEdit && !!type && !type.has_oauth
+  const canReauthorize = !shared && (!types || !!type?.has_oauth)
   const replaceNotices = [
     shared ? t('replaceNotice.shared') : null,
     credential?.status === 'disabled' ? t('replaceNotice.disabled') : null,
@@ -162,12 +163,12 @@ function CredentialDetailDialogInner({ credentialId, open, onOpenChange }: Props
                   <Power className="size-3.5" />
                   {credential.status === 'disabled' ? t('enable') : t('disable')}
                 </Button>
-                {shared ? null : (
+                {canReauthorize ? (
                   <Button variant="outline" size="sm" onClick={handleOAuth}>
                     <KeyRound className="size-3.5" />
                     {t('reauthorize')}
                   </Button>
-                )}
+                ) : null}
               </div>
             ) : (
               <p className="text-xs text-muted-foreground">{t('sharedMetadataOnly')}</p>
