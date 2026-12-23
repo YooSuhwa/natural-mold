@@ -25,8 +25,11 @@ async def stopped_clock(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _call(folder: str, expression: str, **names: Any) -> Any:
-    """Evaluate an expression as if a file in that folder contained it."""
-    code = compile(expression, str(BACKEND / folder / "caller.py"), "eval")
+    """Evaluate an expression as if a file in that folder contained it.
+
+    CI reads every file of the app that coverage saw, so the file has to exist.
+    """
+    code = compile(expression, str(BACKEND / folder / "__init__.py"), "eval")
     return eval(code, {"asyncio": asyncio, "anyio": anyio, "NOW": NOW, **names})  # noqa: S307
 
 
