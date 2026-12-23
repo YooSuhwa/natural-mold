@@ -19,7 +19,7 @@ import pytest
 TESTS = Path(__file__).resolve().parent
 SUSPECT = re.compile(
     r"StaticPool|create_async_engine|sleep\(|timeout|wait_for\(|fail_after|move_on_after"
-    r"|monotonic|perf_counter|current_time|\.time\(\)|\.(?:wait|join|result)\(\s*[\d.A-Z]"
+    r"|monotonic|perf_counter|current_time|\.time\(\)|\.(?:wait|join|result|exception)\(\s*[\d.A-Z]"
     r"|(?:Lease|Protected)CheckpointSaver"
 )
 MEMORY_DATABASE = re.compile(r"sqlite\+aiosqlite://(?:['\"?]|/:memory:|[^'\"]*mode=memory)")
@@ -157,7 +157,7 @@ def _limits(source: Source) -> Iterator[tuple[ast.expr, float]]:
 def _reads_clock(node: ast.AST) -> bool:
     return any(
         _name(call.func) in {"monotonic", "perf_counter", "current_time"}
-        or (_name(call.func) == "time" and "loop" in ast.unparse(call.func))
+        or (_name(call.func) == "time" and re.search("loop|^time", ast.unparse(call.func)))
         for call in ast.walk(node)
         if isinstance(call, ast.Call)
     )
@@ -357,6 +357,7 @@ def test_no_test_gets_a_new_way_to_fail_now_and_then() -> None:
         ("short limit", "def test():\n    limit: float = 2\n    worker.join(timeout=limit)"),
         ("short limit", "def test():\n    if not ready.wait(3):\n        pytest.fail('late')"),
         ("short limit", "deadline = time.monotonic() + 5"),
+        ("short limit", "deadline = time.time() + 5"),
         ("short limit", "assert loop.time() - started < 1"),
         ("short limit", "elapsed = perf_counter() - started\nassert elapsed < 0.5"),
         (
