@@ -3148,6 +3148,7 @@
       "viewer": "Can view its settings.",
       "editor": "Can change its settings.",
       "manager": "Can edit and share it with others.",
+      "managerCredential": "Can change its values, read its audit log and delete it, but not share it.",
       "install": "Can view and install it from the marketplace."
     },
     "notice": {
@@ -9555,7 +9556,8 @@
       },
       "audit": {
         "title": "Audit",
-        "empty": "No items yet."
+        "empty": "No items yet.",
+        "errorHidden": "Only the owner can see the error"
       },
       "entity": "Credentials"
     },

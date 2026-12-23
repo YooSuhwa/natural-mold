@@ -14,6 +14,7 @@ from tests.authz.e01_support import (
     TEST_USER_ID,
     THIRD_USER_ID,
     add_agent,
+    add_credential,
     add_group,
     add_member,
     add_tool,
@@ -159,6 +160,20 @@ async def test_enforced_manager_shares_a_resource_they_do_not_own(
     access = (await client.get(f"{base('agent', agent.id)}/access")).json()
     assert access["my_permissions"] == ["can_share", "can_revoke"]
     assert (await client.delete(f"/api/grants/{grant_id}")).status_code == 204
+
+
+async def test_credential_manager_may_revoke_but_only_the_owner_shares(
+    client: AsyncClient, db: AsyncSession, authz: AuthzSwitch
+) -> None:
+    credential = await add_credential(db, owner=OTHER_USER_ID)
+    path, obj = base("credential", credential.id), f"credential:{credential.id}"
+    held = ("can_use", "can_share", "can_revoke")
+    authz.use(allow(*((permission, obj) for permission in held)))
+    assert (await client.get(f"{path}/access")).json()["my_permissions"] == ["can_revoke"]
+    mine = await add_credential(db)
+    authz.use(allow(*((permission, f"credential:{mine.id}") for permission in held)))
+    access = await client.get(f"{base('credential', mine.id)}/access")
+    assert access.json()["my_permissions"] == ["can_share", "can_revoke"]
 
 
 async def test_enforced_revoke_without_can_revoke_is_404(

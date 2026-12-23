@@ -3,6 +3,8 @@
 Exception 인스턴스는 생성 시점에 traceback을 캡처하므로, 상수가 아닌 팩토리 함수로 제공한다.
 """
 
+from collections.abc import Iterable
+
 from app.exceptions import (
     AppError,
     ConflictError,
@@ -96,6 +98,13 @@ def marketplace_version_not_found() -> NotFoundError:
 
 def credential_not_found() -> NotFoundError:
     return NotFoundError("CREDENTIAL_NOT_FOUND", "크리덴셜을 찾을 수 없습니다")
+
+
+def credential_secrets_required(fields: Iterable[str]) -> ValidationError:
+    return ValidationError(
+        "CREDENTIAL_SECRETS_REQUIRED",
+        f"저장된 비밀값을 모두 새로 입력해 주세요: {', '.join(fields)}",
+    )
 
 
 def share_not_found() -> NotFoundError:

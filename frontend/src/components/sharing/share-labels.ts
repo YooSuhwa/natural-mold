@@ -6,3 +6,8 @@ export function levelLabelKey(surface: ShareSurface, level: string): string {
   }
   return `level.${level}`
 }
+
+export function levelHelpKey(surface: ShareSurface, level: string): string {
+  if (level === 'manager' && surface === 'credential') return 'levelHelp.managerCredential'
+  return `levelHelp.${level}`
+}

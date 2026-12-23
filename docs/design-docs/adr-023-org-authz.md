@@ -575,6 +575,14 @@ MCP 서버 위임은 허용한 실행 출처를 지정한다. 보관이나 정�
 
 룸 공유 감사는 일반 권한 변경 경로에서 들어온 경우에도 허용 목록에 있는 작업 표시만 저장한다. 요청 본문이 감사 메타데이터에 남지 않게 한다. [grant_audit](../../backend/app/authz/grant_audit.py) · [notification_queries](../../backend/app/authz/notification_queries.py) · [test_chat_notification_outbox](../../backend/tests/test_chat_notification_outbox.py)
 
+### 자격증명을 관리로 공유받은 사람
+
+자격증명을 관리로 공유받은 사람은 소유자가 아니어도 이름과 사용 상태를 바꾸고, 연결을 테스트하고, 감사 기록을 보고, 삭제할 수 있다. 저장된 비밀값은 보이지 않지만 새 값으로 바꿀 수 있고, 바뀐 값은 그 자격증명을 쓰는 모든 도구와 에이전트에 바로 적용된다. 공유와 OAuth 재연결은 소유자만 한다. 권한을 OpenFGA로 집행하지 않는 설치에서는 소유자만 자격증명을 다룬다.
+
+소유자가 아닌 사람이 값을 고칠 때는 저장된 비밀값을 모두 새로 넣어야 한다. 비밀값을 남긴 채 주소만 바꾸면 다음 연결 테스트나 도구 호출이 그 키를 새 주소로 보내기 때문이다. 정의에 없는 필드도 비밀값으로 본다. 연결 테스트가 보내고 받은 내용, 감사 기록의 오류 원문과 세부 정보에는 키나 다른 사람의 검색어가 섞일 수 있어 소유자에게만 돌려준다. 감사 기록의 행위자, IP, 브라우저 정보는 관리로 공유받은 사람에게도 보인다.
+
+개인 계정 유형을 공유하지 못하게 하기 전에 만든 공유는 회수하지 않았다. 그렇게 남은 관리 권한으로는 수정과 연결 테스트를 하거나 감사 기록을 볼 수 없다. 서비스는 라우터가 `credential#can_edit`을 허용한 자격증명 하나에만 소유자 조건을 풀고, 요청한 사람이 지금도 조직 구성원인지 다시 확인한다. 연결 테스트는 이 확인을 마친 뒤에 키를 보낸다. [mutation_scope](../../backend/app/credentials/mutation_scope.py) · [service](../../backend/app/credentials/service.py) · [credentials](../../backend/app/routers/credentials.py) · [관리 권한 검증](../../backend/tests/authz/test_d04_credential_model_routes.py) · [자격증명 화면 권한](../../frontend/tests/pages/authz/credentials-permissions.test.tsx)
+
 ### 자격증명 연결과 전송 목적지
 
 개인 계정 유형은 대여하거나 양도할 수 없다. 전송 호스트의 기본값은 자격증명 정의별로 정하고 이전 데이터에도 해당 유형에만 적용해 범용 HTTP 자격증명의 허용 범위를 넓히지 않는다. IP 주소는 소유자가 명시적으로 등록할 때만 목적지로 인정한다. 호스트가 비어 있는 기존 자격증명은 경고 모드에서 운영자가 보완할 수 있도록 기록한다.

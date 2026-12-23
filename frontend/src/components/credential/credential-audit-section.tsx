@@ -6,6 +6,8 @@ import { useTranslations } from 'next-intl'
 import { useCredentialAuditLogs } from '@/lib/hooks/use-credentials'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 
+const REDACTED_ERROR = '<redacted>'
+
 export function CredentialAuditSection({ credentialId }: { credentialId: string }) {
   const locale = useLocale()
 
@@ -27,7 +29,9 @@ export function CredentialAuditSection({ credentialId }: { credentialId: string 
                 <p className="font-medium">{log.action}</p>
                 <p className="text-xs text-muted-foreground">
                   {log.source}
-                  {log.error ? ` · ${log.error}` : ''}
+                  {log.error
+                    ? ` · ${log.error === REDACTED_ERROR ? t('audit.errorHidden') : log.error}`
+                    : ''}
                 </p>
               </div>
               <span className="shrink-0 text-xs text-muted-foreground">

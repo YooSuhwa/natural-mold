@@ -178,6 +178,8 @@ async def my_share_permissions(
         if row.archived_at is not None:
             return [p for p in allowed if p == "can_revoke"]
         return [p for p in perms if p in allowed]
+    if isinstance(row, Credential) and not is_owner(row, ctx):
+        perms.remove("can_share")
     legacy = perms if is_owner(row, ctx) else []
     return await authz.my_permissions(
         Principal.for_user(ctx), share_object(kind, row.id), perms, legacy=legacy

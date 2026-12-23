@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.credentials.authenticate import GenericAuth
-from app.credentials.field import FieldDef
+from app.credentials.field import FieldDef, FieldKind
 
 
 @dataclass
@@ -56,6 +56,14 @@ class CredentialDefinition:
     personal: bool = False
     scopes: tuple[str, ...] = ("personal", "tenant", "platform")
     hosts: tuple[str, ...] = ()
+
+    def plain_fields(self) -> set[str]:
+        """Declared fields that are not secret. Treat a stored field missing here as a secret."""
+        return {
+            prop.name
+            for prop in self.properties
+            if prop.kind is not FieldKind.PASSWORD and not prop.type_options.get("password")
+        }
 
     def serialize(self) -> dict[str, Any]:
         """JSON-friendly representation for the API catalog endpoint."""

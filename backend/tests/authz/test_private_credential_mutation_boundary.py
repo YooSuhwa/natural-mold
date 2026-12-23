@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal, assert_never
 from unittest.mock import Mock
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import delete
@@ -14,6 +15,7 @@ from app.credentials import service
 from app.credentials.creation import CredentialCreation
 from app.credentials.mutation_scope import (
     CredentialAuditQuery,
+    CredentialEditScope,
     CredentialPatch,
     CredentialTestRecord,
 )
@@ -94,3 +96,32 @@ async def test_credential_mutation_uses_explicit_scope_and_fresh_membership(
     with pytest.raises(AppError):
         await service.update(db, CredentialPatch(credential.id, own.user_id, name="Revoked"), own)
     assert credential.name == "Owned A"
+
+
+async def test_an_edit_decision_opens_one_row_for_the_member_it_was_made_for(
+    db: AsyncSession, private_scopes: PrivateScopes
+) -> None:
+    own, foreign = private_scopes.first, private_scopes.second
+    decided, other = [
+        await service.create(
+            db, CredentialCreation("http_bearer", name, {"token": "B06_DUMMY_ONLY"}), own
+        )
+        for name in ("Decided", "Other")
+    ]
+    await db.commit()
+    scope = CredentialEditScope(decided.id, own)
+    for credential_id, actor_id, context in (
+        (other.id, own.user_id, scope),
+        (decided.id, uuid4(), scope),
+        (decided.id, foreign.user_id, CredentialEditScope(decided.id, foreign)),
+    ):
+        with pytest.raises(AppError) as refused:
+            await service.update(
+                db, CredentialPatch(credential_id, actor_id, name="Changed"), context
+            )
+        assert refused.value.status == 404
+    assert (decided.name, other.name) == ("Decided", "Other")
+    updated = await service.update(
+        db, CredentialPatch(decided.id, own.user_id, name="Changed"), scope
+    )
+    assert updated.name == "Changed"
