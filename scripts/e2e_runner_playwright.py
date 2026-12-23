@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Final
+from typing import Any, Final
 
 from e2e_failure_diagnostics import MAX_FAILURE_DIAGNOSTICS
 from e2e_failure_diagnostics import FailureDiagnostic as PlaywrightOutcome
@@ -54,6 +55,7 @@ PLAYWRIGHT_EXPECTED_STATUSES: Final = frozenset(
 )
 PLAYWRIGHT_RESULT_STATUSES: Final = PLAYWRIGHT_EXPECTED_STATUSES
 DIAGNOSTIC_FAILURE_STATUSES: Final = frozenset({"failed", "timedOut", "interrupted"})
+TIME_LIMIT_ERROR: Final = "for the test suite to run"
 
 
 CANONICAL_LIVE_CASES = (
@@ -236,9 +238,18 @@ def _walk_suites(suites: list[JsonValue]) -> PlaywrightExecution:
     )
 
 
+def _started_tests(suites: list[Any]) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
+    for suite in suites:
+        for spec in suite.get("specs", []):
+            for test in spec.get("tests", []):
+                yield from ((test, result) for result in test.get("results", []))
+        yield from _started_tests(suite.get("suites", []))
+
+
 def parse_playwright_execution_json(
     path: Path, *, max_bytes: int = MAX_PLAYWRIGHT_RECEIPT_BYTES
 ) -> PlaywrightExecution:
+    """Read a report. Playwright says "skipped" for the test it stopped at the time limit."""
     try:
         decoded: JsonValue = json.loads(read_playwright_receipt(path, max_bytes=max_bytes))
     except (
@@ -251,7 +262,15 @@ def parse_playwright_execution_json(
         raise PlaywrightReceiptError("invalid_playwright_json") from error
     if not isinstance(decoded, dict):
         raise PlaywrightReceiptError("invalid_playwright_shape")
-    return _walk_suites(_sequence(decoded.get("suites")))
+    suites = _sequence(decoded.get("suites"))
+    execution = _walk_suites(suites)
+    if TIME_LIMIT_ERROR in json.dumps(decoded.get("errors")):
+        started = _started_tests(suites)
+        test, result = max(started, key=lambda pair: pair[1]["startTime"], default=({}, {}))
+        if result.get("status") == "skipped" and test["expectedStatus"] != "skipped":
+            result["status"] = "interrupted"
+            return _walk_suites(suites)
+    return execution
 
 
 def parse_playwright_json(path: Path) -> tuple[PlaywrightNode, ...]:

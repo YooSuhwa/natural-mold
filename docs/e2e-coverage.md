@@ -21,7 +21,27 @@ also exercises persisted page transitions independently of browser cache eligibi
 These file and tool scenarios explicitly turn off chat protection in the isolated test companies
 and restore the previous effective configuration at teardown.
 
-## Nightly prerequisites
+## When GitHub runs these tests
+
+`nightly-e2e.yml` (`Scripted E2E`) runs the whole scripted suite after every merge to `main`.
+A failure opens or updates an issue ([CI watch](../.github/workflows/ci-watch.yml)).
+
+- **Four shards.** `frontend/scripts/e2e-shard.mjs` divides the spec files by the seconds recorded in
+  `frontend/scripts/e2e-spec-seconds.json`. A new file counts as a usual one, so it needs no entry.
+  The last job, `scripted-full`, compares the shards with the whole list and fails when a test ran
+  in none of them or twice.
+- **A job of its own.** `independent-chat-jobs.spec.ts` needs other worker settings than the rest.
+- **Once a day.** `protected-chromium`, `protected-webkit`, `goal-notifications` and `org-authz-axe`
+  start at 18:17 UTC. The shards join them only when no merge has tested that commit yet.
+- **By hand.** `gh workflow run nightly-e2e.yml --ref <branch>` runs everything on a branch and does
+  not hold up `main`. On `main` only the newest commit waits while another one is tested.
+- **Time limit.** In CI Playwright stops after 30 minutes, so that the results up to then are kept.
+  The log names the test that was running with `STOPPED`.
+
+The last job prints the seconds of each shard. When they drift apart, record the new times:
+`gh run download <run-id> --name e2e-spec-seconds --dir frontend/scripts`.
+
+## Images
 
 The full scripted and protected browser jobs inspect seeded skill packages in the disposable database and run approved document generators in a separate offline container. Install both images in the checkout used by the runner. The generated image IDs are local files. The goal and organization accessibility selections do not need those images.
 
@@ -263,7 +283,7 @@ after the i55 migration. Provider-side policy refusal was not observed in this c
   journeys initialize the existing onboarding-dismissed session flags; signup
   separately verifies that the welcome dialog opens and can be dismissed.
   This prevents fresh throwaway users' modal from hiding settings controls.
-- Nightly exports validated failure receipts even when the test step fails.
+- CI exports validated failure receipts even when the test step fails.
   The JSON report includes bounded textual page state on failures; cleanup and
   secret scanning must pass before the workflow uploads the export.
 - Run backend unit checks and the local browser lane sequentially. Cleanup

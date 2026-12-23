@@ -13,6 +13,7 @@ from pathlib import Path
 from e2e_runner_contract import E2eContractError, E2eDsns, Lane, Project, lane_ports
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+CI_TIME_LIMIT_MINUTES = 30
 
 
 def assert_pinned_node() -> None:
@@ -179,6 +180,8 @@ def build_lane_environment(
             "E2E_SCRIPTED_MODEL_ENABLED": "true" if lane == "scripted" else "false",
         }
     )
+    if lane == "scripted" and os.environ.get("CI"):
+        env["E2E_TIME_LIMIT_MINUTES"] = str(CI_TIME_LIMIT_MINUTES)
     pin = REPO_ROOT / "docker/skill-sandbox/e2e-image.id"
     if project in {"scripted-full", "scripted-protected-webkit"} and pin.is_file():
         image = pin.read_text().strip()

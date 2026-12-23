@@ -78,6 +78,11 @@ def print_failures(manifest: dict[str, Any]) -> None:
         results = REPO_ROOT / export["export_directory"] / "results"
         reports = [_load(results / name) for name in ("selection.json", "execution.json")]
         failures = [test for report in reports for test in _failed_tests(report["suites"])]
+        failures += [
+            f"STOPPED {failure['node_id']}"
+            for failure in manifest["unexpected_failures"]
+            if failure["status"] == "interrupted"
+        ]
         if not failures:
             for log in (results / "selection.log", results / "execution.stderr.log"):
                 if log.is_file():

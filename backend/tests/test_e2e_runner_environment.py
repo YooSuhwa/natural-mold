@@ -44,6 +44,14 @@ def test_capture_tour_rejects_noncanonical_true(
         _environment(tmp_path, "scripted-capture")
 
 
+def test_only_ci_limits_the_time_of_a_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("CI", raising=False)
+    assert "E2E_TIME_LIMIT_MINUTES" not in _environment(tmp_path)
+
+    monkeypatch.setenv("CI", "true")
+    assert _environment(tmp_path)["E2E_TIME_LIMIT_MINUTES"] == "30"
+
+
 def test_org_authz_opt_in_is_limited_to_scripted_full(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

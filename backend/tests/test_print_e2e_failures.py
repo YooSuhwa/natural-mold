@@ -115,6 +115,23 @@ def test_run_that_stopped_before_its_tests_shows_the_error_and_the_end_of_the_lo
     assert "Cookie: [hidden]" in shown
 
 
+def test_run_that_reached_its_time_limit_names_the_test_that_was_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(print_e2e_failures, "REPO_ROOT", tmp_path)
+    error = {"message": "Timed out waiting 1800s for the test suite to run"}
+    report = _report(("dashboard loads", "expected"), errors=[error])
+    manifest = _manifest(tmp_path, execution__json=report, execution__stderr__log="server log")
+    node = "scripted-full::e2e/smoke.spec.ts::tools page loads"
+    manifest["unexpected_failures"] = [{"node_id": node, "status": "interrupted"}]
+
+    print_e2e_failures.print_failures(manifest)
+
+    shown = capsys.readouterr().out
+    assert shown.startswith(f"STOPPED {node}\n{error['message']}\n")
+    assert "server log" not in shown
+
+
 def test_run_without_a_report_shows_why_the_test_list_failed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

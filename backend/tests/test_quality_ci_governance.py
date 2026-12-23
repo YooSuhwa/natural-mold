@@ -44,8 +44,12 @@ IGNORES_EARLIER_FAILURES = re.compile(r"(?:always|cancelled|failure)\(\)")
 AFTER_FAILURE = r"(?:always|!cancelled)\(\)(?: && steps\.[\w-]+\.outcome != 'skipped')?"
 
 WATCH = "ci-watch.yml"
-MORE_PERMISSIONS = {WATCH: {"contents": "read", "actions": "read", "issues": "write"}}
-WATCHED = ("ci.yml", "nightly-e2e.yml")
+NIGHTLY = "nightly-e2e.yml"
+MORE_PERMISSIONS = {
+    WATCH: {"contents": "read", "actions": "read", "issues": "write"},
+    NIGHTLY: {"contents": "read", "actions": "read"},
+}
+WATCHED = ("ci.yml", NIGHTLY)
 FROM_MAIN = {
     "github.event.workflow_run.event != 'pull_request'",
     "github.event.workflow_run.head_branch == 'main'",
@@ -57,6 +61,7 @@ ONE_TURN_PER = (
 )
 
 SCRIPTED_E2E = r"test:e2e:scripted"
+E2E_LIMIT = load_module("e2e_runner_environment").CI_TIME_LIMIT_MINUTES
 LIVE_E2E = r"test:e2e:live"
 E2E_CHECK = r"check-isolation-cleanup\.py --print-artifact-metadata .*>> \"\$GITHUB_OUTPUT\""
 POSTGRES_LANE = r"run-isolated-postgres-tests\.sh"
@@ -106,18 +111,25 @@ EVIDENCE_AFTER_FAILURE = {
         r"check-isolation-cleanup\.py --discover",
     ),
 }
-WEBKIT_ROW = (
-    r"matrix\.name \}\}\" == \"([\w-]+)\".*\n.*--project=scripted-protected-webkit .*matrix\.specs"
+AFTER_A_MERGE = "!cancelled() && !needs.tested.outputs.run"
+ONCE_A_DAY = "github.event_name != 'push'"
+RUNS_ITS_ROW = (
+    r"matrix\.specs[\s\S]*e2e-shard\.mjs \$\{\{ matrix\.shard \}\}"
+    r"[\s\S]*--project=\$\{\{ matrix\.project \}\} .*\$specs$"
 )
-NIGHTLY_ONLY_SPECS = {
-    ("Chromium", "E2E_PROTECTED_HTTPS"): {"e2e/protected-files.spec.ts"},
-    ("WebKit", "E2E_PROTECTED_HTTPS"): {"e2e/protected-files.spec.ts"},
-    ("Chromium", "E2E_CHAT_GOAL_NOTIFICATIONS"): {
+SHARD_CHECK = r"e2e-shard\.mjs --check"
+LEFT_OUT_BY_THE_SHARDS = {
+    ("scripted-full", ""): {"e2e/independent-chat-jobs.spec.ts"},
+}
+DAILY_SPECS = {
+    ("scripted-full", "E2E_PROTECTED_HTTPS"): {"e2e/protected-files.spec.ts"},
+    ("scripted-protected-webkit", "E2E_PROTECTED_HTTPS"): {"e2e/protected-files.spec.ts"},
+    ("scripted-full", "E2E_CHAT_GOAL_NOTIFICATIONS"): {
         "e2e/chat-goal-approval-notification.spec.ts",
         "e2e/chat-goal-notifications.spec.ts",
         "e2e/chat-goal-steer-notice.spec.ts",
     },
-    ("Chromium", "E2E_ORG_AUTHZ"): {"e2e/a11y/org-authz-axe.spec.ts"},
+    ("scripted-full", "E2E_ORG_AUTHZ"): {"e2e/a11y/org-authz-axe.spec.ts"},
 }
 
 
@@ -346,18 +358,22 @@ def retried_tests_count_as_failures(workflows: Workflows) -> list[str]:
 
 
 def every_job_has_a_time_limit(workflows: Workflows) -> list[str]:
-    """GitHub cancels a job at its limit, and nobody hears about a cancelled nightly run."""
+    """GitHub stops a job at its limit, and then nothing tells which test was running."""
     problems = [
         f"{label} has no timeout-minutes"
         for label, job in _jobs(workflows)
         if not isinstance(job.get("timeout-minutes"), int)
     ]
-    problems += [
-        "nightly E2E must reach a time limit of its own ten minutes before the job does"
-        for job in workflows["nightly-e2e.yml"]["jobs"].values()
-        for i in _steps(job, SCRIPTED_E2E)
-        if job["steps"][i].get("timeout-minutes", 360) + 10 > job.get("timeout-minutes", 0)
-    ]
+    for label, job in _jobs(workflows):
+        for i in _steps(job, SCRIPTED_E2E):
+            whole = job.get("timeout-minutes", 0)
+            step = job["steps"][i].get("timeout-minutes", whole)
+            if step < E2E_LIMIT + 10:
+                problems.append(
+                    f"{label} must give Playwright its {E2E_LIMIT} minutes and ten more"
+                )
+            if label.startswith(NIGHTLY) and whole < step + 10:
+                problems.append(f"{label} must stop its E2E step ten minutes before the job")
     return problems
 
 
@@ -464,36 +480,78 @@ def failed_lanes_leave_evidence(workflows: Workflows) -> list[str]:
     return problems
 
 
+def _covered(rows: list[Block], wanted: dict[tuple[str, str], set[str]]) -> list[str]:
+    return [
+        f"no E2E row runs {spec} in {project} {switch}".rstrip()
+        for (project, switch), specs in wanted.items()
+        for spec in sorted(
+            specs.difference(
+                *(
+                    row.get("specs", [])
+                    for row in rows
+                    if row["project"] == project
+                    and row["controls"] == ({switch: "1"} if switch else {})
+                )
+            )
+        )
+    ]
+
+
 def nightly_covers_every_target(workflows: Workflows) -> list[str]:
-    nightly = workflows["nightly-e2e.yml"]
+    """A merge runs the whole suite, and a night adds the other browser and the switches."""
+    nightly = workflows[NIGHTLY]
     problems = []
-    if set(nightly["on"]) != {"schedule", "workflow_dispatch"}:
-        problems.append("nightly E2E must run every night and on request only")
-    rows, webkit = [], []
+    if set(nightly["on"]) != {"push", "schedule", "workflow_dispatch"} or (
+        nightly["on"]["push"] != {"branches": ["main"]}
+    ):
+        problems.append("scripted E2E must run after every merge, every night and on request only")
+    turns = nightly["concurrency"]
+    if turns["cancel-in-progress"] or not all(
+        part in turns["group"] for part in ("github.event_name", "github.ref")
+    ):
+        problems.append("a run on main must not wait for a run by hand, or be stopped by another")
+    rows: dict[str, list[Block]] = {AFTER_A_MERGE: [], ONCE_A_DAY: []}
     for job in nightly["jobs"].values():
         for i in _steps(job, SCRIPTED_E2E):
-            step, text = job["steps"][i], _text(job["steps"][i])
-            rows += job.get("strategy", {}).get("matrix", {}).get("include", [])
-            webkit += re.findall(WEBKIT_ROW, text)
-            if "if" in job or "if" in step:
-                problems.append("nightly E2E skips some of its rows")
+            step = job["steps"][i]
+            if _condition(job) not in rows or "if" in step:
+                problems.append("scripted E2E skips some of its rows")
+                continue
+            rows[_condition(job)] += job["strategy"]["matrix"]["include"]
             if step.get("env") != "${{ matrix.controls }}" or not re.search(
-                r"--project=scripted-full .*matrix\.specs", text
+                RUNS_ITS_ROW, _text(step)
             ):
-                problems.append("nightly E2E ignores the switches or specs of its rows")
-    if not any(not row["controls"] and not row.get("specs") for row in rows):
-        problems.append("no nightly row runs the whole scripted suite")
-    for (browser, switch), specs in NIGHTLY_ONLY_SPECS.items():
-        enabled = [
-            row.get("specs", [])
-            for row in rows
-            if row["controls"].get(switch) == "1"
-            and (row["name"] in webkit) == (browser == "WebKit")
-        ]
-        problems += [
-            f"no nightly row runs {spec} in {browser}" for spec in specs.difference(*enabled)
-        ]
-    return problems
+                problems.append("scripted E2E ignores the switches or specs of its rows")
+            if any(
+                _condition(nightly["jobs"][need]) != "github.event_name == 'schedule'"
+                for need in _needs(job)
+            ):
+                problems.append("a merge may find its own run and skip the suite")
+    shards = [row["shard"] for row in rows[AFTER_A_MERGE] if "shard" in row]
+    if not shards or sorted(shards) != [f"{n}/{len(shards)}" for n in range(1, len(shards) + 1)]:
+        problems.append(f"the shards {shards} do not make up the whole suite")
+    if any(not row.get("specs") and not row.get("shard") for row in sum(rows.values(), [])):
+        problems.append("an E2E row without specs or a shard repeats the whole suite")
+    problems += _covered(rows[AFTER_A_MERGE], LEFT_OUT_BY_THE_SHARDS)
+    return problems + _covered(rows[ONCE_A_DAY], DAILY_SPECS)
+
+
+def e2e_shards_are_compared(workflows: Workflows) -> list[str]:
+    """The last job turns red for a test that no shard ran and for a job that was stopped."""
+    jobs = workflows[NIGHTLY]["jobs"]
+    lanes = {job_id for job_id, job in jobs.items() if _steps(job, SCRIPTED_E2E)}
+    for job in jobs.values():
+        checks = _steps(job, SHARD_CHECK)
+        results = [_text(step) for step in job["steps"] if _condition(step) in {"", "!cancelled()"}]
+        if (
+            checks
+            and lanes <= set(_needs(job))
+            and _condition(job) == "!cancelled()"
+            and _condition(job["steps"][checks[0]]) == "needs.suite.result != 'skipped'"
+            and all(any(f"needs.{lane}.result" in text for text in results) for lane in lanes)
+        ):
+            return []
+    return ["the last E2E job must compare the shards and read the result of every other job"]
 
 
 def _job(workflows: Workflows, pattern: str) -> Block:
@@ -513,13 +571,25 @@ def _watch_job(workflows: Workflows) -> Block:
     return _job({WATCH: workflows[WATCH]}, r"ci_watch\.py")
 
 
+def _nightly_job(workflows: Workflows, pattern: str) -> Block:
+    return _job({NIGHTLY: workflows[NIGHTLY]}, pattern)
+
+
 def _nightly_step(workflows: Workflows) -> Block:
-    return _step({"nightly": workflows["nightly-e2e.yml"]}, SCRIPTED_E2E)
+    return _step({NIGHTLY: workflows[NIGHTLY]}, SCRIPTED_E2E)
 
 
 def _nightly_rows(workflows: Workflows) -> list[Block]:
-    job = _job({"nightly": workflows["nightly-e2e.yml"]}, SCRIPTED_E2E)
-    return job["strategy"]["matrix"]["include"]
+    return [
+        row
+        for job in workflows[NIGHTLY]["jobs"].values()
+        if _steps(job, SCRIPTED_E2E)
+        for row in job["strategy"]["matrix"]["include"]
+    ]
+
+
+def _merge_rows(workflows: Workflows) -> list[Block]:
+    return _nightly_job(workflows, SCRIPTED_E2E)["strategy"]["matrix"]["include"]
 
 
 def _edit(step: Block, pattern: str, replacement: str, key: str = "run") -> None:
@@ -640,7 +710,11 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
     every_job_has_a_time_limit: {
         "missing": lambda w: _job(w, TYPE_CHECK).pop("timeout-minutes"),
         "nightly run that hangs": lambda w: _nightly_step(w).pop("timeout-minutes"),
-        "too close to the job": lambda w: _nightly_step(w).update({"timeout-minutes": 88}),
+        "too close to the job": lambda w: _nightly_step(w).update({"timeout-minutes": 45}),
+        "stopped before Playwright": lambda w: _nightly_step(w).update({"timeout-minutes": 35}),
+        "pull request stopped first": lambda w: _job(w, SCRIPTED_E2E).update(
+            {"timeout-minutes": 30}
+        ),
     },
     ci_runs_each_gate_once: {
         "commented out": lambda w: _edit(_step(w, r"gate\.py frontend"), r"(?m)^", "# "),
@@ -685,16 +759,40 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "E2E that never started": lambda w: _remove(w, SCRIPTED_E2E, UPLOAD),
     },
     nightly_covers_every_target: {
-        "specs removed": lambda w: [row.pop("specs", None) for row in _nightly_rows(w)],
-        "WebKit removed": lambda w: _edit(
-            _nightly_step(w), "scripted-protected-webkit", "scripted-full"
+        "not after a merge": lambda w: w[NIGHTLY]["on"].pop("push"),
+        "after every push": lambda w: w[NIGHTLY]["on"].update(push=None),
+        "on pull requests": lambda w: w[NIGHTLY]["on"].update(pull_request=None),
+        "main waits for a run by hand": lambda w: _edit(
+            w[NIGHTLY]["concurrency"], r"-\$\{\{ github\.event_name \}\}", "", "group"
         ),
-        "no full run": lambda w: [
-            row.update(specs=[*row.get("specs", []), "e2e/a.spec.ts"]) for row in _nightly_rows(w)
+        "stopped by the next merge": lambda w: w[NIGHTLY]["concurrency"].update(
+            {"cancel-in-progress": True}
+        ),
+        "whole suite once a day": lambda w: _nightly_job(w, SCRIPTED_E2E).update(
+            {"if": ONCE_A_DAY}
+        ),
+        "merge finds its own run": lambda w: _nightly_job(w, r"event=push").pop("if"),
+        "one shard less": lambda w: _merge_rows(w).pop(0),
+        "same shard twice": lambda w: _merge_rows(w)[0].update(shard="2/4"),
+        "independent jobs left out": lambda w: _merge_rows(w).pop(),
+        "row without specs": lambda w: [row.pop("specs", None) for row in _nightly_rows(w)],
+        "WebKit removed": lambda w: [
+            row.update(project="scripted-full") for row in _nightly_rows(w)
         ],
+        "shards ignored": lambda w: _edit(
+            _nightly_step(w), r"e2e-shard\.mjs .*", "e2e-shard.mjs 1/4"
+        ),
         "switches ignored": lambda w: _nightly_step(w).pop("env"),
         "only some rows": lambda w: _nightly_step(w).update({"if": "matrix.name != 'a'"}),
-        "on pull requests": lambda w: w["nightly-e2e.yml"]["on"].update(pull_request=None),
+    },
+    e2e_shards_are_compared: {
+        "not compared": lambda w: _remove(w, SHARD_CHECK, SHARD_CHECK),
+        "compared only after success": lambda w: _job(w, SHARD_CHECK).pop("if"),
+        "one job not awaited": lambda w: _job(w, SHARD_CHECK).update(needs="suite"),
+        "one result not read": lambda w: _edit(
+            _step(w, r"needs\.daily\.result"), r".*needs\.daily\.result.*", ""
+        ),
+        "results read only on main": lambda w: _step(w, r"needs\.daily\.result").update(MAIN_ONLY),
     },
 }
 

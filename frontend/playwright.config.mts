@@ -54,6 +54,7 @@ const documentEditorEnv = e2eLane === 'scripted' && e2eProject === 'scripted-ful
   ? { ARTIFACT_REVISIONS: 'true', DOCUMENT_EDITOR_ENABLED: 'true',
     ...(office && hangul ? { ...(printImage ? { DOCUMENT_PRINT_IMAGE: printImage } : {}), DOCUMENT_ENGINE_IMAGE: office, DOCUMENT_HANGUL_IMAGE: hangul, DOCUMENT_WORD_IMPORT_ENABLED: 'true', DOCUMENT_SHEET_CHARTS_ENABLED: String(sheetCharts), DOCUMENT_SLIDE_CHARTS_ENABLED: String(slides), DOCUMENT_HANGUL_IMPORT_ENABLED: String(hangulImport), DOCUMENT_HANGUL_PDF_ENABLED: String(hangulPdf), DOCUMENT_READ_V2:'true', DOCUMENT_PARSE_FORMATS: 'pptx,docx,xlsx,hwp,hwpx' } : {}) }
   : undefined
+const timeLimitMinutes = Number(process.env.E2E_TIME_LIMIT_MINUTES ?? '0')
 const args = process.argv.slice(2)
 const independentJobEnv = independentJobBackendEnvironment(e2eProject, args)
 const sandboxImage = process.env.SKILL_SANDBOX_IMAGE
@@ -246,6 +247,7 @@ export default defineConfig({
   metadata: { inspectCatalog: Boolean(sandboxEnv.SKILL_SANDBOX_IMAGE), documentReadV2: protectedHttps || (backendEnv.DOCUMENT_READ_V2 ?? 'true') === 'true', officePrint: Boolean(printImage), requireEngines, hangulImport, hangulPdf, slides, word, sheetCharts },
   outputDir: playwrightArtifactsDirectory,
   timeout: testTimeout,
+  globalTimeout: timeLimitMinutes * 60_000,
   globalSetup: selectionOnly ? undefined : './e2e/global-setup.mjs',
   retries: executionPolicy.retries,
   workers: executionPolicy.workers,
