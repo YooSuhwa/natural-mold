@@ -76,7 +76,7 @@ async def test_incomplete_dependency_snapshot_aborts_before_writes(
         snapshot["dependencies"] = TypeAdapter(JsonValue).validate_python(dependencies)
     settings[KEY] = snapshot
     await connection.execute(sa.update(tenant).values(settings=settings))
-    with pytest.raises(ValueError, match="m82"):
+    with pytest.raises(ValueError, match="m82 (depend|migration snapshot malformed)"):
         await connection.run_sync(execute, m82.downgrade)
     await assert_scopes_preserved(connection)
 
