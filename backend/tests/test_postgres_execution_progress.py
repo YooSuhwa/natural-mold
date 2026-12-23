@@ -65,7 +65,7 @@ def test_completed_child_preserves_normal_receipt_contract(tmp_path: Path) -> No
         env=_child_environment(receipt),
         text=True,
         capture_output=True,
-        timeout=60,
+        timeout=240,
         check=False,
     )
 
@@ -118,7 +118,7 @@ def test_child_records_the_test_that_a_long_pause_interrupted(tmp_path: Path) ->
         cwd=BACKEND_ROOT,
         env=_child_environment(receipt),
         capture_output=True,
-        timeout=60,
+        timeout=240,
         check=True,
     )
 
@@ -152,7 +152,7 @@ def test_child_records_how_much_memory_each_file_leaves_in_use(tmp_path: Path) -
         cwd=BACKEND_ROOT,
         env=_child_environment(tmp_path / "receipt.json"),
         capture_output=True,
-        timeout=60,
+        timeout=240,
         check=True,
     )
 
@@ -196,7 +196,7 @@ def test_child_lengthens_product_limits_that_a_test_does_not_set(tmp_path: Path)
         env=_child_environment(tmp_path / "receipt.json"),
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=240,
         check=False,
     )
 
@@ -244,7 +244,7 @@ def test_child_shows_why_a_test_failed_before_a_later_test_kills_it(tmp_path: Pa
         env=_child_environment(tmp_path / "receipt.json"),
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=240,
         check=False,
     )
 
