@@ -17,6 +17,18 @@ APP = Path(__file__).resolve().parents[1] / "app"
 SPLIT_OR_ESCAPED_NAME = re.compile(r"""\\[\n0-7NUux]|["']\w+["'](?:\s|#.*\n)*[a-zA-Z]{0,2}["']""")
 
 
+def app_modules() -> set[str]:
+    """Name every module by its file: ``pkgutil`` skips folders without ``__init__.py``.
+
+    The scripts of the built-in skills are data and not modules of the product.
+    """
+    return {
+        ".".join(path.relative_to(APP.parent).with_suffix("").parts).removesuffix(".__init__")
+        for path in APP.rglob("*.py")
+        if "system_skill_packages" not in path.parts
+    }
+
+
 @cache
 def app_sources() -> dict[str, str]:
     """Return the text of every module by its path below ``app``."""

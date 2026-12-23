@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import atexit
 import os
-import pkgutil
 import secrets
 import shutil
 import tempfile
@@ -49,7 +48,6 @@ os.environ.setdefault("ENCRYPTION_KEYS", secrets.token_hex(32))
 
 os.environ["SKILL_EVALUATION_ENABLED"] = "true"
 
-from app import __path__ as product_path  # noqa: E402
 from app.auth import password as password_module  # noqa: E402
 from app.authz.org_context import OrgContext  # noqa: E402
 from app.config import settings  # noqa: E402
@@ -64,6 +62,7 @@ from app.dependencies import (  # noqa: E402
 from app.rate_limit import limiter  # noqa: E402
 from app.security import key_provider  # noqa: E402
 from app.services import share_cache  # noqa: E402
+from tests.app_sources import app_modules  # noqa: E402
 from tests.shared_app import SharedApp  # noqa: E402
 from tests.sqlite_test_engine import TestSession, engine, start_empty_database  # noqa: E402
 from tests.sqlite_test_engine import (  # noqa: E402
@@ -73,8 +72,8 @@ from tests.sqlite_test_engine import (  # noqa: E402
 
 def _import_every_product_module() -> None:
     """A module that a test is the first to import would keep that test's stand-ins for good."""
-    for module in pkgutil.walk_packages(product_path, "app."):
-        import_module(module.name)
+    for module in sorted(app_modules()):
+        import_module(module)
 
 
 _import_every_product_module()
