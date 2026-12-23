@@ -106,6 +106,8 @@ def _configure_failed_lifecycle_scenario(
         receipt = Path(environment["MOLDY_PG_TEST_RECEIPT"])
         receipt.write_text(json.dumps(_test_receipt()), encoding="utf-8")
         receipt.with_name("timings.json").write_text(json.dumps(_TIMINGS))
+        blocks = {f"tests/test_{count}.py": count for count in range(1, 8)}
+        receipt.with_name("blocks-left.json").write_text(json.dumps(blocks))
         return 1, child_output
 
     def remove_owned_root(context: CleanupContext) -> dict[str, bool]:

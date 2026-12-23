@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import time
 import traceback
+from collections import Counter
 from contextlib import suppress
 from pathlib import Path
 
@@ -104,6 +105,12 @@ def _record_timings(outcome: dict[str, object], path: Path) -> None:
             f"{kind} pauses over 200 ms: {len(pauses)}, "
             f"inside a test: {len(inside)}, longest {max(inside, default=0)} ms"
         )
+
+
+def _show_memory_left(path: Path) -> None:
+    """Name the test files that leave the most memory in use."""
+    for file, blocks in Counter(json.loads(path.read_text())).most_common(5):
+        print(f"memory blocks left in use by {file}: {blocks}")
 
 
 def _running_test(receipt: PostgresTestReceipt) -> str:
@@ -254,6 +261,8 @@ def _run_scenario(
         print(f"tests ended with exit code {exit_code} in {time.monotonic() - migrated:.1f} s")
         if (timings := run_root / "timings.json").is_file():
             _record_timings(outcome, timings)
+        if (blocks_left := run_root / "blocks-left.json").is_file():
+            _show_memory_left(blocks_left)
         if exit_code != expected:
             outcome["child_failure_diagnostics"] = build_child_failure_diagnostics(output)
             detail = print_failed_output(output, password)
