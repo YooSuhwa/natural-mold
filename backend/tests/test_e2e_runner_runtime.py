@@ -168,7 +168,7 @@ def test_partial_cleanup_when_another_container_exits(
         nonlocal snapshots
         if argv[1] == "run":
             return subprocess.CompletedProcess(argv, 1, "", "")
-        if "--filter" in argv:
+        if argv[1:3] == ["image", "inspect"] or "--filter" in argv:
             return subprocess.CompletedProcess(argv, 0, "", "")
         assert argv[1] == "ps"
         snapshots += 1
@@ -190,6 +190,29 @@ def test_partial_cleanup_when_another_container_exits(
         runtime.provision_resources("scripted", "scripted-smoke")
     assert snapshots == 3
     assert error.value.cleanup["foreign_containers_preserved"] is preserved
+
+
+def test_failed_image_download_is_the_reason_of_the_provisioning_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def docker(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        if argv[1] in {"image", "pull"}:
+            return subprocess.CompletedProcess(argv, 1, "", "registry is down")
+        assert argv[1] == "ps"
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(runtime, "_prepare_run_root", lambda: (tmp_path, tmp_path.stat()))
+    monkeypatch.setattr(runtime, "use_portless", lambda: False)
+    monkeypatch.setattr(runtime, "run_command", docker)
+    monkeypatch.setattr(docker_runtime, "run_command", docker)
+    monkeypatch.setattr(runtime, "cleanup_container", lambda _owner, **_kwargs: True)
+    monkeypatch.setattr(runtime, "cleanup_run_root", lambda *_args: True)
+
+    with pytest.raises(ProvisioningError) as error:
+        runtime.provision_resources("scripted", "scripted-smoke")
+
+    assert error.value.reason == "image_pull_failed"
+    assert "registry is down" in capsys.readouterr().out.splitlines()
 
 
 def test_local_trace_requires_explicit_scripted_regression_specs() -> None:

@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import os
+import secrets
 import urllib.request
-import uuid
 from pathlib import Path
 
 import pytest
@@ -33,7 +33,7 @@ def s3(monkeypatch: pytest.MonkeyPatch) -> S3ObjectStore:
         settings, "storage_s3_secret_access_key", os.environ["STORAGE_TEST_S3_SECRET"]
     )
     monkeypatch.setattr(settings, "storage_s3_create_bucket", True)
-    return S3ObjectStore(_s3_client(), bucket=f"moldy-test-{uuid.uuid4().hex[:8]}")
+    return S3ObjectStore(_s3_client(), bucket=f"moldy-test-{secrets.token_hex(4)}")
 
 
 async def test_the_s3_store_meets_the_contract(s3: S3ObjectStore, tmp_path: Path) -> None:

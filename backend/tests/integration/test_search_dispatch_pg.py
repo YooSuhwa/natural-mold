@@ -144,7 +144,7 @@ async def test_search_waits_for_quota_writer_before_taking_agent_lock(engines, m
                 reserve_dispatch(writer, token, subject, "searxng", {"query": "test"})
             )
             try:
-                async with asyncio.timeout(5):
+                async with asyncio.timeout(30):
                     while not await reader.scalar(
                         text("SELECT pg_backend_pid() = ANY(pg_blocking_pids(:pid))"), {"pid": pid}
                     ):

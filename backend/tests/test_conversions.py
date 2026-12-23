@@ -311,7 +311,7 @@ async def test_conversion_queue_deadline(client, upload, monkeypatch):
     monkeypatch.setattr(conversions, "CONVERSION_SECONDS", 0.01, raising=False)
 
     async def queued(*args, **kwargs):
-        await asyncio.sleep(0.1)
+        await asyncio.sleep(5)
         return b"invalid"
 
     monkeypatch.setattr(conversions, "build", queued)

@@ -62,7 +62,7 @@ async def test_company_exit_serializes_with_add_in_initially_unaffected_organiza
         add_done.set()
 
     try:
-        with anyio.fail_after(10):
+        with anyio.fail_after(30):
             async with anyio.create_task_group() as tasks:
                 tasks.start_soon(add_member)
                 await locked.wait()
@@ -108,7 +108,7 @@ async def test_company_exit_wins_before_add_in_initially_unaffected_organization
                 await db.rollback()
 
     try:
-        with anyio.fail_after(10):
+        with anyio.fail_after(30):
             async with anyio.create_task_group() as tasks:
                 tasks.start_soon(remove_company, native_sessions, fixture)
                 await locked.wait()

@@ -149,7 +149,12 @@ def test_e2e_failure_diagnostic_never_reflects_receipt_values() -> None:
 
 @pytest.mark.parametrize(
     "reason",
-    ["child_exit", "child_timeout_unfinished_progress_receipt", "postgres_not_ready"],
+    [
+        "child_exit",
+        "child_timeout_unfinished_progress_receipt",
+        "image_pull_failed",
+        "postgres_not_ready",
+    ],
 )
 def test_postgres_failure_diagnostic_projects_only_bounded_states(reason: str) -> None:
     module = _cleanup_cli()

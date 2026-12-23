@@ -10,6 +10,7 @@ import os
 import sys
 import tempfile
 import time
+from collections import Counter
 from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
@@ -68,6 +69,9 @@ _collection_ms = 0
 _collection_started_ns = 0
 _run_callback = asyncio.Handle._run
 
+_blocks_in_use = 0
+_blocks_left: Counter[str] = Counter()
+
 
 @runtime_checkable
 class _CheckedOutPool(Protocol):
@@ -104,6 +108,24 @@ def _time_callback(self: asyncio.Handle) -> None:
     _run_callback(self)
     del self
     _record_pause("event_loop", time.monotonic_ns() - started)
+
+
+def _count_blocks_left(next_file: str | None) -> None:
+    """When a test file ends, record how many more memory blocks are in use than before it.
+
+    An object takes one block or a few. Counting the objects themselves walks all of them.
+    """
+    global _blocks_in_use
+    from tests.garbage_collection import _collect_garbage
+
+    file = _active_node_id.split("::", 1)[0] if _active_node_id else None
+    if file == next_file:
+        return
+    _collect_garbage()
+    in_use = sys.getallocatedblocks()
+    if file:
+        _blocks_left[file] += in_use - _blocks_in_use
+    _blocks_in_use = in_use
 
 
 def _destination() -> Path | None:
@@ -175,6 +197,20 @@ def _checkpoint(
     _atomic_publish(destination, _payload(state, phase, resource_receipt))
 
 
+@pytest.fixture(autouse=True)
+def _long_product_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep a runner that pauses from cutting short work whose time limit the test does not check.
+
+    A test of such a limit sets its own short one.
+    """
+    monkeypatch.setattr("app.tenancy.limit_alerts.ALERT_TIMEOUT", 30.0)
+    monkeypatch.setattr("app.config.settings.memory_recall_statement_timeout_ms", 10_000)
+    monkeypatch.setattr("app.authz.outbox.IMMEDIATE_TIMEOUT_SECONDS", 60.0)
+    for module in ("ingress", "checkpoint", "egress", "native_delivery", "native_fields"):
+        monkeypatch.setattr(f"app.conversation_gate.{module}.INSPECTION_TIMEOUT_SECONDS", 60.0)
+    monkeypatch.setattr("app.conversation_gate.korean_detector._METADATA_TIMEOUT_SECONDS", 60.0)
+
+
 def pytest_sessionstart() -> None:
     global _active_node_id, _sequence, _session_started_ns
     _selected.clear()
@@ -225,6 +261,7 @@ def pytest_deselected(items: list[pytest.Item]) -> None:
 def pytest_runtest_logstart(nodeid: str, location: tuple[str, int | None, str]) -> None:
     global _active_node_id
     del location
+    _count_blocks_left(nodeid.split("::", 1)[0])
     _active_node_id = nodeid
     _node_started_ns[nodeid] = time.monotonic_ns()
     _checkpoint("start")
@@ -286,6 +323,8 @@ def pytest_sessionfinish() -> None:
         destination.with_name("timings.json"),
         {"collection_ms": _collection_ms, "pauses": _pauses},
     )
+    _count_blocks_left(None)
+    _atomic_publish(destination.with_name("blocks-left.json"), _blocks_left)
     from app import database
     from app.agent_runtime import checkpointer
     from app.services.conversation_run_worker import get_run_task_registry

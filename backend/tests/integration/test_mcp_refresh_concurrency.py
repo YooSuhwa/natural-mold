@@ -469,7 +469,7 @@ async def test_a_refresh_waiting_on_the_users_turn_off_does_not_turn_it_back_on(
     the refresh runs once."""
     sessions, engine = _postgres()
     monkeypatch.setattr(oauth_refresh, "async_session", sessions)
-    monkeypatch.setattr(oauth_refresh, "_LOCK_TIMEOUT", "8s")
+    monkeypatch.setattr(oauth_refresh, "_LOCK_TIMEOUT", "30s")
     try:
         user_id, credential_id = await _seed(sessions)
         calls: list[str] = []

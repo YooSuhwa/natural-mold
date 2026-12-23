@@ -47,7 +47,7 @@ async def test_a_cancelled_session_leaves_neither_a_lock_nor_a_row() -> None:
 
     def hold() -> None:
         reading.set()
-        finish.wait(5)
+        finish.wait(30)
 
     async def write() -> None:
         async with TestSession() as session:
@@ -59,7 +59,7 @@ async def test_a_cancelled_session_leaves_neither_a_lock_nor_a_row() -> None:
             await session.execute(text("SELECT hold()"))
 
     task = asyncio.create_task(write())
-    await asyncio.to_thread(reading.wait, 5)
+    await asyncio.to_thread(reading.wait, 30)
     task.cancel()
     finish.set()
     with pytest.raises(asyncio.CancelledError):
@@ -138,7 +138,7 @@ async def test_a_writer_that_never_gets_its_turn_is_reported(gives_up: bool) -> 
 
         async def write() -> None:
             writing = asyncio.create_task(second.flush())
-            await asyncio.to_thread(waiting.wait, 5)
+            await asyncio.to_thread(waiting.wait, 30)
             if gives_up:
                 writing.cancel()
             await writing

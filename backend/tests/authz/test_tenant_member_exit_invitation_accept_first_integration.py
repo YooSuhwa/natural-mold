@@ -133,7 +133,7 @@ async def test_company_exit_serializes_with_org_invitation_acceptance(
 
     try:
         try:
-            with anyio.fail_after(10):
+            with anyio.fail_after(30):
                 async with anyio.create_task_group() as tasks:
                     tasks.start_soon(accept)
                     await locked.wait()

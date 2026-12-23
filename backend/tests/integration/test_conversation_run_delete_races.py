@@ -143,6 +143,7 @@ async def graph(
     seeded = await _seed(pg_factory)
     yield seeded
     async with pg_factory() as db:
+        await db.execute(text("SET LOCAL lock_timeout = '30s'"))
         await db.execute(
             delete(ConversationRun).where(ConversationRun.conversation_id == seeded.conversation_id)
         )
@@ -158,7 +159,7 @@ async def _backend_pid(db: AsyncSession) -> int:
 
 
 async def _wait_for_lock(holder: AsyncSession, waiter_pid: int) -> None:
-    with anyio.fail_after(5):
+    with anyio.fail_after(30):
         while True:
             wait_type = await holder.scalar(
                 text("SELECT wait_event_type FROM pg_stat_activity WHERE pid = :pid"),
@@ -232,7 +233,7 @@ async def test_conversation_delete_first_blocks_run_then_returns_not_found(
         )
         await delete_db.commit()
         with pytest.raises(HTTPException) as raised:
-            await asyncio.wait_for(task, timeout=5)
+            await asyncio.wait_for(task, timeout=30)
         assert raised.value.status_code == 404
         await create_db.rollback()
 
@@ -271,7 +272,7 @@ async def test_run_first_blocks_conversation_delete_then_returns_conflict(
         assert not task.done()
         await create_db.commit()
         with pytest.raises(HTTPException) as raised:
-            await asyncio.wait_for(task, timeout=5)
+            await asyncio.wait_for(task, timeout=30)
         assert raised.value.status_code == 409
         await delete_db.rollback()
 
@@ -303,14 +304,14 @@ async def test_user_delete_first_returns_transfer_conflict_then_run_succeeds(
 
         async def rollback_delete() -> None:
             with anyio.CancelScope(shield=True):
-                with anyio.fail_after(5):
+                with anyio.fail_after(30):
                     await delete_db.rollback()
 
-        with anyio.fail_after(15):
+        with anyio.fail_after(60):
             async with anyio.create_task_group() as tasks:
                 try:
                     tasks.start_soon(create)
-                    with anyio.fail_after(5):
+                    with anyio.fail_after(30):
                         await attempted.wait()
                     await _wait_for_lock(delete_db, create_pid)
                     assert not finished.is_set()
@@ -319,7 +320,7 @@ async def test_user_delete_first_returns_transfer_conflict_then_run_succeeds(
                     await rollback_delete()
                     assert raised.value.code == "resource_transfer_required"
                     assert raised.value.status == 409
-                    with anyio.fail_after(5):
+                    with anyio.fail_after(30):
                         await finished.wait()
                 finally:
                     await rollback_delete()
@@ -382,23 +383,23 @@ async def test_run_first_user_delete_refuses_resource_transfer_and_preserves_gra
 
         async def rollback_session(db: AsyncSession) -> None:
             with anyio.CancelScope(shield=True):
-                with anyio.fail_after(5):
+                with anyio.fail_after(30):
                     await db.rollback()
 
-        with anyio.fail_after(15):
+        with anyio.fail_after(60):
             async with anyio.create_task_group() as tasks:
                 try:
                     tasks.start_soon(remove)
-                    with anyio.fail_after(5):
+                    with anyio.fail_after(30):
                         await attempted.wait()
-                    with anyio.fail_after(5):
+                    with anyio.fail_after(30):
                         await finished.wait()
                     await create_db.commit()
                 finally:
                     await rollback_session(create_db)
                     if attempted.is_set() and not finished.is_set():
                         with anyio.CancelScope(shield=True):
-                            with anyio.fail_after(5):
+                            with anyio.fail_after(30):
                                 await finished.wait()
                     await rollback_session(delete_db)
 

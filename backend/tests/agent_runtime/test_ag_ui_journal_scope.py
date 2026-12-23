@@ -5,12 +5,19 @@ from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from typing import Any
 
+import pytest
+
+from app.agent_runtime import langgraph_event_delivery
 from app.agent_runtime.journal_continuity import committed_journal_scope, journal_commit_interval
 from app.agent_runtime.langgraph_streaming import stream_agent_response_langgraph
 from tests.agent_runtime.langgraph_streaming_fixtures import ProtocolAgent
 
 
-async def test_admitted_run_flushes_before_next_chunk_without_affecting_sibling() -> None:
+async def test_admitted_run_flushes_before_next_chunk_without_affecting_sibling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(langgraph_event_delivery, "_FLUSH_INTERVAL_SECONDS", 60)
+
     async def open_stream(
         run_id: str, seen: list[str], committed: asyncio.Event
     ) -> AsyncGenerator[str, None]:
@@ -32,6 +39,8 @@ async def test_admitted_run_flushes_before_next_chunk_without_affecting_sibling(
     other_ids: list[str] = []
     with committed_journal_scope("admitted", enabled=True):
         assert journal_commit_interval("sibling") is None
+        interval = journal_commit_interval("admitted")
+        assert interval is not None and interval < 1
         async with (
             aclosing(open_stream("admitted", active_ids, active)) as admitted,
             aclosing(open_stream("sibling", other_ids, other)) as sibling,

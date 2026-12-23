@@ -111,7 +111,7 @@ async def test_keyed_create_waits_for_committed_owner_confirmation(
                     monkeypatch.setattr(rooms, "apply_lifecycle", deliver_then_start_worker)
                     try:
                         body = {"request_id": str(uuid4())}
-                        async with asyncio.timeout(8):
+                        async with asyncio.timeout(30):
                             first = await client.post("/api/rooms", json=body)
                             assert holding.is_set()
                             assert first.status_code == 202, first.text

@@ -17,6 +17,7 @@ import pytest
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_ROOT.parent / "scripts"))
 
+import postgres_manifest_io  # noqa: E402
 import postgres_test_runner  # noqa: E402
 from postgres_failure_diagnostics import (  # noqa: E402
     STRUCTURAL_RECORD_CHAR_LIMIT,
@@ -37,7 +38,12 @@ _TIMINGS = {
     "collection_ms": 1500,
     "pauses": [
         {"kind": "gc", "ms": 900, "test": None, "phase": "collection"},
-        {"kind": "gc", "ms": 250, "test": "tests/example.py::test_failure", "phase": "call"},
+        {
+            "kind": "gc",
+            "ms": 250,
+            "test": "tests/example.py::test_failure[database-password]",
+            "phase": "call",
+        },
     ],
 }
 
@@ -48,8 +54,10 @@ class _TimeoutReceiptCase:
     reason: str
 
 
-def _test_receipt(*, state: str = "finished") -> dict[str, object]:
-    selected = ["tests/example.py::test_failure"]
+def _test_receipt(
+    *, state: str = "finished", name: str = "tests/example.py::test_failure"
+) -> dict[str, object]:
+    selected = [name]
     completed = selected if state == "finished" else []
     resource_receipt = (
         {
@@ -103,6 +111,8 @@ def _configure_failed_lifecycle_scenario(
         receipt = Path(environment["MOLDY_PG_TEST_RECEIPT"])
         receipt.write_text(json.dumps(_test_receipt()), encoding="utf-8")
         receipt.with_name("timings.json").write_text(json.dumps(_TIMINGS))
+        blocks = {f"tests/test_{count}.py": count for count in range(1, 8)}
+        receipt.with_name("blocks-left.json").write_text(json.dumps(blocks))
         return 1, child_output
 
     def remove_owned_root(context: CleanupContext) -> dict[str, bool]:
@@ -120,7 +130,9 @@ def _configure_failed_lifecycle_scenario(
 
     monkeypatch.setattr(postgres_test_runner.tempfile, "mkdtemp", isolated_mkdtemp)
     monkeypatch.setattr(postgres_test_runner, "start_process_scope", lambda: None)
+    monkeypatch.setattr(postgres_manifest_io, "_RUN_SECRETS", set())
     monkeypatch.setattr(postgres_test_runner, "docker_baseline_ids", lambda: {"foreign"})
+    monkeypatch.setattr(postgres_test_runner, "ensure_image", lambda: None)
     monkeypatch.setattr(postgres_test_runner, "build_docker_env", lambda _password: {})
     monkeypatch.setattr(postgres_test_runner, "build_docker_run_argv", lambda _owner: ["docker"])
     monkeypatch.setattr(postgres_test_runner, "run_command", create_container)

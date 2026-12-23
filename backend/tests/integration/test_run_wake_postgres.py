@@ -30,7 +30,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 
 
 async def _until(condition: Callable[[], bool]) -> None:
-    async with asyncio.timeout(3):
+    async with asyncio.timeout(30):
         while not condition():  # noqa: ASYNC110 - observe the public listener state
             await asyncio.sleep(0.01)
 
@@ -73,7 +73,7 @@ async def test_only_committed_savepoint_keys_reach_a_listener(connections: Conne
                 await wake.announce(db, key)
             assert not await delivered.wait(0.1)
             await db.commit()
-        assert await delivered.wait(2)
+        assert await delivered.wait(15)
         assert not await rolled_back.wait(0.1)
 
 
@@ -91,13 +91,13 @@ async def test_killed_listener_releases_readers_and_reconnects(connections: Conn
                 ),
                 {"app": application},
             )
-        assert await waiting.wait(3)
+        assert await waiting.wait(15)
         assert not wake.listening()
         await _until(wake.listening)
         async with writers() as db:
             await wake.announce(db, key)
             await db.commit()
-        assert await waiting.wait(2)
+        assert await waiting.wait(15)
 
 
 async def test_peer_keepalive_cannot_confirm_an_unanswered_probe(
@@ -114,8 +114,9 @@ async def test_peer_keepalive_cannot_confirm_an_unanswered_probe(
         return await original_execute(conn, query, *args, **kwargs)
 
     monkeypatch.setattr(Connection, "execute", lose_own_probe)
+    monkeypatch.setattr(wake, "_ECHO_SECONDS", 60)
     wake.start()
-    await asyncio.wait_for(sent.wait(), 3)
+    await asyncio.wait_for(sent.wait(), 30)
     key = str(uuid4())
     with wake.Waiter(key) as waiting:
         async with engine.begin() as writer:
@@ -124,7 +125,7 @@ async def test_peer_keepalive_cannot_confirm_an_unanswered_probe(
                     text("SELECT pg_notify(:channel, :value)"),
                     {"channel": wake.CHANNEL, "value": payload},
                 )
-        assert await waiting.wait(2)
+        assert await waiting.wait(15)
         assert not wake.listening()
 
 
@@ -164,7 +165,7 @@ async def test_trace_notifies_only_for_committed_chunks(connections: Connections
                 await append("stored")
             assert not await frames.wait(0.1)
             await db.commit()
-            assert await frames.wait(2)
+            assert await frames.wait(15)
 
             await append("stored")
             await db.commit()
@@ -175,5 +176,5 @@ async def test_trace_notifies_only_for_committed_chunks(connections: Connections
             with wake.Waiter(barrier) as caught_up:
                 await wake.announce(db, barrier)
                 await db.commit()
-                assert await caught_up.wait(2)
+                assert await caught_up.wait(15)
             assert not await frames.wait(0.05)

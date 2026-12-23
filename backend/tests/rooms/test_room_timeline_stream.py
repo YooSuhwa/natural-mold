@@ -14,7 +14,11 @@ from app.services.room_timeline_stream import (
     RoomStreamMember,
     RoomTimelineHub,
 )
-from app.services.room_timeline_stream_capacity import RoomStreamBusy, RoomStreamCapacity
+from app.services.room_timeline_stream_capacity import (
+    _INTERACTIVE_HEAD_START_SECONDS,
+    RoomStreamBusy,
+    RoomStreamCapacity,
+)
 from app.services.room_timeline_stream_queue import RoomOutboundQueue, RoomStreamClosed
 
 
@@ -386,7 +390,9 @@ async def test_idle_rooms_schedule_their_next_checks_across_the_poll_interval(
         assert len(set(delays.values())) > 1
 
 
+@pytest.mark.real_deadlines
 async def test_bulk_frame_checks_yield_without_a_db_slot_and_remain_bounded() -> None:
+    assert _INTERACTIVE_HEAD_START_SECONDS < 1
     capacity = RoomStreamCapacity()
     with capacity.private_submission():
         with capacity.private_submission():
@@ -397,9 +403,9 @@ async def test_bulk_frame_checks_yield_without_a_db_slot_and_remain_bounded() ->
             assert capacity.active_db_sections == 0
         await asyncio.sleep(0)
         assert not bulk.done()
-    await asyncio.wait_for(bulk, 1)
+    await asyncio.wait_for(bulk, 30)
     with capacity.private_submission():
-        await asyncio.wait_for(capacity.before_fanout(50), 1)
+        await asyncio.wait_for(capacity.before_fanout(50), 30)
         await asyncio.wait_for(capacity.before_fanout(50), 0.05)
 
 

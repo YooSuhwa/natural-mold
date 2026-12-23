@@ -124,24 +124,24 @@ async def test_weekly_limit_between_two_live_runs(
         waiting = asyncio.create_task(graph.ainvoke({"messages": [HumanMessage("wait")]}))
         try:
             await writer.start()
-            await asyncio.wait_for(entered[0].wait(), 5)
+            await asyncio.wait_for(entered[0].wait(), 30)
             events = [s async for s in agent_stream_runner.execute_agent_stream(cfg, [])]
             assert paying_model.calls == 1 and any("message_end" in s for s in events)
-            await asyncio.wait_for(committing.wait(), 5)
+            await asyncio.wait_for(committing.wait(), 30)
             await asyncio.sleep(5.1)
             assert await ledger() == (prior, int(bool(prior)))
             assert waiting_model.calls == 1
             allow_commit.set()
-            await asyncio.wait_for(committed.wait(), 5)
+            await asyncio.wait_for(committed.wait(), 30)
             assert await ledger() == (10, int(bool(prior)) + 1)
             release[0].set()
             if not prior:
-                await asyncio.wait_for(entered[1].wait(), 2)
+                await asyncio.wait_for(entered[1].wait(), 30)
                 assert waiting_model.calls == 2
                 assert time.monotonic() - cache_start < limits.CACHE_SECONDS
                 await asyncio.sleep(limits.CACHE_SECONDS - (time.monotonic() - cache_start) + 0.5)
                 release[1].set()
-            messages = (await asyncio.wait_for(waiting, 5))["messages"]
+            messages = (await asyncio.wait_for(waiting, 30))["messages"]
             assert waiting_model.calls == (1 if prior else 2)
             assert isinstance(messages[-2], ToolMessage)
             assert messages[-2].content == f"finished step {0 if prior else 1}"

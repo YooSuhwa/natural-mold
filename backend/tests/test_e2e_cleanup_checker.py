@@ -10,6 +10,7 @@ import shutil
 import socket
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -25,7 +26,15 @@ from e2e_cleanup_checker import (
     load_and_validate,
     validate_payload,
 )
+from project_gate_catalog import CATALOG
 
+_NAME_FIELDS: dict[str, Callable[[str], dict[str, object]]] = {
+    "selected": lambda name: {"selected_ids": [name]},
+    "executed": lambda name: {"executed_ids": [name]},
+    "skipped": lambda name: {"skipped_ids": [name]},
+    "failures": lambda name: {"unexpected_failures": [{"node_id": name}]},
+    "rejection": lambda name: {"export": {"source_rejection": {"tests": [{"node_id": name}]}}},
+}
 _LIVE_NODES = [
     (
         "live-manual::e2e/agent-live-quality.spec.ts::"
@@ -302,9 +311,13 @@ def _execution_startup_failure_manifest(
     return payload
 
 
-def test_validate_payload_accepts_scripted_smoke_preexecution_diagnostic(tmp_path: Path) -> None:
+@pytest.mark.parametrize("reason", ["node_major_mismatch", "image_pull_failed"])
+def test_validate_payload_accepts_scripted_smoke_preexecution_diagnostic(
+    tmp_path: Path, reason: str
+) -> None:
     """Given an empty controlled pre-execution receipt, when checked, then it remains failed."""
     payload = _preexecution_manifest(tmp_path)
+    payload["failure_reason"] = reason
 
     scope = validate_payload(payload, repository_root=tmp_path)
 
@@ -585,7 +598,7 @@ def test_final_checker_rejects_schema_skip_and_binding_mutations(
 
 
 def _replace_export_with_source_rejection(
-    repository: Path, payload: dict[str, object]
+    repository: Path, payload: dict[str, object], *nodes: str
 ) -> dict[str, object]:
     export = payload["export"]
     assert isinstance(export, dict)
@@ -595,7 +608,7 @@ def _replace_export_with_source_rejection(
         "category": "secret_scan",
         "rule_id": "sensitive_assignment",
         "artifact_path": "results/execution.log",
-        "tests": [],
+        "tests": [{"node_id": node, "status": "failed"} for node in nodes],
     }
     manifest_path = directory / "export-manifest.json"
     manifest = json.loads(manifest_path.read_text())
@@ -828,13 +841,20 @@ def test_validate_payload_accepts_reconnect_and_account_mail_in_scripted_smoke(
     validate_payload(payload, repository_root=tmp_path)
 
 
-def test_validate_payload_rejects_non_smoke_scripted_smoke_node(tmp_path: Path) -> None:
+def test_validate_payload_leaves_the_choice_of_smoke_tests_to_playwright(tmp_path: Path) -> None:
     payload = _manifest(tmp_path)
-    nodes = ["scripted-smoke::e2e/unrelated.spec.ts::forged smoke"]
-    payload["selected_ids"] = nodes
-    payload["executed_ids"] = nodes
+    nodes = ["scripted-smoke::e2e/added-to-the-smoke-project.spec.ts::works"]
+    payload.update(selected_ids=nodes, executed_ids=nodes)
 
-    with pytest.raises(ManifestValidationError, match="smoke_selection"):
+    validate_payload(payload, repository_root=tmp_path)
+
+
+@pytest.mark.parametrize("field", ["selected_ids", "executed_ids"])
+def test_validate_payload_rejects_a_node_of_another_project(tmp_path: Path, field: str) -> None:
+    payload = _manifest(tmp_path)
+    payload[field] = ["scripted-full::e2e/smoke.spec.ts::works"]
+
+    with pytest.raises(ManifestValidationError, match="project_selection"):
         validate_payload(payload, repository_root=tmp_path)
 
 
@@ -932,7 +952,19 @@ def test_validate_payload_fails_closed_on_export_ancestor_swap_back(
     assert (directory / "export-manifest.json").is_file()
 
 
-def test_validate_payload_rejects_secret_shaped_persistent_content(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("content", "rule"),
+    [
+        (b"authorization=Bearer not-a-real-token\n", "sensitive_word"),
+        (b"Cookie: session=canary\n", "sensitive_word"),
+        (b"postgresql+asyncpg://runner:canary@127.0.0.1/db\n", "connection_address"),
+        (b"sk-canary-canary-canary\n", "api_key"),
+        (b"AKIACANARYCANARY0000\n", "api_key"),
+    ],
+)
+def test_validate_payload_rejects_secret_shaped_persistent_content(
+    tmp_path: Path, content: bytes, rule: str
+) -> None:
     payload = _manifest(tmp_path)
     export = payload["export"]
     assert isinstance(export, dict)
@@ -940,7 +972,6 @@ def test_validate_payload_rejects_secret_shaped_persistent_content(tmp_path: Pat
     assert isinstance(files, list)
     artifact = files[1]
     assert isinstance(artifact, dict)
-    content = b"authorization=Bearer not-a-real-token\n"
     directory = tmp_path / str(export["export_directory"])
     (directory / "results/execution.json").write_bytes(content)
     artifact["sha256"] = _sha256(content)
@@ -957,8 +988,107 @@ def test_validate_payload_rejects_secret_shaped_persistent_content(tmp_path: Pat
     manifest["sha256"] = _sha256(encoded)
     manifest["size_bytes"] = len(encoded)
 
-    with pytest.raises(ManifestValidationError, match="secret_material"):
+    with pytest.raises(ManifestValidationError) as caught:
         validate_payload(payload, repository_root=tmp_path)
+    assert str(caught.value) == f"secret_material: {rule} in results/execution.json"
+
+
+def test_validate_payload_accepts_sensitive_words_in_test_names(tmp_path: Path) -> None:
+    node = "scripted-smoke::e2e/smoke.spec.ts::password: cookie= authorization: and a bearer token"
+    payload = _manifest(tmp_path)
+    _replace_export_with_source_rejection(tmp_path, payload, node)
+    payload.update(
+        status="failed",
+        failure_reason="playwright_failed",
+        child_exit_code=1,
+        selected_ids=[node],
+        executed_ids=[node],
+        unexpected_failures=[{"node_id": node, "status": "failed"}],
+    )
+
+    assert validate_payload(payload, repository_root=tmp_path) == "full"
+
+
+def test_validate_payload_accepts_sensitive_words_in_skipped_test_names(tmp_path: Path) -> None:
+    node = "todo21-runtime-policy-e2e"
+    payload, receipt = _final_f2_manifest(tmp_path, node, "scripted-full", CATALOG[node].argv[1:])
+    selected = payload["selected_ids"]
+    assert isinstance(selected, list)
+    payload.update(
+        status="failed",
+        failure_reason="playwright_failed",
+        child_exit_code=1,
+        skipped_ids=["scripted-full::e2e/skipped.spec.ts::password: is asked later"],
+        unexpected_failures=[{"node_id": selected[0], "status": "failed"}],
+    )
+
+    scope = validate_payload(payload, repository_root=tmp_path, receipt_path=receipt)
+
+    assert scope == "full"
+
+
+@pytest.mark.parametrize(
+    ("value", "rule"),
+    [
+        ("postgresql://runner:canary@127.0.0.1/db", "connection_address"),
+        ("postgres://runner:canary@127.0.0.1/db", "connection_address"),
+        ("sk-canary-canary-canary", "api_key"),
+    ],
+)
+@pytest.mark.parametrize("field", _NAME_FIELDS)
+def test_validate_payload_rejects_a_secret_value_in_a_test_name(
+    tmp_path: Path, field: str, value: str, rule: str
+) -> None:
+    name = f"scripted-smoke::e2e/smoke.spec.ts::opens {value}"
+    payload = {**_manifest(tmp_path), **_NAME_FIELDS[field](name)}
+
+    with pytest.raises(ManifestValidationError) as caught:
+        validate_payload(payload, repository_root=tmp_path, receipt_path=tmp_path / "smoke.json")
+    assert str(caught.value) == f"secret_material: {rule} in smoke.json"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "password: canary",
+        "Cookie=canary",
+        "authorization: canary",
+        "api-key=canary",
+        "token: canary",
+        "Bearer canary",
+    ],
+)
+def test_validate_payload_rejects_a_sensitive_word_outside_test_names(
+    tmp_path: Path, text: str
+) -> None:
+    payload = _manifest(tmp_path)
+    payload["failure_reason"] = text
+
+    with pytest.raises(ManifestValidationError) as caught:
+        validate_payload(payload, repository_root=tmp_path)
+    assert str(caught.value) == "secret_material: sensitive_word in manifest"
+
+
+@pytest.mark.parametrize(
+    ("project", "node", "rule"),
+    [
+        ("password: canary", "works", "sensitive_word"),
+        ("scripted-smoke", "postgres://runner:canary@127.0.0.1/db", "connection_address"),
+    ],
+)
+def test_validate_payload_scans_the_manifest_of_the_exporter(
+    tmp_path: Path, project: str, node: str, rule: str
+) -> None:
+    payload = _manifest(tmp_path, project=project)
+    _replace_export_with_source_rejection(tmp_path, payload, node)
+    payload["project"] = "scripted-smoke"
+    export = payload["export"]
+    assert isinstance(export, dict)
+    export["source_rejection"] = None
+
+    with pytest.raises(ManifestValidationError) as caught:
+        validate_payload(payload, repository_root=tmp_path)
+    assert str(caught.value) == f"secret_material: {rule} in export-manifest.json"
 
 
 @pytest.mark.parametrize("mutation", ["receipt_size", "actual_size"])
@@ -1279,7 +1409,9 @@ def test_main_dispatches_mixed_postgres_and_e2e_manifests(
         e2e: {"schema_version": 1, "runner": "moldy-isolated-e2e"},
     }
     monkeypatch.setattr(module, "load_manifest", lambda path: payloads[path])
-    monkeypatch.setattr(module, "validate_payload", lambda _payload: calls.append("postgres"))
+    monkeypatch.setattr(
+        module, "validate_payload", lambda _payload, _file: calls.append("postgres")
+    )
     monkeypatch.setattr(
         module, "validate_live_absence", lambda _payload: calls.append("postgres_live")
     )

@@ -272,6 +272,7 @@ async def test_run_model_test_rate_limit_error() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.real_deadlines
 async def test_run_model_test_timeout(monkeypatch) -> None:
     """Force the timeout by shrinking ``_TEST_TIMEOUT_SECONDS`` and hanging."""
 

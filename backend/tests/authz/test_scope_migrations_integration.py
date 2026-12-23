@@ -122,14 +122,14 @@ def test_live_downgrade_locks_second_writer_through_verified_restore(
 
         def paused_restore(context: MigrationContext, snapshot: BackfillSnapshot) -> None:
             preflight.set()
-            assert release.wait(10), "writer probe did not release restore"
+            assert release.wait(30), "writer probe did not release restore"
             restore(context, snapshot)
 
         monkeypatch.setattr(provenance, "restore", paused_restore)
         with ThreadPoolExecutor(max_workers=1) as executor:
             pending = executor.submit(command.downgrade, lab.config, "m81_org_scope_columns")
             try:
-                assert preflight.wait(10), "live downgrade never reached verified restore"
+                assert preflight.wait(30), "live downgrade never reached verified restore"
 
                 def conflicting_writer() -> None:
                     with lab.engine.begin() as writer:
@@ -149,7 +149,7 @@ def test_live_downgrade_locks_second_writer_through_verified_restore(
                     conflicting_writer()
             finally:
                 release.set()
-            pending.result(timeout=10)
+            pending.result(timeout=30)
         with lab.engine.connect() as connection:
             assert connection.scalar(sa.text("SELECT count(*) FROM message_events")) == 0
             assert (

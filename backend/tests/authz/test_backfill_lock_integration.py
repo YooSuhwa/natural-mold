@@ -42,7 +42,7 @@ def test_postgres_writer_cannot_commit_between_verification_and_restoration(
         snapshot: BackfillSnapshot,
     ) -> None:
         preflight_complete.set()
-        assert release_restore.wait(10), "writer probe never released rollback"
+        assert release_restore.wait(30), "writer probe never released rollback"
         restore(connection, source, snapshot)
 
     def rollback() -> None:
@@ -66,7 +66,7 @@ def test_postgres_writer_cannot_commit_between_verification_and_restoration(
         with ThreadPoolExecutor(max_workers=1) as executor:
             pending = executor.submit(rollback)
             try:
-                assert preflight_complete.wait(10), "rollback did not reach its verified window"
+                assert preflight_complete.wait(30), "rollback did not reach its verified window"
 
                 def conflicting_writer() -> None:
                     with engine.begin() as writer:
@@ -85,7 +85,7 @@ def test_postgres_writer_cannot_commit_between_verification_and_restoration(
                     conflicting_writer()
             finally:
                 release_restore.set()
-            pending.result(timeout=10)
+            pending.result(timeout=30)
         with engine.begin() as connection:
             connection.execute(sa.text(f'SET LOCAL search_path TO "{schema}"'))
             assert connection.scalar(sa.select(sa.func.count()).select_from(event)) == 0

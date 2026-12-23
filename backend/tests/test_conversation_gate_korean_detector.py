@@ -237,7 +237,7 @@ async def test_required_scan_uses_one_deadline_for_the_inference(
     seen = wire(stall)
     version = await korean_detector.pinned_detector_version(db)
     await db.rollback()
-    monkeypatch.setattr(ingress, "INSPECTION_TIMEOUT_SECONDS", 0.2)
+    monkeypatch.setattr(ingress, "INSPECTION_TIMEOUT_SECONDS", 0.3)
     policy = GatePolicy(uuid4(), "enforce", required_detector="kr_model", detector_version=version)
     with pytest.raises(GateRejected) as rejected:
         await ingress.inspect_text(policy, TEXT)

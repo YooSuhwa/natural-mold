@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import subprocess
 import sys
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
@@ -15,6 +18,20 @@ import postgres_manifest_io  # noqa: E402
 import postgres_test_runner  # noqa: E402
 from postgres_cleanup_checker import ManifestValidationError, validate_payload  # noqa: E402
 from postgres_runner_runtime import ScenarioKind  # noqa: E402
+
+_NAME_FIELDS: dict[str, Callable[[str], dict[str, object]]] = {
+    "selected": lambda name: {"test_receipt": {"selected_node_ids": [name]}},
+    "executed": lambda name: {"test_receipt": {"executed_node_ids": [name]}},
+    "deselected": lambda name: {"test_receipt": {"deselected_node_ids": [name]}},
+    "failed": lambda name: {"test_receipt": {"failed_node_ids": [name]}},
+    "skipped": lambda name: {"test_receipt": {"skipped_node_ids": [name]}},
+    "completed": lambda name: {"test_receipt": {"progress": {"completed_node_ids": [name]}}},
+    "running": lambda name: {"test_receipt": {"progress": {"active_node_id": name}}},
+    "durations": lambda name: {"test_receipt": {"progress": {"node_elapsed_ns": {name: 80}}}},
+    "pauses": lambda name: {"pauses": [{"kind": "gc", "ms": 250, "test": name}]},
+    "failures": lambda name: {"child_failure_diagnostics": {"records": [f"FAILED {name}"]}},
+    "columns": lambda name: {"child_failure_diagnostics": {"schema_identifiers": [name]}},
+}
 
 
 def _scenario(name: str = "all") -> dict[str, object]:
@@ -102,6 +119,16 @@ def _parent_interrupt_scenario(*, container_created: bool = True) -> dict[str, o
         scenario["container_id"] = container_id
         scenario["container_id_sha256"] = hashlib.sha256(container_id.encode()).hexdigest()
     return scenario
+
+
+def _failed_payload(content: Mapping[str, object]) -> dict[str, object]:
+    return {
+        "schema_version": 1,
+        "mode": "all",
+        "status": "failed",
+        "concurrent_pair": False,
+        "scenarios": [{**_scenario(), "status": "failed", **content}],
+    }
 
 
 def _parent_interrupt_payload(*, container_created: bool = True) -> dict[str, object]:
@@ -215,7 +242,83 @@ def test_validate_payload_rejects_credential_shaped_content() -> None:
 
     with pytest.raises(ManifestValidationError) as caught:
         validate_payload(payload)
-    assert str(caught.value) == "secret_material"
+    assert str(caught.value) == "secret_material: connection_address in manifest"
+
+
+def test_validate_payload_accepts_sensitive_words_in_the_names_of_passed_tests() -> None:
+    name = "tests/test_cookie.py::test_password[authorization-DATABASE_URL]"
+    scenario = _scenario()
+    receipt = scenario["test_receipt"]
+    assert isinstance(receipt, dict)
+    receipt.update(
+        selected_node_ids=[name],
+        executed_node_ids=[name],
+        selected_sha256=hashlib.sha256(name.encode()).hexdigest(),
+        progress={"completed_node_ids": [name], "node_elapsed_ns": {name: 80}},
+    )
+    scenario["pauses"] = [{"kind": "gc", "ms": 250, "test": name}]
+
+    validate_payload(
+        {
+            "schema_version": 1,
+            "mode": "all",
+            "status": "passed",
+            "concurrent_pair": False,
+            "scenarios": [scenario],
+        }
+    )
+
+
+@pytest.mark.parametrize("field", _NAME_FIELDS)
+def test_sensitive_words_in_a_test_name_do_not_hide_that_the_run_failed(field: str) -> None:
+    name = "tests/test_cookie.py::test_password[authorization-DATABASE_URL]"
+
+    with pytest.raises(ManifestValidationError) as caught:
+        validate_payload(_failed_payload(_NAME_FIELDS[field](name)))
+    assert str(caught.value) == "manifest_status"
+
+
+@pytest.mark.parametrize("scheme", ["postgresql", "postgres", "postgresql+asyncpg"])
+@pytest.mark.parametrize("field", _NAME_FIELDS)
+def test_connection_address_in_a_test_name_is_refused(field: str, scheme: str) -> None:
+    name = f"tests/test_x.py::test_x[{scheme}://runner:canary@127.0.0.1/db]"
+
+    with pytest.raises(ManifestValidationError) as caught:
+        validate_payload(_failed_payload(_NAME_FIELDS[field](name)))
+    assert str(caught.value) == "secret_material: connection_address in manifest"
+
+
+@pytest.mark.parametrize("word", ["DATABASE_URL", "password", "Authorization", "cookie"])
+def test_sensitive_word_outside_test_names_is_refused(word: str) -> None:
+    for content in ({"failure_reason": f"{word} canary"}, {word: "canary"}):
+        with pytest.raises(ManifestValidationError) as caught:
+            validate_payload(_failed_payload(content))
+        assert str(caught.value) == "secret_material: sensitive_word in manifest"
+
+
+@pytest.mark.parametrize(
+    ("content", "rule"),
+    [
+        ({"note": "postgres://runner:canary@127.0.0.1/db"}, "connection_address"),
+        ({"note": "password canary"}, "sensitive_word"),
+    ],
+)
+def test_checker_command_names_the_file_and_the_rule_but_not_the_content(
+    tmp_path: Path, content: dict[str, object], rule: str
+) -> None:
+    manifest = tmp_path / "ci-postgres.json"
+    manifest.write_text(json.dumps(_failed_payload(content)))
+    script = BACKEND_ROOT.parent / "scripts/check-isolation-cleanup.py"
+
+    checked = subprocess.run(
+        [sys.executable, str(script), str(manifest)], capture_output=True, text=True, check=False
+    )
+
+    assert checked.returncode == 1
+    assert checked.stderr.splitlines()[0] == (
+        f"manifest validation rejected: secret_material: {rule} in ci-postgres.json"
+    )
+    assert "canary" not in checked.stdout + checked.stderr
 
 
 def test_validate_payload_accepts_parent_interrupt_before_port_or_alembic() -> None:

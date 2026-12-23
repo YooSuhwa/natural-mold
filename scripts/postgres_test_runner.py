@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import time
 import traceback
+from collections import Counter
 from contextlib import suppress
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from postgres_manifest_io import (
     RunnerInterrupted,
     cleanup_receipt_succeeded,
     defer_cleanup_signals,
+    keep_out_of_manifest,
     run_cli,
 )
 from postgres_progress_receipt import (
@@ -44,6 +46,7 @@ from postgres_runner_runtime import (
     build_docker_env,
     build_docker_run_argv,
     docker_baseline_ids,
+    ensure_image,
     inspect_identity,
     inspect_storage,
     lane_env,
@@ -90,7 +93,7 @@ def _initial_outcome(
     return outcome
 
 
-def _record_timings(outcome: dict[str, object], path: Path) -> None:
+def _record_timings(outcome: dict[str, object], path: Path, password: str) -> None:
     """Keep the pauses that can outlast a short time limit inside a test."""
     timings = json.loads(path.read_text())
     outcome.update(timings)
@@ -102,6 +105,16 @@ def _record_timings(outcome: dict[str, object], path: Path) -> None:
             f"{kind} pauses over 200 ms: {len(pauses)}, "
             f"inside a test: {len(inside)}, longest {max(inside, default=0)} ms"
         )
+    in_tests = [pause for pause in timings["pauses"] if pause["phase"] == "call"]
+    for pause in sorted(in_tests, key=lambda pause: pause["ms"], reverse=True)[:5]:
+        test = hide_credentials(pause["test"], password)
+        print(f"{pause['kind']} pause of {pause['ms']} ms in {test}")
+
+
+def _show_memory_left(path: Path) -> None:
+    """Name the test files that leave the most memory in use."""
+    for file, blocks in Counter(json.loads(path.read_text())).most_common(5):
+        print(f"memory blocks left in use by {file}: {blocks}")
 
 
 def _running_test(receipt: PostgresTestReceipt) -> str:
@@ -124,6 +137,7 @@ def _run_scenario(
         kind, run_id, None, process_id=process_id, process_identity=process_identity
     )
     password = secrets.token_urlsafe(24)
+    keep_out_of_manifest(password)
     detail = ""
     started = time.monotonic()
     try:
@@ -140,6 +154,7 @@ def _run_scenario(
             }
         )
         before = docker_baseline_ids()
+        ensure_image()
         docker_env = build_docker_env(password)
         created = run_command(
             build_docker_run_argv(owner),
@@ -249,7 +264,9 @@ def _run_scenario(
         }[kind]
         print(f"tests ended with exit code {exit_code} in {time.monotonic() - migrated:.1f} s")
         if (timings := run_root / "timings.json").is_file():
-            _record_timings(outcome, timings)
+            _record_timings(outcome, timings, password)
+        if (blocks_left := run_root / "blocks-left.json").is_file():
+            _show_memory_left(blocks_left)
         if exit_code != expected:
             outcome["child_failure_diagnostics"] = build_child_failure_diagnostics(output)
             detail = print_failed_output(output, password)
@@ -358,6 +375,7 @@ def _run_scenario(
             )
         if outcome["status"] == "failed":
             failure = f"PostgreSQL {kind}: {outcome['failure_reason']} {detail}".rstrip()
+            failure = hide_credentials(failure, password)
             print(failure)
             announce(failure)
     return outcome

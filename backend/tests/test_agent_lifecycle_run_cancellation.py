@@ -70,6 +70,7 @@ async def test_local_registry_absent_leaves_durable_cancel_pending(
 
 
 @pytest.mark.asyncio
+@pytest.mark.real_deadlines
 async def test_local_owner_shutdown_timeout_leaves_durable_cancel_unacknowledged(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,

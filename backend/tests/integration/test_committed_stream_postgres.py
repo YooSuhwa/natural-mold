@@ -143,7 +143,7 @@ async def test_concurrent_trace_writers_allocate_disjoint_ordinals_after_commit(
                 )
 
             await append(first, "a")
-            async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+            async with asyncio.timeout(30), asyncio.TaskGroup() as tasks:
                 tasks.create_task(append(second, "b"))
                 while first_pid not in await first.scalar(  # noqa: ASYNC110 - observe the database lock
                     text("select pg_blocking_pids(:pid)"), {"pid": second_pid}

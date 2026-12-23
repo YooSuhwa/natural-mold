@@ -64,7 +64,7 @@ class NativeConstraintBarrier:
                 assert_never(unreachable)
 
     async def prove_second_blocked(self, database: NativeCreationDatabase) -> None:
-        with anyio.fail_after(10):
+        with anyio.fail_after(30):
             await self.second_started.wait()
             assert self.first_pid is not None and self.second_pid is not None
             while True:

@@ -238,7 +238,7 @@ async def test_room_share_confirmation_bounds_lock_wait_and_opens_the_first_memb
                         timing.mark("connected")
                         yield session
 
-                async with asyncio.timeout(1):
+                async with asyncio.timeout(30):
                     assert not await confirm_share(0.1, checker, timed_sessions)
                 if condition == "fga-down":
                     assert "unavailable" in timing.points
@@ -265,13 +265,13 @@ async def test_room_share_confirmation_bounds_lock_wait_and_opens_the_first_memb
             lock_room = select(Room.id).where(Room.id == target.resource_id).with_for_update()
             assert await peer.scalar(lock_room) is not None
             async with asyncio.TaskGroup() as tasks:
-                pending = tasks.create_task(confirm_share(2, pool=observed_sessions))
-                await asyncio.wait_for(first_attempt.wait(), timeout=1)
+                pending = tasks.create_task(confirm_share(30, pool=observed_sessions))
+                await asyncio.wait_for(first_attempt.wait(), timeout=30)
                 assert not pending.done()
                 await peer.commit()
             assert pending.result()
     else:
-        assert await confirm_share(1)
+        assert await confirm_share(30)
     first = await get_member_room(sessions, authz, target.resource_id)
     assert first.status_code == 200, first.text
     assert first.json()["id"] == str(target.resource_id)

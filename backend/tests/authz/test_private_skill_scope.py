@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 pytest_plugins = ["tests.authz.private_scope_fixture"]
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture
 def isolated_skill_storage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(settings, "data_root", str(tmp_path))
 
@@ -35,7 +35,9 @@ class SkillCase:
 
 
 @pytest.fixture
-async def skill_case(db: AsyncSession, private_scopes: PrivateScopes) -> SkillCase:
+async def skill_case(
+    db: AsyncSession, private_scopes: PrivateScopes, isolated_skill_storage: None
+) -> SkillCase:
     from app.models.organization import Tenant
 
     for scope in (private_scopes.first, private_scopes.second):

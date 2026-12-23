@@ -139,7 +139,10 @@ def test_rejected_results_are_not_read(
     if problem == "secret_scan":
         manifest["export"]["secret_scan_passed"] = False
     else:
-        manifest["export"]["source_rejection"] = {"code": "forbidden_source"}
+        manifest["export"]["source_rejection"] = {
+            "rule_id": "sensitive_assignment",
+            "artifact_path": "results/execution.log",
+        }
     manifest["unexpected_failures"] = [{"node_id": "scripted-smoke::e2e/smoke.spec.ts::loads"}]
 
     print_e2e_failures.print_failures(manifest)
@@ -147,3 +150,5 @@ def test_rejected_results_are_not_read(
     shown = capsys.readouterr().out
     assert "FAILED scripted-smoke::e2e/smoke.spec.ts::loads" in shown.splitlines()
     assert "canary" not in shown
+    rejected = "secret_material: sensitive_assignment in results/execution.log"
+    assert (rejected in shown.splitlines()) is (problem == "source_rejection")

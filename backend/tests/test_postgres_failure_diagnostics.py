@@ -167,6 +167,10 @@ def test_failed_run_shows_the_failure_in_its_own_log_without_credentials(
     shown = capsys.readouterr().out
     assert outcome["collection_ms"] == 1500
     assert "gc pauses over 200 ms: 2, inside a test: 1, longest 250 ms" in shown.splitlines()
+    assert "gc pause of 250 ms in tests/example.py::test_failure[[hidden]]" in shown.splitlines()
+    assert [line for line in shown.splitlines() if line.startswith("memory blocks")] == [
+        f"memory blocks left in use by tests/test_{count}.py: {count}" for count in (7, 6, 5, 4, 3)
+    ]
     assert "E   OperationalError: [address] refused" in shown.splitlines()
     assert "progress before the failures" not in shown
     error = f"PostgreSQL agent-lifecycle: child_exit {failed}"

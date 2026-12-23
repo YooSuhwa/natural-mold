@@ -22,7 +22,7 @@ async def test_slow_job_store_leaves_serving_loop_free_and_dispatches_on_that_lo
     class SlowStore(MemoryJobStore):
         def get_due_jobs(self, now: datetime) -> list[Job]:
             entered.set()
-            if not release.wait(3):
+            if not release.wait(30):
                 raise TimeoutError("serving loop did not answer while the job store was reading")
             return super().get_due_jobs(now)
 
@@ -33,7 +33,7 @@ async def test_slow_job_store_leaves_serving_loop_free_and_dispatches_on_that_lo
     scheduler.add_job(observe_loop, "date", run_date=datetime.now(UTC), misfire_grace_time=10)
     try:
         await asyncio.to_thread(scheduler.start, event_loop=owner)
-        assert await asyncio.to_thread(entered.wait, 2)
+        assert await asyncio.to_thread(entered.wait, 30)
         release.set()
         assert await asyncio.wait_for(observed, 2) is owner
     finally:

@@ -114,7 +114,7 @@ async def test_native_purge_preserves_exact_two_owner_history(
                 nonlocal projection_calls
                 projection_calls += 1
                 if projection_calls == 2:
-                    with fail_after(3):
+                    with fail_after(30):
                         async with fixture.sessions() as lock_db:
                             await lock_lifecycle_target(lock_db, graph.root_agent_id)
                             await lock_db.rollback()

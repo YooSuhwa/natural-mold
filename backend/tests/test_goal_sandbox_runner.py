@@ -572,7 +572,7 @@ async def test_slow_skill_mount_keeps_chat_responsive_and_drains_on_cancel(
 
     def mount(*args, **kwargs):
         loop.call_soon_threadsafe(started.set)
-        release.wait(timeout=2)
+        release.wait(timeout=30)
         mounted = original.build_skill_runtime_context(*args, **kwargs)
         assert "demo" in mounted.descriptors
         drained.set()

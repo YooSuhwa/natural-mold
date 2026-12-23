@@ -7,6 +7,7 @@ import json
 import os
 import re
 import signal
+import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -139,6 +140,23 @@ def docker_ids() -> set[str]:
     if result.returncode != 0:
         raise RunnerError("docker_unavailable")
     return {line for line in result.stdout.splitlines() if line}
+
+
+def ensure_image() -> None:
+    """Download a missing image first, so that `docker run` spends its time limit on the start."""
+    if run_command(["docker", "image", "inspect", IMAGE], timeout=20).returncode == 0:
+        return
+    output = ""
+    for _attempt in range(3):
+        try:
+            pulled = run_command(["docker", "pull", IMAGE], timeout=120)
+        except subprocess.TimeoutExpired as expired:
+            output = str(expired)
+            continue
+        if pulled.returncode == 0:
+            return
+        output = pulled.stderr
+    raise RunnerError("image_pull_failed", output)
 
 
 def inspect_identity(container_id: str) -> tuple[str, str] | None:

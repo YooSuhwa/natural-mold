@@ -183,7 +183,7 @@ async def test_shared_reader_receives_a_commit_before_snapshot_apply_and_after_l
     hub = create_room_timeline_hub(allowed, capacity=RoomStreamCapacity())
     try:
         wake.start()
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(30):
             while not wake.listening():  # noqa: ASYNC110 -- wait for the PostgreSQL LISTEN echo.
                 await asyncio.sleep(0.01)
         async with AsyncExitStack() as stack:
@@ -200,7 +200,7 @@ async def test_shared_reader_receives_a_commit_before_snapshot_apply_and_after_l
             for tab in tabs:
                 tab.start_after(h)
             received = await asyncio.wait_for(
-                asyncio.gather(*(t.next_candidates() for t in tabs)), 3
+                asyncio.gather(*(t.next_candidates() for t in tabs)), 30
             )
             assert all(page == (RoomEventRef(1, first.event_id),) for page in received)
             assert len(key_selects) <= 2
@@ -210,7 +210,7 @@ async def test_shared_reader_receives_a_commit_before_snapshot_apply_and_after_l
                 missing_wake = await _post(db, owner, uuid4(), "Committed without a listener")
                 await db.commit()
             received = await asyncio.wait_for(
-                asyncio.gather(*(t.next_candidates() for t in tabs)), 3
+                asyncio.gather(*(t.next_candidates() for t in tabs)), 30
             )
             assert all(page == (RoomEventRef(2, missing_wake.event_id),) for page in received)
             assert hub.stats().watermark_batches_total > 0 and hub.stats().active_rooms == 1

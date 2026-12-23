@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import secrets
 import shutil
 import signal
 import subprocess
@@ -11,10 +13,17 @@ from typing import get_args
 
 import pytest
 
+from tests.postgres_failure_diagnostics_support import (
+    _configure_failed_lifecycle_scenario,
+    _test_receipt,
+)
+
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_ROOT.parent / "scripts"))
 
+import postgres_manifest_io  # noqa: E402
 import postgres_runner_cleanup  # noqa: E402
+import postgres_runner_runtime  # noqa: E402
 import postgres_test_runner  # noqa: E402
 from postgres_manifest_io import on_signal  # noqa: E402
 from postgres_runner_contract import (  # noqa: E402
@@ -23,10 +32,13 @@ from postgres_runner_contract import (  # noqa: E402
     parse_lane_dsns,
 )
 from postgres_runner_runtime import (  # noqa: E402
+    IMAGE,
     OwnedContainer,
+    RunnerError,
     ScenarioKind,
     build_docker_env,
     build_docker_run_argv,
+    ensure_image,
     lane_env,
     run_test_child,
 )
@@ -188,6 +200,115 @@ def test_child_timeout_budgets_cover_full_sharded_and_focused_lanes(monkeypatch)
     } == {600}
 
 
+def _missing_image(monkeypatch: pytest.MonkeyPatch, *answers: str) -> list[list[str]]:
+    """Let `docker pull` answer with these errors, one per try; "" means that it succeeds."""
+    commands: list[list[str]] = []
+    remaining = iter(answers)
+
+    def docker(argv: list[str], *, timeout: float, **_kwargs: object):
+        commands.append(argv)
+        if argv[1] == "image":
+            return subprocess.CompletedProcess(argv, 1, "[]", "No such image")
+        assert argv == ["docker", "pull", IMAGE]
+        error = next(remaining)
+        if error == "too slow":
+            raise subprocess.TimeoutExpired(argv, timeout)
+        return subprocess.CompletedProcess(argv, 1 if error else 0, "", error)
+
+    monkeypatch.setattr(postgres_runner_runtime, "run_command", docker)
+    return commands
+
+
+def test_local_image_is_used_without_asking_the_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    commands: list[list[str]] = []
+
+    def docker(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        commands.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "[]", "")
+
+    monkeypatch.setattr(postgres_runner_runtime, "run_command", docker)
+
+    ensure_image()
+
+    assert commands == [["docker", "image", "inspect", IMAGE]]
+
+
+@pytest.mark.parametrize("failures", [[], ["registry is down"], ["registry is down", "too slow"]])
+def test_missing_image_is_downloaded_in_up_to_three_tries(
+    monkeypatch: pytest.MonkeyPatch, failures: list[str]
+) -> None:
+    commands = _missing_image(monkeypatch, *failures, "")
+
+    ensure_image()
+
+    assert len(commands) == 1 + len(failures) + 1
+
+
+@pytest.mark.parametrize(
+    ("last", "shown"),
+    [("registry is down", "registry is down"), ("too slow", "timed out after 120 seconds")],
+)
+def test_image_download_gives_up_after_three_tries(
+    monkeypatch: pytest.MonkeyPatch, last: str, shown: str
+) -> None:
+    commands = _missing_image(monkeypatch, "too slow", "registry is down", last)
+
+    with pytest.raises(RunnerError, match="^image_pull_failed$") as caught:
+        ensure_image()
+
+    assert len(commands) == 1 + 3
+    assert shown in caught.value.output
+
+
+def test_failed_image_download_is_the_reason_of_the_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, "unused")
+    monkeypatch.setattr(postgres_test_runner, "ensure_image", ensure_image)
+    _missing_image(monkeypatch, *["registry is down"] * 3)
+    started: list[list[str]] = []
+    monkeypatch.setattr(
+        postgres_test_runner, "run_command", lambda argv, **_kwargs: started.append(argv)
+    )
+
+    outcome = _run_scenario("all", process_id=999999, process_identity="d" * 64)
+
+    assert outcome["failure_reason"] == "image_pull_failed"
+    assert started == []
+    shown = capsys.readouterr().out.splitlines()
+    assert "registry is down" in shown
+    assert "PostgreSQL all: image_pull_failed" in shown
+
+
+def test_runner_neither_shows_nor_writes_the_password_it_generated(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    password = secrets.token_urlsafe(24)
+    _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, "unused")
+    monkeypatch.setattr(postgres_test_runner.secrets, "token_urlsafe", lambda _size: password)
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    destination = evidence / "ci-postgres.json"
+    monkeypatch.setattr(postgres_manifest_io, "ensure_evidence_root", lambda _repo: evidence)
+    monkeypatch.setattr(sys, "argv", ["runner", "all", "--manifest", str(destination)])
+
+    def slow_child(environment: dict[str, str], _kind: str) -> tuple[int, str]:
+        receipt = _test_receipt(state="running", name=f"tests/example.py::test_x[{password}]")
+        Path(environment["MOLDY_PG_TEST_RECEIPT"]).write_text(json.dumps(receipt))
+        raise subprocess.TimeoutExpired(["pytest"], 1800)
+
+    monkeypatch.setattr(postgres_test_runner, "run_test_child", slow_child)
+
+    with pytest.raises(RuntimeError) as caught:
+        postgres_test_runner.main()
+
+    assert str(caught.value) == "secret_material: exact_secret in ci-postgres.json"
+    assert not destination.exists()
+    shown = capsys.readouterr().out
+    assert "PostgreSQL all: child_timeout tests/example.py::test_x[" in shown
+    assert password not in shown
+
+
 def test_parent_signal_after_container_create_emits_progressive_cleanup_receipt(
     monkeypatch,
 ) -> None:
@@ -195,6 +316,7 @@ def test_parent_signal_after_container_create_emits_progressive_cleanup_receipt(
     captured_owner: list[OwnedContainer] = []
     monkeypatch.setattr(postgres_test_runner, "start_process_scope", lambda: None)
     monkeypatch.setattr(postgres_test_runner, "docker_baseline_ids", lambda: {"foreign"})
+    monkeypatch.setattr(postgres_test_runner, "ensure_image", lambda: None)
     monkeypatch.setattr(postgres_runner_cleanup, "process_groups_stopped", lambda: True)
     monkeypatch.setattr(postgres_test_runner, "build_docker_env", lambda _password: {})
     monkeypatch.setattr(
@@ -273,6 +395,7 @@ def test_cleanup_failure_overrides_child_success(monkeypatch, tmp_path: Path) ->
         },
     )
     monkeypatch.setattr(postgres_test_runner, "docker_baseline_ids", lambda: {"foreign"})
+    monkeypatch.setattr(postgres_test_runner, "ensure_image", lambda: None)
     monkeypatch.setattr(postgres_test_runner, "build_docker_env", lambda _password: {})
     monkeypatch.setattr(
         postgres_test_runner,
@@ -304,6 +427,7 @@ def test_second_signal_during_cleanup_is_deferred_until_all_cleanup_finishes(mon
     cleanup_steps: list[str] = []
     monkeypatch.setattr(postgres_test_runner, "start_process_scope", lambda: None)
     monkeypatch.setattr(postgres_test_runner, "docker_baseline_ids", lambda: {"foreign"})
+    monkeypatch.setattr(postgres_test_runner, "ensure_image", lambda: None)
     monkeypatch.setattr(postgres_runner_cleanup, "docker_ids", lambda: {"foreign"})
     monkeypatch.setattr(postgres_test_runner, "build_docker_env", lambda _password: {})
 

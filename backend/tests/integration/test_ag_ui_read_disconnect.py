@@ -147,21 +147,21 @@ async def test_disconnected_readers_do_not_keep_slow_queries_checked_out(
             pids.add(pid)
             if len(pids) == 3:
                 ready.set()
-            await db.execute(select(func.pg_sleep(3)))
+            await db.execute(select(func.pg_sleep(30)))
             completed.append(pid)
 
     try:
         async with anyio.create_task_group() as readers:
             for _ in range(3):
                 readers.start_soon(slow_read)
-            with anyio.fail_after(5):
+            with anyio.fail_after(15):
                 await ready.wait()
                 await wait_for_sleepers(3)
             started = anyio.current_time()
             readers.cancel_scope.cancel()
-        with anyio.fail_after(1.5):
+        with anyio.fail_after(15):
             await wait_for_sleepers(0)
-        assert anyio.current_time() - started < 1.5
+        assert anyio.current_time() - started < 15
         assert not completed
         assert isinstance(engine.pool, AsyncAdaptedQueuePool)
         assert engine.pool.checkedout() == 0

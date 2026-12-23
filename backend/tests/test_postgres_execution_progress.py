@@ -65,7 +65,7 @@ def test_completed_child_preserves_normal_receipt_contract(tmp_path: Path) -> No
         env=_child_environment(receipt),
         text=True,
         capture_output=True,
-        timeout=60,
+        timeout=240,
         check=False,
     )
 
@@ -118,7 +118,7 @@ def test_child_records_the_test_that_a_long_pause_interrupted(tmp_path: Path) ->
         cwd=BACKEND_ROOT,
         env=_child_environment(receipt),
         capture_output=True,
-        timeout=60,
+        timeout=240,
         check=True,
     )
 
@@ -131,6 +131,76 @@ def test_child_records_the_test_that_a_long_pause_interrupted(tmp_path: Path) ->
     assert inside == {("gc", "test_slow_collection"), ("event_loop", "test_blocked_loop")}
     assert timings["collection_ms"] > 0
     assert all(pause["ms"] >= 200 for pause in timings["pauses"])
+
+
+def test_child_records_how_much_memory_each_file_leaves_in_use(tmp_path: Path) -> None:
+    bodies = {
+        "test_1_starts.py": "def test_starts():\n    pass\n",
+        "test_2_keeps.py": "kept = []\n"
+        "def test_keeps():\n"
+        "    kept.extend([] for _ in range(50_000))\n",
+        "test_3_frees.py": "def test_frees():\n"
+        "    cycles = [[] for _ in range(50_000)]\n"
+        "    for cycle in cycles:\n"
+        "        cycle.append(cycles)\n",
+    }
+    for name, body in bodies.items():
+        (tmp_path / name).write_text(body, encoding="utf-8")
+
+    subprocess.run(
+        _pytest_command(tmp_path),
+        cwd=BACKEND_ROOT,
+        env=_child_environment(tmp_path / "receipt.json"),
+        capture_output=True,
+        timeout=240,
+        check=True,
+    )
+
+    left = json.loads((tmp_path / "blocks-left.json").read_text())
+    by_file = {Path(name).name: blocks for name, blocks in left.items()}
+    assert by_file.keys() == bodies.keys()
+    assert by_file["test_2_keeps.py"] > 49_000
+    assert by_file["test_3_frees.py"] < 1_000
+
+
+def test_child_lengthens_product_limits_that_a_test_does_not_set(tmp_path: Path) -> None:
+    test_file = tmp_path / "test_limits.py"
+    test_file.write_text(
+        "import pytest\n"
+        "from app.authz import outbox\n"
+        "from app.config import settings\n"
+        "from app.conversation_gate import ingress, korean_detector\n"
+        "from app.tenancy import limit_alerts\n"
+        "def limits():\n"
+        "    return (\n"
+        "        limit_alerts.ALERT_TIMEOUT,\n"
+        "        settings.memory_recall_statement_timeout_ms,\n"
+        "        outbox.IMMEDIATE_TIMEOUT_SECONDS,\n"
+        "        ingress.INSPECTION_TIMEOUT_SECONDS,\n"
+        "        korean_detector._METADATA_TIMEOUT_SECONDS,\n"
+        "    )\n"
+        "def test_long():\n"
+        "    assert limits() == (30, 10_000, 60, 60, 60)\n"
+        "class TestShort:\n"
+        "    @pytest.fixture(autouse=True)\n"
+        "    def short(self, monkeypatch):\n"
+        "        monkeypatch.setattr(limit_alerts, 'ALERT_TIMEOUT', 0.3)\n"
+        "    def test_short(self):\n"
+        "        assert limits() == (0.3, 10_000, 60, 60, 60)\n",
+        encoding="utf-8",
+    )
+
+    child = subprocess.run(
+        _pytest_command(test_file),
+        cwd=BACKEND_ROOT,
+        env=_child_environment(tmp_path / "receipt.json"),
+        capture_output=True,
+        text=True,
+        timeout=240,
+        check=False,
+    )
+
+    assert child.returncode == 0, child.stdout
 
 
 def test_timed_task_that_fails_is_freed_without_garbage_collection(
@@ -174,7 +244,7 @@ def test_child_shows_why_a_test_failed_before_a_later_test_kills_it(tmp_path: Pa
         env=_child_environment(tmp_path / "receipt.json"),
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=240,
         check=False,
     )
 
@@ -210,7 +280,7 @@ def test_terminated_child_retains_atomic_call_progress_without_values(tmp_path: 
         )
         child_end.close()
         try:
-            parent_end.settimeout(20)
+            parent_end.settimeout(60)
             assert parent_end.recv(1) == b"R", "pytest child exited before the call phase"
             child.terminate()
             child.wait(timeout=10)

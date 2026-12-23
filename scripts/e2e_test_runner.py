@@ -64,7 +64,11 @@ from e2e_runner_scenario import (
     selection_environment,
     supports_local_trace,
 )
-from postgres_manifest_io import RunnerInterrupted, defer_cleanup_signals
+from postgres_manifest_io import (
+    RunnerInterrupted,
+    defer_cleanup_signals,
+    keep_out_of_manifest,
+)
 from postgres_runner_runtime import OwnedContainer
 
 _RUN_FAILURES = frozenset(
@@ -360,6 +364,7 @@ def _run(
             status, reason = "failed", "final_export_binding_invalid"
         if lane == "live" and status == "passed" and not live_egress_passed(egress):
             status, reason = "failed", "egress_receipt_invalid"
+    keep_out_of_manifest(*secrets_to_scan)
     manifest = build_manifest(
         lane=lane,
         project=project,

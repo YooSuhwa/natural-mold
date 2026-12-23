@@ -7,13 +7,19 @@ import pytest
 from langchain_core.messages import AIMessageChunk
 from sqlalchemy import select
 
-from app.agent_runtime import streaming
+from app.agent_runtime import journal_continuity, streaming
 from app.agent_runtime.event_broker import EventBroker
 from app.agent_runtime.journal_continuity import committed_journal_scope
 from app.models.message_event import MessageEventChunk
 from app.services import trace_storage
 from tests.conftest import TestSession
 from tests.test_trace_storage_partial import _seed_conversation
+
+
+@pytest.fixture(autouse=True)
+def _ordinary_run_flushes_after_a_minute(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A flush within the time a test waits then comes from the commit interval."""
+    monkeypatch.setattr(streaming, "_FLUSH_INTERVAL_SECONDS", 60)
 
 
 def _four_token_agent() -> MagicMock:
@@ -138,8 +144,11 @@ async def test_delayed_legacy_flush_preserves_persisted_order(
         assert committed == trace
 
 
-async def test_committed_legacy_reader_gets_the_opening_event_without_the_commit_interval() -> None:
+async def test_committed_legacy_reader_gets_the_opening_event_without_the_commit_interval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A response that follows the journal shows nothing before the first commit."""
+    monkeypatch.setattr(journal_continuity, "_COMMIT_INTERVAL", 60)
     batches: list[list[str]] = []
     received = asyncio.Event()
 

@@ -100,7 +100,7 @@ async def test_checkpoint_writer_death_rolls_back_data_before_next_generation(
             patch.setattr(AsyncPostgresSaver, "aput", park)
             pending = asyncio.create_task(old.aput(saved, empty_checkpoint(), {"step": 1}, {}))
             try:
-                pid = await asyncio.wait_for(parked, 5)
+                pid = await asyncio.wait_for(parked, 30)
                 async with await AsyncConnection.connect(admin_url, autocommit=True) as admin:
                     with pytest.raises(errors.LockNotAvailable):
                         await admin.execute(
@@ -111,7 +111,7 @@ async def test_checkpoint_writer_death_rolls_back_data_before_next_generation(
             finally:
                 release.set()
                 with pytest.raises(DatabaseError):
-                    await asyncio.wait_for(pending, 5)
+                    await asyncio.wait_for(pending, 30)
 
         engine = create_async_engine(async_url(lab.admin_url))
         try:

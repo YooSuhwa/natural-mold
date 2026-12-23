@@ -121,7 +121,7 @@ async def test_pending_reservation_observes_committed_suspension(
 
         async with asyncio.TaskGroup() as group:
             group.create_task(try_reserving())
-            async with asyncio.timeout(5):
+            async with asyncio.timeout(30):
                 while True:
                     async with app_maker() as observer:
                         waiting = await observer.scalar(

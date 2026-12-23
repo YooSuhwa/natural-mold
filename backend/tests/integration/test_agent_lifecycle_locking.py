@@ -63,7 +63,7 @@ async def test_archive_lock_wins_before_acceptance(
             await _wait_for_lock(archive_db, acceptance_pid)
             assert not finished.is_set()
             await archive_db.commit()
-            with anyio.fail_after(5):
+            with anyio.fail_after(30):
                 await finished.wait()
 
     assert sentinel.observed_stage_counts == (0, 0, 0, 0, 0)
@@ -109,7 +109,7 @@ async def test_acceptance_registers_before_archive(
             await _wait_for_lock(acceptance_db, archive_pid)
             assert not finished.is_set()
             await acceptance_db.commit()
-            with anyio.fail_after(5):
+            with anyio.fail_after(30):
                 await finished.wait()
 
     async with pg_factory() as verify_db:
@@ -171,7 +171,7 @@ async def test_dirty_execution_lock_blocks_archive_without_flushing_pending_writ
             assert pending in acceptance_db.new
             assert flush.call_count == 0
             await acceptance_db.rollback()
-            with anyio.fail_after(5):
+            with anyio.fail_after(30):
                 await finished.wait()
 
     async with pg_factory() as verify_db:
@@ -219,7 +219,7 @@ async def test_graph_retry_returns_complete_tree_after_delegation_change(
             )
             await mutation_db.commit()
             await blocker_db.commit()
-            with anyio.fail_after(5):
+            with anyio.fail_after(30):
                 await finished.wait()
 
         assert result is not None
@@ -253,7 +253,7 @@ async def test_transaction_lock_releases_on_commit(
             await _wait_for_lock(first_db, second_pid)
             assert not finished.is_set()
             await first_db.commit()
-            with anyio.fail_after(5):
+            with anyio.fail_after(30):
                 await finished.wait()
 
         assert finished.is_set()
