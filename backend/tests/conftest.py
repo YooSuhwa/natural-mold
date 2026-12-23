@@ -30,8 +30,11 @@ os.environ.setdefault("ARTIFACT_REVISIONS", "true")
 os.environ.setdefault("MOLDY_DISABLE_ENV_FILE", "true")
 os.environ.setdefault("PYTHON_DOTENV_DISABLED", "1")
 
-if "PYTEST_VERSION" in os.environ and "MOLDY_TEST_RUN_ROOT" not in os.environ:
-    os.environ["MOLDY_TEST_RUN_ROOT"] = tempfile.mkdtemp(prefix=".moldy-test-run.")
+unit_worker = (
+    "" if "INTEGRATION_DATABASE_URL" in os.environ else os.getenv("PYTEST_XDIST_WORKER", "")
+)
+if "PYTEST_VERSION" in os.environ and (unit_worker or "MOLDY_TEST_RUN_ROOT" not in os.environ):
+    os.environ["MOLDY_TEST_RUN_ROOT"] = tempfile.mkdtemp(prefix=f".moldy-test-run.{unit_worker}")
     atexit.register(shutil.rmtree, os.environ["MOLDY_TEST_RUN_ROOT"], ignore_errors=True)
 
 if "PYTEST_VERSION" in os.environ and "INTEGRATION_DATABASE_URL" not in os.environ:
