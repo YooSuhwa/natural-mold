@@ -1,7 +1,6 @@
 """Kill the queueing process on either side of the private continuation commit."""
 
 import asyncio
-import multiprocessing
 import signal
 from decimal import Decimal
 from uuid import uuid4
@@ -13,6 +12,7 @@ from psycopg.conninfo import make_conninfo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from tests.integration.app_process import APP_PROCESSES
 from tests.integration.test_execution_contract import engines as engines
 from tests.integration.test_execution_contract import isolated_urls as isolated_urls
 from tests.integration.test_team_messages import pg_slot
@@ -56,10 +56,9 @@ async def _queue(pipe, dsn, app_url, ctx, mid):
 
 
 async def _interrupt(dsn, url, ctx, mid, commit):
-    spawn = multiprocessing.get_context("spawn")
-    reader, worker = spawn.Pipe()
-    process = spawn.Process(target=_process, args=(worker, dsn, url, ctx, mid))
-    process.start()
+    reader, worker = APP_PROCESSES.Pipe()
+    process = APP_PROCESSES.Process(target=_process, args=(worker, dsn, url, ctx, mid))
+    await asyncio.to_thread(process.start)
     worker.close()
     try:
         assert await asyncio.to_thread(reader.poll, 120)
@@ -317,11 +316,12 @@ async def test_takeover_preserves_35_consumed_and_5_unread(engines, monkeypatch,
             await db.commit()
             if i == 34:
                 await _consume_batch(sessions, root, ids, monkeypatch, count=35)
-    spawn = multiprocessing.get_context("spawn")
-    reader, worker = spawn.Pipe()
+    reader, worker = APP_PROCESSES.Pipe()
     child = children[39 % 7]
-    proc = spawn.Process(target=_cut_batch, args=(worker, engines[1].url, root, child, boundary))
-    proc.start()
+    proc = APP_PROCESSES.Process(
+        target=_cut_batch, args=(worker, engines[1].url, root, child, boundary)
+    )
+    await asyncio.to_thread(proc.start)
     worker.close()
     try:
         assert await asyncio.to_thread(reader.poll, 120)

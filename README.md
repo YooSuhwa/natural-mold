@@ -674,16 +674,19 @@ retention settings are listed in full in
 | Frontend unit (vitest) | `cd frontend && bun run test -- --run` | about 2.5 min |
 | Frontend checks | `bun run lint`, `bun run tsc --noEmit`, `bun run build` | a few minutes |
 | Chosen PostgreSQL integration tests (needs Docker) | `bash scripts/run-isolated-postgres-tests.sh paths tests/integration/test_x.py` | about 1 min plus the tests |
-| All PostgreSQL integration tests (needs Docker) | `bash scripts/run-isolated-postgres-tests.sh shard-1 --manifest <file>.json`, then the same with `shard-2`, `shard-3` and `shard-4` | 9–16 min per shard in CI |
+| All PostgreSQL integration tests (needs Docker) | `bash scripts/run-isolated-postgres-tests.sh shard-1 --manifest <file>.json`, then the same with `shard-2`, `shard-3` and `shard-4` | 7–8 min per shard in CI |
 | E2E (Playwright) | `cd frontend && bun run test:e2e` | depends on the project |
 
 - To fix a PostgreSQL test that failed in CI, copy its name from the log behind
   `paths`, in quotes: `"tests/integration/test_x.py::test_name[param]"`. You can
   name several files or tests, relative to the current folder, the repository
   root or `backend/`.
-- Use the four shards to run everything. `all` runs the same tests in one go, but
-  stops after 1,800 seconds. That can be too short now: in CI the shards add up to
-  about 45 minutes.
+- Use the four shards to run everything. `shard-1` to `shard-3` run four tests at a
+  time, each worker with a database of its own. `shard-4` runs one test after another:
+  it gets the files of `backend/tests/integration/time_sensitive.txt`, which can fail
+  on a busy computer. With `MOLDY_PG_WORKERS=1` every shard runs that way.
+- `all` runs the same tests in one go, one after another, but stops after 1,800
+  seconds. That can be too short.
 - Each of these commands starts a throwaway PostgreSQL 16 container, migrates it,
   runs the integration tests, and records what it created so it can be cleaned
   up. `paths` checks the cleanup itself. After a shard, check it with

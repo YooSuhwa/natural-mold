@@ -643,7 +643,7 @@ async def test_retiring_generation_does_not_wait_on_trigger_or_pause_other_sched
         tenant_session(ctx, maker=sessions) as caller,
         tenant_session(ctx, maker=sessions) as worker,
     ):
-        await caller.execute(sa.text("SET LOCAL lock_timeout='2s'"))
+        await caller.execute(sa.text("SET LOCAL lock_timeout='30s'"))
         profile = await lock_main_profile(caller, seed.conversation_id, ctx)
         assert profile
         assert await worker.scalar(

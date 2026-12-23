@@ -14,6 +14,7 @@ from app.models import Conversation
 from app.models.message_event import MessageEventChunk
 from app.services.ag_ui_journal import JournalPage, read_journal_page
 from app.services.trace_storage import append_events
+from tests.authz.head_template_database import off_the_loop
 from tests.authz.i06_rls_lab import async_url, rls_lab
 from tests.authz.test_goal_rls_integration import _actor, _conversation
 
@@ -42,7 +43,7 @@ async def test_journal_advances_only_on_committed_contiguous_events(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "db_rls_enabled", True)
-    with rls_lab() as lab:
+    async with off_the_loop(rls_lab()) as lab:
         with lab.admin.begin() as seed:
             actor = _actor(seed, lab.tenant_a)
             own = _conversation(seed, actor)

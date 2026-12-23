@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import gc
+import hashlib
 import json
 import os
 import socket
@@ -84,6 +85,132 @@ def test_completed_child_preserves_normal_receipt_contract(tmp_path: Path) -> No
         "conversation_tasks_active": 0,
         "skill_worker_task_active": False,
     }
+
+
+def _run_in_workers(tmp_path: Path, tests: str) -> subprocess.CompletedProcess[str]:
+    """Run a file as the runner runs a parallel shard, in two workers and without a database."""
+    (tmp_path / "test_in_workers.py").write_text(tests, encoding="utf-8")
+    database = "postgresql+asyncpg://runner@127.0.0.1:1/moldy_pg_lane_a1"
+    environment = _child_environment(tmp_path / "receipt.json") | {
+        "DATABASE_URL": database,
+        "DATABASE_URL_SYNC": database.replace("+asyncpg", ""),
+        "INTEGRATION_DATABASE_URL": database.replace("+asyncpg", "+psycopg"),
+        "MOLDY_PG_SHARD": "shard-1",
+        "MOLDY_TEST_RUN_ROOT": str(tmp_path),
+    }
+    options = ("-p", "xdist", "-n", "2", "--dist", "worksteal", "--max-worker-restart", "0")
+    return subprocess.run(
+        [*_pytest_command(tmp_path), *options],
+        cwd=BACKEND_ROOT,
+        env=environment,
+        text=True,
+        capture_output=True,
+        timeout=240,
+        check=False,
+    )
+
+
+def test_workers_share_nothing_and_leave_one_receipt(tmp_path: Path) -> None:
+    child = _run_in_workers(
+        tmp_path,
+        "import os\n"
+        "from pathlib import Path\n"
+        "import pytest\n"
+        "from app.agent_runtime import checkpointer\n"
+        "from app.config import settings\n"
+        "kept = []\n"
+        "@pytest.mark.parametrize('number', range(4))\n"
+        "def test_own_database_and_folder(number, worker_id):\n"
+        "    names = ('DATABASE_URL', 'DATABASE_URL_SYNC', 'INTEGRATION_DATABASE_URL')\n"
+        "    assert {os.environ[name].rpartition('/')[2] for name in names} == {\n"
+        "        f'moldy_pg_lane_a1_{worker_id}'\n"
+        "    }\n"
+        "    assert settings.database_url == os.environ['DATABASE_URL']\n"
+        "    root = Path(os.environ['MOLDY_TEST_RUN_ROOT'])\n"
+        "    assert root.is_dir() and root.name == worker_id\n"
+        "    if number == 0:\n"
+        "        checkpointer._pool = object()\n"
+        "    kept.extend([] for _ in range(50_000))\n",
+    )
+
+    assert child.returncode == 0, child.stdout + child.stderr
+    receipt = load_progress_receipt(tmp_path / "receipt.json", require_finished=True)
+    selected = receipt["selected_node_ids"]
+    assert len(selected) == 4
+    assert sorted(receipt["executed_node_ids"]) == selected
+    assert sorted(receipt["progress"]["completed_node_ids"]) == selected
+    assert receipt["failed_node_ids"] == receipt["skipped_node_ids"] == []
+    assert receipt["resource_receipt"] == {
+        "database_checked_out": 0,
+        "checkpointer_pool_published": True,
+        "checkpointer_published": False,
+        "conversation_tasks_active": 0,
+        "skill_worker_task_active": False,
+    }, "one worker left a pool"
+    names = hashlib.sha256("\n".join(selected).encode()).hexdigest()
+    assert (tmp_path / "collection.sha256").read_text() == names
+    assert json.loads((tmp_path / "timings.json").read_text())["collection_ms"] > 0
+    (blocks,) = json.loads((tmp_path / "blocks-left.json").read_text()).values()
+    assert blocks > 190_000, "the blocks of both workers"
+
+
+@pytest.mark.parametrize(
+    ("death", "completed"),
+    [
+        pytest.param("os._exit(0)", 1, id="during a test"),
+        pytest.param("plugin._measure = lambda: os._exit(0)", 2, id="after its last test"),
+    ],
+)
+def test_a_worker_that_dies_fails_the_run(tmp_path: Path, death: str, completed: int) -> None:
+    child = _run_in_workers(
+        tmp_path,
+        "import os\n"
+        "import pytest\n"
+        "from tests import postgres_execution_plugin as plugin\n"
+        "@pytest.mark.parametrize('number', range(2))\n"
+        "def test_worker(number):\n"
+        f"    if number:\n        {death}\n",
+    )
+
+    assert child.returncode == 1, child.stdout + child.stderr
+    assert "FAILED 1 of 2 test processes died" in child.stdout
+    receipt = load_progress_receipt(tmp_path / "receipt.json", require_finished=True)
+    assert len(receipt["progress"]["completed_node_ids"]) == completed
+    failed = [name.rpartition("::")[2] for name in receipt["failed_node_ids"]]
+    assert failed == ["test_worker[1]"][: 2 - completed]
+
+
+def test_the_receipt_names_the_test_that_has_run_for_the_longest_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests import postgres_execution_plugin as plugin
+
+    steps: list[tuple[str, plugin.ProgressPhase]] = [
+        ("slow", "start"),
+        ("quick", "start"),
+        ("slow", "call"),
+        ("quick", "finish"),
+        ("next", "start"),
+        ("slow", "finish"),
+        ("next", "finish"),
+    ]
+    monkeypatch.setattr(plugin, "_running", {})
+    seen: list[tuple[str | None, str]] = []
+    monkeypatch.setattr(
+        plugin, "_checkpoint", lambda phase: seen.append((plugin._active_node_id, phase))
+    )
+    for test, phase in steps:
+        plugin._mark_phase(test, phase)
+
+    assert seen == [
+        ("slow", "start"),
+        ("slow", "start"),
+        ("slow", "call"),
+        ("slow", "call"),
+        ("slow", "call"),
+        ("next", "start"),
+        ("next", "finish"),
+    ]
 
 
 def test_child_records_the_test_that_a_long_pause_interrupted(tmp_path: Path) -> None:
@@ -167,6 +294,7 @@ def test_child_lengthens_product_limits_that_a_test_does_not_set(tmp_path: Path)
     test_file = tmp_path / "test_limits.py"
     test_file.write_text(
         "import pytest\n"
+        "from app.agent_runtime.runtime import connection_guard_items, usage_guard\n"
         "from app.authz import outbox\n"
         "from app.config import settings\n"
         "from app.conversation_gate import ingress, korean_detector\n"
@@ -178,15 +306,17 @@ def test_child_lengthens_product_limits_that_a_test_does_not_set(tmp_path: Path)
         "        outbox.IMMEDIATE_TIMEOUT_SECONDS,\n"
         "        ingress.INSPECTION_TIMEOUT_SECONDS,\n"
         "        korean_detector._METADATA_TIMEOUT_SECONDS,\n"
+        "        usage_guard.PREPARE_TIMEOUT,\n"
+        "        connection_guard_items.OWNER_NOTIFY_TIMEOUT,\n"
         "    )\n"
         "def test_long():\n"
-        "    assert limits() == (30, 10_000, 60, 60, 60)\n"
+        "    assert limits() == (30, 10_000, 60, 60, 60, 60, 60)\n"
         "class TestShort:\n"
         "    @pytest.fixture(autouse=True)\n"
         "    def short(self, monkeypatch):\n"
         "        monkeypatch.setattr(limit_alerts, 'ALERT_TIMEOUT', 0.3)\n"
         "    def test_short(self):\n"
-        "        assert limits() == (0.3, 10_000, 60, 60, 60)\n",
+        "        assert limits() == (0.3, 10_000, 60, 60, 60, 60, 60)\n",
         encoding="utf-8",
     )
 

@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import get_args
+from typing import NoReturn, get_args
 
 import pytest
 
@@ -46,10 +46,12 @@ from postgres_runner_runtime import (  # noqa: E402
     build_docker_env,
     build_docker_run_argv,
     choose_tests,
+    copy_database,
     ensure_image,
     lane_env,
     run_test_child,
 )
+from postgres_shards import SERIAL, SHARDS  # noqa: E402
 from postgres_test_runner import _run_scenario  # noqa: E402
 from project_gate_receipts import validate_postgres  # noqa: E402
 from project_gate_runtime import ProjectGateError  # noqa: E402
@@ -220,30 +222,59 @@ def test_child_timeout_budgets_cover_full_sharded_and_focused_lanes(monkeypatch)
         run_test_child(environment, current)
 
     assert set(observed) == set(modes)
-    assert (
-        observed["all"]
-        == observed["paths"]
-        == observed["shard-1"]
-        == observed["shard-2"]
-        == observed["shard-3"]
-        == observed["shard-4"]
-        == 1800
-    )
-    assert observed["company-administration"] == 1200
-    assert {
-        timeout
-        for mode, timeout in observed.items()
-        if mode
-        not in {
-            "all",
-            "paths",
-            "shard-1",
-            "shard-2",
-            "shard-3",
-            "shard-4",
-            "company-administration",
-        }
-    } == {600}
+    assert {observed.pop(mode) for mode in ("all", "paths", *SHARDS)} == {1800}
+    assert observed.pop("company-administration") == 1200
+    assert set(observed.values()) == {600}
+
+
+@pytest.mark.parametrize("shard", SHARDS)
+@pytest.mark.parametrize("setting", [None, "1"])
+def test_only_the_shards_without_time_sensitive_tests_run_in_workers(
+    monkeypatch: pytest.MonkeyPatch, shard: ScenarioKind, setting: str | None
+) -> None:
+    calls: list[tuple[list[str], str]] = []
+
+    def record_command(
+        argv: list[str], *, env: dict[str, str], **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append((argv, env["MOLDY_PG_SHARD"]))
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr("postgres_runner_runtime.run_command", record_command)
+    monkeypatch.delenv("MOLDY_PG_WORKERS", raising=False)
+    if setting:
+        monkeypatch.setenv("MOLDY_PG_WORKERS", setting)
+    dsns = build_lane_dsns(user="runner", password="dummy", port=49152, database="moldy_pg_lane_a1")
+
+    run_test_child(lane_env(dsns, Path("/run-root"), Path("/run-root/receipt.json")), shard)
+
+    ((command, given_shard),) = calls
+    assert given_shard == shard
+    options = command[command.index("integration") + 1 :]
+    if setting or shard == SERIAL:
+        assert options == []
+    else:
+        assert options == ["-n", "4", "--dist", "worksteal", "--max-worker-restart", "0"]
+
+
+def test_a_failed_copy_of_the_database_shows_what_postgres_said(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(_url: str, *, autocommit: bool) -> NoReturn:
+        raise postgres_runner_runtime.psycopg.OperationalError("No space left on device")
+
+    def docker_logs(argv: list[str], *, timeout: int) -> subprocess.CompletedProcess[str]:
+        assert argv == ["docker", "logs", "--tail", "50", "container"]
+        return subprocess.CompletedProcess(argv, 0, "", "PANIC: could not write to file")
+
+    monkeypatch.setattr(postgres_runner_runtime.psycopg, "connect", refuse)
+    monkeypatch.setattr(postgres_runner_runtime, "run_command", docker_logs)
+
+    with pytest.raises(RunnerError, match="worker_database_failed") as failure:
+        copy_database("container", "postgresql://loopback", "moldy_pg_lane_a1", 4)
+
+    assert "No space left on device" in failure.value.output
+    assert "PANIC: could not write to file" in failure.value.output
 
 
 _TESTS_WITH_DATABASE = """import os
@@ -353,6 +384,23 @@ def test_file_that_does_not_load_shows_its_error_instead_of_a_container(
     shown = capsys.readouterr()
     assert "No module named 'module_that_nobody_wrote'" in shown.out
     assert "테스트 파일을 불러오지 못해" in shown.err
+
+
+def test_slow_lookup_is_explained_instead_of_a_traceback(
+    monkeypatch: pytest.MonkeyPatch, small_repository: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def slow(argv: list[str], *, timeout: float = 120, **_: object) -> NoReturn:
+        raise subprocess.TimeoutExpired(argv, timeout)
+
+    monkeypatch.setattr(postgres_runner_runtime, "run_command", slow)
+
+    with pytest.raises(SystemExit) as refused:
+        choose_tests(["tests/test_rooms.py"])
+
+    assert refused.value.code == 64
+    explained = capsys.readouterr().err
+    assert explained.startswith("테스트를 찾는 데 120초가 넘게 걸려 멈췄습니다.")
+    assert explained.endswith("tests/test_rooms.py\n")
 
 
 def test_shell_hands_over_the_names_as_typed(tmp_path: Path) -> None:
@@ -628,7 +676,7 @@ def test_parent_signal_after_container_create_emits_progressive_cleanup_receipt(
     monkeypatch.setattr(
         postgres_test_runner,
         "build_docker_run_argv",
-        lambda owner: captured_owner.append(owner) or ["docker", "run"],
+        lambda owner, **_: captured_owner.append(owner) or ["docker", "run"],
     )
 
     def recorded_command(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:

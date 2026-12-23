@@ -1,7 +1,6 @@
 """Cross-process settlement, replay, failure and tenant visibility on disposable PostgreSQL."""
 
 import asyncio
-import multiprocessing
 import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -42,6 +41,7 @@ from app.tenancy.attribution import RunAttribution
 from tests.authz.i06_rls_lab import BACKEND, RlsLab, async_url, rls_lab
 from tests.authz.test_h06_in_run_stop import FakeToolBindingChatModel
 from tests.conftest import make_agent, make_model
+from tests.integration.app_process import APP_PROCESSES
 
 
 async def _company(db: AsyncSession, tenant: UUID) -> SpendEntry:
@@ -200,8 +200,7 @@ async def test_spend_delivery_across_processes(monkeypatch: pytest.MonkeyPatch) 
         admin = create_async_engine(async_url(lab.admin_url))
         app = create_async_engine(async_url(lab.app_url))
         sessions = async_sessionmaker(app, expire_on_commit=False)
-        ctx = multiprocessing.get_context("spawn")
-        gate = ctx.Barrier(2)
+        gate = APP_PROCESSES.Barrier(2)
         children = []
         try:
             async with AsyncSession(admin) as db:
@@ -216,15 +215,15 @@ async def test_spend_delivery_across_processes(monkeypatch: pytest.MonkeyPatch) 
                 await db.commit()
             calls = [a, b, replace(a, event_id=uuid4())]
 
-            def worker(entries: list[SpendEntry], crash: bool = False) -> Any:
-                proc = ctx.Process(
+            async def worker(entries: list[SpendEntry], crash: bool = False) -> Any:
+                proc = APP_PROCESSES.Process(
                     target=_process, args=(async_url(lab.app_url), entries, gate, crash)
                 )
-                proc.start()
+                await asyncio.to_thread(proc.start)
                 children.append(proc)
                 return proc
 
-            producer = worker(calls, True)
+            producer = await worker(calls, True)
             await asyncio.to_thread(producer.join, 120)
             assert producer.exitcode == 23
             await _verify(sessions, a, [])
@@ -250,7 +249,7 @@ async def test_spend_delivery_across_processes(monkeypatch: pytest.MonkeyPatch) 
                     await _verify(sessions, b, [])
             third = replace(a, event_id=uuid4(), tokens_in=7, cost_usd=Decimal("1.25"))
             fourth = replace(b, event_id=uuid4(), tokens_out=6, cost_usd=Decimal("2.25"))
-            workers = [worker([*calls, extra]) for extra in (third, fourth)]
+            workers = [await worker([*calls, extra]) for extra in (third, fourth)]
             for proc in workers:
                 await asyncio.to_thread(proc.join, 120)
                 assert proc.exitcode == 0
@@ -361,10 +360,10 @@ async def test_worker_dies_inside_first_tool(monkeypatch: pytest.MonkeyPatch) ->
             async with AsyncSession(admin) as db:
                 call = await _company(db, lab.tenant_a)
                 await db.commit()
-            proc = multiprocessing.get_context("spawn").Process(
+            proc = APP_PROCESSES.Process(
                 target=_exit_inside_tool, args=(async_url(lab.app_url), call)
             )
-            proc.start()
+            await asyncio.to_thread(proc.start)
             try:
                 await asyncio.to_thread(proc.join, 120)
                 assert proc.exitcode == 31
@@ -481,18 +480,17 @@ async def test_loss_before_first_postgres_write(
             async with AsyncSession(admin) as db:
                 entry = await _company(db, lab.tenant_a)
                 await db.commit()
-            ctx = multiprocessing.get_context("spawn")
-            ready, release = ctx.Event(), ctx.Event()
+            ready, release = APP_PROCESSES.Event(), APP_PROCESSES.Event()
             primary = tmp_path / "primary"
             replica = tmp_path / "replica" if replica_only else None
-            proc = ctx.Process(
+            proc = APP_PROCESSES.Process(
                 target=_interrupt_before_commit,
                 args=(primary, entry, mode, ready, release, replica),
             )
             q = DailySpendUpdateQueue()
             q.journal_dir = replica or primary
             q._session_factory = sessions
-            proc.start()
+            await asyncio.to_thread(proc.start)
             try:
                 assert await asyncio.to_thread(ready.wait, 120)
                 await q.recover()

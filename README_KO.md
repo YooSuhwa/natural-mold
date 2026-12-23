@@ -688,14 +688,17 @@ API와 두 워커가 읽을 수 있는 동일한 서버 관리 파일을 `SKILL_
 | 프론트엔드 단위(vitest) | `cd frontend && bun run test -- --run` | 약 2.5분 |
 | 프론트엔드 점검 | `bun run lint`, `bun run tsc --noEmit`, `bun run build` | 수 분 |
 | 고른 PostgreSQL 통합 테스트(Docker 필요) | `bash scripts/run-isolated-postgres-tests.sh paths tests/integration/test_x.py` | 약 1분 + 테스트 시간 |
-| PostgreSQL 통합 테스트 전체(Docker 필요) | `bash scripts/run-isolated-postgres-tests.sh shard-1 --manifest <file>.json`을 `shard-4`까지 차례로 실행 | CI에서 묶음마다 9~16분 |
+| PostgreSQL 통합 테스트 전체(Docker 필요) | `bash scripts/run-isolated-postgres-tests.sh shard-1 --manifest <file>.json`을 `shard-4`까지 차례로 실행 | CI에서 묶음마다 7~8분 |
 | E2E(Playwright) | `cd frontend && bun run test:e2e` | 프로젝트에 따라 다름 |
 
 - CI에서 실패한 PostgreSQL 테스트를 고칠 때는 로그에 나온 이름을 그대로 복사해 `paths` 뒤에
   따옴표로 묶어 적습니다. 예: `"tests/integration/test_x.py::test_name[param]"`. 파일이나 테스트를
   여러 개 적을 수 있고, 경로는 지금 폴더, 저장소 루트, `backend/` 가운데 어디를 기준으로 적어도 됩니다.
-- 전체를 돌릴 때는 네 묶음(`shard-1`~`shard-4`)을 씁니다. `all`은 같은 테스트를 한 번에 돌리지만
-  1,800초가 지나면 멈춥니다. CI에서 네 묶음의 시간을 더하면 약 45분이라 다 돌기 전에 끊길 수 있습니다.
+- 전체를 돌릴 때는 네 묶음(`shard-1`~`shard-4`)을 씁니다. `shard-1`부터 `shard-3`까지는 테스트를 네 개씩
+  함께 돌리고, 작업자마다 DB를 따로 씁니다. `shard-4`는 컴퓨터가 바쁘면 실패할 수 있는 파일
+  (`backend/tests/integration/time_sensitive.txt`)을 한 번에 하나씩 돌립니다. `MOLDY_PG_WORKERS=1`을 주면 모든
+  묶음을 한 번에 하나씩 돌립니다.
+- `all`은 같은 테스트를 한 번에 하나씩 끝까지 돌리지만 1,800초가 지나면 멈추므로, 다 돌기 전에 끊길 수 있습니다.
 - 이 명령들은 일회용 PostgreSQL 16 컨테이너를 띄워 마이그레이션하고 통합 테스트를 돌린 뒤, 만든
   것을 기록해 정리할 수 있게 합니다. `paths`는 정리까지 스스로 확인합니다. 묶음을 돌린 뒤에는
   `cd backend && uv run python ../scripts/check-isolation-cleanup.py ../<file>.json`으로 확인합니다.

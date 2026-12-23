@@ -156,8 +156,8 @@ async def seed_native_b04(sessions: NativeB04Sessions, client: AsyncClient) -> N
 
 async def wait_for_lock_wait(sessions: NativeB04Sessions, application_name: str) -> None:
     query = text(
-        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
-        "WHERE application_name = :name AND wait_event_type = 'Lock')"
+        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() "
+        "AND application_name = :name AND wait_event_type = 'Lock')"
     )
     with anyio.fail_after(30):
         while True:

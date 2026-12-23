@@ -3,32 +3,19 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator, MutableMapping
-from contextlib import contextmanager
+from collections.abc import MutableMapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from alembic.config import Config
-from sqlalchemy import create_engine, text
-from sqlalchemy.engine import URL, Connection, Engine, make_url
+from sqlalchemy import text
+from sqlalchemy.engine import URL, Connection, make_url
 from sqlalchemy.exc import IntegrityError
-
-from alembic import command
-
-BACKEND_ROOT = Path(__file__).resolve().parents[2]
 
 
 class CanonicalLaneRequiredError(RuntimeError):
     """Raised when a migration test is not running in the canonical owned lane."""
-
-
-@dataclass(frozen=True, slots=True)
-class CompanyMigrationLane:
-    engine: Engine
-    config: Config
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,18 +164,3 @@ def rejects_invitation(
     values.update(case.changes)
     with pytest.raises(IntegrityError, match=case.constraint), connection.begin_nested():
         connection.execute(INSERT_INVITATION, values)
-
-
-@contextmanager
-def company_migration_lane() -> Iterator[CompanyMigrationLane]:
-    """Use the runner-owned database directly and restore its head on exit."""
-    dsns = _runner_dsns()
-    config = Config(str(BACKEND_ROOT / "alembic.ini"))
-    config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
-    config.attributes["database_url"] = dsns.async_url
-    engine = create_engine(dsns.integration_url)
-    try:
-        yield CompanyMigrationLane(engine=engine, config=config)
-    finally:
-        command.upgrade(config, "head")
-        engine.dispose()

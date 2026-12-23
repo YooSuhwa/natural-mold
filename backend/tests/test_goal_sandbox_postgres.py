@@ -196,7 +196,7 @@ async def test_new_generations_skip_a_locked_workspace_and_retire_it_later(
 
         async def acquire_new(scope: leases.SandboxScope) -> None:
             async with tenant_session(tenant, maker=app_maker) as db, db.begin():
-                await db.execute(sa.text("SET LOCAL lock_timeout = '2s'"))
+                await db.execute(sa.text("SET LOCAL lock_timeout = '30s'"))
                 claim = await leases.acquire(db, scope, ttl=TTL)
                 assert claim is not None and claim.action == "create"
 

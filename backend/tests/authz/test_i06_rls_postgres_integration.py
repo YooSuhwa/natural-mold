@@ -58,13 +58,14 @@ async def test_1_no_company_context_reads_zero_rows(lab: RlsLab, app_maker: Make
     async with tenant_session(None, maker=app_maker) as db:
         assert (await db.execute(COUNT)).scalar_one() == 0
     async with platform_session("seed.startup", maker=app_maker) as db:
-        assert (await db.execute(COUNT)).scalar_one() == 2
+        rows = (await db.execute(sa.select(TenantDomain.tenant_id))).scalars().all()
+        assert set(rows) == {lab.tenant_a, lab.tenant_b}
 
 
 async def test_2_other_company_context_reads_zero_rows(lab: RlsLab, app_maker: Maker) -> None:
     async with tenant_session(_company(lab.tenant_a), maker=app_maker) as db:
         rows = (await db.execute(sa.select(TenantDomain.tenant_id))).scalars().all()
-        assert rows == [lab.tenant_a]
+        assert set(rows) == {lab.tenant_a}
         foreign = sa.select(TenantDomain).where(TenantDomain.tenant_id == lab.tenant_b)
         assert (await db.execute(foreign)).first() is None
         update = (

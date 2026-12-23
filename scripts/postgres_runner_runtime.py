@@ -20,6 +20,8 @@ import psycopg
 from postgres_company_suite import company_administration_argv
 from postgres_failure_diagnostics import print_failed_output
 from postgres_runner_contract import LaneDsns, parse_lane_dsns
+from postgres_shards import SHARDS, Shard, worker_count
+from psycopg import sql
 
 process_groups_stopped = postgres_runner_process.process_groups_stopped
 process_identity_sha256 = postgres_runner_process.process_identity_sha256
@@ -58,10 +60,7 @@ QUEUE_CONCURRENCY_TARGETS: Final = (
 ExternalScenarioKind = Literal[
     "all",
     "paths",
-    "shard-1",
-    "shard-2",
-    "shard-3",
-    "shard-4",
+    Shard,
     "migration-roundtrip",
     "stream-resume",
     "run-lifecycle+stream-resume",
@@ -69,23 +68,7 @@ ExternalScenarioKind = Literal[
     "agent-lifecycle",
     "company-administration",
 ]
-ScenarioKind = Literal[
-    "all",
-    "paths",
-    "shard-1",
-    "shard-2",
-    "shard-3",
-    "shard-4",
-    "migration-roundtrip",
-    "stream-resume",
-    "run-lifecycle+stream-resume",
-    "queue-concurrency",
-    "agent-lifecycle",
-    "company-administration",
-    "success",
-    "child_failure",
-    "sigint",
-]
+ScenarioKind = Literal[ExternalScenarioKind, "success", "child_failure", "sigint"]
 
 
 @dataclass(slots=True)
@@ -235,7 +218,9 @@ def inspect_storage(container_id: str, owner_token: str) -> tuple[bool, bool]:
     return storage_owned and identity_owned, loopback_port
 
 
-def build_docker_run_argv(owner: OwnedContainer) -> list[str]:
+def build_docker_run_argv(
+    owner: OwnedContainer, *, disk: str = "512m", server_options: tuple[str, ...] = ()
+) -> list[str]:
     return [
         "docker",
         "run",
@@ -245,7 +230,7 @@ def build_docker_run_argv(owner: OwnedContainer) -> list[str]:
         "--label",
         f"{OWNER_LABEL}={owner.owner_token}",
         "--tmpfs",
-        "/var/lib/postgresql/data:rw,noexec,nosuid,size=512m",
+        f"/var/lib/postgresql/data:rw,noexec,nosuid,size={disk}",
         "-p",
         "127.0.0.1::5432",
         "-e",
@@ -255,6 +240,7 @@ def build_docker_run_argv(owner: OwnedContainer) -> list[str]:
         "-e",
         "POSTGRES_DB=postgres",
         IMAGE,
+        *server_options,
     ]
 
 
@@ -288,6 +274,23 @@ def wait_ready(container_id: str, dsn: str) -> str:
                 pass
         time.sleep(0.2)
     raise RunnerError("postgres_not_ready")
+
+
+def copy_database(container_id: str, admin_url: str, database: str, workers: int) -> None:
+    """Give every worker its own copy, and lock the original so that nobody shares it."""
+    template = sql.Identifier(database)
+    try:
+        with psycopg.connect(admin_url, autocommit=True) as connection:
+            connection.execute(
+                sql.SQL("ALTER DATABASE {} ALLOW_CONNECTIONS false").format(template)
+            )
+            for number in range(workers):
+                copy = sql.Identifier(f"{database}_gw{number}")
+                connection.execute(sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(copy, template))
+    except psycopg.Error as error:
+        logs = run_command(["docker", "logs", "--tail", "50", container_id], timeout=20)
+        output = f"{error}\n{logs.stdout}{logs.stderr}"
+        raise RunnerError("worker_database_failed", output) from error
 
 
 def _fingerprint(dsn: str) -> str:
@@ -401,10 +404,18 @@ def choose_tests(requested: list[str]) -> list[str]:
     files = dict.fromkeys(target.partition("::")[0] for target in targets)
     pytest = str(BACKEND_ROOT / ".venv/bin/pytest")
     with tempfile.TemporaryDirectory(prefix=".moldy-test-run.pg-") as run_root:
-        collected = run_command(
-            [pytest, "-q", "--collect-only", *files, "-m", "integration"],
-            env=_pytest_env(Path(run_root)),
-        )
+        try:
+            collected = run_command(
+                [pytest, "-q", "--collect-only", *files, "-m", "integration"],
+                env=_pytest_env(Path(run_root)),
+            )
+        except subprocess.TimeoutExpired as slow:
+            _refuse(
+                f"테스트를 찾는 데 {slow.timeout:.0f}초가 넘게 걸려 멈췄습니다. "
+                "데이터베이스는 띄우지 않았습니다. 컴퓨터가 바쁘면 잠시 뒤에 다시 돌려 주세요. "
+                "그래도 멈추면 이 파일들이 불러올 때 오래 걸리는 일을 하는지 확인해 주세요: "
+                f"{' '.join(files)}"
+            )
     if collected.returncode not in {0, 5}:
         print_failed_output(collected.stdout + collected.stderr)
         _refuse("테스트 파일을 불러오지 못해 데이터베이스를 띄우지 않았습니다.")
@@ -511,8 +522,11 @@ def run_test_child(env: dict[str, str], kind: ScenarioKind, *targets: str) -> tu
         ],
     }
     timeout = {"all": 1800, "paths": 1800, "company-administration": 1200}.get(kind, 600)
-    if kind in {"shard-1", "shard-2", "shard-3", "shard-4"}:
+    if kind in SHARDS:
         command = commands["all"]
+        if (workers := worker_count(kind)) > 1:
+            options = ("--dist", "worksteal", "--max-worker-restart", "0")
+            command = [*command, "-n", str(workers), *options]
         env = {**env, "MOLDY_PG_SHARD": kind}
         timeout = 1800
     else:

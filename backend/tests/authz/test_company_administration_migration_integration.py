@@ -13,17 +13,17 @@ from alembic import command
 from tests.authz.company_administration_migration_fixture import (
     INSERT_INVITATION,
     InvalidInvitationCase,
-    company_migration_lane,
     invitation_values,
     rejects_invitation,
     seed_company,
 )
+from tests.authz.organization_migration_fixture import organization_lab
 
 pytestmark = pytest.mark.integration
 
 
 def test_b08_upgrade_backfills_archive_timestamp_and_roundtrips() -> None:
-    with company_migration_lane() as lane:
+    with organization_lab(at_head=True) as lane:
         command.downgrade(lane.config, "b08_agent_lifecycle")
         with lane.engine.begin() as connection:
             seed = seed_company(connection, archived=True)
@@ -46,7 +46,7 @@ def test_b08_upgrade_backfills_archive_timestamp_and_roundtrips() -> None:
 
 
 def test_native_invitation_archive_and_materialization_constraints() -> None:
-    with company_migration_lane() as lane, lane.engine.begin() as connection:
+    with organization_lab(at_head=True) as lane, lane.engine.begin() as connection:
         seed = seed_company(connection)
         now = datetime.now(UTC)
         cases = (

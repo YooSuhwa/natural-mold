@@ -51,6 +51,7 @@ from postgres_runner_runtime import (
     build_docker_env,
     build_docker_run_argv,
     choose_tests,
+    copy_database,
     docker_ids,
     ensure_image,
     inspect_identity,
@@ -62,6 +63,7 @@ from postgres_runner_runtime import (
     start_process_scope,
     wait_ready,
 )
+from postgres_shards import SHARDS, worker_count
 from postgres_task7_receipt import Task7ReceiptError
 from postgres_task7_receipt import (
     capture_task7_history_receipt as _capture_task7_history_receipt,
@@ -148,6 +150,7 @@ def _run_scenario(
     outcome = _initial_outcome(
         kind, run_id, None, process_id=process_id, process_identity=process_identity
     )
+    workers = worker_count(kind)
     password = secrets.token_urlsafe(24)
     keep_out_of_manifest(password)
     detail = ""
@@ -169,7 +172,7 @@ def _run_scenario(
         ensure_image()
         docker_env = build_docker_env(password)
         created = run_command(
-            build_docker_run_argv(owner),
+            build_docker_run_argv(owner, disk="2g", server_options=("-c", "max_connections=300")),
             env=docker_env,
             timeout=60,
         )
@@ -210,6 +213,9 @@ def _run_scenario(
         head, current, fingerprint, idempotent = alembic_state(env)
         migrated = time.monotonic()
         print(f"migrations checked in {migrated - prepared:.1f} s")
+        if workers > 1:
+            copy_database(container_id, admin_url, database, workers)
+            print(f"database copied for {workers} workers in {time.monotonic() - migrated:.1f} s")
         if kind == "migration-roundtrip":
             migration_roundtrip = alembic_migration_roundtrip(env, head, fingerprint)
             exit_code, output = (0 if migration_roundtrip else 1), ""
@@ -258,23 +264,7 @@ def _run_scenario(
                 )
             )
         )
-        expected = {
-            "all": 0,
-            "paths": 0,
-            "migration-roundtrip": 0,
-            "shard-1": 0,
-            "shard-2": 0,
-            "shard-3": 0,
-            "shard-4": 0,
-            "stream-resume": 0,
-            "run-lifecycle+stream-resume": 0,
-            "queue-concurrency": 0,
-            "agent-lifecycle": 0,
-            "company-administration": 0,
-            "success": 0,
-            "child_failure": 23,
-            "sigint": 130,
-        }[kind]
+        expected = {"child_failure": 23, "sigint": 130}.get(kind, 0)
         print(f"tests ended with exit code {exit_code} in {time.monotonic() - migrated:.1f} s")
         if (timings := run_root / "timings.json").is_file():
             _record_timings(outcome, timings, password)
@@ -311,25 +301,12 @@ def _run_scenario(
                 "warning_hits": warnings,
                 "warning_scan_complete": True,
                 "test_receipt": load_progress_receipt(receipt, require_finished=True)
-                if kind
-                in {
-                    "all",
-                    "paths",
-                    "shard-1",
-                    "shard-2",
-                    "shard-3",
-                    "shard-4",
-                    "stream-resume",
-                    "run-lifecycle+stream-resume",
-                    "queue-concurrency",
-                    "agent-lifecycle",
-                    "company-administration",
-                }
+                if kind not in {"migration-roundtrip", "success", "child_failure", "sigint"}
                 else None,
                 "tmpfs_storage": tmpfs_owned,
             }
         )
-        if kind in {"shard-1", "shard-2", "shard-3", "shard-4"} and exit_code == 0:
+        if kind in SHARDS and exit_code == 0:
             outcome["collection_sha256"] = (run_root / "collection.sha256").read_text().strip()
         if kind == "agent-lifecycle":
             graph_receipt = run_root / "lifecycle-graph-receipt.json"

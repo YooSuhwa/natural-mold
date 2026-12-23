@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,9 +19,8 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy.engine import URL, Engine, make_url
 
-from alembic import command
 from app.config import settings
-from tests.authz.head_template_database import PRE_RLS, create_pre_rls_database
+from tests.authz.head_template_database import PRE_RLS, create_pre_rls_database, upgrade_empty
 
 BACKEND = Path(__file__).resolve().parents[2]
 
@@ -99,8 +97,7 @@ def rls_lab(*, revision: str = "head", from_base: bool = False) -> Iterator[RlsL
             patch.setattr(settings, "db_rls_enabled", True)
             patch.setattr(settings, "database_url", async_url(app_url))
             patch.setattr(settings, "migration_database_url", async_url(target))
-            with ThreadPoolExecutor(1) as pool:
-                pool.submit(command.upgrade, config, revision).result()
+            upgrade_empty(config, revision)
         lab = RlsLab(admin, target, app_url, role, uuid4(), uuid4())
         _seed_companies(admin, lab.tenant_a, lab.tenant_b)
         yield lab

@@ -1,21 +1,19 @@
 """An owned PostgreSQL database for testing the deployable organization chain."""
 
 import os
-from collections.abc import AsyncIterator, Iterator
-from contextlib import ExitStack, asynccontextmanager, contextmanager
+from collections.abc import Iterator
+from contextlib import AbstractAsyncContextManager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
-import anyio
 import sqlalchemy as sa
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from anyio.to_thread import run_sync
 from sqlalchemy.engine import Engine, make_url
 
 from alembic import command
-from tests.authz.head_template_database import create_head_database
+from tests.authz.head_template_database import create_head_database, off_the_loop
 
 
 def alembic_head() -> str:
@@ -65,13 +63,8 @@ def organization_lab(*, at_head: bool = False) -> Iterator[OrganizationLab]:
         admin.dispose()
 
 
-@asynccontextmanager
-async def async_organization_lab(*, at_head: bool = False) -> AsyncIterator[OrganizationLab]:
+def async_organization_lab(
+    *, at_head: bool = False
+) -> AbstractAsyncContextManager[OrganizationLab]:
     """Run Alembic off the active event loop and always remove the owned database."""
-    stack = ExitStack()
-    try:
-        lab = await run_sync(stack.enter_context, organization_lab(at_head=at_head))
-        yield lab
-    finally:
-        with anyio.CancelScope(shield=True):
-            await run_sync(stack.close)
+    return off_the_loop(organization_lab(at_head=at_head))

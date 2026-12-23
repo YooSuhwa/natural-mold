@@ -78,7 +78,7 @@ async def test_concurrent_questions_and_rls(engines, monkeypatch):
 
     await _consume_batch(sessions, root, ids, monkeypatch)
     async with admin.connect() as connection:
-        await connection.run_sync(_check_downgrade)
+        await connection.run_sync(_check_downgrade, ctx.tenant_id)
         await connection.rollback()
 
     async def reply(key):
@@ -289,7 +289,7 @@ async def test_team_race_releases_company_budget_only_after_cancellation(
         assert amounts == [Decimal(70)]
 
 
-def _check_downgrade(db):
+def _check_downgrade(db, tenant_id):
     from pathlib import Path
 
     from alembic.migration import MigrationContext
@@ -306,7 +306,8 @@ def _check_downgrade(db):
         db.execute(update(Task).values(credential_refs=None))
         with pytest.raises(RuntimeError, match="consumption receipts must be retained"):
             revision.module.downgrade()
-        assert db.scalar(select(func.count(Message.model_event_id))) == 40
+        received = select(func.count(Message.model_event_id)).filter_by(tenant_id=tenant_id)
+        assert db.scalar(received) == 40
 
 
 async def test_independent_slot_uses_one_continuation(engines, monkeypatch, tmp_path):

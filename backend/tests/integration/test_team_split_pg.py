@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import settings
 from tests.authz import prepared_adapter_testkit as adapter
+from tests.integration.app_process import APP_PROCESSES
 from tests.integration.test_execution_contract import engines as engines
 from tests.integration.test_execution_contract import isolated_urls as isolated_urls
 from tests.test_team_split import handoff, listening_peer, mixed_peers
@@ -257,13 +258,13 @@ async def _run(pipe, url, dsn, seed, dynamic, boundary, tmp_path):
 
 async def _kill(url, dsn, seed, dynamic, boundary, tmp_path):
     import asyncio
-    import multiprocessing
     import signal
 
-    spawn = multiprocessing.get_context("spawn")
-    reader, pipe = spawn.Pipe(False)
-    proc = spawn.Process(target=_worker, args=(pipe, url, dsn, seed, dynamic, boundary, tmp_path))
-    proc.start()
+    reader, pipe = APP_PROCESSES.Pipe(False)
+    proc = APP_PROCESSES.Process(
+        target=_worker, args=(pipe, url, dsn, seed, dynamic, boundary, tmp_path)
+    )
+    await asyncio.to_thread(proc.start)
     pipe.close()
     try:
         assert await asyncio.to_thread(reader.poll, 120)

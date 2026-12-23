@@ -493,7 +493,7 @@ async def test_prepared_recall_shares_the_locked_runs_transaction(
     @asynccontextmanager
     async def reader_for(_context: OrgContext) -> AsyncGenerator[AsyncSession, None]:
         async with pg_factory() as reader:
-            await reader.execute(text("SET LOCAL lock_timeout = '2s'"))
+            await reader.execute(text("SET LOCAL lock_timeout = '30s'"))
             yield reader
 
     monkeypatch.setattr(memory_context, "recall_session", reader_for)

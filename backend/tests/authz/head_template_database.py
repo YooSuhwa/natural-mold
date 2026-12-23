@@ -1,9 +1,10 @@
 """Clone empty lab databases from revision-specific PostgreSQL templates.
 
 Upgrading an empty database through the whole Alembic chain costs several seconds, and many
-native tests need exactly that state. The first such test in a lane process migrates one
-template database; every later one gets ``CREATE DATABASE ... TEMPLATE``. The template lives
-in the runner-owned container, so removing the container removes it.
+native tests need exactly that state. The first such test on a server migrates one template
+database, while the pytest workers that need it too wait; every later one gets
+``CREATE DATABASE ... TEMPLATE``. The template lives in the runner-owned container, so removing
+the container removes it.
 
 The template name carries a digest of every input that shapes the migrated schema, so a
 changed migration can never be served from a stale template. Role-separated labs can share only the
@@ -14,12 +15,17 @@ from __future__ import annotations
 
 import hashlib
 import threading
+from collections.abc import AsyncIterator, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import AbstractContextManager, ExitStack, asynccontextmanager, contextmanager
 from pathlib import Path
 
+import anyio
+import pytest
 import sqlalchemy as sa
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from anyio.to_thread import run_sync
 from sqlalchemy.engine import URL
 
 from alembic import command
@@ -68,8 +74,13 @@ def _head(config: Config) -> str:
     return head
 
 
-def _upgrade(config: Config, revision: str) -> None:
-    with ThreadPoolExecutor(1) as pool:
+def upgrade_empty(config: Config, revision: str) -> None:
+    """Migrate as if the environment named no setting.
+
+    A migration reads which settings are named, and a test that changes one leaves its name.
+    """
+    with pytest.MonkeyPatch.context() as patch, ThreadPoolExecutor(1) as pool:
+        patch.setattr(settings, "__pydantic_fields_set__", set())
         pool.submit(command.upgrade, config, revision).result()
 
 
@@ -96,7 +107,7 @@ def _build_template(admin: sa.Engine, source: URL, template: str, revision: str)
         connection.execute(sa.text(f"CREATE DATABASE {_quote(build)}"))
     try:
         target = source.set(database=build)
-        _upgrade(alembic_config(target), revision)
+        upgrade_empty(alembic_config(target), revision)
         probe = sa.create_engine(target, poolclass=sa.NullPool)
         try:
             with probe.connect() as connection:
@@ -120,11 +131,20 @@ def _build_template(admin: sa.Engine, source: URL, template: str, revision: str)
         raise
 
 
+@contextmanager
+def _one_builder_per_server(source: URL) -> Iterator[None]:
+    """Lock in the database that all workers share: an advisory lock ends at its database."""
+    shared = sa.create_engine(source.set(database="postgres"), poolclass=sa.NullPool)
+    with shared.connect() as connection:
+        connection.execute(sa.text("SELECT pg_advisory_lock(hashtext('moldy_pg_lane_tpl'))"))
+        yield
+
+
 def _ensure_template(admin: sa.Engine, source: URL, revision: str) -> str:
     rls_enabled = bool(settings.db_rls_enabled)
     digest = schema_inputs_digest(SCHEMA_INPUTS)
     template = template_name(revision, digest, rls_enabled=rls_enabled)
-    with _lock:
+    with _lock, _one_builder_per_server(source):
         with admin.connect() as connection:
             ready = connection.scalar(
                 sa.text("SELECT datistemplate FROM pg_database WHERE datname = :name"),
@@ -156,3 +176,14 @@ def create_head_database(source: URL, database: str) -> None:
         _clone(admin, source, database, _head(alembic_config(source)))
     finally:
         admin.dispose()
+
+
+@asynccontextmanager
+async def off_the_loop[Lab](lab: AbstractContextManager[Lab]) -> AsyncIterator[Lab]:
+    """Create and drop the database of ``lab`` in a thread: both stop an event loop for seconds."""
+    stack = ExitStack()
+    try:
+        yield await run_sync(stack.enter_context, lab)
+    finally:
+        with anyio.CancelScope(shield=True):
+            await run_sync(stack.close)
