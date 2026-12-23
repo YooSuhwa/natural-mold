@@ -20,6 +20,7 @@ from app.config import settings
 from app.database import tenant_session
 from app.exceptions import AppError
 from app.models.room import RoomMemberPeriod
+from tests.authz.head_template_database import off_the_loop
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 from tests.rooms.room_execution_fixture import ExecutionRows, seed_unit_room_execution
 
@@ -41,7 +42,7 @@ async def test_worker_waits_for_room_command_and_freshly_checks_closed_member_pe
 ) -> None:
     monkeypatch.setattr(settings, "db_rls_enabled", True)
     authz = await bind_request_authz(AuthzService(FakeAuthz(), mode="legacy"))
-    with rls_lab() as lab:
+    async with off_the_loop(rls_lab()) as lab:
         rows = await _seed(lab)
         engine = create_async_engine(async_url(lab.app_url))
         sessions = async_sessionmaker(engine, expire_on_commit=False)

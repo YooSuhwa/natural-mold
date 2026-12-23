@@ -134,7 +134,9 @@ def _configure_failed_lifecycle_scenario(
     monkeypatch.setattr(postgres_test_runner, "docker_ids", lambda: {"foreign"})
     monkeypatch.setattr(postgres_test_runner, "ensure_image", lambda: None)
     monkeypatch.setattr(postgres_test_runner, "build_docker_env", lambda _password: {})
-    monkeypatch.setattr(postgres_test_runner, "build_docker_run_argv", lambda _owner: ["docker"])
+    monkeypatch.setattr(
+        postgres_test_runner, "build_docker_run_argv", lambda _owner, **_: ["docker"]
+    )
     monkeypatch.setattr(postgres_test_runner, "run_command", create_container)
     monkeypatch.setattr(
         postgres_test_runner.secrets,

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import multiprocessing
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from functools import partial
@@ -13,6 +12,8 @@ from uuid import UUID
 import pytest
 from langchain.agents import create_agent
 from langgraph.checkpoint.memory import InMemorySaver
+from sqlalchemy.engine import URL
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.agent_runtime.runtime.direct_stream_retry import DirectStreamRetryMiddleware
 from app.agent_runtime.runtime_component_builder import _build_model_candidates
@@ -41,6 +42,7 @@ from tests.agent_runtime.test_direct_stream_retry import (
 )
 from tests.agent_runtime.test_direct_stream_retry import gateway as gateway
 from tests.authz.unit_scope_fixture import unit_context
+from tests.integration.app_process import APP_PROCESSES
 from tests.integration.test_conversation_queue_concurrency import (
     _postgres_session_factory,
     _seed_conversation,
@@ -52,15 +54,15 @@ pytestmark = [
 ]
 
 
-def _replacement_process(run_id: UUID, worker: str, control: Connection) -> None:
+def _replacement_process(url: URL, run_id: UUID, worker: str, control: Connection) -> None:
     """Claim independently, without inheriting the first worker's registry or connection."""
 
     async def transfer() -> None:
-        sessions, engine = _postgres_session_factory()
+        engine = create_async_engine(url)
         try:
             control.send_bytes(b"ready")
             assert control.recv_bytes(8) == b"claim"
-            async with sessions() as db:
+            async with async_sessionmaker(engine)() as db:
                 locked = await db.get(ConversationRun, run_id, with_for_update=True)
                 assert locked is not None
                 claim_run_owner(locked, worker)
@@ -74,13 +76,14 @@ def _replacement_process(run_id: UUID, worker: str, control: Connection) -> None
 
 @asynccontextmanager
 async def _ready_replacement(
-    run_id: UUID, worker: str
+    url: URL, run_id: UUID, worker: str
 ) -> AsyncIterator[Callable[[], Awaitable[None]]]:
-    spawn = multiprocessing.get_context("spawn")
-    parent, child = spawn.Pipe()
-    replacement = spawn.Process(target=_replacement_process, args=(run_id, worker, child))
+    parent, child = APP_PROCESSES.Pipe()
+    replacement = APP_PROCESSES.Process(
+        target=_replacement_process, args=(url, run_id, worker, child)
+    )
     with parent, child:
-        replacement.start()
+        await asyncio.to_thread(replacement.start)
         child.close()
         try:
             assert await asyncio.to_thread(parent.poll, 120), "replacement worker did not start"
@@ -173,7 +176,7 @@ async def test_gateway_retry_fences_replaced_worker_before_second_send(
                     )
 
         async with (
-            _ready_replacement(first.run_id, registry.worker_instance_id) as claim,
+            _ready_replacement(engine.url, first.run_id, registry.worker_instance_id) as claim,
             asyncio.timeout(45),
             asyncio.TaskGroup() as tasks,
         ):

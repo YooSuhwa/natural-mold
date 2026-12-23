@@ -235,7 +235,9 @@ def inspect_storage(container_id: str, owner_token: str) -> tuple[bool, bool]:
     return storage_owned and identity_owned, loopback_port
 
 
-def build_docker_run_argv(owner: OwnedContainer) -> list[str]:
+def build_docker_run_argv(
+    owner: OwnedContainer, *, disk: str = "512m", server_options: tuple[str, ...] = ()
+) -> list[str]:
     return [
         "docker",
         "run",
@@ -245,7 +247,7 @@ def build_docker_run_argv(owner: OwnedContainer) -> list[str]:
         "--label",
         f"{OWNER_LABEL}={owner.owner_token}",
         "--tmpfs",
-        "/var/lib/postgresql/data:rw,noexec,nosuid,size=512m",
+        f"/var/lib/postgresql/data:rw,noexec,nosuid,size={disk}",
         "-p",
         "127.0.0.1::5432",
         "-e",
@@ -255,6 +257,7 @@ def build_docker_run_argv(owner: OwnedContainer) -> list[str]:
         "-e",
         "POSTGRES_DB=postgres",
         IMAGE,
+        *server_options,
     ]
 
 
@@ -401,10 +404,18 @@ def choose_tests(requested: list[str]) -> list[str]:
     files = dict.fromkeys(target.partition("::")[0] for target in targets)
     pytest = str(BACKEND_ROOT / ".venv/bin/pytest")
     with tempfile.TemporaryDirectory(prefix=".moldy-test-run.pg-") as run_root:
-        collected = run_command(
-            [pytest, "-q", "--collect-only", *files, "-m", "integration"],
-            env=_pytest_env(Path(run_root)),
-        )
+        try:
+            collected = run_command(
+                [pytest, "-q", "--collect-only", *files, "-m", "integration"],
+                env=_pytest_env(Path(run_root)),
+            )
+        except subprocess.TimeoutExpired as slow:
+            _refuse(
+                f"테스트를 찾는 데 {slow.timeout:.0f}초가 넘게 걸려 멈췄습니다. "
+                "데이터베이스는 띄우지 않았습니다. 컴퓨터가 바쁘면 잠시 뒤에 다시 돌려 주세요. "
+                "그래도 멈추면 이 파일들이 불러올 때 오래 걸리는 일을 하는지 확인해 주세요: "
+                f"{' '.join(files)}"
+            )
     if collected.returncode not in {0, 5}:
         print_failed_output(collected.stdout + collected.stderr)
         _refuse("테스트 파일을 불러오지 못해 데이터베이스를 띄우지 않았습니다.")

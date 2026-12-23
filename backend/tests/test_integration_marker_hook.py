@@ -1,38 +1,31 @@
-"""Regression guard for the auto-applied ``integration`` marker (plan item G).
+"""Keep every PostgreSQL test in the PostgreSQL run.
 
-Failure modes this pins:
-
-* the ``tests/integration/conftest.py`` hook stops applying the marker →
-  timing-sensitive tests silently rejoin the xdist parallel suite (the
-  PR #280/#282 flake class comes back — no red, just flakes), and
-* the deselection contract drifts: a dir-scoped plain run must deselect
-  everything and exit 5 (NO_TESTS_COLLECTED — loud in CI), while the truly
-  silent variant is a full-suite ``pytest tests/`` run where passing sibling
-  tests mask the deselection with exit 0. The CI serial step therefore
-  selects ``-m integration`` explicitly.
-
-Runs pytest in collect-only mode as a subprocess so the assertion sees the
-same config (addopts, conftest chain) as the real CI steps.
-
-Cost note: the three subprocesses add ~11s to the suite. That is pytest
-bootstrap overhead (~3.4s each), not conftest imports — measured that
-``--confcutdir=tests/integration`` does not reduce total time (collection
-itself is <0.1s) — so there is no cheap optimization; the fidelity of
-running the real config is worth the cost.
+* ``tests/integration/conftest.py`` marks every test of its folder. Without the mark they would
+  join the parallel unit run, where timing-sensitive tests starve (the flakes of PR #280/#282).
+* The unit run leaves marked tests out. In a run of this folder alone nothing is left, and pytest
+  exits with 5, which CI notices. In a full ``pytest tests/`` run the other tests hide it, so the
+  PostgreSQL run selects ``-m integration`` itself.
+* That run loads only the files in which ``integration_marker_scan`` sees a mark. A mark that it
+  cannot see stops the unit run, which loads all files.
 """
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
+from tests.integration_marker_scan import refuse_unseen_integration_tests
+
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 
 
-def _collect_only(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-m", "pytest", "--collect-only", "-q", *args],
+def test_plain_run_leaves_out_every_integration_test_and_is_loud() -> None:
+    plain = subprocess.run(
+        [sys.executable, "-m", "pytest", "--collect-only", "-q", "tests/integration"],
         cwd=BACKEND_ROOT,
         capture_output=True,
         text=True,
@@ -40,28 +33,17 @@ def _collect_only(*args: str) -> subprocess.CompletedProcess[str]:
         check=False,
     )
 
-
-def _collected_count(stdout: str) -> int:
-    return sum(1 for line in stdout.splitlines() if "::" in line and not line.startswith("="))
-
-
-def test_every_integration_test_gets_the_marker_auto_applied() -> None:
-    marked = _collect_only("tests/integration", "-m", "integration")
-    unfiltered = _collect_only("tests/integration", "-m", "integration or not integration")
-    assert marked.returncode == 0, marked.stdout + marked.stderr
-    n_marked = _collected_count(marked.stdout)
-    n_all = _collected_count(unfiltered.stdout)
-    assert n_marked == n_all, (
-        f"{n_all - n_marked} test(s) in tests/integration/ escaped the auto marker "
-        "— the conftest hook regressed"
-    )
-    assert n_marked > 1, marked.stdout
+    assert plain.returncode == pytest.ExitCode.NO_TESTS_COLLECTED, plain.stdout + plain.stderr
+    left_out = re.search(r"^no tests collected \((\d+) deselected\)", plain.stdout, re.MULTILINE)
+    assert left_out and int(left_out[1]) > 1, plain.stdout
 
 
-def test_plain_serial_invocation_collects_nothing_and_is_loud() -> None:
-    plain = _collect_only("tests/integration")
-    assert plain.returncode == 5, plain.stdout + plain.stderr
-    assert _collected_count(plain.stdout) == 0, (
-        "default addopts should deselect tests/integration entirely; "
-        "if this fails, revisit the CI serial step and xdist split"
-    )
+def test_mark_that_the_postgres_run_cannot_see_stops_the_unit_run(
+    request: pytest.FixtureRequest,
+) -> None:
+    test = pytest.Function.from_parent(request.node.parent, name="test", callobj=lambda: None)
+    refuse_unseen_integration_tests([test])
+    test.add_marker("integration")
+
+    with pytest.raises(pytest.UsageError, match=r"test_integration_marker_hook\.py: integration"):
+        refuse_unseen_integration_tests([test])

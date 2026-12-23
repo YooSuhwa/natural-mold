@@ -14,12 +14,16 @@ from __future__ import annotations
 
 import hashlib
 import threading
+from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import AbstractContextManager, ExitStack, asynccontextmanager
 from pathlib import Path
 
+import anyio
 import sqlalchemy as sa
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from anyio.to_thread import run_sync
 from sqlalchemy.engine import URL
 
 from alembic import command
@@ -156,3 +160,14 @@ def create_head_database(source: URL, database: str) -> None:
         _clone(admin, source, database, _head(alembic_config(source)))
     finally:
         admin.dispose()
+
+
+@asynccontextmanager
+async def off_the_loop[Lab](lab: AbstractContextManager[Lab]) -> AsyncIterator[Lab]:
+    """Create and drop the database of ``lab`` in a thread: both stop an event loop for seconds."""
+    stack = ExitStack()
+    try:
+        yield await run_sync(stack.enter_context, lab)
+    finally:
+        with anyio.CancelScope(shield=True):
+            await run_sync(stack.close)

@@ -169,7 +169,7 @@ def _run_scenario(
         ensure_image()
         docker_env = build_docker_env(password)
         created = run_command(
-            build_docker_run_argv(owner),
+            build_docker_run_argv(owner, disk="2g", server_options=("-c", "max_connections=300")),
             env=docker_env,
             timeout=60,
         )

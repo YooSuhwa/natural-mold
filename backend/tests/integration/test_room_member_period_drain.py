@@ -14,6 +14,7 @@ from app.authz.service import AuthzService
 from app.config import settings
 from app.database import platform_sessions, tenant_sessions
 from app.models.room import Room
+from tests.authz.head_template_database import off_the_loop
 from tests.authz.i06_rls_lab import async_url, rls_lab
 from tests.authz.test_ag_ui_command_receipt_integration import actor
 
@@ -40,7 +41,7 @@ async def test_two_drains_skip_locked_rooms_and_respect_the_session_tenant(
         return True
 
     monkeypatch.setattr(worker, "confirm_room_members", confirm)
-    with rls_lab() as lab:
+    async with off_the_loop(rls_lab()) as lab:
         owner = actor(lab, lab.tenant_a).context
         foreign = actor(lab, lab.tenant_b).context
         with lab.admin.begin() as admin:

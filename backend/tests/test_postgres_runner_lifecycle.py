@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import get_args
+from typing import NoReturn, get_args
 
 import pytest
 
@@ -355,6 +355,23 @@ def test_file_that_does_not_load_shows_its_error_instead_of_a_container(
     assert "테스트 파일을 불러오지 못해" in shown.err
 
 
+def test_slow_lookup_is_explained_instead_of_a_traceback(
+    monkeypatch: pytest.MonkeyPatch, small_repository: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def slow(argv: list[str], *, timeout: float = 120, **_: object) -> NoReturn:
+        raise subprocess.TimeoutExpired(argv, timeout)
+
+    monkeypatch.setattr(postgres_runner_runtime, "run_command", slow)
+
+    with pytest.raises(SystemExit) as refused:
+        choose_tests(["tests/test_rooms.py"])
+
+    assert refused.value.code == 64
+    explained = capsys.readouterr().err
+    assert explained.startswith("테스트를 찾는 데 120초가 넘게 걸려 멈췄습니다.")
+    assert explained.endswith("tests/test_rooms.py\n")
+
+
 def test_shell_hands_over_the_names_as_typed(tmp_path: Path) -> None:
     script = _isolated_script(tmp_path)
 
@@ -628,7 +645,7 @@ def test_parent_signal_after_container_create_emits_progressive_cleanup_receipt(
     monkeypatch.setattr(
         postgres_test_runner,
         "build_docker_run_argv",
-        lambda owner: captured_owner.append(owner) or ["docker", "run"],
+        lambda owner, **_: captured_owner.append(owner) or ["docker", "run"],
     )
 
     def recorded_command(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:

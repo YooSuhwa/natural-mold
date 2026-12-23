@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from ci_failure_output import describe_failure  # noqa: E402
 
 from tests import quarantine  # noqa: E402
+from tests.integration_marker_scan import is_integration_file  # noqa: E402
 
 type ProgressPhase = Literal[
     "collection", "start", "setup", "call", "teardown", "finish", "session_finish"
@@ -231,6 +232,13 @@ def pytest_sessionstart() -> None:
     if _destination() is not None:
         gc.callbacks.append(_time_garbage_collection)
         asyncio.Handle._run = _time_callback
+
+
+def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
+    """Load only the files with tests of this run, a tenth of all."""
+    if config.option.markexpr != "integration" or not collection_path.match("test_*.py"):
+        return None
+    return None if is_integration_file(collection_path) else True
 
 
 @pytest.hookimpl(trylast=True)

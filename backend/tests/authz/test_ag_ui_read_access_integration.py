@@ -17,6 +17,7 @@ from app.exceptions import AppError
 from app.models import Conversation, Organization, OrganizationMember, TenantMember, User
 from app.models.login_session import LoginSession
 from app.services.ag_ui_read_access import require_read_conversation
+from tests.authz.head_template_database import off_the_loop
 from tests.authz.i06_rls_lab import async_url, rls_lab
 from tests.login_fixture import fixture_login, fixture_sid
 
@@ -55,7 +56,7 @@ async def test_polls_use_captured_scope_and_observe_committed_revocation(
 ) -> None:
     monkeypatch.setattr(settings, "db_rls_enabled", True)
     monkeypatch.setattr(settings, "jwt_secret", uuid4().hex + uuid4().hex)
-    with rls_lab() as lab:
+    async with off_the_loop(rls_lab()) as lab:
         owner, peer = uuid4(), uuid4()
         first = OrgContext(org_id=uuid4(), tenant_id=lab.tenant_a, user_id=owner)
         second = OrgContext(org_id=uuid4(), tenant_id=lab.tenant_a, user_id=owner)
