@@ -61,10 +61,10 @@ from app.dependencies import (  # noqa: E402
     get_org_context,
     verify_csrf,
 )
-from app.main import create_app  # noqa: E402
 from app.rate_limit import limiter  # noqa: E402
 from app.security import key_provider  # noqa: E402
 from app.services import share_cache  # noqa: E402
+from tests.shared_app import SharedApp  # noqa: E402
 from tests.sqlite_test_engine import TestSession, engine, start_empty_database  # noqa: E402
 from tests.sqlite_test_engine import (  # noqa: E402
     concurrent_sqlite_sessions as concurrent_sqlite_sessions,
@@ -287,9 +287,9 @@ async def override_get_org_context(
     return await ensure_unit_scope(db, user)
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture
 def test_app() -> FastAPI:
-    app = create_app()
+    app = SharedApp()
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_current_user] = override_get_current_user
     app.dependency_overrides[get_current_user_optional] = override_get_current_user
@@ -298,11 +298,11 @@ def test_app() -> FastAPI:
     return app
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture
 def raw_test_app() -> FastAPI:
     """App without auth/CSRF overrides — exercises real cookie + JWT flow."""
 
-    app = create_app()
+    app = SharedApp()
     app.dependency_overrides[get_db] = override_get_db
     return app
 

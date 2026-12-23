@@ -415,8 +415,8 @@ class TestGate8AuthCsrf:
             get_db,
             verify_csrf,
         )
-        from app.main import create_app
         from tests.conftest import override_get_db
+        from tests.shared_app import SharedApp
 
         async def _no_csrf() -> None:
             return None
@@ -429,7 +429,7 @@ class TestGate8AuthCsrf:
                 is_super_user=False,
             )
 
-        app = create_app()
+        app = SharedApp()
         app.dependency_overrides[get_db] = override_get_db
         app.dependency_overrides[get_current_user] = _regular_user
         app.dependency_overrides[get_current_user_optional] = _regular_user

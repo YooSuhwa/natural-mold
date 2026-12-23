@@ -15,11 +15,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import create_tenant_invitation_token
 from app.dependencies import get_db
-from app.main import create_app
 from app.models.organization import TenantRoleGrant
 from app.models.tenant_invitation import TenantInvitation
 from app.models.user import User
 from tests.conftest import AuthSession, override_get_db, register_session
+from tests.shared_app import SharedApp
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,7 +32,7 @@ class TenantInvitationFixture:
 
 @pytest.fixture
 async def tenant_invitation_client() -> AsyncGenerator[AsyncClient, None]:
-    app = create_app()
+    app = SharedApp()
     app.dependency_overrides[get_db] = override_get_db
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:

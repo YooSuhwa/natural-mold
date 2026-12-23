@@ -35,10 +35,10 @@ from app.dependencies import (
     get_org_context,
     verify_csrf,
 )
-from app.main import create_app
 from app.models.marketplace import MarketplaceItem
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, ensure_unit_scope
 from tests.conftest import TestSession, override_get_db, register_session
+from tests.shared_app import SharedApp
 
 REGULAR_ID = uuid.UUID("aaaa1111-aaaa-1111-aaaa-1111aaaa1111")
 SUPER_ID = uuid.UUID("bbbb2222-bbbb-2222-bbbb-2222bbbb2222")
@@ -55,7 +55,7 @@ def _user(uid: uuid.UUID, *, is_super: bool = False) -> CurrentUser:
 
 
 async def _client_for_user(user: CurrentUser) -> AsyncClient:
-    app = create_app()
+    app = SharedApp()
     app.dependency_overrides[get_db] = override_get_db
 
     async def _user_override() -> CurrentUser:

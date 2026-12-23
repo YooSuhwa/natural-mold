@@ -33,7 +33,6 @@ from app.dependencies import (
     get_org_context,
     verify_csrf,
 )
-from app.main import create_app
 from app.marketplace.access import (
     can_install_item,
     can_manage_item,
@@ -47,6 +46,7 @@ from app.models.marketplace import (
 )
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, ensure_unit_scope
 from tests.conftest import TestSession, override_get_db
+from tests.shared_app import SharedApp
 
 OWNER_ID = uuid.UUID("11111111-1111-1111-1111-111111111111")
 ACL_USER_ID = uuid.UUID("22222222-2222-2222-2222-222222222222")
@@ -223,7 +223,7 @@ class TestIsOwner:
 async def _client_for_user(user: CurrentUser) -> AsyncClient:
     """Build an ASGI client whose ``get_current_user`` returns ``user``."""
 
-    app = create_app()
+    app = SharedApp()
     app.dependency_overrides[get_db] = override_get_db
 
     async def _user_override() -> CurrentUser:

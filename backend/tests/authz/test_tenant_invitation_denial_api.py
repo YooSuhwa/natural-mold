@@ -15,11 +15,11 @@ from sqlalchemy.orm.unitofwork import UOWTransaction
 
 from app.auth.jwt import create_tenant_invitation_token
 from app.dependencies import get_db
-from app.main import create_app
 from app.models.audit_event import AuditEvent
 from app.models.organization import Tenant, TenantMember
 from tests.authz.org_context_fixture import OrgFixture
 from tests.authz.tenant_invitation_fixture import seed_tenant_invitation
+from tests.shared_app import SharedApp
 
 pytest_plugins = ["tests.authz.org_context_fixture"]
 
@@ -29,7 +29,7 @@ async def denial_client(db: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
     async def same_session() -> AsyncGenerator[AsyncSession, None]:
         yield db
 
-    app = create_app()
+    app = SharedApp()
     app.dependency_overrides[get_db] = same_session
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://denial-test"

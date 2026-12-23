@@ -22,10 +22,10 @@ from app.auth.cookies import ACTIVE_ORG_COOKIE
 from app.config import settings
 from app.database import Base
 from app.dependencies import get_db
-from app.main import create_app
 from app.models.user import User
 from app.services import audit_service
 from tests.login_fixture import fixture_access, fixture_csrf
+from tests.shared_app import SharedApp
 
 FK_ACTOR_ID = UUID("23232323-2323-4323-8323-232323232323")
 
@@ -87,7 +87,7 @@ async def fk_tenant_creation_case(
         monkeypatch.setattr(settings, "deployment_mode", "multi_tenant")
         monkeypatch.setattr(audit_service, "async_session", observer)
         assert settings.deployment_mode == "multi_tenant"
-        app = create_app()
+        app = SharedApp()
 
         async def database_session() -> AsyncGenerator[AsyncSession, None]:
             async with primary() as db:

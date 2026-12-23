@@ -326,8 +326,8 @@ async def non_super_client():
     from httpx import ASGITransport
 
     from app.dependencies import CurrentUser, get_current_user, get_db, verify_csrf
-    from app.main import create_app
     from tests.conftest import override_get_db
+    from tests.shared_app import SharedApp
 
     async def regular() -> CurrentUser:
         return CurrentUser(
@@ -337,7 +337,7 @@ async def non_super_client():
             is_super_user=False,
         )
 
-    app = create_app()
+    app = SharedApp()
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_current_user] = regular
     app.dependency_overrides[verify_csrf] = lambda: None

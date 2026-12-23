@@ -11,7 +11,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import get_db
-from app.main import create_app
 from app.models.organization import (
     Organization,
     OrganizationMember,
@@ -24,6 +23,7 @@ from app.models.user import User
 from tests import conftest as shared
 from tests.authz.registration_fixture import clear_default_membership, seed_registration_default
 from tests.conftest import AuthSession, register_session
+from tests.shared_app import SharedApp
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,7 +37,7 @@ class Task7Case:
 
 @pytest.fixture
 async def task7_client() -> AsyncGenerator[AsyncClient, None]:
-    app = create_app()
+    app = SharedApp()
     app.dependency_overrides[get_db] = shared.override_get_db
     async with shared.TestSession() as db:
         await seed_registration_default(db)

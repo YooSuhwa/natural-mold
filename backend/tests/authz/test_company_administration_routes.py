@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.policies import LEGACY, SUPER, authz_policy
 from app.config import settings
 from app.dependencies import get_db, get_org_context, require_saas_platform_operator
+from app.main import app as product_app
 from app.main import create_app
 from app.models.user import User
 from app.schemas.admin_tenant import AdminTenantDetail
@@ -25,6 +26,7 @@ from tests.authz.company_route_inventory import (
 from tests.authz.tenant_organizations_fixture import seed_task7_case
 from tests.conftest import TestSession
 from tests.login_fixture import fixture_access, fixture_csrf
+from tests.shared_app import SharedApp
 
 pytest_plugins = ["tests.authz.tenant_organizations_fixture"]
 SCHEMAS = TypeAdapter(dict[str, JsonValue])
@@ -123,7 +125,7 @@ def test_inventory_rejects_duplicate_and_wrong_policy() -> None:
 
 
 def test_slug_schema_drift_is_rejected() -> None:
-    schemas = _schemas(create_app())
+    schemas = _schemas(product_app)
     drifted = SCHEMAS.validate_python(
         {
             **schemas,
@@ -155,7 +157,7 @@ async def operator_client(
     )
     db.add(operator)
     await db.commit()
-    app = create_app()
+    app = SharedApp()
     assert sum(isinstance(r, APIRoute) and r.path == SUSPEND for r in app.routes) == 1
 
     async def current_session() -> AsyncGenerator[AsyncSession, None]:
