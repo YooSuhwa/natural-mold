@@ -79,7 +79,7 @@ def test_preparation_ignores_stale_playwright_artifacts_from_source_tree(tmp_pat
     source_root = tmp_path / "source"
     source_frontend = source_root / "frontend"
     source_frontend.mkdir(parents=True)
-    (source_root / ".node-version").write_text("26.15.0\n")
+    (source_root / ".node-version").write_text("26.15.1\n")
     (source_frontend / "package.json").write_text("{}")
     (source_frontend / "node_modules").mkdir()
     stale_output = source_frontend / "playwright-artifacts/scripted-smoke/stale.txt"
@@ -113,7 +113,7 @@ def test_mirrored_workspace_packages_resolve_dependencies_inside_the_run_root(
     source_root = tmp_path / "source"
     source_frontend = source_root / "frontend"
     (source_frontend / "node_modules" / "@moldy").mkdir(parents=True)
-    (source_root / ".node-version").write_text("26.15.0\n")
+    (source_root / ".node-version").write_text("26.15.1\n")
     (source_frontend / "package.json").write_text("{}")
     for name in ("room-client", "moldy-character"):
         package = source_root / "packages" / name

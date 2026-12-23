@@ -91,7 +91,7 @@ def typescript_receipts(root: Path, output: Path, env: dict[str, str], logs: Pat
                 timeout=10,
                 text=True,
             ).strip()
-    if version != "v26.15.0":
+    if version != "v26.15.1":
         version = None
         errors.append("node_version_mismatch")
 

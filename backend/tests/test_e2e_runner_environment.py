@@ -99,7 +99,7 @@ def test_isolated_next_build_directory_uses_dot_next_component(
 
 
 @pytest.mark.parametrize(
-    ("version", "accepted"), [("v26.15.0\n", True), ("v26.14.0\n", False), ("v22.22.3\n", False)]
+    ("version", "accepted"), [("v26.15.1\n", True), ("v26.15.0\n", False), ("v22.22.3\n", False)]
 )
 def test_node_version_guard_is_exact_and_preprovision(
     monkeypatch: pytest.MonkeyPatch, version: str, accepted: bool
