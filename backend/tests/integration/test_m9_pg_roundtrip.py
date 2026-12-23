@@ -1,16 +1,9 @@
 """M9 migration PostgreSQL round-trip integration test.
 
-Default pytest run skips this (`addopts = -m 'not integration'`). The canonical
-disposable PostgreSQL lane is started from the repository root:
+Default pytest run skips this (`addopts = -m 'not integration'`). Run it in a
+disposable PostgreSQL lane from the repository root:
 
-    manifest=".omo/evidence/project-restart-consolidated-roadmap/local-postgres-$(date +%s).json"
-    bash scripts/run-isolated-postgres-tests.sh all --manifest "$manifest"
-    (cd backend && uv run python ../scripts/check-isolation-cleanup.py "../$manifest")
-
-For focused debugging only, run this file from ``backend/`` with
-``uv run pytest -m integration tests/integration/test_m9_pg_roundtrip.py`` and
-an explicitly supplied ``INTEGRATION_DATABASE_URL``. That direct invocation does
-not replace the disposable-lane lifecycle and cleanup checks.
+    bash scripts/run-isolated-postgres-tests.sh paths tests/integration/test_m9_pg_roundtrip.py
 
 The configured PostgreSQL role must have `CREATEDB`: the fixture creates a
 UUID-named temporary database for the migration round-trip and drops it during
