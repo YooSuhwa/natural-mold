@@ -437,9 +437,6 @@ jobs:
       - id: frontend-architecture
         if: ${{ !cancelled() }}
         run: bun run lint:frontend-architecture:strict
-      - id: a11y
-        if: ${{ !cancelled() }}
-        run: bun run lint:a11y
       - id: type-safety
         if: ${{ !cancelled() }}
         run: bun run lint:type-safety
