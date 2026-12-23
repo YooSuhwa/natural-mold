@@ -6,8 +6,7 @@ import asyncio
 import hashlib
 import json
 from argparse import Namespace
-from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager
+from collections.abc import Iterator
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -15,11 +14,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from langchain_core.language_models import BaseChatModel
 
-from app.agent_runtime import lease_owned_model_client, model_provider_builders
-from app.agent_runtime.lease_model_factory import LeaseModelSpec, create_lease_chat_model
-from app.agent_runtime.model_factory import clear_model_cache, create_chat_model
 from app.agent_runtime.openai_prompt_cache import (
     ConversationCacheChatOpenAI,
     conversation_prompt_cache,
@@ -29,7 +24,7 @@ from app.config import settings
 from scripts import collect_prompt_cache
 from scripts.collect_prompt_cache import collect
 from scripts.compare_prompt_cache import compare
-from tests.authz.lease_provider_wire import Wire, guard_for
+from tests.authz.lease_provider_wire import model_for, one_wire_for_both_paths
 
 type Requests = list[tuple[httpx.URL, dict[str, Any]]]
 
@@ -128,38 +123,8 @@ def requests(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) ->
         return respond(req)
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", isolated_async_send)
-    wire = httpx.MockTransport(respond)
-    clear_model_cache()
-    monkeypatch.setattr(
-        model_provider_builders,
-        "outbound_http_client",
-        lambda **_: httpx.AsyncClient(transport=wire),
-    )
-    monkeypatch.setattr(
-        model_provider_builders,
-        "outbound_sync_http_client",
-        lambda **_: httpx.Client(transport=wire),
-    )
-    monkeypatch.setattr(lease_owned_model_client, "_new_async_transport", lambda _: wire)
-    monkeypatch.setattr(lease_owned_model_client, "_new_sync_transport", lambda _: wire)
-    yield captured
-    clear_model_cache()
-
-
-@asynccontextmanager
-async def model_for(
-    leased: bool, provider: str = "openai", base: str | None = None, **params: Any
-) -> AsyncIterator[BaseChatModel]:
-    if leased:
-        owned = create_lease_chat_model(
-            LeaseModelSpec(provider, "gpt-4o-mini", "test", base, params), guard=guard_for(Wire())
-        )
-        try:
-            yield owned.model
-        finally:
-            await owned.aclose()
-    else:
-        yield create_chat_model(provider, "gpt-4o-mini", "test", base, **params)
+    with one_wire_for_both_paths(monkeypatch, respond):
+        yield captured
 
 
 @pytest.mark.parametrize("leased", [False, True])

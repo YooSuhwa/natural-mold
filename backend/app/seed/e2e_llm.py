@@ -22,8 +22,10 @@ Secrets stay in env (never committed). Skipped in production / when unset.
 
 from __future__ import annotations
 
+import json
 import logging
 from decimal import Decimal
+from pathlib import Path
 from typing import assert_never
 
 from sqlalchemy import select
@@ -49,6 +51,9 @@ E2E_LLM_DEFINITION_KEY = "openai_compatible"
 E2E_LLM_SYSTEM_CREDENTIAL_NAME = "[e2e] LiteLLM"
 E2E_LLM_USER_CREDENTIAL_NAME = "[e2e] LiteLLM (user)"
 _E2E_LLM_ROLES = ("text_primary", "text_fallback")
+E2E_LLM_PRICES = json.loads(
+    Path(__file__).with_name("e2e_llm_models.json").read_text(encoding="utf-8")
+)
 
 
 async def _upsert_credential(
@@ -170,11 +175,12 @@ async def seed_e2e_llm(db: AsyncSession) -> Model | None:
 
     from app.team.e2e_reply import live_root
 
-    if live_root() and model_name == "claude-sonnet-4-6" and model.source == "seed":
+    prices = E2E_LLM_PRICES.get(model_name)
+    if live_root() and prices and model.source == "seed":
         model.context_window = 32768
-        model.max_output_tokens = 1024
-        model.cost_per_input_token = Decimal("0.000003")
-        model.cost_per_output_token = Decimal("0.000015")
+        model.max_output_tokens = 8192
+        model.cost_per_input_token = Decimal(prices["cost_per_input_token"])
+        model.cost_per_output_token = Decimal(prices["cost_per_output_token"])
     for role in _E2E_LLM_ROLES:
         setting = (
             await db.execute(

@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 from uuid import uuid4
 
+import httpx
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
@@ -176,3 +177,41 @@ async def test_public_checkpoint_and_recovery_keep_each_authorized_source(db, na
     assert [
         (r.tool_call_id, r.name, r.content) for r in recovered if isinstance(r, ToolMessage)
     ] == [(r.tool_call_id, r.tool_name, r.content) for r in rows]
+
+
+async def test_live_evaluation_calls_the_address_from_the_environment(monkeypatch, tmp_path):
+    from scripts.evaluate_tool_sources import main
+
+    addresses = []
+
+    def gateway(request):
+        addresses.append(str(request.url))
+        reply = {
+            "model": "test",
+            "usage": {"total_tokens": 1},
+            "choices": [{"message": {"content": "34102"}}],
+        }
+        return httpx.Response(200, json=reply, headers={"x-litellm-response-cost": "0.001"})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(gateway))
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **_: client)
+    monkeypatch.setenv("LITELLM_BASE_URL", "https://gateway.example/v1")
+    monkeypatch.setenv("LITELLM_API_KEY", "test-key")
+
+    await main(tmp_path / "result.jsonl", live=True, limit=1, start_case=0)
+
+    assert set(addresses) == {"https://gateway.example/v1/chat/completions"}
+
+
+@pytest.mark.parametrize("missing", ["LITELLM_BASE_URL", "LITELLM_API_KEY"])
+async def test_live_evaluation_needs_the_address_and_the_key(monkeypatch, tmp_path, missing):
+    from scripts.evaluate_tool_sources import main
+
+    monkeypatch.setenv("LITELLM_BASE_URL", "https://gateway.example/v1")
+    monkeypatch.setenv("LITELLM_API_KEY", "test-key")
+    monkeypatch.delenv(missing)
+
+    with pytest.raises(SystemExit, match="함께 지정하세요"):
+        await main(tmp_path / "result.jsonl", live=True, limit=1, start_case=0)
+
+    assert not (tmp_path / "result.jsonl").exists()

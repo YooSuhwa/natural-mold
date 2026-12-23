@@ -1,0 +1,27 @@
+{
+  "about": "없는 모델을 부른 요청. 404가 아니라 400으로 옵니다.",
+  "recorded_on": "2026-12-24",
+  "request": {
+    "model": "claude-none",
+    "messages": [
+      {
+        "role": "user",
+        "content": "안녕하세요."
+      }
+    ],
+    "max_completion_tokens": 1024,
+    "stream": false
+  },
+  "status": 400,
+  "response": {
+    "error": {
+      "message": "recorded error message",
+      "type": "invalid_request_error",
+      "param": null,
+      "code": "400"
+    }
+  },
+  "shapes": [
+    {"error": {"code": "400", "message": "text", "param": null, "type": "invalid_request_error"}}
+  ]
+}

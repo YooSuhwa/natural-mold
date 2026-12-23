@@ -172,17 +172,25 @@ resolves natural requests to the internal scenarios without adding markers to ch
 
 ## Team messaging live selection, 2026-12-17
 
+Run the live lane from the repository root with
+`bun run --cwd frontend test:e2e:live`. It uses `E2E_LLM_BASE_URL` and
+`E2E_LLM_API_KEY`, or the `LITELLM_BASE_URL` and `LITELLM_API_KEY` pair when both
+are empty. It refuses an address or key on its own so that a key never goes to
+another address. `E2E_LLM_MODEL` defaults to `claude-sonnet-5-5`.
+
 The fixed live lane selects eleven tests. The original five remain in the lane.
 The six cases in `team-messaging-live.spec.ts` each start three fresh conversations
 with synthetic data. Listing them runs no models. A full run needs a separate
 allowance for the original tests and all eighteen messaging rounds, including
 failed calls. Check the allowance before launching the lane.
 
-Set `E2E_LLM_MAX_CALLS` to a positive integer to cap upstream attempts in one
-live run. The proxy counts failed calls too. Reserve a separate allowance for
-each run and include prior attempts when applying a cumulative limit.
+One live run sends at most 250 upstream attempts. Set `E2E_LLM_MAX_CALLS` to a
+positive integer to change the cap. The proxy counts failed calls too. The command
+prints the number of calls when it ends, and `호출 한도를 다 썼습니다` if the cap
+refused a request. Reserve a separate allowance for each run and include prior
+attempts when applying a cumulative limit.
 The live runner permits two simultaneous upstream requests. Up to six
-additional requests can wait within their original 30-second deadline.
+additional requests can wait within their original 120-second deadline.
 Cancelled requests leave the queue without forwarding their bodies.
 For a dedicated local Portless pair, `E2E_LOCAL_SLOT=13` selects 3313 and
 8313 while retaining the per-run HTTPS listener. Keep the same two-digit
@@ -190,11 +198,13 @@ slot in the environment when checking its cleanup manifest separately.
 `E2E_DATABASE_SUFFIX=abcd_c` appends a label to the random database name.
 Use up to 16 lowercase letters, digits or underscores, starting with a letter.
 
-The isolated live seed uses a 32,768 token context and at most 1,024 output
-tokens for `claude-sonnet-4-6`. The [public reference rates](https://platform.claude.com/docs/en/about-claude/pricing)
-are USD 3 per million input tokens and USD 15 per million output tokens. Verify
-the actual gateway tariff separately. A zero or unknown price cannot authorize
-a paid team wakeup.
+The isolated live seed uses a 32,768 token context and at most 8,192 output
+tokens. `backend/app/seed/e2e_llm_models.json` lists the usable models and their
+[public reference rates](https://platform.claude.com/docs/en/about-claude/pricing).
+For `claude-sonnet-5-5` they are USD 2 per million input tokens and USD 10 per
+million output tokens. The launcher stops before starting anything when the model
+has no listed rate. Verify the actual gateway tariff separately. A zero or unknown
+price cannot authorize a paid team wakeup.
 
 In L03, only a first description line beginning with `공개 업무 범위 · ` declares
 the public assignment shown to peers. Keep private data in the assigned
@@ -236,6 +246,43 @@ The index files have these SHA-256 digests.
 | `Q35.json` | `8bad5493fb3c4f157111dfc433871358a76be749371da7eb4b266c150bdbf2c2` |
 | `index.json` | `8b0723293894be33f8f7af4ea497dde3b945544350b96abfa2e094b7cb0ea9f6` |
 
+## Recorded model responses, 2026-12-24
+
+`backend/tests/llm_contract/` replays answers of `claude-sonnet-5-5` from a LiteLLM
+gateway through the model of a chat and the one of a leased run. When a new SDK or
+LangChain version reads stream events, tool calls, prices or errors differently, these
+unit tests fail without a key or a network call. They also compare the request that the
+product sends with the recorded one. After an intended change, edit `request` in the
+file and record it again.
+
+`recorded/` holds real answers. `handwritten/` holds a dropped connection, an error
+inside a stream and a refusal, which a recording cannot produce on demand.
+
+Run the recorder from `backend` with `LITELLM_BASE_URL` and `LITELLM_API_KEY` set.
+Every call is paid.
+
+```bash
+uv run python -m scripts.record_llm_contract --check  # 12 calls, about USD 0.02
+uv run python -m scripts.record_llm_contract          # 60 calls, about USD 0.09
+uv run python -m scripts.record_llm_contract stream   # one case, 5 calls
+```
+
+`--check` saves nothing. It names a case only after three answers in a row differ from
+every format in its `shapes`, and then ends with exit code 1. The `guards` job of CI warns
+when a recording is older than 60 days.
+
+To add a case, write `recorded/<name>.json` with `about` and `request`, record it and
+list it in `test_replay.py`. The repository is public, so use invented questions and read
+the new file before you push it. The recorder asks for a new answer and stops when the
+headers tell of a stored answer, a fallback or another model. It saves only the fields it
+knows, with fixed values for IDs, times, signatures and error texts, and leaves out
+`provider_specific_fields`, which the product ignores. It saves nothing when a call fails
+or when it finds another field, an address or the key. `test_recordings.py` looks for the
+same in every file, except for the key, which it does not know.
+
+Response headers are not saved. The price of an answer that is not streamed comes in a
+header, so the replay does not cover it.
+
 ## Member spending limits, 2026-12-04
 
 The personal usage page now reports the current organization's billing month. Its cost,
@@ -276,7 +323,7 @@ after the i55 migration. Provider-side policy refusal was not observed in this c
   Chat flows run a real start→stream→create turn deterministically with **no LLM
   API key** (the scripted model is keyless — `credential_resolution` bypasses it).
 - **Live lane:** uses dynamic ports locally (fixed mode `3200/8201`), a separate
-  `moldy_e2e_live` or `moldy_e2e_live_*` database, all three `E2E_LLM_*` values,
+  `moldy_e2e_live` or `moldy_e2e_live_*` database, a model address and key,
   and only its fixed compatible scenarios. It is never a substitute for the scripted
   regression lane.
 - **Mock-only specs** layer `page.route` on top of the live backend. They must

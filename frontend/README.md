@@ -81,16 +81,25 @@ bun run test:e2e:scripted --project=scripted-full
 # scripted capture (capture tour를 요청할 때만)
 E2E_CAPTURE_TOUR=1 bun run test:e2e:scripted --project=scripted-capture
 
-# live manual — 아래 세 변수가 모두 필요
+# live manual: 셸에 LITELLM_BASE_URL과 LITELLM_API_KEY가 있으면 그대로 실행
+bun run test:e2e:live
+
+# live manual: 다른 주소나 모델을 지정할 때
 E2E_LLM_BASE_URL='https://llm.example/v1' \
 E2E_LLM_API_KEY='...' \
-E2E_LLM_MODEL='...' \
-bun run test:e2e:live --project=live-manual
+E2E_LLM_MODEL='claude-sonnet-5-5' \
+bun run test:e2e:live
 ```
 
-`E2E_LLM_BASE_URL`, `E2E_LLM_API_KEY`, `E2E_LLM_MODEL` 중 하나라도 비어 있으면
-live lane은 실행되지 않습니다. `--list`를 붙인 live 실행은 실제 provider 호출 없이
-고정된 네 개의 live test만 선택하는지 확인할 때 사용합니다.
+live lane은 `E2E_LLM_BASE_URL`과 `E2E_LLM_API_KEY`를 씁니다. 둘 다 비어 있으면
+`LITELLM_BASE_URL`과 `LITELLM_API_KEY`를 한 쌍으로 씁니다. 주소와 키 가운데 하나만 있으면 키가
+다른 주소로 가지 않도록 실행하지 않습니다. `E2E_LLM_MODEL`을 비우면 `claude-sonnet-5-5`를
+쓰고, `backend/app/seed/e2e_llm_models.json`에 단가가 없는 모델이면 아무것도 띄우기 전에
+멈춥니다. 한 번 실행할 때 모델을 250번까지 부르며 `E2E_LLM_MAX_CALLS`로 바꿀 수 있습니다.
+끝나면 부른 횟수를 출력합니다.
+
+`--list`를 붙인 live 실행은 실제 provider 호출 없이 고정된 열한 개의 live test만 선택하는지
+확인할 때 사용합니다.
 scripted lane은 runner가 E2E scripted model을 활성화하며, 외부 LiteLLM 값은 전달하지
 않습니다.
 

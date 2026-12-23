@@ -697,6 +697,7 @@ retention settings are listed in full in
   commands above, because they need the database that the runner starts.
 - Local E2E and [verify-moldy](.agents/skills/verify-moldy/SKILL.md) each start a private Portless HTTPS origin with run-scoped TLS. Use `E2E_PORTLESS=0` for fixed-port E2E.
 - E2E uses a scripted model by default, so no LLM key is needed. See the [E2E coverage guide](docs/e2e-coverage.md) for lane and account setup.
+- To check against a real model, set `LITELLM_BASE_URL` and `LITELLM_API_KEY` in the shell and run `bun run --cwd frontend test:e2e:live`. It costs model usage and makes at most 250 calls per run.
 - CI runs the backend, PostgreSQL, type-check, frontend, OpenFGA model and E2E
   smoke jobs in parallel; a full run takes about 20 minutes.
 - Running `bun install` at the repository root turns on the Git hooks.

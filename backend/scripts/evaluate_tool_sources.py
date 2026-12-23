@@ -132,8 +132,8 @@ async def sample(name: str, i: int):
 
 async def main(output: Path, live: bool, limit: int, start_case: int):
     url = os.environ.get("LITELLM_BASE_URL", "").rstrip("/")
-    if live and (url != "https://llm-gw.hancom.com/v1" or not os.getenv("LITELLM_API_KEY")):
-        raise SystemExit("Expected the configured company LiteLLM gateway")
+    if live and not (url and os.getenv("LITELLM_API_KEY")):
+        raise SystemExit("LITELLM_BASE_URL과 LITELLM_API_KEY를 함께 지정하세요.")
     failures = 0
     cost = 0.0
     async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
