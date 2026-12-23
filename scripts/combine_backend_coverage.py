@@ -75,7 +75,9 @@ def merge_coverage(shards: list[Path], config: Path, report: Path) -> None:
             last = max(data.lines(file) or [0])
             if last > line_count(file):
                 raise CoverageContractError(
-                    f"{shard.name} measured line {last} of {file}, which has {line_count(file)}"
+                    f"{shard.name} measured line {last} of {file}, which has {line_count(file)}. "
+                    "Either coverage did not use its sysmon core (check quality/shard.coveragerc "
+                    "and the shard's log for no-sysmon) or a test ran other code under this name."
                 )
         coverage.get_data().update(data)
     coverage.save()

@@ -102,6 +102,20 @@ def test_unit_shard_loads_only_its_own_files(tmp_path: Path) -> None:
     assert receipt["executed"] == [f"{name}::test_passes" for name in own[0]]
 
 
+def test_unit_shard_leaves_no_receipt_when_a_selected_test_never_ran(tmp_path: Path) -> None:
+    (tmp_path / "test_trial_1.py").write_text(
+        "def test_runs():\n    pass\ndef test_lost():\n    pass\n"
+    )
+    (tmp_path / "conftest.py").write_text(
+        "def pytest_runtest_protocol(item):\n    return item.name == 'test_lost' or None\n"
+    )
+
+    code, output, _ = _run_unit_shard(tmp_path)
+
+    assert code != 0, output
+    assert not (tmp_path / "receipt.json").exists()
+
+
 def test_failed_unit_test_is_named_once_while_the_run_goes_on(tmp_path: Path) -> None:
     for number in range(8):
         (tmp_path / f"test_trial_{number}.py").write_text(

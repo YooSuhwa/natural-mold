@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import pkgutil
 import sys
 
-import app
 from app.config import settings
+from tests.app_sources import app_modules
 
 
 def test_each_worker_has_a_data_folder_of_its_own(worker_id: str) -> None:
@@ -15,6 +14,5 @@ def test_each_worker_has_a_data_folder_of_its_own(worker_id: str) -> None:
 
 
 def test_no_test_is_the_first_to_import_a_product_module() -> None:
-    product = {module.name for module in pkgutil.walk_packages(app.__path__, "app.")}
-    late = sorted(product - set(sys.modules))
+    late = sorted(app_modules() - set(sys.modules))
     assert not late, f"import these modules in conftest.py: {late}"
