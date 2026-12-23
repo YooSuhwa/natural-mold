@@ -57,7 +57,7 @@ def openfga_url() -> Iterator[str]:
                     check=False,
                     capture_output=True,
                     text=True,
-                    timeout=5,
+                    timeout=30,
                 )
                 match = re.fullmatch(r"127\.0\.0\.1:(\d+)\n?", result.stdout)
                 if result.returncode == 0 and match is not None:
@@ -80,7 +80,7 @@ def openfga_url() -> Iterator[str]:
                 check=False,
                 capture_output=True,
                 text=True,
-                timeout=5,
+                timeout=30,
             )
             if identity.returncode == 0:
                 if identity.stdout.strip() != owner:

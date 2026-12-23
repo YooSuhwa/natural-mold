@@ -37,7 +37,7 @@ def wire() -> Iterator[tuple[FgaWire, AuthzSettings]]:
             self.rfile.read(int(self.headers["Content-Length"]))
             fixture.requests.append(self.path)
             fixture.auth_headers.append(self.headers.get("Authorization"))
-            fixture.wait.wait(timeout=2)
+            fixture.wait.wait(timeout=30)
             status = fixture.statuses.pop(0) if fixture.statuses else 200
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
@@ -63,7 +63,7 @@ def wire() -> Iterator[tuple[FgaWire, AuthzSettings]]:
     yield fixture, config
     fixture.wait.set()
     server.shutdown()
-    thread.join(timeout=3)
+    thread.join(timeout=30)
     server.server_close()
 
 

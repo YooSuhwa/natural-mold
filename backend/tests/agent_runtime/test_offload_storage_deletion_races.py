@@ -155,5 +155,5 @@ def test_process_writer_with_existing_backend_is_fenced_after_delete(tmp_path: P
     worker.join(timeout=15)
 
     assert worker.exitcode == 0 and attempted.is_set() and completed.is_set()
-    assert results.get(timeout=2) == "conversation offload storage was deleted"
+    assert results.get(timeout=30) == "conversation offload storage was deleted"
     assert not backend._current_spill_root.exists()

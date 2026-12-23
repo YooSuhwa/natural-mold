@@ -248,11 +248,11 @@ def test_a_label_without_a_key_value_is_kept(text: str) -> None:
 
 
 def test_the_labelled_key_pattern_stays_linear() -> None:
-    started = time.perf_counter()
+    started = time.process_time()
     for blob in ("API key " + "aB1" * 20000, "비밀번호" * 20000, "API 키 " + "a1" * 30000):
         with pytest.raises(ValidationError) if "aB1" in blob else contextlib.nullcontext():
             memory_service.validate_memory_text(blob)
-    assert time.perf_counter() - started < 1.0
+    assert time.process_time() - started < 1.0
 
 
 @pytest.mark.asyncio

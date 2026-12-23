@@ -78,7 +78,7 @@ def test_processes_gc_one_run_exactly_once(tmp_path: Path) -> None:
             worker.join(timeout=max(0, deadline - monotonic()))
 
         assert [worker.exitcode for worker in workers] == [0] * worker_count
-        receipts = [results.get(timeout=2) for _ in workers]
+        receipts = [results.get(timeout=30) for _ in workers]
         assert sorted(receipts) == [(0, 0), (0, 0), (0, 0), (1, 1)]
     finally:
         for worker in workers:

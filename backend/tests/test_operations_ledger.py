@@ -179,7 +179,7 @@ def test_parallel_writers_form_gap_free_hash_chain(tmp_path: Path) -> None:
             if process.is_alive():
                 process.terminate()
         for process in started:
-            process.join(timeout=1)
+            process.join(timeout=5)
         for process in started:
             if process.is_alive():
                 process.kill()

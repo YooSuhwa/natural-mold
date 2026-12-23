@@ -152,7 +152,7 @@ def _run(app: Any) -> Iterator[str]:
         yield f"http://127.0.0.1:{port}"
     finally:
         runner.should_exit = True
-        thread.join(timeout=5)
+        thread.join(timeout=30)
 
 
 @contextmanager
