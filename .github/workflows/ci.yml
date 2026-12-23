@@ -62,14 +62,20 @@ jobs:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
       - run: uv sync --frozen --all-extras
-      - run: uv run ruff check .
+      - id: ruff
+        run: uv run ruff check .
       - name: Model-check one-time trigger admission
+        if: ${{ !cancelled() }}
         run: uv run pytest -qs tests/test_trigger_admission_model.py
       - name: Browser chat route contract
+        if: ${{ !cancelled() }}
         run: PYTHONPATH=. MOLDY_DISABLE_ENV_FILE=true uv run python ../scripts/ag_ui_acceptance/check_browser_routes.py
       - name: Authorization ownership predicate ratchet
+        id: authz
+        if: ${{ !cancelled() }}
         run: uv run python ../scripts/check_authz_predicates.py
       - name: Resolve changed-file base
+        if: ${{ !cancelled() }}
         env:
           QUALITY_EVENT_NAME: "${{ github.event_name }}"
           QUALITY_PR_BASE_SHA: "${{ github.event.pull_request.base.sha }}"
@@ -79,16 +85,28 @@ jobs:
           quality_base="$(uv run python scripts/resolve_quality_base.py)"
           printf 'QUALITY_BASE_SHA=%s\n' "$quality_base" >> "$GITHUB_ENV"
       - name: Install comment parsers for repository checks
+        if: ${{ !cancelled() }}
         run: uv pip install --python .venv/bin/python --requirement ../scripts/comment_audit/requirements.txt
       - name: Changed Python type ratchet
+        id: types
+        if: ${{ !cancelled() }}
         run: uv run python scripts/check_changed_python_types.py --base "$QUALITY_BASE_SHA"
       - name: Changed Python format ratchet
+        id: format
+        if: ${{ !cancelled() }}
         run: uv run python scripts/check_changed_python_format.py --base "$QUALITY_BASE_SHA"
       - name: Check repository comment ratchet
+        id: comments
+        if: ${{ !cancelled() }}
         working-directory: .
         run: |
           backend/.venv/bin/python -m unittest discover -s scripts/comment_audit
           backend/.venv/bin/python scripts/comment_audit/lint.py --base "$QUALITY_BASE_SHA"
+      - name: Show how to fix the failed checks
+        if: ${{ failure() }}
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: python3 ../scripts/pre_push_checks.py --fixes >> "$GITHUB_STEP_SUMMARY"
 
   guards:
     runs-on: ubuntu-latest
@@ -402,8 +420,11 @@ jobs:
       - run: uv sync --frozen --all-extras
         working-directory: backend
       - run: bun run preflight
-      - run: bun run lint
+      - id: eslint
+        if: ${{ !cancelled() }}
+        run: bun run lint
       - name: Detect dependencies left behind by deleted features
+        if: ${{ !cancelled() }}
         env:
           QUALITY_EVENT_NAME: ${{ github.event_name }}
           QUALITY_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -413,13 +434,32 @@ jobs:
           base="$(python3 ../backend/scripts/resolve_quality_base.py)"
           node scripts/check-removed-feature.mjs "$base"
           node scripts/ds.mjs check "$base"
-      - run: bun run lint:i18n
-      - run: bun run lint:design-system
-      - run: bun run lint:frontend-architecture:strict
-      - run: bun run lint:a11y
-      - run: bun run lint:type-safety
-      - run: bun run lint:e2e-hygiene
-      - run: bun run lint:chat-contract
+      - id: i18n
+        if: ${{ !cancelled() }}
+        run: bun run lint:i18n
+      - id: design-system
+        if: ${{ !cancelled() }}
+        run: bun run lint:design-system
+      - id: frontend-architecture
+        if: ${{ !cancelled() }}
+        run: bun run lint:frontend-architecture:strict
+      - id: a11y
+        if: ${{ !cancelled() }}
+        run: bun run lint:a11y
+      - id: type-safety
+        if: ${{ !cancelled() }}
+        run: bun run lint:type-safety
+      - id: e2e-hygiene
+        if: ${{ !cancelled() }}
+        run: bun run lint:e2e-hygiene
+      - id: chat-contract
+        if: ${{ !cancelled() }}
+        run: bun run lint:chat-contract
+      - name: Show how to fix the failed checks
+        if: ${{ failure() }}
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: python3 ../scripts/pre_push_checks.py --fixes >> "$GITHUB_STEP_SUMMARY"
       - name: Enforce reviewed frontend coverage floor
         id: vitest_lane
         env:
