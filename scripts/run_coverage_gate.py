@@ -24,6 +24,7 @@ GATE_UV_ENVIRONMENT_NAME = "MOLDY_GATE_UV"
 ISOLATED_RUN_ROOT_ENVIRONMENT_NAME = "MOLDY_TEST_RUN_ROOT"
 ISOLATED_RUN_ROOT_PREFIX = ".moldy-test-run."
 SHARDS = {"backend": 4, "frontend": 3}
+OUTSIDE_UNIT_SHARDS = ("tests/external", "tests/authz/test_i09_tls_lane.py")
 
 
 def _run_measurement(argv: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> None:
@@ -135,7 +136,7 @@ def run_gate(
             environment["TMPDIR"] = str(pytest_temp_root)
             environment["COVERAGE_FILE"] = str(report_root / ".coverage")
             uv = _backend_uv()
-            parallel = [] if workers is None else ["-n", str(workers)]
+            parallel = [] if workers is None else ["-n", str(workers), "--dist=worksteal"]
             coverage_args = [f"--cov-report=json:{report}"]
             if shard is not None:
                 report = report_root / ".coverage"
@@ -143,11 +144,9 @@ def run_gate(
                     "-p",
                     "tests.unit_shard_plugin",
                     "-rfEsxX",
-                    "--ignore=tests/external",
-                    "--ignore=tests/authz/test_i09_tls_lane.py",
+                    *(f"--ignore={path}" for path in OUTSIDE_UNIT_SHARDS),
                     f"--unit-shard={shard}",
                     f"--unit-receipt={report_root / 'receipt.json'}",
-                    "--cov-config=quality/shard.coveragerc",
                     "--cov-report=",
                 ]
             _run_measurement(
@@ -157,6 +156,7 @@ def run_gate(
                     "pytest",
                     *parallel,
                     "--cov=app",
+                    "--cov-config=quality/shard.coveragerc",
                     f"--basetemp={pytest_base_temp}",
                     *coverage_args,
                 ],

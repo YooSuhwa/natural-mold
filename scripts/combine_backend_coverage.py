@@ -1,11 +1,13 @@
-"""Verify the unit test receipts and enforce the existing floor on merged coverage."""
+"""Prove that every unit test file ran in one shard and enforce the floor on merged coverage."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import tempfile
 from collections import Counter
+from functools import cache
 from pathlib import Path
 
 from coverage import Coverage, CoverageData
@@ -17,27 +19,48 @@ from check_coverage_baseline import (
 )
 from ci_failure_output import announce
 from project_gate_toolchain import resolve_provenance, verify_provenance
+from run_coverage_gate import OUTSIDE_UNIT_SHARDS, SHARDS
 
 
-def verified_test_count(shards: list[Path], commit: str) -> int:
+def tracked_tests(backend: Path) -> set[str]:
+    wanted = [f":(glob)tests/**/{name}" for name in ("test_*.py", "*_test.py")]
+    left_out = [f":(exclude){path}" for path in OUTSIDE_UNIT_SHARDS]
+    listed = subprocess.check_output(
+        ["git", "ls-files", "-z", "--", *wanted, *left_out], cwd=backend, text=True
+    )
+    return set(filter(None, listed.split("\0")))
+
+
+def verified_test_count(shards: list[Path], commit: str, backend: Path) -> int:
     receipts = {shard.name: json.loads((shard / "receipt.json").read_text()) for shard in shards}
+    loads = Counter(file for receipt in receipts.values() for file in receipt["files"])
     runs = Counter(node for receipt in receipts.values() for node in receipt["executed"])
-    problems = [f"run {count} times: {node}" for node, count in runs.items() if count > 1]
+    tracked = tracked_tests(backend)
+    problems = [f"loaded by {count} shards: {file}" for file, count in loads.items() if count > 1]
+    problems += [f"run {count} times: {node}" for node, count in runs.items() if count > 1]
+    problems += [f"loaded by no shard: {file}" for file in tracked - loads.keys()]
+    problems += [f"loaded but not tracked by Git: {file}" for file in loads.keys() - tracked]
     for shard, receipt in receipts.items():
-        collected = set(receipt["collected"])
         if receipt["commit"] != commit:
             problems.append(f"{shard} tested another commit: {receipt['commit']}")
         if not receipt["executed"]:
             problems.append(f"{shard} ran no tests")
-        problems += [f"collected by {shard} but never run: {n}" for n in collected - runs.keys()]
-        problems += [f"run but not collected by {shard}: {n}" for n in runs.keys() - collected]
     if problems:
         shown = "\n".join(sorted(problems)[:40])
         raise CoverageContractError(f"{len(problems)} mismatches between unit shards\n{shown}")
     return len(runs)
 
 
+@cache
+def line_count(file: str) -> int:
+    return len(Path(file).read_bytes().splitlines())
+
+
 def merge_coverage(shards: list[Path], config: Path, report: Path) -> None:
+    """Merge the shards, but refuse lines that a file does not have.
+
+    A tracer that mixes up greenlets files the lines of one module under another.
+    """
     coverage = Coverage(
         data_file=str(report.parent / ".coverage"),
         config_file=str(config),
@@ -47,6 +70,12 @@ def merge_coverage(shards: list[Path], config: Path, report: Path) -> None:
         data.read()
         if not data.measured_files():
             raise CoverageContractError(f"empty or missing coverage in {shard.name}")
+        for file in data.measured_files():
+            last = max(data.lines(file) or [0])
+            if last > line_count(file):
+                raise CoverageContractError(
+                    f"{shard.name} measured line {last} of {file}, which has {line_count(file)}"
+                )
         coverage.get_data().update(data)
     coverage.save()
     coverage.json_report(outfile=str(report))
@@ -56,8 +85,8 @@ def combine(artifacts: Path) -> None:
     repo = Path(__file__).resolve().parents[1]
     baseline = repo / "backend/quality/coverage-baseline.json"
     provenance = resolve_provenance(baseline_source_commit(baseline, "backend"), repo)
-    shards = [artifacts / f"backend-unit-{n}" for n in (1, 2, 3, 4)]
-    count = verified_test_count(shards, provenance.head_sha)
+    shards = [artifacts / f"backend-unit-{n + 1}" for n in range(SHARDS["backend"])]
+    count = verified_test_count(shards, provenance.head_sha, repo / "backend")
     with tempfile.TemporaryDirectory() as tmp:
         report = Path(tmp) / "report.json"
         merge_coverage(shards, repo / "backend/quality/shard.coveragerc", report)
