@@ -338,10 +338,10 @@ def every_job_has_a_time_limit(workflows: Workflows) -> list[str]:
         if not isinstance(job.get("timeout-minutes"), int)
     ]
     problems += [
-        "nightly E2E must reach a time limit of its own before the job does"
+        "nightly E2E must reach a time limit of its own ten minutes before the job does"
         for job in workflows["nightly-e2e.yml"]["jobs"].values()
         for i in _steps(job, SCRIPTED_E2E)
-        if job["steps"][i].get("timeout-minutes", 360) >= job.get("timeout-minutes", 0)
+        if job["steps"][i].get("timeout-minutes", 360) + 10 > job.get("timeout-minutes", 0)
     ]
     return problems
 
@@ -608,6 +608,7 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
     every_job_has_a_time_limit: {
         "missing": lambda w: _job(w, TYPE_CHECK).pop("timeout-minutes"),
         "nightly run that hangs": lambda w: _nightly_step(w).pop("timeout-minutes"),
+        "too close to the job": lambda w: _nightly_step(w).update({"timeout-minutes": 88}),
     },
     ci_runs_each_gate_once: {
         "commented out": lambda w: _edit(_step(w, r"gate\.py frontend"), r"(?m)^", "# "),
