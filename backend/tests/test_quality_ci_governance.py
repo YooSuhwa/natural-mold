@@ -604,6 +604,8 @@ def e2e_shards_are_compared(workflows: Workflows) -> list[str]:
 def nightly_tests_run_slowed_and_shuffled(workflows: Workflows) -> list[str]:
     nightly = workflows[SLOW_TESTS]
     problems = []
+    if set(nightly["on"]) != {"schedule", "workflow_dispatch"}:
+        problems.append("the slow tests must run every night and on request only")
     missing = {(slow, folder) for slow in ("delays", "pauses") for folder in SLOWED_FOLDERS}
     shuffled = False
     for job in nightly["jobs"].values():
@@ -895,6 +897,7 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         ),
     },
     nightly_tests_run_slowed_and_shuffled: {
+        "on pull requests": lambda w: w[SLOW_TESTS]["on"].update(pull_request=None),
         "no pauses": lambda w: [row.update(slow="delays") for row in _slowed_rows(w)],
         "one folder less": lambda w: [
             row.update(tests=row["tests"].replace("tests/rooms", "")) for row in _slowed_rows(w)
