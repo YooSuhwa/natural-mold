@@ -1,6 +1,6 @@
 # Contributing to Moldy
 
-Moldy는 PoC 단계의 AI 에이전트 빌더입니다. 기여를 환영합니다.
+Moldy는 정식 출시를 앞두고 개발 중인 오픈소스 AI 에이전트 빌더입니다. 기여를 환영합니다.
 
 ## 시작하기
 
