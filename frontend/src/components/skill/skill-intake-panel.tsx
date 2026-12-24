@@ -9,10 +9,40 @@ import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   type Intake,
+  type OwnerCheck,
   useInspection,
   useIntakeAction,
   useIntakes,
 } from '@/lib/hooks/use-skill-intakes'
+
+function OwnerCheckNote({ check }: { check: OwnerCheck }) {
+  const locale = useLocale()
+  const t = useTranslations('skill.intake.ownerCheck')
+  const operation = useTranslations('skill.detailDialog.history.operation')
+  return (
+    <div className="space-y-1">
+      <p className="font-medium">{t('title')}</p>
+      <ul className="space-y-1">
+        {check.changes.map((change) => (
+          <li key={change.revision_id}>
+            {t('change', {
+              number: change.number,
+              name: change.changed_by ?? t('unknownMember'),
+              operation: operation(change.operation),
+              date: formatDisplayDateTime(change.created_at, { locale }),
+            })}
+            {change.files.length > 0 && (
+              <span className="block text-caption text-muted-foreground">
+                {change.files.join(', ')}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {check.never_asks && <p>{t('neverAsks')}</p>}
+    </div>
+  )
+}
 
 export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string) => void }) {
   const locale = useLocale()
@@ -20,6 +50,8 @@ export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string
   const action = useIntakeAction()
   const overwrite = row.source.install_mode === 'overwrite_existing'
   const info = row.inspection
+  const ownerCheck = row.owner_check
+  const reasons = row.decision_reasons?.filter((reason) => reason !== 'owner_check')
   const [confirmed, confirm] = useState('')
   const [note, setNote] = useState('')
   const [selection, select] = useState('')
@@ -90,6 +122,17 @@ export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string
         <p>{t('requiredConnections', { list: row.source.required_connections.join(', ') })}</p>
       )}
       {row.source.commit && <code className="text-caption">{row.source.commit}</code>}
+      {ownerCheck && (
+        <>
+          <OwnerCheckNote check={ownerCheck} />
+          <Link
+            href={`/skills/${ownerCheck.skill_id}/versions`}
+            className="justify-self-start underline"
+          >
+            {t('ownerCheck.compare')}
+          </Link>
+        </>
+      )}
       {info && (
         <>
           <p>
@@ -126,9 +169,7 @@ export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string
           {!!row.exceptions?.length && (
             <p>{t('exceptionCount', { count: row.exceptions.length })}</p>
           )}
-          {!!row.decision_reasons?.length && (
-            <p>{t('reasons', { list: row.decision_reasons.join(', ') })}</p>
-          )}
+          {!!reasons?.length && <p>{t('reasons', { list: reasons.join(', ') })}</p>}
           {row.allowed_actions.includes('review-request') && (
             <label>
               {t('note')}
@@ -187,7 +228,7 @@ export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string
             checked={confirmed === row.decision_digest}
             onCheckedChange={(v) => confirm(v ? (row.decision_digest ?? '') : '')}
           />
-          {overwrite ? t('overwriteAck') : t('ack')}
+          {t(overwrite ? 'overwriteAck' : ownerCheck ? 'ownerCheck.ack' : 'ack')}
         </label>
       )}
       <p className="text-caption text-muted-foreground">
@@ -208,7 +249,11 @@ export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string
               }
               onClick={() => send(k)}
             >
-              {overwrite && k === 'confirm_and_commit' ? t('overwriteAction') : t(k)}
+              {k === 'confirm_and_commit' && overwrite
+                ? t('overwriteAction')
+                : k === 'confirm_and_commit' && ownerCheck
+                  ? t('ownerCheck.confirm')
+                  : t(k)}
             </Button>
           ))}
       </div>
@@ -359,7 +404,13 @@ export function SkillIntakes() {
   )
 }
 
-export function InstalledInspection({ skillId }: { skillId: string }) {
+export function InstalledInspection({
+  skillId,
+  isOwner = true,
+}: {
+  skillId: string
+  isOwner?: boolean
+}) {
   const t = useTranslations('skill.intake')
   const locale = useLocale()
   const { data } = useInspection(skillId)
@@ -387,18 +438,24 @@ export function InstalledInspection({ skillId }: { skillId: string }) {
           {!!data.unresolved_usage && <p>{t('unresolved', { count: data.unresolved_usage })}</p>}
         </details>
       )}
-      {data.hold_state !== 'active' && (
-        <Link href="/skills" className="underline">
-          {t('resume')}
+      {isOwner && data.owner_check && <OwnerCheckNote check={data.owner_check} />}
+      {isOwner && data.hold_state !== 'active' && (
+        <Link
+          href={data.intake_id ? `/skills?intake=${data.intake_id}` : '/skills'}
+          className="underline"
+        >
+          {t(data.owner_check ? 'ownerCheck.open' : 'resume')}
         </Link>
       )}
-      <Button
-        variant="outline"
-        disabled={action.isPending}
-        onClick={() => action.mutate({ path: `/api/skills/${skillId}/inspection/rescan` })}
-      >
-        {t('rescan')}
-      </Button>
+      {isOwner && (
+        <Button
+          variant="outline"
+          disabled={action.isPending}
+          onClick={() => action.mutate({ path: `/api/skills/${skillId}/inspection/rescan` })}
+        >
+          {t('rescan')}
+        </Button>
+      )}
       {action.isError && <span role="alert">{t('failure')}</span>}
     </div>
   )

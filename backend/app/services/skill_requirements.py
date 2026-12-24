@@ -26,6 +26,7 @@ from app.services.agent_binding_service import (
     _validate_tool_ids_owned,
 )
 from app.services.skill_revision_mutations import create_manual_revision, prepare_mutation_parent
+from app.skills.change_scope import SkillScope, load_for_change, member_of
 
 
 async def rows(db: AsyncSession, revision_id: UUID | None) -> list[Row]:
@@ -116,15 +117,15 @@ async def view(db: AsyncSession, skill: Skill, ctx: OrgContext) -> RequirementVi
 
 
 async def save(
-    db: AsyncSession, skill: Skill, ctx: OrgContext, body: Requirements, version: str | None
+    db: AsyncSession, skill: Skill, scope: SkillScope, body: Requirements, version: str | None
 ):
     from app.services.skill_revision_mutations import lock_skill_for_mutation
 
     skill = await lock_skill_for_mutation(db, skill=skill)
     if tag(skill) != version:
         raise authorization_error("stale_version")
-    if (skill.tenant_id, skill.org_id, skill.user_id) != (ctx.tenant_id, ctx.org_id, ctx.user_id):
-        raise authorization_error("not_found")
+    ctx = member_of(scope)
+    skill = await load_for_change(db, skill.id, scope)
     versions = {r.logical_key: await _version(db, ctx, r) for r in body.requirements}
     parent = await prepare_mutation_parent(db, skill=skill, user_id=ctx.user_id)
     revision = await create_manual_revision(

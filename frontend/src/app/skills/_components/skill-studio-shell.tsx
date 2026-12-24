@@ -44,10 +44,8 @@ export function SkillStudioShell() {
       : null
   const contextSkillId = context.skillId ?? builderSkillId ?? builderIndexSkillId
   const { data: contextSkill } = useSkill(contextSkillId)
-  const canImprove = useResourceAccess('skill', contextSkill ? [contextSkill] : null).can(
-    contextSkill,
-    'can_edit',
-  )
+  const access = useResourceAccess('skill', contextSkill ? [contextSkill] : null)
+  const canImprove = contextSkill?.is_owner !== false && access.can(contextSkill, 'can_edit')
   const launcher = useBuilderSessionLauncher()
 
   function handleTabChange(value: string) {

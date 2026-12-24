@@ -67,7 +67,6 @@ SEEDS: dict[str, Seed] = {
     "skill": _skill_target,
 }
 SKILL_PREFILTER = {("stranger", "down"): 404}
-OWNER_ONLY_WRITE = {("granted", "enforce"): 404}
 RES_PROBES: tuple[tuple[str, Probe], ...] = (
     ("tool", Probe("GET /api/tools/{tool_id}")),
     ("tool", Probe("PATCH /api/tools/{tool_id}", {"name": "renamed"})),
@@ -84,7 +83,7 @@ RES_PROBES: tuple[tuple[str, Probe], ...] = (
         Probe(
             "PATCH /api/skills/{skill_id}",
             {"description": "renamed"},
-            known=SKILL_PREFILTER | OWNER_ONLY_WRITE,
+            known=SKILL_PREFILTER,
         ),
     ),
 )

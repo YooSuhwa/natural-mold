@@ -22,6 +22,7 @@ export interface SkillCredentialRequirement {
 
 export interface Skill {
   id: string
+  is_owner?: boolean
   name: string
   slug: string
   description: string | null

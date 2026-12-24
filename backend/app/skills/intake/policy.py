@@ -174,6 +174,8 @@ def decide(
         and (not report["domains"] or set(report["domains"]) - set(policy.domains))
     ):
         reasons["block"].append("network")
+    if scope.get("source_ref", {}).get("owner_check"):
+        reasons["confirm"].append("owner_check")
     if policy.review_all:
         reasons["review"].append("review_all")
     if personal and reasons["review"]:

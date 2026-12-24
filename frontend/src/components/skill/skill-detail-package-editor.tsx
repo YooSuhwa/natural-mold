@@ -23,9 +23,11 @@ import { useRegisterUnsavedOrgDraft } from '@/lib/org-scope/unsaved-drafts'
 export function PackageSkillEditor({
   children,
   skillId,
+  readOnly = false,
 }: {
   readonly children: SkillDetailTabRender
   readonly skillId: string
+  readonly readOnly?: boolean
 }) {
   const t = useTranslations('skill.detailDialog')
   const { ask, dialog } = useConfirmDialog(skillId)
@@ -166,6 +168,7 @@ export function PackageSkillEditor({
   return children({
     sidebar: (
       <SkillDetailPackageSidebar
+        readOnly={readOnly}
         files={files ?? []}
         selectedPath={selectedPath}
         dirtyCount={dirtyPaths.size}

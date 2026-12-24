@@ -1,4 +1,4 @@
-"""D may inspect only revisions and installation links of their persisted owner."""
+"""D may inspect only a skill's own revisions and the installation links of its owner."""
 
 from sqlalchemy import and_
 
@@ -8,7 +8,7 @@ from app.models.skill_revision import SkillRevision
 
 
 def revision_parent():
-    return and_(Skill.user_id == SkillRevision.user_id, Skill.id == SkillRevision.skill_id)
+    return Skill.id == SkillRevision.skill_id
 
 
 def installed_parent():
@@ -19,10 +19,6 @@ def installed_parent():
         SkillInstallation.tenant_id == Skill.tenant_id,
         SkillInstallation.revision_id == Skill.current_revision_id,
     )
-
-
-def own_revisions(ctx, skill_id):
-    return and_(SkillRevision.skill_id == skill_id, SkillRevision.user_id == ctx.user_id)
 
 
 def assigned_review():

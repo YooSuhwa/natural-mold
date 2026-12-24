@@ -36,6 +36,10 @@ export function isNotFoundError(error: unknown): error is ApiError {
   return error instanceof ApiError && error.status === 404 && /not_found$/i.test(error.code)
 }
 
+export function isSkillHeldError(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'skill_held'
+}
+
 const CODE_KINDS: ReadonlySet<string> = new Set<ApiErrorUiKind>([
   'permission_required',
   'capability_required',

@@ -146,6 +146,7 @@ async def submit(
     pending=None,
     commit_now=True,
     scheduled=False,
+    actor: UUID | None = None,
 ):
     await require_private_actor(db, ctx)
     await bind_org(db, ctx.tenant_id, ctx.org_id)
@@ -265,6 +266,11 @@ async def submit(
                 if isinstance(v, dict) and v.get("required") and isinstance(v.get("key"), str)
             ],
         }
+        if isinstance(body, Skill):
+            from .owner_check import WAITING, waiting_changes
+
+            if changes := await waiting_changes(db, body, row.content_hash, row.profile_digest):
+                row.source_ref = {**row.source_ref, WAITING: changes}
         db.add(row)
         await enqueue(db, ctx, row)
         if row.target_id and rules.mode == "enforce":
@@ -279,7 +285,7 @@ async def submit(
                 .limit(1)
             )
             if previous:
-                if owner(previous) != scope(ctx):
+                if (previous.tenant_id, previous.org_id) != (ctx.tenant_id, ctx.org_id):
                     raise held()
                 row.source_ref = {
                     **row.source_ref,
@@ -315,7 +321,7 @@ async def submit(
             link.intake_id = row.id
             link.inspection_id = None
             link.confirmed_at = None
-        await audit(db, row, "received", ctx.user_id)
+        await audit(db, row, "received", actor or ctx.user_id)
         if commit_now:
             await db.commit()
     except BaseException as exc:
@@ -340,9 +346,19 @@ async def submit(
 async def installation(db, row, skill):
     link = await db.scalar(
         select(SkillInstallation)
-        .filter_by(**owner(row), skill_id=skill.id, revision_id=skill.current_revision_id)
+        .filter_by(skill_id=skill.id, revision_id=skill.current_revision_id)
         .with_for_update()
     )
+    if link and owner(link) != owner(row):
+        if (link.tenant_id, link.org_id) != (row.tenant_id, row.org_id):
+            raise held()
+        link.user_id = row.user_id
+        link.intake_id = row.id
+        link.inspection_id = None
+        link.decision_digest = None
+        link.hold_state = "pending"
+        link.grace_until = link.confirmed_at = None
+        await db.flush()
     if not link:
         link = SkillInstallation(
             **owner(row),
@@ -397,6 +413,10 @@ async def view(db, row):
         "retryable": state == "retry_required",
         "progress": job.progress if job else None,
     }
+    if row.target_id and state not in CLOSED and row.source_ref.get("owner_check"):
+        from .owner_check import describe
+
+        values["owner_check"] = await describe(db, row.target_id, row.source_ref["owner_check"])
     actions = []
     rules = None
     if row.inspection_id:
@@ -687,7 +707,7 @@ async def legacy_submission(db, ctx, request, source, body):
         )
 
 
-async def revision_changed(db, skill, *, initial=False):
+async def revision_changed(db, skill, *, actor, initial=False):
     if not skill.tenant_id or not skill.org_id or not skill.user_id:
         return
     rules = await policy.current(db, skill.tenant_id)
@@ -697,10 +717,16 @@ async def revision_changed(db, skill, *, initial=False):
         return
     ctx = OrgContext(skill.org_id, skill.tenant_id, skill.user_id)
     row = await submit(
-        db, ctx, f"revision/{skill.current_revision_id}", "existing", skill, commit_now=False
+        db,
+        ctx,
+        f"revision/{skill.current_revision_id}",
+        "existing",
+        skill,
+        commit_now=False,
+        actor=actor,
     )
     if rules.mode == "enforce":
-        await audit(db, row, "held", skill.user_id)
+        await audit(db, row, "held", actor)
 
 
 async def inspected_existing(db, ctx, row, outcome, item):

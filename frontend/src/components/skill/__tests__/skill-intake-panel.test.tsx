@@ -1,10 +1,14 @@
 import { expect, test, vi } from 'vitest'
 import { render, screen, userEvent } from '../../../../tests/test-utils'
-import { IntakeCard } from '../skill-intake-panel'
+import { InstalledInspection, IntakeCard } from '../skill-intake-panel'
 import { SkillEvaluationEstimateDialog } from '../skill-evaluation-estimate-dialog'
 
 const mutate = vi.fn()
-vi.mock('@/lib/hooks/use-skill-intakes', () => ({ useIntakeAction: () => ({ mutate }) }))
+let installed: Record<string, unknown> | undefined
+vi.mock('@/lib/hooks/use-skill-intakes', () => ({
+  useIntakeAction: () => ({ mutate }),
+  useInspection: () => ({ data: installed }),
+}))
 const expires_at = '2090-01-01T00:00:00Z'
 test('31점 주의 항목은 확인한 판정에만 동의가 적용된다', async () => {
   const user = userEvent.setup()
@@ -188,4 +192,72 @@ test('마켓 덮어쓰기 카드는 게시 버전과 설치 대상을 확인하�
   expect(overwrite).toBeDisabled()
   await user.click(screen.getByRole('checkbox', { name: /덮어쓰기/ }))
   expect(overwrite).toBeEnabled()
+})
+
+const owner_check = {
+  skill_id: 'skill-1',
+  never_asks: true,
+  changes: [
+    {
+      revision_id: 'r3',
+      number: 3,
+      changed_by: '김편집',
+      operation: 'manual_file_update',
+      files: ['run.py'],
+      created_at: '2026-12-25T00:00:00Z',
+    },
+    {
+      revision_id: 'r2',
+      number: 2,
+      changed_by: null,
+      operation: 'rollback',
+      files: [],
+      created_at: '2026-12-24T00:00:00Z',
+    },
+  ],
+}
+test('소유자는 누가 무엇을 바꿨는지 보고 확인한 뒤에만 새 버전을 쓴다', async () => {
+  const user = userEvent.setup()
+  render(
+    <IntakeCard
+      row={{
+        id: 'received',
+        state: 'ready',
+        progress: null,
+        decision: 'confirm',
+        decision_reasons: ['owner_check'],
+        decision_digest: 'digest',
+        allowed_actions: ['confirm_and_commit'],
+        source: { kind: 'revision' },
+        candidates: [],
+        expires_at,
+        owner_check,
+      }}
+    />,
+  )
+  expect(screen.getByText(/버전 3 · 김편집 · 파일 수정/)).toHaveTextContent('run.py')
+  expect(screen.getByText(/버전 2 · 지금은 확인할 수 없는 구성원 · 롤백/)).toBeVisible()
+  expect(screen.getByText(/확인을 묻지 않도록 설정/)).toBeVisible()
+  expect(screen.queryByText(/owner_check/)).not.toBeInTheDocument()
+  expect(screen.getByRole('link', { name: '버전 기록에서 바뀐 내용 보기' })).toHaveAttribute(
+    'href',
+    '/skills/skill-1/versions',
+  )
+  const confirm = screen.getByRole('button', { name: '확인하고 사용하기' })
+  expect(confirm).toBeDisabled()
+  await user.click(screen.getByRole('checkbox', { name: /바뀐 내용을 확인했고/ }))
+  expect(confirm).toBeEnabled()
+})
+test('스킬 화면은 소유자에게만 확인할 변경과 확인하러 가는 링크를 보여 준다', () => {
+  installed = { hold_state: 'held', intake_id: 'intake-1', owner_check }
+  const { rerender } = render(<InstalledInspection skillId="skill-1" />)
+  expect(screen.getByText(/김편집/)).toBeVisible()
+  expect(screen.getByRole('link', { name: '변경 확인하기' })).toHaveAttribute(
+    'href',
+    '/skills?intake=intake-1',
+  )
+  rerender(<InstalledInspection skillId="skill-1" isOwner={false} />)
+  expect(screen.queryByText(/김편집/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
 })

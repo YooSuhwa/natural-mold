@@ -10,7 +10,7 @@ from collections import defaultdict
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 
@@ -26,6 +26,8 @@ from app.models.authz import ResourceGrant
 from app.models.conversation import Conversation
 from app.models.message_attachment import MessageAttachment
 from app.models.organization import OrganizationMember
+from app.models.skill import Skill
+from app.models.skill_revision import SkillRevision
 
 if TYPE_CHECKING:
     from app.authz.grants import GrantService
@@ -147,3 +149,14 @@ async def account_file_rows(
         )
     ]
     return conversations, attachments
+
+
+async def hand_skill_versions_to_owner(db: AsyncSession, user_id: UUID) -> None:
+    """Versions the account made of other people's skills stay with those skills."""
+    owner_id = select(Skill.user_id).where(Skill.id == SkillRevision.skill_id).scalar_subquery()
+    await db.execute(
+        update(SkillRevision)
+        .where(SkillRevision.user_id == user_id)
+        .values(user_id=owner_id)
+        .execution_options(synchronize_session=False)
+    )

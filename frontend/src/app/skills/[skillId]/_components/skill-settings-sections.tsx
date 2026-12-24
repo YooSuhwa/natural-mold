@@ -46,6 +46,7 @@ export function SkillSettingsSections({
   const ta = useTranslations('toolApproval.default')
   const errorMessage = useApiErrorMessage()
   const canPublish = useCanPublishMarketplace()
+  const isOwner = skill.is_owner !== false
   const [publishOpen, setPublishOpen] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
 
@@ -87,14 +88,18 @@ export function SkillSettingsSections({
           </SettingsSection>
         )}
         <SettingsSection title={t('credentialsTitle')}>
-          <SkillCredentialBindingsPanel
-            skillId={skill.id}
-            emptyFallback={
-              <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-                {dialog('credentialsEmpty')}
-              </div>
-            }
-          />
+          {isOwner ? (
+            <SkillCredentialBindingsPanel
+              skillId={skill.id}
+              emptyFallback={
+                <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+                  {dialog('credentialsEmpty')}
+                </div>
+              }
+            />
+          ) : (
+            <p className="text-sm text-muted-foreground">{t('credentialsOwnerOnly')}</p>
+          )}
         </SettingsSection>
       </fieldset>
 
@@ -114,10 +119,12 @@ export function SkillSettingsSections({
         <div className="flex flex-wrap items-center gap-2">
           {!canShare || !canPublish ? null : !skill.publication_summary?.state ||
             skill.publication_summary.state === 'not_published' ? (
-            <Button type="button" variant="outline" onClick={() => setPublishOpen(true)}>
-              <UploadCloud className="size-4" />
-              {actions('publish')}
-            </Button>
+            isOwner && (
+              <Button type="button" variant="outline" onClick={() => setPublishOpen(true)}>
+                <UploadCloud className="size-4" />
+                {actions('publish')}
+              </Button>
+            )
           ) : (
             <PublicationBadge summary={skill.publication_summary} />
           )}

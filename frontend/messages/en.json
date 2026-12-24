@@ -355,7 +355,8 @@
     "apiError": {
       "codes": {
         "registrationNotApproved": "A tool or MCP server waiting for an administrator cannot be attached yet.",
-        "registrationReviewRequired": "Tools of an MCP server under administrator approval are reviewed by administrators."
+        "registrationReviewRequired": "Tools of an MCP server under administrator approval are reviewed by administrators.",
+        "skillOwnerRequired": "This skill uses keys, so only its owner can make this change. Ask the owner."
       },
       "unauthenticated": {
         "title": "Please sign in again",
@@ -6700,7 +6701,8 @@
           "manual_file_update": "File edited",
           "builder_create": "Builder created",
           "builder_improvement": "Builder improvement",
-          "rollback": "Rollback"
+          "rollback": "Rollback",
+          "tool_requirements": "Required tools update"
         },
         "passRate": "Pass {rate}%"
       },
@@ -6826,6 +6828,8 @@
         "noOtherSkills": "No other skills",
         "improve": "Improve via chat"
       },
+      "skillHeldTitle": "This skill is still being checked",
+      "skillHeldHint": "This page opens by itself once the check passes. A skill that uses keys or has items to review opens after its owner confirms it. If it takes long, ask the skill owner to confirm it.",
       "skillUnavailableTitle": "Skill not found",
       "skillUnavailableHint": "This skill was deleted or you don't have access to it.",
       "backToList": "Back to skills",
@@ -6866,7 +6870,8 @@
           "discard": "Remove unavailable tools from this revision",
           "changed": "Definition changed. Review before saving.",
           "inspection": "Inspection required"
-        }
+        },
+        "credentialsOwnerOnly": "Only the skill owner can connect credentials."
       },
       "list": {
         "uploadPackage": "Upload package",
@@ -7054,7 +7059,17 @@
       "committed": "Confirmed",
       "expired": "Expired",
       "canceled": "Cancelled",
-      "evaluationHeld": "Evaluation is on hold until the current revision is verified. Check your intake requests for details."
+      "evaluationHeld": "Evaluation is on hold until the current revision is verified. Check your intake requests for details.",
+      "ownerCheck": {
+        "title": "Changes are waiting for the owner to confirm them. This version cannot be used until then.",
+        "change": "Version {number} · {name} · {operation} · {date}",
+        "unknownMember": "A member who can no longer be identified",
+        "neverAsks": "This skill is set to run without asking for approval. Review the changes with extra care.",
+        "compare": "See the changes in version history",
+        "open": "Review changes",
+        "ack": "I reviewed the changes and will use this version.",
+        "confirm": "Confirm and use"
+      }
     },
     "policy": {
       "title": "Skill imports and evaluations",

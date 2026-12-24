@@ -79866,6 +79866,11 @@
             }
           ]
         },
+        "is_owner": {
+          "default": true,
+          "title": "Is Owner",
+          "type": "boolean"
+        },
         "kind": {
           "enum": [
             "text",
