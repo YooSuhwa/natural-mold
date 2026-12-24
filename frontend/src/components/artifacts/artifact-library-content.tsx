@@ -36,10 +36,9 @@ export function ArtifactLibraryContent() {
   const [kind, setKind] = useState(ALL)
   const [favorite, setFavorite] = useState(ALL)
   const [pinned, setPinned] = useState<{ artifactId: string; versionId: string } | null>(null)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [chosenId, setChosenId] = useState<string | null>(null)
+  const [openedId, setOpenedId] = useState<string | null>(null)
+  const [opened, setOpened] = useState<ArtifactSummary | null>(null)
   const [viewed, setViewed] = useState<ArtifactSummary | null>(null)
-  const [composing, setComposing] = useState(false)
   const { data: agents } = useAgentSummaries()
   const params = useMemo(
     () => ({
@@ -68,28 +67,22 @@ export function ArtifactLibraryContent() {
     items.find((item) => item.id === id) ??
     (hasActiveFilters ? undefined : recent.data?.find((item) => item.id === id))
   const selected =
-    find(selectedId) ??
-    find(viewed?.id) ??
-    (library.isPending || composing ? viewed : null) ??
-    find(chosenId) ??
-    items[0] ??
-    null
-  if (selected !== viewed) {
-    setViewed(selected)
-    if (selected) setSelectedId(selected.id)
-  }
+    find(openedId) ?? find(viewed?.id) ?? (library.isPending ? viewed : null) ?? items[0] ?? null
+  if (selected !== viewed) setViewed(selected)
+  if (selected && !openedId) setOpenedId(selected.id)
+  if (selected && selected.id === openedId && selected !== opened) setOpened(selected)
+  const hiddenFile =
+    opened && opened.id !== selected?.id && !['audio', 'video'].includes(opened.artifact_kind)
+      ? opened
+      : null
   const pin = pinned && pinned.artifactId === selected?.id ? pinned.versionId : ''
   const download =
     selected && pin
       ? `/api/artifacts/${selected.id}/download?version_id=${pin}`
       : selected?.download_url
-  function choose(id: string) {
-    setSelectedId(id)
-    setChosenId(id)
-  }
   function selectArtifact(artifact: ArtifactSummary) {
     setPinned(null)
-    choose(artifact.id)
+    setOpenedId(artifact.id)
     openedMutation.mutate(artifact.id)
   }
 
@@ -102,11 +95,7 @@ export function ArtifactLibraryContent() {
 
       <ArtifactLibraryStatsView stats={stats.data} />
 
-      <section
-        className="moldy-panel space-y-4 p-4"
-        onCompositionStart={() => setComposing(true)}
-        onCompositionEnd={() => setComposing(false)}
-      >
+      <section className="moldy-panel space-y-4 p-4">
         <ArtifactLibraryFilters
           q={q}
           onQChange={setQ}
@@ -203,7 +192,7 @@ export function ArtifactLibraryContent() {
               ) : null}
             </div>
             {selected ? (
-              <div key={selected.id} className="flex shrink-0 items-center gap-1">
+              <div className="flex shrink-0 items-center gap-1">
                 <Button
                   variant="ghost"
                   size="icon-sm"
@@ -236,25 +225,36 @@ export function ArtifactLibraryContent() {
               </div>
             ) : null}
           </div>
-          <div className="max-h-[680px] overflow-y-auto p-4">
-            {selected ? (
-              <DocumentRevisions
-                key={selected.id}
-                current={selected}
-                pin={pin}
-                setPin={(versionId) =>
-                  setPinned(
-                    versionId && versionId !== selected.version_id
-                      ? { artifactId: selected.id, versionId }
-                      : null,
-                  )
-                }
-                onSaved={choose}
-              />
-            ) : (
+          {[hiddenFile, selected].map(
+            (file) =>
+              file && (
+                <div
+                  key={file.id}
+                  hidden={file !== selected}
+                  className="max-h-[680px] overflow-y-auto p-4"
+                  onClickCapture={() => setOpenedId(file.id)}
+                  onChangeCapture={() => setOpenedId(file.id)}
+                >
+                  <DocumentRevisions
+                    current={file}
+                    pin={pinned?.artifactId === file.id ? pinned.versionId : ''}
+                    setPin={(versionId) =>
+                      setPinned(
+                        versionId && versionId !== file.version_id
+                          ? { artifactId: file.id, versionId }
+                          : null,
+                      )
+                    }
+                    onSaved={setOpenedId}
+                  />
+                </div>
+              ),
+          )}
+          {!selected && (
+            <div className="p-4">
               <ArtifactPreview artifact={null} />
-            )}
-          </div>
+            </div>
+          )}
         </section>
       </div>
 

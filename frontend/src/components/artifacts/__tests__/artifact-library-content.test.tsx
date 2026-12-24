@@ -167,7 +167,10 @@ describe('ArtifactLibraryContent', () => {
     await userEvent.type(screen.getByLabelText('파일 검색'), 'missing')
 
     expect(screen.getByText('조건에 맞는 파일이 없습니다.')).toBeInTheDocument()
-    expect(screen.getByTestId('artifact-preview')).toHaveTextContent('empty')
+    const shown = screen
+      .getAllByTestId('artifact-preview')
+      .filter((preview) => !preview.closest('[hidden]'))
+    expect(shown.map((preview) => preview.textContent)).toEqual(['empty'])
   })
 })
 

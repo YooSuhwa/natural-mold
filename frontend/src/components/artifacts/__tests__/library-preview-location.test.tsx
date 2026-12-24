@@ -1,6 +1,6 @@
-import { http, HttpResponse } from 'msw'
+import { delay, http, HttpResponse } from 'msw'
 import * as Xlsx from 'xlsx'
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { server } from '../../../../tests/setup'
 import { fireEvent } from '@testing-library/react'
 import { render, screen, userEvent, waitFor } from '../../../../tests/test-utils'
@@ -244,7 +244,18 @@ it('keeps the zoom and the page while a search still finds the file', async () =
   expect(screen.getByText('2 / 3')).toBe(place)
 })
 
-it('keeps the zoom and the page while a Korean search word is being composed', async () => {
+it('leaves the open file on screen while the results are loading', async () => {
+  await openLibrary('form.hwpx')
+  const place = await screen.findByText('1 / 3')
+  server.use(http.get('*/api/artifacts', () => delay('infinite')))
+
+  fireEvent.change(screen.getByLabelText('파일 검색'), { target: { value: 'form' } })
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^form/ })).toBeNull())
+  expect(screen.getByRole('heading', { name: 'form.hwpx' })).toBeVisible()
+  expect(place).toBeVisible()
+})
+
+it('keeps the zoom and the page while a Korean search word is being typed', async () => {
   const { user } = await openLibrary('봄 축제.hwpx', [
     file('보고서.xlsx', 'data'),
     file('봄 축제.hwpx', 'document'),
@@ -254,20 +265,34 @@ it('keeps the zoom and the page while a Korean search word is being composed', a
   const place = screen.getByText('2 / 3')
 
   const search = screen.getByLabelText('파일 검색')
-  fireEvent.compositionStart(search)
   fireEvent.change(search, { target: { value: 'ㅂ' } })
   await screen.findByText('조건에 맞는 파일이 없습니다.')
+  expect(place).not.toBeVisible()
   fireEvent.change(search, { target: { value: '보' } })
-  await screen.findByRole('button', { name: /^보고서/ })
+  expect(await screen.findByRole('heading', { name: '보고서.xlsx' })).toBeVisible()
+  expect(place).not.toBeVisible()
   fireEvent.change(search, { target: { value: '봄' } })
-  await screen.findByRole('button', { name: /^봄 축제/ })
-  fireEvent.compositionEnd(search)
+  expect(await screen.findByRole('heading', { name: '봄 축제.hwpx' })).toBeVisible()
 
   expect(screen.getByText('125%')).toBeVisible()
   expect(screen.getByText('2 / 3')).toBe(place)
+  expect(place).toBeVisible()
 })
 
-it('keeps the file that a search opened after the search is cleared', async () => {
+it('returns to the open file when a search finds it again next to another one', async () => {
+  renderLibrary([file('봄 축제.hwpx', 'document'), file('보고서 봄.hwpx', 'document')])
+  const place = await screen.findByText('1 / 3')
+
+  const search = screen.getByLabelText('파일 검색')
+  fireEvent.change(search, { target: { value: '보' } })
+  await screen.findByRole('heading', { name: '보고서 봄.hwpx' })
+  fireEvent.change(search, { target: { value: '봄' } })
+  await screen.findByRole('button', { name: /^봄 축제/ })
+  expect(screen.getByRole('heading', { name: '봄 축제.hwpx' })).toBeVisible()
+  expect(screen.getByText('1 / 3')).toBe(place)
+})
+
+it('keeps a file that a search showed once it has been used', async () => {
   const { user } = await openLibrary('form.hwpx')
   await user.click(await screen.findByRole('button', { name: '확대' }))
 
@@ -284,43 +309,30 @@ it('keeps the file that a search opened after the search is cleared', async () =
   expect(screen.getByText('108명')).toBe(place)
 })
 
-it('goes back to the chosen file once the file that a search opened is not found', async () => {
-  const { user } = await openLibrary('form.hwpx')
+it('keeps a file that a search showed once an older version of it is open', async () => {
+  const { user, showVersions } = await openLibrary('form.hwpx')
+  showVersions()
   const search = screen.getByLabelText('파일 검색')
   await user.type(search, 'visits')
   await screen.findByRole('heading', { name: 'visits.xlsx' })
+  const version = await screen.findByRole('combobox', { name: '문서 버전' })
+  fireEvent.change(version, { target: { value: 'v1' } })
 
-  fireEvent.change(search, { target: { value: '.h' } })
-  await screen.findByRole('button', { name: /^guide/ })
-  expect(screen.getByRole('heading', { name: 'form.hwpx' })).toBeVisible()
+  await user.clear(search)
+  await screen.findByRole('button', { name: /^form/ })
+  expect(screen.getByRole('heading', { name: 'visits.xlsx' })).toBeVisible()
+  expect(screen.getByRole('combobox', { name: '문서 버전' })).toHaveValue('v1')
 })
 
-it('never favorites another file when pressing the button ends a composition', async () => {
-  const { user, open } = await openLibrary('봄 축제.hwpx', [
-    file('보고서.xlsx', 'data'),
-    file('봄 축제.hwpx', 'document'),
+it('stops a recording that a search leaves out', async () => {
+  const { user } = await openLibrary('회의 녹음.mp3', [
+    { ...file('회의 녹음.mp3', 'audio'), mime_type: 'audio/mpeg' },
+    file('form.hwpx', 'document'),
   ])
-  const favorites: unknown[] = []
-  server.use(
-    http.patch('*/api/artifacts/:id', ({ params }) => {
-      favorites.push(params.id)
-      return HttpResponse.json({})
-    }),
-  )
-  const search = screen.getByLabelText('파일 검색')
-  const star = () => screen.getByRole('button', { name: '즐겨찾기' })
-  fireEvent.compositionStart(search)
-  fireEvent.change(search, { target: { value: '보' } })
-  await screen.findByRole('button', { name: /^보고서/ })
-  await user.pointer({ keys: '[MouseLeft>]', target: star() })
-  fireEvent.compositionEnd(search)
-  await user.pointer({ keys: '[/MouseLeft]', target: star() })
-
-  fireEvent.change(search, { target: { value: '봄' } })
-  await open('봄 축제')
-  await user.click(star())
-  await waitFor(() => expect(favorites).toContain('봄 축제'))
-  expect(favorites).toEqual(['봄 축제'])
+  await screen.findByLabelText('회의 녹음.mp3')
+  await user.type(screen.getByLabelText('파일 검색'), 'form')
+  await screen.findByRole('heading', { name: 'form.hwpx' })
+  expect(screen.queryByLabelText('회의 녹음.mp3')).toBeNull()
 })
 
 it('keeps showing the same file when a newer one is added to the list', async () => {
@@ -337,20 +349,41 @@ it('keeps showing the same file when a newer one is added to the list', async ()
   expect(screen.getByText('2 / 3')).toBe(place)
 })
 
-it('keeps showing the same file when its new copy is not in the list', async () => {
-  const { user, showVersions } = await openLibrary('form.hwpx')
-  server.use(
-    http.post('*/api/artifacts/:id/proposals', async ({ request }) =>
-      HttpResponse.json({ ...Object(await request.json()), proposal_id: 'p2' }),
-    ),
-    http.post('*/api/artifacts/:id/proposals/p2/commit', () =>
-      HttpResponse.json({ artifact_id: 'copy', version_id: 'v1', version_number: 1 }),
-    ),
-  )
-  showVersions()
-  await user.click(await screen.findByRole('button', { name: '사본 만들기' }))
-  await user.click(await screen.findByRole('button', { name: '저장 확정' }))
+describe('saving a copy', () => {
+  const copy = file('copy.hwpx', 'document', 1)
+  async function saveCopy(listed: boolean) {
+    const library = await openLibrary('form.hwpx')
+    const { user, shelf, showVersions } = library
+    server.use(
+      http.post('*/api/artifacts/:id/proposals', async ({ request }) =>
+        HttpResponse.json({ ...Object(await request.json()), proposal_id: 'p2' }),
+      ),
+      http.post('*/api/artifacts/:id/proposals/p2/commit', () => {
+        if (listed) shelf.unshift(copy)
+        return HttpResponse.json({ artifact_id: 'copy', version_id: 'v1', version_number: 1 })
+      }),
+    )
+    showVersions()
+    await user.click(await screen.findByRole('button', { name: '사본 만들기' }))
+    await user.click(await screen.findByRole('button', { name: '저장 확정' }))
+    return library
+  }
 
-  await waitFor(() => expect(screen.getByRole('button', { name: '사본 만들기' })).toBeEnabled())
-  expect(screen.getByRole('heading', { name: 'form.hwpx' })).toBeVisible()
+  it('opens the copy', async () => {
+    await saveCopy(true)
+    expect(await screen.findByRole('heading', { name: 'copy.hwpx' })).toBeVisible()
+  })
+
+  it('stays with the original while the copy is not listed, and for good once it is used', async () => {
+    const { user, shelf } = await saveCopy(false)
+    await waitFor(() => expect(screen.getByRole('button', { name: '사본 만들기' })).toBeEnabled())
+    expect(screen.getByRole('heading', { name: 'form.hwpx' })).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: '확대' }))
+    shelf.unshift(copy)
+    await user.click(screen.getByRole('button', { name: '즐겨찾기' }))
+    await screen.findByRole('button', { name: /^copy/ })
+    expect(screen.getByRole('heading', { name: 'form.hwpx' })).toBeVisible()
+    expect(screen.getByText('125%')).toBeVisible()
+  })
 })
