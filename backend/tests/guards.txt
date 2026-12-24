@@ -34,6 +34,7 @@ tests/authz/test_route_auth_binding.py
 tests/authz/test_route_policies.py
 tests/authz/test_run_creation_proof_consumers.py::test_rejects_late_or_unlisted_create_run_consumer
 tests/authz/test_skill_routes_authz.py::test_skill_family_routes_declare_the_policy_kind_of_their_path
+tests/llm_contract/test_recordings.py
 tests/rooms/test_entry_inventory.py
 tests/rooms/test_entry_tools.py
 tests/rooms/test_gateway_inventory.py

@@ -1,8 +1,10 @@
 
 import { spawnSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { CALL_LIMIT_DENIED } from './e2e-egress-policy.mjs'
 import {
   assertE2ELaneNodeVersion,
   buildE2ELauncherEnvironment,
@@ -72,15 +74,7 @@ export function collectJsonNodes(report) {
   return [...nodes].sort()
 }
 
-function runResourceFreeLiveList(project, forwarded) {
-  const required = ['E2E_LLM_BASE_URL', 'E2E_LLM_API_KEY', 'E2E_LLM_MODEL']
-  if (
-    !required.every((name) => typeof process.env[name] === 'string' && process.env[name].trim())
-  ) {
-    throw new Error(
-      'The live E2E lane requires non-empty E2E_LLM_BASE_URL, E2E_LLM_API_KEY, and E2E_LLM_MODEL.',
-    )
-  }
+export function runResourceFreeLiveList(project, forwarded, spawnImplementation = spawnSync) {
   const environment = buildLaneEnvironment(
     'live',
     {
@@ -95,7 +89,7 @@ function runResourceFreeLiveList(project, forwarded) {
   environment.E2E_SELECTION_ONLY = '1'
   environment.E2E_LIVE_CASES_JSON = JSON.stringify(LIVE_E2E_CASES)
   environment.E2E_LIVE_TITLE_FILTER = buildExactLiveTitleFilter()
-  const result = spawnSync(
+  const result = spawnImplementation(
     'bun',
     [
       'run',
@@ -123,6 +117,22 @@ function runResourceFreeLiveList(project, forwarded) {
   return 0
 }
 
+function reportModelCalls(manifest, limit) {
+  const manifestPath = path.resolve(repoRoot, manifest)
+  if (!existsSync(manifestPath)) return
+  const { clean_stop: complete, records } = JSON.parse(readFileSync(manifestPath, 'utf8')).egress
+  if (!complete) return console.log('실제 모델을 몇 번 불렀는지 확인하지 못했습니다.')
+  const answered = records
+    .filter(({ status }) => status >= 200 && status < 300)
+    .reduce((total, { count }) => total + count, 0)
+  console.log(
+    `실제 모델이 답한 호출: ${answered}번. 한도 ${limit}번에는 취소하거나 실패한 호출도 들어갑니다.`,
+  )
+  if (records.some((record) => record.path_class === CALL_LIMIT_DENIED)) {
+    console.log('호출 한도를 다 썼습니다. 더 부르려면 E2E_LLM_MAX_CALLS를 늘려 다시 실행하세요.')
+  }
+}
+
 export function runIsolatedLane(
   lane,
   project,
@@ -141,6 +151,7 @@ export function runIsolatedLane(
     { cwd: repoRoot, env: environment, stdio: 'inherit' },
   )
   if (result.error) throw result.error
+  if (lane === 'live') reportModelCalls(manifest, environment.E2E_LLM_MAX_CALLS)
   return result.status ?? 1
 }
 

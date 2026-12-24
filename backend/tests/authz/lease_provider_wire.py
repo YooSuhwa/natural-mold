@@ -3,13 +3,14 @@
 Every lease-owned HTTP client (async and sync, every provider) is built through
 the ``_new_async_transport`` / ``_new_sync_transport`` seam, which this module
 replaces with an ``httpx.MockTransport``: no test using :func:`install_wire`
-can reach a real host.
+can reach a real host. :func:`one_wire_for_both_paths` does the same for the
+models that a chat builds without a lease.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from types import ModuleType
 from typing import Any, cast
 
@@ -17,8 +18,10 @@ import anthropic
 import httpx
 import openai
 import pytest
+from langchain_core.language_models import BaseChatModel
 
 from app.agent_runtime import lease_owned_model_client as owned_module
+from app.agent_runtime import model_provider_builders
 from app.agent_runtime.lease_bound_model import LeaseSendGuard
 from app.agent_runtime.lease_dispatch_permit import DispatchDeniedError, DispatchPermit
 from app.agent_runtime.lease_model_factory import (
@@ -26,7 +29,11 @@ from app.agent_runtime.lease_model_factory import (
     LeaseOwnedModel,
     create_lease_chat_model,
 )
-from app.agent_runtime.lease_provider_retry_policy import NO_APPLICATION_RETRY
+from app.agent_runtime.lease_provider_retry_policy import (
+    NO_APPLICATION_RETRY,
+    LeaseProviderRetryPolicy,
+)
+from app.agent_runtime.model_factory import clear_model_cache, create_chat_model
 
 Handler = Callable[[Any, ModuleType], Any]
 PROVIDERS = {
@@ -112,6 +119,32 @@ def install_wire(monkeypatch: pytest.MonkeyPatch) -> Wire:
     return state
 
 
+@contextmanager
+def one_wire_for_both_paths(
+    monkeypatch: pytest.MonkeyPatch, respond: Callable[[httpx.Request], httpx.Response]
+) -> Iterator[None]:
+    """Let ``respond`` answer the chat's own model and the leased one."""
+
+    wire = httpx.MockTransport(respond)
+    monkeypatch.setattr(
+        model_provider_builders,
+        "outbound_http_client",
+        lambda **_: httpx.AsyncClient(transport=wire),
+    )
+    monkeypatch.setattr(
+        model_provider_builders,
+        "outbound_sync_http_client",
+        lambda **_: httpx.Client(transport=wire),
+    )
+    monkeypatch.setattr(owned_module, "_new_async_transport", lambda _: wire)
+    monkeypatch.setattr(owned_module, "_new_sync_transport", lambda _: wire)
+    clear_model_cache()
+    try:
+        yield
+    finally:
+        clear_model_cache()
+
+
 def guard_for(wire: Wire, descriptor: str = "provider:root", **overrides: Any) -> LeaseSendGuard:
     async def no_sleep(_: float) -> None:
         wire.events.append(("sleep",))
@@ -131,6 +164,28 @@ def build(case: str, guard: LeaseSendGuard, **params: Any) -> LeaseOwnedModel:
     provider, model_name, extra = PROVIDERS[case]
     spec = LeaseModelSpec(provider, model_name, "test-key", params={**extra, **params})
     return create_lease_chat_model(spec, guard=guard)
+
+
+@asynccontextmanager
+async def model_for(
+    leased: bool,
+    provider: str = "openai",
+    base: str | None = None,
+    model_name: str = "gpt-4o-mini",
+    **params: Any,
+) -> AsyncIterator[BaseChatModel]:
+    """Build the model of one of the two paths and close it afterwards."""
+
+    if leased:
+        spec = LeaseModelSpec(provider, model_name, "test", base, params)
+        guard = guard_for(Wire(), policy=LeaseProviderRetryPolicy())
+        owned = create_lease_chat_model(spec, guard=guard)
+        try:
+            yield owned.model
+        finally:
+            await owned.aclose()
+    else:
+        yield create_chat_model(provider, model_name, "test", base, **params)
 
 
 async def drive(owned: LeaseOwnedModel, mode: str, **kwargs: Any) -> list[Any]:

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 
 import {
   assertResolvedAddresses,
+  CALL_LIMIT_DENIED,
   createPinnedConnection,
   E2EEgressPolicyError,
   stableReceipt,
@@ -77,11 +78,11 @@ export async function startE2EEgressGuard(options) {
     const method = request.method ?? 'UNKNOWN'
     const pathClass = classifyPath(request.url ?? '', policy.allowedPath)
     let outcomeRecorded = false
-    const finish = (status) => {
+    const finish = (status, outcome = pathClass) => {
       if (response.headersSent || response.destroyed) return response.destroy()
       if (outcomeRecorded) return
       outcomeRecorded = true
-      recordAggregate(records, { method, origin: policy.origin, path_class: pathClass, status })
+      recordAggregate(records, { method, origin: policy.origin, path_class: outcome, status })
       response.writeHead(status, {
         'content-type': 'application/json',
         'cache-control': 'no-store',
@@ -109,7 +110,7 @@ export async function startE2EEgressGuard(options) {
     )
       return finish(413)
 
-    if (attempts >= maxCalls) return finish(403)
+    if (attempts >= maxCalls) return finish(403, CALL_LIMIT_DENIED)
     attempts += 1
     const deadline = performance.now() + limits.timeoutMs
     if (active >= limits.concurrency) {

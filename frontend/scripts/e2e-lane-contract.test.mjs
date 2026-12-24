@@ -14,7 +14,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import {
   assertIsolatedDatabaseEnvironment,
@@ -52,7 +52,12 @@ import {
   authenticationSetupFailure,
   resolveSkillNodeModulesDirectory,
 } from '../e2e/global-setup.mjs'
-import { collectJsonNodes, parseArguments, runIsolatedLane } from './run-e2e-lane.mjs'
+import {
+  collectJsonNodes,
+  parseArguments,
+  runIsolatedLane,
+  runResourceFreeLiveList,
+} from './run-e2e-lane.mjs'
 
 const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -165,11 +170,15 @@ describe('E2E lane contract', () => {
       'Only --workers=1 and --retries=0',
     )
   })
-  it('fails before lane startup unless the launcher uses Node 26.15.0', () => {
+  it('fails before lane startup unless the launcher uses Node 26.15.1', () => {
 
-    expect(() => assertE2ELaneNodeVersion('v26.15.0')).not.toThrow()
-    expect(() => assertE2ELaneNodeVersion('v26.14.0')).toThrow('E2E lanes require Node.js 26.15.0.')
-    expect(() => assertE2ELaneNodeVersion('not-a-version')).toThrow('E2E lanes require Node.js 26.15.0.')
+    expect(() => assertE2ELaneNodeVersion('v26.15.1')).not.toThrow()
+    for (const version of ['v26.15.0', 'not-a-version']) {
+      const start = () => assertE2ELaneNodeVersion(version)
+      expect(start).toThrow(`지금 버전은 ${version}입니다`)
+      expect(start).toThrow('nvm install 26.15.1')
+      expect(start).toThrow('PATH="$HOME/.nvm/versions/node/v26.15.1/bin:$PATH"')
+    }
   })
 
   it('enables chat goal delivery only in the opted-in scripted organization', () => {
@@ -479,11 +488,11 @@ describe('E2E lane contract', () => {
     }
   })
 
-  it('passes exactly the live connection triple only to the live lifecycle launcher', () => {
+  it('passes only the live connection and its call limit to the live lifecycle launcher', () => {
     const inheritedEnvironment = {
       E2E_LLM_BASE_URL: 'https://litellm.example.test/v1',
       E2E_LLM_API_KEY: 'live-connection-key',
-      E2E_LLM_MODEL: 'gpt-test',
+      E2E_LLM_MODEL: 'claude-sonnet-4-6',
       OPENAI_API_KEY: 'provider-sentinel',
     }
 
@@ -493,8 +502,141 @@ describe('E2E lane contract', () => {
       'E2E_LLM_BASE_URL',
       'E2E_LLM_API_KEY',
       'E2E_LLM_MODEL',
+      'E2E_LLM_MAX_CALLS',
     ])
     expect(environment.OPENAI_API_KEY).toBeUndefined()
+  })
+
+  const direct = {
+    E2E_LLM_BASE_URL: 'https://direct.example.test/v1',
+    E2E_LLM_API_KEY: 'direct-key',
+  }
+  const litellm = {
+    LITELLM_BASE_URL: 'https://litellm.example.test/v1',
+    LITELLM_API_KEY: 'litellm-key',
+  }
+
+  it('starts the live lane from the local LiteLLM pair without passing its names on', () => {
+    const environment = buildE2ELauncherEnvironment('live', 'live-manual', litellm)
+
+    expect(environment).toEqual({
+      E2E_LLM_BASE_URL: 'https://litellm.example.test/v1',
+      E2E_LLM_API_KEY: 'litellm-key',
+      E2E_LLM_MODEL: 'claude-sonnet-5-5',
+      E2E_LLM_MAX_CALLS: '250',
+    })
+  })
+
+  it('drops the blanks around the address and the key', () => {
+    const environment = buildE2ELauncherEnvironment('live', 'live-manual', {
+      LITELLM_BASE_URL: ` ${litellm.LITELLM_BASE_URL} `,
+      LITELLM_API_KEY: `${litellm.LITELLM_API_KEY}\n`,
+    })
+
+    expect(environment).toMatchObject({
+      E2E_LLM_BASE_URL: litellm.LITELLM_BASE_URL,
+      E2E_LLM_API_KEY: litellm.LITELLM_API_KEY,
+    })
+  })
+
+  it('keeps a directly configured connection ahead of the local LiteLLM pair', () => {
+    const environment = buildE2ELauncherEnvironment('live', 'live-manual', {
+      ...litellm,
+      ...direct,
+      E2E_LLM_MODEL: 'claude-sonnet-4-6',
+    })
+
+    expect(environment).toMatchObject({ ...direct, E2E_LLM_MODEL: 'claude-sonnet-4-6' })
+  })
+
+  it.each([
+    ['nothing is set', {}],
+    ['the values are blank', { E2E_LLM_BASE_URL: ' ', LITELLM_BASE_URL: '', LITELLM_API_KEY: ' ' }],
+    ['only the LiteLLM address is set', { LITELLM_BASE_URL: litellm.LITELLM_BASE_URL }],
+    ['only the LiteLLM key is set', { LITELLM_API_KEY: litellm.LITELLM_API_KEY }],
+    ['only the E2E address is set', { ...litellm, E2E_LLM_BASE_URL: direct.E2E_LLM_BASE_URL }],
+    ['only the E2E key is set', { ...litellm, E2E_LLM_API_KEY: direct.E2E_LLM_API_KEY }],
+  ])('never sends a key to another address when %s', (_case, inheritedEnvironment) => {
+    const spawn = vi.fn()
+
+    expect(() =>
+      runIsolatedLane('live', 'live-manual', [], '/tmp/moldy-manifest.json', inheritedEnvironment, spawn),
+    ).toThrow('주소와 키가 한 쌍으로 필요합니다')
+    expect(spawn).not.toHaveBeenCalled()
+  })
+
+  it('stops before starting anything when the live model has no listed price', () => {
+    const spawn = vi.fn()
+    const start = () =>
+      runIsolatedLane(
+        'live',
+        'live-manual',
+        [],
+        '/tmp/moldy-manifest.json',
+        { ...litellm, E2E_LLM_MODEL: 'gpt-test' },
+        spawn,
+      )
+
+    expect(start).toThrow('gpt-test의 토큰당 단가가 없어')
+    expect(start).toThrow('claude-sonnet-5-5')
+    expect(start).toThrow('backend/app/seed/e2e_llm_models.json')
+    expect(spawn).not.toHaveBeenCalled()
+  })
+
+  it('lists the live tests without a connection or a price', () => {
+    const suites = LIVE_E2E_CASES.map(({ spec, title }) => ({
+      file: spec,
+      specs: [{ title, tests: [{ projectName: 'live-manual' }] }],
+    }))
+    const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
+    vi.stubEnv('E2E_LLM_MODEL', 'selection-only')
+
+    try {
+      const list = () => ({ status: 0, stdout: JSON.stringify({ suites }) })
+      expect(runResourceFreeLiveList('live-manual', ['--list'], list)).toBe(0)
+    } finally {
+      vi.unstubAllEnvs()
+      write.mockRestore()
+    }
+  })
+
+  it('reports the answers of a live run and says when the limit stopped it', () => {
+    const runRoot = mkdtempSync(path.join(os.tmpdir(), 'moldy-live-calls-'))
+    const origin = 'https://litellm.example.test'
+    const call = { method: 'POST', origin, path_class: 'chat_completions' }
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const report = (name, records, clean_stop = true) => {
+      const manifest = path.join(runRoot, name)
+      const status = runIsolatedLane('live', 'live-manual', [], manifest, litellm, () => {
+        if (records) writeFileSync(manifest, JSON.stringify({ egress: { clean_stop, records } }))
+        return { status: 1 }
+      })
+      expect(status).toBe(1)
+      return log.mock.calls.splice(0).flat().join('\n')
+    }
+
+    try {
+      const withinLimit = report('within.json', [
+        { ...call, status: 200, count: 192 },
+        { ...call, status: 429, count: 4 },
+        { ...call, status: 503, count: 2 },
+      ])
+      const stopped = report('stopped.json', [
+        { ...call, status: 200, count: 247 },
+        { ...call, path_class: 'call_limit_denied', status: 403, count: 3 },
+      ])
+
+      expect(withinLimit).toContain('실제 모델이 답한 호출: 192번')
+      expect(withinLimit).not.toContain('호출 한도를 다 썼습니다')
+      expect(stopped).toContain('실제 모델이 답한 호출: 247번')
+      expect(stopped).toContain('호출 한도를 다 썼습니다')
+      expect(stopped).not.toContain(origin)
+      expect(report('crashed.json', [], false)).toContain('확인하지 못했습니다')
+      expect(report('never-started.json')).toBe('')
+    } finally {
+      log.mockRestore()
+      rmSync(runRoot, { recursive: true, force: true })
+    }
   })
 
   it('passes the capture tour only as its exact scripted-capture opt-in', () => {
@@ -513,7 +655,7 @@ describe('E2E lane contract', () => {
     const settings = {
       E2E_LLM_BASE_URL: 'https://litellm.example.test/v1',
       E2E_LLM_API_KEY: 'live-connection-key',
-      E2E_LLM_MODEL: 'gpt-test',
+      E2E_LLM_MODEL: 'claude-sonnet-5-5',
       E2E_LOCAL_SLOT: '13',
       E2E_DATABASE_SUFFIX: 'abcd_c',
       E2E_LLM_MAX_CALLS: '12',
@@ -536,7 +678,7 @@ describe('E2E lane contract', () => {
     const inheritedEnvironment = {
       E2E_LLM_BASE_URL: 'https://litellm.example.test/v1',
       E2E_LLM_API_KEY: 'live-connection-key',
-      E2E_LLM_MODEL: 'gpt-test',
+      E2E_LLM_MODEL: 'claude-sonnet-5-5',
       E2E_EGRESS_ALLOW_OWNED_LOOPBACK: '1',
     }
 
@@ -549,7 +691,7 @@ describe('E2E lane contract', () => {
     const inheritedEnvironment = {
       E2E_LLM_BASE_URL: 'https://litellm.example.test/v1',
       E2E_LLM_API_KEY: 'live-connection-key',
-      E2E_LLM_MODEL: 'gpt-test',
+      E2E_LLM_MODEL: 'claude-sonnet-5-5',
       E2E_EGRESS_ALLOW_OWNED_LOOPBACK: 'true',
     }
 

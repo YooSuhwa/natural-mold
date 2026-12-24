@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
+import { runE2EEgressGuardCli } from './e2e-egress-guard-cli.mjs'
 import { startE2EEgressGuard } from './e2e-egress-guard.mjs'
 import { validateConfiguredBaseUrl } from './e2e-egress-policy.mjs'
 import { server as mockServiceWorker } from '../tests/setup.ts'
@@ -72,6 +73,10 @@ describe('live E2E egress guard', () => {
     expect((await guardedFetch(guard, '/v1/chat/completions')).status).toBe(503)
     expect((await guardedFetch(guard, '/v1/chat/completions')).status).toBe(403)
     expect(count).toBe(1)
+    expect(guard.receipt().records.map(({ path_class, status }) => [path_class, status])).toEqual([
+      ['call_limit_denied', 403],
+      ['chat_completions', 503],
+    ])
   })
 
   it('pauses and resumes an upstream response for a slow downstream consumer', async () => {
@@ -496,6 +501,20 @@ describe('live E2E egress guard', () => {
     expect(maximumActiveUpstreams).toBeLessThanOrEqual(2)
   })
 
+  it('waits two minutes for a live answer', async () => {
+    const start = vi.fn().mockRejectedValue(new Error('not started'))
+    const environment = {
+      E2E_EGRESS_UPSTREAM_BASE_URL: 'https://llm.example.test/v1',
+      E2E_EGRESS_UPSTREAM_API_KEY: 'key',
+      E2E_EGRESS_PROXY_TOKEN: 'token',
+      E2E_EGRESS_READY_FILE: 'ready.json',
+      E2E_EGRESS_RECEIPT_FILE: 'receipt.json',
+    }
+
+    await expect(runE2EEgressGuardCli(start, environment)).rejects.toThrow('not started')
+    expect(start.mock.calls[0][0].limits.timeoutMs).toBe(120_000)
+  })
+
   it.each([
     ['SIGTERM', 143],
     ['SIGINT', 130],
@@ -514,6 +533,7 @@ describe('live E2E egress guard', () => {
         E2E_EGRESS_READY_FILE: readyFile,
         E2E_EGRESS_RECEIPT_FILE: receiptFile,
         E2E_EGRESS_ALLOW_OWNED_LOOPBACK: '1',
+        E2E_LLM_MAX_CALLS: '1',
       },
       stdio: 'ignore',
     })
@@ -523,15 +543,19 @@ describe('live E2E egress guard', () => {
         interval: 25,
         timeout: 4_000,
       })
-      const response = await fetch(`${ready.proxyBaseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          authorization: 'Bearer cli-run-scoped-token-that-is-long-enough',
-          'content-type': 'application/json',
-        },
-        body: '{}',
-      })
-      await response.text()
+      const call = async () => {
+        const response = await fetch(`${ready.proxyBaseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            authorization: 'Bearer cli-run-scoped-token-that-is-long-enough',
+            'content-type': 'application/json',
+          },
+          body: '{}',
+        })
+        await response.text()
+        return response.status
+      }
+      expect([await call(), await call()]).toEqual([200, 403])
       const exited = once(child, 'exit')
       child.kill(signal)
       const [exitCode, exitSignal] = await exited

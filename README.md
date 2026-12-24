@@ -376,7 +376,7 @@ docker compose up -d --build
 
 To explore the scene first, open the [six-agent demo](http://localhost:3000/office/studio).
 
-To run just the demo locally, use Node.js 26.15.0 and Bun 1.4.5 from the repository root:
+To run just the demo locally, use Node.js 26.15.1 and Bun 1.4.5 from the repository root:
 
 ```bash
 bun install --frozen-lockfile
@@ -507,7 +507,7 @@ effect. Requests expire after 24 hours by default (`APPROVAL_TTL_MINUTES`).
 ## Local development
 
 Requirements: [uv](https://docs.astral.sh/uv/) (installs Python 3.12),
-Node.js 26.15.0 (`.node-version`) with [Bun 1.4.5](https://bun.com/), and Docker for
+Node.js 26.15.1 (`.node-version`) with [Bun 1.4.5](https://bun.com/), and Docker for
 PostgreSQL.
 
 ### Run the stack over local HTTPS (macOS and Linux)
@@ -647,7 +647,7 @@ Personal workspaces and new companies start with project rooms, 3D Office, mid-r
 | `SKILL_SANDBOX_ENABLED` | `false` (`true` in the Docker stack) | Isolate skill scripts using OpenSandbox. No fallback to the host when the server is down. |
 | `SKILL_SANDBOX_DOMAIN`, `SKILL_SANDBOX_API_KEY` | `127.0.0.1:18080`, empty | Sandbox server address and key. The Docker stack sets both (`opensandbox:8090`, a generated key). |
 | `SKILL_SANDBOX_USE_SERVER_PROXY` | `false` (`true` in the Docker stack) | Reach the sandboxes through the server; needed when the backend runs in a container. |
-| `SKILL_SANDBOX_IMAGE` | `python:3.12-slim` (`moldy-skill-sandbox:local` in the Docker stack) | Sandbox image. `moldy-skill-sandbox` also has Node 26.15.0 and the skill-node packages. |
+| `SKILL_SANDBOX_IMAGE` | `python:3.12-slim` (`moldy-skill-sandbox:local` in the Docker stack) | Sandbox image. `moldy-skill-sandbox` also has Node 26.15.1 and the skill-node packages. |
 | `SKILL_SANDBOX_CPU`, `SKILL_SANDBOX_MEMORY` | `1`, `512Mi` | Limits per sandbox. |
 | `GUARDRAIL_PII_MODEL_URL` | empty (`http://pii-detector:8095` in the Docker stack) | Guardrail Korean model service and default for Settings → Guardrail model. Rules-only policies can use ko-pii. Text protection that requires the model holds affected requests if it is unavailable. |
 | `GUARDRAIL_PII_MODEL_API_KEY`, `GUARDRAIL_PII_MODEL_TIMEOUT_SECONDS` | empty, `15` | Bearer key, only if the service sets `PII_DETECTOR_API_KEY`; request timeout. |
@@ -697,6 +697,7 @@ retention settings are listed in full in
   commands above, because they need the database that the runner starts.
 - Local E2E and [verify-moldy](.agents/skills/verify-moldy/SKILL.md) each start a private Portless HTTPS origin with run-scoped TLS. Use `E2E_PORTLESS=0` for fixed-port E2E.
 - E2E uses a scripted model by default, so no LLM key is needed. See the [E2E coverage guide](docs/e2e-coverage.md) for lane and account setup.
+- To check against a real model, set `LITELLM_BASE_URL` and `LITELLM_API_KEY` in the shell and run `bun run --cwd frontend test:e2e:live`. It costs model usage and makes at most 250 calls per run.
 - CI runs the backend, PostgreSQL, type-check, frontend, OpenFGA model and E2E
   smoke jobs in parallel; a full run takes about 20 minutes.
 - Running `bun install` at the repository root turns on the Git hooks.

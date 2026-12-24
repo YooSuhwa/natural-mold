@@ -330,7 +330,7 @@ docker compose up -d --build
 
 사무실을 먼저 둘러보려면 [몰디 여섯 명이 있는 시연 룸](http://localhost:3000/office/studio)을 여세요.
 
-시연 룸만 로컬에서 띄우려면 Node.js 26.15.0와 Bun 1.4.5를 준비한 뒤 저장소 루트에서 실행합니다.
+시연 룸만 로컬에서 띄우려면 Node.js 26.15.1과 Bun 1.4.5를 준비한 뒤 저장소 루트에서 실행합니다.
 
 ```bash
 bun install --frozen-lockfile
@@ -468,7 +468,7 @@ Docker 기본값(`MCP_GATEWAY_ENABLED=true`)에서는 외부 MCP 서버의 도�
 API와 워커에 같은 값을 사용하세요. 로컬 격리 스크립트는 `SKILL_SANDBOX_IMAGE`에 고정한 이미지가 있어야 하며 호스트에서 대신 실행하지 않습니다.
 `SKILL_SANDBOX_ENABLED=false`를 명시하면 이 경로도 중지합니다.
 
-필요한 것: [uv](https://docs.astral.sh/uv/)(Python 3.12 자동 설치), Node.js 26.15.0
+필요한 것: [uv](https://docs.astral.sh/uv/)(Python 3.12 자동 설치), Node.js 26.15.1
 (`.node-version`)와 [Bun 1.4.5](https://bun.com/), PostgreSQL용 Docker.
 
 ### 로컬 HTTPS로 한 번에 실행하기 (macOS·Linux)
@@ -607,7 +607,7 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 | `SKILL_SANDBOX_ENABLED` | `false` (Docker 스택은 `true`) | 스킬 스크립트를 OpenSandbox에서 격리 실행. 서버가 없으면 호스트로 대신 실행하지 않고 실패합니다. |
 | `SKILL_SANDBOX_DOMAIN`, `SKILL_SANDBOX_API_KEY` | `127.0.0.1:18080`, 빈 값 | 샌드박스 서버 주소와 키. Docker 스택이 둘 다 설정합니다(`opensandbox:8090`, 생성된 키). |
 | `SKILL_SANDBOX_USE_SERVER_PROXY` | `false` (Docker 스택은 `true`) | 서버를 거쳐 샌드박스에 접속. 백엔드가 컨테이너 안에 있을 때 필요합니다. |
-| `SKILL_SANDBOX_IMAGE` | `python:3.12-slim` (Docker 스택은 `moldy-skill-sandbox:local`) | 샌드박스 이미지. `moldy-skill-sandbox`에는 Node 26.15.0와 skill-node 패키지도 있습니다. |
+| `SKILL_SANDBOX_IMAGE` | `python:3.12-slim` (Docker 스택은 `moldy-skill-sandbox:local`) | 샌드박스 이미지. `moldy-skill-sandbox`에는 Node 26.15.1과 skill-node 패키지도 있습니다. |
 | `SKILL_SANDBOX_CPU`, `SKILL_SANDBOX_MEMORY` | `1`, `512Mi` | 샌드박스 하나의 한도. |
 | `GUARDRAIL_PII_MODEL_URL` | 빈 값 (Docker 스택은 `http://pii-detector:8095`) | 설정 → 가드레일 모델의 기본 주소입니다. 규칙만 쓰는 정책은 ko-pii를 사용할 수 있습니다. 텍스트 보호 정책이 한국어 모델을 필수로 지정했다면 모델 장애 시 해당 요청을 보류합니다. |
 | `GUARDRAIL_PII_MODEL_API_KEY`, `GUARDRAIL_PII_MODEL_TIMEOUT_SECONDS` | 빈 값, `15` | 서비스가 `PII_DETECTOR_API_KEY`를 설정했을 때만 쓰는 키, 요청 시간 제한. |
@@ -707,6 +707,7 @@ API와 두 워커가 읽을 수 있는 동일한 서버 관리 파일을 `SKILL_
   명령으로 실행합니다.
 - 로컬 E2E와 [verify-moldy](.agents/skills/verify-moldy/SKILL.md)는 실행마다 별도 Portless HTTPS 주소와 임시 인증서를 사용합니다. 개발 서버를 미리 켤 필요가 없습니다. 고정 포트로 E2E를 실행하려면 `E2E_PORTLESS=0`을 지정하세요.
 - E2E는 기본으로 scripted 모델을 써서 LLM 키가 필요 없습니다. 포트 격리와 시드 계정은 [E2E 가이드](docs/e2e-coverage.md)를 참고하세요.
+- 실제 모델로 확인할 때는 셸에 `LITELLM_BASE_URL`과 `LITELLM_API_KEY`를 두고 `bun run --cwd frontend test:e2e:live`를 실행합니다. 모델 사용료가 들고, 한 번에 250번까지 부릅니다.
 - CI는 백엔드, PostgreSQL, 타입 검사, 프론트엔드, OpenFGA 모델, E2E smoke 작업을 병렬로
   돌리며 전체 약 20분 걸립니다.
 - Git 훅은 저장소 루트에서 `bun install`을 실행하면 켜집니다.

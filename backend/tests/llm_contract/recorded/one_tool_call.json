@@ -1,0 +1,59 @@
+{
+  "about": "도구 호출 하나",
+  "recorded_on": "2026-12-24",
+  "request": {
+    "model": "claude-sonnet-5-5",
+    "messages": [
+      {
+        "role": "user",
+        "content": "분기 점검 회의가 언제인지 찾아 주세요."
+      }
+    ],
+    "max_completion_tokens": 1024,
+    "stream": true,
+    "stream_options": {
+      "include_usage": true
+    },
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "find_meeting",
+          "description": "회의 이름으로 날짜와 장소를 찾습니다.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "회의 이름"
+              }
+            },
+            "required": [
+              "title"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "status": 200,
+  "response": [
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "", "role": "assistant", "tool_calls": [{"id": "call_recorded_1", "function": {"arguments": "", "name": "find_meeting"}, "type": "function", "index": 0}]}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "", "tool_calls": [{"function": {"arguments": ""}, "type": "function", "index": 0}]}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "", "tool_calls": [{"function": {"arguments": "{\"title"}, "type": "function", "index": 0}]}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "", "tool_calls": [{"function": {"arguments": "\": \"분기 "}, "type": "function", "index": 0}]}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "", "tool_calls": [{"function": {"arguments": "점검 회의\"}"}, "type": "function", "index": 0}]}, "finish_reason": null}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"finish_reason": "tool_calls", "index": 0, "delta": {}}]},
+    {"id": "chatcmpl-recorded", "created": 1767225600, "model": "claude-sonnet-5-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {}, "finish_reason": null}], "usage": {"completion_tokens": 56, "prompt_tokens": 413, "total_tokens": 469, "completion_tokens_details": {"reasoning_tokens": 0, "text_tokens": 56}, "prompt_tokens_details": {"cached_tokens": 0, "text_tokens": 413, "cache_write_tokens": 0, "cache_creation_tokens": 0}, "cost": 0.001386, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}},
+    "[DONE]"
+  ],
+  "shapes": [
+    [
+      {"choices": [{"delta": {"content": "text", "role": "assistant", "tool_calls": [{"function": {"arguments": "text", "name": "text"}, "id": "text", "index": "number", "type": "function"}]}, "finish_reason": null, "index": "number"}], "created": "number", "id": "text", "model": "text", "object": "chat.completion.chunk"},
+      {"choices": [{"delta": {"content": "text", "tool_calls": [{"function": {"arguments": "text"}, "index": "number", "type": "function"}]}, "finish_reason": null, "index": "number"}], "created": "number", "id": "text", "model": "text", "object": "chat.completion.chunk"},
+      {"choices": [{"delta": {}, "finish_reason": "tool_calls", "index": "number"}], "created": "number", "id": "text", "model": "text", "object": "chat.completion.chunk"},
+      {"choices": [{"delta": {}, "finish_reason": null, "index": "number"}], "created": "number", "id": "text", "model": "text", "object": "chat.completion.chunk", "usage": {"cache_creation_input_tokens": "number", "cache_read_input_tokens": "number", "completion_tokens": "number", "completion_tokens_details": {"reasoning_tokens": "number", "text_tokens": "number"}, "cost": "number", "prompt_tokens": "number", "prompt_tokens_details": {"cache_creation_tokens": "number", "cache_write_tokens": "number", "cached_tokens": "number", "text_tokens": "number"}, "total_tokens": "number"}},
+      "[DONE]"
+    ]
+  ]
+}

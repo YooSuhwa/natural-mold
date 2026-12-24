@@ -4,6 +4,7 @@ import net, { isIP } from 'node:net'
 import { basename, dirname, join } from 'node:path'
 import tls from 'node:tls'
 
+export const CALL_LIMIT_DENIED = 'call_limit_denied'
 const ENCODED_PATH_CONTROL = /%(?:2e|2f|5c)/i
 const SAFE_SEGMENT = /^[A-Za-z0-9._~-]+$/
 
