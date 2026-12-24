@@ -54,7 +54,6 @@ const ROUTE_LABELS: Record<string, string> = {
   source: 'nav.skillSource',
   builder: 'nav.skillBuilder',
   new: 'nav.createAgent',
-  'visual-settings': 'nav.visualSettings',
   conversational: 'nav.conversational',
   manual: 'nav.manual',
   template: 'nav.template',

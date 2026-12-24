@@ -2198,7 +2198,6 @@
       },
       "favoriteRemove": "Remove from favorites",
       "favoriteAdd": "Favorite",
-      "visualSettings": "Visual Settings",
       "settings": "Settings",
       "publish": "Publish to marketplace",
       "share": "Share {name}",
@@ -2821,19 +2820,8 @@
         "add": "Add",
         "addNamed": "Add {name}"
       },
-      "toolbar": {
-        "hideChat": "Hide Chat",
-        "undo": "Undo",
-        "redo": "Redo"
-      },
-      "defaultName": "New Agent",
       "canvas": {
         "hint": "Drag nodes to shape your agent visually."
-      },
-      "toast": {
-        "saved": "Saved successfully.",
-        "saveFailed": "Operation failed.",
-        "deleteFailed": "Operation failed."
       }
     },
     "suggestion": {
@@ -9277,7 +9265,6 @@
     "create": "Create",
     "createAgent": "Create Agent",
     "conversations": "Conversations",
-    "visualSettings": "Visual Settings",
     "conversational": "Build by Chat",
     "manual": "Build Manually",
     "template": "Template",

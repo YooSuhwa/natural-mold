@@ -2198,7 +2198,6 @@
       },
       "favoriteRemove": "즐겨찾기 해제",
       "favoriteAdd": "즐겨찾기",
-      "visualSettings": "비주얼 설정",
       "settings": "설정",
       "publish": "마켓플레이스에 게시",
       "share": "{name} 공유",
@@ -2821,19 +2820,8 @@
         "add": "추가",
         "addNamed": "{name} 추가"
       },
-      "toolbar": {
-        "hideChat": "채팅 숨기기",
-        "undo": "실행 취소",
-        "redo": "다시 실행"
-      },
-      "defaultName": "새 에이전트",
       "canvas": {
         "hint": "노드를 드래그하여 이동할 수 있습니다"
-      },
-      "toast": {
-        "saved": "저장되었습니다",
-        "saveFailed": "저장에 실패했습니다",
-        "deleteFailed": "삭제에 실패했습니다"
       }
     },
     "suggestion": {
@@ -9277,7 +9265,6 @@
     "create": "새로 만들기",
     "createAgent": "에이전트 만들기",
     "conversations": "대화",
-    "visualSettings": "비주얼 설정",
     "conversational": "대화로 만들기",
     "manual": "직접 만들기",
     "template": "템플릿",

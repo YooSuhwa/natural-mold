@@ -245,7 +245,6 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
                   skills={skills ?? EMPTY_RESOURCE_LIST}
                   middlewares={middlewares}
                   triggers={triggers ?? EMPTY_RESOURCE_LIST}
-                  embedded
                   controlledState={visualControlledState}
                   controlledHandlers={visualControlledHandlers}
                 />

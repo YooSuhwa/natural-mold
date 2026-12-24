@@ -1,29 +1,22 @@
 'use client'
 
-import { useState, useEffect, useMemo, useCallback } from 'react'
-import { useRouter } from 'next/navigation'
+import { useEffect, useMemo, useCallback } from 'react'
 import { ReactFlow, useNodesState, useEdgesState, Panel } from '@xyflow/react'
 import type { Node, Edge } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { useFlowColorMode } from '@/components/shared/use-flow-color-mode'
-import { toast } from 'sonner'
 import { useTranslations } from 'next-intl'
-import { useUpdateAgent, useCreateAgent } from '@/lib/hooks/use-agents'
-import { buildAgentCreateRequest } from '@/lib/agents/build-agent-create-request'
 import { useCreateTrigger, useDeleteTrigger, useUpdateTrigger } from '@/lib/hooks/use-triggers'
-import { toggleSetItem } from '@/lib/utils'
 import type {
   Agent,
   Model,
   Tool,
   Skill,
   AgentTrigger,
-  AgentIdentityMode,
   MiddlewareRegistryItem,
   TriggerCreateRequest,
   TriggerUpdateRequest,
 } from '@/lib/types'
-import { Toolbar } from './toolbar'
 import { AgentNode } from './nodes/agent-node'
 import { ChannelsNode } from './nodes/channels-node'
 import { SubagentsNode } from './nodes/subagents-node'
@@ -37,7 +30,6 @@ interface ControlledVisualState {
   description: string
   systemPrompt: string
   modelId: string
-  identityMode: AgentIdentityMode
   temperature: number
   topP: number
   maxTokens: number
@@ -54,7 +46,6 @@ interface ControlledVisualHandlers {
   onDescriptionChange: (v: string) => void
   onSystemPromptChange: (v: string) => void
   onModelIdChange: (v: string) => void
-  onIdentityModeChange: (v: AgentIdentityMode) => void
   onTemperatureChange: (v: number) => void
   onTopPChange: (v: number) => void
   onMaxTokensChange: (v: number) => void
@@ -66,11 +57,6 @@ interface ControlledVisualHandlers {
   onToggleMiddleware: (type: string) => void
 }
 
-interface ControlledVisualEditor {
-  state: ControlledVisualState
-  handlers: ControlledVisualHandlers
-}
-
 export interface VisualSettingsFlowProps {
   agent?: Agent
   agentId?: string
@@ -79,10 +65,8 @@ export interface VisualSettingsFlowProps {
   skills: Skill[]
   middlewares?: MiddlewareRegistryItem[]
   triggers?: AgentTrigger[]
-  mode?: 'create' | 'edit'
-  embedded?: boolean
-  controlledState?: ControlledVisualState
-  controlledHandlers?: ControlledVisualHandlers
+  controlledState: ControlledVisualState
+  controlledHandlers: ControlledVisualHandlers
 }
 
 const FLOW_EDGE = {
@@ -109,16 +93,11 @@ export function VisualSettingsFlow({
   skills,
   middlewares,
   triggers = EMPTY_TRIGGERS,
-  mode = 'edit',
-  embedded = false,
   controlledState,
   controlledHandlers,
 }: VisualSettingsFlowProps) {
-  const router = useRouter()
   const t = useTranslations('agent.visualSettings')
   const colorMode = useFlowColorMode()
-  const updateAgent = useUpdateAgent(agentId ?? '')
-  const createAgent = useCreateAgent()
   const { mutateAsync: createTriggerMutate, isPending: isCreatingTrigger } = useCreateTrigger(
     agentId ?? '',
   )
@@ -151,176 +130,28 @@ export function VisualSettingsFlow({
   )
   const isTriggerPending = isCreatingTrigger || isUpdatingTrigger || isDeletingTrigger
 
-  const [internalName, setInternalName] = useState(agent?.name ?? '')
-  const [internalDescription, setInternalDescription] = useState(agent?.description ?? '')
-  const [internalSystemPrompt, setInternalSystemPrompt] = useState(agent?.system_prompt ?? '')
-  const [internalModelId, setInternalModelId] = useState(agent?.model?.id ?? models[0]?.id ?? '')
-  const [internalIdentityMode, setInternalIdentityMode] = useState<AgentIdentityMode>(
-    agent?.identity_mode ?? 'per_user',
-  )
-  const [internalTemperature, setInternalTemperature] = useState(
-    agent?.model_params?.temperature ?? 0.7,
-  )
-  const [internalTopP, setInternalTopP] = useState(agent?.model_params?.top_p ?? 1.0)
-  const [internalHighReasoning, setInternalHighReasoning] = useState(
-    agent?.model_params?.reasoning_effort === 'high',
-  )
-  const [internalMaxTokens, setInternalMaxTokens] = useState(
-    agent?.model_params?.max_tokens ?? 4096,
-  )
-  const [internalSelectedToolIds, setInternalSelectedToolIds] = useState<Set<string>>(
-    () => new Set(agent?.tools.map((tl) => tl.id) ?? []),
-  )
-  const [internalSelectedMcpToolIds, setInternalSelectedMcpToolIds] = useState<Set<string>>(
-    () => new Set(agent?.mcp_tools?.map((mt) => mt.id) ?? []),
-  )
-  const [internalSelectedSkillIds, setInternalSelectedSkillIds] = useState<Set<string>>(
-    () => new Set(agent?.skills?.map((s) => s.id) ?? []),
-  )
-  const [internalSelectedSubAgentIds, setInternalSelectedSubAgentIds] = useState<Set<string>>(
-    () => new Set(agent?.sub_agents?.map((sa) => sa.id) ?? []),
-  )
-  const [internalSelectedMiddlewareTypes, setInternalSelectedMiddlewareTypes] = useState<
-    Set<string>
-  >(() => new Set(agent?.middleware_configs?.map((mc) => mc.type) ?? []))
-
-  const controlledEditor = useMemo<ControlledVisualEditor | null>(() => {
-    if (!embedded || !controlledState || !controlledHandlers) return null
-    return { state: controlledState, handlers: controlledHandlers }
-  }, [embedded, controlledState, controlledHandlers])
-  const isControlled = controlledEditor !== null
-  const name = controlledEditor ? controlledEditor.state.name : internalName
-  const description = controlledEditor ? controlledEditor.state.description : internalDescription
-  const systemPrompt = controlledEditor ? controlledEditor.state.systemPrompt : internalSystemPrompt
-  const modelId = controlledEditor ? controlledEditor.state.modelId : internalModelId
-  const identityMode = controlledEditor ? controlledEditor.state.identityMode : internalIdentityMode
-  const temperature = controlledEditor ? controlledEditor.state.temperature : internalTemperature
-  const topP = controlledEditor ? controlledEditor.state.topP : internalTopP
-  const maxTokens = controlledEditor ? controlledEditor.state.maxTokens : internalMaxTokens
-  const highReasoning = controlledEditor
-    ? controlledEditor.state.highReasoning
-    : internalHighReasoning
-  const selectedToolIds = controlledEditor
-    ? controlledEditor.state.selectedToolIds
-    : internalSelectedToolIds
-  const selectedMcpToolIds = controlledEditor
-    ? controlledEditor.state.selectedMcpToolIds
-    : internalSelectedMcpToolIds
-  const selectedSkillIds = controlledEditor
-    ? controlledEditor.state.selectedSkillIds
-    : internalSelectedSkillIds
-  const selectedSubAgentIds = controlledEditor
-    ? controlledEditor.state.selectedSubAgentIds
-    : internalSelectedSubAgentIds
-  const selectedMiddlewareTypes = controlledEditor
-    ? controlledEditor.state.selectedMiddlewareTypes
-    : internalSelectedMiddlewareTypes
-
-  const setName = controlledEditor ? controlledEditor.handlers.onNameChange : setInternalName
-  const setDescription = controlledEditor
-    ? controlledEditor.handlers.onDescriptionChange
-    : setInternalDescription
-  const setSystemPrompt = controlledEditor
-    ? controlledEditor.handlers.onSystemPromptChange
-    : setInternalSystemPrompt
-  const setModelId = controlledEditor
-    ? controlledEditor.handlers.onModelIdChange
-    : setInternalModelId
-  const setTemperature = controlledEditor
-    ? controlledEditor.handlers.onTemperatureChange
-    : setInternalTemperature
-  const setTopP = controlledEditor ? controlledEditor.handlers.onTopPChange : setInternalTopP
-  const setHighReasoning = controlledEditor
-    ? controlledEditor.handlers.onHighReasoningChange
-    : setInternalHighReasoning
-  const setMaxTokens = controlledEditor
-    ? controlledEditor.handlers.onMaxTokensChange
-    : setInternalMaxTokens
-
-  useEffect(() => {
-    if (isControlled) return
-    if (mode !== 'edit' || !agent) return
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- uncontrolled edit form mirrors loaded agent props.
-    setInternalName(agent.name)
-    setInternalDescription(agent.description ?? '')
-    setInternalSystemPrompt(agent.system_prompt)
-    setInternalModelId(agent.model?.id ?? '')
-    setInternalIdentityMode(agent.identity_mode)
-    setInternalTemperature(agent.model_params?.temperature ?? 0.7)
-    setInternalTopP(agent.model_params?.top_p ?? 1.0)
-    setInternalMaxTokens(agent.model_params?.max_tokens ?? 4096)
-    setInternalHighReasoning(agent.model_params?.reasoning_effort === 'high')
-    setInternalSelectedToolIds(new Set(agent.tools.map((tl) => tl.id)))
-    setInternalSelectedMcpToolIds(new Set(agent.mcp_tools?.map((mt) => mt.id) ?? []))
-    setInternalSelectedSkillIds(new Set(agent.skills?.map((s) => s.id) ?? []))
-    setInternalSelectedSubAgentIds(new Set(agent.sub_agents?.map((sa) => sa.id) ?? []))
-    setInternalSelectedMiddlewareTypes(
-      new Set(agent.middleware_configs?.map((mc) => mc.type) ?? []),
-    )
-  }, [agent, mode, isControlled])
-
-  useEffect(() => {
-    if (isControlled) return
-    if (mode === 'create' && !internalModelId && models.length > 0) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- initial default model is selected when async models arrive.
-      setInternalModelId(models[0].id)
-    }
-  }, [mode, internalModelId, models, isControlled])
-
-  const toggleTool = useCallback(
-    (toolId: string) => {
-      if (controlledEditor) {
-        controlledEditor.handlers.onToggleTool(toolId)
-      } else {
-        setInternalSelectedToolIds((prev) => toggleSetItem(prev, toolId))
-      }
-    },
-    [controlledEditor],
-  )
-
-  const toggleMcpTool = useCallback(
-    (id: string) => {
-      if (controlledEditor) {
-        controlledEditor.handlers.onToggleMcpTool(id)
-      } else {
-        setInternalSelectedMcpToolIds((prev) => toggleSetItem(prev, id))
-      }
-    },
-    [controlledEditor],
-  )
-
-  const toggleSkill = useCallback(
-    (skillId: string) => {
-      if (controlledEditor) {
-        controlledEditor.handlers.onToggleSkill(skillId)
-      } else {
-        setInternalSelectedSkillIds((prev) => toggleSetItem(prev, skillId))
-      }
-    },
-    [controlledEditor],
-  )
-
-  const toggleSubAgent = useCallback(
-    (subAgentId: string) => {
-      if (controlledEditor) {
-        controlledEditor.handlers.onToggleSubAgent(subAgentId)
-      } else {
-        setInternalSelectedSubAgentIds((prev) => toggleSetItem(prev, subAgentId))
-      }
-    },
-    [controlledEditor],
-  )
-
-  const toggleMiddleware = useCallback(
-    (type: string) => {
-      if (controlledEditor) {
-        controlledEditor.handlers.onToggleMiddleware(type)
-      } else {
-        setInternalSelectedMiddlewareTypes((prev) => toggleSetItem(prev, type))
-      }
-    },
-    [controlledEditor],
-  )
+  const {
+    name,
+    description,
+    systemPrompt,
+    modelId,
+    temperature,
+    topP,
+    maxTokens,
+    highReasoning,
+    selectedToolIds,
+    selectedMcpToolIds,
+    selectedSkillIds,
+    selectedSubAgentIds,
+    selectedMiddlewareTypes,
+  } = controlledState
+  const {
+    onToggleTool: toggleTool,
+    onToggleMcpTool: toggleMcpTool,
+    onToggleSkill: toggleSkill,
+    onToggleSubAgent: toggleSubAgent,
+    onToggleMiddleware: toggleMiddleware,
+  } = controlledHandlers
 
   const currentModelName = useMemo(() => {
     const found = models.find((m) => m.id === modelId)?.display_name
@@ -339,61 +170,17 @@ export function VisualSettingsFlow({
       maxTokens: number
       highReasoning: boolean
     }) => {
-      setName(data.name)
-      setDescription(data.description)
-      setModelId(data.modelId)
-      setSystemPrompt(data.systemPrompt)
-      setTemperature(data.temperature)
-      setTopP(data.topP)
-      setMaxTokens(data.maxTokens)
-      setHighReasoning(data.highReasoning)
+      controlledHandlers.onNameChange(data.name)
+      controlledHandlers.onDescriptionChange(data.description)
+      controlledHandlers.onModelIdChange(data.modelId)
+      controlledHandlers.onSystemPromptChange(data.systemPrompt)
+      controlledHandlers.onTemperatureChange(data.temperature)
+      controlledHandlers.onTopPChange(data.topP)
+      controlledHandlers.onMaxTokensChange(data.maxTokens)
+      controlledHandlers.onHighReasoningChange(data.highReasoning)
     },
-    [
-      setName,
-      setDescription,
-      setModelId,
-      setSystemPrompt,
-      setTemperature,
-      setTopP,
-      setMaxTokens,
-      setHighReasoning,
-    ],
+    [controlledHandlers],
   )
-
-  async function handleSave() {
-    const payload = buildAgentCreateRequest({
-      name: name || (mode === 'create' ? t('defaultName') : name),
-      description: description || undefined,
-      systemPrompt,
-      modelId,
-      identityMode,
-      toolIds: selectedToolIds,
-      mcpToolIds: selectedMcpToolIds,
-      skillIds: selectedSkillIds,
-      subAgentIds: selectedSubAgentIds,
-      middlewareTypes: selectedMiddlewareTypes,
-      temperature,
-      topP,
-      maxTokens,
-      highReasoning,
-      saved: mode === 'edit' ? agent : undefined,
-    })
-
-    try {
-      if (mode === 'create') {
-        const created = await createAgent.mutateAsync(payload)
-        toast.success(t('toast.saved'))
-        router.push(`/agents/${created.id}`)
-      } else {
-        await updateAgent.mutateAsync(payload)
-        toast.success(t('toast.saved'))
-      }
-    } catch {
-      toast.error(t('toast.saveFailed'))
-    }
-  }
-
-  const isSaving = mode === 'create' ? createAgent.isPending : updateAgent.isPending
 
   const nodeTypes = useMemo(
     () => ({
@@ -661,15 +448,6 @@ export function VisualSettingsFlow({
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
-      {!embedded && (
-        <Toolbar
-          agentId={agentId}
-          agentName={name}
-          onSave={handleSave}
-          isSaving={isSaving}
-          mode={mode}
-        />
-      )}
       <div className="flex-1">
         <ReactFlow
           className="moldy-visual-flow"

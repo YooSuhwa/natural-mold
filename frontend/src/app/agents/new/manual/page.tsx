@@ -15,7 +15,7 @@ import { useModels } from '@/lib/hooks/use-models'
 import { useAttachableTools } from '@/lib/hooks/use-attachable-tools'
 import { useSkills } from '@/lib/hooks/use-skills'
 import { useMiddlewares } from '@/lib/hooks/use-middlewares'
-import type { AgentIdentityMode, RuntimePolicyV1 } from '@/lib/types'
+import type { RuntimePolicyV1 } from '@/lib/types'
 import { toggleSetItem } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -74,7 +74,6 @@ export default function ManualCreationPage() {
   const [description, setDescription] = useState('')
   const [systemPrompt, setSystemPrompt] = useState('')
   const [modelId, setModelId] = useState('')
-  const [identityMode, setIdentityMode] = useState<AgentIdentityMode>('per_user')
   const [selectedToolIds, setSelectedToolIds] = useState<Set<string>>(new Set())
   const [selectedMcpToolIds, setSelectedMcpToolIds] = useState<Set<string>>(new Set())
   const [selectedSkillIds, setSelectedSkillIds] = useState<Set<string>>(new Set())
@@ -122,7 +121,6 @@ export default function ManualCreationPage() {
       description,
       systemPrompt,
       modelId,
-      identityMode,
       temperature,
       topP,
       maxTokens,
@@ -138,7 +136,6 @@ export default function ManualCreationPage() {
       description,
       systemPrompt,
       modelId,
-      identityMode,
       temperature,
       topP,
       maxTokens,
@@ -157,7 +154,6 @@ export default function ManualCreationPage() {
       onDescriptionChange: setDescription,
       onSystemPromptChange: setSystemPrompt,
       onModelIdChange: setModelId,
-      onIdentityModeChange: setIdentityMode,
       onTemperatureChange: setTemperature,
       onTopPChange: setTopP,
       onMaxTokensChange: setMaxTokens,
@@ -201,7 +197,7 @@ export default function ManualCreationPage() {
       description: description.trim() || undefined,
       systemPrompt,
       modelId,
-      identityMode,
+      identityMode: 'per_user',
       toolIds: selectedToolIds,
       mcpToolIds: selectedMcpToolIds,
       skillIds: selectedSkillIds,
@@ -369,8 +365,6 @@ export default function ManualCreationPage() {
                   tools={tools ?? EMPTY_RESOURCE_LIST}
                   skills={skills ?? EMPTY_RESOURCE_LIST}
                   middlewares={middlewares}
-                  mode="create"
-                  embedded
                   controlledState={visualControlledState}
                   controlledHandlers={visualControlledHandlers}
                 />

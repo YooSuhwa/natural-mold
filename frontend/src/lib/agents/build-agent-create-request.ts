@@ -1,5 +1,4 @@
 import type {
-  Agent,
   AgentCreateRequest,
   AgentIdentityMode,
   MiddlewareConfigEntry,
@@ -24,7 +23,6 @@ type AgentCreateRequestInput = {
   highReasoning?: boolean
   openerQuestions?: string[]
   runtimePolicy?: RuntimePolicyV1 | null
-  saved?: Pick<Agent, 'middleware_configs' | 'model_params'>
 }
 
 export function buildMiddlewareConfigs(
@@ -65,11 +63,8 @@ export function buildAgentCreateRequest(input: AgentCreateRequestInput): AgentCr
     mcp_tool_ids: Array.from(input.mcpToolIds),
     skill_ids: Array.from(input.skillIds),
     sub_agent_ids: Array.from(input.subAgentIds),
-    middleware_configs: buildMiddlewareConfigs(
-      input.middlewareTypes,
-      input.saved?.middleware_configs,
-    ),
-    model_params: buildModelParams(input, input.saved?.model_params),
+    middleware_configs: buildMiddlewareConfigs(input.middlewareTypes, null),
+    model_params: buildModelParams(input, null),
   }
   if (input.openerQuestions !== undefined) {
     request.opener_questions = input.openerQuestions

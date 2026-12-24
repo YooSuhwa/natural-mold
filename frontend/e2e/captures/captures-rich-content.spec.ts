@@ -77,10 +77,6 @@ test.describe('Wave 7 — rich content captures', () => {
       for (const [name, file] of tabs) {
         if (await clickTab(page, name)) await capture(page, WAVE, file)
       }
-
-      await nav(page, `/agents/${agentId}/visual-settings`)
-      await settle(page, 1_500)
-      await capture(page, WAVE, '10-edit-visual.png')
     } finally {
       await request.delete(`${API_BASE}/api/agents/${agentId}`, { headers: csrf }).catch(() => {})
       if (childId)

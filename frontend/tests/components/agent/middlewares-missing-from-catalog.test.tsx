@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ToolsMiddlewaresGrid } from '@/app/agents/[agentId]/settings/_components/form-mode/tools-middlewares-grid'
 import { useAgentSettingsDraft } from '@/app/agents/[agentId]/settings/_hooks/use-agent-settings-draft'
+import { useVisualControlled } from '@/app/agents/[agentId]/settings/_hooks/use-visual-controlled'
 import { MiddlewaresDialog } from '@/components/agent/visual-settings/dialogs/middlewares-dialog'
 import { MiddlewaresNode } from '@/components/agent/visual-settings/nodes/middlewares-node'
 import { VisualSettingsFlow } from '@/components/agent/visual-settings/visual-settings-flow'
@@ -118,6 +119,8 @@ function Node({ provided, saved = SAVED_TYPES }: EditorProps) {
 }
 
 function Canvas({ middlewares }: { middlewares?: MiddlewareRegistryItem[] }) {
+  const { draft, actions } = useAgentSettingsDraft(AGENT)
+  const { state, handlers } = useVisualControlled(draft, actions)
   return (
     <ReactFlowProvider>
       <VisualSettingsFlow
@@ -127,6 +130,8 @@ function Canvas({ middlewares }: { middlewares?: MiddlewareRegistryItem[] }) {
         tools={[]}
         skills={[]}
         middlewares={middlewares}
+        controlledState={state}
+        controlledHandlers={handlers}
       />
     </ReactFlowProvider>
   )
