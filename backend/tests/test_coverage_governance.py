@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import subprocess
@@ -15,6 +16,7 @@ from check_coverage_baseline import (
     CoverageContractError,
     check_backend,
     check_frontend,
+    check_update,
 )
 from project_gate_runtime import ProjectGateError
 
@@ -28,10 +30,9 @@ def test_backend_coverage_accepts_reviewed_exact_counts(tmp_path: Path) -> None:
     baseline = _write(
         tmp_path / "baseline.json",
         {
-            "schema_version": 1,
+            "schema_version": 2,
             "source_commit": "a" * 40,
-            "reviewed_runs": 2,
-            "update_policy": "reviewed-manual-only",
+            "allowed_drop_points": 0.5,
             "measurement_command": "uv run pytest --cov=app --cov-report=json",
             "metric": "line",
             "covered": 80,
@@ -46,14 +47,13 @@ def test_backend_coverage_accepts_reviewed_exact_counts(tmp_path: Path) -> None:
     assert check_backend(baseline, report)["line"].covered == 80
 
 
-def test_backend_coverage_rejects_ratio_regression(tmp_path: Path) -> None:
+def test_backend_coverage_may_fall_half_a_point_and_no_further(tmp_path: Path) -> None:
     baseline = _write(
         tmp_path / "baseline.json",
         {
-            "schema_version": 1,
+            "schema_version": 2,
             "source_commit": "a" * 40,
-            "reviewed_runs": 2,
-            "update_policy": "reviewed-manual-only",
+            "allowed_drop_points": 0.5,
             "measurement_command": "uv run pytest --cov=app --cov-report=json",
             "metric": "line",
             "covered": 80,
@@ -62,12 +62,14 @@ def test_backend_coverage_rejects_ratio_regression(tmp_path: Path) -> None:
         },
     )
     report = _write(
-        tmp_path / "report.json", {"totals": {"covered_lines": 159, "num_statements": 200}}
+        tmp_path / "report.json", {"totals": {"covered_lines": 795, "num_statements": 1000}}
     )
+    assert check_backend(baseline, report)["line"].percent == 79.5
 
+    _write(report, {"totals": {"covered_lines": 794, "num_statements": 1000}})
     with pytest.raises(
         CoverageContractError,
-        match=r"line coverage regressed \(actual=159/200, expected=80/100\)",
+        match=r"line coverage fell more than 0\.5 points .*\(actual=794/1000, floor=80/100\)",
     ):
         check_backend(baseline, report)
 
@@ -76,12 +78,11 @@ def test_backend_coverage_allows_new_denominator_at_same_ratio(tmp_path: Path) -
     baseline = _write(
         tmp_path / "baseline.json",
         {
-            "schema_version": 1,
+            "schema_version": 2,
             "source_commit": "a" * 40,
             "measurement_command": "uv run pytest --cov=app --cov-report=json",
-            "reviewed_runs": 2,
+            "allowed_drop_points": 0.5,
             "metric": "line",
-            "update_policy": "reviewed-manual-only",
             "covered": 80,
             "total": 100,
             "minimum_percent": 80.0,
@@ -104,12 +105,11 @@ def test_backend_coverage_rejects_impossible_report_counts(
     baseline = _write(
         tmp_path / "baseline.json",
         {
-            "schema_version": 1,
+            "schema_version": 2,
             "source_commit": "a" * 40,
             "measurement_command": "uv run pytest --cov=app --cov-report=json",
-            "reviewed_runs": 2,
+            "allowed_drop_points": 0.5,
             "metric": "line",
-            "update_policy": "reviewed-manual-only",
             "covered": 80,
             "total": 100,
             "minimum_percent": 80.0,
@@ -125,19 +125,18 @@ def test_backend_coverage_rejects_impossible_report_counts(
 
 
 @pytest.mark.parametrize(
-    ("policy", "minimum"),
-    [("automatic", 80.0), ("reviewed-manual-only", 75.0)],
+    ("allowed_drop", "minimum"),
+    [(0.6, 80.0), (-0.1, 80.0), (None, 80.0), (0.5, 75.0)],
 )
-def test_coverage_rejects_auto_update_or_arbitrary_floor(
-    tmp_path: Path, policy: str, minimum: float
+def test_coverage_rejects_larger_drop_or_arbitrary_floor(
+    tmp_path: Path, allowed_drop: float | None, minimum: float
 ) -> None:
     baseline = _write(
         tmp_path / "baseline.json",
         {
-            "schema_version": 1,
+            "schema_version": 2,
             "source_commit": "a" * 40,
-            "reviewed_runs": 2,
-            "update_policy": policy,
+            "allowed_drop_points": allowed_drop,
             "measurement_command": "uv run pytest --cov=app --cov-report=json",
             "metric": "line",
             "covered": 80,
@@ -158,10 +157,9 @@ def test_frontend_coverage_rejects_one_regressed_metric(tmp_path: Path) -> None:
     baseline = _write(
         tmp_path / "baseline.json",
         {
-            "schema_version": 1,
+            "schema_version": 2,
             "source_commit": "a" * 40,
-            "reviewed_runs": 2,
-            "update_policy": "reviewed-manual-only",
+            "allowed_drop_points": 0.5,
             "measurement_command": "bun run vitest --coverage --run",
             "metrics": dict.fromkeys(("statements", "branches", "functions", "lines"), metric),
         },
@@ -175,29 +173,25 @@ def test_frontend_coverage_rejects_one_regressed_metric(tmp_path: Path) -> None:
 
     with pytest.raises(
         CoverageContractError,
-        match=r"branches coverage regressed \(actual=79/100, expected=80/100\)",
+        match=r"branches coverage fell more than 0\.5 points .*\(actual=79/100, floor=80/100\)",
     ):
         check_frontend(baseline, report)
 
 
-def test_tracked_frontend_baseline_accepts_reviewed_exact_counts(tmp_path: Path) -> None:
-    baseline = Path(__file__).parents[2] / "frontend/quality/coverage-baseline.json"
-    report = _write(
-        tmp_path / "coverage-summary.json",
-        {
-            "total": {
-                "statements": {"covered": 11802, "total": 18860},
-                "branches": {"covered": 8596, "total": 15594},
-                "functions": {"covered": 3146, "total": 5668},
-                "lines": {"covered": 10660, "total": 16553},
-            }
-        },
-    )
+def test_tracked_baselines_accept_the_counts_they_record(tmp_path: Path) -> None:
+    root = Path(__file__).parents[2]
+    backend = root / "backend/quality/coverage-baseline.json"
+    recorded = json.loads(backend.read_text(encoding="utf-8"))
+    totals = {"covered_lines": recorded["covered"], "num_statements": recorded["total"]}
+    report = _write(tmp_path / "report.json", {"totals": totals})
+    assert check_backend(backend, report)["line"].percent == recorded["minimum_percent"]
 
-    result = check_frontend(baseline, report)
-
-    assert result["branches"].covered == 8596
-    assert result["lines"].total == 16553
+    frontend = root / "frontend/quality/coverage-baseline.json"
+    recorded = json.loads(frontend.read_text(encoding="utf-8"))["metrics"]
+    result = check_frontend(frontend, _write(tmp_path / "summary.json", {"total": recorded}))
+    assert {name: metric.percent for name, metric in result.items()} == {
+        name: metric["minimum_percent"] for name, metric in recorded.items()
+    }
 
 
 @pytest.mark.parametrize("mutation", ["stale", "impossible"])
@@ -206,10 +200,8 @@ def test_tracked_frontend_baseline_rejects_stale_or_impossible_counts(
 ) -> None:
     tracked = Path(__file__).parents[2] / "frontend/quality/coverage-baseline.json"
     payload = json.loads(tracked.read_text(encoding="utf-8"))
-    if mutation == "stale":
-        payload["metrics"]["branches"]["covered"] = 8594
-    else:
-        payload["metrics"]["branches"]["covered"] = 16000
+    branches = payload["metrics"]["branches"]
+    branches["covered"] = branches["covered"] - 2 if mutation == "stale" else branches["total"] + 1
     baseline = _write(tmp_path / "baseline.json", payload)
     report = _write(
         tmp_path / "coverage-summary.json",
@@ -229,12 +221,11 @@ def test_coverage_cli_emits_machine_readable_counts(tmp_path: Path) -> None:
     baseline = _write(
         tmp_path / "baseline.json",
         {
-            "schema_version": 1,
+            "schema_version": 2,
             "source_commit": "a" * 40,
             "measurement_command": "uv run pytest --cov=app --cov-report=json",
-            "reviewed_runs": 2,
+            "allowed_drop_points": 0.5,
             "metric": "line",
-            "update_policy": "reviewed-manual-only",
             "covered": 80,
             "total": 100,
             "minimum_percent": 80.0,
@@ -293,27 +284,25 @@ def _coverage_repo(tmp_path: Path, kind: str, *, source: str | None = None) -> t
     baseline_dir.mkdir(parents=True)
     if kind == "backend":
         baseline: dict[str, object] = {
-            "schema_version": 1,
+            "schema_version": 2,
             "source_commit": source or ancestor,
             "measurement_command": "uv run pytest --cov=app --cov-report=json",
-            "reviewed_runs": 2,
+            "allowed_drop_points": 0.5,
             "metric": "line",
             "covered": 80,
             "total": 100,
             "minimum_percent": 80.0,
-            "update_policy": "reviewed-manual-only",
         }
     else:
         metric = {"covered": 80, "total": 100, "minimum_percent": 80.0}
         baseline = {
-            "schema_version": 1,
+            "schema_version": 2,
             "source_commit": source or ancestor,
             "measurement_command": "bun run vitest --coverage --run",
-            "reviewed_runs": 2,
+            "allowed_drop_points": 0.5,
             "metrics": {
                 name: dict(metric) for name in ("statements", "branches", "functions", "lines")
             },
-            "update_policy": "reviewed-manual-only",
         }
     _write(baseline_dir / "coverage-baseline.json", baseline)
     _git(repo, "add", f"{kind}/quality/coverage-baseline.json")
@@ -415,6 +404,59 @@ def test_coverage_runner_rejects_nonancestor_source_commit(tmp_path: Path) -> No
 
     with pytest.raises(ProjectGateError, match="base_not_ancestor"):
         run_coverage_gate.run_gate("backend", repo)
+
+
+def _set_floor(repo: Path, kind: str, covered: int, source: str) -> Path:
+    path = repo / kind / "quality/coverage-baseline.json"
+    baseline = json.loads(path.read_text(encoding="utf-8"))
+    floor = baseline["metrics"]["branches"] if kind == "frontend" else baseline
+    floor.update(covered=covered, minimum_percent=float(covered))
+    baseline["source_commit"] = source
+    return _write(path, baseline)
+
+
+@pytest.mark.parametrize("kind", ["backend", "frontend"])
+def test_coverage_floor_goes_up_only_with_a_measurement_from_main(
+    tmp_path: Path, kind: str
+) -> None:
+    repo, _ = _coverage_repo(tmp_path, kind)
+    on_main = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "update-ref", "refs/remotes/origin/main", on_main)
+    _git(repo, "commit", "--allow-empty", "-qm", "work of a pull request")
+    only_here = _git(repo, "rev-parse", "HEAD")
+
+    check_update(_set_floor(repo, kind, 81, on_main), repo)
+    with pytest.raises(CoverageContractError, match=r"must not go down from 80\.00% to 79\.00%"):
+        check_update(_set_floor(repo, kind, 79, on_main), repo)
+    with pytest.raises(CoverageContractError, match="it is not on main"):
+        check_update(_set_floor(repo, kind, 81, only_here), repo)
+
+
+def test_floors_raised_on_main_later_do_not_fail_an_older_pull_request(tmp_path: Path) -> None:
+    repo, ancestor = _coverage_repo(tmp_path, "backend")
+    _git(repo, "checkout", "-q", "-b", "newer-main")
+    baseline = _set_floor(repo, "backend", 90, ancestor)
+    _git(repo, "commit", "-qam", "raise the floor")
+    _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    _git(repo, "checkout", "-q", "-")
+
+    assert json.loads(baseline.read_text(encoding="utf-8"))["covered"] == 80
+    check_update(baseline, repo)
+
+
+@pytest.mark.parametrize("kind", ["backend", "frontend"])
+def test_merged_coverage_is_not_compared_with_a_lowered_floor(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kind: str
+) -> None:
+    repo, ancestor = _coverage_repo(tmp_path, kind)
+    _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    _set_floor(repo, kind, 40, ancestor)
+    _git(repo, "commit", "-qam", "lower the floor")
+    combining = importlib.import_module(f"combine_{kind}_coverage")
+    monkeypatch.setattr(combining, "__file__", str(repo / "scripts/combine.py"))
+
+    with pytest.raises(CoverageContractError, match="must not go down"):
+        combining.combine(*[tmp_path] * (1 if kind == "backend" else 2))
 
 
 @pytest.mark.parametrize("dirty", ["tracked", "untracked"])

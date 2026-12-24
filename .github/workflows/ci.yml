@@ -215,6 +215,8 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      coverage: ${{ steps.coverage.outputs.coverage }}
     steps:
       - name: Require static checks, guards, all unit shards and the repeated tests
         run: |
@@ -236,6 +238,7 @@ jobs:
           pattern: backend-unit-*
           path: ${{ runner.temp }}/unit-receipts
       - name: Verify test execution and enforce merged backend coverage
+        id: coverage
         working-directory: backend
         run: uv run python ../scripts/combine_backend_coverage.py "$RUNNER_TEMP/unit-receipts"
 
@@ -531,6 +534,8 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      coverage: ${{ steps.coverage.outputs.coverage }}
     steps:
       - name: Require the Office checks, static checks, the build and all unit shards
         run: |
@@ -554,6 +559,7 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/frontend-shards
       - name: Verify test execution and enforce merged frontend coverage
+        id: coverage
         run: |
           python3 scripts/combine_frontend_coverage.py \
             "$RUNNER_TEMP/frontend-shards" "$RUNNER_TEMP/vitest-private.json"
@@ -567,6 +573,29 @@ jobs:
           path: ${{ runner.temp }}/frontend.json
           if-no-files-found: error
           retention-days: 7
+
+  coverage-ratchet:
+    needs: [backend, frontend]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: read
+    concurrency:
+      group: coverage-ratchet
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Propose higher coverage floors in a branch and one issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BACKEND: ${{ needs.backend.outputs.coverage }}
+          FRONTEND: ${{ needs.frontend.outputs.coverage }}
+        run: python3 scripts/coverage_ratchet.py "$BACKEND" "$FRONTEND"
 
   pr-scripted-smoke:
     if: github.event_name == 'pull_request'

@@ -24,7 +24,7 @@ type Workflows = dict[str, Block]
 type Rule = Callable[[Workflows], list[str]]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-OUTSIDE_REQUIRED_CHECKS: set[str] = set()
+OUTSIDE_REQUIRED_CHECKS = {"coverage-ratchet"}
 SECRET = re.compile(r"\$\{\{[^}]*\bsecrets\b(?!\.GITHUB_TOKEN\b)")
 TEST_RUNNER = r"(?:pytest|vitest|playwright|test:e2e|run_coverage_gate|repeat_new_tests)"
 RUN_AGAIN = re.compile(rf"\|\|.*{TEST_RUNNER}(?:\.py)?(?![\w./-])")
@@ -45,6 +45,9 @@ AFTER_FAILURE = r"(?:always|!cancelled)\(\)(?: && steps\.[\w-]+\.outcome != 'ski
 
 WATCH = "ci-watch.yml"
 MORE_PERMISSIONS = {WATCH: {"contents": "read", "actions": "read", "issues": "write"}}
+MAY_WRITE = {
+    "ci.yml:coverage-ratchet": {"contents": "write", "issues": "write", "pull-requests": "read"}
+}
 SLOW_TESTS = "nightly-tests.yml"
 WATCHED = ("ci.yml", "nightly-e2e.yml", SLOW_TESTS)
 FROM_MAIN = {
@@ -90,7 +93,7 @@ PREPARATION = {
         r"bun install --frozen-lockfile",
     ),
     rf"combine_backend_coverage\.py|{POSTGRES_LANE}": (FULL_HISTORY, PYTHON_PACKAGES),
-    r"resolve_quality_base\.py": (FULL_HISTORY,),
+    r"resolve_quality_base\.py|coverage_ratchet\.py": (FULL_HISTORY,),
     r"tests\.slow_mode": (PINNED_NODE, PYTHON_PACKAGES, r"bun install --frozen-lockfile"),
     SHUFFLED_VITEST: (PINNED_NODE, r"bun install --frozen-lockfile"),
     r"combine_frontend_coverage\.py": (
@@ -183,14 +186,29 @@ def _steps(job: Block, pattern: str) -> list[int]:
 
 
 def workflows_only_read_the_repository(workflows: Workflows) -> list[str]:
-    return [
+    """The job that pushes higher coverage floors may write, but only after a push to main."""
+    problems = [
         f"{name} must limit every job to {allowed} and not use pull_request_target"
         for name, workflow in workflows.items()
         for allowed in [MORE_PERMISSIONS.get(name, {"contents": "read"})]
-        if workflow.get("permissions") != allowed
-        or any("permissions" in job for job in workflow["jobs"].values())
-        or "pull_request_target" in workflow["on"]
+        if workflow.get("permissions") != allowed or "pull_request_target" in workflow["on"]
     ]
+    jobs = dict(_jobs(workflows))
+    problems += [
+        f"{label} may set only these permissions: {MAY_WRITE.get(label, 'none')}"
+        for label in jobs.keys() | MAY_WRITE.keys()
+        if jobs.get(label, {}).get("permissions") != MAY_WRITE.get(label)
+    ]
+    problems += [
+        f"{label} may write, so it must not run for a pull request"
+        for label in jobs.keys() & MAY_WRITE.keys()
+        if _condition(jobs[label]) != "github.event_name == 'push'"
+    ]
+    if workflows["ci.yml"]["on"].get("push") != {"branches": ["main"]}:
+        problems.append(
+            "ci.yml must run for pushes to main only, because one of its jobs may write"
+        )
+    return problems
 
 
 def the_watch_reports_main_only(workflows: Workflows) -> list[str]:
@@ -545,6 +563,10 @@ def _watch_job(workflows: Workflows) -> Block:
     return _job({WATCH: workflows[WATCH]}, r"ci_watch\.py")
 
 
+def _ratchet(workflows: Workflows) -> Block:
+    return _job(workflows, r"coverage_ratchet\.py")
+
+
 def _nightly_step(workflows: Workflows) -> Block:
     return _step({"nightly": workflows["nightly-e2e.yml"]}, SCRIPTED_E2E)
 
@@ -584,6 +606,11 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "forks run with secrets": lambda w: w["ci.yml"]["on"].update(pull_request_target=None),
         "watch may change code": lambda w: w[WATCH]["permissions"].update(contents="write"),
         "tests may write issues": lambda w: w["ci.yml"]["permissions"].update(issues="write"),
+        "ratchet may do more": lambda w: _ratchet(w)["permissions"].update(actions="write"),
+        "ratchet for pull requests": lambda w: _ratchet(w).pop("if"),
+        "ratchet after a failure": lambda w: _ratchet(w).update(ALWAYS),
+        "ratchet from any branch": lambda w: w["ci.yml"]["on"].update(push=None),
+        "ratchet removed": lambda w: w["ci.yml"]["jobs"].pop("coverage-ratchet"),
     },
     the_watch_reports_main_only: {
         "started by a pull request": lambda w: w[WATCH]["on"].update(pull_request=None),
@@ -773,7 +800,8 @@ def test_rule_notices_its_defect(rule: Rule, put_back: Callable[[Workflows], obj
 
 
 def test_exception_that_is_no_longer_true_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(globals(), "OUTSIDE_REQUIRED_CHECKS", {"office"})
+    exceptions = OUTSIDE_REQUIRED_CHECKS | {"office"}
+    monkeypatch.setitem(globals(), "OUTSIDE_REQUIRED_CHECKS", exceptions)
     assert every_job_decides_a_required_check(_load_workflows()) == [
         "office now decides a required check: remove it from OUTSIDE_REQUIRED_CHECKS"
     ]
