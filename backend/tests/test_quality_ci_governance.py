@@ -26,7 +26,7 @@ type Rule = Callable[[Workflows], list[str]]
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OUTSIDE_REQUIRED_CHECKS: set[str] = set()
 SECRET = re.compile(r"\$\{\{[^}]*\bsecrets\b(?!\.GITHUB_TOKEN\b)")
-TEST_RUNNER = r"(?:pytest|vitest|playwright|test:e2e|run_coverage_gate)"
+TEST_RUNNER = r"(?:pytest|vitest|playwright|test:e2e|run_coverage_gate|repeat_new_tests)"
 RUN_AGAIN = re.compile(rf"\|\|.*{TEST_RUNNER}(?:\.py)?(?![\w./-])")
 RETRY = re.compile(
     r"\b(?:retries|retry|reruns)\b\W{0,4}[1-9]"
@@ -45,7 +45,8 @@ AFTER_FAILURE = r"(?:always|!cancelled)\(\)(?: && steps\.[\w-]+\.outcome != 'ski
 
 WATCH = "ci-watch.yml"
 MORE_PERMISSIONS = {WATCH: {"contents": "read", "actions": "read", "issues": "write"}}
-WATCHED = ("ci.yml", "nightly-e2e.yml")
+SLOW_TESTS = "nightly-tests.yml"
+WATCHED = ("ci.yml", "nightly-e2e.yml", SLOW_TESTS)
 FROM_MAIN = {
     "github.event.workflow_run.event != 'pull_request'",
     "github.event.workflow_run.head_branch == 'main'",
@@ -60,6 +61,12 @@ SCRIPTED_E2E = r"test:e2e:scripted"
 LIVE_E2E = r"test:e2e:live"
 E2E_CHECK = r"check-isolation-cleanup\.py --print-artifact-metadata .*>> \"\$GITHUB_OUTPUT\""
 POSTGRES_LANE = r"run-isolated-postgres-tests\.sh"
+SLOWED_UNIT_TESTS = r"pytest .*-p tests\.slow_mode --slow=\$\{\{ matrix\.slow \}\} .*matrix\.tests"
+SHUFFLED_VITEST = (
+    r"vitest .*--sequence\.shuffle\.files .*--sequence\.seed=\$\{\{ github\.run_number"
+)
+SLOWED_FOLDERS = {"tests/authz", "tests/rooms", "tests/agent_runtime"}
+NIGHTLY_TESTS = {"nightly-e2e.yml": SCRIPTED_E2E, SLOW_TESTS: r"\b(?:pytest|vitest)\b"}
 UPLOAD = r"^actions/upload-artifact@"
 FULL_HISTORY = r"actions/checkout@.*\"fetch-depth\": 0"
 PINNED_NODE = r"actions/setup-node@.*\"node-version-file\": \"\.node-version\""
@@ -72,10 +79,11 @@ RUN_ONCE_IN_CI = (
     r"run_coverage_gate\.py frontend .*--shard .*matrix\.shard",
     r"combine_frontend_coverage\.py",
     rf"{POSTGRES_LANE} .*matrix\.shard",
+    r"repeat_new_tests\.py",
     rf"{SCRIPTED_E2E} --project=scripted-smoke",
 )
 PREPARATION = {
-    r"run_coverage_gate\.py": (
+    r"run_coverage_gate\.py|repeat_new_tests\.py": (
         FULL_HISTORY,
         PINNED_NODE,
         PYTHON_PACKAGES,
@@ -83,6 +91,8 @@ PREPARATION = {
     ),
     rf"combine_backend_coverage\.py|{POSTGRES_LANE}": (FULL_HISTORY, PYTHON_PACKAGES),
     r"resolve_quality_base\.py": (FULL_HISTORY,),
+    r"tests\.slow_mode": (PINNED_NODE, PYTHON_PACKAGES, r"bun install --frozen-lockfile"),
+    SHUFFLED_VITEST: (PINNED_NODE, r"bun install --frozen-lockfile"),
     r"combine_frontend_coverage\.py": (
         FULL_HISTORY,
         PINNED_NODE,
@@ -353,9 +363,10 @@ def every_job_has_a_time_limit(workflows: Workflows) -> list[str]:
         if not isinstance(job.get("timeout-minutes"), int)
     ]
     problems += [
-        "nightly E2E must reach a time limit of its own ten minutes before the job does"
-        for job in workflows["nightly-e2e.yml"]["jobs"].values()
-        for i in _steps(job, SCRIPTED_E2E)
+        f"the tests of {name} must reach a time limit of their own ten minutes before the job does"
+        for name, tests in NIGHTLY_TESTS.items()
+        for job in workflows[name]["jobs"].values()
+        for i in _steps(job, tests)
         if job["steps"][i].get("timeout-minutes", 360) + 10 > job.get("timeout-minutes", 0)
     ]
     return problems
@@ -496,6 +507,27 @@ def nightly_covers_every_target(workflows: Workflows) -> list[str]:
     return problems
 
 
+def nightly_tests_run_slowed_and_shuffled(workflows: Workflows) -> list[str]:
+    nightly = workflows[SLOW_TESTS]
+    problems = []
+    if set(nightly["on"]) != {"schedule", "workflow_dispatch"}:
+        problems.append("the slow tests must run every night and on request only")
+    missing = {(slow, folder) for slow in ("delays", "pauses") for folder in SLOWED_FOLDERS}
+    shuffled = False
+    for job in nightly["jobs"].values():
+        slowed, vitest = _steps(job, SLOWED_UNIT_TESTS), _steps(job, SHUFFLED_VITEST)
+        if any("if" in block for block in (job, *(job["steps"][i] for i in slowed + vitest))):
+            problems.append("the slow tests skip some of their rows")
+        shuffled = shuffled or bool(vitest)
+        if slowed:
+            rows = job["strategy"]["matrix"]["include"]
+            missing -= {(row["slow"], test) for row in rows for test in row["tests"].split()}
+    problems += [f"no night runs {folder} with {slow}" for slow, folder in sorted(missing)]
+    if not shuffled:
+        problems.append("no night runs the Vitest files in another order")
+    return problems
+
+
 def _job(workflows: Workflows, pattern: str) -> Block:
     return next(job for _, job in _jobs(workflows) if _steps(job, pattern))
 
@@ -515,6 +547,10 @@ def _watch_job(workflows: Workflows) -> Block:
 
 def _nightly_step(workflows: Workflows) -> Block:
     return _step({"nightly": workflows["nightly-e2e.yml"]}, SCRIPTED_E2E)
+
+
+def _slowed_rows(workflows: Workflows) -> list[Block]:
+    return _job(workflows, SLOWED_UNIT_TESTS)["strategy"]["matrix"]["include"]
 
 
 def _nightly_rows(workflows: Workflows) -> list[Block]:
@@ -641,12 +677,15 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "missing": lambda w: _job(w, TYPE_CHECK).pop("timeout-minutes"),
         "nightly run that hangs": lambda w: _nightly_step(w).pop("timeout-minutes"),
         "too close to the job": lambda w: _nightly_step(w).update({"timeout-minutes": 88}),
+        "slow tests that hang": lambda w: _step(w, SLOWED_UNIT_TESTS).pop("timeout-minutes"),
+        "shuffled tests that hang": lambda w: _step(w, SHUFFLED_VITEST).pop("timeout-minutes"),
     },
     ci_runs_each_gate_once: {
         "commented out": lambda w: _edit(_step(w, r"gate\.py frontend"), r"(?m)^", "# "),
         "conditional": lambda w: _step(w, r"combine_backend_coverage").update(MAIN_ONLY),
         "twice": lambda w: _job(w, TYPE_CHECK)["steps"].append(_step(w, r"gate\.py frontend")),
         "scheduled": lambda w: w["ci.yml"]["on"].update(schedule=[]),
+        "new tests not repeated": lambda w: _remove(w, r"repeat_new", r"repeat_new"),
     },
     fast_checks_all_report: {
         "hidden by an earlier failure": lambda w: _step(w, r"lint:i18n").pop("if"),
@@ -695,6 +734,18 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "switches ignored": lambda w: _nightly_step(w).pop("env"),
         "only some rows": lambda w: _nightly_step(w).update({"if": "matrix.name != 'a'"}),
         "on pull requests": lambda w: w["nightly-e2e.yml"]["on"].update(pull_request=None),
+    },
+    nightly_tests_run_slowed_and_shuffled: {
+        "on pull requests": lambda w: w[SLOW_TESTS]["on"].update(pull_request=None),
+        "no pauses": lambda w: [row.update(slow="delays") for row in _slowed_rows(w)],
+        "one folder less": lambda w: [
+            row.update(tests=row["tests"].replace("tests/rooms", "")) for row in _slowed_rows(w)
+        ],
+        "only some rows": lambda w: _step(w, SLOWED_UNIT_TESTS).update({"if": "matrix.a"}),
+        "full speed": lambda w: _edit(_step(w, SLOWED_UNIT_TESTS), r"-p tests\.slow_mode", ""),
+        "same order every night": lambda w: _edit(
+            _step(w, SHUFFLED_VITEST), r"--sequence\.shuffle\.files", ""
+        ),
     },
 }
 

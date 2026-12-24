@@ -187,17 +187,41 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  repeat-new-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
+      - run: bun install --frozen-lockfile
+      - name: Repeat the tests that a pull request adds or edits
+        run: backend/.venv/bin/python scripts/repeat_new_tests.py
+
   backend:
-    needs: [backend-static, guards, backend-unit]
+    needs: [backend-static, guards, backend-unit, repeat-new-tests]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Require static checks, guards and all unit shards
+      - name: Require static checks, guards, all unit shards and the repeated tests
         run: |
           test "${{ needs.backend-static.result }}" = success
           test "${{ needs.guards.result }}" = success
           test "${{ needs.backend-unit.result }}" = success
+          test "${{ needs.repeat-new-tests.result }}" = success
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0

@@ -109,11 +109,15 @@ def move_on_after(delay: float | None, shield: bool = False) -> anyio.CancelScop
     return _move_on_after(None if delay is None else _longer(delay, factor), shield=shield)
 
 
-def uuid4() -> uuid.UUID:
+def new_id() -> uuid.UUID:
     while True:
         value = uuid.UUID(int=_ids.getrandbits(128), version=4)
         if not _FIVE_DIGITS.search(value.hex):
             return value
+
+
+def uuid4() -> uuid.UUID:
+    return new_id()
 
 
 def install() -> None:

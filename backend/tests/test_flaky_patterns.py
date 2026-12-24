@@ -27,6 +27,8 @@ NEVER_SECONDS = 30
 UNIT_SECONDS = 5
 POSTGRES_SECONDS = 10
 
+SLOW_ON_PURPOSE = TESTS / "slow_mode.py"
+
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 STRETCHED_IN_UNIT_RUNS = {"timeout": 0, "fail_after": 0, "move_on_after": 0, "wait_for": 1}
 LIMIT_POSITIONS = STRETCHED_IN_UNIT_RUNS | {"wait": 0, "join": 0, "result": 0, "exception": 0}
@@ -316,7 +318,7 @@ def test_no_test_gets_a_new_way_to_fail_now_and_then() -> None:
     found: dict[str, list[str]] = {rule: [] for rule in RULES}
     for path in sorted(TESTS.rglob("*.py")):
         text = path.read_text(encoding="utf-8")
-        if not SUSPECT.search(text):
+        if path == SLOW_ON_PURPOSE or not SUSPECT.search(text):
             continue
         name = path.relative_to(TESTS.parent).as_posix()
         source = Source(text, postgres=_held_to_postgres(path, text))
