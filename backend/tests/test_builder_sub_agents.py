@@ -9,6 +9,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from langchain_core.messages import AIMessage
 
 from app.schemas.builder import (
     AgentCreationIntent,
@@ -453,6 +454,31 @@ async def test_invoke_for_text_all_short():
 
         result = await invoke_for_text("system", "task", min_length=500, max_retries=2)
         assert result == "short"
+
+
+CUT_PROMPT = "## Role\n## Tool Guidelines\n## Workflow\n## Constraints\n" + "- 규칙\n" * 500
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cuts", [1, 2])
+async def test_a_system_prompt_cut_at_the_output_limit_is_not_used(cuts: int) -> None:
+    """Every required heading is there, but the rules under the last one stop halfway."""
+    cut = AIMessage(CUT_PROMPT + "- 개인정보는", response_metadata={"finish_reason": "length"})
+    whole = AIMessage(CUT_PROMPT + "- 끝", response_metadata={"finish_reason": "stop"})
+    model = AsyncMock()
+    model.ainvoke = AsyncMock(side_effect=[cut] * cuts + [whole])
+    helpers = "app.agent_runtime.builder.sub_agents.helpers"
+    with (
+        patch(f"{helpers}._get_builder_model", return_value=model),
+        patch(f"{helpers}._get_fallback_model", return_value=None),
+    ):
+        from app.agent_runtime.builder.sub_agents.helpers import invoke_for_text
+
+        result = await invoke_for_text("system", "task", min_length=500)
+
+    assert result == (None if cuts == 2 else whole.content)
+    again = model.ainvoke.call_args_list[1].args[0][-1].content
+    assert "출력 한도" in again
 
 
 @pytest.mark.asyncio

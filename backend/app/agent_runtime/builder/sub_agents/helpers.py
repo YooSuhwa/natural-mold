@@ -22,6 +22,7 @@ from langgraph.constants import TAG_NOSTREAM
 
 from app.agent_runtime.message_utils import content_to_text
 from app.agent_runtime.model_factory import create_chat_model
+from app.agent_runtime.runtime.model_response_content import hit_output_limit
 from app.database import async_session, platform_session
 from app.services.system_credential_resolver import (
     ResolvedSystemModel,
@@ -214,7 +215,7 @@ async def invoke_for_text(
     ),
     max_retries: int = 2,
 ) -> str | None:
-    """LLM을 호출하고 텍스트 응답을 반환한다. 짧으면 재시도한다.
+    """LLM을 호출하고 텍스트 응답을 반환한다. 짧거나 출력 한도에서 잘리면 재시도한다.
 
     API 에러(429, 529 등)는 자동 재시도 후 폴백 모델로 전환.
 
@@ -226,7 +227,7 @@ async def invoke_for_text(
         max_retries: 최대 시도 횟수
 
     Returns:
-        텍스트 응답. max_retries 초과 시 None.
+        텍스트 응답. 마지막 시도까지 출력 한도에서 잘리면 None.
     """
     model = await _get_builder_model()
     fallback = await _get_fallback_model()
@@ -242,6 +243,13 @@ async def invoke_for_text(
             fallback=fallback,
         )
         prompt_text = content_to_text(response.content).strip()
+
+        if hit_output_limit(response):
+            logger.warning("Generated text was cut at the output limit (attempt %d)", attempt + 1)
+            description += (
+                "\n\n[시스템] 이전 응답이 출력 한도에서 잘렸습니다. 더 짧게 작성해주세요."
+            )
+            continue
 
         char_count = len(prompt_text)
         if char_count < min_length:
