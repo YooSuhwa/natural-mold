@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   consumeMainFrameRequestFailure,
-  isExpectedNextStaticChunkAbort,
+  isReadOfReplacedDocument,
   observeAndRecordMainFrameRequestAtStart,
   type NextStaticChunkAbortInput,
   type RequestStartAccess,
@@ -62,7 +62,7 @@ describe('Next static chunk abort provenance', () => {
     generation = reload.navigationGeneration
 
     const provenance = consumeMainFrameRequestFailure(requestGenerations, oldChunk, generation)
-    const actual = isExpectedNextStaticChunkAbort({ ...validAbort, ...provenance })
+    const actual = isReadOfReplacedDocument({ ...validAbort, ...provenance })
 
     expect(actual).toBe(true)
     expect(requestGenerations.has(oldChunk)).toBe(false)
@@ -92,8 +92,8 @@ describe('Next static chunk abort provenance', () => {
       generation,
     )
 
-    expect(isExpectedNextStaticChunkAbort({ ...validAbort, ...current })).toBe(false)
-    expect(isExpectedNextStaticChunkAbort({ ...validAbort, ...unobserved })).toBe(false)
+    expect(isReadOfReplacedDocument({ ...validAbort, ...current })).toBe(false)
+    expect(isReadOfReplacedDocument({ ...validAbort, ...unobserved })).toBe(false)
     expect(requestGenerations.has(currentChunk)).toBe(false)
   })
 
@@ -155,32 +155,31 @@ describe('Next static chunk abort provenance', () => {
   })
 
   it.each([
+    ['a script', 'script', '/_next/static/chunks/app/page.js?cache=1'],
+    ['a picture', 'image', '/_next/image?url=%2Fagent-fix-hero.webp&w=256&q=75'],
+    ['a stylesheet', 'stylesheet', '/_next/static/chunks/app/page.css'],
+    ['a font', 'font', '/_next/static/media/pretendard.woff2'],
+  ])('accepts %s the replaced document was still reading', (_label, resourceType, path) => {
+    const requestUrl = new URL(path, validAbort.currentPageUrl).href
+
+    expect(isReadOfReplacedDocument({ ...validAbort, resourceType, requestUrl })).toBe(true)
+  })
+
+  it.each([
     ['a connection reset', { errorText: 'net::ERR_CONNECTION_RESET' }],
+    ['a failed picture', { resourceType: 'image', errorText: 'net::ERR_FAILED' }],
     ['an abort with extra text', { errorText: 'net::ERR_ABORTED extra' }],
     ['a POST request', { method: 'POST' }],
-    ['an image resource', { resourceType: 'image' }],
+    ['the document itself', { resourceType: 'document' }],
     ['an iframe request', { isMainFrame: false }],
     ['a current-navigation request', { startedBeforeCurrentMainFrameNavigation: false }],
     ['a cross-origin URL', { requestUrl: 'http://localhost:3200/_next/static/chunks/app/page.js' }],
-    ['a Next image URL', { requestUrl: 'http://localhost:3100/_next/image?url=%2Flogo.png' }],
-    ['an image path', { requestUrl: 'http://localhost:3100/_next/static/chunks/logo.png' }],
-    ['a path outside chunks', { requestUrl: 'http://localhost:3100/_next/static/other/page.js' }],
-    [
-      'a chunks-prefix spoof',
-      { requestUrl: 'http://localhost:3100/_next/static/chunks-evil/page.js' },
-    ],
-    ['a source map', { requestUrl: 'http://localhost:3100/_next/static/chunks/app/page.js.map' }],
-    ['a stylesheet path', { requestUrl: 'http://localhost:3100/_next/static/chunks/app/page.css' }],
-    [
-      'a query-only JavaScript spoof',
-      { requestUrl: 'http://localhost:3100/_next/static/chunks/?asset=app/page.js' },
-    ],
     ['a malformed request URL', { requestUrl: 'not-a-url' }],
     ['a malformed page URL', { currentPageUrl: 'not-a-url' }],
   ])('rejects %s', (_label, overrides: Partial<NextStaticChunkAbortInput>) => {
     const input: NextStaticChunkAbortInput = { ...validAbort, ...overrides }
 
-    const actual = isExpectedNextStaticChunkAbort(input)
+    const actual = isReadOfReplacedDocument(input)
 
     expect(actual).toBe(false)
   })

@@ -91,10 +91,19 @@ export function isNextStaticChunkRequestAbort(
   )
 }
 
-export function isExpectedNextStaticChunkAbort(input: NextStaticChunkAbortInput): boolean {
-  return (
-    isNextStaticChunkRequestAbort(input) &&
-    input.isMainFrame &&
-    input.startedBeforeCurrentMainFrameNavigation
-  )
+export function isReadOfReplacedDocument(input: NextStaticChunkAbortInput): boolean {
+  if (
+    input.errorText !== 'net::ERR_ABORTED' ||
+    input.method !== 'GET' ||
+    input.resourceType === 'document' ||
+    !input.isMainFrame ||
+    !input.startedBeforeCurrentMainFrameNavigation
+  ) {
+    return false
+  }
+  try {
+    return new URL(input.requestUrl).origin === new URL(input.currentPageUrl).origin
+  } catch {
+    return false
+  }
 }

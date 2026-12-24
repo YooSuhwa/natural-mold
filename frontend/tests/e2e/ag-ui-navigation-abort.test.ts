@@ -406,6 +406,41 @@ describe('completed AG-UI command in one document', () => {
   )
 })
 
+describe('a picture that is still loading', () => {
+  const picture = {
+    ...fetchRun(),
+    url: () => new URL('/_next/image?url=%2Fagent-fix-hero.webp&w=256', pageUrl).href,
+    method: () => 'GET',
+    resourceType: () => 'image',
+  }
+
+  it('is no failure when a reload cancels it', async () => {
+    const annotations = await observe((page, codes) => {
+      page.emit('request', navigation())
+      page.emit('request', picture)
+      page.emit('request', navigation())
+      page.emit('requestfailed', picture)
+      expect(codes()).toEqual([])
+    })
+    expect(annotations).toEqual([])
+  })
+
+  it('fails and names its path when the page stays', async () => {
+    const annotations = await observe((page, codes) => {
+      page.emit('request', navigation())
+      page.emit('request', picture)
+      page.emit('requestfailed', picture)
+      expect(codes()).toEqual(['other_request_abort'])
+    })
+    const [note] = annotations.filter((item) => item.type === 'moldy.api-request-failure.v1')
+    expect(JSON.parse(note.description ?? '')).toMatchObject({
+      pathname: '/_next/image',
+      resourceType: 'image',
+      startedBeforeCurrentMainFrameNavigation: false,
+    })
+  })
+})
+
 describe('API requests that end early', () => {
   const read = '/api/conversations/thread-a/ag-ui/snapshot'
 
