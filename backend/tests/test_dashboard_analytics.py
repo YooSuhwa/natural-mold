@@ -7,6 +7,8 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import select, update
 
+from app.agent_runtime.run_error_codes import run_error_code
+from app.agent_runtime.runtime.model_response_content import OutputLimitError
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -40,6 +42,7 @@ async def record(
     linked=False,
     elapsed=None,
     ttft=None,
+    code="PRIVATE",
 ):
     now = datetime.now(UTC)
     conversation = Conversation(
@@ -62,7 +65,7 @@ async def record(
         run_source="CHAT",
         invoker_type="user",
         input_preview="PRIVATE",
-        error_code="PRIVATE",
+        error_code=code,
         error_message="PRIVATE",
         **SCOPE,
     )
@@ -156,6 +159,17 @@ async def test_d02_projection(db, client):
     assert "PRIVATE" not in resp.text
     details = await client.get(path + "/runs?scope=self&status=failed&error_code=other")
     assert len(details.json()["items"]) == 1 and "PRIVATE" not in details.text
+
+
+async def test_an_answer_cut_at_the_output_limit_has_its_own_reason(db, client):
+    agent = UUID(await seed_agent(owner=TEST_USER_ID))
+    await record(
+        db, agent, status="failed", code=run_error_code(OutputLimitError(), "stream_error")
+    )
+    await db.commit()
+    path = f"{BASE}/agents/{agent}/runs?scope=self&status=failed&error_code="
+    assert len((await client.get(path + "output_truncated")).json()["items"]) == 1
+    assert (await client.get(path + "stream_error")).json()["items"] == []
 
 
 async def test_d03_permissions(db, client, test_app):

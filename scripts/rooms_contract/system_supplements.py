@@ -193,7 +193,7 @@ ENTRIES = {
     ),
     "conversation_gate.model_middleware._RoomTextProvider.aafter_agent": (
         "assignment",
-        "AIMessage has_pending_supplements",
+        "AIMessage has_pending_supplements confirm_supplement_reply",
     ),
 }
 
@@ -367,7 +367,9 @@ FORWARDED = {
     "conversation_gate.room_model_supplements.room_supplements": (
         "supplement_reply_digest(room.run_id, row.dispatched_model_call_id, ident) "
         "== row.confirmed_reply_digest",
-        "[row for row in rows if row.dispatched_run_id is None]",
+        "row.dispatched_run_id == room.run_id",
+        "row.dispatched_model_call_id == call_id",
+        "row.confirmed_reply_digest is None",
         "_verify_held(db, room, pending)",
         "read_room_supplement(db, request=request, task=task, supplement_id=row.id, policy=policy)",
         "HumanMessage(content=checked.body)",
@@ -381,6 +383,7 @@ FORWARDED = {
     "conversation_gate.room_model_supplements.reserve_locked_supplements": (
         "lock_room_dispatch_owner(db, room, current_run_fence())",
         "recheck_room_policy(db, room.tenant_id, send.policy)",
+        "send.reserved",
         "tuple(map(_Source.from_row, rows)) != send.sources",
         "_verify_held(db, room, rows)",
     ),
@@ -390,6 +393,11 @@ FORWARDED = {
         "(context.tenant_id, context.org_id, context.user_id) != "
         "(fence.tenant.tenant_id, fence.tenant.org_id, fence.tenant.user_id)",
         "lock_run_fence(db, fence)",
+    ),
+    "conversation_gate.model_middleware._RoomTextProvider.aafter_agent": (
+        "last.id == unused[2]",
+        "confirm_supplement_reply(self.room, call_id=unused[1].call_id, reply_id=unused[2], "
+        "send=unused[1])",
     ),
     "conversation_gate.model_middleware._RoomTextProvider._register_receiver": (
         "(fence.run_id, fence.generation) if fence else (room.run_id, 0)",

@@ -1,7 +1,8 @@
 'use client'
 
-import { type ReactNode, useMemo } from 'react'
+import { type ReactNode, useContext, useMemo } from 'react'
 import { useToolExpansion } from './tool-expansion'
+import { ToolRunActive, toolResultMissing } from './tool-status'
 import {
   isMainConversationTool,
   mainToolNotStarted,
@@ -26,7 +27,12 @@ interface ToolGroupContainerProps {
 }
 
 type MessagePartsState = {
-  readonly message?: { readonly parts?: readonly { readonly result?: unknown }[] }
+  readonly message?: {
+    readonly parts?: readonly {
+      readonly result?: unknown
+      readonly status?: { readonly type: string }
+    }[]
+  }
 }
 
 const SIG_SEP = '\u0000'
@@ -97,6 +103,12 @@ export function ToolGroupContainer({
     const parts = (s as MessagePartsState).message?.parts ?? []
     return indices.filter((i) => mainToolNotStarted(toolName, parts[i]?.result)).length
   })
+  const active = useContext(ToolRunActive)
+  const unconfirmed = useAuiState((s) => {
+    if (running || active) return 0
+    const parts = (s as MessagePartsState).message?.parts ?? []
+    return indices.filter((i) => toolResultMissing(parts[i]?.status?.type, parts[i]?.result)).length
+  })
   const draftFailed = useAuiState((s) => {
     if (running || toolName !== privateDraftTool) return false
     const parts = (s as MessagePartsState).message?.parts ?? []
@@ -131,6 +143,8 @@ export function ToolGroupContainer({
     </span>
   ) : notStarted ? (
     t('notStarted', { count, notStarted })
+  ) : unconfirmed ? (
+    t('unconfirmed', { count, unconfirmed })
   ) : (
     t('count', { count })
   )
@@ -141,7 +155,17 @@ export function ToolGroupContainer({
       kind="tool"
       wrapLabel={isMainConversationTool(toolName)}
       leadingIcon={headerIcon}
-      status={running ? 'loading' : notStarted ? 'cancelled' : draftFailed ? 'error' : 'success'}
+      status={
+        running
+          ? 'loading'
+          : notStarted
+            ? 'cancelled'
+            : draftFailed
+              ? 'error'
+              : unconfirmed
+                ? 'unconfirmed'
+                : 'success'
+      }
       title={label}
       meta={meta}
       {...expansion}

@@ -255,6 +255,7 @@ def test_clean_run_terminal_outcome_contains_only_the_reported_state(
         "partial_model_stream",
         "model_refused",
         "team_wait_skipped",
+        "output_truncated",
         "recovery_effect_unconfirmed",
         "recovery_steer_unconfirmed",
         "recovery_checkpoint_unavailable",

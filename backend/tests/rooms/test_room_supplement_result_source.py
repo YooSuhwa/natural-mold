@@ -112,7 +112,12 @@ async def _dispatch(
 
 
 async def _finish(
-    physical: _Physical, reply_ids: list[str], *, streamed: bool = False, restart_last: bool = False
+    physical: _Physical,
+    reply_ids: list[str],
+    *,
+    streamed: bool = False,
+    restart_last: bool = False,
+    blank: frozenset[str] = frozenset(),
 ) -> tuple[RoomRunResultSource | None, int]:
     run_id, thread_id = str(physical.run), str(physical.room.conversation_id)
     stamped: list[dict[str, Any]] = []
@@ -139,7 +144,7 @@ async def _finish(
     for index, reply_id in enumerate(reply_ids):
         if restart_last and index == len(reply_ids) - 1:
             writer = publisher()
-        body = f"Checked answer {index + 1}."
+        body = "" if reply_id in blank else f"Checked answer {index + 1}."
         if streamed and index == len(reply_ids) - 1:
             await emit("messages", {"event": "message-start", "role": "ai", "id": reply_id})
             for part in ("Checked ", f"answer {index + 1}."):
@@ -237,6 +242,34 @@ async def test_extra_checked_answer_needs_matching_ordered_dispatch(
             last,
             f"Checked answer {len(journal_replies)}.",
         )
+    else:
+        assert result is None
+
+
+@pytest.mark.parametrize(
+    ("dispatched", "replies", "blank", "accepted"),
+    [
+        pytest.param(True, ("initial", "unused", "revised"), {"unused"}, True, id="followup"),
+        pytest.param(True, ("initial", "unused", "revised"), set(), False, id="unused-has-text"),
+        pytest.param(True, ("initial", "revised", "unused"), {"unused"}, False, id="blank-last"),
+        pytest.param(False, ("unused", "revised"), {"unused"}, True, id="first-answer"),
+        pytest.param(False, ("unused", "revised", "extra"), {"unused"}, False, id="extra"),
+        pytest.param(False, ("initial", "unused", "extra"), {"unused"}, False, id="no-dispatch"),
+    ],
+)
+async def test_a_blank_answer_that_was_asked_again_does_not_hide_the_result(
+    physical: _Physical,
+    dispatched: bool,
+    replies: tuple[str, ...],
+    blank: set[str],
+    accepted: bool,
+) -> None:
+    if dispatched:
+        await _dispatch(physical, previously_answered={"initial"}, reply_id="revised")
+    result, last = await _finish(physical, list(replies), blank=frozenset(blank))
+    if accepted:
+        assert result is not None
+        assert (result.ordinal, result.body) == (last, f"Checked answer {len(replies)}.")
     else:
         assert result is None
 

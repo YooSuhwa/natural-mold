@@ -40,6 +40,7 @@ PUBLIC_RUN_ERROR_CODES = frozenset(DENIAL_RUN_ERROR_CODES.values()) | {
     "partial_model_stream",
     "model_refused",
     "team_wait_skipped",
+    "output_truncated",
     "document_input_incomplete",
     "recovery_authority_revoked",
     "recovery_checkpoint_unavailable",
@@ -239,6 +240,7 @@ def run_terminal_event(
             "document_input_incomplete": "Required document input was incomplete.",
             "model_refused": "The model provider declined to answer this request.",
             "team_wait_skipped": "The model did not wait for its subagent's result.",
+            "output_truncated": "The model reached its output limit before it could answer.",
         }
         return RunErrorEvent(
             message=messages.get(code, "The run could not finish."), code=code, usage=usage

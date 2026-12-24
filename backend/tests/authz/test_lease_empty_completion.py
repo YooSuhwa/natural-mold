@@ -9,6 +9,8 @@ from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.messages.tool import tool_call
 
+from app.agent_runtime.run_error_codes import protected_stream_error, run_error_code
+from app.agent_runtime.runtime.model_response_content import OutputLimitError
 from app.agent_runtime.runtime.models import _is_retryable_model_error
 from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
 
@@ -56,9 +58,12 @@ async def test_length_exhaustion_never_commits_an_unusable_answer(
         return middleware.wrap_model_call(request, provider)
 
     if result in ("empty", "cut tool"):
-        with pytest.raises(RuntimeError, match="output limit") as exc:
+        with pytest.raises(OutputLimitError) as exc:
             await run()
         assert not _is_retryable_model_error(exc.value)
+        assert run_error_code(exc.value, "stream_error") == "output_truncated"
+        in_protected_chat = protected_stream_error(exc.value)
+        assert run_error_code(in_protected_chat, "stream_error") == "output_truncated"
     else:
         response = await run()
         assert isinstance(response.result[0], AIMessage)

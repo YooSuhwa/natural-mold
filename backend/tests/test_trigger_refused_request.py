@@ -9,8 +9,10 @@ import pytest
 from langchain_core.messages import HumanMessage
 from sqlalchemy import select
 
+from app.agent_runtime.runtime.model_response_content import OutputLimitError
 from app.guardrails import history
 from app.guardrails.conversation_copies import REFUSED_INPUT_PREVIEW
+from app.models.agent_trigger import AgentTrigger
 from app.models.agent_trigger_run import AgentTriggerRun
 from app.models.conversation_run import ConversationRun
 from app.models.job import Job
@@ -68,3 +70,29 @@ async def test_a_refused_schedule_request_feeds_no_memo_and_no_preview(
     else:
         assert run.input_preview == "run now"
         assert len(memo_jobs) == int(enabled)
+
+
+@pytest.mark.asyncio
+async def test_a_schedule_cut_at_the_output_limit_tells_its_owner_what_to_do() -> None:
+    trigger_id, _ = await _seed_trigger()
+
+    async def invoke(*_args: Any, **_kwargs: Any) -> str:
+        raise OutputLimitError
+
+    with (
+        patch("app.agent_runtime.trigger_executor.async_session", TestSession),
+        patch("app.agent_runtime.trigger_executor.execute_agent_invoke", invoke),
+    ):
+        from app.agent_runtime.trigger_executor import execute_trigger
+
+        await execute_trigger(str(trigger_id), force=True)
+
+    async with TestSession() as db:
+        trigger_run = await db.scalar(
+            select(AgentTriggerRun).where(AgentTriggerRun.trigger_id == trigger_id)
+        )
+        trigger = await db.get(AgentTrigger, trigger_id)
+    assert trigger_run is not None and trigger is not None
+    assert trigger_run.status == "failed"
+    for message in (trigger_run.error_message, trigger.last_error):
+        assert message and "출력 한도" in message and "나눠" in message

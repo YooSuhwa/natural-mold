@@ -480,6 +480,8 @@ FORWARDED = {
     "services.room_run_result_source._Answer.begin": (
         "supplement_reply_digest(self.run_id, call, identity) == expected",
         "identity in self.seen",
+        "self.answered and not matched",
+        "self.answered or matched",
     ),
     "services.room_result_recovery._authorized": (
         "RoomRunDetailAudience(request.id, assignment.id, run.id)",
@@ -631,9 +633,11 @@ FORWARDED = {
         "self._send(prompt, handler, call_id=call_id)",
     ),
     "conversation_gate.model_middleware._RoomTextProvider.awrap_model_call": (
-        "room_supplements(room, self.policy, answered=answered, call_id=call_id)",
+        "room_supplements(room, self.policy, answered=answered, call_id=send_id)",
         "self._room_send(room, request, handler, supplements=rows, call_id=call_id)",
-        "confirm_supplement_reply(room, call_id=call_id, reply_id=reply.id)",
+        "unused[0] == step",
+        "(step, current_supplement_send(), reply.id)",
+        "confirm_supplement_reply(room, call_id=send_id, reply_id=reply.id)",
     ),
     "services.room_file_publications._store_publication.validate": (
         "period != initial_period",

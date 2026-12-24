@@ -20,6 +20,7 @@ import { useAtomValue } from 'jotai'
 import { buildMarkdownComponents } from './markdown-components'
 import { CHAT_FINAL_REMARK_PLUGINS } from './markdown-final-plugins'
 import { ToolFallbackPanel } from './tool-ui/generic-tool-ui'
+import { useToolStatusType } from './tool-ui/tool-status'
 import { ToolGroupContainer } from './tool-ui/tool-group-container'
 import {
   groupAssistantParts,
@@ -155,11 +156,12 @@ function BuilderToolFallback(props: {
   result?: unknown
   status: { type: string }
 }) {
+  const statusType = useToolStatusType(props.status.type, props.result)
   const resolved =
-    props.status.type === 'running'
+    statusType === 'running'
       ? ('running' as const)
-      : props.status.type === 'complete'
-        ? ('complete' as const)
+      : statusType === 'complete' || statusType === 'unconfirmed'
+        ? statusType
         : ('error' as const)
   return (
     <ToolFallbackPanel

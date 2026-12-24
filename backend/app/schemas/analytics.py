@@ -11,6 +11,7 @@ Failure = Literal[
     "provider_budget_exceeded",
     "llm_credential_required",
     "model_refused",
+    "output_truncated",
     "runtime_error",
     "worker_lost",
     "stream_error",

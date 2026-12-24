@@ -27,6 +27,7 @@ from app.agent_runtime.lease_dispatch_permit import DispatchDeniedError
 from app.agent_runtime.prepared_run_registry import LEASE_MISSING, get_prepared_run_registry
 from app.agent_runtime.prepared_subagent_catalog import response_variant_id
 from app.agent_runtime.prepared_task_middleware import PreparedTaskDispatchMiddleware
+from app.agent_runtime.runtime.model_response_content import OutputLimitError
 from app.agent_runtime.runtime_hydration_guard import post_marker_execution
 from app.models.conversation_run import ConversationRun
 from tests.authz import prepared_materialization_testkit as kit
@@ -201,7 +202,7 @@ async def test_a_tool_call_cut_at_the_output_limit_never_runs_in_a_child(
     )
     with (
         post_marker_execution(str(queued.run_id)),
-        pytest.raises(RuntimeError, match="output limit"),
+        pytest.raises(OutputLimitError),
     ):
         await lease.runnable.ainvoke({"messages": list(lease.messages)}, dict(lease.config))
     assert kit.ECHOED == []

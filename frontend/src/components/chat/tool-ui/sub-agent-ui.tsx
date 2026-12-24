@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl'
 import { useMemo } from 'react'
 import { SubagentCard } from '@/components/chat/subagent-card'
 import { pillStatusFromAssistantUi } from './collapsible-pill'
+import { useToolStatusType } from './tool-status'
 
 const TASK_TOOL_CALL_ID_SEPARATOR = '\n'
 const EMPTY_TASK_TOOL_CALL_IDS: readonly string[] = []
@@ -91,8 +92,10 @@ export function SubAgentToolCard({ toolCallId, args, statusType }: SubAgentToolC
 
 export function SubAgentToolUI({
   args,
+  result,
   status,
   toolCallId,
 }: ToolCallMessagePartProps<SubagentArgs, unknown>) {
-  return <SubAgentToolCard toolCallId={toolCallId} args={args} statusType={status?.type} />
+  const statusType = useToolStatusType(status?.type, result)
+  return <SubAgentToolCard toolCallId={toolCallId} args={args} statusType={statusType} />
 }

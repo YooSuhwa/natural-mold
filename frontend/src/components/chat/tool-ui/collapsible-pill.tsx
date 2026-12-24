@@ -20,10 +20,18 @@ export type PillStatus = 'loading' | 'success' | 'error' | 'cancelled' | 'unconf
 export type PillKind = 'tool' | 'subagent' | 'thinking'
 
 export function pillStatusFromAssistantUi(
-  statusType: 'running' | 'complete' | 'incomplete' | 'requires-action' | string | undefined,
+  statusType:
+    | 'running'
+    | 'complete'
+    | 'incomplete'
+    | 'requires-action'
+    | 'unconfirmed'
+    | string
+    | undefined,
 ): PillStatus {
   if (statusType === 'running' || statusType === 'requires-action') return 'loading'
   if (statusType === 'incomplete') return 'cancelled'
+  if (statusType === 'unconfirmed') return 'unconfirmed'
   if (statusType === 'complete') return 'success'
   if (statusType === undefined) return 'loading'
   return 'error'

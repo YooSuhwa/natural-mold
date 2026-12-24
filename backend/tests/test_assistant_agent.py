@@ -202,6 +202,7 @@ async def test_a_prompt_cut_at_the_output_limit_never_waits_for_approval():
     from langgraph.checkpoint.memory import InMemorySaver
 
     from app.agent_runtime.assistant.assistant_agent import compile_assistant
+    from app.agent_runtime.runtime.model_response_content import OutputLimitError
     from tests.conftest import TEST_USER_ID
     from tests.test_conversation_gate_model import _RecordingModel
 
@@ -220,7 +221,7 @@ async def test_a_prompt_cut_at_the_output_limit_never_waits_for_approval():
         MagicMock(), uuid4(), unit_context(TEST_USER_ID), model, InMemorySaver()
     )
     request = {"messages": [HumanMessage("프롬프트를 새로 써 주세요.")]}
-    with pytest.raises(RuntimeError, match="output limit"):
+    with pytest.raises(OutputLimitError):
         await graph.ainvoke(
             request, {"configurable": {"thread_id": "cut twice"}}, durability="sync"
         )

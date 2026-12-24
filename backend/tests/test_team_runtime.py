@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from app.agent_runtime import delegated_child_control as control
 from app.agent_runtime.recovery_tool_middleware import RecoveryToolMiddleware
+from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
 from app.chat_recovery.fence import run_fence_scope
 from app.models.conversation_child_task import ConversationChildTask
 from app.models.conversation_run import ConversationRunToolReceipt
@@ -257,6 +258,8 @@ async def test_same_call_from_two_physical_children_keeps_distinct_references(db
 
 
 async def answer_in_active_graph(fence, question_id):
+    """The first answer is blank, so the question has to be in the second request as well."""
+
     class Parent(FakeMessagesListChatModel):
         def bind_tools(self, *args, **kwargs):
             return self
@@ -269,6 +272,7 @@ async def answer_in_active_graph(fence, question_id):
 
     model = Parent(
         responses=[
+            AIMessage(content="", id="blank"),
             AIMessage(
                 content="",
                 id="review-question",
@@ -286,7 +290,7 @@ async def answer_in_active_graph(fence, question_id):
     graph = create_agent(
         model,
         tools=tools(child=False),
-        middleware=[TeamModelMiddleware(), RecoveryToolMiddleware()],
+        middleware=[EmptyContentRetryMiddleware(), TeamModelMiddleware(), RecoveryToolMiddleware()],
         checkpointer=InMemorySaver(),
     )
     with run_fence_scope(fence):

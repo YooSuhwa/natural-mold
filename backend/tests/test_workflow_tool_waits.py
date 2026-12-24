@@ -15,6 +15,8 @@ from httpx import AsyncClient
 from langchain_core.messages import AIMessage, ToolMessage
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.run_error_codes import run_error_code
+from app.agent_runtime.runtime.model_response_content import OutputLimitError
 from app.agent_runtime.structured_output import OUTPUT_TOOL, structured_outcome
 from app.approvals import recording
 from app.approvals.service import PendingInterrupt
@@ -203,6 +205,21 @@ async def test_a_failed_resume_fails_the_step(
     assert await _job(run["id"]) == {"outcome": "failed"}
     detail = (await client.get(f"/api/workflow-runs/{run['id']}")).json()
     assert detail["error_code"] == "agent_failed"
+
+
+@pytest.mark.asyncio
+async def test_a_resumed_answer_cut_at_the_output_limit_says_so(
+    client: AsyncClient, db: AsyncSession, fake: FakeAgent, paused: list[PendingInterrupt]
+) -> None:
+    run, step = await _waiting_step(client, db, fake)
+    resumed = await _resumed(db, step, "failed")
+    resumed.error_code = run_error_code(OutputLimitError(), "stream_error")
+    await db.commit()
+    await tool_waits.settle(resumed.id, "failed", unit_context(TEST_USER_ID))
+    assert await _job(run["id"]) == {"outcome": "failed"}
+    detail = (await client.get(f"/api/workflow-runs/{run['id']}")).json()
+    assert detail["error_code"] == "output_truncated"
+    assert detail["error_message"] == "에이전트 답이 길이 제한에서 잘렸습니다"
 
 
 @pytest.mark.asyncio

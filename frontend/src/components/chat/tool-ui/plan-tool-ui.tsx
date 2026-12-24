@@ -4,6 +4,7 @@ import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 import { useTranslations } from 'next-intl'
 import { CheckCircle2Icon, CircleDotIcon, CircleIcon } from 'lucide-react'
 import { CollapsiblePill, pillStatusFromAssistantUi } from './collapsible-pill'
+import { useToolStatusType } from './tool-status'
 import { cn } from '@/lib/utils'
 
 interface TodoItem {
@@ -37,8 +38,12 @@ const STATUS_MAP = {
   },
 } as const
 
-export function PlanToolUI({ args, status }: ToolCallMessagePartProps<WriteTodosArgs, string>) {
-  return <PlanToolView args={args} statusType={status.type} />
+export function PlanToolUI({
+  args,
+  result,
+  status,
+}: ToolCallMessagePartProps<WriteTodosArgs, string>) {
+  return <PlanToolView args={args} result={result} transportStatus={status.type} />
 }
 
 function normalizeTodoItems(args: WriteTodosArgs | undefined): TodoItem[] {
@@ -52,16 +57,27 @@ function normalizeTodoItems(args: WriteTodosArgs | undefined): TodoItem[] {
   )
 }
 
-function PlanToolView({ args, statusType }: { args: WriteTodosArgs; statusType: string }) {
+function PlanToolView({
+  args,
+  result,
+  transportStatus,
+}: {
+  args: WriteTodosArgs
+  result: unknown
+  transportStatus: string
+}) {
+  const statusType = useToolStatusType(transportStatus, result)
   const t = useTranslations('chat.toolCall.plan')
   const items = normalizeTodoItems(args)
   const isRunning = statusType === 'running'
   const completed = items.filter((it) => it.status === 'completed').length
   const meta = isRunning
     ? t('loading')
-    : items.length > 0
-      ? `${completed}/${items.length}`
-      : undefined
+    : statusType === 'unconfirmed'
+      ? t('unconfirmed')
+      : items.length > 0
+        ? `${completed}/${items.length}`
+        : undefined
 
   const body =
     items.length > 0 ? (

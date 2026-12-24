@@ -7,6 +7,7 @@ import {
   Loader2Icon,
   CheckCircle2Icon,
   AlertCircleIcon,
+  CircleHelpIcon,
   CircleSlashIcon,
   WrenchIcon,
 } from 'lucide-react'
@@ -133,6 +134,12 @@ function StatusBadge({ status }: { status: ToolResultPayload['status'] }) {
     notStarted: {
       Icon: CircleSlashIcon,
       label: call('notStarted'),
+      className: 'bg-muted text-muted-foreground',
+      iconClassName: '',
+    },
+    unconfirmed: {
+      Icon: CircleHelpIcon,
+      label: call('skillExecution.unconfirmed'),
       className: 'bg-muted text-muted-foreground',
       iconClassName: '',
     },

@@ -37,7 +37,11 @@ class RoomRunResultSource:
 
 @dataclass(slots=True)
 class _Answer:
-    """Keep only the last complete answer of the physical run's proven provider calls."""
+    """Keep only the last complete answer of the physical run's proven provider calls.
+
+    A blank answer that was asked for again stays in the journal. It needs no proof, because it
+    cannot be the result, and the answer that replaced it can still be the first one.
+    """
 
     run_id: UUID | None = None
     calls: deque[tuple[UUID, str]] = field(default_factory=deque, repr=False)
@@ -48,10 +52,16 @@ class _Answer:
     ordinal: int = 0
     frame: int = 0
     completed: bool = False
+    answered: bool = False
+    unproven: bool = False
 
     def add(self, value: object) -> bool:
         if not isinstance(value, str) or len(value) > MAX_QUEUE_INPUT_BYTES:
             return False
+        if value.strip():
+            if self.unproven:
+                return False
+            self.answered = True
         try:
             self.size += len(value.encode())
         except UnicodeEncodeError:
@@ -73,8 +83,8 @@ class _Answer:
             if supplement_reply_digest(self.run_id, call, identity) == expected:
                 self.calls.popleft()
                 matched = True
-        if self.seen and not matched:
-            return False
+        self.unproven = self.answered and not matched
+        self.answered = self.answered or matched
         self.seen.add(identity)
         self.identity = identity
         self.parts.clear()

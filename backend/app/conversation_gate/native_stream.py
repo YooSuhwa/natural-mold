@@ -10,6 +10,7 @@ from typing import Any, Final
 from uuid import NAMESPACE_URL, uuid5
 
 from app.agent_runtime.protocol_events import StoredProtocolEvent
+from app.agent_runtime.runtime.model_response_content import limit_in_metadata
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import inspect_text
 from app.conversation_gate.legacy_message import LegacyMessageChunks
@@ -20,6 +21,7 @@ from app.conversation_gate.room_control_protocol import RoomControls
 from app.conversation_gate.stream_text import checked_prefix
 from app.conversation_gate.tool_repair import is_reset
 from app.conversation_gate.web_content import checked_json
+from app.guardrails.history import THINKING_BLOCKS
 from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
 
 _MAX_BLOCKS: Final = 256
@@ -28,6 +30,7 @@ _FIRST_CHECK_BYTES: Final = 128
 _MAX_CHECK_INTERVAL_BYTES: Final = 16 * 1024
 _PENDING_SECONDS = 30.0
 _ASSISTANT = frozenset({"ai", "assistant", "aimessage", "aimessagechunk"})
+_UNSENT_BLOCKS = frozenset({"reasoning", "reasoning-delta", "non_standard"})
 _OTHER_ROLES = frozenset({"human", "user", "system", "tool", "toolmessage"})
 
 
@@ -91,7 +94,7 @@ class _Message:
         parts: list[str] = []
         for block in self.blocks:
             parts.extend(block.parts)
-            if not final and not block.finished:
+            if not final and not block.finished and block.kind != "thinking":
                 break
         return "".join(parts)
 
@@ -263,6 +266,11 @@ class NativeMessageGate:
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
         if not isinstance(block, dict):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        if block.get("type") in _UNSENT_BLOCKS:
+            message.record(
+                data.get("index", 0), "", kind="thinking", replace=False, finished=block_finish
+            )
+            return []
         if block.get("type") != wanted_type:
             return await self._tool_event(event, data, message, block)
         text = block.get("text")
@@ -329,6 +337,13 @@ class NativeMessageGate:
                     part = block
                 elif isinstance(block, dict) and block.get("type") == "text":
                     part = block.get("text")
+                elif isinstance(block, dict) and block.get("type") in THINKING_BLOCKS:
+                    continue
+                elif isinstance(block, dict) and block.get("type") == "tool_use":
+                    known = tools.get(block.get("id") or "")
+                    if known is None or known["name"] != block.get("name"):
+                        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+                    continue
                 elif isinstance(block, dict) and block.get("type") in {
                     "tool_call",
                     "server_tool_call",
@@ -350,6 +365,14 @@ class NativeMessageGate:
         if not isinstance(content, str) or data.get("invalid_tool_calls"):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
         _size(content)
+        finished = data.get("response_metadata")
+        if (
+            self.policy.surface == "room_text"
+            and tools
+            and isinstance(finished, Mapping)
+            and limit_in_metadata(finished)
+        ):
+            content, tools = "", {}
         safe = await checked_prefix(self.policy, content, "", final=True)
         result: dict[str, Any] = {"type": "ai", "id": identity, "content": safe}
         if tools:

@@ -635,8 +635,9 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
         ),
     },
     ("conversation_gate/model_middleware.py", "text_model_stack"): {
-        "middleware_name(item) != SUMMARIZATION_MIDDLEWARE_NAME": (
-            "Suppress automatic summary model calls on the protected room text path."
+        "middleware_name(item) not in (SUMMARIZATION_MIDDLEWARE_NAME, CACHING_MIDDLEWARE_NAME)": (
+            "Suppress automatic summary model calls on the protected room text path, and mark "
+            "prompt caching only after the request checks."
         ),
     },
 }

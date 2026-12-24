@@ -25,8 +25,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.memory_paths import origin_run
+from app.agent_runtime.runtime.model_response_content import OutputLimitError
 from app.agent_runtime.runtime_config import AgentConfig
-from app.agent_runtime.structured_output import structured_outcome
+from app.agent_runtime.structured_output import StructuredOutcome, structured_outcome
 from app.authz.org_context import OrgContext
 from app.database import TenantScoped, async_session, tenant_session
 from app.jobs.service import EnqueueRequest, enqueue
@@ -99,6 +100,8 @@ async def settle_in_transaction(
     if step is None or run is None or node is None or step.status != "waiting":
         return
     answer = await _answer(db, step, node, context) if status == "completed" else None
+    if status == "failed" and resumed.error_code == OutputLimitError.code:
+        status, answer = "completed", StructuredOutcome("truncated")
     _record(step, status, answer, secret_values)
     await _continue(db, run, context, f"{run.id}:{run_id}")
 
@@ -154,7 +157,11 @@ def _record(step: WorkflowStepRun, status: str, outcome: Any, secret_values: Ite
     elif status == "completed":
         reason = outcome.status if outcome is not None else "schema_invalid"
         step.status, step.error_code = "failed", f"output_{reason}"
-        step.error_message = "에이전트 답이 출력 형식에 맞지 않습니다"
+        step.error_message = (
+            "에이전트 답이 길이 제한에서 잘렸습니다"
+            if reason == "truncated"
+            else "에이전트 답이 출력 형식에 맞지 않습니다"
+        )
     elif status == "canceled":
         step.status, step.error_code = "canceled", "canceled"
     else:
