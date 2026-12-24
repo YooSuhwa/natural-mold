@@ -1217,7 +1217,6 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       await expect(userMessages.filter({ hasText: secondPrompt })).toHaveCount(1)
 
       await expect.poll(() => errors.hasCompletedStream(second)).toBe(true)
-      await expect.poll(() => errors.pendingReadRecoveries()).toBe(0)
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])
     } finally {

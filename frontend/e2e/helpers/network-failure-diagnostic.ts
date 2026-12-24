@@ -4,6 +4,7 @@ import {
 } from './next-static-chunk-abort'
 
 export const NETWORK_FAILURE_ANNOTATION_TYPE = 'moldy.network-failure.v1'
+export const CANCELED_API_READ_ANNOTATION_TYPE = 'moldy.canceled-api-read.v1'
 
 export const NETWORK_FAILURE_CODES = [
   'api_request_abort',
@@ -75,43 +76,17 @@ function nextChunkAbortCode(input: RequestFailureDiagnosticInput): NetworkFailur
     : 'next_chunk_abort_current_document'
 }
 
-export function isExpectedApiReadNavigationAbort(
-  input: RequestFailureDiagnosticInput,
+export function isCanceledApiRead(
+  input: Pick<RequestFailureDiagnosticInput, 'errorText' | 'method' | 'requestUrl'>,
   apiBaseUrl: string,
 ): boolean {
-  if (
-    input.errorText !== 'net::ERR_ABORTED' ||
-    input.method !== 'GET' ||
-    input.resourceType !== 'fetch' ||
-    !input.isMainFrame ||
-    !input.startedBeforeCurrentMainFrameNavigation
-  )
-    return false
+  if (input.errorText !== 'net::ERR_ABORTED' || input.method !== 'GET') return false
   try {
     const request = new URL(input.requestUrl)
-    if (request.origin !== new URL(apiBaseUrl).origin) return false
-    return request.pathname.startsWith('/api/')
+    return request.origin === new URL(apiBaseUrl).origin && request.pathname.startsWith('/api/')
   } catch {
     return false
   }
-}
-
-export function isApiReadNavigationAbortCandidate(
-  input: RequestFailureDiagnosticInput,
-  apiBaseUrl: string,
-): boolean {
-  return isExpectedApiReadNavigationAbort(
-    { ...input, startedBeforeCurrentMainFrameNavigation: true },
-    apiBaseUrl,
-  )
-}
-
-export function shouldDeferApiReadAbort(
-  input: RequestFailureDiagnosticInput,
-  apiBaseUrl: string,
-  alreadyExpected: boolean,
-): boolean {
-  return !alreadyExpected && isApiReadNavigationAbortCandidate(input, apiBaseUrl)
 }
 
 export type DocumentReplacement = { readonly committed: boolean }

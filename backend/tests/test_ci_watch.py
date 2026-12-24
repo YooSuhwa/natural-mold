@@ -1,4 +1,4 @@
-"""scripts/ci_watch.py keeps one issue per workflow in step with the newest result on main."""
+"""scripts/ci_watch.py keeps one issue per workflow in step with the newest results on main."""
 
 from __future__ import annotations
 
@@ -191,6 +191,39 @@ def test_issues_of_people_and_of_other_workflows_stay_as_they_are(github: GitHub
     watch.main(str(github.add_run("success")))
 
     assert [issue["state"] for issue in (ours, other, copied)] == ["closed", "open", "open"]
+
+
+def test_a_merge_does_not_settle_a_failure_of_the_night(github: GitHub) -> None:
+    def ended(conclusion: str, event: str) -> int:
+        run = github.add_run(conclusion, "lint", workflow_id=NIGHTLY, event=event)
+        watch.main(str(run))
+        return run
+
+    failed = ended("failure", "schedule")
+    ended("success", "push")
+    assert [issue["state"] for issue in github.issues] == ["open"]
+    assert f"gh run view {failed} --log-failed" in github.issues[0]["body"]
+
+    ended("success", "schedule")
+    assert [issue["state"] for issue in github.issues] == ["closed"]
+
+
+@pytest.mark.parametrize(
+    ("failed", "passed"),
+    [
+        (["schedule", "push"], ["workflow_dispatch"]),
+        (["workflow_dispatch"], ["schedule", "push"]),
+    ],
+)
+def test_a_run_by_hand_has_the_jobs_of_a_merge_and_of_the_night(
+    github: GitHub, failed: list[str], passed: list[str]
+) -> None:
+    for event in failed:
+        watch.main(str(github.add_run("failure", "lint", event=event)))
+    for event in passed:
+        assert [issue["state"] for issue in github.issues] == ["open"]
+        watch.main(str(github.add_run("success", event=event)))
+    assert [issue["state"] for issue in github.issues] == ["closed"]
 
 
 def test_a_failure_without_a_failed_test_job_is_still_explained(github: GitHub) -> None:

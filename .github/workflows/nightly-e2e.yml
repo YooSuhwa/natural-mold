@@ -1,56 +1,63 @@
-name: Nightly scripted E2E
+name: Scripted E2E
 
 on:
+  push:
+    branches: [main]
   schedule:
     - cron: "17 18 * * *"
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
-  group: nightly-scripted-e2e
+  group: scripted-e2e-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  scripted-full:
-    name: ${{ matrix.name }}
+  tested:
+    name: Look for a result of this commit
+    if: github.event_name == 'schedule'
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.merge.outputs.run }}
+    steps:
+      - id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/nightly-e2e.yml/runs"
+          run="$(gh api "$runs?event=push&branch=main&head_sha=$GITHUB_SHA" \
+            --jq '[.workflow_runs[] | select(.conclusion != "cancelled") | .html_url][0] // ""')"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  suite:
+    name: ${{ matrix.name }}
+    needs: tested
+    if: ${{ !cancelled() && !needs.tested.outputs.run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: scripted-full
+          - { name: scripted-full-1, project: scripted-full, controls: {}, shard: 1/4 }
+          - { name: scripted-full-2, project: scripted-full, controls: {}, shard: 2/4 }
+          - { name: scripted-full-3, project: scripted-full, controls: {}, shard: 3/4 }
+          - { name: scripted-full-4, project: scripted-full, controls: {}, shard: 4/4 }
+          - name: scripted-full-independent-jobs
+            project: scripted-full
             controls: {}
-            specs: []
-          - name: protected-chromium
-            controls:
-              E2E_PROTECTED_HTTPS: "1"
             specs:
-              - e2e/protected-files.spec.ts
-              - e2e/chat-attachments-display.spec.ts
-              - e2e/document-artifact-viewers.spec.ts
-              - e2e/auth.spec.ts
-              - e2e/org-switch-isolation.spec.ts
-          - name: protected-webkit
-            controls:
-              E2E_PROTECTED_HTTPS: "1"
+              - e2e/independent-chat-jobs.spec.ts
+          - name: account-mail
+            project: scripted-smoke
+            controls: {}
             specs:
-              - e2e/protected-files.spec.ts
-          - name: goal-notifications
-            controls:
-              E2E_CHAT_GOAL_NOTIFICATIONS: "1"
-            specs:
-              - e2e/chat-goal-approval-notification.spec.ts
-              - e2e/chat-goal-notifications.spec.ts
-              - e2e/chat-goal-steer-notice.spec.ts
-          - name: org-authz-axe
-            controls:
-              E2E_ORG_AUTHZ: "1"
-            specs:
-              - e2e/a11y/org-authz-axe.spec.ts
-    steps:
+              - e2e/account-mail.spec.ts
+    steps: &steps
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
       - uses: actions/setup-node@v6
@@ -63,7 +70,7 @@ jobs:
         working-directory: backend
       - run: bun install --frozen-lockfile
       - name: Build the pinned offline skill inspector
-        if: matrix.name == 'scripted-full' || startsWith(matrix.name, 'protected-')
+        if: startsWith(matrix.name, 'scripted-full') || startsWith(matrix.name, 'protected-')
         run: |
           bash docker/skill-inspector/prepare-ci.sh
           docker build --iidfile docker/skill-sandbox/e2e-image.id -f docker/skill-sandbox/Dockerfile .
@@ -73,17 +80,17 @@ jobs:
       - name: Install Playwright Chromium
         if: "!startsWith(matrix.name, 'protected-')"
         run: bun run --cwd frontend playwright install --with-deps chromium
-      - name: Govern skips and run deterministic full suite
-        timeout-minutes: 80
+      - name: Govern skips and run the specs of this row
+        timeout-minutes: 40
         env: ${{ matrix.controls }}
         run: |
           bun run --cwd frontend lint:e2e-skips
           export E2E_RUN_MANIFEST="$PWD/.omo/evidence/project-restart-consolidated-roadmap/ci-nightly-full.json"
-          if [[ "${{ matrix.name }}" == "protected-webkit" ]]; then
-            bun run --cwd frontend test:e2e:scripted --project=scripted-protected-webkit --workers=1 ${{ join(matrix.specs, ' ') }}
-          else
-            bun run --cwd frontend test:e2e:scripted --project=scripted-full --workers=1 ${{ join(matrix.specs, ' ') }}
+          specs="${{ join(matrix.specs, ' ') }}"
+          if [[ -n "${{ matrix.shard }}" ]]; then
+            specs="$(node frontend/scripts/e2e-shard.mjs ${{ matrix.shard }})"
           fi
+          bun run --cwd frontend test:e2e:scripted --project=${{ matrix.project }} --workers=1 $specs
       - name: Validate cleanup and redacted artifact contract
         id: nightly_artifact_contract
         if: ${{ always() }}
@@ -117,5 +124,80 @@ jobs:
           path: |
             .omo/evidence/project-restart-consolidated-roadmap/ci-nightly-full.json
             ${{ steps.nightly_artifact_contract.outputs.artifact_directory }}
+          if-no-files-found: error
+          retention-days: 30
+
+  daily:
+    name: ${{ matrix.name }}
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: protected-chromium
+            project: scripted-full
+            controls:
+              E2E_PROTECTED_HTTPS: "1"
+            specs:
+              - e2e/protected-files.spec.ts
+              - e2e/chat-attachments-display.spec.ts
+              - e2e/document-artifact-viewers.spec.ts
+              - e2e/auth.spec.ts
+              - e2e/org-switch-isolation.spec.ts
+          - name: protected-webkit
+            project: scripted-protected-webkit
+            controls:
+              E2E_PROTECTED_HTTPS: "1"
+            specs:
+              - e2e/protected-files.spec.ts
+          - name: goal-notifications
+            project: scripted-full
+            controls:
+              E2E_CHAT_GOAL_NOTIFICATIONS: "1"
+            specs:
+              - e2e/chat-goal-approval-notification.spec.ts
+              - e2e/chat-goal-notifications.spec.ts
+              - e2e/chat-goal-steer-notice.spec.ts
+          - name: org-authz-axe
+            project: scripted-full
+            controls:
+              E2E_ORG_AUTHZ: "1"
+            specs:
+              - e2e/a11y/org-authz-axe.spec.ts
+    steps: *steps
+
+  scripted-full:
+    needs: [suite, daily]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: nightly-scripted-full-[1-9]
+          path: ${{ runner.temp }}/shards
+      - name: Compare the shards with the whole suite
+        if: needs.suite.result != 'skipped'
+        run: node frontend/scripts/e2e-shard.mjs --check "$RUNNER_TEMP/shards"
+      - name: Fail when a job failed or was stopped
+        if: ${{ !cancelled() }}
+        run: |
+          [[ "${{ needs.suite.result }}" =~ ^(success|skipped)$ ]]
+          [[ "${{ needs.daily.result }}" =~ ^(success|skipped)$ ]]
+      - uses: actions/upload-artifact@v6
+        if: needs.suite.result != 'skipped'
+        with:
+          name: e2e-spec-seconds
+          path: ${{ runner.temp }}/shards/e2e-spec-seconds.json
           if-no-files-found: error
           retention-days: 30

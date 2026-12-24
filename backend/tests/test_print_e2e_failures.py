@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 import print_e2e_failures  # noqa: E402
 
+CANCELED_READ = "moldy.canceled-api-read.v1"
 _LOCATION = {"file": "/tmp/run-root/frontend/e2e/smoke.spec.ts", "line": 99, "column": 53}
 _HELPER = "/tmp/run-root/frontend/src/lib/time.ts"
 _MESSAGE = (
@@ -47,6 +48,7 @@ def _report(*tests: tuple[str, str], errors: list[dict[str, Any]] | None = None)
             "tests": [
                 {
                     "status": status,
+                    "annotations": [{"type": CANCELED_READ, "description": "/api/agents"}],
                     "results": [
                         {
                             "status": "passed" if status == "expected" else "failed",
@@ -113,6 +115,23 @@ def test_run_that_stopped_before_its_tests_shows_the_error_and_the_end_of_the_lo
     assert "Cookie: [hidden]" in shown
 
 
+def test_run_that_reached_its_time_limit_names_the_test_that_was_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(print_e2e_failures, "REPO_ROOT", tmp_path)
+    error = {"message": "Timed out waiting 1800s for the test suite to run"}
+    report = _report(("dashboard loads", "expected"), errors=[error])
+    manifest = _manifest(tmp_path, execution__json=report, execution__stderr__log="server log")
+    node = "scripted-full::e2e/smoke.spec.ts::tools page loads"
+    manifest["unexpected_failures"] = [{"node_id": node, "status": "interrupted"}]
+
+    print_e2e_failures.print_failures(manifest)
+
+    shown = capsys.readouterr().out
+    assert shown.startswith(f"STOPPED {node}\n{error['message']}\n")
+    assert "server log" not in shown
+
+
 def test_run_without_a_report_shows_why_the_test_list_failed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -125,6 +144,32 @@ def test_run_without_a_report_shows_why_the_test_list_failed(
     print_e2e_failures.print_failures(manifest)
 
     assert "Error: bad playwright.config" in capsys.readouterr().out.splitlines()
+
+
+def test_canceled_reads_are_counted_in_the_log_and_the_run_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(print_e2e_failures, "REPO_ROOT", tmp_path)
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    report = json.loads(_report(("dashboard loads", "expected"), ("tools page loads", "expected")))
+    notes = report["suites"][0]["suites"][0]["specs"][0]["tests"][0]["annotations"]
+    notes += [dict(notes[0]), {"type": "moldy.network-failure.v1", "description": "other"}]
+
+    print_e2e_failures.print_canceled_reads(_manifest(tmp_path, execution__json=json.dumps(report)))
+
+    assert capsys.readouterr().out == "scripted-smoke: 3 canceled reads\n"
+    assert summary.read_text() == "scripted-smoke: 3 canceled reads\n\n"
+
+
+def test_run_without_results_has_no_count_of_canceled_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(print_e2e_failures, "REPO_ROOT", tmp_path)
+
+    print_e2e_failures.print_canceled_reads(_manifest(tmp_path))
+
+    assert capsys.readouterr().out == ""
 
 
 @pytest.mark.parametrize("problem", ["secret_scan", "source_rejection"])
@@ -145,9 +190,11 @@ def test_rejected_results_are_not_read(
         }
     manifest["unexpected_failures"] = [{"node_id": "scripted-smoke::e2e/smoke.spec.ts::loads"}]
 
+    print_e2e_failures.print_canceled_reads(manifest)
     print_e2e_failures.print_failures(manifest)
 
     shown = capsys.readouterr().out
+    assert "canceled reads" not in shown
     assert "FAILED scripted-smoke::e2e/smoke.spec.ts::loads" in shown.splitlines()
     assert "canary" not in shown
     rejected = "secret_material: sensitive_assignment in results/execution.log"

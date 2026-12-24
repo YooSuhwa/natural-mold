@@ -26,6 +26,7 @@ from e2e_runner_playwright import (
     canonical_live_nodes,
     canonical_live_title_filter,
     parse_live_cases,
+    parse_playwright_execution_json,
     parse_playwright_json,
 )
 
@@ -240,6 +241,87 @@ def test_receipt_accepts_playwright_interrupted_status(tmp_path: Path) -> None:
     assert parse_playwright_json(receipt) == (
         PlaywrightNode("scripted-full", "e2e/a.spec.ts", "leaf"),
     )
+
+
+@pytest.mark.parametrize(
+    ("limited", "started_last", "stopped"),
+    [
+        ("the test suite", "running", ["running"]),
+        ("the test suite", "declared as skipped", []),
+        ("the teardown for test suite", "running", []),
+    ],
+)
+def test_receipt_names_the_test_that_ran_at_the_time_limit(
+    tmp_path: Path, limited: str, started_last: str, stopped: list[str]
+) -> None:
+    results = {
+        "declared as skipped": ("skipped", ["skipped"]),
+        "running": ("passed", ["skipped"]),
+        "left out after a failure": ("passed", ["skipped"]),
+        "failing": ("passed", ["failed"]),
+        "passing": ("passed", ["passed"]),
+        "not started": ("passed", []),
+    }
+    minutes = {title: minute for minute, title in enumerate(results)} | {started_last: 9}
+    specs = [
+        {
+            "title": title,
+            "tests": [
+                {
+                    "projectName": "scripted-full",
+                    "expectedStatus": expected,
+                    "results": [
+                        {"status": status, "startTime": f"2026-12-24T07:0{minutes[title]}:00.000Z"}
+                        for status in statuses
+                    ],
+                }
+            ],
+        }
+        for title, (expected, statuses) in results.items()
+    ]
+    group = {"file": "e2e/a.spec.ts", "title": "group", "specs": specs}
+    report = {
+        "suites": [{"title": "a.spec.ts", "suites": [group]}],
+        "errors": [{"message": f"Timed out waiting 1800s for {limited} to run"}],
+    }
+    receipt = tmp_path / "execution.json"
+    receipt.write_text(json.dumps(report))
+
+    outcomes = parse_playwright_execution_json(receipt).unexpected_outcomes
+
+    assert [(item.node_id.rpartition("::")[2], item.status) for item in outcomes] == [
+        ("failing", "failed"),
+        *((title, "interrupted") for title in stopped),
+    ]
+
+
+def test_receipt_names_the_stopped_test_after_many_failures(tmp_path: Path) -> None:
+    results = [*[("failed", minute) for minute in range(20)], ("skipped", 30)]
+    specs = [
+        {
+            "title": f"test {number}",
+            "tests": [
+                {
+                    "projectName": "scripted-full",
+                    "expectedStatus": "passed",
+                    "results": [{"status": status, "startTime": f"2026-12-24T07:{minute:02}:00Z"}],
+                }
+            ],
+        }
+        for number, (status, minute) in enumerate(results)
+    ]
+    report = {
+        "suites": [{"file": "e2e/a.spec.ts", "title": "a.spec.ts", "specs": specs}],
+        "errors": [{"message": "Timed out waiting 1800s for the test suite to run"}],
+    }
+    receipt = tmp_path / "execution.json"
+    receipt.write_text(json.dumps(report))
+
+    execution = parse_playwright_execution_json(receipt)
+
+    assert execution.unexpected_failure_count == 21
+    stopped = [item for item in execution.unexpected_outcomes if item.status == "interrupted"]
+    assert [item.node_id.rpartition("::")[2] for item in stopped] == ["test 20"]
 
 
 def test_live_cases_require_exactly_the_canonical_number_of_unique_cases() -> None:

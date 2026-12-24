@@ -5,7 +5,7 @@
 Living record of Playwright E2E coverage across Moldy's feature surface.
 Update this whenever you add/change a spec or ship a user-facing feature.
 
-The scripted `ag-ui-history-pagination.spec.ts` opens 11-, 50- and 100-turn private conversations, verifies page cursors and restores earlier turns even when the window regains focus during loading, searches the full conversation and sends another turn from the bottom. The Rooms browser scenarios cover independent room and thread read positions, restoration and membership changes. [Rooms acceptance plan](exec-plans/active/projects-rooms.md)
+The scripted `ag-ui-history-pagination.spec.ts` opens 11- and 50-turn private conversations, verifies page cursors and restores earlier turns even when the window regains focus during loading, searches the full conversation and sends another turn from the bottom. The Rooms browser scenarios cover independent room and thread read positions, restoration and membership changes. [Rooms acceptance plan](exec-plans/active/projects-rooms.md)
 
 
 > Goal: every feature that *can* be tested end-to-end has a real E2E test.
@@ -21,7 +21,36 @@ also exercises persisted page transitions independently of browser cache eligibi
 These file and tool scenarios explicitly turn off chat protection in the isolated test companies
 and restore the previous effective configuration at teardown.
 
-## Nightly prerequisites
+## When GitHub runs these tests
+
+A pull request runs what people do most, and `nightly-e2e.yml` (`Scripted E2E`) runs the whole
+scripted suite after every merge to `main`. A failure on `main` opens or updates an issue
+([CI watch](../.github/workflows/ci-watch.yml)). A job that hangs before its tests, for example in an
+image build, is stopped by GitHub. The run then ends as `cancelled`, and no issue opens.
+
+- **Pull request.** `pr-scripted-smoke` in `ci.yml` opens the main pages and goes through sign-in,
+  creating an agent, chat, reconnecting, subagents, approvals, installing a skill, attachments,
+  sharing, switching the organization, memory and schedules. Its list of specs is in the workflow.
+  The conversational builder takes a minute per test and runs after the merge.
+- **Four shards.** `frontend/scripts/e2e-shard.mjs` divides the spec files by the seconds recorded in
+  `frontend/scripts/e2e-spec-seconds.json`. A new file counts as a usual one, so it needs no entry.
+  The last job, `scripted-full`, compares the shards with the whole list and fails when a test ran
+  in none of them or twice.
+- **Two jobs of their own.** `independent-chat-jobs.spec.ts` needs other worker settings than the
+  rest, and `account-mail.spec.ts` needs a test inbox and sign-up by mail.
+- **Once a day.** `protected-chromium`, `protected-webkit`, `goal-notifications` and `org-authz-axe`
+  start at 18:17 UTC. The shards join them only when no merge has tested that commit yet.
+- **By hand.** `gh workflow run nightly-e2e.yml --ref <branch>` runs everything on a branch and does
+  not hold up `main`. On `main` only the newest commit waits while another one is tested.
+- **Spec names.** A spec whose file name contains `live`, also inside a word such as `delivery`, or
+  starts with `manual` is in none of these runs (`testIgnore` in `playwright.config.mts`).
+- **Time limit.** In CI Playwright stops after 30 minutes, so that the results up to then are kept.
+  The log names the test that was running with `STOPPED`.
+
+The last job prints the seconds of each shard. When they drift apart, record the new times:
+`gh run download <run-id> --name e2e-spec-seconds --dir frontend/scripts`.
+
+## Images
 
 The full scripted and protected browser jobs inspect seeded skill packages in the disposable database and run approved document generators in a separate offline container. Install both images in the checkout used by the runner. The generated image IDs are local files. The goal and organization accessibility selections do not need those images.
 
@@ -313,7 +342,7 @@ after the i55 migration. Provider-side policy refusal was not observed in this c
   journeys initialize the existing onboarding-dismissed session flags; signup
   separately verifies that the welcome dialog opens and can be dismissed.
   This prevents fresh throwaway users' modal from hiding settings controls.
-- Nightly exports validated failure receipts even when the test step fails.
+- CI exports validated failure receipts even when the test step fails.
   The JSON report includes bounded textual page state on failures; cleanup and
   secret scanning must pass before the workflow uploads the export.
 - Run backend unit checks and the local browser lane sequentially. Cleanup

@@ -2,7 +2,7 @@ name: CI watch
 
 on:
   workflow_run:
-    workflows: [CI, Nightly scripted E2E]
+    workflows: [CI, Scripted E2E]
     types: [completed]
     branches: [main]
 

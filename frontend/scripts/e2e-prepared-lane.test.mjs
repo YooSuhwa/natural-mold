@@ -492,6 +492,15 @@ describe('prepared E2E lane boundary', () => {
     ])
   }, 60_000)
 
+  it('stops a run at the limit that the runner sets in CI', () => {
+    const result = listProject('scripted', 'scripted-full', ['e2e/smoke.spec.ts'], {
+      E2E_TIME_LIMIT_MINUTES: '30',
+    })
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(JSON.parse(result.stdout).config.globalTimeout).toBe(1_800_000)
+  }, 60_000)
+
   it('rejects unknown, cross-lane, and concurrency-changing CLI selections before resources start', () => {
     const invalidProject = listProject('scripted', 'scripted-unlisted')
     const crossLaneProject = listProject('scripted', 'live-manual')

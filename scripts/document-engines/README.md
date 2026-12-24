@@ -160,7 +160,9 @@ bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full \
   -- e2e/document-artifact-viewers.spec.ts
 ```
 
-첫 명령은 웹 편집기와 rhwp WASM의 해시를 확인하고 백엔드 테스트가 통과해야 `candidate.json`을 갱신합니다. 두 번째 명령은 새 DB와 실제 Chromium에서 편집·생성·변환을 검사합니다. 두 이미지가 지정되면 웹 패키지나 엔진이 없을 때 실패합니다. 일반 회귀 검사에서는 미설치 시 읽기 전용 동작도 검사합니다. 브라우저 결과와 종료 시 자원 정리 결과를 모두 확인합니다.
+첫 명령은 웹 편집기와 rhwp WASM의 해시를 확인하고 백엔드 테스트가 통과해야 `candidate.json`을 갱신합니다. 두 번째 명령은 새 DB와 실제 Chromium에서 편집·생성·변환을 검사합니다. 두 이미지가 지정되면 웹 패키지나 엔진이 없을 때 실패합니다. 브라우저 결과와 종료 시 자원 정리 결과를 모두 확인합니다.
+
+제목에 `@document-engines`가 붙은 테스트는 두 이미지를 지정한 이 명령에서만 실행합니다. Office와 한글 파일 만들기, Word와 한글 사이의 변환, 슬라이드 그림 바꾸기, 한글 표의 칸 편집, 시트 하나를 CSV로 저장하기, 올린 한글 문서의 쪽 보기 권한, PDF 강조 표시와 Markdown 변환이 여기에 듭니다. GitHub에서 도는 전체 E2E에는 엔진 이미지가 없어서 이 요청들을 거절하는지(503, 422)와 미설치 시 읽기 전용 동작만 확인합니다. 엔진이나 편집 화면을 고쳤으면 이 명령을 직접 실행하세요.
 
 다음 후보를 같은 디렉터리에서 검사하면 직전 조합이 `previous.json`으로 남습니다. 문제가 생기면 일치하는 웹 빌드와 두 이미지를 준비하고 `python3 scripts/document-engines/candidate.py "$CANDIDATES" --rollback`으로 재검사합니다. 복구한 `candidate.json`의 office와 hangul 값을 각각 위 두 E2E 변수로 지정하고 브라우저 검사를 반복합니다. 이 파일은 로컬 검사 기록입니다. 실행 중인 서비스 설정을 바꾸거나 레지스트리에 게시하지 않습니다. 운영 적용에는 별도 배포 환경의 권한·격리 검증과 형식별 승인이 필요합니다.
 

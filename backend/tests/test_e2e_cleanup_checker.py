@@ -161,9 +161,9 @@ def _manifest(
     }
 
 
-def _preexecution_manifest(repository: Path) -> dict[str, object]:
-    """Build the only export-free receipt allowed before scripted-smoke execution."""
-    payload = _manifest(repository)
+def _preexecution_manifest(repository: Path, project: str = "scripted-smoke") -> dict[str, object]:
+    """Build the only export-free receipt allowed before a scripted execution."""
+    payload = _manifest(repository, project=project)
     shutil.rmtree(repository / "output")
     payload.update(
         {
@@ -201,9 +201,11 @@ def _preexecution_manifest(repository: Path) -> dict[str, object]:
     return payload
 
 
-def _selection_failure_manifest(repository: Path) -> dict[str, object]:
+def _selection_failure_manifest(
+    repository: Path, project: str = "scripted-smoke"
+) -> dict[str, object]:
     """Build a post-provision collection failure with exported bounded receipts."""
-    payload = _manifest(repository)
+    payload = _manifest(repository, project=project)
     export = payload["export"]
     assert isinstance(export, dict)
     directory = repository / str(export["export_directory"])
@@ -312,12 +314,13 @@ def _execution_startup_failure_manifest(
     return payload
 
 
+@pytest.mark.parametrize("project", ["scripted-smoke", "scripted-full"])
 @pytest.mark.parametrize("reason", ["node_major_mismatch", "image_pull_failed"])
-def test_validate_payload_accepts_scripted_smoke_preexecution_diagnostic(
-    tmp_path: Path, reason: str
+def test_validate_payload_accepts_scripted_preexecution_diagnostic(
+    tmp_path: Path, reason: str, project: str
 ) -> None:
     """Given an empty controlled pre-execution receipt, when checked, then it remains failed."""
-    payload = _preexecution_manifest(tmp_path)
+    payload = _preexecution_manifest(tmp_path, project)
     payload["failure_reason"] = reason
 
     scope = validate_payload(payload, repository_root=tmp_path)
@@ -326,10 +329,11 @@ def test_validate_payload_accepts_scripted_smoke_preexecution_diagnostic(
     assert scope == "manifest-only"
 
 
-def test_validate_payload_accepts_exported_scripted_smoke_selection_failure(
-    tmp_path: Path,
+@pytest.mark.parametrize("project", ["scripted-smoke", "scripted-full"])
+def test_validate_payload_accepts_exported_scripted_selection_failure(
+    tmp_path: Path, project: str
 ) -> None:
-    payload = _selection_failure_manifest(tmp_path)
+    payload = _selection_failure_manifest(tmp_path, project)
 
     scope = validate_payload(payload, repository_root=tmp_path)
 

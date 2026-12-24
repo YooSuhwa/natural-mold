@@ -31,7 +31,7 @@ from postgres_manifest_io import (
     write_manifest,
 )
 from postgres_runner_contract import ensure_evidence_root, validate_manifest_destination
-from print_e2e_failures import print_failures
+from print_e2e_failures import print_canceled_reads, print_failures
 
 
 class E2eScenarioRunner(Protocol):
@@ -96,6 +96,7 @@ def run_cli(run_e2e: E2eScenarioRunner) -> int:
         verify_evidence_directory(evidence)
         manifest, exit_code = run_e2e(lane, project, forwarded, self_test, final_run)
         write_manifest(destination, manifest, evidence)
+        print_canceled_reads(manifest)
         if manifest["status"] == "failed":
             print_failures(manifest)
         return exit_code
