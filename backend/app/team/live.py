@@ -128,9 +128,35 @@ async def restore_answers(
         )
 
 
+async def sent_again(
+    db: AsyncSession, session: TeamSession, sent: dict[UUID, str]
+) -> dict[UUID, str]:
+    """The messages of a request whose answer was thrown away, ready for the next answer."""
+    rows = (
+        await db.scalars(
+            select(Message)
+            .where(Message.id.in_(sent))
+            .filter_by(
+                team_id=session.team_id,
+                recipient_id=session.task_id,
+                state="inflight",
+                consuming_run_id=session.fence.run_id,
+                consuming_generation=session.fence.generation,
+            )
+            .with_for_update()
+        )
+    ).all()
+    for row in rows:
+        row.model_output_id = None
+        row.model_event_id = None
+    kept = {row.id for row in rows}
+    return {mid: body for mid, body in sent.items() if mid in kept}
+
+
 async def claim_next(
     fence: RunFence,
     *,
+    sent: dict[UUID, str] | None = None,
     questions: set[UUID] | None = None,
     expected_question: UUID | None = None,
     history: dict[str, list[HumanMessage]] | None = None,
@@ -153,6 +179,12 @@ async def claim_next(
 
             if await blocked(db, receiver):
                 raise deny()
+        if sent:
+            items = await sent_again(db, session, sent)
+            if questions is not None:
+                questions.update(await open_questions(db, session, items))
+            await db.commit()
+            return items
         if session.activation:
             from app.team.activation import dispatch
 
@@ -376,6 +408,9 @@ async def confirm_saved(fence: RunFence) -> None:
 class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
     def __init__(self, permit: Callable[[], AbstractAsyncContextManager[None]] = nullcontext):
         self.permit = permit
+        # The retry layer of an ordinary run is outside this one, so a request that is sent again
+        # comes back here in the same step. Its messages are claimed only once.
+        self._sent: tuple[str, dict[UUID, str]] | None = None
 
     async def awrap_model_call(self, request: ModelRequest, handler: Any) -> ModelResponse:
         fence = current_run_fence()
@@ -411,9 +446,15 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
                             if message.id in history:
                                 raise deny()
                             history[message.id] = []
+                step = get_config()["metadata"]["langgraph_checkpoint_ns"]
                 items = await claim_next(
-                    fence, questions=questions, expected_question=expected_question, history=history
+                    fence,
+                    sent=self._sent[1] if self._sent and self._sent[0] == step else None,
+                    questions=questions,
+                    expected_question=expected_question,
+                    history=history,
                 )
+                self._sent = step, items
                 if any(history.values()):
                     existing = {m.id for m in request.messages}
                     restored = []
