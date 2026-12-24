@@ -1,6 +1,7 @@
 """apply_now's wall-clock budget (8.6 item 2): a slow store leaves the rows to the worker.
 
-The suite raises the budget for every other test (tests/conftest.py); this one sets it short.
+The suite lets every limit of the product last longer (tests/time_limits.py); this one moves the
+clock instead of waiting.
 """
 
 from __future__ import annotations
@@ -22,11 +23,19 @@ from tests.conftest import TestSession
 
 
 class HangingStore:
+    """Time runs out only after the store has been asked."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.monkeypatch = monkeypatch
+
     async def write(self, tuples: Sequence[RelationTuple]) -> None:
+        loop = asyncio.get_running_loop()
+        clock = loop.time
+        self.monkeypatch.setattr(loop, "time", lambda: clock() + 30)
         await asyncio.sleep(3600)
 
     async def delete(self, tuples: Sequence[RelationTuple]) -> None:
-        await asyncio.sleep(3600)
+        raise AssertionError("the row only writes")
 
 
 async def test_a_slow_store_times_out_and_leaves_the_row_pending(
@@ -37,10 +46,10 @@ async def test_a_slow_store_times_out_and_leaves_the_row_pending(
     async with TestSession() as db:
         ids = await enqueue(db, [op], source_table="test", source_id=uuid.uuid4(), now=now)
         await db.commit()
-    monkeypatch.setattr(outbox, "IMMEDIATE_TIMEOUT_SECONDS", 0.05)
+    store = HangingStore(monkeypatch)
 
     with caplog.at_level(logging.WARNING, logger=outbox.__name__):
-        run = await asyncio.wait_for(apply_now(TestSession, HangingStore(), ids, now=now), 1.0)
+        run = await asyncio.wait_for(apply_now(TestSession, store, ids, now=now), 60)
 
     assert run == OutboxRun()
     assert [r.getMessage() for r in caplog.records] == ["authz_outbox_immediate_timeout"]

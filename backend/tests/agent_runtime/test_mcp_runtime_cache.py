@@ -66,12 +66,7 @@ async def test_mcp_tool_with_retry_returns_error_string_on_final_failure() -> No
         attempts += 1
         raise TimeoutError("slow")
 
-    wrapped = MCPToolWithRetry(
-        _tool("unstable"),
-        max_retries=2,
-        retry_delay=0,
-        timeout_seconds=0.01,
-    )
+    wrapped = MCPToolWithRetry(_tool("unstable"), max_retries=2, retry_delay=0)
     object.__setattr__(wrapped, "_original_tool", _tool("unstable"))
     wrapped._original_tool.coroutine = _call
 
@@ -119,17 +114,21 @@ async def test_mcp_tool_with_retry_preserves_content_and_artifact_after_retry() 
     assert result.artifact == {"structured_content": {"temperature": 72}}
 
 
-@pytest.mark.real_deadlines
 @pytest.mark.asyncio
-async def test_mcp_app_timeout_does_not_repeat_accepted_side_effect() -> None:
+async def test_mcp_app_timeout_does_not_repeat_accepted_side_effect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from app.agent_runtime.mcp_cache import MCPToolWithRetry
 
     attempts = 0
+    loop = asyncio.get_running_loop()
+    clock = loop.time
 
     async def _call(**_kwargs: Any) -> tuple[str, dict[str, Any]]:
         nonlocal attempts
         attempts += 1
-        await asyncio.sleep(0.2)
+        monkeypatch.setattr(loop, "time", lambda: clock() + 60 * attempts)
+        await asyncio.sleep(3600)
         return "late", {"structured_content": {"attempts": attempts}}
 
     original = StructuredTool.from_function(
@@ -155,7 +154,6 @@ async def test_mcp_app_timeout_does_not_repeat_accepted_side_effect() -> None:
         original,
         max_retries=3,
         retry_delay=0,
-        timeout_seconds=0.01,
         mcp_app_context=context,
     )
 

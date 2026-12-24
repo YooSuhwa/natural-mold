@@ -222,8 +222,10 @@ async def test_cleanup_bound_failure_and_cancelled_close_are_contained(
     run_binding = kit.binding()
     token = registry.reserve(run_binding)
     await registry.stage(dataclasses.replace(kit.lease(run_binding, token), close=stubborn))
+    started = asyncio.get_running_loop().time()
     async with asyncio.timeout(30):
         assert await registry.terminalize(run_binding.run_id) == "close_timeout"
+    assert asyncio.get_running_loop().time() - started < 5
     stubborn.let_go.set()
 
     failing = kit.CloseProbe(error=RuntimeError(f"bad url https://u:{kit.SECRET}@x"))
