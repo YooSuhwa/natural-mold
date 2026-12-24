@@ -272,7 +272,7 @@ class ChildTaskLifecycle:
         """Bound the delay for a cancellation on another worker, including inside a slow tool."""
 
         async def watch() -> None:
-            while True:
+            while not runner.done():
                 await asyncio.sleep(_CHECK_INTERVAL)
                 try:
                     async with self.session() as db:

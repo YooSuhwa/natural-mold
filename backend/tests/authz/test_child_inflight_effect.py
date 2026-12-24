@@ -5,13 +5,16 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Literal
+from typing import Literal, cast
+from uuid import uuid4
 
 import pytest
+from langchain.agents.middleware.types import ToolCallRequest
 from langchain_core.messages import ToolMessage
 from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import delete
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import delegated_child_control
@@ -140,3 +143,48 @@ async def test_authorization_loss_fences_next_dispatch_and_explicit_cancel_inter
     assert len(model._history["alpha"]) == 1
     if change == "outage":
         assert client.queries
+
+
+async def test_a_finished_child_returns_when_its_poll_loses_the_cancellation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A driver can answer the cancellation of an opening session with an error of its own."""
+    opened, opened_again = asyncio.Event(), asyncio.Event()
+
+    @asynccontextmanager
+    async def losing_session() -> AsyncIterator[AsyncSession]:
+        if opened.is_set():
+            opened_again.set()
+        opened.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            if opened_again.is_set():
+                raise
+            raise OperationalError("SELECT 1", None, Exception("no active connection")) from None
+        yield AsyncSession()
+
+    answer = ToolMessage("report", tool_call_id="call")
+
+    async def finish_during_the_poll(_: ToolCallRequest) -> ToolMessage:
+        await opened.wait()
+        return answer
+
+    monkeypatch.setattr(delegated_child_control, "_CHECK_INTERVAL", 0.01)
+    context = OrgContext(user_id=uuid4(), tenant_id=uuid4(), org_id=uuid4())
+    lifecycle = delegated_child_control.ChildTaskLifecycle(
+        context, uuid4(), uuid4(), "worker", session_scope=losing_session
+    )
+    task = delegated_child_control._Invocation(lifecycle, uuid4(), uuid4(), "call", "ns")
+    watched = asyncio.create_task(
+        lifecycle._watch_child(task, cast(ToolCallRequest, None), finish_during_the_poll)
+    )
+    polled_again = asyncio.create_task(opened_again.wait())
+    try:
+        done, _ = await asyncio.wait((watched, polled_again), return_when=asyncio.FIRST_COMPLETED)
+        assert watched in done, "The poll went on after its child had finished"
+        assert await watched is answer
+    finally:
+        watched.cancel()
+        polled_again.cancel()
+        await asyncio.gather(watched, polled_again, return_exceptions=True)
