@@ -94,15 +94,25 @@ async function versionAfterUploads(qc: QueryClient, id: string, opened: string) 
   return version
 }
 
-export function useUpdateAgent(id: string, version?: string) {
+export function useUpdateAgent(
+  id: string,
+  opened?: Agent,
+  sameSettings?: (opened: Agent, latest: Agent) => boolean,
+) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (data: AgentUpdateRequest) =>
-      updateAgentConfirmingDelegation(
-        id,
-        data,
-        version && (await versionAfterUploads(qc, id, version)),
-      ),
+    mutationFn: async (data: AgentUpdateRequest) => {
+      if (!opened) return updateAgentConfirmingDelegation(id, data)
+      const version = await versionAfterUploads(qc, id, opened.updated_at)
+      try {
+        return await updateAgentConfirmingDelegation(id, data, version)
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.code !== 'stale_version') throw error
+        const latest = await agentsApi.get(id).catch(() => null)
+        if (!latest || !sameSettings?.(opened, latest)) throw error
+        return updateAgentConfirmingDelegation(id, data, latest.updated_at)
+      }
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: agentQueryKeys.all })
       qc.invalidateQueries({ queryKey: agentQueryKeys.detail(id) })

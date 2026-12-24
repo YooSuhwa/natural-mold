@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import type { AppearanceRecord } from '@moldy/moldy-character/appearance'
+import { sameAgentSettings } from '@/app/agents/[agentId]/settings/_lib/agent-settings-draft'
 import {
   useAgent,
   useAgentAppearance,
@@ -92,7 +93,7 @@ describe('useSaveAgentAvatar', () => {
     await waitFor(() => expect(state.summaryReads).toBe(reads.summary + 1))
     expect(state.detailReads).toBe(0)
 
-    const { result: update } = renderHook(() => useUpdateAgent(AGENT_ID, detail.updated_at), {
+    const { result: update } = renderHook(() => useUpdateAgent(AGENT_ID, detail), {
       wrapper: Wrapper,
     })
     await act(() => update.current.mutateAsync({ name: 'Renamed' }))
@@ -125,8 +126,9 @@ describe('useSaveAgentAvatar', () => {
     expect(qc.getQueryState(unrelated)?.isInvalidated).toBe(false)
   })
 
-  async function saveDuringUpload() {
+  async function saveDuringUpload(loseAnswer = false) {
     const { state, bump, agent } = startServer()
+    state.loseUploadResponse = loseAnswer
     const { qc, Wrapper } = setup()
     await seed(qc, agent())
     let answerUpload = () => {}
@@ -138,7 +140,7 @@ describe('useSaveAgentAvatar', () => {
           detail,
           appearance: useAgentAppearance(AGENT_ID),
           avatar: useSaveAgentAvatar(AGENT_ID),
-          update: useUpdateAgent(AGENT_ID, detail.data?.updated_at),
+          update: useUpdateAgent(AGENT_ID, detail.data, sameAgentSettings),
         }
       },
       { wrapper: Wrapper },
@@ -172,14 +174,60 @@ describe('useSaveAgentAvatar', () => {
     await act(() => save)
   })
 
-  it("refuses settings that somebody else's change overtook during an upload", async () => {
-    const { qc, bump, result, save, answerUpload } = await saveDuringUpload()
-    const refused = expect(save).rejects.toMatchObject({ status: 409 })
-    bump()
-    await act(() => qc.refetchQueries({ queryKey: agentQueryKeys.detail(AGENT_ID) }))
-    await waitFor(() => expect(result.current.detail.data?.updated_at).toBe(stamp(3)))
+  it('saves settings during an upload whose answer is lost', async () => {
+    const { state, save, answerUpload } = await saveDuringUpload(true)
     answerUpload()
-    await act(() => refused)
+    await act(() => save)
+    expect(state.updatedAt).toBe(stamp(3))
+  })
+
+  it.each([
+    ['arrives', false],
+    ['is lost', true],
+  ])(
+    "refuses settings that somebody else's change overtook during an upload whose answer %s",
+    async (_label, lost) => {
+      const { state, qc, bump, result, save, answerUpload } = await saveDuringUpload(lost)
+      const refused = expect(save).rejects.toMatchObject({ status: 409 })
+      state.settings = { system_prompt: "Somebody else's prompt" }
+      bump()
+      await act(() => qc.refetchQueries({ queryKey: agentQueryKeys.detail(AGENT_ID) }))
+      await waitFor(() => expect(result.current.detail.data?.updated_at).toBe(stamp(3)))
+      answerUpload()
+      await act(() => refused)
+    },
+  )
+
+  it('saves settings once the connection is back after an upload whose answer was lost', async () => {
+    const { state, agent } = startServer()
+    const { qc, Wrapper } = setup()
+    await seed(qc, agent())
+    state.loseUploadResponse = true
+    state.detailUnreadable = true
+    const { result } = renderHook(
+      () => ({
+        appearance: useAgentAppearance(AGENT_ID),
+        avatar: useSaveAgentAvatar(AGENT_ID),
+        update: useUpdateAgent(AGENT_ID, detailOf(qc), sameAgentSettings),
+      }),
+      { wrapper: Wrapper },
+    )
+    await waitFor(() => expect(result.current.appearance.data?.image_etag).toBeTruthy())
+    await act(() =>
+      expect(
+        result.current.avatar.mutateAsync({
+          image: png(),
+          appearanceVersion: 3,
+          captureVersion: 1,
+          imageEtag: currentEtag(qc),
+        }),
+      ).rejects.toThrow(),
+    )
+    expect(state.uploads).toHaveLength(1)
+
+    state.detailUnreadable = false
+    await act(() => result.current.update.mutateAsync({ name: 'Renamed' }))
+    expect(state.updatedAt).toBe(stamp(3))
   })
 
   it('leaves the detail version alone when another save landed first', async () => {
@@ -211,7 +259,7 @@ describe('useSaveAgentAvatar', () => {
     const detail = detailOf(qc)
     expect(detail.updated_at).toBe(stale)
     expect(detail.image_url).toContain(`v=${state.clock}`)
-    const { result: update } = renderHook(() => useUpdateAgent(AGENT_ID, detail.updated_at), {
+    const { result: update } = renderHook(() => useUpdateAgent(AGENT_ID, detail), {
       wrapper: Wrapper,
     })
     await expect(update.current.mutateAsync({ name: 'Renamed' })).rejects.toMatchObject({
@@ -289,7 +337,7 @@ describe('useSaveAgentAvatar', () => {
       () => ({
         appearance: useAgentAppearance(AGENT_ID),
         avatar: useSaveAgentAvatar(AGENT_ID),
-        update: useUpdateAgent(AGENT_ID, state.updatedAt),
+        update: useUpdateAgent(AGENT_ID, agent()),
       }),
       { wrapper: Wrapper },
     )

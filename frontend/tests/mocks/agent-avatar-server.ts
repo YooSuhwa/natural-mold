@@ -58,6 +58,8 @@ export function startAvatarServer(options: AvatarServerOptions = {}) {
     appearanceReads: 0,
     loseUploadResponse: false,
     uploadAnswer: Promise.resolve(),
+    settings: {} as Partial<Agent>,
+    detailUnreadable: false,
   }
   const bump = () => {
     state.clock += 1
@@ -67,6 +69,7 @@ export function startAvatarServer(options: AvatarServerOptions = {}) {
     state.hasImage ? `/api/agents/${AVATAR_AGENT_ID}/image?v=${state.clock}` : null
   const agent = (): Agent => ({
     ...mockAgent,
+    ...state.settings,
     id: AVATAR_AGENT_ID,
     image_url: imageUrl(),
     image_source: state.imageSource,
@@ -122,7 +125,6 @@ export function startAvatarServer(options: AvatarServerOptions = {}) {
       state.imageSource = '3d'
       state.imageVersion = state.version
       state.imageCaptureVersion = Number(form.get('capture_version'))
-      if (state.loseUploadResponse) return HttpResponse.error()
       const image = {
         image_url: imageUrl(),
         image_source: '3d',
@@ -134,6 +136,7 @@ export function startAvatarServer(options: AvatarServerOptions = {}) {
         previous_updated_at: previous,
       }
       await state.uploadAnswer
+      if (state.loseUploadResponse) return HttpResponse.error()
       return HttpResponse.json(image)
     }),
     http.put(`${API}/api/agents/${AVATAR_AGENT_ID}`, ({ request }) => {
@@ -148,6 +151,7 @@ export function startAvatarServer(options: AvatarServerOptions = {}) {
     }),
     http.get(`${API}/api/agents/${AVATAR_AGENT_ID}`, () => {
       state.detailReads += 1
+      if (state.detailUnreadable) return HttpResponse.error()
       return HttpResponse.json(agent())
     }),
     http.get(`${API}/api/agents`, () => {
