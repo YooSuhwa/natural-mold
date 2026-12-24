@@ -229,28 +229,26 @@ def _guard_implicit_child_retries(
     root_middleware: Sequence[AgentMiddleware],
 ) -> list[dict[str, Any]]:
     from app.agent_runtime.runtime.direct_stream_retry import DirectStreamRetryMiddleware
+    from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
 
     name = GENERAL_PURPOSE_SUBAGENT["name"]
     if any(child.get("name") == name for child in supplied or ()):
         return normalized
-    retry = next(
-        (mw for mw in root_middleware if isinstance(mw, DirectStreamRetryMiddleware)), None
-    )
-    if retry is None:
-        return normalized
-    return [
-        {
-            **child,
-            "middleware": [
-                *(child.get("middleware") or []),
+    retries: list[AgentMiddleware] = []
+    for mw in root_middleware:
+        if isinstance(mw, DirectStreamRetryMiddleware):
+            retries.append(
                 DirectStreamRetryMiddleware(
                     fallbacks=[],
-                    max_attempts=retry.max_attempts,
-                    check_authority=retry.check_authority,
-                    initial_delay=retry.initial_delay,
-                ),
-            ],
-        }
+                    max_attempts=mw.max_attempts,
+                    check_authority=mw.check_authority,
+                    initial_delay=mw.initial_delay,
+                )
+            )
+        elif isinstance(mw, EmptyContentRetryMiddleware):
+            retries.append(EmptyContentRetryMiddleware(max_retries=mw.max_retries))
+    return [
+        {**child, "middleware": [*(child.get("middleware") or []), *retries]}
         if child.get("name") == name
         else child
         for child in normalized

@@ -1,10 +1,10 @@
 """Workflow nodes that call the system model or a read-only tool (workflow-nodes-plan 3.1).
 
 ``llm`` and an ``llm`` decision ask the system ``text_primary`` model once (N3), forced to
-answer through the ``WorkflowOutput`` tool and checked against the node's schema (one
-retry). ``tool`` calls a read-only built-in tool (N7). None of these has an outside effect,
-so a step cut off midway is simply run again; each runs outside the run's transaction.
-Model usage is booked to the runner.
+answer through the ``WorkflowOutput`` tool and checked against the node's schema (one retry,
+also when the output limit cut the answer). ``tool`` calls a read-only built-in tool (N7).
+None of these has an outside effect, so a step cut off midway is simply run again; each runs
+outside the run's transaction. Model usage is booked to the runner.
 """
 
 from __future__ import annotations
@@ -18,7 +18,8 @@ from typing import Any, Final
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime.structured_output import OUTPUT_TOOL, output_model
+from app.agent_runtime.runtime.model_response_content import has_cut_tool_call
+from app.agent_runtime.structured_output import OUTPUT_TOOL, StructuredOutcome, output_model
 from app.authz.org_context import OrgContext
 from app.workflows.agent_step import StepOutcome
 from app.workflows.ai_edit import unwrapped
@@ -103,29 +104,34 @@ async def system_model(context: OrgContext) -> tuple[ModelCall, str]:
 
 async def ask(
     call: ModelCall, system: str, prompt: str, schema: dict[str, Any]
-) -> tuple[dict[str, Any] | None, int, int]:
-    """The model's validated answer (``None`` after a second mismatch) and its tokens."""
+) -> tuple[StructuredOutcome, int, int]:
+    """The model's validated answer, or why the second one failed too, and its tokens."""
     from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 
     model = output_model(schema)
     messages: list[Any] = [SystemMessage(content=system), HumanMessage(content=prompt)]
     tokens_in = tokens_out = 0
-    for attempt in range(2):
+    outcome = StructuredOutcome("schema_invalid")
+    for _ in range(2):
         reply = await call(messages, schema)
         tokens_in, tokens_out = tokens_in + reply.tokens_in, tokens_out + reply.tokens_out
+        if has_cut_tool_call(reply.raw):
+            outcome = StructuredOutcome("truncated")
+            note = f"The answer was cut at the output limit. Call {OUTPUT_TOOL} with a shorter one."
+            messages.append(HumanMessage(content=note))
+            continue
         try:
             value = model.model_validate(unwrapped(reply.args)).model_dump(mode="json")
         except ValidationError as exc:
-            if attempt == 1:
-                break
+            outcome = StructuredOutcome("schema_invalid")
             note = f"The answer did not match the schema. Call {OUTPUT_TOOL} again. Error: {exc}"
             if reply.tool_call_id:
                 messages += [reply.raw, ToolMessage(content=note, tool_call_id=reply.tool_call_id)]
             else:
                 messages += [reply.raw, HumanMessage(content=note)]
             continue
-        return value, tokens_in, tokens_out
-    return None, tokens_in, tokens_out
+        return StructuredOutcome("ok", value), tokens_in, tokens_out
+    return outcome, tokens_in, tokens_out
 
 
 def decision_record(answer: dict[str, Any]) -> dict[str, Any]:
@@ -180,15 +186,17 @@ async def run_model_node(
             memory_consolidation.Outcome("ok", tokens_in=tokens_in, tokens_out=tokens_out),
             invoker_type="job",
         )
-    if answer is None:
+    if answer.value is None:
         return StepOutcome(
             "failed",
-            error_code="output_schema_invalid",
-            error_message="모델 답이 출력 형식에 맞지 않습니다",
+            error_code=f"output_{answer.status}",
+            error_message="모델 답이 길이 제한에서 잘렸습니다"
+            if answer.status == "truncated"
+            else "모델 답이 출력 형식에 맞지 않습니다",
         )
     if isinstance(node, DecisionNode):
-        return StepOutcome("completed", output=decision_record(answer))
-    return StepOutcome("completed", output=answer)
+        return StepOutcome("completed", output=decision_record(answer.value))
+    return StepOutcome("completed", output=answer.value)
 
 
 async def run_tool_node(node: ToolNode, values: dict[str, Any]) -> StepOutcome:

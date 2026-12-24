@@ -15,22 +15,25 @@ from app.agent_runtime.runtime.model_refusal import (
     resending_refused_request,
 )
 from app.agent_runtime.runtime.model_response_content import (
+    OutputLimitError,
+    hit_output_limit,
+)
+from app.agent_runtime.runtime.model_response_content import (
     has_visible_ai_content as _has_visible_ai_content,
 )
 from app.agent_runtime.runtime.models import _is_retryable_model_error
 
 
 def _empty_result(response: Any) -> Any:
-    """Do not commit a blank turn when reasoning consumed the output budget."""
+    """Do not commit a blank turn or a cut tool call when the output budget ran out."""
     for message in getattr(response, "result", [response]):
-        metadata = getattr(message, "response_metadata", {})
-        if metadata.get("finish_reason") == "length":
-            raise RuntimeError("Model reached its output limit without returning an answer")
+        if hit_output_limit(message):
+            raise OutputLimitError
     return response
 
 
 class EmptyContentRetryMiddleware(AgentMiddleware):
-    """Retry model calls that return an empty assistant message without tool calls."""
+    """Ask again when an answer is empty or its tool call was cut at the output limit."""
 
     def __init__(self, *, max_retries: int = 1) -> None:
         super().__init__()

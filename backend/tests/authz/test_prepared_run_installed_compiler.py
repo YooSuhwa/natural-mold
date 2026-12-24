@@ -164,6 +164,51 @@ async def test_non_task_delegates_once_to_generic_leaf_for_root_and_nested_graph
     assert kit.ECHOED == ["r-echo", "c-echo", "k-echo"]
 
 
+def _cut_echo(call_id: str) -> AIMessage:
+    call = kit.echo_call(call_id)
+    call.response_metadata = {"finish_reason": "length"}
+    return call
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cut", ["researcher", "checker", "general-purpose"])
+async def test_a_tool_call_cut_at_the_output_limit_never_runs_in_a_child(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cut: str
+) -> None:
+    answers = [_cut_echo("cut-1"), _cut_echo("cut-2"), AIMessage("done")]
+    direct = "researcher" if cut == "checker" else cut
+    scripts = {
+        "root": [kit.task_call(direct, "r-task")],
+        "researcher": [kit.task_call("checker", "c-task")],
+        "checker": [AIMessage("checked")],
+    }
+    if cut == "general-purpose":
+        scripts["root"] += answers
+    else:
+        scripts[cut] = answers
+    checker = kit.child("checker", tools=[kit.echo], model=kit.spec("checker"))
+    researcher = kit.child(
+        "researcher", tools=[kit.echo], model=kit.spec("researcher"), subagents=[checker]
+    )
+    lease, _factory, queued = await kit.materialize(
+        db,
+        tmp_path,
+        monkeypatch,
+        scripts,
+        (researcher,),
+        {"root/researcher": frozenset({"echo"}), "root/researcher/checker": frozenset({"echo"})},
+    )
+    with (
+        post_marker_execution(str(queued.run_id)),
+        pytest.raises(RuntimeError, match="output limit"),
+    ):
+        await lease.runnable.ainvoke({"messages": list(lease.messages)}, dict(lease.config))
+    assert kit.ECHOED == []
+    assert kit.SENDS.count("root" if cut == "general-purpose" else cut) == (
+        3 if cut == "general-purpose" else 2
+    )
+
+
 def _variant_child(variants: list[Any]) -> dict[str, Any]:
     return kit.child(
         "researcher", tools=[], model=kit.spec("researcher"), _moldy_response_variants=variants

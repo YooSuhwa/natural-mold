@@ -428,6 +428,43 @@ async def test_general_purpose_retries_only_its_own_models(
     assert gateway.models == expected
 
 
+@pytest.mark.parametrize(("opted_in", "in_child"), [(False, True), (True, True), (True, False)])
+async def test_a_tool_call_cut_at_the_output_limit_never_runs(
+    gateway: Gateway, monkeypatch: pytest.MonkeyPatch, opted_in: bool, in_child: bool
+) -> None:
+    """Only a provider without its own stream retry is asked again after output began."""
+    if not opted_in:
+        monkeypatch.setattr(settings, "chat_stream_retry_providers", frozenset())
+    cfg = _config()
+    cfg.model_fallback_chain = None
+    roles: list[tuple[str, ...]] = []
+
+    def call(name: str, args: dict[str, Any]) -> dict[str, Any]:
+        function = {"name": name, "arguments": json.dumps(args)}
+        return {"index": 0, "id": f"call-{name}", "type": "function", "function": function}
+
+    def respond() -> httpx.Response:
+        roles.append(gateway.message_roles)
+        if in_child and len(roles) == 1:
+            task = {"subagent_type": "general-purpose", "description": "Count"}
+            return _stream(_chunk(tool_calls=[call("task", task)]))
+        if "tool" in gateway.message_roles[-1:]:
+            return _stream(_chunk(content="Counted"))
+        cut = _chunk()
+        cut["choices"][0]["finish_reason"] = "length"
+        return _stream(_chunk(tool_calls=[call("calculator", {"expression": "1+1"})]), cut)
+
+    gateway.respond = respond
+    graph, history, config = await _prepare_agent(
+        cfg, messages_history=[{"role": "user", "content": "Count"}]
+    )
+    with pytest.raises(RuntimeError, match="output limit"):
+        async for _ in _messages(graph, history, config):
+            pass
+    assert all("tool" not in seen for seen in roles)
+    assert len(roles) == int(in_child) + (1 if opted_in else 2)
+
+
 @pytest.mark.parametrize("parent_provider", ["openai_compatible", "openrouter"])
 @pytest.mark.parametrize("failure", ["partial", "unknown", "exhausted"])
 async def test_parent_tool_retry_cannot_replay_child_side_effect_after_terminal_model_failure(

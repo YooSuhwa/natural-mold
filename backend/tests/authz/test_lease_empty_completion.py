@@ -1,4 +1,4 @@
-"""A token limit can consume a full request without emitting any answer."""
+"""A token limit can consume a full request without emitting any usable answer."""
 
 from typing import Any
 
@@ -10,10 +10,17 @@ from langchain_core.messages import AIMessage
 from app.agent_runtime.runtime.models import _is_retryable_model_error
 from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
 
+CALL = {"name": "count", "args": {}, "id": "call-1"}
+
 
 @pytest.mark.parametrize("stream", [False, True])
-@pytest.mark.parametrize("result", ["empty", "text", "tool"])
-async def test_length_exhaustion_never_commits_a_blank_answer(stream: bool, result: str) -> None:
+@pytest.mark.parametrize("result", ["empty", "cut tool", "text", "tool"])
+@pytest.mark.parametrize(
+    "limit", [{"finish_reason": "length"}, {"stop_reason": "max_tokens"}], ids=["openai", "claude"]
+)
+async def test_length_exhaustion_never_commits_an_unusable_answer(
+    stream: bool, result: str, limit: dict[str, str]
+) -> None:
     calls = 0
     request = ModelRequest(model=FakeListChatModel(responses=["unused"]), messages=[])
     middleware = EmptyContentRetryMiddleware(max_retries=1)
@@ -21,11 +28,13 @@ async def test_length_exhaustion_never_commits_a_blank_answer(stream: bool, resu
     def provider(_: Any) -> ModelResponse:
         nonlocal calls
         calls += 1
-        message = AIMessage(content="", response_metadata={"finish_reason": "length"})
+        message = AIMessage(content="", response_metadata=limit)
+        if result == "cut tool":
+            message.tool_calls = [CALL]
         if calls == 2 and result == "text":
             message.content = "26"
         if calls == 2 and result == "tool":
-            message.tool_calls = [{"name": "count", "args": {}, "id": "call-1"}]
+            message = AIMessage(content="", tool_calls=[CALL])
         return ModelResponse(result=[message])
 
     async def send(_: Any) -> ModelResponse:
@@ -36,7 +45,7 @@ async def test_length_exhaustion_never_commits_a_blank_answer(stream: bool, resu
             return await middleware.awrap_model_call(request, send)
         return middleware.wrap_model_call(request, provider)
 
-    if result == "empty":
+    if result in ("empty", "cut tool"):
         with pytest.raises(RuntimeError, match="output limit") as exc:
             await run()
         assert not _is_retryable_model_error(exc.value)

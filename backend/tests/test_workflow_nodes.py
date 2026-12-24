@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 from httpx import AsyncClient
+from langchain_core.messages import AIMessage
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -299,6 +300,10 @@ def test_parallel_and_tool_fields_are_checked() -> None:
     assert "ref_bad_path" in _codes(_graph([ok, _output(r=[ref("p", "/text")])], edges))
 
 
+class Cut(dict[str, Any]):
+    """Tool arguments that the output limit cut: they parse, but values are missing."""
+
+
 class FakeModel:
     """The system model: answers in order; records each prompt."""
 
@@ -308,8 +313,13 @@ class FakeModel:
 
     async def __call__(self, messages: list[Any], schema: dict[str, Any]) -> node_steps.ModelReply:
         self.prompts.append(str(messages[1].content))
+        args = self.answers.pop(0)
+        raw = None
+        if isinstance(args, Cut):
+            call = {"name": "WorkflowOutput", "args": args, "id": "call-1"}
+            raw = AIMessage("", tool_calls=[call], response_metadata={"finish_reason": "length"})
         return node_steps.ModelReply(
-            args=self.answers.pop(0), raw=None, tool_call_id=None, tokens_in=10, tokens_out=5
+            args=args, raw=raw, tool_call_id=None, tokens_in=10, tokens_out=5
         )
 
 
@@ -475,6 +485,44 @@ async def test_a_model_answer_off_schema_is_retried_once_then_fails(
     assert await _job(run_id) == {"outcome": "failed"}
     detail = await _detail(client, run_id)
     assert (detail["error_code"], len(model.prompts)) == ("output_schema_invalid", 2)
+
+
+@pytest.mark.asyncio
+async def test_a_model_answer_cut_at_the_output_limit_is_never_used(
+    client: AsyncClient, db: AsyncSession, model: FakeModel
+) -> None:
+    schema = {
+        "type": "object",
+        "properties": {"summary": {"type": "string"}, "detail": {"type": "string"}},
+        "required": ["summary"],
+    }
+    workflow_id = await _publish(
+        client,
+        _graph(
+            [
+                {"id": "sum", "type": "llm", "prompt": [text("x")], "output_schema": schema},
+                _output(s=[ref("sum", "/detail")]),
+            ],
+            [("start", "sum", None), ("sum", "done", None)],
+        ),
+    )
+    whole = {"summary": "요약입니다", "detail": "자세한 내용입니다"}
+    model.answers += [Cut(summary="요약입니다"), whole]
+    run_id = await _run(client, workflow_id, topic="t")
+    assert await _job(run_id) == {"outcome": "completed"}
+    assert (await _detail(client, run_id))["output"] == {"s": "자세한 내용입니다"}
+
+    model.answers += [Cut(summary="요약입니다"), Cut(summary="요약")]
+    run_id = await _run(client, workflow_id, topic="t")
+    assert await _job(run_id) == {"outcome": "failed"}
+    step = (await _detail(client, run_id))["steps"][1]
+    assert (step["error_code"], step["error_message"]) == (
+        "output_truncated",
+        "모델 답이 길이 제한에서 잘렸습니다",
+    )
+    assert model.answers == []
+    booked = (await db.execute(sa.select(TokenUsage.total_tokens))).scalars().all()
+    assert booked == [30, 30]
 
 
 @pytest.mark.asyncio

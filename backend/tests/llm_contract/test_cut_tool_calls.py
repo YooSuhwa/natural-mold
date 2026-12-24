@@ -1,0 +1,166 @@
+"""A tool call that the output limit cut never runs, however the agent is run."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Awaitable, Callable, Sequence
+from copy import deepcopy
+from typing import Any
+
+import httpx
+import pytest
+from langchain.agents import create_agent
+from langchain.agents.middleware import AgentMiddleware
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import HumanMessage
+from langchain_core.tools import tool
+from langgraph.checkpoint.memory import InMemorySaver
+
+from app.agent_runtime.langgraph_stream_ingestion import iter_ingested_protocol_events
+from app.agent_runtime.runtime.model_refusal import (
+    ProviderRefusalMiddleware,
+    RefusalNoticeMiddleware,
+)
+from app.agent_runtime.runtime.reliability import (
+    EmptyContentRetryMiddleware,
+    _build_default_reliability_middleware,
+)
+from scripts.record_llm_contract import DONE
+from tests.authz.lease_provider_wire import model_for, one_wire_for_both_paths
+from tests.llm_contract.recordings import RECORDED
+
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:The v3 streaming protocol on Pregel is experimental"
+)
+
+BASE_URL = "https://gateway.example.test/v1"
+WHOLE = {"title": "봄 행사", "body": "봄 행사는 4월 둘째 주 토요일에 엽니다.", "folder": "공지"}
+
+
+def _cut(stream: bool) -> Any:
+    return RECORDED["cut_tool_call_stream" if stream else "cut_tool_call"]["response"]
+
+
+def _whole(stream: bool) -> Any:
+    """The recorded cut answer as it would have arrived with enough room."""
+    answer, arguments = deepcopy(_cut(stream)), json.dumps(WHOLE)
+    if not stream:
+        [choice] = answer["choices"]
+        choice["finish_reason"] = "tool_calls"
+        choice["message"]["tool_calls"][0]["function"]["arguments"] = arguments
+        return answer
+    for event in answer:
+        if event == DONE:
+            continue
+        [choice] = event["choices"]
+        for piece in choice["delta"].get("tool_calls") or []:
+            piece["function"]["arguments"], arguments = arguments, ""
+        if choice["finish_reason"]:
+            choice["finish_reason"] = "tool_calls"
+    return answer
+
+
+def _said_and_cut(stream: bool) -> Any:
+    """The same cut call after a sentence, which alone would look like an answer."""
+    answer = deepcopy(_cut(stream))
+    if stream:
+        first = next(event for event in answer if event != DONE and event["choices"])
+        first["choices"][0]["delta"]["content"] = "메모를 저장하겠습니다."
+    else:
+        answer["choices"][0]["message"]["content"] = "메모를 저장하겠습니다."
+    return answer
+
+
+def _said(stream: bool) -> Any:
+    return RECORDED["stream" if stream else "answer"]["response"]
+
+
+async def _web_chat(graph: Any, question: dict[str, Any], config: dict[str, Any]) -> None:
+    async for _ in iter_ingested_protocol_events(
+        graph, question, config, run_id="run", thread_id="thread"
+    ):
+        pass
+
+
+async def _agent_api(graph: Any, question: dict[str, Any], config: dict[str, Any]) -> None:
+    async for _ in graph.astream(question, config=config, stream_mode="messages"):
+        pass
+
+
+async def _scheduled(graph: Any, question: dict[str, Any], config: dict[str, Any]) -> None:
+    await graph.ainvoke(question, config=config)
+
+
+def _middleware(model: BaseChatModel, leased: bool) -> Sequence[AgentMiddleware[Any, Any, Any]]:
+    if leased:
+        return (
+            RefusalNoticeMiddleware(),
+            EmptyContentRetryMiddleware(max_retries=1),
+            ProviderRefusalMiddleware(),
+        )
+    return _build_default_reliability_middleware([model], configured_types=set())
+
+
+both_paths = pytest.mark.parametrize("leased", [False, True], ids=["chat", "leased"])
+every_way_to_run = pytest.mark.parametrize("run", [_web_chat, _agent_api, _scheduled])
+
+
+@both_paths
+@every_way_to_run
+@pytest.mark.parametrize(
+    ("answers", "saved"),
+    [
+        pytest.param([_cut, _cut], None, id="cut-twice"),
+        pytest.param([_said_and_cut, _said_and_cut], None, id="said-and-cut-twice"),
+        pytest.param([_cut, _whole, _said], [WHOLE], id="cut-then-whole"),
+        pytest.param([_whole, _said], [WHOLE], id="whole"),
+        pytest.param([_said], [], id="text"),
+    ],
+)
+async def test_a_cut_tool_call_never_runs(
+    answers: list[Callable[[bool], Any]],
+    saved: list[dict[str, str]] | None,
+    run: Callable[[Any, dict[str, Any], dict[str, Any]], Awaitable[None]],
+    leased: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    notes: list[dict[str, str]] = []
+    asked: list[bool] = []
+
+    @tool
+    def save_note(title: str = "", body: str = "", folder: str = "") -> str:
+        """메모를 저장합니다."""
+        notes.append({"title": title, "body": body, "folder": folder})
+        return "저장했습니다."
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        stream = bool(json.loads(request.content).get("stream"))
+        asked.append(stream)
+        answer = (answers[len(asked) - 1] if len(asked) <= len(answers) else _said)(stream)
+        if not stream:
+            return httpx.Response(200, json=answer)
+        events = (event if event == DONE else json.dumps(event) for event in answer)
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            text="".join(f"data: {event}\n\n" for event in events),
+        )
+
+    config = {"configurable": {"thread_id": "thread"}}
+    with one_wire_for_both_paths(monkeypatch, respond):
+        async with model_for(leased, "openai_compatible", BASE_URL, "claude-sonnet-5-5") as model:
+            graph = create_agent(
+                model,
+                [save_note],
+                middleware=_middleware(model, leased),
+                checkpointer=InMemorySaver(),
+            )
+            question = {"messages": [HumanMessage("봄 행사 메모를 저장해 주세요.")]}
+            if saved is None:
+                with pytest.raises(RuntimeError, match="output limit"):
+                    await run(graph, question, config)
+            else:
+                await run(graph, question, config)
+
+    assert notes == (saved or [])
+    assert len(asked) == len(answers)

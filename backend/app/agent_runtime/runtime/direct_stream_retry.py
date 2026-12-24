@@ -20,7 +20,11 @@ from app.agent_runtime.runtime.model_refusal import (
     classify_refusal,
     provider_of,
 )
-from app.agent_runtime.runtime.model_response_content import has_visible_ai_content
+from app.agent_runtime.runtime.model_response_content import (
+    OutputLimitError,
+    has_cut_tool_call,
+    has_visible_ai_content,
+)
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.stream_retry_authority import (
     StreamAttemptDenied,
@@ -251,6 +255,11 @@ class DirectStreamRetryMiddleware(AgentMiddleware):
                 and not has_visible_ai_content(response)
             ):
                 continue
+            if any(map(has_cut_tool_call, getattr(response, "result", [response]))):
+                record_stream_attempt(
+                    attempt=number, output_started=boundary.started, outcome="exhausted"
+                )
+                raise OutputLimitError
             record_stream_attempt(
                 attempt=number, output_started=boundary.started, outcome="success"
             )
