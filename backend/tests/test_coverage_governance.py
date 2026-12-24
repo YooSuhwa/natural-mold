@@ -65,6 +65,9 @@ def test_backend_coverage_may_fall_half_a_point_and_no_further(tmp_path: Path) -
         tmp_path / "report.json", {"totals": {"covered_lines": 795, "num_statements": 1000}}
     )
     assert check_backend(baseline, report)["line"].percent == 79.5
+    stricter = {**json.loads(baseline.read_text()), "allowed_drop_points": 0.4}
+    with pytest.raises(CoverageContractError, match=r"fell more than 0\.4 points"):
+        check_backend(_write(tmp_path / "stricter.json", stricter), report)
 
     _write(report, {"totals": {"covered_lines": 794, "num_statements": 1000}})
     with pytest.raises(
@@ -126,7 +129,7 @@ def test_backend_coverage_rejects_impossible_report_counts(
 
 @pytest.mark.parametrize(
     ("allowed_drop", "minimum"),
-    [(0.6, 80.0), (-0.1, 80.0), (None, 80.0), (0.5, 75.0)],
+    [(0.6, 80.0), (None, 80.0), (0.5, 75.0)],
 )
 def test_coverage_rejects_larger_drop_or_arbitrary_floor(
     tmp_path: Path, allowed_drop: float | None, minimum: float
@@ -159,7 +162,7 @@ def test_frontend_coverage_rejects_one_regressed_metric(tmp_path: Path) -> None:
         {
             "schema_version": 2,
             "source_commit": "a" * 40,
-            "allowed_drop_points": 0.5,
+            "allowed_drop_points": 0.4,
             "measurement_command": "bun run vitest --coverage --run",
             "metrics": dict.fromkeys(("statements", "branches", "functions", "lines"), metric),
         },
@@ -168,12 +171,12 @@ def test_frontend_coverage_rejects_one_regressed_metric(tmp_path: Path) -> None:
         name: {"covered": 80, "total": 100}
         for name in ("statements", "branches", "functions", "lines")
     }
-    report_metrics["branches"] = {"covered": 79, "total": 100}
+    report_metrics["branches"] = {"covered": 795, "total": 1000}
     report = _write(tmp_path / "summary.json", {"total": report_metrics})
 
     with pytest.raises(
         CoverageContractError,
-        match=r"branches coverage fell more than 0\.5 points .*\(actual=79/100, floor=80/100\)",
+        match=r"branches coverage fell more than 0\.4 points .*\(actual=795/1000, floor=80/100\)",
     ):
         check_frontend(baseline, report)
 
@@ -406,11 +409,11 @@ def test_coverage_runner_rejects_nonancestor_source_commit(tmp_path: Path) -> No
         run_coverage_gate.run_gate("backend", repo)
 
 
-def _set_floor(repo: Path, kind: str, covered: int, source: str) -> Path:
+def _set_floor(repo: Path, kind: str, percent: float, source: str) -> Path:
     path = repo / kind / "quality/coverage-baseline.json"
     baseline = json.loads(path.read_text(encoding="utf-8"))
     floor = baseline["metrics"]["branches"] if kind == "frontend" else baseline
-    floor.update(covered=covered, minimum_percent=float(covered))
+    floor.update(covered=round(percent * 10), total=1000, minimum_percent=percent)
     baseline["source_commit"] = source
     return _write(path, baseline)
 
@@ -426,10 +429,13 @@ def test_coverage_floor_goes_up_only_with_a_measurement_from_main(
     only_here = _git(repo, "rev-parse", "HEAD")
 
     check_update(_set_floor(repo, kind, 81, on_main), repo)
-    with pytest.raises(CoverageContractError, match=r"must not go down from 80\.00% to 79\.00%"):
-        check_update(_set_floor(repo, kind, 79, on_main), repo)
+    with pytest.raises(CoverageContractError, match=r"must not go down from 80\.00% to 79\.90%"):
+        check_update(_set_floor(repo, kind, 79.9, on_main), repo)
     with pytest.raises(CoverageContractError, match="it is not on main"):
         check_update(_set_floor(repo, kind, 81, only_here), repo)
+    _git(repo, "update-ref", "-d", "refs/remotes/origin/main")
+    with pytest.raises(CoverageContractError, match="cannot read the coverage floors"):
+        check_update(_set_floor(repo, kind, 81, on_main), repo)
 
 
 def test_floors_raised_on_main_later_do_not_fail_an_older_pull_request(tmp_path: Path) -> None:
@@ -457,6 +463,45 @@ def test_merged_coverage_is_not_compared_with_a_lowered_floor(
 
     with pytest.raises(CoverageContractError, match="must not go down"):
         combining.combine(*[tmp_path] * (1 if kind == "backend" else 2))
+
+
+@pytest.mark.parametrize("kind", ["backend", "frontend"])
+def test_merged_coverage_reaches_its_floor_and_then_the_ratchet(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kind: str
+) -> None:
+    repo, _ = _coverage_repo(tmp_path, kind)
+    _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    output = tmp_path / "output"
+    output.write_text("earlier=1\n")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    combining = importlib.import_module(f"combine_{kind}_coverage")
+    monkeypatch.setattr(combining, "__file__", str(repo / "scripts/combine.py"))
+    monkeypatch.setattr(combining, "verified_test_count", lambda *_: 1)
+    summary = tmp_path / "summary.json"
+    if kind == "backend":
+        merge = lambda *paths: paths[-1].write_text(summary.read_text())  # noqa: E731
+        monkeypatch.setattr(combining, "merge_coverage", merge)
+    else:
+        bun = tmp_path / "bun"
+        folder = run_coverage_gate.FRONTEND_COVERAGE_DIRECTORY
+        bun.write_text(f"#!/bin/sh\ncp '{summary}' \"${folder}/coverage-summary.json\"\n")
+        bun.chmod(0o700)
+        monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+        monkeypatch.setattr(combining, "require_every_shard", lambda *_: None)
+
+    def combine(covered: int) -> dict[str, dict[str, int]]:
+        count = {"covered": covered, "total": 1000}
+        names = ("statements", "branches", "functions", "lines")
+        totals = {"covered_lines": covered, "num_statements": 1000}
+        _write(summary, {"totals": totals, "total": dict.fromkeys(names, count)})
+        combining.combine(*[tmp_path] * (1 if kind == "backend" else 2))
+        return {"line": count} if kind == "backend" else dict.fromkeys(names, count)
+
+    with pytest.raises(CoverageContractError, match="fell more than"):
+        combine(794)
+    assert output.read_text() == "earlier=1\n"
+    counts = combine(796)
+    assert output.read_text() == f"earlier=1\ncoverage={json.dumps(counts)}\n"
 
 
 @pytest.mark.parametrize("dirty", ["tracked", "untracked"])

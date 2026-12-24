@@ -1,4 +1,4 @@
-"""Propose higher coverage floors after CI has measured a commit on main.
+"""Propose higher coverage floors after CI has measured the newest commit on main.
 
 A push by a workflow starts no CI, so a person opens the pull request. This only keeps a branch and
 one issue up to date, and leaves the branch alone while its pull request is open.
@@ -12,7 +12,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-from check_coverage_baseline import FRONTEND_MEASUREMENT_COMMANDS, check_update
 from ci_watch import AUTHOR, gh, open_issues
 
 type Counts = dict[str, dict[str, int]]
@@ -57,10 +56,7 @@ def raise_floors(repo: Path, kind: str, measured: Counts, commit: str) -> list[s
         rows.append(f"| {NAMES[kind][name]} | {before:.2f}% | {percent[name]:.2f}% |")
         floors[name].update(measured[name], minimum_percent=percent[name])
     baseline["source_commit"] = commit
-    if kind == "frontend":
-        baseline["measurement_command"] = FRONTEND_MEASUREMENT_COMMANDS[-1]
     path.write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
-    check_update(path, repo)
     return rows
 
 
@@ -94,7 +90,10 @@ def keep_one_issue(rows: list[str], commit: str) -> int:
 def propose(repo: Path, measured: dict[str, Counts]) -> None:
     commit = git(repo, "rev-parse", "HEAD")
     git(repo, "fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main")
-    git(repo, "checkout", "--quiet", "-B", BRANCH, "origin/main")
+    if commit != git(repo, "rev-parse", "origin/main"):
+        print("main의 최신 커밋을 잰 값이 아니어서 그대로 둡니다.")
+        return
+    git(repo, "checkout", "--quiet", "-B", BRANCH)
     rows = [
         row for kind, counts in measured.items() for row in raise_floors(repo, kind, counts, commit)
     ]

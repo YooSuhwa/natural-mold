@@ -12,28 +12,28 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 import coverage_ratchet
-from check_coverage_baseline import (
-    CoverageContractError,
-    Metric,
-    baseline_source_commit,
-    hand_over,
-)
+from check_coverage_baseline import baseline_source_commit
 
 from tests.test_coverage_governance import _git
 
+OPEN_PULL = f"pulls?state=open&head={{owner}}:{coverage_ratchet.BRANCH}"
 FRONTEND = ("statements", "branches", "functions", "lines")
 SAME: dict[str, int] = dict.fromkeys(FRONTEND, 80)
 
 
 class GitHub:
+    """Like the real one, it answers any other query with pull requests of somebody else."""
+
     def __init__(self) -> None:
         self.pulls: list[dict[str, int]] = []
         self.issues: list[dict[str, Any]] = []
         self.changes: list[tuple[str, str]] = []
 
     def __call__(self, method: str, path: str, payload: dict[str, str] | None = None) -> Any:
+        if path.startswith("pulls"):
+            return self.pulls if path == OPEN_PULL else [{"number": 1}]
         if method == "GET":
-            return self.pulls if path.startswith("pulls") else self.issues
+            return self.issues
         self.changes.append((method, path))
         if method == "POST":
             self.issues.append({"number": 7, "user": {"login": coverage_ratchet.AUTHOR}})
@@ -64,7 +64,7 @@ def repo(tmp_path: Path) -> Path:
     floor = {"covered": 80, "total": 100, "minimum_percent": 80.0}
     commands = {
         "backend": "uv run pytest --cov=app --cov-report=json",
-        "frontend": "pnpm exec vitest --coverage --run",
+        "frontend": "bun run vitest --coverage --run",
     }
     values = {
         "backend": {"metric": "line", **floor},
@@ -129,11 +129,13 @@ def test_newer_measurement_replaces_the_proposal(repo: Path, github: GitHub) -> 
 
 
 def test_value_below_its_floor_keeps_the_floor(repo: Path, github: GitHub) -> None:
-    coverage_ratchet.propose(repo, _measured(79.8, {**SAME, "lines": 85, "branches": 79}))
+    measured = _measured(79.8, {**SAME, "branches": 79})
+    measured["frontend"]["lines"] = {"covered": 8011, "total": 10_000}
+    coverage_ratchet.propose(repo, measured)
 
     path = repo / "frontend/quality/coverage-baseline.json"
     floors = json.loads(path.read_text())["metrics"]
-    assert {name: floor["covered"] for name, floor in floors.items()} == {**SAME, "lines": 85}
+    assert {name: floor["covered"] for name, floor in floors.items()} == {**SAME, "lines": 8011}
     assert baseline_source_commit(path, "frontend")
     assert "백엔드" not in github.issues[0]["body"]
     assert "분기" not in github.issues[0]["body"]
@@ -149,12 +151,17 @@ def test_nothing_is_proposed_without_a_real_rise(
     assert github.changes == []
 
 
-def test_measurement_of_a_commit_outside_main_is_refused(repo: Path, github: GitHub) -> None:
-    _git(repo, "commit", "--allow-empty", "-qm", "not merged")
+def test_only_the_newest_commit_on_main_is_proposed(repo: Path, github: GitHub) -> None:
+    """A run that ends late or runs again must not put its older value over a newer one."""
+    older = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "commit", "--allow-empty", "-qm", "not merged yet")
+    coverage_ratchet.propose(repo, _measured(91, SAME))
+    assert not _proposed(repo)
 
-    with pytest.raises(CoverageContractError, match="it is not on main"):
-        coverage_ratchet.propose(repo, _measured(91, SAME))
-
+    _git(repo, "push", "-q", "origin", "HEAD:main")
+    _git(repo, "update-ref", "refs/remotes/origin/main", older)
+    _git(repo, "checkout", "-q", older)
+    coverage_ratchet.propose(repo, _measured(91, SAME))
     assert not _proposed(repo)
     assert github.changes == []
 
@@ -166,15 +173,3 @@ def test_open_pull_request_keeps_the_commit_that_ci_tested(repo: Path, github: G
 
     assert not _proposed(repo)
     assert github.changes == []
-
-
-def test_ratchet_reads_what_the_merged_coverage_hands_over(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    output = tmp_path / "output"
-    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-
-    hand_over({"line": Metric(9115, 10_000, 80.0)})
-
-    name, _, value = output.read_text().partition("=")
-    assert (name, json.loads(value)) == ("coverage", _measured(91.15, SAME)["backend"])

@@ -120,7 +120,7 @@ def _assert_common(
         raise CoverageContractError("coverage baseline keys are invalid")
     if baseline.get("schema_version") != SCHEMA_VERSION:
         raise CoverageContractError("unsupported coverage baseline schema")
-    if not 0 <= _allowed_drop(baseline) <= MOST_ALLOWED_DROP:
+    if _allowed_drop(baseline) > MOST_ALLOWED_DROP:
         raise CoverageContractError(
             f"coverage may fall at most {MOST_ALLOWED_DROP} points below its floor"
         )
@@ -225,7 +225,7 @@ def check_update(baseline_path: Path, repo: Path) -> None:
 
     base = git("merge-base", "HEAD", "origin/main").stdout.strip()
     on_main = git("show", f"{base}:{baseline_path.relative_to(repo).as_posix()}")
-    if on_main.returncode:
+    if not base or on_main.returncode:
         raise CoverageContractError("cannot read the coverage floors of origin/main: fetch it")
     baseline = _load(baseline_path)
     source = str(baseline.get("source_commit"))
