@@ -5,11 +5,15 @@ from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime.runtime_policy import RuntimePolicyV1
+from app.agent_runtime.runtime_policy import RuntimePolicyV1, runtime_policy_to_json
 from app.exceptions import ValidationError
 from app.models.organization import Tenant
+from app.schemas.company_execution import CompanyRuntimeSettings
 from app.schemas.conversation_scope import ConversationPolicyTarget
-from app.services.company_execution_settings import validate_agent_capabilities
+from app.services.company_execution_settings import (
+    company_resolved_policy,
+    validate_agent_capabilities,
+)
 from app.services.conversation_runtime_policy import ensure_conversation_runtime_policy
 from tests.authz.d04_support import seed_scope
 from tests.authz.d05_support import TEST_ORG_ID
@@ -35,6 +39,16 @@ async def test_company_policy_is_applied_when_first_snapshot_is_frozen(db: Async
         db, ConversationPolicyTarget(graph.conversation_ids[1], graph.context)
     )
     assert fresh.effective.filesystem.mode == "artifact_write" and fresh.effective.todo.enabled
+
+
+async def test_company_limits_leave_the_agents_goal_switch_alone(db: AsyncSession) -> None:
+    goals_off = RuntimePolicyV1.model_validate({"version": 1, "goals": {"enabled": False}})
+    limits = CompanyRuntimeSettings(todo="disabled")
+    limited = company_resolved_policy(runtime_policy_to_json(goals_off), limits).effective
+    assert not limited.goals_allowed and not limited.todo.enabled
+
+    graph = await seed_graph(db)
+    await validate_agent_capabilities(db, graph.context.tenant_id, goals_off)
 
 
 async def test_admin_sets_operational_values_and_preserves_other_schedule_options(

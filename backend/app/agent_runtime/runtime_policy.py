@@ -244,6 +244,8 @@ def runtime_policy_to_json(policy: RuntimePolicyV1) -> JsonObject:
         result["reference"] = reference
     if policy.async_subagents is not None and not policy.async_subagents.is_default:
         result["async_subagents"] = policy.async_subagents.model_dump(mode="json")
+    if not policy.goals_allowed:
+        result["goals"] = {"enabled": False}
     return result
 
 
