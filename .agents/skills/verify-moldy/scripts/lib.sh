@@ -36,6 +36,14 @@ load_state() {
   [[ -z "${PG_DATA:-}" || "$PG_DATA" == "$1/pg" ]] || return 1
 }
 
+local_image() {
+  local image
+  image="$(cat "$VERIFY_REPO/docker/$1" 2>/dev/null)" || return 0
+  [[ "$image" =~ ^sha256:[0-9a-f]{64}$ ]] || return 0
+  docker image inspect "$image" >/dev/null 2>&1 || return 0
+  printf '%s' "$image"
+}
+
 state_set() {
   local state="$1/state.env"
   printf '%s=%q\n' "$2" "$3" >>"$state"

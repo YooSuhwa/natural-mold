@@ -144,6 +144,25 @@ def test_localized_captures_do_not_silently_replace_the_full_tour(
         _environment(tmp_path, "scripted-capture")
 
 
+def test_every_run_with_skills_gets_the_local_sandbox_image(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(environment_module, "REPO_ROOT", tmp_path)
+    assert "SKILL_SANDBOX_IMAGE" not in _environment(tmp_path, "scripted-capture")
+
+    pin = tmp_path / "docker/skill-sandbox/e2e-image.id"
+    pin.parent.mkdir(parents=True)
+    image = "sha256:" + "a" * 64
+    pin.write_text(image)
+    for project in ("scripted-full", "scripted-capture"):
+        assert _environment(tmp_path, project)["SKILL_SANDBOX_IMAGE"] == image
+    assert "SKILL_SANDBOX_IMAGE" not in _environment(tmp_path, "scripted-smoke")
+
+    pin.write_text("moldy-skill-sandbox:local")
+    with pytest.raises(E2eContractError, match="invalid_skill_sandbox_image"):
+        _environment(tmp_path, "scripted-capture")
+
+
 def test_engine_images_require_a_complete_pair_and_scripted_full(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

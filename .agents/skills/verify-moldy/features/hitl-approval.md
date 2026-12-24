@@ -22,8 +22,13 @@ approval card. The user approves, edits, or rejects; a rejected tool never execu
 Preconditions:
 
 - Baseline run healthy, logged in.
-- Seeded skill `docx-document` installed (`POST /api/marketplace/items/<id>/install`,
-  `install_mode: overwrite_existing`) and attached to a scripted-model agent (`skill_ids`).
+- For `hitl-reject` and `hitl-inbox`, both local images from
+  ["Images"](../../../../docs/e2e-coverage.md#images) prepared before `up.sh`. The journeys stop
+  with the commands when the run was started without one. Without the sandbox image the approval
+  card never appears.
+- Seeded skill `docx-document` installed with `installDocumentSkill()` and attached to a
+  scripted-model agent (`skill_ids`). It installs through `/api/skill-intakes` like the app does,
+  and only when the inspection is complete.
 
 - **Approval settings.** Run `node .agents/skills/verify-moldy/scripts/drive.mjs skill-approval-settings`. Open an agent’s Settings tab and save chat approval separately.
 - **Trigger.** Ask the agent to draft the weekly report and get approval before running the document tool.
@@ -104,8 +109,7 @@ requests only after checking pending approvals, outstanding effects and charges.
 ## Gotchas
 
 - The scripted model matches requests that mention tool use and approval.
-- Approving runs a real Node subprocess and needs `backend/skill-node/node_modules`
-  (`docx`, `xlsx`, `pptxgenjs`; `bun install --frozen-lockfile` at the repo root).
+- Approving runs the real document script in a container of the sandbox image, not on the host.
 - A retry message after rejection is a regression (resume race), not flake.
 - For ~150 ms while the resume run executes, the sidebar still shows the attention icon
   (stale `interrupted` list entry). A screenshot taken right after `거부됨` can catch it;

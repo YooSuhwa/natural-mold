@@ -202,6 +202,7 @@ describe('AgentAppearancePanel saving', () => {
     expect(state.log).toEqual(['appearance', 'image'])
     expect(screen.queryByText(SYNC_PENDING)).not.toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await closed()
   })
 
   it('keeps the draft and reports a conflict when another tab saved the look first', async () => {

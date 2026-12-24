@@ -8,6 +8,7 @@ import {
   expect,
   isRecord,
   loginApi,
+  test,
   type CsrfHeaders,
 } from './fixtures'
 import {
@@ -122,6 +123,11 @@ async function docxMarketplaceItem(request: APIRequestContext): Promise<Record<s
 }
 
 export async function installDocxSkill(request: APIRequestContext, csrfHeaders: CsrfHeaders) {
+  if (!test.info().config.metadata.inspectCatalog) {
+    throw new Error(
+      'The document skill needs the two local images under "Images" in docs/e2e-coverage.md. Prepare them and start this run again.',
+    )
+  }
   const item = await docxMarketplaceItem(request)
   const installed = await installInspectedSkill(
     request,

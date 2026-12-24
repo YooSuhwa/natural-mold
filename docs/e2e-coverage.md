@@ -59,7 +59,7 @@ The last job prints the seconds of each shard. When they drift apart, record the
 
 ## Images
 
-The full scripted and protected browser jobs inspect seeded skill packages in the disposable database and run approved document generators in a separate offline container. Install both images in the checkout used by the runner. The generated image IDs are local files. The goal and organization accessibility selections do not need those images.
+The full scripted, protected browser and capture jobs inspect seeded skill packages in the disposable database and run approved document generators in a separate offline container. The `hitl-reject` and `hitl-inbox` journeys of verify-moldy do the same. Install both images in the checkout used by the runner. The generated image IDs are local files. The goal and organization accessibility selections do not need those images.
 
 ```bash
 # Linux x86-64, matching GitHub Actions
@@ -160,9 +160,9 @@ The isolated stack signs in as 김서윤 (`seoyun.kim@example.com`) in 몰디 �
 Use names that describe the work, such as `회의 기록 도우미`, for resources visible in captures.
 Use returned IDs or slugs for cleanup and for distinguishing resources across runs.
 
-For dashboard, settings, chat and approval screenshots, run the localized capture in a fresh
-stack for each language. Use `ko` for 김서윤 / 몰디 컴퍼니 / 제품기획팀 / 일정 관리 도우미,
-or `en` for Seoyun Kim / Moldy Company / Product Planning / Scheduling Assistant.
+For dashboard, settings, chat and approval screenshots, prepare both [images](#images) and run the
+localized capture in a fresh stack for each language. Use `ko` for 김서윤 / 몰디 컴퍼니 / 제품기획팀 /
+일정 관리 도우미, or `en` for Seoyun Kim / Moldy Company / Product Planning / Scheduling Assistant.
 
 ```bash
 locale=en # or ko

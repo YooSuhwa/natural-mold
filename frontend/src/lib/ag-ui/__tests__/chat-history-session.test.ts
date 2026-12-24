@@ -225,6 +225,40 @@ describe('AG-UI history session', () => {
     session.dispose()
   })
 
+  it('keeps the chat on screen while the full history replaces a refused turn read', async () => {
+    const chat = (checkpointId: string) =>
+      snapshot({
+        checkpointId,
+        display: { conversation_source: 'ui', messages: [], total_estimated_cost: 0 },
+      })
+    const full = deferred<WireChatSnapshot>()
+    const readSnapshot = vi
+      .fn<ReadSnapshot>()
+      .mockResolvedValueOnce(chat('two turns ago'))
+      .mockReturnValueOnce(full.promise)
+    const readTurnDelta = vi
+      .fn()
+      .mockRejectedValue(new ApiError(409, 'AG_UI_SNAPSHOT_REQUIRED', 'Read the full history'))
+    const session = createAgUiChatSession({
+      conversationId: threadId,
+      readSnapshot,
+      readTurnDelta,
+      getServerMessages: () => [],
+    })
+    await session.history.load()
+    const reading = session.refreshRepository({ turnRunId: 'latest-run' })
+    await vi.waitFor(() => expect(readSnapshot).toHaveBeenCalledTimes(2))
+    expect(readTurnDelta).toHaveBeenCalledOnce()
+    expect(session.getSnapshot()).toMatchObject({
+      readPaused: false,
+      snapshot: { checkpointId: 'two turns ago' },
+    })
+    full.resolve(chat('latest'))
+    await reading
+    expect(session.getSnapshot().snapshot?.checkpointId).toBe('latest')
+    session.dispose()
+  })
+
   it('reads the full history after a completed turn with a tool call', async () => {
     const readSnapshot = vi.fn().mockResolvedValue(
       snapshot({

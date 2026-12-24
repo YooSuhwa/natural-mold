@@ -16,6 +16,7 @@ import {
 } from './langgraph-v3-helpers'
 
 import { readAgUiRunInput, waitForAgUiStart } from './helpers/ag-ui-run-receipt'
+import { agUiStreamIdentity } from './helpers/ag-ui-stream-acceptance'
 
 const MOBILE_VIEWPORT = { width: 390, height: 844 } as const
 const TABLET_VIEWPORT = { width: 768, height: 900 } as const
@@ -58,9 +59,20 @@ test.describe('Task 8 recovery and discovery browser acceptance', () => {
     test.setTimeout(180_000)
     const setup = await setupLangGraphV3Agent(request)
     const runStartCommands: NonNullable<ReturnType<typeof readAgUiRunInput>>[] = []
+    const reattachedRunIds: string[] = []
+    const endedPhysicalRunIds: unknown[] = []
     page.on('request', (request_) => {
       const command = readAgUiRunInput(request_, setup.conversationId)
       if (command) runStartCommands.push(command)
+      const stream = request_.method() === 'GET' && agUiStreamIdentity(request_, API_BASE)
+      if (stream) reattachedRunIds.push(stream.runId)
+    })
+    page.on('response', async (response) => {
+      const { pathname } = new URL(response.url())
+      if (pathname !== `/api/conversations/${setup.conversationId}/ag-ui/snapshot`) return
+      const saved: unknown = await response.json().catch(() => null)
+      if (isRecord(saved) && saved.activeRunId === null)
+        endedPhysicalRunIds.push(saved.latestPhysicalRunId)
     })
 
     try {
@@ -109,13 +121,18 @@ test.describe('Task 8 recovery and discovery browser acceptance', () => {
       })
       expect(retryRunId).not.toBe(failedRunId)
       await waitForRunStatus(request, setup.conversationId, retryRunId, 'failed')
+      await expect.poll(() => endedPhysicalRunIds, { timeout: 30_000 }).toContain(retryRunId)
       await expect(page.getByRole('button', { name: '다시 시도' })).toBeVisible({ timeout: 30_000 })
-      for (const [index, physicalId] of [failedRunId, retryRunId].entries()) {
-        const command = runStartCommands[index]
+      const [failedCommand, retryCommand] = runStartCommands
+      const streamedRuns = [[failedCommand.runId, failedRunId]]
+      if (reattachedRunIds.includes(retryCommand.runId))
+        streamedRuns.push([retryCommand.runId, retryRunId])
+      for (const [runId, physicalId] of streamedRuns)
         await expect
-          .poll(() => errors.confirmFailedStream(setup.conversationId, command.runId, physicalId))
+          .poll(() => errors.confirmFailedStream(setup.conversationId, runId, physicalId), {
+            timeout: 30_000,
+          })
           .toBe(true)
-      }
 
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])

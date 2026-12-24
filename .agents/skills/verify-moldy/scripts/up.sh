@@ -78,6 +78,9 @@ state_set "$RUN_DIR" USER_PASSWORD "$USER_PASSWORD"
 state_set "$RUN_DIR" USER_NAME "$USER_NAME"
 state_set "$RUN_DIR" FIXTURE_LOCALE "$FIXTURE_LOCALE"
 state_set "$RUN_DIR" GIT_REV "$(git -C "$VERIFY_REPO" rev-parse --short HEAD)"
+SKILL_SANDBOX_IMAGE="$(local_image skill-sandbox/e2e-image.id)"
+state_set "$RUN_DIR" SKILL_SANDBOX_IMAGE "$SKILL_SANDBOX_IMAGE"
+state_set "$RUN_DIR" SKILL_INSPECTOR_IMAGE "$(local_image skill-inspector/local-image.id)"
 
 echo "[1/4] postgres cluster $PG_DATA :$PG_PORT"
 PWFILE="$RUN_DIR/.pwfile"
@@ -119,6 +122,8 @@ if [[ "$PG_DB" == moldy_abcd_b ]]; then
     "DOCUMENT_HANGUL_IMAGE=${TEST_HANGUL_IMAGE:?}" "DOCUMENT_PRINT_IMAGE=${TEST_PRINT_IMAGE:?}"
     "DOCUMENT_DIAGRAM_IMAGE=${TEST_DIAGRAM_IMAGE:?}" "TEST_DIAGRAM_PACKAGE=${TEST_DIAGRAM_PACKAGE:?}"
   )
+elif [[ -n "$SKILL_SANDBOX_IMAGE" ]]; then
+  BACKEND_ENV+=("SKILL_SANDBOX_IMAGE=$SKILL_SANDBOX_IMAGE")
 fi
 
 echo "[2/4] alembic upgrade head"

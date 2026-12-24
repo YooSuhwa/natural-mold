@@ -1,16 +1,9 @@
-export default async function ({ page, api, step, expect, scriptedModelId, messages, example }) {
-  const items = await api.get('/api/marketplace/items?resource_type=skill&source_kind=system_seed&limit=200')
-  const docx = items.find((i) => i.slug === 'docx-document')
-  if (!docx) throw new Error('docx-document system skill is not seeded')
-  const install = await api.post(`/api/marketplace/items/${docx.id}/install`, { install_mode: 'overwrite_existing' })
-  const skillId = install.installed_skill_id ?? docx.installation?.installed_resource_id
-  if (!skillId) throw new Error(`skill install returned no id: ${JSON.stringify(install).slice(0, 200)}`)
-
+export default async function ({ page, api, step, expect, scriptedModelId, installDocumentSkill, messages, example }) {
   const agent = await api.post('/api/agents', {
     name: example.reportAgent,
     system_prompt: 'Use execute_in_skill exactly when the scripted model requests it.',
     model_id: await scriptedModelId(),
-    skill_ids: [skillId],
+    skill_ids: [await installDocumentSkill()],
   })
   const conversation = await api.post(`/api/agents/${agent.id}/conversations`, { title: example.reportTitle })
 
