@@ -184,6 +184,8 @@ async def test_discover_google_filters_to_generate_content(
     db: AsyncSession,
 ) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["x-goog-api-key"] == "g-key"
+        assert "key" not in request.url.params
         return httpx.Response(
             200,
             json={

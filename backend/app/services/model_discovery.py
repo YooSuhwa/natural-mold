@@ -224,12 +224,10 @@ async def _discover_google(data: dict[str, Any]) -> list[DiscoveredModel]:
     api_key = data.get("api_key")
     base_url = data.get("base_url") or "https://generativelanguage.googleapis.com/v1beta"
     url = f"{base_url.rstrip('/')}/models"
-    params: dict[str, str] = {}
-    if api_key:
-        params["key"] = api_key
+    headers = {"x-goog-api-key": api_key} if api_key else {}
 
     async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
-        response = await client.get(url, params=params)
+        response = await client.get(url, headers=headers)
         response.raise_for_status()
     items = response.json().get("models", []) or []
 

@@ -1,8 +1,7 @@
 """Google Custom Search — web/image/news variants.
 
-Each variant is its own :class:`ToolDefinition`. Authentication relies on a
-``google_search`` credential carrying ``api_key`` + ``cse_id`` (applied as
-query string parameters, so the credential definition's GenericAuth handles it).
+The credential definition puts the API key in the request header and
+the search engine ID in the cx parameter.
 """
 
 from __future__ import annotations

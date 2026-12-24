@@ -30,10 +30,8 @@ definition = CredentialDefinition(
     ],
     authenticate=GenericAuth(
         properties={
-            "params": {
-                "key": "={{ $credentials.api_key }}",
-                "cx": "={{ $credentials.cse_id }}",
-            }
+            "headers": {"x-goog-api-key": "={{ $credentials.api_key }}"},
+            "params": {"cx": "={{ $credentials.cse_id }}"},
         }
     ),
     test=TestRequestSpec(

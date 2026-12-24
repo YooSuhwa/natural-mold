@@ -42,6 +42,7 @@ from app.credentials.mutation_scope import (
 )
 from app.credentials.registry import registry
 from app.error_codes import credential_secrets_required
+from app.marketplace.redaction import without_url_queries
 from app.models.credential import Credential
 from app.models.credential_audit_log import CredentialAuditLog
 from app.security import cipher
@@ -319,6 +320,7 @@ async def write_audit_log(
     metadata: dict[str, Any] | None = None,
     execution_conversation_id: str | None = None,
 ) -> CredentialAuditLog:
+    error = without_url_queries(error) if error else error
     event = await audit_service.record_event(
         db,
         actor_type="user" if actor_user_id is not None else source,

@@ -82,8 +82,8 @@ crud_router = APIRouter(prefix="/api/credentials", tags=["credentials"])
 
 
 def _reads_raw_text(cred: Credential, viewer_id: uuid.UUID | None) -> bool:
-    """What a call sent, got back or failed with can hold the key (Google takes it in the
-    address) or another person's query: only the owner, or a system row's operator, reads it."""
+    """What a call sent, got back or failed with can hold a secret or another
+    person's query: only the owner, or a system row's operator, reads it."""
     return cred.is_system or cred.user_id == viewer_id
 
 

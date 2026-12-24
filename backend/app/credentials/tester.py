@@ -114,7 +114,7 @@ class CredentialTester:
 
         success, reason = _evaluate_rules(spec.rules, response)
         details: dict[str, Any] = {
-            "url": str(response.request.url),
+            "url": str(response.request.url.copy_with(query=None)),
             "method": response.request.method,
             "status_code": response.status_code,
         }
