@@ -26,8 +26,11 @@ type Rule = Callable[[Workflows], list[str]]
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OUTSIDE_REQUIRED_CHECKS = {"coverage-ratchet"}
 SECRET = re.compile(r"\$\{\{[^}]*\bsecrets\b(?!\.GITHUB_TOKEN\b)")
-TEST_RUNNER = r"(?:pytest|vitest|playwright|test:e2e|run_coverage_gate|repeat_new_tests)"
-RUN_AGAIN = re.compile(rf"\|\|.*{TEST_RUNNER}(?:\.py)?(?![\w./-])")
+TEST_RUNNER = (
+    r"(?:pytest|vitest|playwright|test:e2e|run_coverage_gate|repeat_new_tests"
+    r"|run-research-search-e2e)"
+)
+RUN_AGAIN = re.compile(rf"\|\|.*{TEST_RUNNER}(?:\.(?:py|sh))?(?![\w./-])")
 RETRY = re.compile(
     r"\b(?:retries|retry|reruns)\b\W{0,4}[1-9]"
     r"|\b(?:retries|retry)\s*:(?!\s*(?:0\b|executionPolicy\.retries\b))"
@@ -65,6 +68,8 @@ ONE_TURN_PER = (
 )
 
 SCRIPTED_E2E = r"test:e2e:scripted"
+RESEARCH_E2E = r"run-research-search-e2e\.sh"
+E2E_LANES = rf"{SCRIPTED_E2E}|{RESEARCH_E2E}"
 E2E_LIMIT = load_module("e2e_runner_environment").CI_TIME_LIMIT_MINUTES
 LIVE_E2E = r"test:e2e:live"
 E2E_CHECK = r"check-isolation-cleanup\.py --print-artifact-metadata .*>> \"\$GITHUB_OUTPUT\""
@@ -105,6 +110,13 @@ PREPARATION = {
         r"bun install --frozen-lockfile",
     ),
     r"test:e2e:": (PINNED_NODE, r"playwright install .*chromium", r"lint:e2e-skips"),
+    RESEARCH_E2E: (
+        PINNED_NODE,
+        PYTHON_PACKAGES,
+        r"bun install --frozen-lockfile",
+        r"skill-inspector/prepare-ci\.sh",
+        r"playwright install .*chromium",
+    ),
 }
 FAST_CHECKS = {check.name for check in load_module("pre_push_checks").CHECKS}
 COUNTED_ONCE = load_module("ci_flake_report").SHARDS_OF_COLLECTING_JOB
@@ -398,10 +410,10 @@ def every_job_has_a_time_limit(workflows: Workflows) -> list[str]:
         if job["steps"][i].get("timeout-minutes", 360) + 10 > job.get("timeout-minutes", 0)
     ]
     for label, job in _jobs(workflows):
-        for i in _steps(job, SCRIPTED_E2E):
+        for i in _steps(job, E2E_LANES):
             whole = job.get("timeout-minutes", 0)
             step = job["steps"][i].get("timeout-minutes", whole)
-            if step < E2E_LIMIT + 10:
+            if i in _steps(job, SCRIPTED_E2E) and step < E2E_LIMIT + 10:
                 problems.append(
                     f"{label} must give Playwright its {E2E_LIMIT} minutes and ten more"
                 )
@@ -560,6 +572,12 @@ def nightly_covers_every_target(workflows: Workflows) -> list[str]:
                 for need in _needs(job)
             ):
                 problems.append("a merge may find its own run and skip the suite")
+    if not any(
+        _condition(job) == AFTER_A_MERGE and "if" not in job["steps"][i]
+        for job in nightly["jobs"].values()
+        for i in _steps(job, RESEARCH_E2E)
+    ):
+        problems.append("no merge upgrades the Deep Research skill and searches with it")
     shards = [row["shard"] for row in rows[AFTER_A_MERGE] if "shard" in row]
     if not shards or sorted(shards) != [f"{n}/{len(shards)}" for n in range(1, len(shards) + 1)]:
         problems.append(f"the shards {shards} do not make up the whole suite")
@@ -582,7 +600,7 @@ def listed_specs_exist(workflows: Workflows) -> list[str]:
 def e2e_shards_are_compared(workflows: Workflows) -> list[str]:
     """The last job turns red for a test that no shard ran and for a job that was stopped."""
     jobs = workflows[NIGHTLY]["jobs"]
-    lanes = {job_id for job_id, job in jobs.items() if _steps(job, SCRIPTED_E2E)}
+    lanes = {job_id for job_id, job in jobs.items() if _steps(job, E2E_LANES)}
     for job in jobs.values():
         checks = _steps(job, SHARD_CHECK)
         results = [_text(step) for step in job["steps"] if _condition(step) in {"", "!cancelled()"}]
@@ -792,6 +810,9 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "Playwright": lambda w: _edit(_step(w, SCRIPTED_E2E), SCRIPTED_E2E, r"\g<0> --retries=1"),
         "pytest": lambda w: _edit(_step(w, UNIT_TESTS), UNIT_TESTS, r"\g<0> --reruns 2"),
         "second run": lambda w: _edit(_step(w, UNIT_TESTS), rf"{UNIT_TESTS}.*", r"\g<0> || \g<0>"),
+        "second run of a script": lambda w: _edit(
+            _step(w, RESEARCH_E2E), r"bash \S+", r"\g<0> || \g<0>"
+        ),
         "action": lambda w: _step(w, UNIT_TESTS).update(uses="nick-fields/retry@v3"),
     },
     every_job_has_a_time_limit: {
@@ -799,6 +820,7 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "nightly run that hangs": lambda w: _nightly_step(w).pop("timeout-minutes"),
         "too close to the job": lambda w: _nightly_step(w).update({"timeout-minutes": 45}),
         "stopped before Playwright": lambda w: _nightly_step(w).update({"timeout-minutes": 35}),
+        "research lane that hangs": lambda w: _step(w, RESEARCH_E2E).pop("timeout-minutes"),
         "pull request stopped first": lambda w: _job(w, SCRIPTED_E2E).update(
             {"timeout-minutes": 30}
         ),
@@ -826,6 +848,7 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "other Node version": lambda w: _remove(w, SCRIPTED_E2E, PINNED_NODE),
         "no packages": lambda w: _remove(w, r"gate\.py backend", r"bun install"),
         "no browser": lambda w: _remove(w, SCRIPTED_E2E, r"playwright install"),
+        "no skill inspector": lambda w: _remove(w, RESEARCH_E2E, r"prepare-ci\.sh"),
         "unchecked skips": lambda w: _edit(_step(w, r"lint:e2e-skips"), "lint:e2e-skips", "lint"),
     },
     shard_results_are_merged: {
@@ -869,6 +892,8 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "same shard twice": lambda w: _merge_rows(w)[0].update(shard="2/4"),
         "independent jobs left out": lambda w: _drop_row(w, "e2e/independent-chat-jobs.spec.ts"),
         "account mail left out": lambda w: _drop_row(w, "e2e/account-mail.spec.ts"),
+        "research search left out": lambda w: _remove(w, RESEARCH_E2E, RESEARCH_E2E),
+        "research search once a day": lambda w: _job(w, RESEARCH_E2E).update({"if": ONCE_A_DAY}),
         "row without specs": lambda w: [row.pop("specs", None) for row in _nightly_rows(w)],
         "WebKit removed": lambda w: [
             row.update(project="scripted-full") for row in _nightly_rows(w)
@@ -889,6 +914,9 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "not compared": lambda w: _remove(w, SHARD_CHECK, SHARD_CHECK),
         "compared only after success": lambda w: _job(w, SHARD_CHECK).pop("if"),
         "one job not awaited": lambda w: _job(w, SHARD_CHECK).update(needs="suite"),
+        "research search not awaited": lambda w: _job(w, SHARD_CHECK).update(
+            needs=["suite", "daily"]
+        ),
         "one result not read": lambda w: _edit(
             _step(w, r"needs\.daily\.result"), r".*needs\.daily\.result.*", ""
         ),
@@ -966,3 +994,6 @@ def test_test_runners_are_not_set_to_retry() -> None:
     files = [*(REPO_ROOT / name for name in settings), *specs]
     assert [str(path) for path in files if RETRY.search(path.read_text(encoding="utf-8"))] == []
     assert RETRY.search("retries: process.env.CI ? 2 : 0")
+    script = (REPO_ROOT / "scripts/run-research-search-e2e.sh").read_text(encoding="utf-8")
+    _, config, run = script.partition("module.exports")
+    assert config and not RETRY.search(run)

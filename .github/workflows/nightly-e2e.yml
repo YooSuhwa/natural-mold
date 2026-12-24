@@ -168,8 +168,35 @@ jobs:
               - e2e/a11y/org-authz-axe.spec.ts
     steps: *steps
 
+  research-search:
+    needs: tested
+    if: ${{ !cancelled() && !needs.tested.outputs.run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
+      - run: bun install --frozen-lockfile
+      - name: Build the pinned offline skill inspector
+        run: bash docker/skill-inspector/prepare-ci.sh
+      - name: Install Playwright Chromium
+        run: bun run --cwd frontend playwright install --with-deps chromium
+      - name: Upgrade Deep Research and search through the stand-ins
+        timeout-minutes: 15
+        env:
+          PG_BINDIR: /usr/lib/postgresql/16/bin
+        run: bash scripts/run-research-search-e2e.sh
+
   scripted-full:
-    needs: [suite, daily]
+    needs: [suite, daily, research-search]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -194,6 +221,7 @@ jobs:
         run: |
           [[ "${{ needs.suite.result }}" =~ ^(success|skipped)$ ]]
           [[ "${{ needs.daily.result }}" =~ ^(success|skipped)$ ]]
+          [[ "${{ needs.research-search.result }}" =~ ^(success|skipped)$ ]]
       - uses: actions/upload-artifact@v6
         if: needs.suite.result != 'skipped'
         with:
