@@ -134,6 +134,8 @@ export function sameField<Field extends AgentSettingsField>(
   left: AgentSettingsDraft,
   right: AgentSettingsDraft,
 ): boolean {
+  if (field === 'modelId' || field === 'highReasoning')
+    return left.modelId === right.modelId && left.highReasoning === right.highReasoning
   return SAME[field](left[field], right[field])
 }
 

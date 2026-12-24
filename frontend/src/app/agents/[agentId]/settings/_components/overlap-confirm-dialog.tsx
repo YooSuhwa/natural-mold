@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import { useTranslations } from 'next-intl'
 
 import { DeleteConfirmDialog } from '@/components/shared/delete-confirm-dialog'
@@ -40,14 +41,16 @@ interface OverlapConfirmDialogProps {
 
 export function OverlapConfirmDialog({
   agentId,
-  overlaps,
-  unsure,
   shared,
   open,
   onOpenChange,
   onConfirm,
+  ...now
 }: OverlapConfirmDialogProps) {
   const t = useTranslations('agent.settings')
+  const [asked, setAsked] = useState(now)
+  if (open && (asked.overlaps !== now.overlaps || asked.unsure !== now.unsure)) setAsked(now)
+  const { overlaps, unsure } = asked
   const onlyUnsure = overlaps.length === 0 && unsure.length > 0
   const labels = new Set((onlyUnsure ? unsure : overlaps).map((field) => t(LABELS[field])))
   const connections = [...overlaps, ...unsure].some((field) => CONNECTION_FIELDS.includes(field))

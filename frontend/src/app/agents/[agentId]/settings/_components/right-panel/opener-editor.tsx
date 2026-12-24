@@ -40,7 +40,9 @@ export function OpenerEditor({ questions, onChange, max = 12 }: OpenerEditorProp
 
   const isFull = questions.length >= max
   const { rows, editedRow } = findEditedRow(questions, editing)
-  const noRoom = rows.length > max
+  const edited = editValue.trim().slice(0, 200)
+  const alreadyThere = editedRow === questions.length && questions.includes(edited)
+  const noRoom = rows.length > max && !alreadyThere
 
   function startEdit(index: number) {
     setEditing({ index, question: questions[index] })
@@ -54,9 +56,8 @@ export function OpenerEditor({ questions, onChange, max = 12 }: OpenerEditorProp
 
   function saveEdit() {
     if (noRoom) return
-    const next = editValue.trim().slice(0, 200)
-    if (next && next !== editing?.question)
-      onChange(rows.map((q, i) => (i === editedRow ? next : q)))
+    if (edited && edited !== editing?.question && !alreadyThere)
+      onChange(rows.map((q, i) => (i === editedRow ? edited : q)))
     cancelEdit()
   }
 

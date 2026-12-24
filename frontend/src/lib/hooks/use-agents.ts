@@ -94,6 +94,11 @@ async function versionAfterUploads(qc: QueryClient, id: string, opened: string) 
   return version
 }
 
+function unlessReadLater(answer: Agent) {
+  return (current: Agent | undefined) =>
+    current && current.updated_at > answer.updated_at ? current : answer
+}
+
 export function useUpdateAgent(
   id: string,
   opened?: Agent,
@@ -113,7 +118,7 @@ export function useUpdateAgent(
           const latest = await agentsApi.get(id)
           const rebased = rebase?.(latest)
           if (!rebased || rebased instanceof Error || latest.updated_at === version) {
-            qc.setQueryData(agentQueryKeys.detail(id), latest)
+            qc.setQueryData(agentQueryKeys.detail(id), unlessReadLater(latest))
             throw rebased instanceof Error ? rebased : error
           }
           if (Object.keys(rebased).length === 0) return latest
@@ -123,7 +128,7 @@ export function useUpdateAgent(
       }
     },
     onSuccess: (saved) => {
-      qc.setQueryData(agentQueryKeys.detail(id), saved)
+      qc.setQueryData(agentQueryKeys.detail(id), unlessReadLater(saved))
       qc.invalidateQueries({ queryKey: agentQueryKeys.all })
       qc.invalidateQueries({ queryKey: agentQueryKeys.detail(id) })
       qc.invalidateQueries({ queryKey: readinessQueryKeys.all })
