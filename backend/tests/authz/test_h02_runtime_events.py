@@ -2,6 +2,7 @@
 connection.owner_needed (F-07)."""
 
 import asyncio
+from collections import OrderedDict
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -148,6 +149,7 @@ async def test_owner_notice_is_retried_after_a_failed_or_slow_write(monkeypatch)
     item = {"credential_id": "c-retry", "resource_name": "Slack"}
     sent = AsyncMock(side_effect=[None, set(), set()])
     monkeypatch.setattr(items, "owner_needed", sent)
+    monkeypatch.setattr(items, "_NOTIFIED", OrderedDict())
     await items.notify_owner([item], run="h02-retry", tenants={})
     await items.notify_owner([item], run="h02-retry", tenants={})
     await items.notify_owner([item], run="h02-retry", tenants={})

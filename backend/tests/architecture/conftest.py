@@ -19,10 +19,10 @@ LOCAL_AUTHORITY_TESTS = frozenset(
 )
 
 
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+def pytest_collection_modifyitems(items: list[pytest.Function]) -> None:
     if (ROOT / ".omo" / "evidence" / "company-administration").is_dir():
         return
     skip = pytest.mark.skip(reason="local .omo authority record not present (CI or fresh checkout)")
     for item in items:
-        if f"{item.path.name}::{item.name}" in LOCAL_AUTHORITY_TESTS:
+        if f"{item.path.name}::{item.originalname}" in LOCAL_AUTHORITY_TESTS:
             item.add_marker(skip)

@@ -687,7 +687,7 @@ def test_the_tool_default_layer(
     kwargs: dict[str, Any],
     expected: tuple[str, str],
 ) -> None:
-    settings = kwargs.pop("settings", None) if "settings" in kwargs else None
+    settings = kwargs.get("settings")
     decision = decide(
         ref,
         level,
