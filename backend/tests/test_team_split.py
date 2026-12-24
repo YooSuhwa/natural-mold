@@ -861,7 +861,7 @@ async def test_a_task_that_ends_with_the_stopped_one_is_not_reported_as_stopped(
         await stop_child(db, seed)
 
     def step(child, last):
-        content = json.loads(str(last.content)) if isinstance(last, ToolMessage) else None
+        content = json.loads(str(last.content)) if isinstance(last, ToolMessage) else {}
         if child and child.tool_call_id == "asker" and not content:
             return call("list_teammates", "people")
         if child:
