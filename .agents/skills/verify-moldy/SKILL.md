@@ -34,6 +34,8 @@ All commands below are run from the repo root. `S=.agents/skills/verify-moldy/sc
   from the root in separate shells.
 - Run where PostgreSQL shared memory and Chromium processes are available.
 - `curl`, `lsof`, `python3` on PATH.
+- Only for `hitl-reject` and `hitl-inbox`: Docker and both images from
+  ["Images"](../../../docs/e2e-coverage.md#images), prepared before `up.sh`.
 
 The backend environment must match the current lockfile, not merely exist. For example,
 `ModuleNotFoundError: ko_pii` during migration means dependencies need syncing; clean up
@@ -106,9 +108,10 @@ durable ones into `journeys/` and the feature map). Contract:
 
 ```js
 export const options = { loggedOut: false }          // optional
-export default async function ({ page, api, step, expect, scriptedModelId, state }) {
+export default async function ({ page, api, step, expect, scriptedModelId, installDocumentSkill, state }) {
   // page: Playwright Page, baseURL = APP_URL, already logged in as the seed user
   // api.get/post/patch/delete('/api/...', body) -> JSON; CSRF header is added for you
+  // installDocumentSkill() -> id of the inspected docx-document skill for skill_ids
   // step('name') -> numbered screenshot + ARIA snapshot + steps.jsonl line
   // return value is stored in result.json as `output`
 }

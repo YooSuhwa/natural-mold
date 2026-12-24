@@ -10,6 +10,7 @@ module.exports = async function ({
   step,
   expect,
   scriptedModelId,
+  installDocumentSkill,
   locale,
   messages,
   example,
@@ -21,20 +22,11 @@ module.exports = async function ({
   const command = `node scripts/create_docx.cjs --input examples/${example.reportInput} --output weekly-report.docx`
   await page.setViewportSize({ width: 1600, height: 1024 })
   const main = page.getByRole('main')
-  const items = await api.get(
-    '/api/marketplace/items?resource_type=skill&source_kind=system_seed&limit=200',
-  )
-  const documentSkill = items.find((item) => item.slug === 'docx-document')
-  if (!documentSkill) throw new Error('Missing the document skill fixture.')
-  const installation = await api.post(`/api/marketplace/items/${documentSkill.id}/install`, {
-    install_mode: 'overwrite_existing',
-  })
-  expect(installation.installed_skill_id).toBeTruthy()
   const agent = await api.post('/api/agents', {
     name: example.reportAgent,
     system_prompt: 'Prepare documents for review.',
     model_id: await scriptedModelId(),
-    skill_ids: [installation.installed_skill_id],
+    skill_ids: [await installDocumentSkill()],
   })
 
   async function requestReport(title) {

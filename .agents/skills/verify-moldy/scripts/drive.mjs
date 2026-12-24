@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { installDocumentSkill } from './document-skill.mjs'
 import { checkEvidence } from './evidence.mjs'
 
 const skillDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -106,11 +107,11 @@ await context.addInitScript(() => {
 })
 
 let csrf = ''
-async function apiCall(method, urlPath, data, revision) {
+async function apiCall(method, urlPath, data, headers) {
   const response = await context.request.fetch(`${state.API_URL}${urlPath}`, {
     method,
     data,
-    headers: method === 'GET' ? {} : { 'X-CSRF-Token': csrf, ...(revision === undefined ? {} : { 'If-Match': JSON.stringify(String(revision)) }) },
+    headers: method === 'GET' ? {} : { 'X-CSRF-Token': csrf, ...headers },
   })
   const text = await response.text()
   if (!response.ok()) throw new Error(`${method} ${urlPath} -> ${response.status()} ${text.slice(0, 300)}`)
@@ -118,9 +119,10 @@ async function apiCall(method, urlPath, data, revision) {
 }
 const api = {
   get: (p) => apiCall('GET', p),
-  post: (p, d) => apiCall('POST', p, d ?? {}),
+  post: (p, d, headers) => apiCall('POST', p, d ?? {}, headers),
   put: (p, d) => apiCall('PUT', p, d),
-  patch: (p, d, revision) => apiCall('PATCH', p, d ?? {}, revision),
+  patch: (p, d, revision) =>
+    apiCall('PATCH', p, d ?? {}, revision === undefined ? {} : { 'If-Match': JSON.stringify(String(revision)) }),
   delete: (p) => apiCall('DELETE', p),
 }
 async function apiLogin() {
@@ -171,7 +173,7 @@ let exitCode = 0
 console.log(`drive ${journeyName} on run ${state.RUN_ID} (${state.APP_URL})`)
 try {
   if (!journey.options?.loggedOut) await apiLogin()
-  const ctx = { page, context, api, state, locale, messages, example, step, expect, scriptedModelId, appUrl: state.APP_URL, apiUrl: state.API_URL, outDir, apiLogin }
+  const ctx = { page, context, api, state, locale, messages, example, step, expect, scriptedModelId, installDocumentSkill: () => installDocumentSkill({ api, expect, state }), appUrl: state.APP_URL, apiUrl: state.API_URL, outDir, apiLogin }
   result.output = (await journey.default(ctx)) ?? null
   expect(new URL(page.url()).origin).toBe(state.APP_URL)
   const health = await context.request.get('/api/health')

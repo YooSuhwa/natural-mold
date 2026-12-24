@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, expect, it } from 'vitest'
+import { installDocumentSkill } from '../../.agents/skills/verify-moldy/scripts/document-skill.mjs'
 import { checkEvidence } from '../../.agents/skills/verify-moldy/scripts/evidence.mjs'
 
 const frontend = fileURLToPath(new URL('../', import.meta.url))
@@ -46,6 +47,82 @@ it('retains expected console output but rejects a missing trace, page exception 
   expect(() => checkEvidence(run)).toThrow('page exception')
   writeFileSync(consolePath, JSON.stringify({ type: 'http5xx', status: 503 }))
   expect(() => checkEvidence(run)).toThrow('HTTP 503')
+})
+
+function documentSkillApi(inspection) {
+  const committed = []
+  const intake = {
+    id: 'intake',
+    state: 'ready',
+    report_digest: 'report',
+    decision_digest: 'decision',
+    allowed_actions: ['confirm_and_commit'],
+    inspection,
+  }
+  const answers = {
+    '/api/marketplace/items?resource_type=skill&source_kind=system_seed&limit=200': [
+      { id: 'item', slug: 'docx-document' },
+    ],
+    '/api/marketplace/items/item': { latest_version: { id: 'version' } },
+    '/api/skill-intakes/intake': intake,
+  }
+  const api = {
+    get: async (url) => answers[url],
+    post: async (url, body) => {
+      if (!url.endsWith('/commit')) return { ...intake, state: 'inspecting' }
+      committed.push(body)
+      return { skill_id: 'skill' }
+    },
+  }
+  return { api, committed }
+}
+const images = { SKILL_INSPECTOR_IMAGE: 'sha256:1', SKILL_SANDBOX_IMAGE: 'sha256:2' }
+
+it('installs the document skill only with a complete inspection', async () => {
+  const passed = documentSkillApi({ complete: true, missing_checks: [] })
+  await expect(installDocumentSkill({ api: passed.api, expect, state: images })).resolves.toBe(
+    'skill',
+  )
+  expect(passed.committed).toEqual([
+    { report_digest: 'report', decision_digest: 'decision', confirmed: true },
+  ])
+
+  const failed = documentSkillApi({ complete: false, missing_checks: ['scanner_failed'] })
+  await expect(installDocumentSkill({ api: failed.api, expect, state: images })).rejects.toThrow()
+  expect(failed.committed).toEqual([])
+})
+
+it.each([
+  ['SKILL_INSPECTOR_IMAGE', 'docker/skill-inspector/install.sh'],
+  ['SKILL_SANDBOX_IMAGE', 'docker build --iidfile docker/skill-sandbox/e2e-image.id'],
+])('says how to prepare a missing %s before it installs anything', async (name, command) => {
+  const { api, committed } = documentSkillApi({ complete: true, missing_checks: [] })
+  const install = installDocumentSkill({ api, expect, state: { ...images, [name]: '' } })
+  await expect(install).rejects.toThrow(command)
+  expect(committed).toEqual([])
+})
+
+it('uses a prepared skill image only while Docker still has it', () => {
+  const pin = path.join(root, 'docker/skill-sandbox/e2e-image.id')
+  const image = `sha256:${'a'.repeat(64)}`
+  const read = (known) =>
+    spawnSync(
+      'bash',
+      [
+        '-c',
+        `docker() { [[ "$3" == "$KNOWN" ]]; }; source "$1"; local_image skill-sandbox/e2e-image.id`,
+        'test',
+        path.join(scripts, 'lib.sh'),
+      ],
+      { encoding: 'utf8', env: { PATH: process.env.PATH, KNOWN: known } },
+    )
+  expect(read(image)).toMatchObject({ status: 0, stdout: '' })
+  mkdirSync(path.dirname(pin), { recursive: true })
+  writeFileSync(pin, `${image}\n`)
+  expect(read(image)).toMatchObject({ status: 0, stdout: image })
+  expect(read('removed')).toMatchObject({ status: 0, stdout: '' })
+  writeFileSync(pin, 'moldy-skill-sandbox:local')
+  expect(read('moldy-skill-sandbox:local')).toMatchObject({ status: 0, stdout: '' })
 })
 
 function cleanup(extra, env = {}) {

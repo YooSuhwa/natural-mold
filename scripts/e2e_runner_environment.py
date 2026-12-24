@@ -183,7 +183,8 @@ def build_lane_environment(
     if lane == "scripted" and os.environ.get("CI"):
         env["E2E_TIME_LIMIT_MINUTES"] = str(CI_TIME_LIMIT_MINUTES)
     pin = REPO_ROOT / "docker/skill-sandbox/e2e-image.id"
-    if project in {"scripted-full", "scripted-protected-webkit"} and pin.is_file():
+    skill_projects = {"scripted-full", "scripted-capture", "scripted-protected-webkit"}
+    if project in skill_projects and pin.is_file():
         image = pin.read_text().strip()
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
             raise E2eContractError("invalid_skill_sandbox_image")

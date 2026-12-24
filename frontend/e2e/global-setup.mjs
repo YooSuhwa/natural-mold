@@ -105,7 +105,9 @@ export default async function globalSetup(config) {
   if (
     e2eLane === 'scripted' &&
     process.env.MOLDY_TEST_RUN_ROOT &&
-    ['scripted-full', 'scripted-protected-webkit'].includes(process.env.E2E_PROJECT) &&
+    ['scripted-full', 'scripted-capture', 'scripted-protected-webkit'].includes(
+      process.env.E2E_PROJECT,
+    ) &&
     config?.metadata?.inspectCatalog &&
     !process.env.E2E_CHAT_GOAL_NOTIFICATIONS &&
     !process.env.E2E_ORG_AUTHZ

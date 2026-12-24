@@ -3,6 +3,7 @@ import ko from '../../messages/ko.json'
 import { LOCALE_COOKIE_NAME } from '../../src/i18n/locales'
 import { API_BASE, apiGetJson, apiPostJson, expect, loginApi, test } from '../fixtures'
 import { scriptedModelId } from '../helpers/scripted-model'
+import { installDocxSkill } from '../langgraph-v3-helpers'
 import meeting from './meeting-agenda.cjs'
 import reports from './weekly-report.cjs'
 import { checkCapture, examples } from './shareable.cjs'
@@ -42,6 +43,7 @@ for (const [title, journey] of [
       example: examples[locale],
       messages: locale === 'en' ? en : ko,
       scriptedModelId: () => scriptedModelId(request),
+      installDocumentSkill: async () => (await installDocxSkill(request, csrf)).skillId,
       apiUrl: API_BASE,
       outDir: testInfo.outputDir,
     })

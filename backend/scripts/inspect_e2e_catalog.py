@@ -58,7 +58,8 @@ async def main() -> None:
     if not (
         settings.app_env == "dev"
         and settings.e2e_seed_user_enabled
-        and os.getenv("E2E_PROJECT") in {"scripted-full", "scripted-protected-webkit"}
+        and os.getenv("E2E_PROJECT")
+        in {"scripted-full", "scripted-capture", "scripted-protected-webkit"}
         and Path(os.getenv("MOLDY_TEST_RUN_ROOT", "")).is_absolute()
         and url.host in {"127.0.0.1", "localhost"}
         and (url.database or "").startswith("moldy_e2e_scripted_")
