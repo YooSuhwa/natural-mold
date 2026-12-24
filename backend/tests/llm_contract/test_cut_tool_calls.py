@@ -6,10 +6,10 @@ import json
 from collections.abc import Awaitable, Callable, Sequence
 from copy import deepcopy
 from typing import Any
+from uuid import uuid4
 
 import httpx
 import pytest
-from langchain.agents import create_agent
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage
@@ -25,6 +25,9 @@ from app.agent_runtime.runtime.reliability import (
     EmptyContentRetryMiddleware,
     _build_default_reliability_middleware,
 )
+from app.agent_runtime.runtime_agent_builder import build_agent
+from app.conversation_gate.model_middleware import chat_model_build
+from app.conversation_gate.policy import GatePolicy
 from scripts.record_llm_contract import DONE
 from tests.authz.lease_provider_wire import model_for, one_wire_for_both_paths
 from tests.llm_contract.recordings import RECORDED
@@ -103,10 +106,12 @@ def _middleware(model: BaseChatModel, leased: bool) -> Sequence[AgentMiddleware[
 
 both_paths = pytest.mark.parametrize("leased", [False, True], ids=["chat", "leased"])
 every_way_to_run = pytest.mark.parametrize("run", [_web_chat, _agent_api, _scheduled])
+GATES = {"open": None, "gated": GatePolicy(uuid4(), "enforce", surface="web_chat")}
 
 
 @both_paths
 @every_way_to_run
+@pytest.mark.parametrize("gate", GATES)
 @pytest.mark.parametrize(
     ("answers", "saved"),
     [
@@ -122,6 +127,7 @@ async def test_a_cut_tool_call_never_runs(
     saved: list[dict[str, str]] | None,
     run: Callable[[Any, dict[str, Any], dict[str, Any]], Awaitable[None]],
     leased: bool,
+    gate: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     notes: list[dict[str, str]] = []
@@ -149,12 +155,14 @@ async def test_a_cut_tool_call_never_runs(
     config = {"configurable": {"thread_id": "thread"}}
     with one_wire_for_both_paths(monkeypatch, respond):
         async with model_for(leased, "openai_compatible", BASE_URL, "claude-sonnet-5-5") as model:
-            graph = create_agent(
-                model,
-                [save_note],
-                middleware=_middleware(model, leased),
-                checkpointer=InMemorySaver(),
-            )
+            with chat_model_build(GATES[gate]):
+                graph = build_agent(
+                    model,
+                    [save_note],
+                    "System",
+                    middleware=list(_middleware(model, leased)),
+                    checkpointer=InMemorySaver(),
+                )
             question = {"messages": [HumanMessage("봄 행사 메모를 저장해 주세요.")]}
             if saved is None:
                 with pytest.raises(RuntimeError, match="output limit"):
