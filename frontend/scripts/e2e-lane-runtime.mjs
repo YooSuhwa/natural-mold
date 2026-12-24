@@ -94,7 +94,7 @@ export function assertE2ELaneNodeVersion(version) {
   }
 }
 
-export function resolveLiveLlmEnvironment(inheritedEnvironment) {
+function resolveLiveLlmEnvironment(inheritedEnvironment) {
   const has = (name) => hasNonEmptyValue(inheritedEnvironment, name)
   const explicit = ['E2E_LLM_BASE_URL', 'E2E_LLM_API_KEY']
   const pair = explicit.some(has) ? explicit : ['LITELLM_BASE_URL', 'LITELLM_API_KEY']
@@ -112,7 +112,7 @@ export function resolveLiveLlmEnvironment(inheritedEnvironment) {
         `${LIVE_LLM_MODELS_FILE}에 단가를 더하세요.`,
     )
   }
-  const [baseUrl, apiKey] = pair.map((name) => inheritedEnvironment[name])
+  const [baseUrl, apiKey] = pair.map((name) => inheritedEnvironment[name].trim())
   return { E2E_LLM_BASE_URL: baseUrl, E2E_LLM_API_KEY: apiKey, E2E_LLM_MODEL: model }
 }
 

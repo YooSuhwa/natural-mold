@@ -96,10 +96,11 @@ live lane은 `E2E_LLM_BASE_URL`과 `E2E_LLM_API_KEY`를 씁니다. 둘 다 비�
 다른 주소로 가지 않도록 실행하지 않습니다. `E2E_LLM_MODEL`을 비우면 `claude-sonnet-5-5`를
 쓰고, `backend/app/seed/e2e_llm_models.json`에 단가가 없는 모델이면 아무것도 띄우기 전에
 멈춥니다. 한 번 실행할 때 모델을 250번까지 부르며 `E2E_LLM_MAX_CALLS`로 바꿀 수 있습니다.
-끝나면 부른 횟수를 출력합니다.
+끝나면 모델이 답한 횟수를 출력하고, 한도를 다 썼으면 따로 알립니다. 한도에는 취소하거나 실패한
+호출도 들어갑니다.
 
 `--list`를 붙인 live 실행은 실제 provider 호출 없이 고정된 열한 개의 live test만 선택하는지
-확인할 때 사용합니다.
+확인할 때 사용합니다. 이때는 주소, 키, 모델을 지정하지 않아도 됩니다.
 scripted lane은 runner가 E2E scripted model을 활성화하며, 외부 LiteLLM 값은 전달하지
 않습니다.
 
