@@ -6,13 +6,14 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.runtime.model_response_content import skipped_tool, with_instruction
 from app.async_tasks.slots import split_slot_available
 from app.authz.execution_access import utc
 from app.chat_recovery.fence import open_run_session
 from app.models.team import Message, Task
 from app.team.access import clock, deny, resolve, stored_pins
 from app.team.messages import TeamSession, blockers, question, register_wait
-from app.team.split import Launch, locked, retry_slot
+from app.team.split import WAIT, Launch, locked, retry_slot
 from app.team.split_proof import seal
 
 
@@ -238,8 +239,30 @@ async def listen_for_question(item: Launch, permit) -> UUID:
             await asyncio.sleep(0.5)
 
 
-async def decision_wait(fence, request) -> bool:
-    """Bind only the step following a committed referral to its existing wait tool."""
+class TeamWaitSkippedError(RuntimeError):
+    """The model twice did something else where the run had to wait for its subagent."""
+
+    code = "team_wait_skipped"
+
+    def __init__(self) -> None:
+        super().__init__("모델이 하위 에이전트의 결과를 기다리지 않아 실행을 멈췄습니다.")
+
+
+async def required_wait(request, handler, task_id: UUID):
+    """Require the wait tool: any other answer can end the run without the task's result."""
+    request = request.override(tool_choice=WAIT)
+    response = await handler(request)
+    if not skipped_tool(response, WAIT):
+        return response
+    request = request.override(tools=[t for t in request.tools if getattr(t, "name", None) == WAIT])
+    response = await handler(with_instruction(request, f"Call {WAIT} now with task_id {task_id}."))
+    if skipped_tool(response, WAIT):
+        raise TeamWaitSkippedError
+    return response
+
+
+async def decision_wait(fence, request) -> UUID | None:
+    """The task to wait for in the step that follows a committed referral to the user."""
     import json
 
     from langchain_core.messages import ToolMessage
@@ -249,14 +272,14 @@ async def decision_wait(fence, request) -> bool:
     from app.team.tools import TeamTool
 
     if not request.messages or not isinstance(last := request.messages[-1], ToolMessage):
-        return False
+        return None
     if (
         last.name != "request_user_decision"
         or last.status != "success"
         or not isinstance(last.content, str)
         or not any(type(t) is TeamTool and t.name == "wait_team_task" for t in request.tools)
     ):
-        return False
+        return None
     async with open_run_session(fence) as db:
         receipt = await db.get(ConversationRunToolReceipt, (fence.run_id, last.tool_call_id))
         if (
@@ -270,11 +293,11 @@ async def decision_wait(fence, request) -> bool:
             or not data.get("team_proof")
             or data.get("content") != last.content
         ):
-            return False
+            return None
         result = json.loads(last.content)
         if result.get("next_tool") != "wait_team_task" or result.get("status") != "user_decision":
-            return False
+            return None
         item = await db.get(Split, UUID(result["task_id"]))
-        return bool(
-            item and item.run_id == fence.run_id and item.state in ("waiting", "running", "done")
-        )
+        if item and item.run_id == fence.run_id and item.state in ("waiting", "running", "done"):
+            return item.id
+        return None

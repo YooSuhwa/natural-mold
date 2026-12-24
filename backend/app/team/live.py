@@ -7,7 +7,7 @@ from uuid import UUID, uuid5
 
 from langchain.agents.middleware import AgentMiddleware, AgentState
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.config import get_config
 from langgraph.constants import CONFIG_KEY_CHECKPOINTER
@@ -20,6 +20,7 @@ from app.agent_runtime.delegated_child_checkpoint import checked_child_id
 from app.agent_runtime.delegated_child_control import active_child
 from app.agent_runtime.lease_dispatch_permit import DispatchDeniedError
 from app.agent_runtime.model_input_receipt import observe_message_delivery, text_digest
+from app.agent_runtime.runtime.model_response_content import with_instruction
 from app.chat_recovery.fence import RunFence, current_run_fence, open_run_session
 from app.models.team import Delivery, Message, Team
 from app.services.execution_contract.identity import ContractError
@@ -382,6 +383,7 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
         from app.team.split import child_scope
 
         expected_question = None
+        waiting = None
         split = child_scope.get()
         if split and (not fence or fence != split.fence):
             raise ExecutionPermissionChanged("Missing team authority")
@@ -428,8 +430,7 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
                 if not split and not items and not questions and request.tool_choice is None:
                     from app.team.split_wait import decision_wait
 
-                    if await decision_wait(fence, request):
-                        request = request.override(tool_choice="wait_team_task")
+                    waiting = await decision_wait(fence, request)
                 if not questions:
                     request = request.override(
                         tools=[
@@ -459,16 +460,11 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
         if len(questions) == 1 and not items:
             ref = next(iter(questions))
             note = f"Open team question_id: {ref}. Use this exact ID for the pending question."
-            prior = request.system_message
-            if prior is None:
-                system = SystemMessage(content=note)
-            elif isinstance(prior.content, str):
-                system = prior.model_copy(update={"content": prior.content + "\n" + note})
-            else:
-                system = prior.model_copy(
-                    update={"content": [*prior.content, {"type": "text", "text": note}]}
-                )
-            request = request.override(system_message=system)
+            request = with_instruction(request, note)
+        if waiting:
+            from app.team.split_wait import required_wait
+
+            return await required_wait(request, handler, waiting)
         if not items:
             return await handler(request)
         incoming = []

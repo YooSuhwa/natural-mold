@@ -22,6 +22,7 @@ from app.agent_runtime.assistant.tools.read_tools import build_read_tools
 from app.agent_runtime.assistant.tools.write_tools import build_write_tools
 from app.agent_runtime.checkpointer import get_checkpointer
 from app.agent_runtime.model_factory import create_chat_model
+from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
 from app.agent_runtime.runtime_component_builder import build_agent
 from app.agent_runtime.runtime_policy import ASSISTANT_RUNTIME_POLICY
 from app.agent_runtime.thread_checkpointers import assistant_checkpointer
@@ -157,7 +158,7 @@ def compile_assistant(
         model=model,
         tools=tools,  # type: ignore[arg-type]  # StructuredTool은 BaseTool 호환 (langchain runtime 동작 OK)
         system_prompt=_system_prompt(),
-        middleware=[],
+        middleware=[EmptyContentRetryMiddleware(max_retries=1)],
         interrupt_on=_assistant_write_interrupt_on(write_tools),
         checkpointer=checkpointer,
         name=f"assistant_{str(agent_id)[:8]}",

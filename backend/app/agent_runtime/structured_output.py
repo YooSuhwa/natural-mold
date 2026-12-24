@@ -19,6 +19,7 @@ from typing import Any, Final, Literal
 from langchain.agents.structured_output import ToolStrategy
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
 
+from app.agent_runtime.runtime.model_response_content import has_cut_tool_call, hit_output_limit
 from app.exceptions import ValidationError as AppValidationError
 
 OutputStatus = Literal["ok", "schema_invalid", "refused", "truncated", "quota_exceeded"]
@@ -37,7 +38,6 @@ _KEYS: Final = {
     "array": {"type", "items", "description"},
     "scalar": {"type", "description", "enum"},
 }
-_TRUNCATED: Final = {"length", "max_tokens", "MAX_TOKENS"}
 OUTPUT_TOOL: Final = "WorkflowOutput"
 
 
@@ -168,14 +168,15 @@ def _annotation(node: Mapping[str, Any], name: str) -> Any:
 def response_format_for(schema: Mapping[str, Any]) -> ToolStrategy[Any]:
     """A ``ToolStrategy`` for one run: validated, one retry, then a hard failure.
 
-    Built per run, so the retry counter never leaks between runs.
+    Built per run, so the retry counter never leaks between runs. An answer cut at the output
+    limit is not a miss: ``EmptyContentRetryMiddleware`` drops it and asks again.
     """
     model = output_model(schema)
     misses = 0
 
     def handle(exc: Exception) -> str:
         nonlocal misses
-        misses += 1
+        misses += not has_cut_tool_call(getattr(exc, "ai_message", None))
         if misses > RETRIES:
             raise StructuredOutputExhausted(str(exc)) from exc
         return (
@@ -203,10 +204,10 @@ def structured_outcome(result: Mapping[str, Any], schema: Mapping[str, Any]) -> 
             return StructuredOutcome("schema_invalid")
         return StructuredOutcome("ok", value)
     if last is not None:
+        if hit_output_limit(last):
+            return StructuredOutcome("truncated")
         metadata = getattr(last, "response_metadata", None) or {}
         reason = metadata.get("finish_reason") or metadata.get("stop_reason")
-        if reason in _TRUNCATED:
-            return StructuredOutcome("truncated")
         if reason == "refusal" or (getattr(last, "additional_kwargs", None) or {}).get("refusal"):
             return StructuredOutcome("refused")
     return StructuredOutcome("schema_invalid")

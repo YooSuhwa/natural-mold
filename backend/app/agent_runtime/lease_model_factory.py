@@ -59,6 +59,7 @@ from app.agent_runtime.model_provider_builders import (
     _apply_context_window_profile,
     _apply_gpt5_quirks,
     _apply_openai_compatible_base_url,
+    _apply_sampling_support,
 )
 from app.agent_runtime.model_provider_registry import _GPT5_DEFAULT_COMPLETION_TOKENS
 from app.agent_runtime.openai_prompt_cache import prompt_cache_options
@@ -113,6 +114,7 @@ def _base_kwargs(spec: LeaseModelSpec) -> tuple[dict[str, Any], int | None]:
         if value is None or (name == "top_p" and value == 1.0):
             continue
         kwargs[name] = value
+    _apply_sampling_support(spec.model_name, kwargs)
     if spec.params.get("use_responses_api") is not None:
         if spec.provider not in OPENAI_FAMILY:
             raise LeaseProviderTransportError("use_responses_api is OpenAI-family only")

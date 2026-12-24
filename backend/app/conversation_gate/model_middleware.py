@@ -34,6 +34,11 @@ from langgraph.runtime import Runtime
 from langgraph.types import Command
 
 from app.agent_runtime.runtime.model_refusal import raise_if_filtered
+from app.agent_runtime.runtime.model_response_content import (
+    has_cut_tool_call,
+    has_visible_ai_content,
+    hit_output_limit,
+)
 from app.chat_recovery.fence import current_run_fence
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.history_messages import safe_history_message, tool_history_text
@@ -205,11 +210,18 @@ async def _response(
     offered: set[str],
     extended_room_controls: bool = False,
 ) -> ModelResponse:
+    """The checked answer. A call cut at the output limit is dropped here, and the blank answer
+    keeps the reason so that ``EmptyContentRetryMiddleware`` asks again.
+    """
     if response.structured_response is not None or len(response.result) != 1:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     reply = response.result[0]
     if not isinstance(reply, AIMessage):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    limited = hit_output_limit(reply)
+    if has_cut_tool_call(reply):
+        blank = {"content": "", "tool_calls": [], "invalid_tool_calls": [], "additional_kwargs": {}}
+        reply = reply.model_copy(update=blank)
     if policy.surface == "web_chat" and reply.tool_calls:
         if any(call["name"] not in offered for call in reply.tool_calls) or len(
             {call.get("id") for call in reply.tool_calls}
@@ -232,11 +244,11 @@ async def _response(
         await _check_blocks(blocks, [tool_history_text(reply), *fields], "output")
     else:
         await _check_blocks(blocks, [message_text(reply)], "output")
-    return ModelResponse(
-        result=[
-            await safe_message(policy, reply, direction="egress", server_metadata=server_metadata)
-        ]
-    )
+    checked = await safe_message(policy, reply, direction="egress", server_metadata=server_metadata)
+    answer = ModelResponse(result=[checked])
+    if limited and not has_visible_ai_content(answer):
+        checked.response_metadata["finish_reason"] = "length"
+    return answer
 
 
 class _TextHistory(AgentMiddleware):

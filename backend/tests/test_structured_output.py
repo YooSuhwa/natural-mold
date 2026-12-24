@@ -11,11 +11,13 @@ from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import ValidationError
 
 from app.agent_runtime import agent_invoke_runner
+from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
 from app.agent_runtime.runtime_agent_builder import build_agent
 from app.agent_runtime.runtime_agent_preparation import _structured_output_kwargs
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.structured_output import (
     MAX_DEPTH,
+    OUTPUT_TOOL,
     OutputSchemaError,
     StructuredOutcome,
     StructuredOutputExhausted,
@@ -24,6 +26,7 @@ from app.agent_runtime.structured_output import (
     response_format_for,
     structured_outcome,
 )
+from app.guardrails.history import BLOCKED_SLOTS
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
 
@@ -43,6 +46,7 @@ SCHEMA: dict[str, Any] = {
     "required": ["category", "urgent"],
 }
 GOOD = {"category": "refund", "urgent": True, "customer": {"name": "Kim"}}
+NO_CUSTOMER = {"category": "refund", "urgent": True}
 
 
 def _cfg() -> AgentConfig:
@@ -59,8 +63,14 @@ def _cfg() -> AgentConfig:
 
 
 class ToolModel(FakeMessagesListChatModel):
+    instructions: list[str] = []
+
     def bind_tools(self, tools: Any, **kwargs: Any) -> ToolModel:
         return self
+
+    def _generate(self, messages: Any, *args: Any, **kwargs: Any) -> Any:
+        self.instructions.append(str(messages[0].content))
+        return super()._generate(messages, *args, **kwargs)
 
 
 def _call(args: dict[str, Any], call_id: str = "c1") -> AIMessage:
@@ -225,8 +235,12 @@ def structured_cfg() -> AgentConfig:
 
 
 def _patch_graph(monkeypatch: pytest.MonkeyPatch, result: Any) -> None:
+    _patch_agent(monkeypatch, _Graph(result))
+
+
+def _patch_agent(monkeypatch: pytest.MonkeyPatch, graph: Any) -> None:
     async def prepare(*_: Any, **__: Any) -> Any:
-        return _Graph(result), [HumanMessage("q")], {"configurable": {}}
+        return graph, [HumanMessage("q")], {"configurable": {}}
 
     from app.agent_runtime import agent_stream_runner
 
@@ -252,6 +266,89 @@ async def test_structured_invoke_maps_an_exhausted_retry(
     _patch_graph(monkeypatch, StructuredOutputExhausted("x"))
     result = await agent_invoke_runner.execute_agent_invoke_structured(structured_cfg, [])
     assert result.outcome == StructuredOutcome("schema_invalid")
+
+
+async def _invoke(
+    monkeypatch: pytest.MonkeyPatch, cfg: AgentConfig, *answers: AIMessage
+) -> tuple[StructuredOutcome, list[str]]:
+    """The step's outcome, and the system message of each request that it took."""
+    model = ToolModel(responses=list(answers), instructions=[])
+    graph = build_agent(
+        model,
+        [],
+        "Answer.",
+        middleware=[EmptyContentRetryMiddleware(max_retries=1)],
+        response_format=response_format_for(SCHEMA),
+    )
+    _patch_agent(monkeypatch, graph)
+    result = await agent_invoke_runner.execute_agent_invoke_structured(cfg, [])
+    return result.outcome, model.instructions
+
+
+TEXT = AIMessage("환불을 요청하는 문의입니다.")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("answers", "status"),
+    [
+        ([TEXT, _call(GOOD)], "ok"),
+        ([TEXT, TEXT, _call(GOOD)], "schema_invalid"),
+        ([_call({"urgent": "maybe"}), TEXT, _call(GOOD, "c2")], "ok"),
+    ],
+    ids=["then-tool", "twice", "after-a-miss"],
+)
+async def test_a_text_answer_is_asked_once_more_for_the_output_tool(
+    monkeypatch: pytest.MonkeyPatch,
+    structured_cfg: AgentConfig,
+    answers: list[AIMessage],
+    status: str,
+) -> None:
+    outcome, instructions = await _invoke(monkeypatch, structured_cfg, *answers)
+    assert outcome.status == status
+    first, again = answers.index(TEXT), answers.index(TEXT) + 1
+    assert OUTPUT_TOOL not in instructions[first] and OUTPUT_TOOL in instructions[again]
+    assert "Answer." in instructions[again], "The agent's own instructions are gone"
+
+
+@pytest.mark.asyncio
+async def test_a_blocked_answer_is_not_asked_again_for_the_output_tool(
+    monkeypatch: pytest.MonkeyPatch, structured_cfg: AgentConfig
+) -> None:
+    blocked = AIMessage("차단했습니다.", response_metadata={BLOCKED_SLOTS: []})
+    outcome, _ = await _invoke(monkeypatch, structured_cfg, blocked, _call(GOOD))
+    assert outcome.status == "schema_invalid"
+
+
+def _cut(args: dict[str, Any], call_id: str = "c1") -> AIMessage:
+    answer = _call(args, call_id)
+    answer.response_metadata = {"finish_reason": "length"}
+    return answer
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("answers", "status"),
+    [
+        ([_cut(NO_CUSTOMER), _call(GOOD, "c2")], "ok"),
+        ([_cut(NO_CUSTOMER), _cut(NO_CUSTOMER, "c2")], "truncated"),
+        ([_cut({"category": "refund"}), _cut({"category": "refund"}, "c2")], "truncated"),
+        ([_cut({"category": "refund"}), _call({"x": 1}, "c2"), _call(GOOD, "c3")], "ok"),
+    ],
+    ids=["then-whole", "twice", "off-schema-twice", "is-not-the-one-miss"],
+)
+async def test_an_answer_cut_at_the_output_limit_is_never_the_result(
+    monkeypatch: pytest.MonkeyPatch,
+    structured_cfg: AgentConfig,
+    answers: list[AIMessage],
+    status: str,
+) -> None:
+    outcome, _ = await _invoke(monkeypatch, structured_cfg, *answers)
+    assert outcome.status == status
+    assert status != "ok" or (outcome.value or {})["customer"] == {
+        "name": "Kim",
+        "orders": None,
+    }
 
 
 @pytest.mark.asyncio

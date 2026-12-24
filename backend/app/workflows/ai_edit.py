@@ -12,8 +12,9 @@ What the model sees: the draft definition (it holds no secrets), the agents the 
 run (id, name, description only, never prompts, tools or credentials), and the
 conversation on this screen. Never run inputs, outputs or step results.
 
-A reply that does not validate, a command that does not apply, or a graph the checks
-reject goes back to the model once with the problems; a second failure is reported.
+A reply that does not validate or was cut at the output limit, a command that does not
+apply, or a graph the checks reject goes back to the model with the problems (``REPAIRS``
+times); the last failure is reported.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.runtime.model_response_content import has_cut_tool_call
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scoped
 from app.models.agent import Agent
@@ -51,6 +53,7 @@ MAX_TEXT: Final = 2_000
 MAX_AGENTS: Final = 100
 MAX_DESCRIPTION: Final = 300
 REPAIRS: Final = 2
+CUT: Final = "the answer was cut at the output limit: send fewer and shorter commands"
 NO_CHANGE: Final = (
     "the commands change nothing in the draft: send the add_node/update_node/connect/... "
     "commands that make the change you describe (update_node sends the whole node with the "
@@ -403,6 +406,8 @@ def _repair_messages(turn: ModelTurn, problems: list[str]) -> list[Any]:
     if any(": no node " in problem for problem in shown):
         shown = [*shown, MISSING_HINT]
     text = note + "\n- ".join(shown)
+    if has_cut_tool_call(turn.raw):
+        return [HumanMessage(content=text)]
     if turn.tool_call_id:
         return [turn.raw, ToolMessage(content=text, tool_call_id=turn.tool_call_id)]
     return [turn.raw, HumanMessage(content=text)]
@@ -454,6 +459,10 @@ async def propose(
     for attempt in range(REPAIRS + 1):
         turn = await model(messages)
         tokens_in, tokens_out = tokens_in + turn.tokens_in, tokens_out + turn.tokens_out
+        if has_cut_tool_call(turn.raw):
+            problems = [CUT]
+            messages = messages + _repair_messages(turn, problems)
+            continue
         try:
             reply = WorkflowEdit.model_validate(unwrapped(turn.args))
         except ValidationError as exc:
@@ -498,7 +507,9 @@ async def propose(
             messages = messages + _repair_messages(turn, problems)
     return Proposal(
         "failed",
-        "제안을 만들지 못했어요. 요청을 조금 더 구체적으로 적어 주세요.",
+        "제안이 너무 길어서 끝까지 받지 못했어요. 바꿀 내용을 나눠서 요청해 주세요."
+        if problems == [CUT]
+        else "제안을 만들지 못했어요. 요청을 조금 더 구체적으로 적어 주세요.",
         problems=problems,
         tokens_in=tokens_in,
         tokens_out=tokens_out,

@@ -249,7 +249,7 @@ async def decide(
         if child is None:
             if source.task.mode != "dynamic" or source.task.waiting_for != q.id:
                 raise deny()
-            await settle(db, team, stop=q.sender_id)
+            await settle(db, team, stop=q.sender_id, by_user=True)
             return None
         if isinstance(child, IndependentChatJob):
             from app.services.independent_job_cancellation import request_job_cancellation
@@ -261,7 +261,7 @@ async def decide(
                 raise deny()
             return None
         await settle_child_status_locked(db, child, status="cancelled")
-        await settle(db, team, stop=q.sender_id)
+        await settle(db, team, stop=q.sender_id, by_user=True)
         return None
     if choice.action == "skip" and not q.required and not choice.text:
         text = "이 질문은 확인하지 못했습니다. 결과에 미확인 항목을 표시하세요."

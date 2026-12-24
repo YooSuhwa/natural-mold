@@ -41,9 +41,17 @@ async def close_delivery(db: AsyncSession, row: Message, reason: str) -> None:
 
 
 async def settle(
-    db: AsyncSession, team: Team, *, stop: UUID | None = None, terminal: str | None = None
+    db: AsyncSession,
+    team: Team,
+    *,
+    stop: UUID | None = None,
+    terminal: str | None = None,
+    by_user: bool = False,
 ) -> None:
-    """Caller holds the team lock. Posted replies use their own deadline."""
+    """Caller holds the team lock. Posted replies use their own deadline.
+
+    ``by_user``: the user stopped the task, so its parent may be told (``sign_stop``).
+    """
     tasks = {
         t.id: t
         for t in await db.scalars(
@@ -184,6 +192,10 @@ async def settle(
                     select(SplitAttempt).filter_by(invocation_id=entry.id).with_for_update()
                 ):
                     attempt.state = "revoked"
+                if by_user and stop and entry.delegation_id == tasks[stop].delegation_id:
+                    from app.team.split_proof import sign_stop
+
+                    await sign_stop(db, entry)
     for tid in stopped:
         task = tasks[tid]
         task.interrupt = task.waiting_for = None

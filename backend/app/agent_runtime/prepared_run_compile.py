@@ -5,7 +5,8 @@ child's installed-parity stack (``prepared_child_spec``) receives the app head
 ``[PreparedTaskDispatchMiddleware?, LeaseBoundToolMiddleware?]`` so the prepared
 interceptor is the first app tool-call wrapper and the generic leaf guard sits
 immediately after it, ahead of the child's own custom middleware and the stock
-``SubAgentMiddleware`` tail. Every response-format variant is compiled. The
+``SubAgentMiddleware`` tail. The head ends with the root's ``EmptyContentRetryMiddleware``,
+so a child never runs a cut tool call either. Every response-format variant is compiled. The
 root is compiled through ``build_agent_impl`` with only compiled base children
 (including ``general-purpose``), so installed Deep Agents supplies exactly one
 stock ``task`` schema. A *probe* pass (guards absent, placeholder child
@@ -39,6 +40,7 @@ from app.agent_runtime.prepared_task_middleware import (
 )
 from app.agent_runtime.prepared_task_tool_handler import PreparedStateProjector
 from app.agent_runtime.private_chat_summarization import private_chat_summarizer
+from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
 from app.conversation_gate.model_middleware import chat_model_build
 from app.guardrails.middleware import Guard, guard_stack, refusal_copy_stack
 from app.guardrails.tool_risk import ToolRiskPolicy, apply_to_agent
@@ -152,6 +154,7 @@ def compile_children(
                 head.extend(leaf.team_inputs())
         if usage_guard is not None:
             head.append(usage_guard)
+        head.append(EmptyContentRetryMiddleware(max_retries=1))
         spec = prepared_child_spec(
             child,
             backend=backend,

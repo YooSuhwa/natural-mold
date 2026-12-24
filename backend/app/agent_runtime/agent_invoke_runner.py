@@ -23,6 +23,7 @@ from app.agent_runtime.prepared_run_dispatch import (
     lease_run_config,
     prepared_dispatch,
 )
+from app.agent_runtime.runtime.model_response_content import OutputLimitError
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.spend_callback import capture_spend
 from app.agent_runtime.structured_output import (
@@ -94,8 +95,9 @@ async def execute_agent_invoke_structured(
 ) -> StructuredInvokeResult:
     """Invoke a run that declares ``cfg.output_schema`` and check its answer.
 
-    A second schema miss (after the one retry) is ``schema_invalid``, not an error: the
-    caller decides what a failed step does. The value is redacted like the text.
+    A second schema miss (after the one retry) is ``schema_invalid`` and a second answer cut
+    at the output limit is ``truncated``, not an error: the caller decides what a failed step
+    does. The value is redacted like the text.
     """
     schema = cfg.output_schema
     if schema is None:
@@ -120,6 +122,8 @@ async def execute_agent_invoke_structured(
             )
         except StructuredOutputExhausted:
             return StructuredInvokeResult("", StructuredOutcome("schema_invalid"))
+        except OutputLimitError:
+            return StructuredInvokeResult("", StructuredOutcome("truncated"))
         outcome = structured_outcome(result, schema)
         if outcome.value is not None:
             redacted = stream_attr("redact_protocol_data")(

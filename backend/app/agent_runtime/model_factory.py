@@ -51,6 +51,7 @@ from app.agent_runtime.model_provider_builders import (
     _apply_openai_ssl_clients,
     create_chat_model,
     create_chat_model_for_test,
+    supports_sampling,
 )
 from app.agent_runtime.model_provider_registry import (
     _ENV_DEFAULTS,
@@ -80,6 +81,7 @@ __all__ = [
     "clear_model_cache",
     "env_provider_keys",
     "is_gpt5_family",
+    "supports_sampling",
     "sync_env_fallback_from_credentials",
 ]
 __all__ += ["BaseChatModel", "ChatAnthropic", "ChatGoogleGenerativeAI", "ChatOpenAI", "settings"]

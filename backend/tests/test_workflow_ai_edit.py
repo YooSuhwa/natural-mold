@@ -34,6 +34,10 @@ from tests.workflow_fixtures import inquiry_workflow, ref, text
 BASE = "/api/workflows"
 
 
+class Cut(dict[str, Any]):
+    """Tool arguments that the output limit cut: they parse, but the end is missing."""
+
+
 class FakeModel:
     """Answers each turn with the next prepared tool arguments; keeps what it was shown."""
 
@@ -48,6 +52,7 @@ class FakeModel:
         raw = AIMessage(
             content="",
             tool_calls=[{"name": "WorkflowEdit", "args": args or {}, "id": call_id}],
+            response_metadata={"finish_reason": "length" if isinstance(args, Cut) else "stop"},
         )
         return ai_edit.ModelTurn(args, raw, call_id, tokens_in=100, tokens_out=20)
 
@@ -250,6 +255,31 @@ async def test_a_reply_that_is_not_the_tool_shape_is_retried(
     proposal = await _assist(db, workflow, "분류 흐름")
     assert proposal.kind == "proposal"
     assert "message" in model[0].seen[1][-1].content
+
+
+@pytest.mark.asyncio
+async def test_an_edit_cut_at_the_output_limit_is_never_proposed(
+    client: AsyncClient, db: AsyncSession, model: list[FakeModel]
+) -> None:
+    _, _, agent = await seed_agent(db)
+    await db.commit()
+    workflow = await _create(client)
+    whole = build(str(agent.id))
+    cut = Cut(whole, commands=whole["commands"][:1])
+
+    model.append(FakeModel(cut, whole))
+    proposal = await _assist(db, workflow, "문의를 분류해서 결과로 내보내 줘")
+    assert proposal.kind == "proposal" and proposal.definition is not None
+    assert [n["id"] for n in proposal.definition["nodes"]] == ["start", "classify", "done"]
+    first, second = model[0].seen
+    assert second[:-1] == first and "output limit" in second[-1].content
+
+    question = Cut(kind="question", message="어떤 에이전트를 쓸까요? 후보는")
+    model[0] = FakeModel(cut, question, cut)
+    proposal = await _assist(db, workflow, "문의를 분류해서 결과로 내보내 줘")
+    assert (proposal.kind, proposal.definition) == ("failed", None)
+    assert "길어서" in proposal.message
+    assert (proposal.tokens_in, proposal.tokens_out) == (300, 60)
 
 
 @pytest.mark.asyncio

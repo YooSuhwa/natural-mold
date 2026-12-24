@@ -15,6 +15,7 @@ from langgraph.types import Command
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime.interrupts import _build_interrupt_on_policy
+from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
 from app.agent_runtime.runtime_agent_builder import build_agent
 from app.agent_runtime.tools.room_question import room_ask_user
 from app.authz.room_execution_context import RoomExecutionContext
@@ -73,8 +74,9 @@ async def _authority(db: AsyncSession, *, controls: bool) -> RoomExecutionContex
     return await room_context_for_run(db, rows.run.id, actor=rows.actor)
 
 
+@pytest.mark.parametrize("cuts", [0, 1, 2])
 async def test_v5_deep_agent_passes_only_the_checked_question_and_returns_the_native_answer(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, cuts: int
 ) -> None:
     room = await _authority(db, controls=True)
     assert room.control_version == ROOM_CONTROL_VERSION
@@ -89,8 +91,14 @@ async def test_v5_deep_agent_passes_only_the_checked_question_and_returns_the_na
     saver = ProtectedCheckpointSaver(
         store, policy, thread_id=str(room.conversation_id), run_id=str(room.run_id)
     )
+    cut = AIMessage(
+        content="One question",
+        tool_calls=[{"name": "ask_user", "args": {"question": "Which"}, "id": "call_cut"}],
+        response_metadata={"finish_reason": "length"},
+    )
     model = _QuestionModel(
         responses=[
+            *[cut] * cuts,
             AIMessage(
                 content="One question",
                 tool_calls=[
@@ -109,7 +117,12 @@ async def test_v5_deep_agent_passes_only_the_checked_question_and_returns_the_na
     )
     with chat_model_build(policy, room=room):
         graph = build_agent(
-            model, [room_ask_user], "Draft helper", checkpointer=saver, interrupt_on=interrupts
+            model,
+            [room_ask_user],
+            "Draft helper",
+            checkpointer=saver,
+            interrupt_on=interrupts,
+            middleware=[EmptyContentRetryMiddleware()],
         )
     saver.bind_graph(graph)
     graph = graph.bind(durability="sync")
@@ -123,7 +136,12 @@ async def test_v5_deep_agent_passes_only_the_checked_question_and_returns_the_na
         "app.conversation_gate.model_middleware.tenant_session", lambda actor: TestSession()
     )
     with run_fence_scope(fence):
-        first = await graph.ainvoke({"messages": [HumanMessage("Prepare a draft")]}, config)
+        question = {"messages": [HumanMessage("Prepare a draft")]}
+        if cuts == 2:
+            with pytest.raises(RuntimeError, match="output limit"):
+                await graph.ainvoke(question, config)
+            return
+        first = await graph.ainvoke(question, config)
         [slot] = first["__interrupt__"]
         assert slot.value == {"type": "ask_user", "question": "Which draft?"}
         second = await graph.ainvoke(

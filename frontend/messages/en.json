@@ -4029,7 +4029,8 @@
         "recovery_output_started": "Recovery stopped because part of the response was already delivered. Open the activity details to read the saved response.",
         "recovery_authority_revoked": "The run stopped because permission to continue is no longer available.",
         "recovery_launch_failed": "The run stopped because the saved work could not restart.",
-        "model_refused": "The model provider declined to answer this request under its policy. Change the request rather than sending it again."
+        "model_refused": "The model provider declined to answer this request under its policy. Change the request rather than sending it again.",
+        "team_wait_skipped": "The run stopped because the model did not wait for the subagent’s result. Please try again."
       },
       "partialModelStream": "The response stopped partway through.",
       "unsent": "Unsent message",

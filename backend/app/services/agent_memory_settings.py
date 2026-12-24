@@ -130,7 +130,8 @@ async def update_agent_settings(
     changes = payload.model_dump(exclude_unset=True)
     override = changes.get("memory_policy_override")
     if override is not None:
-        await require_override_allowed(db, context.tenant_id, override)
+        with db.no_autoflush:
+            await require_override_allowed(db, context.tenant_id, override)
     for field, value in changes.items():
         setattr(settings, field, value)
     settings.updated_at = datetime.now(UTC).replace(tzinfo=None)

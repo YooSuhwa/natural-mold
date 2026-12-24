@@ -105,7 +105,7 @@ async def close_child_exchange(
         .execution_options(populate_existing=True)
     )
     if team:
-        await settle(db, team, stop=task.id)
+        await settle(db, team, stop=task.id, by_user=True)
 
 
 async def close_job_exchange(db: AsyncSession, ctx: OrgContext, job: IndependentChatJob) -> None:

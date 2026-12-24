@@ -32,6 +32,7 @@ export interface Model {
   supports_vision: boolean | null
   supports_function_calling: boolean | null
   supports_reasoning: boolean | null
+  supports_sampling?: boolean
   source: ModelSource | null
   default_credential_id: string | null
   agent_count: number

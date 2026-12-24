@@ -325,6 +325,7 @@ it.each([
   ['moldy_input_limit_missing', /모델의 입력 한도를 확인할 수 없어요/],
   ['moldy_input_limit_exceeded', /입력 한도가 더 큰 모델/],
   ['model_refused', /모델 제공사의 정책에 따라 이 요청에는 답변하지 않았어요/],
+  ['team_wait_skipped', /모델이 하위 에이전트의 결과를 기다리지 않아 실행을 멈췄어요/],
   ['CONVERSATION_GATE_DETECTOR_UNAVAILABLE', /개인정보 보호 검사를 완료하지 못했어요/],
   ['CONVERSATION_GATE_POLICY_BLOCKED', /개인정보 보호 정책에 따라 이 메시지를 처리할 수 없어요/],
 ] as const)('shows the %s notice only on the selected failed run', async (code, notice) => {

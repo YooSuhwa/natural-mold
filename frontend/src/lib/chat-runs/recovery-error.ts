@@ -35,6 +35,7 @@ const recoveryErrorCodes = [
   'moldy_input_limit_missing',
   'moldy_input_limit_exceeded',
   'model_refused',
+  'team_wait_skipped',
 ] as const
 
 export type RecoveryErrorCode = (typeof recoveryErrorCodes)[number] | ConversationGateNotice

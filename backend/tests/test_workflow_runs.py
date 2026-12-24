@@ -167,16 +167,17 @@ async def test_a_run_goes_start_to_output_through_a_real_agent_step(
 
 
 @pytest.mark.asyncio
-async def test_an_answer_outside_the_schema_fails_the_run(
-    client: AsyncClient, db: AsyncSession, fake: FakeAgent
+@pytest.mark.parametrize("status", ["schema_invalid", "refused", "truncated"])
+async def test_an_unusable_agent_answer_fails_the_run(
+    client: AsyncClient, db: AsyncSession, fake: FakeAgent, status: Any
 ) -> None:
     workflow_id, _ = await _published(client, db)
-    fake.answers.append(StructuredOutcome("schema_invalid"))
+    fake.answers.append(StructuredOutcome(status))
     run = await _start(client, workflow_id)
     assert await _job(run["id"]) == {"outcome": "failed"}
     detail = (await client.get(f"/api/workflow-runs/{run['id']}")).json()
     assert (detail["error_code"], detail["steps"][-1]["status"]) == (
-        "output_schema_invalid",
+        f"output_{status}",
         "failed",
     )
     assert [s["node_id"] for s in detail["steps"]] == ["start", "classify"]

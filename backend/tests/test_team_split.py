@@ -1,10 +1,12 @@
 import json
+from contextlib import nullcontext
 from decimal import Decimal
 
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
+from app.agent_runtime.run_error_codes import protected_stream_error, run_error_code
 from app.agent_runtime.runtime_hydration_guard import post_marker_execution
 from app.chat_recovery.fence import fence_for_run, run_fence_scope
 from app.config import settings
@@ -222,7 +224,8 @@ async def test_split_returns_once(
 
 
 @pytest.mark.parametrize(
-    ("dynamic", "decision"), [(False, None), (True, None), (True, "stop"), (True, "answer")]
+    ("dynamic", "decision"),
+    [(False, None), (True, None), (False, "stop"), (True, "stop"), (True, "answer")],
 )
 @pytest.mark.parametrize("defaults", [None, "personal", "company"])
 async def test_required_roundtrip(
@@ -279,11 +282,30 @@ async def test_directory_and_glob_before_required_question(
     await required_roundtrip(db, tmp_path, monkeypatch, False, None, "personal", directory=True)
 
 
+@pytest.mark.parametrize("instead", [["text"], ["other tool"], ["text", "text"]])
+async def test_an_answer_without_the_required_wait_is_asked_once_more(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, instead
+):
+    await required_roundtrip(
+        db, tmp_path, monkeypatch, False, "answer", "personal", instead=instead
+    )
+
+
 async def required_roundtrip(
-    db, tmp_path, monkeypatch, dynamic, decision, defaults, *, lookup=False, directory=False
+    db,
+    tmp_path,
+    monkeypatch,
+    dynamic,
+    decision,
+    defaults,
+    *,
+    lookup=False,
+    directory=False,
+    instead=(),
 ):
     import asyncio
     import re
+    from contextvars import copy_context
 
     from sqlalchemy import select
 
@@ -323,10 +345,13 @@ async def required_roundtrip(
     role = "temporary-researcher" if dynamic else seed.child_name
     seen = []
     choices = {}
+    offered = {}
+    waits = []
     original_bind = kit.GuardedScriptedModel.bind_tools
 
     def bind(self, tools, **kwargs):
         choices[id(self)] = kwargs.get("tool_choice")
+        offered[id(self)] = {tool.name for tool in tools}
         return original_bind(self, tools, **kwargs)
 
     monkeypatch.setattr(kit.GuardedScriptedModel, "bind_tools", bind)
@@ -403,7 +428,14 @@ async def required_roundtrip(
             instruction = json.loads(str(tools[-1].content))
             assert instruction["task_id"] == key
             assert instruction["next_tool"] == "wait_team_task"
-        if decision == "stop" and "error" in content:
+            waits.append((offered[id(self)], key in str(messages[0].content)))
+            if len(waits) <= len(instead):
+                if instead[len(waits) - 1] == "other tool":
+                    return respond(call("list_teammates", "looked-around"))
+                return respond(AIMessage("사용자에게 확인을 요청했습니다."))
+        if decision == "stop" and tools[-1].name == "wait_team_task":
+            told = json.loads(content)
+            assert told["task_id"] == key and told["status"] == "stopped", told
             return respond(AIMessage("stopped"))
         assert "error" not in content, seen
         if "지역 확인 완료" in content:
@@ -424,22 +456,20 @@ async def required_roundtrip(
         from app.team.history import Choice, decide
 
         last = messages[-1]
-        if decision and isinstance(last, ToolMessage) and last.name == "request_user_decision":
+        referred = isinstance(last, ToolMessage) and last.name == "request_user_decision"
+        if decision and referred and not waits:
             q = (await db.scalars(select(Message))).one()
             assert q.decision == "user"
             assert await split_count(db, fence.conversation_id, fence.tenant, working=True) == 0
             assert await split_count(db, fence.conversation_id, fence.tenant, working=False) == 1
-            await decide(
-                db,
-                fence.tenant,
-                fence.conversation_id,
-                q.team_id,
-                q.id,
-                Choice(
-                    action=decision,
-                    version=q.version,
-                    text="서울 조사" if decision == "answer" else "",
-                ),
+            choice = Choice(
+                action=decision,
+                version=q.version,
+                text="서울 조사" if decision == "answer" else "",
+            )
+            await asyncio.create_task(
+                decide(db, fence.tenant, fence.conversation_id, q.team_id, q.id, choice),
+                context=user_context,
             )
             await db.commit()
         result = await original(self, messages, *args, **kwargs)
@@ -465,12 +495,26 @@ async def required_roundtrip(
         run = await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
         fence = fence_for_run(run).with_config(prepare.execution_cfg)
         await db.commit()
-        with run_fence_scope(fence), post_marker_execution(str(run.id)):
+        user_context = copy_context()
+        with (
+            run_fence_scope(fence),
+            post_marker_execution(str(run.id)),
+            pytest.raises(RuntimeError) if len(instead) > 1 else nullcontext() as failure,
+        ):
             async with asyncio.timeout(60) as deadline:
                 await lease.runnable.ainvoke(
                     {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
                 )
         assert not milestones
+        if instead:
+            (everything, told), again = waits
+            assert "start_team_task" in everything and not told
+            assert again == ({"wait_team_task"}, True)
+        if failure:
+            assert run_error_code(failure.value, "stream_error") == "team_wait_skipped"
+            in_protected_chat = protected_stream_error(failure.value)
+            assert run_error_code(in_protected_chat, "stream_error") == "team_wait_skipped"
+            return
         split = (await db.scalars(select(Split))).one()
         attempt = (await db.scalars(select(SplitAttempt))).one()
         if decision == "stop":
@@ -625,6 +669,7 @@ async def mixed_peers(db, tmp_path, monkeypatch, *, late=False):
         ]
         if late:
             assert [m.get("result") for m in replies] == [None, "ok-second", "ok-third"], replies
+            assert [m.get("status") for m in replies] == ["stopped", "completed", "completed"]
             assert steps.count("first") == 2
             assert steps.count("second") == 2 and steps.count("third") == 1
             assert len(charges["_model_charges"]) == len(steps) + 7
@@ -680,6 +725,170 @@ async def mixed_peers(db, tmp_path, monkeypatch, *, late=False):
         assert {row.model_event_id for row in rows} <= set(charges["_model_charges"])
     finally:
         gate.set()
+        await registry.terminalize(seed.run_id)
+
+
+async def run_team(db, monkeypatch, seed, prepare, step, while_child_thinks):
+    """Run the scripted team: what each wait told the parent, by the id of its call."""
+    import asyncio
+    from contextvars import copy_context
+
+    from app.team.split import child_scope
+
+    original = kit.GuardedScriptedModel._agenerate
+
+    async def generate(self, messages, *args, **kwargs):
+        if child := child_scope.get():
+            await asyncio.create_task(while_child_thinks(child.tool_call_id), context=user_context)
+        return await original(self, messages, *args, **kwargs)
+
+    def answer(self, messages, *args, **kwargs):
+        out = step(child_scope.get(), messages[-1])
+        return ChatResult(generations=[ChatGeneration(message=out)])
+
+    monkeypatch.setattr(kit.GuardedScriptedModel, "_agenerate", generate)
+    monkeypatch.setattr(kit.GuardedScriptedModel, "_generate", answer)
+    scripts = {name: [AIMessage("unused")] for name in (seed.root_model, seed.child_model)}
+    lease, _ = await adapter.materialize(seed, prepare, scripts)
+    assert prepare.execution_cfg
+    run = await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
+    fence = fence_for_run(run).with_config(prepare.execution_cfg)
+    await db.commit()
+    user_context = copy_context()
+    with run_fence_scope(fence), post_marker_execution(str(run.id)):
+        async with asyncio.timeout(60):
+            result = await lease.runnable.ainvoke(
+                {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
+            )
+    return fence, {
+        m.tool_call_id: json.loads(str(m.content))
+        for m in result["messages"]
+        if isinstance(m, ToolMessage) and m.name == "wait_team_task"
+    }
+
+
+async def stop_child(db, seed):
+    from sqlalchemy import select
+
+    from app.models.conversation_child_task import ConversationChildTask
+    from app.services.child_tasks_api import cancel_child
+
+    run = await db.get_one(ConversationRun, seed.run_id)
+    child = (await db.scalars(select(ConversationChildTask))).one()
+    stopped = await cancel_child(db, run.conversation_id, child.id, seed.graph.context)
+    assert stopped.status == "cancelled"
+
+
+@pytest.mark.parametrize("ended_by", [[], ["stop"], ["revoke"], ["revoke", "stop"]])
+async def test_only_the_stop_of_the_user_is_reported_as_one(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, ended_by
+):
+    from sqlalchemy import select
+
+    from app.models.team import Split, Task
+    from app.services.execution_contract.identity import ContractError
+    from app.team.access import lock_team, resolve, stored_pins
+    from app.team.replay import recovery_results
+    from app.team.split_proof import verify_tool
+
+    registry, seed, prepare = await prepare_team(db, tmp_path, monkeypatch)
+    ctx = seed.graph.context
+
+    async def end_child(_):
+        for way in ended_by:
+            if way == "revoke":
+                policy = TeamPolicy(revision=1, team_parent=False, team_peer=True)
+                await save_policy(db, ctx, seed.child_agent_id, policy)
+                await db.commit()
+            else:
+                await stop_child(db, seed)
+
+    def step(child, last):
+        if child:
+            return AIMessage("too late" if ended_by else "done")
+        if not isinstance(last, ToolMessage):
+            return call(
+                "start_team_task", "start", subagent_type=seed.child_name, description="조사"
+            )
+        if last.name == "start_team_task":
+            return call("wait_team_task", "wait", task_id=json.loads(str(last.content))["task_id"])
+        return AIMessage("finished")
+
+    try:
+        fence, waits = await run_team(db, monkeypatch, seed, prepare, step, end_child)
+        told = waits["wait"]
+        row = (await db.scalars(select(Split).execution_options(populate_existing=True))).one()
+        if ended_by == ["stop"]:
+            assert told["status"] == "stopped" and not {"error", "result"} & told.keys(), told
+            assert "Do not start it again" in told.get("instruction", ""), told
+            assert "wait" in await recovery_results(db, fence)
+        elif ended_by:
+            assert told == {"error": "team_unavailable"}
+        else:
+            assert told["status"] == "completed"
+            team = await lock_team(db, ctx, row.team_id)
+            key = (await db.scalars(select(Task.id).filter_by(mode="root"))).one()
+            root = await resolve(db, team, key, await stored_pins(db, ctx, team, key), "send")
+            forged = {"task_id": str(row.id), "status": "stopped"}
+            with pytest.raises(ContractError):
+                await verify_tool(db, team, root, fence, "wait_team_task", "wait", forged)
+            return
+        assert row.state == "cancelled" and row.result is None
+    finally:
+        await registry.terminalize(seed.run_id)
+
+
+async def test_a_task_that_ends_with_the_stopped_one_is_not_reported_as_stopped(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch
+):
+    """The asker waits for an answer from the task that the user stops, so it ends too."""
+    import asyncio
+
+    from sqlalchemy import select
+
+    from app.models.team import Message
+    from app.team.split import TEMP
+
+    registry, seed, prepare = await prepare_team(db, tmp_path, monkeypatch)
+    keys = []
+    joined = asyncio.Event()
+
+    async def ask_then_stop(child):
+        if child == "asker":
+            await joined.wait()
+            return
+        joined.set()
+        while not (await db.scalars(select(Message).filter_by(kind="question"))).first():
+            await db.commit()
+            await asyncio.sleep(0.01)
+        await stop_child(db, seed)
+
+    def step(child, last):
+        content = json.loads(str(last.content)) if isinstance(last, ToolMessage) else {}
+        if child and child.tool_call_id == "asker" and not content:
+            return call("list_teammates", "people")
+        if child:
+            assert isinstance(content, list), last
+            (peer,) = [t["id"] for t in content if t["name"] != "Gateway agent"]
+            question = {"kind": "question", "text": "확인 요청", "required": True}
+            return call("send_team_message", "question", to=peer, **question)
+        if last.name == "start_team_task":
+            keys.append(content["task_id"])
+        if len(keys) < 2:
+            role = TEMP if keys else seed.child_name
+            name = "asker" if keys else "answerer"
+            return call("start_team_task", name, subagent_type=role, description="조사")
+        if last.name == "start_team_task":
+            return call("wait_team_task", "wait-answerer", task_id=keys[0])
+        if last.tool_call_id == "wait-answerer":
+            return call("wait_team_task", "wait-asker", task_id=keys[1])
+        return AIMessage("finished")
+
+    try:
+        _, told = await run_team(db, monkeypatch, seed, prepare, step, ask_then_stop)
+        assert told["wait-answerer"]["status"] == "stopped"
+        assert told["wait-asker"] == {"error": "team_unavailable"}
+    finally:
         await registry.terminalize(seed.run_id)
 
 

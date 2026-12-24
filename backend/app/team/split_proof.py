@@ -69,8 +69,8 @@ def issue(
     return item
 
 
-async def latest(db: AsyncSession, row: Split, marker: str) -> SplitAttempt:
-    prior = await db.scalar(
+async def newest(db: AsyncSession, row: Split) -> SplitAttempt | None:
+    return await db.scalar(
         select(SplitAttempt)
         .filter_by(
             invocation_id=row.id, tenant_id=row.tenant_id, org_id=row.org_id, user_id=row.user_id
@@ -80,9 +80,27 @@ async def latest(db: AsyncSession, row: Split, marker: str) -> SplitAttempt:
         .with_for_update()
         .execution_options(populate_existing=True)
     )
+
+
+async def sign_stop(db: AsyncSession, row: Split) -> None:
+    """Sign a task the user stopped. One that lost its permission or time stays unsigned."""
+    from app.models.conversation_run import ConversationRun
+
+    attempt = await newest(db, row)
+    marker = await db.scalar(
+        select(ConversationRun.runtime_materialization_sha256).filter_by(id=row.run_id)
+    )
+    if attempt and marker:
+        attempt.authority_digest = seal(row, attempt, marker)
+
+
+async def latest(db: AsyncSession, row: Split, marker: str) -> SplitAttempt:
+    """The signed attempt of a task. A cancelled task has one only after ``sign_stop``."""
+    prior = await newest(db, row)
     if (
         not prior
-        or prior.state in ("revoked", "review")
+        or prior.state == "review"
+        or (prior.state == "revoked" and row.state != "cancelled")
         or prior.authority_digest != seal(row, prior, marker)
     ):
         raise deny()
@@ -207,6 +225,7 @@ async def verify_tool(
         "queued",
         "running",
         "waiting",
+        "cancelled",
     ):
         raise deny()
     if row.state in ("done", "returned"):
@@ -219,6 +238,8 @@ async def verify_tool(
             raise deny()
         await checked_result(db, team, root, row, row.result)
     status = result.get("status")
+    if (row.state == "cancelled") != (status == "stopped"):
+        raise deny()
     if name == START:
         if call_id != row.call_id or status != "accepted":
             raise deny()
@@ -249,5 +270,5 @@ async def verify_tool(
         )
         if not q or q.decision not in ("open", "reply", "decision", "user", "skip"):
             raise deny()
-    else:
+    elif status != "stopped":
         raise deny()

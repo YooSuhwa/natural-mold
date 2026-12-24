@@ -7,14 +7,17 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 import sqlalchemy as sa
 from httpx import AsyncClient
+from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.agent_invoke_runner import StructuredInvokeResult
+from app.agent_runtime.runtime.model_response_content import has_cut_tool_call
 from app.agent_runtime.structured_output import StructuredOutcome
 from app.config import settings
 from app.models.conversation import ROOM_SOURCE, Conversation
@@ -22,11 +25,13 @@ from app.models.message_attachment import MessageAttachment
 from app.models.notification import Notification
 from app.models.token_usage import TokenUsage
 from app.models.workflow import WorkflowRun, WorkflowStepRun, WorkflowVersion
-from app.workflows import agent_step, fanout, node_steps, runner
+from app.services.system_credential_resolver import ResolvedSystemModel
+from app.workflows import agent_step, ai_edit, fanout, node_steps, runner
 from app.workflows.checks import graph_issues
 from app.workflows.definition import WorkflowDefinition
-from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
-from tests.conftest import TEST_USER_ID, seed_agent
+from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
+from tests.conftest import TEST_USER_ID, TestSession, seed_agent
+from tests.test_conversation_gate_model import _RecordingModel
 from tests.test_workflow_runs import Crash, FakeAgent, _job
 from tests.workflow_fixtures import ref, text
 
@@ -299,17 +304,28 @@ def test_parallel_and_tool_fields_are_checked() -> None:
     assert "ref_bad_path" in _codes(_graph([ok, _output(r=[ref("p", "/text")])], edges))
 
 
+class Cut(dict[str, Any]):
+    """Tool arguments that the output limit cut: they parse, but values are missing."""
+
+
 class FakeModel:
-    """The system model: answers in order; records each prompt."""
+    """The system model: answers in order; records each prompt and each last message."""
 
     def __init__(self, *answers: dict[str, Any] | None) -> None:
         self.answers = list(answers)
         self.prompts: list[str] = []
+        self.last: list[str] = []
 
     async def __call__(self, messages: list[Any], schema: dict[str, Any]) -> node_steps.ModelReply:
         self.prompts.append(str(messages[1].content))
+        self.last.append(str(messages[-1].content))
+        args = self.answers.pop(0)
+        raw = None
+        if isinstance(args, Cut):
+            call = {"name": "WorkflowOutput", "args": args, "id": "call-1"}
+            raw = AIMessage("", tool_calls=[call], response_metadata={"finish_reason": "length"})
         return node_steps.ModelReply(
-            args=self.answers.pop(0), raw=None, tool_call_id=None, tokens_in=10, tokens_out=5
+            args=args, raw=raw, tool_call_id=None, tokens_in=10, tokens_out=5
         )
 
 
@@ -475,6 +491,74 @@ async def test_a_model_answer_off_schema_is_retried_once_then_fails(
     assert await _job(run_id) == {"outcome": "failed"}
     detail = await _detail(client, run_id)
     assert (detail["error_code"], len(model.prompts)) == ("output_schema_invalid", 2)
+
+
+@pytest.mark.asyncio
+async def test_a_model_answer_cut_at_the_output_limit_is_never_used(
+    client: AsyncClient, db: AsyncSession, model: FakeModel
+) -> None:
+    schema = {
+        "type": "object",
+        "properties": {"summary": {"type": "string"}, "detail": {"type": "string"}},
+        "required": ["summary"],
+    }
+    workflow_id = await _publish(
+        client,
+        _graph(
+            [
+                {"id": "sum", "type": "llm", "prompt": [text("x")], "output_schema": schema},
+                _output(s=[ref("sum", "/detail")]),
+            ],
+            [("start", "sum", None), ("sum", "done", None)],
+        ),
+    )
+    whole = {"summary": "요약입니다", "detail": "자세한 내용입니다"}
+    model.answers += [Cut(summary="요약입니다"), whole]
+    run_id = await _run(client, workflow_id, topic="t")
+    assert await _job(run_id) == {"outcome": "completed"}
+    assert (await _detail(client, run_id))["output"] == {"s": "자세한 내용입니다"}
+    assert "output limit" in model.last[1]
+
+    model.answers += [Cut(summary="요약입니다"), Cut(summary="요약")]
+    run_id = await _run(client, workflow_id, topic="t")
+    assert await _job(run_id) == {"outcome": "failed"}
+    step = (await _detail(client, run_id))["steps"][1]
+    assert (step["error_code"], step["error_message"]) == (
+        "output_truncated",
+        "모델 답이 길이 제한에서 잘렸습니다",
+    )
+    assert model.answers == []
+    booked = (await db.execute(sa.select(TokenUsage.total_tokens))).scalars().all()
+    assert booked == [30, 30]
+
+
+@pytest.mark.parametrize(
+    ("adapter", "schema"),
+    [(node_steps.system_model, [SUMMARY]), (ai_edit.system_edit_model, [])],
+    ids=["model step", "ai edit"],
+)
+async def test_the_system_model_adapters_tell_that_an_answer_was_cut(
+    adapter: Any, schema: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The arguments of a cut answer can parse, so only the provider's reason tells it."""
+    cut = AIMessage(
+        "",
+        tool_calls=[{"name": "any", "args": {"summary": "환불 요청이며"}, "id": "call-1"}],
+        response_metadata={"finish_reason": "length"},
+    )
+    resolved = ResolvedSystemModel("openai", "gpt-4o", "sk-test", None)
+    monkeypatch.setattr("app.database.async_session", TestSession)
+    monkeypatch.setattr(
+        "app.services.system_credential_resolver.resolve_system_model",
+        AsyncMock(return_value=resolved),
+    )
+    monkeypatch.setattr(
+        "app.agent_runtime.model_factory.create_chat_model",
+        lambda *_, **__: _RecordingModel(responses=[cut]),
+    )
+    call, _ = await adapter(unit_context(TEST_USER_ID))
+    reply = await call([HumanMessage("정리해 주세요.")], *schema)
+    assert has_cut_tool_call(reply.raw)
 
 
 @pytest.mark.asyncio
