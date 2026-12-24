@@ -53,9 +53,13 @@ async def memo_enabled(db: AsyncSession, agent_id: uuid.UUID) -> bool:
 async def _set_enabled(db: AsyncSession, agent_id: uuid.UUID, enabled: bool) -> None:
     row = await db.get(AgentMemorySettings, agent_id)
     if row is None:
-        db.add(AgentMemorySettings(agent_id=agent_id, shared_memo_enabled=enabled))
-    else:
-        row.shared_memo_enabled = enabled
+        try:
+            async with db.begin_nested():
+                db.add(AgentMemorySettings(agent_id=agent_id, shared_memo_enabled=enabled))
+            return
+        except IntegrityError:
+            row = await db.get_one(AgentMemorySettings, agent_id)
+    row.shared_memo_enabled = enabled
 
 
 async def _audit(
