@@ -1,4 +1,4 @@
-FROM node:26.15.0-alpine AS builder
+FROM node:26.15.1-alpine AS builder
 WORKDIR /app
 RUN npm install --global bun@1.4.5
 COPY package.json bun.lock bunfig.toml ./

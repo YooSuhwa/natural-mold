@@ -63,7 +63,7 @@ The closed-chat goal case approves the initial write and edit through the inbox,
 
 ## How to run (owned throwaway stack)
 
-Use Node 26.15.0, install locked dependencies (`uv sync --frozen` in backend,
+Use Node 26.15.1, install locked dependencies (`uv sync --frozen` in backend,
 `bun install --frozen-lockfile` at the root), and start Docker. From the repo root:
 
 ```bash
@@ -180,15 +180,16 @@ another address. `E2E_LLM_MODEL` defaults to `claude-sonnet-5-5`.
 
 The fixed live lane selects eleven tests. The original five remain in the lane.
 The six cases in `team-messaging-live.spec.ts` each start three fresh conversations
-with synthetic data. Listing them runs no models. A full run needs a separate
-allowance for the original tests and all eighteen messaging rounds, including
-failed calls. Check the allowance before launching the lane.
+with synthetic data. Listing them runs no models and needs no address or key.
+A full run needs a separate allowance for the original tests and all eighteen
+messaging rounds, including failed calls. Check the allowance before launching
+the lane.
 
 One live run sends at most 250 upstream attempts. Set `E2E_LLM_MAX_CALLS` to a
-positive integer to change the cap. The proxy counts failed calls too. The command
-prints the number of calls when it ends, and `호출 한도를 다 썼습니다` if the cap
-refused a request. Reserve a separate allowance for each run and include prior
-attempts when applying a cumulative limit.
+positive integer to change the cap. The proxy counts cancelled and failed calls
+too. When it ends, the command prints how many calls the model answered, and
+`호출 한도를 다 썼습니다` if the cap refused a request. Reserve a separate
+allowance for each run and include prior attempts when applying a cumulative limit.
 The live runner permits two simultaneous upstream requests. Up to six
 additional requests can wait within their original 120-second deadline.
 Cancelled requests leave the queue without forwarding their bodies.
@@ -271,14 +272,16 @@ uv run python -m scripts.record_llm_contract stream   # one case, 5 calls
 every format in its `shapes`, and then ends with exit code 1. The `guards` job of CI warns
 when a recording is older than 60 days.
 
-To add a case, write `recorded/<name>.json` with `about` and `request`, record it and
-list it in `test_replay.py`. The repository is public, so use invented questions and read
+To add a case, write `recorded/<name>.json` with `about` and `request`, and with
+`"status": 400` if the gateway must reject it. Then record it and list it in
+`test_replay.py`. The repository is public, so use invented questions and read
 the new file before you push it. The recorder asks for a new answer and stops when the
 headers tell of a stored answer, a fallback or another model. It saves only the fields it
 knows, with fixed values for IDs, times, signatures and error texts, and leaves out
-`provider_specific_fields`, which the product ignores. It saves nothing when a call fails
-or when it finds another field, an address or the key. `test_recordings.py` looks for the
-same in every file, except for the key, which it does not know.
+`provider_specific_fields`, which the product ignores. It saves nothing when a call ends
+with another status or when it finds another field, the name of another model, an address
+or the key. `test_recordings.py` looks for the same in every file, except for the key,
+which it does not know. The push hook runs it and the replay when a recording changes.
 
 Response headers are not saved. The price of an answer that is not streamed comes in a
 header, so the replay does not cover it.
@@ -291,7 +294,7 @@ all-time totals. Filters apply to the history, chart and CSV. The legacy
 `GET /api/usage/daily` still includes all organizations for the caller.
 
 Run `bun run test:e2e:scripted --project=scripted-full e2e/member-usage-limits.spec.ts`
-from `frontend/` with Node 26.15.0. Separate administrator and member sessions verify
+from `frontend/` with Node 26.15.1. Separate administrator and member sessions verify
 weekly and monthly balances, mobile and keyboard interaction, a rejected submission,
 and a provider call stopped on resume. The second scenario compares the chart, table
 and downloaded CSV with the scoped API across both organizations and all three axes.

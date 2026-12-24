@@ -30,6 +30,9 @@ FRONTEND = EVERY_FILE | {
     "chat-contract",
 }
 SAMPLE_TEST = "uv run --locked --extra dev pytest -q tests/test_sample.py"
+RECORDING_TESTS = SAMPLE_TEST.replace(
+    "test_sample.py", "llm_contract/test_recordings.py tests/llm_contract/test_replay.py"
+)
 
 
 @dataclass(frozen=True)
@@ -98,6 +101,8 @@ def clone(tmp_path: Path) -> Clone:
             "scripts/pre_push_checks.py": SCRIPT.read_text(),
             "backend/app/sample.py": "answer = 1\n",
             "backend/tests/test_sample.py": "answer = 1\n",
+            "backend/tests/llm_contract/test_recordings.py": "answer = 1\n",
+            "backend/tests/llm_contract/test_replay.py": "answer = 1\n",
             "frontend/src/example.ts": "answer = 1\n",
         }
     )
@@ -116,6 +121,11 @@ def clone(tmp_path: Path) -> Clone:
             {"backend/tests/test_sample.py": "answer = 2\n"}, PYTHON | {SAMPLE_TEST}, id="test"
         ),
         pytest.param({"backend/tests/test_sample.py": None}, PYTHON, id="deleted test"),
+        pytest.param(
+            {"backend/tests/llm_contract/recorded/stream.json": "{}\n"},
+            EVERY_FILE | {RECORDING_TESTS},
+            id="recorded answer",
+        ),
         pytest.param(
             {"frontend/src/example.ts": "answer = 2\n"},
             FRONTEND

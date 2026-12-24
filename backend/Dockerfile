@@ -1,4 +1,4 @@
-FROM node:26.15.0-slim AS skill-node
+FROM node:26.15.1-slim AS skill-node
 
 WORKDIR /app
 
@@ -15,7 +15,7 @@ COPY vendor/ ./vendor/
 RUN --mount=type=cache,target=/root/.bun/install/cache \
     BUN_CONFIG_HTTP_IDLE_TIMEOUT=30 bun install --network-concurrency 8 --frozen-lockfile --prod --filter @moldy/skill-node-runtime --ignore-scripts
 
-FROM node:26.15.0-slim AS node-runtime
+FROM node:26.15.1-slim AS node-runtime
 
 FROM python:3.12-slim
 
