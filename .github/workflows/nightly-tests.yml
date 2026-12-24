@@ -38,6 +38,8 @@ jobs:
               --ignore-glob=tests/test_[a-l]*.py
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
@@ -65,12 +67,18 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
       - run: bun install --frozen-lockfile
       - name: Run the Vitest files in another order every night
         timeout-minutes: 20

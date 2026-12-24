@@ -86,6 +86,7 @@ describe('rooms', () => {
 })
 """
 TRIAL = """
+import os
 from pathlib import Path
 from tests import time_limits
 
@@ -93,6 +94,7 @@ RUNS = Path(__file__).with_name("runs.txt")
 
 
 def _note(name):
+    assert "GITHUB_STEP_SUMMARY" not in os.environ
     with RUNS.open("a") as runs:
         runs.write(f"{name} {time_limits.new_id()}\\n")
 
@@ -183,6 +185,7 @@ def _repeat_trial(folder: Path, *options: str) -> subprocess.CompletedProcess[st
         [sys.executable, "-m", "pytest", "-q", *plugins, "--rounds=3", *options]
         + ["--rootdir", str(folder), "-c", os.devnull, str(folder)],
         cwd=BACKEND,
+        env={**os.environ, "GITHUB_STEP_SUMMARY": os.devnull},
         capture_output=True,
         text=True,
     )

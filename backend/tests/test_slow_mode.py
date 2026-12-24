@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import time
@@ -34,6 +35,7 @@ sys.exit(pytest.main([*options, "-p", "tests.slow_mode", "--slow=pauses", sys.ar
 """
 TRIAL = """
 import asyncio
+import os
 from pathlib import Path
 from tests import time_limits
 
@@ -51,6 +53,7 @@ async def test_with_two_limits():
 
 
 async def test_that_only_sleeps():
+    assert "GITHUB_STEP_SUMMARY" not in os.environ
     await asyncio.sleep(0.01)
 """
 
@@ -113,6 +116,7 @@ def test_the_loop_stands_still_once_for_every_limit(tmp_path: Path) -> None:
     run = subprocess.run(
         [sys.executable, "-c", PAUSES, str(tmp_path)],
         cwd=slow_mode.BACKEND,
+        env={**os.environ, "GITHUB_STEP_SUMMARY": os.devnull},
         capture_output=True,
         text=True,
     )

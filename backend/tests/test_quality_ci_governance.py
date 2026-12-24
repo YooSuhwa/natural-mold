@@ -86,7 +86,7 @@ RUN_ONCE_IN_CI = (
     rf"{SCRIPTED_E2E} --project=scripted-smoke",
 )
 PREPARATION = {
-    r"run_coverage_gate\.py|repeat_new_tests\.py": (
+    r"run_coverage_gate\.py|repeat_new_tests\.py|tests\.slow_mode": (
         FULL_HISTORY,
         PINNED_NODE,
         PYTHON_PACKAGES,
@@ -94,8 +94,7 @@ PREPARATION = {
     ),
     rf"combine_backend_coverage\.py|{POSTGRES_LANE}": (FULL_HISTORY, PYTHON_PACKAGES),
     r"resolve_quality_base\.py|coverage_ratchet\.py": (FULL_HISTORY,),
-    r"tests\.slow_mode": (PINNED_NODE, PYTHON_PACKAGES, r"bun install --frozen-lockfile"),
-    SHUFFLED_VITEST: (PINNED_NODE, r"bun install --frozen-lockfile"),
+    SHUFFLED_VITEST: (PINNED_NODE, PYTHON_PACKAGES, r"bun install --frozen-lockfile"),
     r"combine_frontend_coverage\.py": (
         FULL_HISTORY,
         PINNED_NODE,

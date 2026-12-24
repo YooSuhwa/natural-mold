@@ -11,6 +11,7 @@ pause. Evenly slow answers never use up a short limit; a busy computer does.
 from __future__ import annotations
 
 import asyncio
+import os
 import random
 import sys
 import time
@@ -38,6 +39,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    """Hide the summary of the CI job, as the unit shards do: some tests write to it."""
+    os.environ.pop("GITHUB_STEP_SUMMARY", None)
     pauses = config.getoption("--slow") == "pauses"
     slow = Pauses() if pauses else Delays(config.getoption("--slow-seed"))
     config.pluginmanager.register(slow)

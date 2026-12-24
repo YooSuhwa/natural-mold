@@ -6,6 +6,7 @@ the ids. All tests get their first round before any test gets its second.
 
 from __future__ import annotations
 
+import os
 import time
 from collections import Counter
 from typing import cast
@@ -19,6 +20,11 @@ _left: Counter[str] = Counter()
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--rounds", type=int, default=10)
     parser.addoption("--until", type=float, default=float("inf"), help="time.time() of the end")
+
+
+def pytest_configure() -> None:
+    """Hide the summary of the CI job, as the unit shards do: some tests write to it."""
+    os.environ.pop("GITHUB_STEP_SUMMARY", None)
 
 
 @pytest.fixture
