@@ -34,7 +34,11 @@ from langgraph.runtime import Runtime
 from langgraph.types import Command
 
 from app.agent_runtime.runtime.model_refusal import raise_if_filtered
-from app.agent_runtime.runtime.model_response_content import has_cut_tool_call, hit_output_limit
+from app.agent_runtime.runtime.model_response_content import (
+    has_cut_tool_call,
+    has_visible_ai_content,
+    hit_output_limit,
+)
 from app.chat_recovery.fence import current_run_fence
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.history_messages import safe_history_message, tool_history_text
@@ -241,9 +245,10 @@ async def _response(
     else:
         await _check_blocks(blocks, [message_text(reply)], "output")
     checked = await safe_message(policy, reply, direction="egress", server_metadata=server_metadata)
-    if limited and not checked.content:
+    answer = ModelResponse(result=[checked])
+    if limited and not has_visible_ai_content(answer):
         checked.response_metadata["finish_reason"] = "length"
-    return ModelResponse(result=[checked])
+    return answer
 
 
 class _TextHistory(AgentMiddleware):

@@ -74,6 +74,18 @@ def _said_and_cut(stream: bool) -> Any:
     return answer
 
 
+def _blank(stream: bool) -> Any:
+    """The limit ended the answer after nothing but line breaks."""
+    answer = deepcopy(_cut(stream))
+    for event in answer if stream else [answer]:
+        if event == DONE:
+            continue
+        part = event["choices"][0]["delta" if stream else "message"]
+        part.pop("tool_calls", None)
+        part["content"] = "\n\n"
+    return answer
+
+
 def _said(stream: bool) -> Any:
     return RECORDED["stream" if stream else "answer"]["response"]
 
@@ -130,6 +142,27 @@ async def test_a_cut_tool_call_never_runs(
     gate: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    await _check_answers(answers, saved, monkeypatch, run=run, leased=leased, gate=gate)
+
+
+@both_paths
+@pytest.mark.parametrize("gate", GATES)
+async def test_a_blank_answer_at_the_limit_twice_is_an_error(
+    leased: bool, gate: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _check_answers([_blank, _blank], None, monkeypatch, leased=leased, gate=gate)
+
+
+async def _check_answers(
+    answers: list[Callable[[bool], Any]],
+    saved: list[dict[str, str]] | None,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    run: Callable[[Any, dict[str, Any], dict[str, Any]], Awaitable[None]] = _web_chat,
+    leased: bool = False,
+    gate: str = "open",
+) -> None:
+    """``saved`` are the notes that the run may save; None: it must end with the limit error."""
     notes: list[dict[str, str]] = []
     asked: list[bool] = []
 
