@@ -64,6 +64,7 @@ _PROTECTED_RUN_CODES = (
         "provider_budget_exceeded",
         "provider_timeout",
         "llm_credential_required",
+        "team_wait_skipped",
         "recovery_output_started",
         "recovery_policy_changed",
         "recovery_checkpoint_unavailable",
@@ -151,6 +152,7 @@ def run_error_code(error: BaseException | None, default: str) -> str:
     from app.chat_recovery.identity import RecoveryPolicyChanged
     from app.chat_recovery.model_attempts import RecoveryModelAttemptBlocked
     from app.chat_recovery.receipts import ToolRecoveryBlocked
+    from app.team.split_wait import TeamWaitSkippedError
 
     for item in _chain(error):
         if isinstance(item, RoomBudgetExceeded):
@@ -177,8 +179,9 @@ def run_error_code(error: BaseException | None, default: str) -> str:
         return denial
     if classify_refusal(error) is not None:
         return REFUSAL_RUN_ERROR_CODE
-    if any(isinstance(item, PartialModelStreamError) for item in _chain(error)):
-        return PartialModelStreamError.code
+    for item in _chain(error):
+        if isinstance(item, PartialModelStreamError | TeamWaitSkippedError):
+            return item.code
     from openai import APIStatusError, APITimeoutError
 
     if model_login_required(error):

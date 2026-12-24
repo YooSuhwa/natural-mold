@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from typing import Any, Final
 
-from langchain.agents.middleware import ModelResponse
-from langchain_core.messages import AIMessage
+from langchain.agents.middleware import ModelRequest, ModelResponse
+from langchain_core.messages import AIMessage, SystemMessage
+
+from app.guardrails.history import is_block_notice
 
 _LIMIT_REASONS: Final = frozenset({"length", "max_tokens", "MAX_TOKENS"})
 
@@ -27,6 +29,30 @@ def has_cut_tool_call(message: Any) -> bool:
     return hit_output_limit(message) and bool(
         getattr(message, "tool_calls", None) or getattr(message, "invalid_tool_calls", None)
     )
+
+
+def answered_in_text(response: ModelResponse[Any] | AIMessage) -> bool:
+    """The model called no tool. A gateway can ignore ``tool_choice`` without an error."""
+    messages = [response] if isinstance(response, AIMessage) else response.result
+    return not any(
+        getattr(message, "tool_calls", None) or is_block_notice(message) for message in messages
+    )
+
+
+def with_instruction(request: ModelRequest, text: str) -> ModelRequest:
+    """The request with one more line in its system message.
+
+    Asked the same thing again, a model that ignored ``tool_choice`` ignores it again.
+    """
+    prior = request.system_message
+    if prior is None:
+        system = SystemMessage(content=text)
+    elif isinstance(prior.content, str):
+        system = prior.model_copy(update={"content": f"{prior.content}\n{text}"})
+    else:
+        block = {"type": "text", "text": text}
+        system = prior.model_copy(update={"content": [*prior.content, block]})
+    return request.override(system_message=system)
 
 
 def has_visible_ai_content(response: ModelResponse[Any] | AIMessage) -> bool:

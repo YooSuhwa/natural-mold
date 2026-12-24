@@ -6,6 +6,7 @@ from contextlib import AbstractContextManager, nullcontext
 from typing import Any, cast
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest
+from langchain.agents.structured_output import ToolStrategy
 from langchain_core.language_models import BaseChatModel
 
 from app.agent_runtime.runtime.model_refusal import (
@@ -16,7 +17,9 @@ from app.agent_runtime.runtime.model_refusal import (
 )
 from app.agent_runtime.runtime.model_response_content import (
     OutputLimitError,
+    answered_in_text,
     hit_output_limit,
+    with_instruction,
 )
 from app.agent_runtime.runtime.model_response_content import (
     has_visible_ai_content as _has_visible_ai_content,
@@ -32,8 +35,19 @@ def _empty_result(response: Any) -> Any:
     return response
 
 
+def _output_tool_skipped(request: ModelRequest, response: Any) -> str | None:
+    """What to add to the request when a run with an output format got its answer as text."""
+    output = getattr(request, "response_format", None)
+    if not isinstance(output, ToolStrategy) or not answered_in_text(response):
+        return None
+    names = " or ".join(spec.name for spec in output.schema_specs)
+    return f"Answer with a tool call. Give the final answer only by calling {names}, not as text."
+
+
 class EmptyContentRetryMiddleware(AgentMiddleware):
-    """Ask again when an answer is empty or its tool call was cut at the output limit."""
+    """Ask again when an answer cannot be used: it is empty, its tool call was cut at the
+    output limit, or it is text although the run's output format needs a tool call.
+    """
 
     def __init__(self, *, max_retries: int = 1) -> None:
         super().__init__()
@@ -44,7 +58,9 @@ class EmptyContentRetryMiddleware(AgentMiddleware):
         response = None
         for _ in range(self.max_retries + 1):
             response = handler(request)
-            if _has_visible_ai_content(response):
+            if instruction := _output_tool_skipped(request, response):
+                request = with_instruction(request, instruction)
+            elif _has_visible_ai_content(response):
                 return response
         return _empty_result(response)
 
@@ -55,7 +71,9 @@ class EmptyContentRetryMiddleware(AgentMiddleware):
             response = None
             for _ in range(self.max_retries + 1):
                 response = await handler(request)
-                if _has_visible_ai_content(response):
+                if instruction := _output_tool_skipped(request, response):
+                    request = with_instruction(request, instruction)
+                elif _has_visible_ai_content(response):
                     return response
                 if resending_refused_request.get() or (
                     observation is not None and observation.started

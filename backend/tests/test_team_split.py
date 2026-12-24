@@ -1,10 +1,12 @@
 import json
+from contextlib import nullcontext
 from decimal import Decimal
 
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
+from app.agent_runtime.run_error_codes import run_error_code
 from app.agent_runtime.runtime_hydration_guard import post_marker_execution
 from app.chat_recovery.fence import fence_for_run, run_fence_scope
 from app.config import settings
@@ -279,8 +281,24 @@ async def test_directory_and_glob_before_required_question(
     await required_roundtrip(db, tmp_path, monkeypatch, False, None, "personal", directory=True)
 
 
+@pytest.mark.parametrize("texts", [1, 2])
+async def test_a_text_answer_instead_of_the_wait_is_asked_once_more(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, texts
+):
+    await required_roundtrip(db, tmp_path, monkeypatch, False, "answer", "personal", texts=texts)
+
+
 async def required_roundtrip(
-    db, tmp_path, monkeypatch, dynamic, decision, defaults, *, lookup=False, directory=False
+    db,
+    tmp_path,
+    monkeypatch,
+    dynamic,
+    decision,
+    defaults,
+    *,
+    lookup=False,
+    directory=False,
+    texts=0,
 ):
     import asyncio
     import re
@@ -323,10 +341,13 @@ async def required_roundtrip(
     role = "temporary-researcher" if dynamic else seed.child_name
     seen = []
     choices = {}
+    offered = {}
+    waits = []
     original_bind = kit.GuardedScriptedModel.bind_tools
 
     def bind(self, tools, **kwargs):
         choices[id(self)] = kwargs.get("tool_choice")
+        offered[id(self)] = {tool.name for tool in tools}
         return original_bind(self, tools, **kwargs)
 
     monkeypatch.setattr(kit.GuardedScriptedModel, "bind_tools", bind)
@@ -403,6 +424,9 @@ async def required_roundtrip(
             instruction = json.loads(str(tools[-1].content))
             assert instruction["task_id"] == key
             assert instruction["next_tool"] == "wait_team_task"
+            waits.append((offered[id(self)], key in str(messages[0].content)))
+            if len(waits) <= texts:
+                return respond(AIMessage("사용자에게 확인을 요청했습니다."))
         if decision == "stop" and "error" in content:
             return respond(AIMessage("stopped"))
         assert "error" not in content, seen
@@ -424,7 +448,8 @@ async def required_roundtrip(
         from app.team.history import Choice, decide
 
         last = messages[-1]
-        if decision and isinstance(last, ToolMessage) and last.name == "request_user_decision":
+        referred = isinstance(last, ToolMessage) and last.name == "request_user_decision"
+        if decision and referred and not waits:
             q = (await db.scalars(select(Message))).one()
             assert q.decision == "user"
             assert await split_count(db, fence.conversation_id, fence.tenant, working=True) == 0
@@ -465,12 +490,23 @@ async def required_roundtrip(
         run = await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
         fence = fence_for_run(run).with_config(prepare.execution_cfg)
         await db.commit()
-        with run_fence_scope(fence), post_marker_execution(str(run.id)):
+        with (
+            run_fence_scope(fence),
+            post_marker_execution(str(run.id)),
+            pytest.raises(RuntimeError) if texts > 1 else nullcontext() as failure,
+        ):
             async with asyncio.timeout(60) as deadline:
                 await lease.runnable.ainvoke(
                     {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
                 )
         assert not milestones
+        if texts:
+            (everything, told), again = waits
+            assert "start_team_task" in everything and not told
+            assert again == ({"wait_team_task"}, True)
+        if failure:
+            assert run_error_code(failure.value, "stream_error") == "team_wait_skipped"
+            return
         split = (await db.scalars(select(Split))).one()
         attempt = (await db.scalars(select(SplitAttempt))).one()
         if decision == "stop":
