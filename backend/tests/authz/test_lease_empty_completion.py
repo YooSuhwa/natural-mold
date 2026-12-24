@@ -17,10 +17,16 @@ CALL = tool_call(name="count", args={}, id="call-1")
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("result", ["empty", "cut tool", "text", "tool"])
 @pytest.mark.parametrize(
-    "limit", [{"finish_reason": "length"}, {"stop_reason": "max_tokens"}], ids=["openai", "claude"]
+    "limit",
+    [
+        {"finish_reason": "length"},
+        {"stop_reason": "max_tokens"},
+        {"incomplete_details": {"reason": "max_output_tokens"}},
+    ],
+    ids=["openai", "claude", "openai responses"],
 )
 async def test_length_exhaustion_never_commits_an_unusable_answer(
-    stream: bool, result: str, limit: dict[str, str]
+    stream: bool, result: str, limit: dict[str, Any]
 ) -> None:
     calls = 0
     request = ModelRequest(model=FakeListChatModel(responses=["unused"]), messages=[])
