@@ -96,6 +96,37 @@ async def test_connection_test_sends_the_key_in_a_header(
         assert dict(requests[0].url.params) == {"q": "test", "cx": "demo"}
 
 
+@pytest.mark.parametrize("key", ["google_genai", "google_search", "openai"])
+async def test_a_key_that_cannot_be_a_header_is_not_repeated(
+    requests: list[httpx.Request], key: str
+) -> None:
+    """The HTTP library's own refusal quotes the whole header value."""
+    for broken in (f"{KEY}\nrest", f"{KEY}키"):
+        result = await CredentialTester().run(registry.require(key), {**GOOGLE, "api_key": broken})
+        assert (result.success, result.details) == (False, {"reason": "invalid_header_value"})
+        assert "다시 복사해" in result.message and KEY not in result.message
+    assert not requests
+
+
+async def test_spaces_pasted_around_a_key_are_not_sent(requests: list[httpx.Request]) -> None:
+    data = {"api_key": f" {KEY}\n"}
+    assert (await CredentialTester().run(registry.require("google_genai"), data)).success
+    assert requests[0].headers["x-goog-api-key"] == KEY
+
+
+@pytest.mark.parametrize("provider", ["google_genai", "openai", "openrouter", "openai_compatible"])
+async def test_model_discovery_does_not_repeat_a_key_that_cannot_be_a_header(
+    client: AsyncClient, db: AsyncSession, provider: str
+) -> None:
+    data = {"api_key": f"{KEY}\nrest", "base_url": "https://models.example/v1"}
+    creation = CredentialCreation(provider, "g", data)
+    row = await create_test_credential(db, creation, unit_context(TEST_USER_ID))
+    await db.commit()
+    answer = await client.post(f"/api/credentials/{row.id}/discover-models")
+    assert answer.status_code == 400
+    assert "다시 복사해" in answer.text and KEY not in answer.text
+
+
 async def test_a_query_is_left_out_of_the_stored_address(requests: list[httpx.Request]) -> None:
     """The next definition that must send its key in the query does not store it either."""
     result = await CredentialTester().run(registry.require("google_search"), GOOGLE)
@@ -269,6 +300,7 @@ def test_process_logs_leave_out_request_addresses(start: str) -> None:
         capture_output=True,
         text=True,
         check=False,
+        timeout=120,
     )
     assert done.returncode == 0, done.stderr
     assert "[INFO] app.probe: delivered=True" in done.stderr

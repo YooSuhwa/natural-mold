@@ -38,6 +38,25 @@ class GenericAuth:
     properties: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
+class HeaderValueError(ValueError):
+    """A credential value that HTTP cannot carry in a header. Never holds the value."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "키나 토큰에 사용할 수 없는 문자가 있습니다. 값을 다시 복사해 붙여 넣어 주세요."
+        )
+
+
+def header_value(value: Any) -> str:
+    """``value`` without the spaces pasted around it, checked before it is sent: the HTTP
+    library quotes the whole value when it refuses one."""
+
+    text = str(value).strip()
+    if not (text.isascii() and text.isprintable()):
+        raise HeaderValueError
+    return text
+
+
 def _merge(target: dict[str, Any], extra: dict[str, Any]) -> None:
     for key, value in extra.items():
         target[key] = value
@@ -67,7 +86,7 @@ def apply_authentication(
     body_in = dict(new_options.get("json") or {})
 
     if isinstance(sections.get("headers"), dict):
-        _merge(headers_in, sections["headers"])
+        _merge(headers_in, {k: header_value(v) for k, v in sections["headers"].items()})
     if isinstance(sections.get("params"), dict):
         _merge(params_in, sections["params"])
     if isinstance(sections.get("body"), dict):
@@ -123,4 +142,10 @@ class CredentialAuth(httpx.Auth):
         yield request
 
 
-__all__ = ["CredentialAuth", "GenericAuth", "apply_authentication"]
+__all__ = [
+    "CredentialAuth",
+    "GenericAuth",
+    "HeaderValueError",
+    "apply_authentication",
+    "header_value",
+]

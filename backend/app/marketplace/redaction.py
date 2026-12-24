@@ -32,7 +32,7 @@ _SENSITIVE_KEY_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-_URL_QUERY = re.compile(r"(https?://[^\s?'\"<>]*)\?[^\s'\"<>]*", re.IGNORECASE)
+_URL = re.compile(r"https?://[^\s'\"<>]*", re.IGNORECASE)
 
 _MIN_REDACT_LEN = 5
 
@@ -49,7 +49,7 @@ def without_url_queries(text: str) -> str:
     """Drop the query of every URL in ``text``: a webhook keeps its token there, a search
     what the person asked for. ``httpx`` puts the full URL in its status errors."""
 
-    return _URL_QUERY.sub(r"\1", text)
+    return _URL.sub(lambda url: url[0].partition("?")[0], text)
 
 
 def replace_secret_values(

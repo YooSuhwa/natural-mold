@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 
-from app.credentials.authenticate import apply_authentication
+from app.credentials.authenticate import HeaderValueError, apply_authentication
 from app.credentials.domain import CredentialDefinition, TestRequestSpec
 from app.credentials.interpolation import InterpolationError, resolve_deep
 from app.outbound.client import outbound_http_client
@@ -93,6 +93,13 @@ class CredentialTester:
 
         try:
             request_opts = self._build_request(spec, definition, decrypted_data)
+        except HeaderValueError as exc:
+            return TestResult(
+                success=False,
+                http_status=None,
+                message=str(exc),
+                details={"reason": "invalid_header_value"},
+            )
         except InterpolationError as exc:
             return TestResult(
                 success=False,
