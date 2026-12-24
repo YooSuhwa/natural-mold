@@ -180,3 +180,15 @@ it('tells the user to answer in the chat when the conversation waits for several
     '함께 답해야 하는 요청이 더 있어요. 대화를 열어 한 번에 답해 주세요',
   )
 })
+
+it('explains when the privacy check of the chat refuses the decision', async () => {
+  const error = vi.spyOn(toast, 'error')
+  mutate.mockImplementationOnce((_input, options) =>
+    options.onError(new ApiError(422, 'CONVERSATION_GATE_POLICY_BLOCKED', 'blocked')),
+  )
+  render(<ApprovalRequestCard request={projected} />)
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: '승인' }))
+  await user.click(screen.getByRole('button', { name: '결정 보내기' }))
+  expect(error).toHaveBeenCalledWith('개인정보 보호 정책에 따라 이 메시지를 처리할 수 없어요.')
+})

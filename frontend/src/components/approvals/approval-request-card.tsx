@@ -16,6 +16,7 @@ import {
   validField,
 } from '@/lib/display/tool-labels'
 import { redactSensitiveRecord } from '@/lib/chat/sensitive-display'
+import { conversationGateFailure } from '@/lib/chat-runs/conversation-gate-error'
 import { useRequestDecision } from '@/lib/hooks/use-request-decision'
 import { ConfirmRejection } from '@/components/approvals/confirm-rejection'
 import Link from 'next/link'
@@ -94,6 +95,7 @@ function RequestFields({
 }: Props) {
   const catalog = useTranslations('tool.catalog')
   const approval = useTranslations('chat.approval')
+  const recovery = useTranslations('chat.page.recovery')
   const [answer, setAnswer] = useState('')
   const decide = useRequestDecision(request, checkingAccess)
   const { expired, formatted, isUrgent, pending } = decide
@@ -246,7 +248,12 @@ function RequestFields({
           'approval_in_chat',
           'agent_emergency_stopped',
         ]
-        toast.error(t(known.includes(code) ? `errors.${code}` : 'errors.generic'))
+        const gate = conversationGateFailure(code)
+        toast.error(
+          gate
+            ? recovery(gate.notice)
+            : t(known.includes(code) ? `errors.${code}` : 'errors.generic'),
+        )
       },
     })
   }
