@@ -34,7 +34,8 @@ from app.outbound.client import outbound_http_client, outbound_sync_http_client
 
 logger = logging.getLogger("app.agent_runtime.model_factory")
 
-_CLAUDE_VERSION: Final = re.compile(r"claude-(?:[a-z]+-)?(\d+)(?:[-.](\d{1,2}))?(?!\d)")
+_CLAUDE_VERSION: Final = re.compile(r"claude-(?:[a-z]+-)?(\d+)(?:[-.](\d{1,2}))?(?![\da-z])")
+_CLAUDE_CURRENT: Final = re.compile(r"claude-[a-z]+-(?:latest|preview)")
 
 
 def supports_sampling(model_name: str) -> bool:
@@ -43,10 +44,11 @@ def supports_sampling(model_name: str) -> bool:
     The name decides, as a gateway and OpenRouter pass the same models on under it. Public so that
     the connection check, the evaluation request and the settings screen share this one rule.
     """
-    if "claude-mythos-preview" in model_name:
-        return False
-    version = _CLAUDE_VERSION.search(model_name)
-    return version is None or (int(version[1]), int(version[2] or 0)) < (4, 7)
+    name = model_name.lower()
+    version = _CLAUDE_VERSION.search(name)
+    if version is None:
+        return not _CLAUDE_CURRENT.search(name)
+    return (int(version[1]), int(version[2] or 0)) < (4, 7)
 
 
 def _apply_context_window_profile(model: BaseChatModel, context_window: int | None) -> None:
