@@ -129,6 +129,18 @@ export const CONNECTION_FIELDS: readonly AgentSettingsField[] = [
   'requiredLinkIds',
 ]
 
+function linkedOnly(ids: Set<string>, settings: AgentSettingsDraft): Set<string> {
+  return new Set(
+    [...ids].filter(
+      (id) =>
+        settings.selectedToolIds.has(id) ||
+        settings.selectedMcpToolIds.has(id) ||
+        settings.selectedSkillIds.has(id) ||
+        settings.selectedSubAgentIds.has(id),
+    ),
+  )
+}
+
 export function sameField<Field extends AgentSettingsField>(
   field: Field,
   left: AgentSettingsDraft,
@@ -136,6 +148,11 @@ export function sameField<Field extends AgentSettingsField>(
 ): boolean {
   if (field === 'modelId' || field === 'highReasoning')
     return left.modelId === right.modelId && left.highReasoning === right.highReasoning
+  if (field === 'requiredLinkIds')
+    return setsEqual(
+      linkedOnly(left.requiredLinkIds, left),
+      linkedOnly(right.requiredLinkIds, left),
+    )
   return SAME[field](left[field], right[field])
 }
 
@@ -290,15 +307,9 @@ export function buildAgentUpdateRequest(draft: AgentSettingsDraft): AgentUpdateR
 
 export function settingsAfterSaving(draft: AgentSettingsDraft): AgentSettingsDraft {
   const { middleware_configs, model_params } = buildAgentUpdateRequest(draft)
-  const linked = new Set([
-    ...draft.selectedToolIds,
-    ...draft.selectedMcpToolIds,
-    ...draft.selectedSkillIds,
-    ...draft.selectedSubAgentIds,
-  ])
   return {
     ...draft,
-    requiredLinkIds: new Set([...draft.requiredLinkIds].filter((id) => linked.has(id))),
+    requiredLinkIds: linkedOnly(draft.requiredLinkIds, draft),
     storedMiddlewareConfigs: middleware_configs ?? [],
     storedModelParams: model_params ?? null,
   }

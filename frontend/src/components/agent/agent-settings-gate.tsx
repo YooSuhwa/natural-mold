@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import { AgentAccessProvider, agentAccessOf } from '@/components/agent/agent-access-context'
 import { ApiErrorState } from '@/components/shared/api-error-state'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ApiError } from '@/lib/api/client'
+import { ApiError, isTemporaryError } from '@/lib/api/client'
 import { agentCan } from '@/lib/authz/permissions'
 import { useAgent } from '@/lib/hooks/use-agents'
 import type { RequestLevel } from '@/lib/types/access-request'
@@ -27,7 +27,8 @@ export function AgentSettingsGate({ agentId, children }: { agentId: string; chil
       </div>
     )
   }
-  const denied = error ?? (agent && !agentCan(agent, 'can_view_config') ? CONFIG_REQUIRED : null)
+  const failed = agent && isTemporaryError(error) ? null : error
+  const denied = failed ?? (agent && !agentCan(agent, 'can_view_config') ? CONFIG_REQUIRED : null)
   if (denied) {
     return (
       <div className="flex flex-1 items-center justify-center p-6">
