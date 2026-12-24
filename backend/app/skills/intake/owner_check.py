@@ -22,6 +22,8 @@ from .evidence import owner
 
 USES_KEYS = "uses_keys"
 WAITING = "owner_check"
+BY_OTHER = "changed_by_other"
+REPLACES = "replaces_skill"
 
 
 async def uses_keys(db: AsyncSession, skill: Skill) -> bool:
@@ -60,8 +62,8 @@ async def record_change(
     parent = await _revision(db, parent_id)
     base = await _revision(db, restored_id) if restored_id else parent
     waiting: list[JsonValue] = []
-    if base is not None and not await _confirmed(db, skill, base.id):
-        waiting.extend(_carried(skill, base, used, restoring=base is not parent))
+    if base is not None:
+        waiting.extend(await _unconfirmed(db, skill, base, used, base is not parent))
     if author != skill.user_id and (
         used or parent is None or (parent.metadata_json or {}).get(USES_KEYS) is not False
     ):
@@ -76,19 +78,25 @@ async def record_change(
     return {USES_KEYS: used, WAITING: waiting}
 
 
-async def waiting_changes(
-    db: AsyncSession, skill: Skill, content_hash: str, profile_digest: str
-) -> list[str]:
-    """Changes in the current version that its owner still has to confirm."""
+async def waiting_changes(db: AsyncSession, skill: Skill, **files: str) -> list[str]:
+    """Changes in the current version that its owner still has to confirm. A confirmation of
+    other ``files`` (their content hash and profile digest) does not count."""
     revision = await _revision(db, skill.current_revision_id)
     if revision is None:
         return []
-    found = _carried(skill, revision, await uses_keys(db, skill))
-    if found and await _confirmed(
-        db, skill, revision.id, content_hash=content_hash, profile_digest=profile_digest
-    ):
-        return []
-    return found
+    return await _unconfirmed(db, skill, revision, await uses_keys(db, skill), **files)
+
+
+async def replacing(db: AsyncSession, skill: Skill | None) -> dict[str, JsonValue]:
+    """What a draft or a marketplace version that replaces ``skill`` asks its owner about."""
+    changes = await waiting_changes(db, skill) if skill else []
+    return {WAITING: [*changes], REPLACES: str(skill.id)} if skill and changes else {}
+
+
+async def confirm_replacement(db: AsyncSession, skill: Skill) -> None:
+    """The owner confirmed the replacement's files, so its version has nothing left to ask."""
+    if revision := await _revision(db, skill.current_revision_id):
+        revision.metadata_json = {**(revision.metadata_json or {}), WAITING: []}
 
 
 async def describe(db: AsyncSession, skill_id: UUID, waiting: list[str]) -> dict:
@@ -160,7 +168,21 @@ def _carried(
     if isinstance(found, list) and found:
         return [str(value) for value in found]
     unknown = found is None or restoring
-    return [str(revision.id)] if unknown and used and revision.user_id != skill.user_id else []
+    by_other = revision.user_id != skill.user_id or (revision.metadata_json or {}).get(BY_OTHER)
+    return [str(revision.id)] if unknown and used and by_other else []
+
+
+async def _unconfirmed(
+    db: AsyncSession,
+    skill: Skill,
+    revision: SkillRevision,
+    used: bool,
+    restoring: bool = False,
+    /,
+    **files: str,
+) -> list[str]:
+    found = _carried(skill, revision, used, restoring=restoring)
+    return [] if found and await _confirmed(db, skill, revision.id, **files) else found
 
 
 async def _revision(db: AsyncSession, revision_id: UUID | None) -> SkillRevision | None:

@@ -6897,12 +6897,13 @@
         "affectedAgentsError": "영향받는 에이전트 목록을 불러오지 못했습니다 — 연결 수만 표시합니다."
       },
       "versions": {
-        "diffTitle": "SKILL.md diff",
+        "diffTitle": "바뀐 내용",
+        "diffFile": "비교할 파일",
         "initialRevision": "최초 리비전",
         "prunedPlaceholder": "스냅샷이 정리되어(pruned) 내용을 표시할 수 없습니다.",
-        "diffUnavailable": "이 리비전의 SKILL.md를 읽을 수 없습니다.",
+        "diffUnavailable": "이 버전의 {path} 내용을 읽을 수 없어요.",
         "parentUnavailable": "이전 리비전 스냅샷이 없어 비교할 수 없습니다.",
-        "noChanges": "SKILL.md 변경 없음",
+        "noChanges": "{path}에는 바뀐 내용이 없어요.",
         "viewRevisionSource": "이 버전 소스 보기",
         "revisionSourceLabel": "리비전 {number} 소스",
         "revisionSourceLoading": "리비전 불러오는 중…",

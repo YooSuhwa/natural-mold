@@ -10,7 +10,7 @@ from collections import defaultdict
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 
@@ -152,11 +152,16 @@ async def account_file_rows(
 
 
 async def hand_skill_versions_to_owner(db: AsyncSession, user_id: UUID) -> None:
-    """Versions the account made of other people's skills stay with those skills."""
-    owner_id = select(Skill.user_id).where(Skill.id == SkillRevision.skill_id).scalar_subquery()
-    await db.execute(
-        update(SkillRevision)
-        .where(SkillRevision.user_id == user_id)
-        .values(user_id=owner_id)
-        .execution_options(synchronize_session=False)
+    """Versions the account made of other people's skills stay with those skills, and still
+    count as someone else's change when their owner restores one."""
+    from app.skills.intake.owner_check import BY_OTHER
+
+    found = await db.execute(
+        select(SkillRevision, Skill.user_id)
+        .join(Skill, Skill.id == SkillRevision.skill_id)
+        .where(SkillRevision.user_id == user_id, Skill.user_id != user_id)
     )
+    for revision, owner_id in found.all():
+        revision.metadata_json = {**(revision.metadata_json or {}), BY_OTHER: True}
+        revision.user_id = owner_id
+    await db.flush()

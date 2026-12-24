@@ -6897,12 +6897,13 @@
         "affectedAgentsError": "Could not load the affected agents — only the link count is shown."
       },
       "versions": {
-        "diffTitle": "SKILL.md diff",
+        "diffTitle": "Changes",
+        "diffFile": "File to compare",
         "initialRevision": "Initial revision",
         "prunedPlaceholder": "This snapshot was pruned — contents are unavailable.",
-        "diffUnavailable": "Cannot read SKILL.md for this revision.",
+        "diffUnavailable": "Cannot read {path} at this version.",
         "parentUnavailable": "The previous revision snapshot is unavailable for comparison.",
-        "noChanges": "No SKILL.md changes",
+        "noChanges": "No changes in {path}.",
         "viewRevisionSource": "View source at this version",
         "revisionSourceLabel": "Revision {number} source",
         "revisionSourceLoading": "Loading revision…",

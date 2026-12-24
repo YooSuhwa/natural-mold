@@ -17,6 +17,7 @@ from app.storage.paths import resolve_company_data_path
 
 from . import policy
 from .evidence import held, matches_revision, owner, verify
+from .owner_check import waiting_changes
 
 
 def checked_archive(revision, skill) -> tuple[bytes, str]:
@@ -64,9 +65,11 @@ async def protected_archive(db, ctx, skill, revision, *, restore=False):
     ):
         return None
     if not restore:
-        if revision.id == skill.current_revision_id:
-            await verify(db, ctx, skill, required=True)
-        elif skill.user_id != ctx.user_id:
+        if skill.user_id != ctx.user_id and revision.id != skill.current_revision_id:
             raise held()
+        if revision.id == skill.current_revision_id and not (
+            skill.user_id == ctx.user_id and await waiting_changes(db, skill)
+        ):
+            await verify(db, ctx, skill, required=True)
     raw, _ = await run_sync(checked_archive, revision, skill)
     return raw

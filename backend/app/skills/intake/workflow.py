@@ -269,7 +269,9 @@ async def submit(
         if isinstance(body, Skill):
             from .owner_check import WAITING, waiting_changes
 
-            if changes := await waiting_changes(db, body, row.content_hash, row.profile_digest):
+            if changes := await waiting_changes(
+                db, body, content_hash=row.content_hash, profile_digest=row.profile_digest
+            ):
                 row.source_ref = {**row.source_ref, WAITING: changes}
         db.add(row)
         await enqueue(db, ctx, row)
@@ -413,10 +415,11 @@ async def view(db, row):
         "retryable": state == "retry_required",
         "progress": job.progress if job else None,
     }
-    if row.target_id and state not in CLOSED and row.source_ref.get("owner_check"):
-        from .owner_check import describe
+    if state not in CLOSED and row.source_ref.get("owner_check"):
+        from .owner_check import REPLACES, describe
 
-        values["owner_check"] = await describe(db, row.target_id, row.source_ref["owner_check"])
+        skill_id = row.target_id or UUID(row.source_ref[REPLACES])
+        values["owner_check"] = await describe(db, skill_id, row.source_ref["owner_check"])
     actions = []
     rules = None
     if row.inspection_id:
@@ -658,6 +661,10 @@ async def confirm(
         raise conflict()
     if not await matches_installation(db, skill, row, item):
         raise conflict()
+    if row.source_ref.get("owner_check") and not row.target_id:
+        from .owner_check import confirm_replacement
+
+        await confirm_replacement(db, skill)
     link = await installation(db, row, skill)
     if link.intake_id != row.id:
         if row.source != "marketplace" or link.hold_state != "active":

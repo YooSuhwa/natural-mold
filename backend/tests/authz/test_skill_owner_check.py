@@ -2,9 +2,11 @@
 
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+from httpx import Response
 from sqlalchemy import delete, select
 
 from app.authz.runtime import get_authz
@@ -18,7 +20,11 @@ from app.models.marketplace import SkillCredentialBinding
 from app.models.model import Model
 from app.models.organization import OrganizationMember
 from app.models.skill import AgentSkillLink, Skill
+from app.models.skill_builder_session import JsonValue, SkillBuilderSession
 from app.models.skill_revision import SkillRevision
+from app.schemas.skill_builder import SkillBuilderMode
+from app.services import skill_builder_service
+from app.services.skill_builder_mutation_scope import SkillBuilderMutationTarget
 from app.services.user_service import delete_user
 from app.skills.change_scope import AllowedSkill, load_for_change
 from app.skills.intake.evidence import verify
@@ -45,6 +51,7 @@ from tests.authz.unit_scope_fixture import (
     unit_context,
 )
 from tests.conftest import TestSession
+from tests.test_marketplace_install import _make_published_skill_item
 
 __all__ = ["shared"]
 
@@ -134,10 +141,10 @@ async def test_a_confirmation_holds_for_those_files_only(shared: Shared) -> None
         assert await opens(skill_id)
     async with TestSession() as db:
         skill = await db.get_one(Skill, UUID(skill_id))
-        digests = view["content_hash"], view["profile_digest"]
-        assert await waiting_changes(db, skill, *digests) == []
-        assert await waiting_changes(db, skill, "0" * 64, digests[1])
-        assert await waiting_changes(db, skill, digests[0], "0" * 64)
+        files = {name: view[name] for name in ("content_hash", "profile_digest")}
+        assert await waiting_changes(db, skill, **files) == []
+        for name in files:
+            assert await waiting_changes(db, skill, **{**files, name: "0" * 64})
     again = await shared.client.post(
         f"/api/skills/{skill_id}/inspection/rescan", headers={"Idempotency-Key": "again"}
     )
@@ -379,6 +386,176 @@ async def test_a_deleted_accounts_change_stays_and_still_waits(shared: Shared) -
     assert view["decision"] == "confirm"
     assert [change["changed_by"] for change in view["owner_check"]["changes"]] == [None]
     assert await confirm(shared, skill_id, view) == 200
+
+
+async def commit(shared: Shared, receipt: Response, *, confirmed: bool) -> int:
+    """The owner's answer to a draft or a marketplace version that replaces the skill."""
+    view = (await shared.client.get(f"{ROOT}/{receipt.json()['id']}")).json()
+    answer = await shared.client.post(
+        f"{ROOT}/{view['id']}/commit",
+        headers={"Idempotency-Key": uuid4().hex},
+        json={
+            "report_digest": view["report_digest"],
+            "decision_digest": view["decision_digest"],
+            "confirmed": confirmed,
+        },
+    )
+    return answer.status_code
+
+
+async def rescan(shared: Shared, skill_id: str) -> None:
+    answer = await shared.client.post(
+        f"/api/skills/{skill_id}/inspection/rescan", headers={"Idempotency-Key": uuid4().hex}
+    )
+    assert answer.status_code == 202, answer.text
+    await run_job()
+
+
+async def improve(shared: Shared, session_id: UUID) -> Response:
+    """The owner submits the draft made from the skill as it was when the session began."""
+    async with TestSession() as db:
+        session = await db.get_one(SkillBuilderSession, session_id)
+        base = session.base_snapshot
+        assert base is not None
+        files = base["files"]
+        assert isinstance(files, list)
+        kept = ("name", "slug", "credential_requirements", "execution_profile")
+        added: dict[str, JsonValue] = {"path": "owner.md", "content": "소유자", "role": "reference"}
+        draft: dict[str, JsonValue] = {name: base[name] for name in kept}
+        draft |= {"description": base["description"] or "메모", "files": [*files, added]}
+        await skill_builder_service.save_draft_package(
+            db, SkillBuilderMutationTarget(session_id, unit_context(OWNER)), draft
+        )
+        await db.commit()
+        await db.refresh(session)
+        opened = session.updated_at.isoformat()
+    shared.act_as(OWNER)
+    receipt = await shared.client.post(
+        f"{ROOT}/builder",
+        headers={"Idempotency-Key": uuid4().hex},
+        json={"session_id": str(session_id), "version": opened},
+    )
+    assert receipt.status_code == 202, receipt.text
+    await run_job()
+    return receipt
+
+
+async def begin(skill_id: str) -> UUID:
+    async with TestSession() as db:
+        session = await skill_builder_service.create_session(
+            db,
+            context=unit_context(OWNER),
+            user_request="다듬어 줘",
+            mode=SkillBuilderMode.IMPROVE,
+            source_skill_id=UUID(skill_id),
+        )
+        await db.commit()
+        return session.id
+
+
+@inspected
+@pytest.mark.parametrize("name", ["file", "tools"])
+async def test_an_improvement_asks_about_the_change_it_builds_on(shared: Shared, name: str) -> None:
+    skill_id = await shared.create("keyed", "editor")
+    session = await begin(skill_id) if name == "tools" else None
+    shared.act_as(EDITOR)
+    assert (await save(shared, skill_id, name, await version(skill_id))).status_code == 200
+    changed = str((await stored(skill_id)).current_revision_id)
+    await run_job()
+    receipt = await improve(shared, session or await begin(skill_id))
+    view = (await shared.client.get(f"{ROOT}/{receipt.json()['id']}")).json()
+    assert (view["decision"], view["decision_reasons"]) == ("confirm", ["owner_check"])
+    assert view["owner_check"]["skill_id"] == skill_id
+    assert [change["revision_id"] for change in view["owner_check"]["changes"]] == [changed]
+    assert await commit(shared, receipt, confirmed=False) == 409
+    assert not await opens(skill_id)
+    assert await commit(shared, receipt, confirmed=True) == 201
+    assert await opens(skill_id)
+    await rescan(shared, skill_id)
+    assert await opens(skill_id)
+
+
+@inspected
+async def test_a_marketplace_version_asks_about_the_change_it_replaces(
+    shared: Shared, tmp_path: Path
+) -> None:
+    async with TestSession() as db:
+        item, published = await _make_published_skill_item(
+            db, storage_path=tmp_path / "marketplace-versions" / "v1"
+        )
+        await db.commit()
+        chosen = {"item_id": str(item.id), "version_id": str(published.id)}
+    shared.allowed.add((f"user:{OWNER}", "cap_create_skill", f"organization:{TEST_ORG_ID}"))
+    shared.allowed |= {
+        (f"user:{OWNER}", held, f"marketplace_item:{chosen['item_id']}")
+        for held in ("can_view", "can_install")
+    }
+
+    async def receive(**target: str) -> Response:
+        shared.act_as(OWNER)
+        receipt = await shared.client.post(
+            f"{ROOT}/marketplace",
+            headers={"Idempotency-Key": uuid4().hex},
+            json={**chosen, **target},
+        )
+        assert receipt.status_code == 202, receipt.text
+        await run_job()
+        return receipt
+
+    first = await receive()
+    assert await commit(shared, first, confirmed=True) == 201
+    made = (await shared.client.get(f"{ROOT}/{first.json()['id']}")).json()["result"]
+    skill_id = made["skill_id"]
+    await bind(skill_id)
+    await shared.share(skill_id, "editor")
+    saved = await save(shared, skill_id, "tools", await version(skill_id))
+    assert saved.status_code == 200, saved.text
+    await run_job()
+    receipt = await receive(
+        install_mode="overwrite_existing", installation_id=made["marketplace_installation_id"]
+    )
+    view = (await shared.client.get(f"{ROOT}/{receipt.json()['id']}")).json()
+    assert "owner_check" in view["decision_reasons"]
+    assert await commit(shared, receipt, confirmed=True) == 201
+    await rescan(shared, skill_id)
+    assert await opens(skill_id)
+
+
+@inspected
+async def test_the_owner_reads_the_change_before_confirming_it(shared: Shared) -> None:
+    skill_id = await shared.create("keyed", "editor")
+    assert await put(shared, skill_id, "notes.md", "둘") == 200
+    await run_job()
+    changed = (await stored(skill_id)).current_revision_id
+    files = f"/api/skills/{skill_id}/revisions/{changed}/files"
+    assert (await shared.client.get(files)).status_code == 409
+    shared.act_as(OWNER)
+    listed = (await shared.client.get(files)).json()
+    assert "notes.md" in [file["path"] for file in listed["files"]]
+    read = await shared.client.get(f"{files}/content", params={"path": "notes.md"})
+    assert (read.status_code, read.json().get("content")) == (200, "둘")
+    for closed in ("files/notes.md", "export"):
+        assert (await shared.client.get(f"/api/skills/{skill_id}/{closed}")).status_code == 409
+
+
+@inspected
+async def test_restoring_a_deleted_accounts_version_still_waits(shared: Shared) -> None:
+    skill_id = await shared.create("package", "editor")
+    first = (await stored(skill_id)).current_revision_id
+    assert await put(shared, skill_id, "notes.md", "둘") == 200
+    await run_job()
+    changed = (await stored(skill_id)).current_revision_id
+    shared.act_as(OWNER)
+    restore = f"/api/skills/{skill_id}/revisions/{{}}/rollback"
+    assert (await shared.client.post(restore.format(first))).status_code == 200
+    await run_job()
+    await bind(skill_id)
+    async with TestSession() as db:
+        await delete_user(db, EDITOR)
+        await db.commit()
+    assert (await shared.client.post(restore.format(changed))).status_code == 200
+    await run_job()
+    assert not await opens(skill_id)
 
 
 async def test_a_share_taken_back_stops_the_next_save(shared: Shared) -> None:

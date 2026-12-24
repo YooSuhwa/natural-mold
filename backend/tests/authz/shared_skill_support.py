@@ -81,9 +81,27 @@ class Shared:
     def allow(self, user_id: UUID, role: str, skill_id: str) -> None:
         self.allowed |= {(f"user:{user_id}", held, f"skill:{skill_id}") for held in HELD[role]}
 
+    async def share(self, skill_id: str, role: str) -> None:
+        """The owner's skill, shared with the editor as ``role``; the editor is signed in."""
+        async with TestSession() as db:
+            db.add(
+                ResourceGrant(
+                    org_id=TEST_ORG_ID,
+                    tenant_id=TEST_TENANT_ID,
+                    resource_type="skill",
+                    resource_id=UUID(skill_id),
+                    relation=role,
+                    principal_type="user",
+                    principal_id=EDITOR,
+                )
+            )
+            await db.commit()
+        self.allow(OWNER, "owner", skill_id)
+        self.allow(EDITOR, role, skill_id)
+        self.act_as(EDITOR)
+
     async def create(self, kind: str, role: str) -> str:
-        """The owner's skill, shared with the editor as ``role``; the editor is signed in.
-        A ``keyed`` one is a package that asks for a key."""
+        """A new skill that is shared at once. A ``keyed`` one is a package that asks for a key."""
         create = (f"user:{OWNER}", "cap_create_skill", f"organization:{TEST_ORG_ID}")
         self.allowed.add(create)
         self.act_as(OWNER)
@@ -112,22 +130,7 @@ class Shared:
             made = await self.client.post("/api/skills/upload", files=files)
             skill_id = made.json()["id"]
         assert made.status_code == 201, made.text
-        async with TestSession() as db:
-            db.add(
-                ResourceGrant(
-                    org_id=TEST_ORG_ID,
-                    tenant_id=TEST_TENANT_ID,
-                    resource_type="skill",
-                    resource_id=UUID(skill_id),
-                    relation=role,
-                    principal_type="user",
-                    principal_id=EDITOR,
-                )
-            )
-            await db.commit()
-        self.allow(OWNER, "owner", skill_id)
-        self.allow(EDITOR, role, skill_id)
-        self.act_as(EDITOR)
+        await self.share(skill_id, role)
         return skill_id
 
 
