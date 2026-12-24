@@ -31,6 +31,8 @@ import { useVisualControlled } from './_hooks/use-visual-controlled'
 import { useAgentSettingsDraft } from './_hooks/use-agent-settings-draft'
 import { rebaseAgentUpdate, savedSettingsVersion } from './_lib/agent-settings-draft'
 import { useAgentAccess } from '@/components/agent/agent-access-context'
+import { personalAccountUses } from '@/components/sharing/share-error'
+import { DelegationDeclinedError } from '@/lib/sharing/delegation-confirm-request'
 
 type LeftTab = 'form' | 'visual'
 
@@ -124,8 +126,17 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
     try {
       await updateAgent.mutateAsync(updateRequest)
       toast.success(t('toast.saved'))
-    } catch {
-      toast.error(t('toast.saveFailed'))
+    } catch (error) {
+      if (error instanceof DelegationDeclinedError) return
+      const personal = new Set(personalAccountUses(error).map((use) => use.name))
+      if (personal.size === 0) {
+        toast.error(t('toast.saveFailed'))
+        return
+      }
+      toast.error(t('toast.personalAccountShared'), {
+        description: t('toast.personalAccountSharedHint', { names: [...personal].join(', ') }),
+        duration: 10000,
+      })
     }
   }
 

@@ -50,6 +50,7 @@ export interface PersonalAccountUse {
   key: string
   resourceType: string
   definitionKey: string
+  name: string
 }
 
 export function personalAccountUses(error: unknown): PersonalAccountUse[] {
@@ -58,11 +59,16 @@ export function personalAccountUses(error: unknown): PersonalAccountUse[] {
   if (!Array.isArray(raw)) return []
   return raw.flatMap((item: unknown, index) => {
     if (!item || typeof item !== 'object') return []
-    const { resource_type, resource_id, definition_key } = item as Record<string, unknown>
+    const { resource_type, resource_id, name, definition_key } = item as Record<string, unknown>
     if (typeof resource_type !== 'string' || typeof definition_key !== 'string') return []
     const id = typeof resource_id === 'string' ? resource_id : String(index)
     return [
-      { key: `${resource_type}:${id}`, resourceType: resource_type, definitionKey: definition_key },
+      {
+        key: `${resource_type}:${id}`,
+        resourceType: resource_type,
+        definitionKey: definition_key,
+        name: typeof name === 'string' ? name : definition_key,
+      },
     ]
   })
 }

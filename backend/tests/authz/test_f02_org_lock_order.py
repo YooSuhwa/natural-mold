@@ -76,6 +76,10 @@ async def test_agent_create_and_update_take_the_org_row_exclusively_first(
         response = await client.put(path, json={"tool_ids": [str(second.id)]})
     assert response.status_code == 200, response.text
     assert_no_upgrade(updated)
+    with org_row_locks() as switched:
+        response = await client.put(path, json={"identity_mode": "per_user"})
+    assert response.status_code == 200, response.text
+    assert_no_upgrade(switched)
 
 
 async def test_assistant_link_writes_and_archive_take_it_exclusively_first(
