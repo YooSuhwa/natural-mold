@@ -308,12 +308,14 @@ describe('agent settings draft helpers', () => {
     expect(buildAgentUpdateRequest(merged).required_link_ids).toEqual(['tool-1'])
   })
 
-  it('serializes empty optional fields the same way as the previous page implementation', () => {
-    const request = buildAgentUpdateRequest(createEmptyAgentSettingsDraft())
+  it('sends emptied fields as empty values, because the server keeps whatever is missing or null', () => {
+    const saved = buildAgentSettingsDraftFromAgent(
+      makeAgent({ description: 'Old description', model_fallback_ids: ['model-fallback-a'] }),
+    )
 
-    expect(request.description).toBeUndefined()
-    expect(request.model_fallback_ids).toBeNull()
-    expect(request.runtime_policy).toBeNull()
+    const request = buildAgentUpdateRequest({ ...saved, description: '', fallbackIds: [] })
+
+    expect(request).toMatchObject({ description: '', model_fallback_ids: [], runtime_policy: null })
   })
 
   it('preserves a stored false policy across draft reload, merge, and save', () => {

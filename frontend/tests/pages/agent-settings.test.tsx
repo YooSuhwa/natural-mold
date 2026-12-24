@@ -341,7 +341,20 @@ describe('AgentSettingsPage', () => {
   })
 
   it('keeps the test conversation through a new profile image and starts another one with each save', async () => {
+    let approval = {
+      revision: 0,
+      source: 'legacy_compat',
+      settings: {},
+      company_actions: {},
+      company_always_ask: [],
+      tools: [],
+    }
     server.use(
+      http.get('*/api/agents/agent-1/tool-approval', () => HttpResponse.json(approval)),
+      http.patch('*/api/agents/agent-1/tool-approval', () => {
+        approval = { ...approval, revision: 1, settings: { paths: { trigger: 'auto' } } }
+        return HttpResponse.json(approval)
+      }),
       http.post('*/api/agents/agent-1/conversations/settings-test', async ({ request }) => {
         const { request_id: id } = (await request.json()) as { request_id: string }
         return HttpResponse.json({ ...mockConversation, id }, { status: 201 })
@@ -391,9 +404,37 @@ describe('AgentSettingsPage', () => {
     expect(third).not.toBe(first.getAttribute('aria-label'))
     expect(third).not.toBe(second.getAttribute('aria-label'))
 
+    await user.click(screen.getByRole('tab', { name: '설정' }))
+    await user.selectOptions(await screen.findByLabelText('예약'), 'auto')
+    await user.click(screen.getByRole('button', { name: '승인 설정 저장' }))
+    await screen.findByText('승인 설정을 저장했습니다.')
+    await user.click(screen.getByRole('tab', { name: '테스트' }))
+    const fourth = (await conversation()).getAttribute('aria-label')
+    expect(fourth).not.toBe(third)
+
     unmount()
     await open()
-    expect(await conversation()).toHaveAccessibleName(third ?? '')
+    expect(await conversation()).toHaveAccessibleName(fourth ?? '')
+  })
+
+  it('opens the test conversation when the approval settings cannot be read', async () => {
+    server.use(
+      http.get('*/api/agents/agent-1/tool-approval', () => new HttpResponse(null, { status: 500 })),
+      http.post('*/api/agents/agent-1/conversations/settings-test', () =>
+        HttpResponse.json(mockConversation, { status: 201 }),
+      ),
+    )
+    mockUseAgent.mockReturnValue({ data: fullAgent, isLoading: false })
+    const user = userEvent.setup()
+    render(
+      <AgentSettingsPage
+        params={{ agentId: 'agent-1' } as unknown as Promise<{ agentId: string }>}
+      />,
+    )
+
+    await user.click(screen.getByRole('tab', { name: '테스트' }))
+
+    expect(await screen.findByRole('textbox', { name: /^테스트 대화 / })).toBeInTheDocument()
   })
 
   it('settings panel exposes memory override settings', () => {

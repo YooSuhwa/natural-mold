@@ -178,6 +178,13 @@ export function isAgentSettingsDraftDirty(
   )
 }
 
+export function sameAgentSettings(left: Agent, right: Agent): boolean {
+  return !isAgentSettingsDraftDirty(
+    buildAgentSettingsDraftFromAgent(left),
+    buildAgentSettingsDraftFromAgent(right),
+  )
+}
+
 export function mergeUntouchedAgentSettingsDraft(
   draft: AgentSettingsDraft,
   previousBaseline: AgentSettingsDraft,
@@ -254,7 +261,7 @@ export function mergeUntouchedAgentSettingsDraft(
 export function buildAgentUpdateRequest(draft: AgentSettingsDraft): AgentUpdateRequest {
   return {
     name: draft.name,
-    description: draft.description || undefined,
+    description: draft.description,
     system_prompt: draft.systemPrompt,
     model_id: draft.modelId,
     identity_mode: draft.identityMode,
@@ -269,7 +276,7 @@ export function buildAgentUpdateRequest(draft: AgentSettingsDraft): AgentUpdateR
     ),
     model_params: buildModelParams(draft, draft.storedModelParams),
     opener_questions: draft.openerQuestions,
-    model_fallback_ids: draft.fallbackIds.length > 0 ? draft.fallbackIds : null,
+    model_fallback_ids: draft.fallbackIds,
     runtime_policy: cloneRuntimePolicy(draft.runtimePolicy),
   }
 }

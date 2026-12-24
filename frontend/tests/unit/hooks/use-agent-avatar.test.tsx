@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import type { AppearanceRecord } from '@moldy/moldy-character/appearance'
+import { sameAgentSettings } from '@/app/agents/[agentId]/settings/_lib/agent-settings-draft'
 import {
   useAgent,
   useAgentAppearance,
@@ -16,6 +17,7 @@ import type { Agent } from '@/lib/types'
 import { AVATAR_AGENT_ID, etagOf, stamp, startAvatarServer } from '../../mocks/agent-avatar-server'
 
 const AGENT_ID = AVATAR_AGENT_ID
+const useAvatarUpload = () => useSaveAgentAvatar(AGENT_ID, sameAgentSettings)
 
 function startServer() {
   return startAvatarServer({ version: 3, imageVersion: 3 })
@@ -65,7 +67,7 @@ describe('useSaveAgentAvatar', () => {
         list: useAgents(),
         summary: useAgentSummaries(),
         appearance: useAgentAppearance(AGENT_ID),
-        avatar: useSaveAgentAvatar(AGENT_ID),
+        avatar: useAvatarUpload(),
       }),
       { wrapper: Wrapper },
     )
@@ -108,7 +110,7 @@ describe('useSaveAgentAvatar', () => {
     qc.setQueryData(recent, { pages: [{ items: [{ agent: agent() }] }], pageParams: [null] })
     qc.setQueryData(unrelated, [])
     const { result } = renderHook(
-      () => ({ appearance: useAgentAppearance(AGENT_ID), avatar: useSaveAgentAvatar(AGENT_ID) }),
+      () => ({ appearance: useAgentAppearance(AGENT_ID), avatar: useAvatarUpload() }),
       { wrapper: Wrapper },
     )
     await waitFor(() => expect(result.current.appearance.data?.image_etag).toBeTruthy())
@@ -125,8 +127,9 @@ describe('useSaveAgentAvatar', () => {
     expect(qc.getQueryState(unrelated)?.isInvalidated).toBe(false)
   })
 
-  async function saveDuringUpload() {
+  async function saveDuringUpload(loseAnswer = false) {
     const { state, bump, agent } = startServer()
+    state.loseUploadResponse = loseAnswer
     const { qc, Wrapper } = setup()
     await seed(qc, agent())
     let answerUpload = () => {}
@@ -137,7 +140,7 @@ describe('useSaveAgentAvatar', () => {
         return {
           detail,
           appearance: useAgentAppearance(AGENT_ID),
-          avatar: useSaveAgentAvatar(AGENT_ID),
+          avatar: useAvatarUpload(),
           update: useUpdateAgent(AGENT_ID, detail.data?.updated_at),
         }
       },
@@ -182,6 +185,27 @@ describe('useSaveAgentAvatar', () => {
     await act(() => refused)
   })
 
+  it('saves settings during an upload whose answer is lost', async () => {
+    const { state, save, answerUpload } = await saveDuringUpload(true)
+    answerUpload()
+    await act(() => save)
+    expect(state.updatedAt).toBe(stamp(3))
+  })
+
+  it("refuses settings when the agent read after a lost answer holds somebody else's change", async () => {
+    const { state, bump, result, save, answerUpload } = await saveDuringUpload(true)
+    const refused = expect(save).rejects.toMatchObject({ status: 409 })
+    state.settings = { system_prompt: "Somebody else's prompt" }
+    bump()
+    answerUpload()
+    await act(() => refused)
+    await act(() =>
+      expect(result.current.update.mutateAsync({ name: 'Renamed' })).rejects.toMatchObject({
+        status: 409,
+      }),
+    )
+  })
+
   it('leaves the detail version alone when another save landed first', async () => {
     const { state, bump, agent } = startServer()
     const { qc, Wrapper } = setup()
@@ -193,7 +217,7 @@ describe('useSaveAgentAvatar', () => {
         detail: useAgent(AGENT_ID),
         list: useAgents(),
         appearance: useAgentAppearance(AGENT_ID),
-        avatar: useSaveAgentAvatar(AGENT_ID),
+        avatar: useAvatarUpload(),
       }),
       { wrapper: Wrapper },
     )
@@ -226,7 +250,7 @@ describe('useSaveAgentAvatar', () => {
     const { result } = renderHook(
       () => ({
         appearance: useAgentAppearance(AGENT_ID),
-        avatar: useSaveAgentAvatar(AGENT_ID),
+        avatar: useAvatarUpload(),
       }),
       { wrapper: Wrapper },
     )
@@ -255,7 +279,7 @@ describe('useSaveAgentAvatar', () => {
     const { result } = renderHook(
       () => ({
         appearance: useAgentAppearance(AGENT_ID),
-        avatar: useSaveAgentAvatar(AGENT_ID),
+        avatar: useAvatarUpload(),
       }),
       { wrapper: Wrapper },
     )
@@ -288,7 +312,7 @@ describe('useSaveAgentAvatar', () => {
     const { result } = renderHook(
       () => ({
         appearance: useAgentAppearance(AGENT_ID),
-        avatar: useSaveAgentAvatar(AGENT_ID),
+        avatar: useAvatarUpload(),
         update: useUpdateAgent(AGENT_ID, state.updatedAt),
       }),
       { wrapper: Wrapper },
@@ -320,7 +344,7 @@ describe('useSaveAgentAvatar', () => {
     const { result } = renderHook(
       () => ({
         appearance: useAgentAppearance(AGENT_ID),
-        avatar: useSaveAgentAvatar(AGENT_ID),
+        avatar: useAvatarUpload(),
       }),
       { wrapper: Wrapper },
     )
@@ -337,5 +361,9 @@ describe('useSaveAgentAvatar', () => {
     const detail = detailOf(qc)
     expect(detail.image_appearance_version).toBe(3)
     expect(detail.image_url).toContain(`v=${state.clock}`)
+    const { result: update } = renderHook(() => useUpdateAgent(AGENT_ID, detail.updated_at), {
+      wrapper: Wrapper,
+    })
+    await act(() => update.current.mutateAsync({ name: 'Renamed' }))
   })
 })

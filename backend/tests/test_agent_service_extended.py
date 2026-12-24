@@ -430,6 +430,35 @@ async def test_agent_api_roundtrips_runtime_policy_tristate_and_rejects_malforme
 
 
 @pytest.mark.asyncio
+async def test_agent_api_clears_description_and_fallbacks_only_with_empty_values(
+    client: AsyncClient,
+    db: AsyncSession,
+) -> None:
+    """The settings page clears with "" and []; null and a missing field keep what is saved."""
+    model, _, _, _ = await _seed_all(db)
+    fallback = Model(provider="openai", model_name="gpt-4o-mini", display_name="GPT-4o mini")
+    db.add(fallback)
+    await db.commit()
+    saved = {"description": "Old description", "model_fallback_ids": [str(fallback.id)]}
+    created = await client.post(
+        "/api/agents",
+        json={"name": "Clear", "system_prompt": "test", "model_id": str(model.id), **saved},
+    )
+    assert created.status_code == 201
+    url = f"/api/agents/{created.json()['id']}"
+
+    for untouched in ({"name": "Renamed"}, {"description": None, "model_fallback_ids": None}):
+        kept = await client.put(url, json=untouched)
+        assert {key: kept.json()[key] for key in saved} == saved
+
+    cleared = await client.put(url, json={"description": "", "model_fallback_ids": []})
+    assert cleared.status_code == 200
+    fetched = (await client.get(url)).json()
+    assert not fetched["description"]
+    assert fetched["model_fallback_ids"] == []
+
+
+@pytest.mark.asyncio
 async def test_update_agent_uses_current_model_credential_and_can_unlink(db):
     from app.credentials.tenant_encryption import seal
     from app.models.credential import Credential

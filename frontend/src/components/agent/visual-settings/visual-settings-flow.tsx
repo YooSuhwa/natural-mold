@@ -117,7 +117,7 @@ export function VisualSettingsFlow({
   const router = useRouter()
   const t = useTranslations('agent.visualSettings')
   const colorMode = useFlowColorMode()
-  const updateAgent = useUpdateAgent(agentId ?? '')
+  const updateAgent = useUpdateAgent(agentId ?? '', agent?.updated_at)
   const createAgent = useCreateAgent()
   const { mutateAsync: createTriggerMutate, isPending: isCreatingTrigger } = useCreateTrigger(
     agentId ?? '',
@@ -363,7 +363,7 @@ export function VisualSettingsFlow({
   async function handleSave() {
     const payload = buildAgentCreateRequest({
       name: name || (mode === 'create' ? t('defaultName') : name),
-      description: description || undefined,
+      description: mode === 'create' ? description || undefined : description,
       systemPrompt,
       modelId,
       identityMode,
