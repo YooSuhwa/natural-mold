@@ -481,6 +481,79 @@ describe('saving agent settings that somebody else changed first', () => {
   })
 })
 
+describe.each(['form', 'visual'] as const)('the model settings in the %s tab', (tab) => {
+  const plain = { ...mockModelList[0], id: 'model-plain', display_name: 'Plain' }
+  const onlyTopP = {
+    ...plain,
+    id: 'model-top-p',
+    display_name: 'Only Top P',
+    supports_temperature: false,
+    supports_top_p: true,
+  }
+  const neither = {
+    ...onlyTopP,
+    id: 'model-neither',
+    display_name: 'Neither',
+    supports_top_p: false,
+  }
+
+  beforeEach(() =>
+    server.use(http.get('*/api/models', () => HttpResponse.json([plain, onlyTopP, neither]))),
+  )
+
+  async function openModelSettings(page: Awaited<ReturnType<typeof openSettings>>) {
+    if (tab === 'form') {
+      await page.user.click(screen.getByRole('button', { name: '모델 설정' }))
+      const dialog = within(await screen.findByRole('dialog'))
+      return {
+        dialog,
+        async pick(name: string) {
+          await page.user.click(dialog.getAllByRole('combobox')[0])
+          await page.user.click(await screen.findByRole('option', { name: new RegExp(name) }))
+        },
+      }
+    }
+    await page.user.click(screen.getByRole('tab', { name: '비주얼' }))
+    await page.user.click(await screen.findByRole('button', { name: '에이전트 편집' }))
+    const dialog = within(await screen.findByRole('dialog', { name: '이름' }))
+    return {
+      dialog,
+      pick: async (name: string) =>
+        page.user.click(await dialog.findByRole('button', { name: new RegExp(name) })),
+    }
+  }
+
+  it('offers what the picked model takes and keeps the saved values', async () => {
+    const page = await openSettings({
+      model: plain,
+      model_params: { temperature: 0.3, top_p: 0.6, max_tokens: 2048 },
+    })
+    const { dialog, pick } = await openModelSettings(page)
+    const offered = () =>
+      ['Temperature', 'Top P'].filter((label) => dialog.queryByText(label) !== null)
+    expect(offered()).toEqual(['Temperature', 'Top P'])
+
+    await pick('Only Top P')
+    await waitFor(() => expect(offered()).toEqual(['Top P']))
+    await pick('Neither')
+    await waitFor(() => expect(offered()).toEqual([]))
+    await pick('Plain')
+    await waitFor(() => expect(offered()).toEqual(['Temperature', 'Top P']))
+    expect(dialog.getByText('0.3')).toBeInTheDocument()
+    expect(dialog.getByText('0.6')).toBeInTheDocument()
+
+    await pick('Neither')
+    await page.user.click(dialog.getByRole('button', { name: '완료' }))
+    await page.save()
+
+    expect(await screen.findByText(SAVED)).toBeInTheDocument()
+    expect(page.stored()).toMatchObject({
+      model_id: neither.id,
+      model_params: { temperature: 0.3, top_p: 0.6, max_tokens: 2048 },
+    })
+  })
+})
+
 describe('when two people change the model and its reasoning strength', () => {
   const sonnet = mockModelList[1]
   const opus = {

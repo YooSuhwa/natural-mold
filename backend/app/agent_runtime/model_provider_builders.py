@@ -43,12 +43,18 @@ def supports_sampling(model_name: str) -> bool:
 
     The name decides, as a gateway and OpenRouter pass the same models on under it. Public so that
     the connection check, the evaluation request and the settings screen share this one rule.
+    :func:`supports_temperature` adds the models that take only ``top_p``.
     """
     name = model_name.lower()
     version = _CLAUDE_VERSION.search(name)
     if version is None:
         return not _CLAUDE_CURRENT.search(name)
     return (int(version[1]), int(version[2] or 0)) < (4, 7)
+
+
+def supports_temperature(provider: str, model_name: str) -> bool:
+    """Whether a request to the model carries ``temperature``: the GPT-5 family is sent none."""
+    return supports_sampling(model_name) and not is_gpt5_family(provider, model_name)
 
 
 def _apply_context_window_profile(model: BaseChatModel, context_window: int | None) -> None:

@@ -258,6 +258,50 @@ async def test_update_model_config(db: AsyncSession, patch_write_session):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("switch", [False, True], ids=["current model", "new model"])
+@pytest.mark.parametrize(
+    ("provider", "model_name", "refused"),
+    [
+        ("anthropic", "claude-sonnet-5-5", ["temperature", "top_p"]),
+        ("openai", "gpt-5-mini", ["temperature"]),
+        ("openai", "gpt-4.1", []),
+    ],
+)
+async def test_update_model_config_changes_only_what_the_model_takes(
+    db: AsyncSession,
+    patch_write_session,
+    provider: str,
+    model_name: str,
+    refused: list[str],
+    switch: bool,
+):
+    agent_id, _ = await _seed_full(db)
+    model = Model(provider=provider, model_name=model_name, display_name="Chosen model")
+    db.add(model)
+    await db.flush()
+    agent = await db.get_one(Agent, agent_id)
+    if not switch:
+        agent.model_id = model.id
+    await db.commit()
+    tool = _find_tool(_build_write_tools(db, agent_id), "update_model_config")
+
+    asked = {"temperature": 1.2, "top_p": 0.4, "max_tokens": 1000}
+    result = await tool.ainvoke({**asked, **({"model_name": "Chosen model"} if switch else {})})
+
+    taken = {name: value for name, value in asked.items() if name not in refused}
+    changed, _, explained = result.partition("\n")
+    for name in asked:
+        assert (f"{name}: " in changed) is (name in taken)
+        assert (name in explained) is (name in refused)
+    await db.refresh(agent)
+    assert agent.model_id == model.id
+    assert agent.model_params == {"temperature": 0.7, **taken}
+
+    only_refused = await tool.ainvoke({name: asked[name] for name in refused})
+    assert "변경 완료" not in only_refused
+
+
+@pytest.mark.asyncio
 async def test_update_model_config_invalid(db: AsyncSession, patch_write_session):
     agent_id, _ = await _seed_full(db)
     tools = _build_write_tools(db, agent_id)
