@@ -221,6 +221,7 @@ export function DocumentRevisions({
             </h4>
           )}
           <DocumentPanel
+            key={selected.version_id}
             artifact={selected}
             target={
               isOld ||
@@ -234,7 +235,7 @@ export function DocumentRevisions({
             }
             onSaved={onSaved}
           >
-            <ArtifactPreview key={selected.version_id} artifact={pin && !old ? null : selected} />
+            <ArtifactPreview artifact={pin && !old ? null : selected} />
           </DocumentPanel>
         </div>
         {compare && (
