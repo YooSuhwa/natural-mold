@@ -537,6 +537,16 @@ def nightly_covers_every_target(workflows: Workflows) -> list[str]:
     return problems + _covered(rows[ONCE_A_DAY], DAILY_SPECS)
 
 
+def listed_specs_exist(workflows: Workflows) -> list[str]:
+    """Playwright runs the other files and stays green when one of the listed files is gone."""
+    return [
+        f"{name} lists {spec}, which is not in frontend/"
+        for name, workflow in workflows.items()
+        for spec in sorted(set(re.findall(r"\be2e/[\w/-]+\.spec\.ts\b", json.dumps(workflow))))
+        if not (REPO_ROOT / "frontend" / spec).is_file()
+    ]
+
+
 def e2e_shards_are_compared(workflows: Workflows) -> list[str]:
     """The last job turns red for a test that no shard ran and for a job that was stopped."""
     jobs = workflows[NIGHTLY]["jobs"]
@@ -798,6 +808,12 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         ),
         "switches ignored": lambda w: _nightly_step(w).pop("env"),
         "only some rows": lambda w: _nightly_step(w).update({"if": "matrix.name != 'a'"}),
+    },
+    listed_specs_exist: {
+        "renamed on pull requests": lambda w: _edit(
+            _step(w, SCRIPTED_E2E), r"e2e/share-link\.spec\.ts", "e2e/shared-link.spec.ts"
+        ),
+        "renamed after a merge": lambda w: _merge_rows(w)[-1].update(specs=["e2e/mail.spec.ts"]),
     },
     e2e_shards_are_compared: {
         "not compared": lambda w: _remove(w, SHARD_CHECK, SHARD_CHECK),
