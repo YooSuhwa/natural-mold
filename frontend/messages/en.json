@@ -2607,13 +2607,16 @@
         "saved": "Saved successfully.",
         "saveFailed": "Operation failed.",
         "changedFirst": "Someone changed this first",
+        "changedMeanwhile": "The saved settings changed in the meantime",
         "changedFirstNext": "The latest settings were loaded and your edits are still here. Review them, then save again.",
         "deleteFailed": "Operation failed."
       },
       "overlap": {
         "title": "The same settings were changed first",
         "description": "Changed in both: {fields}\nSaving your changes overwrites what was saved first.",
-        "hiddenConnections": "Connections added by other people may not be shown here.",
+        "unsureTitle": "Save your connection changes?",
+        "unsureDescription": "Changed: {fields}",
+        "hiddenConnections": "Connections added by other people may not be shown here, and saving may remove them.",
         "required": "Required items",
         "viewSaved": "View the saved settings in a new tab",
         "confirm": "Save my changes"

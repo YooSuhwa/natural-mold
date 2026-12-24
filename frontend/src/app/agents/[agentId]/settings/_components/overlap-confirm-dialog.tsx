@@ -30,7 +30,8 @@ const LABELS: Record<AgentSettingsField, string> = {
 
 interface OverlapConfirmDialogProps {
   agentId: string
-  fields: readonly AgentSettingsField[]
+  overlaps: readonly AgentSettingsField[]
+  unsure: readonly AgentSettingsField[]
   shared: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -39,24 +40,28 @@ interface OverlapConfirmDialogProps {
 
 export function OverlapConfirmDialog({
   agentId,
-  fields,
+  overlaps,
+  unsure,
   shared,
   open,
   onOpenChange,
   onConfirm,
 }: OverlapConfirmDialogProps) {
   const t = useTranslations('agent.settings')
-  const labels = new Set(fields.map((field) => t(LABELS[field])))
-  const connections = fields.some((field) => CONNECTION_FIELDS.includes(field))
+  const onlyUnsure = overlaps.length === 0 && unsure.length > 0
+  const labels = new Set((onlyUnsure ? unsure : overlaps).map((field) => t(LABELS[field])))
+  const connections = [...overlaps, ...unsure].some((field) => CONNECTION_FIELDS.includes(field))
   return (
     <DeleteConfirmDialog
       destructive={false}
       open={open}
       onOpenChange={onOpenChange}
-      title={t('overlap.title')}
+      title={t(onlyUnsure ? 'overlap.unsureTitle' : 'overlap.title')}
       description={
         <>
-          {t('overlap.description', { fields: [...labels].join(', ') })}
+          {t(onlyUnsure ? 'overlap.unsureDescription' : 'overlap.description', {
+            fields: [...labels].join(', '),
+          })}
           {shared && connections ? `\n${t('overlap.hiddenConnections')}` : null}
           {'\n'}
           <a

@@ -61,6 +61,7 @@ export function startAvatarServer(options: AvatarServerOptions = {}) {
     settings: {} as Partial<Agent>,
     toolIds: mockAgent.tools.map((tool) => tool.id),
     detailUnreadable: false,
+    detailAnswer: Promise.resolve(),
     loseSaveResponse: false,
     saveAnswer: Promise.resolve(),
     saveError: null as number | null,
@@ -162,10 +163,12 @@ export function startAvatarServer(options: AvatarServerOptions = {}) {
       state.summaryReads += 1
       return HttpResponse.json([])
     }),
-    http.get(`${API}/api/agents/${AVATAR_AGENT_ID}`, () => {
+    http.get(`${API}/api/agents/${AVATAR_AGENT_ID}`, async () => {
       state.detailReads += 1
       if (state.detailUnreadable) return HttpResponse.error()
-      return HttpResponse.json(agent())
+      const read = agent()
+      await state.detailAnswer
+      return HttpResponse.json(read)
     }),
     http.get(`${API}/api/agents`, () => {
       state.listReads += 1

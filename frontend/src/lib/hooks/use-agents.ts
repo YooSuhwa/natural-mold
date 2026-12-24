@@ -97,7 +97,7 @@ async function versionAfterUploads(qc: QueryClient, id: string, opened: string) 
 export function useUpdateAgent(
   id: string,
   opened?: Agent,
-  rebase?: (latest: Agent) => AgentUpdateRequest | null,
+  rebase?: (latest: Agent) => AgentUpdateRequest | Error | null,
 ) {
   const qc = useQueryClient()
   return useMutation({
@@ -111,18 +111,19 @@ export function useUpdateAgent(
         } catch (error) {
           if (!(error instanceof ApiError) || error.code !== 'stale_version') throw error
           const latest = await agentsApi.get(id)
-          const changes = rebase?.(latest)
-          if (!changes || latest.updated_at === version) {
+          const rebased = rebase?.(latest)
+          if (!rebased || rebased instanceof Error || latest.updated_at === version) {
             qc.setQueryData(agentQueryKeys.detail(id), latest)
-            throw error
+            throw rebased instanceof Error ? rebased : error
           }
-          if (Object.keys(changes).length === 0) return latest
-          request = changes
+          if (Object.keys(rebased).length === 0) return latest
+          request = rebased
           version = latest.updated_at
         }
       }
     },
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      qc.setQueryData(agentQueryKeys.detail(id), saved)
       qc.invalidateQueries({ queryKey: agentQueryKeys.all })
       qc.invalidateQueries({ queryKey: agentQueryKeys.detail(id) })
       qc.invalidateQueries({ queryKey: readinessQueryKeys.all })

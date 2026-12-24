@@ -116,6 +116,10 @@ const SAME: {
   storedModelParams: jsonEqual,
 }
 const FIELDS = Object.keys(SAME) as AgentSettingsField[]
+const STORED_FIELDS: readonly AgentSettingsField[] = [
+  'storedMiddlewareConfigs',
+  'storedModelParams',
+]
 
 export const CONNECTION_FIELDS: readonly AgentSettingsField[] = [
   'selectedToolIds',
@@ -211,13 +215,41 @@ function withFields(
   return { ...settings, ...Object.fromEntries(fields.map((field) => [field, source[field]])) }
 }
 
+export function editedFields(
+  draft: AgentSettingsDraft,
+  baseline: AgentSettingsDraft,
+  sent: readonly AgentSettingsDraft[],
+): AgentSettingsField[] {
+  const mine = settingsAfterSaving(draft)
+  return FIELDS.filter(
+    (field) =>
+      !STORED_FIELDS.includes(field) &&
+      (!sameField(field, draft, baseline) ||
+        sent.some((earlier) => !sameField(field, mine, earlier))),
+  )
+}
+
 export function mergeUntouchedAgentSettingsDraft(
   draft: AgentSettingsDraft,
   previousBaseline: AgentSettingsDraft,
   nextBaseline: AgentSettingsDraft,
+  sent: readonly AgentSettingsDraft[] = [],
 ): AgentSettingsDraft {
-  const touched = FIELDS.filter((field) => !sameField(field, draft, previousBaseline))
-  return withFields(nextBaseline, touched, draft)
+  return withFields(nextBaseline, editedFields(draft, previousBaseline, sent), draft)
+}
+
+export function finishEditing(
+  draft: AgentSettingsDraft,
+  edited: Partial<AgentSettingsDraft>,
+  opened: Partial<AgentSettingsDraft>,
+) {
+  const after = { ...draft, ...edited }
+  const before = { ...draft, ...opened }
+  const fields = FIELDS.filter((field) => !sameField(field, after, before))
+  return {
+    draft: withFields(draft, fields, after),
+    changedMeanwhile: fields.filter((field) => !sameField(field, draft, before)),
+  }
 }
 
 export function fieldsChangedElsewhere(
@@ -270,19 +302,19 @@ export function settingsAfterSaving(draft: AgentSettingsDraft): AgentSettingsDra
   }
 }
 
+export class UnseenChangeError extends Error {}
+
 export function rebaseAgentUpdate(
   draft: AgentSettingsDraft,
   baseline: AgentSettingsDraft,
   sent: readonly AgentSettingsDraft[],
   latest: Agent,
-): AgentUpdateRequest | null {
+): AgentUpdateRequest | UnseenChangeError | null {
   const mine = settingsAfterSaving(draft)
   const saved = buildAgentSettingsDraftFromAgent(latest)
   const changedElsewhere = fieldsChangedElsewhere(baseline, saved, sent)
-  const unsaved = FIELDS.filter(
-    (field) =>
-      !sameField(field, mine, saved) &&
-      !(changedElsewhere.includes(field) && sameField(field, draft, baseline)),
+  const unsaved = editedFields(draft, baseline, sent).filter(
+    (field) => !sameField(field, mine, saved),
   )
   const savedRequest = buildAgentUpdateRequest(saved)
   const changes: AgentUpdateRequest = Object.fromEntries(
@@ -291,8 +323,9 @@ export function rebaseAgentUpdate(
     ),
   )
   if (Object.keys(changes).length === 0) return changes
+  if (changedElsewhere.length > 0) return null
   const othersMayHaveHiddenConnections =
     latest.my_permissions !== undefined &&
     unsaved.some((field) => CONNECTION_FIELDS.includes(field))
-  return changedElsewhere.length > 0 || othersMayHaveHiddenConnections ? null : changes
+  return othersMayHaveHiddenConnections ? new UnseenChangeError() : changes
 }

@@ -26,14 +26,7 @@ export function useVisualControlled(draft: AgentSettingsDraft, actions: AgentSet
   )
   const handlers = useMemo(
     () => ({
-      onNameChange: actions.setName,
-      onDescriptionChange: actions.setDescription,
-      onSystemPromptChange: actions.setSystemPrompt,
-      onModelIdChange: actions.setModelId,
-      onTemperatureChange: actions.setTemperature,
-      onTopPChange: actions.setTopP,
-      onMaxTokensChange: actions.setMaxTokens,
-      onHighReasoningChange: actions.setHighReasoning,
+      onFinishEditing: actions.finishEditing,
       onToggleTool: actions.toggleTool,
       onToggleMcpTool: actions.toggleMcpTool,
       onToggleSkill: actions.toggleSkill,

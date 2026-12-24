@@ -23,6 +23,7 @@ import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { LineTabsList, LineTabsTrigger } from '@/components/ui/line-tabs'
 import { Skeleton } from '@/components/ui/skeleton'
 import { AgentAvatar } from '@/components/agent/agent-avatar'
+import type { AgentNodeSettings } from '@/components/agent/visual-settings/nodes/agent-node'
 import { FormMode } from '@/app/agents/[agentId]/settings/_components/form-mode/form-mode'
 import {
   RightPanel,
@@ -150,14 +151,16 @@ export default function ManualCreationPage() {
 
   const visualControlledHandlers = useMemo(
     () => ({
-      onNameChange: setName,
-      onDescriptionChange: setDescription,
-      onSystemPromptChange: setSystemPrompt,
-      onModelIdChange: setModelId,
-      onTemperatureChange: setTemperature,
-      onTopPChange: setTopP,
-      onMaxTokensChange: setMaxTokens,
-      onHighReasoningChange: setHighReasoning,
+      onFinishEditing: (edited: AgentNodeSettings) => {
+        setName(edited.name)
+        setDescription(edited.description)
+        setSystemPrompt(edited.systemPrompt)
+        setModelId(edited.modelId)
+        setTemperature(edited.temperature)
+        setTopP(edited.topP)
+        setMaxTokens(edited.maxTokens)
+        setHighReasoning(edited.highReasoning)
+      },
       onToggleTool: handleToggleTool,
       onToggleMcpTool: handleToggleMcpTool,
       onToggleSkill: handleToggleSkill,

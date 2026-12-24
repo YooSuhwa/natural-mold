@@ -31,7 +31,7 @@ import { SettingsHeader, SettingsLoading } from './_components/settings-header'
 import { useSettingsLeaveGuard } from './_hooks/use-settings-leave-guard'
 import { useVisualControlled } from './_hooks/use-visual-controlled'
 import { useAgentSettingsDraft } from './_hooks/use-agent-settings-draft'
-import { savedSettingsVersion } from './_lib/agent-settings-draft'
+import { savedSettingsVersion, UnseenChangeError } from './_lib/agent-settings-draft'
 import { useAgentAccess } from '@/components/agent/agent-access-context'
 
 type LeftTab = 'form' | 'visual'
@@ -79,6 +79,7 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
     isDirty,
     updateRequest,
     overlaps,
+    unsure,
     markSent,
     rebase,
   } = useAgentSettingsDraft(agent)
@@ -127,12 +128,15 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
 
   const { handleBack, dialog: leaveDialog } = useSettingsLeaveGuard(agentId, isDirty)
 
+  const needsConfirm = overlaps.length > 0 || unsure.length > 0
+  if (overlapConfirmOpen && !needsConfirm) setOverlapConfirmOpen(false)
+
   function handleSave() {
     if (!runtimePolicyCompatible) {
       toast.error(t('runtimePolicy.summarization.invalidCurrent'))
       return
     }
-    if (overlaps.length > 0) setOverlapConfirmOpen(true)
+    if (needsConfirm) setOverlapConfirmOpen(true)
     else void save()
   }
 
@@ -143,8 +147,9 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
       await updateAgent.mutateAsync(updateRequest)
       toast.success(t('toast.saved'))
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'stale_version') {
-        toast.error(t('toast.changedFirst'), {
+      const unseen = error instanceof UnseenChangeError
+      if (unseen || (error instanceof ApiError && error.code === 'stale_version')) {
+        toast.error(t(unseen ? 'toast.changedMeanwhile' : 'toast.changedFirst'), {
           description: t('toast.changedFirstNext'),
           duration: 8000,
         })
@@ -279,9 +284,10 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
 
       <OverlapConfirmDialog
         agentId={agentId}
-        fields={overlaps}
+        overlaps={overlaps}
+        unsure={unsure}
         shared={agent?.my_permissions !== undefined}
-        open={overlapConfirmOpen && overlaps.length > 0}
+        open={overlapConfirmOpen}
         onOpenChange={setOverlapConfirmOpen}
         onConfirm={() => void save()}
       />

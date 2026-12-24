@@ -17,7 +17,7 @@ import type {
   TriggerCreateRequest,
   TriggerUpdateRequest,
 } from '@/lib/types'
-import { AgentNode } from './nodes/agent-node'
+import { AgentNode, type AgentNodeSettings } from './nodes/agent-node'
 import { ChannelsNode } from './nodes/channels-node'
 import { SubagentsNode } from './nodes/subagents-node'
 import { ToolboxNode } from './nodes/toolbox-node'
@@ -42,14 +42,7 @@ interface ControlledVisualState {
 }
 
 interface ControlledVisualHandlers {
-  onNameChange: (v: string) => void
-  onDescriptionChange: (v: string) => void
-  onSystemPromptChange: (v: string) => void
-  onModelIdChange: (v: string) => void
-  onTemperatureChange: (v: number) => void
-  onTopPChange: (v: number) => void
-  onMaxTokensChange: (v: number) => void
-  onHighReasoningChange: (value: boolean) => void
+  onFinishEditing: (edited: AgentNodeSettings, opened: AgentNodeSettings) => void
   onToggleTool: (id: string) => void
   onToggleMcpTool: (id: string) => void
   onToggleSkill: (id: string) => void
@@ -146,6 +139,7 @@ export function VisualSettingsFlow({
     selectedMiddlewareTypes,
   } = controlledState
   const {
+    onFinishEditing,
     onToggleTool: toggleTool,
     onToggleMcpTool: toggleMcpTool,
     onToggleSkill: toggleSkill,
@@ -158,29 +152,6 @@ export function VisualSettingsFlow({
     if (found) return found
     return agent?.model?.display_name ?? ''
   }, [models, modelId, agent?.model?.display_name])
-
-  const handleAgentNodeUpdate = useCallback(
-    (data: {
-      name: string
-      description: string
-      modelId: string
-      systemPrompt: string
-      temperature: number
-      topP: number
-      maxTokens: number
-      highReasoning: boolean
-    }) => {
-      controlledHandlers.onNameChange(data.name)
-      controlledHandlers.onDescriptionChange(data.description)
-      controlledHandlers.onModelIdChange(data.modelId)
-      controlledHandlers.onSystemPromptChange(data.systemPrompt)
-      controlledHandlers.onTemperatureChange(data.temperature)
-      controlledHandlers.onTopPChange(data.topP)
-      controlledHandlers.onMaxTokensChange(data.maxTokens)
-      controlledHandlers.onHighReasoningChange(data.highReasoning)
-    },
-    [controlledHandlers],
-  )
 
   const nodeTypes = useMemo(
     () => ({
@@ -224,7 +195,7 @@ export function VisualSettingsFlow({
           maxTokens,
           highReasoning,
           models,
-          onUpdate: handleAgentNodeUpdate,
+          onFinishEditing,
         },
       },
       {
@@ -351,7 +322,7 @@ export function VisualSettingsFlow({
               maxTokens,
               highReasoning,
               models,
-              onUpdate: handleAgentNodeUpdate,
+              onFinishEditing,
             },
           }
         }
@@ -423,7 +394,7 @@ export function VisualSettingsFlow({
     maxTokens,
     highReasoning,
     models,
-    handleAgentNodeUpdate,
+    onFinishEditing,
     tools,
     skills,
     middlewares,

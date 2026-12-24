@@ -1,4 +1,5 @@
 import { focusManager, QueryClientProvider } from '@tanstack/react-query'
+import { act } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { Toaster } from 'sonner'
 import AgentSettingsPage from '@/app/agents/[agentId]/settings/page'
@@ -17,6 +18,9 @@ vi.mock('react', async () => {
     },
   }
 })
+vi.mock('@xyflow/react', async (importOriginal) =>
+  (await import('../mocks/react-flow')).reactFlowWithOnly('agent', importOriginal),
+)
 vi.mock('@/lib/hooks/use-skills', () => ({ useSkills: () => ({ data: [] }) }))
 vi.mock('@/lib/hooks/use-middlewares', () => ({ useMiddlewares: () => ({ data: [] }) }))
 vi.mock('@/components/agent/assistant-panel', () => ({ AssistantPanel: () => null }))
@@ -30,11 +34,13 @@ vi.mock('@/app/agents/[agentId]/settings/_components/right-panel/settings-panel'
 const SAVED = '저장되었습니다'
 const FAILED = '저장에 실패했습니다'
 const CHANGED_FIRST = '다른 사람이 먼저 변경했어요'
+const CHANGED_MEANWHILE = '저장된 설정이 그사이 바뀌었어요'
 const NEXT_STEP = '최신 설정을 불러왔고, 고치던 내용은 그대로 있어요. 확인한 뒤 다시 저장해 주세요.'
 
-async function openSettings(settings: Partial<Agent> = {}) {
+async function openSettings(settings: Partial<Agent> = {}, toolIds = ['tool-1']) {
   const fake = startAvatarServer()
   fake.state.settings = settings
+  fake.state.toolIds = toolIds
   const user = userEvent.setup()
   render(
     <QueryClientProvider client={createTestQueryClient()}>
@@ -71,9 +77,23 @@ async function openSettings(settings: Partial<Agent> = {}) {
       focusManager.setFocused(true)
       await waitFor(() => expect(fake.state.detailReads).toBeGreaterThan(reads))
     },
+    async somebodyElsesChangeLoads(settings: Partial<Agent>) {
+      const name = `다른 사람의 이름 ${fake.state.clock}`
+      this.somebodyElseSaves({ ...settings, name })
+      await this.comeBackToTheTab()
+      await waitFor(() => expect(screen.getByDisplayValue(name)).toBeInTheDocument())
+    },
+    async editInTheVisualTab(label: string, text: string) {
+      await user.click(screen.getByRole('tab', { name: '비주얼' }))
+      await user.click(await screen.findByRole('button', { name: '에이전트 편집' }))
+      const editor = within(await screen.findByRole('dialog', { name: '이름' }))
+      await this.write(editor.getByRole('textbox', { name: label }), text)
+      return () => user.click(editor.getByRole('button', { name: '완료' }))
+    },
   }
 }
 
+beforeAll(() => import('@/components/agent/visual-settings/visual-settings-island'), 30_000)
 afterEach(() => focusManager.setFocused(undefined))
 
 describe('saving agent settings that somebody else changed first', () => {
@@ -148,19 +168,178 @@ describe('saving agent settings that somebody else changed first', () => {
     expect(page.stored().description).toBe('다른 사람의 설명')
   })
 
-  it('stops asking once the edit starts over from what the other person saved', async () => {
+  it.each(['coming back to the tab', 'a refused save'])(
+    'asks before undoing a change that somebody else also made, seen by %s',
+    async (seenBy) => {
+      const page = await openSettings()
+      await page.write(page.description, '같은 설명')
+      await page.write(page.instructions, '내 지침')
+      if (seenBy === 'a refused save') {
+        page.somebodyElseSaves({ description: '같은 설명', name: '다른 사람의 이름' })
+        await page.save()
+        expect(await screen.findByText(CHANGED_FIRST)).toBeInTheDocument()
+      } else {
+        await page.somebodyElsesChangeLoads({ description: '같은 설명' })
+      }
+      await page.write(page.description, 'A test agent')
+
+      await page.save()
+
+      const dialog = await screen.findByRole('alertdialog', { name: '같은 항목이 먼저 변경됐어요' })
+      expect(dialog).toHaveTextContent('겹친 항목: 설명 내 입력으로')
+      expect(page.stored().description).toBe('같은 설명')
+    },
+  )
+
+  it('does not ask about an edit that starts from what they saved', async () => {
     const page = await openSettings()
     await page.write(page.description, '내 설명')
-    page.somebodyElseSaves({ description: '다른 사람의 설명' })
-    await page.save()
-    expect(await screen.findByText(CHANGED_FIRST)).toBeInTheDocument()
-
+    await page.somebodyElsesChangeLoads({ description: '다른 사람의 설명' })
     await page.write(page.description, '다른 사람의 설명')
+    await page.somebodyElsesChangeLoads({
+      description: '다시 고친 설명',
+      system_prompt: '다른 사람의 지침',
+    })
+    expect(page.description).toHaveValue('다시 고친 설명')
     await page.user.type(page.description, '에 덧붙임')
+    await page.user.type(page.instructions, '에 덧붙임')
+
     await page.save()
 
     expect(await screen.findByText(SAVED)).toBeInTheDocument()
-    expect(page.stored().description).toBe('다른 사람의 설명에 덧붙임')
+    expect(page.stored()).toMatchObject({
+      description: '다시 고친 설명에 덧붙임',
+      system_prompt: '다른 사람의 지침에 덧붙임',
+    })
+  })
+
+  it('asks before a setting typed in the visual tab replaces theirs', async () => {
+    const page = await openSettings()
+    const finish = await page.editInTheVisualTab('시스템 프롬프트', '내 지침')
+    await page.somebodyElsesChangeLoads({ system_prompt: '다른 사람의 지침' })
+    await finish()
+
+    await page.save()
+
+    const dialog = await screen.findByRole('alertdialog', { name: '같은 항목이 먼저 변경됐어요' })
+    expect(dialog).toHaveTextContent('겹친 항목: 지침')
+    expect(page.stored().system_prompt).toBe('다른 사람의 지침')
+  })
+
+  it('leaves a setting alone that was open in the visual tab but not edited', async () => {
+    const page = await openSettings()
+    await (
+      await page.editInTheVisualTab('설명', '첫 설명')
+    )()
+    const finish = await page.editInTheVisualTab('설명', '내 설명')
+    await page.somebodyElsesChangeLoads({ system_prompt: '다른 사람의 지침' })
+    await finish()
+
+    await page.save()
+
+    expect(await screen.findByText(SAVED)).toBeInTheDocument()
+    expect(page.stored()).toMatchObject({
+      description: '내 설명',
+      system_prompt: '다른 사람의 지침',
+    })
+  })
+
+  it('keeps both versions of a starter question that two people changed', async () => {
+    const page = await openSettings({ opener_questions: ['원래 질문', '남는 질문'] })
+    await page.user.click(screen.getByRole('tab', { name: '시작 질문' }))
+    await page.user.click(screen.getAllByRole('button', { name: '편집' })[0])
+    await page.write(screen.getByDisplayValue('원래 질문'), '내 질문')
+    await page.somebodyElsesChangeLoads({ opener_questions: ['다른 사람의 질문', '남는 질문'] })
+    await page.user.type(screen.getByDisplayValue('내 질문'), '{Enter}')
+
+    await page.save()
+
+    expect(await screen.findByText(SAVED)).toBeInTheDocument()
+    expect(page.stored().opener_questions).toEqual(['다른 사람의 질문', '남는 질문', '내 질문'])
+  })
+
+  it('edits a starter question where it is after they removed the one above', async () => {
+    const page = await openSettings({ opener_questions: ['원래 질문', '남는 질문', '끝 질문'] })
+    await page.user.click(screen.getByRole('tab', { name: '시작 질문' }))
+    await page.user.click(screen.getAllByRole('button', { name: '편집' })[1])
+    await page.write(screen.getByDisplayValue('남는 질문'), '내 질문')
+    await page.somebodyElsesChangeLoads({ opener_questions: ['남는 질문', '끝 질문'] })
+    await page.user.type(screen.getByDisplayValue('내 질문'), '{Enter}')
+
+    await page.save()
+
+    expect(await screen.findByText(SAVED)).toBeInTheDocument()
+    expect(page.stored().opener_questions).toEqual(['내 질문', '끝 질문'])
+  })
+
+  it('does not bring back a starter question that was open but not edited', async () => {
+    const page = await openSettings({ opener_questions: ['원래 질문', '남는 질문'] })
+    await page.write(page.description, '내 설명')
+    await page.user.click(screen.getByRole('tab', { name: '시작 질문' }))
+    await page.user.click(screen.getAllByRole('button', { name: '편집' })[0])
+    await page.somebodyElsesChangeLoads({ opener_questions: ['남는 질문'] })
+    await page.user.type(screen.getByDisplayValue('원래 질문'), '{Enter}')
+
+    await page.save()
+
+    expect(await screen.findByText(SAVED)).toBeInTheDocument()
+    expect(page.stored().opener_questions).toEqual(['남는 질문'])
+  })
+
+  it('does not add an edited starter question to a full list', async () => {
+    const full = Array.from({ length: 12 }, (_, index) => `질문 ${index}`)
+    const page = await openSettings({ opener_questions: full })
+    await page.user.click(screen.getByRole('tab', { name: '시작 질문' }))
+    await page.user.click(screen.getAllByRole('button', { name: '편집' })[0])
+    const editor = await screen.findByDisplayValue('질문 0')
+    await page.write(editor, '내 질문')
+    await page.somebodyElsesChangeLoads({
+      opener_questions: ['다른 사람의 질문', ...full.slice(1)],
+    })
+    await page.user.type(screen.getByDisplayValue('내 질문'), '{Enter}')
+    expect(screen.getByDisplayValue('내 질문')).toBeInTheDocument()
+
+    await page.user.click(screen.getAllByRole('button', { name: '삭제' })[1])
+    await page.user.type(screen.getByDisplayValue('내 질문'), '{Enter}')
+    await page.save()
+
+    expect(await screen.findByText(SAVED)).toBeInTheDocument()
+    expect(page.stored().opener_questions).toEqual([
+      '다른 사람의 질문',
+      ...full.slice(2),
+      '내 질문',
+    ])
+  })
+
+  it('still asks after a slider passed the value they saved', async () => {
+    const page = await openSettings()
+    await page.user.click(screen.getByRole('button', { name: '모델 설정' }))
+    const [temperature] = await screen.findAllByRole('slider')
+    act(() => temperature.focus())
+    await page.user.keyboard('{ArrowRight}')
+    await page.somebodyElsesChangeLoads({ model_params: { temperature: 0.9 } })
+    await page.user.keyboard('{ArrowRight}{ArrowRight}{Escape}')
+
+    await page.save()
+
+    const dialog = await screen.findByRole('alertdialog', { name: '같은 항목이 먼저 변경됐어요' })
+    expect(dialog).toHaveTextContent('겹친 항목: 모델 설정')
+    expect(page.stored().model_params?.temperature).toBe(0.9)
+  })
+
+  it('does not open the question by itself after it went away', async () => {
+    const page = await openSettings()
+    await page.write(page.description, '내 설명')
+    await page.somebodyElsesChangeLoads({ description: '다른 사람의 설명' })
+    await page.save()
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
+    await page.somebodyElsesChangeLoads({ description: '내 설명' })
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    await page.write(page.instructions, '내 지침')
+
+    await page.somebodyElsesChangeLoads({ system_prompt: '다른 사람의 지침' })
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
 
   it('keeps a change that arrives while the confirmation is open', async () => {
@@ -276,14 +455,18 @@ describe('when somebody else attached a tool that this person cannot see', () =>
     await page.user.click(await screen.findByRole('button', { name: /^제거 Web Search/ }))
     page.somebodyElseAttachesTool()
     await page.save()
-    expect(await screen.findByText(CHANGED_FIRST)).toBeInTheDocument()
+    expect(await screen.findByText(CHANGED_MEANWHILE)).toBeInTheDocument()
+    expect(screen.getByText(NEXT_STEP)).toBeInTheDocument()
+    expect(screen.queryByText(CHANGED_FIRST)).not.toBeInTheDocument()
     expect(page.server.toolIds).toEqual(page.attached)
 
     await page.save()
 
-    const dialog = await screen.findByRole('alertdialog')
-    expect(dialog).toHaveTextContent('겹친 항목: 도구·스킬 내 입력으로')
-    expect(dialog).toHaveTextContent('다른 사람이 연결한 항목은 보이지 않을 수 있어요.')
+    const dialog = await screen.findByRole('alertdialog', { name: '연결 변경을 저장할까요?' })
+    expect(dialog).toHaveTextContent('바꾼 항목: 도구·스킬 다른 사람이')
+    expect(dialog).toHaveTextContent(
+      '다른 사람이 연결한 항목은 보이지 않을 수 있고, 저장하면 지워질 수 있어요.',
+    )
     expect(page.server.toolIds).toEqual(page.attached)
     await page.user.click(within(dialog).getByRole('button', { name: '내 입력으로 저장' }))
     expect(await screen.findByText(SAVED)).toBeInTheDocument()
@@ -296,8 +479,9 @@ describe('saving agent settings again after the answer to a save was lost', () =
   async function loseTheAnswer(
     settings?: Partial<Agent>,
     edit?: (page: Settings) => Promise<void>,
+    toolIds?: string[],
   ) {
-    const page = await openSettings(settings)
+    const page = await openSettings(settings, toolIds)
     await page.write(page.description, '내 설명')
     await edit?.(page)
     page.server.loseSaveResponse = true
@@ -342,6 +526,49 @@ describe('saving agent settings again after the answer to a save was lost', () =
     expect(page.stored().description).toBe('더 고친 설명')
   })
 
+  it('has nothing left to save after changing the model settings again', async () => {
+    const page = await openSettings()
+    const moveTemperature = async () => {
+      await page.user.click(screen.getByRole('button', { name: '모델 설정' }))
+      const [temperature] = await screen.findAllByRole('slider')
+      act(() => temperature.focus())
+      await page.user.keyboard('{ArrowRight}{Escape}')
+    }
+    await moveTemperature()
+    page.server.loseSaveResponse = true
+    await page.save()
+    expect(await screen.findByText(FAILED)).toBeInTheDocument()
+    page.server.loseSaveResponse = false
+    await moveTemperature()
+    await page.somebodyElsesChangeLoads({})
+
+    await page.save()
+
+    expect(await screen.findByText(SAVED)).toBeInTheDocument()
+    expect(page.stored().model_params?.temperature).toBe(0.9)
+    expect(within(screen.getByRole('banner')).getByRole('button', { name: '저장' })).toBeDisabled()
+  })
+
+  it('does not blame somebody else when only the lost save changed the tools', async () => {
+    const page = await loseTheAnswer(
+      { my_permissions: ['can_run', 'can_edit'] },
+      async ({ user }) =>
+        user.click(await screen.findByRole('button', { name: /^제거 Web Search/ })),
+      ['tool-1', 'tool-2'],
+    )
+    await page.user.click(screen.getByRole('button', { name: /^제거 My Custom API/ }))
+
+    await page.save()
+
+    expect(await screen.findByText(CHANGED_MEANWHILE)).toBeInTheDocument()
+    expect(screen.queryByText(CHANGED_FIRST)).not.toBeInTheDocument()
+    await page.save()
+    const dialog = await screen.findByRole('alertdialog', { name: '연결 변경을 저장할까요?' })
+    await page.user.click(within(dialog).getByRole('button', { name: '내 입력으로 저장' }))
+    expect(await screen.findByText(SAVED)).toBeInTheDocument()
+    expect(page.server.toolIds).toEqual([])
+  })
+
   it('saves a setting put back to how it was before that save', async () => {
     const page = await loseTheAnswer({}, ({ write, instructions }) =>
       write(instructions, '내 지침'),
@@ -355,6 +582,34 @@ describe('saving agent settings again after the answer to a save was lost', () =
       description: '내 설명',
       system_prompt: 'You are a helpful assistant.',
     })
+    expect(page.instructions).toHaveValue('You are a helpful assistant.')
+  })
+
+  it('keeps a setting put back when the page reads the lost save first', async () => {
+    const page = await loseTheAnswer({}, ({ write, instructions }) =>
+      write(instructions, '내 지침'),
+    )
+    await page.write(page.instructions, 'You are a helpful assistant.')
+    await page.somebodyElsesChangeLoads({})
+
+    expect(page.instructions).toHaveValue('You are a helpful assistant.')
+    await page.save()
+
+    expect(await screen.findByText(SAVED)).toBeInTheDocument()
+    expect(page.stored().system_prompt).toBe('You are a helpful assistant.')
+  })
+
+  it('keeps a setting put back when somebody else changed another one', async () => {
+    const page = await loseTheAnswer({}, ({ write, instructions }) =>
+      write(instructions, '내 지침'),
+    )
+    await page.write(page.instructions, 'You are a helpful assistant.')
+    page.somebodyElseSaves({ name: '다른 사람의 이름' })
+
+    await page.save()
+
+    expect(await screen.findByText(CHANGED_FIRST)).toBeInTheDocument()
+    expect(screen.getByDisplayValue('다른 사람의 이름')).toBeInTheDocument()
     expect(page.instructions).toHaveValue('You are a helpful assistant.')
   })
 
@@ -400,6 +655,68 @@ it('does not take typing during a save for somebody else changing the setting', 
 
   await waitFor(() => expect(page.stored().description).toBe('내 설명 이어서'))
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+})
+
+it('keeps a setting put back while its save is running', async () => {
+  const page = await openSettings()
+  let answer = () => {}
+  page.server.saveAnswer = new Promise((resolve) => (answer = resolve))
+  await page.write(page.description, '내 설명')
+  await page.save()
+  await waitFor(() => expect(page.stored().description).toBe('내 설명'))
+  await page.write(page.description, 'A test agent')
+  answer()
+  expect(await screen.findByText(SAVED)).toBeInTheDocument()
+  await page.somebodyElsesChangeLoads({})
+
+  expect(page.description).toHaveValue('A test agent')
+  await page.save()
+
+  await waitFor(() => expect(page.stored().description).toBe('A test agent'))
+})
+
+describe('saving twice before the page has read the agent again', () => {
+  it('saves both changes to the tools of a shared agent', async () => {
+    const page = await openSettings({ my_permissions: ['can_run', 'can_edit'] }, [
+      'tool-1',
+      'tool-2',
+    ])
+    let read = () => {}
+    page.server.detailAnswer = new Promise((resolve) => (read = resolve))
+    await page.user.click(await screen.findByRole('button', { name: /^제거 Web Search/ }))
+    await page.save()
+    expect(await screen.findByText(SAVED)).toBeInTheDocument()
+    await page.user.click(screen.getByRole('button', { name: /^제거 My Custom API/ }))
+
+    await page.save()
+    read()
+
+    await waitFor(() => expect(page.server.toolIds).toEqual([]))
+    expect(screen.queryByText(CHANGED_FIRST)).not.toBeInTheDocument()
+  })
+
+  it('does not take the second one for somebody else changing the setting', async () => {
+    const page = await openSettings()
+    let read = () => {}
+    page.server.detailAnswer = new Promise((resolve) => (read = resolve))
+    await page.write(page.description, '첫 설명')
+    await page.save()
+    expect(await screen.findByText(SAVED)).toBeInTheDocument()
+    let answer = () => {}
+    page.server.saveAnswer = new Promise((resolve) => (answer = resolve))
+    await page.write(page.description, '둘째 설명')
+    await page.save()
+    read()
+    await waitFor(() => expect(page.stored().description).toBe('둘째 설명'))
+    await page.user.type(page.description, ' 이어서')
+    answer()
+    await page.somebodyElsesChangeLoads({})
+
+    await page.save()
+
+    await waitFor(() => expect(page.stored().description).toBe('둘째 설명 이어서'))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
 })
 
 it.each([403, 500])('keeps the general message when a save fails with %i', async (status) => {
