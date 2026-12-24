@@ -34,7 +34,11 @@ from app.agent_runtime.deepagents_private import (
     _build_interrupt_on_from_permissions,
     _merge_fs_interrupt_on,
 )
-from app.agent_runtime.runtime.connection_guard import GUARD_NAME, ConnectionGuardMiddleware
+from app.agent_runtime.runtime.connection_guard import (
+    GUARD_NAME,
+    ConnectionGuardMiddleware,
+    _last_step,
+)
 
 HITL_SLOT = "HumanInTheLoopMiddleware"
 APPROVAL_NAME = "GuardedApprovalMiddleware"
@@ -87,12 +91,8 @@ class GuardedApprovalMiddleware(ProtectedApprovalMiddleware):
     def _should_interrupt(
         self, tool_call: ToolCall, config: InterruptOnConfig, state: Any, runtime: Any
     ) -> bool:
-        answered = {
-            message.tool_call_id
-            for message in state.get("messages", ())
-            if isinstance(message, ToolMessage)
-        }
-        if tool_call.get("id") in answered:
+        _, answered = _last_step(state["messages"])
+        if tool_call.get("id") in {message.tool_call_id for message in answered}:
             return False
         return super()._should_interrupt(tool_call, config, state, runtime)
 

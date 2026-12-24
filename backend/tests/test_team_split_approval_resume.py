@@ -8,11 +8,12 @@ node, or the answer is dropped and the same call is asked again.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.types import Command
 
 from app.agent_runtime import runtime_component_builder as builder
@@ -67,6 +68,10 @@ class Turn:
         ]
 
     @property
+    def outputs(self) -> list[str]:
+        return [str(m.content) for m in self.result["messages"] if isinstance(m, ToolMessage)]
+
+    @property
     def answers(self) -> dict[str, str]:
         found = [m for m in self.result["messages"] if isinstance(m, ToolMessage)]
         assert len({m.tool_call_id for m in found}) == len(found)
@@ -80,7 +85,7 @@ class Split:
         self.db, self.monkeypatch, self.seed, self.prepare = db, monkeypatch, seed, prepare
         self.resumed: Any = None
 
-    async def first(self, *tool_calls: dict[str, Any]) -> Turn:
+    async def first(self, *tool_calls: dict[str, Any], history: Sequence[Any] = ()) -> Turn:
         lease, _ = await adapter.materialize(
             self.seed,
             self.prepare,
@@ -95,7 +100,7 @@ class Split:
         await self.db.commit()
         with run_fence_scope(fence), post_marker_execution(str(run.id)):
             result = await lease.runnable.ainvoke(
-                {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
+                {"messages": [*history, *lease.messages]}, dict(lease.config), durability="sync"
             )
         return Turn(run.id, result)
 
@@ -225,6 +230,33 @@ async def test_another_call_after_the_approved_one_is_asked_on_its_own(split: Sp
     done = await split.answer(second, [{"type": "approve"}])
     assert done.asked == []
     assert set(done.answers) == {"clock-1", "clock-2"}
+
+
+async def test_a_later_call_is_asked_even_when_the_model_repeats_the_call_id(split: Split) -> None:
+    """Some models number their calls again from the start in every message."""
+    first = await split.first(CLOCK)
+
+    second = await split.answer(first, [{"type": "approve"}], AIMessage("", tool_calls=[CLOCK]))
+    assert second.asked == ["current_datetime"]
+    assert len(second.outputs) == 1
+
+    done = await split.answer(second, [{"type": "reject", "message": "이번에는 안 됩니다"}])
+    assert done.asked == []
+    assert ["now_iso" in output for output in done.outputs] == [True, False]
+
+
+async def test_an_earlier_turn_with_the_same_call_id_does_not_answer_this_one(split: Split) -> None:
+    earlier = [
+        HumanMessage("몇 시인가요?"),
+        AIMessage("", tool_calls=[CLOCK]),
+        ToolMessage("earlier turn", tool_call_id="clock-1"),
+        AIMessage("9시입니다."),
+    ]
+
+    first = await split.first(CLOCK, history=earlier)
+
+    assert first.asked == ["current_datetime"]
+    assert first.outputs == ["earlier turn"]
 
 
 async def test_a_question_and_an_approval_asked_together_are_answered_together(
