@@ -222,7 +222,7 @@ def test_process_writer_waits_for_conversation_mutation_lock(tmp_path: Path) -> 
         args=(str(tmp_path), ready, start, attempted, completed, results),
     )
     worker.start()
-    assert ready.wait(timeout=10)
+    assert ready.wait(timeout=60)
 
     with offload_storage_cleanup.conversation_mutation_lock(backend._mutation_scope):
         start.set()

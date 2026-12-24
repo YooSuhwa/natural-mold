@@ -230,14 +230,18 @@ async def test_invalid_model_finding_is_never_treated_as_an_empty_result(
 async def test_required_scan_uses_one_deadline_for_the_inference(
     db: AsyncSession, wire: InstallWire, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    loop = asyncio.get_running_loop()
+    clock = loop.time
+
     async def stall(_request: httpx.Request) -> httpx.Response:
+        monkeypatch.setattr(loop, "time", lambda: clock() + 30)
         await asyncio.Event().wait()
         pytest.fail("a stalled detector answered")
 
     seen = wire(stall)
     version = await korean_detector.pinned_detector_version(db)
     await db.rollback()
-    monkeypatch.setattr(ingress, "INSPECTION_TIMEOUT_SECONDS", 0.3)
+    monkeypatch.setattr(ingress, "INSPECTION_TIMEOUT_SECONDS", 1)
     policy = GatePolicy(uuid4(), "enforce", required_detector="kr_model", detector_version=version)
     with pytest.raises(GateRejected) as rejected:
         await ingress.inspect_text(policy, TEXT)

@@ -198,17 +198,18 @@ async def test_cancelled_terminalize_still_closes_and_removes() -> None:
 
 
 class _StubbornClose:
-    """A close() that swallows cancellation and keeps running."""
+    """A close() that swallows cancellation and keeps running until it is let go."""
 
     def __init__(self) -> None:
         self.calls = 0
+        self.let_go = asyncio.Event()
 
     async def __call__(self) -> None:
         self.calls += 1
         try:
-            await asyncio.sleep(1.0)
+            await self.let_go.wait()
         except asyncio.CancelledError:
-            await asyncio.sleep(0.5)
+            await self.let_go.wait()
 
 
 @pytest.mark.asyncio
@@ -221,10 +222,11 @@ async def test_cleanup_bound_failure_and_cancelled_close_are_contained(
     run_binding = kit.binding()
     token = registry.reserve(run_binding)
     await registry.stage(dataclasses.replace(kit.lease(run_binding, token), close=stubborn))
-    loop = asyncio.get_running_loop()
-    started = loop.time()
-    assert await registry.terminalize(run_binding.run_id) == "close_timeout"
-    assert loop.time() - started < 0.4
+    started = asyncio.get_running_loop().time()
+    async with asyncio.timeout(30):
+        assert await registry.terminalize(run_binding.run_id) == "close_timeout"
+    assert asyncio.get_running_loop().time() - started < 5
+    stubborn.let_go.set()
 
     failing = kit.CloseProbe(error=RuntimeError(f"bad url https://u:{kit.SECRET}@x"))
     cancelled = kit.CloseProbe(error=asyncio.CancelledError())

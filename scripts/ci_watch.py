@@ -48,6 +48,14 @@ def runs_on_main(run_id: str) -> list[dict[str, Any]]:
     return sorted(runs.values(), key=lambda run: run["run_number"], reverse=True)
 
 
+def open_issues(marker: str) -> list[dict[str, Any]]:
+    return [
+        issue
+        for issue in gh("GET", "issues?state=open&creator=github-actions%5Bbot%5D&per_page=100")
+        if issue["user"]["login"] == AUTHOR and marker in (issue["body"] or "")
+    ]
+
+
 def unsettled(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Return the failed runs, newest first, whose jobs have not passed since.
 
@@ -82,11 +90,7 @@ def main(run_id: str) -> None:
         return
     newest = runs[0]
     marker = f"<!-- ci-watch {newest['workflow_id']} -->"
-    issues = [
-        issue
-        for issue in gh("GET", "issues?state=open&creator=github-actions%5Bbot%5D&per_page=100")
-        if issue["user"]["login"] == AUTHOR and marker in (issue["body"] or "")
-    ]
+    issues = open_issues(marker)
     failed = unsettled(runs)
     if not failed:
         for issue in issues:

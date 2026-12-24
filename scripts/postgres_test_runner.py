@@ -419,6 +419,7 @@ def _run_chosen_tests(arguments: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="run-isolated-postgres-tests.sh paths")
     parser.add_argument("tests", nargs="+")
     parser.add_argument("--manifest", type=Path)
+    parser.add_argument("-x", action="store_true", help="stop at the first failure")
     args = parser.parse_args(arguments)
     name = f"paths-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.json"
     manifest = REPO_ROOT / (args.manifest or ensure_evidence_root(REPO_ROOT) / name)
@@ -427,7 +428,7 @@ def _run_chosen_tests(arguments: list[str]) -> int:
     def run_chosen(
         kind: ScenarioKind, *, process_id: int, process_identity: str
     ) -> dict[str, object]:
-        targets = choose_tests(args.tests)
+        targets = [*choose_tests(args.tests), *(["-x"] if args.x else [])]
         outcome.update(
             _run_scenario(kind, *targets, process_id=process_id, process_identity=process_identity)
         )

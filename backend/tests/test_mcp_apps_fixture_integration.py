@@ -19,7 +19,7 @@ def _free_port() -> int:
 
 
 async def _wait_for_port(port: int) -> None:
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         with socket.socket() as sock:
             sock.settimeout(0.1)

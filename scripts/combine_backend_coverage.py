@@ -16,6 +16,8 @@ from check_coverage_baseline import (
     CoverageContractError,
     baseline_source_commit,
     check_backend,
+    check_update,
+    hand_over,
 )
 from ci_failure_output import announce
 from project_gate_toolchain import resolve_provenance, verify_provenance
@@ -88,14 +90,20 @@ def combine(artifacts: Path) -> None:
     repo = Path(__file__).resolve().parents[1]
     baseline = repo / "backend/quality/coverage-baseline.json"
     provenance = resolve_provenance(baseline_source_commit(baseline, "backend"), repo)
+    check_update(baseline, repo)
     shards = [artifacts / f"backend-unit-{n + 1}" for n in range(SHARDS["backend"])]
     count = verified_test_count(shards, provenance.head_sha, repo / "backend")
     with tempfile.TemporaryDirectory() as tmp:
         report = Path(tmp) / "report.json"
         merge_coverage(shards, repo / "backend/quality/shard.coveragerc", report)
-        metric = check_backend(baseline, report)["line"]
+        metrics = check_backend(baseline, report)
         verify_provenance(provenance, repo)
-        print(f"{count} distinct tests accounted for; line coverage {metric.percent:.2f}%")
+        hand_over(metrics)
+        lines = metrics["line"]
+        print(
+            f"{count} distinct tests accounted for; line coverage {lines.percent:.2f}% "
+            f"({lines.covered}/{lines.total})"
+        )
 
 
 if __name__ == "__main__":

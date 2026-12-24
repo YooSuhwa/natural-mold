@@ -9,6 +9,7 @@ re-execution of finished siblings.
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from unittest.mock import AsyncMock
 
 import pytest
@@ -290,6 +291,7 @@ async def test_owner_notifications_are_sent_once_per_run_and_credential(
 
     sent = AsyncMock(return_value=set())
     monkeypatch.setattr(items, "owner_needed", sent)
+    monkeypatch.setattr(items, "_NOTIFIED", OrderedDict())
     item = {"resource_name": "Slack", "credential_id": "c-owner", "tool_names": ["a"]}
     with caplog.at_level("INFO"):
         await items.notify_owner([item, item], run="run-1", tenants={})

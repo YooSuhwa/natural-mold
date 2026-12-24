@@ -115,8 +115,10 @@ async def _restart(
             raise asyncio.CancelledError
 
         progress = split_wait.wait_for_progress
+        pause_saved = asyncio.Event()
 
         async def hold(item, qid):
+            pause_saved.set()
             await asyncio.Event().wait()
 
         from contextlib import asynccontextmanager
@@ -139,6 +141,7 @@ async def _restart(
                 if "answer" not in calls:
                     await progress(entry, workers)
                     return
+                await pause_saved.wait()
             elif listening:
                 await parked.wait()
                 await wait_for_listener(db, seed.run_id)

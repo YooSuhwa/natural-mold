@@ -140,13 +140,15 @@ async def test_main_system_waiting_for_contact_scan_times_out_before_model(
     email = "sample@example.invalid"
     graph, model, state = await _contact_graph(db, main_run, "block", f" {email}")
     assert INSPECTION_TIMEOUT_SECONDS == 2.0
-    monkeypatch.setattr(ingress, "INSPECTION_TIMEOUT_SECONDS", 0.3)
     original = ingress._local_findings
     waiting = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    clock = loop.time
 
     async def hold_contact_scan(policy: GatePolicy, text: str, packs: set[str]) -> list[Finding]:
         if email in text:
             waiting.set()
+            monkeypatch.setattr(loop, "time", lambda: clock() + 30)
             await asyncio.Event().wait()
         return await original(policy, text, packs)
 
