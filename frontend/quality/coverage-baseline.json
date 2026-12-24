@@ -1,12 +1,28 @@
 {
   "schema_version": 2,
-  "source_commit": "ea253c19de5549f79987e51fefde8a4ba017cb9e",
-  "measurement_command": "pnpm exec vitest --coverage --run",
+  "source_commit": "fc4bf64b1296d1bee2645117870d5fe26840a529",
+  "measurement_command": "bun run vitest --coverage --run",
   "allowed_drop_points": 0.5,
   "metrics": {
-    "statements": { "covered": 11802, "total": 18860, "minimum_percent": 62.57688229056203 },
-    "branches": { "covered": 8596, "total": 15594, "minimum_percent": 55.123765550852895 },
-    "functions": { "covered": 3146, "total": 5668, "minimum_percent": 55.5045871559633 },
-    "lines": { "covered": 10660, "total": 16553, "minimum_percent": 64.39920256146922 }
+    "statements": {
+      "covered": 34461,
+      "total": 46153,
+      "minimum_percent": 74.66686889259637
+    },
+    "branches": {
+      "covered": 31434,
+      "total": 44443,
+      "minimum_percent": 70.72879868595729
+    },
+    "functions": {
+      "covered": 9535,
+      "total": 13983,
+      "minimum_percent": 68.18994493313309
+    },
+    "lines": {
+      "covered": 31055,
+      "total": 40537,
+      "minimum_percent": 76.60902385474998
+    }
   }
 }

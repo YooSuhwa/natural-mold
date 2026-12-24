@@ -15,10 +15,7 @@ from typing import Final
 SCHEMA_VERSION: Final = 2
 MOST_ALLOWED_DROP: Final = 0.5
 SHA40: Final = re.compile(r"[0-9a-f]{40}\Z")
-FRONTEND_MEASUREMENT_COMMANDS: Final = (
-    "pnpm exec vitest --coverage --run",
-    "bun run vitest --coverage --run",
-)
+FRONTEND_MEASUREMENT_COMMANDS: Final = ("bun run vitest --coverage --run",)
 BACKEND_KEYS: Final = {
     "schema_version",
     "source_commit",
