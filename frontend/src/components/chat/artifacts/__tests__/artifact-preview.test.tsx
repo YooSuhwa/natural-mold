@@ -1,7 +1,7 @@
 import { getArtifactArrayBuffer } from '@/lib/api/artifacts'
 import { PreviewPageScope } from '@/lib/hooks/use-preview-page'
 import { DocumentPreviewShell } from '../providers/document-preview-shell'
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { describe, expect, it, vi, beforeAll, beforeEach } from 'vitest'
 import { render, screen, userEvent, waitFor, within } from '../../../../../tests/test-utils'
 import { apiFetchBinary } from '@/lib/api/client'
 import { getArtifactTextContent } from '@/lib/api/artifacts'
@@ -93,6 +93,15 @@ function content(text: string): ArtifactTextContent {
     size_bytes: text.length,
   }
 }
+
+beforeAll(
+  () =>
+    Promise.all([
+      import('@/components/chat/markdown-code-highlighter'),
+      import('../providers/markdown-preview'),
+    ]),
+  30_000,
+)
 
 describe('ArtifactPreview data viewers', () => {
   it('keeps the page visible but prevents selecting stale text while the version changes', () => {
