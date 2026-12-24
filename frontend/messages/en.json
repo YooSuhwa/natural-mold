@@ -2607,6 +2607,8 @@
       "toast": {
         "saved": "Saved successfully.",
         "saveFailed": "Operation failed.",
+        "personalAccountShared": "Your changes weren't saved because a shared agent can't use a personal account.",
+        "personalAccountSharedHint": "Remove {names} or have each user connect their own account, then save again.",
         "deleteFailed": "Operation failed."
       },
       "draftPreview": {

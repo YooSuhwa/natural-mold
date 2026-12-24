@@ -100,8 +100,17 @@ async def test_create_writes_one_grant_per_link_and_mcp_server_once(
     assert "delegation.create" in await audit_actions(tool.id)
 
 
+@pytest.mark.parametrize(
+    "also",
+    [
+        {},
+        {"runtime_policy": None},
+        {"runtime_policy": {"version": 1, "tool_approval": {"paths": {"trigger": "auto"}}}},
+    ],
+    ids=["links only", "settings page", "settings page with approval settings"],
+)
 async def test_update_grants_new_links_revokes_removed_and_keeps_shared_servers(
-    client: AsyncClient, db: AsyncSession
+    client: AsyncClient, db: AsyncSession, also: dict[str, object]
 ) -> None:
     agent, keep, drop = await add_agent(db), await add_tool(db), await add_tool(db, name="d")
     server, first = await add_server(db)
@@ -112,11 +121,12 @@ async def test_update_grants_new_links_revokes_removed_and_keeps_shared_servers(
     body = {
         "tool_ids": [str(keep.id), str(drop.id)],
         "mcp_tool_ids": [str(first.id), str(second.id)],
+        **also,
     }
     assert (await client.put(path, json=body)).status_code == 200
     kept = (await _delegations(agent.id))[("tool", keep.id)]
 
-    body = {"tool_ids": [str(keep.id)], "mcp_tool_ids": [str(first.id)]}
+    body = {"tool_ids": [str(keep.id)], "mcp_tool_ids": [str(first.id)], **also}
     assert (await client.put(path, json=body)).status_code == 200
     grants = await _delegations(agent.id)
     assert set(grants) == {("tool", keep.id), ("mcp_server", server.id)}
@@ -128,7 +138,7 @@ async def test_update_grants_new_links_revokes_removed_and_keeps_shared_servers(
     assert set(closed) == {("tool", drop.id)}
     assert "delegation.revoke" in await audit_actions(drop.id)
 
-    assert (await client.put(path, json={"mcp_tool_ids": []})).status_code == 200
+    assert (await client.put(path, json={"mcp_tool_ids": [], **also})).status_code == 200
     assert set(await _delegations(agent.id)) == {("tool", keep.id)}
 
 

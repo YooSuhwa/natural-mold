@@ -96,10 +96,9 @@ async def update_agent(
 ) -> Agent:
     assert_no_runtime_view(db)
     connection = "llm_credential_id" in data.model_fields_set
-    if connection or any(
-        v is not None
-        for v in (data.tool_ids, data.mcp_tool_ids, data.skill_ids, data.sub_agent_ids)
-    ):
+    links = (data.tool_ids, data.mcp_tool_ids, data.skill_ids, data.sub_agent_ids)
+    lending = data.identity_mode is not None or any(v is not None for v in links)
+    if connection or lending:
         mark_org_writer(db)
     await load_agent_tree_for_execution(db, AgentExecutionTarget(agent.id, context))
     scoped = await get_agent(db, agent.id, context)
@@ -130,12 +129,7 @@ async def update_agent(
         tool_ids=_added(data.tool_ids, _linked(agent.tool_links, "tool_id", heal)),
         mcp_tool_ids=_added(data.mcp_tool_ids, _linked(agent.mcp_tool_links, "mcp_tool_id", heal)),
     )
-    relinks = (data.tool_ids, data.mcp_tool_ids, data.skill_ids, data.sub_agent_ids)
-    before = (
-        await attach_baseline(db, agent.id)
-        if binding_changed or any(v is not None for v in relinks)
-        else None
-    )
+    before = await attach_baseline(db, agent.id) if binding_changed or lending else None
     if before is not None:
         await lock_delegations(db, context)
     if data.sub_agent_ids:
@@ -194,16 +188,16 @@ async def update_agent(
         agent.middleware_configs = [mc.model_dump() for mc in data.middleware_configs]
     if "runtime_policy" in data.model_fields_set:
         await validate_agent_capabilities(db, context.tenant_id, data.runtime_policy)
-        before = _tool_approval_json(agent.runtime_policy)
+        old_approval = _tool_approval_json(agent.runtime_policy)
         agent.runtime_policy = (
             runtime_policy_to_json(data.runtime_policy) if data.runtime_policy is not None else None
         )
-        after = _tool_approval_json(agent.runtime_policy)
-        if before != after:
+        new_approval = _tool_approval_json(agent.runtime_policy)
+        if old_approval != new_approval:
             from app.approvals.overrides import sync
 
-            await sync(db, context, agent.id, before, after)
-            await _tool_approval_changed(db, agent, context, before, after)
+            await sync(db, context, agent.id, old_approval, new_approval)
+            await _tool_approval_changed(db, agent, context, old_approval, new_approval)
     if data.opener_questions is not None:
         agent.opener_questions = data.opener_questions
     if data.model_fallback_ids is not None:

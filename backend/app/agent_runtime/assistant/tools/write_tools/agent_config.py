@@ -6,6 +6,7 @@ import copy
 
 from langchain_core.tools import StructuredTool
 
+from app.agent_runtime.assistant.tools.write_tools.attach_guard import commit_links
 from app.agent_runtime.assistant.tools.write_tools.context import (
     WriteToolContext,
     get_agent_with_session,
@@ -234,7 +235,8 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                     )
 
             agent.identity_mode = normalized
-            await session.commit()
+            if refused := await commit_links(session, ctx.org_context, agent.id):
+                return refused
             return f"credential 사용 모드 변경 완료: {normalized}"
 
     async def update_recursion_limit(limit: int) -> str:

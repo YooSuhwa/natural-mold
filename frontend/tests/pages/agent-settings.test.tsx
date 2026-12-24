@@ -1,9 +1,12 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
+import { toast } from 'sonner'
 import { server } from '../setup'
 import { createTestQueryClient, render, screen, userEvent, waitFor, within } from '../test-utils'
 import AgentSettingsPage from '@/app/agents/[agentId]/settings/page'
 import { SettingsPanel } from '@/app/agents/[agentId]/settings/_components/right-panel/settings-panel'
+import { ApiError } from '@/lib/api/errors'
+import { DelegationDeclinedError } from '@/lib/sharing/delegation-confirm-request'
 import { mockAgent, mockConversation, mockToolList } from '../mocks/fixtures'
 
 vi.mock('next/link', () => ({
@@ -517,6 +520,58 @@ describe('AgentSettingsPage', () => {
     await user.type(nameInput, 'Updated Agent')
     await user.click(within(screen.getByRole('banner')).getByRole('button', { name: '저장' }))
     expect(mockUpdateAgent).toHaveBeenCalledWith(expect.objectContaining({ name: 'Updated Agent' }))
+  })
+
+  it.each([
+    {
+      case: 'stays quiet when the user cancels the account confirmation',
+      error: new DelegationDeclinedError(),
+      shown: [],
+    },
+    {
+      case: 'names the personal accounts that kept a shared agent from being saved',
+      error: new ApiError(409, 'personal_account_shared', 'no', {
+        personal_accounts: [
+          { resource_type: 'tool', name: '내 메일', definition_key: 'google_workspace_oauth2' },
+          { resource_type: 'skill', name: '기차 예매', definition_key: 'ktx_account' },
+          { resource_type: 'skill', name: '기차 예매', definition_key: 'srt_account' },
+        ],
+      }),
+      shown: [
+        [
+          '공유된 에이전트에는 개인 계정을 연결할 수 없어 저장하지 못했어요.',
+          expect.objectContaining({
+            description:
+              '내 메일, 기차 예매 연결을 빼거나, 사용자마다 자기 계정을 쓰도록 바꾼 뒤 다시 저장하세요.',
+          }),
+        ],
+      ],
+    },
+    {
+      case: 'reports any other failure to save',
+      error: new ApiError(500, 'internal_error', 'no'),
+      shown: [['저장에 실패했습니다']],
+    },
+  ])('$case', async ({ error, shown }) => {
+    mockUseAgent.mockReturnValue({ data: fullAgent, isLoading: false })
+    mockUseTools.mockReturnValue({ data: mockToolList })
+    mockUseTriggers.mockReturnValue({ data: [] })
+    mockUpdateAgent.mockRejectedValueOnce(error)
+    vi.mocked(toast.success).mockClear()
+    vi.mocked(toast.error).mockClear()
+    const user = userEvent.setup()
+    render(
+      <AgentSettingsPage
+        params={{ agentId: 'agent-1' } as unknown as Promise<{ agentId: string }>}
+      />,
+    )
+    await user.type(screen.getByDisplayValue('Test Agent'), ' 2')
+    await user.click(within(screen.getByRole('banner')).getByRole('button', { name: '저장' }))
+
+    expect(mockUpdateAgent).toHaveBeenCalledOnce()
+    expect(vi.mocked(toast.error).mock.calls).toEqual(shown)
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(screen.getByDisplayValue('Test Agent 2')).toBeInTheDocument()
   })
 
   it('calls updateAgent when only MCP tool selection changes', async () => {

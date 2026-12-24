@@ -16,7 +16,7 @@ connection, judged by its ``credential_definition_key`` (``per_user_carriers``).
   server switched back to ``shared`` (``PUT …/credential-mode``, F-04).
 
 Refusals are ``409 personal_account_shared`` with ``details.personal_accounts``: one
-``{resource_type, resource_id, credential_id, definition_key}`` per carrying resource.
+``{resource_type, resource_id, name, credential_id, definition_key}`` per carrying resource.
 Grants made before E-05 are not revoked; ``python -m app.authz.cli
 personal-account-shares`` lists them for operators.
 
@@ -33,6 +33,7 @@ from collections.abc import Iterable
 from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.delegation_accounts import carrier_names
 from app.authz.error_codes import authorization_error
 from app.authz.org_context import OrgContext
 from app.authz.personal_account_carriers import Carrier, carriers, with_parents
@@ -58,15 +59,17 @@ async def personal_of(db: AsyncSession, found: Iterable[Carrier]) -> list[dict[s
     keys = dict(rows.tuples().all())
     placeholders = await _placeholder_keys(db, [c for c in found if c[2] not in keys])
     keys.update(placeholders)
+    personal = [c for c in found if c[2] in keys and is_personal_definition(keys[c[2]])]
+    names = await carrier_names(db, personal)
     return [
         {
             "resource_type": kind,
             "resource_id": str(rid),
+            "name": names[kind].get(rid, str(rid)),
             "credential_id": "" if cid in placeholders else str(cid),
             "definition_key": keys[cid],
         }
-        for kind, rid, cid in found
-        if cid in keys and is_personal_definition(keys[cid])
+        for kind, rid, cid in personal
     ]
 
 
