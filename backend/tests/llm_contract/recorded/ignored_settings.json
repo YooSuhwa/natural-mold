@@ -40,9 +40,7 @@
       "function": {
         "name": "find_meeting"
       }
-    },
-    "temperature": 0.2,
-    "top_p": 0.5
+    }
   },
   "status": 200,
   "response": [

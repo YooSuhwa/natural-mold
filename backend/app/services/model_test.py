@@ -459,7 +459,11 @@ def _provider_wire_shape(
     base_url: str | None,
     api_key: str | None,
 ) -> tuple[str, dict[str, str], dict[str, Any]]:
-    from app.agent_runtime.model_factory import TEST_COMPLETION_TOKEN_CAP, is_gpt5_family
+    from app.agent_runtime.model_factory import (
+        TEST_COMPLETION_TOKEN_CAP,
+        is_gpt5_family,
+        supports_sampling,
+    )
 
     is_gpt5 = is_gpt5_family(provider, model_name)
 
@@ -471,7 +475,7 @@ def _provider_wire_shape(
         body["max_completion_tokens"] = TEST_COMPLETION_TOKEN_CAP
     else:
         body["max_tokens"] = TEST_COMPLETION_TOKEN_CAP
-        if provider != "openai_compatible" or model_name != "claude-opus-5-5":
+        if supports_sampling(model_name):
             body["temperature"] = 0
     headers: dict[str, str] = {"Content-Type": "application/json"}
 

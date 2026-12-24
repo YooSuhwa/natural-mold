@@ -7,7 +7,8 @@ that patch ``model_factory.ChatOpenAI`` keep observing the replacement.
 from __future__ import annotations
 
 import logging
-from typing import Any
+import re
+from typing import Any, Final
 
 from langchain_core.language_models import BaseChatModel
 
@@ -32,6 +33,20 @@ from app.chat_gateway_origin import gateway_origin
 from app.outbound.client import outbound_http_client, outbound_sync_http_client
 
 logger = logging.getLogger("app.agent_runtime.model_factory")
+
+_CLAUDE_VERSION: Final = re.compile(r"claude-(?:[a-z]+-)?(\d+)(?:[-.](\d{1,2}))?(?!\d)")
+
+
+def supports_sampling(model_name: str) -> bool:
+    """Whether the model takes ``temperature`` and ``top_p``: Claude 4.7 and later reject them.
+
+    The name decides, as a gateway and OpenRouter pass the same models on under it. Public so that
+    the connection check, the evaluation request and the settings screen share this one rule.
+    """
+    if "claude-mythos-preview" in model_name:
+        return False
+    version = _CLAUDE_VERSION.search(model_name)
+    return version is None or (int(version[1]), int(version[2] or 0)) < (4, 7)
 
 
 def _apply_context_window_profile(model: BaseChatModel, context_window: int | None) -> None:
@@ -108,14 +123,16 @@ def create_chat_model(
             kwargs[param] = extra[param]
 
     _apply_anthropic_quirks(provider, kwargs)
-    if provider == "openai_compatible" and model_name == "claude-opus-5-5":
-        kwargs.pop("temperature", None)
-        kwargs.pop("top_p", None)
-        if extra.get("reasoning_effort") == "high":
-            kwargs["extra_body"] = {
-                "thinking": {"type": "adaptive"},
-                "output_config": {"effort": "high"},
-            }
+    _apply_sampling_support(model_name, kwargs)
+    if (
+        provider == "openai_compatible"
+        and model_name == "claude-opus-5-5"
+        and extra.get("reasoning_effort") == "high"
+    ):
+        kwargs["extra_body"] = {
+            "thinking": {"type": "adaptive"},
+            "output_config": {"effort": "high"},
+        }
     _apply_gpt5_quirks(
         provider, model_name, kwargs, completion_token_default=_GPT5_DEFAULT_COMPLETION_TOKENS
     )
@@ -196,9 +213,8 @@ def create_chat_model_for_test(
         kwargs["api_key"] = api_key
     if base_url:
         kwargs["base_url"] = base_url
-    if provider == "openai_compatible" and model_name == "claude-opus-5-5":
-        kwargs.pop("temperature", None)
 
+    _apply_sampling_support(model_name, kwargs)
     _apply_gpt5_quirks(
         provider, model_name, kwargs, completion_token_default=TEST_COMPLETION_TOKEN_CAP
     )
@@ -213,6 +229,14 @@ def _apply_anthropic_quirks(provider: str, kwargs: dict[str, Any]) -> None:
 
     if provider == "anthropic" and "temperature" in kwargs and "top_p" in kwargs:
         kwargs.pop("top_p")
+
+
+def _apply_sampling_support(model_name: str, kwargs: dict[str, Any]) -> None:
+    """Leave out the values that an agent has saved when its model rejects them."""
+
+    if not supports_sampling(model_name):
+        kwargs.pop("temperature", None)
+        kwargs.pop("top_p", None)
 
 
 def _apply_gpt5_quirks(

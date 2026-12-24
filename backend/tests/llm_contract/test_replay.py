@@ -56,6 +56,7 @@ async def ask(
 ) -> list[AIMessage]:
     """Make the product send the recorded request, and return the pieces it made of the answer.
 
+    The agent has a temperature saved. Claude Sonnet 5.5 takes none, so no request may hold it.
     ``order`` notes each event that the gateway sent and each piece of text that arrived.
     """
     recording = EVERY[name]
@@ -69,8 +70,9 @@ async def ask(
         headers = {"content-type": "text/event-stream"}
         return httpx.Response(recording["status"], headers=headers, content=_stream(answer, order))
 
-    settings = {key: request[key] for key in ("temperature", "top_p") if key in request}
-    settings["max_tokens"] = request["max_completion_tokens"]
+    settings = {"max_tokens": request["max_completion_tokens"]}
+    if request["model"] == "claude-sonnet-5-5":
+        settings |= {"temperature": 0.7, "top_p": 0.5}
     model_name, messages = request["model"], convert_to_messages(request["messages"])
     with one_wire_for_both_paths(monkeypatch, respond):
         async with model_for(

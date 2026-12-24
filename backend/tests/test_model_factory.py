@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+
+from tests.authz.lease_provider_wire import model_for
 
 
 @pytest.fixture(autouse=True)
@@ -498,20 +501,85 @@ def test_opus_high_uses_adaptive_thinking_on_compatible_gateway():
     assert not other.extra_body
 
 
-def test_opus_connection_check_omits_deprecated_sampling_parameters():
-    from langchain_openai import ChatOpenAI
+GATEWAY = "https://gateway.example.test/v1"
+SAMPLING = {
+    "gateway": ("openai_compatible", "claude-sonnet-5-5", GATEWAY, False),
+    "gateway-older": ("openai_compatible", "claude-sonnet-4-6", GATEWAY, True),
+    "openrouter": ("openrouter", "anthropic/claude-sonnet-5.5", None, False),
+    "openrouter-older": ("openrouter", "anthropic/claude-opus-4.6", None, True),
+    "anthropic": ("anthropic", "claude-sonnet-5-5", None, False),
+    "anthropic-older": ("anthropic", "claude-sonnet-4-5", None, True),
+}
+sampling = pytest.mark.parametrize(
+    ("provider", "model_name", "base_url", "supported"), SAMPLING.values(), ids=SAMPLING
+)
 
+
+def sent_by(model: Any) -> dict[str, Any]:
+    """The body of the request. The Anthropic client passes a temperature in ``extra_body``."""
+    payload = model._get_request_payload("hello")
+    return payload | (payload.get("extra_body") or {})
+
+
+@pytest.mark.parametrize("leased", [False, True], ids=["chat", "leased"])
+@sampling
+async def test_a_saved_temperature_is_sent_only_to_a_model_that_takes_it(
+    provider: str, model_name: str, base_url: str | None, supported: bool, leased: bool
+):
+    async with model_for(
+        leased, provider, base_url, model_name, temperature=0.7, top_p=0.8
+    ) as model:
+        sent = sent_by(model)
+
+    assert sent["model"] == model_name
+    assert sent.get("temperature") == (0.7 if supported else None)
+    if not supported:
+        assert "top_p" not in sent
+
+
+@sampling
+def test_a_connection_check_sends_a_temperature_only_to_a_model_that_takes_it(
+    provider: str, model_name: str, base_url: str | None, supported: bool
+):
     from app.agent_runtime.model_factory import create_chat_model_for_test
     from app.services.model_test import _provider_wire_shape
 
     args = {
-        "provider": "openai_compatible",
-        "model_name": "claude-opus-5-5",
+        "provider": provider,
+        "model_name": model_name,
         "api_key": "test",
-        "base_url": "https://example.test/v1",
+        "base_url": base_url,
     }
-    probe = create_chat_model_for_test(**args)
-    assert isinstance(probe, ChatOpenAI)
-    _, _, body = _provider_wire_shape(**args)
-    for request in (probe._get_request_payload("hello"), body):
-        assert not {"temperature", "top_p"} & request.keys()
+    _, _, shown = _provider_wire_shape(**args)
+    for sent in (sent_by(create_chat_model_for_test(**args)), shown):
+        assert sent["model"] == model_name
+        assert sent.get("temperature") == (0 if supported else None)
+
+
+@pytest.mark.parametrize(
+    ("model_name", "supported"),
+    [
+        ("claude-opus-4-7", False),
+        ("claude-opus-5-5", False),
+        ("claude-sonnet-5", False),
+        ("claude-haiku-5-5-20260901", False),
+        ("claude-fable-5-2", False),
+        ("claude-mythos-preview", False),
+        ("anthropic/claude-opus-4.7:thinking", False),
+        ("anthropic/claude-4.8-opus-20260601", False),
+        ("bedrock/us.anthropic.claude-opus-4-7-v1:0", False),
+        ("vertex_ai/claude-opus-5-5@20260901", False),
+        ("claude-opus-4-6", True),
+        ("claude-sonnet-4-20250514", True),
+        ("claude-haiku-4-5@20251001", True),
+        ("claude-3-5-sonnet-20241022", True),
+        ("anthropic/claude-3.7-sonnet", True),
+        ("claude-instant-1.2", True),
+        ("gpt-4o", True),
+        ("google/gemini-3-pro", True),
+    ],
+)
+def test_claude_models_since_4_7_take_no_temperature(model_name: str, supported: bool):
+    from app.agent_runtime.model_factory import supports_sampling
+
+    assert supports_sampling(model_name) is supported

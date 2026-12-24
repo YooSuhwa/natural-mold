@@ -102,6 +102,31 @@ def test_only_exact_configured_https_origin(monkeypatch):
     assert "private" not in repr(gateway.Gateway("url", "private", "model", 5))
 
 
+@pytest.mark.parametrize(
+    ("model", "temperature"), [("claude-sonnet-5-5", None), ("claude-sonnet-4-6", 0)]
+)
+async def test_an_evaluation_sends_a_temperature_only_to_a_model_that_takes_it(
+    monkeypatch, model, temperature
+):
+    sent = []
+
+    def answer(request):
+        sent.append(json.loads(request.content))
+        return response()
+
+    wire = httpx.MockTransport(answer)
+    monkeypatch.setattr(settings, "skill_evaluation_litellm_origin", "https://example.invalid")
+    monkeypatch.setattr(
+        gateway, "outbound_http_client", lambda **_: httpx.AsyncClient(transport=wire)
+    )
+    llm = gateway.Gateway("https://example.invalid/v1", "test-only", model, 5)
+    await llm.ainvoke([("system", "rules"), ("user", "question")])
+
+    [body] = sent
+    assert body["model"] == model
+    assert body.get("temperature") == temperature
+
+
 @pytest.mark.usefixtures("concurrent_sqlite_sessions")
 @pytest.mark.parametrize(
     "scenario",

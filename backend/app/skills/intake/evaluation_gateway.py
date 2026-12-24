@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 
 import httpx
 
+from app.agent_runtime.model_factory import supports_sampling
 from app.chat_gateway_origin import gateway_origin
 from app.config import settings
 from app.exceptions import AppError
@@ -105,7 +106,7 @@ class Gateway:
                 headers={"Authorization": "Bearer " + self.key},
                 json={
                     "model": self.model,
-                    "temperature": 0,
+                    **({"temperature": 0} if supports_sampling(self.model) else {}),
                     "max_tokens": self.limit,
                     "stream": False,
                     "messages": [

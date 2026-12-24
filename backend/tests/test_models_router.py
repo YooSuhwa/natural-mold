@@ -87,6 +87,25 @@ async def test_create_model_full_payload(client: AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("model_name", "supported"), [("claude-opus-5-5", False), ("claude-opus-4-6", True)]
+)
+async def test_a_model_tells_whether_it_takes_a_temperature(
+    client: AsyncClient, model_name: str, supported: bool
+) -> None:
+    created = await client.post(
+        "/api/models",
+        json={"provider": "anthropic", "model_name": model_name, "display_name": "Opus"},
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["supports_sampling"] is supported
+
+    listed = (await client.get("/api/models")).json()
+    [model] = [item for item in listed if item["id"] == created.json()["id"]]
+    assert model["supports_sampling"] is supported
+
+
+@pytest.mark.asyncio
 async def test_create_model_duplicate_returns_409(client: AsyncClient, db: AsyncSession) -> None:
     db.add(Model(provider="openai", model_name="gpt-4o", display_name="GPT-4o"))
     await db.commit()
