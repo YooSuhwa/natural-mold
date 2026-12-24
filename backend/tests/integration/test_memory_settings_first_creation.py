@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
 from collections.abc import Awaitable, Callable
 
 import anyio
@@ -70,17 +69,25 @@ async def _agent_scope_only(db: AsyncSession, graph: SeededGraph) -> None:
     assert saved.allowed_scopes == "agent"
 
 
-async def _remember(db: AsyncSession, graph: SeededGraph) -> None:
+async def _remember(db: AsyncSession, graph: SeededGraph, content: str) -> None:
     result = await memory_writes.write_memory(
         db,
         context=unit_context(graph.user_id),
         write=memory_writes.MemoryWrite(
             scope="user",
-            content=f"보고서는 짧게 쓴다 {uuid.uuid4().hex}",
+            content=content,
             shape=memory_service.MemoryShape(origin="user_stated"),
         ),
     )
     assert result.kind == "saved"
+
+
+async def _remember_length(db: AsyncSession, graph: SeededGraph) -> None:
+    await _remember(db, graph, "보고서는 짧게 쓴다")
+
+
+async def _remember_tone(db: AsyncSession, graph: SeededGraph) -> None:
+    await _remember(db, graph, "메일은 존댓말로 쓴다")
 
 
 async def _overlap(
@@ -145,9 +152,9 @@ async def test_both_changes_to_new_agent_settings_are_saved(
     ("first", "second"),
     [
         pytest.param(_stop_reading, _agent_scope_only, id="two-changes"),
-        pytest.param(_stop_reading, _remember, id="change-then-write"),
-        pytest.param(_remember, _stop_reading, id="write-then-change"),
-        pytest.param(_remember, _remember, id="two-writes"),
+        pytest.param(_stop_reading, _remember_length, id="change-then-write"),
+        pytest.param(_remember_length, _stop_reading, id="write-then-change"),
+        pytest.param(_remember_length, _remember_tone, id="two-writes"),
     ],
 )
 async def test_new_user_settings_do_not_fail_the_other_request(
@@ -165,7 +172,7 @@ async def test_new_user_settings_do_not_fail_the_other_request(
                 MemoryRecord.__table__.select().where(MemoryRecord.user_id == graph.user_id)
             )
         ).all()
-    applied = [first, second]
+    applied = {first, second}
     assert saved.memory_read_enabled is (_stop_reading not in applied)
     assert saved.allowed_scopes == ("agent" if _agent_scope_only in applied else "both")
-    assert len(written) == applied.count(_remember)
+    assert len(written) == len(applied & {_remember_length, _remember_tone})
