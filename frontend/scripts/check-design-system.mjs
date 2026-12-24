@@ -172,12 +172,6 @@ const ARBITRARY_LAYOUT_ALLOWLIST = [
   },
   {
     ...legacyReview,
-    filePath: 'src/app/agents/[agentId]/visual-settings/page.tsx',
-    tokenPattern: /^h-\[calc\(100vh-10rem\)\]$/,
-    reason: 'visual builder loading skeleton fills remaining viewport height',
-  },
-  {
-    ...legacyReview,
     filePath: 'src/app/agents/new/manual/page.tsx',
     tokenPattern: /^(?:h-\[calc\(100vh-10rem\)\]|min-h-\[420px\])$/,
     reason: 'manual builder route keeps a stable editor shell floor',

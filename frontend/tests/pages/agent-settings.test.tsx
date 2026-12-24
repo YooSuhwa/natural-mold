@@ -45,7 +45,6 @@ const mockUseModels = vi.fn()
 const mockRefetchAgent = vi.fn()
 
 const mockUpdateAgent = vi.fn().mockResolvedValue({})
-const mockUseUpdateAgent = vi.fn()
 const mockDeleteAgent = vi.fn().mockResolvedValue({})
 const mockUpdateAgentMemorySettings = vi.fn().mockResolvedValue({})
 
@@ -53,10 +52,7 @@ vi.mock('@/lib/hooks/use-agents', () => ({
   useAgents: () => ({ data: [], isLoading: false }),
   useAgent: (...args: unknown[]) => mockUseAgent(...args),
   useCreateAgent: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useUpdateAgent: (...args: unknown[]) => {
-    mockUseUpdateAgent(...args)
-    return { mutateAsync: mockUpdateAgent, isPending: false }
-  },
+  useUpdateAgent: () => ({ mutateAsync: mockUpdateAgent, isPending: false }),
   useDeleteAgent: () => ({ mutateAsync: mockDeleteAgent, isPending: false }),
   useToggleFavorite: () => ({ mutate: vi.fn() }),
   useAgentAppearance: () => ({ data: undefined, isFetching: false, refetch: vi.fn() }),
@@ -345,24 +341,6 @@ describe('AgentSettingsPage', () => {
       />,
     )
     expect(screen.getByTestId('assistant-panel')).toBeInTheDocument()
-  })
-
-  it('saves over a newer agent only when nobody else changed its settings', () => {
-    mockUseAgent.mockReturnValue({ data: fullAgent, isLoading: false })
-    render(
-      <AgentSettingsPage
-        params={{ agentId: 'agent-1' } as unknown as Promise<{ agentId: string }>}
-      />,
-    )
-
-    const [, opened, rebase] = mockUseUpdateAgent.mock.lastCall ?? []
-    expect(opened).toBe(fullAgent)
-    const mine = { name: '새 이름' }
-    const newer = { ...fullAgent, updated_at: '2026-01-01T00:00:01Z' }
-    expect(rebase(mine, opened, { ...newer, is_favorite: true, image_url: '/new.png' })).toEqual(
-      mine,
-    )
-    expect(rebase(mine, opened, { ...newer, description: '다른 사람이 고친 설명' })).toBeNull()
   })
 
   it('keeps the test conversation through a new profile image and starts another one with each save', async () => {

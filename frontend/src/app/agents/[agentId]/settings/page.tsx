@@ -10,6 +10,7 @@ import { toast } from 'sonner'
 import { useTranslations } from 'next-intl'
 import { consumeFixInitialMessage } from '@/lib/agents/fix-message-handoff'
 import { isRuntimePolicyCompatibleWithContextWindow } from '@/lib/agents/runtime-policy-validation'
+import { ApiError } from '@/lib/api/client'
 import { useAgent, useUpdateAgent, useDeleteAgent } from '@/lib/hooks/use-agents'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -19,6 +20,7 @@ import { useSkills } from '@/lib/hooks/use-skills'
 import { useMiddlewares } from '@/lib/hooks/use-middlewares'
 import { useTriggers, useDeleteTrigger } from '@/lib/hooks/use-triggers'
 import { ErrorState } from '@/components/shared/error-state'
+import { OverlapConfirmDialog } from './_components/overlap-confirm-dialog'
 import { SettingsFormMode } from './_components/settings-form-mode'
 import { RightPanel, type RightTab } from './_components/right-panel/right-panel'
 import {
@@ -29,7 +31,7 @@ import { SettingsHeader, SettingsLoading } from './_components/settings-header'
 import { useSettingsLeaveGuard } from './_hooks/use-settings-leave-guard'
 import { useVisualControlled } from './_hooks/use-visual-controlled'
 import { useAgentSettingsDraft } from './_hooks/use-agent-settings-draft'
-import { rebaseAgentUpdate, savedSettingsVersion } from './_lib/agent-settings-draft'
+import { savedSettingsVersion, UnseenChangeError } from './_lib/agent-settings-draft'
 import { useAgentAccess } from '@/components/agent/agent-access-context'
 import { personalAccountUses } from '@/components/sharing/share-error'
 import { DelegationDeclinedError } from '@/lib/sharing/delegation-confirm-request'
@@ -73,10 +75,19 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
   const { data: skills } = useSkills()
   const { data: middlewares } = useMiddlewares()
   const { data: triggers } = useTriggers(agentId)
-  const updateAgent = useUpdateAgent(agentId, agent, rebaseAgentUpdate)
+  const {
+    draft,
+    actions: draftActions,
+    isDirty,
+    updateRequest,
+    overlaps,
+    unsure,
+    markSent,
+    rebase,
+  } = useAgentSettingsDraft(agent)
+  const updateAgent = useUpdateAgent(agentId, agent, rebase)
   const deleteAgent = useDeleteAgent()
   const deleteTrigger = useDeleteTrigger(agentId)
-  const { draft, actions: draftActions, isDirty, updateRequest } = useAgentSettingsDraft(agent)
 
   const selectedModelContextWindow = useMemo(() => {
     const catalogModel = models?.find((model) => model.id === draft.modelId)
@@ -95,6 +106,7 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
   const [rightTab, setRightTab] = useState<RightTab>(access.canEdit ? 'fix' : 'opener')
   const [initialFixMessage, setInitialFixMessage] = useState<string | undefined>()
   const [justCreated, setJustCreated] = useState(false)
+  const [overlapConfirmOpen, setOverlapConfirmOpen] = useState(false)
   const [deleteAgentConfirmOpen, setDeleteAgentConfirmOpen] = useState(false)
   const [deletingTriggerTarget, setDeletingTriggerTarget] = useState<TriggerDeleteTarget | null>(
     null,
@@ -118,16 +130,34 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
 
   const { handleBack, dialog: leaveDialog } = useSettingsLeaveGuard(agentId, isDirty)
 
-  async function handleSave() {
+  const needsConfirm = overlaps.length > 0 || unsure.length > 0
+  if (overlapConfirmOpen && !needsConfirm) setOverlapConfirmOpen(false)
+
+  function handleSave() {
     if (!runtimePolicyCompatible) {
       toast.error(t('runtimePolicy.summarization.invalidCurrent'))
       return
     }
+    if (needsConfirm) setOverlapConfirmOpen(true)
+    else void save()
+  }
+
+  async function save() {
+    setOverlapConfirmOpen(false)
+    markSent()
     try {
       await updateAgent.mutateAsync(updateRequest)
       toast.success(t('toast.saved'))
     } catch (error) {
       if (error instanceof DelegationDeclinedError) return
+      const unseen = error instanceof UnseenChangeError
+      if (unseen || (error instanceof ApiError && error.code === 'stale_version')) {
+        toast.error(t(unseen ? 'toast.changedMeanwhile' : 'toast.changedFirst'), {
+          description: t('toast.changedFirstNext'),
+          duration: 8000,
+        })
+        return
+      }
       const personal = new Set(personalAccountUses(error).map((use) => use.name))
       if (personal.size === 0) {
         toast.error(t('toast.saveFailed'))
@@ -231,7 +261,6 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
                   skills={skills ?? EMPTY_RESOURCE_LIST}
                   middlewares={middlewares}
                   triggers={triggers ?? EMPTY_RESOURCE_LIST}
-                  embedded
                   controlledState={visualControlledState}
                   controlledHandlers={visualControlledHandlers}
                 />
@@ -264,6 +293,15 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
         </section>
       </div>
 
+      <OverlapConfirmDialog
+        agentId={agentId}
+        overlaps={overlaps}
+        unsure={unsure}
+        shared={agent?.my_permissions !== undefined}
+        open={overlapConfirmOpen}
+        onOpenChange={setOverlapConfirmOpen}
+        onConfirm={() => void save()}
+      />
       <SettingsConfirmDialogs
         deleteAgentOpen={deleteAgentConfirmOpen}
         onDeleteAgentOpenChange={setDeleteAgentConfirmOpen}

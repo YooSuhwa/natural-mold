@@ -1,7 +1,7 @@
 import { http, HttpResponse } from 'msw'
 import type { Agent, AgentUpdateRequest } from '@/lib/types'
 import { server } from '../setup'
-import { mockAgent } from './fixtures'
+import { mockAgent, mockToolList } from './fixtures'
 
 const API = 'http://localhost:8001'
 export const AVATAR_AGENT_ID = '0b6f1d2e-4c1a-4a52-9f0e-3d2c1b0a9f8e'
@@ -61,6 +61,10 @@ export function startAvatarServer(options: AvatarServerOptions = {}) {
     settings: {} as Partial<Agent>,
     toolIds: mockAgent.tools.map((tool) => tool.id),
     detailUnreadable: false,
+    detailAnswer: Promise.resolve(),
+    loseSaveResponse: false,
+    saveAnswer: Promise.resolve(),
+    saveError: null as number | null,
   }
   const bump = () => {
     state.clock += 1
@@ -72,6 +76,8 @@ export function startAvatarServer(options: AvatarServerOptions = {}) {
     ...mockAgent,
     ...state.settings,
     id: AVATAR_AGENT_ID,
+    tools: mockToolList.filter((tool) => state.toolIds.includes(tool.id)),
+    required_link_ids: state.settings.required_link_ids?.filter((id) => state.toolIds.includes(id)),
     image_url: imageUrl(),
     image_source: state.imageSource,
     image_appearance_version: state.imageVersion,
@@ -141,21 +147,28 @@ export function startAvatarServer(options: AvatarServerOptions = {}) {
       return HttpResponse.json(image)
     }),
     http.put(`${API}/api/agents/${AVATAR_AGENT_ID}`, async ({ request }) => {
+      if (state.saveError) return new HttpResponse(null, { status: state.saveError })
       if (request.headers.get('If-Match') !== `"${state.updatedAt}"`)
         return HttpResponse.json({ error: { code: 'stale_version' } }, { status: 409 })
-      const { tool_ids: toolIds } = (await request.json()) as AgentUpdateRequest
+      const { tool_ids: toolIds, ...sent } = (await request.json()) as AgentUpdateRequest
       if (toolIds) state.toolIds = toolIds
+      state.settings = { ...state.settings, ...(sent as Partial<Agent>) }
       bump()
-      return HttpResponse.json(agent())
+      const saved = agent()
+      await state.saveAnswer
+      if (state.loseSaveResponse) return HttpResponse.error()
+      return HttpResponse.json(saved)
     }),
     http.get(`${API}/api/agents/summary`, () => {
       state.summaryReads += 1
       return HttpResponse.json([])
     }),
-    http.get(`${API}/api/agents/${AVATAR_AGENT_ID}`, () => {
+    http.get(`${API}/api/agents/${AVATAR_AGENT_ID}`, async () => {
       state.detailReads += 1
       if (state.detailUnreadable) return HttpResponse.error()
-      return HttpResponse.json(agent())
+      const read = agent()
+      await state.detailAnswer
+      return HttpResponse.json(read)
     }),
     http.get(`${API}/api/agents`, () => {
       state.listReads += 1

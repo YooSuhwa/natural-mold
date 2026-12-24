@@ -15,27 +15,21 @@ import { DialogShell } from '@/components/shared/dialog-shell'
 import { getProviderIcon, formatContextWindow } from '@/lib/utils/provider'
 import type { Model } from '@/lib/types'
 
-interface AgentNodeData {
+export interface AgentNodeSettings {
   name: string
   description: string
   modelId: string
-  modelName: string
   systemPrompt: string
   temperature: number
   topP: number
   maxTokens: number
   highReasoning: boolean
+}
+
+interface AgentNodeData extends AgentNodeSettings {
+  modelName: string
   models: Model[]
-  onUpdate: (data: {
-    name: string
-    description: string
-    modelId: string
-    systemPrompt: string
-    temperature: number
-    topP: number
-    maxTokens: number
-    highReasoning: boolean
-  }) => void
+  onFinishEditing: (edited: AgentNodeSettings, opened: AgentNodeSettings) => void
   [key: string]: unknown
 }
 
@@ -44,6 +38,7 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
   const ts = useTranslations('agent.settings')
 
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [opened, setOpened] = useState<AgentNodeSettings>(data)
   const [editName, setEditName] = useState(data.name)
   const [editDesc, setEditDesc] = useState(data.description)
   const [editModelId, setEditModelId] = useState(data.modelId)
@@ -61,6 +56,7 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
 
   function handleOpenChange(open: boolean) {
     if (open) {
+      setOpened(data)
       setEditName(data.name)
       setEditDesc(data.description)
       setEditModelId(data.modelId)
@@ -75,16 +71,19 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
   }
 
   function handleDone() {
-    data.onUpdate({
-      name: editName,
-      description: editDesc,
-      modelId: editModelId,
-      systemPrompt: editPrompt,
-      temperature: editTemp,
-      topP: editTopP,
-      maxTokens: editMaxTokens,
-      highReasoning: editHighReasoning,
-    })
+    data.onFinishEditing(
+      {
+        name: editName,
+        description: editDesc,
+        modelId: editModelId,
+        systemPrompt: editPrompt,
+        temperature: editTemp,
+        topP: editTopP,
+        maxTokens: editMaxTokens,
+        highReasoning: editHighReasoning,
+      },
+      opened,
+    )
     setDialogOpen(false)
   }
 

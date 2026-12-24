@@ -12,7 +12,6 @@ export function useVisualControlled(draft: AgentSettingsDraft, actions: AgentSet
       description: draft.description,
       systemPrompt: draft.systemPrompt,
       modelId: draft.modelId,
-      identityMode: draft.identityMode,
       temperature: draft.temperature,
       topP: draft.topP,
       maxTokens: draft.maxTokens,
@@ -27,15 +26,7 @@ export function useVisualControlled(draft: AgentSettingsDraft, actions: AgentSet
   )
   const handlers = useMemo(
     () => ({
-      onNameChange: actions.setName,
-      onDescriptionChange: actions.setDescription,
-      onSystemPromptChange: actions.setSystemPrompt,
-      onModelIdChange: actions.setModelId,
-      onIdentityModeChange: actions.setIdentityMode,
-      onTemperatureChange: actions.setTemperature,
-      onTopPChange: actions.setTopP,
-      onMaxTokensChange: actions.setMaxTokens,
-      onHighReasoningChange: actions.setHighReasoning,
+      onFinishEditing: actions.finishEditing,
       onToggleTool: actions.toggleTool,
       onToggleMcpTool: actions.toggleMcpTool,
       onToggleSkill: actions.toggleSkill,

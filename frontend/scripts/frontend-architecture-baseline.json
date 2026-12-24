@@ -10,7 +10,6 @@
     "client-page:src/app/agents/[agentId]/conversations/[conversationId]/traces/page.tsx",
     "client-page:src/app/agents/[agentId]/page.tsx",
     "client-page:src/app/agents/[agentId]/settings/page.tsx",
-    "client-page:src/app/agents/[agentId]/visual-settings/page.tsx",
     "client-page:src/app/agents/new/conversational/page.tsx",
     "client-page:src/app/agents/new/manual/page.tsx",
     "client-page:src/app/agents/new/page.tsx",

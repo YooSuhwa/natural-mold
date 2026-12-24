@@ -94,27 +94,41 @@ async function versionAfterUploads(qc: QueryClient, id: string, opened: string) 
   return version
 }
 
+function unlessReadLater(answer: Agent) {
+  return (current: Agent | undefined) =>
+    current && current.updated_at > answer.updated_at ? current : answer
+}
+
 export function useUpdateAgent(
   id: string,
   opened?: Agent,
-  rebase?: (data: AgentUpdateRequest, opened: Agent, latest: Agent) => AgentUpdateRequest | null,
+  rebase?: (latest: Agent) => AgentUpdateRequest | Error | null,
 ) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (data: AgentUpdateRequest) => {
       if (!opened) return updateAgentConfirmingDelegation(id, data)
-      const version = await versionAfterUploads(qc, id, opened.updated_at)
-      try {
-        return await updateAgentConfirmingDelegation(id, data, version)
-      } catch (error) {
-        if (!(error instanceof ApiError) || error.code !== 'stale_version') throw error
-        const latest = await agentsApi.get(id).catch(() => null)
-        const rebased = latest && rebase?.(data, opened, latest)
-        if (!rebased) throw error
-        return updateAgentConfirmingDelegation(id, rebased, latest.updated_at)
+      let request = data
+      let version = await versionAfterUploads(qc, id, opened.updated_at)
+      for (;;) {
+        try {
+          return await updateAgentConfirmingDelegation(id, request, version)
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.code !== 'stale_version') throw error
+          const latest = await agentsApi.get(id)
+          const rebased = rebase?.(latest)
+          if (!rebased || rebased instanceof Error || latest.updated_at === version) {
+            qc.setQueryData(agentQueryKeys.detail(id), unlessReadLater(latest))
+            throw rebased instanceof Error ? rebased : error
+          }
+          if (Object.keys(rebased).length === 0) return latest
+          request = rebased
+          version = latest.updated_at
+        }
       }
     },
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      qc.setQueryData(agentQueryKeys.detail(id), unlessReadLater(saved))
       qc.invalidateQueries({ queryKey: agentQueryKeys.all })
       qc.invalidateQueries({ queryKey: agentQueryKeys.detail(id) })
       qc.invalidateQueries({ queryKey: readinessQueryKeys.all })

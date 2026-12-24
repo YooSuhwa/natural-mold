@@ -561,37 +561,6 @@ describe('agent settings draft helpers', () => {
     expect(request.model_params).toEqual({ temperature: 0.7, top_p: 1, max_tokens: 4096 })
   })
 
-  it('keeps the saved agent params when an edit is built from the create request', () => {
-    const savedModelParams: ModelParams & { recursion_limit: number } = {
-      temperature: 0.4,
-      top_p: 0.9,
-      max_tokens: 2048,
-      recursion_limit: 50,
-    }
-    const request = buildAgentCreateRequest({
-      name: 'Visual Agent',
-      systemPrompt: '',
-      modelId: 'model-1',
-      identityMode: 'per_user',
-      toolIds: [],
-      mcpToolIds: [],
-      skillIds: [],
-      subAgentIds: [],
-      middlewareTypes: ['human_in_the_loop', 'tool_call_limit', 'tool_retry'],
-      temperature: 0.2,
-      topP: 0.9,
-      maxTokens: 2048,
-      saved: { middleware_configs: storedMiddlewareConfigs(), model_params: savedModelParams },
-    })
-
-    expect(request.middleware_configs).toEqual([
-      { type: 'human_in_the_loop', params: { interrupt_on: { web_search: true } } },
-      { type: 'tool_call_limit', params: { run_limit: 20 } },
-      { type: 'tool_retry', params: {} },
-    ])
-    expect(request.model_params).toEqual({ ...savedModelParams, temperature: 0.2 })
-  })
-
   it('rejects a balanced runtime policy without a usable selected-model context window', () => {
     const balancedPolicy = {
       version: 1 as const,

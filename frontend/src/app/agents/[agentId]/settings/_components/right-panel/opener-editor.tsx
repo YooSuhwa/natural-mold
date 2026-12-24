@@ -14,41 +14,54 @@ interface OpenerEditorProps {
   max?: number
 }
 
+interface Editing {
+  index: number
+  question: string
+}
+
+function findEditedRow(questions: string[], editing: Editing | null) {
+  if (!editing) return { rows: questions, editedRow: null }
+  if (questions[editing.index] === editing.question)
+    return { rows: questions, editedRow: editing.index }
+  const moved = questions.indexOf(editing.question)
+  if (moved >= 0) return { rows: questions, editedRow: moved }
+  return { rows: [...questions, editing.question], editedRow: questions.length }
+}
+
 export function OpenerEditor({ questions, onChange, max = 12 }: OpenerEditorProps) {
   const t = useTranslations('agent.settings')
   const tc = useTranslations('common')
   const { canEdit } = useAgentAccess()
 
-  const [editingIndex, setEditingIndex] = useState<number | null>(null)
+  const [editing, setEditing] = useState<Editing | null>(null)
   const [editValue, setEditValue] = useState('')
   const [addOpen, setAddOpen] = useState(false)
   const [addValue, setAddValue] = useState('')
 
   const isFull = questions.length >= max
+  const { rows, editedRow } = findEditedRow(questions, editing)
+  const edited = editValue.trim().slice(0, 200)
+  const alreadyThere = editedRow === questions.length && questions.includes(edited)
+  const noRoom = rows.length > max && !alreadyThere
 
   function startEdit(index: number) {
-    setEditingIndex(index)
+    setEditing({ index, question: questions[index] })
     setEditValue(questions[index])
   }
 
   function cancelEdit() {
-    setEditingIndex(null)
+    setEditing(null)
     setEditValue('')
   }
 
   function saveEdit() {
-    if (editingIndex === null) return
-    const next = editValue.trim().slice(0, 200)
-    if (!next) {
-      cancelEdit()
-      return
-    }
-    onChange(questions.map((q, i) => (i === editingIndex ? next : q)))
+    if (noRoom) return
+    if (edited && edited !== editing?.question && !alreadyThere)
+      onChange(rows.map((q, i) => (i === editedRow ? edited : q)))
     cancelEdit()
   }
 
   function handleRemove(index: number) {
-    if (editingIndex === index) cancelEdit()
     onChange(questions.filter((_, i) => i !== index))
   }
 
@@ -85,14 +98,14 @@ export function OpenerEditor({ questions, onChange, max = 12 }: OpenerEditorProp
         </div>
       </div>
 
-      {questions.length === 0 ? (
+      {rows.length === 0 ? (
         <div className="flex items-center justify-center rounded-lg border border-dashed py-8 text-sm text-muted-foreground">
           {t('openerEmpty')}
         </div>
       ) : (
         <ul className="space-y-2">
-          {questions.map((q, index) => {
-            const isEditing = editingIndex === index
+          {rows.map((q, index) => {
+            const isEditing = editedRow === index
             return (
               <li
                 key={index}
@@ -118,6 +131,7 @@ export function OpenerEditor({ questions, onChange, max = 12 }: OpenerEditorProp
                       variant="ghost"
                       size="icon-sm"
                       onClick={saveEdit}
+                      disabled={noRoom}
                       aria-label={t('openerSave')}
                     >
                       <CheckIcon className="moldy-status-success moldy-status-icon size-4" />

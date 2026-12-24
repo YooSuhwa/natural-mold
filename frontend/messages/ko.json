@@ -2198,7 +2198,6 @@
       },
       "favoriteRemove": "즐겨찾기 해제",
       "favoriteAdd": "즐겨찾기",
-      "visualSettings": "비주얼 설정",
       "settings": "설정",
       "publish": "마켓플레이스에 게시",
       "share": "{name} 공유",
@@ -2607,9 +2606,22 @@
       "toast": {
         "saved": "저장되었습니다",
         "saveFailed": "저장에 실패했습니다",
+        "changedFirst": "다른 사람이 먼저 변경했어요",
+        "changedMeanwhile": "저장된 설정이 그사이 바뀌었어요",
+        "changedFirstNext": "최신 설정을 불러왔고, 고치던 내용은 그대로 있어요. 확인한 뒤 다시 저장해 주세요.",
         "personalAccountShared": "공유된 에이전트에는 개인 계정을 연결할 수 없어 저장하지 못했어요.",
         "personalAccountSharedHint": "{names} 연결을 빼거나, 사용자마다 자기 계정을 쓰도록 바꾼 뒤 다시 저장하세요.",
         "deleteFailed": "삭제에 실패했습니다"
+      },
+      "overlap": {
+        "title": "같은 항목이 먼저 변경됐어요",
+        "description": "겹친 항목: {fields}\n내 입력으로 저장하면 먼저 저장된 내용을 덮어써요.",
+        "unsureTitle": "연결 변경을 저장할까요?",
+        "unsureDescription": "바꾼 항목: {fields}",
+        "hiddenConnections": "다른 사람이 연결한 항목은 보이지 않을 수 있고, 저장하면 지워질 수 있어요.",
+        "required": "필수 항목",
+        "viewSaved": "저장된 설정을 새 탭에서 보기",
+        "confirm": "내 입력으로 저장"
       },
       "draftPreview": {
         "title": "저장 전 지침 비교",
@@ -2813,19 +2825,8 @@
         "add": "추가",
         "addNamed": "{name} 추가"
       },
-      "toolbar": {
-        "hideChat": "채팅 숨기기",
-        "undo": "실행 취소",
-        "redo": "다시 실행"
-      },
-      "defaultName": "새 에이전트",
       "canvas": {
         "hint": "노드를 드래그하여 이동할 수 있습니다"
-      },
-      "toast": {
-        "saved": "저장되었습니다",
-        "saveFailed": "저장에 실패했습니다",
-        "deleteFailed": "삭제에 실패했습니다"
       }
     },
     "suggestion": {
@@ -9269,7 +9270,6 @@
     "create": "새로 만들기",
     "createAgent": "에이전트 만들기",
     "conversations": "대화",
-    "visualSettings": "비주얼 설정",
     "conversational": "대화로 만들기",
     "manual": "직접 만들기",
     "template": "템플릿",

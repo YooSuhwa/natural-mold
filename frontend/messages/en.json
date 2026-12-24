@@ -2198,7 +2198,6 @@
       },
       "favoriteRemove": "Remove from favorites",
       "favoriteAdd": "Favorite",
-      "visualSettings": "Visual Settings",
       "settings": "Settings",
       "publish": "Publish to marketplace",
       "share": "Share {name}",
@@ -2607,9 +2606,22 @@
       "toast": {
         "saved": "Saved successfully.",
         "saveFailed": "Operation failed.",
+        "changedFirst": "Someone changed this first",
+        "changedMeanwhile": "The saved settings changed in the meantime",
+        "changedFirstNext": "The latest settings were loaded and your edits are still here. Review them, then save again.",
         "personalAccountShared": "Your changes weren't saved because a shared agent can't use a personal account.",
         "personalAccountSharedHint": "Remove {names} or have each user connect their own account, then save again.",
         "deleteFailed": "Operation failed."
+      },
+      "overlap": {
+        "title": "The same settings were changed first",
+        "description": "Changed in both: {fields}\nSaving your changes overwrites what was saved first.",
+        "unsureTitle": "Save your connection changes?",
+        "unsureDescription": "Changed: {fields}",
+        "hiddenConnections": "Connections added by other people may not be shown here, and saving may remove them.",
+        "required": "Required items",
+        "viewSaved": "View the saved settings in a new tab",
+        "confirm": "Save my changes"
       },
       "draftPreview": {
         "title": "Compare draft instructions",
@@ -2813,19 +2825,8 @@
         "add": "Add",
         "addNamed": "Add {name}"
       },
-      "toolbar": {
-        "hideChat": "Hide Chat",
-        "undo": "Undo",
-        "redo": "Redo"
-      },
-      "defaultName": "New Agent",
       "canvas": {
         "hint": "Drag nodes to shape your agent visually."
-      },
-      "toast": {
-        "saved": "Saved successfully.",
-        "saveFailed": "Operation failed.",
-        "deleteFailed": "Operation failed."
       }
     },
     "suggestion": {
@@ -9269,7 +9270,6 @@
     "create": "Create",
     "createAgent": "Create Agent",
     "conversations": "Conversations",
-    "visualSettings": "Visual Settings",
     "conversational": "Build by Chat",
     "manual": "Build Manually",
     "template": "Template",
