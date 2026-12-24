@@ -74,9 +74,9 @@ async def _authority(db: AsyncSession, *, controls: bool) -> RoomExecutionContex
     return await room_context_for_run(db, rows.run.id, actor=rows.actor)
 
 
-@pytest.mark.parametrize("cut_first", [False, True])
+@pytest.mark.parametrize("cuts", [0, 1, 2])
 async def test_v5_deep_agent_passes_only_the_checked_question_and_returns_the_native_answer(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, cut_first: bool
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, cuts: int
 ) -> None:
     room = await _authority(db, controls=True)
     assert room.control_version == ROOM_CONTROL_VERSION
@@ -98,7 +98,7 @@ async def test_v5_deep_agent_passes_only_the_checked_question_and_returns_the_na
     )
     model = _QuestionModel(
         responses=[
-            *([cut] if cut_first else []),
+            *[cut] * cuts,
             AIMessage(
                 content="One question",
                 tool_calls=[
@@ -136,7 +136,12 @@ async def test_v5_deep_agent_passes_only_the_checked_question_and_returns_the_na
         "app.conversation_gate.model_middleware.tenant_session", lambda actor: TestSession()
     )
     with run_fence_scope(fence):
-        first = await graph.ainvoke({"messages": [HumanMessage("Prepare a draft")]}, config)
+        question = {"messages": [HumanMessage("Prepare a draft")]}
+        if cuts == 2:
+            with pytest.raises(RuntimeError, match="output limit"):
+                await graph.ainvoke(question, config)
+            return
+        first = await graph.ainvoke(question, config)
         [slot] = first["__interrupt__"]
         assert slot.value == {"type": "ask_user", "question": "Which draft?"}
         second = await graph.ainvoke(

@@ -274,10 +274,12 @@ async def test_an_edit_cut_at_the_output_limit_is_never_proposed(
     first, second = model[0].seen
     assert second[:-1] == first and "output limit" in second[-1].content
 
-    model[0] = FakeModel(cut, cut, cut)
+    question = Cut(kind="question", message="어떤 에이전트를 쓸까요? 후보는")
+    model[0] = FakeModel(cut, question, cut)
     proposal = await _assist(db, workflow, "문의를 분류해서 결과로 내보내 줘")
     assert (proposal.kind, proposal.definition) == ("failed", None)
     assert "길어서" in proposal.message
+    assert (proposal.tokens_in, proposal.tokens_out) == (300, 60)
 
 
 @pytest.mark.asyncio

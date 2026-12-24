@@ -44,12 +44,12 @@ def _cut(stream: bool) -> Any:
     return RECORDED["cut_tool_call_stream" if stream else "cut_tool_call"]["response"]
 
 
-def _whole(stream: bool) -> Any:
-    """The recorded cut answer as it would have arrived with enough room."""
-    answer, arguments = deepcopy(_cut(stream)), json.dumps(WHOLE)
+def _call(stream: bool, arguments: str, finish_reason: str) -> Any:
+    """The recorded cut answer with other arguments and another ending."""
+    answer = deepcopy(_cut(stream))
     if not stream:
         [choice] = answer["choices"]
-        choice["finish_reason"] = "tool_calls"
+        choice["finish_reason"] = finish_reason
         choice["message"]["tool_calls"][0]["function"]["arguments"] = arguments
         return answer
     for event in answer:
@@ -59,8 +59,17 @@ def _whole(stream: bool) -> Any:
         for piece in choice["delta"].get("tool_calls") or []:
             piece["function"]["arguments"], arguments = arguments, ""
         if choice["finish_reason"]:
-            choice["finish_reason"] = "tool_calls"
+            choice["finish_reason"] = finish_reason
     return answer
+
+
+def _whole(stream: bool) -> Any:
+    return _call(stream, json.dumps(WHOLE), "tool_calls")
+
+
+def _unfinished(stream: bool) -> Any:
+    """Cut in the middle of the arguments, so that they do not parse."""
+    return _call(stream, '{"title": "봄 행사", "body": "봄 행', "length")
 
 
 def _said_and_cut(stream: bool) -> Any:
@@ -98,22 +107,26 @@ async def _web_chat(graph: Any, question: dict[str, Any], config: dict[str, Any]
 
 
 async def _agent_api(graph: Any, question: dict[str, Any], config: dict[str, Any]) -> None:
-    async for _ in graph.astream(question, config=config, stream_mode="messages"):
+    async for _ in graph.astream(
+        question, config=config, stream_mode="messages", durability="sync"
+    ):
         pass
 
 
 async def _scheduled(graph: Any, question: dict[str, Any], config: dict[str, Any]) -> None:
-    await graph.ainvoke(question, config=config)
+    await graph.ainvoke(question, config=config, durability="sync")
 
 
-def _middleware(model: BaseChatModel, leased: bool) -> Sequence[AgentMiddleware[Any, Any, Any]]:
+def _middleware(
+    model: BaseChatModel, leased: bool, configured: set[str]
+) -> Sequence[AgentMiddleware[Any, Any, Any]]:
     if leased:
         return (
             RefusalNoticeMiddleware(),
             EmptyContentRetryMiddleware(max_retries=1),
             ProviderRefusalMiddleware(),
         )
-    return _build_default_reliability_middleware([model], configured_types=set())
+    return _build_default_reliability_middleware([model], configured_types=configured)
 
 
 both_paths = pytest.mark.parametrize("leased", [False, True], ids=["chat", "leased"])
@@ -153,6 +166,31 @@ async def test_a_blank_answer_at_the_limit_twice_is_an_error(
     await _check_answers([_blank, _blank], None, monkeypatch, leased=leased, gate=gate)
 
 
+@both_paths
+@pytest.mark.parametrize("gate", GATES)
+@pytest.mark.parametrize(
+    ("answers", "saved"),
+    [
+        pytest.param([_unfinished, _unfinished], None, id="twice"),
+        pytest.param([_unfinished, _whole, _said], [WHOLE], id="then-whole"),
+    ],
+)
+async def test_a_call_with_unfinished_json_is_asked_for_once_more(
+    answers: list[Callable[[bool], Any]],
+    saved: list[dict[str, str]] | None,
+    leased: bool,
+    gate: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _check_answers(answers, saved, monkeypatch, leased=leased, gate=gate)
+
+
+async def test_an_agent_with_its_own_retry_setting_never_runs_a_cut_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _check_answers([_cut, _cut], None, monkeypatch, configured={"model_retry"})
+
+
 async def _check_answers(
     answers: list[Callable[[bool], Any]],
     saved: list[dict[str, str]] | None,
@@ -161,6 +199,7 @@ async def _check_answers(
     run: Callable[[Any, dict[str, Any], dict[str, Any]], Awaitable[None]] = _web_chat,
     leased: bool = False,
     gate: str = "open",
+    configured: set[str] | None = None,
 ) -> None:
     """``saved`` are the notes that the run may save; None: it must end with the limit error."""
     notes: list[dict[str, str]] = []
@@ -193,7 +232,7 @@ async def _check_answers(
                     model,
                     [save_note],
                     "System",
-                    middleware=list(_middleware(model, leased)),
+                    middleware=list(_middleware(model, leased, configured or set())),
                     checkpointer=InMemorySaver(),
                 )
             question = {"messages": [HumanMessage("봄 행사 메모를 저장해 주세요.")]}

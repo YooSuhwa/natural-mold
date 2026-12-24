@@ -544,7 +544,7 @@ async def test_parent_tool_retry_cannot_repeat_the_work_of_a_child_cut_at_the_ou
 ) -> None:
     from langchain_core.tools import tool
 
-    from app.agent_runtime.runtime.reliability import _build_default_reliability_middleware
+    from app.agent_runtime.runtime_agent_preparation import _prepare_runtime_components
 
     monkeypatch.setattr(settings, "chat_stream_retry_providers", frozenset())
     effects: list[int] = []
@@ -567,6 +567,8 @@ async def test_parent_tool_retry_cannot_repeat_the_work_of_a_child_cut_at_the_ou
             return ask("task", {"subagent_type": "recorder", "description": "Record"})
         if "tool" not in gateway.message_roles:
             return ask("record_item", {"number": 7})
+        if gateway.models.count("child-effect") > 3:
+            return _stream(_chunk(content="Child done"))
         cut = _chunk()
         cut["choices"][0]["finish_reason"] = "length"
         return ask("record_item", {}, cut)
@@ -575,7 +577,10 @@ async def test_parent_tool_retry_cannot_repeat_the_work_of_a_child_cut_at_the_ou
     child = _config()
     child.model_name = "child-effect"
     child.model_fallback_chain = None
-    models = _build_model_candidates(child)
+    child.run_path = "subagent"
+    linked = await _prepare_runtime_components(
+        child, is_trigger_mode=False, include_ask_user=False, include_agent_memory_file=False
+    )
     cfg = _config()
     cfg.model_fallback_chain = None
     cfg.middleware_configs = [{"type": "tool_retry", "params": {"max_retries": 1}}]
@@ -585,8 +590,8 @@ async def test_parent_tool_retry_cannot_repeat_the_work_of_a_child_cut_at_the_ou
             "description": "Record an item",
             "system_prompt": "Use the tool once.",
             "tools": [record_item],
-            "model": models[0],
-            "middleware": _build_default_reliability_middleware(models, configured_types=set()),
+            "model": linked.model,
+            "middleware": linked.middleware,
         }
     ]
     graph, history, config = await _prepare_agent(

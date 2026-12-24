@@ -179,12 +179,13 @@ async def test_a_tool_call_cut_at_the_output_limit_never_runs_in_a_child(
     direct = "researcher" if cut == "checker" else cut
     scripts = {
         "root": [kit.task_call(direct, "r-task")],
-        "researcher": [kit.task_call("checker", "c-task")],
+        "researcher": [kit.task_call("checker", "c-task"), AIMessage("researched")],
         "checker": [AIMessage("checked")],
     }
     if cut == "general-purpose":
         scripts["root"] += answers
     else:
+        scripts["root"].append(AIMessage("done"))
         scripts[cut] = answers
     checker = kit.child("checker", tools=[kit.echo], model=kit.spec("checker"))
     researcher = kit.child(

@@ -21,11 +21,12 @@ CALL = tool_call(name="count", args={}, id="call-1")
     "limit",
     [
         {"finish_reason": "length"},
+        {"finish_reason": "MAX_TOKENS"},
         {"stop_reason": "max_tokens"},
         {"stop_reason": "model_context_window_exceeded"},
         {"incomplete_details": {"reason": "max_output_tokens"}},
     ],
-    ids=["openai", "claude", "claude context window", "openai responses"],
+    ids=["openai", "google", "claude", "claude context window", "openai responses"],
 )
 async def test_length_exhaustion_never_commits_an_unusable_answer(
     stream: bool, result: str, limit: dict[str, Any]
