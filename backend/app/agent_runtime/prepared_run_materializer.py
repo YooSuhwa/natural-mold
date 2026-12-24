@@ -204,6 +204,7 @@ async def materialize_prepared_lease(
             "memory": inputs.memory,
             "conversation_gate": inputs.conversation_gate,
             "room": binding.room_context,
+            "approval_step": inputs.team_split,
         }
         child_common = {**common, "parent_middleware": inputs.custom_middleware}
         guarding = inputs.guardrails

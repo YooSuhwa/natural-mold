@@ -53,6 +53,7 @@ from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_proof import execution_scope, live_proof
 from app.authz.room_execution_context import RoomExecutionContext
+from app.chat_recovery.fence import APPROVAL_STEP_KEY
 from app.child_tasks.persistence import has_open_child_tasks
 from app.credentials import connection_requirements as requirements
 from app.credentials.run_resolution import connections_strict
@@ -386,7 +387,7 @@ class PreparedRunResolver:
         from app.services.moldy_platform import authorized_source, read
 
         with basic_tools_scope(run.metadata_json):
-            return build_preparation_inputs(
+            prepared = build_preparation_inputs(
                 PreparedRunSources(
                     main_draft=draft_mode(run) is not None,
                     main_proposals=(run.metadata_json or {}).get("moldy_proposals_v1") is True,
@@ -435,3 +436,6 @@ class PreparedRunResolver:
                 ),
                 bindings=bindings,
             )
+        if prepared.team_split:
+            run.metadata_json = {**(run.metadata_json or {}), APPROVAL_STEP_KEY: True}
+        return prepared
