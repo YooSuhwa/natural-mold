@@ -47,6 +47,7 @@ tests/test_contracts.py
 tests/test_conversation_gate_boundary.py
 tests/test_db_session_scope_ratchet.py
 tests/test_deepagents_private_boundary.py
+tests/test_default_document_skill_seed.py::test_system_skills_have_no_line_that_is_slow_to_inspect
 tests/test_docs_consistency.py::test_actual_repository_is_consistent
 tests/test_flaky_patterns.py
 tests/test_guardrail_model_call_sites.py

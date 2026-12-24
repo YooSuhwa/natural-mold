@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import type { AppearanceRecord } from '@moldy/moldy-character/appearance'
 import {
@@ -13,7 +13,7 @@ import {
 import { agentQueryKeys } from '@/lib/query-keys/agents'
 import { conversationQueryKeys } from '@/lib/query-keys/conversations'
 import type { Agent } from '@/lib/types'
-import { AVATAR_AGENT_ID, etagOf, startAvatarServer } from '../../mocks/agent-avatar-server'
+import { AVATAR_AGENT_ID, etagOf, stamp, startAvatarServer } from '../../mocks/agent-avatar-server'
 
 const AGENT_ID = AVATAR_AGENT_ID
 
@@ -123,6 +123,63 @@ describe('useSaveAgentAvatar', () => {
     )
     expect(qc.getQueryState(recent)?.isInvalidated).toBe(true)
     expect(qc.getQueryState(unrelated)?.isInvalidated).toBe(false)
+  })
+
+  async function saveDuringUpload() {
+    const { state, bump, agent } = startServer()
+    const { qc, Wrapper } = setup()
+    await seed(qc, agent())
+    let answerUpload = () => {}
+    state.uploadAnswer = new Promise((resolve) => (answerUpload = resolve))
+    const { result } = renderHook(
+      () => {
+        const detail = useAgent(AGENT_ID)
+        return {
+          detail,
+          appearance: useAgentAppearance(AGENT_ID),
+          avatar: useSaveAgentAvatar(AGENT_ID),
+          update: useUpdateAgent(AGENT_ID, detail.data?.updated_at),
+        }
+      },
+      { wrapper: Wrapper },
+    )
+    await waitFor(() => expect(result.current.appearance.data?.image_etag).toBeTruthy())
+    act(() =>
+      result.current.avatar.mutate({
+        image: png(),
+        appearanceVersion: 3,
+        captureVersion: 1,
+        imageEtag: currentEtag(qc),
+      }),
+    )
+    await waitFor(() => expect(state.uploads).toHaveLength(1))
+    let save!: Promise<Agent>
+    act(() => {
+      save = result.current.update.mutateAsync({ name: 'Renamed' })
+    })
+    return { state, qc, bump, result, save, answerUpload }
+  }
+
+  it.each([
+    ['open', true],
+    ['hidden', false],
+  ])('saves settings during an upload while the tab is %s', async (_label, focused) => {
+    const { state, save, answerUpload } = await saveDuringUpload()
+    focusManager.setFocused(focused)
+    onTestFinished(() => focusManager.setFocused(undefined))
+    answerUpload()
+    await waitFor(() => expect(state.updatedAt).toBe(stamp(3)))
+    await act(() => save)
+  })
+
+  it("refuses settings that somebody else's change overtook during an upload", async () => {
+    const { qc, bump, result, save, answerUpload } = await saveDuringUpload()
+    const refused = expect(save).rejects.toMatchObject({ status: 409 })
+    bump()
+    await act(() => qc.refetchQueries({ queryKey: agentQueryKeys.detail(AGENT_ID) }))
+    await waitFor(() => expect(result.current.detail.data?.updated_at).toBe(stamp(3)))
+    answerUpload()
+    await act(() => refused)
   })
 
   it('leaves the detail version alone when another save landed first', async () => {

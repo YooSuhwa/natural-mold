@@ -84,10 +84,25 @@ export function usePromptEstimate(agentId: string, draft: AgentUpdateRequest) {
   return mutation
 }
 
+async function versionAfterUploads(qc: QueryClient, id: string, opened: string) {
+  let version = opened
+  const uploads = qc.getMutationCache().findAll({ mutationKey: agentQueryKeys.imageUpload(id) })
+  for (const answer of await Promise.allSettled(uploads.map((upload) => upload.continue()))) {
+    const image = answer.status === 'fulfilled' ? (answer.value as AgentImageUpload | null) : null
+    if (image?.previous_updated_at === version) version = image.updated_at
+  }
+  return version
+}
+
 export function useUpdateAgent(id: string, version?: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (data: AgentUpdateRequest) => updateAgentConfirmingDelegation(id, data, version),
+    mutationFn: async (data: AgentUpdateRequest) =>
+      updateAgentConfirmingDelegation(
+        id,
+        data,
+        version && (await versionAfterUploads(qc, id, version)),
+      ),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: agentQueryKeys.all })
       qc.invalidateQueries({ queryKey: agentQueryKeys.detail(id) })
@@ -179,6 +194,7 @@ function uploadReflected(agent: Agent, upload: AgentImageUploadRequest) {
 export function useSaveAgentAvatar(id: string) {
   const qc = useQueryClient()
   return useMutation({
+    mutationKey: agentQueryKeys.imageUpload(id),
     mutationFn: async (upload: AgentImageUploadRequest): Promise<AgentImageUpload | null> => {
       try {
         return await agentsApi.uploadImage(id, upload)

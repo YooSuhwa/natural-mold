@@ -190,11 +190,7 @@
     max-inline-size: 39%;
   }
 
-  .surface [data-main-settings] [data-model-control] button {
-    max-inline-size: 100%;
-    padding-inline: var(--space-4);
-  }
-
+  .surface [data-main-settings] > [data-model-control],
   .surface [data-main-settings] [data-slot='dropdown-menu-trigger'] {
     padding-inline: var(--space-4);
   }

@@ -57,6 +57,7 @@ export function startAvatarServer(options: AvatarServerOptions = {}) {
     detailReads: 0,
     appearanceReads: 0,
     loseUploadResponse: false,
+    uploadAnswer: Promise.resolve(),
   }
   const bump = () => {
     state.clock += 1
@@ -122,7 +123,7 @@ export function startAvatarServer(options: AvatarServerOptions = {}) {
       state.imageVersion = state.version
       state.imageCaptureVersion = Number(form.get('capture_version'))
       if (state.loseUploadResponse) return HttpResponse.error()
-      return HttpResponse.json({
+      const image = {
         image_url: imageUrl(),
         image_source: '3d',
         image_appearance_version: state.imageVersion,
@@ -131,7 +132,9 @@ export function startAvatarServer(options: AvatarServerOptions = {}) {
         previous_image_etag: etagOf(previous),
         updated_at: state.updatedAt,
         previous_updated_at: previous,
-      })
+      }
+      await state.uploadAnswer
+      return HttpResponse.json(image)
     }),
     http.put(`${API}/api/agents/${AVATAR_AGENT_ID}`, ({ request }) => {
       if (request.headers.get('If-Match') !== `"${state.updatedAt}"`)

@@ -10,7 +10,7 @@ import {
 
 import {
   consumeMainFrameRequestFailure,
-  isExpectedNextStaticChunkAbort,
+  isReadOfReplacedDocument,
   isSameOriginNextJavaScriptChunk,
   observeAndRecordMainFrameRequestAtStart,
 } from './helpers/next-static-chunk-abort'
@@ -261,6 +261,9 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
         mainFrameNavigationGeneration,
       )
       if (observation === undefined) return
+      const oldPageIsShown = documentCommits.latestNavigation?.committed === false
+      if (oldPageIsShown && !observation.mainFrameNavigationBegan)
+        mainFrameRequestGenerations.set(request, observation.navigationGeneration - 1)
       if (
         request.method() === 'GET' &&
         request.resourceType() === 'script' &&
@@ -392,7 +395,7 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
         errorText.includes('net::ERR_ABORTED') &&
         req.method() === 'DELETE' &&
         /\/api\/conversations\/[^/?]+(?:\/share)?(?:\?.*)?$/.test(url)
-      const expectedNextStaticChunkAbort = isExpectedNextStaticChunkAbort({
+      const readOfReplacedDocument = isReadOfReplacedDocument({
         errorText,
         method: req.method(),
         resourceType: req.resourceType(),
@@ -412,7 +415,7 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
         !expectedFollowupTransitionAbort &&
         !expectedBranchSwitchAbort &&
         !expectedConversationDeleteAbort &&
-        !expectedNextStaticChunkAbort &&
+        !readOfReplacedDocument &&
         !expectedNextRscPrefetchAbort &&
         !acceptedRunReplacement &&
         !completedInCurrentDocument
@@ -429,18 +432,16 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
             currentPageUrl: page.url(),
           }),
         )
-        if (url.startsWith(`${API_BASE}/api/`)) {
-          testInfo.annotations.push({
-            type: 'moldy.api-request-failure.v1',
-            description: JSON.stringify({
-              pathname: new URL(url).pathname.slice(0, 500),
-              method: req.method(),
-              resourceType: req.resourceType(),
-              errorText,
-              ...nextStaticChunkProvenance,
-            }),
-          })
-        }
+        testInfo.annotations.push({
+          type: 'moldy.api-request-failure.v1',
+          description: JSON.stringify({
+            pathname: new URL(url).pathname.slice(0, 500),
+            method: req.method(),
+            resourceType: req.resourceType(),
+            errorText,
+            ...nextStaticChunkProvenance,
+          }),
+        })
       }
       if (acceptedRunReplacement || completedInCurrentDocument) {
         if (requestStartDocumentGeneration !== undefined) {

@@ -406,6 +406,52 @@ describe('completed AG-UI command in one document', () => {
   )
 })
 
+describe('a picture that is still loading', () => {
+  const picture = {
+    ...fetchRun(),
+    url: () => new URL('/_next/image?url=%2Fagent-fix-hero.webp&w=256', pageUrl).href,
+    method: () => 'GET',
+    resourceType: () => 'image',
+  }
+
+  const show = (page: EventEmitter) => {
+    page.emit('request', navigation())
+    page.emit('framenavigated', mainFrame)
+  }
+
+  it.each(['before', 'after'])(
+    'is no failure when the old page asked for it %s the reload was requested',
+    async (order) => {
+      const annotations = await observe((page, codes) => {
+        show(page)
+        if (order === 'before') page.emit('request', picture)
+        page.emit('request', navigation())
+        if (order === 'after') page.emit('request', picture)
+        page.emit('requestfailed', picture)
+        page.emit('framenavigated', mainFrame)
+        expect(codes()).toEqual([])
+      })
+      expect(annotations).toEqual([])
+    },
+  )
+
+  it('fails and names its path when the page stays', async () => {
+    const annotations = await observe((page, codes) => {
+      show(page)
+      show(page)
+      page.emit('request', picture)
+      page.emit('requestfailed', picture)
+      expect(codes()).toEqual(['other_request_abort'])
+    })
+    const [note] = annotations.filter((item) => item.type === 'moldy.api-request-failure.v1')
+    expect(JSON.parse(note.description ?? '')).toMatchObject({
+      pathname: '/_next/image',
+      resourceType: 'image',
+      startedBeforeCurrentMainFrameNavigation: false,
+    })
+  })
+})
+
 describe('API requests that end early', () => {
   const read = '/api/conversations/thread-a/ag-ui/snapshot'
 

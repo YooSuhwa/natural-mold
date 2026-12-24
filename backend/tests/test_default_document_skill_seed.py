@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
-from zipfile import ZipFile
+from zipfile import ZipFile, is_zipfile
 
 import pytest
 from sqlalchemy import select
@@ -10,12 +11,31 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.marketplace import MarketplaceItem, MarketplaceVersion
 from app.storage.paths import resolve_data_path
 
+PACKAGES = Path(__file__).resolve().parents[1] / "app/seed/system_skill_packages"
+READS_TO_THE_END = re.compile(r"(?:cat|less|head|tail|grep|find)\s+(?=([^|&;\n]*))", re.IGNORECASE)
+
+
+def test_system_skills_have_no_line_that_is_slow_to_inspect() -> None:
+    """The inspector gives up on a file when one of its patterns needs 0.25 s of CPU time.
+
+    After each of these words it reads to the end of the line. A long line with many of them
+    is only inspected on a fast computer, and the skill is held on a slow one.
+    """
+    for path in (path for path in PACKAGES.rglob("*") if path.is_file()):
+        contents = {path.name: path.read_bytes()}
+        if is_zipfile(path):
+            with ZipFile(path) as archive:
+                contents = {name: archive.read(name) for name in archive.namelist()}
+        for name, content in contents.items():
+            lines = READS_TO_THE_END.findall(content.decode(errors="replace"))
+            assert sum(map(len, lines)) < 200_000, (
+                f"Break the long line of {name} in {path.relative_to(PACKAGES)}. A line break "
+                "in place of a space inside a tag keeps an XML document the same."
+            )
+
 
 def test_patent_template_has_no_static_previews() -> None:
-    path = (
-        Path(__file__).resolve().parents[1]
-        / "app/seed/system_skill_packages/patent-hwpx-generator/assets/template.hwpx"
-    )
+    path = PACKAGES / "patent-hwpx-generator/assets/template.hwpx"
     with ZipFile(path) as archive:
         assert archive.testzip() is None
         assert archive.read("mimetype") == b"application/hwp+zip"

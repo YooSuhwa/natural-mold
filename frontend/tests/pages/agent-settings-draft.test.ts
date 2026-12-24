@@ -10,6 +10,7 @@ import {
   DEFAULT_TOP_P,
   isAgentSettingsDraftDirty,
   mergeUntouchedAgentSettingsDraft,
+  savedSettingsVersion,
   type AgentSettingsDraft,
 } from '@/app/agents/[agentId]/settings/_lib/agent-settings-draft'
 
@@ -672,4 +673,52 @@ it('saves explicit High, can turn it off and preserves unrelated stored paramete
   expect(buildAgentUpdateRequest({ ...custom, name: '보존' }).model_params?.reasoning_effort).toBe(
     'medium',
   )
+})
+
+describe('savedSettingsVersion', () => {
+  const tools = [
+    { id: 'tool-1', name: 'Web Search' },
+    { id: 'tool-2', name: 'Calculator' },
+  ]
+  const saved = makeAgent({
+    tools,
+    skills: [{ id: 'skill-1', name: 'Report', slug: 'report', kind: 'text', description: null }],
+    model_fallback_ids: ['model-a', 'model-b'],
+    model_params: { temperature: 0.3 },
+    opener_questions: ['What should I research?'],
+  })
+
+  it.each<[string, Partial<Agent>]>([
+    [
+      'a new profile image',
+      {
+        updated_at: '2026-01-01T00:00:05Z',
+        image_url: '/api/agents/agent-1/image?t=5',
+        image_source: '3d',
+        image_appearance_version: 1,
+        image_capture_version: 1,
+      },
+    ],
+    ['use of the agent', { unread_count: 3, last_used_at: '2026-01-02T00:00:00Z' }],
+    ['the same tools in another order', { tools: [...tools].reverse() }],
+  ])('stays the same after %s', (_change, change) => {
+    expect(savedSettingsVersion({ ...saved, ...change })).toBe(savedSettingsVersion(saved))
+  })
+
+  it.each<[string, Partial<Agent>]>([
+    ['name', { name: 'Research Agent 2' }],
+    ['instructions', { system_prompt: 'You are a researcher. 😁' }],
+    ['model', { model: { id: 'model-b', display_name: 'GPT-4o' } }],
+    ['model connection', { llm_credential_id: 'credential-1' }],
+    ['order of the fallback models', { model_fallback_ids: ['model-b', 'model-a'] }],
+    ['model parameters', { model_params: { temperature: 0.4 } }],
+    ['tools', { tools: tools.slice(1) }],
+    ['skills', { skills: [] }],
+    ['middleware', { middleware_configs: storedMiddlewareConfigs() }],
+    ['opener questions', { opener_questions: ['What should I write?'] }],
+    ['runtime policy', { runtime_policy: saved.runtime_policy_effective }],
+  ])('changes with the %s', (_setting, change) => {
+    const before = { ...saved, system_prompt: 'You are a researcher. 😀' }
+    expect(savedSettingsVersion({ ...before, ...change })).not.toBe(savedSettingsVersion(before))
+  })
 })

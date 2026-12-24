@@ -111,12 +111,13 @@ describe('the command', () => {
     expect(status).toBe(1)
   }, 60_000)
 
-  it('fails when the shards left tests out', () => {
+  it('fails when the shards left tests out, also those with "live" in the file name', () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'e2e-shard-'))
     try {
       const { status, stdout } = run('--check', directory)
 
       expect(stdout).toContain('did not run: e2e/smoke.spec.ts > ')
+      expect(stdout).toContain('did not run: e2e/chat-navigator-live.spec.ts > ')
       expect(stdout).toContain('0 tests ran, and scripted-full has ')
       expect(status).toBe(1)
     } finally {

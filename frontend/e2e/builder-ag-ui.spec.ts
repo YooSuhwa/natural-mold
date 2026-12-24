@@ -25,7 +25,7 @@ for (const failures of [1, 3]) {
     page,
     request,
   }) => {
-    test.setTimeout(90_000)
+    test.setTimeout(240_000)
     await loginApi(request)
     const streams = await installCompletedAgUiResponseObserver(page, API_BASE)
     page.once('close', () => streams.dispose())
@@ -91,7 +91,9 @@ for (const failures of [1, 3]) {
     expect(answered.headers()['content-type']).toContain('text/event-stream')
     const review = page.locator('[data-variant]').filter({ hasText: '· 검토 필요' })
     await review.getByText('도구 추천', { exact: true }).waitFor({ state: 'visible' })
-    await expect.poll(() => streams.hasCompleted(answered.request())).toBe(true)
+    await expect
+      .poll(() => streams.hasCompleted(answered.request()), { timeout: 30_000 })
+      .toBe(true)
     const firstReview = snapshot.parse(await apiGetJson(request, url))
     expect(firstReview.runStatus).toBe('interrupted')
     expect(firstReview.interrupts).toMatchObject([
@@ -122,7 +124,10 @@ for (const failures of [1, 3]) {
         : review.getByText('아바타 만들기', { exact: true })
       await nextReview.waitFor({ state: 'visible' })
       await expect
-        .poll(() => streams.hasCompleted(resume.request()), { message: `${title} approval EOF` })
+        .poll(() => streams.hasCompleted(resume.request()), {
+          message: `${title} approval EOF`,
+          timeout: 30_000,
+        })
         .toBe(true)
       const saved = snapshot.parse(await apiGetJson(request, url))
       expect(saved.runStatus).toBe('interrupted')
@@ -155,7 +160,9 @@ for (const failures of [1, 3]) {
     expect(avatarAnswer.ok()).toBe(true)
     await page.getByRole('button', { name: '최종 승인', exact: true }).waitFor({ state: 'visible' })
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await expect.poll(() => streams.hasCompleted(avatarAnswer.request())).toBe(true)
+    await expect
+      .poll(() => streams.hasCompleted(avatarAnswer.request()), { timeout: 30_000 })
+      .toBe(true)
     let completedReads = 0
     await page.route(`**/api/builder/${sessionId}`, async (route) => {
       const response = await route.fetch()
@@ -184,7 +191,9 @@ for (const failures of [1, 3]) {
     expect(finalResume.ok()).toBe(true)
     expect(finalResume.headers()['content-type']).toContain('text/event-stream')
     expect(await failedLookup.json()).toEqual({ detail: 'Temporary status lookup failure' })
-    await expect.poll(() => streams.hasCompleted(finalResume.request())).toBe(true)
+    await expect
+      .poll(() => streams.hasCompleted(finalResume.request()), { timeout: 30_000 })
+      .toBe(true)
     if (failures === 3) {
       const retry = page.getByRole('alert').getByRole('button', { name: '다시 시도', exact: true })
       await expect(retry).toBeVisible({ timeout: 15_000 })

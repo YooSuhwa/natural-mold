@@ -8,6 +8,7 @@ import { AgUiRuntimeSection } from '@/components/chat/ag-ui-runtime-section'
 import { ChatRightRail } from '@/components/chat/right-rail/chat-right-rail'
 import { Button } from '@/components/ui/button'
 import { useChatHistoryDisplay } from '@/lib/ag-ui/use-chat-history-display'
+import { testRequestId } from '@/lib/agents/private-chat-session-storage'
 import { useSettingsTestChat } from '@/lib/hooks/use-private-chat'
 import { currentOrgScope } from '@/lib/org-scope/org-scope-signal'
 import type { Message } from '@/lib/types'
@@ -28,13 +29,13 @@ export function SettingsTestChat({
   agentId,
   agentName,
   agentImageUrl,
-  savedVersion,
+  savedVersion = '',
 }: SettingsTestChatOptions) {
   const t = useTranslations('agent.settings')
   const common = useTranslations('common')
   const { generation } = currentOrgScope()
-  const [requestId] = useState(() => crypto.randomUUID())
-  const session = useSettingsTestChat(generation, agentId, savedVersion, requestId, active)
+  const [requestId] = useState(() => testRequestId(agentId, savedVersion))
+  const session = useSettingsTestChat(generation, agentId, requestId, active)
   if (!active) return null
 
   return (
