@@ -273,3 +273,34 @@ async def test_observed_v3_tool_lifecycle_preserves_call_identity_and_hides_argu
     assert all(row["id"] == msg.id for row in rows)
     assert "private-marker" not in json.dumps(rows)
     assert "Checking." in json.dumps(rows)
+
+
+@pytest.mark.parametrize(
+    ("block", "allowed"),
+    [
+        ({"id": "call1", "name": "report"}, True),
+        ({"id": "call1", "name": "delete_file"}, False),
+        ({"id": "call2", "name": "report"}, False),
+        ({"name": "report"}, False),
+    ],
+    ids=["same call", "another name", "another id", "no id"],
+)
+async def test_a_whole_answer_shows_only_a_call_that_was_checked(
+    block: dict[str, str], allowed: bool
+) -> None:
+    """Anthropic repeats each call as a ``tool_use`` block in the content."""
+    gate = NativeMessageGate(GatePolicy(uuid4(), "enforce", surface="web_chat"))
+    answer = {
+        "type": "ai",
+        "id": "answer",
+        "content": [{"type": "tool_use", "input": {}, **block}],
+        "tool_calls": [{"name": "report", "id": "call1", "args": {}, "type": "tool_call"}],
+    }
+    if allowed:
+        [event] = await gate.project(_record(answer))
+        assert [call["name"] for call in event["data"]["tool_calls"]] == ["report"]
+        assert event["data"]["content"] == ""
+        return
+    with pytest.raises(GateRejected) as error:
+        await gate.project(_record(answer))
+    assert error.value.reason is GateReason.UNSUPPORTED_FIELD
