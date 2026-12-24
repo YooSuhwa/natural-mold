@@ -2,12 +2,13 @@
 
 ## Supported Versions
 
-Moldy is in PoC. Security fixes target the latest `main` branch only.
+Moldy is in active pre-1.0 development. Security fixes target the latest `main`
+branch only.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| `main`  | :white_check_mark: |
-| < 0.1   | :x:                |
+| Version                       | Supported          |
+| ----------------------------- | ------------------ |
+| `main`                        | :white_check_mark: |
+| Release tags (`v0.1.x`, etc.) | :x:                |
 
 ## Reporting a Vulnerability
 

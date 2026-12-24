@@ -6,7 +6,8 @@ naturally — no explicit invalidation per write needed. Revoking a share
 *does* call :func:`invalidate_token` so a stale snapshot can't outlive the
 token even within the TTL window.
 
-Single-process, in-memory; the PoC does not run multiple backend replicas.
+In-memory and per process: backend replicas do not share entries, and
+:func:`invalidate_token` only clears the process it runs in.
 GIL makes individual dict ops atomic, so the racy check-then-evict path is
 acceptable (occasional duplicate eviction does not corrupt state).
 """
