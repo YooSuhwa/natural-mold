@@ -2607,6 +2607,8 @@
       "toast": {
         "saved": "저장되었습니다",
         "saveFailed": "저장에 실패했습니다",
+        "personalAccountShared": "공유된 에이전트에는 개인 계정을 연결할 수 없어 저장하지 못했어요.",
+        "personalAccountSharedHint": "{names} 연결을 빼거나, 사용자마다 자기 계정을 쓰도록 바꾼 뒤 다시 저장하세요.",
         "deleteFailed": "삭제에 실패했습니다"
       },
       "draftPreview": {

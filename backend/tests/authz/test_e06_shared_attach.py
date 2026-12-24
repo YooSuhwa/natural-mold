@@ -136,7 +136,9 @@ async def test_a_shared_agent_refuses_a_personal_account_even_confirmed(
     await _share(db, agent)
     response = await _put(client, agent, [tool], confirm_delegation=True, **also)
     assert response.status_code == 409, response.text
-    assert response.json()["error"]["code"] == "personal_account_shared"
+    error = response.json()["error"]
+    assert error["code"] == "personal_account_shared"
+    assert [item["name"] for item in error["details"]["personal_accounts"]] == [tool.name]
     assert await _linked(agent.id) == set()
 
 

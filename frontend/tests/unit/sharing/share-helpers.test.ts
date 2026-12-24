@@ -80,13 +80,15 @@ describe('error details helpers', () => {
   it('reads personal_account_shared carriers defensively', () => {
     const error = new ApiError(409, 'personal_account_shared', 'x', {
       personal_accounts: [
-        { resource_type: 'agent', resource_id: 'a1', definition_key: 'srt_account' },
+        { resource_type: 'agent', resource_id: 'a1', name: 'Trips', definition_key: 'srt_account' },
+        { resource_type: 'skill', resource_id: 's1', definition_key: 'ktx_account' },
         { resource_type: 'tool' },
         null,
       ],
     })
     expect(personalAccountUses(error)).toEqual([
-      { key: 'agent:a1', resourceType: 'agent', definitionKey: 'srt_account' },
+      { key: 'agent:a1', resourceType: 'agent', definitionKey: 'srt_account', name: 'Trips' },
+      { key: 'skill:s1', resourceType: 'skill', definitionKey: 'ktx_account', name: 'ktx_account' },
     ])
     expect(personalAccountUses(new ApiError(409, 'conflict', 'x'))).toEqual([])
   })
