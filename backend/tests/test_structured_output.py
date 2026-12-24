@@ -308,6 +308,7 @@ async def test_a_text_answer_is_asked_once_more_for_the_output_tool(
     assert outcome.status == status
     first, again = answers.index(TEXT), answers.index(TEXT) + 1
     assert OUTPUT_TOOL not in instructions[first] and OUTPUT_TOOL in instructions[again]
+    assert "Answer." in instructions[again], "The agent's own instructions are gone"
 
 
 @pytest.mark.asyncio

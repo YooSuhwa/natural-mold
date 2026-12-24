@@ -38,3 +38,12 @@ it('offers only what the selected model takes, independently of the display name
     expect(screen.getByText('Temperature')).toBeVisible()
   }
 })
+
+it('keeps the sampling settings when the model is not in the loaded list', () => {
+  render(
+    <ModelSamplingSettings model={undefined} highReasoning={false} onHighReasoningChange={vi.fn()}>
+      Temperature
+    </ModelSamplingSettings>,
+  )
+  expect(screen.getByText('Temperature')).toBeVisible()
+})

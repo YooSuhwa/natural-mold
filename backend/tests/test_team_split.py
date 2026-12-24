@@ -6,7 +6,7 @@ import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
-from app.agent_runtime.run_error_codes import run_error_code
+from app.agent_runtime.run_error_codes import protected_stream_error, run_error_code
 from app.agent_runtime.runtime_hydration_guard import post_marker_execution
 from app.chat_recovery.fence import fence_for_run, run_fence_scope
 from app.config import settings
@@ -512,6 +512,8 @@ async def required_roundtrip(
             assert again == ({"wait_team_task"}, True)
         if failure:
             assert run_error_code(failure.value, "stream_error") == "team_wait_skipped"
+            in_protected_chat = protected_stream_error(failure.value)
+            assert run_error_code(in_protected_chat, "stream_error") == "team_wait_skipped"
             return
         split = (await db.scalars(select(Split))).one()
         attempt = (await db.scalars(select(SplitAttempt))).one()
@@ -818,6 +820,7 @@ async def test_only_the_stop_of_the_user_is_reported_as_one(
         row = (await db.scalars(select(Split).execution_options(populate_existing=True))).one()
         if ended_by == ["stop"]:
             assert told["status"] == "stopped" and not {"error", "result"} & told.keys(), told
+            assert "Do not start it again" in told.get("instruction", ""), told
             assert "wait" in await recovery_results(db, fence)
         elif ended_by:
             assert told == {"error": "team_unavailable"}
