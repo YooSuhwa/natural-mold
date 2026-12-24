@@ -415,6 +415,7 @@ for (const scenario of scenarios) {
               await expect(detail).toContainText(String(task?.result))
             }
             if (scenario.forbidden) expect(assistant?.content).not.toMatch(scenario.forbidden)
+            await errors.expectReadyForReload(cid)
             await expect.poll(() => reads.size).toBe(0)
             const unloaded = await page.goto('/logo.webp')
             expect(unloaded?.status()).toBe(200)
