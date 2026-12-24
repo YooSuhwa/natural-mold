@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
+import { scriptedModelId } from './helpers/scripted-model'
 
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
@@ -24,19 +25,13 @@ test.describe('Agent schedule triggers', () => {
 
   test.beforeAll(async ({ request }) => {
     csrf = await login(request)
-    const models = (await (await request.get(`${API}/api/models`)).json()) as {
-      id: string
-      provider: string
-    }[]
-    const litellmModel = models.find((m) => m.provider === 'openai_compatible')
-    if (!litellmModel) throw new Error('openai_compatible LiteLLM model should be seeded')
     const agent = (await (
       await request.post(`${API}/api/agents`, {
         headers: csrf,
         data: {
           name: '팀 소식 도우미',
           system_prompt: 'x',
-          model_id: litellmModel.id,
+          model_id: await scriptedModelId(request),
           identity_mode: 'fixed',
         },
       })
