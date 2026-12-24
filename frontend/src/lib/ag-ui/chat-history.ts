@@ -315,7 +315,6 @@ export function createAgUiChatSession({
           paging = state
         } catch (error) {
           if (!isCurrent() || historyFailure(error)) throw error
-          discardStaleSelection(error)
         }
       }
       snapshot ??= await readSelectedSnapshot(readSignal, isCurrent)
