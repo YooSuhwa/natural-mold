@@ -240,7 +240,12 @@ function RequestFields({
           setChoices(actions.map(() => null))
           setEdits(actions.map(() => ({})))
         }
-        const known = ['approval_stale', 'approval_expired', 'agent_emergency_stopped']
+        const known = [
+          'approval_stale',
+          'approval_expired',
+          'approval_in_chat',
+          'agent_emergency_stopped',
+        ]
         toast.error(t(known.includes(code) ? `errors.${code}` : 'errors.generic'))
       },
     })

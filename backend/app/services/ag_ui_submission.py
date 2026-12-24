@@ -63,6 +63,7 @@ async def accept_ag_ui_command(
     queue_order: tuple[int, int] | None = None,
     audit_metadata: Mapping[str, str] | None = None,
     before_commit: Callable[[AgUiRunBinding], Awaitable[None]] | None = None,
+    approval_channel: str = "chat",
 ) -> AcceptedCommand:
     """Admit one command and commit it; the browser and the server submit through here (D13).
 
@@ -72,6 +73,7 @@ async def accept_ag_ui_command(
     ``audit_metadata`` joins the message audit row.
     ``before_commit`` runs last inside the admission transaction (the conversation
     execution lock still held); whatever it raises rolls the whole command back.
+    ``approval_channel`` records where the user decided the approvals a resume answers.
     A server command's connection requirements stay internal: they are not a response.
     """
     if run_input.thread_id != str(conversation.id):
@@ -159,6 +161,7 @@ async def accept_ag_ui_command(
                     entries=run_input.resume,
                     admission=admission,
                     audit_metadata=audit_metadata,
+                    approval_channel=approval_channel,
                 )
             else:
                 if checked:
@@ -211,6 +214,8 @@ async def submit_ag_ui_run(
     conversation: Conversation,
     run_input: RunAgentInput,
     wire_input: dict[str, object] | None = None,
+    before_commit: Callable[[AgUiRunBinding], Awaitable[None]] | None = None,
+    approval_channel: str = "chat",
 ) -> AgUiRunBinding:
     conversation_id = conversation.id
     accepted = await accept_ag_ui_command(
@@ -221,6 +226,8 @@ async def submit_ag_ui_run(
         conversation=conversation,
         run_input=run_input,
         wire_input=wire_input,
+        before_commit=before_commit,
+        approval_channel=approval_channel,
     )
     binding = accepted.binding
     if accepted.created:

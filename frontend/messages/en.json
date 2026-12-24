@@ -10199,6 +10199,7 @@
     "errors": {
       "approval_stale": "This request was already handled or no longer waits",
       "approval_expired": "This request has expired",
+      "approval_in_chat": "This conversation is waiting for more than one answer. Open it and answer them together",
       "agent_emergency_stopped": "The agent is emergency-stopped, so the run cannot continue",
       "invalidArgs": "The edited arguments are not a valid JSON object",
       "generic": "Could not send the decision"

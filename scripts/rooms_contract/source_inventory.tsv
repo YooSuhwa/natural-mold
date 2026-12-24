@@ -1476,7 +1476,6 @@ services/ag_ui_read_target.py	resolve_web_read_policy	profile is not None and we
 services/ag_ui_reference_labels.py	_sources	Conversation.source == 'ui'	private-only
 services/ag_ui_reference_labels.py	restore_labels	queued.source == 'chat'	private-only
 services/ag_ui_reference_labels.py	restore_labels	run.source == 'chat' and (run.metadata_json or {}).get(NAME) and ((run.metadata_json or {}).get('queue_input_id') == str(key)) and (link := links.get(str(key))) and (link.physical_run_id == str(run.id))	private-only
-services/ag_ui_resume.py	claim_verified_resume	'expiry' if expiry else 'chat'	private-write
 services/ag_ui_retry.py	_eligible_retry_input	ConversationRunInput.source == 'chat'	private-write
 services/ag_ui_retry.py	_eligible_retry_input	status != 'failed' or active or source != 'chat' or (attribution not in (None, 'CHAT')) or (error in _REVIEW_REQUIRED) or partial or (await blocking_receipt_code(db, run_id) == 'recovery_effect_unconfirmed')	private-write
 services/ag_ui_retry.py	load_retry_start	conversation.source == INDEPENDENT_JOB_SOURCE	private-write
