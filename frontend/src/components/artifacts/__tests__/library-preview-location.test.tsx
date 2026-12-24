@@ -2,7 +2,8 @@ import { http, HttpResponse } from 'msw'
 import * as Xlsx from 'xlsx'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { server } from '../../../../tests/setup'
-import { render, screen, userEvent } from '../../../../tests/test-utils'
+import { fireEvent } from '@testing-library/react'
+import { render, screen, userEvent, waitFor } from '../../../../tests/test-utils'
 import type { ArtifactKind, ArtifactSummary } from '@/lib/types'
 import { ArtifactLibraryContent } from '../artifact-library-content'
 
@@ -48,12 +49,14 @@ const files = [
   file('form.hwpx', 'document'),
 ]
 
-async function openLibrary(name: string) {
+function renderLibrary(shelf = [...files]) {
   const listed = Promise.withResolvers<void>()
   server.use(
-    http.get('*/api/artifacts', () =>
-      HttpResponse.json({ items: files, next_cursor: null, has_more: false }),
-    ),
+    http.get('*/api/artifacts', ({ request }) => {
+      const q = new URL(request.url).searchParams.get('q') ?? ''
+      const items = shelf.filter((item) => item.display_name.includes(q))
+      return HttpResponse.json({ items, next_cursor: null, has_more: false })
+    }),
     http.get('*/api/artifacts/recent', () => HttpResponse.json([])),
     http.get('*/api/artifacts/stats', () =>
       HttpResponse.json({
@@ -65,13 +68,17 @@ async function openLibrary(name: string) {
       }),
     ),
     http.post('*/api/artifacts/:id/opened', () => HttpResponse.json({})),
+    http.patch('*/api/artifacts/:id', () => HttpResponse.json({})),
     http.get('*/api/artifacts/:id/content', () =>
       HttpResponse.json({ text: '<h1>봄 축제</h1>', truncated: false }),
     ),
     http.get('*/api/artifacts/:id/versions', async ({ params }) => {
       await listed.promise
-      const current = files.find((item) => item.id === params.id) ?? files[0]
-      const items = [current, file(current.display_name, current.artifact_kind, 1)]
+      const current = shelf.find((item) => item.id === params.id) ?? shelf[0]
+      const { display_name, artifact_kind, version_number } = current
+      const items = Array.from({ length: version_number }, (_, i) =>
+        file(display_name, artifact_kind, version_number - i),
+      )
       return HttpResponse.json({
         current,
         items: items.map((item) => ({ ...item, original_filename: item.display_name })),
@@ -85,16 +92,40 @@ async function openLibrary(name: string) {
         formats: {},
         revisions: true,
         editor_protocol: 1,
-        editors: { html: { edit: true, operations: ['direct_edit'], max_bytes: 500 } },
+        editors: {
+          html: { edit: true, operations: ['direct_edit'], max_bytes: 500 },
+          hwpx: { edit: true, operations: ['field_edit'], max_bytes: 500 },
+        },
       }),
     ),
+    http.get('*/api/artifacts/:id/edit-fields', ({ request }) =>
+      HttpResponse.json({
+        version_id: new URL(request.url).searchParams.get('version_id'),
+        fields: [{ index: 0, kind: 'cell', table: 1, row: 1, column: 1, value: '서울' }],
+      }),
+    ),
+    http.post('*/api/artifacts/:id/field-proposals', async ({ request }) =>
+      HttpResponse.json({ ...Object(await request.json()), proposal_id: 'p1' }),
+    ),
+    http.post('*/api/artifacts/:id/proposals/p1/commit', ({ params }) => {
+      const index = shelf.findIndex((item) => item.id === params.id)
+      const { display_name, artifact_kind, version_number } = shelf[index]
+      shelf[index] = file(display_name, artifact_kind, version_number + 1)
+      const { id, version_id } = shelf[index]
+      return HttpResponse.json({ artifact_id: id, version_id, version_number: version_number + 1 })
+    }),
   )
   const user = userEvent.setup()
   render(<ArtifactLibraryContent />)
   const open = async (label: string) =>
     user.click(await screen.findByRole('button', { name: new RegExp('^' + label) }))
-  await open(name)
-  return { user, open, showVersions: listed.resolve }
+  return { user, open, shelf, showVersions: listed.resolve }
+}
+
+async function openLibrary(name: string, shelf?: ArtifactSummary[]) {
+  const library = renderLibrary(shelf)
+  await library.open(name)
+  return library
 }
 
 beforeAll(() =>
@@ -181,4 +212,145 @@ it('starts over when another version or file is opened', async () => {
   await open('form.hwpx')
   expect(await screen.findByText('1 / 3')).toBeVisible()
   expect(screen.getByText('100%')).toBeVisible()
+})
+
+it('shows the version that was just saved after an older one was open', async () => {
+  const { user, showVersions } = await openLibrary('form.hwpx')
+  showVersions()
+  await user.selectOptions(await screen.findByLabelText('문서 버전'), 'v1')
+  await screen.findByRole('button', { name: '이 버전 복원' })
+  await user.selectOptions(screen.getByLabelText('문서 버전'), 'v2')
+
+  await user.click(await screen.findByText('문서 도구'))
+  await user.click(screen.getByRole('button', { name: '항목 편집' }))
+  await user.type(await screen.findByDisplayValue('서울'), '역')
+  await user.click(screen.getByRole('button', { name: '변경 검토' }))
+  await user.click(await screen.findByRole('button', { name: '저장 확정' }))
+
+  await waitFor(() => expect(screen.getByLabelText('문서 버전')).toHaveValue('v3'))
+  expect(screen.queryByRole('button', { name: '이 버전 복원' })).toBeNull()
+})
+
+it('keeps the zoom and the page while a search still finds the file', async () => {
+  const { user } = await openLibrary('form.hwpx')
+  await user.click(await screen.findByRole('button', { name: '다음 페이지' }))
+  await user.click(screen.getByRole('button', { name: '확대' }))
+  const place = screen.getByText('2 / 3')
+
+  await user.type(screen.getByLabelText('파일 검색'), 'form')
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^visits/ })).toBeNull())
+  await screen.findByRole('button', { name: /^form/ })
+  expect(screen.getByText('125%')).toBeVisible()
+  expect(screen.getByText('2 / 3')).toBe(place)
+})
+
+it('keeps the zoom and the page while a Korean search word is being composed', async () => {
+  const { user } = await openLibrary('봄 축제.hwpx', [
+    file('보고서.xlsx', 'data'),
+    file('봄 축제.hwpx', 'document'),
+  ])
+  await user.click(await screen.findByRole('button', { name: '다음 페이지' }))
+  await user.click(screen.getByRole('button', { name: '확대' }))
+  const place = screen.getByText('2 / 3')
+
+  const search = screen.getByLabelText('파일 검색')
+  fireEvent.compositionStart(search)
+  fireEvent.change(search, { target: { value: 'ㅂ' } })
+  await screen.findByText('조건에 맞는 파일이 없습니다.')
+  fireEvent.change(search, { target: { value: '보' } })
+  await screen.findByRole('button', { name: /^보고서/ })
+  fireEvent.change(search, { target: { value: '봄' } })
+  await screen.findByRole('button', { name: /^봄 축제/ })
+  fireEvent.compositionEnd(search)
+
+  expect(screen.getByText('125%')).toBeVisible()
+  expect(screen.getByText('2 / 3')).toBe(place)
+})
+
+it('keeps the file that a search opened after the search is cleared', async () => {
+  const { user } = await openLibrary('form.hwpx')
+  await user.click(await screen.findByRole('button', { name: '확대' }))
+
+  const search = screen.getByLabelText('파일 검색')
+  await user.type(search, 'visits')
+  await user.click(await screen.findByRole('button', { name: '방문' }))
+  expect(screen.getByText('100%')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: '확대' }))
+  const place = screen.getByText('108명')
+
+  await user.clear(search)
+  await screen.findByRole('button', { name: /^form/ })
+  expect(screen.getByText('125%')).toBeVisible()
+  expect(screen.getByText('108명')).toBe(place)
+})
+
+it('goes back to the chosen file once the file that a search opened is not found', async () => {
+  const { user } = await openLibrary('form.hwpx')
+  const search = screen.getByLabelText('파일 검색')
+  await user.type(search, 'visits')
+  await screen.findByRole('heading', { name: 'visits.xlsx' })
+
+  fireEvent.change(search, { target: { value: '.h' } })
+  await screen.findByRole('button', { name: /^guide/ })
+  expect(screen.getByRole('heading', { name: 'form.hwpx' })).toBeVisible()
+})
+
+it('never favorites another file when pressing the button ends a composition', async () => {
+  const { user, open } = await openLibrary('봄 축제.hwpx', [
+    file('보고서.xlsx', 'data'),
+    file('봄 축제.hwpx', 'document'),
+  ])
+  const favorites: unknown[] = []
+  server.use(
+    http.patch('*/api/artifacts/:id', ({ params }) => {
+      favorites.push(params.id)
+      return HttpResponse.json({})
+    }),
+  )
+  const search = screen.getByLabelText('파일 검색')
+  const star = () => screen.getByRole('button', { name: '즐겨찾기' })
+  fireEvent.compositionStart(search)
+  fireEvent.change(search, { target: { value: '보' } })
+  await screen.findByRole('button', { name: /^보고서/ })
+  await user.pointer({ keys: '[MouseLeft>]', target: star() })
+  fireEvent.compositionEnd(search)
+  await user.pointer({ keys: '[/MouseLeft]', target: star() })
+
+  fireEvent.change(search, { target: { value: '봄' } })
+  await open('봄 축제')
+  await user.click(star())
+  await waitFor(() => expect(favorites).toContain('봄 축제'))
+  expect(favorites).toEqual(['봄 축제'])
+})
+
+it('keeps showing the same file when a newer one is added to the list', async () => {
+  const { user, shelf } = renderLibrary([file('form.hwpx', 'document')])
+  await user.click(await screen.findByRole('button', { name: '다음 페이지' }))
+  await user.click(screen.getByRole('button', { name: '확대' }))
+  const place = screen.getByText('2 / 3')
+
+  shelf.unshift(file('visits.xlsx', 'data'))
+  await user.click(screen.getByRole('button', { name: '즐겨찾기' }))
+  await screen.findByRole('button', { name: /^visits/ })
+  expect(screen.getByRole('heading', { name: 'form.hwpx' })).toBeVisible()
+  expect(screen.getByText('125%')).toBeVisible()
+  expect(screen.getByText('2 / 3')).toBe(place)
+})
+
+it('keeps showing the same file when its new copy is not in the list', async () => {
+  const { user, showVersions } = await openLibrary('form.hwpx')
+  server.use(
+    http.post('*/api/artifacts/:id/proposals', async ({ request }) =>
+      HttpResponse.json({ ...Object(await request.json()), proposal_id: 'p2' }),
+    ),
+    http.post('*/api/artifacts/:id/proposals/p2/commit', () =>
+      HttpResponse.json({ artifact_id: 'copy', version_id: 'v1', version_number: 1 }),
+    ),
+  )
+  showVersions()
+  await user.click(await screen.findByRole('button', { name: '사본 만들기' }))
+  await user.click(await screen.findByRole('button', { name: '저장 확정' }))
+
+  await waitFor(() => expect(screen.getByRole('button', { name: '사본 만들기' })).toBeEnabled())
+  expect(screen.getByRole('heading', { name: 'form.hwpx' })).toBeVisible()
 })

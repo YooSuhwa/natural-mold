@@ -37,6 +37,9 @@ export function ArtifactLibraryContent() {
   const [favorite, setFavorite] = useState(ALL)
   const [pinned, setPinned] = useState<{ artifactId: string; versionId: string } | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [chosenId, setChosenId] = useState<string | null>(null)
+  const [viewed, setViewed] = useState<ArtifactSummary | null>(null)
+  const [composing, setComposing] = useState(false)
   const { data: agents } = useAgentSummaries()
   const params = useMemo(
     () => ({
@@ -61,18 +64,32 @@ export function ArtifactLibraryContent() {
     conversationId.trim() !== '' ||
     kind !== ALL ||
     favorite !== ALL
-  const selectedFromItems = items.find((item) => item.id === selectedId)
-  const selectedFromRecent =
-    !hasActiveFilters && selectedId ? recent.data?.find((item) => item.id === selectedId) : null
-  const selected = selectedFromItems ?? selectedFromRecent ?? items[0] ?? null
+  const find = (id: string | null | undefined) =>
+    items.find((item) => item.id === id) ??
+    (hasActiveFilters ? undefined : recent.data?.find((item) => item.id === id))
+  const selected =
+    find(selectedId) ??
+    find(viewed?.id) ??
+    (library.isPending || composing ? viewed : null) ??
+    find(chosenId) ??
+    items[0] ??
+    null
+  if (selected !== viewed) {
+    setViewed(selected)
+    if (selected) setSelectedId(selected.id)
+  }
   const pin = pinned && pinned.artifactId === selected?.id ? pinned.versionId : ''
   const download =
     selected && pin
       ? `/api/artifacts/${selected.id}/download?version_id=${pin}`
       : selected?.download_url
+  function choose(id: string) {
+    setSelectedId(id)
+    setChosenId(id)
+  }
   function selectArtifact(artifact: ArtifactSummary) {
     setPinned(null)
-    setSelectedId(artifact.id)
+    choose(artifact.id)
     openedMutation.mutate(artifact.id)
   }
 
@@ -85,7 +102,11 @@ export function ArtifactLibraryContent() {
 
       <ArtifactLibraryStatsView stats={stats.data} />
 
-      <section className="moldy-panel space-y-4 p-4">
+      <section
+        className="moldy-panel space-y-4 p-4"
+        onCompositionStart={() => setComposing(true)}
+        onCompositionEnd={() => setComposing(false)}
+      >
         <ArtifactLibraryFilters
           q={q}
           onQChange={setQ}
@@ -182,7 +203,7 @@ export function ArtifactLibraryContent() {
               ) : null}
             </div>
             {selected ? (
-              <div className="flex shrink-0 items-center gap-1">
+              <div key={selected.id} className="flex shrink-0 items-center gap-1">
                 <Button
                   variant="ghost"
                   size="icon-sm"
@@ -222,9 +243,13 @@ export function ArtifactLibraryContent() {
                 current={selected}
                 pin={pin}
                 setPin={(versionId) =>
-                  setPinned(versionId ? { artifactId: selected.id, versionId } : null)
+                  setPinned(
+                    versionId && versionId !== selected.version_id
+                      ? { artifactId: selected.id, versionId }
+                      : null,
+                  )
                 }
-                onSaved={setSelectedId}
+                onSaved={choose}
               />
             ) : (
               <ArtifactPreview artifact={null} />

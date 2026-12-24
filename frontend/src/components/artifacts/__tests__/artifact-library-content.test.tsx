@@ -139,13 +139,12 @@ describe('ArtifactLibraryContent', () => {
 
   it('clears a recent selection when the active filters exclude it', async () => {
     const recentArtifact = artifact({ id: 'recent-artifact', display_name: 'recent.md' })
+    const libraryArtifact = artifact({ id: 'library-artifact', display_name: 'library.md' })
     mocks.useArtifactLibrary.mockImplementation((params: { q?: string | null }) => ({
       data: {
         pages: [
           {
-            items: params.q
-              ? []
-              : [artifact({ id: 'library-artifact', display_name: 'library.md' })],
+            items: params.q ? [] : [libraryArtifact],
             next_cursor: null,
             has_more: false,
           },
