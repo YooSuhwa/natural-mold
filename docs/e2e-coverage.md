@@ -38,19 +38,19 @@ time limit only.
   `frontend/scripts/e2e-spec-seconds.json`. A new file counts as a usual one, so it needs no entry.
   The last job, `scripted-full`, compares the shards with the whole list and fails when a test ran
   in none of them or twice.
-- **Two jobs of their own.** `independent-chat-jobs.spec.ts` needs other worker settings than the
+- **Three jobs of their own.** `independent-chat-jobs.spec.ts` needs other worker settings than the
   rest, and `account-mail.spec.ts` needs a test inbox and sign-up by mail.
+  `deep-research-upgrade-fallback.spec.ts` needs a backend with a search stand-in and an older skill
+  package, which only `scripts/run-research-search-e2e.sh` starts. The job `research-search` runs
+  that script.
 - **Once a day.** `protected-chromium`, `protected-webkit`, `goal-notifications` and `org-authz-axe`
   start at 18:17 UTC. The shards join them only when no merge has tested that commit yet.
 - **By hand.** `gh workflow run nightly-e2e.yml --ref <branch>` runs everything on a branch and does
   not hold up `main`. On `main` only the newest commit waits while another one is tested.
 - **Left out.** Specs that need a real model (`LIVE_E2E_CASES` in `e2e-lane-contract.mjs`),
   screenshot tours and files whose name starts with `manual` are in none of these runs.
-  `scriptedFullIgnore` in `playwright.config.mts` names them. It also names
-  `deep-research-upgrade-fallback.spec.ts`, which needs a backend with a search stand-in and an older
-  skill package. `scripts/run-research-search-e2e.sh` starts one, but it fails as of 2026-12-24:
-  its copy of the app lacks the file with the shared names, and the spec installs the package
-  without the inspection that the product now asks for.
+  `scriptedFullIgnore` in `playwright.config.mts` names them, and the specs that have a job of their
+  own.
 - **Time limit.** In CI Playwright stops after 30 minutes, so that the results up to then are kept.
   The log names the test that was running with `STOPPED`.
 
@@ -67,7 +67,7 @@ bash docker/skill-inspector/prepare-ci.sh
 docker build --iidfile docker/skill-sandbox/e2e-image.id -f docker/skill-sandbox/Dockerfile .
 ```
 
-On ARM64, use `bash docker/skill-inspector/install.sh <wheel-directory>` with the wheels listed in `docker/skill-inspector/SHA256SUMS` for the first step. The sandbox build is the same. Missing inspection evidence blocks installation. The runner supplies the sandbox ID only to isolated scripted processes.
+On ARM64, use `bash docker/skill-inspector/install.sh <wheel-directory>` with the wheels listed in `docker/skill-inspector/SHA256SUMS` for the first step. The sandbox build is the same. `scripts/run-research-search-e2e.sh` needs the first image only. Missing inspection evidence blocks installation. The runner supplies the sandbox ID only to isolated scripted processes.
 
 The closed-chat goal case approves the initial write and edit through the inbox, checks each resumed run, and downloads the verified file version. The separate filesystem suite checks denied access outside the conversation. Skill evaluation controls use mocked quotes and require both cost and external processing consent. The scripted directory lookup never sends private input externally.
 

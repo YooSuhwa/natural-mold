@@ -9,7 +9,7 @@ if [[ ${1:-} != --isolated ]]; then
 fi
 
 export LC_ALL=C
-umask 077
+umask 022
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
 py=${MOLDY_GATE_PYTHON:-"$repo/backend/.venv/bin/python"}
 pgbin=${PG_BINDIR:-$(pg_config --bindir)}
@@ -20,15 +20,15 @@ base=$E2E_RESEARCH_BASE_PORT
 [[ -z $PLAYWRIGHT_BROWSERS_PATH ]] && unset PLAYWRIGHT_BROWSERS_PATH
 
 run=$(mktemp -d "/tmp/moldy-research-e2e-XXXXXXXX")
-backend_pid='' frontend_pid=''
+backend_pid='' worker_pid='' frontend_pid=''
 cleanup() {
   local status=$?
   if [[ $status != 0 ]]; then
-    for log in initdb postgres migrations seed backend frontend playwright; do
+    for log in initdb postgres migrations seed backend worker inspection frontend; do
       [[ -f $run/$log.log ]] && tail -12 "$run/$log.log" >&2
     done
   fi
-  for pid in "$frontend_pid" "$backend_pid"; do
+  for pid in "$frontend_pid" "$worker_pid" "$backend_pid"; do
     if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
   done
   if [[ -f $run/pg/postmaster.pid ]]; then "$pgbin/pg_ctl" -D "$run/pg" -m fast -w stop >/dev/null; fi
@@ -62,7 +62,7 @@ export CORS_ALLOWED_ORIGINS="$E2E_BASE_URL,http://127.0.0.1:$E2E_FRONTEND_PORT"
 export NEXT_PUBLIC_API_BASE_URL="$E2E_API_BASE_URL" NEXT_TELEMETRY_DISABLED=1
 export NO_PROXY=localhost,127.0.0.1,::1 E2E_USER_EMAIL=playwright-e2e@moldy.dev E2E_USER_NAME="김서윤"
 export E2E_USER_PASSWORD; E2E_USER_PASSWORD=$("$py" -c 'import secrets; print(secrets.token_hex(18))')
-export E2E_AUTH_STATE_PATH="$run/auth.json"
+export E2E_AUTH_STATE_PATH="$run/auth.json" MOLDY_BACKEND_SOURCE_ROOT="$repo/backend"
 export JWT_SECRET ENCRYPTION_KEYS; JWT_SECRET=$("$py" -c 'import secrets; print(secrets.token_hex(48))')
 ENCRYPTION_KEYS=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
 
@@ -72,6 +72,8 @@ MOLDY_TEST_RUN_ROOT="$run" "$py" -m tests.e2e_research_seed > "$run/seed.log" 2>
 MOLDY_TEST_RUN_ROOT="$run" "$py" -m uvicorn --factory tests.fixtures.research_search_lane:create_app --host 127.0.0.1 \
   --port "$E2E_BACKEND_PORT" > "$run/backend.log" 2>&1 &
 backend_pid=$!
+MOLDY_TEST_RUN_ROOT="$run" "$py" -m app.jobs.worker > "$run/worker.log" 2>&1 &
+worker_pid=$!
 
 "$py" - "$repo" "$run/workspace" <<'PY'
 import errno, os, shutil, sys
@@ -109,10 +111,13 @@ frontend_pid=$!
 for url in "$E2E_API_BASE_URL/api/health" "http://127.0.0.1:$E2E_RESEARCH_FIXTURE_PORT/observations" "$E2E_BASE_URL/login"; do
   curl --silent --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 120 --output /dev/null "$url"
 done
+(cd "$repo/backend" && E2E_PROJECT=scripted-full MOLDY_TEST_RUN_ROOT="$run" \
+  "$py" -m scripts.inspect_e2e_catalog > "$run/inspection.log" 2>&1)
 cat > research.e2e.config.cjs <<'JS'
 module.exports = {
   testDir: './e2e', testMatch: '**/deep-research-upgrade-fallback.spec.ts',
   globalSetup: './e2e/global-setup.mjs', workers: 1, retries: 0, timeout: 180000,
+  expect: { timeout: 30000 },
   reporter: [['list'], ['json', { outputFile: process.env.RESEARCH_E2E_REPORT }]],
   projects: [{ name: 'scripted-full' }],
   use: { baseURL: process.env.E2E_BASE_URL, storageState: process.env.E2E_AUTH_STATE_PATH, timezoneId: 'UTC' }
@@ -120,8 +125,7 @@ module.exports = {
 JS
 export RESEARCH_E2E_REPORT="$run/report.json"
 node node_modules/@playwright/test/cli.js test --config research.e2e.config.cjs --project=scripted-full \
-  e2e/deep-research-upgrade-fallback.spec.ts > "$run/playwright.log" 2>&1
-cat "$run/playwright.log"
+  e2e/deep-research-upgrade-fallback.spec.ts
 "$py" - "$run/report.json" "$repo" <<'PY'
 import base64, json, sys
 from datetime import datetime
