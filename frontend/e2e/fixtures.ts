@@ -261,6 +261,9 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
         mainFrameNavigationGeneration,
       )
       if (observation === undefined) return
+      const oldPageIsShown = documentCommits.latestNavigation?.committed === false
+      if (oldPageIsShown && !observation.mainFrameNavigationBegan)
+        mainFrameRequestGenerations.set(request, observation.navigationGeneration - 1)
       if (
         request.method() === 'GET' &&
         request.resourceType() === 'script' &&
