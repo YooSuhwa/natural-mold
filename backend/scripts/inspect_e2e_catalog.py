@@ -4,13 +4,51 @@ import asyncio
 import os
 from pathlib import Path
 
-from sqlalchemy import select
 from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import engine, platform_session
-from app.models.marketplace import MarketplaceItem
+from app.models.marketplace import MarketplaceItem, MarketplaceVersion
+from app.models.skill_intake import PlatformSkillInspection, SkillCatalogVerdict
 from app.skills.intake import catalog, scanner
+
+REQUIRED = {
+    "docx-document",
+    "pptx-presentation",
+    "xlsx-spreadsheet",
+    "markdown-document",
+    "patent-hwpx-generator",
+    "deep-research",
+    "verified-document",
+}
+
+
+async def inspect(db: AsyncSession) -> None:
+    skills = (
+        await db.execute(
+            catalog.originals().with_only_columns(MarketplaceVersion.id, MarketplaceItem.slug)
+        )
+    ).all()
+    if not skills:
+        raise RuntimeError("No system skills seeded")
+    for _ in skills:
+        await catalog.inspect_next(db)
+    held = await db.execute(
+        catalog.originals()
+        .with_only_columns(MarketplaceItem.slug, PlatformSkillInspection.report)
+        .join(SkillCatalogVerdict, SkillCatalogVerdict.version_id == MarketplaceVersion.id)
+        .join(
+            PlatformSkillInspection,
+            PlatformSkillInspection.id == SkillCatalogVerdict.inspection_id,
+        )
+        .where(SkillCatalogVerdict.status == "held", MarketplaceItem.slug.in_(REQUIRED))
+    )
+    if reasons := [f"{slug}: {report}" for slug, report in held]:
+        raise RuntimeError("\n".join(["The E2E specs need skills that were held", *reasons]))
+    for version_id, slug in skills:
+        if slug in REQUIRED:
+            await catalog.require_original(db, version_id)
 
 
 async def main() -> None:
@@ -28,26 +66,7 @@ async def main() -> None:
         raise RuntimeError("Install the pinned skill inspector before running skill E2E tests")
     try:
         async with platform_session("scheduler.retention_gc") as db:
-            versions = (await db.scalars(catalog.originals())).all()
-            if not versions:
-                raise RuntimeError("No system skills seeded")
-            for _ in versions:
-                if not await catalog.inspect_next(db):
-                    break
-            for version in versions:
-                slug = await db.scalar(
-                    select(MarketplaceItem.slug).where(MarketplaceItem.id == version.item_id)
-                )
-                if slug in {
-                    "docx-document",
-                    "pptx-presentation",
-                    "xlsx-spreadsheet",
-                    "markdown-document",
-                    "patent-hwpx-generator",
-                    "deep-research",
-                    "verified-document",
-                }:
-                    await catalog.require_original(db, version.id)
+            await inspect(db)
     finally:
         await engine.dispose()
 

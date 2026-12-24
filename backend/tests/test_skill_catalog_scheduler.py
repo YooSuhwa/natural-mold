@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
+import pytest
 from apscheduler.jobstores.memory import MemoryJobStore
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import select
@@ -12,6 +13,7 @@ from app.models.marketplace import MarketplaceItem
 from app.models.skill_intake import PlatformSkillInspection, SkillCatalogVerdict
 from app.scheduler_job_ids import LeaderSchedulerJobId
 from app.skills.intake import catalog, scanner
+from scripts import inspect_e2e_catalog
 from tests.skill_intake.test_workflow import safe
 from tests.test_template_skill_auto_install import _seed_marketplace
 
@@ -105,3 +107,36 @@ async def test_lost_leadership_or_newer_verdict_prevents_stale_publish(db, tmp_p
     result = (await db.scalars(select(SkillCatalogVerdict))).one()
     assert result.status == "eligible"
     assert (await db.scalars(select(PlatformSkillInspection))).one().id == result.inspection_id
+
+
+async def test_e2e_setup_names_a_skill_that_was_held_and_says_why(db, tmp_path, monkeypatch):
+    await _seed_marketplace(db, tmp_path, monkeypatch)
+    monkeypatch.setattr(settings, "skill_inspector_image", "sha256:" + "c" * 64)
+
+    async def scan(root, profile):
+        report = await safe(root, profile)
+        if "name: patent-hwpx-generator" in (root / "SKILL.md").read_text():
+            report.update(complete=False, missing_checks=["partial_coverage"])
+        return report
+
+    monkeypatch.setattr(scanner, "scan", scan)
+    with pytest.raises(RuntimeError, match="patent-hwpx-generator: .*partial_coverage"):
+        await inspect_e2e_catalog.inspect(db)
+
+
+async def test_e2e_setup_goes_on_when_the_app_inspects_a_skill_first(db, tmp_path, monkeypatch):
+    from tests.sqlite_test_engine import TestSession
+
+    await _seed_marketplace(db, tmp_path, monkeypatch)
+    monkeypatch.setattr(settings, "skill_inspector_image", "sha256:" + "c" * 64)
+
+    async def overtaken(root, profile):
+        monkeypatch.setattr(scanner, "scan", safe)
+        async with TestSession() as app_session:
+            assert await catalog.inspect_next(app_session)
+        return await safe(root, profile)
+
+    monkeypatch.setattr(scanner, "scan", overtaken)
+    await inspect_e2e_catalog.inspect(db)
+    verdicts = (await db.scalars(select(SkillCatalogVerdict))).all()
+    assert {verdict.status for verdict in verdicts} == {"eligible"}
