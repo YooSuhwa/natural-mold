@@ -138,6 +138,17 @@ export function buildAgentSettingsDraftFromAgent(agent: Agent): AgentSettingsDra
   }
 }
 
+export function savedSettingsVersion(agent: Agent): string {
+  const settings = JSON.stringify(
+    [buildAgentSettingsDraftFromAgent(agent), agent.llm_credential_id],
+    (_key, value: unknown) => (value instanceof Set ? [...value].sort() : value),
+  )
+  let hash = 2166136261
+  for (let i = 0; i < settings.length; i += 1)
+    hash = Math.imul(hash ^ settings.charCodeAt(i), 16777619)
+  return (hash >>> 0).toString(36)
+}
+
 export function isAgentSettingsDraftDirty(
   draft: AgentSettingsDraft,
   baseline: AgentSettingsDraft | null,

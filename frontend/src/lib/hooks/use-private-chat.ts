@@ -1,7 +1,6 @@
 'use client'
 
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { testRequestId } from '@/lib/agents/private-chat-session-storage'
 import { bindAssistantConversation, type AssistantPanelKind } from '@/lib/api/assistant'
 import { ApiError } from '@/lib/api/errors'
 import { builderApi } from '@/lib/api/builder'
@@ -29,18 +28,12 @@ export function useAssistantChatBinding(
 export function useSettingsTestChat(
   generation: number,
   agentId: string,
-  version: string | undefined,
   requestId: string,
   active: boolean,
 ) {
   return useQuery({
-    queryKey: privateChatQueryKeys.test(generation, agentId, version),
-    queryFn: ({ signal }) =>
-      conversationsApi.createSettingsTest(
-        agentId,
-        testRequestId(`moldy:settings-test:${agentId}:${version ?? ''}`, requestId),
-        signal,
-      ),
+    queryKey: privateChatQueryKeys.test(generation, agentId, requestId),
+    queryFn: ({ signal }) => conversationsApi.createSettingsTest(agentId, requestId, signal),
     enabled: active,
     staleTime: Infinity,
   })

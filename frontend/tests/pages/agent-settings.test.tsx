@@ -1,7 +1,10 @@
-import { render, screen, userEvent, waitFor, within } from '../test-utils'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { http, HttpResponse } from 'msw'
+import { server } from '../setup'
+import { createTestQueryClient, render, screen, userEvent, waitFor, within } from '../test-utils'
 import AgentSettingsPage from '@/app/agents/[agentId]/settings/page'
 import { SettingsPanel } from '@/app/agents/[agentId]/settings/_components/right-panel/settings-panel'
-import { mockAgent, mockToolList } from '../mocks/fixtures'
+import { mockAgent, mockConversation, mockToolList } from '../mocks/fixtures'
 
 vi.mock('next/link', () => ({
   default: ({
@@ -134,6 +137,14 @@ vi.mock('@/components/model/model-select', () => ({
 vi.mock('@/components/agent/assistant-panel', () => ({
   AssistantPanel: () => <div data-testid="assistant-panel" />,
 }))
+
+vi.mock('@/components/chat/ag-ui-runtime-section', () => ({
+  AgUiRuntimeSection: ({ conversationId }: { conversationId: string }) => (
+    <textarea aria-label={`테스트 대화 ${conversationId}`} />
+  ),
+}))
+
+vi.mock('@/components/chat/right-rail/chat-right-rail', () => ({ ChatRightRail: () => null }))
 
 vi.mock('@/components/ui/alert-dialog', () => ({
   AlertDialog: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -327,6 +338,62 @@ describe('AgentSettingsPage', () => {
       />,
     )
     expect(screen.getByTestId('assistant-panel')).toBeInTheDocument()
+  })
+
+  it('keeps the test conversation through a new profile image and starts another one with each save', async () => {
+    server.use(
+      http.post('*/api/agents/agent-1/conversations/settings-test', async ({ request }) => {
+        const { request_id: id } = (await request.json()) as { request_id: string }
+        return HttpResponse.json({ ...mockConversation, id }, { status: 201 })
+      }),
+    )
+    const user = userEvent.setup()
+    const params = { agentId: 'agent-1' } as unknown as Promise<{ agentId: string }>
+    const open = async () => {
+      const client = createTestQueryClient()
+      const page = () => (
+        <QueryClientProvider client={client}>
+          <AgentSettingsPage params={params} />
+        </QueryClientProvider>
+      )
+      const { rerender, unmount } = render(page())
+      await user.click(screen.getByRole('tab', { name: '테스트' }))
+      const refetch = (change: object) => {
+        mockUseAgent.mockReturnValue({ data: { ...fullAgent, ...change }, isLoading: false })
+        rerender(page())
+      }
+      return { refetch, unmount }
+    }
+    const conversation = () => screen.findByRole('textbox', { name: /^테스트 대화 / })
+    mockUseAgent.mockReturnValue({ data: fullAgent, isLoading: false })
+
+    const { refetch, unmount } = await open()
+    const first = await conversation()
+    await user.type(first, '쓰던 글')
+
+    refetch({
+      updated_at: '2026-01-01T00:00:01Z',
+      image_url: '/api/agents/agent-1/image?t=1',
+      image_source: '3d',
+      image_appearance_version: 0,
+      image_capture_version: 1,
+    })
+    expect(await conversation()).toBe(first)
+    expect(first).toHaveValue('쓰던 글')
+
+    refetch({ updated_at: '2026-01-01T00:00:02Z', system_prompt: '바꾼 지침' })
+    const second = await conversation()
+    expect(second).toHaveValue('')
+    expect(second).not.toHaveAccessibleName(first.getAttribute('aria-label') ?? '')
+
+    refetch({ updated_at: '2026-01-01T00:00:03Z' })
+    const third = (await conversation()).getAttribute('aria-label')
+    expect(third).not.toBe(first.getAttribute('aria-label'))
+    expect(third).not.toBe(second.getAttribute('aria-label'))
+
+    unmount()
+    await open()
+    expect(await conversation()).toHaveAccessibleName(third ?? '')
   })
 
   it('settings panel exposes memory override settings', () => {
