@@ -17,8 +17,8 @@ from app.agent_runtime.runtime.model_refusal import (
 )
 from app.agent_runtime.runtime.model_response_content import (
     OutputLimitError,
-    answered_in_text,
     hit_output_limit,
+    skipped_tool,
     with_instruction,
 )
 from app.agent_runtime.runtime.model_response_content import (
@@ -38,7 +38,7 @@ def _empty_result(response: Any) -> Any:
 def _output_tool_skipped(request: ModelRequest, response: Any) -> str | None:
     """What to add to the request when a run with an output format got its answer as text."""
     output = getattr(request, "response_format", None)
-    if not isinstance(output, ToolStrategy) or not answered_in_text(response):
+    if not isinstance(output, ToolStrategy) or not skipped_tool(response):
         return None
     names = " or ".join(spec.name for spec in output.schema_specs)
     return f"Answer with a tool call. Give the final answer only by calling {names}, not as text."

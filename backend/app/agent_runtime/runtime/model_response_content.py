@@ -34,11 +34,16 @@ def has_cut_tool_call(message: Any) -> bool:
     )
 
 
-def answered_in_text(response: ModelResponse[Any] | AIMessage) -> bool:
-    """The model called no tool. A gateway can ignore ``tool_choice`` without an error."""
+def skipped_tool(response: ModelResponse[Any] | AIMessage, name: str | None = None) -> bool:
+    """The model did not call the tool ``name``, or any tool when no name is given.
+
+    A gateway can ignore ``tool_choice`` without an error.
+    """
     messages = [response] if isinstance(response, AIMessage) else response.result
     return not any(
-        getattr(message, "tool_calls", None) or is_block_notice(message) for message in messages
+        is_block_notice(message)
+        or any(name in (None, call["name"]) for call in getattr(message, "tool_calls", None) or ())
+        for message in messages
     )
 
 

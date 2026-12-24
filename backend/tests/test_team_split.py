@@ -282,11 +282,13 @@ async def test_directory_and_glob_before_required_question(
     await required_roundtrip(db, tmp_path, monkeypatch, False, None, "personal", directory=True)
 
 
-@pytest.mark.parametrize("texts", [1, 2])
-async def test_a_text_answer_instead_of_the_wait_is_asked_once_more(
-    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, texts
+@pytest.mark.parametrize("instead", [["text"], ["other tool"], ["text", "text"]])
+async def test_an_answer_without_the_required_wait_is_asked_once_more(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, instead
 ):
-    await required_roundtrip(db, tmp_path, monkeypatch, False, "answer", "personal", texts=texts)
+    await required_roundtrip(
+        db, tmp_path, monkeypatch, False, "answer", "personal", instead=instead
+    )
 
 
 async def required_roundtrip(
@@ -299,7 +301,7 @@ async def required_roundtrip(
     *,
     lookup=False,
     directory=False,
-    texts=0,
+    instead=(),
 ):
     import asyncio
     import re
@@ -427,7 +429,9 @@ async def required_roundtrip(
             assert instruction["task_id"] == key
             assert instruction["next_tool"] == "wait_team_task"
             waits.append((offered[id(self)], key in str(messages[0].content)))
-            if len(waits) <= texts:
+            if len(waits) <= len(instead):
+                if instead[len(waits) - 1] == "other tool":
+                    return respond(call("list_teammates", "looked-around"))
                 return respond(AIMessage("사용자에게 확인을 요청했습니다."))
         if decision == "stop" and tools[-1].name == "wait_team_task":
             told = json.loads(content)
@@ -495,14 +499,14 @@ async def required_roundtrip(
         with (
             run_fence_scope(fence),
             post_marker_execution(str(run.id)),
-            pytest.raises(RuntimeError) if texts > 1 else nullcontext() as failure,
+            pytest.raises(RuntimeError) if len(instead) > 1 else nullcontext() as failure,
         ):
             async with asyncio.timeout(60) as deadline:
                 await lease.runnable.ainvoke(
                     {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
                 )
         assert not milestones
-        if texts:
+        if instead:
             (everything, told), again = waits
             assert "start_team_task" in everything and not told
             assert again == ({"wait_team_task"}, True)

@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime.runtime.model_response_content import answered_in_text, with_instruction
+from app.agent_runtime.runtime.model_response_content import skipped_tool, with_instruction
 from app.async_tasks.slots import split_slot_available
 from app.authz.execution_access import utc
 from app.chat_recovery.fence import open_run_session
@@ -240,7 +240,7 @@ async def listen_for_question(item: Launch, permit) -> UUID:
 
 
 class TeamWaitSkippedError(RuntimeError):
-    """The model answered in text, twice, where the run had to wait for its subagent."""
+    """The model twice did something else where the run had to wait for its subagent."""
 
     code = "team_wait_skipped"
 
@@ -249,14 +249,14 @@ class TeamWaitSkippedError(RuntimeError):
 
 
 async def required_wait(request, handler, task_id: UUID):
-    """Require the wait tool: a text answer would end the run without the task's result."""
+    """Require the wait tool: any other answer can end the run without the task's result."""
     request = request.override(tool_choice=WAIT)
     response = await handler(request)
-    if not answered_in_text(response):
+    if not skipped_tool(response, WAIT):
         return response
     request = request.override(tools=[t for t in request.tools if getattr(t, "name", None) == WAIT])
     response = await handler(with_instruction(request, f"Call {WAIT} now with task_id {task_id}."))
-    if answered_in_text(response):
+    if skipped_tool(response, WAIT):
         raise TeamWaitSkippedError
     return response
 
