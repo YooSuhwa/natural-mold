@@ -6,11 +6,12 @@ import pytest
 from langchain.agents.middleware import ModelRequest, ModelResponse
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage
+from langchain_core.messages.tool import tool_call
 
 from app.agent_runtime.runtime.models import _is_retryable_model_error
 from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
 
-CALL = {"name": "count", "args": {}, "id": "call-1"}
+CALL = tool_call(name="count", args={}, id="call-1")
 
 
 @pytest.mark.parametrize("stream", [False, True])

@@ -229,7 +229,6 @@ def _guard_implicit_child_retries(
     root_middleware: Sequence[AgentMiddleware],
 ) -> list[dict[str, Any]]:
     from app.agent_runtime.runtime.direct_stream_retry import DirectStreamRetryMiddleware
-    from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
 
     name = GENERAL_PURPOSE_SUBAGENT["name"]
     if any(child.get("name") == name for child in supplied or ()):
@@ -245,8 +244,8 @@ def _guard_implicit_child_retries(
                     initial_delay=mw.initial_delay,
                 )
             )
-        elif isinstance(mw, EmptyContentRetryMiddleware):
-            retries.append(EmptyContentRetryMiddleware(max_retries=mw.max_retries))
+        elif mw.name == "EmptyContentRetryMiddleware":
+            retries.append(mw)
     return [
         {**child, "middleware": [*(child.get("middleware") or []), *retries]}
         if child.get("name") == name
