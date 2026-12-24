@@ -36,7 +36,9 @@ export function ArtifactLibraryContent() {
   const [kind, setKind] = useState(ALL)
   const [favorite, setFavorite] = useState(ALL)
   const [pinned, setPinned] = useState<{ artifactId: string; versionId: string } | null>(null)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [openedId, setOpenedId] = useState<string | null>(null)
+  const [opened, setOpened] = useState<ArtifactSummary | null>(null)
+  const [viewed, setViewed] = useState<ArtifactSummary | null>(null)
   const { data: agents } = useAgentSummaries()
   const params = useMemo(
     () => ({
@@ -61,10 +63,23 @@ export function ArtifactLibraryContent() {
     conversationId.trim() !== '' ||
     kind !== ALL ||
     favorite !== ALL
-  const selectedFromItems = items.find((item) => item.id === selectedId)
-  const selectedFromRecent =
-    !hasActiveFilters && selectedId ? recent.data?.find((item) => item.id === selectedId) : null
-  const selected = selectedFromItems ?? selectedFromRecent ?? items[0] ?? null
+  const find = (id: string | null | undefined) =>
+    items.find((item) => item.id === id) ??
+    (hasActiveFilters ? undefined : recent.data?.find((item) => item.id === id))
+  const selected =
+    find(openedId) ??
+    find(opened?.id) ??
+    (openedId ? find(viewed?.id) : null) ??
+    (library.isPending ? viewed : null) ??
+    items[0] ??
+    null
+  if (selected !== viewed) setViewed(selected)
+  if (selected && !openedId && !library.isFetching) setOpenedId(selected.id)
+  if (selected && selected.id === openedId && selected !== opened) setOpened(selected)
+  const hiddenFile =
+    opened && opened.id !== selected?.id && !['audio', 'video'].includes(opened.artifact_kind)
+      ? opened
+      : null
   const pin = pinned && pinned.artifactId === selected?.id ? pinned.versionId : ''
   const download =
     selected && pin
@@ -72,7 +87,7 @@ export function ArtifactLibraryContent() {
       : selected?.download_url
   function selectArtifact(artifact: ArtifactSummary) {
     setPinned(null)
-    setSelectedId(artifact.id)
+    setOpenedId(artifact.id)
     openedMutation.mutate(artifact.id)
   }
 
@@ -215,21 +230,36 @@ export function ArtifactLibraryContent() {
               </div>
             ) : null}
           </div>
-          <div className="max-h-[680px] overflow-y-auto p-4">
-            {selected ? (
-              <DocumentRevisions
-                key={selected.id}
-                current={selected}
-                pin={pin}
-                setPin={(versionId) =>
-                  setPinned(versionId ? { artifactId: selected.id, versionId } : null)
-                }
-                onSaved={setSelectedId}
-              />
-            ) : (
+          {[hiddenFile, selected].map(
+            (file) =>
+              file && (
+                <div
+                  key={file.id}
+                  hidden={file !== selected}
+                  className="max-h-[680px] overflow-y-auto p-4"
+                  onClickCapture={() => setOpenedId(file.id)}
+                  onChangeCapture={() => setOpenedId(file.id)}
+                >
+                  <DocumentRevisions
+                    current={file}
+                    pin={pinned?.artifactId === file.id ? pinned.versionId : ''}
+                    setPin={(versionId) =>
+                      setPinned(
+                        versionId && versionId !== file.version_id
+                          ? { artifactId: file.id, versionId }
+                          : null,
+                      )
+                    }
+                    onSaved={setOpenedId}
+                  />
+                </div>
+              ),
+          )}
+          {!selected && (
+            <div className="p-4">
               <ArtifactPreview artifact={null} />
-            )}
-          </div>
+            </div>
+          )}
         </section>
       </div>
 

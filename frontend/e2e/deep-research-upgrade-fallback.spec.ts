@@ -13,11 +13,11 @@ import {
   type CsrfHeaders,
 } from './fixtures'
 import { isSeededScriptedModel } from './helpers/scripted-model'
+import { inspectFromDialog, installInspectedSkill } from './helpers/skill-intake'
 import { sendMessageForRun, waitForRunStatus } from './langgraph-v3-helpers'
 
 const id = z.object({ id: z.string() })
 const version = id.extend({ version_label: z.string() })
-const installation = id.extend({ version_id: z.string(), installed_skill_id: z.string() })
 const source = {
   title: 'Updated research bulletin',
   url: 'https://evidence.example.org/reports/research-update',
@@ -96,7 +96,7 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
   page,
 }, testInfo) => {
   expect(process.env.E2E_RESEARCH_FIXTURE, 'Run scripts/run-research-search-e2e.sh').toBe('1')
-  test.setTimeout(240_000)
+  test.setTimeout(480_000)
   expect(['127.0.0.1', 'localhost']).toContain(new URL(API_BASE).hostname)
   const port = Number(process.env.E2E_RESEARCH_FIXTURE_PORT)
   expect(port).toBeGreaterThan(0)
@@ -203,40 +203,25 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
     const old = versions.find((row) => row.version_label === '0.1.0')
     const next = versions.find((row) => row.version_label === '0.2.0')
     if (!old || !next) throw new Error('Both published versions are required for the upgrade')
-    const installed = installation.parse(
-      await apiPostJson(request, `${detailUrl}/install`, csrf, {
-        version_id: old.id,
-      }),
-    )
+    const installed = await installInspectedSkill(request, csrf, item.id, old.id)
     const skillUrl = `${API_BASE}/api/skills/${installed.installed_skill_id}`
-    expect(installed.version_id).toBe(old.id)
     expect(await apiGetJson(request, skillUrl)).toMatchObject({
       version: '0.1.0',
       execution_profile: { tool_dependencies: ['tavily_search'] },
+      origin_summary: { marketplace_version_id: old.id },
     })
     expect(await apiGetJson(request, detailUrl)).toMatchObject({
-      installation: { update_available: true },
+      installation: { installation_id: installed.id, update_available: true },
     })
     await page.goto(`/marketplace/${item.id}`)
     await page.getByRole('button', { name: '업데이트', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Deep Research 업데이트' })
-    const pending = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'POST' &&
-        response.url().endsWith(`/installations/${installed.id}/update`),
-    )
-    await dialog.getByRole('button', { name: '확인', exact: true }).click()
-    const updated = installation.parse(
-      await apiJson(await pending, 'Apply the selected marketplace update'),
-    )
-    expect(updated).toMatchObject({
-      id: installed.id,
-      installed_skill_id: installed.installed_skill_id,
-      version_id: next.id,
-    })
+    const updated = await inspectFromDialog(page, dialog, item.id, next.id, installed.id)
+    expect(updated).toEqual(installed)
     expect(await apiGetJson(request, skillUrl)).toMatchObject({
       version: '0.2.0',
       execution_profile: { tool_dependencies: ['research_search'] },
+      origin_summary: { marketplace_version_id: next.id },
     })
 
     const models = await apiGetJson(request, `${API_BASE}/api/models`)

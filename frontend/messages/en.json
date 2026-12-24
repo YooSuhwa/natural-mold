@@ -2609,6 +2609,8 @@
         "changedFirst": "Someone changed this first",
         "changedMeanwhile": "The saved settings changed in the meantime",
         "changedFirstNext": "The latest settings were loaded and your edits are still here. Review them, then save again.",
+        "personalAccountShared": "Your changes weren't saved because a shared agent can't use a personal account.",
+        "personalAccountSharedHint": "Remove {names} or have each user connect their own account, then save again.",
         "deleteFailed": "Operation failed."
       },
       "overlap": {

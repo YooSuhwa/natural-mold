@@ -139,13 +139,12 @@ describe('ArtifactLibraryContent', () => {
 
   it('clears a recent selection when the active filters exclude it', async () => {
     const recentArtifact = artifact({ id: 'recent-artifact', display_name: 'recent.md' })
+    const libraryArtifact = artifact({ id: 'library-artifact', display_name: 'library.md' })
     mocks.useArtifactLibrary.mockImplementation((params: { q?: string | null }) => ({
       data: {
         pages: [
           {
-            items: params.q
-              ? []
-              : [artifact({ id: 'library-artifact', display_name: 'library.md' })],
+            items: params.q ? [] : [libraryArtifact],
             next_cursor: null,
             has_more: false,
           },
@@ -168,7 +167,10 @@ describe('ArtifactLibraryContent', () => {
     await userEvent.type(screen.getByLabelText('파일 검색'), 'missing')
 
     expect(screen.getByText('조건에 맞는 파일이 없습니다.')).toBeInTheDocument()
-    expect(screen.getByTestId('artifact-preview')).toHaveTextContent('empty')
+    const shown = screen
+      .getAllByTestId('artifact-preview')
+      .filter((preview) => !preview.closest('[hidden]'))
+    expect(shown.map((preview) => preview.textContent)).toEqual(['empty'])
   })
 })
 

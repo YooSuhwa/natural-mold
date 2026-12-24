@@ -71,15 +71,19 @@ async def _names(db: AsyncSession, kind: str, ids: set[UUID]) -> dict[UUID, str]
     return dict(rows.tuples().all())
 
 
+async def carrier_names(db: AsyncSession, found: Iterable[Carrier]) -> dict[str, dict[UUID, str]]:
+    by_kind: dict[str, set[UUID]] = {}
+    for kind, rid, _ in found:
+        by_kind.setdefault(kind, set()).add(rid)
+    return {kind: await _names(db, kind, ids) for kind, ids in by_kind.items()}
+
+
 async def describe(db: AsyncSession, found: Iterable[Carrier]) -> list[dict[str, object]]:
     """The D17 items for ``found`` carriers (deduplicated, stable order)."""
     carriers = sorted(set(found), key=lambda c: (c[0], str(c[1]), str(c[2])))
     if not carriers:
         return []
-    by_kind: dict[str, set[UUID]] = {}
-    for kind, rid, _ in carriers:
-        by_kind.setdefault(kind, set()).add(rid)
-    names = {kind: await _names(db, kind, ids) for kind, ids in by_kind.items()}
+    names = await carrier_names(db, carriers)
     rows = await db.execute(
         select(Credential.id, Credential.name, Credential.user_id).where(
             Credential.id.in_({cid for _, _, cid in carriers})
