@@ -393,6 +393,14 @@ async def collect(db: AsyncSession, s: TeamSession, call_id: str, task_id: UUID)
         result.update(
             status="waiting_for_reply", question_id=await waiting_id(db, team.id, row.delegation_id)
         )
+    if row.state == "cancelled":
+        result.update(
+            status="stopped",
+            instruction=(
+                "The user stopped this task. Do not start it again. "
+                "Tell the user it was stopped and has no result."
+            ),
+        )
     if row.state == "returned":
         result["status"] = "already_returned"
     if row.state == "done":

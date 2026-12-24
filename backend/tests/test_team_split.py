@@ -224,7 +224,8 @@ async def test_split_returns_once(
 
 
 @pytest.mark.parametrize(
-    ("dynamic", "decision"), [(False, None), (True, None), (True, "stop"), (True, "answer")]
+    ("dynamic", "decision"),
+    [(False, None), (True, None), (False, "stop"), (True, "stop"), (True, "answer")],
 )
 @pytest.mark.parametrize("defaults", [None, "personal", "company"])
 async def test_required_roundtrip(
@@ -302,6 +303,7 @@ async def required_roundtrip(
 ):
     import asyncio
     import re
+    from contextvars import copy_context
 
     from sqlalchemy import select
 
@@ -427,7 +429,9 @@ async def required_roundtrip(
             waits.append((offered[id(self)], key in str(messages[0].content)))
             if len(waits) <= texts:
                 return respond(AIMessage("사용자에게 확인을 요청했습니다."))
-        if decision == "stop" and "error" in content:
+        if decision == "stop" and tools[-1].name == "wait_team_task":
+            told = json.loads(content)
+            assert told["task_id"] == key and told["status"] == "stopped", told
             return respond(AIMessage("stopped"))
         assert "error" not in content, seen
         if "지역 확인 완료" in content:
@@ -454,17 +458,14 @@ async def required_roundtrip(
             assert q.decision == "user"
             assert await split_count(db, fence.conversation_id, fence.tenant, working=True) == 0
             assert await split_count(db, fence.conversation_id, fence.tenant, working=False) == 1
-            await decide(
-                db,
-                fence.tenant,
-                fence.conversation_id,
-                q.team_id,
-                q.id,
-                Choice(
-                    action=decision,
-                    version=q.version,
-                    text="서울 조사" if decision == "answer" else "",
-                ),
+            choice = Choice(
+                action=decision,
+                version=q.version,
+                text="서울 조사" if decision == "answer" else "",
+            )
+            await asyncio.create_task(
+                decide(db, fence.tenant, fence.conversation_id, q.team_id, q.id, choice),
+                context=user_context,
             )
             await db.commit()
         result = await original(self, messages, *args, **kwargs)
@@ -490,6 +491,7 @@ async def required_roundtrip(
         run = await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
         fence = fence_for_run(run).with_config(prepare.execution_cfg)
         await db.commit()
+        user_context = copy_context()
         with (
             run_fence_scope(fence),
             post_marker_execution(str(run.id)),
@@ -661,6 +663,7 @@ async def mixed_peers(db, tmp_path, monkeypatch, *, late=False):
         ]
         if late:
             assert [m.get("result") for m in replies] == [None, "ok-second", "ok-third"], replies
+            assert [m.get("status") for m in replies] == ["stopped", "completed", "completed"]
             assert steps.count("first") == 2
             assert steps.count("second") == 2 and steps.count("third") == 1
             assert len(charges["_model_charges"]) == len(steps) + 7
@@ -716,6 +719,87 @@ async def mixed_peers(db, tmp_path, monkeypatch, *, late=False):
         assert {row.model_event_id for row in rows} <= set(charges["_model_charges"])
     finally:
         gate.set()
+        await registry.terminalize(seed.run_id)
+
+
+@pytest.mark.parametrize("ended_by", [["stop"], ["revoke"], ["revoke", "stop"]])
+async def test_only_the_stop_of_the_user_is_reported_as_one(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, ended_by
+):
+    import asyncio
+    from contextvars import copy_context
+
+    from sqlalchemy import select
+
+    from app.models.conversation_child_task import ConversationChildTask
+    from app.models.team import Split
+    from app.services.child_tasks_api import cancel_child
+    from app.team.replay import recovery_results
+    from app.team.split import child_scope
+
+    registry, seed, prepare = await prepare_team(db, tmp_path, monkeypatch)
+    ctx = seed.graph.context
+    original = kit.GuardedScriptedModel._agenerate
+
+    async def end_child():
+        for way in ended_by:
+            if way == "revoke":
+                policy = TeamPolicy(revision=1, team_parent=False, team_peer=True)
+                await save_policy(db, ctx, seed.child_agent_id, policy)
+                await db.commit()
+            else:
+                child = (await db.scalars(select(ConversationChildTask))).one()
+                stopped = await cancel_child(db, run.conversation_id, child.id, ctx)
+                assert stopped.status == "cancelled"
+
+    async def generate(self, messages, *args, **kwargs):
+        if child_scope.get():
+            await asyncio.create_task(end_child(), context=user_context)
+        return await original(self, messages, *args, **kwargs)
+
+    def step(self, messages, *args, **kwargs):
+        last = messages[-1]
+        if child_scope.get():
+            out = AIMessage("too late")
+        elif not isinstance(last, ToolMessage):
+            out = call(
+                "start_team_task", "start", subagent_type=seed.child_name, description="조사"
+            )
+        elif last.name == "start_team_task":
+            key = json.loads(str(last.content))["task_id"]
+            out = call("wait_team_task", "wait", task_id=key)
+        else:
+            out = AIMessage("finished")
+        return ChatResult(generations=[ChatGeneration(message=out)])
+
+    monkeypatch.setattr(kit.GuardedScriptedModel, "_agenerate", generate)
+    monkeypatch.setattr(kit.GuardedScriptedModel, "_generate", step)
+    scripts = {name: [AIMessage("unused")] for name in (seed.root_model, seed.child_model)}
+    lease, _ = await adapter.materialize(seed, prepare, scripts)
+    try:
+        assert prepare.execution_cfg
+        run = await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
+        fence = fence_for_run(run).with_config(prepare.execution_cfg)
+        await db.commit()
+        user_context = copy_context()
+        with run_fence_scope(fence), post_marker_execution(str(run.id)):
+            async with asyncio.timeout(60):
+                result = await lease.runnable.ainvoke(
+                    {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
+                )
+        (told,) = [
+            json.loads(str(m.content))
+            for m in result["messages"]
+            if isinstance(m, ToolMessage) and m.name == "wait_team_task"
+        ]
+        if ended_by == ["stop"]:
+            assert told["status"] == "stopped" and not {"error", "result"} & told.keys(), told
+            assert "wait" in await recovery_results(db, fence)
+        else:
+            assert told == {"error": "team_unavailable"}
+        row = (await db.scalars(select(Split).execution_options(populate_existing=True))).one()
+        assert row.state == "cancelled" and row.result is None
+    finally:
         await registry.terminalize(seed.run_id)
 
 
