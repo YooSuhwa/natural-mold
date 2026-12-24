@@ -65,51 +65,50 @@ function ActiveEditor({
 }
 
 export function DocumentPanel(props: Props) {
-  const { target, artifact } = props
+  const { target, artifact, children } = props
   const t = useTranslations('chat.documentRevision')
-  if (!target) return props.children
-  const documentKey = JSON.stringify([target, artifact.id, !!props.upload])
+  const extension = artifact.extension?.toLowerCase() ?? ''
+  const documentKey = JSON.stringify([artifact.id, !!props.upload])
   return (
     <>
-      <details className="group text-xs text-muted-foreground has-[>summary:only-child]:hidden">
-        <summary className="cursor-pointer py-1">{t('moreTools')}</summary>
-        <ConvertDocument
-          key={[target, artifact.id, artifact.version_id].join('/')}
-          artifact={artifact}
-          target={target}
-          upload={props.upload}
-        />
-        {['hwpx', 'docx', 'pptx', 'xlsx', 'pdf'].includes(
-          artifact.extension?.toLowerCase() ?? '',
-        ) && (
-          <FieldEditor
-            key={[artifact.id, artifact.version_id, target].join('/')}
-            {...props}
+      {target && (
+        <details className="group text-xs text-muted-foreground has-[>summary:only-child]:hidden">
+          <summary className="cursor-pointer py-1">{t('moreTools')}</summary>
+          <ConvertDocument
+            key={[target, artifact.id, artifact.version_id].join('/')}
+            artifact={artifact}
             target={target}
+            upload={props.upload}
           />
-        )}
-      </details>
+          {['hwpx', 'docx', 'pptx', 'xlsx', 'pdf'].includes(extension) && (
+            <FieldEditor
+              key={[artifact.id, artifact.version_id, target].join('/')}
+              {...props}
+              target={target}
+            />
+          )}
+        </details>
+      )}
+      {target && ['md', 'markdown', 'html', 'htm'].includes(extension) && (
+        <EditTools
+          key={[target, artifact.id, artifact.version_id].join('/')}
+          {...props}
+          target={target}
+        />
+      )}
       <PreviewPageScope key={documentKey} documentKey={documentKey}>
-        <EditPanel {...props} />
+        {children}
       </PreviewPageScope>
     </>
   )
 }
 
-function EditPanel(props: Props) {
-  const { artifact, target, children } = props
-  if (
-    !target ||
-    !artifact.extension ||
-    !['md', 'markdown', 'html', 'htm'].includes(artifact.extension.toLowerCase())
-  )
-    return children
-  return (
-    <Panel key={[target, artifact.id, artifact.version_id].join('/')} {...props} target={target} />
-  )
-}
-
-function Panel({ artifact, target, children, upload, onSaved }: Props & { target: string }) {
+function EditTools({
+  artifact,
+  target,
+  upload,
+  onSaved,
+}: Omit<Props, 'children'> & { target: string }) {
   const t = useTranslations('chat.documentRevision')
   const host = useContext(EditorContext)
   const { flags, current, setCurrent, status, images, pick, setPick, ready, open, updateImages } =
@@ -119,7 +118,7 @@ function Panel({ artifact, target, children, upload, onSaved }: Props & { target
     !flags.operations.includes('direct_edit') ||
     artifact.size_bytes > flags.max_bytes
   )
-    return children
+    return null
   return (
     <>
       <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -199,7 +198,6 @@ function Panel({ artifact, target, children, upload, onSaved }: Props & { target
           </span>
         )}
       </div>
-      {children}
       {!host && <ActiveEditor current={current} onSaved={onSaved} setCurrent={setCurrent} />}
     </>
   )
