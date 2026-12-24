@@ -2,7 +2,12 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import type { AppearanceRecord } from '@moldy/moldy-character/appearance'
-import { sameAgentSettings } from '@/app/agents/[agentId]/settings/_lib/agent-settings-draft'
+import {
+  buildAgentSettingsDraftFromAgent,
+  buildAgentUpdateRequest,
+  rebaseAgentUpdate,
+  type AgentSettingsDraft,
+} from '@/app/agents/[agentId]/settings/_lib/agent-settings-draft'
 import {
   useAgent,
   useAgentAppearance,
@@ -48,6 +53,10 @@ function detailOf(qc: QueryClient) {
 }
 
 const png = () => new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' })
+
+function settingsRequest(agent: Agent, edit: Partial<AgentSettingsDraft>) {
+  return buildAgentUpdateRequest({ ...buildAgentSettingsDraftFromAgent(agent), ...edit })
+}
 
 async function seed(qc: QueryClient, agent: Agent) {
   qc.setQueryData(agentQueryKeys.detail(AGENT_ID), agent)
@@ -140,7 +149,7 @@ describe('useSaveAgentAvatar', () => {
           detail,
           appearance: useAgentAppearance(AGENT_ID),
           avatar: useSaveAgentAvatar(AGENT_ID),
-          update: useUpdateAgent(AGENT_ID, detail.data, sameAgentSettings),
+          update: useUpdateAgent(AGENT_ID, detail.data, rebaseAgentUpdate),
         }
       },
       { wrapper: Wrapper },
@@ -208,7 +217,7 @@ describe('useSaveAgentAvatar', () => {
       () => ({
         appearance: useAgentAppearance(AGENT_ID),
         avatar: useSaveAgentAvatar(AGENT_ID),
-        update: useUpdateAgent(AGENT_ID, detailOf(qc), sameAgentSettings),
+        update: useUpdateAgent(AGENT_ID, detailOf(qc), rebaseAgentUpdate),
       }),
       { wrapper: Wrapper },
     )
@@ -226,8 +235,39 @@ describe('useSaveAgentAvatar', () => {
     expect(state.uploads).toHaveLength(1)
 
     state.detailUnreadable = false
-    await act(() => result.current.update.mutateAsync({ name: 'Renamed' }))
+    const request = settingsRequest(agent(), { selectedToolIds: new Set(['tool-1', 'tool-2']) })
+    await act(() => result.current.update.mutateAsync(request))
     expect(state.updatedAt).toBe(stamp(3))
+    expect(state.toolIds).toEqual(['tool-1', 'tool-2'])
+  })
+
+  describe('when somebody else attached a tool that this person cannot see', () => {
+    async function save(edit: Partial<AgentSettingsDraft>) {
+      const { state, bump, agent } = startServer()
+      state.settings = { my_permissions: ['can_run', 'can_edit'] }
+      const { qc, Wrapper } = setup()
+      await seed(qc, agent())
+      state.toolIds = ['tool-1', 'tool-of-somebody-else']
+      bump()
+      const { result } = renderHook(
+        () => useUpdateAgent(AGENT_ID, detailOf(qc), rebaseAgentUpdate),
+        { wrapper: Wrapper },
+      )
+      const saved = result.current.mutateAsync(settingsRequest(agent(), edit))
+      return { state, saved }
+    }
+
+    it('saves another setting and keeps that tool', async () => {
+      const { state, saved } = await save({ name: 'Renamed' })
+      await act(() => saved)
+      expect(state.toolIds).toEqual(['tool-1', 'tool-of-somebody-else'])
+    })
+
+    it('refuses to replace the tools', async () => {
+      const { state, saved } = await save({ selectedToolIds: new Set(['tool-1', 'tool-2']) })
+      await act(() => expect(saved).rejects.toMatchObject({ status: 409, code: 'stale_version' }))
+      expect(state.toolIds).toEqual(['tool-1', 'tool-of-somebody-else'])
+    })
   })
 
   it('leaves the detail version alone when another save landed first', async () => {

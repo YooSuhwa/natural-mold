@@ -178,13 +178,6 @@ export function isAgentSettingsDraftDirty(
   )
 }
 
-export function sameAgentSettings(left: Agent, right: Agent): boolean {
-  return !isAgentSettingsDraftDirty(
-    buildAgentSettingsDraftFromAgent(left),
-    buildAgentSettingsDraftFromAgent(right),
-  )
-}
-
 export function mergeUntouchedAgentSettingsDraft(
   draft: AgentSettingsDraft,
   previousBaseline: AgentSettingsDraft,
@@ -279,4 +272,31 @@ export function buildAgentUpdateRequest(draft: AgentSettingsDraft): AgentUpdateR
     model_fallback_ids: draft.fallbackIds,
     runtime_policy: cloneRuntimePolicy(draft.runtimePolicy),
   }
+}
+
+const CONNECTION_FIELDS: readonly (keyof AgentUpdateRequest)[] = [
+  'tool_ids',
+  'mcp_tool_ids',
+  'skill_ids',
+  'sub_agent_ids',
+  'required_link_ids',
+]
+
+export function rebaseAgentUpdate(
+  data: AgentUpdateRequest,
+  opened: Agent,
+  latest: Agent,
+): AgentUpdateRequest | null {
+  const openedDraft = buildAgentSettingsDraftFromAgent(opened)
+  if (isAgentSettingsDraftDirty(openedDraft, buildAgentSettingsDraftFromAgent(latest))) return null
+  const unchanged = buildAgentUpdateRequest(openedDraft)
+  const changes: AgentUpdateRequest = Object.fromEntries(
+    Object.entries(data).filter(
+      ([field, value]) => !jsonEqual(value, unchanged[field as keyof AgentUpdateRequest]),
+    ),
+  )
+  const othersMayHaveHiddenConnections = latest.my_permissions !== undefined
+  if (othersMayHaveHiddenConnections && CONNECTION_FIELDS.some((field) => field in changes))
+    return null
+  return changes
 }
