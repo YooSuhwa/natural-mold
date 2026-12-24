@@ -10,6 +10,7 @@ from typing import Any, Final
 from uuid import NAMESPACE_URL, uuid5
 
 from app.agent_runtime.protocol_events import StoredProtocolEvent
+from app.agent_runtime.runtime.model_response_content import limit_in_metadata
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import inspect_text
 from app.conversation_gate.legacy_message import LegacyMessageChunks
@@ -93,7 +94,7 @@ class _Message:
         parts: list[str] = []
         for block in self.blocks:
             parts.extend(block.parts)
-            if not final and not block.finished:
+            if not final and not block.finished and block.kind != "thinking":
                 break
         return "".join(parts)
 
@@ -364,6 +365,14 @@ class NativeMessageGate:
         if not isinstance(content, str) or data.get("invalid_tool_calls"):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
         _size(content)
+        finished = data.get("response_metadata")
+        if (
+            self.policy.surface == "room_text"
+            and tools
+            and isinstance(finished, Mapping)
+            and limit_in_metadata(finished)
+        ):
+            content, tools = "", {}
         safe = await checked_prefix(self.policy, content, "", final=True)
         result: dict[str, Any] = {"type": "ai", "id": identity, "content": safe}
         if tools:

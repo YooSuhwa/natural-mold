@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Mapping
+from typing import Literal
 from uuid import uuid4
 
 import pytest
@@ -304,3 +305,37 @@ async def test_a_whole_answer_shows_only_a_call_that_was_checked(
     with pytest.raises(GateRejected) as error:
         await gate.project(_record(answer))
     assert error.value.reason is GateReason.UNSUPPORTED_FIELD
+
+
+@pytest.mark.parametrize("reason", ["length", "tool_calls"])
+@pytest.mark.parametrize("surface", ["room_text", "web_chat"])
+async def test_a_room_keeps_nothing_of_an_answer_with_a_cut_call(
+    surface: Literal["room_text", "web_chat"], reason: str
+) -> None:
+    """The answer is asked for again, and a Room result is read from what is kept here."""
+    policy = GatePolicy(uuid4(), "off", surface=surface)
+    gate = NativeMessageGate(policy, room_tools=frozenset({"ask_user"}))
+    call = {"name": "ask_user", "id": "call1", "args": {"question": "Which"}, "type": "tool_call"}
+    answer = {
+        "type": "ai",
+        "id": "answer",
+        "content": "Let me ask.",
+        "tool_calls": [call],
+        "response_metadata": {"finish_reason": reason},
+    }
+    [event] = await gate.project(_record(answer))
+    dropped = surface == "room_text" and reason == "length"
+    assert event["data"]["content"] == ("" if dropped else "Let me ask.")
+    assert ("tool_calls" in event["data"]) is not dropped
+
+
+async def test_text_after_an_open_thinking_block_is_sent_at_once() -> None:
+    """LangChain closes every block of a message together, at its end."""
+    gate = _gate()
+    await _start(gate)
+    thinking = {"event": "content-block-start", "index": 0, "content": {"type": "reasoning"}}
+    assert await gate.project(_record(thinking)) == []
+    text = "The weather is pleasant today. " * 18
+    [sent] = await gate.project(_delta(text, index=1))
+    assert sent["data"]["index"] == 0
+    assert text.startswith(sent["data"]["delta"]["text"]) and sent["data"]["delta"]["text"]

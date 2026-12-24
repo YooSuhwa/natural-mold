@@ -33,8 +33,11 @@ class OutputLimitError(RuntimeError):
 
 
 def hit_output_limit(message: Any) -> bool:
+    return limit_in_metadata(getattr(message, "response_metadata", None) or {})
+
+
+def limit_in_metadata(metadata: Any) -> bool:
     """Only OpenAI's Responses API, which codex and pro models use, tells it as a detail."""
-    metadata = getattr(message, "response_metadata", None) or {}
     details = metadata.get("incomplete_details") or {}
     reasons = (metadata.get("finish_reason"), metadata.get("stop_reason"), details.get("reason"))
     return any(reason in _LIMIT_REASONS for reason in reasons)

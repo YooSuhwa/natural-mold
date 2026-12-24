@@ -480,6 +480,8 @@ FORWARDED = {
     "services.room_run_result_source._Answer.begin": (
         "supplement_reply_digest(self.run_id, call, identity) == expected",
         "identity in self.seen",
+        "self.answered and not matched",
+        "self.answered or matched",
     ),
     "services.room_result_recovery._authorized": (
         "RoomRunDetailAudience(request.id, assignment.id, run.id)",
