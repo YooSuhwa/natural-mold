@@ -331,6 +331,7 @@ test.describe('Chat MCP Apps', () => {
         consoleErrors,
         requestFailures,
         new URL(page.url()).origin,
+        API_BASE,
       )
       testInfo.annotations.push({
         type: 'moldy.mcp-apps-shim-telemetry.v1',

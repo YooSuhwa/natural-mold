@@ -1,5 +1,5 @@
 ARG DOCUMENT_EDITOR_BUILD=off
-FROM node:26.15.0-alpine AS base
+FROM node:26.15.1-alpine AS base
 
 WORKDIR /app
 
@@ -47,7 +47,7 @@ ENV NEXT_PUBLIC_MOLDY_LOGIN_3D=$NEXT_PUBLIC_MOLDY_LOGIN_3D
 WORKDIR /app/frontend
 RUN bun run build
 
-FROM node:26.15.0-alpine AS runner
+FROM node:26.15.1-alpine AS runner
 
 WORKDIR /app
 

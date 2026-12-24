@@ -192,7 +192,7 @@ const scriptedFullIgnore = [
   '**/deep-research-upgrade-fallback.spec.ts',
   ...LIVE_E2E_SPEC_GLOBS,
   ...legacyCaptureSpecGlobs,
-  '**/*live*.spec.ts',
+  '**/chat-surfaces-live-captures.spec.ts',
   '**/manual/**',
   '**/manual*.spec.ts',
 ]

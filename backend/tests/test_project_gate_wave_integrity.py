@@ -34,7 +34,7 @@ def toolchain() -> ModuleType:
 
 @pytest.mark.parametrize(
     ("python_version", "node_version"),
-    [("Python 3.11.9", "v26.15.0"), ("Python 3.12.9", "v24.1.0")],
+    [("Python 3.11.9", "v26.15.1"), ("Python 3.12.9", "v24.1.0")],
 )
 def test_runtime_preflight_rejects_wrong_python_or_node_version(
     tmp_path: Path,

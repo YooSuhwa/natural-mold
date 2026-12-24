@@ -52,7 +52,12 @@ import {
   authenticationSetupFailure,
   resolveSkillNodeModulesDirectory,
 } from '../e2e/global-setup.mjs'
-import { collectJsonNodes, parseArguments, runIsolatedLane } from './run-e2e-lane.mjs'
+import {
+  collectJsonNodes,
+  parseArguments,
+  runIsolatedLane,
+  runResourceFreeLiveList,
+} from './run-e2e-lane.mjs'
 
 const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -165,14 +170,14 @@ describe('E2E lane contract', () => {
       'Only --workers=1 and --retries=0',
     )
   })
-  it('fails before lane startup unless the launcher uses Node 26.15.0', () => {
+  it('fails before lane startup unless the launcher uses Node 26.15.1', () => {
 
-    expect(() => assertE2ELaneNodeVersion('v26.15.0')).not.toThrow()
-    for (const version of ['v26.14.0', 'not-a-version']) {
+    expect(() => assertE2ELaneNodeVersion('v26.15.1')).not.toThrow()
+    for (const version of ['v26.15.0', 'not-a-version']) {
       const start = () => assertE2ELaneNodeVersion(version)
       expect(start).toThrow(`지금 버전은 ${version}입니다`)
-      expect(start).toThrow('nvm install 26.15.0')
-      expect(start).toThrow('PATH="$HOME/.nvm/versions/node/v26.15.0/bin:$PATH"')
+      expect(start).toThrow('nvm install 26.15.1')
+      expect(start).toThrow('PATH="$HOME/.nvm/versions/node/v26.15.1/bin:$PATH"')
     }
   })
 
@@ -522,6 +527,18 @@ describe('E2E lane contract', () => {
     })
   })
 
+  it('drops the blanks around the address and the key', () => {
+    const environment = buildE2ELauncherEnvironment('live', 'live-manual', {
+      LITELLM_BASE_URL: ` ${litellm.LITELLM_BASE_URL} `,
+      LITELLM_API_KEY: `${litellm.LITELLM_API_KEY}\n`,
+    })
+
+    expect(environment).toMatchObject({
+      E2E_LLM_BASE_URL: litellm.LITELLM_BASE_URL,
+      E2E_LLM_API_KEY: litellm.LITELLM_API_KEY,
+    })
+  })
+
   it('keeps a directly configured connection ahead of the local LiteLLM pair', () => {
     const environment = buildE2ELauncherEnvironment('live', 'live-manual', {
       ...litellm,
@@ -566,15 +583,32 @@ describe('E2E lane contract', () => {
     expect(spawn).not.toHaveBeenCalled()
   })
 
-  it('reports the model calls of a live run and says when the limit stopped it', () => {
+  it('lists the live tests without a connection or a price', () => {
+    const suites = LIVE_E2E_CASES.map(({ spec, title }) => ({
+      file: spec,
+      specs: [{ title, tests: [{ projectName: 'live-manual' }] }],
+    }))
+    const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
+    vi.stubEnv('E2E_LLM_MODEL', 'selection-only')
+
+    try {
+      const list = () => ({ status: 0, stdout: JSON.stringify({ suites }) })
+      expect(runResourceFreeLiveList('live-manual', ['--list'], list)).toBe(0)
+    } finally {
+      vi.unstubAllEnvs()
+      write.mockRestore()
+    }
+  })
+
+  it('reports the answers of a live run and says when the limit stopped it', () => {
     const runRoot = mkdtempSync(path.join(os.tmpdir(), 'moldy-live-calls-'))
     const origin = 'https://litellm.example.test'
     const call = { method: 'POST', origin, path_class: 'chat_completions' }
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    const report = (name, records) => {
+    const report = (name, records, clean_stop = true) => {
       const manifest = path.join(runRoot, name)
       const status = runIsolatedLane('live', 'live-manual', [], manifest, litellm, () => {
-        if (records) writeFileSync(manifest, JSON.stringify({ egress: { records } }))
+        if (records) writeFileSync(manifest, JSON.stringify({ egress: { clean_stop, records } }))
         return { status: 1 }
       })
       expect(status).toBe(1)
@@ -584,17 +618,20 @@ describe('E2E lane contract', () => {
     try {
       const withinLimit = report('within.json', [
         { ...call, status: 200, count: 192 },
+        { ...call, status: 429, count: 4 },
         { ...call, status: 503, count: 2 },
       ])
       const stopped = report('stopped.json', [
-        { ...call, status: 200, count: 250 },
+        { ...call, status: 200, count: 247 },
         { ...call, path_class: 'call_limit_denied', status: 403, count: 3 },
       ])
 
-      expect(withinLimit).toBe('실제 모델 호출: 194번 (한도 250번)')
-      expect(stopped).toContain('실제 모델 호출: 250번 (한도 250번)')
+      expect(withinLimit).toContain('실제 모델이 답한 호출: 192번')
+      expect(withinLimit).not.toContain('호출 한도를 다 썼습니다')
+      expect(stopped).toContain('실제 모델이 답한 호출: 247번')
       expect(stopped).toContain('호출 한도를 다 썼습니다')
       expect(stopped).not.toContain(origin)
+      expect(report('crashed.json', [], false)).toContain('확인하지 못했습니다')
       expect(report('never-started.json')).toBe('')
     } finally {
       log.mockRestore()

@@ -6,9 +6,10 @@ Run from backend with LITELLM_BASE_URL (ends in /v1) and LITELLM_API_KEY set. Ev
     uv run python -m scripts.record_llm_contract stream      # record one case
     uv run python -m scripts.record_llm_contract --check     # compare the formats, save nothing
 
-A case is a file in tests/llm_contract/recorded. To add one, write a file with "about" and "request"
-and record it. The repository is public: only the fields in RECORDING are saved, and nothing is
-saved when the text holds an address, the key or a field that is not in the list.
+A case is a file in tests/llm_contract/recorded. To add one, write a file with "about" and
+"request", and "status": 400 when the gateway must reject it, and record it. The repository is
+public: only the fields in RECORDING are saved, and nothing is saved when an answer holds an
+address, the key, the name of another model or a field that is not in the list.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ DONE = "[DONE]"
 FRESH = {"cache": {"no-cache": True}, "disable_fallbacks": True}
 FORMAT_WORDS = {"object", "type", "role", "finish_reason", "code"}
 ADDRESS = re.compile(
-    r"\w+://|[\w.+-]+@\w|(?<![\w.-])(?!chat\.completion\b)(?:[a-z0-9-]+\.)+[a-z]{2,}\b"
+    r"\w+://|[\w.+-]+@\w|(?<![\w.-])(?!chat\.completion\b)(?:[a-z0-9_-]+\.)+[a-z]{2,}\b"
     r"|\b\d{1,3}(?:\.\d{1,3}){3}\b",
     re.ASCII | re.IGNORECASE,
 )
@@ -93,13 +94,20 @@ REQUEST = {
     "stream": KEEP,
     "stream_options": {"include_usage": KEEP},
 }
+
+
+def names_in(rule: Any) -> Any:
+    """Allow the same fields as the rule, with any value."""
+    return {key: names_in(item) for key, item in rule.items()} if isinstance(rule, dict) else KEEP
+
+
 RECORDING = {
     "about": KEEP,
     "recorded_on": KEEP,
     "request": REQUEST,
     "status": KEEP,
     "response": RESPONSE,
-    "shapes": ANYTHING,
+    "shapes": names_in(RESPONSE),
 }
 
 
@@ -152,6 +160,10 @@ def problems(recording: dict[str, Any], hidden: tuple[str, ...] = ()) -> list[st
     for path, text in cleaner.texts.items():
         if ADDRESS.search(text) or any(secret.lower() in text.lower() for secret in hidden):
             cleaner.problems.append(f"주소나 키가 든 항목: {path}")
+    answer, asked = recording["response"], recording["request"]["model"]
+    events = answer if isinstance(answer, list) else [answer]
+    if any(event.get("model", asked) != asked for event in events if event != DONE):
+        cleaner.problems.append("요청한 모델과 다른 이름: response.model")
     return cleaner.problems
 
 
@@ -230,7 +242,7 @@ def recording_of(
 ) -> dict[str, Any]:
     """Build the recording of a case, or stop when it holds something that may not be saved."""
     statuses = sorted({reply.status for reply in replies})
-    if statuses not in ([200], [400]):
+    if statuses != [case.get("status", 200)]:
         codes = ", ".join(map(str, statuses))
         raise SystemExit(f"{name}: 저장하지 않았습니다. 응답 코드: {codes}")
     shapes: list[Any] = []

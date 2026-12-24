@@ -359,7 +359,7 @@ def retried_tests_count_as_failures(workflows: Workflows) -> list[str]:
 
 
 def every_job_has_a_time_limit(workflows: Workflows) -> list[str]:
-    """GitHub stops a job at its limit, and then nothing tells which test was running."""
+    """GitHub cancels a job at its limit: no log names the running test, and no issue opens."""
     problems = [
         f"{label} has no timeout-minutes"
         for label, job in _jobs(workflows)
@@ -537,6 +537,16 @@ def nightly_covers_every_target(workflows: Workflows) -> list[str]:
     return problems + _covered(rows[ONCE_A_DAY], DAILY_SPECS)
 
 
+def listed_specs_exist(workflows: Workflows) -> list[str]:
+    """Playwright runs the other files and stays green when one of the listed files is gone."""
+    return [
+        f"{name} lists {spec}, which is not in frontend/"
+        for name, workflow in workflows.items()
+        for spec in sorted(set(re.findall(r"\be2e/[\w/-]+\.spec\.ts\b", json.dumps(workflow))))
+        if not (REPO_ROOT / "frontend" / spec).is_file()
+    ]
+
+
 def e2e_shards_are_compared(workflows: Workflows) -> list[str]:
     """The last job turns red for a test that no shard ran and for a job that was stopped."""
     jobs = workflows[NIGHTLY]["jobs"]
@@ -544,12 +554,16 @@ def e2e_shards_are_compared(workflows: Workflows) -> list[str]:
     for job in jobs.values():
         checks = _steps(job, SHARD_CHECK)
         results = [_text(step) for step in job["steps"] if _condition(step) in {"", "!cancelled()"}]
+        lines = {line for text in results for line in text.splitlines()}
         if (
             checks
             and lanes <= set(_needs(job))
             and _condition(job) == "!cancelled()"
             and _condition(job["steps"][checks[0]]) == "needs.suite.result != 'skipped'"
-            and all(any(f"needs.{lane}.result" in text for text in results) for lane in lanes)
+            and all(
+                f'[[ "${{{{ needs.{lane}.result }}}}" =~ ^(success|skipped)$ ]]' in lines
+                for lane in lanes
+            )
         ):
             return []
     return ["the last E2E job must compare the shards and read the result of every other job"]
@@ -795,6 +809,12 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "switches ignored": lambda w: _nightly_step(w).pop("env"),
         "only some rows": lambda w: _nightly_step(w).update({"if": "matrix.name != 'a'"}),
     },
+    listed_specs_exist: {
+        "renamed on pull requests": lambda w: _edit(
+            _step(w, SCRIPTED_E2E), r"e2e/share-link\.spec\.ts", "e2e/shared-link.spec.ts"
+        ),
+        "renamed after a merge": lambda w: _merge_rows(w)[-1].update(specs=["e2e/mail.spec.ts"]),
+    },
     e2e_shards_are_compared: {
         "not compared": lambda w: _remove(w, SHARD_CHECK, SHARD_CHECK),
         "compared only after success": lambda w: _job(w, SHARD_CHECK).pop("if"),
@@ -803,6 +823,9 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
             _step(w, r"needs\.daily\.result"), r".*needs\.daily\.result.*", ""
         ),
         "results read only on main": lambda w: _step(w, r"needs\.daily\.result").update(MAIN_ONLY),
+        "stopped job accepted": lambda w: _edit(
+            _step(w, r"needs\.daily\.result"), r"success\|skipped", "success|skipped|cancelled"
+        ),
     },
 }
 

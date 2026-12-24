@@ -69,7 +69,10 @@ const test = base.extend<{ fixture: SideChatFixture }>({
 })
 
 test.describe('Independent assistant side chat', () => {
-  test('keeps the Assistant draft when Enter is pressed during a run', async ({ page, fixture }) => {
+  test('keeps the Assistant draft when Enter is pressed during a run', async ({
+    page,
+    fixture,
+  }) => {
     await page.goto(`/agents/${fixture.agentId}/settings`)
     await page.getByRole('button', { name: 'AI Assistant' }).click()
     const panel = page.getByTestId('assistant-side-chat')
@@ -105,19 +108,6 @@ test.describe('Independent assistant side chat', () => {
     errors,
     fixture,
   }, testInfo) => {
-    const canceledHistoryReads: string[] = []
-    let closedPanel = false
-    page.on('requestfailed', (outgoing) => {
-      const path = new URL(outgoing.url()).pathname
-      if (
-        closedPanel &&
-        outgoing.method() === 'GET' &&
-        outgoing.failure()?.errorText === 'net::ERR_ABORTED' &&
-        /^\/api\/conversations\/[^/]+\/ag-ui\/(?:snapshot|history-page)$/.test(path)
-      ) {
-        canceledHistoryReads.push(path)
-      }
-    })
     await page.goto(`/agents/${fixture.agentId}/conversations/${fixture.conversationId}`)
     const main = page.getByRole('main')
     const mainComposer = main.locator('textarea[data-moldy-composer-input="true"]')
@@ -146,7 +136,6 @@ test.describe('Independent assistant side chat', () => {
     await expect(sideChat.getByRole('button', { name: '전송' })).toBeVisible()
     await expect(mainComposer).toHaveValue('main draft remains independent')
 
-    closedPanel = true
     await sideChat.getByRole('button', { name: '닫기' }).click()
     await expect(sideChat).toBeHidden()
     await expect(page.getByRole('button', { name: 'AI Assistant' })).toBeFocused()
@@ -170,16 +159,7 @@ test.describe('Independent assistant side chat', () => {
     await page.screenshot({ path: testInfo.outputPath('wide-retained-side-chat.png') })
     expect(errors.console).toEqual([])
     expect(errors.page).toEqual([])
-    const expectedPaths = [assistant.conversation_id, fixture.conversationId].flatMap((id) =>
-      ['snapshot', 'history-page'].map((read) => `/api/conversations/${id}/ag-ui/${read}`),
-    )
-    const onlyDetachedHistory =
-      canceledHistoryReads.length > 0 &&
-      canceledHistoryReads.every((path) => expectedPaths.includes(path))
-    expect(
-      errors.network.filter((code) => !(onlyDetachedHistory && code === 'api_request_abort')),
-      JSON.stringify(canceledHistoryReads),
-    ).toEqual([])
+    expect(errors.network).toEqual([])
   })
 
   test('recovers the side composer after a failed request without touching the main transcript', async ({

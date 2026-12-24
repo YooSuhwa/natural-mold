@@ -72,7 +72,7 @@ PR 시간은 가장 늦게 끝나는 잡이 정합니다. "지금"은 12월 18�
 | 통과한 PR의 CI 시간 | 21.9분(12월 18일부터 27번) | 14분 이하 | 첫 시도에 통과한 PR 실행이 만들어진 때부터 마지막 잡이 끝날 때까지의 중앙값 |
 | 첫 실패가 보일 때까지 | 12.9분(12월 18일부터 31번). 12월 전체는 6.4분(246번) | 목록·형식 4분, 제품 테스트 8분 | 실행이 시작된 때부터 집계 잡을 뺀 첫 실패 잡이 끝날 때까지의 중앙값 |
 | 이유를 로그에서 볼 수 있는 실패 | PostgreSQL 0%, 스모크 5% | 100% | 실패한 잡마다 테스트 이름과 오류 첫 줄이 로그에 있는지 셉니다. 테스트가 시작되기 전에 멈춘 실패는 오류 코드가 있으면 됩니다 |
-| 전체 E2E | 21번 중 3번 통과 | 2주 연속 통과 | 야간 실행의 결과 |
+| 전체 E2E | 21번 중 3번 통과 | 2주 연속 통과 | `Scripted E2E`의 결과. 병합 뒤 실행과 하루 한 번 도는 실행을 모두 봅니다 |
 | 백엔드 커버리지 하한 | 80.21%(CI 표시 86.73%, 제대로 재면 약 91%) | 실제 값에서 0.5%p 아래 | 측정 방식을 바꾼 뒤 다시 재고 자동으로 올립니다(PR 20) |
 
 첫 통과율은 간헐 실패를 모두 없애면 48%, push 전 검사까지 넣으면 65~68%가 될 것으로 봅니다. 12월 이후의 실패 기록에 대입한 추정입니다.
@@ -112,8 +112,11 @@ PR을 병합할 때 실제로 잰 값을 적습니다. 효과가 예상보다 �
 | 19 | [#650](https://github.com/YooSuhwa/natural-mold/pull/650) | 이 Mac에서 묶음 세 개를 함께 돌리니 묶음마다 143~163초에서 79~95초로 줄었습니다. 다른 작업도 돌던 때라 시간은 참고만 합니다. 테스트 5,225개가 모두 통과했고 줄 커버리지는 76.54%입니다. 줄어든 두 개는 일부러 지운 테스트입니다. 권한 도우미가 받은 권한을 확인하지 않게 망가뜨리면 두 방식에서 같은 12개가 실패합니다. 포커스를 30ms 늦추면 `room-delete-work.test.tsx`는 고치기 전에 실패하고 고친 뒤에 통과합니다. 작업자 하나의 메모리는 돌리는 중에 재 보니 1.3GB까지 올라갔습니다 | `scripts/` 폴더의 테스트는 모두 `forks`로 돌립니다. 계획에 적은 한 개 말고도 두 파일이 `vmForks`에서 실패했고, 이 폴더는 브라우저 화면이 아니라 Node 스크립트를 확인하기 때문입니다. `src`와 `tests`에서 `forks`로 두는 9개 파일은 계획과 같습니다. 포커스 확인은 41곳이 아니라 34곳을 고쳤습니다. 포커스가 그대로 있어야 한다는 확인, 가짜 타이머를 쓰는 확인, 테스트가 직접 포커스를 옮긴 뒤 바로 보는 확인은 기다릴 것이 없어 그대로 두었습니다. GitHub 러너에서 10번 넘게 되풀이해 돌리는 확인은 하지 않았습니다 |
 | 14 | [#656](https://github.com/YooSuhwa/natural-mold/pull/656) | 14번과 15번을 합친 PR의 첫 CI에서 묶음 네 개는 4분 55초~5분 44초 걸렸습니다. 직전 CI 10번에서는 묶음이 9분 49초~19분 56초였고, 가장 느린 묶음이 15분보다 빨리 끝난 적이 없습니다. 14~17번을 모두 병합한 뒤 main의 첫 CI는 11분 40초 만에 통과했습니다. 병합하기 전의 세 번은 20분 47초~23분 3초였습니다. 이 Mac에서 14번만 넣고 묶음 네 개를 함께 돌리니 가장 느린 묶음이 850초에서 524초로, 테스트 시간의 합이 8,662초에서 5,030초로 줄었습니다. 파일 길이를 넘는 줄이 적힌 파일은 묶음마다 867~906개에서 0개가 됐고, 합친 줄 커버리지는 91.07%입니다. 합치는 단계는 묶음 하나가 빠진 것, 같은 묶음이 두 번 들어간 것, 어느 묶음도 불러오지 않은 파일을 모두 거부하고 파일 이름을 보여 줍니다. 파일 시각 테스트 2개는 리눅스 컨테이너에서 300번씩 돌리면 241번과 143번 실패하다가 모두 통과합니다. 읽기와 쓰기를 도중에 취소하는 일을 6,100번 되풀이해도 파이썬이 죽지 않았고, 엔진의 결함 세 가지를 되살리면 테스트가 실패합니다. 테스트 파일 2,175개를 하나씩 따로 돌리고 전체를 거꾸로도 돌려 보니, 순서에 기대는 테스트는 `test_moldy_budget.py` 하나뿐이라 고쳤습니다 | 테스트 순서가 실행마다 달라지므로 처음 계획에 없던 일 두 가지를 더했습니다. 작업자마다 데이터 폴더를 따로 쓰게 했습니다. 폴더를 같이 쓰면 두 테스트가 옆 작업자가 만든 파일 때문에 실패할 수 있습니다. 첫 테스트 전에 제품 모듈을 모두 불러오는 데는 2초가 더 걸립니다. `sysmon`은 앱을 조립할 때마다 새로 생기는 코드를 모두 기억해 메모리를 더 씁니다. 같은 테스트 101개를 돌린 작업자 하나가 777MB에서 1,204MB로 늘었는데, PR 15에서 앱을 함께 쓰자 879MB로 줄었습니다. GitHub 러너에서 따로 5번 돌려 보지는 않고, 이 PR의 CI와 병합한 뒤 main의 실행으로 비교합니다. 독립 검토가 병합한 뒤에 끝나, 거기서 나온 세 가지를 다음 PR에 넣었습니다. `__init__.py`가 없는 폴더의 제품 모듈도 첫 테스트 전에 불러오고, 합치는 단계가 줄 번호 때문에 거부할 때 원인을 알려 주며, 고른 테스트가 실행되지 않으면 묶음이 결과를 남기지 않는지 테스트로 확인합니다 |
 | 15 | [#656](https://github.com/YooSuhwa/natural-mold/pull/656) | 14번까지만 들어간 코드와 비교하면 단위 테스트 24,982개의 시간 합이 5,030초에서 3,480초로, 가장 느린 묶음이 524초에서 463초로 줄었습니다. 이번에는 묶음마다 작업자를 넷이 아니라 셋으로 돌렸으므로 묶음 시간은 참고만 합니다. CI의 `guards` 잡은 직전 10번에서 2분 10초~3분 29초였고 이 PR에서는 1분 48초입니다. 앱을 직접 만들던 파일 94개에서 앱을 만드는 횟수는 278번에서 27번이 됐고, 앱을 가장 많이 만들던 파일 8개는 82초에서 21초로 줄었습니다. 세션 범위 검사 파일은 21초에서 3초로, 마이그레이션 테스트 파일 17개는 226초에서 90초로 줄었습니다. 권한 확인을 지우는 것 같은 제품 결함 22가지와 마이그레이션 결함 20가지를 넣으면 예전과 같은 테스트가 실패합니다. 소스 검사는 작은 소스 묶음 3,303개를 옛 코드와 새 코드로 나란히 검사해 63,960번 모두 결과가 같았습니다. 권한 테스트 3,084개는 순서를 섞어도 모두 통과합니다 | 앱 하나를 그대로 같이 쓰지 않고, 만들어 둔 경로로 테스트마다 가벼운 앱을 새로 만듭니다. 제품 코드가 요청에서 앱의 상태와 의존성을 직접 읽는 곳이 있어, 그래야 테스트마다 자기 값을 봅니다. 방 코드 위치 검사는 묶지 않았습니다. 시험에서는 36초가 15초로 줄었지만 작업자 넷이 나누면 5초 차이입니다. 게다가 검사기를 140가지로 망가뜨려 보니 그중 3가지는 묶은 테스트가 예전보다 덜 잡았습니다. `test_integration_marker_hook.py`는 PR 16, 17에서 고칩니다. PostgreSQL 테스트는 아직 앱을 테스트마다 새로 만듭니다. 병합한 뒤에 끝난 독립 검토에서 고칠 것 두 가지가 더 나와 다음 PR에 넣었습니다. 마이그레이션을 거친 DB를 나눠 쓰면서, 되돌리기 테스트 두 개는 망가뜨린 기록 대신 바뀐 시각 때문에 거절돼도 통과할 수 있었습니다. 이제 거절한 이유까지 확인합니다. 같은 문제가 더 있는지 보려고, 바꾸기 전과 뒤에 단위 테스트 24,956개를 돌려 예외 문구와 HTTP 오류 응답 약 39,300건을 비교하니 거절한 이유가 모두 같았습니다. `create_app()`이 방 타임라인을 빠뜨리면 앱을 함께 쓰는 테스트가 바로 이유를 알립니다 |
-| 24 | [#658](https://github.com/YooSuhwa/natural-mold/pull/658) | `bun run --cwd frontend test:e2e:live` 한 줄로 실제 모델 E2E 11개를 Docker에서 끝까지 돌렸습니다. 20분 32초 걸렸고, 모델을 182번 불러 약 3.5달러를 썼습니다. 통과한 것은 빌더 1개, 운영자 화면 2개, 일정 1개, 대화 품질 1개와 팀 사례 L01~L04, L06을 더한 10개입니다. 실패할 수 있다고 본 팀 대기(L04)는 세 대화 모두 통과했습니다. 중지(L05)는 두 번째 대화에서 실패했습니다. 사용자가 중지한 작업을 에이전트가 오류로 멈췄다고 답했습니다. 연결 정보가 없을 때, 단가표에 없는 모델일 때, Node 버전이 다를 때는 아무것도 띄우지 않고 이유를 알리며 멈추는 것을 직접 실행해 확인했습니다. 결함 10가지를 하나씩 넣으면 9가지를 테스트가 잡고, 나머지 하나는 동작이 달라지지 않는 변경입니다 | L05의 원인은 제품에 있어 PR 26에 적었습니다. 이 사례의 세 번째 대화는 돌지 않았습니다. 비용은 LiteLLM 키의 사용액이 늘어난 만큼 셌으므로, 같은 시간에 같은 키로 부른 다른 호출이 섞였을 수 있습니다. 이번 실행은 호출 한도에 걸리지 않아, 한도 알림은 테스트에서만 확인했습니다. 단가표는 실행기와 시드가 함께 읽도록 파일 하나로 뒀습니다. 실행기는 `.env`가 아니라 셸의 환경 변수를 읽으므로 `backend/.env.example`은 고치지 않았습니다 |
-| 25 | [#658](https://github.com/YooSuhwa/natural-mold/pull/658) | 11가지를 파일 12개로 녹화하는 데 60번 호출해 33초, 0.09달러가 들었습니다. `--check`는 12번 호출해 6초, 0.02달러가 들었고 모두 녹화한 형식과 같았습니다. 재생 테스트 63개는 약 1초 걸립니다. 첫 사례가 0.2초이고 그다음부터는 대부분 5ms가 안 됩니다. 결함 26가지를 하나씩 넣으면 모두 실패합니다. 마지막 조각의 비용 빼기, 도구 호출 형식 바꾸기, 모르는 항목이나 주소 넣기, 재생 중에 네트워크 요청 보내기 등입니다. 네트워크 요청은 보낸 코드가 오류를 숨겨도 실패합니다. 녹화한 날짜를 두 달 전으로 바꾸면 `guards` 잡의 명령이 경고를 냅니다 | 없는 모델을 부르면 404가 아니라 400이 옵니다. 공급자별 항목(`provider_specific_fields`)은 제품이 읽지 않고 게이트웨이 뒤의 공급자를 드러낼 수 있어 저장하지 않습니다. 일반 답변의 비용은 응답 헤더로만 오므로 재생으로 확인하지 못합니다. 손으로 적은 세 가지는 LiteLLM의 문서와 코드를 보고 만들었고 실제 응답과 비교하지는 못했습니다. 60일 경고는 워크플로를 고치지 않고 `guards.txt`에 이름을 더해 냅니다. push 훅은 파이썬 파일을 보고 테스트를 고르므로, 녹화 파일만 바꾼 push는 CI에서 검사합니다 |
+| 21 | [#662](https://github.com/YooSuhwa/natural-mold/pull/662) | 이 Mac에서 고치기 전과 후를 한 번씩 돌렸습니다. 대화 기록 테스트가 180.8초에서 74.8초로, 타입 검사를 생략한 서버 준비가 174.5초에서 100초로 줄어 모두 180초쯤 빨라졌습니다. 새 규칙에서는 취소된 GET만 통과하고 403, 500, `ERR_FAILED`, 취소된 실행 요청은 실패합니다. 저장된 야간 결과 11일치(12월 10~22일)에도 적용해 보니, 기록에 남은 API 오류와 취소 57건 가운데 새로 넘어가는 것은 취소된 GET 3건뿐입니다. HTTP 오류 19건, 취소된 쓰기 요청 31건, `ERR_FAILED` 4건은 그대로 셉니다. 요청 때문에 실패한 테스트 9개 중 2개가 통과로 바뀌고, 이 가운데 하나만 실패했던 12월 16일의 `scripted-full` 잡은 통과가 됩니다. GitHub 러너에서 전체를 세 번 돌리니 취소된 GET이 95~108번 있었습니다. 두 번째 실행에서 실패한 요청을 따로 모으던 `chat-mcp-apps.spec.ts`가 이 때문에 실패해 같은 규칙을 쓰게 고쳤고, 세 번째 실행에서는 통과했습니다. 결함 8가지를 하나씩 되살리면 모두 테스트가 잡습니다. 실행 중에 로그인 쿠키를 보니 237분이 남아 있어 240분으로 늘어난 것이 맞습니다 | 가짜 모델이 쉬는 시간은 줄이지 않았습니다. 0.1초로 줄이면 테스트 두 개가 151.9초에서 46~50초로, 33.8초에서 12~13초로 빨라지지만, 둘 다 답이 나오는 도중의 화면도 확인합니다. 답이 3초 만에 끝나면 느린 러너에서 그 순간을 놓칠 수 있고, 네 묶음으로 나눈 뒤에는 차이가 묶음마다 30초쯤입니다. 예약 실행의 전체 E2E 결과가 11일치만 남아 있어, 카드에서 어림한 21건 중 14건은 다시 세지 못했습니다. 문서 엔진이 필요한 테스트 8개는 `@document-engines` 표시를 붙여 로컬 명령으로 옮겼지만, 이 Mac에 웹 편집기 패키지가 없어 목록만 확인했습니다 |
+| 22 | [#662](https://github.com/YooSuhwa/natural-mold/pull/662) | 러너에서 전체 E2E는 잡 하나로 42~59분 걸렸습니다. 네 묶음으로 나눠 수동으로 세 번 돌리니 21.7분, 19.5분, 23.1분 걸렸습니다. 첫 번째에는 이 Mac에서 잰 시간으로 나눠 묶음이 12~21분으로 기울었고, 러너에서 잰 시간으로 바꾼 뒤에는 13~20분이었습니다. 같은 테스트도 러너에 따라 시간이 달라 카드에서 어림한 15~16분보다 깁니다. 세 번 모두 네 묶음을 합치면 전체 목록과 같은 301개입니다. 묶음에서 파일 하나를 빼고 돌리니 마지막 잡이 빠진 테스트 8개의 이름을 알리고 실패했습니다. 이 Mac에서 제한 시간을 2.5분으로 줄여 돌리니 그때까지의 결과가 남고, 돌던 테스트가 로그에 `STOPPED`로 나왔습니다. 결함 20가지를 하나씩 되살리면 모두 테스트가 잡습니다. 이 실행과 PR의 CI가 함께 돌 때 PR의 잡이 기다린 시간은 중앙값 7~34초, 가장 길게 3분 6초였습니다. main의 CI까지 겹친 때는 main의 잡이 중앙값 4분 7초, 가장 길게 5분 54초 기다렸습니다 | 이미 결과가 나온 커밋이면 예약 실행에서 병합 때 돈 잡만 건너뜁니다. 다른 브라우저, 알림, 접근성 잡 네 개는 병합 때 돌지 않아 계속 돌립니다. 병합 뒤 실행이 통과했다고 밤에 난 실패의 이슈가 닫히지 않게 `scripts/ci_watch.py`도 고쳤습니다. 멈춘 테스트의 이름을 남기려고 실행기가 결과를 읽는 부분을 고쳤고, `pr-scripted-smoke` 잡의 제한은 30분에서 45분으로 늘렸습니다. 워크플로 이름은 `Scripted E2E`로 바꿨습니다. 설치나 Docker 빌드가 멈춰 잡의 제한 시간을 넘기면 마지막 잡이 실패해도 실행 전체가 `cancelled`로 끝나 이슈가 열리지 않습니다. 시험 실행에서 확인했고 고치지 않았습니다. `main`에 이미 있는 제품 결함 두 가지로 테스트 4개가 실패하므로 병합 뒤 첫 실행은 실패로 끝납니다 |
+| 23 | [#662](https://github.com/YooSuhwa/natural-mold/pull/662) | `pr-scripted-smoke` 잡은 이 PR의 CI에서 7분 7초와 8분 21초 걸렸습니다. 바꾸기 전 세 번은 7분 9초~8분 33초였습니다. 파일 14개의 테스트 48개가 모두 통과했습니다. 실행기의 목록을 전과 후로 비교하니 PR에서 빠진 테스트는 23개입니다. 22개는 `design-baseline.spec.ts`에 같은 것이 있고, 가입 메일 테스트는 병합 뒤 실행에 잡이 따로 있습니다. PR에 새로 들어온 테스트는 21개입니다. 결함 4가지를 하나씩 되살리면 모두 테스트가 잡습니다. 워크플로에 적은 스펙 파일의 이름이 바뀌거나 없어지면 `test_quality_ci_governance.py`가 실패합니다 | 대화로 에이전트를 만드는 `builder-ag-ui.spec.ts`는 러너에서 3분 안팎이 걸려 병합 뒤에만 돌립니다. `scripted-smoke` 설정은 `account-mail.spec.ts`가 계속 쓰므로 그대로 뒀습니다. 야간 실패 17번 가운데 결과가 남은 것은 6번입니다. 대입해 보니 전 구성은 1번, 새 구성은 2번을 잡습니다. 새 구성만 잡는 1번은 취소된 GET 때문에 난 거짓 실패라 21번의 규칙으로 이제 생기지 않습니다. 나머지 11번은 결과가 남아 있지 않아 다시 세지 못했고, 카드의 2번과 4번은 계획을 세울 때 센 값입니다 |
+| 24 | [#658](https://github.com/YooSuhwa/natural-mold/pull/658) | `bun run --cwd frontend test:e2e:live` 한 줄로 실제 모델 E2E 11개를 Docker에서 끝까지 돌렸습니다. 20분 32초 걸렸고, 모델이 182번 답했으며 약 3.5달러를 썼습니다. 통과한 것은 빌더 1개, 운영자 화면 2개, 일정 1개, 대화 품질 1개와 팀 사례 L01~L04, L06을 더한 10개입니다. 실패할 수 있다고 본 팀 대기(L04)는 세 대화 모두 통과했습니다. 중지(L05)는 두 번째 대화에서 실패했습니다. 사용자가 중지한 작업을 에이전트가 오류로 멈췄다고 답했습니다. 연결 정보가 없을 때, 단가표에 없는 모델일 때, Node 버전이 다를 때는 아무것도 띄우지 않고 이유를 알리며 멈추는 것을 직접 실행해 확인했습니다. 결함 10가지를 하나씩 넣으면 9가지를 테스트가 잡고, 나머지 하나는 동작이 달라지지 않는 변경입니다 | L05의 원인은 제품에 있어 PR 26에 적었습니다. 이 사례의 세 번째 대화는 돌지 않았습니다. 비용은 LiteLLM 키의 사용액이 늘어난 만큼 셌으므로, 같은 시간에 같은 키로 부른 다른 호출이 섞였을 수 있습니다. 이번 실행은 호출 한도에 걸리지 않아, 한도 알림은 테스트에서만 확인했습니다. 단가표는 실행기와 시드가 함께 읽도록 파일 하나로 뒀습니다. 실행기는 `.env`가 아니라 셸의 환경 변수를 읽으므로 `backend/.env.example`은 고치지 않았습니다. 병합한 뒤에 끝난 독립 검토에서 고칠 것이 더 나와 [#661](https://github.com/YooSuhwa/natural-mold/pull/661)에서 고쳤습니다. 끝날 때 출력하는 횟수에서 취소한 호출은 빠지고 프록시가 거절한 요청은 들어가 있었습니다. 이제 모델이 답한 횟수만 세고, 확인하지 못하면 그렇다고 알립니다. 주소와 키 앞뒤의 공백은 지우고, `--list`는 연결 정보와 단가 없이도 돕니다. 호출 한도, 120초 대기, 단가를 망가뜨려도 통과하던 테스트를 보강했습니다. 검토에서 나온 결함 14가지를 하나씩 넣으면 모두 실패합니다 |
+| 25 | [#658](https://github.com/YooSuhwa/natural-mold/pull/658) | 11가지를 파일 12개로 녹화하는 데 60번 호출해 33초, 0.09달러가 들었습니다. `--check`는 12번 호출해 6초, 0.02달러가 들었고 모두 녹화한 형식과 같았습니다. 재생 테스트 63개는 약 1초 걸립니다. 첫 사례가 0.2초이고 그다음부터는 대부분 5ms가 안 됩니다. 결함 26가지를 하나씩 넣으면 모두 실패합니다. 마지막 조각의 비용 빼기, 도구 호출 형식 바꾸기, 모르는 항목이나 주소 넣기, 재생 중에 네트워크 요청 보내기 등입니다. 네트워크 요청은 보낸 코드가 오류를 숨겨도 실패합니다. 녹화한 날짜를 두 달 전으로 바꾸면 `guards` 잡의 명령이 경고를 냅니다 | 없는 모델을 부르면 404가 아니라 400이 옵니다. 공급자별 항목(`provider_specific_fields`)은 제품이 읽지 않고 게이트웨이 뒤의 공급자를 드러낼 수 있어 저장하지 않습니다. 일반 답변의 비용은 응답 헤더로만 오므로 재생으로 확인하지 못합니다. 손으로 적은 세 가지는 LiteLLM의 문서와 코드를 보고 만들었고 실제 응답과 비교하지는 못했습니다. 60일 경고는 워크플로를 고치지 않고 `guards.txt`에 이름을 더해 냅니다. 병합한 뒤에 끝난 독립 검토에서 고칠 것이 더 나와 [#661](https://github.com/YooSuhwa/natural-mold/pull/661)에서 고쳤습니다. 재생 테스트는 도구 호출의 인자가 있는지만 보고 값은 비교하지 않아, 인자가 깨지거나 뒤바뀌어도 통과했습니다. 이제 ID, 이름, 인자를 녹화본과 그대로 비교합니다. 녹화 스크립트는 둘째 답부터 나온 새 항목의 이름과 요청하지 않은 모델의 이름도 저장하지 않고, 호출이 모두 거절돼도 있던 녹화본을 덮어쓰지 않습니다. push 훅은 녹화 파일만 바뀌어도 검사와 재생 테스트를 돌립니다. 검토에서 나온 결함 14가지를 하나씩 넣으면 모두 실패합니다. 이미 올린 녹화본은 문제가 없어 그대로 뒀습니다 |
 
 ## 실행 순서
 
@@ -690,8 +693,8 @@ PR 시간을 가장 자주 결정하는 잡이 CPU 4개 중 1개만 씁니다.
 
 - 경로마다 예외를 적던 목록을 규칙 하나로 바꿉니다. 우리 API의 GET 요청이 `net::ERR_ABORTED`로 끝나면 기록만 하고 실패로 세지 않습니다. HTTP 오류와 콘솔 오류는 지금처럼 실패이고, 쓰기 요청의 취소는 지금 허용하는 네 가지만 허용합니다.
 - 취소된 GET의 수를 실행 요약에 출력합니다. 화면이 스스로 요청을 끊고 다시 부르지 않는 결함이 생기면 이 숫자가 늘어납니다.
-- 가짜 모델은 조각마다 0.75초를 쉽니다. 응답이 끝나기만 기다리는 테스트 2개에서는 0.1초로 줄이는 표시를 하나 더 둡니다. 중간에 끼어들거나 멈추는 테스트는 그대로 둡니다.
-- 대화 100턴을 만들어 204초가 걸리는 기록 테스트는 50턴으로 줄입니다. 한 번에 불러오는 개수를 넘기기에 충분한지 먼저 확인합니다.
+- 가짜 모델은 조각마다 0.75초를 쉽니다. 이 간격은 그대로 둡니다. 줄이려던 테스트 2개도 답이 나오는 도중의 화면을 확인하므로, 답이 3초 만에 끝나면 느린 러너에서 그 순간을 놓칠 수 있습니다.
+- 대화 100턴을 만들어 204초가 걸리는 기록 테스트는 50턴으로 줄입니다. 한 번에 10턴씩 불러오므로 50턴이면 여러 번 이어서 불러옵니다.
 - 실행 이미지가 없으면 아무것도 확인하지 않고 통과하던 문서 보기 테스트를 둘로 나눕니다. 거절 응답(503, 422) 확인은 남기고, 문서 엔진이 필요한 확인은 로컬 명령으로 옮겨 문서에 적습니다.
 - E2E용 빌드에서는 타입 검사를 생략합니다. 같은 검사를 프론트엔드 잡이 이미 합니다.
 - 시험용 서버의 로그인 유효 시간을 60분에서 240분으로 늘립니다. `ACCESS_TOKEN_EXPIRE_MINUTES`와 `CSRF_TOKEN_EXPIRE_MINUTES`를 함께 바꿔야 합니다. 야간 실행이 최대 55분까지 걸려, 더 늘면 뒤쪽 테스트가 한꺼번에 실패할 수 있습니다.
@@ -706,7 +709,7 @@ PR 시간을 가장 자주 결정하는 잡이 CPU 4개 중 1개만 씁니다.
 
 **되돌리기** 규칙 함수와 대기 시간을 각각 되돌릴 수 있습니다.
 
-**고칠 파일** `frontend/e2e/fixtures.ts`, `frontend/e2e/helpers/network-failure-diagnostic.ts`, `frontend/tests/e2e/marketplace-navigation-abort.test.ts`, `frontend/tests/e2e/ag-ui-navigation-abort.test.ts`, `frontend/scripts/network-failure-diagnostic.test.ts`, `frontend/e2e/draft-conversation-langgraph-v3.spec.ts`, `frontend/e2e/ag-ui-history-pagination.spec.ts`, `frontend/e2e/document-artifact-viewers.spec.ts`, `backend/app/agent_runtime/e2e_scripted_model.py`, `backend/tests/test_e2e_scripted_model.py`, `frontend/playwright.config.mts`, `frontend/next.config.ts`, `scripts/document-engines/README.md`
+**고칠 파일** `frontend/e2e/fixtures.ts`, `frontend/e2e/helpers/network-failure-diagnostic.ts`, `frontend/tests/e2e/marketplace-navigation-abort.test.ts`, `frontend/tests/e2e/ag-ui-navigation-abort.test.ts`, `frontend/e2e/draft-conversation-langgraph-v3.spec.ts`, `frontend/e2e/ag-ui-history-pagination.spec.ts`, `frontend/e2e/chat-langgraph-v3.spec.ts`, `frontend/e2e/document-artifact-viewers.spec.ts`, `frontend/e2e/assistant-side-chat.spec.ts`, `frontend/e2e/chat-mcp-apps.spec.ts`, `frontend/e2e/helpers/mcp-apps-network-errors.ts`, `frontend/tests/e2e/mcp-apps-network-errors.test.ts`, `frontend/playwright.config.mts`, `frontend/next.config.ts`, `scripts/document-engines/README.md`, `scripts/document-engines/browser.config.mjs`, `scripts/print_e2e_failures.py`, `scripts/e2e_runner_cli.py`, `backend/tests/test_print_e2e_failures.py`, `backend/tests/test_final_producer_adapters.py`, `docs/e2e-coverage.md`
 
 #### PR 22. 전체 E2E를 4개로 나누고 병합할 때마다 실행
 
@@ -714,11 +717,11 @@ PR 시간을 가장 자주 결정하는 잡이 CPU 4개 중 1개만 씁니다.
 
 하루 한 번 늦게 돌고 알림도 거의 닿지 않아, 실패한 커밋이 최대 20일 연속 다시 실패했습니다.
 
-- 실행기의 `--list` 결과(파일 90개, 테스트 329개)를 기록해 둔 실행 시간으로 4묶음에 고르게 나눕니다. 처음 보는 파일은 기본값으로 배정합니다. 마지막 잡이 네 묶음을 합쳐 전체와 같은지 확인합니다. 나누기 전에 준비와 테스트가 각각 몇 분인지 재고 묶음 수를 정합니다.
-- main에 병합될 때마다 이 4묶음만 돌립니다. 다른 브라우저, 알림, 접근성 잡 네 개는 지금처럼 하루 한 번 돕니다. 이미 결과가 나온 커밋이면 예약 실행을 건너뜁니다.
+- 실행기의 `--list` 결과(파일 90개, 테스트 301개)를 기록해 둔 실행 시간으로 4묶음에 고르게 나눕니다. 12월 22일에는 329개였습니다. 문서 엔진 테스트 8개를 로컬 명령으로 옮기고, 겹치던 화면 상태 테스트 22개를 지우고, 거절 응답과 영어 첫 화면 테스트를 하나씩 더했습니다. 처음 보는 파일은 기본값으로 배정합니다. 마지막 잡이 네 묶음을 합쳐 전체와 같은지 확인합니다. 나누기 전에 준비와 테스트가 각각 몇 분인지 재고 묶음 수를 정합니다.
+- main에 병합될 때마다 이 4묶음만 돌립니다. 다른 브라우저, 알림, 접근성 잡 네 개는 지금처럼 하루 한 번 돕니다. 이미 결과가 나온 커밋이면 예약 실행에서 4묶음을 건너뜁니다. 네 잡은 병합 때 돌지 않으므로 건너뛰지 않습니다.
 - `independent-chat-jobs.spec.ts`는 다른 파일과 함께 돌 수 없어 잡을 따로 둡니다. 검사용 빌드 단계는 이름이 `scripted-full`로 시작하는 잡 모두에 적용합니다.
 - main과 수동 실행의 묶는 이름을 나눕니다. 지금은 하나로 묶여 있어 브랜치에서 수동으로 돌리면 main 실행이 밀립니다. main에서 실행이 겹치면 가장 최근 커밋만 기다리게 합니다.
-- 실패 알림은 PR 4의 이슈로 보냅니다. 워크플로를 새로 만들면 `ci-watch.yml`에 이름을 더하고, 테스트 단계의 제한을 잡의 제한보다 10분 짧게 둡니다.
+- 실패 알림은 PR 4의 이슈로 보냅니다. 병합 뒤 실행은 네 잡을 돌리지 않으므로, 그 성공이 밤에 난 실패의 이슈를 닫지 않게 합니다. 워크플로를 새로 만들면 `ci-watch.yml`에 이름을 더하고, 테스트 단계의 제한을 잡의 제한보다 10분 짧게 둡니다.
 - 제한 시간을 넘긴 실행도 어디서 멈췄는지 남기게 합니다. 지금은 실행기가 결과를 맨 끝에 한 번만 적어, 도중에 끊기면 올릴 파일이 없습니다. 실행기 안에 더 짧은 제한을 두고, 평소처럼 정리하고 끝나게 합니다.
 - `test_quality_ci_governance.py`의 야간 실행 규칙(`nightly_covers_every_target`)을 새 묶음과 실행 시점에 맞게 고칩니다.
 
@@ -732,7 +735,7 @@ PR 시간을 가장 자주 결정하는 잡이 CPU 4개 중 1개만 씁니다.
 
 **되돌리기** 병합 시 실행만 끄면 예전처럼 하루 한 번 돕니다.
 
-**고칠 파일** `.github/workflows/nightly-e2e.yml`, `frontend/scripts/e2e-shard.mjs` (새 파일), `frontend/scripts/e2e-spec-seconds.json` (새 파일), `.github/workflows/ci-watch.yml`, `docs/e2e-coverage.md`, `backend/tests/test_quality_ci_governance.py`
+**고칠 파일** `.github/workflows/nightly-e2e.yml`, `frontend/scripts/e2e-shard.mjs` (새 파일), `frontend/scripts/e2e-shard.test.mjs` (새 파일), `frontend/scripts/e2e-spec-seconds.json` (새 파일), `.github/workflows/ci-watch.yml`, `.github/workflows/ci.yml`, `scripts/ci_watch.py`, `scripts/e2e_runner_environment.py`, `scripts/e2e_runner_playwright.py`, `scripts/print_e2e_failures.py`, `frontend/playwright.config.mts`, `docs/e2e-coverage.md`, `frontend/scripts/e2e-prepared-lane.test.mjs`, `backend/tests/test_quality_ci_governance.py`, `backend/tests/test_ci_watch.py`, `backend/tests/test_e2e_runner_environment.py`, `backend/tests/test_e2e_runner_playwright.py`, `backend/tests/test_print_e2e_failures.py`
 
 #### PR 23. PR 스모크를 실제 사용 흐름으로 바꾸기
 
@@ -740,7 +743,7 @@ PR 시간을 가장 자주 결정하는 잡이 CPU 4개 중 1개만 씁니다.
 
 지금 스모크는 화면 상태 검사가 많아 채팅, 승인, 스킬이 깨져도 PR에서 알기 어렵습니다.
 
-- 로그인, 에이전트 만들기, 채팅, 다시 연결, 하위 에이전트에 맡기기, 승인, 스킬 설치, 첨부, 공유, 조직 전환, 기억, 예약 만들기를 PR에서 돌립니다. 첫 화면은 영어로도 확인합니다. 테스트 54개 가운데 26개는 화면 확인이고, 테스트 시간은 약 162초입니다.
+- 로그인, 에이전트 만들기, 채팅, 다시 연결, 하위 에이전트에 맡기기, 승인, 스킬 설치, 첨부, 공유, 조직 전환, 기억, 예약 만들기를 PR에서 돌립니다. 첫 화면은 영어로도 확인합니다. 테스트 48개 가운데 27개는 화면 확인이고, 테스트 시간은 이 Mac에서 159초입니다. 에이전트는 화면에서 직접 만드는 흐름으로 확인합니다. 대화로 만드는 `builder-ag-ui.spec.ts`는 테스트 세 개에 160초가 걸려 병합 뒤에만 돌립니다.
 - 이 파일들은 `scripted-full` 설정에서만 돌 수 있습니다. PR 잡이 `--project=scripted-full`에 파일 목록을 적어 돌리고, 검사용 빌드 단계도 함께 하게 합니다.
 - 화면 상태 검사 22개는 전체 E2E에 같은 내용이 있으므로 병합 뒤 실행으로 옮깁니다.
 - 가입 메일을 확인하는 `account-mail.spec.ts`는 전체 E2E에 들어 있지 않습니다. 병합 뒤 실행에 잡을 하나 두어 계속 돌립니다.
@@ -754,7 +757,7 @@ PR 시간을 가장 자주 결정하는 잡이 CPU 4개 중 1개만 씁니다.
 
 **되돌리기** 파일 목록을 되돌립니다.
 
-**고칠 파일** `.github/workflows/ci.yml`, `.github/workflows/nightly-e2e.yml`, `frontend/playwright.config.mts`, `frontend/scripts/e2e-prepared-lane.test.mjs`, `scripts/e2e_cleanup_outcome.py`, `scripts/e2e_test_runner.py`, `backend/tests/test_e2e_cleanup_checker.py`, `backend/tests/test_quality_ci_governance.py`, `frontend/e2e/smoke.spec.ts`
+**고칠 파일** `.github/workflows/ci.yml`, `.github/workflows/nightly-e2e.yml`, `scripts/e2e_cleanup_checker.py`, `scripts/e2e_cleanup_contract.py`, `scripts/e2e_cleanup_outcome.py`, `scripts/e2e_test_runner.py`, `backend/tests/test_e2e_cleanup_checker.py`, `backend/tests/test_e2e_runner_lifecycle.py`, `backend/tests/test_quality_ci_governance.py`, `frontend/e2e/smoke.spec.ts`, `docs/e2e-coverage.md`
 
 ### 6단계. 실제 모델 테스트와 제품 보강
 
@@ -768,7 +771,7 @@ PR 시간을 가장 자주 결정하는 잡이 CPU 4개 중 1개만 씁니다.
 
 - `E2E_LLM_BASE_URL`과 `E2E_LLM_API_KEY`가 둘 다 없고 `LITELLM_*`이 둘 다 있으면 한 쌍으로 가져다 씁니다. 하나만 있으면 지금처럼 거부합니다. 키가 다른 주소로 가는 일을 막기 위해서입니다.
 - 모델을 정하지 않으면 `claude-sonnet-5-5`를 씁니다. 토큰당 단가(입력 0.000002달러, 출력 0.00001달러)를 넣고, 출력 한도를 1,024토큰에서 8,192토큰으로 올립니다. 단가표에 없는 모델이면 아무것도 띄우기 전에 실행기가 멈춥니다. 시드 코드에서 검사하면 오류가 로그에만 남고 실행이 이어집니다.
-- 호출 한도는 250번입니다. 마지막 전체 실행이 194번을 썼습니다. 끝날 때 쓴 횟수를 출력하고, 한도에 걸리면 `호출 한도를 다 썼습니다`라고 알립니다. 응답 대기 한도는 30초에서 120초로 늘립니다.
+- 호출 한도는 250번입니다. 마지막 전체 실행이 194번을 썼습니다. 끝날 때 모델이 답한 횟수를 출력하고, 한도에 걸리면 `호출 한도를 다 썼습니다`라고 알립니다. 응답 대기 한도는 30초에서 120초로 늘립니다.
 - Node 버전이 다르면 26.15.0을 쓰는 방법을 오류 메시지에 적습니다.
 - 평가 스크립트(`backend/scripts/evaluate_tool_sources.py`)가 접속 주소를 환경 변수에서 읽게 합니다.
 
@@ -781,7 +784,7 @@ PR 시간을 가장 자주 결정하는 잡이 CPU 4개 중 1개만 씁니다.
 
 **되돌리기** 연결 함수, 기본 모델, 단가표, 한도를 되돌립니다.
 
-**고칠 파일** `backend/app/seed/e2e_llm_models.json` (새 파일), `frontend/scripts/run-e2e-lane.mjs`, `frontend/scripts/e2e-lane-runtime.mjs`, `frontend/scripts/e2e-lane-contract.test.mjs`, `frontend/scripts/e2e-egress-guard-cli.mjs`, `frontend/scripts/e2e-egress-guard.mjs`, `frontend/scripts/e2e-egress-policy.mjs`, `frontend/scripts/e2e-egress-guard.test.mjs`, `backend/app/seed/e2e_llm.py`, `backend/tests/test_e2e_llm_seed.py`, `backend/scripts/evaluate_tool_sources.py`, `backend/tests/test_tool_result_sources.py`, `frontend/e2e/team-messaging-live.spec.ts`, `frontend/README.md`, `README.md`, `README_KO.md`, `docs/e2e-coverage.md`
+**고칠 파일** `backend/app/seed/e2e_llm_models.json` (새 파일), `frontend/scripts/run-e2e-lane.mjs`, `frontend/scripts/e2e-lane-runtime.mjs`, `frontend/scripts/e2e-lane-contract.test.mjs`, `frontend/scripts/e2e-egress-guard-cli.mjs`, `frontend/scripts/e2e-egress-guard.mjs`, `frontend/scripts/e2e-egress-policy.mjs`, `frontend/scripts/e2e-egress-guard.test.mjs`, `backend/app/seed/e2e_llm.py`, `backend/tests/test_e2e_llm_seed.py`, `backend/tests/test_e2e_runner_proxy.py`, `backend/scripts/evaluate_tool_sources.py`, `backend/tests/test_tool_result_sources.py`, `frontend/e2e/team-messaging-live.spec.ts`, `frontend/README.md`, `README.md`, `README_KO.md`, `docs/e2e-coverage.md`
 
 #### PR 25. 모델 응답 녹화본으로 게이트웨이 응답 형식 확인하기
 
@@ -804,9 +807,9 @@ SDK나 LangChain을 올릴 때 응답 형식이 달라지면 지금은 사람이
 
 **효과** 라이브러리를 올린 PR에서 바로 알 수 있습니다. 재생 테스트 63개가 약 1초 걸립니다.
 
-**되돌리기** 폴더를 지우면 됩니다.
+**되돌리기** 커밋을 되돌립니다. 폴더만 지우면 `guards.txt`에 적힌 이름을 찾지 못해 `guards` 잡이 실패합니다.
 
-**고칠 파일** `backend/tests/llm_contract/` (새 파일), `backend/scripts/record_llm_contract.py` (새 파일), `backend/tests/authz/lease_provider_wire.py`, `backend/tests/test_openai_prompt_cache.py`, `backend/tests/guards.txt`, `AGENTS.md`, `docs/e2e-coverage.md`
+**고칠 파일** `backend/tests/llm_contract/` (새 파일), `backend/scripts/record_llm_contract.py` (새 파일), `backend/tests/authz/lease_provider_wire.py`, `backend/tests/test_openai_prompt_cache.py`, `backend/tests/guards.txt`, `scripts/pre_push_checks.py`, `backend/tests/test_pre_push_hook.py`, `AGENTS.md`, `docs/e2e-coverage.md`
 
 #### PR 26. 현재 모델에서 드러난 제품 문제 고치기
 

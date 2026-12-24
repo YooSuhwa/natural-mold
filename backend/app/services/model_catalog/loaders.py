@@ -2,8 +2,8 @@
 
 We pull from the ENTERPILOT/ai-model-price-list mirror — a public repo that
 already aggregates the four primary datasets on a 6-hour cron — instead of
-hitting LiteLLM/OpenRouter/etc. directly. That keeps the PoC narrow:
-one network surface, predictable rate limits, no API keys required.
+hitting LiteLLM/OpenRouter/etc. directly. That leaves one network surface,
+predictable rate limits, no API keys required.
 
 Atomic write semantics: a successful fetch overwrites the snapshot via
 ``write_text`` after a stable JSON parse. A failed fetch leaves the previous

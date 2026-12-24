@@ -680,8 +680,8 @@ async def test_skill_ids_nonexistent_rejected(client: AsyncClient):
 async def test_sub_agent_cross_user_owner_rejected(client: AsyncClient):
     """타 사용자가 소유한 agent를 sub_agent로 묶으려 하면 400.
 
-    PoC라 default user가 1명이지만, 다른 user_id로 직접 INSERT한 agent를
-    request로 보내면 service의 user_id 필터에 걸려 reject되어야 한다.
+    테스트 client는 사용자 한 명으로 요청하므로, 다른 user_id로 직접 INSERT한
+    agent를 request로 보내면 service의 user_id 필터에 걸려 reject되어야 한다.
     """
     import uuid as _uuid
 

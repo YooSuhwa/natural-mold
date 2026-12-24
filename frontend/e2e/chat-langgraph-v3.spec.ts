@@ -16,6 +16,7 @@ import {
   waitForRunStatus,
 } from './langgraph-v3-helpers'
 import { readAgUiRunInput, waitForAgUiStart } from './helpers/ag-ui-run-receipt'
+import { isCanceledApiRead } from './helpers/network-failure-diagnostic'
 import { waitForThreadStateText } from './langgraph-v3-state-helpers'
 
 const FRONTEND =
@@ -257,17 +258,20 @@ test.describe('AG-UI chat runtime', () => {
     const failedAgUiRequests: {
       pathname: string
       method: string
-      errorText: string | undefined
+      errorText: string
       afterCancelClick: boolean
     }[] = []
     let cancelClicked = false
     page.on('requestfailed', (req) => {
       const { pathname } = new URL(req.url())
-      if (pathname.startsWith(agUiPath)) {
+      const method = req.method()
+      const errorText = req.failure()?.errorText ?? 'unknown'
+      const canceledRead = isCanceledApiRead({ errorText, method, requestUrl: req.url() }, API_BASE)
+      if (pathname.startsWith(agUiPath) && !canceledRead) {
         failedAgUiRequests.push({
           pathname,
-          method: req.method(),
-          errorText: req.failure()?.errorText,
+          method,
+          errorText,
           afterCancelClick: cancelClicked,
         })
       }

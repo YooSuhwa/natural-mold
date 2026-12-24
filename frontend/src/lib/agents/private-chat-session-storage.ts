@@ -13,13 +13,13 @@ export function getBuilderDraft(savedKey: string) {
   }
 }
 
-export function testRequestId(storageKey: string, fallback: string) {
+export function testRequestId(agentId: string, settingsVersion: string) {
+  const storageKey = `moldy:settings-test:${agentId}`
+  const id = crypto.randomUUID()
   try {
-    const id = sessionStorage.getItem(storageKey)
-    if (id) return id
-    sessionStorage.setItem(storageKey, fallback)
-  } catch {
-    return fallback
-  }
-  return fallback
+    const [savedVersion, savedId] = sessionStorage.getItem(storageKey)?.split(' ') ?? []
+    if (savedId && savedVersion === settingsVersion) return savedId
+    sessionStorage.setItem(storageKey, `${settingsVersion} ${id}`)
+  } catch {}
+  return id
 }

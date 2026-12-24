@@ -29,6 +29,7 @@ import { SettingsHeader, SettingsLoading } from './_components/settings-header'
 import { useSettingsLeaveGuard } from './_hooks/use-settings-leave-guard'
 import { useVisualControlled } from './_hooks/use-visual-controlled'
 import { useAgentSettingsDraft } from './_hooks/use-agent-settings-draft'
+import { savedSettingsVersion } from './_lib/agent-settings-draft'
 import { useAgentAccess } from '@/components/agent/agent-access-context'
 
 type LeftTab = 'form' | 'visual'
@@ -85,6 +86,7 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
     draft.runtimePolicy,
     selectedModelContextWindow,
   )
+  const savedAgentVersion = useMemo(() => agent && savedSettingsVersion(agent), [agent])
 
   const [leftTab, setLeftTab] = useState<LeftTab>('form')
   const access = useAgentAccess()
@@ -235,7 +237,7 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
             agentName={agent?.name ?? ''}
             agentImageUrl={agent?.image_url ?? null}
             agentImage={agent}
-            savedAgentVersion={agent?.updated_at}
+            savedAgentVersion={savedAgentVersion}
             identityMode={draft.identityMode}
             onIdentityModeChange={draftActions.setIdentityMode}
             runtimePolicy={draft.runtimePolicy}

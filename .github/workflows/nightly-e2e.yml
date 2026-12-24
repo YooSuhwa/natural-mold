@@ -89,7 +89,6 @@ jobs:
           specs="${{ join(matrix.specs, ' ') }}"
           if [[ -n "${{ matrix.shard }}" ]]; then
             specs="$(node frontend/scripts/e2e-shard.mjs ${{ matrix.shard }})"
-            if [[ "${{ matrix.shard }}" == 3/4 ]]; then echo "left out: ${specs%%$'\n'*}"; specs="${specs#*$'\n'}"; fi
           fi
           bun run --cwd frontend test:e2e:scripted --project=${{ matrix.project }} --workers=1 $specs
       - name: Validate cleanup and redacted artifact contract
@@ -169,21 +168,8 @@ jobs:
               - e2e/a11y/org-authz-axe.spec.ts
     steps: *steps
 
-  hang:
-    name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 1
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: preparation-ends, seconds: 1 }
-          - { name: preparation-hangs, seconds: 600 }
-    steps:
-      - run: sleep ${{ matrix.seconds }}
-
   scripted-full:
-    needs: [suite, daily, hang]
+    needs: [suite, daily]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -208,8 +194,6 @@ jobs:
         run: |
           [[ "${{ needs.suite.result }}" =~ ^(success|skipped)$ ]]
           [[ "${{ needs.daily.result }}" =~ ^(success|skipped)$ ]]
-          echo "the job that hangs ended as ${{ needs.hang.result }}"
-          [[ "${{ needs.hang.result }}" =~ ^(success|skipped)$ ]]
       - uses: actions/upload-artifact@v6
         if: needs.suite.result != 'skipped'
         with:

@@ -33,7 +33,7 @@ SYSTEM_PATH_CANDIDATES: Final = (
 MANDATORY_SYSTEM_PATHS: Final = frozenset({"/usr/bin", "/bin"})
 COMMIT_ID: Final = re.compile(r"^[0-9a-f]{40,64}$")
 PYTHON_VERSION: Final = re.compile(r"Python (?P<version>3\.12\.\d+)")
-NODE_VERSION: Final = re.compile(r"v(?P<version>26\.15\.0)")
+NODE_VERSION: Final = re.compile(r"v(?P<version>26\.15\.1)")
 BUN_VERSION: Final = re.compile(r"(?P<version>1\.4\.5)")
 NODE_RUNTIME_ENTRIES: Final = frozenset(
     {"bun", "bunx", "corepack", "node", "npm", "npx", "pnpm", "pnpx"}
@@ -279,7 +279,7 @@ def resolve_toolchain(repo_root: Path) -> tuple[TrustedToolchain, dict[str, str]
     system_paths = _trusted_system_paths()
     node_candidates = _filter_candidates_for_system_paths(
         (
-            home / ".nvm/versions/node/v26.15.0/bin/node",
+            home / ".nvm/versions/node/v26.15.1/bin/node",
             Path("/opt/homebrew/opt/node@26/bin/node"),
             Path("/usr/local/opt/node@26/bin/node"),
         ),
