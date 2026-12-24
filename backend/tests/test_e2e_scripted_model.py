@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -9,7 +8,6 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, To
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime import e2e_scripted_model
 from app.agent_runtime.e2e_langgraph_v3_script import (
     LANGGRAPH_V3_SECRET_TOOL_ARG_VALUE,
     LANGGRAPH_V3_SECRET_TOOL_ARGS_REQUEST,
@@ -445,24 +443,6 @@ def test_e2e_scripted_model_streams_visual_slow_marker_in_chunks() -> None:
     assert len([chunk for chunk in chunks if chunk.content]) >= 20
     assert "E2E visual stream fixture is still running" in content
     assert content.endswith("fixture complete.")
-
-
-@pytest.mark.parametrize("marker", ["E2E_SLOW_STREAM", "E2E_VISUAL_SLOW_STREAM"])
-def test_only_a_marked_prompt_shortens_the_pauses(
-    marker: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    pauses: list[float] = []
-    monkeypatch.setattr(e2e_scripted_model, "time", SimpleNamespace(sleep=pauses.append))
-    model = E2EScriptedChatModel()
-
-    def stream(prompt: str) -> tuple[list[str], set[float]]:
-        pauses.clear()
-        parts = [str(chunk.content) for chunk in model.stream([HumanMessage(content=prompt)])]
-        return parts, set(pauses)
-
-    parts, usual = stream(marker)
-    assert usual == {0.75}
-    assert stream(f"{marker} E2E_SHORT_PAUSE") == (parts, {0.1})
 
 
 @pytest.mark.parametrize("marker_in_system", [False, True])

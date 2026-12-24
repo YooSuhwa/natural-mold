@@ -103,8 +103,6 @@ LANGGRAPH_V3_ARTIFACT_COMMAND = {
 }
 
 SLOW_STREAM_MARKER = "E2E_SLOW_STREAM"
-SHORT_PAUSE_MARKER = "E2E_SHORT_PAUSE"
-SHORT_PAUSE_SECONDS = 0.1
 ROOM_LITERAL_MENTION_MARKER = "E2E_ROOM_LITERAL_MENTION"
 ROOM_LITERAL_MENTION_PARTS = (
     "요청을 확인했습니다. ",
@@ -1747,13 +1745,10 @@ class E2EScriptedChatModel(BaseChatModel):
                     time.sleep(self.slow_stream_delay_seconds)
                 yield ChatGenerationChunk(message=AIMessageChunk(content=part))
             return
-        pause = self.slow_stream_delay_seconds
-        if SHORT_PAUSE_MARKER in human_text:
-            pause = min(pause, SHORT_PAUSE_SECONDS)
         if SLOW_STREAM_MARKER in human_text:
             for part in _slow_stream_parts():
-                if pause > 0:
-                    time.sleep(pause)
+                if self.slow_stream_delay_seconds > 0:
+                    time.sleep(self.slow_stream_delay_seconds)
                 yield ChatGenerationChunk(message=AIMessageChunk(content=part))
             return
         if VISUAL_SLOW_STREAM_MARKER in human_text or ROOM_PROGRESS_MARKER in human_text:
@@ -1763,8 +1758,8 @@ class E2EScriptedChatModel(BaseChatModel):
                 else _visual_stream_parts()
             )
             for part in parts:
-                if pause > 0:
-                    time.sleep(pause)
+                if self.slow_stream_delay_seconds > 0:
+                    time.sleep(self.slow_stream_delay_seconds)
                 yield ChatGenerationChunk(message=AIMessageChunk(content=part))
             yield ChatGenerationChunk(
                 message=AIMessageChunk(content="", usage_metadata=TOKEN_USAGE_METADATA.copy())
