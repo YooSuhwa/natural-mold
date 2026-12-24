@@ -20,6 +20,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.errors import NodeCancelledError
 
 from app.agent_runtime import model_provider_builders
+from app.agent_runtime.runtime.model_response_content import OutputLimitError
 from app.agent_runtime.runtime_component_builder import _build_model_candidates, _prepare_agent
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.stream_retry_authority import StreamAttemptDenied
@@ -458,7 +459,7 @@ async def test_a_tool_call_cut_at_the_output_limit_never_runs(
     graph, history, config = await _prepare_agent(
         cfg, messages_history=[{"role": "user", "content": "Count"}]
     )
-    with pytest.raises(RuntimeError, match="output limit"):
+    with pytest.raises(OutputLimitError):
         async for _ in _messages(graph, history, config):
             pass
     assert all("tool" not in seen for seen in roles)
@@ -597,7 +598,7 @@ async def test_parent_tool_retry_cannot_repeat_the_work_of_a_child_cut_at_the_ou
     graph, history, config = await _prepare_agent(
         cfg, messages_history=[{"role": "user", "content": "Record one item"}]
     )
-    with pytest.raises(RuntimeError, match="output limit"):
+    with pytest.raises(OutputLimitError):
         async for _ in _messages(graph, history, config):
             pass
     assert effects == [7]

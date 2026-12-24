@@ -23,8 +23,13 @@ _LIMIT_REASONS: Final = frozenset(
 class OutputLimitError(RuntimeError):
     """The output limit ended the answer before the model returned anything usable."""
 
+    code = "output_truncated"
+
     def __init__(self) -> None:
-        super().__init__("Model reached its output limit without returning an answer")
+        super().__init__(
+            "모델의 출력 한도에 걸려 답변을 끝내지 못했습니다. "
+            "더 짧게 답해 달라고 하거나 요청을 나눠서 다시 보내 주세요."
+        )
 
 
 def hit_output_limit(message: Any) -> bool:

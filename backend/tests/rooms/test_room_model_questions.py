@@ -15,6 +15,7 @@ from langgraph.types import Command
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime.interrupts import _build_interrupt_on_policy
+from app.agent_runtime.runtime.model_response_content import OutputLimitError
 from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
 from app.agent_runtime.runtime_agent_builder import build_agent
 from app.agent_runtime.tools.room_question import room_ask_user
@@ -138,7 +139,7 @@ async def test_v5_deep_agent_passes_only_the_checked_question_and_returns_the_na
     with run_fence_scope(fence):
         question = {"messages": [HumanMessage("Prepare a draft")]}
         if cuts == 2:
-            with pytest.raises(RuntimeError, match="output limit"):
+            with pytest.raises(OutputLimitError):
                 await graph.ainvoke(question, config)
             return
         first = await graph.ainvoke(question, config)

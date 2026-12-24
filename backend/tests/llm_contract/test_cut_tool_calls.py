@@ -17,10 +17,12 @@ from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.agent_runtime.langgraph_stream_ingestion import iter_ingested_protocol_events
+from app.agent_runtime.runtime.direct_stream_retry import DirectStreamRetryMiddleware
 from app.agent_runtime.runtime.model_refusal import (
     ProviderRefusalMiddleware,
     RefusalNoticeMiddleware,
 )
+from app.agent_runtime.runtime.model_response_content import OutputLimitError
 from app.agent_runtime.runtime.reliability import (
     EmptyContentRetryMiddleware,
     _build_default_reliability_middleware,
@@ -191,6 +193,21 @@ async def test_an_agent_with_its_own_retry_setting_never_runs_a_cut_call(
     await _check_answers([_cut, _cut], None, monkeypatch, configured={"model_retry"})
 
 
+@pytest.mark.parametrize("gate", GATES)
+@pytest.mark.parametrize("answer", [_cut, _said_and_cut, _unfinished, _blank])
+async def test_a_provider_with_its_own_stream_retry_also_ends_with_the_limit_error(
+    answer: Callable[[bool], Any], gate: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``CHAT_STREAM_RETRY_PROVIDERS``: that retry replaces ``EmptyContentRetryMiddleware``."""
+
+    async def allowed() -> None:
+        return None
+
+    retry = DirectStreamRetryMiddleware(fallbacks=[], check_authority=allowed, initial_delay=0)
+    stack = [RefusalNoticeMiddleware(), retry, ProviderRefusalMiddleware()]
+    await _check_answers([answer], None, monkeypatch, gate=gate, stack=stack)
+
+
 async def _check_answers(
     answers: list[Callable[[bool], Any]],
     saved: list[dict[str, str]] | None,
@@ -200,6 +217,7 @@ async def _check_answers(
     leased: bool = False,
     gate: str = "open",
     configured: set[str] | None = None,
+    stack: Sequence[AgentMiddleware[Any, Any, Any]] | None = None,
 ) -> None:
     """``saved`` are the notes that the run may save; None: it must end with the limit error."""
     notes: list[dict[str, str]] = []
@@ -232,12 +250,12 @@ async def _check_answers(
                     model,
                     [save_note],
                     "System",
-                    middleware=list(_middleware(model, leased, configured or set())),
+                    middleware=list(stack or _middleware(model, leased, configured or set())),
                     checkpointer=InMemorySaver(),
                 )
             question = {"messages": [HumanMessage("봄 행사 메모를 저장해 주세요.")]}
             if saved is None:
-                with pytest.raises(RuntimeError, match="output limit"):
+                with pytest.raises(OutputLimitError):
                     await run(graph, question, config)
             else:
                 await run(graph, question, config)

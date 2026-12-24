@@ -22,8 +22,8 @@ from app.agent_runtime.runtime.model_refusal import (
 )
 from app.agent_runtime.runtime.model_response_content import (
     OutputLimitError,
-    has_cut_tool_call,
     has_visible_ai_content,
+    hit_output_limit,
 )
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.stream_retry_authority import (
@@ -255,7 +255,10 @@ class DirectStreamRetryMiddleware(AgentMiddleware):
                 and not has_visible_ai_content(response)
             ):
                 continue
-            if any(map(has_cut_tool_call, getattr(response, "result", [response]))):
+            # The chat gate has already dropped a cut call, so only the blank answer is left.
+            if not has_visible_ai_content(response) and any(
+                map(hit_output_limit, getattr(response, "result", [response]))
+            ):
                 record_stream_attempt(
                     attempt=number, output_started=boundary.started, outcome="exhausted"
                 )

@@ -1878,6 +1878,7 @@
       "provider_budget_exceeded": "Model budget exceeded",
       "llm_credential_required": "Model credentials required",
       "model_refused": "Model refused",
+      "output_truncated": "Model output limit reached",
       "runtime_error": "Runtime error",
       "worker_lost": "Worker disconnected",
       "stream_error": "Streaming error",
@@ -4032,7 +4033,8 @@
         "recovery_authority_revoked": "The run stopped because permission to continue is no longer available.",
         "recovery_launch_failed": "The run stopped because the saved work could not restart.",
         "model_refused": "The model provider declined to answer this request under its policy. Change the request rather than sending it again.",
-        "team_wait_skipped": "The run stopped because the model did not wait for the subagent’s result. Please try again."
+        "team_wait_skipped": "The run stopped because the model did not wait for the subagent’s result. Please try again.",
+        "output_truncated": "The model reached its output limit before it could finish the answer. Ask for a shorter answer, or split the request and send it again."
       },
       "partialModelStream": "The response stopped partway through.",
       "unsent": "Unsent message",

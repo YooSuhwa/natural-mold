@@ -21,6 +21,7 @@ from collections.abc import Mapping
 
 from app.agent_runtime.runtime.model_refusal import RUN_ERROR_CODE as REFUSAL_RUN_ERROR_CODE
 from app.agent_runtime.runtime.model_refusal import classify_refusal
+from app.agent_runtime.runtime.model_response_content import OutputLimitError
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError
 from app.conversation_gate.decisions import GateRejected
 from app.exceptions import RoomBudgetExceeded
@@ -59,6 +60,7 @@ _PROTECTED_RUN_CODES = (
     | {
         REFUSAL_RUN_ERROR_CODE,
         PartialModelStreamError.code,
+        OutputLimitError.code,
         "moldy_input_limit_missing",
         "moldy_input_limit_exceeded",
         "provider_budget_exceeded",
@@ -180,7 +182,7 @@ def run_error_code(error: BaseException | None, default: str) -> str:
     if classify_refusal(error) is not None:
         return REFUSAL_RUN_ERROR_CODE
     for item in _chain(error):
-        if isinstance(item, PartialModelStreamError | TeamWaitSkippedError):
+        if isinstance(item, PartialModelStreamError | TeamWaitSkippedError | OutputLimitError):
             return item.code
     from openai import APIStatusError, APITimeoutError
 
