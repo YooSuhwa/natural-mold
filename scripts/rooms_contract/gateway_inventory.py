@@ -586,6 +586,7 @@ EXPECTED: dict[str, set[str]] = {
     },
     "room_supplements": {"conversation_gate/model_middleware:_RoomTextProvider.awrap_model_call"},
     "confirm_supplement_reply": {
+        "conversation_gate/model_middleware:_RoomTextProvider.aafter_agent",
         "conversation_gate/model_middleware:_RoomTextProvider.awrap_model_call"
     },
     "recheck_material_bytes": {

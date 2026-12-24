@@ -87,3 +87,42 @@ async def test_authenticated_running_supplements_are_ordered_and_never_redispatc
         assert [r.dispatched_model_call_id for r in rows] == [first, second]
         assert all(r.dispatched_run_id == run_id and r.dispatched_at for r in rows)
         assert all(r.confirmed_reply_digest for r in rows)
+
+
+async def test_a_repeated_send_is_reserved_only_once(
+    scene: DirectWork, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    room, policy, fence = await start_supplement_room(scene, client, monkeypatch, "enforce")
+    accepted = await _send(
+        client,
+        scene,
+        "room_followup",
+        uuid4(),
+        assignmentId=str(room.assignment_id),
+        text="Include the draft",
+    )
+    assert accepted.get("assignmentId") == str(room.assignment_id), accepted
+    call = uuid4()
+
+    async def reserve() -> bool:
+        async with TestSession() as db:
+            await recheck_room_execution(db, room, authz=scene.authz)
+            await acquire_execution_proof(db, room)
+            reserved = await delivery.reserve_locked_supplements(db, room)
+            await db.commit()
+            return reserved
+
+    with run_fence_scope(fence):
+        for _ in ("first request", "the same step asks again"):
+            async with delivery.room_supplements(
+                room, policy, answered=frozenset(), call_id=call
+            ) as messages:
+                assert [m.content for m in messages] == ["Include the draft"]
+                assert await reserve()
+                with pytest.raises(GateRejected):
+                    await reserve()
+        with pytest.raises(GateRejected):
+            async with delivery.room_supplements(
+                room, policy, answered=frozenset(), call_id=uuid4()
+            ):
+                pytest.fail("another step resent an unanswered dispatch")

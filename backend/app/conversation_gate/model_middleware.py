@@ -534,6 +534,8 @@ class _RoomTextProvider(_TextProvider):
     """Bring an authenticated follow-up into the next provider request in this assignment."""
 
     _registered_for: tuple[UUID, int] | None = None
+    _unused: tuple[str, Any, str] | None = None
+    """The model step, send and reply id of a follow-up whose answer could not be used."""
 
     async def _register_receiver(self) -> None:
         from app.services.room_followup_runtime import register_followup_runtime
@@ -560,6 +562,7 @@ class _RoomTextProvider(_TextProvider):
     ) -> ModelResponse:
         from app.conversation_gate.room_model_supplements import (
             confirm_supplement_reply,
+            current_supplement_send,
             room_supplements,
         )
 
@@ -568,8 +571,12 @@ class _RoomTextProvider(_TextProvider):
             raise GateRejected(GateReason.INVALID_ADMISSION)
         await self._register_receiver()
         answered = frozenset(m.id for m in request.messages if isinstance(m, AIMessage) and m.id)
-        call_id = new_model_call_id()
-        async with room_supplements(room, self.policy, answered=answered, call_id=call_id) as rows:
+        call_id = send_id = new_model_call_id()
+        step = ensure_config().get("metadata", {}).get("langgraph_checkpoint_ns")
+        unused, self._unused = self._unused, None
+        if unused is not None and unused[0] == step:
+            send_id = unused[1].call_id
+        async with room_supplements(room, self.policy, answered=answered, call_id=send_id) as rows:
             response = await self._room_send(
                 room, request, handler, supplements=rows, call_id=call_id
             )
@@ -577,14 +584,25 @@ class _RoomTextProvider(_TextProvider):
                 [reply] = response.result
                 if not reply.id or any(m.id == reply.id for m in request.messages):
                     raise GateRejected(GateReason.INVALID_ADMISSION)
-                await confirm_supplement_reply(room, call_id=call_id, reply_id=reply.id)
+                if step and not has_visible_ai_content(response):
+                    self._unused = step, current_supplement_send(), reply.id
+                else:
+                    await confirm_supplement_reply(room, call_id=send_id, reply_id=reply.id)
             return response
 
     @hook_config(can_jump_to=["model"])
     async def aafter_agent(self, state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
-        from app.conversation_gate.room_model_supplements import has_pending_supplements
+        from app.conversation_gate.room_model_supplements import (
+            confirm_supplement_reply,
+            has_pending_supplements,
+        )
 
         last = state["messages"][-1] if state["messages"] else None
+        unused, self._unused = self._unused, None
+        if self.room is not None and unused and last is not None and last.id == unused[2]:
+            await confirm_supplement_reply(
+                self.room, call_id=unused[1].call_id, reply_id=unused[2], send=unused[1]
+            )
         if (
             self.room is not None
             and isinstance(last, AIMessage)

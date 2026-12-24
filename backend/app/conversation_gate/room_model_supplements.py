@@ -84,12 +84,13 @@ class _Source:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class _Send:
     room: RoomExecutionContext
     policy: GatePolicy
     call_id: UUID
     sources: tuple[_Source, ...]
+    reserved: bool = False
 
 
 _sending: ContextVar[_Send | None] = ContextVar("room_supplement_send", default=None)
@@ -142,7 +143,11 @@ async def room_supplements(
     answered: frozenset[str],
     call_id: UUID,
 ) -> AsyncIterator[tuple[HumanMessage, ...]]:
-    """Build a finite, ordered batch. A prior ambiguous send must never run again."""
+    """Build a finite, ordered batch. A prior ambiguous send must never run again.
+
+    A caller that received an answer it cannot use passes the same ``call_id`` again: those rows,
+    and any that arrived since, then belong to the answer of the repeated request.
+    """
     if room.run_id is None or room.access != "execute" or policy.surface != "room_text":
         raise GateRejected(GateReason.INVALID_ADMISSION)
     documents: list[HumanMessage] = []
@@ -163,8 +168,18 @@ async def room_supplements(
                 .order_by(RoomSupplement.sequence_no)
             )
         ).all()
+        pending = [
+            row
+            for row in rows
+            if row.dispatched_run_id is None
+            or (
+                row.dispatched_run_id == room.run_id
+                and row.dispatched_model_call_id == call_id
+                and row.confirmed_reply_digest is None
+            )
+        ]
         for row in rows:
-            if row.dispatched_run_id is not None and (
+            if row not in pending and (
                 row.dispatched_run_id != room.run_id
                 or row.dispatched_model_call_id is None
                 or row.confirmed_reply_digest is None
@@ -175,7 +190,6 @@ async def room_supplements(
                 )
             ):
                 raise GateRejected(GateReason.INVALID_ADMISSION)
-        pending = [row for row in rows if row.dispatched_run_id is None]
         if pending:
             from app.authz.room_execution_scope import recheck_room_execution
             from app.conversation_gate.room_supplements import read_room_supplement
@@ -210,7 +224,7 @@ async def reserve_locked_supplements(db: AsyncSession, room: RoomExecutionContex
     send = _sending.get()
     if send is None or not send.sources:
         return False
-    if send.room != room or room.run_id is None:
+    if send.room != room or room.run_id is None or send.reserved:
         raise GateRejected(GateReason.INVALID_ADMISSION)
     run = await lock_room_dispatch_owner(db, room, current_run_fence())
     if (
@@ -237,17 +251,25 @@ async def reserve_locked_supplements(db: AsyncSession, room: RoomExecutionContex
             row.dispatched_model_call_id = send.call_id
             row.dispatched_at = now
     await db.flush()
+    send.reserved = True
     return True
 
 
+def current_supplement_send() -> _Send | None:
+    return _sending.get()
+
+
 async def confirm_supplement_reply(
-    room: RoomExecutionContext, *, call_id: UUID, reply_id: str | None
+    room: RoomExecutionContext, *, call_id: UUID, reply_id: str | None, send: _Send | None = None
 ) -> None:
-    """Record the native checked reply before the graph may persist or publish its result."""
+    """Record the native checked reply before the graph may persist or publish its result.
+
+    ``send`` is an earlier send whose blank answer turned out to be the run's last one.
+    """
     from app.authz.organization_execution_gateway import acquire_execution_proof
     from app.authz.room_execution_scope import recheck_room_execution
 
-    send = _sending.get()
+    send = send or _sending.get()
     if (
         send is None
         or send.room != room
