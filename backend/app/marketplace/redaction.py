@@ -32,6 +32,8 @@ _SENSITIVE_KEY_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+_URL = re.compile(r"https?://[^\s'\"<>]*", re.IGNORECASE)
+
 _MIN_REDACT_LEN = 5
 
 _REDACTED_KEY_PLACEHOLDER = "<redacted>"
@@ -41,6 +43,13 @@ def is_sensitive_key(name: str) -> bool:
     """Return ``True`` when a dict key matches the sensitive pattern."""
 
     return bool(_SENSITIVE_KEY_PATTERN.search(name))
+
+
+def without_url_queries(text: str) -> str:
+    """Drop the query of every URL in ``text``: a webhook keeps its token there, a search
+    what the person asked for. ``httpx`` puts the full URL in its status errors."""
+
+    return _URL.sub(lambda url: url[0].partition("?")[0], text)
 
 
 def replace_secret_values(
@@ -173,4 +182,5 @@ __all__ = [
     "redact_keys",
     "replace_prepared_secret_values",
     "replace_secret_values",
+    "without_url_queries",
 ]

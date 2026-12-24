@@ -22,7 +22,9 @@ definition = CredentialDefinition(
             type_options={"password": True},
         ),
     ],
-    authenticate=GenericAuth(properties={"params": {"key": "={{ $credentials.api_key }}"}}),
+    authenticate=GenericAuth(
+        properties={"headers": {"x-goog-api-key": "={{ $credentials.api_key }}"}}
+    ),
     test=TestRequestSpec(
         request={
             "method": "GET",

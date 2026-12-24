@@ -235,11 +235,11 @@ async def test_credential_manager_cannot_change_sharing(
 async def test_only_the_credential_owner_sees_what_a_test_sent_and_received(
     client: AsyncClient, db, authz: AuthzSwitch, sent
 ) -> None:
-    """Google takes the key in the address, and the stored result keeps that address."""
+    """The key stays out of the address, and only the owner sees the details."""
     google = {"api_key": "owner-secret"}
     path = await _managed(db, authz, "google_genai", google)
     tested = await client.post(f"{path}/test")
-    assert "owner-secret" in sent[0][0]
+    assert "owner-secret" not in sent[0][0]
     assert (tested.json()["success"], tested.json()["message"]) == (True, "HTTP 200")
     row, _ = await _stored(path)
     assert row.last_test_result and row.last_test_result["success"] is True
@@ -265,7 +265,8 @@ async def test_only_the_credential_owner_sees_what_a_test_sent_and_received(
 async def test_only_the_credential_owner_reads_raw_errors_in_the_audit_log(
     client: AsyncClient, db, authz: AuthzSwitch, owner
 ) -> None:
-    """A failed call's text can hold the key and what another person searched for."""
+    """A failed call's text can hold what another person sent. The address's query is not
+    stored at all: it can hold the key and what that person searched for."""
     path = await _managed(db, authz, owner=owner)
     error = "Client error for url 'https://api.example/search?q=salary&key=owner-secret'"
     await service.write_audit_log(
@@ -284,7 +285,7 @@ async def test_only_the_credential_owner_reads_raw_errors_in_the_audit_log(
     assert (failed["ip"], failed["user_agent"]) == ("10.0.0.7", "Browser")
     assert failed["actor_user_id"] == str(OTHER_USER_ID)
     if owner == TEST_USER_ID:
-        assert failed["error"] == error
+        assert failed["error"] == "Client error for url 'https://api.example/search'"
         assert failed["log_metadata"] == {"meta_url": "https://mcp.example/?token=someone"}
     else:
         assert (failed["error"], failed["log_metadata"]) == ("<redacted>", None)

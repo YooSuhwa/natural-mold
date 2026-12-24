@@ -44,6 +44,7 @@ from app.chat_recovery.review_dispatch import ReviewedDispatch, before_transport
 from app.config import settings
 from app.guardrails.public_sources import OMITTED, has_signed_link, public_text
 from app.hooks import HookContext, HookResult, hooks
+from app.marketplace.redaction import without_url_queries
 from app.outbound.client import outbound_http_client
 from app.outbound.destination import (
     CredentialDestination,
@@ -1006,6 +1007,8 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
                 else:
                     output = await runner(run_ctx)
         except Exception as exc:
+            if isinstance(exc, httpx.HTTPStatusError):
+                exc.args = (without_url_queries(str(exc)),)
             if definition_key not in RESEARCH_SEARCH_KEYS:
                 if hook_ctx is not None:
                     await hooks.run_failure(hook_ctx, exc)

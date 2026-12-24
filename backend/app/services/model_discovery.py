@@ -23,6 +23,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.credentials.authenticate import header_value
 from app.credentials.boundary import open_values
 from app.models.credential import Credential
 from app.models.model import Model
@@ -169,7 +170,7 @@ async def _discover_openai(
     base_url = data.get("base_url") or "https://api.openai.com/v1"
     is_custom = is_custom_openai_endpoint(base_url)
     url = f"{base_url.rstrip('/')}/models"
-    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    headers = {"Authorization": header_value(f"Bearer {api_key}")} if api_key else {}
 
     async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
         response = await client.get(url, headers=headers)
@@ -224,12 +225,10 @@ async def _discover_google(data: dict[str, Any]) -> list[DiscoveredModel]:
     api_key = data.get("api_key")
     base_url = data.get("base_url") or "https://generativelanguage.googleapis.com/v1beta"
     url = f"{base_url.rstrip('/')}/models"
-    params: dict[str, str] = {}
-    if api_key:
-        params["key"] = api_key
+    headers = {"x-goog-api-key": header_value(api_key)} if api_key else {}
 
     async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
-        response = await client.get(url, params=params)
+        response = await client.get(url, headers=headers)
         response.raise_for_status()
     items = response.json().get("models", []) or []
 
@@ -278,7 +277,7 @@ async def _discover_openrouter(data: dict[str, Any]) -> list[DiscoveredModel]:
     api_key = data.get("api_key")
     base_url = data.get("base_url") or "https://openrouter.ai/api/v1"
     url = f"{base_url.rstrip('/')}/models"
-    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    headers = {"Authorization": header_value(f"Bearer {api_key}")} if api_key else {}
 
     async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
         response = await client.get(url, headers=headers)
@@ -348,7 +347,7 @@ async def _discover_openai_compatible(data: dict[str, Any]) -> list[DiscoveredMo
         raise ValueError("openai_compatible credential requires a base_url")
 
     api_key = data.get("api_key")
-    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    headers = {"Authorization": header_value(f"Bearer {api_key}")} if api_key else {}
     primary_url = f"{base_url.rstrip('/')}/models"
 
     async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
