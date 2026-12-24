@@ -62,7 +62,7 @@ async def _run(
         async def _agenerate(self, messages: Any, *args: Any, **kwargs: Any) -> Any:
             seen.append([m.content for m in messages if m.type == "human"])
             reply = replies[len(seen) - 1]
-            if callable(reply):
+            if not isinstance(reply, (AIMessage, Exception)):
                 reply = await reply(room)
             if isinstance(reply, Exception):
                 raise reply

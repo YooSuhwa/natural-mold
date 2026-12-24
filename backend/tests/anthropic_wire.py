@@ -15,9 +15,10 @@ from app.agent_runtime import lease_owned_model_client as owned_module
 from app.agent_runtime.model_factory import clear_model_cache
 
 SIGNATURE = "fake-thinking-signature"
-# Claude Sonnet 5 and later think although the request does not ask for it, and by default they
-# return the block without its text.
 THINKING = {"type": "thinking", "thinking": "", "signature": SIGNATURE}
+"""Claude Sonnet 5 and later think although the request does not ask for it, and by default they
+return the block without its text.
+"""
 REDACTED = {"type": "redacted_thinking", "data": SIGNATURE}
 
 

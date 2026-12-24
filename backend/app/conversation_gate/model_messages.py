@@ -80,8 +80,9 @@ def without_thinking(message: AIMessage) -> AIMessage:
 
 
 def _is_thinking(block: object) -> bool:
+    """LangChain streams a redacted thinking block inside a ``non_standard`` one."""
     if isinstance(block, dict) and block.get("type") == "non_standard":
-        block = block.get("value")  # how LangChain streams a redacted thinking block
+        block = block.get("value")
     return isinstance(block, dict) and block.get("type") in THINKING_BLOCKS
 
 

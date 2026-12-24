@@ -406,10 +406,12 @@ async def confirm_saved(fence: RunFence) -> None:
 
 
 class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
+    """The retry layer of an ordinary run is outside this one, so a request that is sent again
+    comes back here in the same step. Its messages are claimed only once.
+    """
+
     def __init__(self, permit: Callable[[], AbstractAsyncContextManager[None]] = nullcontext):
         self.permit = permit
-        # The retry layer of an ordinary run is outside this one, so a request that is sent again
-        # comes back here in the same step. Its messages are claimed only once.
         self._sent: tuple[str, dict[UUID, str]] | None = None
 
     async def awrap_model_call(self, request: ModelRequest, handler: Any) -> ModelResponse:
@@ -446,7 +448,7 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
                             if message.id in history:
                                 raise deny()
                             history[message.id] = []
-                step = get_config()["metadata"]["langgraph_checkpoint_ns"]
+                step = get_config().get("metadata", {})["langgraph_checkpoint_ns"]
                 items = await claim_next(
                     fence,
                     sent=self._sent[1] if self._sent and self._sent[0] == step else None,

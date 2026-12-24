@@ -255,7 +255,6 @@ class DirectStreamRetryMiddleware(AgentMiddleware):
                 and not has_visible_ai_content(response)
             ):
                 continue
-            # The chat gate has already dropped a cut call, so only the blank answer is left.
             if not has_visible_ai_content(response) and any(
                 map(hit_output_limit, getattr(response, "result", [response]))
             ):

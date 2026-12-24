@@ -29,7 +29,6 @@ _FIRST_CHECK_BYTES: Final = 128
 _MAX_CHECK_INTERVAL_BYTES: Final = 16 * 1024
 _PENDING_SECONDS = 30.0
 _ASSISTANT = frozenset({"ai", "assistant", "aimessage", "aimessagechunk"})
-# Nothing of these is sent on. The check of the whole answer rejects a block that it does not know.
 _UNSENT_BLOCKS = frozenset({"reasoning", "reasoning-delta", "non_standard"})
 _OTHER_ROLES = frozenset({"human", "user", "system", "tool", "toolmessage"})
 

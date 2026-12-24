@@ -47,14 +47,17 @@ pytestmark = pytest.mark.filterwarnings(
 async def test_claude_answers_in_a_room(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch, asks: bool, thoughts: list[Any], leased: bool
 ) -> None:
-    """A Room without question tools streams the answer. One that asks gets it whole."""
+    """A Room without question tools streams the answer. One that asks gets it whole.
+
+    A Room that checks every text offers no question tool.
+    """
     room = await _authority(db, controls=asks)
     assert isinstance(room.run_id, UUID)
     for module in ("model_middleware", "room_model_materials", "room_model_supplements"):
         monkeypatch.setattr(
             f"app.conversation_gate.{module}.tenant_session", lambda actor: TestSession()
         )
-    mode = "off" if asks else "enforce"  # a Room that checks every text offers no question tool
+    mode = "off" if asks else "enforce"
     policy = GatePolicy(room.tenant_id, mode, surface="room_text", output_hold="complete")
     thread, run = str(room.conversation_id), str(room.run_id)
     config = {"configurable": {"thread_id": thread, "moldy_run_id": run}}
