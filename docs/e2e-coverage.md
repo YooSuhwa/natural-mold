@@ -25,7 +25,8 @@ and restore the previous effective configuration at teardown.
 
 A pull request runs what people do most, and `nightly-e2e.yml` (`Scripted E2E`) runs the whole
 scripted suite after every merge to `main`. A failure on `main` opens or updates an issue
-([CI watch](../.github/workflows/ci-watch.yml)).
+([CI watch](../.github/workflows/ci-watch.yml)). A job that hangs before its tests, for example in an
+image build, is stopped by GitHub. The run then ends as `cancelled`, and no issue opens.
 
 - **Pull request.** `pr-scripted-smoke` in `ci.yml` opens the main pages and goes through sign-in,
   creating an agent, chat, reconnecting, subagents, approvals, installing a skill, attachments,
@@ -41,6 +42,8 @@ scripted suite after every merge to `main`. A failure on `main` opens or updates
   start at 18:17 UTC. The shards join them only when no merge has tested that commit yet.
 - **By hand.** `gh workflow run nightly-e2e.yml --ref <branch>` runs everything on a branch and does
   not hold up `main`. On `main` only the newest commit waits while another one is tested.
+- **Spec names.** A spec whose file name contains `live`, also inside a word such as `delivery`, or
+  starts with `manual` is in none of these runs (`testIgnore` in `playwright.config.mts`).
 - **Time limit.** In CI Playwright stops after 30 minutes, so that the results up to then are kept.
   The log names the test that was running with `STOPPED`.
 

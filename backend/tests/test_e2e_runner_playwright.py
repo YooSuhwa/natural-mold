@@ -295,6 +295,35 @@ def test_receipt_names_the_test_that_ran_at_the_time_limit(
     ]
 
 
+def test_receipt_names_the_stopped_test_after_many_failures(tmp_path: Path) -> None:
+    results = [*[("failed", minute) for minute in range(20)], ("skipped", 30)]
+    specs = [
+        {
+            "title": f"test {number}",
+            "tests": [
+                {
+                    "projectName": "scripted-full",
+                    "expectedStatus": "passed",
+                    "results": [{"status": status, "startTime": f"2026-12-24T07:{minute:02}:00Z"}],
+                }
+            ],
+        }
+        for number, (status, minute) in enumerate(results)
+    ]
+    report = {
+        "suites": [{"file": "e2e/a.spec.ts", "title": "a.spec.ts", "specs": specs}],
+        "errors": [{"message": "Timed out waiting 1800s for the test suite to run"}],
+    }
+    receipt = tmp_path / "execution.json"
+    receipt.write_text(json.dumps(report))
+
+    execution = parse_playwright_execution_json(receipt)
+
+    assert execution.unexpected_failure_count == 21
+    stopped = [item for item in execution.unexpected_outcomes if item.status == "interrupted"]
+    assert [item.node_id.rpartition("::")[2] for item in stopped] == ["test 20"]
+
+
 def test_live_cases_require_exactly_the_canonical_number_of_unique_cases() -> None:
     """Given a broadened case set, when parsed, then the live gate fails."""
     raw = json.dumps([{"spec": "e2e/a.spec.ts", "title": "one"}])

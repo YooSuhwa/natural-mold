@@ -359,7 +359,7 @@ def retried_tests_count_as_failures(workflows: Workflows) -> list[str]:
 
 
 def every_job_has_a_time_limit(workflows: Workflows) -> list[str]:
-    """GitHub stops a job at its limit, and then nothing tells which test was running."""
+    """GitHub cancels a job at its limit: no log names the running test, and no issue opens."""
     problems = [
         f"{label} has no timeout-minutes"
         for label, job in _jobs(workflows)
@@ -544,12 +544,16 @@ def e2e_shards_are_compared(workflows: Workflows) -> list[str]:
     for job in jobs.values():
         checks = _steps(job, SHARD_CHECK)
         results = [_text(step) for step in job["steps"] if _condition(step) in {"", "!cancelled()"}]
+        lines = {line for text in results for line in text.splitlines()}
         if (
             checks
             and lanes <= set(_needs(job))
             and _condition(job) == "!cancelled()"
             and _condition(job["steps"][checks[0]]) == "needs.suite.result != 'skipped'"
-            and all(any(f"needs.{lane}.result" in text for text in results) for lane in lanes)
+            and all(
+                f'[[ "${{{{ needs.{lane}.result }}}}" =~ ^(success|skipped)$ ]]' in lines
+                for lane in lanes
+            )
         ):
             return []
     return ["the last E2E job must compare the shards and read the result of every other job"]
@@ -803,6 +807,9 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
             _step(w, r"needs\.daily\.result"), r".*needs\.daily\.result.*", ""
         ),
         "results read only on main": lambda w: _step(w, r"needs\.daily\.result").update(MAIN_ONLY),
+        "stopped job accepted": lambda w: _edit(
+            _step(w, r"needs\.daily\.result"), r"success\|skipped", "success|skipped|cancelled"
+        ),
     },
 }
 

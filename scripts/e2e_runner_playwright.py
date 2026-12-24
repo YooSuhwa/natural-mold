@@ -216,7 +216,9 @@ def _walk_suites(suites: list[JsonValue]) -> PlaywrightExecution:
                         raise PlaywrightReceiptError("invalid_failure_phase") from error
                     unexpected_failure_count += 1
                     if len(unexpected_outcomes) == MAX_FAILURE_DIAGNOSTICS:
-                        continue
+                        if result_status != "interrupted":
+                            continue
+                        unexpected_outcomes.pop()
                     unexpected_outcomes.append(
                         PlaywrightOutcome(
                             node.node_id,
