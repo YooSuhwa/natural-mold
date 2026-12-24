@@ -13,7 +13,7 @@ import {
 import { agentQueryKeys } from '@/lib/query-keys/agents'
 import { conversationQueryKeys } from '@/lib/query-keys/conversations'
 import type { Agent } from '@/lib/types'
-import { AVATAR_AGENT_ID, etagOf, startAvatarServer } from '../../mocks/agent-avatar-server'
+import { AVATAR_AGENT_ID, etagOf, stamp, startAvatarServer } from '../../mocks/agent-avatar-server'
 
 const AGENT_ID = AVATAR_AGENT_ID
 
@@ -123,6 +123,34 @@ describe('useSaveAgentAvatar', () => {
     )
     expect(qc.getQueryState(recent)?.isInvalidated).toBe(true)
     expect(qc.getQueryState(unrelated)?.isInvalidated).toBe(false)
+  })
+
+  it('accepts settings that are saved while the picture is still uploading', async () => {
+    const { state, agent } = startServer()
+    const { qc, Wrapper } = setup()
+    await seed(qc, agent())
+    const opened = state.updatedAt
+    const { result } = renderHook(
+      () => ({
+        appearance: useAgentAppearance(AGENT_ID),
+        avatar: useSaveAgentAvatar(AGENT_ID),
+        update: useUpdateAgent(AGENT_ID, opened),
+      }),
+      { wrapper: Wrapper },
+    )
+    await waitFor(() => expect(result.current.appearance.data?.image_etag).toBeTruthy())
+    await act(async () => {
+      const upload = result.current.avatar.mutateAsync({
+        image: png(),
+        appearanceVersion: 3,
+        captureVersion: 1,
+        imageEtag: currentEtag(qc),
+      })
+      const save = result.current.update.mutateAsync({ name: 'Renamed' })
+      await expect(upload).resolves.toMatchObject({ previous_updated_at: opened })
+      await expect(save).resolves.toMatchObject({ updated_at: stamp(3) })
+    })
+    expect(state.conflicts).toBe(0)
   })
 
   it('leaves the detail version alone when another save landed first', async () => {

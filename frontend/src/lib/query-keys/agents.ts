@@ -5,6 +5,7 @@ export const agentQueryKeys = {
   summary: ['agents', 'summary'] as const,
   detail: (agentId: string | null | undefined) => ['agents', agentId] as const,
   appearance: (agentId: string) => ['agents', agentId, 'appearance'] as const,
+  imageUpload: (agentId: string) => ['agents', agentId, 'image-upload'] as const,
   guardrails: (agentId: string) => ['agents', agentId, 'guardrails'] as const,
   toolManifestPreview: (agentId: string) => ['agents', agentId, 'tool-manifest-preview'] as const,
 }
