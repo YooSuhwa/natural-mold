@@ -13,6 +13,7 @@ import {
   FilePlusIcon,
   type LucideIcon,
 } from 'lucide-react'
+import { useToolStatusType } from './tool-status'
 import { CollapsiblePill, pillStatusFromAssistantUi, type PillStatus } from './collapsible-pill'
 
 interface ReadFileArgs {
@@ -207,17 +208,17 @@ function FileToolPill({
   children?: React.ReactNode
 }) {
   const t = useTranslations('chat.toolCall.file')
+  const name =
+    filePath === 'internal_reference_redacted' || filePath === '<redacted>'
+      ? t('storedResult')
+      : extractFilename(filePath)
   return (
     <CollapsiblePill
       kind="tool"
       leadingIcon={icon}
       status={status}
       title={t(operation)}
-      meta={
-        filePath === 'internal_reference_redacted' || filePath === '<redacted>'
-          ? t('storedResult')
-          : extractFilename(filePath)
-      }
+      meta={status === 'unconfirmed' ? t('unconfirmed', { name }) : name}
       defaultExpanded={shouldFileToolDefaultExpand({
         operation,
         status,
@@ -236,7 +237,7 @@ export function ReadFileToolUI(props: ToolCallMessagePartProps<ReadFileArgs, unk
     <ReadFileToolView
       args={args}
       result={result}
-      statusType={toolCallFailed(props) ? 'error' : status.type}
+      transportStatus={toolCallFailed(props) ? 'error' : status.type}
     />
   )
 }
@@ -244,13 +245,14 @@ export function ReadFileToolUI(props: ToolCallMessagePartProps<ReadFileArgs, unk
 function ReadFileToolView({
   args,
   result,
-  statusType,
+  transportStatus,
 }: {
   args: ReadFileArgs
   result: unknown
-  statusType: string
+  transportStatus: string
 }) {
   const t = useTranslations('chat.toolCall.file')
+  const statusType = useToolStatusType(transportStatus, result)
   const filePath = args?.file_path ?? args?.path
   const filename = extractFilename(filePath)
   const content = typeof result === 'string' ? result : null
@@ -283,7 +285,7 @@ export function WriteFileToolUI(props: ToolCallMessagePartProps<WriteFileArgs, u
     <WriteFileToolView
       args={args}
       result={result}
-      statusType={toolCallFailed(props) ? 'error' : status.type}
+      transportStatus={toolCallFailed(props) ? 'error' : status.type}
     />
   )
 }
@@ -291,13 +293,14 @@ export function WriteFileToolUI(props: ToolCallMessagePartProps<WriteFileArgs, u
 function WriteFileToolView({
   args,
   result,
-  statusType,
+  transportStatus,
 }: {
   args: WriteFileArgs
   result: unknown
-  statusType: string
+  transportStatus: string
 }) {
   const t = useTranslations('chat.toolCall.file')
+  const statusType = useToolStatusType(transportStatus, result)
   const filePath = args?.file_path ?? args?.path
   const filename = extractFilename(filePath)
   const permissionDenied = isFilesystemPermissionDenied(result) || isWriteFileUnavailable(result)
@@ -329,7 +332,7 @@ export function EditFileToolUI(props: ToolCallMessagePartProps<EditFileArgs, unk
     <EditFileToolView
       args={args}
       result={result}
-      statusType={toolCallFailed(props) ? 'error' : status.type}
+      transportStatus={toolCallFailed(props) ? 'error' : status.type}
     />
   )
 }
@@ -337,13 +340,14 @@ export function EditFileToolUI(props: ToolCallMessagePartProps<EditFileArgs, unk
 function EditFileToolView({
   args,
   result,
-  statusType,
+  transportStatus,
 }: {
   args: EditFileArgs
   result: unknown
-  statusType: string
+  transportStatus: string
 }) {
   const t = useTranslations('chat.toolCall.file')
+  const statusType = useToolStatusType(transportStatus, result)
   const filePath = args?.file_path ?? args?.path
   const filename = extractFilename(filePath)
   const oldString = args?.old_string

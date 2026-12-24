@@ -3623,6 +3623,7 @@
     },
     "toolGroup": {
       "notStarted": "{notStarted} of {count} not started",
+      "unconfirmed": "{unconfirmed} of {count} unconfirmed",
       "count": "{count} calls",
       "sourceCount": "{count} sources",
       "labels": {
@@ -3948,6 +3949,7 @@
       "send": "Send",
       "waitingInput": "Waiting Input",
       "completed": "Completed",
+      "unanswered": "No answer received",
       "preparing": "Preparing",
       "inputRequired": "Input Required",
       "confirm": "Confirm",
@@ -4553,6 +4555,7 @@
       "results": "Results",
       "serializeFailed": "This result cannot be serialized.",
       "search": {
+        "unconfirmed": "Result unconfirmed",
         "defaultTitle": "Web search",
         "running": "Running",
         "count": "{count} results",
@@ -4593,6 +4596,7 @@
         "outputFiles": "Output files"
       },
       "plan": {
+        "unconfirmed": "Result unconfirmed",
         "title": "Plan",
         "completed": "Done",
         "inProgress": "In progress",
@@ -4604,6 +4608,7 @@
         "write": "Write",
         "edit": "Edit",
         "storedResult": "Saved result",
+        "unconfirmed": "{name} · Result unconfirmed",
         "permissionDenied": "This file operation was blocked by the current runtime behavior settings."
       },
       "expandToPanel": "Expand to panel"

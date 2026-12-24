@@ -7,6 +7,7 @@ import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 import { useLocale, useTranslations } from 'next-intl'
 import { ExternalLinkIcon, GlobeIcon, SearchIcon, SparklesIcon } from 'lucide-react'
 import { useToolExpansion } from './tool-expansion'
+import { useToolStatusType } from './tool-status'
 import { CollapsiblePill, pillStatusFromAssistantUi } from './collapsible-pill'
 import { useIsToolGroupChild } from './tool-group-child-context'
 import {
@@ -138,24 +139,28 @@ export function SearchRender({
   const t = useTranslations('chat.toolCall.search')
   const unconfirmed = useContext(UnconfirmedEffectContext)
   const isGroupChild = useIsToolGroupChild()
-  const isRunning = status.type === 'running' || status.type === 'requires-action'
-  const cancelled = status.type === 'incomplete'
+  const statusType = useToolStatusType(status.type, result)
+  const isRunning = statusType === 'running' || statusType === 'requires-action'
+  const cancelled = statusType === 'incomplete'
   const managed = toolName === 'research_search' || toolName === 'tavily_search'
-  const complete = status.type === 'complete' && !isError
+  const complete = statusType === 'complete' && !isError
   const provider = complete ? searchProviderFromResult(result, toolName) : undefined
-  const failed = !cancelled && (isError || (managed && !isRunning && !provider))
+  const missing = statusType === 'unconfirmed' && !isError
+  const failed = !cancelled && !missing && (isError || (managed && !isRunning && !provider))
   const items = complete && !failed ? parseSearchResults(result) : []
   const answer = complete && !failed ? searchAnswerFromResult(result) : null
   const title = args?.query ? `"${args.query}"` : t('defaultTitle')
   const meta = cancelled
     ? t('cancelled')
-    : isRunning
-      ? t('running')
-      : provider
-        ? t('countByProvider', { provider, count: items.length })
-        : items.length > 0
-          ? t('count', { count: items.length })
-          : undefined
+    : missing
+      ? t('unconfirmed')
+      : isRunning
+        ? t('running')
+        : provider
+          ? t('countByProvider', { provider, count: items.length })
+          : items.length > 0
+            ? t('count', { count: items.length })
+            : undefined
 
   const detail = typeof result === 'string' ? result : ''
   const errorMessage = !failed
@@ -192,7 +197,7 @@ export function SearchRender({
       key={toolCallId}
       kind="tool"
       leadingIcon={SearchIcon}
-      status={failed ? 'error' : pillStatusFromAssistantUi(status.type)}
+      status={failed ? 'error' : pillStatusFromAssistantUi(statusType)}
       title={title}
       meta={meta}
       {...expansion}

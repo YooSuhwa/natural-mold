@@ -3623,6 +3623,7 @@
     },
     "toolGroup": {
       "notStarted": "{count}회 중 {notStarted}회 실행 안 함",
+      "unconfirmed": "{count}회 중 {unconfirmed}회 결과 미확인",
       "count": "{count}회",
       "sourceCount": "출처 {count}개",
       "labels": {
@@ -3948,6 +3949,7 @@
       "send": "전송",
       "waitingInput": "입력 대기 중",
       "completed": "답변 완료",
+      "unanswered": "답변을 받지 못함",
       "preparing": "질문 준비 중…",
       "inputRequired": "입력이 필요합니다",
       "confirm": "확인",
@@ -4553,6 +4555,7 @@
       "results": "결과",
       "serializeFailed": "직렬화할 수 없는 결과입니다.",
       "search": {
+        "unconfirmed": "결과 미확인",
         "defaultTitle": "웹 검색",
         "running": "검색 중…",
         "count": "{count}건",
@@ -4593,6 +4596,7 @@
         "outputFiles": "출력 파일"
       },
       "plan": {
+        "unconfirmed": "결과 미확인",
         "title": "Plan",
         "completed": "완료",
         "inProgress": "진행중",
@@ -4604,6 +4608,7 @@
         "write": "파일 작성",
         "edit": "파일 수정",
         "storedResult": "저장된 자료",
+        "unconfirmed": "{name} · 결과 미확인",
         "permissionDenied": "파일 작업이 현재 실행 동작 설정에 따라 차단되었습니다."
       },
       "expandToPanel": "패널에서 열기"

@@ -2,7 +2,13 @@
 
 import { useState, useCallback, useId, useLayoutEffect, useMemo, useRef } from 'react'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
-import { MessageSquareQuoteIcon, CheckCircle2Icon, SendIcon, Loader2Icon } from 'lucide-react'
+import {
+  MessageSquareQuoteIcon,
+  CheckCircle2Icon,
+  CircleHelpIcon,
+  SendIcon,
+  Loader2Icon,
+} from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { cn, toggleSetItem } from '@/lib/utils'
 import { toRespond } from '@/lib/chat/decision-mappers'
@@ -13,6 +19,7 @@ import type { UserInputOption, UserInputQuestion } from '@/lib/types'
 import { CountdownBadge } from './countdown-badge'
 import { QuestionFlowCard } from './question-flow-card'
 import { OptionListCard } from './option-list-card'
+import { useToolStatusType } from './tool-status'
 
 interface AskUserArgs {
   mode?: 'question_flow' | 'option_list'
@@ -267,6 +274,7 @@ function UserInputFormBody({
   const [submittedDisplay, setSubmittedDisplay] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState(false)
 
+  const unanswered = useToolStatusType(status.type, result) === 'unconfirmed'
   const questions = useMemo(() => normalizeQuestions(args ?? {}), [args])
   const optionListOptions = useMemo(() => normalizeOptions(args?.options) ?? [], [args?.options])
   const displayTitle = args?.title?.trim() === t('inputRequired') ? undefined : args?.title
@@ -365,6 +373,16 @@ function UserInputFormBody({
       return { ...prev, [idx]: toggleSetItem(current, label) }
     })
   }, [])
+
+  if (unanswered && submitState === 'idle') {
+    return (
+      <div className="moldy-chat-card flex items-center gap-2 px-3 py-2 text-xs">
+        <CircleHelpIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        <span className="shrink-0 text-muted-foreground">{t('unanswered')}</span>
+        <span className="truncate">{questions[0]?.question}</span>
+      </div>
+    )
+  }
 
   if (status.type === 'complete' || result !== undefined || submitState === 'submitted') {
     return <CompletedBadge result={submittedDisplay ?? result ?? answers[0]} />

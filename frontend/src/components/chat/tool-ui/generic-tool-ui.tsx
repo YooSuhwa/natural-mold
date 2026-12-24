@@ -15,6 +15,7 @@ import { useSetAtom } from 'jotai'
 import { useTranslations } from 'next-intl'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 import { useToolExpansion } from './tool-expansion'
+import { useToolStatusType } from './tool-status'
 import { CollapsiblePill, pillStatusFromAssistantUi } from './collapsible-pill'
 import { useIsToolGroupChild } from './tool-group-child-context'
 import { useMcpToolServer, useToolIcon } from './tool-icon-context'
@@ -30,7 +31,7 @@ interface ToolFallbackPanelProps {
   toolName: string
   args: Record<string, unknown>
   result?: unknown
-  status: 'running' | 'complete' | 'error' | 'incomplete'
+  status: 'running' | 'complete' | 'error' | 'incomplete' | 'unconfirmed'
   toolCallId?: string
 }
 
@@ -167,7 +168,9 @@ export function ToolFallbackPanel({
   const args = draft ? {} : rawArgs
   const status = mainToolNotStarted(toolName, rawResult)
     ? 'notStarted'
-    : draft && transportStatus === 'complete' && !privateDraftSaved(rawResult)
+    : draft &&
+        (transportStatus === 'complete' || transportStatus === 'unconfirmed') &&
+        !privateDraftSaved(rawResult)
       ? 'error'
       : transportStatus
   const result = draft
@@ -204,6 +207,7 @@ export function ToolFallbackPanel({
     running: t('calling'),
     error: errorLabel,
     incomplete: t('skillExecution.cancelled'),
+    unconfirmed: t('skillExecution.unconfirmed'),
     complete: t('completed'),
     notStarted: t('notStarted'),
   }[status]
@@ -287,7 +291,8 @@ export function ToolFallbackPanel({
 function resolveStatus(statusType: string, failed: boolean): ToolFallbackPanelProps['status'] {
   if (failed) return 'error'
   if (statusType === 'running' || statusType === 'requires-action') return 'running'
-  if (statusType === 'complete' || statusType === 'incomplete') return statusType
+  if (statusType === 'complete' || statusType === 'incomplete' || statusType === 'unconfirmed')
+    return statusType
   return 'error'
 }
 
@@ -303,6 +308,7 @@ export function GenericToolFallback({
   readonly isError?: boolean
   readonly status: { readonly type: string }
 }) {
+  const statusType = useToolStatusType(status.type, result)
   if (isWorkflowToolName(toolName) && toolCallId) {
     return <WorkflowToolCard toolCallId={toolCallId} result={result} />
   }
@@ -327,7 +333,7 @@ export function GenericToolFallback({
       toolName={toolName}
       args={args as Record<string, unknown>}
       result={result}
-      status={resolveStatus(status.type, !!isError || toolResultFailed(toolName, result))}
+      status={resolveStatus(statusType, !!isError || toolResultFailed(toolName, result))}
       toolCallId={toolCallId}
     />
   )

@@ -29,7 +29,7 @@ export interface ToolResultPayload {
   toolName: string
   args?: unknown
   result?: unknown
-  status?: 'running' | 'complete' | 'incomplete' | 'notStarted'
+  status?: 'running' | 'complete' | 'incomplete' | 'notStarted' | 'unconfirmed'
 }
 
 export interface OutlinePayload {
