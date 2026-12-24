@@ -48,6 +48,12 @@ async def _status(run_id: uuid.UUID) -> tuple[str, datetime | None]:
         return row.status, row.heartbeat_at
 
 
+async def _new_beat(run_id: uuid.UUID) -> None:
+    async with asyncio.timeout(30):
+        while (beat := (await _status(run_id))[1]) is None or beat <= _ago(60):  # noqa: ASYNC110 - observe the saved row
+            await asyncio.sleep(0.01)
+
+
 @pytest.mark.asyncio
 async def test_a_heartbeat_is_renewed_only_for_the_process_that_owns_the_run() -> None:
     run, _agent, _conversation = await seed_runtime_run()
@@ -78,17 +84,14 @@ async def test_a_directly_executed_run_keeps_beating_outside_a_run_worker(
     assert not site.serving_runs()
     run, agent, conversation = await seed_runtime_run()
     monkeypatch.setattr(conversation_run_worker, "_heartbeat_interval_seconds", lambda: 0.0)
-    claimed: list[datetime | None] = []
 
     async def operation() -> str:
-        claimed.append((await _status(run.id))[1])
         async with TestSession() as db:
             row = await db.get(ConversationRun, run.id)
             assert row is not None
             row.heartbeat_at = _ago(3600)
             await db.commit()
-        await asyncio.sleep(0.5)
-        claimed.append((await _status(run.id))[1])
+        await _new_beat(run.id)
         return "done"
 
     result = await agent_execution_runtime.run_owned_execution(
@@ -96,7 +99,6 @@ async def test_a_directly_executed_run_keeps_beating_outside_a_run_worker(
     )
 
     assert result == "done"
-    assert claimed[1] is not None and claimed[1] > _ago(60)
     assert (await _status(run.id))[0] == "completed"
 
 
@@ -127,13 +129,11 @@ async def test_an_owned_run_poll_retries_after_a_lost_connection(
     owner = agent_execution_runtime.OwnedRuntime(runtime_request(run, agent, conversation), "api-1")
 
     poll = asyncio.ensure_future(agent_execution_supervision.poll_cancel(owner, True))
-    await asyncio.sleep(0.6)
+    await _new_beat(run.id)
 
     assert not poll.done()
     poll.cancel()
     assert failures == 0
-    beat = (await _status(run.id))[1]
-    assert beat is not None and beat > _ago(60)
 
 
 @pytest.mark.asyncio
@@ -163,13 +163,11 @@ async def test_an_owned_run_poll_retries_when_the_driver_is_out_of_step(
     owner = agent_execution_runtime.OwnedRuntime(runtime_request(run, agent, conversation), "api-1")
 
     poll = asyncio.ensure_future(agent_execution_supervision.poll_cancel(owner, True))
-    await asyncio.sleep(0.6)
+    await _new_beat(run.id)
 
     assert not poll.done()
     poll.cancel()
     assert failures == 0
-    beat = (await _status(run.id))[1]
-    assert beat is not None and beat > _ago(60)
 
 
 @pytest.mark.asyncio

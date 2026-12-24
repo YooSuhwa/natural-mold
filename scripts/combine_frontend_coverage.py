@@ -16,6 +16,8 @@ from check_coverage_baseline import (
     CoverageContractError,
     baseline_source_commit,
     check_frontend,
+    check_update,
+    hand_over,
 )
 from ci_failure_output import announce
 from project_gate_toolchain import resolve_provenance, verify_provenance
@@ -66,6 +68,7 @@ def combine(blobs: Path, report: Path) -> None:
     frontend = repo / "frontend"
     baseline = frontend / "quality/coverage-baseline.json"
     provenance = resolve_provenance(baseline_source_commit(baseline, "frontend"), repo)
+    check_update(baseline, repo)
     require_every_shard(blobs, provenance.head_sha)
     bun = shutil.which("bun")
     if bun is None:
@@ -89,9 +92,14 @@ def combine(blobs: Path, report: Path) -> None:
         count = verified_test_count(report, frontend)
         if merged.returncode:
             raise CoverageContractError(f"merging ended with exit code {merged.returncode}")
-        lines = check_frontend(baseline, Path(tmp) / "coverage-summary.json")["lines"]
+        metrics = check_frontend(baseline, Path(tmp) / "coverage-summary.json")
         verify_provenance(provenance, repo)
-        print(f"{count} tests accounted for; line coverage {lines.percent:.2f}%")
+        hand_over(metrics)
+        lines = metrics["lines"]
+        print(
+            f"{count} tests accounted for; line coverage {lines.percent:.2f}% "
+            f"({lines.covered}/{lines.total})"
+        )
 
 
 if __name__ == "__main__":

@@ -1,0 +1,86 @@
+name: Nightly slow tests
+
+on:
+  schedule:
+    - cron: "17 20 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-slow-tests
+  cancel-in-progress: false
+
+jobs:
+  backend:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: delays
+            slow: delays
+            tests: tests/authz tests/rooms tests/agent_runtime
+          - name: pauses
+            slow: pauses
+            tests: tests/authz tests/rooms tests/agent_runtime
+          - name: pauses-a-to-l
+            slow: pauses
+            tests: tests/test_[a-l]*.py
+          - name: pauses-the-rest
+            slow: pauses
+            tests: >-
+              tests --ignore=tests/authz --ignore=tests/rooms --ignore=tests/agent_runtime
+              --ignore-glob=tests/test_[a-l]*.py
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
+      - run: bun install --frozen-lockfile
+      - name: Run the unit tests as if the machine were slow
+        timeout-minutes: 50
+        working-directory: backend
+        run: |
+          uv run pytest -q -n 12 --dist worksteal -p tests.slow_mode \
+            --slow=${{ matrix.slow }} --slow-seed=${{ github.run_number }} --durations=10 \
+            --ignore=tests/external --ignore=tests/authz/test_i09_tls_lane.py ${{ matrix.tests }}
+
+  frontend:
+    name: shuffled-vitest
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
+      - run: bun install --frozen-lockfile
+      - name: Run the Vitest files in another order every night
+        timeout-minutes: 20
+        run: |
+          bun run --cwd frontend vitest --run \
+            --sequence.shuffle.files --sequence.seed=${{ github.run_number }}

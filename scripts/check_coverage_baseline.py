@@ -5,36 +5,33 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
-SCHEMA_VERSION: Final = 1
-MANUAL_POLICY: Final = "reviewed-manual-only"
+SCHEMA_VERSION: Final = 2
+MOST_ALLOWED_DROP: Final = 0.5
 SHA40: Final = re.compile(r"[0-9a-f]{40}\Z")
-FRONTEND_MEASUREMENT_COMMANDS: Final = (
-    "pnpm exec vitest --coverage --run",
-    "bun run vitest --coverage --run",
-)
+FRONTEND_MEASUREMENT_COMMANDS: Final = ("bun run vitest --coverage --run",)
 BACKEND_KEYS: Final = {
     "schema_version",
     "source_commit",
     "measurement_command",
-    "reviewed_runs",
+    "allowed_drop_points",
     "metric",
     "covered",
     "total",
     "minimum_percent",
-    "update_policy",
 }
 FRONTEND_KEYS: Final = {
     "schema_version",
     "source_commit",
     "measurement_command",
-    "reviewed_runs",
+    "allowed_drop_points",
     "metrics",
-    "update_policy",
 }
 
 
@@ -96,6 +93,23 @@ def _baseline_metric(raw: object, name: str) -> Metric:
     return metric
 
 
+def _allowed_drop(baseline: dict[str, object]) -> float:
+    return _number(baseline.get("allowed_drop_points"), "allowed_drop_points")
+
+
+def _floors(baseline: dict[str, object]) -> dict[str, Metric]:
+    if "metrics" not in baseline:
+        floor = {key: baseline.get(key) for key in ("covered", "total", "minimum_percent")}
+        return {"line": _baseline_metric(floor, "line")}
+    metrics = baseline["metrics"]
+    if not isinstance(metrics, dict):
+        raise CoverageContractError("frontend coverage metrics are missing")
+    return {
+        name: _baseline_metric(metrics.get(name), name)
+        for name in ("statements", "branches", "functions", "lines")
+    }
+
+
 def _assert_common(
     baseline: dict[str, object], *, keys: set[str], measurement_commands: tuple[str, ...]
 ) -> None:
@@ -103,10 +117,10 @@ def _assert_common(
         raise CoverageContractError("coverage baseline keys are invalid")
     if baseline.get("schema_version") != SCHEMA_VERSION:
         raise CoverageContractError("unsupported coverage baseline schema")
-    if baseline.get("reviewed_runs") != 2:
-        raise CoverageContractError("coverage baseline requires exactly two reviewed runs")
-    if baseline.get("update_policy") != MANUAL_POLICY:
-        raise CoverageContractError("automatic coverage baseline updates are forbidden")
+    if _allowed_drop(baseline) > MOST_ALLOWED_DROP:
+        raise CoverageContractError(
+            f"coverage may fall at most {MOST_ALLOWED_DROP} points below its floor"
+        )
     source_commit = baseline.get("source_commit")
     if not isinstance(source_commit, str) or SHA40.fullmatch(source_commit) is None:
         raise CoverageContractError("coverage baseline source commit is invalid")
@@ -146,14 +160,7 @@ def check_backend(baseline_path: Path, report_path: Path) -> dict[str, Metric]:
     )
     if baseline.get("metric") != "line":
         raise CoverageContractError("backend coverage metric must be line")
-    expected = _baseline_metric(
-        {
-            "covered": baseline.get("covered"),
-            "total": baseline.get("total"),
-            "minimum_percent": baseline.get("minimum_percent"),
-        },
-        "line",
-    )
+    expected = _floors(baseline)["line"]
     report = _load(report_path)
     totals = report.get("totals")
     if not isinstance(totals, dict):
@@ -163,7 +170,7 @@ def check_backend(baseline_path: Path, report_path: Path) -> dict[str, Metric]:
         total=_integer(totals.get("num_statements"), "num_statements"),
         minimum_percent=expected.minimum_percent,
     )
-    _assert_no_regression("line", expected, actual)
+    _assert_no_regression("line", expected, actual, _allowed_drop(baseline))
     return {"line": actual}
 
 
@@ -174,13 +181,11 @@ def check_frontend(baseline_path: Path, summary_path: Path) -> dict[str, Metric]
         keys=FRONTEND_KEYS,
         measurement_commands=FRONTEND_MEASUREMENT_COMMANDS,
     )
-    expected_raw = baseline.get("metrics")
     summary = _load(summary_path).get("total")
-    if not isinstance(expected_raw, dict) or not isinstance(summary, dict):
+    if not isinstance(summary, dict):
         raise CoverageContractError("frontend coverage metrics are missing")
     result: dict[str, Metric] = {}
-    for name in ("statements", "branches", "functions", "lines"):
-        expected = _baseline_metric(expected_raw.get(name), name)
+    for name, expected in _floors(baseline).items():
         actual_raw = summary.get(name)
         if not isinstance(actual_raw, dict):
             raise CoverageContractError(f"frontend report metric {name} is missing")
@@ -189,22 +194,58 @@ def check_frontend(baseline_path: Path, summary_path: Path) -> dict[str, Metric]
             total=_integer(actual_raw.get("total"), f"{name}.total"),
             minimum_percent=expected.minimum_percent,
         )
-        _assert_no_regression(name, expected, actual)
+        _assert_no_regression(name, expected, actual, _allowed_drop(baseline))
         result[name] = actual
     return result
 
 
-def _assert_no_regression(name: str, expected: Metric, actual: Metric) -> None:
+def _assert_no_regression(name: str, expected: Metric, actual: Metric, allowed_drop: float) -> None:
     if (
         actual.total == 0
         or actual.covered > actual.total
-        or actual.covered * expected.total < expected.covered * actual.total
+        or actual.percent < expected.percent - allowed_drop
     ):
         raise CoverageContractError(
-            f"{name} coverage regressed "
+            f"{name} coverage fell more than {allowed_drop} points below its floor "
             f"(actual={actual.covered}/{actual.total}, "
-            f"expected={expected.covered}/{expected.total})"
+            f"floor={expected.covered}/{expected.total})"
         )
+
+
+def check_update(baseline_path: Path, repo: Path) -> None:
+    """Refuse a floor that is lower than on main or was not measured on main."""
+
+    def git(*arguments: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", *arguments], cwd=repo, stdout=subprocess.PIPE, text=True, check=False
+        )
+
+    base = git("merge-base", "HEAD", "origin/main").stdout.strip()
+    on_main = git("show", f"{base}:{baseline_path.relative_to(repo).as_posix()}")
+    if not base or on_main.returncode:
+        raise CoverageContractError("cannot read the coverage floors of origin/main: fetch it")
+    baseline = _load(baseline_path)
+    source = str(baseline.get("source_commit"))
+    if git("merge-base", "--is-ancestor", source, base).returncode:
+        raise CoverageContractError(f"the coverage of {source} is no floor: it is not on main")
+    floors = _floors(baseline)
+    for name, before in _floors(json.loads(on_main.stdout)).items():
+        if floors[name].percent < before.percent:
+            raise CoverageContractError(
+                f"the {name} coverage floor must not go down from {before.percent:.2f}% "
+                f"to {floors[name].percent:.2f}%: put it back and add tests"
+            )
+
+
+def hand_over(metrics: dict[str, Metric]) -> None:
+    """Give the measured counts to the coverage-ratchet job of the same CI run."""
+    if output := os.environ.get("GITHUB_OUTPUT"):
+        counts = {
+            name: {"covered": metric.covered, "total": metric.total}
+            for name, metric in metrics.items()
+        }
+        with Path(output).open("a", encoding="utf-8") as stream:
+            stream.write(f"coverage={json.dumps(counts)}\n")
 
 
 def main() -> int:

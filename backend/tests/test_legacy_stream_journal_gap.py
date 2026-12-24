@@ -163,7 +163,7 @@ async def test_committed_legacy_reader_gets_the_opening_event_without_the_commit
             )
         ) as stream:
             assert "event: message_start" in await anext(stream)
-            await asyncio.wait_for(received.wait(), timeout=0.1)
+            await asyncio.wait_for(received.wait(), timeout=10)
             assert batches == [["r-1"]]
 
 

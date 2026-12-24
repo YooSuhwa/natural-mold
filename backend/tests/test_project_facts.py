@@ -464,7 +464,7 @@ def test_inspect_project_facts_rejects_symlinked_metadata_parent(
 ) -> None:
     checker = _load_checker()
     metadata = fixture_repository / "docs/design-docs"
-    outside = fixture_repository.parent / "outside-design-docs"
+    outside = fixture_repository.parent / f"{fixture_repository.name}-outside"
     metadata.rename(outside)
     metadata.symlink_to(outside, target_is_directory=True)
 

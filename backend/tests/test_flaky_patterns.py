@@ -27,6 +27,8 @@ NEVER_SECONDS = 30
 UNIT_SECONDS = 5
 POSTGRES_SECONDS = 10
 
+SLOW_ON_PURPOSE = TESTS / "slow_mode.py"
+
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 STRETCHED_IN_UNIT_RUNS = {"timeout": 0, "fail_after": 0, "move_on_after": 0, "wait_for": 1}
 LIMIT_POSITIONS = STRETCHED_IN_UNIT_RUNS | {"wait": 0, "join": 0, "result": 0, "exception": 0}
@@ -254,10 +256,7 @@ KNOWN: dict[str, dict[str, int]] = {
         "tests/authz/test_h02_runtime_events.py": 1,
         "tests/authz/test_h04_health_metrics.py": 1,
         "tests/authz/test_h04_reconcile_runs.py": 1,
-        "tests/authz/test_prepared_failure_codes.py": 1,
         "tests/authz/test_prepared_mcp_resources.py": 2,
-        "tests/authz/test_prepared_run_registry.py": 2,
-        "tests/authz/test_shadow_recorder_hardening.py": 1,
         "tests/authz/test_task10_chat_integration.py": 1,
         "tests/authz/test_tenant_member_exit_invitation_accept_first_integration.py": 1,
         "tests/authz/test_tenant_member_exit_invitation_remove_first_integration.py": 1,
@@ -293,7 +292,6 @@ KNOWN: dict[str, dict[str, int]] = {
         "tests/test_legacy_stream_journal_gap.py": 1,
         "tests/test_middleware_model_routes.py": 2,
         "tests/test_model_test.py": 1,
-        "tests/test_owned_run_heartbeat.py": 3,
         "tests/test_run_wake.py": 2,
         "tests/test_scheduler_connection_loss.py": 2,
         "tests/test_skill_evaluation_worker.py": 1,
@@ -302,7 +300,6 @@ KNOWN: dict[str, dict[str, int]] = {
         "tests/test_trigger_run_jobs.py": 1,
     },
     "short limit": {
-        "tests/authz/test_prepared_run_registry.py": 1,
         "tests/rooms/test_member_projection.py": 1,
     },
 }
@@ -321,7 +318,7 @@ def test_no_test_gets_a_new_way_to_fail_now_and_then() -> None:
     found: dict[str, list[str]] = {rule: [] for rule in RULES}
     for path in sorted(TESTS.rglob("*.py")):
         text = path.read_text(encoding="utf-8")
-        if not SUSPECT.search(text):
+        if path == SLOW_ON_PURPOSE or not SUSPECT.search(text):
             continue
         name = path.relative_to(TESTS.parent).as_posix()
         source = Source(text, postgres=_held_to_postgres(path, text))

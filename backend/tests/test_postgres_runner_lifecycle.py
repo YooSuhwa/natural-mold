@@ -415,6 +415,22 @@ def test_shell_hands_over_the_names_as_typed(tmp_path: Path) -> None:
     assert run("paths").returncode == run("paths", "--manifest", "x.json").returncode == 64
 
 
+@pytest.mark.parametrize("option", [[], ["-x"]])
+def test_chosen_tests_can_stop_at_the_first_failure(
+    monkeypatch: pytest.MonkeyPatch, small_repository: Path, option: list[str]
+) -> None:
+    def scenario(kind: str, *targets: str, **_: object) -> NoReturn:
+        raise SystemExit(f"{kind} {targets}")
+
+    monkeypatch.setattr(postgres_test_runner, "_run_scenario", scenario)
+    monkeypatch.setattr(sys, "argv", ["runner", "paths", *option, "tests/test_rooms.py"])
+
+    with pytest.raises(SystemExit) as asked:
+        postgres_test_runner.main()
+
+    assert asked.value.code == f"paths {('tests/test_rooms.py', *option)}"
+
+
 def test_chosen_tests_that_pass_are_counted_and_checked(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

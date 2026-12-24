@@ -144,7 +144,7 @@ def test_process_writer_with_existing_backend_is_fenced_after_delete(tmp_path: P
         args=(str(tmp_path), ready, start, attempted, completed, results),
     )
     worker.start()
-    assert ready.wait(timeout=10)
+    assert ready.wait(timeout=60)
 
     delete_conversation_offloads(
         tmp_path,

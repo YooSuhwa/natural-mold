@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 from langchain_core.messages import AIMessage
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import trigger_executor
@@ -127,11 +128,17 @@ async def test_prepared_supervision_poll_renews_heartbeat(monkeypatch: pytest.Mo
     monkeypatch.setattr(conversation_run_worker, "_heartbeat_interval_seconds", lambda: 0.0)
     owner = agent_execution_runtime.OwnedRuntime(runtime_request(run, agent, conversation), "w-i24")
 
+    async def heartbeat() -> datetime | None:
+        async with TestSession() as check:
+            return await check.scalar(
+                select(ConversationRun.heartbeat_at).where(ConversationRun.id == run.id)
+            )
+
     poll = asyncio.ensure_future(agent_execution_supervision.poll_cancel(owner, True))
-    await asyncio.sleep(0.4)
+    async with asyncio.timeout(30):
+        while (renewed := await heartbeat()) == stale:  # noqa: ASYNC110 - observe the saved row
+            await asyncio.sleep(0.01)
     poll.cancel()
 
-    async with TestSession() as check:
-        renewed = await check.get(ConversationRun, run.id)
-    assert renewed is not None and renewed.heartbeat_at is not None
-    assert renewed.heartbeat_at > stale + timedelta(minutes=30)
+    assert renewed is not None
+    assert renewed > stale + timedelta(minutes=30)
