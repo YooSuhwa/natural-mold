@@ -428,7 +428,8 @@ async def required_roundtrip(
             instruction = json.loads(str(tools[-1].content))
             assert instruction["task_id"] == key
             assert instruction["next_tool"] == "wait_team_task"
-            waits.append((offered[id(self)], key in str(messages[0].content)))
+            system = str(messages[0].content)
+            waits.append((offered[id(self)], key in system, system))
             if len(waits) <= len(instead):
                 if instead[len(waits) - 1] == "other tool":
                     return respond(call("list_teammates", "looked-around"))
@@ -507,9 +508,10 @@ async def required_roundtrip(
                 )
         assert not milestones
         if instead:
-            (everything, told), again = waits
+            (everything, told, instructions), (only, told_again, system) = waits
             assert "start_team_task" in everything and not told
-            assert again == ({"wait_team_task"}, True)
+            assert only == {"wait_team_task"} and told_again
+            assert instructions and system.startswith(instructions)
         if failure:
             assert run_error_code(failure.value, "stream_error") == "team_wait_skipped"
             in_protected_chat = protected_stream_error(failure.value)
