@@ -1,4 +1,5 @@
 import { delay, http, HttpResponse } from 'msw'
+import { useState } from 'react'
 import * as Xlsx from 'xlsx'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { server } from '../../../../tests/setup'
@@ -48,6 +49,16 @@ const files = [
   file('visits.xlsx', 'data'),
   file('form.hwpx', 'document'),
 ]
+
+function Visits() {
+  const [here, setHere] = useState(true)
+  return (
+    <>
+      <button onClick={() => setHere(!here)}>다른 화면</button>
+      {here && <ArtifactLibraryContent />}
+    </>
+  )
+}
 
 function renderLibrary(shelf = [...files]) {
   const listed = Promise.withResolvers<void>()
@@ -116,16 +127,32 @@ function renderLibrary(shelf = [...files]) {
     }),
   )
   const user = userEvent.setup()
-  render(<ArtifactLibraryContent />)
+  render(<Visits />)
   const open = async (label: string) =>
     user.click(await screen.findByRole('button', { name: new RegExp('^' + label) }))
   return { user, open, shelf, showVersions: listed.resolve }
 }
 
+type User = ReturnType<typeof renderLibrary>['user']
+
 async function openLibrary(name: string, shelf?: ArtifactSummary[]) {
   const library = renderLibrary(shelf)
   await library.open(name)
   return library
+}
+
+async function openOlderVersion(user: User) {
+  await user.selectOptions(await screen.findByLabelText('문서 버전'), 'v1')
+  await screen.findByRole('button', { name: '이 버전 복원' })
+}
+
+async function saveField(user: User) {
+  await user.click(await screen.findByText('문서 도구'))
+  await user.click(screen.getByRole('button', { name: '항목 편집' }))
+  await user.type(await screen.findByDisplayValue('서울'), '역')
+  await user.click(screen.getByRole('button', { name: '변경 검토' }))
+  await user.click(await screen.findByRole('button', { name: '저장 확정' }))
+  await waitFor(() => expect(screen.getByLabelText('문서 버전')).toHaveValue('v3'))
 }
 
 beforeAll(() =>
@@ -146,6 +173,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 it.each([
@@ -217,18 +245,23 @@ it('starts over when another version or file is opened', async () => {
 it('shows the version that was just saved after an older one was open', async () => {
   const { user, showVersions } = await openLibrary('form.hwpx')
   showVersions()
-  await user.selectOptions(await screen.findByLabelText('문서 버전'), 'v1')
-  await screen.findByRole('button', { name: '이 버전 복원' })
+  await openOlderVersion(user)
   await user.selectOptions(screen.getByLabelText('문서 버전'), 'v2')
 
-  await user.click(await screen.findByText('문서 도구'))
-  await user.click(screen.getByRole('button', { name: '항목 편집' }))
-  await user.type(await screen.findByDisplayValue('서울'), '역')
-  await user.click(screen.getByRole('button', { name: '변경 검토' }))
-  await user.click(await screen.findByRole('button', { name: '저장 확정' }))
-
-  await waitFor(() => expect(screen.getByLabelText('문서 버전')).toHaveValue('v3'))
+  await saveField(user)
   expect(screen.queryByRole('button', { name: '이 버전 복원' })).toBeNull()
+})
+
+it('opens the current version of a file that is chosen again', async () => {
+  const { user, open, showVersions } = await openLibrary('form.hwpx')
+  showVersions()
+  await openOlderVersion(user)
+
+  await open('visits.xlsx')
+  await screen.findByRole('heading', { name: 'visits.xlsx' })
+  await open('form.hwpx')
+  await screen.findByRole('heading', { name: 'form.hwpx' })
+  expect(await screen.findByLabelText('문서 버전')).toHaveValue('v2')
 })
 
 it('keeps the zoom and the page while a search still finds the file', async () => {
@@ -292,6 +325,27 @@ it('returns to the open file when a search finds it again next to another one', 
   expect(screen.getByText('1 / 3')).toBe(place)
 })
 
+it.each([
+  { name: 'an older version', version: 'v1', change: openOlderVersion },
+  { name: 'the version just saved', version: 'v3', change: saveField },
+])('returns to the zoom and the page in $name when a search is cleared', async (sample) => {
+  const { user, showVersions } = await openLibrary('form.hwpx')
+  showVersions()
+  await sample.change(user)
+  await user.click(await screen.findByRole('button', { name: '다음 페이지' }))
+  await user.click(screen.getByRole('button', { name: '확대' }))
+  const place = screen.getByText('2 / 3')
+
+  const search = screen.getByLabelText('파일 검색')
+  await user.type(search, 'visits')
+  await screen.findByRole('heading', { name: 'visits.xlsx' })
+  await user.clear(search)
+  await screen.findByRole('heading', { name: 'form.hwpx' })
+  expect(screen.getByLabelText('문서 버전')).toHaveValue(sample.version)
+  expect(screen.getByText('125%')).toBeVisible()
+  expect(screen.getByText('2 / 3')).toBe(place)
+})
+
 it('keeps a file that a search showed once it has been used', async () => {
   const { user } = await openLibrary('form.hwpx')
   await user.click(await screen.findByRole('button', { name: '확대' }))
@@ -349,6 +403,30 @@ it('keeps showing the same file when a newer one is added to the list', async ()
   expect(screen.getByText('2 / 3')).toBe(place)
 })
 
+it('keeps showing the file that a search found when a newer one joins the results', async () => {
+  const { user, shelf } = await openLibrary('form.hwpx')
+  await user.type(screen.getByLabelText('파일 검색'), 'visits')
+  await screen.findByRole('heading', { name: 'visits.xlsx' })
+
+  shelf.unshift(file('visits-new.xlsx', 'data'))
+  await user.click(screen.getByRole('button', { name: '즐겨찾기' }))
+  await screen.findByRole('button', { name: /^visits-new/ })
+  expect(screen.getByRole('heading', { name: 'visits.xlsx' })).toBeVisible()
+})
+
+it('starts with the newest file when the page is visited again', async () => {
+  const { user, shelf } = renderLibrary([file('form.hwpx', 'document')])
+  await screen.findByRole('heading', { name: 'form.hwpx' })
+  const leaveOrReturn = screen.getByRole('button', { name: '다른 화면' })
+  await user.click(leaveOrReturn)
+  shelf.unshift(file('visits.xlsx', 'data'))
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
+
+  await user.click(leaveOrReturn)
+  await screen.findByRole('button', { name: /^visits/ })
+  expect(screen.getByRole('heading', { name: 'visits.xlsx' })).toBeVisible()
+})
+
 describe('saving a copy', () => {
   const copy = file('copy.hwpx', 'document', 1)
   async function saveCopy(listed: boolean) {
@@ -385,5 +463,17 @@ describe('saving a copy', () => {
     await screen.findByRole('button', { name: /^copy/ })
     expect(screen.getByRole('heading', { name: 'form.hwpx' })).toBeVisible()
     expect(screen.getByText('125%')).toBeVisible()
+  })
+
+  it('returns to the original when the copy is not listed and a search is cleared', async () => {
+    const { user } = await saveCopy(false)
+    await waitFor(() => expect(screen.getByRole('button', { name: '사본 만들기' })).toBeEnabled())
+    const search = screen.getByLabelText('파일 검색')
+    await user.type(search, 'visits')
+    await screen.findByRole('heading', { name: 'visits.xlsx' })
+
+    await user.clear(search)
+    await screen.findByRole('button', { name: /^form/ })
+    expect(screen.getByRole('heading', { name: 'form.hwpx' })).toBeVisible()
   })
 })

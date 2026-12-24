@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { useOfficeFrame } from '@/lib/hooks/use-office-frame'
 import { Button } from '@/components/ui/button'
@@ -58,6 +58,7 @@ function BuiltinDocx({ artifact }: ArtifactPreviewProps) {
   const [original, setOriginal] = useState(false)
   const t = useTranslations('chat.documentRevision')
   const binary = useArtifactArrayBuffer(artifact)
+  const ownClass = `moldy-docx-${useId()}`
   const bodyRef = useRef<HTMLDivElement | null>(null)
   const styleRef = useRef<HTMLDivElement | null>(null)
   const [renderError, setRenderError] = useState<string | null>(null)
@@ -87,13 +88,16 @@ function BuiltinDocx({ artifact }: ArtifactPreviewProps) {
         bodyRef.current.replaceChildren()
         styleRef.current.replaceChildren()
         await docx.renderAsync(binary.data, bodyRef.current, styleRef.current, {
-          className: 'moldy-docx',
+          className: ownClass,
           inWrapper: true,
           ignoreFonts: false,
           ignoreWidth: false,
           ignoreHeight: true,
           useBase64URL: true,
         })
+        body.querySelector(`.${ownClass}-wrapper`)?.classList.add('moldy-docx-wrapper')
+        for (const page of body.querySelectorAll(`section.${ownClass}`))
+          page.classList.add('moldy-docx')
         if (!cancelled) {
           fitPage()
           observer.observe(body)
@@ -108,7 +112,7 @@ function BuiltinDocx({ artifact }: ArtifactPreviewProps) {
       observer.disconnect()
       cancelled = true
     }
-  }, [binary.data])
+  }, [binary.data, ownClass])
 
   useEffect(() => {
     const body = bodyRef.current

@@ -67,9 +67,14 @@ export function ArtifactLibraryContent() {
     items.find((item) => item.id === id) ??
     (hasActiveFilters ? undefined : recent.data?.find((item) => item.id === id))
   const selected =
-    find(openedId) ?? find(viewed?.id) ?? (library.isPending ? viewed : null) ?? items[0] ?? null
+    find(openedId) ??
+    find(opened?.id) ??
+    (openedId ? find(viewed?.id) : null) ??
+    (library.isPending ? viewed : null) ??
+    items[0] ??
+    null
   if (selected !== viewed) setViewed(selected)
-  if (selected && !openedId) setOpenedId(selected.id)
+  if (selected && !openedId && !library.isFetching) setOpenedId(selected.id)
   if (selected && selected.id === openedId && selected !== opened) setOpened(selected)
   const hiddenFile =
     opened && opened.id !== selected?.id && !['audio', 'video'].includes(opened.artifact_kind)
