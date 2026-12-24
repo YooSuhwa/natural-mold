@@ -25,7 +25,12 @@ from app.conversation_gate.ingress import inspect_text, is_private_egress_identi
 from app.conversation_gate.message_usage import checked_usage_fields
 from app.conversation_gate.policy import Direction, GatePolicy
 from app.conversation_gate.stream_text import checked_message_text
-from app.guardrails.history import BLOCKED_INPUTS, BLOCKED_SLOTS, REFUSED_INPUTS
+from app.guardrails.history import (
+    BLOCKED_INPUTS,
+    BLOCKED_SLOTS,
+    REFUSED_INPUTS,
+    THINKING_BLOCKS,
+)
 from app.schemas.conversation_graph_input import (
     CHECKPOINT_BLOCK_MARKER,
     CHECKPOINT_TOOL_BLOCK_MARKER,
@@ -60,6 +65,24 @@ def message_text(message: BaseMessage) -> str:
         if size > MAX_QUEUE_INPUT_BYTES:
             raise GateRejected(GateReason.LIMIT_EXCEEDED)
     return "".join(parts)
+
+
+def without_thinking(message: AIMessage) -> AIMessage:
+    """Drop the model's private reasoning, which this surface never shows or saves.
+
+    Anthropic takes the next request without it, but only when every such block is gone.
+    """
+    if isinstance(message.content, str):
+        return message
+    return message.model_copy(
+        update={"content": [block for block in message.content if not _is_thinking(block)]}
+    )
+
+
+def _is_thinking(block: object) -> bool:
+    if isinstance(block, dict) and block.get("type") == "non_standard":
+        block = block.get("value")  # how LangChain streams a redacted thinking block
+    return isinstance(block, dict) and block.get("type") in THINKING_BLOCKS
 
 
 async def _refusal_metadata(

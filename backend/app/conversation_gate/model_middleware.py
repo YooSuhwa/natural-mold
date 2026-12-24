@@ -25,6 +25,7 @@ from langchain.agents.middleware.types import (
     hook_config,
 )
 from langchain_anthropic import ChatAnthropic
+from langchain_anthropic.middleware import AnthropicPromptCachingMiddleware
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables.config import ensure_config, var_child_runnable_config
@@ -42,7 +43,7 @@ from app.agent_runtime.runtime.model_response_content import (
 from app.chat_recovery.fence import current_run_fence
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.history_messages import safe_history_message, tool_history_text
-from app.conversation_gate.model_messages import message_text, safe_message
+from app.conversation_gate.model_messages import message_text, safe_message, without_thinking
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.room_model_tools import (
     ROOM_QUESTION_GUIDANCE,
@@ -61,6 +62,8 @@ from app.guardrails.rules import Stage
 
 if TYPE_CHECKING:
     from app.authz.room_execution_context import RoomExecutionContext
+
+CACHING_MIDDLEWARE_NAME = "AnthropicPromptCachingMiddleware"
 
 _build_scope: ContextVar[tuple[GatePolicy | None, RoomExecutionContext | None]] = ContextVar(
     "conversation_gate_model_build", default=(None, None)
@@ -218,6 +221,7 @@ async def _response(
     reply = response.result[0]
     if not isinstance(reply, AIMessage):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    reply = without_thinking(reply)
     limited = hit_output_limit(reply)
     if has_cut_tool_call(reply):
         blank = {"content": "", "tool_calls": [], "invalid_tool_calls": [], "additional_kwargs": {}}
@@ -359,6 +363,18 @@ class _TextHistory(AgentMiddleware):
         )
 
 
+class _CachingAfterChecks(AgentMiddleware):
+    """Leave Deep Agents' caching slot empty. ``_TextProvider`` marks the checked request instead.
+
+    In this slot the marks would be a setting that the checks reject, and they would replace the
+    last tool with a copy, which a Room does not accept as its own tool.
+    """
+
+    @property
+    def name(self) -> str:
+        return CACHING_MIDDLEWARE_NAME
+
+
 class _TextProvider(ModelRefusalMiddleware):
     """Deep Agents puts the refusal slot inside prompt caching, skills and memory injection."""
 
@@ -375,6 +391,7 @@ class _TextProvider(ModelRefusalMiddleware):
         self.room = room
         self.material_guard = material_guard
         self.legacy_input = legacy_input
+        self.caching = AnthropicPromptCachingMiddleware(unsupported_model_behavior="ignore")
         self._tool_model: tuple[BaseChatModel, BaseChatModel] | None = None
 
     @property
@@ -490,11 +507,15 @@ class _TextProvider(ModelRefusalMiddleware):
                 checked = checked.override(
                     model_settings={**checked.model_settings, "parallel_tool_calls": False}
                 )
+
+        async def send(ready: ModelRequest) -> Any:
+            return await self.caching.awrap_model_call(ready, handler)
+
         config = ensure_config()
         config["run_id"] = call_id or new_model_call_id()
         token = var_child_runnable_config.set(config)
         try:
-            response = raise_if_filtered(await super().awrap_model_call(checked, handler))
+            response = raise_if_filtered(await super().awrap_model_call(checked, send))
         finally:
             var_child_runnable_config.reset(token)
         return await _response(
@@ -605,7 +626,12 @@ def text_model_stack(
         )
         history.private_guard = Guard(replace(guard.rules, rules=restrictions), guard.tenant_id)
     return [
-        *(item for item in middleware if middleware_name(item) != SUMMARIZATION_MIDDLEWARE_NAME),
+        *(
+            item
+            for item in middleware
+            if middleware_name(item) not in (SUMMARIZATION_MIDDLEWARE_NAME, CACHING_MIDDLEWARE_NAME)
+        ),
         history,
+        _CachingAfterChecks(),
         provider(policy, blocks, room, material_guard, legacy_input),
     ]

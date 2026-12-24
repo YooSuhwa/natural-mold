@@ -20,6 +20,7 @@ from app.conversation_gate.room_control_protocol import RoomControls
 from app.conversation_gate.stream_text import checked_prefix
 from app.conversation_gate.tool_repair import is_reset
 from app.conversation_gate.web_content import checked_json
+from app.guardrails.history import THINKING_BLOCKS
 from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
 
 _MAX_BLOCKS: Final = 256
@@ -28,6 +29,8 @@ _FIRST_CHECK_BYTES: Final = 128
 _MAX_CHECK_INTERVAL_BYTES: Final = 16 * 1024
 _PENDING_SECONDS = 30.0
 _ASSISTANT = frozenset({"ai", "assistant", "aimessage", "aimessagechunk"})
+# Nothing of these is sent on. The check of the whole answer rejects a block that it does not know.
+_UNSENT_BLOCKS = frozenset({"reasoning", "reasoning-delta", "non_standard"})
 _OTHER_ROLES = frozenset({"human", "user", "system", "tool", "toolmessage"})
 
 
@@ -263,6 +266,11 @@ class NativeMessageGate:
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
         if not isinstance(block, dict):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        if block.get("type") in _UNSENT_BLOCKS:
+            message.record(
+                data.get("index", 0), "", kind="thinking", replace=False, finished=block_finish
+            )
+            return []
         if block.get("type") != wanted_type:
             return await self._tool_event(event, data, message, block)
         text = block.get("text")
@@ -329,6 +337,13 @@ class NativeMessageGate:
                     part = block
                 elif isinstance(block, dict) and block.get("type") == "text":
                     part = block.get("text")
+                elif isinstance(block, dict) and block.get("type") in THINKING_BLOCKS:
+                    continue
+                elif isinstance(block, dict) and block.get("type") == "tool_use":
+                    known = tools.get(block.get("id") or "")
+                    if known is None or known["name"] != block.get("name"):
+                        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+                    continue
                 elif isinstance(block, dict) and block.get("type") in {
                     "tool_call",
                     "server_tool_call",

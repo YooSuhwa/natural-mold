@@ -44,7 +44,7 @@ REFUSED_INPUTS = "moldy_model_refused_inputs"
 BLOCKED_INPUT_TEXT = "[가드레일 입력 정책에 따라 제외됨]"
 REFUSED_INPUT_TEXT = "[모델의 안전 정책으로 제외된 요청]"
 PLACEHOLDER = "[가드레일 정책에 따라 제외됨]"
-_SKIPPED_BLOCKS = frozenset({"thinking", "redacted_thinking", "reasoning"})
+THINKING_BLOCKS = frozenset({"thinking", "redacted_thinking", "reasoning"})
 
 
 class RefusedTurnInputs(list[str]):
@@ -133,7 +133,7 @@ def message_texts(index: int, message: BaseMessage) -> list[tuple[Slot, str]]:
         for i, block in enumerate(content):
             if isinstance(block, str):
                 found.append((Slot(index, "block", (i,)), block))
-            elif isinstance(block, dict) and block.get("type") not in _SKIPPED_BLOCKS:
+            elif isinstance(block, dict) and block.get("type") not in THINKING_BLOCKS:
                 if isinstance(block.get("text"), str):
                     found.append((Slot(index, "block", (i, "text")), block["text"]))
                 if isinstance(block.get("input"), dict):

@@ -1112,7 +1112,6 @@ conversation_gate/model_middleware.py	_request	policy.surface == 'room_text'	pri
 conversation_gate/model_middleware.py	_request	request.override(messages=messages, system_message=system, tools=list(tools), tool_choice=None)	switch
 conversation_gate/model_middleware.py	_request	tools = allowed_room_tools(policy, room, request.tools)	switch
 conversation_gate/model_middleware.py	_response	policy.surface == 'room_text' and reply.tool_calls	privacy
-conversation_gate/model_middleware.py	text_model_stack	middleware_name(item) != SUMMARIZATION_MIDDLEWARE_NAME	switch
 conversation_gate/model_middleware.py	text_model_stack	room is not None and policy.surface == 'room_text' and supports_room_controls(room.control_version)	privacy
 conversation_gate/model_middleware.py	text_model_stack	supports_room_controls(room.control_version)	privacy
 conversation_gate/native_fields.py	_project	method == 'input.requested' and policy.surface == 'room_text'	privacy
