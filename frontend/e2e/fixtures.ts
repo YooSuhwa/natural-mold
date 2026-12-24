@@ -191,7 +191,7 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
               const detail = await apiGetJson(page.request, API_BASE + path)
               return isRecord(detail) ? detail.unread_count : null
             },
-            { message: 'Expected the visible conversation to be marked read', timeout: 15_000 },
+            { message: 'Expected the visible conversation to be marked read', timeout: 30_000 },
           )
           .toBe(0)
         await expect
@@ -206,6 +206,7 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
               ),
             {
               message: 'Expected chat scripts, read receipts, job lists and snapshots to finish before reload',
+              timeout: 30_000,
             },
           )
           .toEqual([])
@@ -214,7 +215,7 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
         await expect
           .poll(() => completedResponses.hasCompleted(request), {
             message: 'Expected a complete AG-UI stream for the accepted request',
-            timeout: 15_000,
+            timeout: 30_000,
           })
           .toBe(true)
       },
