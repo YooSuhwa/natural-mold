@@ -726,83 +726,165 @@ async def mixed_peers(db, tmp_path, monkeypatch, *, late=False):
         await registry.terminalize(seed.run_id)
 
 
-@pytest.mark.parametrize("ended_by", [["stop"], ["revoke"], ["revoke", "stop"]])
-async def test_only_the_stop_of_the_user_is_reported_as_one(
-    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, ended_by
-):
+async def run_team(db, monkeypatch, seed, prepare, step, while_child_thinks):
+    """Run the scripted team: what each wait told the parent, by the id of its call."""
     import asyncio
     from contextvars import copy_context
 
+    from app.team.split import child_scope
+
+    original = kit.GuardedScriptedModel._agenerate
+
+    async def generate(self, messages, *args, **kwargs):
+        if child := child_scope.get():
+            await asyncio.create_task(while_child_thinks(child.tool_call_id), context=user_context)
+        return await original(self, messages, *args, **kwargs)
+
+    def answer(self, messages, *args, **kwargs):
+        out = step(child_scope.get(), messages[-1])
+        return ChatResult(generations=[ChatGeneration(message=out)])
+
+    monkeypatch.setattr(kit.GuardedScriptedModel, "_agenerate", generate)
+    monkeypatch.setattr(kit.GuardedScriptedModel, "_generate", answer)
+    scripts = {name: [AIMessage("unused")] for name in (seed.root_model, seed.child_model)}
+    lease, _ = await adapter.materialize(seed, prepare, scripts)
+    assert prepare.execution_cfg
+    run = await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
+    fence = fence_for_run(run).with_config(prepare.execution_cfg)
+    await db.commit()
+    user_context = copy_context()
+    with run_fence_scope(fence), post_marker_execution(str(run.id)):
+        async with asyncio.timeout(60):
+            result = await lease.runnable.ainvoke(
+                {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
+            )
+    return fence, {
+        m.tool_call_id: json.loads(str(m.content))
+        for m in result["messages"]
+        if isinstance(m, ToolMessage) and m.name == "wait_team_task"
+    }
+
+
+async def stop_child(db, seed):
     from sqlalchemy import select
 
     from app.models.conversation_child_task import ConversationChildTask
-    from app.models.team import Split
     from app.services.child_tasks_api import cancel_child
+
+    run = await db.get_one(ConversationRun, seed.run_id)
+    child = (await db.scalars(select(ConversationChildTask))).one()
+    stopped = await cancel_child(db, run.conversation_id, child.id, seed.graph.context)
+    assert stopped.status == "cancelled"
+
+
+@pytest.mark.parametrize("ended_by", [[], ["stop"], ["revoke"], ["revoke", "stop"]])
+async def test_only_the_stop_of_the_user_is_reported_as_one(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, ended_by
+):
+    from sqlalchemy import select
+
+    from app.models.team import Split, Task
+    from app.services.execution_contract.identity import ContractError
+    from app.team.access import lock_team, resolve, stored_pins
     from app.team.replay import recovery_results
-    from app.team.split import child_scope
+    from app.team.split_proof import verify_tool
 
     registry, seed, prepare = await prepare_team(db, tmp_path, monkeypatch)
     ctx = seed.graph.context
-    original = kit.GuardedScriptedModel._agenerate
 
-    async def end_child():
+    async def end_child(_):
         for way in ended_by:
             if way == "revoke":
                 policy = TeamPolicy(revision=1, team_parent=False, team_peer=True)
                 await save_policy(db, ctx, seed.child_agent_id, policy)
                 await db.commit()
             else:
-                child = (await db.scalars(select(ConversationChildTask))).one()
-                stopped = await cancel_child(db, run.conversation_id, child.id, ctx)
-                assert stopped.status == "cancelled"
+                await stop_child(db, seed)
 
-    async def generate(self, messages, *args, **kwargs):
-        if child_scope.get():
-            await asyncio.create_task(end_child(), context=user_context)
-        return await original(self, messages, *args, **kwargs)
-
-    def step(self, messages, *args, **kwargs):
-        last = messages[-1]
-        if child_scope.get():
-            out = AIMessage("too late")
-        elif not isinstance(last, ToolMessage):
-            out = call(
+    def step(child, last):
+        if child:
+            return AIMessage("too late" if ended_by else "done")
+        if not isinstance(last, ToolMessage):
+            return call(
                 "start_team_task", "start", subagent_type=seed.child_name, description="조사"
             )
-        elif last.name == "start_team_task":
-            key = json.loads(str(last.content))["task_id"]
-            out = call("wait_team_task", "wait", task_id=key)
-        else:
-            out = AIMessage("finished")
-        return ChatResult(generations=[ChatGeneration(message=out)])
+        if last.name == "start_team_task":
+            return call("wait_team_task", "wait", task_id=json.loads(str(last.content))["task_id"])
+        return AIMessage("finished")
 
-    monkeypatch.setattr(kit.GuardedScriptedModel, "_agenerate", generate)
-    monkeypatch.setattr(kit.GuardedScriptedModel, "_generate", step)
-    scripts = {name: [AIMessage("unused")] for name in (seed.root_model, seed.child_model)}
-    lease, _ = await adapter.materialize(seed, prepare, scripts)
     try:
-        assert prepare.execution_cfg
-        run = await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
-        fence = fence_for_run(run).with_config(prepare.execution_cfg)
-        await db.commit()
-        user_context = copy_context()
-        with run_fence_scope(fence), post_marker_execution(str(run.id)):
-            async with asyncio.timeout(60):
-                result = await lease.runnable.ainvoke(
-                    {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
-                )
-        (told,) = [
-            json.loads(str(m.content))
-            for m in result["messages"]
-            if isinstance(m, ToolMessage) and m.name == "wait_team_task"
-        ]
+        fence, waits = await run_team(db, monkeypatch, seed, prepare, step, end_child)
+        told = waits["wait"]
+        row = (await db.scalars(select(Split).execution_options(populate_existing=True))).one()
         if ended_by == ["stop"]:
             assert told["status"] == "stopped" and not {"error", "result"} & told.keys(), told
             assert "wait" in await recovery_results(db, fence)
-        else:
+        elif ended_by:
             assert told == {"error": "team_unavailable"}
-        row = (await db.scalars(select(Split).execution_options(populate_existing=True))).one()
+        else:
+            assert told["status"] == "completed"
+            team = await lock_team(db, ctx, row.team_id)
+            key = (await db.scalars(select(Task.id).filter_by(mode="root"))).one()
+            root = await resolve(db, team, key, await stored_pins(db, ctx, team, key), "send")
+            forged = {"task_id": str(row.id), "status": "stopped"}
+            with pytest.raises(ContractError):
+                await verify_tool(db, team, root, fence, "wait_team_task", "wait", forged)
+            return
         assert row.state == "cancelled" and row.result is None
+    finally:
+        await registry.terminalize(seed.run_id)
+
+
+async def test_a_task_that_ends_with_the_stopped_one_is_not_reported_as_stopped(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch
+):
+    """The asker waits for an answer from the task that the user stops, so it ends too."""
+    import asyncio
+
+    from sqlalchemy import select
+
+    from app.models.team import Message
+    from app.team.split import TEMP
+
+    registry, seed, prepare = await prepare_team(db, tmp_path, monkeypatch)
+    keys = []
+    joined = asyncio.Event()
+
+    async def ask_then_stop(child):
+        if child == "asker":
+            await joined.wait()
+            return
+        joined.set()
+        while not (await db.scalars(select(Message).filter_by(kind="question"))).first():
+            await db.commit()
+            await asyncio.sleep(0.01)
+        await stop_child(db, seed)
+
+    def step(child, last):
+        content = json.loads(str(last.content)) if isinstance(last, ToolMessage) else None
+        if child and child.tool_call_id == "asker" and not content:
+            return call("list_teammates", "people")
+        if child:
+            assert isinstance(content, list), last
+            (peer,) = [t["id"] for t in content if t["name"] != "Gateway agent"]
+            question = {"kind": "question", "text": "확인 요청", "required": True}
+            return call("send_team_message", "question", to=peer, **question)
+        if last.name == "start_team_task":
+            keys.append(content["task_id"])
+        if len(keys) < 2:
+            role = TEMP if keys else seed.child_name
+            name = "asker" if keys else "answerer"
+            return call("start_team_task", name, subagent_type=role, description="조사")
+        if last.name == "start_team_task":
+            return call("wait_team_task", "wait-answerer", task_id=keys[0])
+        if last.tool_call_id == "wait-answerer":
+            return call("wait_team_task", "wait-asker", task_id=keys[1])
+        return AIMessage("finished")
+
+    try:
+        _, told = await run_team(db, monkeypatch, seed, prepare, step, ask_then_stop)
+        assert told["wait-answerer"]["status"] == "stopped"
+        assert told["wait-asker"] == {"error": "team_unavailable"}
     finally:
         await registry.terminalize(seed.run_id)
 
