@@ -47,7 +47,7 @@ WATCH = "ci-watch.yml"
 NIGHTLY = "nightly-e2e.yml"
 SLOW_TESTS = "nightly-tests.yml"
 MORE_PERMISSIONS = {
-    WATCH: {"contents": "read", "actions": "read", "issues": "write"},
+    WATCH: {"contents": "read", "actions": "read", "checks": "read", "issues": "write"},
     NIGHTLY: {"contents": "read", "actions": "read"},
 }
 MAY_WRITE = {
@@ -385,7 +385,7 @@ def retried_tests_count_as_failures(workflows: Workflows) -> list[str]:
 
 
 def every_job_has_a_time_limit(workflows: Workflows) -> list[str]:
-    """GitHub cancels a job at its limit: no log names the running test, and no issue opens."""
+    """GitHub cancels a job at its limit, and then no log names the test that was running."""
     problems = [
         f"{label} has no timeout-minutes"
         for label, job in _jobs(workflows)
@@ -698,6 +698,7 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "job may write": lambda w: _job(w, TYPE_CHECK).update(permissions="write-all"),
         "forks run with secrets": lambda w: w["ci.yml"]["on"].update(pull_request_target=None),
         "watch may change code": lambda w: w[WATCH]["permissions"].update(contents="write"),
+        "watch cannot ask why a job stopped": lambda w: w[WATCH]["permissions"].pop("checks"),
         "tests may write issues": lambda w: w["ci.yml"]["permissions"].update(issues="write"),
         "ratchet may do more": lambda w: _ratchet(w)["permissions"].update(actions="write"),
         "ratchet for pull requests": lambda w: _ratchet(w).pop("if"),

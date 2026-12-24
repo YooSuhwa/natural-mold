@@ -26,7 +26,9 @@ and restore the previous effective configuration at teardown.
 A pull request runs what people do most, and `nightly-e2e.yml` (`Scripted E2E`) runs the whole
 scripted suite after every merge to `main`. A failure on `main` opens or updates an issue
 ([CI watch](../.github/workflows/ci-watch.yml)). A job that hangs before its tests, for example in an
-image build, is stopped by GitHub. The run then ends as `cancelled`, and no issue opens.
+image build, is stopped by GitHub at its time limit. The run then ends as `cancelled`, like one that a
+person or the next push cancelled. The watch asks GitHub for the reason and opens an issue for the
+time limit only.
 
 - **Pull request.** `pr-scripted-smoke` in `ci.yml` opens the main pages and goes through sign-in,
   creating an agent, chat, reconnecting, subagents, approvals, installing a skill, attachments,
