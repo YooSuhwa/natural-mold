@@ -25,9 +25,23 @@ export function ToolExpansionScope({ children }: { children: ReactNode }) {
   return <Expansion value={value}>{children}</Expansion>
 }
 
+function isNewestAnswer(
+  messages: readonly { id: string; role: string; content: readonly unknown[] }[],
+  message: { id: string; isLast: boolean },
+): boolean {
+  if (message.isLast) return true
+  const index = messages.findIndex(({ id }) => id === message.id)
+  return (
+    index >= 0 &&
+    messages.slice(index + 1).every((m) => m.role === 'assistant' && m.content.length === 0)
+  )
+}
+
 export function ToolMessageScope({ children }: { children: ReactNode }) {
   const id = useAuiState((s) => (s.message ? wireChatMessageId(s.message) : null))
-  const active = useAuiState((s) => Boolean(s.thread?.isRunning && s.message?.isLast))
+  const active = useAuiState((s) =>
+    Boolean(s.thread?.isRunning && s.message && isNewestAnswer(s.thread.messages, s.message)),
+  )
   return (
     <ToolMessageId value={id}>
       <ToolRunActive value={active}>{children}</ToolRunActive>

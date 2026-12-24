@@ -4,7 +4,7 @@ import { render, screen } from '../../../../../tests/test-utils'
 
 const aui = vi.hoisted(() => ({
   state: {
-    thread: { isRunning: false },
+    thread: { isRunning: false, messages: [] as readonly object[] },
     message: { id: 'answer', isLast: true, parts: [] as readonly object[] },
   },
 }))
@@ -74,6 +74,11 @@ describe('a tool call that never got a result', () => {
   it('is not shown as running by a later run', () => {
     aui.state.thread.isRunning = true
     aui.state.message.isLast = false
+    aui.state.thread.messages = [
+      { id: 'answer', role: 'assistant', content: [{}] },
+      { id: 'next', role: 'user', content: [{}] },
+      { id: 'pending', role: 'assistant', content: [] },
+    ]
     show(GenericToolFallback, cards[0][2])
     expect(screen.getByText('결과 미확인')).toBeVisible()
   })
