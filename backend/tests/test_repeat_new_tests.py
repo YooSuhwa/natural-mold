@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import difflib
 import os
 import subprocess
 import sys
-from collections.abc import Iterator
+import threading
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import pytest
@@ -52,9 +54,11 @@ def helper(value):
     return value
 
 
+@pytest.mark.skip
 @pytest.mark.parametrize("number", [1, 2])
 def test_table(number):
     assert number
+    assert number < 3
 
 
 async def test_fixture(room):
@@ -69,13 +73,31 @@ class TestGroup:
     def test_inside(self):
         assert LIMIT == 3
 """
-VITEST: str = """\
-import { expect, it } from 'vitest'
+SHARED: str = """\
 
+
+pytestmark = pytest.mark.slow
+
+
+@pytest.fixture(autouse=True)
+def cleaned(room):
+    yield
+"""
+VITEST: str = """\
+import {
+  expect,
+  it,
+} from 'vitest'
+
+vi.mock('./door')
+
+// About rooms.
 describe('rooms', () => {
   it('opens', () => {
     expect(open()).toBe(true)
   })
+
+  beforeEach(close)
 
   it.each([
     ['one', 1],
@@ -109,7 +131,7 @@ def test_second():
 
 
 def test_a_diff_tells_which_lines_changed() -> None:
-    assert repeat.changed_lines(DIFF) == {"backend/tests/test_a.py": [(3, 3), (10, 9), (18, 20)]}
+    assert repeat.changed_lines(DIFF) == {"backend/tests/test_a.py": [(3, 3), (9, 10), (18, 20)]}
 
 
 @pytest.mark.parametrize(
@@ -129,29 +151,106 @@ def test_python_tests_follow_what_they_use(line: str, tests: list[str]) -> None:
     assert repeat.changed_python_tests(PYTHON, [(number, number)]) == tests
 
 
-@pytest.mark.parametrize(
-    ("line_above", "tests"), [("async def test_fixture(room):", ["test_fixture"]), ("", [])]
-)
-def test_a_removed_line_changes_the_test_around_it(line_above: str, tests: list[str]) -> None:
-    number = PYTHON.splitlines().index(line_above) + 1
-    assert repeat.changed_python_tests(PYTHON, [(number + 1, number)]) == tests
+@pytest.mark.parametrize("line", ["pytestmark = pytest.mark.slow", "    yield", "    return LIMIT"])
+def test_what_every_python_test_uses_repeats_them_all(line: str) -> None:
+    source = PYTHON + SHARED
+    number = source.splitlines().index(line) + 1
+    every = ["test_table", "test_fixture", "test_helper", "TestGroup"]
+    assert repeat.changed_python_tests(source, [(number, number)]) == every
+
+
+@pytest.mark.parametrize("line", ["@pytest.mark.skip\n", "    assert number < 3\n"])
+def test_a_removed_line_changes_the_test_around_it(line: str) -> None:
+    source = PYTHON.replace(line, "")
+    diff = difflib.unified_diff(PYTHON.splitlines(), source.splitlines(), "a/x", "b/x", n=0)
+    changes = repeat.changed_lines("\n".join(diff))["x"]
+    assert repeat.changed_python_tests(source, changes) == ["test_table"]
 
 
 @pytest.mark.parametrize(
     ("line", "tests"),
     [
-        ("import { expect, it } from 'vitest'", []),
-        ("    expect(open()).toBe(true)", ["  it('opens', () => {"]),
-        ("    ['two', 2],", ["  ])('counts %s', (name, number) => {"]),
-        ("    expect(count(name)).toBe(number)", ["  ])('counts %s', (name, number) => {"]),
+        ("  expect,", []),
+        ("} from 'vitest'", []),
+        ("// About rooms.", []),
+        ("  })", ["opens"]),
+        ("    expect(open()).toBe(true)", ["opens"]),
+        ("    ['two', 2],", ["counts %s"]),
+        ("    expect(count(name)).toBe(number)", ["counts %s"]),
+        ("vi.mock('./door')", ["opens", "counts %s"]),
+        ("describe('rooms', () => {", ["opens", "counts %s"]),
+        ("  beforeEach(close)", ["opens", "counts %s"]),
     ],
 )
 def test_a_vitest_test_includes_its_table(line: str, tests: list[str]) -> None:
     lines = VITEST.splitlines()
     number = lines.index(line) + 1
-    calls = [index for index, text in enumerate(lines, 1) if "('" in text and "=> {" in text][1:]
-    found = repeat.changed_vitest_tests(VITEST, calls, [(number, number)])
-    assert [lines[call - 1] for call in found] == tests
+    calls = {
+        next(n for n, text in enumerate(lines, 1) if f"('{name}'" in text): name
+        for name in ("opens", "counts %s")
+    }
+    found = repeat.changed_vitest_tests(VITEST, [*calls], [(number, number)])
+    assert [calls[call] for call in found] == tests
+
+
+def test_a_quarantined_test_is_not_repeated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "backend/tests"
+    folder.mkdir(parents=True)
+    (folder / "test_a.py").write_text("def test_one(): ...\ndef test_two(): ...\n")
+    (folder / "quarantine.toml").write_text('[[tests]]\ntest = "tests/test_a.py::test_one[x]"\n')
+    diff = "+++ b/backend/tests/test_a.py\n@@ -0,0 +1,2 @@"
+    monkeypatch.setattr(repeat, "ROOT", tmp_path)
+    monkeypatch.setattr(repeat, "git", lambda *arguments: diff)
+    monkeypatch.setattr(repeat, "needing_postgres", lambda tests: set())
+
+    assert repeat.changed_tests("base") == (["tests/test_a.py::test_two"], [], [])
+
+
+def test_a_class_can_need_postgres(monkeypatch: pytest.MonkeyPatch) -> None:
+    listed = (
+        "tests/test_a.py::TestRooms::test_one[x]\ntests/test_a.py::test_two\n\n2 tests collected"
+    )
+    collected = subprocess.CompletedProcess((), 0, stdout=listed)
+    monkeypatch.setattr(repeat.subprocess, "run", lambda *args, **options: collected)
+
+    names = [f"tests/test_a.py::{name}" for name in ("TestRooms", "test_two", "test_three")]
+    assert repeat.needing_postgres(names) == {*names[:2]}
+
+
+@pytest.mark.parametrize(("sensitive", "at_once"), [(set(), True), ({"tests/test_a.py"}, False)])
+def test_only_time_sensitive_postgres_tests_run_alone(
+    sensitive: set[str], at_once: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    others = threading.Barrier(repeat.POSTGRES_ROUNDS)
+
+    def run(*args: object) -> tuple[int, str]:
+        try:
+            others.wait(30 if at_once else 0.2)
+        except threading.BrokenBarrierError:
+            return 1, "ran alone"
+        return 0, ""
+
+    monkeypatch.setattr(repeat, "run", run)
+    monkeypatch.setattr(repeat, "time_sensitive_files", lambda: sensitive)
+
+    assert repeat.repeat_postgres_tests(["tests/test_a.py::test_one"], 0)[0] is at_once
+
+
+def test_a_failure_is_known_before_the_time_is_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    commands: list[Sequence[str]] = []
+
+    def run(command: Sequence[str], *rest: object) -> tuple[int, str]:
+        commands.append(command)
+        return 0, ""
+
+    monkeypatch.setattr(repeat, "run", run)
+    repeat.repeat_vitest(["src/a.test.ts:3"], 0)
+    repeat.repeat_postgres_tests(["tests/test_a.py::test_one"], 0)
+
+    assert len(commands) == repeat.ROUNDS + repeat.POSTGRES_ROUNDS
+    assert all("--bail=1" in command or "-x" in command for command in commands)
 
 
 @pytest.fixture

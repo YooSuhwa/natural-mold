@@ -5,6 +5,10 @@ Usage: backend/.venv/bin/python scripts/repeat_new_tests.py [BASE]
 Unit tests and Vitest run ten times, in three minutes. PostgreSQL tests run three times, all at
 once, because every run starts a database of its own, and get three minutes more. When the time is
 up, the tests that did not get all their runs are named; that alone is no failure.
+
+A changed line that belongs to no test, such as a shared fixture or mock, repeats the tests that
+use it, or else the whole file. Imports do not count. Not repeated: tests that only a change in
+another file affects, and tests outside of backend/ and frontend/.
 """
 
 from __future__ import annotations
@@ -16,9 +20,12 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+from postgres_shards import time_sensitive_files
 
 ROOT = Path(__file__).resolve().parents[1]
 ROUNDS = 10
@@ -27,9 +34,11 @@ SECONDS = 180
 NO_TESTS_COLLECTED = 5
 PYTEST = ("uv", "run", "pytest", "-q")
 VITEST = "node_modules/.bin/vitest"
-POSTGRES = ("bash", "scripts/run-isolated-postgres-tests.sh", "paths")
+POSTGRES = ("bash", "scripts/run-isolated-postgres-tests.sh", "paths", "-x")
 TEST_FILES = (":(glob)backend/tests/**/test_*.py", ":(glob)frontend/**/*.test.*")
 HUNK = re.compile(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@")
+JS_IMPORT = re.compile(r"^import\b[^'\"]*['\"][^'\"]+['\"];?$", re.MULTILINE)
+JS_COMMENT_OR_BRACKETS = re.compile(r"\s*(?://.*|/?\*.*|[)\]};,\s]*)")
 
 type Lines = list[tuple[int, int]]
 type Runs = list[tuple[int | None, str]]
@@ -42,7 +51,7 @@ def git(*arguments: str) -> str:
 
 
 def changed_lines(diff: str) -> dict[str, Lines]:
-    """Return the first and last line of every change; where lines went, the last comes first."""
+    """Return the first and last line of every change, or the lines around one that went."""
     files: dict[str, Lines] = {}
     path = ""
     for line in diff.splitlines():
@@ -50,7 +59,7 @@ def changed_lines(diff: str) -> dict[str, Lines]:
             path = line.removeprefix("+++ ").removeprefix("b/")
         elif (hunk := HUNK.match(line)) and path != "/dev/null":
             first, count = int(hunk[1]), int(hunk[2] or 1)
-            lines = (first, first + count - 1) if count else (first + 1, first)
+            lines = (first, first + count - 1) if count else (first, first + 1)
             files.setdefault(path, []).append(lines)
     return files
 
@@ -71,11 +80,15 @@ def changed_python_tests(source: str, changes: Lines) -> list[str]:
 
     A class of tests counts as one test.
     """
-    tests, changed = [], set()
-    uses: dict[str, set[str]] = {}
+    tests, changed = [], []
+    autouse: set[str] = set()
+    used_by: dict[str, set[str]] = {}
     for node in ast.parse(source).body:
-        if isinstance(node, ast.Import | ast.ImportFrom):
-            continue
+        match node:
+            case ast.Import() | ast.ImportFrom() | ast.If(test=ast.Name(id="TYPE_CHECKING")):
+                continue
+            case ast.Expr(value=ast.Constant()):
+                continue
         decorators = getattr(node, "decorator_list", [])
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
             names = {node.name}
@@ -88,37 +101,66 @@ def changed_python_tests(source: str, changes: Lines) -> list[str]:
                 for part in ast.walk(node)
                 if isinstance(part, ast.Name) and isinstance(part.ctx, ast.Store)
             }
-        for name in names:
-            uses.setdefault(name, set()).update(_mentions(node))
+        for mentioned in _mentions(node):
+            used_by.setdefault(mentioned, set()).update(names)
+        if any("autouse=True" in ast.unparse(item) for item in decorators):
+            autouse |= names
         first = min(item.lineno for item in (node, *decorators))
         if touch(changes, first, node.end_lineno or first):
-            changed |= names
-    while more := {name for name, used in uses.items() if used & changed} - changed:
-        changed |= more
-    return [test for test in tests if test in changed]
+            changed.append(names)
+    for name in autouse:
+        used_by.setdefault(name, set()).update(tests)
+
+    def tests_with(names: set[str]) -> set[str]:
+        found, more = set(), names
+        while more:
+            found |= more
+            more = {user for name in more for user in used_by.get(name, ())} - found
+        return found.intersection(tests)
+
+    repeated = {test for names in changed for test in tests_with(names) or tests}
+    return [test for test in tests if test in repeated]
 
 
-def first_line(lines: list[str], call: int) -> int:
-    """Vitest reports the line of the name; the table of ``it.each`` comes before it."""
+def lines_of_test(lines: list[str], call: int) -> range:
+    """Find the lines of a test, by how far they are indented, from the line with its name.
+
+    The table of ``it.each`` comes before that line.
+    """
 
     def depth(number: int) -> int:
         return len(lines[number - 1]) - len(lines[number - 1].lstrip())
 
+    def closes(number: int) -> bool:
+        return lines[number - 1].lstrip().startswith((")", "]", "}", "`"))
+
     first = call
-    while first > 1 and lines[first - 1].lstrip().startswith((")", "]", "}", "`")):
+    while first > 1 and closes(first):
         above = range(first - 1, 0, -1)
         first = next((n for n in above if lines[n - 1].strip() and depth(n) <= depth(first)), 1)
-    return first
+    end = call + 1
+    while end <= len(lines) and (
+        not lines[end - 1].strip()
+        or depth(end) > depth(call)
+        or (depth(end) == depth(call) and closes(end))
+    ):
+        end += 1
+    return range(first, end)
 
 
 def changed_vitest_tests(source: str, calls: list[int], changes: Lines) -> list[int]:
-    """Return the lines of the tests that changed. A test lasts until the next one starts."""
+    """Return the lines of the tests that changed, or of all when shared lines changed."""
     lines = source.splitlines()
-    starts = sorted((first_line(lines, call), call) for call in set(calls))
-    ends = [*(first - 1 for first, _ in starts[1:]), len(lines)]
-    return [
-        call for (first, call), end in zip(starts, ends, strict=True) if touch(changes, first, end)
-    ]
+    spans = {call: lines_of_test(lines, call) for call in sorted(set(calls))}
+    changed = {number for first, last in changes for number in range(first, last + 1)}
+    ignored = {0, len(lines) + 1}
+    ignored.update(n for n, line in enumerate(lines, 1) if JS_COMMENT_OR_BRACKETS.fullmatch(line))
+    for found in JS_IMPORT.finditer(source):
+        first = source.count("\n", 0, found.start()) + 1
+        ignored.update(range(first, first + found[0].count("\n") + 1))
+    if (changed - ignored).difference(*spans.values()):
+        return [*spans]
+    return [call for call, span in spans.items() if changed.intersection(span)]
 
 
 def vitest_calls(files: list[str]) -> dict[str, list[int]]:
@@ -130,14 +172,21 @@ def vitest_calls(files: list[str]) -> dict[str, list[int]]:
         calls: dict[str, list[int]] = {file: [] for file in files}
         for test in json.loads(listed.read_text(encoding="utf-8")):
             path = Path(test["file"]).relative_to(ROOT / "frontend").as_posix()
-            calls[path].append(test["location"]["line"])
+            if path in calls:
+                calls[path].append(test["location"]["line"])
     return calls
 
 
 def needing_postgres(tests: list[str]) -> set[str]:
     command = [*PYTEST, "--collect-only", "-m", "integration", *tests]
     collected = subprocess.run(command, cwd=ROOT / "backend", stdout=subprocess.PIPE, text=True)
-    return {line.partition("[")[0] for line in collected.stdout.splitlines()} & {*tests}
+    names = (line.partition("[")[0].split("::") for line in collected.stdout.splitlines())
+    return {"::".join(name[:2]) for name in names} & {*tests}
+
+
+def quarantined() -> set[str]:
+    listed = tomllib.loads((ROOT / "backend/tests/quarantine.toml").read_text(encoding="utf-8"))
+    return {entry.get("test", "").partition("[")[0] for entry in listed.get("tests", [])}
 
 
 def run(command: Sequence[str], folder: Path, until: float) -> tuple[int | None, str]:
@@ -167,6 +216,8 @@ def changed_tests(base: str) -> tuple[list[str], list[str], list[str]]:
         if path.startswith("backend/")
         for test in changed_python_tests(sources[path], changes[path])
     ]
+    allowed_to_fail = quarantined()
+    python = [test for test in python if test not in allowed_to_fail]
     postgres = needing_postgres(python) if python else set()
     files = [path.removeprefix("frontend/") for path in changes if path.startswith("frontend/")]
     vitest = [
@@ -192,12 +243,14 @@ def repeat_unit_tests(tests: list[str], until: float) -> tuple[bool, str]:
 
 
 def repeat_vitest(tests: list[str], until: float) -> tuple[bool, str]:
-    runs = [run([VITEST, "run", *tests], ROOT / "frontend", until) for _ in range(ROUNDS)]
+    command = [VITEST, "run", "--bail=1", *tests]
+    runs = [run(command, ROOT / "frontend", until) for _ in range(ROUNDS)]
     return summarize("Vitest", tests, runs)
 
 
 def repeat_postgres_tests(tests: list[str], until: float) -> tuple[bool, str]:
-    with ThreadPoolExecutor() as pool:
+    alone = time_sensitive_files().intersection(test.partition("::")[0] for test in tests)
+    with ThreadPoolExecutor(1 if alone else POSTGRES_ROUNDS) as pool:
         runs = [pool.submit(run, [*POSTGRES, *tests], ROOT, until) for _ in range(POSTGRES_ROUNDS)]
     return summarize("PostgreSQL 테스트", tests, [done.result() for done in runs])
 
@@ -232,7 +285,7 @@ def main(base: str) -> int:
         return 0
     print(
         "\n반복한 테스트가 실패했습니다. 한 번이라도 실패하는 테스트는 나중에 이유 없이 CI를 "
-        "막습니다. 시간이나 순서에 기대는 곳을 고쳐 주세요.\n"
+        "막습니다. 시간이나 순서, 앞 회차가 남긴 상태에 기대는 곳을 고쳐 주세요.\n"
         f"다시 돌리기: backend/.venv/bin/python scripts/repeat_new_tests.py {base}"
     )
     return 1

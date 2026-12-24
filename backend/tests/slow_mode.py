@@ -4,8 +4,9 @@
 of a test answer late, and mixes in ids that look like a postal code or a phone number.
 
 ``--slow=pauses`` stops the event loop for three seconds right after a test or the code it runs
-starts a time limit. A test runs once for every line that starts one, so that a run has a single
-pause. Evenly slow answers never use up a short limit; a busy computer does.
+starts a time limit. A limit that is over by then ends before anything else happens, even before
+an answer that came in time. A test runs once for every line that starts a limit, so that a run has
+a single pause. Evenly slow answers never use up a short limit; a busy computer does.
 """
 
 from __future__ import annotations
@@ -16,16 +17,17 @@ import random
 import sys
 import time
 import uuid
-from asyncio import base_events, futures
+from asyncio import base_events, futures, timeouts
 from collections.abc import Awaitable, Callable, Generator
 from pathlib import Path
+from types import FrameType
 from typing import Any
 
 import pytest
-from _pytest.runner import runtestprotocol
 
 BACKEND = Path(__file__).resolve().parents[1]
-HELPERS = {"tests/slow_mode.py", "tests/time_limits.py"}
+HELPERS = ("tests/slow_mode.py", "tests/time_limits.py")
+TIMERS = {base_events.__file__, timeouts.__file__}
 SQL_SECONDS = (0.006, 0.025)
 CHECKPOINT_SECONDS = 0.15
 PRIVACY_CHECK_SECONDS = 0.2
@@ -68,6 +70,10 @@ class Delays:
         patch.setattr(InMemorySaver, "aput", self.late_checkpoint(InMemorySaver.aput))
         patch.setattr(ingress, "detect", self.late_privacy_check(ingress.detect))
         patch.setattr(time_limits, "new_id", self.personal_looking_id(time_limits.new_id))
+
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_collectstart(self, collector: pytest.Collector) -> None:
+        self.random.seed(f"{self.seed} {collector.nodeid}")
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_setup(self, item: pytest.Item) -> None:
@@ -146,6 +152,7 @@ class Pauses:
         self.had_a_pause: set[str] = set()
         self.pause: str | None = None
         self.places_left = False
+        self.running = False
 
     def pytest_sessionstart(self) -> None:
         call_at = base_events.BaseEventLoop.call_at
@@ -158,32 +165,45 @@ class Pauses:
             **names: Any,
         ) -> asyncio.TimerHandle:
             timer = call_at(loop, when, callback, *args, **names)
-            if self.in_test and callback is not END_OF_A_SLEEP:
-                self.limit_started(loop, when - loop.time())
+
+            def stand_still() -> None:
+                time.sleep(PAUSE_SECONDS)
+                if when <= loop.time() and not timer.cancelled():
+                    timer.cancel()
+                    callback(*args)
+
+            if self.in_test and callback is not END_OF_A_SLEEP and self.pauses_here(when, loop):
+                loop.call_soon(stand_still)
             return timer
 
         pytest.MonkeyPatch().setattr(base_events.BaseEventLoop, "call_at", pausing)
 
-    def limit_started(self, loop: asyncio.AbstractEventLoop, seconds: float) -> None:
+    def pauses_here(self, when: float, loop: asyncio.AbstractEventLoop) -> bool:
         place = _place()
-        if place is None or place in self.had_a_pause:
-            return
+        if place in self.had_a_pause:
+            return False
         if self.pause:
             self.places_left = True
-            return
+            return False
         self.had_a_pause.add(place)
+        seconds = when - loop.time()
         self.pause = f"stood still after {place} started a limit of {seconds:.2f} s"
-        loop.call_soon(time.sleep, PAUSE_SECONDS)
+        return True
 
-    def pytest_runtest_protocol(self, item: pytest.Item, nextitem: pytest.Item | None) -> bool:
-        item.ihook.pytest_runtest_logstart(nodeid=item.nodeid, location=item.location)
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_runtest_protocol(
+        self, item: pytest.Item, nextitem: pytest.Item | None
+    ) -> bool | None:
+        """Let pytest run the test once for every place, each time with a new time limit."""
+        if self.running:
+            return None
         self.had_a_pause.clear()
-        self.places_left = True
+        self.running = self.places_left = True
         while self.places_left:
             self.pause, self.places_left = None, False
             item._report_sections.clear()
-            runtestprotocol(item, nextitem=nextitem)
-        item.ihook.pytest_runtest_logfinish(nodeid=item.nodeid, location=item.location)
+            item.ihook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+        self.running = False
         return True
 
     def pytest_runtest_setup(self, item: pytest.Item) -> None:
@@ -205,12 +225,16 @@ class Pauses:
                 item.add_report_section("call", "slow", text)
 
 
-def _place() -> str | None:
-    """Find the line of the app or of a test that made the loop start this timer."""
-    frame = sys._getframe(2)
+def _place() -> str:
+    """Find the line of the app or of a test that started this limit, or else of a library."""
+    frame: FrameType | None = sys._getframe(3)
+    library = ""
     while frame:
-        before, _, file = frame.f_code.co_filename.partition(f"{BACKEND}/")
-        if not before and file.startswith(("app/", "tests/")) and file not in HELPERS:
-            return f"{file}:{frame.f_lineno}"
+        file = frame.f_code.co_filename.removeprefix(f"{BACKEND}/")
+        place = f"{file}:{frame.f_lineno}"
+        if file.startswith(("app/", "tests/")) and file not in HELPERS:
+            return place
+        if not library and file not in TIMERS:
+            library = place
         frame = frame.f_back
-    return None
+    return library

@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import time
 import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from langchain_core.runnables import RunnableConfig
@@ -36,20 +39,34 @@ sys.exit(pytest.main([*options, "-p", "tests.slow_mode", "--slow=pauses", sys.ar
 TRIAL = """
 import asyncio
 import os
+import signal
 from pathlib import Path
 from tests import time_limits
 
-IDS = Path(__file__).with_name("ids.txt")
+RUNS = Path(__file__).with_name("runs.txt")
 
 
 async def test_with_two_limits():
-    with IDS.open("a") as ids:
-        ids.write(f"{time_limits.new_id()}\\n")
-    for _ in range(3):
-        async with asyncio.timeout(60):
+    with RUNS.open("a") as runs:
+        runs.write(f"{time_limits.new_id()} {signal.getitimer(signal.ITIMER_REAL)[0]}\\n")
+    try:
+        async with asyncio.timeout(0.2):
             await asyncio.sleep(0.01)
-    async with asyncio.timeout(0.2):
-        await asyncio.sleep(0.01)
+    finally:
+        for _ in range(3):
+            async with asyncio.timeout(60):
+                await asyncio.sleep(0.01)
+
+
+async def test_with_an_answer_in_time():
+    answer = asyncio.get_running_loop().create_future()
+    async with asyncio.timeout(0.3):
+        asyncio.get_running_loop().call_soon(answer.set_result, None)
+        await answer
+
+
+async def test_with_the_limit_of_a_library():
+    await asyncio.create_task(asyncio.wait_for(asyncio.sleep(0.01), 0.4))
 
 
 async def test_that_only_sleeps():
@@ -108,6 +125,14 @@ def test_two_of_three_ids_look_like_personal_data(delays: slow_mode.Delays) -> N
     assert looks == {(), ("POSTAL_CODE",), ("PHONE",)}
 
 
+def test_a_file_that_loads_again_gets_the_same_ids(delays: slow_mode.Delays) -> None:
+    def load(nodeid: str) -> float:
+        delays.pytest_collectstart(cast("pytest.Collector", SimpleNamespace(nodeid=nodeid)))
+        return delays.random.random()
+
+    assert load("tests/test_a.py") == load("tests/test_a.py") != load("tests/test_b.py")
+
+
 def test_the_loop_stands_still_once_for_every_limit(tmp_path: Path) -> None:
     trial = tmp_path / "tests/test_trial.py"
     trial.parent.mkdir()
@@ -121,10 +146,17 @@ def test_the_loop_stands_still_once_for_every_limit(tmp_path: Path) -> None:
         text=True,
     )
 
-    assert "1 failed, 2 passed" in run.stdout, run.stdout
-    line = TRIAL.splitlines().index("    async with asyncio.timeout(0.2):") + 1
-    assert run.stdout.count("stood still after") == 1
+    assert "3 failed, 2 passed" in run.stdout, run.stdout
+    line = TRIAL.splitlines().index("        async with asyncio.timeout(0.2):") + 1
+    assert run.stdout.count("stood still after") == 3
     assert f"stood still after tests/test_trial.py:{line} started a limit of 0.20 s" in run.stdout
+    assert re.search(
+        r"stood still after .*/asyncio/tasks\.py:\d+ started a limit of 0\.40 s", run.stdout
+    )
     assert "--slow=pauses 'tests/test_trial.py::test_with_two_limits'" in run.stdout
-    ids = trial.with_name("ids.txt").read_text().split()
+    ids, seconds_left = zip(
+        *(line.split() for line in trial.with_name("runs.txt").read_text().splitlines()),
+        strict=True,
+    )
     assert len(ids) == len(set(ids)) == 2
+    assert all(float(seconds) > 290 for seconds in seconds_left)
