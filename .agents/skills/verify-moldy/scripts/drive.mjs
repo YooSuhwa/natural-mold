@@ -100,6 +100,7 @@ const context = await browser.newContext({
 await context.addCookies([{ name: 'moldy_locale', value: locale, url: state.APP_URL }])
 await context.tracing.start({ screenshots: true, snapshots: true })
 await context.addInitScript(() => {
+  if (window.top !== window) return
   window.sessionStorage.setItem('moldy.onboarding_dismissed', '1')
   window.sessionStorage.setItem('moldy.super_user_welcomed', '1')
 })
