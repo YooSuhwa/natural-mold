@@ -120,7 +120,14 @@ async def test_e2e_setup_names_a_skill_that_was_held_and_says_why(db, tmp_path, 
         return report
 
     monkeypatch.setattr(scanner, "scan", scan)
-    with pytest.raises(RuntimeError, match="patent-hwpx-generator: .*partial_coverage"):
+    with pytest.raises(RuntimeError, match="patent-hwpx-generator cannot be .*partial_coverage"):
+        await inspect_e2e_catalog.inspect(db)
+
+
+async def test_e2e_setup_names_a_skill_that_nobody_inspected(db, tmp_path, monkeypatch):
+    await _seed_marketplace(db, tmp_path, monkeypatch)
+    monkeypatch.setattr(catalog, "inspect_next", AsyncMock(return_value=False))
+    with pytest.raises(RuntimeError, match="-.* cannot be used: never inspected"):
         await inspect_e2e_catalog.inspect(db)
 
 
