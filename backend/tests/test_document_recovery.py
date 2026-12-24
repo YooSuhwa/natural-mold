@@ -7,6 +7,7 @@ import pytest
 
 from app.models.conversation_run import ConversationRun
 from app.services import document_jobs
+from app.services.document_cache import ParseCache
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.integration._seed import seed_conversation_with_agent
@@ -18,6 +19,7 @@ async def worker(monkeypatch):
     cid = await seed_conversation_with_agent()
     rid = await _seed_run(cid, supports_vision=False)
     monkeypatch.setattr(document_jobs, "tenant_sessions", lambda _context: TestSession)
+    monkeypatch.setattr(document_jobs, "cache", ParseCache())
     return document_jobs.DocumentJobs(unit_context(TEST_USER_ID), cid, rid)
 
 

@@ -23,10 +23,12 @@ async def test_summary_is_logged_periodically_and_once_at_stop(caplog) -> None:
     rec = recorder(answering(Verdict.ALLOW), summary_seconds=0.01)
     rec.start()
     rec.submit(sample())
-    await asyncio.sleep(0.05)
+    async with asyncio.timeout(30):
+        await rec._queue.join()
+        while len(summaries(caplog)) < 2:  # noqa: ASYNC110 - observe the log
+            await asyncio.sleep(0.01)
     periodic = len(summaries(caplog))
     await rec.stop()
-    assert periodic >= 2
     last = summaries(caplog)[-1]
     assert len(summaries(caplog)) == periodic + 1
     assert (last.__dict__["submitted"], last.__dict__["evaluated"]) == (1, 1)

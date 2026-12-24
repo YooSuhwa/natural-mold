@@ -226,6 +226,7 @@ async def test_job_reclaims_expired_attempt_and_discards_old_results(monkeypatch
 
     from app.models.conversation_run import ConversationRun
     from app.services import document_jobs
+    from app.services.document_cache import ParseCache
     from tests.authz.unit_scope_fixture import unit_context
     from tests.conftest import TEST_USER_ID, TestSession
     from tests.integration._seed import seed_conversation_with_agent
@@ -257,6 +258,7 @@ async def test_job_reclaims_expired_attempt_and_discards_old_results(monkeypatch
     await jobs.record("pdf", "ocr_ready", lease=current)
     parser = AsyncMock(side_effect=[TimeoutError(), ("recovered", 0)])
     monkeypatch.setattr(document_jobs, "parse_document", parser)
+    monkeypatch.setattr(document_jobs, "cache", ParseCache())
     assert await jobs.consume("other", b"data", ".docx") == ("recovered", 0)
     async with TestSession() as session:
         run = await session.get(ConversationRun, rid)

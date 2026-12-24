@@ -466,11 +466,12 @@ def test_build_headers_skips_when_empty() -> None:
 
 
 @pytest.mark.asyncio
-async def test_connect_and_list_stdio_invokes_sdk() -> None:
+async def test_connect_and_list_stdio_invokes_sdk(monkeypatch: pytest.MonkeyPatch) -> None:
     """``transport='stdio'`` launches the command and lists its tools over stdio."""
     import sys
     from pathlib import Path
 
+    monkeypatch.setattr(mcp_client.settings, "mcp_connection_timeout", 60)
     script = Path(__file__).parent / "fixtures" / "mcp_stdio_ping_server.py"
     result = await mcp_client.connect_and_list(
         transport="stdio",

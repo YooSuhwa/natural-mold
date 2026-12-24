@@ -59,6 +59,7 @@ def wire() -> Iterator[tuple[FgaWire, AuthzSettings]]:
         openfga_api_token=SecretStr("dummy-wire-token"),
         openfga_store_id=STORE,
         openfga_model_id=MODEL,
+        openfga_timeout_ms=30_000,
     )
     yield fixture, config
     fixture.wait.set()
