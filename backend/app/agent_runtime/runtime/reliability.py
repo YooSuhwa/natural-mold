@@ -8,11 +8,13 @@ from typing import Any, cast
 from langchain.agents.middleware import AgentMiddleware, ModelRequest
 from langchain.agents.structured_output import ToolStrategy
 from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage
 
 from app.agent_runtime.runtime.model_refusal import (
     ProviderRefusalMiddleware,
     RefusalAwareFallbackMiddleware,
     RefusalNoticeMiddleware,
+    refusal_in_message,
     resending_refused_request,
 )
 from app.agent_runtime.runtime.model_response_content import (
@@ -25,14 +27,26 @@ from app.agent_runtime.runtime.model_response_content import (
     has_visible_ai_content as _has_visible_ai_content,
 )
 from app.agent_runtime.runtime.models import _is_retryable_model_error
+from app.agent_runtime.stream_retry_policy import stop_delegation_retry
 
 
 def _empty_result(response: Any) -> Any:
-    """Do not commit a blank turn or a cut tool call when the output budget ran out."""
+    """Do not commit a blank turn or a cut tool call when the output budget ran out.
+
+    A subagent may have run tools before this, so its parent must not repeat the delegation.
+    """
     for message in getattr(response, "result", [response]):
         if hit_output_limit(message):
-            raise OutputLimitError
+            error = OutputLimitError()
+            stop_delegation_retry(error)
+            raise error
     return response
+
+
+def _refused(response: Any) -> bool:
+    """A subagent has no ``ProviderRefusalMiddleware``, so its refusal arrives as an answer."""
+    messages = getattr(response, "result", [response])
+    return any(isinstance(m, AIMessage) and refusal_in_message(m) for m in messages)
 
 
 def _output_tool_skipped(request: ModelRequest, response: Any) -> str | None:
@@ -46,7 +60,8 @@ def _output_tool_skipped(request: ModelRequest, response: Any) -> str | None:
 
 class EmptyContentRetryMiddleware(AgentMiddleware):
     """Ask again when an answer cannot be used: it is empty, its tool call was cut at the
-    output limit, or it is text although the run's output format needs a tool call.
+    output limit, or it is text although the run's output format needs a tool call. A request
+    that the provider refused is not sent again.
     """
 
     def __init__(self, *, max_retries: int = 1) -> None:
@@ -58,6 +73,8 @@ class EmptyContentRetryMiddleware(AgentMiddleware):
         response = None
         for _ in range(self.max_retries + 1):
             response = handler(request)
+            if _refused(response):
+                return response
             if instruction := _output_tool_skipped(request, response):
                 request = with_instruction(request, instruction)
             elif _has_visible_ai_content(response):
@@ -71,6 +88,8 @@ class EmptyContentRetryMiddleware(AgentMiddleware):
             response = None
             for _ in range(self.max_retries + 1):
                 response = await handler(request)
+                if _refused(response):
+                    return response
                 if instruction := _output_tool_skipped(request, response):
                     request = with_instruction(request, instruction)
                 elif _has_visible_ai_content(response):

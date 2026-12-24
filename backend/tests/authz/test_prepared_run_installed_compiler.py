@@ -209,6 +209,34 @@ async def test_a_tool_call_cut_at_the_output_limit_never_runs_in_a_child(
     )
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("refused_by", ["researcher", "general-purpose"])
+async def test_a_refused_request_of_a_child_is_not_sent_again(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refused_by: str
+) -> None:
+    refused = AIMessage("", response_metadata={"finish_reason": "content_filter"})
+    implicit = refused_by == "general-purpose"
+    scripts = {
+        "root": [kit.task_call(refused_by, "task"), *([refused] if implicit else ())],
+        "researcher": [refused],
+    }
+    scripts["root"].append(AIMessage("done"))
+    lease, _factory, queued = await kit.materialize(
+        db,
+        tmp_path,
+        monkeypatch,
+        scripts,
+        (kit.child("researcher", tools=[kit.echo], model=kit.spec("researcher")),),
+        {"root/researcher": frozenset({"echo"})},
+    )
+    with post_marker_execution(str(queued.run_id)):
+        result = await lease.runnable.ainvoke(
+            {"messages": list(lease.messages)}, dict(lease.config)
+        )
+    assert result["messages"][-1].text == "done"
+    assert kit.SENDS.count("root" if implicit else "researcher") == (3 if implicit else 1)
+
+
 def _variant_child(variants: list[Any]) -> dict[str, Any]:
     return kit.child(
         "researcher", tools=[], model=kit.spec("researcher"), _moldy_response_variants=variants

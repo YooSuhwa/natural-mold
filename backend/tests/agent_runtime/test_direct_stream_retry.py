@@ -539,6 +539,65 @@ async def test_parent_tool_retry_cannot_replay_child_side_effect_after_terminal_
     assert _text(events).count("partial child result") == int(failure == "partial")
 
 
+async def test_parent_tool_retry_cannot_repeat_the_work_of_a_child_cut_at_the_output_limit(
+    gateway: Gateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from langchain_core.tools import tool
+
+    from app.agent_runtime.runtime.reliability import _build_default_reliability_middleware
+
+    monkeypatch.setattr(settings, "chat_stream_retry_providers", frozenset())
+    effects: list[int] = []
+
+    @tool
+    def record_item(number: int = 0) -> str:
+        """Record one test item."""
+        effects.append(number)
+        return "recorded"
+
+    def ask(name: str, args: dict[str, Any], *rest: dict[str, Any]) -> httpx.Response:
+        function = {"name": name, "arguments": json.dumps(args)}
+        call = {"index": 0, "id": f"call-{name}", "type": "function", "function": function}
+        return _stream(_chunk(tool_calls=[call]), *rest)
+
+    def respond() -> httpx.Response:
+        if gateway.models[-1] != "child-effect":
+            if "tool" in gateway.message_roles:
+                return _stream(_chunk(content="Parent done"))
+            return ask("task", {"subagent_type": "recorder", "description": "Record"})
+        if "tool" not in gateway.message_roles:
+            return ask("record_item", {"number": 7})
+        cut = _chunk()
+        cut["choices"][0]["finish_reason"] = "length"
+        return ask("record_item", {}, cut)
+
+    gateway.respond = respond
+    child = _config()
+    child.model_name = "child-effect"
+    child.model_fallback_chain = None
+    models = _build_model_candidates(child)
+    cfg = _config()
+    cfg.model_fallback_chain = None
+    cfg.middleware_configs = [{"type": "tool_retry", "params": {"max_retries": 1}}]
+    cfg.subagents_config = [
+        {
+            "name": "recorder",
+            "description": "Record an item",
+            "system_prompt": "Use the tool once.",
+            "tools": [record_item],
+            "model": models[0],
+            "middleware": _build_default_reliability_middleware(models, configured_types=set()),
+        }
+    ]
+    graph, history, config = await _prepare_agent(
+        cfg, messages_history=[{"role": "user", "content": "Record one item"}]
+    )
+    with pytest.raises(RuntimeError, match="output limit"):
+        async for _ in _messages(graph, history, config):
+            pass
+    assert effects == [7]
+
+
 @pytest.mark.parametrize(
     ("stop", "outcome"),
     [(StreamAttemptDenied, "denied"), (asyncio.CancelledError, "cancelled")],

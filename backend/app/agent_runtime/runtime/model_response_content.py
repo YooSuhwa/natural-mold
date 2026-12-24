@@ -9,7 +9,15 @@ from langchain_core.messages import AIMessage, SystemMessage
 
 from app.guardrails.history import is_block_notice
 
-_LIMIT_REASONS: Final = frozenset({"length", "max_tokens", "MAX_TOKENS", "max_output_tokens"})
+_LIMIT_REASONS: Final = frozenset(
+    {
+        "length",
+        "max_tokens",
+        "MAX_TOKENS",
+        "max_output_tokens",
+        "model_context_window_exceeded",
+    }
+)
 
 
 class OutputLimitError(RuntimeError):
