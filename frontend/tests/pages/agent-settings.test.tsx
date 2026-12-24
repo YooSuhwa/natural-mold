@@ -352,11 +352,14 @@ describe('AgentSettingsPage', () => {
       />,
     )
 
-    const [, opened, sameSettings] = mockUseUpdateAgent.mock.lastCall ?? []
+    const [, opened, rebase] = mockUseUpdateAgent.mock.lastCall ?? []
     expect(opened).toBe(fullAgent)
+    const mine = { name: '새 이름' }
     const newer = { ...fullAgent, updated_at: '2026-01-01T00:00:01Z' }
-    expect(sameSettings(opened, { ...newer, is_favorite: true, image_url: '/new.png' })).toBe(true)
-    expect(sameSettings(opened, { ...newer, description: '다른 사람이 고친 설명' })).toBe(false)
+    expect(rebase(mine, opened, { ...newer, is_favorite: true, image_url: '/new.png' })).toEqual(
+      mine,
+    )
+    expect(rebase(mine, opened, { ...newer, description: '다른 사람이 고친 설명' })).toBeNull()
   })
 
   it('keeps the test conversation through a new profile image and starts another one with each save', async () => {

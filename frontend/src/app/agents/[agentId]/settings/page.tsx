@@ -29,7 +29,7 @@ import { SettingsHeader, SettingsLoading } from './_components/settings-header'
 import { useSettingsLeaveGuard } from './_hooks/use-settings-leave-guard'
 import { useVisualControlled } from './_hooks/use-visual-controlled'
 import { useAgentSettingsDraft } from './_hooks/use-agent-settings-draft'
-import { sameAgentSettings, savedSettingsVersion } from './_lib/agent-settings-draft'
+import { rebaseAgentUpdate, savedSettingsVersion } from './_lib/agent-settings-draft'
 import { useAgentAccess } from '@/components/agent/agent-access-context'
 
 type LeftTab = 'form' | 'visual'
@@ -71,7 +71,7 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
   const { data: skills } = useSkills()
   const { data: middlewares } = useMiddlewares()
   const { data: triggers } = useTriggers(agentId)
-  const updateAgent = useUpdateAgent(agentId, agent, sameAgentSettings)
+  const updateAgent = useUpdateAgent(agentId, agent, rebaseAgentUpdate)
   const deleteAgent = useDeleteAgent()
   const deleteTrigger = useDeleteTrigger(agentId)
   const { draft, actions: draftActions, isDirty, updateRequest } = useAgentSettingsDraft(agent)

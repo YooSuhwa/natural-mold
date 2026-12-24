@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw'
-import type { Agent } from '@/lib/types'
+import type { Agent, AgentUpdateRequest } from '@/lib/types'
 import { server } from '../setup'
 import { mockAgent } from './fixtures'
 
@@ -59,6 +59,7 @@ export function startAvatarServer(options: AvatarServerOptions = {}) {
     loseUploadResponse: false,
     uploadAnswer: Promise.resolve(),
     settings: {} as Partial<Agent>,
+    toolIds: mockAgent.tools.map((tool) => tool.id),
     detailUnreadable: false,
   }
   const bump = () => {
@@ -139,9 +140,11 @@ export function startAvatarServer(options: AvatarServerOptions = {}) {
       if (state.loseUploadResponse) return HttpResponse.error()
       return HttpResponse.json(image)
     }),
-    http.put(`${API}/api/agents/${AVATAR_AGENT_ID}`, ({ request }) => {
+    http.put(`${API}/api/agents/${AVATAR_AGENT_ID}`, async ({ request }) => {
       if (request.headers.get('If-Match') !== `"${state.updatedAt}"`)
         return HttpResponse.json({ error: { code: 'stale_version' } }, { status: 409 })
+      const { tool_ids: toolIds } = (await request.json()) as AgentUpdateRequest
+      if (toolIds) state.toolIds = toolIds
       bump()
       return HttpResponse.json(agent())
     }),

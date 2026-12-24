@@ -97,7 +97,7 @@ async function versionAfterUploads(qc: QueryClient, id: string, opened: string) 
 export function useUpdateAgent(
   id: string,
   opened?: Agent,
-  sameSettings?: (opened: Agent, latest: Agent) => boolean,
+  rebase?: (data: AgentUpdateRequest, opened: Agent, latest: Agent) => AgentUpdateRequest | null,
 ) {
   const qc = useQueryClient()
   return useMutation({
@@ -109,8 +109,9 @@ export function useUpdateAgent(
       } catch (error) {
         if (!(error instanceof ApiError) || error.code !== 'stale_version') throw error
         const latest = await agentsApi.get(id).catch(() => null)
-        if (!latest || !sameSettings?.(opened, latest)) throw error
-        return updateAgentConfirmingDelegation(id, data, latest.updated_at)
+        const rebased = latest && rebase?.(data, opened, latest)
+        if (!rebased) throw error
+        return updateAgentConfirmingDelegation(id, rebased, latest.updated_at)
       }
     },
     onSuccess: () => {
