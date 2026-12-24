@@ -16,7 +16,6 @@ import {
 } from '@/lib/agents/avatar-recapture-guard'
 import { useSaveAgentAvatar } from '@/lib/hooks/use-agents'
 import type { Agent } from '@/lib/types'
-import { sameAgentSettings } from '../_lib/agent-settings-draft'
 
 export type AvatarSyncBusy = 'capturing' | 'uploading' | null
 export type AvatarSyncNotice =
@@ -64,7 +63,7 @@ export function useAgentAvatarSync(
   agent: AgentImage | undefined,
   record: AppearanceRecord | undefined,
 ) {
-  const saveAvatar = useSaveAgentAvatar(agentId, sameAgentSettings)
+  const saveAvatar = useSaveAgentAvatar(agentId)
   const upload = saveAvatar.mutateAsync
   const [busy, setBusy] = useState<AvatarSyncBusy>(null)
   const [notice, setNotice] = useState<AvatarSyncNotice>(null)

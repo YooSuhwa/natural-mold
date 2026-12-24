@@ -84,30 +84,35 @@ export function usePromptEstimate(agentId: string, draft: AgentUpdateRequest) {
   return mutation
 }
 
-interface SavedAvatar {
-  readonly image?: AgentImageUpload
-  readonly version?: { readonly previous: string; readonly next: string }
-}
-
 async function versionAfterUploads(qc: QueryClient, id: string, opened: string) {
   let version = opened
   const uploads = qc.getMutationCache().findAll({ mutationKey: agentQueryKeys.imageUpload(id) })
   for (const answer of await Promise.allSettled(uploads.map((upload) => upload.continue()))) {
-    const moved = answer.status === 'fulfilled' ? (answer.value as SavedAvatar).version : undefined
-    if (moved?.previous === version) version = moved.next
+    const image = answer.status === 'fulfilled' ? (answer.value as AgentImageUpload | null) : null
+    if (image?.previous_updated_at === version) version = image.updated_at
   }
   return version
 }
 
-export function useUpdateAgent(id: string, version?: string) {
+export function useUpdateAgent(
+  id: string,
+  opened?: Agent,
+  sameSettings?: (opened: Agent, latest: Agent) => boolean,
+) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (data: AgentUpdateRequest) =>
-      updateAgentConfirmingDelegation(
-        id,
-        data,
-        version && (await versionAfterUploads(qc, id, version)),
-      ),
+    mutationFn: async (data: AgentUpdateRequest) => {
+      if (!opened) return updateAgentConfirmingDelegation(id, data)
+      const version = await versionAfterUploads(qc, id, opened.updated_at)
+      try {
+        return await updateAgentConfirmingDelegation(id, data, version)
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.code !== 'stale_version') throw error
+        const latest = await agentsApi.get(id).catch(() => null)
+        if (!latest || !sameSettings?.(opened, latest)) throw error
+        return updateAgentConfirmingDelegation(id, data, latest.updated_at)
+      }
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: agentQueryKeys.all })
       qc.invalidateQueries({ queryKey: agentQueryKeys.detail(id) })
@@ -166,7 +171,7 @@ function applyImageFields(
     Agent,
     'image_url' | 'image_source' | 'image_appearance_version' | 'image_capture_version'
   >,
-  updatedAt?: SavedAvatar['version'],
+  updatedAt?: { previous: string; next: string },
 ) {
   qc.setQueryData<Agent>(agentQueryKeys.detail(id), (current) =>
     current
@@ -196,18 +201,13 @@ function uploadReflected(agent: Agent, upload: AgentImageUploadRequest) {
   )
 }
 
-export function useSaveAgentAvatar(
-  id: string,
-  sameSettings: (opened: Agent, latest: Agent) => boolean,
-) {
+export function useSaveAgentAvatar(id: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationKey: agentQueryKeys.imageUpload(id),
-    mutationFn: async (upload: AgentImageUploadRequest): Promise<SavedAvatar> => {
-      const opened = qc.getQueryData<Agent>(agentQueryKeys.detail(id))
+    mutationFn: async (upload: AgentImageUploadRequest): Promise<AgentImageUpload | null> => {
       try {
-        const image = await agentsApi.uploadImage(id, upload)
-        return { image, version: { previous: image.previous_updated_at, next: image.updated_at } }
+        return await agentsApi.uploadImage(id, upload)
       } catch (error) {
         if (
           error instanceof ApiError &&
@@ -216,22 +216,21 @@ export function useSaveAgentAvatar(
           throw error
         const latest = await agentsApi.get(id).catch(() => null)
         if (!latest) throw error
-        const version =
-          opened && sameSettings(opened, latest)
-            ? { previous: opened.updated_at, next: latest.updated_at }
-            : undefined
-        applyImageFields(qc, id, latest, version)
+        applyImageFields(qc, id, latest)
         void qc.invalidateQueries({ queryKey: agentQueryKeys.appearance(id), exact: true })
-        if (uploadReflected(latest, upload)) return { version }
+        if (uploadReflected(latest, upload)) return null
         throw error
       }
     },
-    onSuccess: ({ image, version }) => {
-      if (!image) return
-      applyImageFields(qc, id, image, version)
+    onSuccess: (result) => {
+      if (!result) return
+      applyImageFields(qc, id, result, {
+        previous: result.previous_updated_at,
+        next: result.updated_at,
+      })
       qc.setQueryData<AppearanceRecord>(agentQueryKeys.appearance(id), (current) =>
-        current && current.image_etag === image.previous_image_etag
-          ? { ...current, image_etag: image.image_etag }
+        current && current.image_etag === result.previous_image_etag
+          ? { ...current, image_etag: result.image_etag }
           : current,
       )
     },

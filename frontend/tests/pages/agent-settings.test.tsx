@@ -42,6 +42,7 @@ const mockUseModels = vi.fn()
 const mockRefetchAgent = vi.fn()
 
 const mockUpdateAgent = vi.fn().mockResolvedValue({})
+const mockUseUpdateAgent = vi.fn()
 const mockDeleteAgent = vi.fn().mockResolvedValue({})
 const mockUpdateAgentMemorySettings = vi.fn().mockResolvedValue({})
 
@@ -49,7 +50,10 @@ vi.mock('@/lib/hooks/use-agents', () => ({
   useAgents: () => ({ data: [], isLoading: false }),
   useAgent: (...args: unknown[]) => mockUseAgent(...args),
   useCreateAgent: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useUpdateAgent: () => ({ mutateAsync: mockUpdateAgent, isPending: false }),
+  useUpdateAgent: (...args: unknown[]) => {
+    mockUseUpdateAgent(...args)
+    return { mutateAsync: mockUpdateAgent, isPending: false }
+  },
   useDeleteAgent: () => ({ mutateAsync: mockDeleteAgent, isPending: false }),
   useToggleFavorite: () => ({ mutate: vi.fn() }),
   useAgentAppearance: () => ({ data: undefined, isFetching: false, refetch: vi.fn() }),
@@ -340,6 +344,21 @@ describe('AgentSettingsPage', () => {
     expect(screen.getByTestId('assistant-panel')).toBeInTheDocument()
   })
 
+  it('saves over a newer agent only when nobody else changed its settings', () => {
+    mockUseAgent.mockReturnValue({ data: fullAgent, isLoading: false })
+    render(
+      <AgentSettingsPage
+        params={{ agentId: 'agent-1' } as unknown as Promise<{ agentId: string }>}
+      />,
+    )
+
+    const [, opened, sameSettings] = mockUseUpdateAgent.mock.lastCall ?? []
+    expect(opened).toBe(fullAgent)
+    const newer = { ...fullAgent, updated_at: '2026-01-01T00:00:01Z' }
+    expect(sameSettings(opened, { ...newer, is_favorite: true, image_url: '/new.png' })).toBe(true)
+    expect(sameSettings(opened, { ...newer, description: '다른 사람이 고친 설명' })).toBe(false)
+  })
+
   it('keeps the test conversation through a new profile image and starts another one with each save', async () => {
     let approval = {
       revision: 0,
@@ -417,24 +436,49 @@ describe('AgentSettingsPage', () => {
     expect(await conversation()).toHaveAccessibleName(fourth ?? '')
   })
 
-  it('opens the test conversation when the approval settings cannot be read', async () => {
+  it('returns to the same test conversation after the approval settings could not be read once', async () => {
+    let readable = true
     server.use(
-      http.get('*/api/agents/agent-1/tool-approval', () => new HttpResponse(null, { status: 500 })),
-      http.post('*/api/agents/agent-1/conversations/settings-test', () =>
-        HttpResponse.json(mockConversation, { status: 201 }),
+      http.get('*/api/agents/agent-1/tool-approval', () =>
+        readable
+          ? HttpResponse.json({
+              revision: 0,
+              source: 'legacy_compat',
+              settings: {},
+              company_actions: {},
+              company_always_ask: [],
+              tools: [],
+            })
+          : new HttpResponse(null, { status: 500 }),
       ),
+      http.post('*/api/agents/agent-1/conversations/settings-test', async ({ request }) => {
+        const { request_id: id } = (await request.json()) as { request_id: string }
+        return HttpResponse.json({ ...mockConversation, id }, { status: 201 })
+      }),
     )
     mockUseAgent.mockReturnValue({ data: fullAgent, isLoading: false })
     const user = userEvent.setup()
-    render(
-      <AgentSettingsPage
-        params={{ agentId: 'agent-1' } as unknown as Promise<{ agentId: string }>}
-      />,
-    )
+    const open = async () => {
+      const { unmount } = render(
+        <AgentSettingsPage
+          params={{ agentId: 'agent-1' } as unknown as Promise<{ agentId: string }>}
+        />,
+      )
+      await user.click(screen.getByRole('tab', { name: '테스트' }))
+      return unmount
+    }
+    const conversation = () => screen.findByRole('textbox', { name: /^테스트 대화 / })
+    const close = await open()
+    const saved = (await conversation()).getAttribute('aria-label')
+    close()
 
-    await user.click(screen.getByRole('tab', { name: '테스트' }))
+    readable = false
+    await open()
+    expect(await screen.findByText('테스트 대화를 열 수 없어요.')).toBeInTheDocument()
+    readable = true
+    await user.click(screen.getByRole('button', { name: '다시 시도' }))
 
-    expect(await screen.findByRole('textbox', { name: /^테스트 대화 / })).toBeInTheDocument()
+    expect(await conversation()).toHaveAccessibleName(saved ?? '')
   })
 
   it('settings panel exposes memory override settings', () => {

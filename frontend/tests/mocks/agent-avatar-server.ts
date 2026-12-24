@@ -59,6 +59,7 @@ export function startAvatarServer(options: AvatarServerOptions = {}) {
     loseUploadResponse: false,
     uploadAnswer: Promise.resolve(),
     settings: {} as Partial<Agent>,
+    detailUnreadable: false,
   }
   const bump = () => {
     state.clock += 1
@@ -150,6 +151,7 @@ export function startAvatarServer(options: AvatarServerOptions = {}) {
     }),
     http.get(`${API}/api/agents/${AVATAR_AGENT_ID}`, () => {
       state.detailReads += 1
+      if (state.detailUnreadable) return HttpResponse.error()
       return HttpResponse.json(agent())
     }),
     http.get(`${API}/api/agents`, () => {
