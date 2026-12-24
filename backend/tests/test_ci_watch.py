@@ -16,6 +16,9 @@ watch = load_module("ci_watch")
 BOT = "github-actions[bot]"
 REPOSITORY = {"full_name": "owner/moldy"}
 CI, NIGHTLY = 11, 22
+TIME_LIMIT = "The job has exceeded the maximum execution time of 45m0s"
+NEXT_PUSH = "Canceling since a higher priority waiting request for ci-refs/heads/main exists"
+PERSON = "The run was canceled by @someone."
 
 
 class GitHub:
@@ -24,6 +27,7 @@ class GitHub:
     def __init__(self) -> None:
         self.runs: list[dict[str, Any]] = []
         self.jobs: dict[int, list[dict[str, Any]]] = {}
+        self.annotations: dict[int, list[str]] = {}
         self.unlisted: set[int] = set()
         self.issues: list[dict[str, Any]] = []
         self.comments: list[tuple[int, str]] = []
@@ -50,12 +54,21 @@ class GitHub:
         )
         self.jobs[number] = [
             {
+                "id": number * 10 + place,
                 "name": name,
                 "conclusion": "failure" if name in failed else "success",
                 "html_url": f"https://github.test/runs/{number}/{name.split()[0]}",
             }
-            for name in ("lint", "backend-unit (1)", "backend")
+            for place, name in enumerate(("lint", "backend-unit (1)", "backend"))
         ]
+        return number
+
+    def add_stopped_run(self, reason: str, *failed: str) -> int:
+        """Add a run that ended while a shard was running. Its warnings hide the reason."""
+        number = self.add_run("cancelled", *failed)
+        shard = self.jobs[number][1]
+        shard["conclusion"] = "cancelled"
+        self.annotations[shard["id"]] = ["unused variable"] * 40 + [reason]
         return number
 
     def add_issue(self, login: str, body: str) -> dict[str, Any]:
@@ -70,6 +83,9 @@ class GitHub:
                 return self.runs[int(run) - 1]
             case "GET", ["actions", "runs", run, "jobs"]:
                 return {"jobs": self.jobs[int(run)]}
+            case "GET", ["check-runs", job, "annotations"]:
+                page = int(parse_qs(query).get("per_page", ["30"])[0])
+                return [{"message": text} for text in self.annotations.get(int(job), [])[:page]]
             case "GET", ["actions", "workflows", workflow, "runs"]:
                 asked = parse_qs(query)
                 listed = [
@@ -224,6 +240,44 @@ def test_a_run_by_hand_has_the_jobs_of_a_merge_and_of_the_night(
         assert [issue["state"] for issue in github.issues] == ["open"]
         watch.main(str(github.add_run("success", event=event)))
     assert [issue["state"] for issue in github.issues] == ["closed"]
+
+
+def test_a_job_that_reached_its_time_limit_is_a_failure(github: GitHub) -> None:
+    github.add_run("success")
+    watch.main(str(github.add_stopped_run(TIME_LIMIT, "backend")))
+
+    (issue,) = github.issues
+    assert _rows(issue) == [
+        "- [2026-12-03 03:17](https://github.test/runs/2) "
+        "[backend-unit (1)](https://github.test/runs/2/backend-unit) (제한 시간 초과)"
+    ]
+
+    watch.main(str(github.add_run("success")))
+    assert issue["state"] == "closed"
+
+
+@pytest.mark.parametrize("reason", [NEXT_PUSH, PERSON])
+def test_a_run_cancelled_on_purpose_opens_no_issue_even_after_a_failed_job(
+    github: GitHub, reason: str
+) -> None:
+    github.add_run("success")
+    watch.main(str(github.add_stopped_run(reason, "lint")))
+    assert github.writes == 0
+
+
+def test_a_cancelled_run_never_counts_as_the_one_that_passed(github: GitHub) -> None:
+    failed = github.add_run("failure", "lint")
+    watch.main(str(failed))
+
+    github.runs[failed - 1]["conclusion"] = "cancelled"
+    watch.main(str(failed))
+    assert [issue["state"] for issue in github.issues] == ["open"]
+
+    passed = github.add_run("success")
+    github.add_stopped_run(NEXT_PUSH)
+    watch.main(str(passed))
+    assert [issue["state"] for issue in github.issues] == ["closed"]
+    assert f"https://github.test/runs/{passed})" in github.comments[0][1]
 
 
 def test_a_failure_without_a_failed_test_job_is_still_explained(github: GitHub) -> None:

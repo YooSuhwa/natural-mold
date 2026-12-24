@@ -15,6 +15,7 @@ from ci_flake_report import FAILED, KST, failed_jobs, moment
 
 AUTHOR = "github-actions[bot]"
 BROKEN = FAILED | {"startup_failure"}
+TIME_LIMIT = "exceeded the maximum execution time"
 EVERY_JOB = {"push", "schedule"}
 
 
@@ -29,7 +30,7 @@ def gh(method: str, path: str, payload: dict[str, str] | None = None) -> Any:
 
 
 def runs_on_main(run_id: str) -> list[dict[str, Any]]:
-    """Return the passed and failed runs of the same workflow, newest first.
+    """Return the runs of the same workflow that passed, failed or were stopped, newest first.
 
     GitHub lists a run some seconds after it ended, so the run that just ended is read by itself. A
     fork can call its branch main too; its pull requests say nothing about main.
@@ -43,7 +44,7 @@ def runs_on_main(run_id: str) -> list[dict[str, Any]]:
         if run["event"] != "pull_request"
         and run["head_branch"] == "main"
         and run["head_repository"]["full_name"] == run["repository"]["full_name"]
-        and run["conclusion"] in BROKEN | {"success"}
+        and run["conclusion"] in BROKEN | {"success", "cancelled"}
     }
     return sorted(runs.values(), key=lambda run: run["run_number"], reverse=True)
 
@@ -56,11 +57,27 @@ def open_issues(marker: str) -> list[dict[str, Any]]:
     ]
 
 
+def jobs_of(run: dict[str, Any]) -> list[dict[str, Any]]:
+    return gh("GET", f"actions/runs/{run['id']}/jobs?per_page=100")["jobs"]
+
+
+def ran_out_of_time(job: dict[str, Any]) -> bool:
+    """Tell a job that GitHub stopped at its time limit from one that somebody cancelled.
+
+    GitHub calls both, and their runs, cancelled. So does it when the next push takes their place.
+    Only an annotation of the job gives the reason.
+    """
+    return job["conclusion"] == "cancelled" and any(
+        TIME_LIMIT in annotation["message"]
+        for annotation in gh("GET", f"check-runs/{job['id']}/annotations?per_page=100")
+    )
+
+
 def unsettled(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Return the failed runs, newest first, whose jobs have not passed since.
 
     A merge and a night start different E2E jobs, so one says nothing about the other. A run that
-    somebody started by hand has the jobs of both.
+    somebody started by hand has the jobs of both. A cancelled run failed if a job ran out of time.
     """
     passed: set[str] = set()
     failed = []
@@ -68,7 +85,9 @@ def unsettled(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         jobs = EVERY_JOB if run["event"] == "workflow_dispatch" else {run["event"]}
         if run["conclusion"] == "success":
             passed |= jobs
-        elif not jobs <= passed:
+        elif not jobs <= passed and (
+            run["conclusion"] in BROKEN or any(map(ran_out_of_time, jobs_of(run)))
+        ):
             failed.append(run)
     return failed
 
@@ -78,29 +97,33 @@ def link(run: dict[str, Any]) -> str:
 
 
 def describe(run: dict[str, Any]) -> str:
-    jobs = gh("GET", f"actions/runs/{run['id']}/jobs?per_page=100")["jobs"]
-    failed = failed_jobs(jobs) or [job for job in jobs if job["conclusion"] in FAILED]
-    names = ", ".join(f"[{job['name']}]({job['html_url']})" for job in failed)
+    jobs = jobs_of(run)
+    late = [job for job in jobs if ran_out_of_time(job)]
+    failed = failed_jobs(jobs) + late or [job for job in jobs if job["conclusion"] in FAILED]
+    names = ", ".join(
+        f"[{job['name']}]({job['html_url']}){' (제한 시간 초과)' if job in late else ''}"
+        for job in failed
+    )
     return f"- {link(run)} {names or '시작하지 못했습니다'}"
 
 
 def main(run_id: str) -> None:
     runs = runs_on_main(run_id)
-    if not runs:
-        return
-    newest = runs[0]
-    marker = f"<!-- ci-watch {newest['workflow_id']} -->"
-    issues = open_issues(marker)
+    passed = [run for run in runs if run["conclusion"] == "success"]
     failed = unsettled(runs)
+    if not passed and not failed:
+        return
+    marker = f"<!-- ci-watch {runs[0]['workflow_id']} -->"
+    issues = open_issues(marker)
     if not failed:
         for issue in issues:
             path = f"issues/{issue['number']}"
             gh("PATCH", path, {"state": "closed"})
-            gh("POST", f"{path}/comments", {"body": f"{link(newest)} 실행이 통과해 닫습니다."})
+            gh("POST", f"{path}/comments", {"body": f"{link(passed[0])} 실행이 통과해 닫습니다."})
         return
 
     text = {
-        "title": f"main 실패: {newest['name']}",
+        "title": f"main 실패: {runs[0]['name']}",
         "body": "\n".join(
             [
                 marker,

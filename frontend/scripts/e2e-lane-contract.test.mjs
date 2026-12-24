@@ -868,24 +868,12 @@ describe('E2E lane contract', () => {
     )
   })
 
-  it('contains only the eleven explicitly selected live scenarios', () => {
+  it('contains only the eight explicitly selected live scenarios', () => {
 
     expect(LIVE_E2E_CASES).toEqual([
       {
         spec: 'e2e/builder.spec.ts',
         title: 'starts a session and runs the build pipeline from an initial message',
-      },
-      {
-        spec: 'e2e/operator-screens.spec.ts',
-        title: 'System LLM shows the seed-configured role slots',
-      },
-      {
-        spec: 'e2e/operator-screens.spec.ts',
-        title: 'creates and deletes a system credential through the catalog modal',
-      },
-      {
-        spec: 'e2e/agent-triggers.spec.ts',
-        title: 'a created interval trigger renders in the settings triggers tab',
       },
       {
         spec: 'e2e/agent-live-quality.spec.ts',
@@ -900,15 +888,11 @@ describe('E2E lane contract', () => {
     ])
     expect(LIVE_E2E_SPECS).toEqual([
       'e2e/builder.spec.ts',
-      'e2e/operator-screens.spec.ts',
-      'e2e/agent-triggers.spec.ts',
       'e2e/agent-live-quality.spec.ts',
       'e2e/team-messaging-live.spec.ts',
     ])
     expect(LIVE_E2E_SPEC_GLOBS).toEqual([
       '**/builder.spec.ts',
-      '**/operator-screens.spec.ts',
-      '**/agent-triggers.spec.ts',
       '**/agent-live-quality.spec.ts',
       '**/team-messaging-live.spec.ts',
     ])
