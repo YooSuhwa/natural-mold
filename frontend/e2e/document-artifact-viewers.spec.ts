@@ -951,9 +951,40 @@ test.describe('Document artifact viewers', () => {
     return download.body()
   }
 
-  test('publishes verified Office files or keeps the optional engine disabled', async ({
-    page,
-  }) => {
+  test('refuses Office, Hangul and PDF work @no-document-engines', async () => {
+    const { generation = [], editors } = await getJson<{
+      generation?: string[]
+      editors?: Record<string, unknown>
+    }>(api, API_BASE + '/api/documents/capabilities')
+    expect(generation).toEqual([])
+    expect(editors?.pdf).toBeUndefined()
+    const table = { headers: ['담당자', '건수'], rows: [['김하늘', '120']] }
+    const tables = [{ after_paragraph: 1, ...table }]
+    const slides = [{ title: '서울', lines: ['120건'] }]
+    for (const [path, content] of [
+      ['generate-office', { document: { kind: 'docx', paragraphs: ['서울 120건'] } }],
+      ['generate-office', { document: { kind: 'docx', paragraphs: ['첫 번째 지점'], tables } }],
+      ['generate-office', { document: { kind: 'pptx', slides } }],
+      ['generate-office', { document: { kind: 'xlsx', sheet: '지역별', rows: [['서울', 120]] } }],
+      ['generate-hwpx', { paragraphs: ['담당자 김하늘'] }],
+      ['generate-hwpx', { paragraphs: ['12월 18일'], ...table }],
+    ] as const) {
+      const response = await api.post(API_BASE + '/api/documents/' + path, {
+        headers: setup.csrfHeaders,
+        data: {
+          title: '출고 자료',
+          target_conversation_id: setup.conversationId,
+          request_id: randomUUID(),
+          ...content,
+        },
+      })
+      expect(response.status(), await response.text()).toBe(503)
+    }
+    const { copy } = await copyRotatedPdf()
+    expect(copy.status(), await copy.text()).toBe(422)
+  })
+
+  test('publishes verified Office files @document-engines', async ({ page }) => {
     const printing = test.info().config.metadata.officePrint === true
     test.setTimeout(printing ? 330000 : 120000)
     const { generation } = await getJson<{ generation?: string[] }>(
@@ -1017,12 +1048,6 @@ test.describe('Document artifact viewers', () => {
         document,
       }
       const response = await api.post(url, { headers: setup.csrfHeaders, data })
-      if (test.info().config.metadata.requireEngines)
-        expect(generation?.includes(document.kind)).toBeTruthy()
-      if (!generation?.includes(document.kind)) {
-        expect(response.status()).toBe(503)
-        continue
-      }
       expect(generation).toContain(document.kind)
       expect(response.status(), await response.text()).toBe(201)
       const result = await response.json()
@@ -1202,7 +1227,7 @@ test.describe('Document artifact viewers', () => {
           await checkChart(page, ['130', '1,000', '85', '900', '36', '1,000'])
         }
       }
-      if (document.kind === 'xlsx' && test.info().config.metadata.requireEngines) {
+      if (document.kind === 'xlsx') {
         if (charts) {
           const xlsx = await api.get(
             API_BASE + '/api/artifacts/' + result.artifact_id + '/download',
@@ -1240,7 +1265,7 @@ test.describe('Document artifact viewers', () => {
     return part
   }
 
-  test('preserves two ordered tables and pictures from Word through Hangul and back', async ({
+  test('preserves two ordered tables and pictures from Word through Hangul and back @document-engines', async ({
     page,
   }) => {
     test.setTimeout(95000)
@@ -1262,10 +1287,6 @@ test.describe('Document artifact viewers', () => {
       },
     })
     const config = test.info().config.metadata
-    if (!config.requireEngines) {
-      expect(source.status()).toBe(503)
-      return
-    }
     expect(source.status(), await source.text()).toBe(201)
     if (!config.hangulImport) return
     const getFile = async (id: string) => {
@@ -1464,7 +1485,7 @@ test.describe('Document artifact viewers', () => {
     test(
       'replaces one ' +
         (shared ? 'shared' : 'unshared') +
-        ' slide picture without changing layout or original bytes',
+        ' slide picture without changing layout or original bytes @document-engines',
       async ({ page }) => {
         const images = await page.evaluate(() => {
           const canvas = document.createElement('canvas')
@@ -1493,10 +1514,6 @@ test.describe('Document artifact viewers', () => {
           },
         }
         const created = await api.post(apiUrl, { headers: setup.csrfHeaders, data })
-        if (created.status() === 503) {
-          expect(test.info().config.metadata.requireEngines).toBeFalsy()
-          return
-        }
         expect(created.status()).toBe(201)
         const id = (await created.json()).artifact_id
         const zip = await JSZip.loadAsync(
@@ -1608,8 +1625,10 @@ test.describe('Document artifact viewers', () => {
       },
     )
 
-  test('edits only the selected HWPX cell when two names match', async ({ page }) => {
-    if (test.info().config.metadata.requireEngines) test.setTimeout(150000)
+  test('edits only the selected HWPX cell when two names match @document-engines', async ({
+    page,
+  }) => {
+    test.setTimeout(150000)
     const { generation } = await getJson<{ generation?: string[] }>(
       api,
       API_BASE + '/api/documents/capabilities',
@@ -1630,12 +1649,7 @@ test.describe('Document artifact viewers', () => {
       headers: setup.csrfHeaders,
       data,
     })
-    if (test.info().config.metadata.requireEngines)
-      expect(generation?.includes('hwpx')).toBeTruthy()
-    if (!generation?.includes('hwpx')) {
-      expect(response.status()).toBe(503)
-      return
-    }
+    expect(generation).toContain('hwpx')
     expect(response.status(), await response.text()).toBe(201)
     await page.goto(`/agents/${setup.agentId}/conversations/${setup.conversationId}`)
     await expect(page.getByText('Document Artifact Viewer E2E').first()).toBeVisible()
@@ -1752,8 +1766,9 @@ test.describe('Document artifact viewers', () => {
     }
   })
 
-  test('saves only the selected worksheet as a separate CSV', async ({ page }) => {
-    if (!test.info().config.metadata.requireEngines) return
+  test('saves only the selected worksheet as a separate CSV @document-engines', async ({
+    page,
+  }) => {
     const XLSX = await import('xlsx')
     const book = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['첫 장'], ['제외']]), '대기')
@@ -2148,7 +2163,9 @@ test.describe('Document artifact viewers', () => {
     )
   })
 
-  test('limits access to uploaded Hangul pages when text extraction fails', async ({ page }) => {
+  test('limits access to uploaded Hangul pages when text extraction fails @document-engines', async ({
+    page,
+  }) => {
     const name = '추출 권한 확인.hwpx'
     const generated = await api.post(API_BASE + '/api/documents/generate-hwpx', {
       headers: setup.csrfHeaders,
@@ -2159,7 +2176,6 @@ test.describe('Document artifact viewers', () => {
         paragraphs: ['담당자 김하늘'],
       },
     })
-    if (!test.info().config.metadata.requireEngines && generated.status() === 503) return
     expect(generated.status(), await generated.text()).toBe(201)
     const original = await api.get(
       API_BASE + '/api/artifacts/' + (await generated.json()).artifact_id + '/download',
@@ -2200,13 +2216,7 @@ test.describe('Document artifact viewers', () => {
     await page.unroute(endpoint)
   })
 
-  test('highlights one line in a rotated PDF copy and preserves uploaded bytes', async ({
-    page,
-  }) => {
-    const flags = await getJson<{ editors?: Record<string, unknown> }>(
-      api,
-      API_BASE + '/api/documents/capabilities',
-    )
+  async function copyRotatedPdf() {
     const name = 'quarterly-review.pdf'
     const stream = 'BT /F1 18 Tf 50 90 Td (Review date) Tj ET'
     const objects = [
@@ -2241,11 +2251,18 @@ test.describe('Document artifact viewers', () => {
         intent: 'resume',
       },
     })
-    if (test.info().config.metadata.requireEngines) expect(flags.editors?.pdf).toBeTruthy()
-    if (!flags.editors?.pdf) {
-      expect(copy.status()).toBe(422)
-      return
-    }
+    return { name, buffer, id, copy }
+  }
+
+  test('highlights one line in a rotated PDF copy and preserves uploaded bytes @document-engines', async ({
+    page,
+  }) => {
+    const flags = await getJson<{ editors?: Record<string, unknown> }>(
+      api,
+      API_BASE + '/api/documents/capabilities',
+    )
+    expect(flags.editors?.pdf).toBeTruthy()
+    const { name, buffer, id, copy } = await copyRotatedPdf()
     expect(copy.status(), await copy.text()).toBe(201)
     const { artifact_id } = await copy.json()
     await page.goto(`/agents/${setup.agentId}/conversations/${setup.conversationId}`)

@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 import e2e_test_runner as runner
 from e2e_cleanup_checker import ManifestValidationError, validate_payload
-from e2e_runner_contract import build_e2e_dsns
+from e2e_runner_contract import Project, build_e2e_dsns
 from e2e_runner_export import ExportFile, ExportReceipt
 from e2e_runner_process import ProcessResult
 from e2e_runner_runtime import E2eResources, ProvisioningError
@@ -274,18 +274,20 @@ def test_node_guard_fails_before_resource_provision(
     assert provisioned is False
 
 
+@pytest.mark.parametrize("project", ["scripted-smoke", "scripted-full"])
 def test_preexecution_failure_emits_an_empty_diagnostic_receipt(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    project: Project,
 ) -> None:
-    """Given a scripted-smoke preflight failure, when run, then no execution is claimed."""
+    """Given a scripted preflight failure, when run, then no execution is claimed."""
     monkeypatch.setattr(
         runner,
         "assert_pinned_node",
         lambda: (_ for _ in ()).throw(runner.E2eContractError("node_version_mismatch")),
     )
 
-    manifest, exit_code = runner._run("scripted", "scripted-smoke", ())
+    manifest, exit_code = runner._run("scripted", project, ())
 
     assert exit_code == 1
     assert manifest["status"] == "failed"
@@ -307,15 +309,19 @@ def test_preexecution_failure_emits_an_empty_diagnostic_receipt(
     validate_payload(manifest, repository_root=tmp_path)
 
 
-def test_preexecution_failure_redacts_an_arbitrary_reason(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("project", ["scripted-smoke", "scripted-full"])
+@pytest.mark.parametrize("error", [RuntimeError, OSError])
+def test_preexecution_failure_redacts_an_arbitrary_reason(
+    monkeypatch: pytest.MonkeyPatch, project: Project, error: type[Exception]
+) -> None:
     """Given a raw preflight exception, when run, then its receipt reason is generic."""
     monkeypatch.setattr(
         runner,
         "assert_pinned_node",
-        lambda: (_ for _ in ()).throw(RuntimeError("password=not-for-a-receipt")),
+        lambda: (_ for _ in ()).throw(error("password=not-for-a-receipt")),
     )
 
-    manifest, _exit_code = runner._run("scripted", "scripted-smoke", ())
+    manifest, _exit_code = runner._run("scripted", project, ())
 
     assert manifest["failure_reason"] == "runner_preflight_failed"
     assert "password" not in str(manifest)

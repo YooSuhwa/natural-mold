@@ -85,7 +85,7 @@ def provisioning_failure_reason(value: str) -> str:
 
 
 def preexecution_failure_reason(value: str) -> str:
-    """Project a scripted-smoke pre-execution error onto a fixed receipt-safe reason."""
+    """Project a scripted pre-execution error onto a fixed receipt-safe reason."""
     return value if value in PREEXECUTION_FAILURE_REASONS else "runner_preflight_failed"
 
 

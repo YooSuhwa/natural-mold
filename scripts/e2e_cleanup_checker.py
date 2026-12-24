@@ -79,7 +79,7 @@ _PREEXECUTION_TOP_KEYS: Final = frozenset(
 
 
 def _empty_preexecution_export(export: object) -> bool:
-    """Recognize the only exporter-free receipt accepted before scripted-smoke selection."""
+    """Recognize the only exporter-free receipt accepted before a scripted selection."""
     return isinstance(export, dict) and export == _EMPTY_PREEXECUTION_EXPORT
 
 

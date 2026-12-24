@@ -597,7 +597,7 @@ jobs:
   pr-scripted-smoke:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
@@ -613,15 +613,35 @@ jobs:
       - run: uv sync --frozen --all-extras
         working-directory: backend
       - run: bun install --frozen-lockfile
+      - name: Build the pinned offline skill inspector
+        run: |
+          bash docker/skill-inspector/prepare-ci.sh
+          docker build --iidfile docker/skill-sandbox/e2e-image.id -f docker/skill-sandbox/Dockerfile .
       - name: Install Playwright Chromium
         run: bun run --cwd frontend playwright install --with-deps chromium
       - name: Check both themes in Chromium
         run: node frontend/scripts/check-design-contrast.mjs
-      - name: Govern skips and run deterministic PR smoke
+      - name: Govern skips and run what people do most
         run: |
           bun run --cwd frontend lint:e2e-skips
+          flows=(
+            e2e/smoke.spec.ts # the main pages open, the first one in English too
+            e2e/auth.spec.ts # sign up, log in, log out
+            e2e/agent-manual-assistant-handoff.spec.ts # create an agent
+            e2e/chat-langgraph-v3.spec.ts # chat, hand work to a subagent, stop
+            e2e/ag-ui-reconnect.spec.ts # come back to a running answer
+            e2e/hitl-approval.spec.ts # refuse a tool
+            e2e/tool-approval.spec.ts # allow a tool
+            e2e/marketplace.spec.ts # install a skill
+            e2e/marketplace-install-lifecycle.spec.ts # set it up and update it
+            e2e/message-attachments.spec.ts # attach a file
+            e2e/share-link.spec.ts # share a conversation
+            e2e/org-switch-isolation.spec.ts # change the organization
+            e2e/memory-controls.spec.ts # remember and forget
+            e2e/workflow-starts.spec.ts # make a schedule
+          )
           E2E_RUN_MANIFEST="$PWD/.omo/evidence/project-restart-consolidated-roadmap/ci-pr-smoke.json" \
-            bun run --cwd frontend test:e2e:scripted --project=scripted-smoke --workers=1
+            bun run --cwd frontend test:e2e:scripted --project=scripted-full --workers=1 "${flows[@]}"
       - name: Validate cleanup and redacted artifact contract
         id: pr_smoke_artifact_contract
         if: ${{ always() }}

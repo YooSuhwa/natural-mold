@@ -1,6 +1,6 @@
 """Auto-create system Credentials from environment variables.
 
-PoC-only convenience: when ``OPENAI_API_KEY`` and friends are present in the
+Convenience: when ``OPENAI_API_KEY`` and friends are present in the
 environment, generate a Credential row encrypted with the active Cipher V2
 key. Rows are stored as ``is_system=True, user_id=NULL`` so they belong to
 the operator (not any single user) and only surface through the

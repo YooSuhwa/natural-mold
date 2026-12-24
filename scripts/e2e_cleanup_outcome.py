@@ -102,7 +102,6 @@ def validate_outcome(
     )
     diagnostic_preexecution = (
         lane == "scripted"
-        and project == "scripted-smoke"
         and status == "failed"
         and self_test == "normal"
         and isinstance(reason, str)
@@ -130,7 +129,6 @@ def validate_outcome(
     if self_test == "normal":
         selection_failed = (
             lane == "scripted"
-            and project == "scripted-smoke"
             and status == "failed"
             and reason == "playwright_list_failed"
             and exit_code == 70

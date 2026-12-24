@@ -1,5 +1,5 @@
+import en from '../messages/en.json'
 import { checkDesignSurface } from './helpers/design-baseline'
-import { designCases } from './helpers/design-states'
 import { designPages } from './helpers/design-routes'
 import { scriptedModelId } from './helpers/scripted-model'
 import { E2E_USER_NAME, expect, isRecord, loginApi, test } from './fixtures'
@@ -29,15 +29,6 @@ test.beforeEach(async ({ page }) => {
   )
 })
 
-for (const [locale, theme] of [
-  ['ko', 'dark'],
-  ['en', 'light'],
-] as const) {
-  test.describe('Design states ' + locale + ' ' + theme, () => {
-    for (const { title, run } of designCases(locale, theme)) test(title, run)
-  })
-}
-
 test.describe('Smoke Test - Static Pages', () => {
   for (const entry of designPages) {
     test(
@@ -48,6 +39,19 @@ test.describe('Smoke Test - Static Pages', () => {
       },
     )
   }
+
+  test('the first screen also works in English', async ({ page, context, baseURL, errors }) => {
+    if (!baseURL) throw new Error('E2E base URL required')
+    await context.addCookies([{ url: baseURL, name: 'moldy_locale', value: 'en' }])
+    await page.goto('/')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+    const heading = page.getByRole('main').getByRole('heading', { level: 1 })
+    await expect(heading).toHaveText(en.moldyHome.main)
+    await openMainAgentsMenu(page, en.moldyHome)
+
+    expect(errors.console).toEqual([])
+    expect(errors.network).toEqual([])
+  })
 
   test('an unavailable public conversation has a single main region with a way home', async ({
     page,

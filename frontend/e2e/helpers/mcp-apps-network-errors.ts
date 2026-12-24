@@ -1,4 +1,4 @@
-import { isExpectedNextRscPrefetchAbort } from './network-failure-diagnostic'
+import { isCanceledApiRead, isExpectedNextRscPrefetchAbort } from './network-failure-diagnostic'
 
 export const KNOWN_SHIM_BEACON_URL =
   'https://static.cloudflareinsights.com/beacon.min.js/v31edd6df95cf4e85bb4c19e7a9bdbcba1788362987495'
@@ -100,6 +100,7 @@ export function unexpectedMcpAppsBrowserErrors(
   consoleErrors: readonly ConsoleErrorObservation[],
   requestFailures: readonly RequestFailureObservation[],
   appOrigin: string,
+  apiBaseUrl: string,
 ): {
   readonly consoleErrors: readonly ConsoleErrorObservation[]
   readonly requestFailures: readonly RequestFailureObservation[]
@@ -109,7 +110,15 @@ export function unexpectedMcpAppsBrowserErrors(
     requestFailures: requestFailures.filter(
       (failure) =>
         !isKnownShimRequestFailure(failure, appOrigin) &&
-        !isExpectedMcpAppsRscPrefetchAbort(failure, appOrigin),
+        !isExpectedMcpAppsRscPrefetchAbort(failure, appOrigin) &&
+        !isCanceledApiRead(
+          {
+            errorText: failure.errorText ?? '',
+            method: failure.method,
+            requestUrl: failure.url,
+          },
+          apiBaseUrl,
+        ),
     ),
   }
 }

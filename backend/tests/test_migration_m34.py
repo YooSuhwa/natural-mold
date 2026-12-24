@@ -112,8 +112,8 @@ async def test_upgrade_downgrade_roundtrip_sqlite() -> None:
 async def test_upgrade_preserves_existing_rows_with_default_status() -> None:
     """m33 이전 row(status 컬럼 없음) → upgrade 후 status='completed' 자동 채움.
 
-    DEFAULT 'completed' NOT NULL 의 backfill 동작 검증. PoC 에서는 message_events
-    가 빈 상태이지만, 운영 DB에 존재하는 m33 이전 row 의 회귀 신호로 활용.
+    DEFAULT 'completed' NOT NULL 의 backfill 동작 검증. m33 이전 row 가
+    남아 있는 DB 를 업그레이드할 때의 회귀 신호로 활용.
     """
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
