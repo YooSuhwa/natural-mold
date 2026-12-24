@@ -1,0 +1,76 @@
+'use client'
+
+import { useTranslations } from 'next-intl'
+
+import { DeleteConfirmDialog } from '@/components/shared/delete-confirm-dialog'
+import { CONNECTION_FIELDS, type AgentSettingsField } from '../_lib/agent-settings-draft'
+
+const LABELS: Record<AgentSettingsField, string> = {
+  name: 'name',
+  description: 'description',
+  systemPrompt: 'instruction',
+  modelId: 'modelConfig',
+  identityMode: 'identity.title',
+  fallbackIds: 'modelConfig',
+  selectedToolIds: 'toolsSkills.title',
+  selectedMcpToolIds: 'toolsSkills.title',
+  selectedSkillIds: 'toolsSkills.title',
+  selectedSubAgentIds: 'subAgents.title',
+  requiredLinkIds: 'overlap.required',
+  temperature: 'modelConfig',
+  topP: 'modelConfig',
+  maxTokens: 'modelConfig',
+  highReasoning: 'modelConfig',
+  selectedMiddlewareTypes: 'middlewares',
+  openerQuestions: 'openerTitle',
+  runtimePolicy: 'runtimePolicy.title',
+  storedMiddlewareConfigs: 'middlewares',
+  storedModelParams: 'modelConfig',
+}
+
+interface OverlapConfirmDialogProps {
+  agentId: string
+  fields: readonly AgentSettingsField[]
+  shared: boolean
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onConfirm: () => void
+}
+
+export function OverlapConfirmDialog({
+  agentId,
+  fields,
+  shared,
+  open,
+  onOpenChange,
+  onConfirm,
+}: OverlapConfirmDialogProps) {
+  const t = useTranslations('agent.settings')
+  const labels = new Set(fields.map((field) => t(LABELS[field])))
+  const connections = fields.some((field) => CONNECTION_FIELDS.includes(field))
+  return (
+    <DeleteConfirmDialog
+      destructive={false}
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t('overlap.title')}
+      description={
+        <>
+          {t('overlap.description', { fields: [...labels].join(', ') })}
+          {shared && connections ? `\n${t('overlap.hiddenConnections')}` : null}
+          {'\n'}
+          <a
+            className="inline-flex min-h-11 items-center"
+            href={`/agents/${agentId}/settings`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {t('overlap.viewSaved')}
+          </a>
+        </>
+      }
+      confirmLabel={t('overlap.confirm')}
+      onConfirm={onConfirm}
+    />
+  )
+}

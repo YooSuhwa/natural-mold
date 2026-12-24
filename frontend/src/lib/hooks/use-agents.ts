@@ -97,21 +97,29 @@ async function versionAfterUploads(qc: QueryClient, id: string, opened: string) 
 export function useUpdateAgent(
   id: string,
   opened?: Agent,
-  rebase?: (data: AgentUpdateRequest, opened: Agent, latest: Agent) => AgentUpdateRequest | null,
+  rebase?: (latest: Agent) => AgentUpdateRequest | null,
 ) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (data: AgentUpdateRequest) => {
       if (!opened) return updateAgentConfirmingDelegation(id, data)
-      const version = await versionAfterUploads(qc, id, opened.updated_at)
-      try {
-        return await updateAgentConfirmingDelegation(id, data, version)
-      } catch (error) {
-        if (!(error instanceof ApiError) || error.code !== 'stale_version') throw error
-        const latest = await agentsApi.get(id).catch(() => null)
-        const rebased = latest && rebase?.(data, opened, latest)
-        if (!rebased) throw error
-        return updateAgentConfirmingDelegation(id, rebased, latest.updated_at)
+      let request = data
+      let version = await versionAfterUploads(qc, id, opened.updated_at)
+      for (;;) {
+        try {
+          return await updateAgentConfirmingDelegation(id, request, version)
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.code !== 'stale_version') throw error
+          const latest = await agentsApi.get(id)
+          const changes = rebase?.(latest)
+          if (!changes || latest.updated_at === version) {
+            qc.setQueryData(agentQueryKeys.detail(id), latest)
+            throw error
+          }
+          if (Object.keys(changes).length === 0) return latest
+          request = changes
+          version = latest.updated_at
+        }
       }
     },
     onSuccess: () => {

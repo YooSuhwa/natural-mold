@@ -2607,7 +2607,17 @@
       "toast": {
         "saved": "Saved successfully.",
         "saveFailed": "Operation failed.",
+        "changedFirst": "Someone changed this first",
+        "changedFirstNext": "The latest settings were loaded and your edits are still here. Review them, then save again.",
         "deleteFailed": "Operation failed."
+      },
+      "overlap": {
+        "title": "The same settings were changed first",
+        "description": "Changed in both: {fields}\nSaving your changes overwrites what was saved first.",
+        "hiddenConnections": "Connections added by other people may not be shown here.",
+        "required": "Required items",
+        "viewSaved": "View the saved settings in a new tab",
+        "confirm": "Save my changes"
       },
       "draftPreview": {
         "title": "Compare draft instructions",

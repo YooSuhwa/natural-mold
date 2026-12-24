@@ -36,6 +36,8 @@ export type AgentSettingsDraft = {
   storedModelParams: ModelParams | null
 }
 
+export type AgentSettingsField = keyof AgentSettingsDraft
+
 function jsonEqual(left: unknown, right: unknown): boolean {
   return JSON.stringify(left) === JSON.stringify(right)
 }
@@ -84,6 +86,51 @@ function comparablePolicy(policy: RuntimePolicyV1) {
     async_subagents: asyncSubagentsKey(policy),
     goals: policy.goals?.enabled ?? true,
   } satisfies Record<keyof RuntimePolicyV1, unknown>
+}
+
+const SAME: {
+  [Field in AgentSettingsField]: (
+    left: AgentSettingsDraft[Field],
+    right: AgentSettingsDraft[Field],
+  ) => boolean
+} = {
+  name: Object.is,
+  description: Object.is,
+  systemPrompt: Object.is,
+  modelId: Object.is,
+  identityMode: Object.is,
+  fallbackIds: arraysEqual,
+  selectedToolIds: setsEqual,
+  selectedMcpToolIds: setsEqual,
+  selectedSkillIds: setsEqual,
+  selectedSubAgentIds: setsEqual,
+  requiredLinkIds: setsEqual,
+  temperature: Object.is,
+  topP: Object.is,
+  maxTokens: Object.is,
+  highReasoning: Object.is,
+  selectedMiddlewareTypes: setsEqual,
+  openerQuestions: arraysEqual,
+  runtimePolicy: runtimePoliciesEqual,
+  storedMiddlewareConfigs: jsonEqual,
+  storedModelParams: jsonEqual,
+}
+const FIELDS = Object.keys(SAME) as AgentSettingsField[]
+
+export const CONNECTION_FIELDS: readonly AgentSettingsField[] = [
+  'selectedToolIds',
+  'selectedMcpToolIds',
+  'selectedSkillIds',
+  'selectedSubAgentIds',
+  'requiredLinkIds',
+]
+
+export function sameField<Field extends AgentSettingsField>(
+  field: Field,
+  left: AgentSettingsDraft,
+  right: AgentSettingsDraft,
+): boolean {
+  return SAME[field](left[field], right[field])
 }
 
 export function createEmptyAgentSettingsDraft(): AgentSettingsDraft {
@@ -153,29 +200,15 @@ export function isAgentSettingsDraftDirty(
   draft: AgentSettingsDraft,
   baseline: AgentSettingsDraft | null,
 ): boolean {
-  if (!baseline) return false
-  return (
-    draft.name !== baseline.name ||
-    draft.description !== baseline.description ||
-    draft.systemPrompt !== baseline.systemPrompt ||
-    draft.modelId !== baseline.modelId ||
-    draft.identityMode !== baseline.identityMode ||
-    draft.temperature !== baseline.temperature ||
-    draft.topP !== baseline.topP ||
-    draft.maxTokens !== baseline.maxTokens ||
-    draft.highReasoning !== baseline.highReasoning ||
-    !setsEqual(draft.selectedToolIds, baseline.selectedToolIds) ||
-    !setsEqual(draft.selectedMcpToolIds, baseline.selectedMcpToolIds) ||
-    !setsEqual(draft.selectedSkillIds, baseline.selectedSkillIds) ||
-    !setsEqual(draft.selectedSubAgentIds, baseline.selectedSubAgentIds) ||
-    !setsEqual(draft.requiredLinkIds, baseline.requiredLinkIds) ||
-    !setsEqual(draft.selectedMiddlewareTypes, baseline.selectedMiddlewareTypes) ||
-    !arraysEqual(draft.openerQuestions, baseline.openerQuestions) ||
-    !arraysEqual(draft.fallbackIds, baseline.fallbackIds) ||
-    !runtimePoliciesEqual(draft.runtimePolicy, baseline.runtimePolicy) ||
-    !jsonEqual(draft.storedMiddlewareConfigs, baseline.storedMiddlewareConfigs) ||
-    !jsonEqual(draft.storedModelParams, baseline.storedModelParams)
-  )
+  return baseline !== null && FIELDS.some((field) => !sameField(field, draft, baseline))
+}
+
+function withFields(
+  settings: AgentSettingsDraft,
+  fields: readonly AgentSettingsField[],
+  source: AgentSettingsDraft,
+): AgentSettingsDraft {
+  return { ...settings, ...Object.fromEntries(fields.map((field) => [field, source[field]])) }
 }
 
 export function mergeUntouchedAgentSettingsDraft(
@@ -183,72 +216,19 @@ export function mergeUntouchedAgentSettingsDraft(
   previousBaseline: AgentSettingsDraft,
   nextBaseline: AgentSettingsDraft,
 ): AgentSettingsDraft {
-  return {
-    name: draft.name === previousBaseline.name ? nextBaseline.name : draft.name,
-    description:
-      draft.description === previousBaseline.description
-        ? nextBaseline.description
-        : draft.description,
-    systemPrompt:
-      draft.systemPrompt === previousBaseline.systemPrompt
-        ? nextBaseline.systemPrompt
-        : draft.systemPrompt,
-    modelId: draft.modelId === previousBaseline.modelId ? nextBaseline.modelId : draft.modelId,
-    identityMode:
-      draft.identityMode === previousBaseline.identityMode
-        ? nextBaseline.identityMode
-        : draft.identityMode,
-    fallbackIds: arraysEqual(draft.fallbackIds, previousBaseline.fallbackIds)
-      ? nextBaseline.fallbackIds
-      : draft.fallbackIds,
-    selectedToolIds: setsEqual(draft.selectedToolIds, previousBaseline.selectedToolIds)
-      ? nextBaseline.selectedToolIds
-      : draft.selectedToolIds,
-    selectedMcpToolIds: setsEqual(draft.selectedMcpToolIds, previousBaseline.selectedMcpToolIds)
-      ? nextBaseline.selectedMcpToolIds
-      : draft.selectedMcpToolIds,
-    selectedSkillIds: setsEqual(draft.selectedSkillIds, previousBaseline.selectedSkillIds)
-      ? nextBaseline.selectedSkillIds
-      : draft.selectedSkillIds,
-    selectedSubAgentIds: setsEqual(draft.selectedSubAgentIds, previousBaseline.selectedSubAgentIds)
-      ? nextBaseline.selectedSubAgentIds
-      : draft.selectedSubAgentIds,
-    requiredLinkIds: setsEqual(draft.requiredLinkIds, previousBaseline.requiredLinkIds)
-      ? nextBaseline.requiredLinkIds
-      : draft.requiredLinkIds,
-    temperature:
-      draft.temperature === previousBaseline.temperature
-        ? nextBaseline.temperature
-        : draft.temperature,
-    topP: draft.topP === previousBaseline.topP ? nextBaseline.topP : draft.topP,
-    highReasoning:
-      draft.highReasoning === previousBaseline.highReasoning
-        ? nextBaseline.highReasoning
-        : draft.highReasoning,
-    maxTokens:
-      draft.maxTokens === previousBaseline.maxTokens ? nextBaseline.maxTokens : draft.maxTokens,
-    selectedMiddlewareTypes: setsEqual(
-      draft.selectedMiddlewareTypes,
-      previousBaseline.selectedMiddlewareTypes,
-    )
-      ? nextBaseline.selectedMiddlewareTypes
-      : draft.selectedMiddlewareTypes,
-    openerQuestions: arraysEqual(draft.openerQuestions, previousBaseline.openerQuestions)
-      ? nextBaseline.openerQuestions
-      : draft.openerQuestions,
-    runtimePolicy: runtimePoliciesEqual(draft.runtimePolicy, previousBaseline.runtimePolicy)
-      ? nextBaseline.runtimePolicy
-      : draft.runtimePolicy,
-    storedMiddlewareConfigs: jsonEqual(
-      draft.storedMiddlewareConfigs,
-      previousBaseline.storedMiddlewareConfigs,
-    )
-      ? nextBaseline.storedMiddlewareConfigs
-      : draft.storedMiddlewareConfigs,
-    storedModelParams: jsonEqual(draft.storedModelParams, previousBaseline.storedModelParams)
-      ? nextBaseline.storedModelParams
-      : draft.storedModelParams,
-  }
+  const touched = FIELDS.filter((field) => !sameField(field, draft, previousBaseline))
+  return withFields(nextBaseline, touched, draft)
+}
+
+export function fieldsChangedElsewhere(
+  baseline: AgentSettingsDraft,
+  latest: AgentSettingsDraft,
+  sent: readonly AgentSettingsDraft[],
+): AgentSettingsField[] {
+  return FIELDS.filter(
+    (field) =>
+      !sameField(field, latest, baseline) && !sent.some((mine) => sameField(field, latest, mine)),
+  )
 }
 
 export function buildAgentUpdateRequest(draft: AgentSettingsDraft): AgentUpdateRequest {
@@ -274,29 +254,45 @@ export function buildAgentUpdateRequest(draft: AgentSettingsDraft): AgentUpdateR
   }
 }
 
-const CONNECTION_FIELDS: readonly (keyof AgentUpdateRequest)[] = [
-  'tool_ids',
-  'mcp_tool_ids',
-  'skill_ids',
-  'sub_agent_ids',
-  'required_link_ids',
-]
+export function settingsAfterSaving(draft: AgentSettingsDraft): AgentSettingsDraft {
+  const { middleware_configs, model_params } = buildAgentUpdateRequest(draft)
+  const linked = new Set([
+    ...draft.selectedToolIds,
+    ...draft.selectedMcpToolIds,
+    ...draft.selectedSkillIds,
+    ...draft.selectedSubAgentIds,
+  ])
+  return {
+    ...draft,
+    requiredLinkIds: new Set([...draft.requiredLinkIds].filter((id) => linked.has(id))),
+    storedMiddlewareConfigs: middleware_configs ?? [],
+    storedModelParams: model_params ?? null,
+  }
+}
 
 export function rebaseAgentUpdate(
-  data: AgentUpdateRequest,
-  opened: Agent,
+  draft: AgentSettingsDraft,
+  baseline: AgentSettingsDraft,
+  sent: readonly AgentSettingsDraft[],
   latest: Agent,
 ): AgentUpdateRequest | null {
-  const openedDraft = buildAgentSettingsDraftFromAgent(opened)
-  if (isAgentSettingsDraftDirty(openedDraft, buildAgentSettingsDraftFromAgent(latest))) return null
-  const unchanged = buildAgentUpdateRequest(openedDraft)
+  const mine = settingsAfterSaving(draft)
+  const saved = buildAgentSettingsDraftFromAgent(latest)
+  const changedElsewhere = fieldsChangedElsewhere(baseline, saved, sent)
+  const unsaved = FIELDS.filter(
+    (field) =>
+      !sameField(field, mine, saved) &&
+      !(changedElsewhere.includes(field) && sameField(field, draft, baseline)),
+  )
+  const savedRequest = buildAgentUpdateRequest(saved)
   const changes: AgentUpdateRequest = Object.fromEntries(
-    Object.entries(data).filter(
-      ([field, value]) => !jsonEqual(value, unchanged[field as keyof AgentUpdateRequest]),
+    Object.entries(buildAgentUpdateRequest(withFields(saved, unsaved, mine))).filter(
+      ([key, value]) => !jsonEqual(value, savedRequest[key as keyof AgentUpdateRequest]),
     ),
   )
-  const othersMayHaveHiddenConnections = latest.my_permissions !== undefined
-  if (othersMayHaveHiddenConnections && CONNECTION_FIELDS.some((field) => field in changes))
-    return null
-  return changes
+  if (Object.keys(changes).length === 0) return changes
+  const othersMayHaveHiddenConnections =
+    latest.my_permissions !== undefined &&
+    unsaved.some((field) => CONNECTION_FIELDS.includes(field))
+  return changedElsewhere.length > 0 || othersMayHaveHiddenConnections ? null : changes
 }

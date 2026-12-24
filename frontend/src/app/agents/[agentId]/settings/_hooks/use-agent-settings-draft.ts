@@ -1,26 +1,36 @@
 import { useEffect, useMemo, useReducer } from 'react'
-import type { Agent, AgentIdentityMode, RuntimePolicyV1 } from '@/lib/types'
+import type { Agent, AgentIdentityMode, AgentUpdateRequest, RuntimePolicyV1 } from '@/lib/types'
 import { toggleSetItem } from '@/lib/utils'
 import {
   buildAgentSettingsDraftFromAgent,
   buildAgentUpdateRequest,
+  CONNECTION_FIELDS,
   createEmptyAgentSettingsDraft,
   DEFAULT_MAX_TOKENS,
   DEFAULT_TEMPERATURE,
   DEFAULT_TOP_P,
+  fieldsChangedElsewhere,
   isAgentSettingsDraftDirty,
   mergeUntouchedAgentSettingsDraft,
+  rebaseAgentUpdate,
+  sameField,
+  settingsAfterSaving,
   type AgentSettingsDraft,
+  type AgentSettingsField,
 } from '../_lib/agent-settings-draft'
 
 type DraftState = {
   draft: AgentSettingsDraft
   baseline: AgentSettingsDraft | null
   agentId: string | null
+  sent: readonly AgentSettingsDraft[]
+  overlaps: readonly AgentSettingsField[]
 }
 
 type DraftAction =
   | { type: 'syncAgent'; agent: Agent }
+  | { type: 'send' }
+  | { type: 'doubtConnections' }
   | { type: 'setName'; value: string }
   | { type: 'setDescription'; value: string }
   | { type: 'setSystemPrompt'; value: string }
@@ -67,9 +77,18 @@ const INITIAL_STATE: DraftState = {
   draft: createEmptyAgentSettingsDraft(),
   baseline: null,
   agentId: null,
+  sent: [],
+  overlaps: [],
 }
 
 function agentSettingsDraftReducer(state: DraftState, action: DraftAction): DraftState {
+  const next = applyDraftAction(state, action)
+  const { draft, baseline } = next
+  const overlaps = next.overlaps.filter((field) => baseline && !sameField(field, draft, baseline))
+  return { ...next, overlaps }
+}
+
+function applyDraftAction(state: DraftState, action: DraftAction): DraftState {
   switch (action.type) {
     case 'syncAgent': {
       const nextBaseline = buildAgentSettingsDraftFromAgent(action.agent)
@@ -78,14 +97,23 @@ function agentSettingsDraftReducer(state: DraftState, action: DraftAction): Draf
           draft: nextBaseline,
           baseline: nextBaseline,
           agentId: action.agent.id,
+          sent: [],
+          overlaps: [],
         }
       }
+      const changed = fieldsChangedElsewhere(state.baseline, nextBaseline, state.sent)
       return {
         draft: mergeUntouchedAgentSettingsDraft(state.draft, state.baseline, nextBaseline),
         baseline: nextBaseline,
         agentId: action.agent.id,
+        sent: isAgentSettingsDraftDirty(nextBaseline, state.baseline) ? [] : state.sent,
+        overlaps: [...new Set([...state.overlaps, ...changed])],
       }
     }
+    case 'send':
+      return { ...state, sent: [...state.sent, settingsAfterSaving(state.draft)], overlaps: [] }
+    case 'doubtConnections':
+      return { ...state, overlaps: [...new Set([...state.overlaps, ...CONNECTION_FIELDS])] }
     case 'setName':
       return { ...state, draft: { ...state.draft, name: action.value } }
     case 'setDescription':
@@ -214,10 +242,20 @@ export function useAgentSettingsDraft(agent: Agent | undefined) {
   )
   const updateRequest = useMemo(() => buildAgentUpdateRequest(state.draft), [state.draft])
 
+  function rebase(latest: Agent): AgentUpdateRequest | null {
+    const { draft, baseline, sent } = state
+    const changes = baseline && rebaseAgentUpdate(draft, baseline, sent, latest)
+    if (!changes && latest.my_permissions) dispatch({ type: 'doubtConnections' })
+    return changes
+  }
+
   return {
     draft: state.draft,
     actions,
     isDirty,
     updateRequest,
+    overlaps: state.overlaps,
+    markSent: () => dispatch({ type: 'send' }),
+    rebase,
   }
 }
