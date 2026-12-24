@@ -63,15 +63,6 @@ CANONICAL_LIVE_CASES = (
         "e2e/builder.spec.ts",
         "starts a session and runs the build pipeline from an initial message",
     ),
-    ("e2e/operator-screens.spec.ts", "System LLM shows the seed-configured role slots"),
-    (
-        "e2e/operator-screens.spec.ts",
-        "creates and deletes a system credential through the catalog modal",
-    ),
-    (
-        "e2e/agent-triggers.spec.ts",
-        "a created interval trigger renders in the settings triggers tab",
-    ),
     (
         "e2e/agent-live-quality.spec.ts",
         "follows a bounded instruction through a live model chat",

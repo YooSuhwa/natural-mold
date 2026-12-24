@@ -30,6 +30,7 @@ const RUNTIME_POLICY_CAPTURE_FILES = Object.freeze([
   'chat-compaction.spec.ts',
   'chat-mcp-apps.spec.ts',
   'chat-commands-context.spec.ts',
+  'chat-dictation.spec.ts',
   'chat-message-queue.spec.ts',
   'chat-run-summary.spec.ts',
   'chat-recovery-discovery.spec.ts',
@@ -430,7 +431,6 @@ describe('prepared E2E lane boundary', () => {
       capture.every(
         (node) =>
           node.file.startsWith('captures/') ||
-          node.file === 'chat-dictation.spec.ts' ||
           node.file === 'chat-langgraph-v3-visual-matrix.spec.ts' ||
           RUNTIME_POLICY_CAPTURE_FILES.includes(node.file) ||
           RESOURCE_CAPTURE_FILES.includes(node.file),
@@ -464,24 +464,9 @@ describe('prepared E2E lane boundary', () => {
         title: 'follows a bounded instruction through a live model chat',
       },
       {
-        file: 'agent-triggers.spec.ts',
-        project: 'live-manual',
-        title: 'a created interval trigger renders in the settings triggers tab',
-      },
-      {
         file: 'builder.spec.ts',
         project: 'live-manual',
         title: 'starts a session and runs the build pipeline from an initial message',
-      },
-      {
-        file: 'operator-screens.spec.ts',
-        project: 'live-manual',
-        title: 'System LLM shows the seed-configured role slots',
-      },
-      {
-        file: 'operator-screens.spec.ts',
-        project: 'live-manual',
-        title: 'creates and deletes a system credential through the catalog modal',
       },
       { file: 'team-messaging-live.spec.ts', project: 'live-manual', title: 'L01 · 메인에게 범위 확인' },
       { file: 'team-messaging-live.spec.ts', project: 'live-manual', title: 'L02 · 형제에게 직접 질문' },

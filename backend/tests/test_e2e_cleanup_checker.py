@@ -42,17 +42,8 @@ _LIVE_NODES = [
         "follows a bounded instruction through a live model chat"
     ),
     (
-        "live-manual::e2e/agent-triggers.spec.ts::"
-        "a created interval trigger renders in the settings triggers tab"
-    ),
-    (
         "live-manual::e2e/builder.spec.ts::"
         "starts a session and runs the build pipeline from an initial message"
-    ),
-    "live-manual::e2e/operator-screens.spec.ts::System LLM shows the seed-configured role slots",
-    (
-        "live-manual::e2e/operator-screens.spec.ts::"
-        "creates and deletes a system credential through the catalog modal"
     ),
     "live-manual::e2e/team-messaging-live.spec.ts::L01 · 메인에게 범위 확인",
     "live-manual::e2e/team-messaging-live.spec.ts::L02 · 형제에게 직접 질문",
@@ -1510,7 +1501,7 @@ def test_team_live_selection_through_final_receipt(tmp_path, monkeypatch, synthe
     assert len(actual) == len(_LIVE_NODES)
     assert tuple(_LIVE_NODES) == cleanup.LIVE_NODES == review.LIVE_NODES
     if synthetic:
-        cases = tuple((r["spec"], r["title"]) for r in actual[:5]) + tuple(
+        cases = tuple((r["spec"], r["title"]) for r in actual[:2]) + tuple(
             ("e2e/team-messaging-live.spec.ts", f"L0{i} · 협업 시험") for i in range(1, 7)
         )
         monkeypatch.setattr(runner, "CANONICAL_LIVE_CASES", cases)

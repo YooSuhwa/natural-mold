@@ -33,13 +33,8 @@ CLEANUP_FIELDS: Final = (
 LIVE_NODES: Final = (
     "live-manual::e2e/agent-live-quality.spec.ts::follows a bounded instruction through a "
     "live model chat",
-    "live-manual::e2e/agent-triggers.spec.ts::a created interval trigger renders in the "
-    "settings triggers tab",
     "live-manual::e2e/builder.spec.ts::starts a session and runs the build pipeline from an "
     "initial message",
-    "live-manual::e2e/operator-screens.spec.ts::System LLM shows the seed-configured role slots",
-    "live-manual::e2e/operator-screens.spec.ts::creates and deletes a system credential "
-    "through the catalog modal",
     "live-manual::e2e/team-messaging-live.spec.ts::L01 · 메인에게 범위 확인",
     "live-manual::e2e/team-messaging-live.spec.ts::L02 · 형제에게 직접 질문",
     "live-manual::e2e/team-messaging-live.spec.ts::L03 · 같은 이름의 두 작업",

@@ -46,7 +46,11 @@ time limit only.
   not hold up `main`. On `main` only the newest commit waits while another one is tested.
 - **Left out.** Specs that need a real model (`LIVE_E2E_CASES` in `e2e-lane-contract.mjs`),
   screenshot tours and files whose name starts with `manual` are in none of these runs.
-  `scriptedFullIgnore` in `playwright.config.mts` names them.
+  `scriptedFullIgnore` in `playwright.config.mts` names them. It also names
+  `deep-research-upgrade-fallback.spec.ts`, which needs a backend with a search stand-in and an older
+  skill package. `scripts/run-research-search-e2e.sh` starts one, but it fails as of 2026-12-24:
+  its copy of the app lacks the file with the shared names, and the spec installs the package
+  without the inspection that the product now asks for.
 - **Time limit.** In CI Playwright stops after 30 minutes, so that the results up to then are kept.
   The log names the test that was running with `STOPPED`.
 
@@ -184,7 +188,8 @@ Run the live lane from the repository root with
 are empty. It refuses an address or key on its own so that a key never goes to
 another address. `E2E_LLM_MODEL` defaults to `claude-sonnet-5-5`.
 
-The fixed live lane selects eleven tests. The original five remain in the lane.
+The fixed live lane selects eight tests. Two of the original five remain in the lane. The other
+three, in `operator-screens` and `agent-triggers`, call no model and run with the scripted suite.
 The six cases in `team-messaging-live.spec.ts` each start three fresh conversations
 with synthetic data. Listing them runs no models and needs no address or key.
 A full run needs a separate allowance for the original tests and all eighteen

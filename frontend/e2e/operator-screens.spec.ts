@@ -46,7 +46,7 @@ test.describe('Operator screens (super_user)', () => {
     await expect(page.getByText('운영자 전용')).toBeVisible()
     await expect(page.getByText('텍스트 기본 모델')).toBeVisible()
     await expect(page.getByText('설정됨').first()).toBeVisible()
-    await expect(page.getByText('[e2e] LiteLLM').first()).toBeVisible()
+    await expect(page.getByText('[e2e] Scripted System LLM').first()).toBeVisible()
 
     const settings = (await (await request.get(`${API}/api/system-llm-settings`)).json()) as {
       role: string

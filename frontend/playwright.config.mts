@@ -163,7 +163,6 @@ const runtimeWebServers = [
 
 const legacyCaptureSpecGlobs = [
   '**/captures/**/*.spec.ts',
-  '**/chat-dictation.spec.ts',
   '**/chat-langgraph-v3-visual-matrix.spec.ts',
 ]
 const runtimePolicyCaptureSpecGlobs = [
@@ -173,6 +172,7 @@ const runtimePolicyCaptureSpecGlobs = [
   '**/chat-compaction.spec.ts',
   '**/chat-mcp-apps.spec.ts',
   '**/chat-commands-context.spec.ts',
+  '**/chat-dictation.spec.ts',
   '**/chat-message-queue.spec.ts',
   '**/chat-run-summary.spec.ts',
   '**/chat-recovery-discovery.spec.ts',

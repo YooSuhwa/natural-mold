@@ -46,18 +46,6 @@ export const LIVE_E2E_CASES = Object.freeze([
     title: 'starts a session and runs the build pipeline from an initial message',
   }),
   Object.freeze({
-    spec: 'e2e/operator-screens.spec.ts',
-    title: 'System LLM shows the seed-configured role slots',
-  }),
-  Object.freeze({
-    spec: 'e2e/operator-screens.spec.ts',
-    title: 'creates and deletes a system credential through the catalog modal',
-  }),
-  Object.freeze({
-    spec: 'e2e/agent-triggers.spec.ts',
-    title: 'a created interval trigger renders in the settings triggers tab',
-  }),
-  Object.freeze({
     spec: 'e2e/agent-live-quality.spec.ts',
     title: 'follows a bounded instruction through a live model chat',
   }),
