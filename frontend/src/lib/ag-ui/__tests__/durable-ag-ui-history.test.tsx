@@ -1,4 +1,4 @@
-import { StrictMode } from 'react'
+import { StrictMode, useSyncExternalStore } from 'react'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { useAgUiRuntime, type UseAgUiRuntimeOptions } from '@assistant-ui/react-ag-ui'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -80,6 +80,7 @@ function mountChat(
   const view = renderHook(
     ({ serverActiveRunId }: typeof initialProps) => {
       const { agent, session } = useChatSession({ conversationId, serverMessages: [] })
+      useSyncExternalStore(session.subscribe, session.getSnapshot)
       const runtime = useAgUiRuntime({
         agent,
         adapters: { history: session.history },
@@ -990,6 +991,45 @@ describe('durable official chat history', () => {
     expect(calls.filter(({ url }) => url.pathname.endsWith('/stream'))).toHaveLength(0)
     expect(calls.at(-1)?.method).toBe('GET')
     if (scenario.checkpointConflict) expect(committedReads).toBe(2)
+  })
+
+  it('reads the whole chat when the next message cut off the read of the last answer', async () => {
+    const display = { conversation_source: 'ui', messages: [], total_estimated_cost: 0 }
+    const submissions: ReturnType<typeof openSubmission>[] = []
+    const turnReads: (string | null)[] = []
+    let releaseFirstRead!: (response: Response) => void
+    let stored = false
+    intercept((call) => {
+      if (call.method === 'POST') {
+        const submission = openSubmission(call)
+        submissions.push(submission)
+        return submission.response
+      }
+      if (call.url.pathname.endsWith('/snapshot'))
+        return Response.json(stored ? submissions[1].snapshot() : savedChat('initial', { display }))
+      turnReads.push(call.url.searchParams.get('afterCheckpointId'))
+      if (turnReads.length > 1) return snapshotError()
+      return new Promise<Response>((resolve) => {
+        releaseFirstRead = resolve
+      })
+    })
+    const view = mountChat()
+    const thread = view.result.current.runtime.thread
+    await waitFor(() => expect(thread.getState().messages.at(-1)?.id).toBe('initial'))
+    async function ask(text: string) {
+      act(() => void thread.append({ role: 'user', content: [{ type: 'text', text }] }))
+      await waitFor(() => expect(view.session.getSnapshot().activeRunId).not.toBeNull())
+    }
+    await ask('첫 질문')
+    submissions[0].close(true)
+    await waitFor(() => expect(turnReads).toEqual(['initial']))
+
+    await ask('바로 이어서 보낸 질문')
+    await act(async () => releaseFirstRead(snapshotError()))
+    stored = true
+    submissions[1].close(true)
+    await waitFor(() => expect(thread.getState().messages.at(-1)?.id).toBe('saved-turn'))
+    expect(turnReads).toEqual(['initial'])
   })
 
   it.each([

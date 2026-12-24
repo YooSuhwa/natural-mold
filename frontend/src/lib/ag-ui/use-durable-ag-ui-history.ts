@@ -321,6 +321,7 @@ export function useDurableAgUiHistory({
         if (read) {
           session.invalidateHistoryRead()
           read = null
+          needsRead = true
         }
         completedTurn = undefined
       }
