@@ -42,8 +42,9 @@ image build, is stopped by GitHub. The run then ends as `cancelled`, and no issu
   start at 18:17 UTC. The shards join them only when no merge has tested that commit yet.
 - **By hand.** `gh workflow run nightly-e2e.yml --ref <branch>` runs everything on a branch and does
   not hold up `main`. On `main` only the newest commit waits while another one is tested.
-- **Spec names.** A spec whose file name contains `live`, also inside a word such as `delivery`, or
-  starts with `manual` is in none of these runs (`testIgnore` in `playwright.config.mts`).
+- **Left out.** Specs that need a real model (`LIVE_E2E_CASES` in `e2e-lane-contract.mjs`),
+  screenshot tours and files whose name starts with `manual` are in none of these runs.
+  `scriptedFullIgnore` in `playwright.config.mts` names them.
 - **Time limit.** In CI Playwright stops after 30 minutes, so that the results up to then are kept.
   The log names the test that was running with `STOPPED`.
 
