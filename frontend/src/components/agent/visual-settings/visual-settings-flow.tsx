@@ -30,6 +30,7 @@ interface ControlledVisualState {
   description: string
   systemPrompt: string
   modelId: string
+  fallbackIds?: string[]
   temperature: number
   topP: number
   maxTokens: number
@@ -128,6 +129,7 @@ export function VisualSettingsFlow({
     description,
     systemPrompt,
     modelId,
+    fallbackIds,
     temperature,
     topP,
     maxTokens,
@@ -195,6 +197,7 @@ export function VisualSettingsFlow({
           maxTokens,
           highReasoning,
           models,
+          fallbackIds,
           onFinishEditing,
         },
       },
@@ -322,6 +325,7 @@ export function VisualSettingsFlow({
               maxTokens,
               highReasoning,
               models,
+              fallbackIds,
               onFinishEditing,
             },
           }
@@ -394,6 +398,7 @@ export function VisualSettingsFlow({
     maxTokens,
     highReasoning,
     models,
+    fallbackIds,
     onFinishEditing,
     tools,
     skills,

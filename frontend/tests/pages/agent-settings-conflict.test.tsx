@@ -94,6 +94,7 @@ async function openSettings(settings: Partial<Agent> = {}, toolIds = ['tool-1'])
       focusManager.setFocused(true)
       await waitFor(() => expect(fake.state.detailReads).toBeGreaterThan(reads))
     },
+    readsFinish: () => waitFor(() => expect(queries.isFetching()).toBe(0)),
     loaded: () => queries.getQueryData<Agent>(agentQueryKeys.detail(AVATAR_AGENT_ID)),
     async comeBackToAFailedRead() {
       await this.comeBackToTheTab()
@@ -479,6 +480,45 @@ describe('saving agent settings that somebody else changed first', () => {
     expect(page.instructions).toHaveValue('다른 사람의 지침')
     expect(page.stored().description).toBe('A test agent')
   })
+
+  it('keeps an input put back to its old value when an older read arrives late', async () => {
+    const page = await openSettings()
+    const before = (page.instructions as HTMLTextAreaElement).value
+    await page.write(page.description, '내 설명')
+    const late = Promise.withResolvers<void>()
+    const started = Promise.withResolvers<void>()
+    server.use(
+      http.get(
+        `*/api/agents/${AVATAR_AGENT_ID}`,
+        async () => {
+          const old = page.stored()
+          started.resolve()
+          await late.promise
+          return HttpResponse.json(old)
+        },
+        { once: true },
+      ),
+    )
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    await started.promise
+    page.somebodyElseSaves({ system_prompt: '다른 사람의 지침' })
+    await page.save()
+    expect(await screen.findByText(CHANGED_FIRST)).toBeInTheDocument()
+    expect(page.instructions).toHaveValue('다른 사람의 지침')
+    await page.write(page.instructions, before)
+
+    late.resolve()
+    await page.readsFinish()
+    await page.comeBackToTheTab()
+    await page.readsFinish()
+
+    expect(page.instructions).toHaveValue(before)
+    expect(page.description).toHaveValue('내 설명')
+    await page.save()
+    expect(await screen.findByText(SAVED)).toBeInTheDocument()
+    expect(page.stored()).toMatchObject({ description: '내 설명', system_prompt: before })
+  })
 })
 
 describe.each(['form', 'visual'] as const)('the model settings in the %s tab', (tab) => {
@@ -551,6 +591,25 @@ describe.each(['form', 'visual'] as const)('the model settings in the %s tab', (
       model_id: neither.id,
       model_params: { temperature: 0.3, top_p: 0.6, max_tokens: 2048 },
     })
+  })
+
+  it('keeps offering what only a fallback model takes and says so', async () => {
+    const page = await openSettings({
+      model: plain,
+      model_fallback_ids: [onlyTopP.id],
+      model_params: { temperature: 0.3, top_p: 0.6, max_tokens: 2048 },
+    })
+    const { dialog, pick } = await openModelSettings(page)
+    const note = /Fallback 모델이 답할 때만 적용돼요/
+    expect(dialog.getByText('Temperature')).toBeInTheDocument()
+    expect(dialog.queryByText(note)).toBeNull()
+
+    await pick('Neither')
+
+    await waitFor(() => expect(dialog.queryByText('Temperature')).toBeNull())
+    expect(dialog.getByText('Top P')).toBeInTheDocument()
+    expect(dialog.getByText('0.6')).toBeInTheDocument()
+    expect(dialog.getByText(note)).toBeInTheDocument()
   })
 })
 

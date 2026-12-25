@@ -451,7 +451,7 @@ Example system prompt section for RAG:
 | remove_skill_from_agent | skill_names: List[str] | Batch remove skills (Skill.name match) |
 | edit_system_prompt | old_string, new_string, replace_all | **Partial edit (preferred)** |
 | update_system_prompt | new_system_prompt: str | Replace entire prompt |
-| update_model_config | model_name, temperature, max_tokens, top_p | Partial update. Some models take no temperature or top_p; the result names the values left unchanged, so tell the user |
+| update_model_config | model_name, temperature, max_tokens, top_p | Partial update. Some models take no temperature or top_p; the result names the values left unchanged and those that only a fallback model uses, so tell the user |
 | update_middleware_config | middleware_name, params (JSON dict) | Middleware parameters |
 | update_chat_openers | openers: List[str] (≤12, 각 1~200자) | Replace all opener questions |
 | update_agent_metadata | name?: str, description?: str | Update agent name and/or description |

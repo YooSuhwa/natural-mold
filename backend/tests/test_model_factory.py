@@ -538,27 +538,57 @@ async def test_a_saved_temperature_is_sent_only_to_a_model_that_takes_it(
 
 
 @pytest.mark.parametrize("leased", [False, True], ids=["chat", "leased"])
+@pytest.mark.parametrize("saved", [{"temperature": 0.7, "top_p": 0.8}, {"top_p": 0.8}])
 @pytest.mark.parametrize(
-    ("provider", "model_name"),
+    ("provider", "model_name", "temperature", "top_p"),
     [
-        ("openai", "gpt-5-mini"),
-        ("openai", "o3"),
-        ("openai", "gpt-4o"),
-        ("openrouter", "openai/gpt-5-mini"),
-        ("openrouter", "anthropic/claude-sonnet-5.5"),
-        ("anthropic", "claude-sonnet-5-5"),
+        ("openai", "gpt-5", False, False),
+        ("openai", "gpt-5-mini", False, False),
+        ("openai", "gpt-5-nano-2025-08-07", False, False),
+        ("openai", "gpt-5-pro", False, False),
+        ("openai", "gpt-5.5", False, False),
+        ("openai", "gpt-5.6-sol", False, False),
+        ("openai", "o1", False, False),
+        ("openai", "o3-mini", False, False),
+        ("openai", "o4-mini", False, False),
+        ("openai", "gpt-5.1", False, True),
+        ("openai", "gpt-5.2-2025-12-11", False, True),
+        ("openai", "gpt-5.4", False, True),
+        ("openai", "gpt-5.4-mini", False, True),
+        ("openai", "gpt-5.4-nano-2026-03-17", False, True),
+        ("openai", "gpt-5-chat-latest", False, True),
+        ("openai", "gpt-4o", True, True),
+        ("openai_compatible", "gpt-5-mini", False, True),
+        ("openai_compatible", "gpt-5-chat-latest", True, True),
+        ("openrouter", "openai/gpt-5-mini", True, True),
+        ("openrouter", "anthropic/claude-sonnet-5.5", False, False),
+        ("openrouter", "anthropic/claude-opus-4.6", True, True),
+        ("anthropic", "claude-sonnet-5-5", False, False),
+        ("anthropic", "claude-opus-4-6", True, False),
+        ("anthropic", "claude-opus", False, False),
     ],
 )
 async def test_the_settings_screen_offers_what_the_request_sends(
-    provider: str, model_name: str, leased: bool
+    provider: str,
+    model_name: str,
+    temperature: bool,
+    top_p: bool,
+    saved: dict[str, float],
+    leased: bool,
 ):
-    from app.agent_runtime.model_factory import supports_sampling, supports_temperature
+    from app.agent_runtime.model_factory import supports_temperature, supports_top_p
 
-    async with model_for(leased, provider, None, model_name, temperature=0.7, top_p=0.8) as model:
+    base_url = GATEWAY if provider == "openai_compatible" else None
+    async with model_for(leased, provider, base_url, model_name, **saved) as model:
         sent = sent_by(model)
 
-    assert ("temperature" in sent) is supports_temperature(provider, model_name)
-    assert ("top_p" in sent) is supports_sampling(model_name)
+    assert supports_temperature(provider, model_name) is temperature
+    assert supports_top_p(provider, model_name) is top_p
+    if temperature:
+        assert sent.get("temperature") == saved.get("temperature")
+    else:
+        assert sent.get("temperature", 1) == 1
+    assert sent.get("top_p") == (saved["top_p"] if top_p else None)
 
 
 @sampling
@@ -591,6 +621,10 @@ def test_a_connection_check_sends_a_temperature_only_to_a_model_that_takes_it(
         ("claude-mythos-preview", False),
         ("claude-opus-latest", False),
         ("~anthropic/claude-sonnet-latest", False),
+        ("claude-opus", False),
+        ("anthropic/claude-sonnet", False),
+        ("anthropic/claude-sonnet:thinking", False),
+        ("Claude-Haiku", False),
         ("Claude-Opus-4.7", False),
         ("anthropic/claude-opus-4.7:thinking", False),
         ("anthropic/claude-4.8-opus-20260601", False),
@@ -604,6 +638,8 @@ def test_a_connection_check_sends_a_temperature_only_to_a_model_that_takes_it(
         ("claude-sonnet-4-64k", True),
         ("anthropic/claude-3.7-sonnet", True),
         ("claude-instant-1.2", True),
+        ("claude-2.1", True),
+        ("bedrock/anthropic.claude-v2", True),
         ("gpt-4o", True),
         ("google/gemini-3-pro", True),
     ],

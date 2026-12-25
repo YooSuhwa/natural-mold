@@ -2493,6 +2493,7 @@
       "topPLabel": "Top P",
       "highReasoning": "High reasoning effort",
       "highReasoningDescription": "Use more tokens for complex analysis and document review. Responses may take longer.",
+      "fallbackOnlyValue": "The selected model does not use this value. It applies only when a fallback model answers.",
       "maxTokensLabel": "Max Tokens",
       "temperature": {
         "accurate": "Accurate",

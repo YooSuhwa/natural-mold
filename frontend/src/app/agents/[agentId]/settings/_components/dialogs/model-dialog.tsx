@@ -135,6 +135,7 @@ export function ModelDialog({
 
           <ModelSamplingSettings
             model={models?.find((m) => m.id === modelId)}
+            fallbacks={fallbackIds.map((id) => models?.find((m) => m.id === id))}
             highReasoning={highReasoning}
             onHighReasoningChange={onHighReasoningChange}
             temperature={
