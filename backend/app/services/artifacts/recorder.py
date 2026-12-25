@@ -22,6 +22,7 @@ from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
 from app.error_codes import conversation_not_found
 from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
+from app.services import trace_storage
 from app.services.artifact_storage import ArtifactStorageBackend, get_artifact_storage_backend
 from app.services.artifacts.run_links import (
     finalize_artifacts_for_run as finalize_artifacts_for_run,
@@ -211,6 +212,7 @@ async def _validate_target(
 ) -> None:
     fence = fence or current_run_fence()
     if fence is not None:
+        await trace_storage.lock_event_parent(db, fence.conversation_id)
         run = await lock_run_fence(db, fence)
         if (
             str(run.id) != context.assistant_msg_id

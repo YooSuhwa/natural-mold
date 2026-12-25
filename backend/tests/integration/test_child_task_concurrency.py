@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TypedDict
 from uuid import UUID
 
@@ -459,3 +460,54 @@ async def test_terminal_event_and_child_panel_lock_conversation_first(
         assert status == "completed"
         await holder.refresh(parent)
         assert parent.last_event_id == "end"
+
+
+async def test_a_new_file_and_child_authorization_lock_conversation_first(
+    children: Children, tmp_path: Path
+) -> None:
+    from app.chat_recovery.fence import claim_run_owner, run_fence_scope
+    from app.models.conversation import Conversation
+    from app.models.conversation_artifact import ConversationArtifact
+    from app.services.artifact_storage import LocalArtifactStorageBackend
+    from app.services.artifacts.recorder import ArtifactDeltaRecorder, ArtifactRuntimeContext
+
+    async with children.sessions() as holder, children.sessions() as writer:
+        parent = await holder.get(ConversationRun, children.run_id, with_for_update=True)
+        assert parent is not None
+        owner = claim_run_owner(parent, "worker")
+        await holder.commit()
+        output = tmp_path / "output"
+        output.mkdir()
+        with run_fence_scope(owner):
+            recorder = ArtifactDeltaRecorder(
+                session_factory=children.sessions,
+                context=ArtifactRuntimeContext(
+                    conversation_id=children.conversation_id,
+                    org_context=children.context,
+                    agent_id=children.agent_id,
+                    assistant_msg_id=str(children.run_id),
+                    output_dir=output,
+                ),
+                storage=LocalArtifactStorageBackend(tmp_path / "stored"),
+            )
+            await recorder.prepare()
+        (output / "report.md").write_text("report")
+        recorder.session_factory = lambda: writer
+        await holder.get(Conversation, children.conversation_id, with_for_update=True)
+        pid = await writer.scalar(text("select pg_backend_pid()"))
+        assert pid
+        pending = asyncio.create_task(
+            recorder.collect_after_tool_result(tool_name="write_file", tool_call_id="call")
+        )
+        try:
+            await _wait_for_database_lock(holder, pid)
+            await holder.refresh(parent, with_for_update={"nowait": True})
+        finally:
+            await holder.rollback()
+            await pending
+        saved = await holder.scalars(
+            select(ConversationArtifact.logical_path).filter_by(
+                conversation_id=children.conversation_id
+            )
+        )
+        assert [path.rpartition("/")[2] for path in saved] == ["report.md"]
