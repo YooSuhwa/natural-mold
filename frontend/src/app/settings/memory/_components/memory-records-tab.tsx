@@ -124,7 +124,7 @@ export function MemoryRecordsTab({
             <div className="space-y-3" data-testid="memory-list">
               {memories.map((memory) => (
                 <MemoryRecordItem
-                  key={`${memory.id}:${memory.updated_at}:${memory.status}`}
+                  key={memory.id}
                   memory={memory}
                   agentName={memory.agent_id ? agentNameById.get(memory.agent_id) : null}
                 />

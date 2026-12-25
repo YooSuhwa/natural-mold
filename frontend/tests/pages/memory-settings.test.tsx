@@ -427,6 +427,58 @@ describe('memory settings page', () => {
     await waitFor(() => expect(api.delete).toHaveBeenCalledWith('memory-1'))
   })
 
+  it('keeps the delete dialog open when the list arrives again after an edit', async () => {
+    render(<MemorySettingsPage />)
+    await userEvent.click(await screen.findByRole('tab', { name: '기억' }))
+    const item = await screen.findByTestId('memory-item-memory-1')
+    let deliver: (records: MemoryRecord[]) => void = () => {}
+    api.list.mockImplementation(
+      () =>
+        new Promise<MemoryRecord[]>((resolve) => {
+          deliver = resolve
+        }),
+    )
+    const edited = makeRecord({
+      content: '회의는 오전을 선호합니다.',
+      updated_at: '2026-06-04T00:00:00Z',
+    })
+    api.update.mockResolvedValue(edited)
+
+    await userEvent.click(within(item).getByTestId('memory-edit-button'))
+    await userEvent.clear(within(item).getByTestId('memory-edit-content'))
+    await userEvent.type(within(item).getByTestId('memory-edit-content'), edited.content)
+    await userEvent.click(within(item).getByTestId('memory-save-edit'))
+    await userEvent.click(await within(item).findByTestId('memory-delete-button'))
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
+
+    deliver([edited])
+    expect(await screen.findByText(edited.content)).toBeInTheDocument()
+    await userEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: '삭제' }),
+    )
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('memory-1'))
+  })
+
+  it('starts an edit from the latest content after the memory changed elsewhere', async () => {
+    render(<MemorySettingsPage />)
+    await userEvent.click(await screen.findByRole('tab', { name: '기억' }))
+    const item = await screen.findByTestId('memory-item-memory-1')
+    const changed = makeRecord({
+      content: '회의는 오전을 선호합니다.',
+      reason: '일정 변경',
+      updated_at: '2026-06-04T00:00:00Z',
+    })
+    api.list.mockResolvedValue([changed])
+    api.pin.mockResolvedValue(changed)
+    await userEvent.click(within(item).getByTestId('memory-pin-button'))
+    expect(await screen.findByText(changed.content)).toBeInTheDocument()
+
+    const latest = screen.getByTestId('memory-item-memory-1')
+    await userEvent.click(within(latest).getByTestId('memory-edit-button'))
+    expect(within(latest).getByTestId('memory-edit-content')).toHaveValue(changed.content)
+    expect(within(latest).getByDisplayValue('일정 변경')).toBeInTheDocument()
+  })
+
   it('shows the revision history with before and after', async () => {
     render(<MemorySettingsPage />)
     await userEvent.click(await screen.findByRole('tab', { name: '기억' }))
