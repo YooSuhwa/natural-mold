@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.assistant.tools.write_tools import build_write_tools
@@ -399,10 +399,16 @@ async def test_previews_leave_out_what_the_viewer_cannot_see(
 ) -> None:
     monkeypatch.setattr("app.config.settings.tool_manifest_prompt_enabled", True)
     tool, child = await _hidden_links(db, shared.agent)
+    await db.execute(
+        delete(AgentSubAgentLink).where(
+            AgentSubAgentLink.sub_agent_id == shared.ids["sub_agent_ids"]
+        )
+    )
+    await db.commit()
     use(
         shared.agent,
         *EDITOR,
-        also=(("can_run", f"agent:{shared.ids['sub_agent_ids']}"),),
+        owner=(("can_use", f"llm_model:{shared.agent.model_id}"),),
         delegated=(
             f"tool:{tool}",
             f"tool:{shared.ids['tool_ids']}",
@@ -415,6 +421,7 @@ async def test_previews_leave_out_what_the_viewer_cannot_see(
         await client.get(f"/api/agents/{shared.agent.id}/tool-manifest-preview"),
         await client.post("/api/agents/prompt-preview", json=draft),
     ):
+        assert answer.status_code == 200, answer.text
         for secret in ("secret-tool", str(tool), str(child)):
             assert secret not in answer.text
 

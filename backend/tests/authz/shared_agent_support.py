@@ -41,6 +41,7 @@ from tests.conftest import TestSession
 
 EDITOR = ("can_run", "can_view_config", "can_edit")
 VIEWER = ("can_run", "can_view_config")
+type Grants = tuple[tuple[str, str], ...]
 RELAXED = ("external_mutation", "code_execution", "write_internal")
 LINKS = {
     "tool_ids": (AgentToolLink.agent_id, AgentToolLink.tool_id, AgentToolLink),
@@ -64,11 +65,13 @@ class SharedAgent:
 
 def access(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> Access:
     """Serve requests and background decisions with the given ``(permission, object)`` pairs.
-    ``delegated`` are the objects the agent itself may use, as a confirmed link grants."""
+    ``delegated`` are the objects the agent itself may use, as a confirmed link grants;
+    ``owner`` are the pairs the agent's owner holds."""
     switch = AuthzSwitch(app)
 
-    def use(agent: Agent, *permissions: str, also: tuple[tuple[str, str], ...] = (), delegated=()):
+    def use(agent: Agent, *permissions: str, also: Grants = (), delegated=(), owner: Grants = ()):
         held = allow(*((one, f"agent:{agent.id}") for one in permissions), *also)
+        held |= {(f"user:{agent.user_id}", *one) for one in owner}
         held |= {(f"agent:{agent.id}", "can_use", obj) for obj in delegated}
         service = switch.use(held)
         monkeypatch.setattr("app.authz.runtime._current", service)

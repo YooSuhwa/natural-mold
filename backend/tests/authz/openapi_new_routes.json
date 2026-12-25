@@ -45871,6 +45871,21 @@
             }
           ]
         },
+        "shown_link_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Shown Link Ids"
+        },
         "skill_ids": {
           "anyOf": [
             {

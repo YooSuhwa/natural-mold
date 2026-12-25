@@ -324,6 +324,26 @@ describe('someone else’s agent an editor opens', () => {
     expect(within(form).queryByRole('button', { name: '모두 떼기' })).not.toBeInTheDocument()
   })
 
+  it('sends the connections it showed with the save', async () => {
+    const user = userEvent.setup()
+    mockUpdateAgent.mockResolvedValue(shared)
+    renderAs(shared)
+    await user.type(screen.getByDisplayValue('Test Agent'), '!')
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    await waitFor(() =>
+      expect(mockUpdateAgent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          shown_link_ids: [
+            ...shared.tools,
+            ...(shared.mcp_tools ?? []),
+            ...(shared.skills ?? []),
+            ...(shared.sub_agents ?? []),
+          ].map((row) => row.id),
+        }),
+      ),
+    )
+  })
+
   it('lets the owner remove the connections they cannot see after confirming', async () => {
     const user = userEvent.setup()
     mockUpdateAgent.mockResolvedValue(agent)
