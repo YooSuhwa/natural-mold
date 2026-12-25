@@ -12,6 +12,7 @@ export function useVisualControlled(draft: AgentSettingsDraft, actions: AgentSet
       description: draft.description,
       systemPrompt: draft.systemPrompt,
       modelId: draft.modelId,
+      fallbackIds: draft.fallbackIds,
       temperature: draft.temperature,
       topP: draft.topP,
       maxTokens: draft.maxTokens,

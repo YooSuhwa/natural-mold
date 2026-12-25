@@ -91,9 +91,10 @@ async def test_create_model_full_payload(client: AsyncClient) -> None:
     ("provider", "model_name", "temperature", "top_p"),
     [
         ("anthropic", "claude-opus-5-5", False, False),
-        ("anthropic", "claude-opus-4-6", True, True),
-        ("openai", "gpt-5-mini", False, True),
-        ("openai", "o3", False, True),
+        ("anthropic", "claude-opus-4-6", True, False),
+        ("openai", "gpt-5-mini", False, False),
+        ("openai", "gpt-5.4", False, True),
+        ("openai", "o3", False, False),
         ("openai", "gpt-4o", True, True),
         ("openrouter", "openai/gpt-5-mini", True, True),
     ],

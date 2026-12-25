@@ -55,7 +55,6 @@ from app.agent_runtime.lease_owned_model_client import (
     close_unused_owned,
 )
 from app.agent_runtime.model_provider_builders import (
-    _apply_anthropic_quirks,
     _apply_context_window_profile,
     _apply_gpt5_quirks,
     _apply_openai_compatible_base_url,
@@ -114,7 +113,7 @@ def _base_kwargs(spec: LeaseModelSpec) -> tuple[dict[str, Any], int | None]:
         if value is None or (name == "top_p" and value == 1.0):
             continue
         kwargs[name] = value
-    _apply_sampling_support(spec.model_name, kwargs)
+    _apply_sampling_support(spec.provider, spec.model_name, kwargs)
     if spec.params.get("use_responses_api") is not None:
         if spec.provider not in OPENAI_FAMILY:
             raise LeaseProviderTransportError("use_responses_api is OpenAI-family only")
@@ -190,7 +189,6 @@ def _build_http_model(
 ) -> tuple[Any, str | None]:
     if spec.provider == "anthropic":
         kwargs.setdefault("base_url", ANTHROPIC_CANONICAL_BASE_URL)
-        _apply_anthropic_quirks(spec.provider, kwargs)
         model = build_anthropic_model(kwargs, guard=guard, owned=owned)
         return model, model.anthropic_api_url
     _apply_gpt5_quirks(

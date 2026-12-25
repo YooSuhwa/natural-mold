@@ -35,15 +35,19 @@ from app.outbound.client import outbound_http_client, outbound_sync_http_client
 logger = logging.getLogger("app.agent_runtime.model_factory")
 
 _CLAUDE_VERSION: Final = re.compile(r"claude-(?:[a-z]+-)?(\d+)(?:[-.](\d{1,2}))?(?![\da-z])")
-_CLAUDE_CURRENT: Final = re.compile(r"claude-[a-z]+-(?:latest|preview)")
+_CLAUDE_CURRENT: Final = re.compile(r"claude-(?!instant|v\d)[a-z]+|claude\D*$")
+_GPT5_WITH_TOP_P: Final = re.compile(
+    r"gpt-5\.(?:1|2|4|4-mini|4-nano)(?:-\d{4}-\d{2}-\d{2})?|gpt-5.*-chat.*"
+)
 
 
 def supports_sampling(model_name: str) -> bool:
     """Whether the model takes ``temperature`` and ``top_p``: Claude 4.7 and later reject them.
 
-    The name decides, as a gateway and OpenRouter pass the same models on under it. Public so that
-    the connection check, the evaluation request and the settings screen share this one rule.
-    :func:`supports_temperature` adds the models that take only ``top_p``.
+    The name decides, as a gateway and OpenRouter pass the same models on under it. A Claude name
+    without a version is an alias of the current model. Public so that the connection check and the
+    evaluation request share this one rule. :func:`supports_temperature` and :func:`supports_top_p`
+    add what depends on the provider.
     """
     name = model_name.lower()
     version = _CLAUDE_VERSION.search(name)
@@ -53,8 +57,27 @@ def supports_sampling(model_name: str) -> bool:
 
 
 def supports_temperature(provider: str, model_name: str) -> bool:
-    """Whether a request to the model carries ``temperature``: the GPT-5 family is sent none."""
-    return supports_sampling(model_name) and not is_gpt5_family(provider, model_name)
+    """Whether a request to the model carries ``temperature``: the GPT-5 family is sent none.
+
+    ``ChatOpenAI`` removes it from a ``gpt-5`` model behind a gateway too, chat variants aside.
+    """
+    name = model_name.lower()
+    if is_gpt5_family(provider, name) or (name.startswith("gpt-5") and "chat" not in name):
+        return False
+    return supports_sampling(name)
+
+
+def supports_top_p(provider: str, model_name: str) -> bool:
+    """Whether a request to the model carries ``top_p``.
+
+    Anthropic takes only one of ``temperature`` and ``top_p``, and an agent saves both, so it is
+    sent the temperature alone. OpenAI rejects ``top_p`` while a model reasons. No effort is sent,
+    so that is every reasoning model except those whose own default effort is ``none``; the chat
+    variants are left as they were.
+    """
+    if provider == "anthropic" or not supports_sampling(model_name):
+        return False
+    return not is_gpt5_family(provider, model_name) or bool(_GPT5_WITH_TOP_P.fullmatch(model_name))
 
 
 def _apply_context_window_profile(model: BaseChatModel, context_window: int | None) -> None:
@@ -130,8 +153,7 @@ def create_chat_model(
                 continue
             kwargs[param] = extra[param]
 
-    _apply_anthropic_quirks(provider, kwargs)
-    _apply_sampling_support(model_name, kwargs)
+    _apply_sampling_support(provider, model_name, kwargs)
     if (
         provider == "openai_compatible"
         and model_name == "claude-opus-5-5"
@@ -222,7 +244,7 @@ def create_chat_model_for_test(
     if base_url:
         kwargs["base_url"] = base_url
 
-    _apply_sampling_support(model_name, kwargs)
+    _apply_sampling_support(provider, model_name, kwargs)
     _apply_gpt5_quirks(
         provider, model_name, kwargs, completion_token_default=TEST_COMPLETION_TOKEN_CAP
     )
@@ -232,18 +254,12 @@ def create_chat_model_for_test(
     return cls(**kwargs)
 
 
-def _apply_anthropic_quirks(provider: str, kwargs: dict[str, Any]) -> None:
-    """Anthropic API 가 ``temperature`` 와 ``top_p`` 동시 지정을 거부 — top_p drop."""
-
-    if provider == "anthropic" and "temperature" in kwargs and "top_p" in kwargs:
-        kwargs.pop("top_p")
-
-
-def _apply_sampling_support(model_name: str, kwargs: dict[str, Any]) -> None:
+def _apply_sampling_support(provider: str, model_name: str, kwargs: dict[str, Any]) -> None:
     """Leave out the values that an agent has saved when its model rejects them."""
 
-    if not supports_sampling(model_name):
+    if not supports_temperature(provider, model_name):
         kwargs.pop("temperature", None)
+    if not supports_top_p(provider, model_name):
         kwargs.pop("top_p", None)
 
 

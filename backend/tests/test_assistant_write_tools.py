@@ -263,7 +263,9 @@ async def test_update_model_config(db: AsyncSession, patch_write_session):
     ("provider", "model_name", "refused"),
     [
         ("anthropic", "claude-sonnet-5-5", ["temperature", "top_p"]),
-        ("openai", "gpt-5-mini", ["temperature"]),
+        ("openai", "gpt-5-mini", ["temperature", "top_p"]),
+        ("openai", "gpt-5.4", ["temperature"]),
+        ("anthropic", "claude-opus-4-6", ["top_p"]),
         ("openai", "gpt-4.1", []),
     ],
 )
@@ -299,6 +301,45 @@ async def test_update_model_config_changes_only_what_the_model_takes(
 
     only_refused = await tool.ainvoke({name: asked[name] for name in refused})
     assert "변경 완료" not in only_refused
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("fallback", "only_fallback", "refused"),
+    [
+        ("gpt-4.1", ["temperature", "top_p"], []),
+        ("gpt-5.4", ["top_p"], ["temperature"]),
+        ("gpt-5-mini", [], ["temperature", "top_p"]),
+    ],
+)
+async def test_update_model_config_keeps_a_value_that_a_fallback_model_takes(
+    db: AsyncSession,
+    patch_write_session,
+    fallback: str,
+    only_fallback: list[str],
+    refused: list[str],
+):
+    agent_id, _ = await _seed_full(db)
+    main = Model(provider="anthropic", model_name="claude-sonnet-5-5", display_name="Main")
+    spare = Model(provider="openai", model_name=fallback, display_name="Spare")
+    db.add_all([main, spare])
+    await db.flush()
+    agent = await db.get_one(Agent, agent_id)
+    agent.model_id = main.id
+    agent.model_fallback_list = ["not-an-id", str(spare.id)]
+    await db.commit()
+    tool = _find_tool(_build_write_tools(db, agent_id), "update_model_config")
+
+    asked = {"temperature": 1.2, "top_p": 0.4}
+    result = await tool.ainvoke(asked)
+
+    await db.refresh(agent)
+    assert agent.model_params == {"temperature": 0.7} | {k: asked[k] for k in only_fallback}
+    lines = result.splitlines()
+    noted = [line for line in lines if "Fallback 모델에만" in line]
+    unchanged = [line for line in lines if "바꾸지 않은 값" in line]
+    assert [name for name in asked if any(name in line for line in noted)] == only_fallback
+    assert [name for name in asked if any(name in line for line in unchanged)] == refused
 
 
 @pytest.mark.asyncio

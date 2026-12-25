@@ -2493,6 +2493,7 @@
       "topPLabel": "Top P",
       "highReasoning": "높은 추론 강도 (High)",
       "highReasoningDescription": "복잡한 분석과 문서 검토에 더 많은 토큰을 사용합니다. 응답 시간이 길어질 수 있어요.",
+      "fallbackOnlyValue": "지금 고른 모델은 이 값을 쓰지 않아요. Fallback 모델이 답할 때만 적용돼요.",
       "maxTokensLabel": "최대 토큰 수",
       "temperature": {
         "accurate": "정확",
