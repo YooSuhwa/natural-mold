@@ -21,7 +21,7 @@ export interface ReadinessCredential {
 }
 
 export interface ReadinessAction {
-  type: 'request_access' | 'notify_owner' | 'connect' | 'oauth_start'
+  type: 'request_access' | 'notify_owner' | 'connect' | 'oauth_start' | 'choose_model_key'
   via?: string
 }
 

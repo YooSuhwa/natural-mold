@@ -66,7 +66,7 @@ describe('ReadinessDialog (S21) and the per-user connection dialog (S23)', () =>
           name: 'Claude',
           required: true,
           result: 'connect_by_me',
-          credential: { mode: 'shared', status: 'unusable' },
+          action: { type: 'choose_model_key' },
         },
       ],
     })
@@ -88,7 +88,7 @@ describe('ReadinessDialog (S21) and the per-user connection dialog (S23)', () =>
           name: 'Claude',
           required: true,
           result: 'owner_must_connect',
-          credential: { mode: 'shared', status: 'unusable' },
+          action: { type: 'choose_model_key' },
         },
       ],
     })

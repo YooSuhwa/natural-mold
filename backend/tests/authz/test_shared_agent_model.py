@@ -380,12 +380,14 @@ async def test_an_agent_with_the_wrong_key_is_not_ready(
     assert found["result"] == ("ready" if fits else "connect_by_me")
     if not fits:
         assert found["credential"] == {"mode": "shared", "status": "unusable"}
+        assert found["action"] == {"type": "choose_model_key"}
         assert body["overall"] != "ready"
 
 
+@pytest.mark.parametrize("seen_by", [EDITOR, ("can_run",)], ids=["editor", "runner"])
 @pytest.mark.parametrize("identity", [AGENT_IDENTITY_PER_USER, AGENT_IDENTITY_FIXED])
 async def test_readiness_goes_by_the_key_the_run_would_use(
-    client: AsyncClient, db: AsyncSession, use: Access, identity: str
+    client: AsyncClient, db: AsyncSession, use: Access, identity: str, seen_by: tuple[str, ...]
 ) -> None:
     """The owner's key is for another provider; a caller with their own key does not need it."""
     found = await linked_agent(db, owner=OTHER_USER_ID, links=OTHER_USER_ID)
@@ -396,7 +398,7 @@ async def test_readiness_goes_by_the_key_the_run_would_use(
     found.agent.model_id, found.agent.llm_credential_id = model.id, owners.id
     found.agent.identity_mode = identity
     await db.commit()
-    use(found.agent, *EDITOR, also=_may_use(model), owner=_may_use(model))
+    use(found.agent, *seen_by, also=_may_use(model), owner=_may_use(model))
     body = (await client.get(f"/api/agents/{found.agent.id}/readiness")).json()
     item = next(item for item in body["items"] if item["kind"] == "llm_model")
     if identity == AGENT_IDENTITY_PER_USER:
@@ -406,6 +408,8 @@ async def test_readiness_goes_by_the_key_the_run_would_use(
     with pytest.raises(LLMCredentialRequiredError):
         await _run_key(found.agent.id)
     assert item["result"] == "owner_must_connect"
+    assert item["action"] == {"type": "choose_model_key"}
+    assert ("credential" in item) is (seen_by == EDITOR)
     with patch("app.routers.agent_readiness.owner_needed_count", return_value=0) as notify:
         await client.post(f"/api/agents/{found.agent.id}/readiness/notify-owner")
     notify.assert_awaited_once_with(set())

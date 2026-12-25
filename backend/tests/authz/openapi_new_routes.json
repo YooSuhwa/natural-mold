@@ -70970,7 +70970,8 @@
             "request_access",
             "notify_owner",
             "connect",
-            "oauth_start"
+            "oauth_start",
+            "choose_model_key"
           ],
           "title": "Type",
           "type": "string"

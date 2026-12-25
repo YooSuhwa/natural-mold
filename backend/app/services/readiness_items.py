@@ -172,7 +172,10 @@ class LinkAssessor:
             }
             if not mine and not misplaced and credential.tenant_id is not None:
                 info["owner_credential"] = (credential.id, credential.tenant_id)
-        return self.finish(item, info)
+        item = self.finish(item, info)
+        if misplaced and info is not None:
+            item.action = {"type": "choose_model_key"}
+        return item
 
     async def tool(self, link: Any) -> ReadinessItem:
         tool = link.tool

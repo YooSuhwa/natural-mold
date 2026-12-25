@@ -40,7 +40,7 @@ describe('readinessItemAction (S21 buttons)', () => {
       kind: 'llm_model',
       required: true,
       result: 'connect_by_me',
-      credential: { mode: 'shared', status: 'unusable' },
+      action: { type: 'choose_model_key' },
     }
     expect(readinessItemAction(item, 'agent-1')).toEqual({ type: 'settings', agentId: 'agent-1' })
     expect(readinessItemAction({ ...item, agent_id: 'helper' }, 'agent-1')).toEqual({

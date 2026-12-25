@@ -27,7 +27,7 @@ const REQUESTABLE: Partial<Record<ReadinessKind, RequestableType>> = {
 }
 
 export function keyMisplaced(item: ReadinessItem): boolean {
-  return item.kind === 'llm_model' && item.credential?.status === 'unusable'
+  return item.action?.type === 'choose_model_key'
 }
 
 export function readinessItemAction(
