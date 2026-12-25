@@ -6,12 +6,14 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from langgraph.graph.state import CompiledStateGraph
 
 from app.exceptions import ConflictError
 from app.models.conversation_run import ConversationRun
 from app.schemas.ag_ui_snapshot import AgUiSnapshot
 from app.services import ag_ui_snapshot, conversation_run_service
 from app.services.ag_ui_snapshot_runs import SnapshotRuns
+from app.tenancy.checkpoint_audit import run_configurable
 from tests.conftest import TestSession
 from tests.test_ag_ui_pending_checkpoint import PausedChat, ask
 from tests.test_ag_ui_pending_checkpoint import chat as chat
@@ -30,6 +32,11 @@ async def waiting(chat: PausedChat) -> str:
 
 async def _load(chat: PausedChat) -> AgUiSnapshot:
     return await ag_ui_snapshot.load_ag_ui_snapshot(chat.db, chat.conversation, chat.context)
+
+
+async def _head(chat: PausedChat, graph: CompiledStateGraph) -> str:
+    state = await graph.aget_state(chat.config())
+    return state.config.get("configurable", {})["checkpoint_id"]
 
 
 async def _resume(chat: PausedChat, interrupt_id: str) -> UUID:
@@ -81,3 +88,25 @@ async def test_a_run_resumed_on_another_branch_does_not_block_reading_this_one(
 
     assert view.latest_physical_run_id == str(chat.run.id) and view.run_status == "interrupted"
     assert view.active_run_id is None and view.interrupts == []
+
+
+async def test_a_resumed_run_is_active_in_a_chat_with_another_branch(chat: PausedChat) -> None:
+    graph = chat.graph(tool=ask({"type": "workflow_wait", "workflow_run_id": str(uuid4())}))
+    thread, tenant = str(chat.conversation.id), chat.context.tenant_id
+    other = run_configurable(thread, uuid4(), tenant)
+    await graph.aupdate_state({"configurable": other}, {"answers": ["base"]}, as_node="tool")
+    fork = {"checkpoint_ns": "", "checkpoint_id": await _head(chat, graph)}
+    await graph.aupdate_state(
+        {"configurable": {**other, **fork}}, {"answers": ["other branch"]}, as_node="tool"
+    )
+    edited = {**run_configurable(thread, chat.run.id, tenant), **fork}
+    paused = await graph.ainvoke({"answers": []}, {"configurable": edited})
+    (slot,) = paused["__interrupt__"]
+    await chat.set_reported_interrupt(slot.id)
+    await chat.set_selection(await _head(chat, graph))
+    assert [item.id for item in (await _load(chat)).interrupts] == [slot.id]
+
+    resumed = await _resume(chat, slot.id)
+
+    view = await _load(chat)
+    assert view.run_status == "queued" and view.physical_run_id == str(resumed)
