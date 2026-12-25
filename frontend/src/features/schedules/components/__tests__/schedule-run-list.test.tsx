@@ -72,6 +72,12 @@ describe('ScheduleRunList', () => {
     ['team_wait_skipped', /하위 에이전트의 결과를 기다리지 않아/, /did not wait/],
     ['approval_canceled', /승인 요청이 취소되어/, /approval request was canceled/],
     ['run_canceled', /실행이 취소되어/, /run was canceled/],
+    ['provider_disconnected', /모델 서버와의 연결이/, /connection to the model server/],
+    ['external_service_timeout', /외부 서비스가 제때/, /took too long to respond/],
+    ['external_service_disconnected', /외부 서비스와의 연결이/, /connection to an external/],
+    ['external_service_failed', /외부 서비스가 요청을/, /couldn't process the request/],
+    ['external_address_blocked', /허용되지 않은 주소여서/, /address isn't allowed/],
+    ['external_address_unknown', /연결할 주소를 찾지/, /address couldn't be found/],
   ])('says what to do about %s', (error, ko, en) => {
     const korean = render(<TriggerFailure error={error} />)
     expect(screen.getByText(ko)).toBeInTheDocument()

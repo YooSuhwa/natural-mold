@@ -16,7 +16,11 @@ from langchain_openai import StreamChunkTimeoutError
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.agent_runtime.ag_ui_v1_outcomes import PendingInterrupts, run_terminal_event
-from app.agent_runtime.run_error_codes import CALL_LIMIT_ERRORS, run_error_code
+from app.agent_runtime.run_error_codes import (
+    CALL_LIMIT_ERRORS,
+    protected_stream_error,
+    run_error_code,
+)
 from app.agent_runtime.runtime.model_response_content import OutputLimitError
 from app.agent_runtime.stream_error_messages import (
     PublicRunError,
@@ -45,6 +49,26 @@ ADDRESS_BLOCKED = (
     "도구나 연결에 설정한 주소와 허용된 주소를 확인해 주세요."
 )
 ADDRESS_UNKNOWN = "연결할 주소를 찾지 못했습니다. 도구나 연결에 설정한 주소가 맞는지 확인해 주세요."
+SERVICE_FAILED = (
+    "외부 서비스가 요청을 처리하지 못했습니다. "
+    "도구 설정과 연결한 계정의 권한을 확인한 뒤 다시 시도해 주세요."
+)
+CODES = {
+    MODEL_DISCONNECTED: "provider_disconnected",
+    MODEL_TIMEOUT: "provider_timeout",
+    SERVICE_DISCONNECTED: "external_service_disconnected",
+    SERVICE_TIMEOUT: "external_service_timeout",
+    SERVICE_FAILED: "external_service_failed",
+    ADDRESS_BLOCKED: "external_address_blocked",
+    ADDRESS_UNKNOWN: "external_address_unknown",
+}
+
+
+def _status_error(http: Any) -> Exception:
+    request = http.Request("GET", "http://internal.example.test/v1")
+    return http.HTTPStatusError(
+        "404 for http://internal.example.test/v1", request=request, response=http.Response(404)
+    )
 
 
 def test_public_stream_error_message_hides_provider_budget_details() -> None:
@@ -125,6 +149,7 @@ _CUT = "peer closed connection without sending complete message body (incomplete
 )
 def test_a_cut_or_slow_model_connection_says_what_happened(wrap, error, message) -> None:
     assert public_stream_error_message(wrap(error)) == message
+    assert run_error_code(wrap(error), "run_failed") == CODES[message]
 
 
 @pytest.mark.parametrize(
@@ -161,6 +186,7 @@ async def test_an_answer_cut_while_it_is_read_blames_the_model_server(
                 pass
 
     assert public_stream_error_message(cut.value) == message
+    assert run_error_code(cut.value, "run_failed") == CODES[message]
 
 
 @pytest.mark.parametrize("wrap", [lambda error: error, _chained], ids=["direct", "cause"])
@@ -173,6 +199,8 @@ async def test_an_answer_cut_while_it_is_read_blames_the_model_server(
         (httpx2.ReadTimeout("timed out"), SERVICE_TIMEOUT),
         (OutboundBlockedError("host 'tool.example.test' is not allowed"), ADDRESS_BLOCKED),
         (OutboundResolveError("host 'tool.example.test' could not be resolved"), ADDRESS_UNKNOWN),
+        (_status_error(httpx), SERVICE_FAILED),
+        (_status_error(httpx2), SERVICE_FAILED),
     ],
     ids=lambda value: (
         type(value).__module__.split(".")[0] + "." + type(value).__name__
@@ -182,31 +210,38 @@ async def test_an_answer_cut_while_it_is_read_blames_the_model_server(
 )
 def test_a_broken_tool_connection_does_not_blame_the_model(wrap, error, message) -> None:
     assert public_stream_error_message(wrap(error)) == message
+    code = run_error_code(wrap(error), "run_failed")
+    assert code == CODES[message]
+    event = run_terminal_event("t", "r", "failed", PendingInterrupts(), error_code=code)
+    assert isinstance(event, RunErrorEvent) and event.code == code
+    assert protected_stream_error(error).__dict__["code"] == code
+
+
+async def test_an_error_answer_of_the_model_server_is_not_an_external_service() -> None:
+    refuse = httpx.MockTransport(lambda _request: httpx.Response(404, json={}))
+    async with httpx.AsyncClient(transport=refuse) as transport:
+        client = openai.AsyncOpenAI(
+            api_key="test", base_url="http://model.example.test", http_client=transport
+        )
+        with pytest.raises(openai.NotFoundError) as refused:
+            await client.models.list()
+
+    assert public_stream_error_message(refused.value) == SAFE_MODEL_ERROR
+    assert run_error_code(refused.value, "run_failed") == "run_failed"
 
 
 def test_a_model_address_that_is_not_allowed_is_named_as_the_reason() -> None:
     failure = openai.APIConnectionError(request=_REQUEST)
     failure.__cause__ = OutboundBlockedError("host 'internal.example.test' is not allowed")
     assert public_stream_error_message(failure) == ADDRESS_BLOCKED
+    assert run_error_code(failure, "run_failed") == "external_address_blocked"
 
 
 def test_an_error_raised_while_handling_a_cut_connection_is_not_a_cut_connection() -> None:
     failure = ValueError("cannot parse")
     failure.__context__ = httpx.ReadTimeout("timed out")
     assert public_stream_error_message(failure) == GENERIC_ERROR
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        openai.APITimeoutError(request=_REQUEST),
-        anthropic.APITimeoutError(request=_ANTHROPIC_REQUEST),
-        StreamChunkTimeoutError(60),
-    ],
-    ids=["openai", "anthropic", "chunk"],
-)
-def test_every_model_timeout_has_the_timeout_code(error) -> None:
-    assert run_error_code(_chained(error), "run_failed") == "provider_timeout"
+    assert run_error_code(failure, "run_failed") == "run_failed"
 
 
 @tool

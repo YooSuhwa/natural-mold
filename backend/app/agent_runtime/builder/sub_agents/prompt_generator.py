@@ -47,6 +47,13 @@ PROCEDURES_RETRY_SUFFIX = (
 """The retry after a too-short answer asks for the procedure request's own range."""
 
 
+_LANGUAGE_REQUIREMENT = (
+    "- 언어: agent_description을 쓴 언어 하나로 제목, 본문, 예시를 모두 쓴다. "
+    "이 요청문이나 이름, 말투, 결과 스타일이 한국어여도 agent_description이 영어면 "
+    "지침 전체를 영어로 쓴다\n"
+)
+
+
 def _format_tools(tools: list[ToolRecommendation]) -> str:
     if not tools:
         return "(추천된 도구 없음)"
@@ -93,6 +100,7 @@ def _build_task_description(
         "- 금지 표현: '적절히 대응', '필요 시', '상황에 따라 판단' 사용 금지\n"
         "- 응답 스타일과 톤 가이드 포함\n"
         "- 복잡한 도구는 호출 예시 필수 포함\n"
+        f"{_LANGUAGE_REQUIREMENT}"
         "- 2000~5000자 범위"
     )
 
@@ -126,6 +134,7 @@ def _build_procedure_description(
         "- Out of Scope: 범위 밖 요청 거절 + 안내 패턴\n"
         "- 금지 표현: '적절히 대응', '필요 시', '상황에 따라 판단' 사용 금지\n"
         "- 응답 스타일과 톤 가이드 포함\n"
+        f"{_LANGUAGE_REQUIREMENT}"
         "- 1500~4000자 범위"
     )
 

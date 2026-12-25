@@ -18,11 +18,12 @@ from app.agent_runtime.protocol_events import (
     StoredProtocolEvent,
     protocol_interrupts_from_event,
 )
-from app.agent_runtime.run_error_codes import DENIAL_RUN_ERROR_CODES
+from app.agent_runtime.run_error_codes import CONNECTION_RUN_CODES, DENIAL_RUN_ERROR_CODES
 from app.conversation_gate.decisions import GateReason
 from app.skills.execution.skill_errors import MESSAGES as SKILL_ERRORS
 
 PUBLIC_RUN_ERROR_CODES = frozenset(DENIAL_RUN_ERROR_CODES.values()) | {
+    *CONNECTION_RUN_CODES,
     *SKILL_ERRORS,
     *(reason.value for reason in GateReason),
     "run_failed",
@@ -35,7 +36,6 @@ PUBLIC_RUN_ERROR_CODES = frozenset(DENIAL_RUN_ERROR_CODES.values()) | {
     "moldy_input_limit_missing",
     "moldy_input_limit_exceeded",
     "provider_budget_exceeded",
-    "provider_timeout",
     "llm_credential_required",
     "partial_model_stream",
     "model_refused",
@@ -236,6 +236,12 @@ def run_terminal_event(
             "moldy_input_limit_missing": "The model input limit is not configured.",
             "moldy_input_limit_exceeded": "The request exceeds the available model input limit.",
             "provider_timeout": "The model provider timed out.",
+            "provider_disconnected": "The connection to the model provider was lost.",
+            "external_service_timeout": "An external service timed out.",
+            "external_service_disconnected": "The connection to an external service was lost.",
+            "external_service_failed": "An external service returned an error.",
+            "external_address_blocked": "The address is not allowed, so no request was sent.",
+            "external_address_unknown": "The address of an external service was not found.",
             "partial_model_stream": "The model response stopped after partial output.",
             "worker_lost": "The worker stopped before this run could finish.",
             "document_input_incomplete": "Required document input was incomplete.",

@@ -20,10 +20,12 @@ from app.models.conversation import Conversation
 from app.models.model import Model
 from app.models.tool import AgentToolLink, Tool
 from app.models.user import User
+from app.outbound.destination import OutboundBlockedError
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, ensure_unit_scope
 from tests.conftest import TEST_USER_ID, TestSession
 
 pytestmark = pytest.mark.usefixtures("legacy_run_executor")
+_REQUEST = httpx.Request("POST", "http://internal.example.test")
 
 
 async def _seed_full_setup(
@@ -262,11 +264,20 @@ async def test_a_failed_schedule_shows_a_code_and_logs_the_cause(client: AsyncCl
 
 
 @pytest.mark.asyncio
-async def test_a_schedule_that_ran_out_of_time_names_the_cause():
+@pytest.mark.parametrize(
+    ("failure", "code"),
+    [
+        (openai.APITimeoutError(request=_REQUEST), "provider_timeout"),
+        (openai.APIConnectionError(request=_REQUEST), "provider_disconnected"),
+        (httpx.ConnectError("internal.example.test down"), "external_service_disconnected"),
+        (OutboundBlockedError("host 'internal.example.test'"), "external_address_blocked"),
+    ],
+    ids=lambda value: type(value).__name__ if isinstance(value, Exception) else "",
+)
+async def test_a_schedule_that_lost_a_connection_names_the_cause(failure, code):
     trigger_id, _ = await _seed_full_setup()
-    slow = openai.APITimeoutError(request=httpx.Request("POST", "http://internal.example.test"))
     with (
-        patch("app.agent_runtime.trigger_executor.execute_agent_invoke", side_effect=slow),
+        patch("app.agent_runtime.trigger_executor.execute_agent_invoke", side_effect=failure),
         patch("app.agent_runtime.trigger_executor.async_session", TestSession),
     ):
         from app.agent_runtime.trigger_executor import execute_trigger
@@ -274,7 +285,7 @@ async def test_a_schedule_that_ran_out_of_time_names_the_cause():
         await execute_trigger(str(trigger_id))
 
     async with TestSession() as db:
-        assert await db.scalar(select(AgentTriggerRun.error_message)) == "provider_timeout"
+        assert await db.scalar(select(AgentTriggerRun.error_message)) == code
 
 
 @pytest.mark.asyncio

@@ -322,6 +322,34 @@ async def test_recommend_middlewares_non_list_response():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("manifest", [True, False])
+async def test_instructions_are_asked_for_in_the_language_of_the_description(monkeypatch, manifest):
+    """A person picks the tone from Korean options, so the request says which language wins."""
+    from app.agent_runtime.builder.sub_agents import prompt_generator
+
+    asked: list[str] = []
+
+    async def record(_system: str, task: str, **_kwargs: object) -> None:
+        asked.append(task)
+
+    monkeypatch.setattr(prompt_generator, "invoke_for_text", record)
+    monkeypatch.setattr(prompt_generator.settings, "tool_manifest_prompt_enabled", manifest)
+    intent = AgentCreationIntent(
+        agent_name="Mail Digest",
+        agent_name_ko="Mail Digest",
+        agent_description="Summarizes unread emails every morning.",
+        primary_task_type="Email summary",
+        response_tone="전문적으로",
+    )
+
+    await prompt_generator.generate_system_prompt(intent, [], [])
+
+    [task] = asked
+    assert "agent_description을 쓴 언어" in task
+    assert "agent_description이 영어면 지침 전체를 영어로" in task
+
+
+@pytest.mark.asyncio
 async def test_generate_system_prompt_success():
     """Mock LLM returns valid prompt text."""
     long_prompt = (
