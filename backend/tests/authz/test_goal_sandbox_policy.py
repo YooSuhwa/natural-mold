@@ -4,26 +4,30 @@ The workspace belongs to the conversation (D2): the goal is optional, and only a
 workspace made for a goal version still depends on that version.
 """
 
+import hashlib
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import JSON, Column, Integer, MetaData, String, Table, Uuid, delete, update
+from sqlalchemy import JSON, Column, Integer, MetaData, String, Table, Uuid, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.skill_sandbox import SkillSandboxError
+from app.chat_recovery.fence import claim_run_owner, run_fence_scope
 from app.marketplace.skill_runtime import (
     ResolvedCredential,
     SkillRuntimeDescriptor,
     SkillToolContext,
 )
 from app.models.conversation import Conversation
+from app.models.conversation_artifact import ConversationArtifact
 from app.models.conversation_run import ConversationRun
 from app.models.organization import Organization, OrganizationMember, Tenant
 from app.models.skill import AgentSkillLink, Skill
 from app.services import goal_sandbox_policy as policy
+from app.services.goal_sandbox_artifacts import index_goal_outputs
 from app.services.goal_sandbox_leases import SandboxScope
 from tests.authz.execution_gateway_testkit import GatewayGraph, seed_graph
 
@@ -206,6 +210,35 @@ async def test_default_inspection_blocks_unverified_workspace_and_recovery(
         assert error.value.__cause__.code == "skill_held"
         await db.commit()
     assert not await policy.goal_scope_is_current(db, scope)
+
+
+@pytest.mark.parametrize("contract", [None, 1])
+async def test_a_run_saves_the_file_it_was_just_rechecked_for(
+    db: AsyncSession, bound: BoundRun, tmp_path: Path, contract: int | None
+) -> None:
+    """The recheck and the save share one transaction, as they do after a sandbox run."""
+    run = await db.get_one(ConversationRun, bound.run_id)
+    run.execution_contract_version = contract
+    fence = claim_run_owner(run, "worker")
+    await db.commit()
+    scope = await bound.resolve(db)
+    assert scope is not None
+    await db.commit()
+    (tmp_path / "result.txt").write_bytes(b"done")
+
+    with run_fence_scope(fence):
+        assert await bound.resolve(db, in_flight=scope) == scope
+        await index_goal_outputs(
+            db,
+            scope=scope,
+            run_id=bound.run_id,
+            directory=tmp_path,
+            manifest={"result.txt": hashlib.sha256(b"done").hexdigest()},
+        )
+        await db.commit()
+
+    saved = await db.scalars(select(ConversationArtifact.logical_path))
+    assert saved.all() == ["result.txt"]
 
 
 async def test_run_is_bound_to_its_conversation_and_owner(

@@ -16,9 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.skill_sandbox import SkillSandboxError
 from app.authz.agent_access import require_agent
-from app.authz.execution_lock_cursor import ExecutionProofError
+from app.authz.execution_lock_cursor import ExecutionProofError, LockClass
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof
+from app.authz.organization_execution_locks import lock_query
 from app.authz.runtime import runtime_authz
 from app.authz.scoping import private_scope_predicate
 from app.authz.skill_access import authorize_skill
@@ -273,7 +274,14 @@ async def resolve_goal_sandbox_scope(
             return None
     try:
         conversation = await _conversation(db, actor, run.agent_id, conversation_id)
-        await db.refresh(run, with_for_update={"read": True, "of": ConversationRun})
+        locked = (
+            select(ConversationRun)
+            .where(ConversationRun.id == run_id)
+            .with_for_update(read=True, of=ConversationRun)
+            .execution_options(populate_existing=True)
+        )
+        if await lock_query(db, LockClass.RUN, locked) is None:
+            raise _denied()
         if (
             run.cancel_requested_at is not None
             or run.status != "running"
