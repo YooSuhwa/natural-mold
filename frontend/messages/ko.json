@@ -2594,7 +2594,8 @@
         "notice": {
           "existingAgent": "이미 실행된 대화에는 영향을 주지 않습니다. 아직 실행하지 않은 대화와 새 대화에는 변경된 설정이 적용됩니다.",
           "newAgent": "새 대화부터 설정이 적용됩니다."
-        }
+        },
+        "recommendedOwnerOnly": "권장 설정으로 바꾸면 소유자가 정한 값이 지워져요. 소유자에게 부탁해 주세요."
       },
       "loadUnavailable": "에이전트를 찾을 수 없거나 접근 권한이 없습니다.",
       "modelsUnavailable": "모델 정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
@@ -2612,7 +2613,9 @@
         "changedFirstNext": "최신 설정을 불러왔고, 고치던 내용은 그대로 있어요. 확인한 뒤 다시 저장해 주세요.",
         "personalAccountShared": "공유된 에이전트에는 개인 계정을 연결할 수 없어 저장하지 못했어요.",
         "personalAccountSharedHint": "{names} 연결을 빼거나, 사용자마다 자기 계정을 쓰도록 바꾼 뒤 다시 저장하세요.",
-        "deleteFailed": "삭제에 실패했습니다"
+        "deleteFailed": "삭제에 실패했습니다",
+        "ownerOnly": "소유자만 바꿀 수 있는 설정이 있어 저장하지 않았어요.",
+        "ownerOnlyHint": "{names} 설정은 소유자에게 부탁해 주세요."
       },
       "overlap": {
         "title": "같은 항목이 먼저 변경됐어요",
@@ -2679,6 +2682,32 @@
           "changed": "확인하는 사이 다른 곳에서 이미지가 바뀌었어요. 새 이미지를 확인한 뒤 다시 선택해 주세요.",
           "confirm": "바꾸기"
         }
+      },
+      "sharedLink": "공유받음",
+      "ownerOnly": {
+        "note": "소유자만 바꿀 수 있어요.",
+        "names": {
+          "model_connection": "모델 연결",
+          "identity_mode": "자격증명 사용 방식",
+          "tool_approval": "도구 승인",
+          "reference": "과거 대화 참고",
+          "recursion_limit": "실행 단계 한도",
+          "human_in_the_loop": "사람에게 확인받기",
+          "pii": "개인정보 보호",
+          "model_call_limit": "모델 호출 한도",
+          "tool_call_limit": "도구 호출 한도",
+          "guardrails": "안전 규칙",
+          "hidden_links": "볼 수 없는 연결"
+        }
+      },
+      "hiddenLinks": {
+        "count": "내가 볼 수 없는 연결 {count}개가 더 있어요. 저장해도 그대로 있어요.",
+        "remove": "모두 떼기",
+        "confirmTitle": "볼 수 없는 연결을 모두 뗄까요?",
+        "confirmDescription": "연결 {count}개가 이 에이전트에서 빠져요. 다시 쓰려면 공유받은 뒤 새로 연결해야 해요.",
+        "confirm": "떼기",
+        "removed": "볼 수 없는 연결을 뗐어요.",
+        "removeFailed": "연결을 떼지 못했어요. 잠시 후 다시 시도해 주세요."
       }
     },
     "visualSettings": {

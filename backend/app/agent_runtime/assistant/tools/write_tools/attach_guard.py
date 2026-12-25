@@ -18,6 +18,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.approvals.attached import ask_for_added
 from app.authz.agent_delegations import (
     Key,
     claim_new_links,
@@ -28,6 +29,7 @@ from app.authz.agent_delegations import (
 from app.authz.attach_rules import attach_baseline, require_attachable, require_shared_attach
 from app.authz.org_context import OrgContext
 from app.exceptions import AppError
+from app.models.agent import Agent
 
 _REFUSED = {
     "delegation_cycle": "이 연결은 순환 위임이 되므로 추가할 수 없습니다.",
@@ -75,16 +77,30 @@ async def commit_links(
             raise
         await session.rollback()
         return message.format(names=_names(error))
-    await commit_relinked(session, ctx, agent_id, added=added)
+    await commit_relinked(session, ctx, agent_id, added=added, mcp_tool_ids=mcp_tool_ids)
     return None
 
 
 async def commit_relinked(
-    session: AsyncSession, ctx: OrgContext, agent_id: UUID, *, added: Iterable[Key] = ()
+    session: AsyncSession,
+    ctx: OrgContext,
+    agent_id: UUID,
+    *,
+    added: Iterable[Key] = (),
+    mcp_tool_ids: Iterable[UUID] = (),
 ) -> None:
     """Grant the new links' objects (``added`` or the pending link rows), revoke unlinked
     delegations, commit and apply the tuples (F-02)."""
     await lock_delegations(session, ctx)
     added = {*added, *await claim_new_links(session, ctx.user_id)}
     await sync_agent_delegations(session, ctx, agent_id, added=added)
+    if added and (agent := await session.get(Agent, agent_id)) is not None:
+        await ask_for_added(
+            session,
+            agent,
+            ctx,
+            tool_ids=[rid for kind, rid in added if kind == "tool"],
+            mcp_tool_ids=mcp_tool_ids,
+            skill_ids=[rid for kind, rid in added if kind == "skill"],
+        )
     await commit_and_apply(session)

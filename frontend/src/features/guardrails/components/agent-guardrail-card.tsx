@@ -5,6 +5,7 @@ import { Loader2Icon, LockIcon, SaveIcon, ShieldCheckIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
+import { OwnerOnlyNote, useOwnerOnly } from '@/components/agent/owner-only'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select'
@@ -62,6 +63,7 @@ function AgentGuardrailForm({ agentId, saved }: { agentId: string; saved: AgentG
   )
   const [overrides, setOverrides] = useState(saved.rule_overrides)
   const locked = new Set(saved.locked_rules)
+  const ownerOnly = useOwnerOnly('guardrails')
   const byRef = (ref: string | null) => saved.templates.find((item) => item.ref === ref) ?? null
   const base =
     mode === 'inherit'
@@ -118,7 +120,8 @@ function AgentGuardrailForm({ agentId, saved }: { agentId: string; saved: AgentG
 
       {companyOff ? null : (
         <div className="space-y-3">
-          <fieldset className="space-y-1.5">
+          {ownerOnly ? <OwnerOnlyNote /> : null}
+          <fieldset className="space-y-1.5" disabled={ownerOnly}>
             <legend className="text-xs font-medium text-muted-foreground">
               {t('agent.mode.label')}
             </legend>
@@ -146,7 +149,11 @@ function AgentGuardrailForm({ agentId, saved }: { agentId: string; saved: AgentG
               >
                 {t('agent.template')}
               </div>
-              <Select value={templateRef} onValueChange={(value) => setTemplateRef(String(value))}>
+              <Select
+                value={templateRef}
+                disabled={ownerOnly}
+                onValueChange={(value) => setTemplateRef(String(value))}
+              >
                 <SelectTrigger className="w-full" aria-labelledby="agent-guardrail-template">
                   <span className="truncate">{byRef(templateRef)?.name ?? ''}</span>
                 </SelectTrigger>
@@ -169,6 +176,7 @@ function AgentGuardrailForm({ agentId, saved }: { agentId: string; saved: AgentG
                   rule={rule}
                   label={ruleLabel(rule.id)}
                   locked={locked.has(rule.id)}
+                  readOnly={ownerOnly}
                   override={overrides[rule.id]}
                   onChange={(patch) => setRule(rule.id, patch)}
                 />
@@ -191,16 +199,18 @@ function AgentGuardrailForm({ agentId, saved }: { agentId: string; saved: AgentG
               : t('agent.effectiveNone')}
           </p>
 
-          <div className="flex justify-end">
-            <Button size="sm" disabled={!dirty || update.isPending} onClick={save}>
-              {update.isPending ? (
-                <Loader2Icon className="size-4 animate-spin" aria-hidden />
-              ) : (
-                <SaveIcon className="size-4" aria-hidden />
-              )}
-              {t('agent.save')}
-            </Button>
-          </div>
+          {ownerOnly ? null : (
+            <div className="flex justify-end">
+              <Button size="sm" disabled={!dirty || update.isPending} onClick={save}>
+                {update.isPending ? (
+                  <Loader2Icon className="size-4 animate-spin" aria-hidden />
+                ) : (
+                  <SaveIcon className="size-4" aria-hidden />
+                )}
+                {t('agent.save')}
+              </Button>
+            </div>
+          )}
         </div>
       )}
       <ToolRiskSummary actions={saved.tool_risk} />
@@ -229,12 +239,14 @@ function RuleRow({
   rule,
   label,
   locked,
+  readOnly,
   override,
   onChange,
 }: {
   rule: GuardrailRule
   label: string
   locked: boolean
+  readOnly: boolean
   override: GuardrailRuleOverride | undefined
   onChange: (patch: Partial<GuardrailRuleOverride>) => void
 }) {
@@ -246,7 +258,7 @@ function RuleRow({
     <li className="flex flex-wrap items-center gap-2 py-2">
       <Switch
         checked={enabled}
-        disabled={locked}
+        disabled={locked || readOnly}
         aria-labelledby={labelId}
         onCheckedChange={(checked) => onChange({ enabled: checked === true })}
       />
@@ -261,7 +273,7 @@ function RuleRow({
       ) : null}
       <Select
         value={action}
-        disabled={locked || !enabled}
+        disabled={locked || readOnly || !enabled}
         onValueChange={(value) => onChange({ action: String(value) as GuardrailAction })}
       >
         <SelectTrigger className="w-28" aria-label={t('agent.actionFor', { rule: label })}>

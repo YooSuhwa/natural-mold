@@ -321,16 +321,27 @@ async def update_agent(
     agent = await agent_access_views.authorized_agent(db, authz, context, agent_id, "can_edit")
     _require_standard_profile(agent)
     updated = await agent_service.update_agent(
-        db, agent, data, context=context, expected_version=request.headers.get("If-Match")
+        db,
+        agent,
+        data,
+        context=context,
+        expected_version=request.headers.get("If-Match"),
+        keep_unseen=True,
     )
     changed_fields = sorted(data.model_fields_set - {"system_prompt"})
-    await audit_service.record_self_event(
+    await audit_service.record_event(
         db,
-        user,
+        actor_type="user",
+        actor_user_id=user.id,
+        actor_email_snapshot=user.email,
+        owner_user_id=updated.user_id,
+        owner_email_snapshot=user.email if updated.user_id == user.id else None,
         action="agent.update",
         target_type="agent",
         target_id=updated.id,
-        target_name=updated.name,
+        target_name_snapshot=updated.name,
+        target_owner_user_id=updated.user_id,
+        outcome="success",
         request=request,
         metadata={
             "changed_fields": changed_fields,

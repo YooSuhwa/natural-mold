@@ -151,20 +151,23 @@ async def test_enforce_create_then_get_reads_its_own_write(
 
 
 async def test_shared_editor_cannot_replace_owners_model_connection(
-    client: AsyncClient, test_app: FastAPI
+    client: AsyncClient, test_app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ):
     agent_id = await seed_agent(owner=OTHER_USER_ID, grant_to_me=True)
     agent = uuid.UUID(agent_id)
     service = enforce(
         (ME, "can_run", agent), (ME, "can_view_config", agent), (ME, "can_edit", agent)
     )
+    monkeypatch.setattr("app.authz.runtime._current", service)
     with authz_override(test_app, service):
         body = (await client.get(f"/api/agents/{agent_id}")).json()
-        response = await client.put(f"/api/agents/{agent_id}", json={"llm_credential_id": None})
+        response = await client.put(
+            f"/api/agents/{agent_id}", json={"llm_credential_id": str(uuid.uuid4())}
+        )
     assert body["can_manage_model_connection"] is False
     assert body["llm_credential_id"] is None
-    assert response.status_code == 404
-    assert response.json()["error"]["code"] == "AGENT_NOT_FOUND"
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "owner_only_settings"
 
 
 async def _image_etag(agent_id: str) -> str:

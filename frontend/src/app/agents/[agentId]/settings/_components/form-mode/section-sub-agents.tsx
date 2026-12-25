@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { SettingsIcon, UsersIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { useAgentAccess } from '@/components/agent/agent-access-context'
+import { useAgentAccess, withLinked } from '@/components/agent/agent-access-context'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SubAgentsDialog } from '@/components/agent/sub-agents-dialog'
 import { useAgents } from '@/lib/hooks/use-agents'
@@ -24,7 +24,7 @@ export function SectionSubAgents({
 }: SectionSubAgentsProps) {
   const t = useTranslations('agent.settings.subAgents')
   const [open, setOpen] = useState(false)
-  const { canEdit } = useAgentAccess()
+  const { canEdit, links } = useAgentAccess()
   const { data: agents } = useAgents()
 
   const candidates = useMemo(
@@ -32,8 +32,8 @@ export function SectionSubAgents({
     [agents, currentAgentId],
   )
   const selected = useMemo(
-    () => candidates.filter((a) => selectedSubAgentIds.has(a.id)),
-    [candidates, selectedSubAgentIds],
+    () => withLinked(candidates, links.subAgents).filter((a) => selectedSubAgentIds.has(a.id)),
+    [candidates, links.subAgents, selectedSubAgentIds],
   )
 
   const summary = useMemo(() => {

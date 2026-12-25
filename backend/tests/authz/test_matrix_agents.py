@@ -39,11 +39,10 @@ async def _agent() -> Target:
     return Target("agents", "agent", uuid.UUID(agent_id), path, grant_relation="consumer")
 
 
-OWNER_ONLY = {("granted", "enforce"): 404}
 PROBES = (
     Probe("GET /api/agents/{agent_id}"),
     Probe("PATCH /api/agents/{agent_id}/favorite", {"is_favorite": True}),
-    Probe("PUT /api/agents/{agent_id}", {"name": "renamed"}, known=OWNER_ONLY),
+    Probe("PUT /api/agents/{agent_id}", {"name": "renamed"}),
     Probe("GET /api/agents/{agent_id}/memory-settings"),
     Probe("PATCH /api/agents/{agent_id}/memory-settings", {"memory_policy_override": "auto"}),
     Probe("GET /api/agents/{agent_id}/memo"),

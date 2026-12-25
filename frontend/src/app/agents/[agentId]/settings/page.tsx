@@ -32,6 +32,7 @@ import { useSettingsLeaveGuard } from './_hooks/use-settings-leave-guard'
 import { useVisualControlled } from './_hooks/use-visual-controlled'
 import { useAgentSettingsDraft } from './_hooks/use-agent-settings-draft'
 import { savedSettingsVersion, UnseenChangeError } from './_lib/agent-settings-draft'
+import { HiddenLinksNotice } from '@/components/agent/hidden-links-notice'
 import { useAgentAccess } from '@/components/agent/agent-access-context'
 import { personalAccountUses } from '@/components/sharing/share-error'
 import { DelegationDeclinedError } from '@/lib/sharing/delegation-confirm-request'
@@ -161,6 +162,17 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
         })
         return
       }
+      if (error instanceof ApiError && error.code === 'owner_only_settings') {
+        const settings = (error.details as { settings?: string[] } | undefined)?.settings ?? []
+        const names = settings.map((name) =>
+          t.has(`ownerOnly.names.${name}`) ? t(`ownerOnly.names.${name}`) : name,
+        )
+        toast.error(t('toast.ownerOnly'), {
+          description: t('toast.ownerOnlyHint', { names: names.join(', ') }),
+          duration: 10000,
+        })
+        return
+      }
       const personal = new Set(personalAccountUses(error).map((use) => use.name))
       if (personal.size === 0) {
         toast.error(t('toast.saveFailed'))
@@ -255,6 +267,7 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
               value="visual"
               className="flex flex-1 min-h-0 flex-col overflow-hidden p-0"
             >
+              <HiddenLinksNotice agentId={agentId} />
               {leftTab === 'visual' && agent ? (
                 <VisualSettingsIsland
                   agent={agent}

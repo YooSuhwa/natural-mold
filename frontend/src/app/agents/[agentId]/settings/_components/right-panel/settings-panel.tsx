@@ -1,6 +1,7 @@
 'use client'
 
 import { RuntimePolicySettings } from '@/components/agent/runtime-policy-settings'
+import { OwnerOnlySection } from '@/components/agent/owner-only'
 import { useLinkedSubAgents } from '@/components/agent/use-linked-sub-agents'
 import type { AgentIdentityMode, RuntimePolicyV1 } from '@/lib/types'
 import { AgentGuardrailCard } from '@/features/guardrails/components/agent-guardrail-card'
@@ -47,10 +48,12 @@ export function SettingsPanel({
         image={agentImage ?? { image_url: imageUrl }}
       />
 
-      <IdentitySettingsSection
-        identityMode={identityMode}
-        onIdentityModeChange={onIdentityModeChange}
-      />
+      <OwnerOnlySection setting="identity_mode">
+        <IdentitySettingsSection
+          identityMode={identityMode}
+          onIdentityModeChange={onIdentityModeChange}
+        />
+      </OwnerOnlySection>
       {onRuntimePolicyChange ? (
         <RuntimePolicySettings
           value={runtimePolicy}
@@ -61,7 +64,9 @@ export function SettingsPanel({
         />
       ) : null}
       {onRuntimePolicyChange ? (
-        <ToolApprovalSettings key={`approval-${agentId}`} agentId={agentId} />
+        <OwnerOnlySection setting="tool_approval">
+          <ToolApprovalSettings key={`approval-${agentId}`} agentId={agentId} />
+        </OwnerOnlySection>
       ) : null}
       <AgentMemorySettingsSection agentId={agentId} />
       {showSharedMemo ? <AgentMemoSection key={agentId} agentId={agentId} /> : null}

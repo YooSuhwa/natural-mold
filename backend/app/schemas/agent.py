@@ -115,6 +115,8 @@ class AgentUpdate(BaseModel):
     confirm_delegation: bool = False
     reattach_ids: list[uuid.UUID] | None = None
     required_link_ids: list[uuid.UUID] | None = None
+    remove_hidden_links: bool = False
+    """The owner lets go of the links the answer only counted (``hidden_links``)."""
 
     @field_validator("opener_questions")
     @classmethod

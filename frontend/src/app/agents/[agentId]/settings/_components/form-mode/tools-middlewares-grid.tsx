@@ -3,6 +3,7 @@
 import { useState, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { WrenchIcon, LayersIcon, ServerIcon, SparklesIcon } from 'lucide-react'
+import { useAgentAccess, withLinked } from '@/components/agent/agent-access-context'
 import { ErrorState } from '@/components/shared/error-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { middlewareTypesMissingFromCatalog } from '@/lib/agents/middleware-catalog'
@@ -55,6 +56,7 @@ export function ToolsMiddlewaresGrid({
 
 interface ChipItem {
   key: string
+  id: string
   kind: 'tool' | 'mcp' | 'skill'
   name: string
   onRemove: () => void
@@ -81,34 +83,47 @@ function ToolsSkillsBox({
   const { data: skills } = useSkills()
   const { data: mcpTools } = useAllMcpTools()
 
+  const { links } = useAgentAccess()
+  const ta = useTranslations('agent.settings')
+
   const isLoading = !tools || !skills || !mcpTools
   const selectedTools = useMemo(
-    () => tools?.filter((tool) => selectedToolIds.has(tool.id)) ?? [],
-    [tools, selectedToolIds],
+    () =>
+      tools ? withLinked(tools, links.tools).filter((tool) => selectedToolIds.has(tool.id)) : [],
+    [tools, links.tools, selectedToolIds],
   )
   const selectedMcpTools = useMemo(
-    () => mcpTools?.filter((mt) => selectedMcpToolIds.has(mt.id)) ?? [],
-    [mcpTools, selectedMcpToolIds],
+    () =>
+      mcpTools
+        ? withLinked(mcpTools, links.mcpTools).filter((mt) => selectedMcpToolIds.has(mt.id))
+        : [],
+    [mcpTools, links.mcpTools, selectedMcpToolIds],
   )
   const selectedSkills = useMemo(
-    () => skills?.filter((skill) => selectedSkillIds.has(skill.id)) ?? [],
-    [skills, selectedSkillIds],
+    () =>
+      skills
+        ? withLinked(skills, links.skills).filter((skill) => selectedSkillIds.has(skill.id))
+        : [],
+    [skills, links.skills, selectedSkillIds],
   )
   const items: ChipItem[] = useMemo(() => {
     const toolItems: ChipItem[] = selectedTools.map((tool) => ({
       key: `tool:${tool.id}`,
+      id: tool.id,
       kind: 'tool',
       name: tool.name,
       onRemove: () => onToggleTool(tool.id),
     }))
     const mcpItems: ChipItem[] = selectedMcpTools.map((mt) => ({
       key: `mcp:${mt.id}`,
+      id: mt.id,
       kind: 'mcp',
       name: mt.name,
       onRemove: () => onToggleMcpTool(mt.id),
     }))
     const skillItems: ChipItem[] = selectedSkills.map((skill) => ({
       key: `skill:${skill.id}`,
+      id: skill.id,
       kind: 'skill',
       name: skill.name,
       onRemove: () => onToggleSkill(skill.id),
@@ -162,6 +177,7 @@ function ToolsSkillsBox({
                 )
               }
               name={item.name}
+              note={links.sharedIds.has(item.id) ? ta('sharedLink') : undefined}
               onRemove={item.onRemove}
             />
           ))}
@@ -196,6 +212,8 @@ function MiddlewaresBox({
   const tm = useTranslations('agent.visualSettings.addMiddlewaresDialog')
   const [open, setOpen] = useState(false)
   const { data: middlewares, isError, refetch } = useMiddlewares()
+  const { ownerOnly } = useAgentAccess()
+  const lockedNote = (type: string) => (ownerOnly.has(type) ? t('ownerOnly.note') : undefined)
 
   const selected = middlewares?.filter((mw) => selectedMiddlewareTypes.has(mw.type)) ?? []
   const missing = middlewareTypesMissingFromCatalog(selectedMiddlewareTypes, middlewares)
@@ -230,6 +248,7 @@ function MiddlewaresBox({
               icon={<LayersIcon className="size-3.5 text-muted-foreground" />}
               name={mw.display_name}
               note={mw.disabled_reason ? tm('disabledShort') : undefined}
+              locked={lockedNote(mw.type)}
               onRemove={() => onToggleMiddleware(mw.type)}
             />
           ))}
@@ -239,6 +258,7 @@ function MiddlewaresBox({
               icon={<LayersIcon className="size-3.5 text-muted-foreground" />}
               name={type}
               note={tm('missingShort')}
+              locked={lockedNote(type)}
               onRemove={() => onToggleMiddleware(type)}
             />
           ))}

@@ -11,14 +11,25 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any, Final
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.assistant.tools.helpers import get_agent_with_eager_load
+from app.authz.agent_owner_settings import changed_owner_settings
 from app.authz.assistant_scope import WRITE
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import require_execution_prefix
 from app.models.agent import Agent
+
+_OWNER_SETTING_NAMES: Final = {
+    "identity_mode": "credential 사용 방식",
+    "recursion_limit": "재귀 한도",
+    "human_in_the_loop": "사용자 승인 게이트",
+    "pii": "PII 보호",
+    "model_call_limit": "모델 호출 제한",
+    "tool_call_limit": "도구 호출 제한",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,3 +54,14 @@ async def get_agent_with_session(
     if ctx.dedicated_chat:
         await require_execution_prefix(session, ctx.org_context)
     return await get_agent_with_eager_load(session, ctx.agent_id, ctx.org_context, permission=WRITE)
+
+
+def owner_refusal(ctx: WriteToolContext, agent: Agent, **changes: Any) -> str | None:
+    """The answer when ``changes`` touch what only the agent's owner may change."""
+    changed = changed_owner_settings(agent, ctx.org_context, **changes)
+    if not changed:
+        return None
+    names = ", ".join(_OWNER_SETTING_NAMES.get(name, name) for name in changed)
+    return (
+        f"소유자만 바꿀 수 있는 설정입니다: {names}. 바꾸지 않았습니다. 소유자에게 부탁해 주세요."
+    )

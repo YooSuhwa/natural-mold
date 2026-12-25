@@ -10,6 +10,7 @@ from app.agent_runtime.assistant.tools.write_tools.attach_guard import commit_li
 from app.agent_runtime.assistant.tools.write_tools.context import (
     WriteToolContext,
     get_agent_with_session,
+    owner_refusal,
 )
 from app.agent_runtime.identity import AGENT_IDENTITY_PER_USER, validate_identity_mode
 from app.agent_runtime.middleware_registry import param_change_errors
@@ -167,6 +168,8 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                         details = "; ".join(f"{key}: {why}" for key, why in errors.items())
                         return f"'{middleware_name}' 미들웨어 설정을 바꿀 수 없습니다: {details}"
                     mc["params"] = merged
+                    if refused := owner_refusal(ctx, agent, middleware_configs=configs):
+                        return refused
                     agent.middleware_configs = configs
                     await session.commit()
                     return f"'{middleware_name}' 미들웨어 설정 변경 완료."
@@ -254,6 +257,8 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                         "변경할 수 없습니다. 먼저 스케줄을 비활성화하세요."
                     )
 
+            if refused := owner_refusal(ctx, agent, identity_mode=normalized):
+                return refused
             agent.identity_mode = normalized
             if refused := await commit_links(session, ctx.org_context, agent.id):
                 return refused
@@ -273,6 +278,8 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                 return "에이전트를 찾을 수 없습니다."
             params = dict(agent.model_params or {})
             params["recursion_limit"] = limit
+            if refused := owner_refusal(ctx, agent, model_params=params):
+                return refused
             agent.model_params = params
             await session.commit()
             return f"재귀 한도를 {limit}으로 변경했습니다."

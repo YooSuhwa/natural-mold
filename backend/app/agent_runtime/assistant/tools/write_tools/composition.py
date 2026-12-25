@@ -14,6 +14,7 @@ from app.agent_runtime.assistant.tools.write_tools.composition_lifecycle import 
 )
 from app.agent_runtime.assistant.tools.write_tools.context import (
     WriteToolContext,
+    owner_refusal,
 )
 from app.agent_runtime.middleware_registry import is_offered
 from app.authz.assistant_scope import keep_linkable
@@ -52,6 +53,8 @@ def build_composition_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             if not added:
                 return "추가할 미들웨어가 없습니다 (이미 존재하거나 카탈로그에 없음)."
 
+            if refused := owner_refusal(ctx, agent, middleware_configs=configs):
+                return refused
             agent.middleware_configs = configs
             await session.commit()
             return f"미들웨어 추가 완료: {', '.join(added)}"
@@ -80,6 +83,8 @@ def build_composition_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             if not removed:
                 return f"해당 미들웨어가 없습니다: {', '.join(middleware_names)}"
 
+            if refused := owner_refusal(ctx, agent, middleware_configs=new_configs):
+                return refused
             agent.middleware_configs = new_configs
             await session.commit()
             return f"미들웨어 제거 완료: {', '.join(removed)}"

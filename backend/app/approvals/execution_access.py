@@ -64,14 +64,18 @@ async def image_choice(
 async def lock_approval_agent(
     db: AsyncSession, authz: AuthzService, context: OrgContext, agent_id: UUID
 ) -> Agent:
+    from app.authz.agent_access import is_owner
     from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
+    from app.authz.agent_owner_settings import owner_only
     from app.error_codes import agent_not_found
     from app.services import agent_access_views
 
     agent = await agent_access_views.authorized_agent(db, authz, context, agent_id, "can_edit")
     if agent.runtime_profile != AGENT_RUNTIME_PROFILE_STANDARD:
         raise agent_not_found()
-    await load_agent_tree_for_execution(db, AgentExecutionTarget(agent_id, context))
+    if not is_owner(agent, context):
+        raise owner_only(["tool_approval"])
+    await load_agent_tree_for_execution(db, AgentExecutionTarget(agent_id, context, run=True))
     if not await db.scalar(
         select(Agent.id)
         .where(

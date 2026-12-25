@@ -17,6 +17,14 @@ from app.schemas.agent import AgentResponse, AgentSummaryResponse
 
 class AgentAccessResponse(AgentResponse):
     my_permissions: list[str]
+    owner_only_settings: list[str] = Field(default_factory=list)
+    """What this viewer cannot change because it belongs to the owner; empty for the owner."""
+    shared_link_ids: list[uuid.UUID] = Field(default_factory=list)
+    """Shown links to what someone else shared with the viewer."""
+    hidden_links: dict[Literal["tool", "mcp_tool", "skill", "agent"], int] = Field(
+        default_factory=dict
+    )
+    """How many links the viewer may not see, by kind. A save keeps them."""
 
 
 class AgentSummaryAccessResponse(AgentSummaryResponse):

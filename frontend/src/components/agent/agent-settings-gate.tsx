@@ -1,6 +1,6 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 
 import { AgentAccessProvider, agentAccessOf } from '@/components/agent/agent-access-context'
 import { ApiErrorState } from '@/components/shared/api-error-state'
@@ -18,6 +18,7 @@ const CONFIG_REQUIRED = new ApiError(403, 'permission_required', 'can_view_confi
 
 export function AgentSettingsGate({ agentId, children }: { agentId: string; children: ReactNode }) {
   const { data: agent, isLoading, error, refetch } = useAgent(agentId)
+  const access = useMemo(() => agentAccessOf(agent), [agent])
 
   if (isLoading) {
     return (
@@ -40,5 +41,5 @@ export function AgentSettingsGate({ agentId, children }: { agentId: string; chil
       </div>
     )
   }
-  return <AgentAccessProvider access={agentAccessOf(agent)}>{children}</AgentAccessProvider>
+  return <AgentAccessProvider access={access}>{children}</AgentAccessProvider>
 }
