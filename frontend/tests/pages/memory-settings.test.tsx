@@ -459,6 +459,28 @@ describe('memory settings page', () => {
     await waitFor(() => expect(api.delete).toHaveBeenCalledWith('memory-1'))
   })
 
+  it('starts the next edit from the saved content before the list arrives again', async () => {
+    render(<MemorySettingsPage />)
+    await userEvent.click(await screen.findByRole('tab', { name: '기억' }))
+    const item = await screen.findByTestId('memory-item-memory-1')
+    const saved = makeRecord({
+      content: '회의는 오전을 선호합니다.',
+      reason: '일정 변경',
+      updated_at: '2026-06-04T00:00:00Z',
+    })
+    api.list.mockImplementation(() => new Promise<MemoryRecord[]>(() => {}))
+    api.update.mockResolvedValue(saved)
+
+    await userEvent.click(within(item).getByTestId('memory-edit-button'))
+    await userEvent.clear(within(item).getByTestId('memory-edit-content'))
+    await userEvent.type(within(item).getByTestId('memory-edit-content'), saved.content)
+    await userEvent.click(within(item).getByTestId('memory-save-edit'))
+    await userEvent.click(await within(item).findByTestId('memory-edit-button'))
+
+    expect(within(item).getByTestId('memory-edit-content')).toHaveValue(saved.content)
+    expect(within(item).getByDisplayValue('일정 변경')).toBeInTheDocument()
+  })
+
   it('starts an edit from the latest content after the memory changed elsewhere', async () => {
     render(<MemorySettingsPage />)
     await userEvent.click(await screen.findByRole('tab', { name: '기억' }))

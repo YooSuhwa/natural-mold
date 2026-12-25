@@ -66,8 +66,11 @@ export function MemoryRecordItem({
   const isRevoked = memory.status === 'revoked'
 
   function startEditing() {
-    setContent(memory.content)
-    setReason(memory.reason ?? '')
+    const saved = update.data
+    const latest =
+      saved && new Date(saved.updated_at) > new Date(memory.updated_at) ? saved : memory
+    setContent(latest.content)
+    setReason(latest.reason ?? '')
     setEditing(true)
   }
 
