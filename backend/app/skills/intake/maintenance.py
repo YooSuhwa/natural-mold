@@ -224,7 +224,6 @@ async def inventory_revisions(platform, *, refresh=False):
             select(SkillRevision)
             .filter_by(
                 id=rev.id,
-                user_id=skill.user_id,
                 skill_id=skill.id,
                 object_key=rev.object_key,
                 content_hash=rev.content_hash,

@@ -10,6 +10,7 @@ import type { SkillFileEntry } from '@/lib/types/skill'
 import { SkillPackageTree } from './skill-package-tree'
 
 type SkillDetailPackageSidebarProps = {
+  readonly readOnly: boolean
   readonly files: SkillFileEntry[]
   readonly selectedPath: string | null
   readonly dirtyCount: number
@@ -24,6 +25,7 @@ type SkillDetailPackageSidebarProps = {
 }
 
 export function SkillDetailPackageSidebar({
+  readOnly,
   files,
   selectedPath,
   dirtyCount,
@@ -44,18 +46,20 @@ export function SkillDetailPackageSidebar({
         <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           {t('files')}
         </h3>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-7 px-2 text-xs"
-          onClick={onToggleAdding}
-          aria-label={t('addFile')}
-        >
-          <FilePlus2 className="size-3.5" />
-          {t('add')}
-        </Button>
+        {readOnly ? null : (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 px-2 text-xs"
+            onClick={onToggleAdding}
+            aria-label={t('addFile')}
+          >
+            <FilePlus2 className="size-3.5" />
+            {t('add')}
+          </Button>
+        )}
       </div>
-      {adding ? (
+      {adding && !readOnly ? (
         <div className="mb-3 space-y-1.5 rounded-md border border-border/60 bg-background p-2">
           <Input
             value={newPath}

@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { skillsApi } from '@/lib/api/skills'
-import { isNotFoundError } from '@/lib/api/error-ui'
+import { isNotFoundError, isSkillHeldError } from '@/lib/api/error-ui'
 import { skillQueryKeys, type SkillListQueryParams } from '@/lib/query-keys/skills'
 import { toolApprovalQueryKeys } from '@/lib/query-keys/tool-approval'
 import type { ToolApprovalToolV1 } from '@/lib/types/runtime-policy'
@@ -36,6 +36,7 @@ export function useSkill(id: string | null | undefined) {
     queryFn: () => skillsApi.get(requiredQueryValue(id, 'skill id')),
     enabled: !!id,
     staleTime: 30_000,
+    refetchInterval: ({ state }) => (isSkillHeldError(state.error) ? 5_000 : false),
   })
 }
 

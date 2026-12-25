@@ -40,13 +40,16 @@ async def prepare_mutation_parent(
     skill: Skill,
     user_id: uuid.UUID,
 ) -> MutationRevisionParent:
+    from app.skills.intake.owner_check import remember_keys
+
     skill = await lock_skill_for_mutation(db, skill=skill)
     if skill.current_revision_id is not None:
+        await remember_keys(db, skill)
         return MutationRevisionParent(parent_revision_id=skill.current_revision_id)
     baseline = await skill_revision_retention.ensure_baseline_revision(
         db,
         skill=skill,
-        user_id=user_id,
+        user_id=skill.user_id,
         metadata_json={"baseline_source": "first_mutation"},
     )
     if baseline is not None:
@@ -56,6 +59,7 @@ async def prepare_mutation_parent(
     if latest is None:
         return MutationRevisionParent(parent_revision_id=None)
     skill.current_revision_id = latest.id
+    await remember_keys(db, skill)
     await db.flush()
     return MutationRevisionParent(parent_revision_id=latest.id)
 

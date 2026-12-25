@@ -29,6 +29,7 @@ export const API_ERROR_MESSAGE_KEY: Record<ApiErrorUiKind, string> = {
 const API_ERROR_CODE_MESSAGE_KEY: Record<string, string | undefined> = {
   registration_not_approved: 'registrationNotApproved',
   registration_review_required: 'registrationReviewRequired',
+  skill_owner_required: 'skillOwnerRequired',
 }
 
 export interface ApiErrorResource {

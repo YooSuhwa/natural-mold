@@ -5,6 +5,7 @@ import type { Skill } from '@/lib/types/skill'
 
 const state = vi.hoisted(() => ({
   permissions: null as string[] | null,
+  owner: true,
   org: { enforced: false, capabilities: [] as string[] },
 }))
 
@@ -32,8 +33,8 @@ vi.mock('next/navigation', () => ({
 }))
 vi.mock('@/lib/hooks/use-skills', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/hooks/use-skills')>()),
-  useSkills: () => ({ data: [skill], isLoading: false }),
-  useSkill: () => ({ data: skill }),
+  useSkills: () => ({ data: [{ ...skill, is_owner: state.owner }], isLoading: false }),
+  useSkill: () => ({ data: { ...skill, is_owner: state.owner } }),
   useDeleteSkill: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
 vi.mock('@/lib/hooks/use-skill-builder', () => ({
@@ -91,6 +92,7 @@ async function openRowMenu() {
 
 describe('skill list row actions by permission level', () => {
   beforeEach(() => {
+    state.owner = true
     state.org = { enforced: false, capabilities: [] }
   })
 
@@ -112,10 +114,21 @@ describe('skill list row actions by permission level', () => {
     expect(await screen.findByRole('dialog', { name: 'share' })).toHaveTextContent('skill:skill-1')
   })
 
-  it('editor: improve without delete or publish', async () => {
+  it('manager: deletes, but improving in a chat and publishing stay with the owner', async () => {
+    state.owner = false
+    state.permissions = OWNER_ANSWER
+    render(<SkillsPageClient />)
+    await openRowMenu()
+    expect(await screen.findByRole('menuitem', { name: /삭제/ })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: /공개하기/ })).not.toBeInTheDocument()
+    expect(row().queryByRole('button', { name: IMPROVE })).toBeNull()
+  })
+
+  it('editor: no improve, delete or publish', async () => {
+    state.owner = false
     state.permissions = ['can_use', 'can_view', 'can_edit']
     render(<SkillsPageClient />)
-    expect(await row().findByRole('button', { name: IMPROVE })).toBeInTheDocument()
+    await waitFor(() => expect(row().queryByRole('button', { name: IMPROVE })).toBeNull())
     expect(row().getByRole('button', { name: '평가' })).toBeInTheDocument()
     await openRowMenu()
     expect(screen.queryByRole('menuitem', { name: /삭제/ })).not.toBeInTheDocument()

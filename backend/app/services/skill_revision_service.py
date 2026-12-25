@@ -12,7 +12,6 @@ from anyio.to_thread import run_sync
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.org_context import OrgContext
 from app.authz.skill_revision_scope import RevisionRollbackTarget, load_private_rollback_target
 from app.config import settings
 from app.models.skill import Skill
@@ -20,6 +19,7 @@ from app.models.skill_builder_session import JsonValue
 from app.models.skill_revision import SkillRevision
 from app.services.skill_revision_storage import write_skill_revision_snapshot
 from app.skills import service as skill_service
+from app.skills.change_scope import SkillScope, member_of
 from app.skills.display_limits import DISPLAY_TEXT_SNIFF_BYTES, MAX_DISPLAY_TEXT_BYTES
 from app.skills.inspector import parse_skill_md
 from app.skills.package_metadata import refresh_package_metadata, sync_frontmatter
@@ -46,6 +46,18 @@ async def create_revision_for_skill(
     metadata_json: dict[str, JsonValue] | None = None,
     replace_requirements: bool = False,
 ) -> SkillRevision:
+    from app.skills.intake.owner_check import record_change
+
+    revision_id = uuid.uuid4()
+    owner_check = await record_change(
+        db,
+        skill,
+        revision_id,
+        author=user_id,
+        parent_id=parent_revision_id,
+        restored_id=restored_from_revision_id,
+        changes_run=operation != "manual_metadata_update" or replace_requirements,
+    )
     revision_number = await _next_revision_number(db, skill.id)
     snapshot = await write_skill_revision_snapshot(skill, revision_number=revision_number)
     from app.skills.intake.evaluation import quality
@@ -53,10 +65,12 @@ async def create_revision_for_skill(
     body = skill_service.get_file_bytes(skill, "SKILL.md").decode("utf-8", errors="replace")
     metadata_json = {
         **(metadata_json or {}),
+        **owner_check,
         "execution_tree_hash": snapshot.tree_hash,
         "quality": quality(body, (skill.package_metadata or {}).get("files", [])),
     }
     revision = SkillRevision(
+        id=revision_id,
         skill_id=skill.id,
         user_id=user_id,
         source_session_id=source_session_id,
@@ -88,7 +102,7 @@ async def create_revision_for_skill(
     if operation.startswith("manual_") or operation in ("rollback", "create"):
         from app.skills.intake.workflow import revision_changed
 
-        await revision_changed(db, skill, initial=operation == "create")
+        await revision_changed(db, skill, actor=user_id, initial=operation == "create")
     return revision
 
 
@@ -142,11 +156,12 @@ async def rollback_to_revision(
     *,
     skill: Skill,
     user_id: uuid.UUID,
-    context: OrgContext,
+    context: SkillScope,
     revision: SkillRevision,
     changelog_summary: str | None = None,
 ) -> SkillRevision:
-    if context.user_id != user_id:
+    member = member_of(context)
+    if member.user_id != user_id:
         raise SkillRevisionNotFound("revision not found")
     skill, revision = await load_private_rollback_target(
         db, RevisionRollbackTarget(skill.id, revision.id, context)
@@ -154,9 +169,12 @@ async def rollback_to_revision(
     if snapshot_pruned(revision):
         raise SkillRevisionRollbackUnsupported("revision snapshot was pruned")
     parent_revision_id = skill.current_revision_id
+    from app.skills.intake.owner_check import remember_keys
+
+    await remember_keys(db, skill)
     from app.skills.intake.archive import protected_archive
 
-    checked = await protected_archive(db, context, skill, revision, restore=True)
+    checked = await protected_archive(db, member, skill, revision, restore=True)
     try:
         zip_bytes = (
             checked

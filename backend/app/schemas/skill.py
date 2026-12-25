@@ -98,6 +98,7 @@ class SkillHealthSummary(BaseModel):
 
 class SkillResponse(BaseModel):
     id: uuid.UUID
+    is_owner: bool = True
     name: str
     slug: str
     description: str | None
