@@ -5,9 +5,11 @@ import { SkillTabPageClient } from '@/app/skills/[skillId]/_components/skill-tab
 import { ApiError } from '@/lib/api/errors'
 import { skillsApi } from '@/lib/api/skills'
 import { render, screen, waitFor } from '../test-utils'
+import { toast } from 'sonner'
 
 const inspection = vi.hoisted(() => ({ mode: 'off' }))
 
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/components/skill/skill-intake-panel', () => ({ InstalledInspection: () => null }))
 vi.mock('@/lib/authz/use-resource-access', () => ({
@@ -54,7 +56,7 @@ describe('a skill its owner cannot open for now', () => {
         '/skills/skill-1/versions',
       )
       expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: '저장' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /저장/ })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: '파일 추가' })).not.toBeInTheDocument()
     },
   )
@@ -111,5 +113,95 @@ describe('a skill its owner cannot open for now', () => {
     await user.click(screen.getByRole('button', { name: '저장' }))
     await waitFor(() => expect(content.mock.calls.length).toBeGreaterThan(2), { timeout: 30_000 })
     expect(screen.getByRole('textbox')).toHaveValue('# 처음 고침')
+  })
+
+  const later = (error: Error) => () =>
+    new Promise<never>((_, reject) => setTimeout(() => reject(error), 50))
+
+  it.each(['text', 'package'] as const)(
+    'keeps the notice in place while it asks again (%s)',
+    async (kind) => {
+      vi.useFakeTimers()
+      vi.spyOn(skillsApi, 'getContent').mockImplementation(later(HELD))
+      vi.spyOn(skillsApi, 'listFiles').mockImplementation(later(HELD))
+      open(kind)
+      await act(() => vi.advanceTimersByTimeAsync(3_000))
+      const notice = screen.getByRole('status')
+      for (let passed = 0; passed < 12_000; passed += 20) {
+        await act(() => vi.advanceTimersByTimeAsync(20))
+        expect(notice).toBeInTheDocument()
+      }
+    },
+  )
+
+  it('keeps the page notice in place while it asks again', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(skillsApi, 'get').mockImplementation(later(HELD))
+    render(<SkillTabPageClient skillId="skill-1" tab="source" />)
+    await act(() => vi.advanceTimersByTimeAsync(3_000))
+    const notice = screen.getByRole('status')
+    for (let passed = 0; passed < 12_000; passed += 20) {
+      await act(() => vi.advanceTimersByTimeAsync(20))
+      expect(notice).toBeInTheDocument()
+    }
+  })
+
+  function openPackage() {
+    inspection.mode = 'enforce'
+    const entry = (path: string) => ({ path, is_dir: false, size: 1 })
+    const stored = new Map([
+      ['SKILL.md', '# 처음'],
+      ['notes.md', '# 메모'],
+    ])
+    const server = { held: false }
+    const answer = async <T,>(value: () => T) => {
+      if (server.held) throw HELD
+      return value()
+    }
+    vi.spyOn(skillsApi, 'listFiles').mockImplementation(() =>
+      server.held ? later(HELD)() : answer(() => [...stored.keys()].map(entry) as never),
+    )
+    vi.spyOn(skillsApi, 'getFileText').mockImplementation((_id, path) =>
+      answer(() => stored.get(path) ?? ''),
+    )
+    open('package')
+    vi.spyOn(skillsApi, 'setFile').mockImplementation(async (_id, path, content) => {
+      stored.set(path, content)
+      server.held = true
+      vi.mocked(skillsApi.get).mockResolvedValue({
+        id: 'skill-1',
+        name: '회의록 정리',
+        kind: 'package',
+        is_owner: true,
+        content_hash: `hash-${path}-${content}`,
+      } as never)
+      return {} as never
+    })
+    return server
+  }
+
+  it('keeps the file the owner just saved while its new version is inspected', async () => {
+    const user = userEvent.setup()
+    const server = openPackage()
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('# 처음'))
+    await user.type(screen.getByRole('textbox'), ' 고침')
+    const reads = vi.mocked(skillsApi.listFiles).mock.calls.length
+    await user.click(screen.getByRole('button', { name: '파일 저장' }))
+    await waitFor(() =>
+      expect(vi.mocked(skillsApi.listFiles).mock.calls.length).toBeGreaterThan(reads),
+    )
+    await waitFor(() => expect(skillsApi.getFileText).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole('textbox')).toHaveValue('# 처음 고침')
+    expect(toast.error).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: /notes\.md/ }))
+    expect(await screen.findByRole('heading', { name: /내용을 열 수 없어요/ })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /SKILL\.md/ }))
+    expect(screen.getByRole('textbox')).toHaveValue('# 처음 고침')
+    await user.click(screen.getByRole('button', { name: /notes\.md/ }))
+    server.held = false
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('# 메모'), {
+      timeout: 12_000,
+    })
   })
 })

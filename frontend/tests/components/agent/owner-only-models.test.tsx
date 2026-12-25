@@ -105,6 +105,7 @@ describe('models only the owner of a shared agent can choose', () => {
     expectOpen(names.refused)
     await user.keyboard('{Escape}')
     expect(screen.getByTestId('fallback-add-button')).toBeDisabled()
+    expect(screen.getByText(/남은 모델은 소유자만 고를 수 있어서/)).toBeInTheDocument()
   })
 
   it('adds the first fallback model a save accepts', async () => {

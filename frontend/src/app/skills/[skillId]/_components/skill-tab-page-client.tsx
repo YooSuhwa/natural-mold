@@ -16,6 +16,7 @@ import { SkillEvaluationTab } from '@/components/skill/skill-evaluation-tab'
 import { SkillHistoryTab } from '@/components/skill/skill-history-tab'
 import { ApiError, isSkillHeldError } from '@/lib/api/client'
 import { useResourceAccess } from '@/lib/authz/use-resource-access'
+import { useSettledError } from '@/lib/hooks/use-settled-error'
 import { useIntakeOptions, useInspection } from '@/lib/hooks/use-skill-intakes'
 import { useSkill } from '@/lib/hooks/use-skills'
 import { cn } from '@/lib/utils'
@@ -37,7 +38,9 @@ export function SkillTabPageClient({
   readonly revisionId?: string | null
 }) {
   const t = useTranslations('skill.studio')
-  const { data: skill, isLoading, isError, error } = useSkill(skillId)
+  const query = useSkill(skillId)
+  const { data: skill, isLoading } = query
+  const error = useSettledError(query)
   const { data: inspection } = useIntakeOptions()
   const backLink = (
     <Link href="/skills" className={cn(buttonVariants({ variant: 'outline' }))}>
@@ -46,7 +49,7 @@ export function SkillTabPageClient({
     </Link>
   )
 
-  if (isLoading) {
+  if (isLoading && !error) {
     return (
       <div className="moldy-app-surface flex min-h-0 flex-1 overflow-hidden p-3">
         <div className="moldy-panel flex-1 space-y-4 p-6">
@@ -85,7 +88,7 @@ export function SkillTabPageClient({
     )
   }
 
-  if (isError || !skill) {
+  if (error || !skill) {
     return (
       <div className="moldy-app-surface flex min-h-0 flex-1 items-center justify-center p-3">
         <div className="moldy-panel max-w-md space-y-3 p-6 text-center">

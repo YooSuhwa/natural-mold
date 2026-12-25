@@ -363,6 +363,9 @@ function FallbackSection({
           <PlusIcon className="size-3.5" />
           {t('addButton')}
         </Button>
+        {!canAdd && ownerOnlyIds.size > 0 && fallbackIds.length < MAX_FALLBACKS ? (
+          <p className="text-xs text-muted-foreground">{t('ownerOnlyLeft')}</p>
+        ) : null}
       </div>
     </details>
   )
