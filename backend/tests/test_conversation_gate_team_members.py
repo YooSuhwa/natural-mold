@@ -19,6 +19,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMe
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
+from langgraph.checkpoint.base import Checkpoint
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
@@ -285,6 +286,10 @@ async def test_an_agent_without_a_team_has_no_namespace_of_its_own() -> None:
         await alone.aget_tuple({"configurable": {"thread_id": THREAD, "checkpoint_ns": namespace}})
 
 
+def _copied(checkpoint: Checkpoint) -> Checkpoint:
+    return {**checkpoint, "id": str(new_model_call_id())}
+
+
 async def test_an_unknown_step_of_a_team_member_is_not_read() -> None:
     team = Team()
     await team.ask()
@@ -292,12 +297,12 @@ async def test_an_unknown_step_of_a_team_member_is_not_read() -> None:
     config: RunnableConfig = {"configurable": {"thread_id": THREAD, "checkpoint_ns": namespace}}
     saved = await team.store.aget_tuple(config)
     assert saved is not None and await team.saver.aget_tuple(config)
+    known = await team.store.aput(config, _copied(saved.checkpoint), saved.metadata, {})
+    assert await team.saver.aget_tuple(known)
     saved.checkpoint["versions_seen"]["Unknown.step"] = {}
-    await team.store.aput(config, {**saved.checkpoint, "id": str(uuid.uuid4())}, saved.metadata, {})
-    latest = await team.store.aget_tuple(config)
-    assert latest is not None
+    unknown = await team.store.aput(config, _copied(saved.checkpoint), saved.metadata, {})
     with pytest.raises(GateRejected):
-        await team.saver.aget_tuple(latest.config)
+        await team.saver.aget_tuple(unknown)
 
 
 _CHILD_ID = "8e0c1f6a-2dea-4c37-8d1f-9e00129f8351"
