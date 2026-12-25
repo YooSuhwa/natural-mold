@@ -51,8 +51,6 @@ async def read_proven_interrupts(
     conversation: Conversation,
     context: OrgContext,
     run: ConversationRun,
-    *,
-    checkpoint_id: str | None = None,
 ) -> CurrentReadInterrupts:
     """Derive display and batch decision authority from the same checkpoint as resume."""
     if run.status != "interrupted":
@@ -69,7 +67,7 @@ async def read_proven_interrupts(
         or "team_reply_wait" in (current.metadata_json or {})
     ):
         return CurrentReadInterrupts()
-    return await _read_run_proof(db, conversation, context, current, checkpoint_id=checkpoint_id)
+    return await _read_run_proof(db, conversation, context, current)
 
 
 async def constrain_legacy_child_visibility(
@@ -97,15 +95,11 @@ async def _read_run_proof(
     conversation: Conversation,
     context: OrgContext,
     run: ConversationRun,
-    *,
-    checkpoint_id: str | None = None,
 ) -> CurrentReadInterrupts:
     checkpoint = await read_pending_checkpoint(
         db, conversation=conversation, context=context, parent_run=run
     )
-    if checkpoint is None or (
-        checkpoint_id is not None and checkpoint_id != checkpoint.checkpoint_id
-    ):
+    if checkpoint is None:
         return CurrentReadInterrupts()
     deadlines = {key: approvals.aware(value) for key, value in checkpoint.expires_at.items()}
     now = approvals.now()
