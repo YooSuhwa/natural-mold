@@ -45,9 +45,10 @@ async def choose(**rules: object) -> None:
     """What the company's administrator saves: every save is a new version of the rules."""
     async with TestSession() as db:
         tenant = await db.get_one(Tenant, TEST_TENANT_ID)
-        saved = (tenant.settings or {}).get("skill_intake", {})
-        number = saved.get("version", 1) + 1
-        changed = policy.Policy.model_validate({**saved, **rules, "version": number})
+        saved = policy.Policy.model_validate((tenant.settings or {}).get("skill_intake", {}))
+        changed = policy.Policy.model_validate(
+            {**saved.model_dump(mode="json"), **rules, "version": saved.version + 1}
+        )
         tenant.settings = {
             **(tenant.settings or {}),
             "skill_intake": changed.model_dump(mode="json"),

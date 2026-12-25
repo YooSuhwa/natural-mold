@@ -3,6 +3,7 @@
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.scoping import same_private_scope
 from app.exceptions import AppError
 from app.models.skill import Skill
 from app.models.skill_intake import (
@@ -66,7 +67,7 @@ async def require_not_refused(
         .where(
             SkillIntake.tenant_id == skill.tenant_id,
             SkillIntake.org_id == skill.org_id,
-            or_(SkillIntake.target_id == skill.id, SkillIntake.user_id == skill.user_id),
+            or_(SkillIntake.target_id == skill.id, same_private_scope(SkillIntake, skill)),
             SkillIntake.content_hash == tree,
             SkillIntake.inspection_id.is_not(None),
         )
