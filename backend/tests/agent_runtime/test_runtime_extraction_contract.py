@@ -153,7 +153,10 @@ def test_factory_wrappers_preserve_legacy_patch_points(
             "subagents",
         }
         assert kwargs["middleware"][0] is retained
-        assert [item.name for item in kwargs["middleware"][1:]] == ["SummarizationMiddleware"]
+        assert [item.name for item in kwargs["middleware"][1:]] == [
+            "SummarizationMiddleware",
+            "ModelRefusalMiddleware",
+        ]
         assert kwargs["subagents"] == normalized
         return result
 
@@ -242,6 +245,7 @@ def test_factory_preserves_opaque_subagent_identity_and_non_deleting_middleware(
         "FilesystemMiddleware",
         "TodoListMiddleware",
         "SummarizationMiddleware",
+        "ModelRefusalMiddleware",
     ]
     assert tuple(tool.name for tool in captured["middleware"][0].tools) == (
         "ls",

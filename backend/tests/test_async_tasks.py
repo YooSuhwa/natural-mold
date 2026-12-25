@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.deep_agent_factory import _child_tools
+from app.agent_runtime.e2e_scripted_model import plain_tool_results
 from app.agent_runtime.runtime_config import AgentConfig, AsyncSubagentTarget
 from app.agent_runtime.runtime_policy import RuntimePolicyV1
 from app.async_tasks import AsyncTaskTool, results, service
@@ -1002,10 +1003,11 @@ async def _prepared_sibling(db, monkeypatch, tmp_path, job, model_name, parent_f
 
     async def step(self, messages, *args, **kwargs):
         observed.append(str(messages[-1].content))
+        messages = plain_tool_results(messages)
         result = await generate(self, messages, *args, **kwargs)
         if isinstance(messages[-1], ToolMessage):
             if messages[-1].name == "list_teammates":
-                recipient = json.loads(messages[-1].content)[0]["id"]
+                recipient = json.loads(messages[-1].text)[0]["id"]
                 result.generations[0].message = AIMessage(
                     content="",
                     tool_calls=[
@@ -1017,7 +1019,7 @@ async def _prepared_sibling(db, monkeypatch, tmp_path, job, model_name, parent_f
                     ],
                 )
             elif messages[-1].name == "send_team_message":
-                assert "question_id" in json.loads(messages[-1].content)
+                assert "question_id" in json.loads(messages[-1].text)
                 question_sent.set()
                 await asyncio.wait_for(answer_sent.wait(), 30)
                 result.generations[0].message = AIMessage(

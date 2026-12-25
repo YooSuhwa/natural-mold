@@ -28,6 +28,7 @@ from app.agent_runtime import delegated_child_control, prepared_run_compile
 from app.agent_runtime.delegated_child_control import ChildTaskLifecycle
 from app.agent_runtime.identity import make_agent_runtime_name
 from app.agent_runtime.prepared_task_tool_handler import PreparedStateProjector
+from app.agent_runtime.runtime.tool_result_boundary import CLOSE, OPEN
 from app.agent_runtime.runtime_agent_builder import build_agent
 from app.authz.org_context import OrgContext
 from app.child_tasks import persistence as child_tasks_runtime
@@ -138,10 +139,11 @@ def parallel_root(role: str, sources: tuple[str, ...] = SOURCES) -> ScriptedMode
 
 def assert_sibling_histories(child_model: ResearchModel) -> None:
     for source, expected_count in (("alpha", 1), ("beta", 0)):
+        marked = f"{OPEN}\nevidence {source}\n{CLOSE}"
         first, last = child_model._history[source]
         assert all(FOLLOWUP not in message.text for message in first)
         assert sum(FOLLOWUP in message.text for message in last) == expected_count
-        assert [m.text for m in last if isinstance(m, ToolMessage)] == [f"evidence {source}"]
+        assert [m.text for m in last if isinstance(m, ToolMessage)] == [marked]
 
 
 def child_graph(

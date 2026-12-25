@@ -280,4 +280,9 @@ def test_nonstored_manifest_remains_legacy_compatible(mock_create: MagicMock) ->
         runtime_policy=LEGACY_RUNTIME_POLICY,
     )
 
-    assert _summarizer(mock_create.call_args.kwargs["middleware"][-1]) is caller_summarizer
+    [slot] = [
+        item
+        for item in mock_create.call_args.kwargs["middleware"]
+        if item.name == "SummarizationMiddleware"
+    ]
+    assert _summarizer(slot) is caller_summarizer

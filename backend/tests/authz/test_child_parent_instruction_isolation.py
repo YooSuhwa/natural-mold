@@ -26,6 +26,7 @@ from app.agent_runtime.prepared_run_write_capability import (
     RunWriteBinding,
 )
 from app.agent_runtime.prepared_task_tool_handler import PreparedStateProjector
+from app.agent_runtime.runtime.tool_result_boundary import CLOSE, OPEN
 from app.agent_runtime.runtime_agent_builder import build_agent
 from app.database import SessionTenant
 from app.schemas.conversation_child_task import ChildInstructionCreate
@@ -196,8 +197,8 @@ async def test_concurrent_parent_and_child_followups_have_distinct_delivery_proo
         m.id for m in parent_final if isinstance(m, HumanMessage) and m.text == PARENT_TEXT
     ] == [steer.steer_message_id(parent.id)]
     assert {m.text for m in parent_final if isinstance(m, ToolMessage)} == {
-        "report alpha",
-        "report beta",
+        f"{OPEN}\nreport alpha\n{CLOSE}",
+        f"{OPEN}\nreport beta\n{CLOSE}",
     }
     for source in ("alpha", "beta"):
         before, after = child._history[source]
@@ -207,7 +208,8 @@ async def test_concurrent_parent_and_child_followups_have_distinct_delivery_proo
         assert seen == (
             [child_instruction_message_id(accepted.instructions[0].id)] if source == "alpha" else []
         )
-        assert [m.text for m in after if isinstance(m, ToolMessage)] == [f"evidence {source}"]
+        marked = f"{OPEN}\nevidence {source}\n{CLOSE}"
+        assert [m.text for m in after if isinstance(m, ToolMessage)] == [marked]
     assert tool_messages(result) == {
         "delegate-alpha": "report alpha",
         "delegate-beta": "report beta",

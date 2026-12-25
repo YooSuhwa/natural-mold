@@ -5,6 +5,7 @@ import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 from sqlalchemy import select
 
+from app.agent_runtime.e2e_scripted_model import plain_tool_results
 from app.agent_runtime.runtime_hydration_guard import post_marker_execution
 from app.chat_recovery.fence import fence_for_run, run_fence_scope
 from app.models.conversation_run import ConversationRun, ConversationRunToolReceipt
@@ -51,9 +52,10 @@ async def test_active_prepared_team(
     def model(self, messages, *args, **kwargs):
         if self._tag == seeded.root_model:
             seen.append(str(messages[-1].content))
+        messages = plain_tool_results(messages)
         output = generate(self, messages, *args, **kwargs)
         if isinstance(messages[-1], ToolMessage) and messages[-1].name == "list_teammates":
-            actor = json.loads(messages[-1].content)[0]["id"]
+            actor = json.loads(messages[-1].text)[0]["id"]
             output.generations[0].message = AIMessage(
                 content="",
                 tool_calls=[

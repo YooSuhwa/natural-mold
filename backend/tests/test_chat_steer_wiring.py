@@ -24,6 +24,7 @@ from app.agent_runtime.chat_steer_middleware import (
 from app.agent_runtime.prepared_run_dispatch import handle_for, invoke_prepared
 from app.agent_runtime.prepared_run_write_capability import RunWriteCapabilityDeniedError
 from app.agent_runtime.prepared_task_tool_handler import PreparedStateProjector
+from app.agent_runtime.runtime.tool_result_boundary import CLOSE, OPEN
 from app.agent_runtime.runtime_config import RuntimeComponents
 from app.config import settings
 from app.database import tenant_session
@@ -202,7 +203,7 @@ async def test_prepared_child_isolated_and_next_root_call_receives_steers_once(
         for i, m in enumerate(resumed)
         if isinstance(m, ToolMessage) and m.tool_call_id == "research"
     )
-    assert resumed[tool_idx].content == "retained tool result"
+    assert resumed[tool_idx].content == f"{OPEN}\nretained tool result\n{CLOSE}"
     assert [m.content for m in resumed[tool_idx + 1 :]] == instructions
     async with TestSession() as tx:
         records = await list_steers(tx, **chat)

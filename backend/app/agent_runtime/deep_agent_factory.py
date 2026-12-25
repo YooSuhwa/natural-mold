@@ -43,6 +43,7 @@ from app.agent_runtime.runtime.connection_guard_order import (
     with_question,
 )
 from app.agent_runtime.runtime.middleware_slots import place_goal_restrictions
+from app.agent_runtime.runtime.tool_result_boundary import with_tool_result_boundary
 from app.agent_runtime.skill_executor import RootGoalSkillTool
 from app.approvals.unattended import UnattendedMode, apply_unattended
 from app.conversation_gate.model_middleware import (
@@ -628,6 +629,9 @@ def build_agent_impl(
         )
     if main and not (conversation_gate is not None and conversation_gate.text_only_model):
         compatible_middleware.append(MainProviderBudget())
+    compatible_middleware, compatible_subagents = with_tool_result_boundary(
+        compatible_middleware, compatible_subagents
+    )
     extra: dict[str, Any] = {} if response_format is None else {"response_format": response_format}
     graph = bindings.create_deep_agent(
         **extra,

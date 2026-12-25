@@ -40,6 +40,7 @@ from app.agent_runtime.runtime.model_response_content import (
     has_visible_ai_content,
     hit_output_limit,
 )
+from app.agent_runtime.runtime.tool_result_boundary import mark_tool_results
 from app.chat_recovery.fence import current_run_fence
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.history_ids import delegated_input_scope
@@ -519,7 +520,7 @@ class _TextProvider(ModelRefusalMiddleware):
                 )
 
         async def send(ready: ModelRequest) -> Any:
-            return await self.caching.awrap_model_call(ready, handler)
+            return await self.caching.awrap_model_call(mark_tool_results(ready), handler)
 
         config = ensure_config()
         config["run_id"] = call_id or new_model_call_id()
