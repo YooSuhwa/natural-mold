@@ -147,7 +147,8 @@ async def snapshot_runs(
 
     An explicitly requested run still needs membership in this branch. Selected root stamps
     prove committed output. A command's admission at a shared fork point only proves where
-    it began, and can include output from either continuation.
+    it began, and can include output from either continuation. A resume without a recorded
+    origin continues the selected head while that head is still its parent's.
     """
     with db.no_autoflush:
         conversation = await require_private_conversation(db, conversation.id, context)
@@ -167,6 +168,9 @@ async def snapshot_runs(
     candidates: list[ConversationRun] = []
     verified: set[UUID] = set()
     readable_origins: set[UUID] = set()
+    at_head = {
+        owner for key, owner in history.checkpoint_run_ids.items() if key == history.checkpoint_id
+    }
     for run in runs:
         metadata = run.metadata_json
         if metadata is not None and not isinstance(metadata, dict):
@@ -182,8 +186,12 @@ async def snapshot_runs(
         readable_origins.add(run.id)
         if run.id in history.other_branch_run_ids:
             continue
+        resumed = origin is None and run.source == "resume" and run.parent_run_id in at_head
+        if resumed:
+            at_head.add(run.id)
         if (
             not history.has_branches
+            or resumed
             or run.id in selected
             or (origin is not None and origin == history.checkpoint_id)
         ):
