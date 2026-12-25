@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.ag_ui_visibility import ChildVisibility
 from app.agent_runtime.lease_checkpoint_namespace import NS_SEP
+from app.agent_runtime.offload_storage_types import GENERAL_PURPOSE_ACTOR
 from app.agent_runtime.protocol_events import ProtocolInterrupt
 from app.approvals import service as approvals
 from app.authz.org_context import OrgContext
@@ -88,6 +89,37 @@ async def constrain_legacy_child_visibility(
     if not proof.interrupts or proof.child_authority_denied:
         return ChildVisibility(False, frozenset(), frozenset())
     return visibility
+
+
+async def show_waiting_general_purpose(
+    db: AsyncSession,
+    conversation: Conversation,
+    context: OrgContext,
+    run: ConversationRun,
+    visibility: ChildVisibility,
+) -> ChildVisibility:
+    """``visibility`` with the ``general-purpose`` delegations that wait for this person.
+
+    That child has no task row, so its calls stay out of the chat. An approval inside one
+    has to be shown to be answered: only a delegation proved for the pending slot is added.
+    """
+    if visibility.allow_legacy_details or run.status != "interrupted":
+        return visibility
+    proof = await read_proven_interrupts(db, conversation, context, run)
+    waiting = {
+        (binding.tool_call_id, tuple(binding.checkpoint_ns.split(NS_SEP)))
+        for binding in proof.legacy_bindings.values()
+        if binding.runtime_name == GENERAL_PURPOSE_ACTOR
+        and binding.tool_call_id not in visibility.tool_call_ids
+    }
+    if not waiting:
+        return visibility
+    return replace(
+        visibility,
+        tool_call_ids=visibility.tool_call_ids | {call for call, _ in waiting},
+        namespaces=visibility.namespaces | {ns for _, ns in waiting},
+        historical_bindings=visibility.historical_bindings | waiting,
+    )
 
 
 async def _read_run_proof(
