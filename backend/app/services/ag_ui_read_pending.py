@@ -56,19 +56,24 @@ async def read_proven_interrupts(
     """Derive display and batch decision authority from the same checkpoint as resume."""
     if run.status != "interrupted":
         return CurrentReadInterrupts()
+    current = await _waiting_run(db, conversation, context)
+    if current is None or current.id != run.id:
+        return CurrentReadInterrupts()
+    return await _read_run_proof(db, conversation, context, current)
+
+
+async def _waiting_run(
+    db: AsyncSession, conversation: Conversation, context: OrgContext
+) -> ConversationRun | None:
     readable = await conversation_run_service.readable_conversation_run_ids(
         db, conversation, context
     )
     current = await conversation_run_service.get_latest_interrupted_run(
         db, conversation_id=conversation.id, context=context, readable_run_ids=readable
     )
-    if (
-        current is None
-        or current.id != run.id
-        or "team_reply_wait" in (current.metadata_json or {})
-    ):
-        return CurrentReadInterrupts()
-    return await _read_run_proof(db, conversation, context, current)
+    if current is None or "team_reply_wait" in (current.metadata_json or {}):
+        return None
+    return current
 
 
 async def constrain_legacy_child_visibility(
@@ -101,15 +106,20 @@ async def show_waiting_general_purpose(
     """``visibility`` with the ``general-purpose`` delegations that wait for this person.
 
     That child has no task row, so its calls stay out of the chat. An approval inside one
-    has to be shown to be answered: only a delegation proved for the pending slot is added.
+    has to be shown to be answered: only a delegation proved for the pending slot is added,
+    in the run that waits and in the run whose message started it.
     """
     if visibility.allow_legacy_details or run.status != "interrupted":
         return visibility
-    proof = await read_proven_interrupts(db, conversation, context, run)
+    current = await _waiting_run(db, conversation, context)
+    if current is None or (current.id != run.id and current.source != "resume"):
+        return visibility
+    proof = await _read_run_proof(db, conversation, context, current)
     waiting = {
         (binding.tool_call_id, tuple(binding.checkpoint_ns.split(NS_SEP)))
         for binding in proof.legacy_bindings.values()
         if binding.runtime_name == GENERAL_PURPOSE_ACTOR
+        and run.id in (current.id, binding.producer_run_id)
         and binding.tool_call_id not in visibility.tool_call_ids
     }
     if not waiting:

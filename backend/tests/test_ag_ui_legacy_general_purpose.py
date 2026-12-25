@@ -9,6 +9,8 @@ from uuid import UUID
 import pytest
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Command
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -45,6 +47,7 @@ class DefaultChild:
     run: ConversationRun
     binding: LegacyChildBinding
     grants: RecordingClient
+    engine: CompiledStateGraph
 
     async def authorize(self, db: AsyncSession) -> UUID:
         return await require_legacy_child_binding(
@@ -54,6 +57,34 @@ class DefaultChild:
             parent_run=self.run,
             binding=self.binding,
         )
+
+    async def approve(self, db: AsyncSession) -> ConversationRun:
+        accepted = await admit_chat_execution(
+            db,
+            OwnedExecutionRequest(
+                self.chat.id,
+                self.root,
+                self.actor,
+                "chat",
+                None,
+                run_source="resume",
+                parent_run_id=self.run.id,
+                interrupt_id=self.run.interrupt_id,
+            ),
+        )
+        resumed = await db.get(ConversationRun, accepted.run_id)
+        assert resumed
+        result = await self.engine.ainvoke(
+            Command(resume={"decisions": [{"type": "approve"}]}),
+            {"configurable": run_configurable(str(self.chat.id), resumed.id, self.actor.tenant_id)},
+            durability="sync",
+        )
+        (interrupt,) = result["__interrupt__"]
+        resumed.status, resumed.is_active = "interrupted", False
+        resumed.interrupt_id = interrupt.id
+        await transition(db, resumed)
+        await db.commit()
+        return resumed
 
 
 @pytest.fixture
@@ -88,6 +119,10 @@ async def builtin_child(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> De
                 content="",
                 tool_calls=[{"name": "echo", "args": {"text": "Please review"}, "id": "echo-call"}],
             ),
+            AIMessage(
+                content="",
+                tool_calls=[{"name": "echo", "args": {"text": "Once more"}, "id": "echo-again"}],
+            ),
             AIMessage(content="Reviewed."),
         ),
         [echo],
@@ -108,7 +143,7 @@ async def builtin_child(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> De
     binding = live.legacy_child_bindings[interrupt.id]
     assert binding is not None and binding.tool_call_id == "gp-call"
     assert binding.runtime_name == "general-purpose" and binding.producer_run_id == run.id
-    return DefaultChild(actor, root, chat, run, binding, grants)
+    return DefaultChild(actor, root, chat, run, binding, grants, engine)
 
 
 async def test_implicit_child_has_root_only_authority_and_current_root_grant(
@@ -262,6 +297,24 @@ async def test_the_chat_shows_an_approval_the_default_child_waits_for(
     shown = await load_ag_ui_snapshot(db, case.chat, case.actor, include_display=True)
     [approval] = shown.interrupts
     assert approval.id == case.run.interrupt_id
+    assert [child.name for child in shown.subagents] == ["general-purpose"]
+    assert calls_in(shown) == ["task"]
+
+
+@pytest.mark.parametrize("instructions", [True, False], ids=["tracked", "untracked"])
+async def test_the_chat_shows_the_next_approval_after_an_answer(
+    db: AsyncSession,
+    builtin_child: DefaultChild,
+    monkeypatch: pytest.MonkeyPatch,
+    instructions: bool,
+) -> None:
+    case = builtin_child
+    enable_child_instructions(monkeypatch, instructions)
+    resumed = await case.approve(db)
+    shown = await load_ag_ui_snapshot(db, case.chat, case.actor, include_display=True)
+    [approval] = shown.interrupts
+    assert approval.id == resumed.interrupt_id
+    assert "Once more" in str(approval) and "Please review" not in str(approval)
     assert [child.name for child in shown.subagents] == ["general-purpose"]
     assert calls_in(shown) == ["task"]
 
