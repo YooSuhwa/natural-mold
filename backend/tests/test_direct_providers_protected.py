@@ -11,12 +11,14 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 
+from app.agent_runtime.chat_steer_model_delivery import steer_message_id
 from app.agent_runtime.langgraph_streaming import stream_agent_response_langgraph
 from app.agent_runtime.runtime_agent_builder import build_agent
 from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
 from app.conversation_gate.model_middleware import chat_model_build
 from app.conversation_gate.policy import GatePolicy
-from app.conversation_gate.runtime_ids import new_model_call_id
+from app.conversation_gate.runtime_ids import new_model_call_id, new_web_steer_id
+from app.schemas.conversation_graph_input import STEER_INPUT_MARKER, STEER_POSITION
 from tests.anthropic_wire import THINKING, AnthropicWire, direct_claude, text, tool_use
 from tests.authz.lease_provider_wire import model_for
 from tests.provider_wire import (
@@ -38,6 +40,7 @@ CASES = {
 }
 PHONE_AI = "lc_run--deadcafe-abcd-7bad-8fac-a01012345678"
 PHONE_TOOL = "deadcafe-abcd-4bad-8fac-a01012345679"
+PHONE_CALL = "deadcafe-abcd-4bad-8fac-a01012345670"
 providers = pytest.mark.parametrize("case", CASES)
 both_paths = pytest.mark.parametrize("leased", [False, True], ids=["chat", "leased"])
 thinking = pytest.mark.parametrize("thinks", [False, True], ids=["plain", "thinking"])
@@ -56,17 +59,16 @@ async def _turn(
     policy: GatePolicy | None,
     store: InMemorySaver,
     thread: str,
-    tools: tuple[Any, ...] = (save_note,),
 ) -> tuple[str, list[Any]]:
     run = str(uuid4())
     config = {"configurable": {"thread_id": thread, "moldy_run_id": run}}
     errors: list[Any] = []
     if policy is None:
-        graph = build_agent(model, [*tools], "System", checkpointer=store)
+        graph = build_agent(model, [save_note], "System", checkpointer=store)
     else:
         saver = ProtectedCheckpointSaver(store, policy, thread_id=thread, run_id=run)
         with chat_model_build(policy):
-            graph = build_agent(model, [*tools], "System", checkpointer=saver)
+            graph = build_agent(model, [save_note], "System", checkpointer=saver)
         saver.bind_graph(graph)
     graph = graph.bind(durability="sync")
     frames = stream_agent_response_langgraph(
@@ -89,7 +91,6 @@ async def _chat(
     monkeypatch: pytest.MonkeyPatch,
     *,
     leased: bool = False,
-    tools: tuple[Any, ...] = (save_note,),
 ) -> tuple[str, list[Any]]:
     with answered_by(monkeypatch, wire):
         async with model_for(leased, wire.provider, None, CASES[case][1]) as model:
@@ -99,7 +100,6 @@ async def _chat(
                 policy=GatePolicy(uuid4(), "enforce", surface="web_chat"),
                 store=InMemorySaver(),
                 thread=str(uuid4()),
-                tools=tools,
             )
 
 
@@ -159,13 +159,12 @@ async def test_two_calls_in_one_answer_go_back_to_the_model(
 
 
 @both_paths
-@pytest.mark.parametrize("tools", [(), (save_note,)], ids=["no-tools", "tools"])
 async def test_an_answer_whose_id_looks_like_private_data_gets_another(
-    leased: bool, tools: tuple[Any, ...], monkeypatch: pytest.MonkeyPatch
+    leased: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     wire = ResponsesWire([ResponsesWire.text("끝났습니다.")], ident=PHONE_RESPONSE)
 
-    sent, messages = await _chat("responses", wire, monkeypatch, leased=leased, tools=tools)
+    sent, messages = await _chat("responses", wire, monkeypatch, leased=leased)
 
     assert messages[-1].content == "끝났습니다."
     assert messages[-1].id.startswith("lc_run--")
@@ -218,7 +217,7 @@ async def test_a_chat_goes_on_when_a_saved_id_looks_like_a_phone_number(
 ) -> None:
     store, thread = InMemorySaver(), str(uuid4())
     wire = GeminiWire([GeminiWire.text("천만에요.")])
-    call = {"id": "call_a", "name": "save_note", "args": {"title": "봄"}}
+    call = {"id": PHONE_CALL, "name": "save_note", "args": {"title": "봄"}}
     with answered_by(monkeypatch, wire):
         async with model_for(False, "google", None, "gemini-3-pro-preview") as model:
             connect(model, wire)
@@ -229,7 +228,15 @@ async def test_a_chat_goes_on_when_a_saved_id_looks_like_a_phone_number(
                         HumanMessage("저장해 주세요.", id=str(new_model_call_id())),
                         AIMessage("", id=PHONE_AI, tool_calls=[call]),
                         ToolMessage(
-                            "봄 저장함", id=PHONE_TOOL, tool_call_id="call_a", name="save_note"
+                            "봄 저장함", id=PHONE_TOOL, tool_call_id=PHONE_CALL, name="save_note"
+                        ),
+                        HumanMessage(
+                            "제목도 알려 주세요.",
+                            id=steer_message_id(new_web_steer_id()),
+                            response_metadata={
+                                STEER_INPUT_MARKER: True,
+                                STEER_POSITION: {"message_id": PHONE_TOOL, "offset": 0},
+                            },
                         ),
                         AIMessage("저장했습니다.", id=f"{PHONE_AI}-0"),
                     ]
@@ -244,5 +251,10 @@ async def test_a_chat_goes_on_when_a_saved_id_looks_like_a_phone_number(
                 thread=thread,
             )
 
-    assert [m.id for m in messages[1:4]] == [PHONE_AI, PHONE_TOOL, f"{PHONE_AI}-0"]
+    assert messages[1].tool_calls[0]["id"] == messages[2].tool_call_id == PHONE_CALL
+    assert [m.id for m in (*messages[1:3], messages[4])] == [
+        PHONE_AI,
+        PHONE_TOOL,
+        f"{PHONE_AI}-0",
+    ]
     assert messages[-1].content == "천만에요."

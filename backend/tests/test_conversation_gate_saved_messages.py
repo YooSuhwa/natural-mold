@@ -10,11 +10,12 @@ import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.history_ids import checked_saved_message_id
+from app.conversation_gate.history_ids import checked_saved_id
 from app.conversation_gate.history_messages import safe_history_message
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.runtime_ids import new_model_call_id
 from app.conversation_gate.snapshot import protect_snapshot, protect_transcript
+from app.guardrails.history import BLOCKED_SLOTS
 from app.schemas.ag_ui_snapshot import AgUiSnapshot
 from app.schemas.conversation import MessagesEnvelope
 
@@ -38,7 +39,7 @@ EMAIL = "fixture.privacy@example.org"
 async def test_a_random_id_of_the_server_is_not_read_as_a_phone_number(
     value: str, tool: bool
 ) -> None:
-    assert await checked_saved_message_id(POLICY, value, direction="egress", tool=tool) == value
+    assert await checked_saved_id(POLICY, value, direction="egress", tool=tool) == value
 
 
 @pytest.mark.parametrize(
@@ -55,7 +56,7 @@ async def test_a_random_id_of_the_server_is_not_read_as_a_phone_number(
 )
 async def test_any_other_id_is_still_checked(value: str, tool: bool) -> None:
     with pytest.raises(GateRejected) as refused:
-        await checked_saved_message_id(POLICY, value, direction="egress", tool=tool)
+        await checked_saved_id(POLICY, value, direction="egress", tool=tool)
     assert refused.value.reason is GateReason.POLICY_BLOCKED
 
 
@@ -100,6 +101,7 @@ async def test_a_part_that_nothing_accounts_for_is_still_refused(saved: Any) -> 
 
 async def test_the_chat_screen_opens_with_such_an_id() -> None:
     thread, answer, tool = str(new_model_call_id()), f"lc_run--{PHONE}", PHONE
+    call = PHONE.replace("-4bad-", "-4bae-")
     row = {"conversation_id": thread, "created_at": datetime.now(UTC)}
     snapshot = AgUiSnapshot.model_validate(
         {
@@ -116,21 +118,43 @@ async def test_the_chat_screen_opens_with_such_an_id() -> None:
             "messages": [
                 {
                     **row,
-                    "id": new_model_call_id(),
+                    "id": tool,
                     "role": "tool",
                     "content": "봄 저장함",
-                    "tool_call_id": "call_a",
+                    "tool_call_id": call,
                     "runtime_message_id": tool,
                 },
                 {
                     **row,
                     "id": new_model_call_id(),
                     "role": "assistant",
+                    "parent_id": tool,
                     "content": "저장했습니다.",
                     "runtime_message_id": answer,
                 },
             ]
         }
     )
-    read = await protect_transcript(transcript, POLICY, owner=True, verified_server_ids={thread})
-    assert [m.runtime_message_id for m in read.messages] == [tool, answer]
+    for owner, rows in ((True, [tool, answer]), (False, [answer])):
+        read = await protect_transcript(
+            transcript, POLICY, owner=owner, verified_server_ids={thread}
+        )
+        assert [m.runtime_message_id for m in read.messages] == rows
+        assert str(read.messages[-1].parent_id) == tool
+
+
+@pytest.mark.parametrize("ident", [f"lc_run--{PHONE}", PHONE])
+async def test_a_mark_about_such_a_message_is_kept(ident: str) -> None:
+    mark = {"id": ident, "kind": "content", "key": []}
+    notice = AIMessage("가렸습니다.", id="notice", response_metadata={BLOCKED_SLOTS: [mark]})
+    checked = await safe_history_message(POLICY, notice, direction="egress")
+    assert checked.response_metadata[BLOCKED_SLOTS] == [mark]
+
+
+@pytest.mark.parametrize("ident", ["010-1234-5678", NAMED])
+async def test_a_mark_with_any_other_id_is_still_checked(ident: str) -> None:
+    mark = {"id": ident, "kind": "content", "key": []}
+    notice = AIMessage("가렸습니다.", id="notice", response_metadata={BLOCKED_SLOTS: [mark]})
+    with pytest.raises(GateRejected) as refused:
+        await safe_history_message(POLICY, notice, direction="egress")
+    assert refused.value.reason is GateReason.POLICY_BLOCKED

@@ -35,9 +35,9 @@ from app.approvals.file_changes import ASKS, FILES, FileApprovalStep
 from app.chat_recovery.fence import current_run_fence
 from app.conversation_gate.child_state import checked_child_receipt, child_namespace
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.history_ids import delegated_input_scope
+from app.conversation_gate.history_ids import checked_saved_id, delegated_input_scope
 from app.conversation_gate.history_messages import safe_history_message
-from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS, inspect_text
+from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS
 from app.conversation_gate.message_tools import check_reference_ids
 from app.conversation_gate.model_messages import safe_message
 from app.conversation_gate.policy import GatePolicy
@@ -503,9 +503,7 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
                 previous = position["message_id"]
                 if previous is not None:
                     _require(0 < len(previous) <= 255)
-                    await inspect_text(
-                        self.policy, previous, identifier="runtime", direction="ingress"
-                    )
+                    await checked_saved_id(self.policy, previous, direction="ingress", tool=True)
                 _require(position["offset"] < 2**53)
                 checked.response_metadata.update(
                     {

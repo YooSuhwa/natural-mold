@@ -13,7 +13,7 @@ from app.conversation_gate.child_state import child_namespace
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.history_ids import (
     checked_history_input_id,
-    checked_saved_message_id,
+    checked_saved_id,
     delegated_input_scope,
 )
 from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS, inspect_text
@@ -79,6 +79,12 @@ async def _identifier(policy: GatePolicy, value: object, *, runtime: bool = Fals
     )
 
 
+async def _saved_call_id(policy: GatePolicy, value: object) -> str:
+    if not isinstance(value, str) or not 0 < len(value) <= 255:
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    return await checked_saved_id(policy, value, direction="egress", tool=True)
+
+
 async def _state_message(
     raw: object, policy: GatePolicy, room_tools: RoomControls
 ) -> dict[str, Any]:
@@ -101,11 +107,11 @@ async def _state_message(
         elif kind == "human":
             result["id"] = await checked_history_input_id(policy, ident, direction="egress")
         else:
-            result["id"] = await checked_saved_message_id(
+            result["id"] = await checked_saved_id(
                 policy, ident, direction="egress", tool=kind == "tool"
             )
     if kind == "tool":
-        result["tool_call_id"] = await _identifier(policy, source.get("tool_call_id"))
+        result["tool_call_id"] = await _saved_call_id(policy, source.get("tool_call_id"))
     if kind not in ("human", "ai"):
         return result
 
@@ -119,7 +125,7 @@ async def _state_message(
     if kind == "ai":
         result.update(await checked_usage_fields(policy, source))
     calls = _items(source.get("tool_calls", []))
-    call_ids = [await _identifier(policy, _fields(call).get("id")) for call in calls]
+    call_ids = [await _saved_call_id(policy, _fields(call).get("id")) for call in calls]
     if call_ids:
         result["tool_calls"] = [{"id": call_id} for call_id in call_ids]
 

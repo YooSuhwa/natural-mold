@@ -18,11 +18,12 @@ from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.agent_runtime.run_secrets import reset_run_secrets, set_run_secrets
 from app.conversation_gate.approval_ids import ApprovalIssuance, bound_approvals
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.history_ids import checked_saved_message_id
+from app.conversation_gate.history_ids import checked_saved_id
 from app.conversation_gate.ingress import (
     inspect_text,
     inspect_with_observations,
     is_private_egress_identifier,
+    server_random_uuid,
 )
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.snapshot_children import project_snapshot_children
@@ -198,7 +199,7 @@ class _HistoryProjection:
         if not 1 <= len(value) <= 512:
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
         if kind == "runtime":
-            await checked_saved_message_id(self.policy, value, direction="egress")
+            await checked_saved_id(self.policy, value, direction="egress")
         else:
             await inspect_text(self.policy, value, identifier=kind, direction="egress")
         self.checked.add((value, kind))
@@ -298,9 +299,11 @@ class _HistoryProjection:
             row.id
             for row in envelope.messages
             if _derived_ui_id(row.id, row.runtime_message_id)
-            or (
-                row.role == "user"
-                and row.runtime_message_id == str(row.id)
+            or row.runtime_message_id == str(row.id)
+            and (
+                row.role == "tool"
+                and server_random_uuid(str(row.id))
+                or row.role == "user"
                 and row.runtime_message_id in self.verified_input_ids
             )
         }
@@ -328,7 +331,7 @@ class _HistoryProjection:
             if row.role == "user":
                 await self.user_identifier(row.runtime_message_id)
             elif tool and row.runtime_message_id:
-                await checked_saved_message_id(
+                await checked_saved_id(
                     self.policy, row.runtime_message_id, direction="egress", tool=True
                 )
             else:
@@ -343,7 +346,9 @@ class _HistoryProjection:
             if linked_rows is None:
                 content = await self.text(row.content)
             if tool:
-                await self.identifiers(row.tool_call_id, runtime=True)
+                await checked_saved_id(
+                    self.policy, row.tool_call_id or "", direction="egress", tool=True
+                )
             attachments = []
             if private_web and row.role == "user":
                 for item in row.attachments or []:

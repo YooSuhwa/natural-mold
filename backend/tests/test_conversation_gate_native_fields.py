@@ -410,11 +410,11 @@ async def test_state_text_blocks_share_one_byte_limit() -> None:
 
 
 @pytest.mark.parametrize("method", ["values", "updates"])
-async def test_tool_history_uses_the_runtime_uuid_rule_only_for_the_result_message(
+async def test_tool_history_reads_only_random_uuids_as_ids_of_the_run(
     method: str,
 ) -> None:
     ident = "82e5f813-c579-409d-b322-edef0a98dd7c"
-    message = {"type": "tool", "id": ident, "tool_call_id": "call-reader", "content": _CONTACT}
+    message = {"type": "tool", "id": ident, "tool_call_id": ident, "content": _CONTACT}
 
     def event(msg: dict[str, str]) -> StoredProtocolEvent:
         state = {"messages": [msg]}
@@ -423,7 +423,8 @@ async def test_tool_history_uses_the_runtime_uuid_rule_only_for_the_result_messa
     (projected,) = await protect_native_fields(event(message), _POLICY)
     assert ident in json.dumps(projected) and _CONTACT not in json.dumps(projected)
     for invalid in (
-        {**message, "tool_call_id": ident},
+        {**message, "tool_call_id": f"call-{ident}"},
+        {**message, "tool_call_id": _CONTACT},
         {**message, "type": "human"},
         {**message, "id": _CONTACT},
     ):

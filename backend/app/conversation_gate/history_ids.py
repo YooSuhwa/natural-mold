@@ -59,22 +59,33 @@ def delegated_input_scope(delegated: bool = True) -> Iterator[None]:
 _ANSWER_ID: Final = re.compile(r"lc_run--([0-9a-f-]{36})(?:-[0-9]{1,3})?")
 
 
-async def checked_saved_message_id(
+def _random_part(value: str, *, tool: bool) -> str | None:
+    answer = _ANSWER_ID.fullmatch(value)
+    ident = answer[1] if answer else value
+    return ident if (answer or tool) and server_random_uuid(ident) else None
+
+
+async def checked_saved_id(
     policy: GatePolicy, value: str, *, direction: Direction, tool: bool = False
 ) -> str:
-    """Check the ID of a saved answer, or of a tool result with ``tool``.
+    """Check the ID of a saved answer, or with ``tool`` of a tool call or its result.
 
     A chat without protection keeps the random UUIDs that LangChain and LangGraph give, whatever
     their digits look like. No client sends them, so they are read as the server's own.
     """
     if is_private_egress_identifier(value):
         raise GateRejected(GateReason.POLICY_BLOCKED)
-    answer = _ANSWER_ID.fullmatch(value)
-    ident = answer[1] if answer else value
-    if (answer or tool) and server_random_uuid(ident):
+    if (ident := _random_part(value, tool=tool)) is not None:
         await inspect_text(policy, ident, identifier="server", direction=direction)
         return value
     return await inspect_text(policy, value, identifier="runtime", direction=direction)
+
+
+async def checked_saved_reference(policy: GatePolicy, value: str, *, direction: Direction) -> str:
+    """Check the ID of any saved message in a mark that another message carries."""
+    if _random_part(value, tool=True) is None:
+        return await checked_history_input_id(policy, value, direction=direction)
+    return await checked_saved_id(policy, value, direction=direction, tool=True)
 
 
 async def checked_history_input_id(policy: GatePolicy, value: str, *, direction: Direction) -> str:

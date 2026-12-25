@@ -20,7 +20,7 @@ from app.agent_runtime.attachment_inputs import ATTACHMENT_REFS_KEY
 from app.agent_runtime.runtime.memory_recall_middleware import RECALL_MESSAGE_NAME
 from app.agent_runtime.runtime.root_context import RoomInstructionMiddleware
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.history_ids import checked_history_input_id
+from app.conversation_gate.history_ids import checked_history_input_id, checked_saved_reference
 from app.conversation_gate.ingress import inspect_text, is_private_egress_identifier
 from app.conversation_gate.message_usage import checked_usage_fields
 from app.conversation_gate.policy import Direction, GatePolicy
@@ -167,7 +167,7 @@ async def _refusal_metadata(
                 "digest" in ref and is_private_egress_identifier(ref["digest"])
             ):
                 raise GateRejected(GateReason.POLICY_BLOCKED)
-            ident = await checked_history_input_id(policy, ref["id"], direction=direction)
+            ident = await checked_saved_reference(policy, ref["id"], direction=direction)
             whole = {"id": ident, "kind": "content", "key": []}
             if whole not in safe[BLOCKED_SLOTS]:
                 safe[BLOCKED_SLOTS].append(whole)
