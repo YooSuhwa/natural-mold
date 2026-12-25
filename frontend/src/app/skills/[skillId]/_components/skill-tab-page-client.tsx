@@ -38,6 +38,7 @@ export function SkillTabPageClient({
 }) {
   const t = useTranslations('skill.studio')
   const { data: skill, isLoading, isError, error } = useSkill(skillId)
+  const { data: inspection } = useIntakeOptions()
   const backLink = (
     <Link href="/skills" className={cn(buttonVariants({ variant: 'outline' }))}>
       <ArrowLeftIcon className="size-4" />
@@ -58,12 +59,15 @@ export function SkillTabPageClient({
   }
 
   if (isSkillHeldError(error)) {
+    const waits = !inspection || inspection.mode === 'enforce'
     return (
       <div className="moldy-app-surface flex min-h-0 flex-1 items-center justify-center p-3">
         <div className="moldy-panel max-w-md space-y-3 p-6 text-center">
           <div role="status" className="space-y-3">
-            <h1 className="text-heading">{t('skillHeldTitle')}</h1>
-            <p className="text-sm text-muted-foreground">{t('skillHeldHint')}</p>
+            <h1 className="text-heading">{t(waits ? 'skillHeldTitle' : 'skillClosedTitle')}</h1>
+            <p className="text-sm text-muted-foreground">
+              {t(waits ? 'skillHeldHint' : 'skillClosedHint')}
+            </p>
           </div>
           {backLink}
         </div>

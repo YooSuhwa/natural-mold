@@ -70,6 +70,6 @@ async def protected_archive(db, ctx, skill, revision, *, restore=False):
         if revision.id == skill.current_revision_id and not (
             skill.user_id == ctx.user_id and await waiting_changes(db, skill)
         ):
-            await verify(db, ctx, skill, required=True)
+            await verify(db, ctx, skill, required=rules.mode == "enforce")
     raw, _ = await run_sync(checked_archive, revision, skill)
     return raw
