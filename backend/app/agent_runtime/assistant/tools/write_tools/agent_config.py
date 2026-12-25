@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import uuid
 from typing import Final
@@ -153,7 +154,10 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                 else:
                     return f"모델 '{model_name}'을(를) 찾을 수 없습니다."
 
-            fallback_ids = [uuid.UUID(raw) for raw in agent.model_fallback_list or ()]
+            fallback_ids: list[uuid.UUID] = []
+            for raw in agent.model_fallback_list or ():
+                with contextlib.suppress(ValueError):
+                    fallback_ids.append(uuid.UUID(raw))
             fallbacks = (
                 await session.scalars(select(Model).where(Model.id.in_(fallback_ids)))
             ).all()
@@ -356,7 +360,8 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             name="update_model_config",
             description=(
                 "모델 설정 변경 (모델명, temperature, max_tokens, top_p). "
-                "모델이 받지 않는 temperature와 top_p는 바꾸지 않고 결과에 알려 줌"
+                "모델과 Fallback 모델이 모두 받지 않는 temperature와 top_p는 바꾸지 않고, "
+                "Fallback 모델만 받는 값은 바꾼 뒤 결과에 알려 줌"
             ),
         ),
         StructuredTool.from_function(

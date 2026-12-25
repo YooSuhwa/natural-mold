@@ -326,7 +326,7 @@ async def test_update_model_config_keeps_a_value_that_a_fallback_model_takes(
     await db.flush()
     agent = await db.get_one(Agent, agent_id)
     agent.model_id = main.id
-    agent.model_fallback_list = [str(spare.id)]
+    agent.model_fallback_list = ["not-an-id", str(spare.id)]
     await db.commit()
     tool = _find_tool(_build_write_tools(db, agent_id), "update_model_config")
 

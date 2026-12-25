@@ -35,7 +35,7 @@ from app.outbound.client import outbound_http_client, outbound_sync_http_client
 logger = logging.getLogger("app.agent_runtime.model_factory")
 
 _CLAUDE_VERSION: Final = re.compile(r"claude-(?:[a-z]+-)?(\d+)(?:[-.](\d{1,2}))?(?![\da-z])")
-_CLAUDE_CURRENT: Final = re.compile(r"claude-[a-z]+-(?:latest|preview)|claude\D*$")
+_CLAUDE_CURRENT: Final = re.compile(r"claude-(?!instant|v\d)[a-z]+|claude\D*$")
 _GPT5_WITH_TOP_P: Final = re.compile(
     r"gpt-5\.(?:1|2|4|4-mini|4-nano)(?:-\d{4}-\d{2}-\d{2})?|gpt-5.*-chat.*"
 )
