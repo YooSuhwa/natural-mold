@@ -378,6 +378,7 @@ async def test_publish_install_overwrite_and_create_preserve_runtime_policy(
         "version": 1,
         "filesystem": {"mode": "inspect"},
         "todo": {"enabled": False},
+        "goals": {"enabled": False},
     }
     await db.commit()
     version_response = await client.post(
@@ -398,6 +399,7 @@ async def test_publish_install_overwrite_and_create_preserve_runtime_policy(
         "filesystem": {"mode": "inspect"},
         "todo": {"enabled": False},
         "summarization": {"mode": "auto"},
+        "goals": {"enabled": False},
     }
     assert overwritten_detail.status_code == 200, overwritten_detail.text
     assert overwritten_detail.json()["spec"]["agent"]["runtime_policy"] == second_policy

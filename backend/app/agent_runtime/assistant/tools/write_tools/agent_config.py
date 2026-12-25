@@ -13,6 +13,7 @@ from app.agent_runtime.assistant.tools.write_tools.context import (
 )
 from app.agent_runtime.identity import AGENT_IDENTITY_PER_USER, validate_identity_mode
 from app.agent_runtime.middleware_registry import param_change_errors
+from app.agent_runtime.model_factory import supports_sampling, supports_temperature
 from app.authz.assistant_scope import actor_active_trigger_count
 from app.services.model_service import resolve_model
 
@@ -83,6 +84,8 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
     ) -> str:
         """모델 설정을 변경합니다.
 
+        temperature나 top_p를 받지 않는 모델이면 그 값은 바꾸지 않고 결과에 알려 줍니다.
+
         Args:
             model_name: 새 모델 (provider:model_id 또는 display_name)
             temperature: 응답 창의성 (0.0~2.0)
@@ -102,6 +105,7 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                 return "에이전트를 찾을 수 없습니다."
 
             changes: list[str] = []
+            model = agent.model
             if model_name:
                 model = await resolve_model(session, model_name, strict=True)
                 if model:
@@ -109,6 +113,16 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                     changes.append(f"모델: {model.display_name}")
                 else:
                     return f"모델 '{model_name}'을(를) 찾을 수 없습니다."
+
+            refused: list[str] = []
+            if model and not supports_temperature(model.provider, model.model_name):
+                if temperature is not None:
+                    refused.append("temperature")
+                temperature = None
+            if model and not supports_sampling(model.model_name):
+                if top_p is not None:
+                    refused.append("top_p")
+                top_p = None
 
             params = dict(agent.model_params or {})
             if temperature is not None:
@@ -124,7 +138,13 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                 agent.model_params = params
 
             await session.commit()
-            return f"모델 설정 변경 완료: {', '.join(changes)}" if changes else "변경 사항 없음."
+            result = f"모델 설정 변경 완료: {', '.join(changes)}" if changes else "변경 사항 없음."
+            if model and refused:
+                result += (
+                    f"\n바꾸지 않은 값: {', '.join(refused)}. "
+                    f"'{model.display_name}' 모델은 이 값을 받지 않습니다."
+                )
+            return result
 
     async def update_middleware_config(middleware_name: str, params: dict) -> str:
         """미들웨어의 설정 파라미터를 변경합니다.
@@ -271,7 +291,10 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
         StructuredTool.from_function(
             coroutine=update_model_config,
             name="update_model_config",
-            description="모델 설정 변경 (모델명, temperature, max_tokens 등)",
+            description=(
+                "모델 설정 변경 (모델명, temperature, max_tokens, top_p). "
+                "모델이 받지 않는 temperature와 top_p는 바꾸지 않고 결과에 알려 줌"
+            ),
         ),
         StructuredTool.from_function(
             coroutine=update_middleware_config,

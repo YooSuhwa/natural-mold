@@ -61,10 +61,12 @@ export function startAvatarServer(options: AvatarServerOptions = {}) {
     settings: {} as Partial<Agent>,
     toolIds: mockAgent.tools.map((tool) => tool.id),
     detailUnreadable: false,
+    detailError: null as { status: number; code: string } | null,
     detailAnswer: Promise.resolve(),
     loseSaveResponse: false,
     saveAnswer: Promise.resolve(),
     saveError: null as number | null,
+    saveErrorCode: undefined as string | undefined,
   }
   const bump = () => {
     state.clock += 1
@@ -147,7 +149,11 @@ export function startAvatarServer(options: AvatarServerOptions = {}) {
       return HttpResponse.json(image)
     }),
     http.put(`${API}/api/agents/${AVATAR_AGENT_ID}`, async ({ request }) => {
-      if (state.saveError) return new HttpResponse(null, { status: state.saveError })
+      if (state.saveError)
+        return HttpResponse.json(
+          { error: { code: state.saveErrorCode } },
+          { status: state.saveError },
+        )
       if (request.headers.get('If-Match') !== `"${state.updatedAt}"`)
         return HttpResponse.json({ error: { code: 'stale_version' } }, { status: 409 })
       const { tool_ids: toolIds, ...sent } = (await request.json()) as AgentUpdateRequest
@@ -166,6 +172,11 @@ export function startAvatarServer(options: AvatarServerOptions = {}) {
     http.get(`${API}/api/agents/${AVATAR_AGENT_ID}`, async () => {
       state.detailReads += 1
       if (state.detailUnreadable) return HttpResponse.error()
+      if (state.detailError)
+        return HttpResponse.json(
+          { error: { code: state.detailError.code } },
+          { status: state.detailError.status },
+        )
       const read = agent()
       await state.detailAnswer
       return HttpResponse.json(read)

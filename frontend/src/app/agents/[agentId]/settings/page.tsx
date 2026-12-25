@@ -83,6 +83,8 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
     overlaps,
     unsure,
     markSent,
+    markSaved,
+    markFailed,
     rebase,
   } = useAgentSettingsDraft(agent)
   const updateAgent = useUpdateAgent(agentId, agent, rebase)
@@ -146,9 +148,10 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
     setOverlapConfirmOpen(false)
     markSent()
     try {
-      await updateAgent.mutateAsync(updateRequest)
+      markSaved(await updateAgent.mutateAsync(updateRequest))
       toast.success(t('toast.saved'))
     } catch (error) {
+      markFailed(error)
       if (error instanceof DelegationDeclinedError) return
       const unseen = error instanceof UnseenChangeError
       if (unseen || (error instanceof ApiError && error.code === 'stale_version')) {
@@ -181,7 +184,7 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
 
   if (agentLoading) return <SettingsLoading />
 
-  if (agentLoadError) {
+  if (agentLoadError && !agent) {
     return (
       <div className="flex flex-1 items-center justify-center p-6">
         <ErrorState description={t('loadUnavailable')} onRetry={() => void refetchAgent()} />

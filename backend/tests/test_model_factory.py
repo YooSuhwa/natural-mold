@@ -537,6 +537,30 @@ async def test_a_saved_temperature_is_sent_only_to_a_model_that_takes_it(
         assert "top_p" not in sent
 
 
+@pytest.mark.parametrize("leased", [False, True], ids=["chat", "leased"])
+@pytest.mark.parametrize(
+    ("provider", "model_name"),
+    [
+        ("openai", "gpt-5-mini"),
+        ("openai", "o3"),
+        ("openai", "gpt-4o"),
+        ("openrouter", "openai/gpt-5-mini"),
+        ("openrouter", "anthropic/claude-sonnet-5.5"),
+        ("anthropic", "claude-sonnet-5-5"),
+    ],
+)
+async def test_the_settings_screen_offers_what_the_request_sends(
+    provider: str, model_name: str, leased: bool
+):
+    from app.agent_runtime.model_factory import supports_sampling, supports_temperature
+
+    async with model_for(leased, provider, None, model_name, temperature=0.7, top_p=0.8) as model:
+        sent = sent_by(model)
+
+    assert ("temperature" in sent) is supports_temperature(provider, model_name)
+    assert ("top_p" in sent) is supports_sampling(model_name)
+
+
 @sampling
 def test_a_connection_check_sends_a_temperature_only_to_a_model_that_takes_it(
     provider: str, model_name: str, base_url: str | None, supported: bool

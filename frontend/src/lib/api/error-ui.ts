@@ -40,6 +40,11 @@ export function isSkillHeldError(error: unknown): boolean {
   return error instanceof ApiError && error.code === 'skill_held'
 }
 
+export function isTemporaryError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return true
+  return error.status >= 500 || error.status === 408 || error.status === 429
+}
+
 const CODE_KINDS: ReadonlySet<string> = new Set<ApiErrorUiKind>([
   'permission_required',
   'capability_required',

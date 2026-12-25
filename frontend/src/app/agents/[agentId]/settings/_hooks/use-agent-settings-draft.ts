@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useReducer } from 'react'
+import { SaveRefusedError } from '@/lib/agents/save-refused-error'
+import { isTemporaryError } from '@/lib/api/client'
+import { DelegationDeclinedError } from '@/lib/sharing/delegation-confirm-request'
 import type { Agent, AgentIdentityMode, RuntimePolicyV1 } from '@/lib/types'
 import { toggleSetItem } from '@/lib/utils'
 import {
@@ -25,6 +28,8 @@ type DraftState = {
   draft: AgentSettingsDraft
   baseline: AgentSettingsDraft | null
   agentId: string | null
+  readAt: string
+  saving: boolean
   sent: readonly AgentSettingsDraft[]
   overlaps: readonly AgentSettingsField[]
   connectionsUnsure: boolean
@@ -34,6 +39,8 @@ type DraftAction =
   | { type: 'syncAgent'; agent: Agent }
   | { type: 'send' }
   | { type: 'refused'; shared: boolean }
+  | { type: 'saved'; agent: Agent }
+  | { type: 'failed'; mayBeSaved: boolean }
   | {
       type: 'finishEditing'
       edited: Partial<AgentSettingsDraft>
@@ -86,37 +93,60 @@ const INITIAL_STATE: DraftState = {
   draft: createEmptyAgentSettingsDraft(),
   baseline: null,
   agentId: null,
+  readAt: '',
+  saving: false,
   sent: [],
   overlaps: [],
   connectionsUnsure: false,
 }
 
+function syncAgent(state: DraftState, agent: Agent): DraftState {
+  const nextBaseline = buildAgentSettingsDraftFromAgent(agent)
+  if (!state.baseline || state.agentId !== agent.id) {
+    return {
+      ...INITIAL_STATE,
+      draft: nextBaseline,
+      baseline: nextBaseline,
+      agentId: agent.id,
+      readAt: agent.updated_at,
+    }
+  }
+  const { draft, baseline, saving, sent, overlaps } = state
+  const edited = editedFields(draft, baseline, sent)
+  const changedElsewhere = fieldsChangedElsewhere(baseline, nextBaseline, sent)
+  return {
+    ...state,
+    draft: mergeUntouchedAgentSettingsDraft(draft, baseline, nextBaseline, sent),
+    baseline: nextBaseline,
+    readAt: agent.updated_at,
+    sent: isAgentSettingsDraftDirty(nextBaseline, baseline)
+      ? stillRunning(saving, sent, baseline, nextBaseline)
+      : sent,
+    overlaps: [
+      ...overlaps.filter((field) => sameField(field, nextBaseline, baseline)),
+      ...changedElsewhere.filter((field) => edited.includes(field)),
+    ],
+  }
+}
+
+function stillRunning(
+  saving: boolean,
+  sent: readonly AgentSettingsDraft[],
+  baseline: AgentSettingsDraft,
+  nextBaseline: AgentSettingsDraft,
+) {
+  if (!saving) return []
+  return sent
+    .slice(-1)
+    .map((running) =>
+      mergeUntouchedAgentSettingsDraft(running, baseline, nextBaseline, sent.slice(0, -1)),
+    )
+}
+
 function agentSettingsDraftReducer(state: DraftState, action: DraftAction): DraftState {
   switch (action.type) {
-    case 'syncAgent': {
-      const nextBaseline = buildAgentSettingsDraftFromAgent(action.agent)
-      if (!state.baseline || state.agentId !== action.agent.id) {
-        return {
-          ...INITIAL_STATE,
-          draft: nextBaseline,
-          baseline: nextBaseline,
-          agentId: action.agent.id,
-        }
-      }
-      const { draft, baseline, sent, overlaps } = state
-      const edited = editedFields(draft, baseline, sent)
-      const changed = fieldsChangedElsewhere(baseline, nextBaseline, sent)
-      return {
-        ...state,
-        draft: mergeUntouchedAgentSettingsDraft(draft, baseline, nextBaseline, sent),
-        baseline: nextBaseline,
-        sent: isAgentSettingsDraftDirty(nextBaseline, baseline) ? [] : sent,
-        overlaps: [
-          ...overlaps.filter((field) => !changed.includes(field)),
-          ...changed.filter((field) => edited.includes(field)),
-        ],
-      }
-    }
+    case 'syncAgent':
+      return syncAgent(state, action.agent)
     case 'finishEditing': {
       const { draft, changedMeanwhile } = finishEditing(state.draft, action.edited, action.opened)
       return { ...state, draft, overlaps: [...new Set([...state.overlaps, ...changedMeanwhile])] }
@@ -124,12 +154,30 @@ function agentSettingsDraftReducer(state: DraftState, action: DraftAction): Draf
     case 'send':
       return {
         ...state,
+        saving: true,
         sent: [...state.sent, settingsAfterSaving(state.draft)],
         overlaps: [],
         connectionsUnsure: false,
       }
     case 'refused':
-      return { ...state, sent: state.sent.slice(0, -1), connectionsUnsure: action.shared }
+      return {
+        ...state,
+        saving: false,
+        sent: state.sent.slice(0, -1),
+        connectionsUnsure: action.shared,
+      }
+    case 'saved': {
+      if (state.agentId !== action.agent.id) return state
+      const readLater = state.readAt > action.agent.updated_at
+      return { ...(readLater ? state : syncAgent(state, action.agent)), saving: false, sent: [] }
+    }
+    case 'failed':
+      if (!state.saving) return state
+      return {
+        ...state,
+        saving: false,
+        sent: action.mayBeSaved ? state.sent : state.sent.slice(0, -1),
+      }
     case 'setName':
       return { ...state, draft: { ...state.draft, name: action.value } }
     case 'setDescription':
@@ -254,8 +302,9 @@ export function useAgentSettingsDraft(agent: Agent | undefined) {
   )
 
   const isDirty = useMemo(
-    () => isAgentSettingsDraftDirty(state.draft, state.baseline),
-    [state.draft, state.baseline],
+    () =>
+      state.baseline !== null && editedFields(state.draft, state.baseline, state.sent).length > 0,
+    [state.draft, state.baseline, state.sent],
   )
   const updateRequest = useMemo(() => buildAgentUpdateRequest(state.draft), [state.draft])
 
@@ -282,6 +331,15 @@ export function useAgentSettingsDraft(agent: Agent | undefined) {
     overlaps,
     unsure,
     markSent: () => dispatch({ type: 'send' }),
+    markSaved: (saved: Agent) => dispatch({ type: 'saved', agent: saved }),
+    markFailed: (error: unknown) =>
+      dispatch({
+        type: 'failed',
+        mayBeSaved:
+          !(error instanceof DelegationDeclinedError) &&
+          !(error instanceof SaveRefusedError) &&
+          isTemporaryError(error),
+      }),
     rebase,
   }
 }

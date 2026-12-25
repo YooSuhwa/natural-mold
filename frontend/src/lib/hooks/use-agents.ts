@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type { Appearance, AppearanceRecord } from '@moldy/moldy-character/appearance'
 import { agentsApi, type AgentImageUploadRequest } from '@/lib/api/agents'
+import { SaveRefusedError } from '@/lib/agents/save-refused-error'
 import { ApiError } from '@/lib/api/client'
 import { agentQueryKeys } from '@/lib/query-keys/agents'
 import { conversationQueryKeys } from '@/lib/query-keys/conversations'
@@ -115,7 +116,9 @@ export function useUpdateAgent(
           return await updateAgentConfirmingDelegation(id, request, version)
         } catch (error) {
           if (!(error instanceof ApiError) || error.code !== 'stale_version') throw error
-          const latest = await agentsApi.get(id)
+          const latest = await agentsApi.get(id).catch((cause: unknown) => {
+            throw new SaveRefusedError('the latest settings could not be read', { cause })
+          })
           const rebased = rebase?.(latest)
           if (!rebased || rebased instanceof Error || latest.updated_at === version) {
             qc.setQueryData(agentQueryKeys.detail(id), unlessReadLater(latest))
