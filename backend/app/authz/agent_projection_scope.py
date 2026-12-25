@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy.orm.interfaces import LoaderOption
 from sqlalchemy.orm.strategy_options import _AbstractLoad
 from sqlalchemy.sql.elements import ColumnElement
@@ -126,6 +127,26 @@ async def agent_link_view(
         shared[name] = shown
         hidden[name] = tuple(rid for rid in found if rid not in shown)
     return AgentLinkView(shared, hidden, frozenset(mine))
+
+
+_LINK_ATTRS: Final = {
+    "tool": ("tool_links", "tool_id"),
+    "mcp_tool": ("mcp_tool_links", "mcp_tool_id"),
+    "skill": ("skill_links", "skill_id"),
+    "agent": ("sub_agent_links", "sub_agent_id"),
+}
+
+
+async def leave_out_hidden(
+    db: AsyncSession, agent: Agent, owner: OrgContext, viewer: OrgContext
+) -> None:
+    """Drop the links ``viewer`` may not see from a loaded ``agent`` a preview describes.
+    The stored links stay; the instance must not be saved."""
+    view = await agent_link_view(db, agent.id, owner, viewer)
+    for kind, hidden in view.hidden.items():
+        name, target = _LINK_ATTRS[kind]
+        kept = [link for link in getattr(agent, name) if getattr(link, target) not in hidden]
+        set_committed_value(agent, name, kept)
 
 
 def projection_options(

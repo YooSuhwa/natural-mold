@@ -25,6 +25,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime_policy import ToolApprovalPolicyV1, resolve_runtime_policy
+from app.approvals.attached import agent_skills
 from app.approvals.tool_modes import grantable
 from app.authz.audit_actions import APPROVAL_GRANT_CREATED, APPROVAL_GRANT_REVOKED
 from app.authz.org_context import OrgContext
@@ -110,10 +111,9 @@ def _linked_skills(agent: Any, context: OrgContext) -> list[dict[str, Any]]:
     which of them it may use."""
     from app.authz.runtime_access_planner import runtime_access_enforced
     from app.services.chat.runtime_context import build_agent_skills
-    from app.skills.runtime import build_skills_for_agent
 
     if runtime_access_enforced():
-        return build_skills_for_agent(list(agent.skill_links))
+        return agent_skills(agent, agent.skill_links)
     return build_agent_skills(agent, context)
 
 

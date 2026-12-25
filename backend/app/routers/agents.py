@@ -11,11 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import dependencies
 from app.agent_runtime.middleware_registry import get_middleware_registry
 from app.agent_runtime.runtime_policy import resolve_runtime_policy
+from app.authz.agent_access import owner_context
 from app.authz.agent_delegations import commit_and_apply
 from app.authz.agent_lifecycle_scope import (
     AgentLifecycleAuthorization,
     authorize_agent_lifecycle,
 )
+from app.authz.agent_projection_scope import leave_out_hidden
 from app.authz.org_context import OrgContext
 from app.authz.policies import CANDIDATES, CAP, CATALOG, GOVERNANCE, RES, authz_policy
 from app.authz.resource_lifecycle import on_resource_created
@@ -243,6 +245,7 @@ async def post_prompt_preview(
         if not saved:
             raise agent_not_found()
         _require_standard_profile(saved)
+        await leave_out_hidden(db, saved, owner_context(saved), context)
     else:
         await authz.require_cap(context, "cap_create_agent", legacy=True)
     with db.no_autoflush:
@@ -479,6 +482,7 @@ async def get_tool_manifest_preview(
     agent = await chat_service.get_run_agent_with_tools(db, agent_id, context)
     if agent is None:
         raise agent_not_found()
+    await leave_out_hidden(db, agent, owner_context(agent), context)
     return ToolManifestPreview(prompt=await tool_manifest_preview(db, agent, context, authz))
 
 

@@ -115,6 +115,8 @@ class AgentUpdate(BaseModel):
     confirm_delegation: bool = False
     reattach_ids: list[uuid.UUID] | None = None
     required_link_ids: list[uuid.UUID] | None = None
+    shown_link_ids: list[uuid.UUID] | None = None
+    """The links the answer being edited showed; one it did not show is never let go of."""
     remove_hidden_links: bool = False
     """The owner lets go of the links the answer only counted (``hidden_links``)."""
 

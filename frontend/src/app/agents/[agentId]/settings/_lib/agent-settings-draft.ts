@@ -305,6 +305,15 @@ export function buildAgentUpdateRequest(draft: AgentSettingsDraft): AgentUpdateR
   }
 }
 
+export function linkedIds(settings: AgentSettingsDraft): string[] {
+  return [
+    ...settings.selectedToolIds,
+    ...settings.selectedMcpToolIds,
+    ...settings.selectedSkillIds,
+    ...settings.selectedSubAgentIds,
+  ]
+}
+
 export function settingsAfterSaving(draft: AgentSettingsDraft): AgentSettingsDraft {
   const { middleware_configs, model_params } = buildAgentUpdateRequest(draft)
   return {

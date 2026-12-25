@@ -16,6 +16,7 @@ import {
   fieldsChangedElsewhere,
   finishEditing,
   isAgentSettingsDraftDirty,
+  linkedIds,
   mergeUntouchedAgentSettingsDraft,
   rebaseAgentUpdate,
   sameField,
@@ -306,7 +307,13 @@ export function useAgentSettingsDraft(agent: Agent | undefined) {
       state.baseline !== null && editedFields(state.draft, state.baseline, state.sent).length > 0,
     [state.draft, state.baseline, state.sent],
   )
-  const updateRequest = useMemo(() => buildAgentUpdateRequest(state.draft), [state.draft])
+  const updateRequest = useMemo(
+    () => ({
+      ...buildAgentUpdateRequest(state.draft),
+      ...(state.baseline && { shown_link_ids: linkedIds(state.baseline) }),
+    }),
+    [state.draft, state.baseline],
+  )
 
   function rebase(latest: Agent) {
     const { draft, baseline, sent } = state

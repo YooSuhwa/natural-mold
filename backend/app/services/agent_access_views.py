@@ -34,9 +34,11 @@ from app.authz.agent_projection_scope import (
     load_agent_presentation,
     personal_agent_activity_scope,
 )
+from app.authz.agent_unseen_policy import shown_policy
 from app.authz.moldy_scope import has_managed_chat, unmanaged_agent
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import require_private_actor
+from app.authz.runtime import runtime_authz
 from app.authz.scoping import private_scope_predicate
 from app.authz.service import AuthzService
 from app.error_codes import agent_not_found
@@ -82,6 +84,8 @@ def _access_item(
     base: AgentResponse, agent: Agent, perms: list[str], favorite: bool, **links: object
 ) -> AgentAccessResponse | AgentRunnerView:
     if "can_view_config" in perms:
+        if runtime_authz().mode == "enforce":
+            base = _shown_policies(base)
         fields = base.model_dump() | {"is_favorite": favorite, "my_permissions": perms} | links
         return AgentAccessResponse.model_validate(fields)
     return AgentRunnerView(
@@ -96,6 +100,13 @@ def _access_item(
         my_level=access_level(perms),
         my_permissions=perms,
     )
+
+
+def _shown_policies(base: AgentResponse) -> AgentResponse:
+    """The policies without the settings of links this answer does not show."""
+    shown = {row.id for row in (*base.tools, *base.mcp_tools, *base.skills, *base.sub_agents)}
+    names = ("runtime_policy", "runtime_policy_effective")
+    return base.model_copy(update={n: shown_policy(getattr(base, n), shown) for n in names})
 
 
 async def _shared_presentation(

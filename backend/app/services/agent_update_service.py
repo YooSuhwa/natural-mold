@@ -17,12 +17,12 @@ from app.agent_runtime.middleware_registry import (
     reject_unknown_types,
 )
 from app.agent_runtime.runtime_policy import runtime_policy_to_json
-from app.approvals.attached import ask_for_added
 from app.authz.agent_access import is_owner, owner_context
 from app.authz.agent_delegations import added_keys, lock_delegations, sync_agent_delegations
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
 from app.authz.agent_owner_settings import owner_only, require_owner_settings
 from app.authz.agent_projection_scope import agent_link_view
+from app.authz.agent_unseen_policy import restored_policy
 from app.authz.attach_rules import (
     attach_baseline,
     audit_delegation_confirm,
@@ -131,6 +131,10 @@ async def update_agent(
     own = is_owner(agent, context)
     if expected_version is not None:
         require_current_version(agent.updated_at, expected_version)
+    if data.remove_hidden_links and not own:
+        raise owner_only(["hidden_links"])
+    unseen = await _unseen(db, agent, data, context) if keep_unseen else {}
+    data = _with_unseen_policy(agent, data, unseen) if keep_unseen else data
     require_owner_settings(agent, context, **_owner_changes(data))
     if data.sub_agent_ids is not None and agent.id in data.sub_agent_ids:
         raise HTTPException(status_code=400, detail="Cannot add self as sub-agent")
@@ -143,8 +147,7 @@ async def update_agent(
     await _validate_agent_binding_ids(
         db, asked if own else newly_linked(asked, agent), context, current=agent
     )
-    if keep_unseen:
-        data = await _with_unseen(db, agent, data, context)
+    data = _with_unseen(agent, data, unseen)
     if connection and own:
         await _validated_connection(db, agent, data, context)
     binding_changed = connection and agent.llm_credential_id != data.llm_credential_id
@@ -170,15 +173,12 @@ async def update_agent(
         require_current_version(agent.updated_at, expected_version)
     if before is not None or data.required_link_ids is not None:
         agent.updated_at = bump_timestamp(agent.updated_at).replace(tzinfo=None)
-    new_tools = _added(data.tool_ids, _linked(agent.tool_links, "tool_id", heal))
-    new_mcp_tools = _added(data.mcp_tool_ids, _linked(agent.mcp_tool_links, "mcp_tool_id", heal))
-    new_skills = _added(data.skill_ids, _linked(agent.skill_links, "skill_id", heal))
     added = await added_keys(
         db,
         credential_ids=added_credentials,
-        tool_ids=new_tools,
-        mcp_tool_ids=new_mcp_tools,
-        skill_ids=new_skills,
+        tool_ids=_added(data.tool_ids, _linked(agent.tool_links, "tool_id", heal)),
+        mcp_tool_ids=_added(data.mcp_tool_ids, _linked(agent.mcp_tool_links, "mcp_tool_id", heal)),
+        skill_ids=_added(data.skill_ids, _linked(agent.skill_links, "skill_id", heal)),
         agent_ids=_added(data.sub_agent_ids, _linked(agent.sub_agent_links, "sub_agent_id", heal)),
     )
     actor = context.user_id
@@ -275,14 +275,6 @@ async def update_agent(
         )
         for idx, link in enumerate(agent.sub_agent_links):
             link.position = idx
-    await ask_for_added(
-        db,
-        agent,
-        context,
-        tool_ids=new_tools,
-        mcp_tool_ids=new_mcp_tools,
-        skill_ids=new_skills,
-    )
     if data.required_link_ids is not None:
         required = set(data.required_link_ids)
         for link, target in linked_targets(agent):
@@ -396,32 +388,62 @@ def newly_linked(data: AgentUpdate, agent: Agent) -> AgentUpdate:
     return data.model_copy(update=update)
 
 
-async def _with_unseen(
+async def _unseen(
     db: AsyncSession, agent: Agent, data: AgentUpdate, context: OrgContext
-) -> AgentUpdate:
-    """``data`` with the links the answer did not show, still required where they were."""
+) -> dict[str, tuple[uuid.UUID, ...]]:
+    """The links, by kind, the screen behind ``data`` did not show: hidden from this person
+    now, or not among those its answer listed (they became visible meanwhile)."""
+    if runtime_authz().mode != "enforce":
+        return {}
     view = await agent_link_view(db, agent.id, owner_context(agent), context)
-    if data.remove_hidden_links and not is_owner(agent, context):
-        raise owner_only(["hidden_links"])
+    shown = set(data.shown_link_ids) if data.shown_link_ids is not None else None
+    unseen: dict[str, tuple[uuid.UUID, ...]] = {}
+    for kind, (_, links, attr) in _LINK_LISTS.items():
+        hidden = view.hidden.get(kind, ())
+        linked = [getattr(link, attr) for link in getattr(agent, links)]
+        found = tuple(
+            rid for rid in linked if rid in hidden or (shown is not None and rid not in shown)
+        )
+        if found:
+            unseen[kind] = found
+    return unseen
+
+
+def _with_unseen(
+    agent: Agent, data: AgentUpdate, unseen: dict[str, tuple[uuid.UUID, ...]]
+) -> AgentUpdate:
+    """``data`` with the ``unseen`` links, still required where they were."""
     update: dict[str, list[uuid.UUID]] = {}
     required = data.required_link_ids
-    for kind, hidden in view.hidden.items():
+    for kind, kept in unseen.items():
         name, links, attr = _LINK_LISTS[kind]
         ids = getattr(data, name)
-        rows = [link for link in getattr(agent, links) if getattr(link, attr) in hidden]
+        rows = [link for link in getattr(agent, links) if getattr(link, attr) in kept]
         if data.remove_hidden_links:
             shown = [getattr(link, attr) for link in getattr(agent, links) if link not in rows]
             update[name] = shown if ids is None else ids
             continue
         if ids is not None:
-            update[name] = [*ids, *(rid for rid in hidden if rid not in ids)]
+            update[name] = [*ids, *(rid for rid in kept if rid not in ids)]
         if required is not None:
             required = [
-                *(rid for rid in required if rid not in hidden),
+                *(rid for rid in required if rid not in kept),
                 *(getattr(link, attr) for link in rows if link.required),
             ]
             update["required_link_ids"] = required
     return data.model_copy(update=update)
+
+
+def _with_unseen_policy(
+    agent: Agent, data: AgentUpdate, unseen: dict[str, tuple[uuid.UUID, ...]]
+) -> AgentUpdate:
+    """``data`` with the stored policy entries that name a link the answer did not show."""
+    if "runtime_policy" not in data.model_fields_set or runtime_authz().mode != "enforce":
+        return data
+    kept = {rid for ids in unseen.values() for rid in ids}
+    shown = {target for _, target in linked_targets(agent)} - kept
+    policy = restored_policy(data.runtime_policy, agent.runtime_policy, shown)
+    return data.model_copy(update={"runtime_policy": policy})
 
 
 def _owner_changes(data: AgentUpdate) -> dict[str, Any]:

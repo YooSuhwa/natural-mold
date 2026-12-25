@@ -13,9 +13,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.assistant.tools.write_tools import build_write_tools
+from app.agent_runtime.runtime_policy import ToolApprovalPolicyV1
 from app.models.agent import Agent
+from app.models.agent_subagent import AgentSubAgentLink
 from app.models.audit_event import AuditEvent
 from app.models.skill_execution import ApprovalOverride
+from app.models.tool import AgentToolLink
 from tests.authz.d04_support import (
     OTHER_ORG_ID,
     OTHER_USER_ID,
@@ -24,7 +27,7 @@ from tests.authz.d04_support import (
     grant_to_me,
     seed_scope,
 )
-from tests.authz.e01_support import add_agent, add_credential, add_skill
+from tests.authz.e01_support import add_agent, add_credential, add_member, add_skill
 from tests.authz.shared_agent_support import (
     EDITOR,
     LINKS,
@@ -34,6 +37,7 @@ from tests.authz.shared_agent_support import (
     access,
     linked_agent,
     links_of,
+    run_decisions,
     screen_request,
 )
 from tests.authz.unit_scope_fixture import unit_context
@@ -243,6 +247,7 @@ async def test_what_an_editor_adds_asks_first(
     never = {"mode": "never"}
     tool.approval_default, skill.approval_default, server.approval_default = never, never, never
     owners = await add_tool(db, owner=OTHER_USER_ID, name="owners")
+    owners.approval_default = never
     await grant_to_me(db, "tool", owners.id)
     await db.commit()
     use(
@@ -266,9 +271,16 @@ async def test_what_an_editor_adds_asks_first(
         request[name] = [*request[name], *(str(rid) for rid in added)]  # type: ignore[misc]
     saved = await client.put(f"/api/agents/{shared.agent.id}", json=request)
     assert saved.status_code == 200, saved.text
-    assert await _asks(shared.agent.id) == {
-        key: {"mode": "always"} for key in (f"tool:{tool.id}", f"mcp:{mcp.id}", f"skill:{skill.id}")
-    }
+    asking = {f"tool:{tool.id}", f"mcp:{mcp.id}", f"skill:{skill.id}"}
+    held = await run_decisions(shared.agent.id, None)
+    assert {key for key, kind in held.items() if key in asking and kind == "ask"} == asking
+    assert held[f"tool:{owners.id}"] == "auto"
+    never_asks = ToolApprovalPolicyV1.model_validate(
+        {"tools": {key: {"mode": "never"} for key in asking}}
+    )
+    lifted = await run_decisions(shared.agent.id, never_asks)
+    assert {lifted[key] for key in asking} == {"auto"}
+    assert await _asks(shared.agent.id) == {}
     table = await client.get(f"/api/agents/{shared.agent.id}/tool-approval")
     assert table.status_code == 200, table.text
     asked = {row["key"]: {cell["kind"] for cell in row["cells"]} for row in table.json()["tools"]}
@@ -286,17 +298,125 @@ async def test_links_the_viewer_cannot_see_are_counted_and_kept(
     assert body["hidden_links"] == {"tool": 1, "mcp_tool": 1, "skill": 1, "agent": 1}
     assert body["owner_only_settings"] == []
     assert "private-" not in json.dumps(body)
-    for request in (
-        screen_request(body, name="New name"),
-        screen_request(body, tool_ids=[str(mine.id)], required_link_ids=[str(mine.id)]),
-        screen_request(body, required_link_ids=[]),
-    ):
-        saved = await client.put(f"/api/agents/{found.agent.id}", json=request)
+    changes: tuple[dict[str, object], ...] = (
+        {"name": "New name"},
+        {"tool_ids": [str(mine.id)], "required_link_ids": [str(mine.id)]},
+        {"tool_ids": [], "required_link_ids": []},
+    )
+    for change in changes:
+        saved = await client.put(
+            f"/api/agents/{found.agent.id}", json=screen_request(body, **change)
+        )
         assert saved.status_code == 200, saved.text
+        body = saved.json()
         after = await links_of(found.agent.id)
         for name in LINKS:
             assert before[name][0] in after[name]
     assert (await links_of(found.agent.id)) == before
+
+
+async def _hidden_links(db: AsyncSession, agent: Agent) -> tuple[UUID, UUID]:
+    third = uuid4()
+    await add_member(db, third)
+    tool = await add_tool(db, owner=third, name="secret-tool")
+    child = await add_agent(db, owner=third)
+    kept = {"delegated_by": agent.user_id, "required": True}
+    db.add(AgentToolLink(agent_id=agent.id, tool_id=tool.id, **kept))
+    db.add(AgentSubAgentLink(parent_agent_id=agent.id, sub_agent_id=child.id, **kept))
+    await db.commit()
+    return tool.id, child.id
+
+
+@pytest.mark.parametrize("owner", [TEST_USER_ID, OTHER_USER_ID], ids=["owner", "editor"])
+async def test_a_link_that_becomes_visible_before_the_save_stays(
+    client: AsyncClient, db: AsyncSession, use: Access, owner: UUID
+) -> None:
+    found = await linked_agent(db, owner=owner, links=owner)
+    tool, _ = await _hidden_links(db, found.agent)
+    use(found.agent, *EDITOR)
+    body = await _get(client, found.agent)
+    assert body["hidden_links"] == {"tool": 1, "agent": 1}
+    before = await links_of(found.agent.id)
+    await grant_to_me(db, "tool", tool)
+    await db.commit()
+    use(found.agent, *EDITOR, also=(("can_use", f"tool:{tool}"),))
+    saved = await client.put(
+        f"/api/agents/{found.agent.id}", json=screen_request(body, name="New name")
+    )
+    assert saved.status_code == 200, saved.text
+    assert await links_of(found.agent.id) == before
+    seen = saved.json()
+    assert str(tool) in {row["id"] for row in seen["tools"]}
+    less = [row["id"] for row in seen["tools"] if row["id"] != str(tool)]
+    removed = await client.put(
+        f"/api/agents/{found.agent.id}", json=screen_request(seen, tool_ids=less)
+    )
+    assert removed.status_code == 200, removed.text
+    assert tool not in {row[0] for row in (await links_of(found.agent.id))["tool_ids"]}
+
+
+async def test_settings_of_hidden_links_are_kept_and_never_named(
+    client: AsyncClient, db: AsyncSession, use: Access, shared: SharedAgent
+) -> None:
+    tool, child = await _hidden_links(db, shared.agent)
+    policy = {
+        "version": 1,
+        "tool_approval": {"tools": {f"tool:{tool}": {"mode": "always"}}},
+        "async_subagents": {
+            "agents": {
+                str(child): {"notify_parent": False},
+                str(shared.ids["sub_agent_ids"]): {"notify_parent": False},
+            }
+        },
+    }
+    shared.agent.runtime_policy = policy
+    await db.commit()
+    use(shared.agent, *EDITOR)
+    body = await _get(client, shared.agent)
+    listed = await client.get("/api/agents")
+    for text in (json.dumps(body), listed.text):
+        assert str(tool) not in text and str(child) not in text
+    assert set(body["runtime_policy"]["async_subagents"]["agents"]) == {
+        str(shared.ids["sub_agent_ids"])
+    }
+    url = f"/api/agents/{shared.agent.id}"
+    for request in (screen_request(body), screen_request(body, runtime_policy=None)):
+        saved = await client.put(url, json=request)
+        assert saved.status_code == 200, saved.text
+        stored = (await _stored(shared.agent.id)).runtime_policy
+        assert stored is not None
+        assert stored["tool_approval"]["tools"] == policy["tool_approval"]["tools"]  # type: ignore[index]
+        assert str(child) in stored["async_subagents"]["agents"]
+    assert set(stored["async_subagents"]["agents"]) == {str(child)}
+
+
+async def test_previews_leave_out_what_the_viewer_cannot_see(
+    client: AsyncClient,
+    db: AsyncSession,
+    use: Access,
+    shared: SharedAgent,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.config.settings.tool_manifest_prompt_enabled", True)
+    tool, child = await _hidden_links(db, shared.agent)
+    use(
+        shared.agent,
+        *EDITOR,
+        also=(("can_run", f"agent:{shared.ids['sub_agent_ids']}"),),
+        delegated=(
+            f"tool:{tool}",
+            f"tool:{shared.ids['tool_ids']}",
+            f"mcp_server:{shared.ids['server']}",
+            f"skill:{shared.ids['skill_ids']}",
+        ),
+    )
+    draft = {"agent_id": str(shared.agent.id), "draft": {}, "context": {"entry": "chat"}}
+    for answer in (
+        await client.get(f"/api/agents/{shared.agent.id}/tool-manifest-preview"),
+        await client.post("/api/agents/prompt-preview", json=draft),
+    ):
+        for secret in ("secret-tool", str(tool), str(child)):
+            assert secret not in answer.text
 
 
 async def test_a_shared_link_is_shown_as_shared_and_can_be_let_go(
@@ -376,11 +496,7 @@ async def test_an_editors_favorite_is_their_own(
 async def test_the_approval_table_hides_what_the_editor_cannot_see(
     client: AsyncClient, db: AsyncSession, use: Access, shared: SharedAgent
 ) -> None:
-    from app.models.tool import AgentToolLink
-
     third = uuid4()
-    from tests.authz.e01_support import add_member
-
     await add_member(db, third)
     secret = await add_tool(db, owner=third, name="secret-tool")
     db.add(AgentToolLink(agent_id=shared.agent.id, tool_id=secret.id, delegated_by=OTHER_USER_ID))
@@ -514,9 +630,38 @@ async def test_what_the_assistant_adds_for_an_editor_asks_first(
         add = _tool(shared.agent, "add_tool_to_agent")
         assert "도구 추가 완료" in await add.ainvoke({"tool_names": ["mine"]})
         assert "이미 추가" in await add.ainvoke({"tool_names": ["mine"]})
-    assert await _asks(shared.agent.id) == {
-        key: {"mode": "always"} for key in (f"tool:{tool.id}", f"mcp:{mcp.id}", f"skill:{skill.id}")
-    }
+    held = await run_decisions(shared.agent.id, None)
+    for key in (f"tool:{tool.id}", f"mcp:{mcp.id}", f"skill:{skill.id}"):
+        assert held[key] == "ask"
+
+
+async def test_the_assistant_does_not_undo_a_setting_saved_meanwhile(
+    use: Access, shared: SharedAgent
+) -> None:
+    from app.agent_runtime.assistant.tools.write_tools import agent_config
+
+    use(shared.agent, *EDITOR)
+    stricter = [{"type": "pii", "params": {"pii_type": "ip", "strategy": "block"}}]
+    read = agent_config.get_agent_with_session
+
+    async def read_then_owner_saves(*args):
+        agent = await read(*args)
+        async with TestSession() as owner:
+            row = await owner.get_one(Agent, shared.agent.id)
+            row.middleware_configs = [*(row.middleware_configs or []), *stricter]
+            await owner.commit()
+        return agent
+
+    with (
+        patch(FACTORY, TestSession),
+        patch.object(agent_config, "get_agent_with_session", read_then_owner_saves),
+    ):
+        answer = await _tool(shared.agent, "update_middleware_config").ainvoke(
+            {"middleware_name": "tool_retry", "params": {"max_retries": 3}}
+        )
+    assert "다시 시도" in answer
+    row = await _stored(shared.agent.id)
+    assert row.middleware_configs == [*PROTECTED["middleware_configs"], *stricter]  # type: ignore[misc]
 
 
 async def test_the_owner_attaches_a_shared_agent_and_saves_again(

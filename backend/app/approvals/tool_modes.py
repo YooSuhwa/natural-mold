@@ -8,7 +8,8 @@ lift what they set:
 2. the company's always-ask tools, and a level the company forces (``approval``) → ask;
    a tool the company fixed to one mode (tool-governance-plan 3.4) → that mode;
 3. the agent's per-tool setting: ``always`` → ask; ``when`` → ask while the rule over the
-   call's args holds, else run; ``never`` → run;
+   call's args holds, else run; ``never`` → run; with none, a tool or skill an editor who is
+   not the agent's owner linked → ask (``app/approvals/attached.py``);
 4. allowed for this conversation (chat only) → run;
 5. the company's default for the tool;
 6. the tool's own default (its row's, else its MCP server's; tool-governance-plan 3.3):
@@ -63,6 +64,7 @@ from app.guardrails.tool_risk import (
     level_of,
 )
 from app.tools.keys import (
+    ASKS_FIRST,
     DELEGATION_TOOL,
     SKILL_TOOL,
     ToolRef,
@@ -245,6 +247,8 @@ def decide(
         return Decision("auto", "tool_never")
     asked_before = name in legacy_always or ref.key in legacy_always
     if hands_on and DELEGATION_TOOL in legacy_always:
+        asked_before = True
+    if root and ref.asks_first and level != ToolRiskLevel.READ_ONLY:
         asked_before = True
     if asked_before and "always" in allowed:
         return Decision("ask", "tool_always")
@@ -457,7 +461,9 @@ def legacy_always_from(middleware_configs: Iterable[Mapping[str, Any]] | None) -
 
 
 def has_default(tools_config: Iterable[Mapping[str, Any]] | None) -> bool:
-    return any(config.get("approval_default") for config in tools_config or [])
+    return any(
+        config.get("approval_default") or config.get(ASKS_FIRST) for config in tools_config or []
+    )
 
 
 def _tool_has_default(tool: Any) -> bool:

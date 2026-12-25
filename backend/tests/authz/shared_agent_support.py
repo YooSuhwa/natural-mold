@@ -8,15 +8,26 @@ from uuid import UUID
 
 import pytest
 from fastapi import FastAPI
+from langchain_core.tools import StructuredTool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.runtime_policy import ToolApprovalPolicyV1
+from app.approvals.attached import agent_skills
+from app.approvals.tool_grants import runtime_name
+from app.approvals.tool_modes import ToolApprovalPlan
+from app.authz.agent_access import owner_context
 from app.authz.service import AuthzService
+from app.guardrails.tool_risk import DEFAULT_ACTIONS, ToolRiskPolicy
 from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.mcp_tool import AgentMcpToolLink
 from app.models.skill import AgentSkillLink
 from app.models.tool import AgentToolLink
+from app.services.chat.run_agents import get_run_agent_with_tools
+from app.services.chat.runtime_context import build_tools_config
+from app.tools.keys import attach_tool_ref, ref_from_config, ref_of, skill_ref
+from app.tools.risk import attach_tool_risk, execute_in_skill_risk, risk_from_tool_config
 from tests.authz.d04_support import (
     OTHER_USER_ID,
     AuthzSwitch,
@@ -30,6 +41,7 @@ from tests.conftest import TestSession
 
 EDITOR = ("can_run", "can_view_config", "can_edit")
 VIEWER = ("can_run", "can_view_config")
+RELAXED = ("external_mutation", "code_execution", "write_internal")
 LINKS = {
     "tool_ids": (AgentToolLink.agent_id, AgentToolLink.tool_id, AgentToolLink),
     "mcp_tool_ids": (AgentMcpToolLink.agent_id, AgentMcpToolLink.mcp_tool_id, AgentMcpToolLink),
@@ -97,6 +109,34 @@ async def linked_agent(
     return SharedAgent(agent, ids)
 
 
+async def run_decisions(agent_id: UUID, settings: ToolApprovalPolicyV1 | None) -> dict[str, str]:
+    """What a run of the agent asks under ``settings`` (those its conversation holds), in a
+    company that lets a tool's own default lift the ask."""
+    company = ToolRiskPolicy(
+        actions={**DEFAULT_ACTIONS, **dict.fromkeys(RELAXED, "approval_relaxable")}
+    )
+    plan = ToolApprovalPlan("chat", settings=settings, company=company)
+    async with TestSession() as db:
+        agent = await db.get_one(Agent, agent_id)
+        owner = owner_context(agent)
+        loaded = await get_run_agent_with_tools(db, agent_id, owner)
+        assert loaded is not None
+        found: dict[str, str] = {}
+        for config in await build_tools_config(loaded, context=owner, db=db, read_only=True):
+            tool = StructuredTool.from_function(print, name="probe", description="probe")
+            attach_tool_ref(tool, ref_from_config(config, name=runtime_name(config)))
+            attach_tool_risk(tool, risk_from_tool_config(config))
+            found[ref_of(tool).key] = plan.decide(tool).kind
+        whole = attach_tool_risk(
+            StructuredTool.from_function(print, name="execute_in_skill", description="probe"),
+            execute_in_skill_risk(),
+        )
+        for skill in agent_skills(loaded, loaded.skill_links):
+            part = skill_ref(skill)
+            found[part.key] = plan.decide_part(part, whole).kind
+    return found
+
+
 async def links_of(agent_id: UUID) -> dict[str, list[tuple[UUID, UUID | None, bool]]]:
     """``(target, delegator, required)`` of every link, read in a session of its own."""
     found: dict[str, list[tuple[UUID, UUID | None, bool]]] = {}
@@ -122,6 +162,11 @@ def screen_request(body: dict, **changes: object) -> dict[str, object]:
         "skill_ids": [row["id"] for row in body["skills"]],
         "sub_agent_ids": [row["id"] for row in body["sub_agents"]],
         "required_link_ids": body["required_link_ids"],
+        "shown_link_ids": [
+            row["id"]
+            for name in ("tools", "mcp_tools", "skills", "sub_agents")
+            for row in body[name]
+        ],
         "middleware_configs": body["middleware_configs"],
         "model_params": {
             **(body["model_params"] or {}),

@@ -26,6 +26,7 @@ from langchain_core.tools import BaseTool
 
 KEY_METADATA: Final = "moldy_resource"
 PARTS_METADATA: Final = "moldy_parts"
+ASKS_FIRST: Final = "asks_first"
 SKILL_TOOL: Final = "execute_in_skill"
 DELEGATION_TOOL: Final = "task"
 START_BACKGROUND_TOOL: Final = "start_async_task"
@@ -44,6 +45,7 @@ class ToolRef:
     server: str | None = None
     source: str | None = field(default=None, compare=False)
     default: Mapping[str, Any] | None = field(default=None, compare=False)
+    asks_first: bool = field(default=False, compare=False)
 
 
 def is_key(value: str) -> bool:
@@ -91,12 +93,15 @@ def ref_from_config(config: Mapping[str, Any], *, name: str) -> ToolRef:
                 server_key(config.get("mcp_server_id")),
                 config.get("mcp_server_name"),
                 default,
+                bool(config.get(ASKS_FIRST)),
             )
         return ToolRef(builtin_key(name), name)
     tool_id = config.get("tool_id")
     if definition.startswith("builtin:") or not tool_id:
         return ToolRef(builtin_key(name), name)
-    return ToolRef(f"tool:{tool_id}", name, default=default)
+    return ToolRef(
+        f"tool:{tool_id}", name, default=default, asks_first=bool(config.get(ASKS_FIRST))
+    )
 
 
 def attach_tool_ref(tool: BaseTool, ref: ToolRef) -> BaseTool:
@@ -106,6 +111,7 @@ def attach_tool_ref(tool: BaseTool, ref: ToolRef) -> BaseTool:
         "name": ref.name,
         "server": ref.server,
         "default": dict(ref.default) if ref.default else None,
+        **({ASKS_FIRST: True} if ref.asks_first else {}),
     }
     try:
         tool.metadata = current
@@ -126,6 +132,7 @@ def ref_of(tool: BaseTool | str) -> ToolRef:
             str(raw.get("name") or tool.name),
             raw.get("server"),
             default=default if isinstance(default, Mapping) else None,
+            asks_first=bool(raw.get(ASKS_FIRST)),
         )
     return ToolRef(builtin_key(tool.name), tool.name)
 
@@ -138,6 +145,7 @@ def skill_ref(skill: Mapping[str, Any]) -> ToolRef:
         builtin_key(SKILL_TOOL),
         skill.get("name"),
         resolved_default(skill.get("approval_default")),
+        bool(skill.get(ASKS_FIRST)),
     )
 
 

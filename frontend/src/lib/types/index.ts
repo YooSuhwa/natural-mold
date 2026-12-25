@@ -178,6 +178,8 @@ export interface AgentUpdateRequest {
   llm_credential_id?: string | null
   model_fallback_ids?: string[] | null
   runtime_policy?: RuntimePolicyV1 | null
+  /** The links the edited answer showed; the server keeps any other one. */
+  shown_link_ids?: string[]
   remove_hidden_links?: boolean
 }
 

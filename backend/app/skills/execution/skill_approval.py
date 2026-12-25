@@ -57,6 +57,9 @@ def mandatory(policy, tool, call, rules):
             keys.append(part.key)
         if any(key in policy.legacy_always for key in keys):
             reasons.append("legacy_always")
+        chosen = policy.settings and any(policy.settings.tools.get(key) for key in keys)
+        if part and part.asks_first and not chosen:
+            reasons.append("explicit_always")
         for key in keys:
             setting = policy.settings and policy.settings.tools.get(key)
             if setting and (

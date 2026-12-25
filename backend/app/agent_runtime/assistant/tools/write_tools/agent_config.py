@@ -136,6 +136,8 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                 params["top_p"] = top_p
                 changes.append(f"top_p: {top_p}")
             if params != (agent.model_params or {}):
+                if stale := await owner_refusal(ctx, session, agent, model_params=params):
+                    return stale
                 agent.model_params = params
 
             await session.commit()
@@ -168,7 +170,9 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                         details = "; ".join(f"{key}: {why}" for key, why in errors.items())
                         return f"'{middleware_name}' 미들웨어 설정을 바꿀 수 없습니다: {details}"
                     mc["params"] = merged
-                    if refused := owner_refusal(ctx, agent, middleware_configs=configs):
+                    if refused := await owner_refusal(
+                        ctx, session, agent, middleware_configs=configs
+                    ):
                         return refused
                     agent.middleware_configs = configs
                     await session.commit()
@@ -257,7 +261,7 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                         "변경할 수 없습니다. 먼저 스케줄을 비활성화하세요."
                     )
 
-            if refused := owner_refusal(ctx, agent, identity_mode=normalized):
+            if refused := await owner_refusal(ctx, session, agent, identity_mode=normalized):
                 return refused
             agent.identity_mode = normalized
             if refused := await commit_links(session, ctx.org_context, agent.id):
@@ -278,7 +282,7 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                 return "에이전트를 찾을 수 없습니다."
             params = dict(agent.model_params or {})
             params["recursion_limit"] = limit
-            if refused := owner_refusal(ctx, agent, model_params=params):
+            if refused := await owner_refusal(ctx, session, agent, model_params=params):
                 return refused
             agent.model_params = params
             await session.commit()

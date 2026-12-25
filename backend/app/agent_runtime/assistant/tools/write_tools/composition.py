@@ -53,7 +53,7 @@ def build_composition_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             if not added:
                 return "추가할 미들웨어가 없습니다 (이미 존재하거나 카탈로그에 없음)."
 
-            if refused := owner_refusal(ctx, agent, middleware_configs=configs):
+            if refused := await owner_refusal(ctx, session, agent, middleware_configs=configs):
                 return refused
             agent.middleware_configs = configs
             await session.commit()
@@ -83,7 +83,7 @@ def build_composition_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             if not removed:
                 return f"해당 미들웨어가 없습니다: {', '.join(middleware_names)}"
 
-            if refused := owner_refusal(ctx, agent, middleware_configs=new_configs):
+            if refused := await owner_refusal(ctx, session, agent, middleware_configs=new_configs):
                 return refused
             agent.middleware_configs = new_configs
             await session.commit()
