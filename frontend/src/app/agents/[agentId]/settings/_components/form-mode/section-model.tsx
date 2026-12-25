@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl'
 import { CpuIcon, SettingsIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAgentAccess } from '@/components/agent/agent-access-context'
+import { ModelKeyNote } from '@/components/agent/model-key-note'
 import { useModels } from '@/lib/hooks/use-models'
 import { ModelDialog } from '../dialogs/model-dialog'
 
@@ -61,6 +62,7 @@ export function SectionModel(props: SectionModelProps) {
           </Button>
         ) : null}
       </div>
+      {open ? null : <ModelKeyNote models={models} modelId={props.modelId} />}
       <ModelDialog open={open} onOpenChange={setOpen} {...props} />
     </>
   )

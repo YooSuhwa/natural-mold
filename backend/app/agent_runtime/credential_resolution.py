@@ -46,6 +46,7 @@ from app.credentials.service import PROVIDER_TO_DEFINITION_KEY
 from app.exceptions import AppError
 from app.models.agent import Agent
 from app.models.credential import Credential
+from app.models.model import Model
 
 logger = logging.getLogger(__name__)
 
@@ -102,10 +103,11 @@ class LLMCredentialRequiredError(AppError):
     ADR-016 §4.2.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, message: str | None = None) -> None:
         super().__init__(
             code="llm_credential_required",
-            message=(
+            message=message
+            or (
                 "본인의 LLM API 키가 등록되어 있지 않습니다. "
                 "/credentials 페이지에서 키를 등록한 뒤 다시 시도해주세요."
             ),
@@ -144,6 +146,12 @@ async def resolve_llm_api_key_for_agent(
         if _credential_owned_by_subject(cred, subject) or await llm_credential_delegated(
             cred, agent, access
         ):
+            if not key_fits_model(cred, model):
+                logger.warning("agent %s: llm_credential is for another provider", agent.id)
+                raise LLMCredentialRequiredError(
+                    "에이전트에 연결한 키가 지금 모델과 다른 제공자의 키입니다. "
+                    "에이전트 설정에서 모델에 맞는 키를 다시 골라 주세요."
+                )
             key = await usable_chat_key(cred, model)
             if key is not None:
                 _used(cred)
@@ -331,6 +339,12 @@ async def _company_usable(
         run_source=subject_for_agent(agent, context, access.identity).principal.run_source,
         authz=authz,
     )
+
+
+def key_fits_model(cred: Credential, model: Model | None) -> bool:
+    """The key the agent is connected to belongs to the model's provider. A run stops when
+    it does not, rather than send it there or quietly use another key."""
+    return model is None or cred.definition_key == PROVIDER_TO_DEFINITION_KEY.get(model.provider)
 
 
 async def usable_chat_key(cred, model, *, automatic=False):

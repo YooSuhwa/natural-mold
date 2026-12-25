@@ -6,7 +6,7 @@ import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { ModelSamplingSettings } from '@/components/agent/model-sampling-settings'
-import { OwnerKeyModelNote } from '@/components/agent/owner-only'
+import { ModelKeyNote } from '@/components/agent/model-key-note'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Slider } from '@/components/ui/slider'
@@ -127,7 +127,7 @@ export function ModelDialog({
             allowCustomId
             className="rounded-lg border p-2"
           />
-          <OwnerKeyModelNote models={models} modelId={modelId} />
+          <ModelKeyNote models={models} modelId={modelId} />
         </div>
 
         <div className="space-y-5 rounded-lg border p-4">

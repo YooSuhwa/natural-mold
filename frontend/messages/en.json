@@ -2616,7 +2616,9 @@
         "personalAccountSharedHint": "Remove {names} or have each user connect their own account, then save again.",
         "deleteFailed": "Operation failed.",
         "ownerOnly": "Not saved. Only the owner can change some of these settings.",
-        "ownerOnlyHint": "Ask the owner to change: {names}."
+        "ownerOnlyHint": "Ask the owner to change: {names}.",
+        "modelKey": "The connected key can’t be used with this model, so nothing was saved.",
+        "modelKeyHint": "Choose the model and its key together in the model settings."
       },
       "overlap": {
         "title": "The same settings were changed first",
@@ -2687,7 +2689,6 @@
       "sharedLink": "Shared with me",
       "ownerOnly": {
         "note": "Only the owner can change this.",
-        "modelKey": "This model can't use the {provider} key the owner connected, so it won't be saved. Choose a model with the same provider and address as the current one, or ask the owner.",
         "names": {
           "model_connection": "Model connection",
           "identity_mode": "Credential use",
@@ -2701,6 +2702,12 @@
           "guardrails": "Safety rules",
           "hidden_links": "Connections you can't see"
         }
+      },
+      "modelKey": {
+        "editorConnected": "This model can't use the {provider} key the owner connected, so it won't be saved. Choose a model with the same provider and address as the current one, or ask the owner.",
+        "editor": "This model could use another of the owner’s keys, so it won’t be saved. Choose a model with the same provider, address and default key as the current one, or ask the owner.",
+        "ownerChosen": "The connected key can’t be used with this model, so it won’t be saved as is. Choose a key to use with the model.",
+        "ownerSaved": "The connected key belongs to a different provider than this model, so runs stop. Choose a key that matches the model."
       },
       "hiddenLinks": {
         "count": "{count, plural, one {# more connection you can't see} other {# more connections you can't see}}. Saving keeps {count, plural, one {it} other {them}}.",
@@ -7692,7 +7699,12 @@
       "output": "Supports image output",
       "blocked": "Check your image model connection and cost limit",
       "expired": "Could not connect to the model. Check your key or sign in again, then retry.",
-      "retry": "Retry"
+      "retry": "Retry",
+      "chooseBoth": "Choose model and key",
+      "settingsHelp": "Choose the model and the API key this agent uses. Saving here takes effect right away.",
+      "close": "Close",
+      "savedSettings": "Saved the model and key.",
+      "wrongKey": "The connected key “{name}” can’t be used with this model. Choose another key or use the default connection."
     },
     "pageTitle": "Manage models",
     "addModel": "Add Model",

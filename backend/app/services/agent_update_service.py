@@ -152,7 +152,12 @@ async def update_agent(
     if connection and own:
         await _validated_connection(db, agent, data, context)
     await require_model_choice(
-        db, agent, context, model_id=data.model_id, fallback_ids=data.model_fallback_ids
+        db,
+        agent,
+        context,
+        model_id=data.model_id,
+        fallback_ids=data.model_fallback_ids,
+        key_chosen=connection,
     )
     binding_changed = connection and agent.llm_credential_id != data.llm_credential_id
     added_credentials = (

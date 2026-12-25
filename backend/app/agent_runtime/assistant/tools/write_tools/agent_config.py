@@ -17,7 +17,6 @@ from app.agent_runtime.assistant.tools.write_tools.context import (
 from app.agent_runtime.identity import AGENT_IDENTITY_PER_USER, validate_identity_mode
 from app.agent_runtime.middleware_registry import param_change_errors
 from app.agent_runtime.model_factory import supports_sampling, supports_temperature
-from app.authz.agent_access import is_owner
 from app.authz.assistant_scope import actor_active_trigger_count
 from app.exceptions import AppError, NotFoundError
 from app.models.agent import Agent
@@ -30,13 +29,16 @@ async def _model_refusal(
 ) -> str | None:
     """The answer when this person may not put ``model`` on the agent; ``owner_refusal``
     holds what the check read (the current model and the owner's key) until the commit."""
-    if is_owner(agent, ctx.org_context):
-        return None
     try:
         await require_model_choice(session, agent, ctx.org_context, model_id=model.id)
     except NotFoundError:
         return f"모델 '{model.display_name}'을(를) 찾을 수 없습니다."
     except AppError as error:
+        if error.code == "model_key_mismatch":
+            return (
+                f"에이전트에 연결한 키를 '{model.display_name}'에는 쓸 수 없어 바꾸지 않았습니다. "
+                "설정의 모델 화면에서 모델과 키를 함께 골라 주세요."
+            )
         if error.code != "owner_only_settings":
             raise
         return owner_only_answer(["model_connection"])

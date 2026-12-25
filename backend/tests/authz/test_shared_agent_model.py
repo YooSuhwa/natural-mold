@@ -9,10 +9,24 @@ import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload
 
 from app.agent_runtime.assistant.tools.write_tools import build_write_tools
+from app.agent_runtime.credential_access import AgentCredentialAccess
+from app.agent_runtime.credential_resolution import (
+    LLMCredentialRequiredError,
+    resolve_llm_api_key_for_agent,
+)
+from app.agent_runtime.identity import (
+    AGENT_IDENTITY_FIXED,
+    AgentRunSource,
+    resolve_agent_run_identity,
+)
 from app.authz.company_catalog import POLICY_KEY
+from app.credentials import tenant_encryption
+from app.credentials.service import PROVIDER_TO_DEFINITION_KEY
 from app.models.agent import Agent
+from app.models.credential import Credential
 from app.models.model import Model
 from app.models.organization import Organization
 from tests.authz.d04_support import OTHER_USER_ID, seed_scope
@@ -118,16 +132,59 @@ async def test_the_owners_key_never_goes_somewhere_new(
     assert await _choice(shared.agent.id) == before
 
 
-async def test_without_a_connected_key_any_listed_provider_will_do(
+@pytest.mark.parametrize("why", ["provider", "address", "default key"])
+async def test_without_a_connected_key_another_of_the_owners_keys_is_not_brought_in(
+    client: AsyncClient, db: AsyncSession, use: Access, shared: SharedAgent, why: str
+) -> None:
+    shared.agent.llm_credential_id = None
+    values: dict[str, object] = {}
+    if why == "address":
+        values["base_url"] = "https://gateway.example.com/v1"
+    if why == "default key":
+        own = await add_credential(db, owner=OTHER_USER_ID, definition_key="openai")
+        values["default_credential_id"] = own.id
+    other = await _model(db, "anthropic" if why == "provider" else "openai", **values)
+    use(shared.agent, *EDITOR, also=_may_use(other))
+    before = await _choice(shared.agent.id)
+    refused = await client.put(
+        f"/api/agents/{shared.agent.id}", json={"name": "New", "model_id": str(other.id)}
+    )
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["error"]["details"] == {"settings": ["model_connection"]}
+    with patch(FACTORY, TestSession):
+        answer = await _assistant(shared.agent).ainvoke({"model_name": other.display_name})
+    assert "소유자만 바꿀 수 있는 설정" in answer
+    assert await _choice(shared.agent.id) == before
+
+
+async def test_without_a_connected_key_a_model_on_the_same_route_will_do(
     client: AsyncClient, db: AsyncSession, use: Access, shared: SharedAgent
 ) -> None:
     shared.agent.llm_credential_id = None
-    other = await _model(db, "anthropic")
+    other = await _model(db)
     use(shared.agent, *EDITOR, also=_may_use(other))
-    body = (await client.get(f"/api/agents/{shared.agent.id}")).json()
-    assert body["owner_model_connected"] is False
     saved = await client.put(f"/api/agents/{shared.agent.id}", json={"model_id": str(other.id)})
     assert saved.status_code == 200, saved.text
+    assert (await _choice(shared.agent.id))[0] == other.id
+
+
+@pytest.mark.parametrize("whose", ["owner", "connected", "current", "someone"])
+async def test_a_fallback_model_does_not_bring_in_another_of_the_owners_keys(
+    client: AsyncClient, db: AsyncSession, use: Access, shared: SharedAgent, whose: str
+) -> None:
+    key = shared.agent.llm_credential_id
+    if whose != "connected":
+        holder = TEST_USER_ID if whose == "someone" else OTHER_USER_ID
+        key = (await add_credential(db, owner=holder, definition_key="anthropic")).id
+    if whose == "current":
+        shared.agent.llm_credential_id = None
+        (await db.get_one(Model, shared.agent.model_id)).default_credential_id = key
+    spare = await _model(db, "anthropic", default_credential_id=key)
+    use(shared.agent, *EDITOR, also=_may_use(spare))
+    reply = await client.put(
+        f"/api/agents/{shared.agent.id}", json={"model_fallback_ids": [str(spare.id)]}
+    )
+    assert reply.status_code == (403 if whose == "owner" else 200), reply.text
 
 
 @pytest.mark.parametrize("why", ["hidden", "not-allowed", "turned-off"])
@@ -180,28 +237,104 @@ async def test_models_left_as_they_are_are_not_asked_about(
     assert await _choice(shared.agent.id) == (current.id, [str(spare.id)], "New")
 
 
-async def test_the_owner_still_chooses_any_provider(
-    client: AsyncClient, db: AsyncSession, use: Access
-) -> None:
+@pytest.fixture
+async def mine(db: AsyncSession, use: Access) -> SharedAgent:
+    """My agent on an OpenAI model with my key connected."""
     found = await linked_agent(db, owner=TEST_USER_ID, links=TEST_USER_ID)
-    credential = await add_credential(db, definition_key="openai")
-    found.agent.llm_credential_id = credential.id
-    other = await _model(db, "anthropic")
+    found.agent.llm_credential_id = (await add_credential(db, definition_key="openai")).id
     use(found.agent, *EDITOR)
-    body = (await client.get(f"/api/agents/{found.agent.id}")).json()
-    assert body["owner_model_connected"] is False
-    saved = await client.put(f"/api/agents/{found.agent.id}", json={"model_id": str(other.id)})
-    assert saved.status_code == 200, saved.text
-    assert (await _choice(found.agent.id))[0] == other.id
+    await db.commit()
+    return found
 
 
-async def test_the_screen_is_told_the_owner_connected_a_key(
-    client: AsyncClient, use: Access, shared: SharedAgent
+@pytest.mark.parametrize(
+    ("provider", "base_url"),
+    [("anthropic", None), ("custom", None), ("openai", "https://gateway.example.com/v1")],
+)
+async def test_the_owner_picks_the_key_again_when_the_model_goes_elsewhere(
+    client: AsyncClient,
+    db: AsyncSession,
+    use: Access,
+    mine: SharedAgent,
+    provider: str,
+    base_url: str | None,
 ) -> None:
-    use(shared.agent, *EDITOR)
-    body = (await client.get(f"/api/agents/{shared.agent.id}")).json()
-    assert body["owner_model_connected"] is True
-    assert body["llm_credential_id"] is None
+    other = await _model(db, provider, base_url=base_url)
+    use(mine.agent, *EDITOR, also=_may_use(other))
+    before = await _choice(mine.agent.id)
+    url = f"/api/agents/{mine.agent.id}"
+    refused = await client.put(url, json={"name": "New", "model_id": str(other.id)})
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["error"]["code"] == "model_key_mismatch"
+    with patch(FACTORY, TestSession):
+        answer = await _assistant(mine.agent).ainvoke({"model_name": other.display_name})
+    assert "키" in answer and "바꾸지 않았습니다" in answer
+    assert await _choice(mine.agent.id) == before
+    both = {"model_id": str(other.id), "llm_credential_id": None}
+    saved = await client.put(url, json=both)
+    assert saved.status_code == 200, saved.text
+    assert (await _choice(mine.agent.id))[0] == other.id
+
+
+async def test_the_owner_changes_only_the_model_where_the_key_already_goes(
+    client: AsyncClient, db: AsyncSession, mine: SharedAgent
+) -> None:
+    other = await _model(db)
+    url = f"/api/agents/{mine.agent.id}"
+    saved = await client.put(url, json={"model_id": str(other.id)})
+    assert saved.status_code == 200, saved.text
+    assert (await _choice(mine.agent.id))[0] == other.id
+
+
+async def test_an_agent_saved_with_the_wrong_key_can_still_be_edited(
+    client: AsyncClient, db: AsyncSession, mine: SharedAgent
+) -> None:
+    current = await _model(db, "anthropic")
+    mine.agent.model_id = current.id
+    await db.commit()
+    url = f"/api/agents/{mine.agent.id}"
+    saved = await client.put(url, json={"name": "New", "model_id": str(current.id)})
+    assert saved.status_code == 200, saved.text
+    again = await client.put(url, json={"model_id": str((await _model(db, "anthropic")).id)})
+    assert again.json()["error"]["code"] == "model_key_mismatch"
+
+
+@pytest.mark.parametrize("provider", ["anthropic", "google", "openrouter", "openai_compatible"])
+async def test_a_run_does_not_send_a_key_to_another_provider(
+    db: AsyncSession, mine: SharedAgent, provider: str
+) -> None:
+    """Chat, API, schedule, workflow and helper runs all ask this for the model's key."""
+
+    async def key() -> str | None:
+        async with TestSession() as session:
+            agent = await session.get_one(
+                Agent,
+                mine.agent.id,
+                options=[joinedload(Agent.model), joinedload(Agent.llm_credential)],
+            )
+            run = resolve_agent_run_identity(
+                agent_id=agent.id,
+                agent_owner_user_id=TEST_USER_ID,
+                runtime_name=agent.runtime_name,
+                identity_mode=AGENT_IDENTITY_FIXED,
+                source=AgentRunSource.CHAT,
+                caller_user_id=TEST_USER_ID,
+            )
+            access = AgentCredentialAccess(unit_context(TEST_USER_ID), run)
+            return await resolve_llm_api_key_for_agent(session, agent, access)
+
+    bound = await db.get_one(Credential, mine.agent.llm_credential_id)
+    await tenant_encryption.seal(bound, {"api_key": "mine"}, db=db)
+    await db.commit()
+    assert await key() == "mine"
+    base_url = "https://gateway.example.com/v1" if provider == "openai_compatible" else None
+    mine.agent.model_id = (await _model(db, provider, base_url=base_url)).id
+    other = await add_credential(db, definition_key=PROVIDER_TO_DEFINITION_KEY[provider])
+    await tenant_encryption.seal(other, {"api_key": "other", "base_url": base_url}, db=db)
+    await db.commit()
+    with pytest.raises(LLMCredentialRequiredError) as stopped:
+        await key()
+    assert "다른 제공자" in stopped.value.message
 
 
 def _assistant(agent: Agent):

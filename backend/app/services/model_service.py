@@ -18,6 +18,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.credential_resolution import key_fits_model
 from app.agent_runtime.model_factory import supports_sampling, supports_temperature
 from app.authz.agent_access import is_owner
 from app.authz.agent_owner_settings import owner_only
@@ -28,7 +29,9 @@ from app.authz.resource_gate import LLM_MODEL, gate_row
 from app.authz.service import AuthzService
 from app.dependencies import CurrentUser
 from app.error_codes import model_not_found
+from app.exceptions import AppError
 from app.models.agent import Agent
+from app.models.credential import Credential
 from app.models.model import Model
 from app.schemas.model import ModelCreate, ModelUpdate
 from app.services import audit_service
@@ -330,6 +333,12 @@ async def record_model_audit(
     )
 
 
+KEY_MISMATCH = (
+    "에이전트에 연결한 키를 이 모델에는 쓸 수 없어 저장하지 않았습니다. "
+    "모델과 함께 쓸 키를 다시 골라 주세요."
+)
+
+
 def _route(model: Model) -> tuple[str, str]:
     return model.provider, (model.base_url or "").rstrip("/")
 
@@ -341,23 +350,43 @@ async def require_model_choice(
     *,
     model_id: uuid.UUID | None,
     fallback_ids: Iterable[uuid.UUID] | None = None,
+    key_chosen: bool = False,
 ) -> None:
-    """A newly chosen model must be on the editor's own model list, and must not send the
-    key the owner connected to a provider or address it does not go to already. Models the
-    agent has are not asked about, and the owner is not asked at all."""
-    if is_owner(agent, context):
+    """The keys an agent runs on do not follow a newly chosen model somewhere new.
+
+    An editor's choice must be on their own model list and must not bring in a key of the
+    owner's that the agent does not use: the model keeps the provider and address and, when
+    the owner connected no key, the model's own default key. The owner may go anywhere but
+    chooses the key again (``key_chosen``) when the connected one does not go there. Models
+    the agent has are not asked about."""
+    own = is_owner(agent, context)
+    changed = model_id is not None and model_id != agent.model_id
+    connected = agent.llm_credential_id
+    if own and (not changed or key_chosen or connected is None):
         return
-    if model_id is not None and model_id != agent.model_id:
+    current = await db.get_one(Model, agent.model_id)
+    if own:
+        chosen = await db.get(Model, model_id)
+        key = await db.get(Credential, connected)
+        kept_route = chosen is None or _route(chosen) == _route(current)
+        if key is not None and not (kept_route and key_fits_model(key, chosen)):
+            raise AppError("model_key_mismatch", KEY_MISMATCH, 422)
+        return
+    if changed:
         chosen = await connection_model(db, context, [model_id], "text")
-        current = await db.get(Model, agent.model_id) if agent.model_id else None
-        if agent.llm_credential_id is not None and (
-            current is None or _route(chosen) != _route(current)
-        ):
+        same_key = connected or chosen.default_credential_id == current.default_credential_id
+        if not (_route(chosen) == _route(current) and same_key):
             raise owner_only(["model_connection"])
     kept = set(agent.model_fallback_list or ())
     for fallback_id in fallback_ids or ():
         if str(fallback_id) not in kept:
-            await connection_model(db, context, [fallback_id], "text")
+            spare = await connection_model(db, context, [fallback_id], "text")
+            default = spare.default_credential_id
+            if default is None or default == (connected or current.default_credential_id):
+                continue
+            key = await db.get(Credential, default)
+            if key is not None and key.user_id == agent.user_id:
+                raise owner_only(["model_connection"])
 
 
 __all__ = [
