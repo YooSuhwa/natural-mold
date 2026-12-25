@@ -2,9 +2,10 @@
 
 import { useState } from 'react'
 import { Handle, Position } from '@xyflow/react'
-import { PlusIcon, TrashIcon } from 'lucide-react'
+import { LockIcon, PlusIcon, TrashIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
+import { useAgentAccess } from '@/components/agent/agent-access-context'
 import { ErrorState } from '@/components/shared/error-state'
 import { IconButton } from '@/components/shared/icon-button'
 import { Button } from '@/components/ui/button'
@@ -23,6 +24,8 @@ export interface MiddlewaresNodeData {
 
 export function MiddlewaresNode({ data }: { data: MiddlewaresNodeData }) {
   const t = useTranslations('agent.visualSettings')
+  const tl = useTranslations('agent.settings.ownerOnly')
+  const { ownerOnly } = useAgentAccess()
   const [dialogOpen, setDialogOpen] = useState(false)
   const { isError: catalogFailed, refetch: refetchCatalog } = useMiddlewares()
 
@@ -92,14 +95,21 @@ export function MiddlewaresNode({ data }: { data: MiddlewaresNodeData }) {
                       <span className="ml-1 text-muted-foreground">{row.note}</span>
                     ) : null}
                   </span>
-                  <IconButton
-                    size="icon-sm"
-                    onClick={() => onToggleMiddleware(row.type)}
-                    className="shrink-0 text-muted-foreground hover:text-destructive pointer-coarse:size-11"
-                    label={t('middlewares.remove') + ' · ' + row.name}
-                  >
-                    <TrashIcon className="size-3" />
-                  </IconButton>
+                  {ownerOnly.has(row.type) ? (
+                    <span title={tl('note')}>
+                      <LockIcon className="size-3 text-muted-foreground" aria-hidden />
+                      <span className="sr-only">{tl('note')}</span>
+                    </span>
+                  ) : (
+                    <IconButton
+                      size="icon-sm"
+                      onClick={() => onToggleMiddleware(row.type)}
+                      className="shrink-0 text-muted-foreground hover:text-destructive pointer-coarse:size-11"
+                      label={t('middlewares.remove') + ' · ' + row.name}
+                    >
+                      <TrashIcon className="size-3" />
+                    </IconButton>
+                  )}
                 </div>
               ))}
             </div>

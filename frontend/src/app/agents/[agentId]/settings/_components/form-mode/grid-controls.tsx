@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react'
 import { useTranslations } from 'next-intl'
-import { PlusIcon, Trash2Icon } from 'lucide-react'
+import { LockIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 
 import { useAgentAccess } from '@/components/agent/agent-access-context'
 import { Button } from '@/components/ui/button'
@@ -22,10 +22,11 @@ interface RowProps {
   icon: ReactNode
   name: string
   note?: string
+  locked?: string
   onRemove: () => void
 }
 
-export function Row({ icon, name, note, onRemove }: RowProps) {
+export function Row({ icon, name, note, locked, onRemove }: RowProps) {
   const tc = useTranslations('common')
   const { canEdit } = useAgentAccess()
   return (
@@ -35,7 +36,12 @@ export function Row({ icon, name, note, onRemove }: RowProps) {
         <span className="truncate text-sm">{name}</span>
         {note ? <span className="shrink-0 text-xs text-muted-foreground">{note}</span> : null}
       </div>
-      {canEdit ? (
+      {canEdit && locked ? (
+        <span className="flex size-8 shrink-0 items-center justify-center" title={locked}>
+          <LockIcon className="size-3.5 text-muted-foreground" aria-hidden />
+          <span className="sr-only">{locked}</span>
+        </span>
+      ) : canEdit ? (
         <div className="flex shrink-0 items-center gap-1">
           <Button
             variant="ghost"

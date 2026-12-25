@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.agent_owner_settings import owner_only
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
 from app.dependencies import CurrentUser
@@ -609,6 +610,13 @@ async def update_binding(
         raise ConflictError("GUARDRAIL_RULE_LOCKED", ", ".join(locked))
     binding = await db.get(AgentGuardrailBinding, agent.id)
     before = _binding_snapshot(binding)
+    wanted = {
+        "mode": payload.mode,
+        "template_ref": payload.template_ref if payload.mode == "template" else None,
+        "rule_overrides": {key: rule.model_dump() for key, rule in payload.rule_overrides.items()},
+    }
+    if actor.id != agent.user_id and wanted != before:
+        raise owner_only(["guardrails"])
     if binding is None:
         binding = AgentGuardrailBinding(agent_id=agent.id, tenant_id=agent.tenant_id)
         db.add(binding)

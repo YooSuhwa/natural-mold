@@ -27,15 +27,18 @@ from app.authz.agent_access import (
     require_agent,
     visible_agent_ids,
 )
+from app.authz.agent_owner_settings import OWNER_SETTINGS
 from app.authz.agent_preference_scope import favorites_of
 from app.authz.agent_projection_scope import (
     AgentPresentation,
     load_agent_presentation,
     personal_agent_activity_scope,
 )
+from app.authz.agent_unseen_policy import shown_policy
 from app.authz.moldy_scope import has_managed_chat, unmanaged_agent
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import require_private_actor
+from app.authz.runtime import runtime_authz
 from app.authz.scoping import private_scope_predicate
 from app.authz.service import AuthzService
 from app.error_codes import agent_not_found
@@ -78,10 +81,12 @@ async def _permissions(
 
 
 def _access_item(
-    base: AgentResponse, agent: Agent, perms: list[str], favorite: bool
+    base: AgentResponse, agent: Agent, perms: list[str], favorite: bool, **links: object
 ) -> AgentAccessResponse | AgentRunnerView:
     if "can_view_config" in perms:
-        fields = base.model_dump() | {"is_favorite": favorite, "my_permissions": perms}
+        if runtime_authz().mode == "enforce":
+            base = _shown_policies(base)
+        fields = base.model_dump() | {"is_favorite": favorite, "my_permissions": perms} | links
         return AgentAccessResponse.model_validate(fields)
     return AgentRunnerView(
         id=base.id,
@@ -97,10 +102,19 @@ def _access_item(
     )
 
 
+def _shown_policies(base: AgentResponse) -> AgentResponse:
+    """The policies without the settings of links this answer does not show."""
+    shown = {row.id for row in (*base.tools, *base.mcp_tools, *base.skills, *base.sub_agents)}
+    names = ("runtime_policy", "runtime_policy_effective")
+    return base.model_copy(update={n: shown_policy(getattr(base, n), shown) for n in names})
+
+
 async def _shared_presentation(
-    db: AsyncSession, ctx: OrgContext, agent: Agent
+    db: AsyncSession, ctx: OrgContext, agent: Agent, *, with_shared: bool = True
 ) -> AgentPresentation:
-    presentation = await load_agent_presentation(db, agent.id, owner_context(agent), viewer=ctx)
+    presentation = await load_agent_presentation(
+        db, agent.id, owner_context(agent), viewer=ctx, with_shared=with_shared
+    )
     if presentation is None:
         raise agent_not_found()
     return presentation
@@ -177,7 +191,29 @@ async def present_agent(
     perms = (await _permissions(authz, ctx, [row]))[row.id]
     if "can_edit" not in perms:
         base = base.model_copy(update={"can_manage_model_connection": False})
-    return _access_item(base, row, perms, favorite)
+    return _access_item(
+        base,
+        row,
+        perms,
+        favorite,
+        owner_only_settings=[] if owns_connection else list(OWNER_SETTINGS),
+        owner_model_connected=(
+            "can_edit" in perms and not owns_connection and row.llm_credential_id is not None
+        ),
+        **_link_fields(presentation),
+    )
+
+
+def _link_fields(presentation: AgentPresentation) -> dict[str, object]:
+    """Which shown links were shared with the viewer, and how many they cannot see."""
+    view = presentation.links
+    if view is None:
+        return {}
+    beyond = frozenset[uuid.UUID]().union(*view.shared.values())
+    return {
+        "shared_link_ids": sorted(beyond - view.mine),
+        "hidden_links": {kind: len(ids) for kind, ids in view.hidden.items() if ids},
+    }
 
 
 async def list_agent_views(
@@ -201,7 +237,8 @@ async def list_agent_views(
         if row.id in owned:
             base = to_response(row)
         else:
-            base = _base(to_response, await _shared_presentation(db, ctx, row))
+            presentation = await _shared_presentation(db, ctx, row, with_shared=False)
+            base = _base(to_response, presentation)
         items.append(_access_item(base, row, perms[row.id], favorites[row.id]))
     return items
 

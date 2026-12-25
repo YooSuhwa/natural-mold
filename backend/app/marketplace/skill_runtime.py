@@ -49,6 +49,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from app.agent_runtime.runtime_config import _DATA_DIR
 from app.marketplace.document_skills import DOCUMENT_STUDIOS
 from app.storage.paths import run_data_path_or_none
+from app.tools.keys import ASKS_FIRST
 
 logger = logging.getLogger(__name__)
 type SkillExecutionAuditKind = Literal[
@@ -101,6 +102,7 @@ class SkillRuntimeDescriptor:
     execution_profile: dict[str, Any] | None = None
     credential_bindings: dict[str, ResolvedCredential] = field(default_factory=dict)
     approval_default: dict[str, Any] | None = None
+    asks_first: bool = False
     source_item_id: uuid.UUID | None = None
     source_version_id: uuid.UUID | None = None
     revision_id: uuid.UUID | None = None
@@ -271,6 +273,7 @@ def _build_descriptor_from_skill_dict(
         approval_default=(
             raw.get("approval_default") if isinstance(raw.get("approval_default"), dict) else None
         ),
+        asks_first=bool(raw.get(ASKS_FIRST)),
     )
 
 

@@ -42553,6 +42553,21 @@
           ],
           "title": "Description"
         },
+        "hidden_links": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "propertyNames": {
+            "enum": [
+              "tool",
+              "mcp_tool",
+              "skill",
+              "agent"
+            ]
+          },
+          "title": "Hidden Links",
+          "type": "object"
+        },
         "id": {
           "format": "uuid",
           "title": "Id",
@@ -42706,6 +42721,18 @@
           ],
           "title": "Opener Questions"
         },
+        "owner_model_connected": {
+          "default": false,
+          "title": "Owner Model Connected",
+          "type": "boolean"
+        },
+        "owner_only_settings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Owner Only Settings",
+          "type": "array"
+        },
         "required_link_ids": {
           "items": {
             "format": "uuid",
@@ -42733,6 +42760,14 @@
         },
         "runtime_policy_source": {
           "$ref": "#/components/schemas/RuntimePolicySnapshotSource"
+        },
+        "shared_link_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Shared Link Ids",
+          "type": "array"
         },
         "skills": {
           "default": [],
@@ -45811,6 +45846,11 @@
           ],
           "title": "Reattach Ids"
         },
+        "remove_hidden_links": {
+          "default": false,
+          "title": "Remove Hidden Links",
+          "type": "boolean"
+        },
         "required_link_ids": {
           "anyOf": [
             {
@@ -45835,6 +45875,21 @@
               "type": "null"
             }
           ]
+        },
+        "shown_link_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Shown Link Ids"
         },
         "skill_ids": {
           "anyOf": [

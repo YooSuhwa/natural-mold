@@ -3,6 +3,8 @@
 import { useMemo, useState } from 'react'
 import { LayersIcon, PlusIcon, SearchIcon, Trash2Icon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
+import { useAgentAccess } from '@/components/agent/agent-access-context'
+import { OwnerOnlyNote, useOwnerOnly } from '@/components/agent/owner-only'
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { ErrorState } from '@/components/shared/error-state'
 import { Button } from '@/components/ui/button'
@@ -45,6 +47,7 @@ export function MiddlewaresDialog({
   const isLoading = !providedAll && !fetched
   const loadFailed = isLoading && isError
 
+  const { ownerOnly } = useAgentAccess()
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<CategoryFilter>('all')
 
@@ -60,6 +63,7 @@ export function MiddlewaresDialog({
     const q = query.trim().toLowerCase()
     return allMiddlewares
       .filter((m) => !selectedTypes.has(m.type) && !m.superseded_by && !m.disabled_reason)
+      .filter((m) => !ownerOnly.has(m.type))
       .filter((m) => (category === 'all' ? true : m.category === category))
       .filter((m) =>
         !q
@@ -68,7 +72,7 @@ export function MiddlewaresDialog({
             m.description.toLowerCase().includes(q) ||
             m.type.toLowerCase().includes(q),
       )
-  }, [allMiddlewares, selectedTypes, category, query])
+  }, [allMiddlewares, selectedTypes, ownerOnly, category, query])
 
   return (
     <DialogShell open={open} onOpenChange={onOpenChange} size="xl" height="tall">
@@ -226,7 +230,7 @@ function SelectedCard({ item, onRemove }: { item: MiddlewareRegistryItem; onRemo
         </>
       }
       categoryBadgeVariant="secondary"
-      action={<RemoveButton name={item.display_name} onRemove={onRemove} />}
+      action={<RemoveButton type={item.type} name={item.display_name} onRemove={onRemove} />}
     />
   )
 }
@@ -242,13 +246,22 @@ function MissingCard({ type, onRemove }: { type: string; onRemove: () => void })
         <p className="truncate font-mono text-sm font-medium">{type}</p>
         <p className="text-xs text-muted-foreground">{t('missing')}</p>
       </div>
-      <RemoveButton name={type} onRemove={onRemove} />
+      <RemoveButton type={type} name={type} onRemove={onRemove} />
     </div>
   )
 }
 
-function RemoveButton({ name, onRemove }: { name: string; onRemove: () => void }) {
+function RemoveButton({
+  type,
+  name,
+  onRemove,
+}: {
+  type: string
+  name: string
+  onRemove: () => void
+}) {
   const t = useTranslations('agent.visualSettings.addMiddlewaresDialog')
+  if (useOwnerOnly(type)) return <OwnerOnlyNote />
   return (
     <Button
       size="sm"

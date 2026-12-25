@@ -11,6 +11,7 @@ Transaction policy: the service ``flush``es, the calling router ``commit``s.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 
 from fastapi import HTTPException, Request
 from sqlalchemy import and_, func, select
@@ -18,6 +19,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.model_factory import supports_sampling, supports_temperature
+from app.authz.agent_access import is_owner
+from app.authz.agent_owner_settings import owner_only
 from app.authz.company_catalog import model_scope
 from app.authz.model_access import require_company_model
 from app.authz.org_context import OrgContext
@@ -29,6 +32,7 @@ from app.models.agent import Agent
 from app.models.model import Model
 from app.schemas.model import ModelCreate, ModelUpdate
 from app.services import audit_service
+from app.services.model_connections import connection_model
 from app.services.model_metadata import enrich_model
 
 
@@ -326,6 +330,36 @@ async def record_model_audit(
     )
 
 
+def _route(model: Model) -> tuple[str, str]:
+    return model.provider, (model.base_url or "").rstrip("/")
+
+
+async def require_model_choice(
+    db: AsyncSession,
+    agent: Agent,
+    context: OrgContext,
+    *,
+    model_id: uuid.UUID | None,
+    fallback_ids: Iterable[uuid.UUID] | None = None,
+) -> None:
+    """A newly chosen model must be on the editor's own model list, and must not send the
+    key the owner connected to a provider or address it does not go to already. Models the
+    agent has are not asked about, and the owner is not asked at all."""
+    if is_owner(agent, context):
+        return
+    if model_id is not None and model_id != agent.model_id:
+        chosen = await connection_model(db, context, [model_id], "text")
+        current = await db.get(Model, agent.model_id) if agent.model_id else None
+        if agent.llm_credential_id is not None and (
+            current is None or _route(chosen) != _route(current)
+        ):
+            raise owner_only(["model_connection"])
+    kept = set(agent.model_fallback_list or ())
+    for fallback_id in fallback_ids or ():
+        if str(fallback_id) not in kept:
+            await connection_model(db, context, [fallback_id], "text")
+
+
 __all__ = [
     "create_model",
     "delete_model",
@@ -334,6 +368,7 @@ __all__ = [
     "list_models",
     "model_metadata",
     "record_model_audit",
+    "require_model_choice",
     "resolve_model",
     "serialize_model",
     "update_model",

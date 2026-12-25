@@ -38,7 +38,7 @@ from app.marketplace.skill_runtime import (
     SkillRuntimeDescriptor,
     SkillToolContext,
 )
-from app.tools.keys import attach_parts, skill_ref
+from app.tools.keys import ASKS_FIRST, attach_parts, skill_ref
 from app.tools.risk import attach_tool_risk, execute_in_skill_risk
 
 __all__ = [
@@ -529,6 +529,7 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
                     "slug": found.slug,
                     "name": found.name,
                     "approval_default": found.approval_default,
+                    ASKS_FIRST: found.asks_first,
                 }
             )
             for slug, found in ctx.descriptors.items()

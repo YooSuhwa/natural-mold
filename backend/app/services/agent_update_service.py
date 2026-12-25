@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Any, Final
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
@@ -17,8 +17,12 @@ from app.agent_runtime.middleware_registry import (
     reject_unknown_types,
 )
 from app.agent_runtime.runtime_policy import runtime_policy_to_json
+from app.authz.agent_access import is_owner, owner_context
 from app.authz.agent_delegations import added_keys, lock_delegations, sync_agent_delegations
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
+from app.authz.agent_owner_settings import owner_only, require_owner_settings
+from app.authz.agent_projection_scope import agent_link_view
+from app.authz.agent_unseen_policy import restored_policy
 from app.authz.attach_rules import (
     attach_baseline,
     audit_delegation_confirm,
@@ -30,19 +34,22 @@ from app.authz.model_access import load_owned_credential
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_prefix import mark_org_writer
 from app.authz.runtime import runtime_authz
+from app.authz.scoping import org_scoped
 from app.credentials.service import PROVIDER_TO_DEFINITION_KEY
 from app.error_codes import agent_not_found
-from app.models.agent import Agent
+from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.mcp_tool import AgentMcpToolLink
 from app.models.skill import AgentSkillLink
 from app.models.tool import AgentToolLink
 from app.schemas.agent import AgentUpdate
 from app.services.agent_binding_service import Reattach, _validate_agent_binding_ids, relink
-from app.services.agent_query_service import get_agent
+from app.services.agent_preferences import set_favorite
+from app.services.agent_query_service import _selectin_agent, get_agent
 from app.services.company_execution_settings import validate_agent_capabilities
 from app.services.dependency_graph import check_children
 from app.services.model_connections import connection_model
+from app.services.model_service import require_model_choice
 from app.services.tenants.versioning import bump_timestamp, require_current_version
 
 
@@ -60,13 +67,25 @@ async def toggle_favorite(db: AsyncSession, agent: Agent, context: OrgContext) -
     return agent
 
 
+async def _agent_for_update(db: AsyncSession, agent_id: uuid.UUID, context: OrgContext) -> Agent:
+    """My agent, or one of this organization the route let me edit (locked just before)."""
+    agent = await get_agent(db, agent_id, context)
+    if agent is None and runtime_authz().enforces("agent"):
+        agent = await db.scalar(
+            org_scoped(select(Agent).where(Agent.id == agent_id), Agent, context)
+            .where(
+                Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
+                Agent.archived_at.is_(None),
+            )
+            .options(*_selectin_agent())
+            .execution_options(autoflush=False, populate_existing=True)
+        )
+    if agent is None:
+        raise agent_not_found()
+    return agent
+
+
 async def _validated_connection(db, agent, data, context):
-    if (
-        agent.user_id != context.user_id
-        or agent.org_id != context.org_id
-        or agent.tenant_id != context.tenant_id
-    ):
-        raise HTTPException(status_code=403, detail="Only the owner can change a model connection")
     model_id = data.model_id or agent.model_id
     authz = runtime_authz()
 
@@ -93,29 +112,48 @@ async def update_agent(
     *,
     context: OrgContext,
     expected_version: str | None = None,
+    keep_unseen: bool = False,
 ) -> Agent:
+    """Save ``data``. An editor who is not the owner may add only what they may attach and
+    leaves the owner's settings alone. ``keep_unseen`` (the settings page): ``data`` lists
+    what the answer showed, so links it left out stay as they are."""
     assert_no_runtime_view(db)
     connection = "llm_credential_id" in data.model_fields_set
     links = (data.tool_ids, data.mcp_tool_ids, data.skill_ids, data.sub_agent_ids)
-    lending = data.identity_mode is not None or any(v is not None for v in links)
+    lending = (
+        data.identity_mode is not None
+        or data.remove_hidden_links
+        or any(v is not None for v in links)
+    )
     if connection or lending:
         mark_org_writer(db)
-    await load_agent_tree_for_execution(db, AgentExecutionTarget(agent.id, context))
-    scoped = await get_agent(db, agent.id, context)
-    if scoped is None:
-        raise agent_not_found()
-    agent = scoped
+    await load_agent_tree_for_execution(db, AgentExecutionTarget(agent.id, context, run=True))
+    agent = await _agent_for_update(db, agent.id, context)
+    own = is_owner(agent, context)
+    if expected_version is not None:
+        require_current_version(agent.updated_at, expected_version)
+    if data.remove_hidden_links and not own:
+        raise owner_only(["hidden_links"])
+    unseen = await _unseen(db, agent, data, context) if keep_unseen else {}
+    data = _with_unseen_policy(agent, data, unseen) if keep_unseen else data
+    require_owner_settings(agent, context, **_owner_changes(data))
     if data.sub_agent_ids is not None and agent.id in data.sub_agent_ids:
         raise HTTPException(status_code=400, detail="Cannot add self as sub-agent")
     if data.sub_agent_ids:
         with db.no_autoflush:
             await check_children(db, context, agent.id, data.sub_agent_ids)
-    heal = Reattach(context.user_id, frozenset(data.reattach_ids or ()))
+    listed = {rid for ids in links for rid in ids or ()}
+    heal = Reattach(context.user_id, frozenset(listed & set(data.reattach_ids or ())))
+    asked = _without_kept_broken(data, agent, heal)
     await _validate_agent_binding_ids(
-        db, _without_kept_broken(data, agent, heal), context, current=agent
+        db, asked if own else newly_linked(asked, agent), context, current=agent
     )
-    if connection:
+    data = _with_unseen(agent, data, unseen)
+    if connection and own:
         await _validated_connection(db, agent, data, context)
+    await require_model_choice(
+        db, agent, context, model_id=data.model_id, fallback_ids=data.model_fallback_ids
+    )
     binding_changed = connection and agent.llm_credential_id != data.llm_credential_id
     added_credentials = (
         [data.llm_credential_id] if binding_changed and data.llm_credential_id else []
@@ -168,7 +206,10 @@ async def update_agent(
     if data.model_id is not None:
         agent.model_id = data.model_id
     if data.is_favorite is not None:
-        agent.is_favorite = data.is_favorite
+        if own:
+            agent.is_favorite = data.is_favorite
+        else:
+            await set_favorite(db, context.user_id, agent.id, data.is_favorite)
     if data.model_params is not None:
         agent.model_params = data.model_params
     if data.middleware_configs is not None:
@@ -329,6 +370,100 @@ def _without_kept_broken(data: AgentUpdate, agent: Agent, heal: Reattach) -> Age
         broken = {getattr(link, attr) for link in links if link.link_status == "broken"}
         update[name] = [i for i in ids if i not in broken - heal.ids]
     return data.model_copy(update=update)
+
+
+_LINK_LISTS: Final = {
+    "tool": ("tool_ids", "tool_links", "tool_id"),
+    "mcp_tool": ("mcp_tool_ids", "mcp_tool_links", "mcp_tool_id"),
+    "skill": ("skill_ids", "skill_links", "skill_id"),
+    "agent": ("sub_agent_ids", "sub_agent_links", "sub_agent_id"),
+}
+
+
+def newly_linked(data: AgentUpdate, agent: Agent) -> AgentUpdate:
+    """Only the links ``data`` adds (or re-attaches): an editor who is not the owner answers
+    for those, while what is already linked was the owner's choice."""
+    again = set(data.reattach_ids or ())
+    update: dict[str, list[uuid.UUID]] = {}
+    for name, links, attr in _LINK_LISTS.values():
+        if (ids := getattr(data, name)) is not None:
+            linked = {getattr(link, attr) for link in getattr(agent, links)}
+            update[name] = _added(ids, linked - again)
+    return data.model_copy(update=update)
+
+
+async def _unseen(
+    db: AsyncSession, agent: Agent, data: AgentUpdate, context: OrgContext
+) -> dict[str, tuple[uuid.UUID, ...]]:
+    """The links, by kind, the screen behind ``data`` did not show: hidden from this person
+    now, or not among those its answer listed (they became visible meanwhile)."""
+    if runtime_authz().mode != "enforce":
+        return {}
+    view = await agent_link_view(db, agent.id, owner_context(agent), context)
+    shown = set(data.shown_link_ids) if data.shown_link_ids is not None else None
+    unseen: dict[str, tuple[uuid.UUID, ...]] = {}
+    for kind, (_, links, attr) in _LINK_LISTS.items():
+        hidden = view.hidden.get(kind, ())
+        linked = [getattr(link, attr) for link in getattr(agent, links)]
+        found = tuple(
+            rid for rid in linked if rid in hidden or (shown is not None and rid not in shown)
+        )
+        if found:
+            unseen[kind] = found
+    return unseen
+
+
+def _with_unseen(
+    agent: Agent, data: AgentUpdate, unseen: dict[str, tuple[uuid.UUID, ...]]
+) -> AgentUpdate:
+    """``data`` with the ``unseen`` links, still required where they were."""
+    update: dict[str, list[uuid.UUID]] = {}
+    required = data.required_link_ids
+    for kind, kept in unseen.items():
+        name, links, attr = _LINK_LISTS[kind]
+        ids = getattr(data, name)
+        rows = [link for link in getattr(agent, links) if getattr(link, attr) in kept]
+        if data.remove_hidden_links:
+            shown = [getattr(link, attr) for link in getattr(agent, links) if link not in rows]
+            update[name] = shown if ids is None else ids
+            continue
+        if ids is not None:
+            update[name] = [*ids, *(rid for rid in kept if rid not in ids)]
+        if required is not None:
+            required = [
+                *(rid for rid in required if rid not in kept),
+                *(getattr(link, attr) for link in rows if link.required),
+            ]
+            update["required_link_ids"] = required
+    return data.model_copy(update=update)
+
+
+def _with_unseen_policy(
+    agent: Agent, data: AgentUpdate, unseen: dict[str, tuple[uuid.UUID, ...]]
+) -> AgentUpdate:
+    """``data`` with the stored policy entries that name a link the answer did not show."""
+    if "runtime_policy" not in data.model_fields_set or runtime_authz().mode != "enforce":
+        return data
+    kept = {rid for ids in unseen.values() for rid in ids}
+    shown = {target for _, target in linked_targets(agent)} - kept
+    policy = restored_policy(data.runtime_policy, agent.runtime_policy, shown)
+    return data.model_copy(update={"runtime_policy": policy})
+
+
+def _owner_changes(data: AgentUpdate) -> dict[str, Any]:
+    """``data`` as the Agent columns ``agent_owner_settings`` compares."""
+    sent = data.model_fields_set
+    changes: dict[str, Any] = {
+        name: getattr(data, name)
+        for name in ("identity_mode", "model_params")
+        if getattr(data, name) is not None
+    }
+    if data.middleware_configs is not None:
+        changes["middleware_configs"] = [mc.model_dump() for mc in data.middleware_configs]
+    changes |= {name: getattr(data, name) for name in ("llm_credential_id",) if name in sent}
+    if "runtime_policy" in sent:
+        changes["runtime_policy"] = data.runtime_policy
+    return changes
 
 
 def _added(ids: list[uuid.UUID] | None, linked: set[uuid.UUID]) -> list[uuid.UUID]:

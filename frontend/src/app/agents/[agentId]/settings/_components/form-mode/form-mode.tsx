@@ -7,6 +7,7 @@ import { SectionInstructions, type ToolManifestSettings } from './section-instru
 import { SectionSubAgents } from './section-sub-agents'
 import { SectionModel } from './section-model'
 import { ToolsMiddlewaresGrid } from './tools-middlewares-grid'
+import { HiddenLinksNotice } from '@/components/agent/hidden-links-notice'
 import { AgentLinkRequiredProvider } from '@/components/agent/link-required-context'
 import { TeamPolicy } from '@/components/agent/team-policy'
 import { RuntimePolicySettings } from '@/components/agent/runtime-policy-settings'
@@ -145,6 +146,7 @@ export function FormMode({
           subAgents={subAgents}
         />
       ) : null}
+      {currentAgentId ? <HiddenLinksNotice agentId={currentAgentId} /> : null}
       <ToolsMiddlewaresGrid
         selectedToolIds={selectedToolIds}
         onToggleTool={onToggleTool}

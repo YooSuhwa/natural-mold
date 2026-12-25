@@ -1,16 +1,22 @@
 """Filter Agent presentation links by their persisted resource parents."""
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any, Final
 from uuid import UUID
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy.orm.interfaces import LoaderOption
+from sqlalchemy.orm.strategy_options import _AbstractLoad
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.authz.attach_candidates import shared_attachable
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import require_private_actor
+from app.authz.runtime import runtime_authz
 from app.authz.scoping import private_scope_predicate, resource_candidates
 from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
@@ -25,6 +31,7 @@ from app.models.tool import AgentToolLink, Tool
 class AgentPresentation:
     agent: Agent
     unread_count: int
+    links: "AgentLinkView | None" = None
 
 
 def personal_agent_activity_scope(context: OrgContext) -> ColumnElement[bool]:
@@ -44,45 +51,155 @@ def mcp_link_scope(context: OrgContext) -> ColumnElement[bool]:
     )
 
 
-def projection_options(context: OrgContext) -> tuple[LoaderOption, ...]:
-    skill_scope = AgentSkillLink.skill_id.in_(
+def skill_link_scope(context: OrgContext) -> ColumnElement[bool]:
+    return AgentSkillLink.skill_id.in_(
         select(Skill.id).where(private_scope_predicate(Skill, context))
     )
-    subagent_scope = AgentSubAgentLink.sub_agent_id.in_(
+
+
+def sub_agent_link_scope(context: OrgContext) -> ColumnElement[bool]:
+    return AgentSubAgentLink.sub_agent_id.in_(
         select(Agent.id).where(private_scope_predicate(Agent, context))
     )
-    direct = (
-        selectinload(Agent.model),
-        selectinload(Agent.tool_links.and_(tool_link_scope(context))).selectinload(
-            AgentToolLink.tool
-        ),
-        selectinload(Agent.mcp_tool_links.and_(mcp_link_scope(context))).selectinload(
-            AgentMcpToolLink.mcp_tool
-        ),
-        selectinload(Agent.skill_links.and_(skill_scope)).selectinload(AgentSkillLink.skill),
-    )
+
+
+@dataclass(frozen=True, slots=True)
+class LinkKind:
+    parent: Any
+    target: Any
+    scope: Callable[[OrgContext], ColumnElement[bool]]
+
+
+LINK_KINDS: Final[dict[str, LinkKind]] = {
+    "tool": LinkKind(AgentToolLink.agent_id, AgentToolLink.tool_id, tool_link_scope),
+    "mcp_tool": LinkKind(AgentMcpToolLink.agent_id, AgentMcpToolLink.mcp_tool_id, mcp_link_scope),
+    "skill": LinkKind(AgentSkillLink.agent_id, AgentSkillLink.skill_id, skill_link_scope),
+    "agent": LinkKind(
+        AgentSubAgentLink.parent_agent_id, AgentSubAgentLink.sub_agent_id, sub_agent_link_scope
+    ),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class AgentLinkView:
+    """The links to resources the agent's owner does not own, by kind: ``shared`` ones the
+    viewer may attach themselves (shown), and ``hidden`` ones (only counted, never named).
+    ``mine`` are the shown ones the viewer owns."""
+
+    shared: dict[str, frozenset[UUID]] = field(default_factory=dict)
+    hidden: dict[str, tuple[UUID, ...]] = field(default_factory=dict)
+    mine: frozenset[UUID] = frozenset()
+
+    def scope(self, kind: str, owner: OrgContext) -> ColumnElement[bool]:
+        found = LINK_KINDS[kind]
+        shown = self.shared.get(kind)
+        owned = found.scope(owner)
+        return or_(owned, found.target.in_(shown)) if shown else owned
+
+
+async def agent_link_view(
+    db: AsyncSession, agent_id: UUID, owner: OrgContext, viewer: OrgContext
+) -> AgentLinkView:
+    """What the agent answer shows of the links beyond its owner's own resources. The answer
+    and the settings save share it, so a save keeps exactly what the screen left out. Empty
+    outside enforce mode, where nothing shared can be attached."""
+    if runtime_authz().mode != "enforce":
+        return AgentLinkView()
+    shared: dict[str, frozenset[UUID]] = {}
+    hidden: dict[str, tuple[UUID, ...]] = {}
+    mine: set[UUID] = set()
+    root = select(Agent.id).where(Agent.id == agent_id, private_scope_predicate(Agent, owner))
+    for name, kind in LINK_KINDS.items():
+        with db.no_autoflush:
+            rows = (
+                await db.execute(
+                    select(kind.target, kind.scope(viewer))
+                    .where(kind.parent.in_(root), ~kind.scope(owner))
+                    .order_by(kind.target)
+                    .execution_options(autoflush=False)
+                )
+            ).all()
+        if not rows:
+            continue
+        found = [target for target, _ in rows]
+        mine.update(target for target, own in rows if own)
+        shown = frozenset(await shared_attachable(db, viewer, name, found))
+        shared[name] = shown
+        hidden[name] = tuple(rid for rid in found if rid not in shown)
+    return AgentLinkView(shared, hidden, frozenset(mine))
+
+
+_LINK_ATTRS: Final = {
+    "tool": ("tool_links", "tool_id"),
+    "mcp_tool": ("mcp_tool_links", "mcp_tool_id"),
+    "skill": ("skill_links", "skill_id"),
+    "agent": ("sub_agent_links", "sub_agent_id"),
+}
+
+
+async def leave_out_hidden(
+    db: AsyncSession, agent: Agent, owner: OrgContext, viewer: OrgContext
+) -> None:
+    """Drop the links ``viewer`` may not see from a loaded ``agent`` a preview describes.
+    The stored links stay; the instance must not be saved."""
+    view = await agent_link_view(db, agent.id, owner, viewer)
+    for kind, hidden in view.hidden.items():
+        name, target = _LINK_ATTRS[kind]
+        kept = [link for link in getattr(agent, name) if getattr(link, target) not in hidden]
+        set_committed_value(agent, name, kept)
+
+
+def projection_options(
+    context: OrgContext, links: AgentLinkView | None = None
+) -> tuple[LoaderOption, ...]:
+    view = links or AgentLinkView()
+    direct = _direct_options(context, AgentLinkView())
     return (
-        *direct,
-        selectinload(Agent.sub_agent_links.and_(subagent_scope))
+        *_direct_options(context, view),
+        selectinload(Agent.sub_agent_links.and_(view.scope("agent", context)))
         .joinedload(AgentSubAgentLink.sub_agent)
         .options(*direct),
     )
 
 
+def _direct_options(context: OrgContext, view: AgentLinkView) -> tuple[_AbstractLoad, ...]:
+    return (
+        selectinload(Agent.model),
+        selectinload(Agent.tool_links.and_(view.scope("tool", context))).selectinload(
+            AgentToolLink.tool
+        ),
+        selectinload(Agent.mcp_tool_links.and_(view.scope("mcp_tool", context))).selectinload(
+            AgentMcpToolLink.mcp_tool
+        ),
+        selectinload(Agent.skill_links.and_(view.scope("skill", context))).selectinload(
+            AgentSkillLink.skill
+        ),
+    )
+
+
 async def load_agent_presentation(
-    db: AsyncSession, agent_id: UUID, context: OrgContext, *, viewer: OrgContext | None = None
+    db: AsyncSession,
+    agent_id: UUID,
+    context: OrgContext,
+    *,
+    viewer: OrgContext | None = None,
+    with_shared: bool = True,
 ) -> AgentPresentation | None:
     """Read current presentation links without changing persisted associations.
 
-    ``viewer`` (default ``context``) scopes the unread count; a shared agent is read
-    in its owner's ``context`` once the route has authorized the viewer.
+    ``viewer`` (default ``context``) scopes the unread count and the shared links; a shared
+    agent is read in its owner's ``context`` once the route has authorized the viewer.
+    ``with_shared=False`` (lists) leaves out the links beyond the owner's own resources.
     """
     with db.no_autoflush:
         await require_private_actor(db, context)
+        links = (
+            await agent_link_view(db, agent_id, context, viewer or context) if with_shared else None
+        )
         agent = await db.scalar(
             select(Agent)
             .where(Agent.id == agent_id, private_scope_predicate(Agent, context))
-            .options(*projection_options(context))
+            .options(*projection_options(context, links))
             .execution_options(autoflush=False, populate_existing=True)
         )
         if agent is not None:
@@ -94,5 +211,5 @@ async def load_agent_presentation(
                 )
                 .execution_options(autoflush=False)
             )
-            return AgentPresentation(agent, int(unread or 0))
+            return AgentPresentation(agent, int(unread or 0), links)
     return None

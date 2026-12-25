@@ -11,14 +11,28 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any, Final
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.assistant.tools.helpers import get_agent_with_eager_load
+from app.authz.agent_access import is_owner
+from app.authz.agent_owner_settings import changed_owner_settings
 from app.authz.assistant_scope import WRITE
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import require_execution_prefix
 from app.models.agent import Agent
+
+_OWNER_SETTING_NAMES: Final = {
+    "model_connection": "모델 연결",
+    "identity_mode": "credential 사용 방식",
+    "recursion_limit": "재귀 한도",
+    "human_in_the_loop": "사용자 승인 게이트",
+    "pii": "PII 보호",
+    "model_call_limit": "모델 호출 제한",
+    "tool_call_limit": "도구 호출 제한",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,3 +57,34 @@ async def get_agent_with_session(
     if ctx.dedicated_chat:
         await require_execution_prefix(session, ctx.org_context)
     return await get_agent_with_eager_load(session, ctx.agent_id, ctx.org_context, permission=WRITE)
+
+
+async def owner_refusal(
+    ctx: WriteToolContext, session: AsyncSession, agent: Agent, **changes: Any
+) -> str | None:
+    """The answer when ``changes`` touch what only the agent's owner may change. They were
+    built on the values ``agent`` was read with, so they are also refused once somebody
+    saved newer ones; the row stays locked until the caller commits."""
+    if is_owner(agent, ctx.org_context):
+        return None
+    latest = (
+        await session.execute(
+            select(*(getattr(Agent, name) for name in changes))
+            .where(Agent.id == agent.id)
+            .with_for_update()
+            .execution_options(autoflush=False)
+        )
+    ).one()
+    if any(getattr(latest, name) != getattr(agent, name) for name in changes):
+        return "다른 사람이 방금 이 설정을 바꿨습니다. 바꾸지 않았으니 다시 시도해 주세요."
+    changed = changed_owner_settings(agent, ctx.org_context, **changes)
+    if not changed:
+        return None
+    return owner_only_answer(changed)
+
+
+def owner_only_answer(settings: list[str]) -> str:
+    names = ", ".join(_OWNER_SETTING_NAMES.get(name, name) for name in settings)
+    return (
+        f"소유자만 바꿀 수 있는 설정입니다: {names}. 바꾸지 않았습니다. 소유자에게 부탁해 주세요."
+    )

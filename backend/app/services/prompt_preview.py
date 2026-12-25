@@ -8,6 +8,7 @@ from sqlalchemy.orm import attributes, joinedload
 
 from app.agent_runtime.basic_tools import basic_tools_scope, calendar_prompt
 from app.agent_runtime.identity import make_agent_runtime_name
+from app.authz.agent_access import is_owner
 from app.authz.execution_mode import available, enroll_new_chat
 from app.authz.org_context import OrgContext
 from app.authz.service import AuthzService
@@ -19,6 +20,7 @@ from app.models.skill import AgentSkillLink, Skill
 from app.models.tool import AgentToolLink, Tool
 from app.schemas.prompt_preview import PreviewInput, PreviewOutput
 from app.services.agent_binding_service import _validate_agent_binding_ids
+from app.services.agent_update_service import newly_linked
 from app.services.dependency_graph import check_children
 from app.services.tenants.versioning import utc_timestamp
 from app.services.tool_manifest_preview import tool_manifest_preview
@@ -31,7 +33,8 @@ async def preview(
     if draft.sub_agent_ids and saved:
         with db.no_autoflush:
             await check_children(db, ctx, saved.id, draft.sub_agent_ids)
-    await _validate_agent_binding_ids(db, draft, ctx, current=saved)
+    asked = draft if saved is None or is_owner(saved, ctx) else newly_linked(draft, saved)
+    await _validate_agent_binding_ids(db, asked, ctx, current=saved)
     version = utc_timestamp(saved.updated_at).isoformat() if saved else None
     author = (
         draft.system_prompt

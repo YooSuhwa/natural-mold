@@ -101,6 +101,10 @@ export interface Agent {
   runtime_policy_source: 'legacy_compat' | 'stored'
   required_link_ids?: string[]
   tool_manifest_prompt_active?: boolean
+  owner_only_settings?: string[]
+  owner_model_connected?: boolean
+  shared_link_ids?: string[]
+  hidden_links?: Partial<Record<'tool' | 'mcp_tool' | 'skill' | 'agent', number>>
 }
 
 export type AgentImageSource = '3d' | 'generated'
@@ -175,6 +179,8 @@ export interface AgentUpdateRequest {
   llm_credential_id?: string | null
   model_fallback_ids?: string[] | null
   runtime_policy?: RuntimePolicyV1 | null
+  shown_link_ids?: string[]
+  remove_hidden_links?: boolean
 }
 
 export interface Template {

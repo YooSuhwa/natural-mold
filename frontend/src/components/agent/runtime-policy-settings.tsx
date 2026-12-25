@@ -22,6 +22,7 @@ import type {
   ReferencePolicyV1,
   RuntimePolicyV1,
 } from '@/lib/types/runtime-policy'
+import { OwnerOnlyNote, useOwnerOnly } from './owner-only'
 import type { LinkedSubAgent } from './use-linked-sub-agents'
 
 export type RuntimePolicySettingsSurface = 'existing-agent' | 'new-agent'
@@ -123,6 +124,9 @@ export function RuntimePolicySettings({
   const invalidBalancedSelection = balancedSelected && !contextWindowAvailable
   const controlDisabled = isRecommended
   const balancedHelpId = 'runtime-policy-balanced-help'
+  const referenceLocked = useOwnerOnly('reference')
+  const recommendedLocked =
+    referenceLocked && (value?.reference !== undefined || value?.tool_approval !== undefined)
   const pastBlock = useMySettingBlock(CHAT_PAST_CONVERSATIONS, 'agent')
   const messagesBlock = useMySettingBlock(CHAT_CONVERSATION_MESSAGES, 'agent')
   const asyncBlock = useMySettingBlock(AGENTS_ASYNC_SUBAGENTS, 'agent')
@@ -195,6 +199,7 @@ export function RuntimePolicySettings({
             variant={isRecommended ? 'secondary' : 'outline'}
             size="sm"
             aria-pressed={isRecommended}
+            disabled={recommendedLocked}
             onClick={selectRecommendedPolicy}
           >
             {t('recommended')}
@@ -209,6 +214,9 @@ export function RuntimePolicySettings({
             {t('custom')}
           </Button>
         </div>
+        {recommendedLocked ? (
+          <p className="mt-1.5 text-xs text-muted-foreground">{t('recommendedOwnerOnly')}</p>
+        ) : null}
       </fieldset>
 
       <div className="moldy-muted-panel flex flex-col gap-4 p-3">
@@ -233,7 +241,7 @@ export function RuntimePolicySettings({
             <div className="flex items-center justify-between gap-3">
               <p className="text-xs text-muted-foreground">{t('pastConversations.description')}</p>
               <Switch
-                disabled={controlDisabled || pastBlock !== null}
+                disabled={controlDisabled || referenceLocked || pastBlock !== null}
                 checked={value?.reference?.past_conversations ?? true}
                 onCheckedChange={(enabled) => changeReference({ past_conversations: enabled })}
                 aria-label={t('pastConversations.label')}
@@ -252,7 +260,7 @@ export function RuntimePolicySettings({
                 {t('conversationMessages.description')}
               </p>
               <Switch
-                disabled={controlDisabled || messagesBlock !== null}
+                disabled={controlDisabled || referenceLocked || messagesBlock !== null}
                 checked={value?.reference?.conversation_messages ?? false}
                 onCheckedChange={(enabled) => changeReference({ conversation_messages: enabled })}
                 aria-label={t('conversationMessages.label')}
@@ -262,6 +270,7 @@ export function RuntimePolicySettings({
             {messagesBlock ? (
               <SettingBlockNote id={messagesNoteId} block={messagesBlock} className="text-xs" />
             ) : null}
+            {referenceLocked ? <OwnerOnlyNote /> : null}
           </div>
 
           <div className="flex flex-col gap-2">

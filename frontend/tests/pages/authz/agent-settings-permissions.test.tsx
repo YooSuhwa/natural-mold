@@ -1,4 +1,6 @@
-import { render, screen, within } from '../../test-utils'
+import userEvent from '@testing-library/user-event'
+
+import { render, screen, waitFor, within } from '../../test-utils'
 import AgentSettingsPage from '@/app/agents/[agentId]/settings/page'
 import { AgentSettingsGate } from '@/components/agent/agent-settings-gate'
 import { ApiError } from '@/lib/api/errors'
@@ -9,7 +11,7 @@ vi.mock('next/link', () => ({
     <a href={href}>{children}</a>
   ),
 }))
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('sonner', () => ({ toast: mockToast }))
 vi.mock('react', async () => {
   const actual = await vi.importActual('react')
   return {
@@ -21,24 +23,39 @@ vi.mock('react', async () => {
   }
 })
 
+const { mockUpdateAgent, mockToast } = vi.hoisted(() => ({
+  mockUpdateAgent: vi.fn(),
+  mockToast: { success: vi.fn(), error: vi.fn() },
+}))
 const mockUseAgent = vi.fn()
 vi.mock('@/lib/hooks/use-agents', () => ({
   useAgents: () => ({ data: [], isLoading: false }),
   useAgent: (...args: unknown[]) => mockUseAgent(...args),
   usePromptEstimate: () => ({ isPending: false, mutate: vi.fn() }),
   useToolManifestPreview: () => ({ isPending: true }),
-  useUpdateAgent: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateAgent: () => ({ mutateAsync: mockUpdateAgent, isPending: false }),
   useDeleteAgent: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useAgentAppearance: () => ({ data: undefined, isFetching: false, refetch: vi.fn() }),
   useSaveAgentAppearance: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useSaveAgentAvatar: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
-vi.mock('@/lib/hooks/use-models', () => ({ useModels: () => ({ data: [] }) }))
+const mockModels = vi.fn(() => ({ data: [] as unknown[] }))
+vi.mock('@/lib/hooks/use-models', () => ({ useModels: () => mockModels() }))
 vi.mock('@/lib/hooks/use-tools', () => ({ useTools: () => ({ data: [] }) }))
 vi.mock('@/lib/hooks/use-skills', () => ({ useSkills: () => ({ data: [] }) }))
+const mockApproval = vi.fn(() => ({ data: undefined, isError: false }) as unknown)
+vi.mock('@/lib/hooks/use-tool-approval', () => ({ useToolApproval: () => mockApproval() }))
+const mockGuardrails = vi.fn(() => ({ data: undefined, isLoading: true }) as unknown)
+vi.mock('@/lib/hooks/use-guardrails', () => ({
+  useAgentGuardrails: () => mockGuardrails(),
+  useUpdateAgentGuardrails: () => ({ mutate: vi.fn(), isPending: false }),
+}))
 vi.mock('@/lib/hooks/use-middlewares', () => ({ useMiddlewares: () => ({ data: [] }) }))
 vi.mock('@/lib/hooks/use-mcp-servers', () => ({
   useAllMcpTools: () => ({ data: [], isLoading: false }),
+}))
+vi.mock('@/app/agents/[agentId]/settings/_components/right-panel/agent-memo-section', () => ({
+  AgentMemoSection: () => null,
 }))
 vi.mock('@/lib/hooks/use-memory', () => ({
   useAgentMemorySettings: () => ({ data: undefined, isLoading: false }),
@@ -50,7 +67,15 @@ vi.mock('@/lib/hooks/use-triggers', () => ({
   useUpdateTrigger: () => ({ mutate: vi.fn() }),
   useDeleteTrigger: () => ({ mutate: vi.fn(), isPending: false }),
 }))
-vi.mock('@/components/model/model-select', () => ({ ModelSelect: () => <select /> }))
+vi.mock('@/components/model/model-select', () => ({
+  ModelSelect: ({ onValueChange }: { onValueChange: (id: string) => void }) => (
+    <>
+      <button onClick={() => onValueChange('same')}>같은 주소 모델</button>
+      <button onClick={() => onValueChange('other')}>다른 제공자 모델</button>
+      <button onClick={() => onValueChange('gateway')}>다른 주소 모델</button>
+    </>
+  ),
+}))
 vi.mock('@/components/agent/assistant-panel', () => ({
   AssistantPanel: () => <div data-testid="assistant-panel" />,
 }))
@@ -176,5 +201,202 @@ describe('agent settings per permission level (plan 13.9)', () => {
     unmount()
     renderAs(undefined, new ApiError(403, 'permission_required', 'x', { request_access: true }))
     expect(screen.getByRole('button', { name: '권한 요청' })).toBeInTheDocument()
+  })
+})
+
+const OWNER_ONLY = [
+  'model_connection',
+  'identity_mode',
+  'tool_approval',
+  'reference',
+  'recursion_limit',
+  'human_in_the_loop',
+  'pii',
+  'model_call_limit',
+  'tool_call_limit',
+  'guardrails',
+]
+const NOTE = '소유자만 바꿀 수 있어요.'
+const shared = {
+  ...agent,
+  my_permissions: EDITOR,
+  owner_only_settings: OWNER_ONLY,
+  middleware_configs: [
+    { type: 'pii', params: {} },
+    { type: 'tool_retry', params: {} },
+  ],
+  runtime_policy: {
+    version: 1,
+    filesystem: { mode: 'inspect' },
+    todo: { enabled: true },
+    summarization: { mode: 'auto' },
+    reference: { past_conversations: false },
+  },
+}
+
+describe('someone else’s agent an editor opens', () => {
+  beforeEach(() => {
+    mockUpdateAgent.mockReset()
+    mockToast.error.mockReset()
+    mockToast.success.mockReset()
+    mockModels.mockReturnValue({ data: [] })
+    mockApproval.mockReturnValue({
+      data: { revision: 0, source: 'stored', settings: null, tools: [], parts: [] },
+      isError: false,
+    })
+    mockGuardrails.mockReturnValue({
+      isLoading: false,
+      data: {
+        mode: 'inherit',
+        template_ref: null,
+        rule_overrides: {},
+        policy_mode: 'default',
+        policy_default_template: null,
+        locked_rules: [],
+        templates: [],
+        effective: null,
+        tool_risk: {
+          read_only: 'allow',
+          write_internal: 'approval',
+          external_mutation: 'approval',
+          code_execution: 'approval',
+          unknown: 'approval',
+        },
+      },
+    })
+  })
+
+  it('locks what only the owner changes and leaves the rest open', async () => {
+    const user = userEvent.setup()
+    renderAs(shared)
+    const form = screen.getByTestId('agent-settings-form')
+    expect(within(form).queryByRole('button', { name: '제거 pii' })).not.toBeInTheDocument()
+    expect(within(form).getByText(NOTE)).toBeInTheDocument()
+    expect(within(form).getByRole('button', { name: '제거 tool_retry' })).toBeEnabled()
+
+    await user.click(screen.getByRole('tab', { name: '설정' }))
+    expect(screen.getByRole('button', { name: /에이전트 고정/ })).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: '예약' })).toBeDisabled()
+    expect(screen.getByRole('switch', { name: '과거 대화 참조 연결' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    expect(screen.getByRole('button', { name: '권장 설정 사용' })).toBeDisabled()
+    const guardrails = screen.getByTestId('agent-guardrail-card')
+    expect(within(guardrails).getByText(NOTE)).toBeInTheDocument()
+    for (const button of within(guardrails).getAllByRole('button')) expect(button).toBeDisabled()
+  })
+
+  it('says before saving that the owner’s key does not work with the chosen model', async () => {
+    const user = userEvent.setup()
+    const row = { provider: 'openai', base_url: null, display_name: 'm' }
+    mockModels.mockReturnValue({
+      data: [
+        { ...row, id: agent.model.id },
+        { ...row, id: 'same' },
+        { ...row, id: 'other', provider: 'anthropic' },
+        { ...row, id: 'gateway', base_url: 'https://gateway.example.com/v1' },
+      ],
+    })
+    const refused = /소유자가 연결한 openai 키로 쓸 수 없어 저장되지 않아요/
+    const { unmount } = renderAs({ ...shared, owner_model_connected: true })
+    await user.click(screen.getByRole('button', { name: '모델 설정' }))
+    expect(screen.queryByText(refused)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '다른 제공자 모델' }))
+    expect(screen.getByText(refused)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '같은 주소 모델' }))
+    expect(screen.queryByText(refused)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '다른 주소 모델' }))
+    expect(screen.getByText(refused)).toBeInTheDocument()
+    unmount()
+
+    renderAs({ ...shared, owner_model_connected: false })
+    await user.click(screen.getByRole('button', { name: '모델 설정' }))
+    await user.click(screen.getByRole('button', { name: '다른 제공자 모델' }))
+    expect(screen.queryByText(refused)).not.toBeInTheDocument()
+  })
+
+  it('leaves everything open for the owner', async () => {
+    const user = userEvent.setup()
+    renderAs({ ...shared, my_permissions: ALL, owner_only_settings: [] })
+    await user.click(screen.getByRole('tab', { name: '설정' }))
+    expect(screen.getByRole('button', { name: /에이전트 고정/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '제거 pii' })).toBeEnabled()
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument()
+  })
+
+  it('names what to ask the owner for when a save is refused', async () => {
+    const user = userEvent.setup()
+    mockUpdateAgent.mockRejectedValue(
+      new ApiError(403, 'owner_only_settings', 'x', { settings: ['pii', 'identity_mode'] }),
+    )
+    renderAs(shared)
+    await user.type(screen.getByDisplayValue('Test Agent'), '!')
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    await waitFor(() =>
+      expect(mockToast.error).toHaveBeenCalledWith(
+        '소유자만 바꿀 수 있는 설정이 있어 저장하지 않았어요.',
+        expect.objectContaining({
+          description: '개인정보 보호, 자격증명 사용 방식 설정은 소유자에게 부탁해 주세요.',
+        }),
+      ),
+    )
+  })
+
+  it('shows linked tools that are missing from my own list, and which were shared', async () => {
+    renderAs({
+      ...shared,
+      tools: [
+        { id: 'tool-theirs', name: '소유자 도구' },
+        { id: 'tool-shared', name: '빌린 도구' },
+      ],
+      shared_link_ids: ['tool-shared'],
+      hidden_links: { tool: 1, skill: 1 },
+    })
+    const form = screen.getByTestId('agent-settings-form')
+    expect(within(form).getByRole('button', { name: '제거 소유자 도구' })).toBeEnabled()
+    expect(within(form).getByRole('button', { name: '제거 빌린 도구' })).toBeEnabled()
+    expect(within(form).getAllByText('공유받음')).toHaveLength(1)
+    expect(
+      within(form).getByText('내가 볼 수 없는 연결 2개가 더 있어요. 저장해도 그대로 있어요.'),
+    ).toBeInTheDocument()
+    expect(within(form).queryByRole('button', { name: '모두 떼기' })).not.toBeInTheDocument()
+  })
+
+  it('sends the connections it showed with the save', async () => {
+    const user = userEvent.setup()
+    mockUpdateAgent.mockResolvedValue(shared)
+    renderAs(shared)
+    await user.type(screen.getByDisplayValue('Test Agent'), '!')
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    await waitFor(() =>
+      expect(mockUpdateAgent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          shown_link_ids: [
+            ...shared.tools,
+            ...(shared.mcp_tools ?? []),
+            ...(shared.skills ?? []),
+            ...(shared.sub_agents ?? []),
+          ].map((row) => row.id),
+        }),
+      ),
+    )
+  })
+
+  it('lets the owner remove the connections they cannot see after confirming', async () => {
+    const user = userEvent.setup()
+    mockUpdateAgent.mockResolvedValue(agent)
+    renderAs({
+      ...agent,
+      my_permissions: ALL,
+      owner_only_settings: [],
+      hidden_links: { agent: 1 },
+    })
+    await user.click(screen.getByRole('button', { name: '모두 떼기' }))
+    expect(mockUpdateAgent).not.toHaveBeenCalled()
+    const dialog = await screen.findByRole('alertdialog')
+    await user.click(within(dialog).getByRole('button', { name: '떼기' }))
+    expect(mockUpdateAgent).toHaveBeenCalledWith({ remove_hidden_links: true })
+    await waitFor(() => expect(mockToast.success).toHaveBeenCalled())
   })
 })

@@ -19,6 +19,7 @@ from sqlalchemy.orm import contains_eager, joinedload, selectinload
 from app.agent_runtime.identity import AgentRunIdentity, AgentRunSource
 from app.agent_runtime.mcp_auth_context import mcp_auth_fields
 from app.agent_runtime.room_resource_connections import room_connection_fields
+from app.approvals.attached import agent_skills, asks_first
 from app.authz import tool_blocks
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_locks import execution_conversation_predicate
@@ -48,7 +49,6 @@ from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.skill import AgentSkillLink
 from app.models.tool import AgentToolLink, Tool
 from app.outbound.destination import destination_config
-from app.skills.runtime import build_skills_for_agent
 from app.tools.keys import default_config, ref_from_config
 from app.tools.risk import risk_from_tool_config
 
@@ -142,9 +142,9 @@ def build_agent_skills(
     """Forward the agent's skill links (``plan``: the ones it allows) to the runtime."""
 
     if plan is not None:
-        return build_skills_for_agent(list(plan.skill_links))
+        return agent_skills(agent, plan.skill_links)
     require_agent_capabilities(agent, context)
-    return build_skills_for_agent(agent.skill_links)
+    return agent_skills(agent, agent.skill_links)
 
 
 async def build_tools_config(
@@ -254,6 +254,7 @@ async def build_tools_config(
                 **execution_fields(resolved),
                 **room_connection_fields(context, tool, resolved),
                 **default_config(tool.approval_default),
+                **asks_first(agent, link, tool),
                 **actor,
             }
         )
@@ -286,7 +287,7 @@ async def build_tools_config(
             "mcp_tool", mcp_link.mcp_tool_id, mcp_link.required
         )
         usable.append(mcp_tool)
-    required_links = {link.mcp_tool_id: link.required for link in mcp_links}
+    mcp_link_of = {link.mcp_tool_id: link for link in mcp_links}
     for mcp_tool in usable:
         server = mcp_tool.server
         resolution = await resolver.mcp(
@@ -300,7 +301,7 @@ async def build_tools_config(
             {
                 **(
                     DefinitionPin.mcp(
-                        context.tenant_id, mcp_tool, server, required_links[mcp_tool.id]
+                        context.tenant_id, mcp_tool, server, mcp_link_of[mcp_tool.id].required
                     ).fields()
                     if pin_tools
                     else {}
@@ -318,6 +319,7 @@ async def build_tools_config(
                 "mcp_approved_definition": review.approved_definition(mcp_tool),
                 "mcp_reviewed_fingerprint": mcp_tool.approved_fingerprint,
                 **default_config(mcp_tool.approval_default, server.approval_default),
+                **asks_first(agent, mcp_link_of[mcp_tool.id], server),
                 "org_id": str(context.org_id),
                 "mcp_transport_headers": resolution.headers,
                 "credentials": resolution.credentials,

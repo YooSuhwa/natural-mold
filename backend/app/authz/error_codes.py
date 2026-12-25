@@ -58,6 +58,7 @@ ErrorCode = Literal[
     "transfer_name_conflict",
     "transfer_blocked",
     "personal_account_shared",
+    "owner_only_settings",
     "credential_mode_not_per_user",
     "credential_unusable",
     "registration_not_approved",
@@ -152,6 +153,9 @@ ERRORS: Final[Mapping[ErrorCode, ErrorSpec]] = MappingProxyType(
             409,
             "개인 계정 자격 증명은 다른 사람과 공유할 수 없습니다. "
             "도구·MCP 서버는 연결 방식을 사용자별 연결로 바꾸면 공유할 수 있습니다",
+        ),
+        "owner_only_settings": ErrorSpec(
+            403, "소유자만 바꿀 수 있는 설정이 있어 저장하지 않았습니다. 소유자에게 부탁해 주세요"
         ),
         "credential_mode_not_per_user": ErrorSpec(
             409, "사용자별 연결 방식인 도구·MCP 서버에만 내 계정을 연결할 수 있습니다"

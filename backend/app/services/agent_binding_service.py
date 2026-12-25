@@ -112,7 +112,9 @@ async def _validate_sub_agent_ids_owned(
             detail=f"Invalid or unauthorized sub_agent_ids: {invalid}",
         )
     for sub_agent_id in sorted(valid, key=lambda item: item.bytes):
-        await load_agent_tree_for_execution(db, AgentExecutionTarget(sub_agent_id, context))
+        await load_agent_tree_for_execution(
+            db, AgentExecutionTarget(sub_agent_id, context, run=True)
+        )
 
 
 async def _validate_mcp_tool_ids_owned(

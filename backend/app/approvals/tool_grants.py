@@ -25,6 +25,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime_policy import ToolApprovalPolicyV1, resolve_runtime_policy
+from app.approvals.attached import agent_skills
 from app.approvals.tool_modes import grantable
 from app.authz.audit_actions import APPROVAL_GRANT_CREATED, APPROVAL_GRANT_REVOKED
 from app.authz.org_context import OrgContext
@@ -77,7 +78,7 @@ async def agent_tools(
     db: AsyncSession, agent: Any, context: OrgContext
 ) -> list[tuple[ToolRef, ToolRiskLevel]]:
     """The root agent's tools a setting can name, with their risk levels."""
-    from app.services.chat.runtime_context import build_agent_skills, build_tools_config
+    from app.services.chat.runtime_context import build_tools_config
 
     found: dict[str, tuple[ToolRef, ToolRiskLevel]] = {}
     configs = await build_tools_config(
@@ -86,7 +87,7 @@ async def agent_tools(
     for config in configs:
         ref = ref_from_config(config, name=runtime_name(config))
         found[ref.key] = (ref, risk_from_tool_config(config).risk_level)
-    if build_agent_skills(agent, context):
+    if _linked_skills(agent, context):
         ref = ToolRef(builtin_key("execute_in_skill"), "execute_in_skill")
         found[ref.key] = (ref, execute_in_skill_risk().risk_level)
     policy = resolve_runtime_policy(agent.runtime_policy).effective
@@ -105,12 +106,21 @@ async def agent_tools(
     return sorted(found.values(), key=lambda item: (item[0].name, item[0].key))
 
 
-def agent_parts(agent: Any, context: OrgContext) -> list[tuple[ToolRef, str]]:
-    """The agent's skills and child agents as a setting names them, with their kind."""
+def _linked_skills(agent: Any, context: OrgContext) -> list[dict[str, Any]]:
+    """The linked skills to name, shared ones too once sharing is enforced. A run decides
+    which of them it may use."""
+    from app.authz.runtime_access_planner import runtime_access_enforced
     from app.services.chat.runtime_context import build_agent_skills
 
+    if runtime_access_enforced():
+        return agent_skills(agent, agent.skill_links)
+    return build_agent_skills(agent, context)
+
+
+def agent_parts(agent: Any, context: OrgContext) -> list[tuple[ToolRef, str]]:
+    """The agent's skills and child agents as a setting names them, with their kind."""
     found: dict[str, tuple[ToolRef, str]] = {}
-    for skill in build_agent_skills(agent, context):
+    for skill in _linked_skills(agent, context):
         ref = skill_ref(skill)
         found[ref.key] = (ref, "skill")
     for link in agent.sub_agent_links:

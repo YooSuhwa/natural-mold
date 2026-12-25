@@ -5,17 +5,48 @@ from __future__ import annotations
 import copy
 
 from langchain_core.tools import StructuredTool
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.assistant.tools.write_tools.attach_guard import commit_links
 from app.agent_runtime.assistant.tools.write_tools.context import (
     WriteToolContext,
     get_agent_with_session,
+    owner_only_answer,
+    owner_refusal,
 )
 from app.agent_runtime.identity import AGENT_IDENTITY_PER_USER, validate_identity_mode
 from app.agent_runtime.middleware_registry import param_change_errors
 from app.agent_runtime.model_factory import supports_sampling, supports_temperature
+from app.authz.agent_access import is_owner
 from app.authz.assistant_scope import actor_active_trigger_count
-from app.services.model_service import resolve_model
+from app.exceptions import AppError, NotFoundError
+from app.models.agent import Agent
+from app.models.model import Model
+from app.services.model_service import require_model_choice, resolve_model
+
+
+async def _model_refusal(
+    ctx: WriteToolContext, session: AsyncSession, agent: Agent, model: Model
+) -> str | None:
+    """The answer when this person may not put ``model`` on the agent; ``owner_refusal``
+    holds what the check read (the current model and the owner's key) until the commit."""
+    if is_owner(agent, ctx.org_context):
+        return None
+    try:
+        await require_model_choice(session, agent, ctx.org_context, model_id=model.id)
+    except NotFoundError:
+        return f"모델 '{model.display_name}'을(를) 찾을 수 없습니다."
+    except AppError as error:
+        if error.code != "owner_only_settings":
+            raise
+        return owner_only_answer(["model_connection"])
+    return await owner_refusal(
+        ctx,
+        session,
+        agent,
+        model_id=agent.model_id,
+        llm_credential_id=agent.llm_credential_id,
+    )
 
 
 def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
@@ -109,6 +140,8 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             if model_name:
                 model = await resolve_model(session, model_name, strict=True)
                 if model:
+                    if not_allowed := await _model_refusal(ctx, session, agent, model):
+                        return not_allowed
                     agent.model_id = model.id
                     changes.append(f"모델: {model.display_name}")
                 else:
@@ -135,6 +168,8 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                 params["top_p"] = top_p
                 changes.append(f"top_p: {top_p}")
             if params != (agent.model_params or {}):
+                if stale := await owner_refusal(ctx, session, agent, model_params=params):
+                    return stale
                 agent.model_params = params
 
             await session.commit()
@@ -167,6 +202,10 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                         details = "; ".join(f"{key}: {why}" for key, why in errors.items())
                         return f"'{middleware_name}' 미들웨어 설정을 바꿀 수 없습니다: {details}"
                     mc["params"] = merged
+                    if refused := await owner_refusal(
+                        ctx, session, agent, middleware_configs=configs
+                    ):
+                        return refused
                     agent.middleware_configs = configs
                     await session.commit()
                     return f"'{middleware_name}' 미들웨어 설정 변경 완료."
@@ -254,6 +293,8 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                         "변경할 수 없습니다. 먼저 스케줄을 비활성화하세요."
                     )
 
+            if refused := await owner_refusal(ctx, session, agent, identity_mode=normalized):
+                return refused
             agent.identity_mode = normalized
             if refused := await commit_links(session, ctx.org_context, agent.id):
                 return refused
@@ -273,6 +314,8 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                 return "에이전트를 찾을 수 없습니다."
             params = dict(agent.model_params or {})
             params["recursion_limit"] = limit
+            if refused := await owner_refusal(ctx, session, agent, model_params=params):
+                return refused
             agent.model_params = params
             await session.commit()
             return f"재귀 한도를 {limit}으로 변경했습니다."

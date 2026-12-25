@@ -2595,7 +2595,8 @@
         "notice": {
           "existingAgent": "This does not affect conversations that have already run. The updated setting applies to conversations that have not run yet and to new conversations.",
           "newAgent": "The setting applies to new conversations."
-        }
+        },
+        "recommendedOwnerOnly": "Switching to the recommended settings would clear values the owner set. Ask the owner to change this."
       },
       "loadUnavailable": "The agent could not be found or you do not have permission to access it.",
       "modelsUnavailable": "We could not load model information. Please try again shortly.",
@@ -2613,7 +2614,9 @@
         "changedFirstNext": "The latest settings were loaded and your edits are still here. Review them, then save again.",
         "personalAccountShared": "Your changes weren't saved because a shared agent can't use a personal account.",
         "personalAccountSharedHint": "Remove {names} or have each user connect their own account, then save again.",
-        "deleteFailed": "Operation failed."
+        "deleteFailed": "Operation failed.",
+        "ownerOnly": "Not saved. Only the owner can change some of these settings.",
+        "ownerOnlyHint": "Ask the owner to change: {names}."
       },
       "overlap": {
         "title": "The same settings were changed first",
@@ -2680,6 +2683,33 @@
           "changed": "The image changed elsewhere while you were confirming. Review the new image and choose again.",
           "confirm": "Switch"
         }
+      },
+      "sharedLink": "Shared with me",
+      "ownerOnly": {
+        "note": "Only the owner can change this.",
+        "modelKey": "This model can't use the {provider} key the owner connected, so it won't be saved. Choose a model with the same provider and address as the current one, or ask the owner.",
+        "names": {
+          "model_connection": "Model connection",
+          "identity_mode": "Credential use",
+          "tool_approval": "Tool approval",
+          "reference": "Past conversations",
+          "recursion_limit": "Step limit",
+          "human_in_the_loop": "Ask a person first",
+          "pii": "Personal data protection",
+          "model_call_limit": "Model call limit",
+          "tool_call_limit": "Tool call limit",
+          "guardrails": "Safety rules",
+          "hidden_links": "Connections you can't see"
+        }
+      },
+      "hiddenLinks": {
+        "count": "{count, plural, one {# more connection you can't see} other {# more connections you can't see}}. Saving keeps {count, plural, one {it} other {them}}.",
+        "remove": "Remove all",
+        "confirmTitle": "Remove every connection you can't see?",
+        "confirmDescription": "{count, plural, one {# connection} other {# connections}} will be removed from this agent. To use one again, it must be shared with you and connected again.",
+        "confirm": "Remove",
+        "removed": "Removed the connections you can't see.",
+        "removeFailed": "Couldn't remove the connections. Try again in a moment."
       }
     },
     "visualSettings": {

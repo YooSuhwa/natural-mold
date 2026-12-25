@@ -13,6 +13,8 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.approvals import overrides, tool_grants, tool_modes
+from app.authz.agent_access import owner_context
+from app.authz.agent_projection_scope import AgentLinkView, agent_link_view
 from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, RES, authz_policy
 from app.authz.runtime import get_authz
@@ -61,8 +63,36 @@ async def get_tool_approval(
     authz: AuthzService = Depends(get_authz),
 ):
     """The settings, the company cap and every tool × path as a run decides it."""
-    await agent_access_views.authorized_agent(db, authz, context, agent_id, "can_view_config")
-    return await _approval_table(db, context, agent_id)
+    agent = await agent_access_views.authorized_agent(
+        db, authz, context, agent_id, "can_view_config"
+    )
+    owner = owner_context(agent)
+    links = await agent_link_view(db, agent_id, owner, context)
+    return _without_hidden(await _approval_table(db, owner, agent_id), links)
+
+
+def _without_hidden(table: ToolApprovalView, links: AgentLinkView) -> ToolApprovalView:
+    """The table without the connections this viewer may not see."""
+    prefixes = {"tool": "tool", "mcp_tool": "mcp", "skill": "skill", "agent": "agent"}
+    hidden = {f"{prefixes[kind]}:{rid}" for kind, ids in links.hidden.items() for rid in ids}
+    if not hidden:
+        return table
+    tools = [row for row in table.tools if row.key not in hidden]
+    parts = [row for row in table.parts if row.key not in hidden]
+    shown = {row.name for row in [*tools, *parts]}
+    unnamed = hidden | {row.name for row in [*table.tools, *table.parts]} - shown
+    settings = table.settings and {
+        **table.settings,
+        "tools": {k: v for k, v in (table.settings.get("tools") or {}).items() if k not in unnamed},
+    }
+    return table.model_copy(
+        update={
+            "tools": tools,
+            "parts": parts,
+            "settings": settings,
+            "unresolved": [name for name in table.unresolved if name not in unnamed],
+        }
+    )
 
 
 async def _approval_table(db, context, agent_id):
@@ -301,4 +331,4 @@ async def patch_tool_approval(
         raise HTTPException(422, "확인 조건을 다시 확인해 주세요.") from None
     await _tool_approval_changed(db, agent, context, before.settings, after.settings)
     await db.commit()
-    return after
+    return _without_hidden(after, await agent_link_view(db, agent_id, context, context))

@@ -11,7 +11,8 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { AgentAvatar } from '@/components/agent/agent-avatar'
 import { LinkRequiredToggle } from '@/components/agent/link-required-context'
-import type { Agent } from '@/lib/types'
+import { useAgentAccess, withLinked } from '@/components/agent/agent-access-context'
+import type { Agent, AgentBrief } from '@/lib/types'
 
 interface SubAgentsDialogProps {
   open: boolean
@@ -31,14 +32,15 @@ export function SubAgentsDialog({
   const t = useTranslations('agent.settings.subAgents')
   const [query, setQuery] = useState('')
   const { data: agents } = useAgents()
+  const { links } = useAgentAccess()
 
   const candidates = useMemo(
     () => agents?.filter((a) => a.id !== currentAgentId) ?? [],
     [agents, currentAgentId],
   )
   const selected = useMemo(
-    () => candidates.filter((a) => selectedSubAgentIds.has(a.id)),
-    [candidates, selectedSubAgentIds],
+    () => withLinked(candidates, links.subAgents).filter((a) => selectedSubAgentIds.has(a.id)),
+    [candidates, links.subAgents, selectedSubAgentIds],
   )
   const available = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -79,7 +81,7 @@ function CurrentColumn({
   onRemove,
 }: {
   isLoading: boolean
-  selected: Agent[]
+  selected: (Agent | AgentBrief)[]
   onRemove: (id: string) => void
 }) {
   const t = useTranslations('agent.settings.subAgents')
@@ -147,8 +149,10 @@ function AvailableColumn({
   )
 }
 
-function SelectedCard({ agent, onRemove }: { agent: Agent; onRemove: () => void }) {
+function SelectedCard({ agent, onRemove }: { agent: Agent | AgentBrief; onRemove: () => void }) {
   const t = useTranslations('agent.settings.subAgents')
+  const ts = useTranslations('agent.settings')
+  const { links } = useAgentAccess()
   return (
     <div className="flex items-start gap-3 rounded-lg border p-3">
       <AgentAvatar imageUrl={agent.image_url ?? null} name={agent.name} size="sm" />
@@ -157,6 +161,9 @@ function SelectedCard({ agent, onRemove }: { agent: Agent; onRemove: () => void 
         {agent.description && (
           <span className="line-clamp-1 text-xs text-muted-foreground">{agent.description}</span>
         )}
+        {links.sharedIds.has(agent.id) ? (
+          <span className="text-xs text-muted-foreground">{ts('sharedLink')}</span>
+        ) : null}
       </div>
       <LinkRequiredToggle id={agent.id} name={agent.name} />
       <Button
