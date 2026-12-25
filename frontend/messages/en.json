@@ -6873,6 +6873,10 @@
       "skillHeldHint": "This page opens by itself once the check passes. A skill that uses keys or has items to review opens after its owner confirms it. If it takes long, ask the skill owner to confirm it.",
       "skillClosedTitle": "This version can’t be used right now",
       "skillClosedHint": "This version did not pass the skill check or was still waiting to be confirmed, or your company stopped the skill. It won’t open by itself. Ask the skill owner to go back to an earlier version. If it still doesn’t open, contact your administrator.",
+      "contentClosedTitle": "This version can’t be opened right now",
+      "contentHeldHint": "This version is still being inspected, didn’t pass, or is waiting for you to confirm it. Check the inspection status above. It opens by itself once it is inspected and confirmed. If it didn’t pass, go back to an earlier version from the version history.",
+      "contentClosedHint": "This version didn’t pass the skill inspection, was waiting to be confirmed, or your company stopped the skill. Go back to an earlier version from the version history to use it again. If there is no earlier version, create the skill again. If it still doesn’t open, ask your administrator.",
+      "openVersions": "Open version history",
       "skillUnavailableTitle": "Skill not found",
       "skillUnavailableHint": "This skill was deleted or you don't have access to it.",
       "backToList": "Back to skills",
@@ -8054,7 +8058,8 @@
       "selectCredential": "Select Credential",
       "testFailed": "The test failed. Resolve the error above before using this model.",
       "useCustom": "Use Custom",
-      "custom": "Custom"
+      "custom": "Custom",
+      "ownerOnly": "Only the owner can choose this"
     }
   },
   "shared": {

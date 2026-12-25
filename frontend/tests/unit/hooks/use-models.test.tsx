@@ -1,6 +1,8 @@
 import { renderHook, waitFor, act } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
+import { agentsApi } from '@/lib/api/agents'
+import { useAgents } from '@/lib/hooks/use-agents'
 import { useModels, useCreateModel, useDeleteModel } from '@/lib/hooks/use-models'
 import { mockModelList } from '../../mocks/fixtures'
 
@@ -54,5 +56,16 @@ describe('useDeleteModel', () => {
     await act(async () => {
       await expect(result.current.mutateAsync('model-1')).resolves.not.toThrow()
     })
+  })
+
+  it('reads the agents that could fall back to it again', async () => {
+    const list = vi.spyOn(agentsApi, 'list').mockResolvedValue([])
+    const { result } = renderHook(() => [useAgents(), useDeleteModel()] as const, {
+      wrapper: createWrapper(),
+    })
+    await waitFor(() => expect(result.current[0].isSuccess).toBe(true))
+    await act(() => result.current[1].mutateAsync('model-1'))
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+    list.mockRestore()
   })
 })

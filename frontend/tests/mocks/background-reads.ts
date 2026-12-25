@@ -12,6 +12,9 @@ import type { SkillRequirements } from '@/lib/types/skill'
 export function backgroundReads(base: string) {
   const api = base + '/api/'
   return [
+    http.get(api + 'agents/:id/owner-only-models', () =>
+      HttpResponse.json({ model_ids: [], fallback_ids: [] }),
+    ),
     http.get(api + 'skills/:id/tool-requirements', () =>
       HttpResponse.json({
         revision_id: null,

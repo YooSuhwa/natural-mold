@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterable
+from typing import NamedTuple
 
 from fastapi import HTTPException, Request
 from sqlalchemy import and_, func, select
@@ -21,11 +22,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.credential_resolution import key_fits_model, usable_chat_key
 from app.agent_runtime.model_factory import supports_temperature, supports_top_p
 from app.authz.agent_access import is_owner
-from app.authz.agent_owner_settings import owner_only
+from app.authz.agent_owner_settings import owner_keys, owner_only
 from app.authz.company_catalog import model_scope
 from app.authz.model_access import require_company_model
 from app.authz.org_context import OrgContext
-from app.authz.resource_gate import LLM_MODEL, gate_row
+from app.authz.resource_gate import LLM_MODEL, gate_list, gate_row
 from app.authz.service import AuthzService
 from app.dependencies import CurrentUser
 from app.error_codes import model_not_found
@@ -343,6 +344,59 @@ def _route(model: Model) -> tuple[str, str]:
     return model.provider, (model.base_url or "").rstrip("/")
 
 
+class _EditorChoice(NamedTuple):
+    """What an editor's choice of model must keep to, as the agent runs now."""
+
+    current: Model
+    connected: uuid.UUID | None
+    in_use: bool
+    """The connected key is the one the agent runs on."""
+
+    def keeps_key(self, chosen: Model) -> bool:
+        same_key = self.in_use or chosen.default_credential_id == self.current.default_credential_id
+        return _route(chosen) == _route(self.current) and same_key
+
+    def other_key(self, spare: Model) -> uuid.UUID | None:
+        """The key ``spare`` would add to those the agent runs on."""
+        used = {self.connected, None if self.in_use else self.current.default_credential_id}
+        return None if spare.default_credential_id in used else spare.default_credential_id
+
+
+async def _editor_choice(db: AsyncSession, agent: Agent) -> _EditorChoice:
+    current = await db.get_one(Model, agent.model_id)
+    connected = agent.llm_credential_id
+    key = await db.get(Credential, connected) if connected else None
+    in_use = (
+        key is not None and key.status == "active" and bool(await usable_chat_key(key, current))
+    )
+    return _EditorChoice(current, connected, in_use)
+
+
+class OwnerOnlyModels(NamedTuple):
+    model_ids: list[uuid.UUID]
+    fallback_ids: list[uuid.UUID]
+
+
+async def owner_only_models(
+    db: AsyncSession, agent: Agent, context: OrgContext, authz: AuthzService
+) -> OwnerOnlyModels:
+    """The models on this person's list that ``require_model_choice`` leaves to the owner."""
+    if is_owner(agent, context):
+        return OwnerOnlyModels([], [])
+    listed = await list_models(db, context=context)
+    listed = await gate_list(authz, context, "llm_model", "can_use", listed, lambda row: row["id"])
+    ids = [row["id"] for row in listed]
+    models = list(await db.scalars(select(Model).where(Model.id.in_(ids))))
+    choice = await _editor_choice(db, agent)
+    kept = set(agent.model_fallback_list or ())
+    spares = {m.id: choice.other_key(m) for m in models if str(m.id) not in kept}
+    owned = set(await db.scalars(owner_keys(agent, spares.values())))
+    return OwnerOnlyModels(
+        [m.id for m in models if m.id != agent.model_id and not choice.keeps_key(m)],
+        [spare for spare, key in spares.items() if key in owned],
+    )
+
+
 async def require_model_choice(
     db: AsyncSession,
     agent: Agent,
@@ -364,34 +418,24 @@ async def require_model_choice(
     connected = agent.llm_credential_id
     if own and (not changed or key_chosen or connected is None):
         return
-    current = await db.get_one(Model, agent.model_id)
     if own:
+        current = await db.get_one(Model, agent.model_id)
         chosen = await db.get(Model, model_id)
         key = await db.get(Credential, connected)
         kept_route = chosen is None or _route(chosen) == _route(current)
         if key is not None and not (kept_route and key_fits_model(key, chosen)):
             raise AppError("model_key_mismatch", KEY_MISMATCH, 422)
         return
-    key = await db.get(Credential, connected) if connected else None
-    in_use = (
-        connected
-        if key is not None and key.status == "active" and await usable_chat_key(key, current)
-        else None
-    )
+    choice = await _editor_choice(db, agent)
     if changed:
         chosen = await connection_model(db, context, [model_id], "text")
-        same_key = in_use or chosen.default_credential_id == current.default_credential_id
-        if not (_route(chosen) == _route(current) and same_key):
+        if not choice.keeps_key(chosen):
             raise owner_only(["model_connection"])
     kept = set(agent.model_fallback_list or ())
     for fallback_id in fallback_ids or ():
         if str(fallback_id) not in kept:
             spare = await connection_model(db, context, [fallback_id], "text")
-            default = spare.default_credential_id
-            if default in (None, connected, None if in_use else current.default_credential_id):
-                continue
-            key = await db.get(Credential, default)
-            if key is not None and key.user_id == agent.user_id:
+            if await db.scalar(owner_keys(agent, [choice.other_key(spare)])):
                 raise owner_only(["model_connection"])
 
 
@@ -402,6 +446,7 @@ __all__ = [
     "get_model",
     "list_models",
     "model_metadata",
+    "owner_only_models",
     "record_model_audit",
     "require_model_choice",
     "resolve_model",

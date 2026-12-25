@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { modelsApi } from '@/lib/api/models'
+import { agentQueryKeys } from '@/lib/query-keys/agents'
 import { modelQueryKeys } from '@/lib/query-keys/models'
 import type {
   ModelCreate,
@@ -62,6 +63,7 @@ export function useDeleteModel() {
     mutationFn: (id: string) => modelsApi.delete(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: modelQueryKeys.all })
+      qc.invalidateQueries({ queryKey: agentQueryKeys.all })
     },
   })
 }

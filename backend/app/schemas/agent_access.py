@@ -29,6 +29,13 @@ class AgentAccessResponse(AgentResponse):
     """How many links the viewer may not see, by kind. A save keeps them."""
 
 
+class OwnerOnlyModelsResponse(BaseModel):
+    """Models on the viewer's list that only the agent's owner may choose for it."""
+
+    model_ids: list[uuid.UUID]
+    fallback_ids: list[uuid.UUID]
+
+
 class AgentSummaryAccessResponse(AgentSummaryResponse):
     my_permissions: list[str]
 

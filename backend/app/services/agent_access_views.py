@@ -45,6 +45,7 @@ from app.error_codes import agent_not_found
 from app.exceptions import AppError
 from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
 from app.models.conversation import Conversation
+from app.models.model import Model
 from app.schemas.agent import AgentResponse, AgentSummaryResponse
 from app.schemas.agent_access import (
     AgentAccessResponse,
@@ -63,6 +64,16 @@ ToResponse = Callable[[Agent], AgentResponse]
 def _base(to_response: ToResponse, presentation: AgentPresentation) -> AgentResponse:
     return to_response(presentation.agent).model_copy(
         update={"unread_count": presentation.unread_count}
+    )
+
+
+async def _without_deleted_fallbacks(db: AsyncSession, base: AgentResponse) -> AgentResponse:
+    """The fallback models a run can use: it passes over deleted ones and a save refuses them."""
+    if not base.model_fallback_ids:
+        return base
+    found = set(await db.scalars(select(Model.id).where(Model.id.in_(base.model_fallback_ids))))
+    return base.model_copy(
+        update={"model_fallback_ids": [i for i in base.model_fallback_ids if i in found]}
     )
 
 
@@ -177,7 +188,7 @@ async def present_agent(
         )
     if presentation is None:
         presentation = await _shared_presentation(db, ctx, row)
-    base = _base(to_response, presentation)
+    base = await _without_deleted_fallbacks(db, _base(to_response, presentation))
     owns_connection = is_owner(row, ctx)
     base = base.model_copy(
         update={

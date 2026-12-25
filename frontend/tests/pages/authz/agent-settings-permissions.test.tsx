@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { render, screen, waitFor, within } from '../../test-utils'
 import AgentSettingsPage from '@/app/agents/[agentId]/settings/page'
 import { AgentSettingsGate } from '@/components/agent/agent-settings-gate'
+import { agentsApi } from '@/lib/api/agents'
 import { ApiError } from '@/lib/api/errors'
 import { mockAgent } from '../../mocks/fixtures'
 
@@ -318,11 +319,15 @@ describe('someone else’s agent an editor opens', () => {
   ])('tells an editor before saving (owner connected a key: %s)', async (connected, refused) => {
     const user = userEvent.setup()
     modelRows()
+    vi.spyOn(agentsApi, 'ownerOnlyModels').mockResolvedValue({
+      model_ids: ['other', 'gateway', ...(connected ? [] : ['own-key'])],
+      fallback_ids: [],
+    })
     renderAs({ ...shared, owner_model_connected: connected })
     await user.click(screen.getByRole('button', { name: '모델 설정' }))
     expect(screen.queryByText(refused)).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '다른 제공자 모델' }))
-    expect(screen.getByText(refused)).toBeInTheDocument()
+    expect(await screen.findByText(refused)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '같은 주소 모델' }))
     expect(screen.queryByText(refused)).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '다른 주소 모델' }))

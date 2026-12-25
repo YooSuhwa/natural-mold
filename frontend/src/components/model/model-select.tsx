@@ -26,6 +26,7 @@ interface ModelSelectProps {
   allowCustomId?: boolean
   className?: string
   placeholder?: string
+  ownerOnlyIds?: ReadonlySet<string>
 }
 
 export function ModelSelect({
@@ -35,6 +36,7 @@ export function ModelSelect({
   allowCustomId = false,
   className,
   placeholder = 'Select a model',
+  ownerOnlyIds,
 }: ModelSelectProps) {
   const t = useTranslations('model.select')
   const { data: models, isLoading } = useModels()
@@ -189,10 +191,13 @@ export function ModelSelect({
           </SelectTrigger>
           <SelectContent>
             {sortedModels.map((m) => (
-              <SelectItem key={m.id} value={m.id}>
+              <SelectItem key={m.id} value={m.id} disabled={ownerOnlyIds?.has(m.id)}>
                 <span className="flex items-center gap-2">
                   <span>{m.display_name}</span>
                   <span className="text-xs text-muted-foreground">{m.provider}</span>
+                  {ownerOnlyIds?.has(m.id) ? (
+                    <span className="text-xs text-muted-foreground">{t('ownerOnly')}</span>
+                  ) : null}
                 </span>
               </SelectItem>
             ))}

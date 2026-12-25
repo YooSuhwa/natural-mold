@@ -11,9 +11,11 @@ import {
   useSkill,
   useSkillFiles,
 } from '@/lib/hooks/use-skills'
+import { isSkillHeldError } from '@/lib/api/client'
 
 import { FileEditorPane } from './skill-file-editor-pane'
 import { isTextFile } from './skill-detail-file-utils'
+import { SkillContentUnavailable } from './skill-content-unavailable'
 import { SkillDetailPackageFooter } from './skill-detail-package-footer'
 import { SkillDetailPackageSidebar } from './skill-detail-package-sidebar'
 import type { SkillDetailTabRender } from './skill-detail-tab-shell'
@@ -32,7 +34,7 @@ export function PackageSkillEditor({
   const t = useTranslations('skill.detailDialog')
   const { ask, dialog } = useConfirmDialog(skillId)
   const { data: skill } = useSkill(skillId)
-  const { data: files } = useSkillFiles(skillId)
+  const { data: files, error, refetch } = useSkillFiles(skillId)
   const setFile = useSetSkillFile(skillId)
   const deleteFile = useDeleteSkillFile(skillId)
   const fileEntries = useMemo(() => (files ?? []).filter((file) => !file.is_dir), [files])
@@ -45,10 +47,11 @@ export function PackageSkillEditor({
     (message: string) => toast.error(t('loadFailed', { message })),
     [t],
   )
+  const unavailable = !!error && (!files || (isSkillHeldError(error) && drafts.size === 0))
   const { remoteCache, setRemoteCache } = useSkillFileRemoteCache({
     skillId,
     cacheKey: skill?.content_hash,
-    selectedPath,
+    selectedPath: unavailable ? null : selectedPath,
     onLoadError: handleLoadError,
   })
 
@@ -163,6 +166,15 @@ export function PackageSkillEditor({
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('createFailed'))
     }
+  }
+
+  if (unavailable) {
+    return children({
+      body: (
+        <SkillContentUnavailable skillId={skillId} error={error} onRetry={() => void refetch()} />
+      ),
+      footer: null,
+    })
   }
 
   return children({
