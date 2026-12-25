@@ -382,6 +382,7 @@ agent_runtime/subagents.py	_child_source	cfg.run_path == 'api'	mapper
 agent_runtime/subagents.py	_child_source	cfg.run_path == 'chat' and is_trigger_mode	mapper
 agent_runtime/subagents.py	build_subagents_config	links and private_chat	no-child
 agent_runtime/subagents.py	build_subagents_config	parent_cfg.run_path == 'chat' and (not is_trigger_mode) and (not parent_cfg.room_execution)	no-child
+agent_runtime/subagents.py	build_subagents_config	parent_cfg.run_path in UNATTENDED_PATHS	envelope
 agent_runtime/subagents.py	build_subagents_config	private_chat	no-child
 agent_runtime/subagents.py	build_subagents_config	run_path='subagent'	mapper
 agent_runtime/tool_factory.py	create_tool_for_runtime	_build_current_datetime_tool(RoomClockTool)	switch

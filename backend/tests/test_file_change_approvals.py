@@ -35,7 +35,8 @@ from app.agent_runtime.runtime_policy import resolve_runtime_policy
 from app.approvals.file_changes import FileChangeGate, with_saved_asks
 from app.config import settings
 from app.conversation_gate.policy import GatePolicy
-from app.guardrails.tool_risk import policy_from_actions
+from app.conversation_gate.runtime_ids import new_model_call_id
+from app.guardrails.tool_risk import ToolPolicy, policy_from_actions
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.test_guardrail_approval import RULES
@@ -106,6 +107,7 @@ class Conversation:
         policy: Mapping[str, Any] | None = None,
         company: Mapping[str, str] | None = None,
         always_ask: frozenset[str] = frozenset(),
+        company_tools: Mapping[str, ToolPolicy] | None = None,
         path: str = "trigger",
         **extra: Any,
     ) -> AgentConfig:
@@ -120,7 +122,7 @@ class Conversation:
             thread_id=self.thread,
             user_id=str(TEST_USER_ID),
             agent_id=str(uuid.uuid4()),
-            tool_risk=policy_from_actions(company, always_ask),
+            tool_risk=policy_from_actions(company, always_ask, company_tools),
             run_path="chat" if mode == "chat" else path,  # type: ignore[arg-type]
             **extra,
         )
@@ -130,12 +132,19 @@ class Conversation:
             cfg.unattended_approval = mode  # type: ignore[assignment]
         return cfg
 
+    def offer(self, model: Any) -> None:
+        self.monkeypatch.setattr(builder, "_build_model_candidates", lambda _cfg: [model])
+
     async def build(
         self, mode: str, replies: list[AIMessage], *, model: Any = None, **settings: Any
     ) -> None:
-        """``resumed``: the run as an approval resumes it, built the way a chat is."""
-        model = model or ToolRecordingModel(responses=[*replies], offered=[])
-        self.monkeypatch.setattr(builder, "_build_model_candidates", lambda _cfg: [model])
+        """``resumed``: the run as an approval resumes it, built the way a chat is.
+
+        A random message ID can read as a phone number to a protected chat, so each reply
+        gets one that cannot."""
+        named = [r.model_copy(update={"id": str(new_model_call_id())}) for r in replies]
+        model = model or ToolRecordingModel(responses=[*named], offered=[])
+        self.offer(model)
         self.graph, _, self.config = await builder._prepare_agent(
             self.cfg(mode, **settings),
             messages_history=[],
@@ -276,6 +285,7 @@ async def test_a_subagent_with_its_own_settings_needs_a_person_too(
     conversation.put("report.md", "원래 내용")
     child = conversation.cfg("chat", policy=policy)
     child.run_path = "subagent"
+    conversation.offer(ToolRecordingModel(responses=[], offered=[]))
     own = await builder._prepare_runtime_components(
         child,
         is_trigger_mode=mode != "chat",
@@ -452,6 +462,9 @@ ALWAYS: dict[str, dict[str, Any]] = {
         ]
     },
     "company-always": {"always_ask": frozenset({"builtin:write_file"})},
+    "company-never-automatic": {
+        "company_tools": {"builtin:write_file": ToolPolicy(allowed=frozenset({"always", "when"}))}
+    },
     "guardrail": {"guardrail_rules": RULES, "guardrail_resolved": True},
 }
 

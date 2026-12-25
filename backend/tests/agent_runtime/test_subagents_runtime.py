@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -67,9 +68,12 @@ def _agent(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("enable_child_tasks", [False, True])
+@pytest.mark.parametrize(
+    ("enable_child_tasks", "run_path"), [(False, "chat"), (True, "chat"), (False, "trigger")]
+)
 async def test_build_subagents_config_uses_child_identity_tools_skills_and_interrupts(
     enable_child_tasks: bool,
+    run_path: str,
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -150,6 +154,7 @@ async def test_build_subagents_config_uses_child_identity_tools_skills_and_inter
         credential_subject_user_id=str(parent_identity.credential_subject_user_id),
         identity_mode=parent_identity.identity_mode,
         agent_runtime_name=parent_identity.runtime_name,
+        run_path=run_path,
     )
 
     observed_cfgs: list[AgentConfig] = []
@@ -243,8 +248,12 @@ async def test_build_subagents_config_uses_child_identity_tools_skills_and_inter
     assert spec["tools"][0].name == "child_only_tool"
     assert spec["skills"] == ["/runtime/thread-1/agents/agent_child/skills/"]
     asks = spec["interrupt_on"]
+    if run_path == "chat":
+        assert json.loads(json.dumps(asks)) == asks and asks["write_file"] == DEFAULT_ASK
+    else:
+        assert asks["write_file"] != DEFAULT_ASK
+        assert DEFAULT_ASK.items() <= asks["write_file"].items()
     assert asks["child_only_tool"] is True and asks["edit_file"] == DEFAULT_ASK
-    assert asks["write_file"] != DEFAULT_ASK and DEFAULT_ASK.items() <= asks["write_file"].items()
     assert observed_cfgs[0].provider == "anthropic"
     assert observed_cfgs[0].api_key == "child-key"
     assert observed_cfgs[0].credential_subject_user_id == str(caller_id)

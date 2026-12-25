@@ -38,7 +38,7 @@ from langgraph.types import Command, Overwrite
 
 from app.approvals.tool_modes import ToolApprovalPlan, args_text, legacy_always_from
 from app.guardrails.tool_risk import DEFAULT_ACTIONS, RiskAction, ToolRiskPolicy, level_of
-from app.tools.keys import builtin_key
+from app.tools.keys import builtin_key, ref_of
 from app.tools.risk import default_deepagents_interrupt_policy
 
 if TYPE_CHECKING:
@@ -225,6 +225,9 @@ def asks_only_for_changes(name: str, plan: ToolApprovalPlan) -> bool:
     if name not in FILE_TOOLS or decision.kind != "ask" or decision.layer not in _DEFAULT_ASKS:
         return False
     company = plan.company or ToolRiskPolicy(DEFAULT_ACTIONS)
+    allowed = getattr(company.tool_policy(ref_of(name)), "allowed", None)
+    if allowed is not None and "never" not in allowed:
+        return False
     actions = {**company.actions, level_of(name).value: _RELAXABLE}
     own = replace(plan, company=replace(company, actions=actions)).decide(name)
     return own.kind == "auto" or own.layer in _DEFAULT_ASKS
