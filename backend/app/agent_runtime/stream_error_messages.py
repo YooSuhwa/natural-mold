@@ -39,6 +39,7 @@ _DEFAULT_ERROR_MESSAGE = "응답 생성 중 오류가 발생했습니다."
 _CONNECTION_MESSAGES: Final = {
     "provider_timeout": "모델 서버가 제때 응답하지 않았습니다. 잠시 후 다시 시도해 주세요.",
     "provider_disconnected": "모델 서버와의 연결이 끊겼습니다. 잠시 후 다시 시도해 주세요.",
+    "provider_failed": _DEFAULT_MODEL_ERROR_MESSAGE,
     "external_service_timeout": (
         "외부 서비스가 제때 응답하지 않았습니다. 잠시 후 다시 시도해 주세요."
     ),
@@ -118,11 +119,11 @@ def public_error_text(error: BaseException) -> str | None:
 
 def audit_error_reason(error: BaseException) -> str:
     """What an audit row may say about a failed call: public text or a machine code."""
-    from app.agent_runtime.run_error_codes import SERVICE_FAILED, run_error_code
+    from app.agent_runtime.run_error_codes import PROVIDER_FAILED, SERVICE_FAILED, run_error_code
 
     code = public_error_text(error) or run_error_code(error, TRIGGER_RUN_FAILED)
     status = getattr(getattr(error, "response", None), "status_code", None)
-    if isinstance(status, int) and code in (SERVICE_FAILED, TRIGGER_RUN_FAILED):
+    if isinstance(status, int) and code in (PROVIDER_FAILED, SERVICE_FAILED, TRIGGER_RUN_FAILED):
         return f"http_{status}"
     return code
 

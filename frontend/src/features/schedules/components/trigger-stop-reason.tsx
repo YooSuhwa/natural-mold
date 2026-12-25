@@ -32,6 +32,7 @@ const FAILURE_CODES = [
   'llm_credential_required',
   'provider_timeout',
   'provider_disconnected',
+  'provider_failed',
   'external_service_timeout',
   'external_service_disconnected',
   'external_service_failed',

@@ -39,6 +39,7 @@ const recoveryErrorCodes = [
   'output_truncated',
   'call_limit_reached',
   'provider_disconnected',
+  'provider_failed',
   'external_service_timeout',
   'external_service_disconnected',
   'external_service_failed',

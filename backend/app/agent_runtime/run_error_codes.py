@@ -47,6 +47,7 @@ CALL_LIMIT_ERRORS = (
 )
 PROVIDER_TIMEOUT = "provider_timeout"
 PROVIDER_DISCONNECTED = "provider_disconnected"
+PROVIDER_FAILED = "provider_failed"
 SERVICE_TIMEOUT = "external_service_timeout"
 SERVICE_DISCONNECTED = "external_service_disconnected"
 SERVICE_FAILED = "external_service_failed"
@@ -56,6 +57,7 @@ CONNECTION_RUN_CODES = frozenset(
     {
         PROVIDER_TIMEOUT,
         PROVIDER_DISCONNECTED,
+        PROVIDER_FAILED,
         SERVICE_TIMEOUT,
         SERVICE_DISCONNECTED,
         SERVICE_FAILED,
@@ -65,7 +67,7 @@ CONNECTION_RUN_CODES = frozenset(
 )
 _INHERITED = frozenset(DENIAL_RUN_ERROR_CODES.values())
 _CODE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}(:[A-Za-z0-9_]{1,64})?")
-_MODEL_SDK_MODULE = re.compile(r"(openai|anthropic|google\.genai)(\.|$)")
+_MODEL_SDK_MODULE = re.compile(r"(openai|anthropic|google\.genai|langchain_google_genai)(\.|$)")
 _MAX_CHAIN = 8
 ROOM_BUDGET_RUN_CODES = frozenset(
     f"room_budget_{reason}"
@@ -186,7 +188,7 @@ def _raised_in_model_sdk(error: BaseException) -> bool:
 
 
 def connection_error_code(error: BaseException | None) -> str | None:
-    """The code of a failed connection to a model server or an external service."""
+    """The code of a failed call to a model server or an external service."""
     import anthropic
     import httpx
     import httpx2
@@ -211,6 +213,8 @@ def connection_error_code(error: BaseException | None) -> str | None:
             return PROVIDER_TIMEOUT
         if isinstance(item, (openai.APIConnectionError, anthropic.APIConnectionError)):
             return PROVIDER_DISCONNECTED
+        if _MODEL_SDK_MODULE.match(type(item).__module__):
+            return PROVIDER_FAILED
         if isinstance(item, (httpx.TransportError, httpx2.TransportError)):
             late = isinstance(item, (httpx.TimeoutException, httpx2.TimeoutException))
             if _raised_in_model_sdk(item):
@@ -294,6 +298,7 @@ __all__ = [
     "CONNECTION_RUN_CODES",
     "DENIAL_RUN_ERROR_CODES",
     "PREPARED_START_FAILED",
+    "PROVIDER_FAILED",
     "SERVICE_FAILED",
     "connection_error_code",
     "denial_error_code",

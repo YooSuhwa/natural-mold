@@ -217,17 +217,34 @@ def test_a_broken_tool_connection_does_not_blame_the_model(wrap, error, message)
     assert protected_stream_error(error).__dict__["code"] == code
 
 
-async def test_an_error_answer_of_the_model_server_is_not_an_external_service() -> None:
-    refuse = httpx.MockTransport(lambda _request: httpx.Response(404, json={}))
-    async with httpx.AsyncClient(transport=refuse) as transport:
-        client = openai.AsyncOpenAI(
-            api_key="test", base_url="http://model.example.test", http_client=transport
+@pytest.mark.parametrize("status", [400, 404, 429, 500, 529])
+@pytest.mark.parametrize(
+    ("sdk", "http"), [(openai.AsyncOpenAI, httpx), (anthropic.AsyncAnthropic, httpx2)]
+)
+async def test_an_error_answer_of_the_model_server_is_not_an_external_service(
+    sdk: Any, http: Any, status: int
+) -> None:
+    refuse = http.MockTransport(lambda _request: http.Response(status, json={}))
+    async with http.AsyncClient(transport=refuse) as transport:
+        client = sdk(
+            api_key="test",
+            base_url="http://model.example.test",
+            http_client=transport,
+            max_retries=0,
         )
-        with pytest.raises(openai.NotFoundError) as refused:
+        with pytest.raises((openai.APIStatusError, anthropic.APIStatusError)) as refused:
             await client.models.list()
 
     assert public_stream_error_message(refused.value) == SAFE_MODEL_ERROR
-    assert run_error_code(refused.value, "run_failed") == "run_failed"
+    assert run_error_code(refused.value, "run_failed") == "provider_failed"
+
+
+def test_a_refused_gemini_request_blames_the_model() -> None:
+    from langchain_google_genai.chat_models import ChatGoogleGenerativeAIError
+
+    failure = ChatGoogleGenerativeAIError("Error calling model 'gemini' (RESOURCE_EXHAUSTED)")
+    assert public_stream_error_message(failure) == SAFE_MODEL_ERROR
+    assert run_error_code(failure, "run_failed") == "provider_failed"
 
 
 def test_a_model_address_that_is_not_allowed_is_named_as_the_reason() -> None:

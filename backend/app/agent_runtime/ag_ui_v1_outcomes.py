@@ -237,6 +237,7 @@ def run_terminal_event(
             "moldy_input_limit_exceeded": "The request exceeds the available model input limit.",
             "provider_timeout": "The model provider timed out.",
             "provider_disconnected": "The connection to the model provider was lost.",
+            "provider_failed": "The model provider could not process the request.",
             "external_service_timeout": "An external service timed out.",
             "external_service_disconnected": "The connection to an external service was lost.",
             "external_service_failed": "An external service returned an error.",

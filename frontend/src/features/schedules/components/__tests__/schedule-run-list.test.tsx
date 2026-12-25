@@ -73,6 +73,7 @@ describe('ScheduleRunList', () => {
     ['approval_canceled', /승인 요청이 취소되어/, /approval request was canceled/],
     ['run_canceled', /실행이 취소되어/, /run was canceled/],
     ['provider_disconnected', /모델 서버와의 연결이/, /connection to the model server/],
+    ['provider_failed', /모델이 요청을 처리하지/, /model couldn't process/],
     ['external_service_timeout', /외부 서비스가 제때/, /took too long to respond/],
     ['external_service_disconnected', /외부 서비스와의 연결이/, /connection to an external/],
     ['external_service_failed', /외부 서비스가 요청을/, /couldn't process the request/],

@@ -337,6 +337,7 @@ it.each([
   ['output_truncated', /모델의 출력 한도에 걸려 답변을 끝내지 못했어요/],
   ['call_limit_reached', /에이전트 설정에서 한도를 늘리거나/],
   ['provider_disconnected', /모델 서버와의 연결이 끊겼어요/],
+  ['provider_failed', /모델이 요청을 처리하지 못했어요/],
   ['external_service_failed', /외부 서비스가 요청을 처리하지 못했어요/],
   ['external_address_blocked', /허용되지 않은 주소여서 요청을 보내지 않았어요/],
   ['CONVERSATION_GATE_DETECTOR_UNAVAILABLE', /개인정보 보호 검사를 완료하지 못했어요/],
