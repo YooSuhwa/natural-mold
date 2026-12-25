@@ -194,6 +194,7 @@ class ArtifactDeltaRecorder:
             return []
 
         async with self.session_factory() as db:
+            await trace_storage.lock_event_parent(db, self.context.conversation_id)
             events = await ingest_changed_files(
                 db,
                 context=replace(self.context, source_tool_name=tool_name),
@@ -212,7 +213,6 @@ async def _validate_target(
 ) -> None:
     fence = fence or current_run_fence()
     if fence is not None:
-        await trace_storage.lock_event_parent(db, fence.conversation_id)
         run = await lock_run_fence(db, fence)
         if (
             str(run.id) != context.assistant_msg_id
