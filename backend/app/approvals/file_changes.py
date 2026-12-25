@@ -16,7 +16,10 @@ a file that another tool (a skill's script) made during the run.
 The approval step asks its question again when the run resumes, and an answer that flips
 would skip a rejection. ``FileApprovalStep`` therefore decides once per call and saves that
 with the model's answer (``ASKS``); a call nobody decided on asks. A call that did not ask
-is checked again by ``FileChangeGate`` right before it writes.
+is checked again by ``FileChangeGate`` right before it writes. An approval is for the file
+as it was when the call asked: if somebody else changed it since, the call is not made and
+the agent has to ask again. The change it approved does not make the file the run's own, so
+the next change to that file asks as well.
 """
 
 from __future__ import annotations
@@ -26,7 +29,7 @@ import hashlib
 import json
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Annotated, Any, Final, NotRequired
+from typing import TYPE_CHECKING, Annotated, Any, Final, NotRequired, TypedDict
 
 from deepagents.backends.utils import validate_path
 from deepagents.middleware.filesystem import FilesystemMiddleware
@@ -66,9 +69,16 @@ def _merged(old: dict[str, list[str]] | None, new: dict[str, list[str]] | None) 
     return {path: sorted({*left.get(path, ()), *right.get(path, ())}) for path in {**left, **right}}
 
 
+class Asked(TypedDict):
+    """A call that asks, and the file it asks about (``None``: there is none yet)."""
+
+    path: str | None
+    digest: str | None
+
+
 class FileChangeState(AgentState[Any]):
     moldy_run_files: NotRequired[Annotated[dict[str, list[str]], _merged]]
-    moldy_file_asks: NotRequired[Annotated[dict[str, bool], PrivateStateAttr]]
+    moldy_file_asks: NotRequired[Annotated[dict[str, bool | Asked], PrivateStateAttr]]
 
 
 def _path(raw: Any) -> str | None:
@@ -79,9 +89,9 @@ def _path(raw: Any) -> str | None:
         return None
 
 
-def _asks(call: Mapping[str, Any], state: Any) -> bool:
+def _asks(call: Mapping[str, Any], state: Any) -> bool | Asked:
     """What was decided for this call; one nobody decided on asks."""
-    return bool(((state or {}).get(ASKS) or {}).get(str(call.get("id")), True))
+    return ((state or {}).get(ASKS) or {}).get(str(call.get("id")), True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +118,13 @@ class RunFiles:
         saved = ((state or {}).get(FILES) or {}).get(path) or ()
         return digest in self.made.get(path, ()) or digest in saved
 
+    async def changed(self, path: str, asked: bool | Asked) -> bool:
+        """Whether the file is no longer the one a person was asked about. A path the person
+        chose instead is their decision."""
+        if not isinstance(asked, dict) or asked["path"] != path:
+            return False
+        return await self.digest(path) != asked["digest"]
+
     async def record(self, path: str) -> None:
         """Keep the file as this run's own, saved with the result of the call that wrote it."""
         from langgraph._internal._constants import CONFIG_KEY_SEND
@@ -124,9 +141,12 @@ class FileApprovalStep(AgentMiddleware[Any, Any, Any]):
 
     state_schema = FileChangeState
 
-    def __init__(self, files: RunFiles, *, root: bool, guard: Guard | None = None) -> None:
+    def __init__(
+        self, files: RunFiles, names: frozenset[str], *, root: bool, guard: Guard | None = None
+    ) -> None:
         super().__init__()
         self.files = files
+        self.names = names
         self.root = root
         self.guard = guard
 
@@ -144,7 +164,7 @@ class FileApprovalStep(AgentMiddleware[Any, Any, Any]):
 
     async def awrap_model_call(self, request: Any, handler: Callable[[Any], Awaitable[Any]]) -> Any:
         response = await handler(request)
-        asks: dict[str, bool] = {}
+        asks: dict[str, bool | Asked] = {}
         new: set[str] = set()
         for message in response.result:
             for call in message.tool_calls if isinstance(message, AIMessage) else ():
@@ -155,7 +175,13 @@ class FileApprovalStep(AgentMiddleware[Any, Any, Any]):
                 if free and path is not None:
                     new.add(path)
                 key = str(call.get("id"))
-                asks[key] = asks.get(key, False) or not free
+                if asks.get(key):
+                    continue
+                if free and call["name"] in self.names:
+                    asks[key] = False
+                    continue
+                digest = None if path is None else await self.files.digest(path)
+                asks[key] = {"path": path, "digest": digest}
         return ExtendedModelResponse(response, Command(update={ASKS: asks}))
 
 
@@ -181,6 +207,8 @@ class FileChangeGate(AgentMiddleware[Any, Any, Any]):
             asked = self.waits and _asks(call, request.state)
             if name in self.names and not free and not asked:
                 return _refused(call, _CHANGED if self.waits else _BLOCKED)
+            if not free and await self.files.changed(path, asked):
+                return _refused(call, _CHANGED)
             result = await handler(request)
             if free and getattr(result, "status", None) != "error":
                 await self.files.record(path)
@@ -204,7 +232,7 @@ def _refused(call: Mapping[str, Any], reason: str) -> ToolMessage:
 
 def _only_changes(entry: Mapping[str, Any]) -> dict[str, Any]:
     def when(request: Any) -> bool:
-        return _asks(request.tool_call, request.state)
+        return bool(_asks(request.tool_call, request.state))
 
     def description(tool_call: Any, _state: Any, _runtime: Any) -> str:
         return (
@@ -265,6 +293,25 @@ def _child_policy(
     return result
 
 
+def as_the_agent(
+    own: Mapping[str, Any], root: Mapping[str, Any], plan: ToolApprovalPlan
+) -> dict[str, Any]:
+    """The policy of ``general-purpose``, which is the agent itself in another context.
+
+    It asks wherever the agent does, and about files exactly as the agent's settings say.
+    What a person allowed for one conversation stays with the agent they talk to.
+    """
+    result = {name: entry for name, entry in root.items() if entry and name != "ask_user"}
+    result |= {name: entry for name, entry in own.items() if entry}
+    lasting = replace(plan, grants=frozenset())
+    for name in FILE_TOOLS:
+        if root.get(name):
+            result[name] = root[name]
+        elif lasting.decide(name).kind == "auto":
+            result.pop(name, None)
+    return result
+
+
 def with_saved_asks(
     interrupt_on: Mapping[str, Any], middleware_configs: Iterable[Mapping[str, Any]] | None
 ) -> dict[str, Any]:
@@ -304,7 +351,7 @@ class FileRule:
         """The decision sees the answer as it is saved, the gate the arguments as they run."""
         files = replace(self.files, backend=_backend(middleware, self.files.backend))
         return [
-            FileApprovalStep(files, root=root, guard=self.guard),
+            FileApprovalStep(files, self.names, root=root, guard=self.guard),
             *middleware,
             FileChangeGate(files, self.names, waits=self.waits),
         ]
@@ -343,7 +390,10 @@ def apply_file_rule(
         else spec
         for spec in subagents
     ]
-    if not names:
+    asking = [root, *(spec.get("interrupt_on") for spec in children)] if waits else []
+    if not names and not any(
+        isinstance(asks, dict) and asks.get(name) for asks in asking for name in FILE_TOOLS
+    ):
         return root, children, None
     return root, children, FileRule(RunFiles(backend), waits, names, guard)
 
@@ -357,6 +407,7 @@ __all__ = [
     "FileRule",
     "RunFiles",
     "apply_file_rule",
+    "as_the_agent",
     "asks_only_for_changes",
     "file_policy",
     "with_saved_asks",

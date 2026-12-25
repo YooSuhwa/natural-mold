@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.ag_ui_visibility import ChildVisibility
 from app.agent_runtime.lease_checkpoint_namespace import NS_SEP
+from app.agent_runtime.offload_storage_types import GENERAL_PURPOSE_ACTOR
 from app.agent_runtime.protocol_events import ProtocolInterrupt
 from app.approvals import service as approvals
 from app.authz.org_context import OrgContext
@@ -19,7 +20,7 @@ from app.models.conversation_run import ConversationRun
 from app.services import conversation_run_service
 from app.services.ag_ui_child_terminal_statuses import proven_child_terminal_statuses
 from app.services.ag_ui_historical_child_visibility import historical_child_visibility
-from app.services.ag_ui_pending_checkpoint import read_pending_checkpoint
+from app.services.ag_ui_pending_checkpoint import PendingCheckpoint, read_pending_checkpoint
 from app.services.ag_ui_pending_child_authority import read_pending_child_authority
 
 if TYPE_CHECKING:
@@ -55,19 +56,24 @@ async def read_proven_interrupts(
     """Derive display and batch decision authority from the same checkpoint as resume."""
     if run.status != "interrupted":
         return CurrentReadInterrupts()
+    current = await _waiting_run(db, conversation, context)
+    if current is None or current.id != run.id:
+        return CurrentReadInterrupts()
+    return await _read_run_proof(db, conversation, context, current)
+
+
+async def _waiting_run(
+    db: AsyncSession, conversation: Conversation, context: OrgContext
+) -> ConversationRun | None:
     readable = await conversation_run_service.readable_conversation_run_ids(
         db, conversation, context
     )
     current = await conversation_run_service.get_latest_interrupted_run(
         db, conversation_id=conversation.id, context=context, readable_run_ids=readable
     )
-    if (
-        current is None
-        or current.id != run.id
-        or "team_reply_wait" in (current.metadata_json or {})
-    ):
-        return CurrentReadInterrupts()
-    return await _read_run_proof(db, conversation, context, current)
+    if current is None or "team_reply_wait" in (current.metadata_json or {}):
+        return None
+    return current
 
 
 async def constrain_legacy_child_visibility(
@@ -90,6 +96,50 @@ async def constrain_legacy_child_visibility(
     return visibility
 
 
+async def show_waiting_general_purpose(
+    db: AsyncSession,
+    conversation: Conversation,
+    context: OrgContext,
+    run: ConversationRun,
+    visibility: ChildVisibility,
+) -> ChildVisibility:
+    """``visibility`` with the ``general-purpose`` delegations that wait for this person.
+
+    That child has no task row, so its calls stay out of the chat. An approval inside one
+    has to be shown to be answered: only a delegation proved for the pending slot is added,
+    in the run that waits and in the run whose message started it.
+    """
+    if visibility.allow_legacy_details or run.status != "interrupted":
+        return visibility
+    current = await _waiting_run(db, conversation, context)
+    if current is None or (current.id != run.id and current.source != "resume"):
+        return visibility
+    pending = await read_pending_checkpoint(
+        db, conversation=conversation, context=context, parent_run=current
+    )
+    if pending is None or not any(
+        binding is not None and binding.runtime_name == GENERAL_PURPOSE_ACTOR
+        for binding in pending.legacy_child_bindings.values()
+    ):
+        return visibility
+    proof = await _prove(db, conversation, context, current, pending)
+    waiting = {
+        (binding.tool_call_id, tuple(binding.checkpoint_ns.split(NS_SEP)))
+        for binding in proof.legacy_bindings.values()
+        if binding.runtime_name == GENERAL_PURPOSE_ACTOR
+        and run.id in (current.id, binding.producer_run_id)
+        and binding.tool_call_id not in visibility.tool_call_ids
+    }
+    if not waiting:
+        return visibility
+    return replace(
+        visibility,
+        tool_call_ids=visibility.tool_call_ids | {call for call, _ in waiting},
+        namespaces=visibility.namespaces | {ns for _, ns in waiting},
+        historical_bindings=visibility.historical_bindings | waiting,
+    )
+
+
 async def _read_run_proof(
     db: AsyncSession,
     conversation: Conversation,
@@ -101,6 +151,16 @@ async def _read_run_proof(
     )
     if checkpoint is None:
         return CurrentReadInterrupts()
+    return await _prove(db, conversation, context, run, checkpoint)
+
+
+async def _prove(
+    db: AsyncSession,
+    conversation: Conversation,
+    context: OrgContext,
+    run: ConversationRun,
+    checkpoint: PendingCheckpoint,
+) -> CurrentReadInterrupts:
     deadlines = {key: approvals.aware(value) for key, value in checkpoint.expires_at.items()}
     now = approvals.now()
     actionable = bool(checkpoint.interrupts) and all(

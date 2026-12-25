@@ -17,7 +17,8 @@ then deterministic on resume. Subagent graphs keep Deep Agents' own HITL placeme
 A person's answer only reaches the node that asked. The first run of a chat split with team
 members asks on the prepared graph and is answered on the ordinary one, where the guard or
 the skill plan step may hold the HITL slot. That run and the runs answering it therefore
-always ask on the ``GuardedApprovalMiddleware`` node (``keep_approval_step``).
+always ask on the ``GuardedApprovalMiddleware`` node (``keep_approval_step``). So does a run
+nobody watches that waits for the approval inbox: its answer resumes it built like a chat.
 """
 
 from __future__ import annotations
@@ -122,10 +123,23 @@ class ApprovalStepSlot(AgentMiddleware[Any, Any, Any]):
         return HITL_SLOT
 
 
+class EarlierApprovalStep(ApprovalStepSlot):
+    """The slot as a node of its own, for a run that an earlier version paused on it.
+
+    That run goes on to the approval step and asks there. Without the node LangGraph would
+    find nothing to resume and end the run without the call.
+    """
+
+    async def aafter_model(self, state: Any, runtime: Any) -> None:
+        return None
+
+
 def keep_approval_step(
     middleware: Sequence[Any],
     interrupt_on: dict[str, Any] | bool | None,
     permissions: Sequence[Any] | None,
+    *,
+    slot: type[ApprovalStepSlot] = ApprovalStepSlot,
 ) -> list[Any]:
     """``middleware`` asking on the ``APPROVAL_NAME`` node whatever else the run installs.
 
@@ -138,7 +152,7 @@ def keep_approval_step(
     if not asks:
         return list(middleware)
     rest = [item for item in middleware if item is not step]
-    return [*rest, GuardedApprovalMiddleware(interrupt_on=asks), ApprovalStepSlot()]
+    return [*rest, GuardedApprovalMiddleware(interrupt_on=asks), slot()]
 
 
 def with_question(tools: Sequence[Any], interrupt_on: dict[str, Any] | bool | None) -> Any:
@@ -231,6 +245,7 @@ def settle_connection_guard_approval[T](
 
 __all__ = [
     "APPROVAL_NAME",
+    "EarlierApprovalStep",
     "GuardedApprovalMiddleware",
     "HITL_SLOT",
     "keep_approval_step",

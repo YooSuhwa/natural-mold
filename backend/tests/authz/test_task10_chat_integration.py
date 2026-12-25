@@ -12,6 +12,7 @@ cleans up before the marker. Only the canonical runner may execute this file.
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -22,7 +23,7 @@ from langchain_core.tools import BaseTool
 from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
 
-from app.agent_runtime import checkpointer
+from app.agent_runtime import checkpointer, prepared_run_input_builder
 from app.agent_runtime.agent_stream_runner import execute_agent_stream
 from app.agent_runtime.prepared_run_registry import get_prepared_run_registry
 from app.exceptions import NotFoundError
@@ -266,6 +267,10 @@ def _id(checkpoint: Any) -> str:
 async def test_native_chat_four_tool_classes_dispatch_only_through_archived_lease(
     task10_lane: Lane, tmp_path: Path
 ) -> None:
+    """The file write goes on without an approval here: an archived company takes no answer."""
+    task10_lane.monkeypatch.setattr(
+        prepared_run_input_builder, "stored_interrupt_policy", lambda _policy: None
+    )
     harness = await _chat(task10_lane, tmp_path, [])
     seeded = harness.seeded
     root, child = seeded.root_model, seeded.child_model
@@ -308,6 +313,26 @@ async def test_native_chat_four_tool_classes_dispatch_only_through_archived_leas
         "live_application_resource",
     }
     assert access["root/lookup"] == "resolved_external" and harness.server.calls == 0
+
+
+async def test_native_chat_on_a_lease_waits_for_a_person_before_a_file_write(
+    task10_lane: Lane, tmp_path: Path
+) -> None:
+    harness = await _chat(task10_lane, tmp_path, [])
+    seeded = harness.seeded
+    root = seeded.root_model
+    out = f"/conversations/{seeded.request.conversation_id}/out.txt"
+    write = tool_call("write_file", {"file_path": out, "content": "x"}, "write")
+    factory = Barriers({root: [write, AIMessage("done")], seeded.child_model: []})
+    install_chat(task10_lane.monkeypatch, harness, factory)
+
+    row = await finish(_start(harness))
+
+    assert (row.status, row.error_code) == ("interrupted", None), row.error_message
+    assert row.runtime_materialization_sha256 == harness.leases[-1].digest
+    task10_lane.track(row.id, leased=True)
+    assert [root] == kit.SENDS
+    assert "out.txt" not in {name for _, _, names in os.walk(tmp_path) for name in names}
 
 
 class _SlowServer(kit.FakeMcpServer):

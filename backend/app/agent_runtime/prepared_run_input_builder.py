@@ -190,7 +190,6 @@ def _interrupts(
     *,
     trigger: bool,
     bindings: Any,
-    child: bool = False,
 ) -> dict[str, Any] | None:
     """What a leased agent asks. A run nobody watches is left with nothing here (see
     ``_refuse_unattended_approvals``): a company policy adds its asks to any that remain.
@@ -204,7 +203,7 @@ def _interrupts(
     if cfg.unattended_approval is not None and policy:
         others = {name: entry for name, entry in policy.items() if name not in FILE_TOOLS}
         policy = strip_builtin_defaults(others) or None
-    return stored_interrupt_policy(policy, configs, files_ask=child) if _stored(cfg) else policy
+    return stored_interrupt_policy(policy) if _stored(cfg) else policy
 
 
 def _refuse_unattended_approvals(
@@ -292,7 +291,6 @@ def _child_specs(
             cfg,
             trigger=sources.is_trigger_mode,
             bindings=bindings,
-            child=True,
         )
         if interrupts is not None:
             spec["interrupt_on"] = interrupts

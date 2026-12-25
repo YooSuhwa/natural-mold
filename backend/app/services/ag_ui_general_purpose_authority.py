@@ -24,7 +24,7 @@ from app.guardrails.policy import resolve_tool_risk
 from app.guardrails.tool_risk import level_of
 from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
 from app.models.agent_lifecycle import ConversationRunAgent
-from app.models.conversation import Conversation
+from app.models.conversation import SETTINGS_TEST_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.organization import Organization
 from app.tools.keys import DELEGATION_TOOL, ref_of
@@ -56,7 +56,7 @@ async def _original_chat_root(
             .where(
                 Conversation.id == conversation_id,
                 private_scope_predicate(Conversation, context),
-                Conversation.source.in_(("ui", "side_chat")),
+                Conversation.source.in_(("ui", "side_chat", SETTINGS_TEST_SOURCE)),
                 Conversation.agent_lifecycle_state == "active",
                 Agent.archived_at.is_(None),
                 Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,

@@ -329,3 +329,32 @@ async def test_a_real_run_asks_before_delegating_to_the_child_that_asks() -> Non
 
     free = await _delegating_run("writer", settings)
     assert not free.next and free.values["messages"][-1].content == "끝"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("mode", "asks"), [("always", ["lookup"]), ("never", [])])
+async def test_general_purpose_follows_the_approval_settings_of_its_agent(
+    mode: str, asks: list[str]
+) -> None:
+    call = {"name": "lookup", "args": {"query": "x"}, "id": "c2", "type": "tool_call"}
+    done = AIMessage(content="끝")
+    replies = [_delegate("general-purpose"), AIMessage(content="", tool_calls=[call]), done, done]
+    agent = build_agent(
+        ToolRecordingModel(responses=[*replies], offered=[]),
+        [attach_tool_risk(lookup, risk_metadata_dict(ToolRiskLevel.READ_ONLY))],
+        "You are a test agent.",
+        checkpointer=MemorySaver(),
+        interrupt_on={},
+        tool_approval=ToolApprovalPlan(
+            "chat",
+            settings=ToolApprovalPolicyV1.model_validate({"tools": {"lookup": {"mode": mode}}}),
+            company=_company(),
+        ),
+    )
+    config: RunnableConfig = {"configurable": {"thread_id": str(uuid.uuid4())}}
+
+    await agent.ainvoke({"messages": [{"type": "human", "content": "해줘"}]}, config)
+
+    state = await agent.aget_state(config, subgraphs=True)
+    waiting = [i.value for task in state.tasks for i in task.interrupts]
+    assert [a["name"] for value in waiting for a in value["action_requests"]] == asks

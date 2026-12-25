@@ -24,7 +24,10 @@ from app.services.ag_ui_attachment_access import readable_artifact_versions
 from app.services.ag_ui_commands import load_public_run_id, load_run_binding
 from app.services.ag_ui_read_access import load_child_visibility, require_read_run
 from app.services.ag_ui_read_cursor import CursorScope
-from app.services.ag_ui_read_pending import constrain_legacy_child_visibility
+from app.services.ag_ui_read_pending import (
+    constrain_legacy_child_visibility,
+    show_waiting_general_purpose,
+)
 from app.services.ag_ui_spawn_parent import spawned_parent_public_id
 from app.services.ag_ui_tool_continuations import ContinuationCache, read_tool_continuations
 from app.services.ag_ui_widget_access import readable_widget_bindings
@@ -170,6 +173,7 @@ async def resolve_read_target(
                 visibility,
                 continuation_cache.non_delegating if continuation_cache is not None else None,
             )
+        visibility = await show_waiting_general_purpose(db, conversation, context, run, visibility)
         artifacts = await readable_artifact_versions(
             db, context=context, conversation_id=conversation.id, run_id=physical_id
         )
