@@ -122,10 +122,11 @@ class Team:
         ids = {"thread_id": THREAD, "moldy_run_id": run_id}
         return graph, {"configurable": {**ids, "moldy_tenant_id": str(self.policy.tenant_id)}}
 
-    async def ask(self) -> Any:
+    async def ask(self, **place: str) -> Any:
         task = {"description": f"{SECRET} 담당 업무 확인", "subagent_type": "helper"}
         call = {"id": "task-1", "name": "task", "args": task}
         graph, config = self.build(lead=[said("", call)], member=[said("", LOOKUP)])
+        config["configurable"].update(place)
         question = HumanMessage("확인해 주세요", id=str(new_model_call_id()))
         return await graph.ainvoke({"messages": [question]}, config, durability="sync")
 
@@ -231,6 +232,42 @@ async def test_a_retried_delegation_runs_the_team_member_again() -> None:
     assert result.content == f"{MASKED} 확인"
     saved = team.saved()
     assert any(name.endswith("|1") for name in saved) and SECRET not in repr(saved)
+
+
+@pytest.mark.parametrize("decision", ["approve", "reject"])
+async def test_a_team_member_asks_after_an_earlier_message_is_edited(decision: str) -> None:
+    """LangGraph looks for what the member had saved before the message that was edited."""
+    team = Team()
+    greeting = HumanMessage("안녕하세요", id=str(new_model_call_id()))
+    graph, config = team.build(lead=[said("반갑습니다")])
+    await graph.ainvoke({"messages": [greeting]}, config, durability="sync")
+    edited_from = (await graph.aget_state(config)).config["configurable"]["checkpoint_id"]
+    await team.answer(await team.ask(), {"type": "approve"})
+    team.ran.clear()
+
+    asked = await team.ask(checkpoint_id=edited_from)
+    done = await team.answer(asked, {"type": decision})
+
+    assert done["messages"][-1].content == "끝"
+    assert len(team.ran) == (1 if decision == "approve" else 0)
+    assert SECRET not in repr(team.saved())
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        {"checkpoint_id": SECRET},
+        {"checkpoint_id": "1f2003e4-1654-6546-8006-2eb47abeb1ca", "thread_id": str(uuid.uuid4())},
+        {"checkpoint_id": "1f2003e4-1654-6546-8006-2eb47abeb1ca", "checkpoint_ns": SECRET},
+    ],
+    ids=["not an id", "another chat", "another place"],
+)
+async def test_only_a_checkpoint_of_this_chat_bounds_what_is_listed(before: dict[str, str]) -> None:
+    team = Team()
+    await team.ask()
+    config: RunnableConfig = {"configurable": {"thread_id": THREAD, "checkpoint_ns": ""}}
+    with pytest.raises(GateRejected):
+        [_ async for _ in team.saver.alist(config, before={"configurable": before})]
 
 
 async def test_a_blocking_company_stops_the_team_member_before_its_model() -> None:

@@ -409,6 +409,13 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
                 identity[key] = _uuid(expected)
         return {"configurable": identity}
 
+    def _before(self, before: RunnableConfig, listed: RunnableConfig) -> RunnableConfig:
+        """LangGraph's replay names only a checkpoint ID: it bounds the place that is listed."""
+        bound = before.get("configurable", {})
+        if bound.keys() == {"checkpoint_id"}:
+            bound = {**listed.get("configurable", {}), **bound}
+        return self._config({"configurable": bound})
+
     async def _metadata(
         self, meta: CheckpointMetadata, *, previous_run: bool = False
     ) -> CheckpointMetadata:
@@ -735,9 +742,9 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
                 yield saved
             return
         checked = self._config(config or {})
-        async for saved in self.upstream.alist(
-            checked, filter=filter, before=self._config(before) if before else None, limit=limit
-        ):
+        if before:
+            before = self._before(before, checked)
+        async for saved in self.upstream.alist(checked, filter=filter, before=before, limit=limit):
             yield await self._tuple(saved)
 
     async def aget_delta_channel_history(
