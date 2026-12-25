@@ -85,7 +85,7 @@ export interface MoldyAgUiAgentOptions {
   readonly conversationId: string
   readonly onQuotaDenied?: (stop: BudgetRecovery) => void
   readonly onBeforeSubmit?: () => void
-  readonly onAccepted?: (receipt: MoldyAgUiAcceptance) => void
+  readonly onAccepted?: (receipt: MoldyAgUiAcceptance & { readonly branched?: boolean }) => void
   readonly onConnectionWaitAccepted?: () => void
   readonly onRunClaimed?: (binding: { publicRunId: string; physicalRunId: string }) => void
   readonly onPublicEvent?: (
@@ -558,7 +558,11 @@ export class MoldyAgUiAgent extends HttpAgent {
         session.pendingPrimary = activate && !receipt.physicalRunId ? this.reader : undefined
         session.generation++
       }
-      if (activate) session.options.onAccepted?.(receipt)
+      if (activate)
+        session.options.onAccepted?.({
+          ...receipt,
+          branched: command.forwardedProps?.moldy?.operation !== undefined,
+        })
       if (connection)
         announceConnectionCommandAccepted({
           conversationId: session.options.conversationId,

@@ -993,6 +993,53 @@ describe('durable official chat history', () => {
     if (scenario.checkpointConflict) expect(committedReads).toBe(2)
   })
 
+  it.each(['edit', 'regenerate'])(
+    'reads the whole chat after a new branch (%s)',
+    async (operation) => {
+      const display = { conversation_source: 'ui', messages: [], total_estimated_cost: 0 }
+      let submission: ReturnType<typeof openSubmission> | undefined
+      let turnReads = 0
+      let stored = false
+      intercept((call) => {
+        if (call.method === 'POST') {
+          submission = openSubmission(call)
+          return submission.response
+        }
+        if (call.url.pathname.endsWith('/snapshot'))
+          return Response.json(
+            stored
+              ? savedChat('new-answer', { display, latestPhysicalRunId: physicalRunId })
+              : savedChat('initial', { display }),
+          )
+        turnReads += 1
+        return snapshotError()
+      })
+      const view = mountChat()
+      const thread = view.result.current.runtime.thread
+      await waitFor(() => expect(thread.getState().messages.at(-1)?.id).toBe('initial'))
+      const runConfig = {
+        custom: { moldy: { operation, checkpointId: 'before', expectedHead: 'initial' } },
+      }
+      act(() => {
+        if (operation === 'edit')
+          thread.append({
+            role: 'user',
+            content: [{ type: 'text', text: '고친 질문' }],
+            parentId: null,
+            sourceId: 'question',
+            runConfig,
+          })
+        else thread.startRun({ parentId: 'question', runConfig })
+      })
+      await waitFor(() => expect(view.session.getSnapshot().activeRunId).not.toBeNull())
+      stored = true
+      submission?.close(true)
+      await waitFor(() => expect(thread.getState().messages.at(-1)?.id).toBe('new-answer'))
+      expect(turnReads).toBe(0)
+      expect(view.session.getSnapshot().followupRunId).not.toBeNull()
+    },
+  )
+
   it('reads the whole chat when the next message cut off the read of the last answer', async () => {
     const display = { conversation_source: 'ui', messages: [], total_estimated_cost: 0 }
     const submissions: ReturnType<typeof openSubmission>[] = []
