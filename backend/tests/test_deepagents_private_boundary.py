@@ -12,7 +12,7 @@ import inspect
 from typing import Any
 
 import pytest
-from deepagents import create_deep_agent
+from deepagents import SubAgent, create_deep_agent
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage
 
@@ -118,8 +118,8 @@ def test_the_remaining_internals_keep_their_shape() -> None:
 def test_the_task_tool_still_shows_the_graphs_it_runs() -> None:
     """The protected checkpointer refuses every team member when this finds none."""
     model = FakeMessagesListChatModel(responses=[AIMessage("done")])
-    helper = {"name": "helper", "description": "h", "system_prompt": "h", "model": model}
-    graph = create_deep_agent(model=model, subagents=[{**helper, "tools": []}])
+    helper = SubAgent(name="helper", description="h", system_prompt="h", model=model, tools=[])
+    graph = create_deep_agent(model=model, subagents=[helper])
 
     found = deepagents_private.compiled_subagents(graph)
 

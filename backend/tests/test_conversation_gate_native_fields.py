@@ -488,7 +488,8 @@ async def test_a_team_members_question_keeps_the_place_it_was_asked(outer: list[
         "interrupt_id": _GRAPH_SLOT,
         "payload": {"interrupt_id": _GRAPH_SLOT, "action_requests": [action]},
     }
-    event = {**_event("input.requested", data), "namespace": outer}
+    event = _event("input.requested", data)
+    event["namespace"] = outer
 
     (stored,) = await protect_native_fields(event, policy)
 

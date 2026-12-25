@@ -8,15 +8,16 @@ from __future__ import annotations
 
 import itertools
 import uuid
-from typing import Any
+from typing import Any, Literal
 from unittest.mock import Mock
 
 import pytest
 from deepagents.backends import StateBackend
 from deepagents.middleware.subagents import create_sub_agent
 from langchain.agents.middleware import AgentMiddleware
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
@@ -62,7 +63,7 @@ class ReadsInstructions(AgentMiddleware):
 class Team:
     """An agent, its team member and the storage under the protected checkpointer."""
 
-    def __init__(self, *, action: str = "redact") -> None:
+    def __init__(self, *, action: Literal["redact", "block"] = "redact") -> None:
         self.store = InMemorySaver()
         self.policy = GatePolicy(
             tenant_id=uuid.uuid4(),
@@ -75,7 +76,7 @@ class Team:
         self.models: list[SharedModel] = []
 
     def build(
-        self, *, lead: list[AIMessage], member: list[AIMessage] | None = None, tools: Any = ()
+        self, *, lead: list[BaseMessage], member: list[BaseMessage] | None = None, tools: Any = ()
     ) -> tuple[Any, Any]:
         """One run's graph: a resume builds another from nothing."""
 
@@ -241,7 +242,7 @@ async def test_an_unknown_step_of_a_team_member_is_not_read() -> None:
     team = Team()
     await team.ask()
     [namespace] = [name for name in team.saved() if name]
-    config = {"configurable": {"thread_id": THREAD, "checkpoint_ns": namespace}}
+    config: RunnableConfig = {"configurable": {"thread_id": THREAD, "checkpoint_ns": namespace}}
     saved = await team.store.aget_tuple(config)
     assert saved is not None and await team.saver.aget_tuple(config)
     saved.checkpoint["versions_seen"]["Unknown.step"] = {}
@@ -284,7 +285,7 @@ async def test_the_storage_of_a_team_member_checks_that_proof() -> None:
     team = Team()
     await team.ask()
     [namespace] = [name for name in team.saved() if name]
-    config = {"configurable": {"thread_id": THREAD, "checkpoint_ns": namespace}}
+    config: RunnableConfig = {"configurable": {"thread_id": THREAD, "checkpoint_ns": namespace}}
     saved = await team.saver.aget_tuple(config)
     assert saved is not None
     proof = {"child": _CHILD_ID, "run": team.saver.run_id, "tool": "task-1", "outputs": {}}
