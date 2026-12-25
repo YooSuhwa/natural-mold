@@ -78,6 +78,13 @@ _MAX_INSPECTION_WINDOWS = 4
 _TOOL_WORKING_STATE = {"files", "todos", "_blob_payloads", "skill_plans"}
 _MEMORY_NODE = "MemoryMiddleware.before_agent"
 _TODO_NODE = "TodoListMiddleware.after_model"
+_TEAM_CHAT_NODES = {
+    "TeamModelMiddleware.after_model",
+    "GuardedApprovalMiddleware.after_model",
+    "HumanInTheLoopMiddleware.before_model",
+    "HumanInTheLoopMiddleware.after_model",
+    _TODO_NODE,
+}
 
 
 def _require(condition: bool) -> None:
@@ -156,15 +163,26 @@ def _approval_dispatch_paths(graph: Any, approval_nodes: set[str]) -> frozenset[
 
 
 def _previous_run_state(
-    saved: CheckpointTuple, nodes: set[str], *, skill_resume: bool = False
+    saved: CheckpointTuple, nodes: set[str], *, web_chat: bool, skill_resume: bool = False
 ) -> tuple[Checkpoint, list[PendingWrite]]:
+    """The checkpoint without what only the previous run's graph used.
+
+    A chat with team members moves between the prepared and the ordinary graph, and each has
+    steps the other may not have. Those are left out, except one that is waiting for a person:
+    it is kept, so a graph without it refuses to start.
+    """
     omitted = _TOOL_WORKING_STATE | {"memory_contents", STEER_RECEIPTS_CHANNEL}
     if skill_resume:
         omitted.discard("skill_plans")
-    retired_memory = _MEMORY_NODE not in nodes
-    if retired_memory:
-        omitted.add(f"branch:to:{_MEMORY_NODE}")
     checkpoint = saved.checkpoint.copy()
+    retired = {_MEMORY_NODE} - nodes
+    if web_chat:
+        retired |= {
+            node
+            for node in _TEAM_CHAT_NODES - nodes
+            if f"branch:to:{node}" not in checkpoint["channel_values"]
+        }
+    omitted |= {f"branch:to:{node}" for node in retired}
     checkpoint["channel_values"] = {
         k: v for k, v in checkpoint["channel_values"].items() if k not in omitted
     }
@@ -174,7 +192,7 @@ def _previous_run_state(
     checkpoint["versions_seen"] = {
         node: {k: v for k, v in seen.items() if k not in omitted}
         for node, seen in checkpoint["versions_seen"].items()
-        if not (retired_memory and node == _MEMORY_NODE)
+        if node not in retired
     }
     if (updated := checkpoint.get("updated_channels")) is not None:
         checkpoint["updated_channels"] = [key for key in updated if key not in omitted]
@@ -333,7 +351,11 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
                 identity[key] = _uuid(expected)
         return {"configurable": identity}
 
-    def _metadata(self, meta: CheckpointMetadata) -> CheckpointMetadata:
+    def _metadata(
+        self, meta: CheckpointMetadata, *, previous_run: bool = False
+    ) -> CheckpointMetadata:
+        """``previous_run`` drops the counters of the working state that
+        ``_previous_run_state`` drops, where this run's graph has no such channel."""
         result: dict[str, Any] = {}
         if "source" in meta:
             _require(meta["source"] in ("input", "loop", "fork", "update"))
@@ -351,7 +373,12 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             if key in extras:
                 result[key] = _uuid(extras[key])
         if "counters_since_delta_snapshot" in meta:
-            counts = meta["counters_since_delta_snapshot"]
+            retired = _TOOL_WORKING_STATE - self._channels if previous_run else frozenset()
+            counts = {
+                key: pair
+                for key, pair in meta["counters_since_delta_snapshot"].items()
+                if key not in retired
+            }
             _require(counts.keys() <= self._channels)
             for pair in counts.values():
                 _require(len(pair) == 2 and all(type(n) is int and n >= 0 for n in pair))
@@ -582,8 +609,12 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
     async def _tuple(self, saved: CheckpointTuple) -> CheckpointTuple:
         checkpoint: Checkpoint = saved.checkpoint
         pending = saved.pending_writes or []
-        metadata = self._metadata(saved.metadata)
-        if self.run_id is None or metadata.get("moldy_run_id") != self.run_id:
+        previous_run = (
+            self.run_id is None
+            or cast(dict[str, Any], saved.metadata).get("moldy_run_id") != self.run_id
+        )
+        metadata = self._metadata(saved.metadata, previous_run=previous_run)
+        if previous_run:
             fence = current_run_fence()
             skill_resume = (
                 self.policy.surface == "web_chat"
@@ -597,7 +628,12 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
                 and fence.resume_parent is not None
                 and str(fence.resume_parent) == metadata.get("moldy_run_id")
             )
-            checkpoint, pending = _previous_run_state(saved, self._nodes, skill_resume=skill_resume)
+            checkpoint, pending = _previous_run_state(
+                saved,
+                self._nodes,
+                web_chat=self.policy.surface == "web_chat",
+                skill_resume=skill_resume,
+            )
         async with _inspection() as budget:
             safe = saved._replace(
                 checkpoint=await self._checkpoint(checkpoint, budget, history=True),

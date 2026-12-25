@@ -179,6 +179,69 @@ async def test_pending_legacy_tool_task_cannot_resume_on_a_text_turn() -> None:
     assert rejected.value.reason == GateReason.UNSUPPORTED_FIELD
 
 
+APPROVAL = "GuardedApprovalMiddleware.after_model"
+
+
+def _web_chat(run_id: Any) -> tuple[ProtectedCheckpointSaver, InMemorySaver, RunnableConfig]:
+    """A run whose graph has neither the ``files`` channel nor an approval step."""
+    store = InMemorySaver()
+    policy = GatePolicy(uuid4(), "enforce", prohibit_original=True, surface="web_chat")
+    saver = ProtectedCheckpointSaver(store, policy, thread_id=str(uuid4()), run_id=run_id)
+    saver.bind_graph(SimpleNamespace(nodes={"model"}, channels={"messages", "__start__"}))
+    return saver, store, {"configurable": {"thread_id": saver.thread_id, "checkpoint_ns": ""}}
+
+
+@pytest.mark.parametrize(
+    ("channel", "same_run", "accepted"),
+    [("files", False, True), ("files", True, False), ("unknown", False, False)],
+)
+async def test_only_the_dropped_state_of_an_earlier_run_loses_its_counter(
+    channel: str, same_run: bool, accepted: bool
+) -> None:
+    run_id = str(uuid4())
+    saver, store, config = _web_chat(run_id)
+    saved = {
+        "moldy_run_id": run_id if same_run else str(uuid4()),
+        "counters_since_delta_snapshot": {"messages": (1, 2), channel: (0, 2)},
+    }
+    exact = await store.aput(config, empty_checkpoint(), cast(CheckpointMetadata, saved), {})
+    if not accepted:
+        with pytest.raises(GateRejected) as rejected:
+            await saver.aget_tuple(exact)
+        assert rejected.value.reason == GateReason.UNSUPPORTED_FIELD
+        return
+    read = await saver.aget_tuple(exact)
+    assert read is not None
+    assert read.metadata.get("counters_since_delta_snapshot") == {"messages": [1, 2]}
+
+
+@pytest.mark.parametrize(
+    ("node", "waiting", "accepted"),
+    [(APPROVAL, False, True), (APPROVAL, True, False), ("Unknown.after_model", False, False)],
+)
+async def test_an_earlier_run_step_is_left_out_only_when_known_and_finished(
+    node: str, waiting: bool, accepted: bool
+) -> None:
+    saver, store, config = _web_chat(str(uuid4()))
+    trigger = f"branch:to:{node}"
+    checkpoint = empty_checkpoint()
+    versions: ChannelVersions = {trigger: store.get_next_version(None, None)}
+    checkpoint["channel_versions"] = versions
+    checkpoint["channel_values"] = {trigger: None} if waiting else {}
+    checkpoint["versions_seen"] = {node: {} if waiting else dict(versions)}
+    saved = cast(CheckpointMetadata, {"moldy_run_id": str(uuid4())})
+    exact = await store.aput(config, checkpoint, saved, versions)
+    if not accepted:
+        with pytest.raises(GateRejected) as rejected:
+            await saver.aget_tuple(exact)
+        assert rejected.value.reason == GateReason.UNSUPPORTED_FIELD
+        return
+    read = await saver.aget_tuple(exact)
+    assert read is not None
+    assert node not in read.checkpoint["versions_seen"]
+    assert trigger not in read.checkpoint["channel_versions"]
+
+
 async def test_sensitive_model_message_id_blocks_pending_write_even_in_redact_mode() -> None:
     saver, store, config = protected()
     stored = await saver.aput(config, empty_checkpoint(), {}, {})
