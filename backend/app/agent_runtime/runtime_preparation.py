@@ -31,6 +31,7 @@ from app.agent_runtime.runtime.connection_guard import (
 )
 from app.agent_runtime.runtime.direct_stream_retry import (
     DirectStreamRetryMiddleware,
+    PartialStreamMiddleware,
     configured_attempts,
     direct_stream_retry_for,
 )
@@ -354,6 +355,8 @@ async def prepare_runtime_components_impl(
         )
         middleware.insert(0, RefusalNoticeMiddleware())
         middleware.append(ProviderRefusalMiddleware())
+    else:
+        middleware.append(PartialStreamMiddleware())
     if len(model_candidates) > 1 or cfg.model_fallback_chain:
         retry = await load_refusal_retry(cfg)
         for item in middleware:

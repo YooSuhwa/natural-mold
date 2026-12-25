@@ -57,8 +57,18 @@ def connection_headers(
     definition_key: str, static_headers: dict[str, Any] | None, credentials: dict[str, Any]
 ) -> dict[str, str]:
     """The headers a run's connection sends with ``credentials``: the server's
-    ``static_headers`` filled in from them, then the credential definition's own."""
+    ``static_headers`` filled in from them, then the credential definition's own.
+
+    An HTTP API key goes into the header that the credential names, unless the server
+    already fills that header, for example with a prefix before the key."""
     headers = _resolve_static_headers(static_headers, credentials)
+    if definition_key == "http_api_key" and credentials.get("api_key"):
+        name = str(credentials.get("header_name") or "X-API-Key")
+        same = [key for key in headers if key.lower() == name.lower()]
+        if not any(headers[key].strip() for key in same):
+            for key in same:
+                del headers[key]
+            headers[name] = str(credentials["api_key"])
     headers.update(_definition_headers(definition_key, credentials))
     return headers
 

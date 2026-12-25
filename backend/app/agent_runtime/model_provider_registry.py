@@ -104,6 +104,18 @@ TEST_COMPLETION_TOKEN_CAP = 200
 _TEST_COMPLETION_TOKEN_CAP = TEST_COMPLETION_TOKEN_CAP
 
 
+_IDLE_TIMEOUT_SECONDS = 600.0
+
+
+def idle_timeout_options(provider: str) -> dict[str, float]:
+    """How long a model server may send nothing; it never limits a whole answer.
+
+    LangChain turns off the OpenAI and Anthropic SDKs' own ten minutes. Google's SDK reads the
+    option as a limit on the whole answer, so its models get none.
+    """
+    return {} if provider == "google" else {"timeout": _IDLE_TIMEOUT_SECONDS}
+
+
 _OPENAI_FAMILY_BASE_URLS: dict[str, str] = {
     "openai": "https://api.openai.com/v1",
     "openrouter": "https://openrouter.ai/api/v1",

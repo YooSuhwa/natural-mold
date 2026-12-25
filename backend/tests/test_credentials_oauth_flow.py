@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -232,6 +233,58 @@ async def test_oauth_callback_consumes_state_and_stores_token(
     assert payload.get("code_verifier") is None
     state_row = (await db.execute(select(CredentialOAuthState))).scalar_one()
     assert state_row.consumed_at is not None
+
+
+@pytest.mark.parametrize(
+    ("params", "reason"),
+    [
+        ({"error": "access_denied", "error_description": "<b>Private text</b>"}, "access_denied"),
+        ({"error": "</script><script>alert(1)"}, "authorization_failed"),
+        ({}, "authorization_failed"),
+    ],
+)
+async def test_a_declined_sign_in_ends_once_and_tells_the_opener(
+    db: AsyncSession, client: AsyncClient, params: dict[str, str], reason: str
+) -> None:
+    cred = await create_test_credential(
+        db,
+        CredentialCreation(definition_key="mcp_oauth2", name="Atlassian", data={"client_id": "c"}),
+        unit_context(TEST_USER_ID),
+    )
+    credential_id = cred.id
+    db.add(
+        CredentialOAuthState(
+            state_hash=hashlib.sha256(b"state-raw").hexdigest(),
+            credential_id=credential_id,
+            user_id=TEST_USER_ID,
+            redirect_uri="http://test/api/oauth2-credential/callback",
+            origin="credential",
+            return_to="https://app.example",
+            expires_at=datetime.now(UTC).replace(tzinfo=None) + timedelta(minutes=10),
+        )
+    )
+    await db.commit()
+    query = {**params, "state": "state-raw"}
+
+    response = await client.get("/api/oauth2-credential/callback", params=query)
+
+    assert response.status_code == 200
+    assert (
+        json.dumps(
+            {
+                "type": "moldy.oauth.failed",
+                "credentialId": str(credential_id),
+                "reason": reason,
+            }
+        )
+        in response.text
+    )
+    assert '["https://app.example"]' in response.text
+    assert "Private text" not in response.text and "alert(1)" not in response.text
+    for spent in (query, {"code": "code-1", "state": "state-raw"}, {"error": "access_denied"}):
+        again = await client.get("/api/oauth2-credential/callback", params=spent)
+        assert again.status_code == 400
+        assert "invalid or expired state" in again.text
 
 
 @pytest.mark.asyncio

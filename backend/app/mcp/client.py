@@ -164,6 +164,10 @@ async def connect_and_list(
             request_timeout=_timeout_seconds(),
         )
         result = _probe_result(server, tools)
+    except TimeoutError as exc:
+        if hook_ctx is not None:
+            await hooks.run_failure(hook_ctx, exc)
+        return _timed_out(_timeout_seconds())
     except Exception as exc:
         if hook_ctx is not None:
             await hooks.run_failure(hook_ctx, exc)
@@ -187,6 +191,16 @@ async def connect_and_list(
 
 def _timeout_seconds() -> float:
     return float(max(int(getattr(settings, "mcp_connection_timeout", 10)), 1))
+
+
+def _timed_out(seconds: float) -> dict[str, Any]:
+    return {
+        "success": False,
+        "server_info": {},
+        "tools": [],
+        "error": f"The server did not answer within {seconds:g} seconds",
+        "status": "timeout",
+    }
 
 
 def _probe_result(server: sdk.ServerInfo, tools: list[sdk.ToolDefinition]) -> dict[str, Any]:
@@ -238,12 +252,7 @@ async def _connect_stdio(
         )
         return _probe_result(server, tools)
     except TimeoutError:
-        return {
-            "success": False,
-            "server_info": {},
-            "tools": [],
-            "error": f"stdio probe timed out after {int(timeout_s)}s",
-        }
+        return _timed_out(timeout_s)
     except Exception as exc:
         return {
             "success": False,

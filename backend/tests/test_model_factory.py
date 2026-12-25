@@ -652,3 +652,25 @@ def test_claude_models_since_4_7_take_no_temperature(model_name: str, supported:
     from app.agent_runtime.model_factory import supports_sampling
 
     assert supports_sampling(model_name) is supported
+
+
+@pytest.mark.parametrize(
+    ("provider", "model_name", "waits"),
+    [
+        ("openai", "gpt-4o", True),
+        ("openai_compatible", "gateway-model", True),
+        ("anthropic", "claude-sonnet-5-5", True),
+        ("google", "gemini-2.5-flash", False),
+    ],
+)
+def test_a_silent_model_server_does_not_hold_the_answer_forever(
+    provider: str, model_name: str, waits: bool
+) -> None:
+    """Google's SDK would end a long answer that is still arriving, so it gets no limit."""
+    from app.agent_runtime.model_factory import create_chat_model
+
+    model = create_chat_model(provider, model_name, api_key="k", base_url="https://model.test/v1")
+
+    limit = getattr(model, "default_request_timeout", None) or getattr(model, "timeout", None)
+    limit = limit or getattr(model, "request_timeout", None)
+    assert (limit is not None and 0 < limit < 3600) if waits else limit is None

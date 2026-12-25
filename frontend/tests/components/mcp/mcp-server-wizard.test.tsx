@@ -1,3 +1,6 @@
+import { toast } from 'sonner'
+
+import messages from '../../../messages/ko.json'
 import { render, screen, userEvent, waitFor } from '../../test-utils'
 import { McpServerWizard } from '@/app/mcp-servers/_components/mcp-server-wizard'
 
@@ -89,5 +92,26 @@ describe('McpServerWizard', () => {
     await screen.findByText('repo_search')
 
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [true, 'success', messages.mcp.wizard.toast.added],
+    [false, 'warning', messages.mcp.wizard.toast.importFailedAfterSave],
+  ] as const)('reports whether the tools were imported (%s)', async (success, kind, notice) => {
+    const user = userEvent.setup()
+    const shown = { success: vi.spyOn(toast, 'success'), warning: vi.spyOn(toast, 'warning') }
+    Object.values(shown).forEach((spy) => spy.mockClear())
+    hookMocks.create.mockResolvedValue({ id: 'server-1' })
+    hookMocks.discover.mockResolvedValue({ success, tools: [], error: success ? null : 'HTTP 401' })
+    const onOpenChange = vi.fn()
+    render(<McpServerWizard open onOpenChange={onOpenChange} />)
+
+    await user.type(screen.getByLabelText(/이름/), 'GitHub MCP')
+    await user.type(screen.getByLabelText(/URL/), 'https://example.com/mcp')
+    await user.click(screen.getByRole('button', { name: messages.mcp.wizard.actions.save }))
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(shown[kind]).toHaveBeenCalledWith(notice)
+    expect(shown[kind === 'success' ? 'warning' : 'success']).not.toHaveBeenCalled()
   })
 })

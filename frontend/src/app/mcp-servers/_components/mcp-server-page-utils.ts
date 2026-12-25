@@ -8,6 +8,7 @@ export type McpStatusTab =
   | 'connected'
   | 'auth_needed'
   | 'unreachable'
+  | 'timeout'
   | 'disabled'
   | 'unknown'
 
@@ -18,6 +19,7 @@ export const MCP_STATUS_TABS: readonly McpStatusTab[] = [
   'connected',
   'auth_needed',
   'unreachable',
+  'timeout',
   'disabled',
   'unknown',
 ]
@@ -32,6 +34,7 @@ export function normalizeMcpStatus(value: string | null | undefined): Exclude<Mc
     value === 'connected' ||
     value === 'auth_needed' ||
     value === 'unreachable' ||
+    value === 'timeout' ||
     value === 'disabled' ||
     value === 'unknown'
   ) {

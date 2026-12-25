@@ -78,6 +78,7 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
   ): string {
     if (result.auth_status === 'transient') return t('toast.authTransient')
     if (result.auth_status === 'unusable') return t('toast.authUnusable')
+    if (result.auth_status === 'timeout') return t('toast.timeout')
     return result.error ?? fallback
   }
 

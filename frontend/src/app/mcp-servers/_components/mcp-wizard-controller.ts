@@ -129,6 +129,7 @@ export function useMcpWizardController({
       resetProbePreview()
       toast.success(t('auth.oauthConnected'))
     },
+    onFailed: () => setOauthPendingCredentialId(null),
   })
 
   async function handleOAuthConnect(): Promise<void> {
@@ -188,10 +189,11 @@ export function useMcpWizardController({
         const found = await discover.mutateAsync(server.id)
         const waiting = found.tools.filter((tool) => tool.review_state === 'pending').length
         if (waiting > 0) toast.info(t('toast.toolsAwaitReview', { count: waiting }))
+        if (found.success) toast.success(t('toast.added'))
+        else toast.warning(t('toast.importFailedAfterSave'))
       } catch {
         toast.warning(t('toast.importFailedAfterSave'))
       }
-      toast.success(t('toast.added'))
       onClose()
     } catch (e) {
       toast.error(e instanceof Error ? e.message : t('toast.addFailed'))

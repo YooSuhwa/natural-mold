@@ -62,6 +62,7 @@ const STATUS_TONES: Record<string, ResourceToneName> = {
   error: 'rose',
   failed: 'rose',
   unreachable: 'rose',
+  timeout: 'rose',
   unhealthy: 'rose',
 }
 

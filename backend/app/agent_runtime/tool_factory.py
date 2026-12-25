@@ -1030,7 +1030,7 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
                     output=_summarize_output(definition_key, output),
                 ),
             )
-        return output
+        return "[]" if output == [] else output
 
     safe_name = registry_tool_name(tool_config, definition)
     description = (

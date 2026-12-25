@@ -118,6 +118,10 @@ export function CredentialBindingDialog({
       flow.authorized = true
       if (flow.bound) finish()
     },
+    onFailed: () => {
+      flowRef.current = null
+      setAwaitingOAuthId(null)
+    },
   })
 
   const hasOAuth = (credential: Credential) =>

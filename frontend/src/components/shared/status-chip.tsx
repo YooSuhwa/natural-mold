@@ -13,6 +13,7 @@ export type StatusChipVariant =
   | 'disabled'
   | 'error'
   | 'unreachable'
+  | 'timeout'
   | 'unknown'
   | 'healthy'
   | 'degraded'
@@ -59,6 +60,10 @@ const STYLES: Record<StatusChipVariant, { icon: Icon; classes: string }> = {
   },
   unreachable: {
     icon: XCircle,
+    classes: 'moldy-status-surface moldy-status-danger',
+  },
+  timeout: {
+    icon: Clock,
     classes: 'moldy-status-surface moldy-status-danger',
   },
   unknown: {

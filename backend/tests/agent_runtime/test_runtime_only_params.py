@@ -150,3 +150,20 @@ async def test_registry_tool_reuses_shared_http_client_across_invocations() -> N
     assert client_cls.call_count == 1
     assert len(captured_clients) == 2
     assert captured_clients[0] is captured_clients[1]
+
+
+@pytest.mark.parametrize(("found", "shown"), [([], "[]"), ([{"title": "a"}], [{"title": "a"}])])
+async def test_a_search_without_results_still_gives_the_model_something_to_read(
+    monkeypatch: pytest.MonkeyPatch, found: list[Any], shown: object
+) -> None:
+    """LangChain turns an empty list into an empty tool message."""
+    definition = tool_registry.require("naver_search_news")
+
+    async def run(*_args: Any, **_kwargs: Any) -> list[Any]:
+        return found
+
+    monkeypatch.setattr(definition, "runner", run)
+    tool = create_tool_for_runtime(_naver_news_config())
+    assert tool is not None
+
+    assert await tool.ainvoke({"query": "뉴스"}) == shown

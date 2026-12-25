@@ -458,6 +458,7 @@
       "disabled": "Inactive",
       "error": "Error",
       "unreachable": "Unreachable",
+      "timeout": "Timed out",
       "unknown": "Unknown",
       "healthy": "Healthy",
       "degraded": "Degraded",
@@ -509,6 +510,10 @@
       "skills": "Find a skill",
       "skillsHint": "Look up a skill to see its description and requirements. Clear the search or filters if you get no results.",
       "access": "What you can see and use depends on your organization and permissions."
+    },
+    "oauth": {
+      "cancelled": "Sign-in was cancelled, so nothing was connected.",
+      "failed": "Couldn't connect. Try again."
     }
   },
   "orgAdmin": {
@@ -5477,6 +5482,7 @@
         "connected": "Connected",
         "auth_needed": "Auth needed",
         "unreachable": "Offline",
+        "timeout": "Timed out",
         "disabled": "Disabled",
         "unknown": "Unknown"
       },
@@ -5527,6 +5533,7 @@
         "discoveryFailed": "Operation failed.",
         "authTransient": "Couldn’t connect right now. Try again in a moment.",
         "authUnusable": "This credential is inactive or expired. Check its status on the Credentials page.",
+        "timeout": "The server didn't answer in time. Check the server and try again.",
         "deleted": "Deleted",
         "deleteFailed": "Operation failed.",
         "credentialUpdated": "Credential Updated",
@@ -5617,7 +5624,8 @@
         "probeFailed": "Operation failed.",
         "probeTransient": "Couldn’t connect right now. Try again in a moment.",
         "probeUnusable": "This credential is inactive or expired. Check its status on the Credentials page.",
-        "importFailedAfterSave": "Operation failed.",
+        "probeTimeout": "The server didn't answer in time. Check the address and the server.",
+        "importFailedAfterSave": "The server was added, but its tools couldn't be imported. Open the server and choose Refresh Tools to try again.",
         "toolsAwaitReview": "{count} tools wait for review. Approve them on the server's detail to attach them to agents.",
         "added": "Added",
         "addFailed": "Operation failed."

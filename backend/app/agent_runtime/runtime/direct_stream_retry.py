@@ -7,6 +7,9 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+import anthropic
+import openai
+from aiohttp import ClientError
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
 from langchain.agents.middleware.model_fallback import _sanitize_request_for_fallback
 from langchain_core.callbacks import BaseCallbackHandler, BaseCallbackManager
@@ -44,6 +47,8 @@ from app.agent_runtime.stream_retry_policy import (
 )
 from app.chat_gateway_origin import gateway_origin
 
+_PROVIDER_ERRORS = (openai.APIError, anthropic.APIError, ClientError)
+
 
 class _OutputBoundary(BaseCallbackHandler):
     """Observe the first model output in either LangGraph streaming protocol."""
@@ -67,6 +72,44 @@ class _OutputBoundary(BaseCallbackHandler):
         else:
             callbacks = [*(callbacks or []), self]
         return model.model_copy(update={"callbacks": callbacks})
+
+
+class _ContentBoundary(_OutputBoundary):
+    """Ignore the opening frame, which carries no answer, reasoning or tool call."""
+
+    def on_llm_new_token(self, token: str, **kwargs: Any) -> None:
+        message = getattr(kwargs.get("chunk"), "message", None)
+        self.started |= bool(token or getattr(message, "tool_call_chunks", None))
+
+    def on_stream_event(self, event: Any, **kwargs: Any) -> None:
+        self.started |= event["event"] not in {"message-start", "message-finish"}
+
+
+class PartialStreamMiddleware(AgentMiddleware):
+    """Report a provider stream that broke after output so that no retry sends it again.
+
+    It has to run inside every retry and fallback middleware.
+    """
+
+    async def awrap_model_call(
+        self,
+        request: ModelRequest,
+        handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
+    ) -> ModelResponse:
+        boundary = _ContentBoundary()
+        try:
+            return await handler(request.override(model=boundary.attach(request.model)))
+        except Exception as exc:
+            if (
+                boundary.started
+                and (isinstance(exc, _PROVIDER_ERRORS) or is_retryable_provider_error(exc))
+                and classify_refusal(exc) is None
+                and not room_dispatch_denied(exc)
+            ):
+                partial = PartialModelStreamError()
+                stop_delegation_retry(partial)
+                raise partial from exc
+            raise
 
 
 def direct_stream_retry_for(cfg: AgentConfig) -> bool:

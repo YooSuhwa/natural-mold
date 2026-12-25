@@ -15,6 +15,9 @@ listeners (``mcp_cache_invalidation``) call it on credential change, rotation
 or revocation and on per-user binding changes. The cache is per process: other
 workers fall back to the key (new secret values give a new digest) and the TTL,
 and every run re-resolves its credentials before it reaches the cache.
+
+A server that did not answer in time is not asked again for ``TIMED_OUT_SECONDS``, so
+that it does not delay every message. A quick failure is not remembered.
 """
 
 from __future__ import annotations
@@ -30,7 +33,9 @@ from typing import Any
 from langchain_core.tools import BaseTool
 
 MAX_ENTRIES = 256
+TIMED_OUT_SECONDS = 60.0
 _CACHE: OrderedDict[str, tuple[float, list[BaseTool]]] = OrderedDict()
+_TIMED_OUT: dict[str, float] = {}
 _TAGS: dict[str, frozenset[str]] = {}
 _LOCKS: dict[str, asyncio.Lock] = {}
 _CACHE_GUARD = asyncio.Lock()
@@ -47,6 +52,7 @@ _IDENTITY_FIELDS = (
 
 def _drop(key: str) -> None:
     _CACHE.pop(key, None)
+    _TIMED_OUT.pop(key, None)
     _TAGS.pop(key, None)
     lock = _LOCKS.get(key)
     if lock is not None and not lock.locked():
@@ -64,6 +70,20 @@ def _store(key: str, tools: list[BaseTool], tags: frozenset[str], ttl_seconds: f
     _TAGS[key] = tags
     while len(_CACHE) > MAX_ENTRIES:
         _drop(next(iter(_CACHE)))
+
+
+def _remember_timeout(key: str, tags: frozenset[str]) -> None:
+    now = time.monotonic()
+    for old in [k for k, at in _TIMED_OUT.items() if now - at >= TIMED_OUT_SECONDS]:
+        _drop(old)
+    _TIMED_OUT[key] = now
+    _TAGS[key] = tags
+
+
+def _raise_if_timed_out(key: str) -> None:
+    at = _TIMED_OUT.get(key)
+    if at is not None and time.monotonic() - at < TIMED_OUT_SECONDS:
+        raise TimeoutError("the MCP server did not answer a moment ago")
 
 
 def _clone_tool(tool: BaseTool) -> BaseTool:
@@ -134,7 +154,13 @@ async def get_cached_mcp_tools(
         cached = _CACHE.get(key)
         if cached is not None and now - cached[0] < ttl_seconds:
             return _clone_tools(cached[1])
-        tools = await factory()
+        _raise_if_timed_out(key)
+        try:
+            tools = await factory()
+        except TimeoutError:
+            _remember_timeout(key, tags)
+            raise
+        _TIMED_OUT.pop(key, None)
         _store(key, _clone_tools(tools), tags, ttl_seconds)
         return _clone_tools(tools)
 
@@ -169,6 +195,7 @@ async def clear_mcp_tool_cache() -> None:
 
     async with _CACHE_GUARD:
         _CACHE.clear()
+        _TIMED_OUT.clear()
         _TAGS.clear()
         _LOCKS.clear()
 

@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
+import base64
+
 import httpx
 import pytest
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
+from fastmcp.tools.base import ToolResult
+from mcp.types import AudioContent
 
 from app.agent_runtime.mcp_auth_errors import classify_mcp_error
-from app.agent_runtime.mcp_cache import _unwrap_mcp_result_artifact
+from app.agent_runtime.mcp_cache import MCPToolWithRetry, _unwrap_mcp_result_artifact
 from app.mcp import sdk
 from tests.mcp_http_fixture import EXPIRED, refusing, refusing_the_reconnect, serve
 
@@ -79,3 +85,60 @@ async def test_only_a_refusal_of_the_first_request_shows_the_call_was_not_sent()
     first, after = classify_mcp_error(refused.value), classify_mcp_error(later.value)
     assert first is not None and first.call_unsent
     assert after is not None and after.reason == "expired" and not after.call_unsent
+
+
+def _results_server() -> FastMCP:
+    server = FastMCP("results")
+
+    @server.tool
+    def rows() -> ToolResult:
+        return ToolResult(content=[], structured_content={"count": 42, "city": "서울"})
+
+    @server.tool
+    def speech() -> ToolResult:
+        audio = base64.b64encode(b"x" * 30).decode()
+        return ToolResult(content=[AudioContent(type="audio", data=audio, mimeType="audio/wav")])
+
+    @server.tool
+    def book() -> str:
+        raise ToolError("sold out")
+
+    @server.tool
+    async def slow() -> str:
+        await asyncio.sleep(3600)
+        return "late"
+
+    return server
+
+
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [("rows", '{"count": 42, "city": "서울"}'), ("speech", "[audio: audio/wav, 30 bytes]")],
+)
+async def test_the_model_can_read_a_result_without_text(name: str, shown: str) -> None:
+    with serve(_results_server()) as (url, _log):
+        transport = lambda: sdk.http_transport("streamable_http", url)  # noqa: E731
+        _info, definitions = await sdk.discover(transport())
+        [definition] = [item for item in definitions if item.name == name]
+        tool = MCPToolWithRetry(sdk.as_langchain_tool(definition, transport))
+        message = await tool.ainvoke({"name": name, "args": {}, "id": "c", "type": "tool_call"})
+
+    assert [block["text"] for block in message.content] == [shown]
+
+
+async def test_an_error_answer_and_a_late_answer_are_told_apart() -> None:
+    """The SDK gives its own timeout the code of a gateway refusal."""
+    with serve(_results_server()) as (url, _log):
+        transport = lambda: sdk.http_transport("streamable_http", url)  # noqa: E731
+        _info, definitions = await sdk.discover(transport())
+        tools = {
+            item.name: sdk.as_langchain_tool(item, transport, request_timeout=0.2)
+            for item in definitions
+        }
+        with pytest.raises(TimeoutError):
+            await tools["slow"].ainvoke({})
+    with serve(_results_server()) as (url, _log):
+        transport = lambda: sdk.http_transport("streamable_http", url)  # noqa: E731
+        [book] = [item for item in definitions if item.name == "book"]
+        with pytest.raises(sdk.ToolAnsweredError, match="sold out"):
+            await sdk.as_langchain_tool(book, transport).ainvoke({})

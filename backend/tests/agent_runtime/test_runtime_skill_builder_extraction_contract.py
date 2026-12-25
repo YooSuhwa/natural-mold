@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.agent_runtime import runtime_component_builder as builder
+from app.agent_runtime.runtime.direct_stream_retry import PartialStreamMiddleware
 from app.agent_runtime.runtime_config import AgentConfig
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
@@ -119,7 +120,9 @@ async def test_skill_builder_bindings_preserve_profile_and_security_policy(
 
     assert components.model is model
     assert components.backend is backend
-    assert components.middleware == ["reliability", "provider"]
+    *middleware, partial = components.middleware
+    assert middleware == ["reliability", "provider"]
+    assert isinstance(partial, PartialStreamMiddleware)
     assert [tool.name for tool in components.tools] == [
         "test_skill_draft",
         "current_datetime",

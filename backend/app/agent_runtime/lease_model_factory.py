@@ -60,7 +60,10 @@ from app.agent_runtime.model_provider_builders import (
     _apply_openai_compatible_base_url,
     _apply_sampling_support,
 )
-from app.agent_runtime.model_provider_registry import _GPT5_DEFAULT_COMPLETION_TOKENS
+from app.agent_runtime.model_provider_registry import (
+    _GPT5_DEFAULT_COMPLETION_TOKENS,
+    idle_timeout_options,
+)
 from app.agent_runtime.openai_prompt_cache import prompt_cache_options
 
 OPENAI_FAMILY = frozenset({"openai", "custom", "openrouter", "openai_compatible"})
@@ -105,7 +108,11 @@ def _base_kwargs(spec: LeaseModelSpec) -> tuple[dict[str, Any], int | None]:
     unknown = sorted(set(spec.params) - _ALLOWED_PARAMS)
     if unknown:
         raise LeaseProviderTransportError(f"unsupported lease model params {unknown}")
-    kwargs: dict[str, Any] = {"model": spec.model_name, "api_key": spec.api_key}
+    kwargs: dict[str, Any] = {
+        "model": spec.model_name,
+        "api_key": spec.api_key,
+        **idle_timeout_options(spec.provider),
+    }
     if spec.base_url:
         kwargs["base_url"] = spec.base_url
     for name in _SCALAR_PARAMS:

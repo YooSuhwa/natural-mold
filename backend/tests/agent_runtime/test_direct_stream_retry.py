@@ -253,6 +253,66 @@ async def test_direct_chat_wiring_never_replays_partial_or_denied(
         assert [tool["id"] for tool in tool_starts] == ["tool-1"]
 
 
+@pytest.mark.parametrize("cut", ["error", "disconnect"])
+@pytest.mark.parametrize("shown", ["text", "tool", "nothing", "opening"])
+async def test_a_provider_without_direct_retries_never_repeats_output_the_user_saw(
+    gateway: Gateway, monkeypatch: pytest.MonkeyPatch, shown: str, cut: str
+) -> None:
+    """Models outside ``chat_stream_retry_providers`` use the general retry and fallback."""
+    monkeypatch.setattr(settings, "chat_stream_retry_providers", frozenset())
+    monkeypatch.setattr(
+        "langchain.agents.middleware.model_retry.calculate_delay", lambda *_a, **_kw: 0
+    )
+    fragment = {
+        "index": 0,
+        "id": "tool-1",
+        "type": "function",
+        "function": {"name": "current_datetime", "arguments": "{"},
+    }
+    first = {
+        "text": [_chunk(content="partial")],
+        "tool": [_chunk(tool_calls=[fragment])],
+        "opening": [_chunk(role="assistant", content="")],
+        "nothing": [],
+    }[shown]
+
+    class Disconnected(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            for frame in first:
+                yield f"data: {json.dumps(frame)}\n\n".encode()
+            raise httpx.ReadError("test connection closed")
+
+    def response() -> httpx.Response:
+        if len(gateway.models) > 1:
+            return _stream(_chunk(content="finished"))
+        if cut == "error":
+            return _stream(*first, _error(TIMEOUT))
+        return httpx.Response(
+            200, headers={"content-type": "text/event-stream"}, stream=Disconnected()
+        )
+
+    gateway.respond = response
+    graph, history, config = await _prepare_agent(
+        _config(explicit_retries=2), messages_history=[{"role": "user", "content": "Hi"}]
+    )
+    frames: list[dict[str, Any]] = []
+
+    async def consume() -> None:
+        async for frame in _messages(graph, history, config):
+            frames.append(frame)
+
+    if shown in {"nothing", "opening"}:
+        await consume()
+        assert _text(frames) == ["finished"]
+        assert len(gateway.models) == 2
+        return
+    with pytest.raises(PartialModelStreamError) as caught:
+        await consume()
+    assert delegation_retry_stopped(caught.value)
+    assert gateway.models == ["gpt-4o-mini"]
+    assert _text(frames) == (["partial"] if shown == "text" else [])
+
+
 async def test_stop_before_retry_does_not_send_again(gateway: Gateway) -> None:
     from app.agent_runtime.runtime.direct_stream_retry import DirectStreamRetryMiddleware
 

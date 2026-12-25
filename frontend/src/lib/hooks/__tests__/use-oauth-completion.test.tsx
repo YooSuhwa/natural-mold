@@ -1,18 +1,30 @@
-import { act, renderHook } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { NextIntlClientProvider } from 'next-intl'
 import type { ReactNode } from 'react'
+import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { credentialsApi } from '@/lib/api/credentials'
+import { mcpApi } from '@/lib/api/mcp'
+import messages from '../../../../messages/ko.json'
 import { useOAuthAuthorize, useOAuthCompletion } from '../use-oauth-completion'
 
 vi.mock('@/lib/api/credentials', () => ({
   credentialsApi: { startOAuth2: vi.fn() },
 }))
 
+vi.mock('@/lib/api/mcp', () => ({
+  mcpApi: { list: vi.fn(async () => []), discover: vi.fn() },
+}))
+
 function wrapper(queryClient: QueryClient) {
   return function Wrapper({ children }: { children: ReactNode }) {
-    return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    return (
+      <NextIntlClientProvider locale="ko" messages={messages}>
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      </NextIntlClientProvider>
+    )
   }
 }
 
@@ -69,6 +81,48 @@ describe('useOAuthCompletion', () => {
     post(completed())
 
     expect(onCompleted).toHaveBeenCalledWith('cred-1')
+  })
+
+  it('imports the tools of the MCP servers that use the connected account', async () => {
+    vi.mocked(mcpApi.list).mockResolvedValue([
+      { id: 'mine', credential_id: 'cred-1' },
+      { id: 'other', credential_id: 'cred-2' },
+    ] as Awaited<ReturnType<typeof mcpApi.list>>)
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    renderHook(() => useOAuthCompletion({ credentialId: 'cred-1', onCompleted: vi.fn() }), {
+      wrapper: wrapper(queryClient),
+    })
+
+    post(completed('cred-1'))
+
+    await waitFor(() =>
+      expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toContainEqual([
+        'mcp-servers',
+      ]),
+    )
+    expect(vi.mocked(mcpApi.discover).mock.calls).toEqual([['mine']])
+  })
+
+  it.each([
+    ['access_denied', messages.common.oauth.cancelled],
+    ['server_error', messages.common.oauth.failed],
+  ])('ends the wait and explains a sign-in that failed with %s', (reason, notice) => {
+    const error = vi.spyOn(toast, 'error')
+    const onCompleted = vi.fn()
+    const onFailed = vi.fn()
+    renderHook(() => useOAuthCompletion({ credentialId: 'cred-1', onCompleted, onFailed }), {
+      wrapper: wrapper(queryClient),
+    })
+    const failed = { type: 'moldy.oauth.failed', credentialId: 'cred-1', reason }
+
+    post(failed, 'https://evil.example')
+    post({ ...failed, credentialId: 'cred-2' })
+    expect(onFailed).not.toHaveBeenCalled()
+
+    post(failed)
+    expect(onFailed).toHaveBeenCalledOnce()
+    expect(onCompleted).not.toHaveBeenCalled()
+    expect(error).toHaveBeenCalledWith(notice, expect.anything())
   })
 
   it('does not listen while disabled', () => {

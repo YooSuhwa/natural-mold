@@ -46,6 +46,17 @@ function completeOAuth(credentialId: string) {
   })
 }
 
+function declineOAuth(credentialId: string) {
+  act(() => {
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { type: 'moldy.oauth.failed', credentialId, reason: 'access_denied' },
+        origin: window.location.origin,
+      }),
+    )
+  })
+}
+
 function renderGuardedBinding() {
   const canContinue = vi.fn(() => true)
   const onConnected = vi.fn()
@@ -101,6 +112,20 @@ describe('CredentialBindingDialog OAuth (G-05)', () => {
 
     completeOAuth('c-1')
     await waitFor(() => expect(onConnected).toHaveBeenCalledTimes(1))
+  })
+
+  it('lets the user choose again when the sign-in is cancelled', async () => {
+    credentials.list.mockResolvedValue([credential('c-1', 'auth_needed')])
+    const { onConnected } = renderGuardedBinding()
+    await userEvent.click(await screen.findByRole('button', { name: 'Slack c-1 연결' }))
+    await screen.findByRole('status')
+
+    declineOAuth('c-1')
+
+    expect(await screen.findByRole('button', { name: 'Slack c-1 연결' })).toBeEnabled()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    completeOAuth('c-1')
+    expect(onConnected).not.toHaveBeenCalled()
   })
 
   it('binds an active credential without OAuth', async () => {

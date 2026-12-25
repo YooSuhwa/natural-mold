@@ -55,6 +55,71 @@ async def test_build_mcp_tools_reuses_cached_server_tools(monkeypatch) -> None:
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize(
+    ("failure", "asked"), [(TimeoutError("silent"), 1), (ConnectionError("refused"), 3)]
+)
+async def test_only_a_server_that_kept_a_message_waiting_is_left_out_for_a_while(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception, asked: int
+) -> None:
+    from app.agent_runtime import mcp_cache, mcp_tool_cache
+    from app.agent_runtime.mcp_tool_loader import _build_mcp_tools
+
+    await mcp_cache.clear_mcp_tool_cache()
+    calls = 0
+
+    async def load(config: dict[str, Any], inject: Any, request_timeout: float) -> list[Any]:
+        nonlocal calls
+        calls += 1
+        raise failure
+
+    monkeypatch.setattr("app.agent_runtime.mcp_tool_loader.load_server_tools", load)
+    configs = [
+        {
+            "definition_key": "mcp",
+            "name": "echo",
+            "mcp_server_url": "https://mcp.example.com",
+            "mcp_tool_name": "echo",
+            "mcp_server_id": "server-1",
+            "credential_id": "credential-1",
+        }
+    ]
+
+    for _ in range(3):
+        [stub] = await _build_mcp_tools(configs)
+        assert "unavailable" in await stub.ainvoke({})
+    assert calls == asked
+
+    mcp_tool_cache.invalidate_mcp_tool_cache(credential_id="credential-1")
+    await _build_mcp_tools(configs)
+    assert calls == asked + 1
+
+    monkeypatch.setattr(mcp_tool_cache, "TIMED_OUT_SECONDS", 0.0)
+    await _build_mcp_tools(configs)
+    assert calls == asked + 2
+
+
+@pytest.mark.parametrize("answered", [True, False])
+async def test_an_answered_error_and_a_timeout_are_not_sent_again(answered: bool) -> None:
+    from app.agent_runtime.mcp_cache import MCPToolWithRetry
+    from app.mcp.sdk import ToolAnsweredError
+
+    attempts = 0
+
+    async def _call() -> str:
+        nonlocal attempts
+        attempts += 1
+        raise ToolAnsweredError("sold out") if answered else TimeoutError
+
+    original = StructuredTool.from_function(coroutine=_call, name="seats", description="seats")
+    wrapped = MCPToolWithRetry(original, max_retries=3, retry_delay=0, read_only=True)
+
+    result = await wrapped.ainvoke({})
+
+    assert attempts == 1
+    detail = "sold out" if answered else "no answer within 30 seconds"
+    assert result == f"[MCP Tool Error] seats: {detail}"
+
+
 @pytest.mark.asyncio
 async def test_mcp_tool_with_retry_returns_error_string_on_final_failure() -> None:
     from app.agent_runtime.mcp_cache import MCPToolWithRetry
@@ -64,7 +129,7 @@ async def test_mcp_tool_with_retry_returns_error_string_on_final_failure() -> No
     async def _call(**kwargs: Any) -> str:
         nonlocal attempts
         attempts += 1
-        raise TimeoutError("slow")
+        raise ConnectionError("refused")
 
     wrapped = MCPToolWithRetry(_tool("unstable"), max_retries=2, retry_delay=0)
     object.__setattr__(wrapped, "_original_tool", _tool("unstable"))
@@ -87,7 +152,7 @@ async def test_mcp_tool_with_retry_preserves_content_and_artifact_after_retry() 
         nonlocal attempts
         attempts += 1
         if attempts == 1:
-            raise TimeoutError("transient")
+            raise ConnectionError("transient")
         return "rendered", {"structured_content": {"temperature": 72}}
 
     original = StructuredTool.from_function(
@@ -160,7 +225,7 @@ async def test_mcp_app_timeout_does_not_repeat_accepted_side_effect(
     result = await wrapped.ainvoke({})
 
     assert attempts == 1
-    assert "TimeoutError" in str(result)
+    assert "no answer within" in str(result)
 
 
 @pytest.mark.asyncio
