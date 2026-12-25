@@ -4085,6 +4085,7 @@
       "menu": "Menu"
     },
     "input": {
+      "answerFirst": "Answer the request above first. Your message stays here.",
       "historyNotSent": "Your message was not sent because the conversation is still loading.",
       "historyReadyToRetry": "The conversation is ready. Review your message and send it again.",
       "mainDraftRestored": "The conversation changed. Your unsent text is back. Check the attachments and recipients before sending.",

@@ -65,6 +65,7 @@ import { HandoverInput, useHandoverDraft } from './handover-input'
 import { useMainBinding } from '@/lib/ag-ui/main-conversation'
 import { ChatComposerTriggers } from '@/components/chat/context/chat-composer-triggers'
 import { ResourceContextChips } from '@/components/chat/context/resource-context-chips'
+import { AnswerFirstNotice } from '@/components/chat/answer-first-notice'
 import { QuoteComposerBridge } from '@/components/chat/side-chat/quote-composer-bridge'
 import { ConnectionComposerBridge } from '@/components/chat/connection/start-connection-card'
 import { useSideChat } from '@/components/chat/side-chat/side-chat-context'
@@ -516,6 +517,7 @@ export function ThreadComposer({
           {agUi?.historyPending ? t('historyNotSent') : t('historyReadyToRetry')}
         </p>
       )}
+      {!keySend && <AnswerFirstNotice />}
       {binding?.readOnlyAccess && hasAttachments && (
         <p role="status" className="px-3 text-sm">
           {tChoice('access.readFile')}

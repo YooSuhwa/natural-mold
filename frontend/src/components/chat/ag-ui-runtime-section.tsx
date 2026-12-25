@@ -184,6 +184,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     }),
     [session, readSnapshot, props.attachmentAdapter, props.feedbackAdapter, props.dictationAdapter],
   )
+  const [answerPending, setAnswerPending] = useState(false)
   const runtime = useAgUiRuntime({
     agent,
     getRunContext:
@@ -202,11 +203,17 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     unstable_enableMessageQueue: false,
     isSendDisabled:
       retrying ||
+      answerPending ||
       props.sendDisabled ||
       threadProps.readOnlyConversation ||
       state.readDenied ||
       !state.snapshot,
   })
+  useLayoutEffect(() => {
+    const sync = () => setAnswerPending(runtime.unstable_getPendingInterrupts().length > 0)
+    sync()
+    return runtime.thread.subscribe(sync)
+  }, [runtime])
 
   const [claimedRunId, setClaimedRunId] = useState<string | null>(null)
   const { onStreamEnd, onRuntimeStatusChange } = props

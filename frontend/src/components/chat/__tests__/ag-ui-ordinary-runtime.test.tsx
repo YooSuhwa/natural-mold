@@ -1,4 +1,5 @@
 import * as navigation from 'next/navigation'
+import type { ComponentProps } from 'react'
 import { cleanup } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { render, screen, userEvent, waitFor, within } from '../../../../tests/test-utils'
@@ -22,7 +23,10 @@ import { MoldyAgUiAgent } from '@/lib/ag-ui/moldy-agent'
 import { ToolApprovalAgent } from '../conversation-context'
 import { AgUiRuntimeSection } from '../ag-ui-runtime-section'
 
-function openChat(approvalAgent: string | null = 'synthetic-agent') {
+function openChat(
+  approvalAgent: string | null = 'synthetic-agent',
+  threadProps?: Partial<ComponentProps<typeof AgUiRuntimeSection>['threadProps']>,
+) {
   return render(
     <ToolApprovalAgent value={approvalAgent}>
       <AgUiRuntimeSection
@@ -32,7 +36,11 @@ function openChat(approvalAgent: string | null = 'synthetic-agent') {
         serverLatestRun={null}
         onRuntimeStatusChange={vi.fn()}
         onStreamEnd={vi.fn()}
-        threadProps={{ conversationId: threadId, emptyContent: '대화를 시작하세요' }}
+        threadProps={{
+          conversationId: threadId,
+          emptyContent: '대화를 시작하세요',
+          ...threadProps,
+        }}
       />
     </ToolApprovalAgent>,
   )
@@ -537,6 +545,53 @@ it('keeps an expired native question read-only when reopening its committed chec
   if (expiredControl) expect(expiredControl).toBeDisabled()
   expect(api.appliedResponses).toEqual([])
   expect(api.writes).toEqual(['/api/conversations/' + threadId + '/ag-ui/runs'])
+})
+
+const answerFirst = '위 요청에 먼저 답해 주세요. 입력한 내용은 그대로 남아 있어요.'
+
+it.each([
+  'conversation',
+  'agentBuilder',
+  'skillBuilder',
+  'settingsAssistant',
+  'settingsTest',
+] as const)(
+  'keeps a message typed while a request waits for an answer in %s',
+  async (chatPreset) => {
+    csrfStore.set('synthetic-csrf')
+    const api = installChatApi()
+    const user = userEvent.setup()
+    openChat('synthetic-agent', { chatPreset })
+    const composer = await screen.findByRole('textbox')
+    await user.type(composer, question + '{Enter}')
+    await waitFor(() => expect(api.commands).toHaveLength(1))
+    expect(screen.queryByText(answerFirst)).toBeNull()
+
+    await user.type(composer, '이름을 짧게 바꿔줘')
+    expect(await screen.findByText(answerFirst)).toHaveAttribute('role', 'status')
+    await user.keyboard('{Enter}')
+    expect(composer).toHaveValue('이름을 짧게 바꿔줘')
+    expect(screen.getByRole('button', { name: '전송' })).toBeDisabled()
+    expect(api.commands).toHaveLength(1)
+  },
+)
+
+it('lets the kept message be sent once the request is answered', async () => {
+  csrfStore.set('synthetic-csrf')
+  installChatApi()
+  const user = userEvent.setup()
+  openChat()
+  const composer = await screen.findByRole('textbox')
+  await user.type(composer, question + '{Enter}')
+  const approve = await screen.findByRole('button', { name: '승인' })
+  await user.type(composer, '이름을 짧게 바꿔줘{Enter}')
+  expect(composer).toHaveValue('이름을 짧게 바꿔줘')
+
+  await user.click(approve)
+  expect(await screen.findByText(answer)).toBeVisible()
+  await waitFor(() => expect(screen.getByRole('button', { name: '전송' })).toBeEnabled())
+  expect(screen.queryByText(answerFirst)).toBeNull()
+  expect(composer).toHaveValue('이름을 짧게 바꿔줘')
 })
 
 it('rejects the captured execute_in_skill request only after confirmation', async () => {
