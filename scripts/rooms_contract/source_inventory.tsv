@@ -1470,6 +1470,7 @@ services/ag_ui_queue_edit.py	validate_ag_ui_queue_delivery	queued.source == 'cha
 services/ag_ui_queue_edit.py	validate_ag_ui_queue_delivery	selected_checkpoint_id is not None and queued.source == 'chat' and (queued.checkpoint_id is None) and (not await claimed_default_branch(db, context, queued))	private-write
 services/ag_ui_read.py	_Reader.check_delivery	frame is not None and frame.event['type'].startswith('TEXT_MESSAGE_') and ('subagentRunId' not in frame.event) and (self.target is not None) and self.target.web_conversation and (self.target.output_policy is None) and (self.target.run is not None) and (conversation.source in {'ui', 'draft'}) and (conversation.active_branch_checkpoint_id == self.branch_checkpoint) and (await current_web_content_policy(db, source.context.tenant_id) is None)	private-read
 services/ag_ui_read_branch.py	accepts_fork_handoff	owned.source not in {'edit', 'regenerate'} or owned.status != 'completed'	private-read
+services/ag_ui_read_pending.py	show_waiting_general_purpose	current is None or (current.id != run.id and current.source != 'resume')	private-read
 services/ag_ui_read_target.py	resolve_read_target	conversation.source == INDEPENDENT_JOB_SOURCE	private-read
 services/ag_ui_read_target.py	resolve_read_target	conversation.source == INDEPENDENT_JOB_SOURCE and run.source == 'start'	private-read
 services/ag_ui_read_target.py	resolve_read_target	run.source == 'resume'	private-read
