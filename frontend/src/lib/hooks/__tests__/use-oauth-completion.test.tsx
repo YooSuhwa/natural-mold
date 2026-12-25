@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { credentialsApi } from '@/lib/api/credentials'
 import { mcpApi } from '@/lib/api/mcp'
 import messages from '../../../../messages/ko.json'
-import { useOAuthAuthorize, useOAuthCompletion } from '../use-oauth-completion'
+import { useOAuthAuthorize, useOAuthCompletion, useOAuthOutcome } from '../use-oauth-completion'
 
 vi.mock('@/lib/api/credentials', () => ({
   credentialsApi: { startOAuth2: vi.fn() },
@@ -83,15 +83,49 @@ describe('useOAuthCompletion', () => {
     expect(onCompleted).toHaveBeenCalledWith('cred-1')
   })
 
+  it('ends the wait of its own credential when the sign-in fails', () => {
+    const onCompleted = vi.fn()
+    const onFailed = vi.fn()
+    renderHook(() => useOAuthCompletion({ credentialId: 'cred-1', onCompleted, onFailed }), {
+      wrapper: wrapper(queryClient),
+    })
+    const failed = { type: 'moldy.oauth.failed', credentialId: 'cred-1', reason: 'access_denied' }
+
+    post(failed, 'https://evil.example')
+    post({ ...failed, credentialId: 'cred-2' })
+    expect(onFailed).not.toHaveBeenCalled()
+
+    post(failed)
+    expect(onFailed).toHaveBeenCalledOnce()
+    expect(onCompleted).not.toHaveBeenCalled()
+  })
+
+  it('does not listen while disabled', () => {
+    const onCompleted = vi.fn()
+    renderHook(() => useOAuthCompletion({ credentialId: 'cred-1', enabled: false, onCompleted }), {
+      wrapper: wrapper(queryClient),
+    })
+
+    post(completed('cred-1'))
+
+    expect(onCompleted).not.toHaveBeenCalled()
+  })
+})
+
+describe('useOAuthOutcome', () => {
+  let queryClient: QueryClient
+  beforeEach(() => {
+    queryClient = new QueryClient()
+    vi.clearAllMocks()
+  })
+
   it('imports the tools of the MCP servers that use the connected account', async () => {
     vi.mocked(mcpApi.list).mockResolvedValue([
       { id: 'mine', credential_id: 'cred-1' },
       { id: 'other', credential_id: 'cred-2' },
     ] as Awaited<ReturnType<typeof mcpApi.list>>)
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
-    renderHook(() => useOAuthCompletion({ credentialId: 'cred-1', onCompleted: vi.fn() }), {
-      wrapper: wrapper(queryClient),
-    })
+    renderHook(() => useOAuthOutcome(), { wrapper: wrapper(queryClient) })
 
     post(completed('cred-1'))
 
@@ -106,34 +140,16 @@ describe('useOAuthCompletion', () => {
   it.each([
     ['access_denied', messages.common.oauth.cancelled],
     ['server_error', messages.common.oauth.failed],
-  ])('ends the wait and explains a sign-in that failed with %s', (reason, notice) => {
+  ])('explains a sign-in that failed with %s', (reason, notice) => {
     const error = vi.spyOn(toast, 'error')
-    const onCompleted = vi.fn()
-    const onFailed = vi.fn()
-    renderHook(() => useOAuthCompletion({ credentialId: 'cred-1', onCompleted, onFailed }), {
-      wrapper: wrapper(queryClient),
-    })
+    renderHook(() => useOAuthOutcome(), { wrapper: wrapper(queryClient) })
     const failed = { type: 'moldy.oauth.failed', credentialId: 'cred-1', reason }
 
     post(failed, 'https://evil.example')
-    post({ ...failed, credentialId: 'cred-2' })
-    expect(onFailed).not.toHaveBeenCalled()
+    expect(error).not.toHaveBeenCalled()
 
     post(failed)
-    expect(onFailed).toHaveBeenCalledOnce()
-    expect(onCompleted).not.toHaveBeenCalled()
-    expect(error).toHaveBeenCalledWith(notice, expect.anything())
-  })
-
-  it('does not listen while disabled', () => {
-    const onCompleted = vi.fn()
-    renderHook(() => useOAuthCompletion({ credentialId: 'cred-1', enabled: false, onCompleted }), {
-      wrapper: wrapper(queryClient),
-    })
-
-    post(completed('cred-1'))
-
-    expect(onCompleted).not.toHaveBeenCalled()
+    expect(error).toHaveBeenCalledExactlyOnceWith(notice)
   })
 })
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from json import JSONDecodeError
 from typing import Any
 
 import anthropic
@@ -15,6 +16,11 @@ from langchain.agents.middleware.model_fallback import _sanitize_request_for_fal
 from langchain_core.callbacks import BaseCallbackHandler, BaseCallbackManager
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
+from langchain_core.runnables.config import (
+    ensure_config,
+    merge_configs,
+    var_child_runnable_config,
+)
 
 from app.agent_runtime.lease_provider_retry_policy import is_retryable_provider_error
 from app.agent_runtime.runtime.model_refusal import (
@@ -47,7 +53,7 @@ from app.agent_runtime.stream_retry_policy import (
 )
 from app.chat_gateway_origin import gateway_origin
 
-_PROVIDER_ERRORS = (openai.APIError, anthropic.APIError, ClientError)
+_PROVIDER_ERRORS = (openai.APIError, anthropic.APIError, ClientError, JSONDecodeError)
 
 
 class _OutputBoundary(BaseCallbackHandler):
@@ -97,8 +103,10 @@ class PartialStreamMiddleware(AgentMiddleware):
         handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
     ) -> ModelResponse:
         boundary = _ContentBoundary()
+        watched = merge_configs(ensure_config(), {"callbacks": [boundary]})
+        token = var_child_runnable_config.set(watched)
         try:
-            return await handler(request.override(model=boundary.attach(request.model)))
+            return await handler(request)
         except Exception as exc:
             if (
                 boundary.started
@@ -110,6 +118,8 @@ class PartialStreamMiddleware(AgentMiddleware):
                 stop_delegation_retry(partial)
                 raise partial from exc
             raise
+        finally:
+            var_child_runnable_config.reset(token)
 
 
 def direct_stream_retry_for(cfg: AgentConfig) -> bool:

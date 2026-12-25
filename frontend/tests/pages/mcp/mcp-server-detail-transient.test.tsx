@@ -136,6 +136,13 @@ describe('MCP server detail when a token refresh fails only for now', () => {
     },
   )
 
+  it('says that a server is too slow even after a later failed poll', async () => {
+    state.server = makeServer({ status: 'timeout', health_status: 'error' })
+    render(<McpServerDetailDialog serverId="mcp-1" open onOpenChange={vi.fn()} />)
+
+    expect(await screen.findByText('응답 시간 초과')).toBeInTheDocument()
+  })
+
   it('shows no Korean in the English dialog', async () => {
     state.test.mockResolvedValue({ ...failed, error: STORED_TRANSIENT, auth_status: 'transient' })
     render(

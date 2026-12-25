@@ -4,16 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
 
 import httpx
 import pytest
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.tools.base import ToolResult
+from mcp.shared.exceptions import MCPError
 from mcp.types import AudioContent
 
 from app.agent_runtime.mcp_auth_errors import classify_mcp_error
 from app.agent_runtime.mcp_cache import MCPToolWithRetry, _unwrap_mcp_result_artifact
+from app.config import settings
 from app.mcp import sdk
 from tests.mcp_http_fixture import EXPIRED, refusing, refusing_the_reconnect, serve
 
@@ -142,3 +146,33 @@ async def test_an_error_answer_and_a_late_answer_are_told_apart() -> None:
         [book] = [item for item in definitions if item.name == "book"]
         with pytest.raises(sdk.ToolAnsweredError, match="sold out"):
             await sdk.as_langchain_tool(book, transport).ainvoke({})
+
+
+@pytest.mark.parametrize(
+    ("code", "through_gateway", "raised"),
+    [
+        (-32602, False, sdk.ToolAnsweredError),
+        (-32601, False, sdk.ToolAnsweredError),
+        (-32001, True, sdk.GatewayRefused),
+        (-32001, False, MCPError),
+        (-32000, False, MCPError),
+    ],
+)
+async def test_only_an_answer_that_rules_out_a_run_is_reported_as_not_run(
+    monkeypatch: pytest.MonkeyPatch, code: int, through_gateway: bool, raised: type[Exception]
+) -> None:
+    """Servers also use the gateway's refusal code for a timeout after the call was passed on."""
+
+    async def refuse(*_args: object, **_kwargs: object) -> None:
+        raise MCPError(code, "no such ticket")
+
+    @asynccontextmanager
+    async def connected(_transport: object):
+        yield SimpleNamespace(call_tool=refuse)
+
+    transport = sdk.http_transport("streamable_http", "http://127.0.0.1:1/mcp")
+    monkeypatch.setattr(sdk, "session", connected)
+    monkeypatch.setattr(settings, "mcp_gateway_enabled", through_gateway)
+    with pytest.raises(raised, match="no such ticket") as caught:
+        await sdk.call_tool(transport, "x", {})
+    assert type(caught.value) is raised

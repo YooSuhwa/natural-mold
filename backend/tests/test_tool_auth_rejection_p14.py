@@ -827,12 +827,12 @@ def _mcp_server_send(url: str) -> MCPToolWithRetry:
 async def test_an_mcp_401_after_a_failed_attempt_stops_the_fenced_run(
     db: AsyncSession, claim: Takeover
 ) -> None:
-    """3-7, 3-A10: the first attempt timed out after the server may have sent the mail and
+    """3-7, 3-A10: the first attempt lost its connection after the server may have sent the mail and
     the retry got 401; the refusal does not show the send had no effect, so the run stops
     as before instead of recording ``auth_rejected`` (a later call would send it twice)."""
     first = await claim(1)
     attempts: list[str] = []
-    tool = _mcp_send(attempts, TimeoutError())
+    tool = _mcp_send(attempts, httpx.ReadError("connection lost"))
 
     async def handler(request: ToolCallRequest) -> ToolMessage:
         return await tool.ainvoke(request.tool_call)

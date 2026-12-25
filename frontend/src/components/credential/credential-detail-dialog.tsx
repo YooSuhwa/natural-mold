@@ -29,8 +29,7 @@ import {
   useDeleteCredential,
   useUpdateCredential,
 } from '@/lib/hooks/use-credentials'
-import { useStartOAuth2 } from '@/lib/hooks/use-credential-test'
-import { openExternalUrl } from '@/lib/browser/window-open'
+import { useOAuthAuthorize, useOAuthCompletion } from '@/lib/hooks/use-oauth-completion'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 
 interface Props {
@@ -57,7 +56,8 @@ function CredentialDetailDialogInner({ credentialId, open, onOpenChange }: Props
   const errorMessage = useApiErrorMessage()
   const update = useUpdateCredential()
   const remove = useDeleteCredential()
-  const oauth = useStartOAuth2()
+  const oauth = useOAuthAuthorize()
+  useOAuthCompletion({ credentialId, enabled: open, onCompleted: () => undefined })
   const [confirming, setConfirming] = useState(false)
   const [replacing, setReplacing] = useState(false)
   const source = {
@@ -100,14 +100,8 @@ function CredentialDetailDialogInner({ credentialId, open, onOpenChange }: Props
 
   async function handleOAuth() {
     if (!credential) return
-    try {
-      const { authorization_url } = await oauth.mutateAsync(credential.id)
-      if (!openExternalUrl(authorization_url)) {
-        toast.error(t('toast.oauthStartFailed'))
-      }
-    } catch (e) {
-      toast.error(errorMessage(e, t('toast.oauthStartFailed')))
-    }
+    const result = await oauth.authorize(credential.id)
+    if (result !== 'started') toast.error(t('toast.oauthStartFailed'))
   }
 
   return (

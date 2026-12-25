@@ -205,6 +205,8 @@ async def check_mcp_server(
 
     raw_err = str(probe.get("error") or "").strip()
     kind, status_label = _classify_mcp_error(raw_err)
+    if probe.get("status") == "timeout":
+        kind, status_label = "timeout", "unhealthy"
     history = await _record(
         db,
         target_kind="mcp_server",
@@ -376,7 +378,7 @@ async def _update_mcp_status(
     if history.status == "degraded":
         server.status = "auth_needed"
     elif history.status == "unhealthy":
-        server.status = "unreachable"
+        server.status = "timeout" if history.error_kind == "timeout" else "unreachable"
     server.last_error = error or history.error_message
 
 

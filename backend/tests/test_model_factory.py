@@ -674,3 +674,4 @@ def test_a_silent_model_server_does_not_hold_the_answer_forever(
     limit = getattr(model, "default_request_timeout", None) or getattr(model, "timeout", None)
     limit = limit or getattr(model, "request_timeout", None)
     assert (limit is not None and 0 < limit < 3600) if waits else limit is None
+    assert getattr(model, "stream_chunk_timeout", limit) == limit

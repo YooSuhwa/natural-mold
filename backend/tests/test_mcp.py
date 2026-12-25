@@ -981,6 +981,23 @@ async def test_probe_endpoint_says_whether_a_failed_refresh_is_temporary(
 
 
 @pytest.mark.asyncio
+async def test_probe_endpoint_says_that_a_server_did_not_answer_in_time(
+    client: AsyncClient, monkeypatch
+) -> None:
+    async def silent(**_: Any) -> dict[str, Any]:
+        return {"success": False, "error": "no answer within 10 s", "status": "timeout"}
+
+    monkeypatch.setattr("app.routers.mcp.connect_and_list", silent)
+
+    response = await client.post(
+        "/api/mcp-servers/probe",
+        json={"transport": "streamable_http", "url": "https://mcp.example.com"},
+    )
+
+    assert response.json()["status"] == "timeout", response.text
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("action", ["test", "discover"])
 @pytest.mark.parametrize(
     ("failure", "auth_status"),

@@ -109,6 +109,12 @@ export function CredentialBindingDialog({
     onConnected?.()
   }
 
+  const closeCreate = () => {
+    createdRef.current = false
+    setCreated(false)
+    onOpenChange(false)
+  }
+
   useOAuthCompletion({
     credentialId: awaitingOAuthId,
     enabled: awaitingOAuthId !== null,
@@ -121,6 +127,7 @@ export function CredentialBindingDialog({
     onFailed: () => {
       flowRef.current = null
       setAwaitingOAuthId(null)
+      if (createOnly) closeCreate()
     },
   })
 
@@ -167,11 +174,7 @@ export function CredentialBindingDialog({
           const key = errorKey(error)
           toast.error(t(key))
           if (key === 'unusable' || key === 'unusableConnectNew') void reloadCredentials()
-          if (createOnly) {
-            createdRef.current = false
-            setCreated(false)
-            onOpenChange(false)
-          }
+          if (createOnly) closeCreate()
         },
       },
     )

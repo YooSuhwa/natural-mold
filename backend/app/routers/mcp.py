@@ -336,6 +336,7 @@ async def probe_mcp_server(
             for t in (result.get("tools") or [])
         ],
         error=result.get("error"),
+        status=result.get("status"),
     )
 
 

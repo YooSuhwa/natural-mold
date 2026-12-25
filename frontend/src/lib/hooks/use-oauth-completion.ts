@@ -72,7 +72,6 @@ export function useOAuthCompletion({
   onCompleted,
   onFailed,
 }: OAuthCompletionOptions): void {
-  const t = useTranslations('common.oauth')
   const queryClient = useQueryClient()
   const onCompletedRef = useRef(onCompleted)
   const onFailedRef = useRef(onFailed)
@@ -87,9 +86,6 @@ export function useOAuthCompletion({
       if (!allowedOrigins().has(event.origin)) return
       if (isOAuthFailedMessage(event.data)) {
         if (credentialId && event.data.credentialId !== credentialId) return
-        toast.error(t(event.data.reason === 'access_denied' ? 'cancelled' : 'failed'), {
-          id: 'moldy-oauth-failed',
-        })
         onFailedRef.current?.()
         return
       }
@@ -99,14 +95,32 @@ export function useOAuthCompletion({
       void queryClient.invalidateQueries({ queryKey: credentialQueryKeys.all })
       if (completedId) {
         void queryClient.invalidateQueries({ queryKey: credentialQueryKeys.detail(completedId) })
-        void importToolsOfServersSavedBeforeSignIn(queryClient, completedId).catch(() => undefined)
       }
       void queryClient.invalidateQueries({ queryKey: readinessQueryKeys.all })
       onCompletedRef.current(completedId ?? credentialId)
     }
     window.addEventListener('message', handleMessage)
     return () => window.removeEventListener('message', handleMessage)
-  }, [credentialId, enabled, queryClient, t])
+  }, [credentialId, enabled, queryClient])
+}
+
+export function useOAuthOutcome(): void {
+  const t = useTranslations('common.oauth')
+  const queryClient = useQueryClient()
+  useEffect(() => {
+    function handleMessage(event: MessageEvent) {
+      if (!allowedOrigins().has(event.origin)) return
+      if (isOAuthFailedMessage(event.data)) {
+        toast.error(t(event.data.reason === 'access_denied' ? 'cancelled' : 'failed'))
+      } else if (isOAuthCompletedMessage(event.data) && event.data.credentialId) {
+        void importToolsOfServersSavedBeforeSignIn(queryClient, event.data.credentialId).catch(
+          () => undefined,
+        )
+      }
+    }
+    window.addEventListener('message', handleMessage)
+    return () => window.removeEventListener('message', handleMessage)
+  }, [queryClient, t])
 }
 
 export type OAuthAuthorizeResult = 'started' | 'blocked' | 'failed'

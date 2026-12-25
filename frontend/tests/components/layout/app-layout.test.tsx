@@ -1,3 +1,6 @@
+import { act } from '@testing-library/react'
+import { toast } from 'sonner'
+
 import { render, screen } from '../../test-utils'
 import { AppLayout } from '@/components/layout/app-layout'
 
@@ -138,5 +141,25 @@ describe('AppLayout', () => {
       </AppLayout>,
     )
     expect(screen.getByTestId('assistant-side-chat-provider')).toBeInTheDocument()
+  })
+
+  it('explains a cancelled sign-in whichever screen started it', () => {
+    const error = vi.spyOn(toast, 'error')
+    render(
+      <AppLayout>
+        <div>Content</div>
+      </AppLayout>,
+    )
+
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: { type: 'moldy.oauth.failed', credentialId: 'cred-1', reason: 'access_denied' },
+          origin: window.location.origin,
+        }),
+      )
+    })
+
+    expect(error).toHaveBeenCalledWith('로그인을 취소해서 연결하지 않았어요.')
   })
 })

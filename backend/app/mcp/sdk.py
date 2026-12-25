@@ -93,6 +93,7 @@ class ToolDefinition:
 
 
 GATEWAY_REFUSED_CODE = -32001
+_NOT_RUN_CODES = frozenset({mcp_types.METHOD_NOT_FOUND, mcp_types.INVALID_PARAMS})
 
 
 class GatewayRefused(Exception):
@@ -398,8 +399,10 @@ async def call_tool(
         try:
             result = await client.call_tool(name, arguments, raise_on_error=False)
         except MCPError as exc:
-            if exc.error.code == GATEWAY_REFUSED_CODE:
+            if exc.error.code == GATEWAY_REFUSED_CODE and gateway.enabled():
                 raise GatewayRefused(exc.error.message) from None
+            if exc.error.code in _NOT_RUN_CODES:
+                raise ToolAnsweredError(exc.error.message) from None
             raise
     return CallResult(
         content=list(result.content),
@@ -501,7 +504,7 @@ def as_langchain_tool(
                     request_timeout=request_timeout,
                 )
                 if result.is_error:
-                    raise ToolException("Contact search failed")
+                    raise ToolAnsweredError
                 texts = [
                     item.text if isinstance(query, dict) else item.text.replace(query, "[개인정보]")
                     for item in result.content
@@ -521,6 +524,8 @@ def as_langchain_tool(
                     raise auth_error from None
                 if isinstance(exc, GatewayRefused):
                     raise GatewayRefused("Contact search denied") from None
+                if isinstance(exc, ToolAnsweredError):
+                    raise ToolAnsweredError("Contact search failed") from None
                 raise ToolException("Contact search failed") from None
         result = await call_tool(
             make_transport(), definition.name, merged, request_timeout=request_timeout

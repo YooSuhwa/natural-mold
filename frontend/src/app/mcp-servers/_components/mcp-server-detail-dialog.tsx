@@ -196,7 +196,13 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
                   </span>
                 ) : null}
                 <RegistrationBadge state={server.registration_state} />
-                <StatusChip variant={server.health_status ?? server.status} />
+                <StatusChip
+                  variant={
+                    server.status === 'timeout'
+                      ? 'timeout'
+                      : (server.health_status ?? server.status)
+                  }
+                />
               </div>
             }
           />

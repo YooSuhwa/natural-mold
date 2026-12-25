@@ -278,7 +278,20 @@ async def test_check_mcp_server_oauth_refresh_failure_marks_auth_needed(
 
 
 @pytest.mark.asyncio
-async def test_check_mcp_server_unreachable_marks_unhealthy() -> None:
+@pytest.mark.parametrize(
+    ("answer", "kind", "server_status"),
+    [
+        ({"error": "connection refused"}, "other", "unreachable"),
+        (
+            {"error": "The server did not answer within 10 seconds", "status": "timeout"},
+            "timeout",
+            "timeout",
+        ),
+    ],
+)
+async def test_check_mcp_server_unreachable_marks_unhealthy(
+    answer: dict[str, str], kind: str, server_status: str
+) -> None:
     server = await _seed_mcp_server()
 
     async def _fake_probe(**kwargs):
@@ -286,7 +299,7 @@ async def test_check_mcp_server_unreachable_marks_unhealthy() -> None:
             "success": False,
             "server_info": {},
             "tools": [],
-            "error": "connection timed out",
+            **answer,
         }
 
     with patch("app.services.health_check.mcp_client.connect_and_list", _fake_probe):
@@ -298,10 +311,10 @@ async def test_check_mcp_server_unreachable_marks_unhealthy() -> None:
             )
             await db.commit()
             assert history.status == "unhealthy"
-            assert history.error_kind == "timeout"
+            assert history.error_kind == kind
             refreshed = await db.get(McpServer, server.id)
             assert refreshed is not None
-            assert refreshed.status == "unreachable"
+            assert refreshed.status == server_status
 
 
 @pytest.mark.asyncio

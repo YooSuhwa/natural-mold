@@ -128,6 +128,22 @@ describe('CredentialBindingDialog OAuth (G-05)', () => {
     expect(onConnected).not.toHaveBeenCalled()
   })
 
+  it('closes the new connection dialog when its sign-in is cancelled', async () => {
+    credentials.list.mockResolvedValue([])
+    credentials.create.mockResolvedValue(credential('c-new', 'auth_needed'))
+    const onOpenChange = vi.fn()
+    render(
+      <CredentialBindingDialog open mode="create" onOpenChange={onOpenChange} target={target} />,
+    )
+    await userEvent.click(await screen.findByRole('button', { name: '자격증명 저장' }))
+    await waitFor(() => expect(bindings.bind).toHaveBeenCalled())
+    expect(onOpenChange).not.toHaveBeenCalled()
+
+    declineOAuth('c-new')
+
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
   it('binds an active credential without OAuth', async () => {
     credentials.list.mockResolvedValue([credential('c-2', 'active')])
     const onConnected = vi.fn()

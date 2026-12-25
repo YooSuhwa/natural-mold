@@ -253,7 +253,7 @@ async def test_direct_chat_wiring_never_replays_partial_or_denied(
         assert [tool["id"] for tool in tool_starts] == ["tool-1"]
 
 
-@pytest.mark.parametrize("cut", ["error", "disconnect"])
+@pytest.mark.parametrize("cut", ["error", "disconnect", "garbled"])
 @pytest.mark.parametrize("shown", ["text", "tool", "nothing", "opening"])
 async def test_a_provider_without_direct_retries_never_repeats_output_the_user_saw(
     gateway: Gateway, monkeypatch: pytest.MonkeyPatch, shown: str, cut: str
@@ -280,6 +280,9 @@ async def test_a_provider_without_direct_retries_never_repeats_output_the_user_s
         async def __aiter__(self) -> AsyncIterator[bytes]:
             for frame in first:
                 yield f"data: {json.dumps(frame)}\n\n".encode()
+            if cut == "garbled":
+                yield b"data: <html>bad gateway</html>\n\n"
+                return
             raise httpx.ReadError("test connection closed")
 
     def response() -> httpx.Response:
