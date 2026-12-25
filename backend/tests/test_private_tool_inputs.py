@@ -634,9 +634,10 @@ async def test_private_ticket_is_scoped_and_selective(monkeypatch: pytest.Monkey
         recover(policy, context, conversation, ticket, source, labels)
 
 
+@pytest.mark.parametrize("delegated", [False, True])
 @pytest.mark.parametrize("search", [False, True])
 async def test_prior_chat_values_for_calendar_and_builtin_search(
-    monkeypatch: pytest.MonkeyPatch, search: bool
+    monkeypatch: pytest.MonkeyPatch, search: bool, delegated: bool
 ) -> None:
     from types import SimpleNamespace
 
@@ -699,12 +700,28 @@ async def test_prior_chat_values_for_calendar_and_builtin_search(
             AIMessage(content="ok"),
         ]
     )
+    team = {}
+    if delegated:
+        member = {"name": "helper", "description": "helper", "system_prompt": "help"}
+        team["subagents"] = [{**member, "model": model, "tools": [selected]}]
+        task = {"description": "use [이메일]#2 and [이메일]#1", "subagent_type": "helper"}
+        call = {"name": "task", "args": task, "id": "delegation"}
+        model = _RecordingModel(
+            responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="ok")]
+        )
     config = _config()
     upstream = InMemorySaver()
     saver = ProtectedCheckpointSaver(
         upstream, policy, thread_id=config.get("configurable", {})["thread_id"], run_id=None
     )
-    graph = _build_agent(model, [selected], "System", conversation_gate=policy, checkpointer=saver)
+    graph = _build_agent(
+        model,
+        [] if delegated else [selected],
+        "System",
+        conversation_gate=policy,
+        checkpointer=saver,
+        **team,
+    )
     saver.bind_graph(graph)
     state = await graph.ainvoke(
         {

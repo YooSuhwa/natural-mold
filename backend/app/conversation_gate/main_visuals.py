@@ -93,7 +93,11 @@ async def project_visuals(
             and isinstance(data.get("id"), str)
         ):
             state.reply = data["id"]
-    if source["method"] != "lifecycle" or not isinstance(source["data"], dict):
+    if (
+        source["method"] != "lifecycle"
+        or not isinstance(source["data"], dict)
+        or source["data"].get("namespace")
+    ):
         return checked
     finish = source["data"].get("event")
     if finish in {"failed", "canceled", "interrupted"}:

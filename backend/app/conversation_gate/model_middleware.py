@@ -42,6 +42,7 @@ from app.agent_runtime.runtime.model_response_content import (
 )
 from app.chat_recovery.fence import current_run_fence
 from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.history_ids import delegated_input_scope
 from app.conversation_gate.history_messages import safe_history_message, tool_history_text
 from app.conversation_gate.model_messages import message_text, safe_message, without_thinking
 from app.conversation_gate.policy import GatePolicy
@@ -257,6 +258,8 @@ async def _response(
 
 class _TextHistory(AgentMiddleware):
     state_schema = SummarizationState
+    delegated = False
+    """This graph is a team member's, so the server gave the IDs of its messages."""
 
     def __init__(
         self, policy: GatePolicy, blocks: Guard | None, room: RoomExecutionContext | None
@@ -276,7 +279,8 @@ class _TextHistory(AgentMiddleware):
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
     ) -> Any:
-        checked = await _request(self.policy, request, self.blocks, self.room)
+        with delegated_input_scope(self.delegated):
+            checked = await _request(self.policy, request, self.blocks, self.room)
         offered = {tool.name for tool in checked.tools if isinstance(tool, BaseTool)}
         response = await handler(checked)
         if isinstance(response, ExtendedModelResponse):
@@ -377,6 +381,8 @@ class _CachingAfterChecks(AgentMiddleware):
 
 class _TextProvider(ModelRefusalMiddleware):
     """Deep Agents puts the refusal slot inside prompt caching, skills and memory injection."""
+
+    delegated = False
 
     def __init__(
         self,
@@ -482,7 +488,8 @@ class _TextProvider(ModelRefusalMiddleware):
         main = self.room is None and self.policy.surface == "web_chat" and is_main(request.tools)
         if main:
             request = await prepare(request)
-        checked = await _request(self.policy, request, self.blocks, self.room, provider=True)
+        with delegated_input_scope(self.delegated):
+            checked = await _request(self.policy, request, self.blocks, self.room, provider=True)
         if main:
             recheck(checked)
         if checked.tools:
@@ -653,3 +660,22 @@ def text_model_stack(
         _CachingAfterChecks(),
         provider(policy, blocks, room, material_guard, legacy_input),
     ]
+
+
+def child_text_model_stack(
+    middleware: Sequence[Any], policy: GatePolicy, guard: Guard | None
+) -> list[Any]:
+    """A team member's middleware with the root's checks in the slots they check.
+
+    A child compiled ahead of the run already has Deep Agents' own entries there.
+    """
+    from app.agent_runtime.delegated_child_control import ChildInstructionMiddleware
+
+    history, caching, provider = text_model_stack(middleware, policy, guard)[-3:]
+    history.delegated = provider.delegated = True
+    checks = {item.name: item for item in (history, caching, provider)}
+    for item in middleware:
+        if isinstance(item, ChildInstructionMiddleware):
+            item.policy = policy
+    kept = [checks.pop(middleware_name(item) or "", item) for item in middleware]
+    return [*kept, *checks.values()]

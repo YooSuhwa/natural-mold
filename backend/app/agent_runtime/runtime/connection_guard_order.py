@@ -81,6 +81,23 @@ def protect_web_approval(
         middleware.append(ProtectedApprovalMiddleware(interrupt_on=merged))
 
 
+def protect_child_approval(
+    spec: dict[str, Any], parent: dict[str, Any] | bool | None, backend: Any
+) -> dict[str, Any]:
+    """The child's approval step with IDs that the privacy check never takes for a number.
+
+    Deep Agents adds its own step last from ``interrupt_on``, so this one goes last instead.
+    A child whose file rules ask as well keeps the step of Deep Agents: it adds them itself.
+    """
+    asks = spec.get("interrupt_on", parent)
+    if not isinstance(asks, dict) or _build_interrupt_on_from_permissions(
+        spec.get("permissions") or [], backend
+    ):
+        return spec
+    step = [ProtectedApprovalMiddleware(interrupt_on=asks)] if asks else []
+    return {**spec, "interrupt_on": None, "middleware": [*(spec.get("middleware") or []), *step]}
+
+
 class GuardedApprovalMiddleware(ProtectedApprovalMiddleware):
     """Deep Agents' approval step, run after ``ConnectionGuardMiddleware``."""
 

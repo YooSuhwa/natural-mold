@@ -90,6 +90,17 @@ async def test_completed_main_charts_survive_the_web_gate(db, main_run, configur
             run_id="different", thread_id=tid, seq=4, event="completed"
         )
         assert not any(e["method"] == "custom" for e in await other.project(wrong))
+        child = stored_protocol_event(
+            run_id=rid,
+            thread_id=tid,
+            seq=4,
+            method="lifecycle",
+            data={
+                "event": "completed",
+                "namespace": ["tools:8e0c1f6a-2dea-4c37-8d1f-9e00129f8351"],
+            },
+        )
+        assert not any(e["method"] == "custom" for e in await gate.project(child))
         events = await gate.project(finish)
         widgets = [e["data"]["payload"] for e in events if e["method"] == "custom"]
         assert [w["type"] for w in widgets] == ["chart", "chart", "data_table"]

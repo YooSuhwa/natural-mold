@@ -16,6 +16,8 @@ from app.authz.org_context import OrgContext
 from app.authz.run_decisions import open_request_memo
 from app.child_tasks.errors import ChildTaskStopped
 from app.child_tasks.persistence import settle_child_status_locked
+from app.conversation_gate.policy import current_web_ingress_policy
+from app.conversation_gate.stream_text import checked_message_text
 from app.exceptions import AppError, ConflictError, NotFoundError
 from app.feature_settings import child_instructions_allowed
 from app.models.agent_lifecycle import ConversationRunAgent
@@ -274,6 +276,19 @@ async def instruct_child(
     return response
 
 
+async def _checked_instruction(
+    db: AsyncSession, conversation_id: UUID, context: OrgContext, text: str
+) -> str:
+    """What a protected chat may keep of an instruction. A blocking company refuses it here."""
+    conversation = await require_private_conversation(db, conversation_id, context)
+    if conversation.source not in ("ui", "draft"):
+        return text
+    policy = await current_web_ingress_policy(db, context.tenant_id)
+    if policy.mode != "enforce":
+        return text
+    return await checked_message_text(policy, text, direction="ingress")
+
+
 async def admit_child_instruction(
     db: AsyncSession,
     conversation_id: UUID,
@@ -281,6 +296,7 @@ async def admit_child_instruction(
     context: OrgContext,
     payload: ChildInstructionCreate,
 ) -> tuple[ConversationChildTask, ConversationChildInstruction]:
+    text = await _checked_instruction(db, conversation_id, context, payload.text)
     child, run = await _load(db, conversation_id, child_id, context, command=True)
     request = await db.scalar(
         select(ConversationChildInstruction).where(
@@ -289,7 +305,7 @@ async def admit_child_instruction(
         )
     )
     if request:
-        if request.text != payload.text:
+        if request.text not in (text, payload.text):
             raise ConflictError(
                 "CHILD_INSTRUCTION_CONFLICT", "같은 요청 ID에 다른 지시가 있습니다."
             )
@@ -311,7 +327,7 @@ async def admit_child_instruction(
             child_id=child.id,
             client_request_id=payload.client_request_id,
             sequence=(last or 0) + 1,
-            text=payload.text,
+            text=text,
             status="pending",
         )
         db.add(request)

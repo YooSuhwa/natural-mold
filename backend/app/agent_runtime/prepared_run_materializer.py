@@ -206,7 +206,11 @@ async def materialize_prepared_lease(
             "room": binding.room_context,
             "approval_step": inputs.team_split,
         }
-        child_common = {**common, "parent_middleware": inputs.custom_middleware}
+        child_common = {
+            **common,
+            "parent_middleware": inputs.custom_middleware,
+            "conversation_gate": inputs.conversation_gate,
+        }
         guarding = inputs.guardrails
         tool_risk = guarding.tool_risk if guarding is not None else None
         guard = (

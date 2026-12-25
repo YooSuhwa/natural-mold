@@ -88,8 +88,9 @@ def web_tool_call_id(tenant_id: UUID | None) -> str | None:
 def tool_scope(
     policy: GatePolicy, blocks: Guard | None, call_id: str, messages: Any = ()
 ) -> Iterator[None]:
-    source = None
-    if policy.surface == "web_chat":
+    """Inside a delegated call the placeholders still belong to the person's own message."""
+    source = _source.get()
+    if _call.get() is None and policy.surface == "web_chat":
         human = next(
             (
                 m

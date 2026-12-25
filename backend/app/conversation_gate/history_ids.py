@@ -40,11 +40,26 @@ def historical_input_scope(
         _origin.reset(token)
 
 
+_delegated: ContextVar[bool] = ContextVar("delegated_input", default=False)
+
+
+@contextmanager
+def delegated_input_scope(delegated: bool = True) -> Iterator[None]:
+    """Read a team member's messages, whose random IDs the server gives and no client sends."""
+    token = _delegated.set(delegated)
+    try:
+        yield
+    finally:
+        _delegated.reset(token)
+
+
 async def checked_history_input_id(policy: GatePolicy, value: str, *, direction: Direction) -> str:
     if is_private_egress_identifier(value):
         raise GateRejected(GateReason.POLICY_BLOCKED)
     try:
-        return await inspect_text(policy, value, identifier=True, direction=direction)
+        return await inspect_text(
+            policy, value, identifier="server" if _delegated.get() else True, direction=direction
+        )
     except GateRejected as rejection:
         origin = _origin.get()
         if (
