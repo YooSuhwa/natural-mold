@@ -56,7 +56,6 @@ def _reached() -> dict[str, str]:
 def test_live_scripts_do_not_use_the_tools_of_finished_plans() -> None:
     reached = _reached()
 
-    # Reached from a workflow through a shell script, a JavaScript runner and imports.
     assert {"postgres_manifest_io.py", "e2e_test_runner.py", "combine_backend_coverage.py"} <= set(
         reached
     )

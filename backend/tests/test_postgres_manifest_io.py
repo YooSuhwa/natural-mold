@@ -22,6 +22,7 @@ sys.path.insert(0, str(BACKEND_ROOT.parent / "scripts"))
 import e2e_runner_cli  # noqa: E402
 import postgres_manifest_io  # noqa: E402
 import postgres_test_runner  # noqa: E402
+from e2e_runner_contract import Lane, Project, SelfTest  # noqa: E402
 from postgres_cleanup_checker import ManifestValidationError, load_manifest  # noqa: E402
 from postgres_manifest_io import (  # noqa: E402
     ManifestPathError,
@@ -314,12 +315,19 @@ def test_e2e_cli_prints_why_the_run_failed(tmp_path: Path, monkeypatch: pytest.M
     manifest: dict[str, object] = {"status": "failed"}
     counted: list[object] = []
     printed: list[object] = []
+
+    def run(
+        lane: Lane, project: Project, arguments: tuple[str, ...], self_test: SelfTest
+    ) -> tuple[dict[str, object], int]:
+        del lane, project, arguments, self_test
+        return manifest, 1
+
     monkeypatch.setattr(e2e_runner_cli, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(e2e_runner_cli, "print_canceled_reads", counted.append)
     monkeypatch.setattr(e2e_runner_cli, "print_failures", printed.append)
     monkeypatch.setattr(sys, "argv", ["runner", "scripted", "--manifest", str(destination)])
 
-    assert e2e_runner_cli.run_cli(lambda *_: (manifest, 1)) == 1
+    assert e2e_runner_cli.run_cli(run) == 1
 
     assert json.loads(destination.read_text()) == manifest
     assert counted == printed == [manifest]
