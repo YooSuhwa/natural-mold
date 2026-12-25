@@ -104,13 +104,47 @@ async def _actor(db: AsyncSession, fence: RunFence, child: UUID | None) -> Parti
     return actor
 
 
-async def _prior(db: AsyncSession, row: Effect, call: ToolDispatch | None) -> Claim:
-    last = await db.scalar(
+async def _last_attempt(db: AsyncSession, row: Effect) -> Attempt | None:
+    return await db.scalar(
         select(Attempt)
         .where(Attempt.effect_id == row.effect_id)
         .order_by(Attempt.attempt_no.desc())
         .limit(1)
     )
+
+
+async def _paused_delegation(
+    db: AsyncSession, row: Effect, fence: RunFence | None, call: ToolDispatch | None
+) -> Attempt | None:
+    """The ``task`` call a run left open to ask a person, in the run that brings the answer.
+
+    Only that call may go on: the child restarts from its own checkpoint, and every tool it
+    uses has a receipt of its own. A run whose worker was lost never ends as ``interrupted``.
+    """
+    if not (
+        fence
+        and fence.chat_resume
+        and fence.resume_parent
+        and call
+        and call.opens_delegation
+        and row.state == "unknown"
+    ):
+        return None
+    last = await _last_attempt(db, row)
+    paused = await db.get(ConversationRun, fence.resume_parent)
+    if (
+        last
+        and paused
+        and paused.status == "interrupted"
+        and (last.run_id, last.storage_id, last.owner_generation)
+        == (paused.id, call.storage_id, paused.owner_generation)
+    ):
+        return last
+    return None
+
+
+async def _prior(db: AsyncSession, row: Effect, call: ToolDispatch | None) -> Claim:
+    last = await _last_attempt(db, row)
     if not last:
         raise ContractError("missing_receipt")
     result = None
@@ -221,7 +255,8 @@ async def _claim_locked(
         )
     ):
         raise ContractError("stale")
-    if row.state != "planned":
+    paused = await _paused_delegation(db, row, fence, call)
+    if row.state != "planned" and not paused:
         return await _prior(db, row, call)
     hold = await db.scalar(
         select(Reservation)
@@ -258,7 +293,7 @@ async def _claim_locked(
         participant_id=actor.participant_id,
         request_id=actor.request_id,
         path_id=actor.path_id,
-        attempt_no=1,
+        attempt_no=paused.attempt_no + 1 if paused else 1,
         owner_generation=fence.generation if fence else 1,
         run_id=actor.run_id,
         storage_id=call.storage_id if call else None,

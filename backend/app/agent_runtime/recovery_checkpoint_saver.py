@@ -118,9 +118,12 @@ class RecoveryCheckpointSaver(BaseCheckpointSaver[Any]):
         before: RunnableConfig | None = None,
         limit: int | None = None,
     ) -> AsyncIterator[CheckpointTuple]:
+        """List what ``config`` names. ``before`` may be a bare checkpoint id: that is how
+        LangGraph finds a child graph's state when a run starts from an earlier point."""
         self._check(config)
         if before is not None:
-            self._check(before)
+            searched = (config or {}).get("configurable") or {}
+            self._check({"configurable": {**searched, **(before.get("configurable") or {})}})
         remaining = limit
         while remaining is None or remaining > 0:
             async with _locked_saver(self._upstream, self._fence) as saver:

@@ -52,7 +52,11 @@ def _dispatch(request: ToolCallRequest, fence: RunFence) -> ToolDispatch:
     messages = request.state.get("messages", ()) if isinstance(request.state, Mapping) else ()
     issuer = next((m.id for m in reversed(messages) if isinstance(m, AIMessage)), None)
     tool_key = ref_of(request.tool).key if request.tool is not None else None
-    from app.agent_runtime.delegated_child_control import active_child, current_delegation_id
+    from app.agent_runtime.delegated_child_control import (
+        active_child,
+        current_delegation_id,
+        opens_delegation,
+    )
 
     child = active_child()
     delegation = current_delegation_id() if fence.contract_version else None
@@ -85,6 +89,7 @@ def _dispatch(request: ToolCallRequest, fence: RunFence) -> ToolDispatch:
             else None
         ),
         slot=f"{issuer}:{call_id}" if fence.contract_version else None,
+        opens_delegation=opens_delegation(request),
     )
 
 
@@ -221,7 +226,7 @@ class RecoveryToolMiddleware(AgentMiddleware):
                 status="error",
                 content='{"saved":false,"code":"ACCESS_CHANGED"}',
             )
-        from app.agent_runtime.delegated_child_control import active_child
+        from app.agent_runtime.delegated_child_control import active_child, opens_delegation
         from app.agent_runtime.moldy_platform import PlatformRead, invalid_main_arguments
         from app.agent_runtime.room_peer_tool import RoomPeerTool
         from app.conversation_gate.room_peer_fields import ROOM_PEER_TOOL
@@ -254,11 +259,7 @@ class RecoveryToolMiddleware(AgentMiddleware):
             child
             and child.lifecycle.recovery_pin
             and child.run_id == fence.run_id
-            and request.tool_call.get("name") == "task"
-            and request.tool_call.get("id") == child.tool_call_id
-            and request.runtime is not None
-            and (request.runtime.config.get("configurable") or {}).get("checkpoint_ns")
-            == child.namespace
+            and opens_delegation(request)
         ):
             await _require_owner(fence)
             return await handler(request)
