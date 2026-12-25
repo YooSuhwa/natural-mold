@@ -79,7 +79,7 @@ def case(monkeypatch: pytest.MonkeyPatch) -> Case:
     history = SnapshotHistory(
         "answer-cp", entries, "checkpoint", checkpoint_run_ids={"answer-cp": rid}
     )
-    runs = SnapshotRuns([run], {"answer": rid}, {rid: "public-r"}, {rid}, False)
+    runs = SnapshotRuns([run], {"answer": rid}, {rid: "public-r"}, {rid}, False, frozenset({rid}))
     visibility = ChildVisibility(False, frozenset(), frozenset())
     scope = CursorScope(str(cid), "public-r", str(rid), "1", "selected")
     replay = SnapshotRunReplay(

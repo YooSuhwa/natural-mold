@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from itertools import batched
 from uuid import UUID
 
-from sqlalchemy import and_, or_, select, tuple_
+from sqlalchemy import ColumnElement, and_, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import raiseload
 
@@ -33,6 +33,7 @@ class SnapshotRuns:
     public_ids: dict[UUID, str]
     branch_verified: set[UUID]
     independent: bool
+    read_ids: frozenset[UUID]
 
 
 def _checkpoint_owners(
@@ -79,22 +80,26 @@ async def _checkpoint_links(
     return links
 
 
+def _run_scope(conversation: Conversation, context: OrgContext) -> ColumnElement[bool]:
+    return and_(
+        ConversationRun.conversation_id == conversation.id,
+        private_run_predicate(context),
+        or_(
+            and_(
+                ConversationRun.tenant_id == context.tenant_id,
+                ConversationRun.org_id == context.org_id,
+            ),
+            and_(ConversationRun.tenant_id.is_(None), ConversationRun.org_id.is_(None)),
+        ),
+    )
+
+
 async def _runs_with_identities(
     db: AsyncSession, conversation: Conversation, context: OrgContext, independent: bool
 ) -> tuple[list[ConversationRun], dict[UUID, tuple[str, str | None]]]:
     base = (
         select(ConversationRun)
-        .where(
-            ConversationRun.conversation_id == conversation.id,
-            private_run_predicate(context),
-            or_(
-                and_(
-                    ConversationRun.tenant_id == context.tenant_id,
-                    ConversationRun.org_id == context.org_id,
-                ),
-                and_(ConversationRun.tenant_id.is_(None), ConversationRun.org_id.is_(None)),
-            ),
-        )
+        .where(_run_scope(conversation, context))
         .options(raiseload(ConversationRun.metrics))
         .order_by(ConversationRun.created_at, ConversationRun.id)
         .limit(_PAGE_SIZE)
@@ -193,4 +198,19 @@ async def snapshot_runs(
     }
     included = {r.id for r in candidates} | set(visible_owners.values())
     public_ids = {key: identities[key][0] if key in identities else str(key) for key in included}
-    return SnapshotRuns(candidates, visible_owners, public_ids, verified, independent)
+    return SnapshotRuns(
+        candidates, visible_owners, public_ids, verified, independent, frozenset(scoped)
+    )
+
+
+async def has_run_added_since(
+    db: AsyncSession, conversation: Conversation, context: OrgContext, runs: SnapshotRuns
+) -> bool:
+    """Report a readable run, such as an accepted resume, that this selection has not seen."""
+    query = select(ConversationRun.id).where(_run_scope(conversation, context))
+    added = set(await db.scalars(query.execution_options(autoflush=False))) - runs.read_ids
+    if added and runs.independent:
+        added = await readable_independent_child_run_ids(
+            db, conversation_id=conversation.id, run_ids=added, context=context
+        )
+    return bool(added)
