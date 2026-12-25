@@ -774,6 +774,8 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         try:
             async with _inspection() as budget:
                 safe = await self._checkpoint(checkpoint, budget)
+            if call_id := (config.get("metadata") or {}).get(_CHILD_CALL):
+                metadata = cast(CheckpointMetadata, {**metadata, _CHILD_CALL: call_id})
             owned = cast(dict[str, Any], await self._metadata(metadata))
             owned["moldy_tenant_id"] = str(self.policy.tenant_id)
             if self.run_id is not None:

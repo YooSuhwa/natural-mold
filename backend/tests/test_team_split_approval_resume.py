@@ -18,6 +18,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.types import Command
 from pydantic import Field
+from sqlalchemy import select
 
 from app.agent_runtime import runtime_component_builder as builder
 from app.agent_runtime import subagents
@@ -39,6 +40,10 @@ from app.guardrails.pinning import (
     pin_run_guardrails,
 )
 from app.guardrails.policy import CompanyPolicy, policy_to_settings
+from app.models.conversation_child_task import (
+    ConversationChildInstruction,
+    ConversationChildTask,
+)
 from app.models.conversation_run import ConversationRun
 from app.models.organization import Tenant
 from app.schemas.conversation_gate import SETTINGS_KEY, WEB_PUBLISHED_KEY, ConversationGateConfig
@@ -53,6 +58,7 @@ from tests.authz import prepared_adapter_testkit as adapter
 from tests.authz import prepared_materialization_testkit as kit
 from tests.authz.f07_support import FakeToolModel
 from tests.conftest import TestSession
+from tests.feature_setting_helpers import enable_child_instructions
 from tests.test_team_split import prepare_team
 
 CLOCK = {"id": "clock-1", "name": "current_datetime", "args": {}}
@@ -115,6 +121,7 @@ class Split:
         self.db, self.monkeypatch, self.seed, self.prepare = db, monkeypatch, seed, prepare
         self.resumed: Any = None
         self.model: Any = None
+        self.member_read: list[Any] = []
         self.gate: GatePolicy | None = None
 
     async def protect(self) -> None:
@@ -161,6 +168,14 @@ class Split:
         await self.pin(self.db, run, resume=False)
         reply = said("" if tool_calls else "done", *tool_calls)
         kit.SENDS.clear()
+        send = kit.GuardedScriptedModel._generate
+
+        def generate(model: Any, messages: Any, *args: Any, **kwargs: Any) -> Any:
+            if model._tag == self.seed.child_model:
+                self.member_read.append(messages)
+            return send(model, messages, *args, **kwargs)
+
+        self.monkeypatch.setattr(kit.GuardedScriptedModel, "_generate", generate)
         lease, _ = await adapter.materialize(
             self.seed,
             self.prepare,
@@ -536,3 +551,44 @@ async def test_a_team_member_can_ask_again(split: Split, protected: bool) -> Non
     results = {m.tool_call_id: m.text for m in split.model.seen[0] if isinstance(m, ToolMessage)}
     assert results.keys() == {"clock-1", "clock-2"}
     assert "now_iso" in results["clock-2"] and "now_iso" not in results["clock-1"]
+
+
+PRIVATE = "owner@example.invalid"
+
+
+async def test_the_first_run_of_a_team_checks_what_its_member_reads(split: Split) -> None:
+    await split.protect()
+    look = {"id": "note-1", "name": "read_file", "args": {"file_path": f"/{PRIVATE}/note.md"}}
+
+    first = await split.first(delegate(split), member=[said("", look), said("", CLOCK)])
+
+    assert first.asked == ["current_datetime"]
+    read = repr(split.member_read)
+    assert "[이메일]/note.md" in read and PRIVATE not in read
+
+
+async def test_a_person_can_add_an_instruction_while_a_team_member_waits(
+    split: Split, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    enable_child_instructions(monkeypatch, True)
+    await split.protect()
+    first = await split.first(delegate(split), member=[said("", CLOCK)])
+    async with TestSession() as db:
+        child_id = await db.scalar(select(ConversationChildTask.id))
+        db.add(
+            ConversationChildInstruction(
+                child_id=child_id,
+                client_request_id=str(uuid.uuid4()),
+                sequence=1,
+                text=f"{PRIVATE} 기준으로 알려 주세요",
+            )
+        )
+        await db.commit()
+
+    done = await split.answer(first, [{"type": "reject"}], said("확인했습니다"), said("done"))
+
+    assert done.answers == {"task-1": "확인했습니다"}
+    read = repr(split.model.seen)
+    assert "[이메일] 기준으로 알려 주세요" in read and PRIVATE not in read
+    async with TestSession() as db:
+        assert await db.scalar(select(ConversationChildInstruction.status)) == "applied"

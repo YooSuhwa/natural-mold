@@ -41,7 +41,6 @@ from app.agent_runtime.runtime.model_response_content import (
     hit_output_limit,
 )
 from app.chat_recovery.fence import current_run_fence
-from app.conversation_gate.child_state import checked_child_receipt
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.history_ids import delegated_input_scope
 from app.conversation_gate.history_messages import safe_history_message, tool_history_text
@@ -61,7 +60,6 @@ from app.database import tenant_session
 from app.guardrails.history import current_inputs, model_copy
 from app.guardrails.middleware import SUMMARIZATION_MIDDLEWARE_NAME, Guard, middleware_name
 from app.guardrails.rules import Stage
-from app.schemas.conversation_graph_input import CHILD_RECEIPTS_CHANNEL
 
 if TYPE_CHECKING:
     from app.authz.room_execution_context import RoomExecutionContext
@@ -285,14 +283,13 @@ class _TextHistory(AgentMiddleware):
             checked = await _request(self.policy, request, self.blocks, self.room)
         offered = {tool.name for tool in checked.tools if isinstance(tool, BaseTool)}
         response = await handler(checked)
-        receipt = None
         if isinstance(response, ExtendedModelResponse):
             if response.command is not None:
-                receipt = await self._receipt(response.command)
+                raise GateRejected(GateReason.UNSUPPORTED_FIELD)
             response = response.model_response
         if not isinstance(response, ModelResponse):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-        answer = await _response(
+        return await _response(
             self.policy,
             response,
             self.blocks,
@@ -302,25 +299,6 @@ class _TextHistory(AgentMiddleware):
                 self.room is not None and self.room.control_version == ROOM_CONTROL_VERSION
             ),
         )
-        if receipt is None:
-            return answer
-        return ExtendedModelResponse(model_response=answer, command=receipt)
-
-    async def _receipt(self, command: Command) -> Command:
-        """The proof that a team member read an instruction is the only state a call may add."""
-        update = command.update
-        if (
-            not self.delegated
-            or command.graph is not None
-            or command.goto
-            or command.resume is not None
-            or not isinstance(update, dict)
-            or update.keys() != {CHILD_RECEIPTS_CHANNEL}
-        ):
-            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-        run_id = ensure_config().get("configurable", {}).get("moldy_run_id")
-        proof = await checked_child_receipt(self.policy, update[CHILD_RECEIPTS_CHANNEL], run_id)
-        return Command(update={CHILD_RECEIPTS_CHANNEL: proof})
 
     def wrap_tool_call(self, request: Any, handler: Any) -> Any:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)

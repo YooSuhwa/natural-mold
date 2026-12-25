@@ -356,7 +356,7 @@ async def test_sensitive_child_namespace_rejected_before_any_output() -> None:
     assert not capture.delivery.emitted and capture.broker.published_count == 0
 
 
-_CHILD = "tools:01012345-6789-4c37-8d1f-010123456789"
+_CHILD = "tools:16614578-56fa-4001-bfb0-7c162070e83f"
 
 
 async def test_graph_steps_and_checkpoints_that_look_like_numbers_are_delivered() -> None:

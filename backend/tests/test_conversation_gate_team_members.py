@@ -6,23 +6,35 @@ its own tools and its own approvals, and saves them below the ``task`` call that
 
 from __future__ import annotations
 
+import itertools
 import uuid
-from dataclasses import replace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
+from deepagents.backends import StateBackend
+from deepagents.middleware.subagents import create_sub_agent
+from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
+from app.agent_runtime.delegated_child_control import ChildInstructionState
+from app.agent_runtime.prepared_run_compile import compile_children
+from app.agent_runtime.prepared_subagent_catalog import build_prepared_child_catalog
+from app.agent_runtime.prepared_task_tool_handler import PreparedStateProjector
 from app.agent_runtime.runtime_agent_builder import build_agent
 from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
+from app.conversation_gate.child_state import checked_child_receipt
 from app.conversation_gate.decisions import GateRejected
 from app.conversation_gate.model_middleware import chat_model_build
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.runtime_ids import new_model_call_id
+from app.guardrails.middleware import Guard, GuardrailMiddleware
+from app.guardrails.rules import Rule, RuleSet
+from app.schemas.conversation_graph_input import CHILD_RECEIPTS_CHANNEL
 from tests.test_guardrail_middleware import RecordingModel
 
 SECRET = "owner@example.invalid"
@@ -41,6 +53,10 @@ class SharedModel(RecordingModel):
     def _generate(self, messages: Any, *args: Any, **kwargs: Any) -> Any:
         self.seen.append(list(messages))
         return ChatResult(generations=[ChatGeneration(message=self.responses.pop(0))])
+
+
+class ReadsInstructions(AgentMiddleware):
+    state_schema = ChildInstructionState
 
 
 class Team:
@@ -82,6 +98,7 @@ class Team:
             "model": helper,
             "tools": [lookup],
             "interrupt_on": {"lookup": True},
+            "middleware": [ReadsInstructions()],
         }
         with chat_model_build(self.policy):
             graph = build_agent(
@@ -178,20 +195,18 @@ async def test_a_blocking_company_stops_the_team_member_before_its_model() -> No
     assert team.ran == [] and SECRET not in repr(team.saved())
 
 
-async def test_random_message_ids_that_look_like_numbers_do_not_stop_the_team_member(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("decision", ["approve", "reject"])
+async def test_message_ids_that_look_like_numbers_do_not_stop_the_team_member(
+    monkeypatch: pytest.MonkeyPatch, decision: str
 ) -> None:
     """LangGraph and Deep Agents number the messages of a team member themselves."""
-    numbers = iter(range(10000, 99999))
-    monkeypatch.setattr(
-        uuid,
-        "uuid4",
-        lambda: uuid.UUID(f"01012345-6789-4{next(numbers) % 1000:03d}-8123-010123456789"),
-    )
     team = Team()
-    team.policy = replace(team.policy, tenant_id=uuid.UUID(int=1, version=4))
+    numbers = itertools.count()
+    monkeypatch.setattr(
+        uuid, "uuid4", lambda: uuid.UUID(f"16614578-56fa-4{next(numbers):03x}-bfb0-7c162070e83f")
+    )
     asked = await team.ask()
-    done = await team.answer(asked, {"type": "reject"})
+    done = await team.answer(asked, {"type": decision})
     assert done["messages"][-1].content == "끝"
 
 
@@ -235,3 +250,83 @@ async def test_an_unknown_step_of_a_team_member_is_not_read() -> None:
     assert latest is not None
     with pytest.raises(GateRejected):
         await team.saver.aget_tuple(latest.config)
+
+
+_CHILD_ID = "8e0c1f6a-2dea-4c37-8d1f-9e00129f8351"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"run": _CHILD_ID},
+        {"child": SECRET},
+        {"tool": SECRET},
+        {"outputs": {SECRET: []}},
+        {"outputs": {"reply-1": [SECRET]}},
+        {"note": SECRET},
+    ],
+    ids=["other run", "child", "call", "reply", "instruction", "extra field"],
+)
+async def test_only_server_ids_prove_that_an_instruction_was_read(change: dict[str, Any]) -> None:
+    policy, run_id = Team().policy, str(uuid.uuid4())
+    proof = {
+        "child": _CHILD_ID,
+        "run": run_id,
+        "tool": "task-1",
+        "outputs": {"reply-1": [_CHILD_ID]},
+    }
+    assert await checked_child_receipt(policy, proof, run_id) == proof
+    with pytest.raises(GateRejected):
+        await checked_child_receipt(policy, {**proof, **change}, run_id)
+
+
+async def test_the_storage_of_a_team_member_checks_that_proof() -> None:
+    team = Team()
+    await team.ask()
+    [namespace] = [name for name in team.saved() if name]
+    config = {"configurable": {"thread_id": THREAD, "checkpoint_ns": namespace}}
+    saved = await team.saver.aget_tuple(config)
+    assert saved is not None
+    proof = {"child": _CHILD_ID, "run": team.saver.run_id, "tool": "task-1", "outputs": {}}
+
+    async def save(value: dict[str, Any]) -> None:
+        writes = [(CHILD_RECEIPTS_CHANNEL, value)]
+        await team.saver.aput_writes(saved.config, writes, str(uuid.uuid4()))
+
+    await save(proof)
+    assert _CHILD_ID in team.saved()[namespace]
+    with pytest.raises(GateRejected):
+        await save({**proof, "child": SECRET})
+    assert SECRET not in repr(team.saved())
+
+
+def test_a_member_built_ahead_of_the_run_keeps_no_way_back_to_the_original() -> None:
+    model = SharedModel(responses=[])
+    catalog = build_prepared_child_catalog(
+        [], model=model, tools=[], permissions=None, stored_policy={}
+    )
+    pseudonyms = Rule("people", ("kr_model",), frozenset(["llm_send"]), "pseudonymize")
+    policy = Team().policy
+    found: list[Guard] = []
+
+    def compile_child(spec: Any, **_: Any) -> Any:
+        found.extend(m.guard for m in spec["middleware"] if isinstance(m, GuardrailMiddleware))
+        return create_sub_agent(spec)
+
+    compile_children(
+        catalog,
+        guards=None,
+        compile_child=compile_child,
+        parent_middleware=[],
+        backend=StateBackend(),
+        projector=PreparedStateProjector(),
+        admission_factory=Mock(),
+        skills=None,
+        interrupt_on=None,
+        guard=Guard(RuleSet("test", 1, (pseudonyms,)), policy.tenant_id),
+        conversation_gate=policy,
+    )
+
+    assert found
+    for guard in found:
+        assert [rule.action for rule in guard.rules.rules] == ["redact"]
