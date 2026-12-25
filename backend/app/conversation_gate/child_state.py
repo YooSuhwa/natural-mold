@@ -36,6 +36,11 @@ def child_namespace(value: Any) -> list[str]:
     return value
 
 
+def is_attempt_of(namespace: tuple[str, ...], step: tuple[str, ...]) -> bool:
+    """Whether ``namespace`` is a later graph of ``step``, as LangGraph numbers them."""
+    return namespace[:-1] == step and namespace[-1].isdecimal()
+
+
 def _uuid(value: Any) -> str:
     try:
         if not isinstance(value, str) or str(UUID(value)) != value:

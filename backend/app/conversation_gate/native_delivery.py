@@ -11,7 +11,7 @@ from uuid import UUID
 from app.agent_runtime.ag_ui_v1_activity_payloads import canonical_uuid
 from app.agent_runtime.protocol_events import StoredProtocolEvent, stored_custom_protocol_event
 from app.agent_runtime.protocol_redaction import redact_protocol_data
-from app.conversation_gate.child_state import child_namespace, is_graph_step
+from app.conversation_gate.child_state import child_namespace, is_attempt_of, is_graph_step
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS, inspect_text
 from app.conversation_gate.native_fields import protect_native_fields
@@ -242,17 +242,22 @@ class NativeOutputGate:
         flushed: list[StoredProtocolEvent] = []
         if event["method"] == "lifecycle" and isinstance(event["data"], dict):
             ended = scope or tuple(child_namespace(event["data"].get("namespace") or []))
-            scopes = (ended,) if ended else tuple(self._messages)
+            scopes = [
+                open_scope
+                for open_scope in self._messages
+                if not ended or open_scope == ended or is_attempt_of(open_scope, ended)
+            ]
             if event["data"].get("event") in ("completed", "failed", "interrupted", "canceled"):
                 for selected in scopes:
-                    if messages := self._messages.get(selected):
-                        if event["data"]["event"] == "completed":
-                            flushed.extend(await messages.flush_legacy(event))
-                            messages.finish()
-                        else:
-                            messages.discard()
-                        if selected:
-                            del self._messages[selected]
+                    messages = self._messages[selected]
+                    answered = not ended or selected == scopes[-1]
+                    if event["data"]["event"] == "completed" and answered:
+                        flushed.extend(await messages.flush_legacy(event))
+                        messages.finish()
+                    else:
+                        messages.discard()
+                    if selected:
+                        del self._messages[selected]
         return [
             *flushed,
             *await protect_native_fields(

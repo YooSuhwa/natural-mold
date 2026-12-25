@@ -394,15 +394,19 @@ async def test_a_team_member_that_ends_leaves_the_agents_own_message_open() -> N
     assert _text([row["data"] for row in finished]) == "[이메일]"
 
 
+@pytest.mark.parametrize("retried", [False, True])
 @pytest.mark.parametrize("ending", ["completed", "failed"])
-async def test_team_members_that_ended_do_not_count_against_the_next_one(ending: str) -> None:
+async def test_team_members_that_ended_do_not_count_against_the_next_one(
+    ending: str, retried: bool
+) -> None:
+    """The end of a delegation names its step, not the number of the attempt that answered."""
     gate = NativeOutputGate(
         replace(_POLICY, surface="web_chat"), run_id=str(_RUN), thread_id=str(_THREAD)
     )
     for number in range(40):
         member = f"tools:16614578-56fa-4001-bfb0-{number:012x}"
         reply = _event(3 * number, {"type": "ai", "id": f"answer-{number}", "content": "Complete."})
-        reply["namespace"] = [member]
+        reply["namespace"] = [member, "1"] if retried else [member]
         assert await gate.project(reply)
         ended = stored_protocol_event(
             run_id=str(_RUN),
@@ -412,3 +416,25 @@ async def test_team_members_that_ended_do_not_count_against_the_next_one(ending:
             data={"event": ending, "namespace": [member]},
         )
         assert await gate.project(ended)
+
+
+async def test_an_attempt_cut_off_midway_does_not_stop_the_one_that_answered() -> None:
+    gate = NativeOutputGate(
+        replace(_POLICY, surface="web_chat"), run_id=str(_RUN), thread_id=str(_THREAD)
+    )
+    cut_off = _event(0, {"event": "message-start", "role": "ai", "id": "first"})
+    answered = _event(1, {"type": "ai", "id": "second", "content": "Complete."})
+    cut_off["namespace"], answered["namespace"] = [_CHILD], [_CHILD, "1"]
+    await gate.project(cut_off)
+    await gate.project(answered)
+    ended = stored_protocol_event(
+        run_id=str(_RUN),
+        thread_id=str(_THREAD),
+        seq=2,
+        method="lifecycle",
+        data={"event": "completed", "namespace": [_CHILD]},
+    )
+
+    [passed] = await gate.project(ended)
+
+    assert passed["method"] == "lifecycle"
