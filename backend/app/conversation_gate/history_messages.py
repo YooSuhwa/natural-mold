@@ -5,8 +5,13 @@ from __future__ import annotations
 from langchain_core.messages import AIMessage, AnyMessage, BaseMessage, ToolMessage
 
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.ingress import inspect_text, is_private_egress_identifier
-from app.conversation_gate.model_messages import message_text, safe_message
+from app.conversation_gate.history_ids import checked_saved_id
+from app.conversation_gate.model_messages import (
+    message_text,
+    safe_message,
+    without_copied_calls,
+    without_thinking,
+)
 from app.conversation_gate.policy import Direction, GatePolicy
 from app.conversation_gate.stream_text import checked_message_text
 from app.conversation_gate.web_content import checked_json
@@ -30,16 +35,42 @@ def tool_history_text(message: BaseMessage) -> str:
     return message_text(message.model_copy(update={"content": text}))
 
 
-async def _identity(policy: GatePolicy, value: object, direction: Direction) -> str:
+async def _identity(
+    policy: GatePolicy, value: object, direction: Direction, *, saved_call: bool = False
+) -> str:
     if not isinstance(value, str) or not 0 < len(value) <= 255:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-    if is_private_egress_identifier(value):
-        raise GateRejected(GateReason.POLICY_BLOCKED)
-    return await inspect_text(policy, value, identifier="runtime", direction=direction)
+    return await checked_saved_id(policy, value, direction=direction, tool=saved_call)
 
 
 async def safe_history_message(
-    policy: GatePolicy, message: BaseMessage, *, direction: Direction, server_metadata: bool = True
+    policy: GatePolicy, message: BaseMessage, *, direction: Direction
+) -> AnyMessage:
+    """Check a saved message, which a chat without protection may have written.
+
+    Such an answer still has what only its provider reads, so that is left out.
+    """
+    if type(message) is AIMessage:
+        message = without_copied_calls(without_thinking(message))
+    if type(message) not in (AIMessage, ToolMessage) or message.id is None:
+        return await safe_tool_activity(policy, message, direction=direction, saved=True)
+    if not 0 < len(message.id) <= 255:
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    ident = await checked_saved_id(
+        policy, message.id, direction=direction, tool=type(message) is ToolMessage
+    )
+    unnamed = message.model_copy(update={"id": None})
+    safe = await safe_tool_activity(policy, unnamed, direction=direction, saved=True)
+    return safe.model_copy(update={"id": ident})
+
+
+async def safe_tool_activity(
+    policy: GatePolicy,
+    message: BaseMessage,
+    *,
+    direction: Direction,
+    server_metadata: bool = True,
+    saved: bool = False,
 ) -> AnyMessage:
     if policy.surface == "room_text" and (
         isinstance(message, ToolMessage) or isinstance(message, AIMessage) and message.tool_calls
@@ -50,7 +81,7 @@ async def safe_history_message(
         name = (
             await _identity(policy, message.name, direction) if message.name is not None else None
         )
-        call_id = await _identity(policy, message.tool_call_id, direction)
+        call_id = await _identity(policy, message.tool_call_id, direction, saved_call=saved)
         blocked = (
             BLOCKED_RESULT in message.response_metadata or BLOCKED_ARGS in message.response_metadata
         )
@@ -84,7 +115,7 @@ async def safe_history_message(
         )
         calls = [
             {
-                "id": await _identity(policy, call["id"], direction),
+                "id": await _identity(policy, call["id"], direction, saved_call=saved),
                 "name": await _identity(policy, call["name"], direction),
                 "args": await checked_json(policy, call["args"], direction=direction)
                 if policy.surface == "web_chat"

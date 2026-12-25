@@ -2,7 +2,6 @@
 
 import re
 import time
-from urllib.error import URLError
 from urllib.request import urlopen
 
 from postgres_runner_runtime import (
@@ -64,6 +63,6 @@ def start_test_inbox(owner: OwnedContainer, frontend_port: str) -> dict[str, str
                         "ACCOUNT_PUBLIC_ORIGIN": f"http://localhost:{frontend_port}",
                         "RESEND_FROM": "Moldy <noreply@example.com>",
                     }
-        except URLError:
+        except OSError:
             time.sleep(0.1)
     raise RuntimeError("mailpit_unavailable")

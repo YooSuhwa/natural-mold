@@ -443,7 +443,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/room_peer_child:current_peer_question",
         "services/room_peer_delegations:admit_peer_question",
         "conversation_gate/checkpoint:ProtectedCheckpointSaver._value",
-        "conversation_gate/history_messages:safe_history_message",
+        "conversation_gate/history_messages:safe_tool_activity",
         "conversation_gate/model_messages:safe_message",
         "conversation_gate/room_model_tools:checked_room_tool_message",
         "conversation_gate/room_news_fields:checked_room_news_call",

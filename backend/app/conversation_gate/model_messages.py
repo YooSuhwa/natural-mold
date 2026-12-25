@@ -20,7 +20,7 @@ from app.agent_runtime.attachment_inputs import ATTACHMENT_REFS_KEY
 from app.agent_runtime.runtime.memory_recall_middleware import RECALL_MESSAGE_NAME
 from app.agent_runtime.runtime.root_context import RoomInstructionMiddleware
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.history_ids import checked_history_input_id
+from app.conversation_gate.history_ids import checked_history_input_id, checked_saved_reference
 from app.conversation_gate.ingress import inspect_text, is_private_egress_identifier
 from app.conversation_gate.message_usage import checked_usage_fields
 from app.conversation_gate.policy import Direction, GatePolicy
@@ -77,6 +77,27 @@ def without_thinking(message: AIMessage) -> AIMessage:
     return message.model_copy(
         update={"content": [block for block in message.content if not _is_thinking(block)]}
     )
+
+
+def without_copied_calls(message: AIMessage) -> AIMessage:
+    """Drop the copies of its calls that Gemini and OpenAI's Responses API add to an answer.
+
+    Everything reads ``tool_calls``, which is checked. Nobody checks or needs the copy.
+    """
+    if not message.tool_calls:
+        return message
+    known = {call.get("id") for call in message.tool_calls}
+    content = message.content
+    if isinstance(content, list):
+        content = [
+            block
+            for block in content
+            if not isinstance(block, dict)
+            or block.get("type") != "function_call"
+            or block.get("call_id") not in known
+        ]
+    extra = {k: v for k, v in message.additional_kwargs.items() if k != "function_call"}
+    return message.model_copy(update={"content": content, "additional_kwargs": extra})
 
 
 def _is_thinking(block: object) -> bool:
@@ -146,7 +167,7 @@ async def _refusal_metadata(
                 "digest" in ref and is_private_egress_identifier(ref["digest"])
             ):
                 raise GateRejected(GateReason.POLICY_BLOCKED)
-            ident = await checked_history_input_id(policy, ref["id"], direction=direction)
+            ident = await checked_saved_reference(policy, ref["id"], direction=direction)
             whole = {"id": ident, "kind": "content", "key": []}
             if whole not in safe[BLOCKED_SLOTS]:
                 safe[BLOCKED_SLOTS].append(whole)
@@ -173,11 +194,11 @@ async def safe_message(
 ) -> AnyMessage:
     extra = {}
     if policy.surface == "web_chat":
-        from app.conversation_gate.history_messages import safe_history_message
+        from app.conversation_gate.history_messages import safe_tool_activity
         from app.conversation_gate.web_content import checked_uploads
 
         if type(message) is ToolMessage or type(message) is AIMessage and message.tool_calls:
-            return await safe_history_message(
+            return await safe_tool_activity(
                 policy, message, direction=direction, server_metadata=server_metadata
             )
         if type(message) is HumanMessage and ATTACHMENT_REFS_KEY in message.additional_kwargs:

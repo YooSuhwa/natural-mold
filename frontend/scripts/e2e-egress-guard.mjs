@@ -249,7 +249,7 @@ export async function startE2EEgressGuard(options) {
   return Object.freeze({
     proxyBaseUrl: `http://${localAuthority}${policy.basePath}`,
     proxyToken: token,
-    receipt: () => stableReceipt(records),
+    receipt: () => stableReceipt(records, attempts),
     close: async () => {
       if (closed) return
       closed = true

@@ -108,17 +108,23 @@ def stop_live_proxy(proxy: ProxyProcess | None) -> bool:
 def read_proxy_receipt(proxy: ProxyProcess | None, clean_stop: bool) -> dict[str, object]:
     if proxy is None:
         return {"enabled": False, "clean_stop": clean_stop, "records": []}
+    refused: dict[str, object] = {"enabled": True, "clean_stop": False, "records": []}
     try:
         decoded = json.loads(proxy.receipt_path.read_text())
-        records = decoded["records"]
+        records, attempts = decoded["records"], decoded["attempts"]
     except (OSError, KeyError, json.JSONDecodeError, TypeError):
-        return {"enabled": True, "clean_stop": False, "records": []}
-    if not isinstance(records, list) or len(records) > 100:
-        return {"enabled": True, "clean_stop": False, "records": []}
+        return refused
+    if (
+        not isinstance(records, list)
+        or len(records) > 100
+        or type(attempts) is not int
+        or attempts < 0
+    ):
+        return refused
     sanitized: list[dict[str, str | int]] = []
     for record in records:
         if not isinstance(record, dict):
-            return {"enabled": True, "clean_stop": False, "records": []}
+            return refused
         method = record.get("method")
         path_class = record.get("path_class")
         status = record.get("status")
@@ -134,7 +140,7 @@ def read_proxy_receipt(proxy: ProxyProcess | None, clean_stop: bool) -> dict[str
             or not isinstance(count, int)
             or count < 1
         ):
-            return {"enabled": True, "clean_stop": False, "records": []}
+            return refused
         sanitized.append(
             {
                 "method": method,
@@ -143,4 +149,9 @@ def read_proxy_receipt(proxy: ProxyProcess | None, clean_stop: bool) -> dict[str
                 "count": count,
             }
         )
-    return {"enabled": True, "clean_stop": clean_stop, "records": sanitized}
+    return {
+        "enabled": True,
+        "clean_stop": clean_stop,
+        "attempts": attempts,
+        "records": sanitized,
+    }
