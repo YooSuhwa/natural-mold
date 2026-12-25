@@ -350,8 +350,8 @@ describe('live E2E egress guard', () => {
       /body-secret|response-secret|upstream-key|client-token|chat\/completions|authorization|x-upstream/i,
     )
     expect(firstReceipt.records).toEqual([
-      { method: 'POST', origin: upstream, path_class: 'chat_completions', status: 200, count: 1 },
-      { method: 'POST', origin: upstream, path_class: 'chat_completions', status: 413, count: 1 },
+      { method: 'POST', path_class: 'chat_completions', status: 200, count: 1 },
+      { method: 'POST', path_class: 'chat_completions', status: 413, count: 1 },
     ])
   })
 
@@ -566,13 +566,12 @@ describe('live E2E egress guard', () => {
       expect(Object.keys(receipt.records[0]).sort()).toEqual([
         'count',
         'method',
-        'origin',
         'path_class',
         'status',
       ])
-      expect(`${JSON.stringify(ready)}${JSON.stringify(receipt)}`).not.toMatch(
-        /cli-upstream-secret|cli-run-scoped-token/i,
-      )
+      const published = `${JSON.stringify(ready)}${JSON.stringify(receipt)}`
+      expect(published).not.toMatch(/cli-upstream-secret|cli-run-scoped-token/i)
+      expect(published).not.toContain(new URL(upstream).host)
     } finally {
       if (child.exitCode === null && child.signalCode === null) child.kill()
     }

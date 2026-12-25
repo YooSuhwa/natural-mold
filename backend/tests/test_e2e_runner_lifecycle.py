@@ -461,7 +461,6 @@ def test_live_success_requires_allowed_chat_completion_receipt() -> None:
         "records": [
             {
                 "method": "POST",
-                "origin": "https://gateway.invalid",
                 "path_class": "chat_completions",
                 "status": 200,
                 "count": 1,

@@ -10,6 +10,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
+from urllib.parse import urlsplit
 
 from e2e_runner_process import start_owned_process, stop_process
 from e2e_runner_runtime import FRONTEND_ROOT, E2eResources
@@ -89,6 +90,13 @@ def start_live_proxy_at(run_root: Path, inherited: dict[str, str]) -> ProxyProce
     return ProxyProcess(process, log_file, base_url, token, receipt)
 
 
+def private_live_values(proxy: ProxyProcess, inherited: dict[str, str]) -> tuple[str, ...]:
+    """Return the keys and the model address that no result file of a live run may contain."""
+    keys = (inherited["E2E_LLM_API_KEY"], proxy.token)
+    host = urlsplit(inherited["E2E_LLM_BASE_URL"]).hostname
+    return keys if host is None or host in {"127.0.0.1", "::1"} else (*keys, host)
+
+
 def stop_live_proxy(proxy: ProxyProcess | None) -> bool:
     if proxy is None:
         return True
@@ -112,15 +120,12 @@ def read_proxy_receipt(proxy: ProxyProcess | None, clean_stop: bool) -> dict[str
         if not isinstance(record, dict):
             return {"enabled": True, "clean_stop": False, "records": []}
         method = record.get("method")
-        origin = record.get("origin")
         path_class = record.get("path_class")
         status = record.get("status")
         count = record.get("count")
         if (
             not isinstance(method, str)
             or len(method) > 16
-            or not isinstance(origin, str)
-            or len(origin) > 256
             or not isinstance(path_class, str)
             or len(path_class) > 64
             or not isinstance(status, int)
@@ -133,7 +138,6 @@ def read_proxy_receipt(proxy: ProxyProcess | None, clean_stop: bool) -> dict[str
         sanitized.append(
             {
                 "method": method,
-                "origin": origin,
                 "path_class": path_class,
                 "status": status,
                 "count": count,

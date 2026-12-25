@@ -40,6 +40,7 @@ from e2e_runner_process import (
 )
 from e2e_runner_proxy import (
     ProxyStartError,
+    private_live_values,
     read_proxy_receipt,
     start_live_proxy,
     stop_live_proxy,
@@ -212,7 +213,7 @@ def _run(
                     "E2E_LLM_MODEL": inherited["E2E_LLM_MODEL"],
                 }
             )
-            secrets_to_scan += (inherited["E2E_LLM_API_KEY"], proxy.token)
+            secrets_to_scan += private_live_values(proxy, inherited)
         assert_ports_available(ports)
         if (
             not inherited.get("CI")

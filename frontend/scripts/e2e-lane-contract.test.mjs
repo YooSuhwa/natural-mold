@@ -602,8 +602,7 @@ describe('E2E lane contract', () => {
 
   it('reports the answers of a live run and says when the limit stopped it', () => {
     const runRoot = mkdtempSync(path.join(os.tmpdir(), 'moldy-live-calls-'))
-    const origin = 'https://litellm.example.test'
-    const call = { method: 'POST', origin, path_class: 'chat_completions' }
+    const call = { method: 'POST', path_class: 'chat_completions' }
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     const report = (name, records, clean_stop = true) => {
       const manifest = path.join(runRoot, name)
