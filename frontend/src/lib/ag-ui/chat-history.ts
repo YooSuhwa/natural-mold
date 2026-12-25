@@ -158,6 +158,7 @@ export function createAgUiChatSession({
   let lastResetRunId: string | null = null
   let lastResetPolicy: string | undefined
   let locallyAcceptedId: string | null = null
+  let branchedRunId: string | null = null
   let readGeneration = 0
   let expansion: Promise<boolean> | null = null
   let retryWait: AbortController | null = null
@@ -259,6 +260,7 @@ export function createAgUiChatSession({
     keepWindow?: boolean
   } = {}): Promise<ExportedMessageRepository> {
     if (disposed) throw new SupersededHistoryRead()
+    if (turnRunId === branchedRunId) turnRunId = undefined
     invalidateHistoryRead()
     const generation = readGeneration
     const signals = [readAccess.signal]
@@ -441,13 +443,16 @@ export function createAgUiChatSession({
   function onRunAccepted({
     runId,
     physicalRunId,
+    branched,
   }: {
     runId: string
     physicalRunId: string | null
+    branched?: boolean
   }) {
     if (disposed || state.readDenied || state.readPaused) return
     invalidateHistoryRead()
     locallyAcceptedId = runId
+    branchedRunId = branched ? runId : null
     if (!physicalRunId) return
     if (state.activeRunId === runId && state.physicalRunId === physicalRunId) return
     selectRun(runId, physicalRunId)

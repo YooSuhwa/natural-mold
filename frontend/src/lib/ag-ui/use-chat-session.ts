@@ -50,8 +50,8 @@ function createChatConnection(initial: ChatSessionOptions) {
       session.invalidateHistoryRead()
       current.onBeforeNewMessage?.()
     },
-    onAccepted: ({ publicRunId, physicalRunId }) => {
-      session.onRunAccepted({ runId: publicRunId, physicalRunId })
+    onAccepted: ({ publicRunId, physicalRunId, branched }) => {
+      session.onRunAccepted({ runId: publicRunId, physicalRunId, branched })
       current.onNewMessageAccepted?.()
     },
     onConnectionWaitAccepted: () => current.onNewMessageAccepted?.(),
