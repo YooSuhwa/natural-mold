@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import pytest
@@ -21,13 +21,22 @@ from app.agent_runtime.runtime import connection_guard
 from app.agent_runtime.runtime_hydration_guard import post_marker_execution
 from app.chat_recovery.fence import (
     APPROVAL_STEP_KEY,
+    RunFence,
     claim_run_owner,
     fence_for_run,
     run_fence_scope,
 )
-from app.guardrails.policy import CompanyPolicy, policy_to_settings, resolve_tool_risk
+from app.conversation_gate.policy import GatePolicy, current_web_ingress_policy
+from app.conversation_gate.runtime_ids import new_model_call_id
+from app.guardrails.pinning import (
+    ADMISSION_METADATA_KEY,
+    PinnedGuardrails,
+    pin_run_guardrails,
+)
+from app.guardrails.policy import CompanyPolicy, policy_to_settings
 from app.models.conversation_run import ConversationRun
 from app.models.organization import Tenant
+from app.schemas.conversation_gate import SETTINGS_KEY, WEB_PUBLISHED_KEY, ConversationGateConfig
 from app.services.agent_execution_acceptance import (
     OwnedExecutionRequest,
     admit_chat_execution,
@@ -35,6 +44,7 @@ from app.services.agent_execution_acceptance import (
 from app.services.conversation_run_service import transition_run
 from app.services.prepared_run_adapter import chat_config_resolver
 from tests.authz import prepared_adapter_testkit as adapter
+from tests.authz import prepared_materialization_testkit as kit
 from tests.authz.f07_support import FakeToolModel
 from tests.conftest import TestSession
 from tests.test_team_split import prepare_team
@@ -45,6 +55,11 @@ QUESTION = {"id": "ask-1", "name": "ask_user", "args": {"question": "어느 도�
 
 class WorkerStopped(Exception):
     """The worker process ended while the model was being called."""
+
+
+def said(text: str, *tool_calls: dict[str, Any]) -> AIMessage:
+    """A model reply whose ID the privacy check never takes for a phone number."""
+    return AIMessage(text, tool_calls=list(tool_calls), id=str(new_model_call_id()))
 
 
 class StoppingModel(FakeToolModel):
@@ -84,13 +99,52 @@ class Split:
     def __init__(self, db: Any, monkeypatch: pytest.MonkeyPatch, seed: Any, prepare: Any) -> None:
         self.db, self.monkeypatch, self.seed, self.prepare = db, monkeypatch, seed, prepare
         self.resumed: Any = None
+        self.gate: GatePolicy | None = None
+
+    async def protect(self) -> None:
+        """The company checks its web chats and keeps no original text."""
+        tenant_id = self.seed.graph.context.tenant_id
+        tenant = await self.db.get_one(Tenant, tenant_id, populate_existing=True)
+        tenant.settings = {
+            **(tenant.settings or {}),
+            SETTINGS_KEY: ConversationGateConfig(
+                web_mode="enforce", prohibit_original=True
+            ).model_dump(),
+            WEB_PUBLISHED_KEY: True,
+        }
+        await self.db.commit()
+        self.gate = await current_web_ingress_policy(self.db, tenant_id)
+        assert self.gate.mode == "enforce"
+
+    async def pin(self, db: Any, run: ConversationRun, *, resume: bool) -> PinnedGuardrails:
+        """The policies of one run, as the worker pins them before the graph is built."""
+        if self.gate is not None:
+            run.metadata_json = {
+                **(run.metadata_json or {}),
+                ADMISSION_METADATA_KEY: self.gate.to_snapshot(),
+            }
+            await db.commit()
+        return await pin_run_guardrails(
+            db,
+            run_id=run.id,
+            conversation_id=run.conversation_id,
+            context=self.seed.graph.context,
+            agent_id=run.agent_id,
+            runtime_profile="standard",
+            resume=resume,
+            admission_policy=self.gate,
+        )
 
     async def first(self, *tool_calls: dict[str, Any], history: Sequence[Any] = ()) -> Turn:
+        run = await self.db.get_one(ConversationRun, self.seed.run_id, populate_existing=True)
+        await self.pin(self.db, run, resume=False)
+        reply = said("" if tool_calls else "done", *tool_calls)
+        kit.SENDS.clear()
         lease, _ = await adapter.materialize(
             self.seed,
             self.prepare,
             {
-                self.seed.root_model: [AIMessage("", tool_calls=list(tool_calls))],
+                self.seed.root_model: [reply],
                 self.seed.child_model: [AIMessage("unused")],
             },
         )
@@ -99,8 +153,12 @@ class Split:
         fence = fence_for_run(run).with_config(self.prepare.execution_cfg)
         await self.db.commit()
         with run_fence_scope(fence), post_marker_execution(str(run.id)):
+            asked = [
+                message.model_copy(update={"id": message.id or str(new_model_call_id())})
+                for message in lease.messages
+            ]
             result = await lease.runnable.ainvoke(
-                {"messages": [*history, *lease.messages]}, dict(lease.config), durability="sync"
+                {"messages": [*history, *asked]}, dict(lease.config), durability="sync"
             )
         return Turn(run.id, result)
 
@@ -137,18 +195,54 @@ class Split:
                     allow_legacy_resume=True,
                 ),
             )
-            run = await db.get_one(ConversationRun, accepted.run_id)
-            run.status = "running"
-            claim_run_owner(run, "worker-b")
+            cfg, fence = await self.claim(db, accepted.run_id, resume=True)
+        self.resumed = cfg, fence.run_id
+        answer = Command(resume={waiting.id: {"decisions": decisions}})
+        return Turn(fence.run_id, await self.run(cfg, fence, answer, replies))
+
+    async def say(self, after: Turn, *, prepared: bool) -> Turn:
+        """The next message of the chat, on the prepared or the ordinary graph."""
+        async with TestSession() as db:
+            previous = await db.get_one(ConversationRun, after.run_id)
+            await transition_run(db, previous, "completed")
             await db.commit()
-            cfg = await chat_config_resolver(self.seed.user, ctx)(db, run)
-            cfg.tool_risk = await resolve_tool_risk(db, ctx.tenant_id, cfg.runtime_profile)
-            cfg.guardrail_resolved = True
-            fence = fence_for_run(run).with_config(cfg)
-            await db.commit()
-        self.resumed = cfg, run.id
-        answer = Command(resume={"decisions": decisions})
-        return Turn(run.id, await self.run(cfg, fence, answer, replies))
+            accepted = await admit_chat_execution(
+                db,
+                OwnedExecutionRequest(
+                    previous.conversation_id,
+                    self.seed.graph.agent_id,
+                    self.seed.graph.context,
+                    "chat",
+                    None,
+                    run_metadata={"skill_policy_mode": "enforce"},
+                ),
+            )
+            if prepared:
+                await db.commit()
+                self.seed = replace(
+                    self.seed,
+                    run_id=accepted.run_id,
+                    request=replace(self.seed.request, run_id=accepted.run_id),
+                )
+                return await self.first()
+            cfg, fence = await self.claim(db, accepted.run_id, resume=False)
+        graph_input = {"messages": [HumanMessage("고마워요.", id=str(new_model_call_id()))]}
+        return Turn(fence.run_id, await self.run(cfg, fence, graph_input, ()))
+
+    async def claim(self, db: Any, run_id: uuid.UUID, *, resume: bool) -> tuple[Any, RunFence]:
+        run = await db.get_one(ConversationRun, run_id)
+        run.status = "running"
+        claim_run_owner(run, "worker-b")
+        await db.commit()
+        ctx = self.seed.graph.context
+        cfg = await chat_config_resolver(self.seed.user, ctx)(db, run)
+        pinned = await self.pin(db, run, resume=resume)
+        cfg.guardrail_rules, cfg.tool_risk = pinned.rules, pinned.tool_risk
+        cfg.conversation_gate = pinned.conversation_gate
+        cfg.guardrail_resolved = True
+        fence = fence_for_run(run).with_config(cfg)
+        await db.commit()
+        return cfg, fence
 
     async def recover(self) -> Turn:
         """Another worker takes over the resume run that is still marked as running."""
@@ -163,7 +257,7 @@ class Split:
     async def run(self, cfg: Any, fence: Any, graph_input: Any, replies: Any) -> Any:
         stopping = any(isinstance(reply, WorkerStopped) for reply in replies)
         model = (StoppingModel if stopping else FakeToolModel)(
-            responses=[AIMessage("done")] if stopping or not replies else list(replies)
+            responses=[said("done")] if stopping or not replies else list(replies)
         )
         self.monkeypatch.setattr(builder, "_build_model_candidates", lambda _cfg: [model])
         with run_fence_scope(fence):
@@ -223,7 +317,7 @@ async def test_another_call_after_the_approved_one_is_asked_on_its_own(split: Sp
     first = await split.first(CLOCK)
     again = {**CLOCK, "id": "clock-2"}
 
-    second = await split.answer(first, [{"type": "approve"}], AIMessage("", tool_calls=[again]))
+    second = await split.answer(first, [{"type": "approve"}], said("", again))
     assert second.asked == ["current_datetime"]
     assert set(second.answers) == {"clock-1"}
 
@@ -236,7 +330,7 @@ async def test_a_later_call_is_asked_even_when_the_model_repeats_the_call_id(spl
     """Some models number their calls again from the start in every message."""
     first = await split.first(CLOCK)
 
-    second = await split.answer(first, [{"type": "approve"}], AIMessage("", tool_calls=[CLOCK]))
+    second = await split.answer(first, [{"type": "approve"}], said("", CLOCK))
     assert second.asked == ["current_datetime"]
     assert len(second.outputs) == 1
 
@@ -288,10 +382,13 @@ async def test_another_worker_finishes_an_answered_call_without_asking_again(
     assert done.result["messages"][-1].content == "done"
 
 
+@pytest.mark.parametrize("protected", [False, True])
 async def test_a_run_that_was_already_waiting_still_finishes(
-    split: Split, monkeypatch: pytest.MonkeyPatch
+    split: Split, monkeypatch: pytest.MonkeyPatch, protected: bool
 ) -> None:
     """The release before this one left the approval on the node its own graph used."""
+    if protected:
+        await split.protect()
     from app.agent_runtime import prepared_run_materializer
 
     compile_root = prepared_run_materializer.compile_root
@@ -310,3 +407,59 @@ async def test_a_run_that_was_already_waiting_still_finishes(
 
     assert turn.asked == []
     assert "now_iso" in turn.answers["clock-1"]
+
+
+@pytest.mark.parametrize("decision", ["approve", "reject"])
+async def test_a_protected_chat_finishes_after_the_answer(split: Split, decision: str) -> None:
+    """The privacy check reads the prepared graph's checkpoint for the ordinary graph."""
+    await split.protect()
+    first = await split.first(CLOCK)
+    assert first.asked == ["current_datetime"]
+
+    done = await split.answer(first, [{"type": decision}])
+
+    assert done.asked == []
+    assert ("now_iso" in done.answers["clock-1"]) is (decision == "approve")
+    assert done.result["messages"][-1].content == "done"
+
+
+async def test_a_protected_chat_asks_again_about_another_call(split: Split) -> None:
+    await split.protect()
+    first = await split.first(CLOCK)
+    again = {**CLOCK, "id": "clock-2"}
+
+    second = await split.answer(first, [{"type": "approve"}], said("", again))
+    assert second.asked == ["current_datetime"]
+    assert set(second.answers) == {"clock-1"}
+
+    done = await split.answer(second, [{"type": "reject"}])
+    assert done.asked == []
+    assert "now_iso" not in done.answers["clock-2"]
+
+
+async def test_another_worker_finishes_an_answer_in_a_protected_chat(split: Split) -> None:
+    await split.protect()
+    first = await split.first(CLOCK)
+    with pytest.raises(WorkerStopped):
+        await split.answer(first, [{"type": "approve"}], WorkerStopped())
+
+    done = await split.recover()
+
+    assert done.asked == []
+    assert "now_iso" in done.answers["clock-1"]
+
+
+@pytest.mark.parametrize("prepared", [True, False])
+@pytest.mark.parametrize("asks", [True, False])
+async def test_a_protected_chat_takes_the_next_message(
+    split: Split, asks: bool, prepared: bool
+) -> None:
+    await split.protect()
+    turn = await split.first(*([CLOCK] if asks else []))
+    if asks:
+        turn = await split.answer(turn, [{"type": "approve"}])
+
+    turn = await split.say(turn, prepared=prepared)
+
+    assert turn.asked == []
+    assert turn.result["messages"][-1].content == "done"
