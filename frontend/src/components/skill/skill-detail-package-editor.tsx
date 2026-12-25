@@ -5,15 +5,19 @@ import { useCallback, useMemo, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   useDeleteSkillFile,
   useSetSkillFile,
   useSkill,
   useSkillFiles,
 } from '@/lib/hooks/use-skills'
+import { useSettledError } from '@/lib/hooks/use-settled-error'
+import { isSkillHeldError } from '@/lib/api/client'
 
 import { FileEditorPane } from './skill-file-editor-pane'
 import { isTextFile } from './skill-detail-file-utils'
+import { SkillContentUnavailable } from './skill-content-unavailable'
 import { SkillDetailPackageFooter } from './skill-detail-package-footer'
 import { SkillDetailPackageSidebar } from './skill-detail-package-sidebar'
 import type { SkillDetailTabRender } from './skill-detail-tab-shell'
@@ -32,23 +36,34 @@ export function PackageSkillEditor({
   const t = useTranslations('skill.detailDialog')
   const { ask, dialog } = useConfirmDialog(skillId)
   const { data: skill } = useSkill(skillId)
-  const { data: files } = useSkillFiles(skillId)
+  const listing = useSkillFiles(skillId)
+  const { data: files, refetch } = listing
+  const error = useSettledError(listing)
   const setFile = useSetSkillFile(skillId)
   const deleteFile = useDeleteSkillFile(skillId)
   const fileEntries = useMemo(() => (files ?? []).filter((file) => !file.is_dir), [files])
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Map<string, string>>(new Map())
+  const [written, setWritten] = useState<Map<string, string>>(new Map())
   const [confirmingFileDelete, setConfirmingFileDelete] = useState(false)
   const [adding, setAdding] = useState(false)
   const [newPath, setNewPath] = useState('')
   const handleLoadError = useCallback(
-    (message: string) => toast.error(t('loadFailed', { message })),
-    [t],
+    (cause: unknown) => {
+      if (isSkillHeldError(cause)) void refetch()
+      else
+        toast.error(
+          t('loadFailed', { message: cause instanceof Error ? cause.message : 'unknown' }),
+        )
+    },
+    [t, refetch],
   )
+  const held = isSkillHeldError(error)
+  const own = selectedPath ? (drafts.get(selectedPath) ?? written.get(selectedPath)) : undefined
   const { remoteCache, setRemoteCache } = useSkillFileRemoteCache({
     skillId,
     cacheKey: skill?.content_hash,
-    selectedPath,
+    selectedPath: held ? null : selectedPath,
     onLoadError: handleLoadError,
   })
 
@@ -57,13 +72,15 @@ export function PackageSkillEditor({
     setSelectedPath(skillMd?.path ?? fileEntries[0].path)
   }
 
-  const loadingFile = !!selectedPath && isTextFile(selectedPath) && !remoteCache.has(selectedPath)
+  const remote = selectedPath
+    ? (remoteCache.get(selectedPath) ?? written.get(selectedPath))
+    : undefined
+  const loadingFile =
+    !!selectedPath && isTextFile(selectedPath) && own === undefined && remote === undefined
   const dirtyPaths = useMemo(() => new Set(drafts.keys()), [drafts])
   useRegisterUnsavedOrgDraft(dirtyPaths.size > 0)
   const isDirty = (path: string) => dirtyPaths.has(path)
-  const currentContent = selectedPath
-    ? (drafts.get(selectedPath) ?? remoteCache.get(selectedPath) ?? '')
-    : ''
+  const currentContent = (selectedPath ? drafts.get(selectedPath) : undefined) ?? remote ?? ''
   const currentDirty = selectedPath ? isDirty(selectedPath) : false
   const isSkillMd = selectedPath?.endsWith('SKILL.md') ?? false
 
@@ -84,10 +101,9 @@ export function PackageSkillEditor({
 
   function handleEdit(value: string) {
     if (!selectedPath) return
-    const remote = remoteCache.get(selectedPath) ?? ''
     setDrafts((prev) => {
       const next = new Map(prev)
-      if (value === remote) {
+      if (value === (remote ?? '')) {
         next.delete(selectedPath)
       } else {
         next.set(selectedPath, value)
@@ -101,11 +117,8 @@ export function PackageSkillEditor({
     const value = drafts.get(selectedPath) ?? ''
     try {
       await setFile.mutateAsync({ path: selectedPath, content: value })
-      setRemoteCache((prev) => {
-        const next = new Map(prev)
-        next.set(selectedPath, value)
-        return next
-      })
+      setRemoteCache((prev) => new Map(prev).set(selectedPath, value))
+      setWritten((prev) => new Map(prev).set(selectedPath, value))
       setDrafts((prev) => {
         const next = new Map(prev)
         next.delete(selectedPath)
@@ -121,6 +134,11 @@ export function PackageSkillEditor({
     if (!selectedPath) return
     try {
       await deleteFile.mutateAsync(selectedPath)
+      setWritten((prev) => {
+        const next = new Map(prev)
+        next.delete(selectedPath)
+        return next
+      })
       setRemoteCache((prev) => {
         const next = new Map(prev)
         next.delete(selectedPath)
@@ -154,22 +172,29 @@ export function PackageSkillEditor({
       toast.success(t('fileCreated', { path: trimmed }))
       setNewPath('')
       setAdding(false)
-      setRemoteCache((prev) => {
-        const next = new Map(prev)
-        next.set(trimmed, '')
-        return next
-      })
+      setRemoteCache((prev) => new Map(prev).set(trimmed, ''))
+      setWritten((prev) => new Map(prev).set(trimmed, ''))
       setSelectedPath(trimmed)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('createFailed'))
     }
   }
 
+  const unavailable = (
+    <SkillContentUnavailable skillId={skillId} error={error} onRetry={() => void refetch()} />
+  )
+  if (!files) {
+    return children({
+      body: error ? unavailable : <Skeleton className="h-full min-h-96" />,
+      footer: null,
+    })
+  }
+
   return children({
     sidebar: (
       <SkillDetailPackageSidebar
         readOnly={readOnly}
-        files={files ?? []}
+        files={files}
         selectedPath={selectedPath}
         dirtyCount={dirtyPaths.size}
         adding={adding}
@@ -186,25 +211,31 @@ export function PackageSkillEditor({
       />
     ),
     sidebarClassName: 'w-64',
-    body: (
-      <>
-        {dialog}
-        <FileEditorPane
-          skillId={skillId}
-          selectedPath={selectedPath}
-          currentContent={currentContent}
-          currentDirty={currentDirty}
-          isSkillMd={isSkillMd}
-          loadingFile={loadingFile}
-          confirmingFileDelete={confirmingFileDelete}
-          deletePending={deleteFile.isPending}
-          onEdit={handleEdit}
-          onAskDelete={() => setConfirmingFileDelete(true)}
-          onCancelDelete={() => setConfirmingFileDelete(false)}
-          onConfirmDelete={handleDeleteFile}
-        />
-      </>
-    ),
+    body:
+      held && own === undefined ? (
+        <>
+          {dialog}
+          {unavailable}
+        </>
+      ) : (
+        <>
+          {dialog}
+          <FileEditorPane
+            skillId={skillId}
+            selectedPath={selectedPath}
+            currentContent={currentContent}
+            currentDirty={currentDirty}
+            isSkillMd={isSkillMd}
+            loadingFile={loadingFile}
+            confirmingFileDelete={confirmingFileDelete}
+            deletePending={deleteFile.isPending}
+            onEdit={handleEdit}
+            onAskDelete={() => setConfirmingFileDelete(true)}
+            onCancelDelete={() => setConfirmingFileDelete(false)}
+            onConfirmDelete={handleDeleteFile}
+          />
+        </>
+      ),
     bodyClassName: 'flex flex-col gap-3 py-4',
     footer: (
       <SkillDetailPackageFooter

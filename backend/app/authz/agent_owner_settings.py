@@ -12,7 +12,11 @@ unchanged is always accepted, and a request that changes one is refused as a who
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from typing import Any, Final
+from uuid import UUID
+
+from sqlalchemy import Select, select
 
 from app.agent_runtime.runtime_policy import RuntimePolicyV1
 from app.authz.agent_access import is_owner
@@ -20,6 +24,7 @@ from app.authz.error_codes import authorization_error
 from app.authz.org_context import OrgContext
 from app.exceptions import AppError
 from app.models.agent import Agent
+from app.models.credential import Credential
 
 OWNER_MIDDLEWARES: Final = (
     "human_in_the_loop",
@@ -75,6 +80,14 @@ def _protected(values: dict[str, Any]) -> dict[str, str]:
             if str(entry.get("type", "")).lower() == kind
         ]
     return {name: json.dumps(value, sort_keys=True) for name, value in found.items()}
+
+
+def owner_keys(agent: Agent, key_ids: Iterable[UUID | None]) -> Select[tuple[UUID]]:
+    """Which of ``key_ids`` belong to the agent's owner."""
+    asked = {key_id for key_id in key_ids if key_id}
+    return select(Credential.id).where(
+        Credential.id.in_(asked), Credential.user_id == agent.user_id
+    )
 
 
 def changed_owner_settings(agent: Agent, ctx: OrgContext, **changes: Any) -> list[str]:

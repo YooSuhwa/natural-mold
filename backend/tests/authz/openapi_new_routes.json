@@ -3030,6 +3030,49 @@
         ]
       }
     },
+    "/api/agents/{agent_id}/owner-only-models": {
+      "get": {
+        "operationId": "get_owner_only_models_api_agents__agent_id__owner_only_models_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerOnlyModelsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Owner Only Models",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
     "/api/agents/{agent_id}/purge": {
       "post": {
         "operationId": "purge_archived_agent_api_agents__agent_id__purge_post",
@@ -68455,6 +68498,33 @@
         "notified"
       ],
       "title": "OwnerNotifyResponse",
+      "type": "object"
+    },
+    "OwnerOnlyModelsResponse": {
+      "description": "Models on the viewer's list that only the agent's owner may choose for it.",
+      "properties": {
+        "fallback_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Fallback Ids",
+          "type": "array"
+        },
+        "model_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Model Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "model_ids",
+        "fallback_ids"
+      ],
+      "title": "OwnerOnlyModelsResponse",
       "type": "object"
     },
     "OwnershipTransfer": {

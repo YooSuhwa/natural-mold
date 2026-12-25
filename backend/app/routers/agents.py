@@ -38,7 +38,12 @@ from app.schemas.agent import (
     ToolBrief,
     ToolManifestPreview,
 )
-from app.schemas.agent_access import AgentDetail, AgentListItem, AgentSummaryItem
+from app.schemas.agent_access import (
+    AgentDetail,
+    AgentListItem,
+    AgentSummaryItem,
+    OwnerOnlyModelsResponse,
+)
 from app.schemas.agent_lifecycle import (
     AgentLifecycleMetadataResponse,
     AgentPurgeReceiptResponse,
@@ -68,6 +73,7 @@ from app.services.agent_purge_types import AgentPurgeCommand
 from app.services.agent_update_service import linked_targets
 from app.services.conversation_run_worker import get_run_task_registry
 from app.services.image_preview import get_or_create_image_preview_async
+from app.services.model_service import owner_only_models
 from app.services.prompt_preview import preview
 from app.services.tenants.versioning import require_current_version
 from app.services.tool_manifest_preview import tool_manifest_preview
@@ -307,6 +313,21 @@ async def get_agent(
     authz: AuthzService = Depends(get_authz),
 ):
     return await _present(db, authz, context, agent_id)
+
+
+@router.get("/{agent_id}/owner-only-models", response_model=OwnerOnlyModelsResponse)
+@authz_policy(RES("agent", "can_edit", param="agent_id", min_visible="can_run"))
+async def get_owner_only_models(
+    agent_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(get_authz),
+):
+    agent = await agent_access_views.authorized_agent(db, authz, context, agent_id, "can_edit")
+    _require_standard_profile(agent)
+    model_ids, fallback_ids = await owner_only_models(db, agent, context, authz)
+    return OwnerOnlyModelsResponse(model_ids=model_ids, fallback_ids=fallback_ids)
 
 
 @router.put("/{agent_id}", response_model=AgentDetail)

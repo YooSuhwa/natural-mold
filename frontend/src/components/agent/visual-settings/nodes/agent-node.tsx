@@ -7,6 +7,7 @@ import { PencilIcon, CheckIcon, ChevronDownIcon, ExternalLinkIcon, SearchIcon } 
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
 import { ModelSamplingSettings } from '@/components/agent/model-sampling-settings'
+import { useRefusedModels } from '@/components/agent/use-refused-models'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -37,6 +38,8 @@ interface AgentNodeData extends AgentNodeSettings {
 export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
   const t = useTranslations('agent.visualSettings')
   const ts = useTranslations('agent.settings')
+  const tm = useTranslations('model.select')
+  const ownerOnly = useRefusedModels().models
 
   const [dialogOpen, setDialogOpen] = useState(false)
   const [opened, setOpened] = useState<AgentNodeSettings>(data)
@@ -144,11 +147,12 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
                     <button
                       key={model.id}
                       type="button"
+                      disabled={ownerOnly.has(model.id)}
                       onClick={() => {
                         if (model.id !== editModelId) setEditHighReasoning(false)
                         setEditModelId(model.id)
                       }}
-                      className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2.5 text-left text-sm ${
+                      className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2.5 text-left text-sm disabled:pointer-events-none disabled:opacity-50 ${
                         editModelId === model.id ? 'bg-muted/60' : 'hover:bg-muted/30'
                       }`}
                     >
@@ -161,7 +165,14 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
                         {getProviderIcon(model.provider)}
                       </div>
                       <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                        <span className="text-xs font-medium truncate">{model.display_name}</span>
+                        <span className="min-w-0 truncate text-xs font-medium">
+                          {model.display_name}
+                          {ownerOnly.has(model.id) ? (
+                            <span className="block text-xs font-normal text-muted-foreground">
+                              {tm('ownerOnly')}
+                            </span>
+                          ) : null}
+                        </span>
                         {model.context_window && (
                           <Badge variant="outline" className="shrink-0 text-xs px-1 py-0">
                             {formatContextWindow(model.context_window)}

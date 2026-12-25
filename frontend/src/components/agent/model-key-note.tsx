@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl'
 
 import { type AgentModelKey, useAgentAccess } from '@/components/agent/agent-access-context'
+import { useRefusedModels } from '@/components/agent/use-refused-models'
 import { ModelReconnect } from '@/components/model/model-reconnect'
 import { useCredentials } from '@/lib/hooks/use-credentials'
 import type { Agent } from '@/lib/types'
@@ -25,6 +26,7 @@ export function ModelKeyNote({
 }) {
   const t = useTranslations('agent.settings.modelKey')
   const { canEdit, ownerOnly, modelKey } = useAgentAccess()
+  const refused = useRefusedModels().models
   const chosen = models?.find((model) => model.id === modelId)
   if (!canEdit || !modelKey || !chosen) return null
   const current = models?.find((model) => model.id === modelKey.modelId)
@@ -33,12 +35,12 @@ export function ModelKeyNote({
       <OwnerNote modelKey={modelKey} chosen={chosen} current={current} onSaved={onSaved} />
     ) : null
   }
-  const otherKey =
-    !modelKey.connected && chosen.default_credential_id !== current?.default_credential_id
-  if (!current || (sameRoute(chosen, current) && !otherKey)) return null
+  if (!refused.has(chosen.id)) return null
   return (
     <p role="alert" className="text-xs text-destructive">
-      {modelKey.connected ? t('editorConnected', { provider: current.provider }) : t('editor')}
+      {modelKey.connected && current && !sameRoute(chosen, current)
+        ? t('editorConnected', { provider: current.provider })
+        : t('editor')}
     </p>
   )
 }

@@ -6,6 +6,7 @@ import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { ModelSamplingSettings } from '@/components/agent/model-sampling-settings'
+import { useRefusedModels } from '@/components/agent/use-refused-models'
 import { ModelKeyNote } from '@/components/agent/model-key-note'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -17,6 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { ModelOptionLabel } from '@/components/model/model-option-label'
 import { ModelSelect } from '@/components/model/model-select'
 import { useModels } from '@/lib/hooks/use-models'
 import type { Agent } from '@/lib/types'
@@ -65,6 +67,7 @@ export function ModelDialog({
   const tc = useTranslations('common')
 
   const { data: models } = useModels()
+  const ownerOnly = useRefusedModels()
 
   const candidateModels = useMemo(() => {
     if (!models) return []
@@ -74,13 +77,15 @@ export function ModelDialog({
   const usedSet = useMemo(() => new Set([modelId, ...fallbackIds]), [modelId, fallbackIds])
 
   const fallbackEnabled = !!onFallbackIdsChange
+  const nextFallback = candidateModels.find(
+    (m) => !usedSet.has(m.id) && !ownerOnly.fallbacks.has(m.id),
+  )
 
   const handleAdd = () => {
     if (!onFallbackIdsChange) return
     if (fallbackIds.length >= MAX_FALLBACKS) return
-    const next = candidateModels.find((m) => !usedSet.has(m.id))
-    if (!next) return
-    onFallbackIdsChange([...fallbackIds, next.id])
+    if (!nextFallback) return
+    onFallbackIdsChange([...fallbackIds, nextFallback.id])
   }
 
   const handleChangeAt = (index: number, value: string) => {
@@ -128,6 +133,7 @@ export function ModelDialog({
               onModelIdChange(value)
             }}
             allowCustomId
+            ownerOnlyIds={ownerOnly.models}
             className="rounded-lg border p-2"
           />
           <ModelKeyNote models={models} modelId={modelId} onSaved={onModelSaved} />
@@ -208,6 +214,8 @@ export function ModelDialog({
           <FallbackSection
             fallbackIds={fallbackIds}
             candidateModels={candidateModels}
+            ownerOnlyIds={ownerOnly.fallbacks}
+            canAdd={!!nextFallback}
             duplicateIndexes={duplicateIndexes}
             t={tu}
             onAdd={handleAdd}
@@ -229,6 +237,8 @@ type FallbackTranslator = ReturnType<typeof useTranslations<'usage.fallback'>>
 interface FallbackSectionProps {
   fallbackIds: string[]
   candidateModels: { id: string; display_name: string; provider: string }[]
+  ownerOnlyIds: ReadonlySet<string>
+  canAdd: boolean
   duplicateIndexes: Set<number>
   t: FallbackTranslator
   onAdd: () => void
@@ -240,6 +250,8 @@ interface FallbackSectionProps {
 function FallbackSection({
   fallbackIds,
   candidateModels,
+  ownerOnlyIds,
+  canAdd,
   duplicateIndexes,
   t,
   onAdd,
@@ -291,11 +303,8 @@ function FallbackSection({
                     </SelectTrigger>
                     <SelectContent>
                       {candidateModels.map((m) => (
-                        <SelectItem key={m.id} value={m.id}>
-                          <span className="flex items-center gap-2">
-                            <span>{m.display_name}</span>
-                            <span className="text-xs text-muted-foreground">{m.provider}</span>
-                          </span>
+                        <SelectItem key={m.id} value={m.id} disabled={ownerOnlyIds.has(m.id)}>
+                          <ModelOptionLabel model={m} ownerOnly={ownerOnlyIds.has(m.id)} />
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -348,12 +357,15 @@ function FallbackSection({
           variant="outline"
           size="sm"
           onClick={onAdd}
-          disabled={fallbackIds.length >= MAX_FALLBACKS || candidateModels.length === 0}
+          disabled={fallbackIds.length >= MAX_FALLBACKS || !canAdd}
           data-testid="fallback-add-button"
         >
           <PlusIcon className="size-3.5" />
           {t('addButton')}
         </Button>
+        {!canAdd && ownerOnlyIds.size > 0 && fallbackIds.length < MAX_FALLBACKS ? (
+          <p className="text-xs text-muted-foreground">{t('ownerOnlyLeft')}</p>
+        ) : null}
       </div>
     </details>
   )

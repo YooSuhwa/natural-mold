@@ -271,6 +271,93 @@ async def test_models_left_as_they_are_are_not_asked_about(
     assert await _choice(shared.agent.id) == (current.id, [str(spare.id)], "New")
 
 
+@pytest.mark.parametrize("connected", ["in use", "disabled", "none"])
+async def test_an_editor_is_told_beforehand_exactly_what_a_save_refuses(
+    client: AsyncClient, db: AsyncSession, use: Access, shared: SharedAgent, connected: str
+) -> None:
+    current = await db.get_one(Model, shared.agent.model_id)
+    if connected == "none":
+        shared.agent.llm_credential_id = None
+    else:
+        key = await db.get_one(Credential, shared.agent.llm_credential_id)
+        await tenant_encryption.seal(key, {"api_key": "connected"}, db=db)
+        key.status = "active" if connected == "in use" else "disabled"
+    owners, someones = [
+        (await add_credential(db, owner=owner, definition_key="openai")).id
+        for owner in (OTHER_USER_ID, TEST_USER_ID)
+    ]
+    offered = [
+        current,
+        await _model(db),
+        await _model(db, "anthropic"),
+        await _model(db, base_url="https://gateway.example.com/v1"),
+        await _model(db, default_credential_id=owners),
+        await _model(db, "anthropic", default_credential_id=owners),
+        await _model(db, default_credential_id=someones),
+        await _model(db, "anthropic", default_credential_id=shared.agent.llm_credential_id),
+    ]
+    unlisted = await _model(db, "anthropic", default_credential_id=owners)
+    use(shared.agent, *EDITOR, also=_may_use(*offered))
+    url = f"/api/agents/{shared.agent.id}"
+    told = await client.get(f"{url}/owner-only-models")
+    assert told.status_code == 200, told.text
+
+    async def refused(change: dict[str, object], undo: dict[str, object]) -> bool:
+        reply = await client.put(url, json=change)
+        if reply.status_code == 200:
+            assert (await client.put(url, json=undo)).status_code == 200
+            return False
+        assert reply.json()["error"]["details"] == {"settings": ["model_connection"]}
+        return True
+
+    ids = [str(model.id) for model in offered]
+    assert str(unlisted.id) not in told.text
+    assert (ids[4] in told.json()["model_ids"]) == (connected != "in use")
+    assert set(told.json()["model_ids"]) == {
+        i for i in ids if await refused({"model_id": i}, {"model_id": str(current.id)})
+    }
+    assert set(told.json()["fallback_ids"]) == {
+        i for i in ids if await refused({"model_fallback_ids": [i]}, {"model_fallback_ids": []})
+    }
+
+
+async def test_models_the_agent_has_are_not_among_what_a_save_refuses(
+    client: AsyncClient, db: AsyncSession, use: Access, shared: SharedAgent
+) -> None:
+    shared.agent.llm_credential_id = None
+    owners = await add_credential(db, owner=OTHER_USER_ID, definition_key="anthropic")
+    spare = await _model(db, "anthropic", default_credential_id=owners.id)
+    shared.agent.model_fallback_list = [str(spare.id)]
+    use(shared.agent, *EDITOR, also=_may_use(spare))
+    await db.commit()
+    told = await client.get(f"/api/agents/{shared.agent.id}/owner-only-models")
+    assert told.json() == {"model_ids": [str(spare.id)], "fallback_ids": []}
+
+
+async def test_only_who_may_edit_asks_what_a_save_refuses(
+    client: AsyncClient, db: AsyncSession, use: Access, shared: SharedAgent
+) -> None:
+    use(shared.agent, "can_run", "can_view_config")
+    refused = await client.get(f"/api/agents/{shared.agent.id}/owner-only-models")
+    assert refused.status_code == 403, refused.text
+
+
+async def test_a_deleted_fallback_model_leaves_the_settings(
+    client: AsyncClient, db: AsyncSession, use: Access, shared: SharedAgent
+) -> None:
+    hidden = await _model(db, is_visible=False)
+    shared.agent.model_fallback_list = [str(uuid4()), str(hidden.id)]
+    use(shared.agent, *EDITOR)
+    await db.commit()
+    shown = await client.get(f"/api/agents/{shared.agent.id}")
+    assert shown.json()["model_fallback_ids"] == [str(hidden.id)]
+    saved = await client.put(
+        f"/api/agents/{shared.agent.id}", json=screen_request(shown.json(), name="New")
+    )
+    assert saved.status_code == 200, saved.text
+    assert (await _choice(shared.agent.id))[1:] == ([str(hidden.id)], "New")
+
+
 @pytest.fixture
 async def mine(db: AsyncSession, use: Access) -> SharedAgent:
     """My agent on an OpenAI model with my key connected."""
@@ -476,3 +563,11 @@ async def test_a_run_does_not_send_a_key_to_another_provider(
 def _assistant(agent: Agent):
     tools = build_write_tools(None, agent.id, unit_context(TEST_USER_ID))  # type: ignore[arg-type]
     return next(tool for tool in tools if tool.name == "update_model_config")
+
+
+async def test_nothing_is_refused_to_the_owner_beforehand(
+    client: AsyncClient, db: AsyncSession, mine: SharedAgent
+) -> None:
+    await _model(db, "anthropic")
+    told = await client.get(f"/api/agents/{mine.agent.id}/owner-only-models")
+    assert told.json() == {"model_ids": [], "fallback_ids": []}

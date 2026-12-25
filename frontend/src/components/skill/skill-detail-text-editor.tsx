@@ -6,9 +6,13 @@ import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
+import { isSkillHeldError } from '@/lib/api/client'
+import { useSettledError } from '@/lib/hooks/use-settled-error'
 import { useSkillContent, useUpdateSkillContent } from '@/lib/hooks/use-skills'
 
+import { SkillContentUnavailable } from './skill-content-unavailable'
 import type { SkillDetailTabRender } from './skill-detail-tab-shell'
 
 export function TextSkillEditor({
@@ -19,7 +23,9 @@ export function TextSkillEditor({
   readonly skillId: string
 }) {
   const t = useTranslations('skill.detailDialog')
-  const { data: textContent } = useSkillContent(skillId, true)
+  const content = useSkillContent(skillId, true)
+  const { data: textContent, refetch } = content
+  const error = useSettledError(content)
   const update = useUpdateSkillContent()
   const [editor, setEditor] = useState('')
   const [seeded, setSeeded] = useState<string | undefined>(undefined)
@@ -30,6 +36,18 @@ export function TextSkillEditor({
     if (previousSeed === undefined || editor === previousSeed) {
       setEditor(textContent.content)
     }
+  }
+
+  if (error && (!textContent || (isSkillHeldError(error) && editor === seeded))) {
+    return children({
+      body: (
+        <SkillContentUnavailable skillId={skillId} error={error} onRetry={() => void refetch()} />
+      ),
+      footer: null,
+    })
+  }
+  if (!textContent) {
+    return children({ body: <Skeleton className="h-full min-h-[400px]" />, footer: null })
   }
 
   async function handleSave() {

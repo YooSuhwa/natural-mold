@@ -22,7 +22,7 @@ export function useSkillFileRemoteCache({
   readonly skillId: string
   readonly cacheKey: string | null | undefined
   readonly selectedPath: string | null
-  readonly onLoadError: (message: string) => void
+  readonly onLoadError: (error: unknown) => void
 }) {
   const cacheScope = `${skillId}:${cacheKey ?? 'pending'}`
   const [cacheState, setCacheState] = useState<RemoteCacheState>({
@@ -59,7 +59,7 @@ export function useSkillFileRemoteCache({
       })
       .catch((error) => {
         if (cancelled) return
-        onLoadError(error instanceof Error ? error.message : 'unknown')
+        onLoadError(error)
       })
 
     return () => {

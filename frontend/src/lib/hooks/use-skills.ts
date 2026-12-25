@@ -30,13 +30,17 @@ export function useSkills(params?: SkillListQueryParams) {
   })
 }
 
+function whileHeld({ state }: { state: { error: unknown } }) {
+  return isSkillHeldError(state.error) ? 5_000 : false
+}
+
 export function useSkill(id: string | null | undefined) {
   return useQuery({
     queryKey: skillQueryKeys.detail(id),
     queryFn: () => skillsApi.get(requiredQueryValue(id, 'skill id')),
     enabled: !!id,
     staleTime: 30_000,
-    refetchInterval: ({ state }) => (isSkillHeldError(state.error) ? 5_000 : false),
+    refetchInterval: whileHeld,
   })
 }
 
@@ -45,6 +49,7 @@ export function useSkillFiles(id: string | null | undefined) {
     queryKey: skillQueryKeys.files(id),
     queryFn: () => skillsApi.listFiles(requiredQueryValue(id, 'skill id')),
     enabled: !!id,
+    refetchInterval: whileHeld,
   })
 }
 
@@ -53,6 +58,7 @@ export function useSkillContent(id: string | null | undefined, enabled = true) {
     queryKey: skillQueryKeys.content(id),
     queryFn: () => skillsApi.getContent(requiredQueryValue(id, 'skill id')),
     enabled: !!id && enabled,
+    refetchInterval: whileHeld,
   })
 }
 

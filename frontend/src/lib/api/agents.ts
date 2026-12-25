@@ -48,6 +48,10 @@ export const agentsApi = {
   list: () => apiFetch<Agent[]>('/api/agents'),
   summary: () => apiFetch<AgentSummary[]>('/api/agents/summary'),
   get: (id: string) => apiFetch<Agent>(`/api/agents/${id}`),
+  ownerOnlyModels: (id: string) =>
+    apiFetch<{ model_ids: string[]; fallback_ids: string[] }>(
+      `/api/agents/${id}/owner-only-models`,
+    ),
   create: (data: AgentCreateRequest) =>
     apiFetch<Agent>('/api/agents', { method: 'POST', body: JSON.stringify(data) }),
   update: (id: string, data: AgentUpdateRequest, version?: string) =>

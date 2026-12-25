@@ -17,6 +17,7 @@ import { useModels } from '@/lib/hooks/use-models'
 import { credentialDefinition, hasChatOutput } from '@/lib/utils/credential-resolution'
 import { useCredentials, useCredentialTypes } from '@/lib/hooks/use-credentials'
 import { ModelConnectionTest } from './model-connection-test'
+import { ModelOptionLabel } from './model-option-label'
 import type { ModelPick, ModelTestResponse } from '@/lib/types/model'
 
 interface ModelSelectProps {
@@ -26,6 +27,7 @@ interface ModelSelectProps {
   allowCustomId?: boolean
   className?: string
   placeholder?: string
+  ownerOnlyIds?: ReadonlySet<string>
 }
 
 export function ModelSelect({
@@ -35,6 +37,7 @@ export function ModelSelect({
   allowCustomId = false,
   className,
   placeholder = 'Select a model',
+  ownerOnlyIds,
 }: ModelSelectProps) {
   const t = useTranslations('model.select')
   const { data: models, isLoading } = useModels()
@@ -189,11 +192,8 @@ export function ModelSelect({
           </SelectTrigger>
           <SelectContent>
             {sortedModels.map((m) => (
-              <SelectItem key={m.id} value={m.id}>
-                <span className="flex items-center gap-2">
-                  <span>{m.display_name}</span>
-                  <span className="text-xs text-muted-foreground">{m.provider}</span>
-                </span>
+              <SelectItem key={m.id} value={m.id} disabled={ownerOnlyIds?.has(m.id)}>
+                <ModelOptionLabel model={m} ownerOnly={ownerOnlyIds?.has(m.id)} />
               </SelectItem>
             ))}
           </SelectContent>
