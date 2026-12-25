@@ -186,15 +186,14 @@ async def snapshot_runs(
         readable_origins.add(run.id)
         if run.id in history.other_branch_run_ids:
             continue
-        resumed = origin is None and run.source == "resume" and run.parent_run_id in at_head
-        if resumed:
+        continues_head = (
+            run.source == "resume" and run.parent_run_id in at_head
+            if origin is None
+            else origin == history.checkpoint_id
+        )
+        if continues_head:
             at_head.add(run.id)
-        if (
-            not history.has_branches
-            or resumed
-            or run.id in selected
-            or (origin is not None and origin == history.checkpoint_id)
-        ):
+        if not history.has_branches or continues_head or run.id in selected:
             verified.add(run.id)
         candidates.append(run)
 

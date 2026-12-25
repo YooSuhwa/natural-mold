@@ -77,7 +77,11 @@ def case(monkeypatch: pytest.MonkeyPatch) -> Case:
         SnapshotMessageRef(AIMessage(id="answer", content="saved"), 2, "answer-cp", "question-cp"),
     )
     history = SnapshotHistory(
-        "answer-cp", entries, "checkpoint", checkpoint_run_ids={"answer-cp": rid}
+        "answer-cp",
+        entries,
+        "checkpoint",
+        lineage_checkpoint_ids=("before", "question-cp", "answer-cp"),
+        checkpoint_run_ids={"answer-cp": rid},
     )
     runs = SnapshotRuns([run], {"answer": rid}, {rid: "public-r"}, {rid}, False, frozenset({rid}))
     visibility = ChildVisibility(False, frozenset(), frozenset())
@@ -219,8 +223,11 @@ async def test_only_confirmed_pending_slots_survive_with_true_owners(case: Case)
     ]
     assert all((i.metadata or {})["moldy"]["actionable"] is False for i in view.interrupts)
     assert all(i.response_schema is None for i in view.interrupts)
-    case.pending.return_value.checkpoint_id = "stale-head"
+    case.pending.return_value.checkpoint_id = "question-cp"
     assert not (await case.load()).interrupts
+    case.pending.return_value.checkpoint_id = "later-head"
+    with pytest.raises(ConflictError, match="다시 읽어"):
+        await case.load()
 
 
 @pytest.mark.asyncio

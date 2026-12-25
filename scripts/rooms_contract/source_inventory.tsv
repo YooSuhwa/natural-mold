@@ -1498,7 +1498,7 @@ services/ag_ui_snapshot_display.py	_assistant_result	conversation.source != ASSI
 services/ag_ui_snapshot_legacy.py	_is_ordinary	conversation.source == 'ui' and conversation.side_chat_parent_id is None and (conversation.agent_lifecycle_state != 'purged') and (conversation.active_branch_checkpoint_id is None)	private-only
 services/ag_ui_snapshot_managed_children.py	restore_managed_children	pending.child_authority_denied or (not pending.actionable and (not _has_expired_slot(pending))) or (not visibility.bindings) or visibility.allow_legacy_details or (history.source != 'checkpoint') or (not history.checkpoint_id) or (pending.checkpoint_id != history.checkpoint_id) or (run.status != 'interrupted') or (run.id in history.other_branch_run_ids) or (run.agent_id is None) or (run.conversation_id != conversation.id) or (conversation.source == INDEPENDENT_JOB_SOURCE) or (conversation.agent_id != run.agent_id)	no-child
 services/ag_ui_snapshot_runs.py	snapshot_runs	conversation.source == INDEPENDENT_JOB_SOURCE	private-read
-services/ag_ui_snapshot_runs.py	snapshot_runs	origin is None and run.source == 'resume' and (run.parent_run_id in at_head)	private-read
+services/ag_ui_snapshot_runs.py	snapshot_runs	run.source == 'resume' and run.parent_run_id in at_head	private-read
 services/ag_ui_snapshot_targets.py	load_completed_root_targets	conversation.source != 'ui' or conversation.agent_lifecycle_state == 'purged'	private-read
 services/ag_ui_snapshot_targets.py	load_completed_root_targets	run.run_source == 'CHAT'	private-read
 services/ag_ui_snapshot_targets.py	load_completed_root_targets	run.source.in_(('start', 'chat'))	private-read
