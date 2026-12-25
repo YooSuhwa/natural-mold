@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.approvals import overrides, tool_grants, tool_modes
+from app.approvals.file_changes import FILE_TOOLS, asks_only_for_changes
 from app.authz.agent_access import owner_context
 from app.authz.agent_projection_scope import AgentLinkView, agent_link_view
 from app.authz.org_context import OrgContext
@@ -40,7 +41,7 @@ from app.schemas.tool_approval import (
     ToolGrantOut,
 )
 from app.services import agent_access_views, chat_service
-from app.tools.keys import ambiguous_names, resolve
+from app.tools.keys import ambiguous_names, builtin_key, resolve
 
 router = APIRouter(tags=["tool-approval"])
 CONVERSATION = PRIVATE("conversations", param="conversation_id")
@@ -117,6 +118,15 @@ async def _approval_table(db, context, agent_id):
     legacy = tool_modes.legacy_always_from(agent.middleware_configs)
     tools = await tool_grants.agent_tools(db, agent, context)
     cells = tool_modes.effective(tools, settings=settings, company=company, legacy_always=legacy)
+    only_changes = {
+        (builtin_key(name), path)
+        for path in tool_modes.UNATTENDED_PATHS
+        for name in FILE_TOOLS
+        if asks_only_for_changes(
+            name,
+            tool_modes.ToolApprovalPlan(path, settings, company, legacy_always=legacy),
+        )
+    }
     refs = [ref for ref, _ in tools]
     twice = ambiguous_names(refs)
     parts = tool_grants.agent_parts(agent, context)
@@ -134,6 +144,7 @@ async def _approval_table(db, context, agent_id):
                 reason=cell.reason,
                 delivery=cell.delivery,
                 rule=cell.rule.model_dump(mode="json", exclude_none=True) if cell.rule else None,
+                only_changes=(cell.tool, cell.path) in only_changes,
             )
             for cell in found
         ]

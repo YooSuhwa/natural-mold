@@ -217,7 +217,13 @@ async def test_only_the_dropped_state_of_an_earlier_run_loses_its_counter(
 
 @pytest.mark.parametrize(
     ("node", "waiting", "accepted"),
-    [(APPROVAL, False, True), (APPROVAL, True, False), ("Unknown.after_model", False, False)],
+    [
+        (APPROVAL, False, True),
+        (APPROVAL, True, False),
+        ("FileApprovalStep.before_agent", False, True),
+        ("FileApprovalStep.before_agent", True, False),
+        ("Unknown.after_model", False, False),
+    ],
 )
 async def test_an_earlier_run_step_is_left_out_only_when_known_and_finished(
     node: str, waiting: bool, accepted: bool

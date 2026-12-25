@@ -10,6 +10,7 @@ export interface ToolApprovalCell {
   reason: string
   delivery: ToolApprovalDelivery
   rule: ToolApprovalRule | null
+  only_changes?: boolean
 }
 
 export interface ToolApprovalTool {

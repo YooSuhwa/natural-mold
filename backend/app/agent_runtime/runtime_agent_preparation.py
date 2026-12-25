@@ -90,11 +90,22 @@ def _scoped_runtime_backend(
 
 def _tool_approval_kwargs(cfg: Any) -> dict[str, Any]:
     """The run's tool approval plan, passed only when it changes anything (approval-modes-plan),
-    so builders and test doubles that predate it keep their signature."""
-    from app.approvals.tool_modes import plan_for
+    so builders and test doubles that predate it keep their signature. An unattended run's file
+    rule reads the tools saved to always ask from it as well."""
+    from app.approvals.tool_modes import UNATTENDED_PATHS, plan_for
 
     plan = plan_for(cfg)
-    return {"tool_approval": plan} if plan is not None and plan.acts else {}
+    if plan is None:
+        return {}
+    saved = plan.path in UNATTENDED_PATHS and bool(plan.legacy_always)
+    return {"tool_approval": plan} if plan.acts or saved else {}
+
+
+def _own_files_kwargs(cfg: Any) -> dict[str, bool]:
+    """A run nobody watches keeps its file rule after an approval resumed it like a chat."""
+    from app.approvals.tool_modes import UNATTENDED_PATHS
+
+    return {"own_files": True} if cfg.run_path in UNATTENDED_PATHS else {}
 
 
 def _structured_output_kwargs(cfg: AgentConfig) -> dict[str, Any]:
@@ -421,6 +432,7 @@ async def _prepare_agent(
             guard=guard,
             tool_risk=cfg.tool_risk,
             unattended=components.unattended,
+            **_own_files_kwargs(cfg),
             **_structured_output_kwargs(cfg),
             **_tool_approval_kwargs(cfg),
         )

@@ -272,8 +272,8 @@ def unattended_interrupt_policy(policy: dict[str, Any] | None) -> dict[str, Any]
     Every tool that asks for approval is listed (a company ``allow`` action removed its
     entry already): the run then waits in the approval inbox or answers a BLOCKED result
     for that call alone.
-    ``ask_user`` has nobody to ask. Deep Agents' own file tools at their default entry are
-    dropped later, after the company actions (``app.approvals.unattended``).
+    ``ask_user`` has nobody to ask. Deep Agents' own file tools are narrowed later, after the
+    company actions, to files the run did not make (``app.approvals.file_changes``).
     """
     return {name: entry for name, entry in (policy or {}).items() if name != "ask_user"}
 

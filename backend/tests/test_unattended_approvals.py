@@ -97,7 +97,7 @@ async def _tool_results(agent: Any, config: RunnableConfig) -> dict[str, ToolMes
 def test_the_unattended_policy_has_nobody_to_ask() -> None:
     policy = _trigger_policy(_tools([]))
     assert "ask_user" not in policy and "send_mail" in policy
-    assert strip_builtin_defaults(policy) == {"send_mail": policy["send_mail"]}
+    assert set(strip_builtin_defaults(policy)) == {"send_mail", "write_file", "edit_file"}
 
 
 @pytest.mark.asyncio
@@ -141,23 +141,29 @@ async def test_a_company_allow_lets_the_call_run_unattended() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_file_write_of_a_scheduled_run_is_not_blocked() -> None:
-    write = AIMessage(
-        content="",
-        tool_calls=[
-            {
-                "name": "write_file",
-                "args": {"file_path": "/report.md", "content": "# 보고"},
-                "id": "w1",
-                "type": "tool_call",
-            }
-        ],
+async def test_a_scheduled_run_writes_a_new_file_but_does_not_replace_one_that_was_there() -> None:
+    def write(content: str) -> AIMessage:
+        args = {"file_path": "/report.md", "content": content}
+        call = {"name": "write_file", "args": args, "id": f"w-{content}", "type": "tool_call"}
+        return AIMessage(content="", tool_calls=[call])
+
+    agent, config = await _run("block", write("# 월요일"), _tools([]))
+    first = (await _tool_results(agent, config))["write_file"]
+    again = build_agent(
+        ToolRecordingModel(responses=[write("# 화요일"), AIMessage(content="끝")], offered=[]),
+        _tools([]),
+        "You are a test agent.",
+        checkpointer=agent.checkpointer,
+        interrupt_on=_trigger_policy(_tools([])),
+        unattended="block",
     )
+    await again.ainvoke({"messages": [{"type": "human", "content": "해줘"}]}, config)
+    second = (await _tool_results(again, config))["write_file"]
 
-    agent, config = await _run("block", write, _tools([]))
-
-    result = (await _tool_results(agent, config))["write_file"]
-    assert "blocked" not in str(result.content)
+    assert first.status == "success"
+    assert json.loads(str(second.content))["status"] == "blocked"
+    [file] = (await again.aget_state(config)).values["files"].values()
+    assert "월요일" in str(file["content"])
 
 
 def test_children_follow_the_mode_with_their_own_policy() -> None:

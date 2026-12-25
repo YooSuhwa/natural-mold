@@ -18,6 +18,8 @@ class ToolApprovalCell(BaseModel):
     reason: str
     delivery: str
     rule: dict[str, Any] | None = None
+    only_changes: bool = False
+    """An ask that leaves new files out (``app/approvals/file_changes.py``)."""
 
 
 class ToolApprovalTool(BaseModel):

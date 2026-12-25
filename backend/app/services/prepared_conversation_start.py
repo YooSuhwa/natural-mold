@@ -64,6 +64,7 @@ from app.agent_runtime.runtime_config import (
     PreparedRunLease,
     WorkflowEditGraphConfig,
 )
+from app.approvals.tool_modes import UNATTENDED_PATHS
 from app.authz.conversation_run_scope import RunExecutionTarget
 from app.chat_recovery.identity import recovery_runtime_digest
 from app.dependencies import CurrentUser
@@ -206,7 +207,12 @@ async def start_owned_run(
             and await split_candidate(target.run_id, inputs.cfg)
         )
         cfg = inputs.cfg
-        if not split and inputs.checkpoint_recovery and recovery_runtime_digest(cfg) is not None:
+        if (
+            cfg.run_path in UNATTENDED_PATHS
+            or not split
+            and inputs.checkpoint_recovery
+            and recovery_runtime_digest(cfg) is not None
+        ):
             runner = None
         elif cfg.run_path == "chat" and (
             (cfg.past_conversations and not split)

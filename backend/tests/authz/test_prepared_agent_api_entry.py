@@ -48,6 +48,11 @@ def _spy_deployment_reads(monkeypatch: pytest.MonkeyPatch) -> list[str | None]:
     return seen
 
 
+def _call(name: str, **args: Any) -> AIMessage:
+    call = {"name": name, "args": args, "id": f"call-{name}", "type": "tool_call"}
+    return AIMessage("", tool_calls=[call])
+
+
 async def _run(api: apikit.ApiRun, mode: str) -> str:
     if mode == "wait":
         return str(await runtime_service.execute_owned_wait(api.execution))
@@ -277,3 +282,31 @@ async def test_an_api_call_needing_approval_never_takes_the_lease(
 
     scope = "invoke" if mode == "wait" else "stream"
     assert await prepared_execution.materialize_api_run(api.execution, scope) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["wait", "stream"])
+@pytest.mark.parametrize("who", ["agent", "subagent"])
+async def test_a_leased_api_run_writes_a_new_file_without_asking(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, who: str
+) -> None:
+    """A company policy adds its asks to a run that has any, and nobody answers here."""
+
+    def scripts(seeded: Any) -> dict[str, list[AIMessage]]:
+        path = f"/conversations/{seeded.graph.conversation_ids[0]}/new.md"
+        write = _call("write_file", file_path=path, content="초안")
+        replies = [write, AIMessage("wrote")]
+        if who == "subagent":
+            task = _call("task", description="파일 작업", subagent_type="general-purpose")
+            replies = [task, *replies]
+        return {seeded.root_model: [*replies, AIMessage("done")]}
+
+    apikit.enable(monkeypatch)
+    api = await apikit.seed_api_run(db, tmp_path, monkeypatch, scripts, mode=mode)
+    apikit.forbid_legacy(monkeypatch)
+
+    output = await _run(api, mode)
+
+    assert ("done" if who == "subagent" else "wrote") in output
+    assert "action_requests" not in output
+    assert [envelope.status for envelope in (await apikit.rows(api)).envelopes] == ["succeeded"]

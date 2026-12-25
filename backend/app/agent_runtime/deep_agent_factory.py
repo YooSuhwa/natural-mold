@@ -373,6 +373,7 @@ def build_agent_impl(
     guard: Guard | None = None,
     tool_risk: ToolRiskPolicy | None = None,
     unattended: UnattendedMode | None = None,
+    own_files: bool = False,
     response_format: Any | None = None,
     tool_approval: Any | None = None,
     approval_step: bool = False,
@@ -488,12 +489,28 @@ def build_agent_impl(
                         settled.auto_allowed, tool_approval.audit, settled.auto_parts
                     ),
                 ]
+        file_rule = None
+        if unattended is not None or own_files:
+            from app.approvals.file_changes import apply_file_rule
+
+            interrupt_on, compatible_subagents, file_rule = apply_file_rule(
+                interrupt_on,
+                compatible_subagents,
+                plan=tool_approval,
+                company=tool_risk,
+                guard=guard,
+                backend=resolved_backend,
+                waits=unattended != "block",
+            )
         if guard is not None and has_approval_rules(guard.rules) and isinstance(interrupt_on, dict):
             interrupt_on = with_approvals(interrupt_on, tools, guard.rules)
             compatible_subagents = _with_child_approvals(compatible_subagents, interrupt_on, guard)
         compatible_middleware, compatible_subagents = _guarded(
             compatible_middleware, compatible_subagents, guard, model, resolved_backend
         )
+        if file_rule is not None:
+            compatible_middleware = file_rule.around(compatible_middleware, root=True)
+            compatible_subagents = file_rule.around_children(compatible_subagents)
         if unattended is not None:
             interrupt_on, compatible_middleware, compatible_subagents = apply_unattended(
                 unattended,
