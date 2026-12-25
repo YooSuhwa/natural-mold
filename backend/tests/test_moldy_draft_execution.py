@@ -12,7 +12,6 @@ from sqlalchemy import func, select
 from app.agent_runtime import moldy_draft_tool
 from app.agent_runtime.prepared_run_tool_inputs import append_main_tools
 from app.agent_runtime.recovery_tool_middleware import RecoveryToolMiddleware
-from app.agent_runtime.runtime.tool_result_boundary import CLOSE, OPEN
 from app.approvals import service
 from app.approvals.moldy_access import DRAFT, DRAFT_REF, DRAFT_RISK
 from app.approvals.tool_modes import ToolApprovalPlan
@@ -35,6 +34,7 @@ from tests.test_moldy_access_run import CTX
 from tests.test_moldy_access_run import queue as queue
 from tests.test_moldy_access_runtime import synthetic
 from tests.test_moldy_sessions import configured as configured
+from tests.test_tool_result_boundary import marked
 
 pytestmark = pytest.mark.usefixtures("concurrent_sqlite_sessions")
 TEXT = "동네 책방에서 다음 주 수요일에 만나요."
@@ -318,7 +318,9 @@ async def test_graph_applies_access_before_human_approval(
         assert len(model.seen) == 2
         saved_id = await db.scalar(select(PrivateDraft.id))
         assert saved_id and str(saved_id) not in repr(model.seen)
-        assert model.seen[-1][-1].content == f'{OPEN}\n{{"saved":true}}\n{CLOSE}'
+        saved = model.seen[-1][-1]
+        assert isinstance(saved, ToolMessage)
+        assert saved.content == marked('{"saved":true}', saved.tool_call_id)
         assert output["messages"][-1].content == "완료"
     else:
         [pending] = output["__interrupt__"]

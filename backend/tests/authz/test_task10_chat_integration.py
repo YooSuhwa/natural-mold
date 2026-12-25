@@ -42,6 +42,7 @@ from tests.authz.task10_runtime_barriers import (
     park_after,
     tool_call,
 )
+from tests.test_tool_result_boundary import marked
 
 if TYPE_CHECKING:
     from tests.authz.task10_native_fixture import Lane
@@ -305,7 +306,8 @@ async def test_native_chat_four_tool_classes_dispatch_only_through_archived_leas
     assert [root, root, child, root] == kit.SENDS
     results = {m.tool_call_id: m for m in ekit.SEEN[-1] if isinstance(m, ToolMessage)}
     assert results["snapshot"].status == results["output"].status == "success"
-    assert results["unprepared"].status == "error" and str(results["child"].content) == "helped"
+    assert results["unprepared"].status == "error"
+    assert results["child"].content == marked("helped", "child")
     access = harness.leases[-1].tool_access
     assert {access["root/ls"], access["root/write_file"], access["root/task"]} == {
         "snapshot_safe",

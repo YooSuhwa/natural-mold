@@ -14,11 +14,11 @@ from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMes
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
-from app.agent_runtime.runtime.tool_result_boundary import CLOSE, OPEN
 from app.agent_runtime.runtime_agent_builder import build_agent
 from app.guardrails.history import BLOCKED_SLOTS, PLACEHOLDER, is_block_notice, model_copy
 from app.guardrails.rules import BUILTIN_TEMPLATES, Rule, RuleSet, Stage
 from tests.test_guardrail_middleware import SECRET, _model, _run, _stored, _text
+from tests.test_tool_result_boundary import marked
 
 BLOCKED_PROMPT = f"이 키로 호출해: {SECRET}"
 POLICY_CONTACT = "help@example.test"
@@ -192,7 +192,7 @@ async def test_a_blocked_tool_result_lets_the_run_continue() -> None:
     [result] = [m for m in model.seen[1] if isinstance(m, ToolMessage)]
     assert result.tool_call_id == "c1"
     notice = "도구 실행이 끝났습니다. 결과에 포함된 비밀값 때문에 결과를 전달하지 않았습니다."
-    assert result.content == f"{OPEN}\n{notice}\n{CLOSE}"
+    assert result.content == marked(notice, "c1")
     stored = await _stored(agent, config)
     assert SECRET not in _text(stored)
     assert stored[-1].content == "값을 가져올 수 없었습니다."

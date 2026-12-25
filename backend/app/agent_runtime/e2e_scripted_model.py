@@ -786,13 +786,18 @@ def _is_rejected_tool_message(message: ToolMessage) -> bool:
 
 def plain_tool_results(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
     """The messages as the tools answered: scripts match on and repeat the bare result."""
-    from app.agent_runtime.runtime.tool_result_boundary import CLOSE, OPEN
+    from app.agent_runtime.runtime.tool_result_boundary import marks
 
     plain: list[BaseMessage] = []
     for message in messages:
-        if isinstance(message, ToolMessage) and isinstance(message.content, str):
-            text = message.content.removeprefix(f"{OPEN}\n").removesuffix(f"\n{CLOSE}")
-            message = message.model_copy(update={"content": text})
+        if isinstance(message, ToolMessage):
+            opening, closing = marks(message.tool_call_id)
+            content = message.content
+            if isinstance(content, str):
+                content = content.removeprefix(f"{opening}\n").removesuffix(f"\n{closing}")
+            elif content and content[0] == {"type": "text", "text": opening}:
+                content = content[1:-1]
+            message = message.model_copy(update={"content": content})
         plain.append(message)
     return plain
 

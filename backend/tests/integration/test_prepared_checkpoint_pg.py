@@ -297,12 +297,12 @@ async def test_enabling_protection_continues_a_completed_tool_turn_with_agent_me
     from langchain_core.runnables import RunnableConfig
     from langchain_core.tools import tool
 
-    from app.agent_runtime.runtime.tool_result_boundary import CLOSE, OPEN
     from app.agent_runtime.runtime_agent_builder import build_agent
     from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
     from app.conversation_gate.model_middleware import chat_model_build
     from app.conversation_gate.policy import GatePolicy
     from tests.test_guardrail_middleware import RecordingModel
+    from tests.test_tool_result_boundary import marked
 
     marker = "legacy.turn@example.invalid"
     calls: list[str] = []
@@ -409,8 +409,8 @@ async def test_enabling_protection_continues_a_completed_tool_turn_with_agent_me
     request = model.seen[0]
     assert ("Prefer short answers." in str(request[0].content)) == retains_memory
     assert "Use the old style." not in str(request[0].content)
-    marked = f"{OPEN}\nLookup complete for [이메일]\n{CLOSE}"
-    assert any(isinstance(m, ToolMessage) and m.content == marked for m in request)
+    found = marked("Lookup complete for [이메일]", "call-old")
+    assert any(isinstance(m, ToolMessage) and m.content == found for m in request)
     assert any(m.id == "old-answer" and m.content == "The lookup is complete." for m in request)
     assert request[-1].content == question
     assert marker not in repr(request)
