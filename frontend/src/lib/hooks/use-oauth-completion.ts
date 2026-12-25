@@ -38,8 +38,10 @@ function isOAuthFailedMessage(data: unknown): data is OAuthFailedMessage {
   return 'reason' in data && typeof data.reason === 'string'
 }
 
-/** Servers registered before their account was connected have no tools yet. */
-async function importMcpTools(queryClient: QueryClient, credentialId: string): Promise<void> {
+async function importToolsOfServersSavedBeforeSignIn(
+  queryClient: QueryClient,
+  credentialId: string,
+): Promise<void> {
   const servers = await mcpApi.list()
   const connected = servers.filter((server) => server.credential_id === credentialId)
   if (connected.length === 0) return
@@ -97,7 +99,7 @@ export function useOAuthCompletion({
       void queryClient.invalidateQueries({ queryKey: credentialQueryKeys.all })
       if (completedId) {
         void queryClient.invalidateQueries({ queryKey: credentialQueryKeys.detail(completedId) })
-        void importMcpTools(queryClient, completedId).catch(() => undefined)
+        void importToolsOfServersSavedBeforeSignIn(queryClient, completedId).catch(() => undefined)
       }
       void queryClient.invalidateQueries({ queryKey: readinessQueryKeys.all })
       onCompletedRef.current(completedId ?? credentialId)

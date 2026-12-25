@@ -97,7 +97,7 @@ def _results_server() -> FastMCP:
     @server.tool
     def speech() -> ToolResult:
         audio = base64.b64encode(b"x" * 30).decode()
-        return ToolResult(content=[AudioContent(type="audio", data=audio, mimeType="audio/wav")])
+        return ToolResult(content=[AudioContent(type="audio", data=audio, mime_type="audio/wav")])
 
     @server.tool
     def book() -> str:
