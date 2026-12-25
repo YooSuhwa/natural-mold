@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from typing import Literal
-from urllib.parse import urlsplit
 
 from e2e_cleanup_contract import (
     CLEANUP_FIELDS,
@@ -56,18 +55,7 @@ def validate_egress(value: object, lane: str) -> None:
     for record_value in records:
         record = mapping(record_value, "egress_records")
         require(
-            set(record) == {"method", "origin", "path_class", "status", "count"},
-            "egress_record",
-        )
-        parsed = urlsplit(string(record.get("origin"), "egress_record"))
-        require(
-            parsed.scheme == "https"
-            and bool(parsed.hostname)
-            and not parsed.username
-            and not parsed.password
-            and not parsed.path
-            and not parsed.query
-            and not parsed.fragment,
+            set(record) == {"method", "path_class", "status", "count"},
             "egress_record",
         )
         status = integer(record.get("status"), "egress_record")

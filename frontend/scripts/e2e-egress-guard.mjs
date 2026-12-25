@@ -82,7 +82,7 @@ export async function startE2EEgressGuard(options) {
       if (response.headersSent || response.destroyed) return response.destroy()
       if (outcomeRecorded) return
       outcomeRecorded = true
-      recordAggregate(records, { method, origin: policy.origin, path_class: outcome, status })
+      recordAggregate(records, { method, path_class: outcome, status })
       response.writeHead(status, {
         'content-type': 'application/json',
         'cache-control': 'no-store',
@@ -194,7 +194,7 @@ export async function startE2EEgressGuard(options) {
         return finish(502)
       }
       outcomeRecorded = true
-      recordAggregate(records, { method, origin: policy.origin, path_class: pathClass, status })
+      recordAggregate(records, { method, path_class: pathClass, status })
       response.writeHead(status, {
         'content-type': safeResponseContentType(upstreamResponse.headers['content-type']),
         'cache-control': 'no-store',

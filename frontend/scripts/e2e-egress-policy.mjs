@@ -117,7 +117,6 @@ export function validateConfiguredBaseUrl(rawValue, options = {}) {
   return Object.freeze({
     url,
     hostname,
-    origin: url.origin,
     basePath,
     allowedPath: `${basePath}/chat/completions`,
     ownedLoopback,

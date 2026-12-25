@@ -615,14 +615,12 @@ def test_validate_payload_accepts_exact_live_cases(tmp_path: Path) -> None:
                 "records": [
                     {
                         "method": "POST",
-                        "origin": "https://api.example.com",
                         "path_class": "chat_completions",
                         "status": 200,
                         "count": 1,
                     },
                     {
                         "method": "POST",
-                        "origin": "https://api.example.com",
                         "path_class": "chat_completions",
                         "status": 429,
                         "count": 2,
@@ -633,6 +631,23 @@ def test_validate_payload_accepts_exact_live_cases(tmp_path: Path) -> None:
     )
 
     validate_payload(payload, repository_root=tmp_path)
+
+
+def test_validate_payload_rejects_a_live_result_with_the_model_address(tmp_path: Path) -> None:
+    payload = _manifest(tmp_path, lane="live", project="live-manual")
+    call = {"method": "POST", "path_class": "chat_completions", "status": 200, "count": 1}
+    payload["selected_ids"] = payload["executed_ids"] = list(_LIVE_NODES)
+    payload["egress"] = {"enabled": True, "clean_stop": True, "records": [call]}
+    validate_payload(payload, repository_root=tmp_path)
+
+    payload["egress"] = {
+        "enabled": True,
+        "clean_stop": True,
+        "records": [{**call, "origin": "https://gateway.invalid"}],
+    }
+
+    with pytest.raises(ManifestValidationError, match="egress_record"):
+        validate_payload(payload, repository_root=tmp_path)
 
 
 def test_validate_payload_rejects_live_egress_with_only_rate_limits(tmp_path: Path) -> None:
@@ -648,7 +663,6 @@ def test_validate_payload_rejects_live_egress_with_only_rate_limits(tmp_path: Pa
                 "records": [
                     {
                         "method": "POST",
-                        "origin": "https://api.example.com",
                         "path_class": "chat_completions",
                         "status": 429,
                         "count": 2,
@@ -673,7 +687,6 @@ def test_validate_payload_rejects_forged_live_set(tmp_path: Path) -> None:
         "records": [
             {
                 "method": "POST",
-                "origin": "https://api.example.com",
                 "path_class": "chat_completions",
                 "status": 200,
                 "count": 1,
@@ -1359,7 +1372,6 @@ def test_live_run_has_to_select_exactly_the_cases_of_the_frontend(
     assert ids == list(cleanup.LIVE_NODES)
     record = {
         "method": "POST",
-        "origin": "https://api.example.com",
         "path_class": "chat_completions",
         "status": 200,
         "count": 1,

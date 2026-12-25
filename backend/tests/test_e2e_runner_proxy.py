@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,7 +13,13 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 import e2e_runner_proxy as proxy_module
-from e2e_runner_proxy import ProxyStartError, start_live_proxy
+from e2e_runner_proxy import (
+    ProxyProcess,
+    ProxyStartError,
+    private_live_values,
+    read_proxy_receipt,
+    start_live_proxy,
+)
 from postgres_manifest_io import RunnerInterrupted
 
 
@@ -101,3 +108,31 @@ def test_proxy_forwards_only_the_call_limit_and_the_exact_owned_loopback_opt_in(
     assert "OPENAI_API_KEY" not in captured_environment
     assert "E2E_LLM_MODEL_EXTRA" not in captured_environment
     assert proxy.base_url == "http://127.0.0.1:43123/v1"
+
+
+def _proxy(receipt: Path) -> ProxyProcess:
+    return ProxyProcess(_Process(), io.BytesIO(), "http://127.0.0.1:43123/v1", "token", receipt)  # type: ignore[arg-type]
+
+
+def test_the_result_of_a_live_run_leaves_out_the_model_address(tmp_path: Path) -> None:
+    receipt = tmp_path / "proxy-receipt.json"
+    call = {"method": "POST", "path_class": "chat_completions", "status": 200, "count": 1}
+    receipt.write_text(json.dumps({"records": [{**call, "origin": "https://gateway.invalid"}]}))
+
+    result = read_proxy_receipt(_proxy(receipt), clean_stop=True)
+
+    assert result == {"enabled": True, "clean_stop": True, "records": [call]}
+
+
+@pytest.mark.parametrize(
+    ("address", "hosts"),
+    [("https://gateway.invalid:8443/v1", ("gateway.invalid",)), ("http://127.0.0.1:4000/v1", ())],
+)
+def test_the_address_and_keys_of_a_live_run_are_kept_out_of_its_files(
+    tmp_path: Path, address: str, hosts: tuple[str, ...]
+) -> None:
+    inherited = {**_inherited(), "E2E_LLM_BASE_URL": address}
+
+    values = private_live_values(_proxy(tmp_path / "receipt.json"), inherited)
+
+    assert values == ("upstream-key", "token", *hosts)
