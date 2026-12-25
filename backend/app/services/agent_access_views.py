@@ -197,6 +197,9 @@ async def present_agent(
         perms,
         favorite,
         owner_only_settings=[] if owns_connection else list(OWNER_SETTINGS),
+        owner_model_connected=(
+            "can_edit" in perms and not owns_connection and row.llm_credential_id is not None
+        ),
         **_link_fields(presentation),
     )
 

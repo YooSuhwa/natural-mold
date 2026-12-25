@@ -42721,6 +42721,11 @@
           ],
           "title": "Opener Questions"
         },
+        "owner_model_connected": {
+          "default": false,
+          "title": "Owner Model Connected",
+          "type": "boolean"
+        },
         "owner_only_settings": {
           "items": {
             "type": "string"

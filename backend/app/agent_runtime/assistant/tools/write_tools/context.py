@@ -25,6 +25,7 @@ from app.authz.organization_execution_gateway import require_execution_prefix
 from app.models.agent import Agent
 
 _OWNER_SETTING_NAMES: Final = {
+    "model_connection": "모델 연결",
     "identity_mode": "credential 사용 방식",
     "recursion_limit": "재귀 한도",
     "human_in_the_loop": "사용자 승인 게이트",
@@ -79,7 +80,11 @@ async def owner_refusal(
     changed = changed_owner_settings(agent, ctx.org_context, **changes)
     if not changed:
         return None
-    names = ", ".join(_OWNER_SETTING_NAMES.get(name, name) for name in changed)
+    return owner_only_answer(changed)
+
+
+def owner_only_answer(settings: list[str]) -> str:
+    names = ", ".join(_OWNER_SETTING_NAMES.get(name, name) for name in settings)
     return (
         f"소유자만 바꿀 수 있는 설정입니다: {names}. 바꾸지 않았습니다. 소유자에게 부탁해 주세요."
     )

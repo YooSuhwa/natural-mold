@@ -2687,6 +2687,7 @@
       "sharedLink": "공유받음",
       "ownerOnly": {
         "note": "소유자만 바꿀 수 있어요.",
+        "modelKey": "이 모델은 소유자가 연결한 {provider} 키로 쓸 수 없어 저장되지 않아요. 지금 모델과 제공자와 주소가 같은 모델을 고르거나 소유자에게 부탁해 주세요.",
         "names": {
           "model_connection": "모델 연결",
           "identity_mode": "자격증명 사용 방식",

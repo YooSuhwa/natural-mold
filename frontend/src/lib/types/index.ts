@@ -102,6 +102,7 @@ export interface Agent {
   required_link_ids?: string[]
   tool_manifest_prompt_active?: boolean
   owner_only_settings?: string[]
+  owner_model_connected?: boolean
   shared_link_ids?: string[]
   hidden_links?: Partial<Record<'tool' | 'mcp_tool' | 'skill' | 'agent', number>>
 }

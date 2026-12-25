@@ -5,18 +5,48 @@ from __future__ import annotations
 import copy
 
 from langchain_core.tools import StructuredTool
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.assistant.tools.write_tools.attach_guard import commit_links
 from app.agent_runtime.assistant.tools.write_tools.context import (
     WriteToolContext,
     get_agent_with_session,
+    owner_only_answer,
     owner_refusal,
 )
 from app.agent_runtime.identity import AGENT_IDENTITY_PER_USER, validate_identity_mode
 from app.agent_runtime.middleware_registry import param_change_errors
 from app.agent_runtime.model_factory import supports_sampling, supports_temperature
+from app.authz.agent_access import is_owner
 from app.authz.assistant_scope import actor_active_trigger_count
-from app.services.model_service import resolve_model
+from app.exceptions import AppError, NotFoundError
+from app.models.agent import Agent
+from app.models.model import Model
+from app.services.model_service import require_model_choice, resolve_model
+
+
+async def _model_refusal(
+    ctx: WriteToolContext, session: AsyncSession, agent: Agent, model: Model
+) -> str | None:
+    """The answer when this person may not put ``model`` on the agent; ``owner_refusal``
+    holds what the check read (the current model and the owner's key) until the commit."""
+    if is_owner(agent, ctx.org_context):
+        return None
+    try:
+        await require_model_choice(session, agent, ctx.org_context, model_id=model.id)
+    except NotFoundError:
+        return f"모델 '{model.display_name}'을(를) 찾을 수 없습니다."
+    except AppError as error:
+        if error.code != "owner_only_settings":
+            raise
+        return owner_only_answer(["model_connection"])
+    return await owner_refusal(
+        ctx,
+        session,
+        agent,
+        model_id=agent.model_id,
+        llm_credential_id=agent.llm_credential_id,
+    )
 
 
 def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
@@ -110,6 +140,8 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             if model_name:
                 model = await resolve_model(session, model_name, strict=True)
                 if model:
+                    if not_allowed := await _model_refusal(ctx, session, agent, model):
+                        return not_allowed
                     agent.model_id = model.id
                     changes.append(f"모델: {model.display_name}")
                 else:

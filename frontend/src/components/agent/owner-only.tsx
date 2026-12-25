@@ -5,9 +5,33 @@ import { LockIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
 import { useAgentAccess } from '@/components/agent/agent-access-context'
+import type { Model } from '@/lib/types/model'
 
 export function useOwnerOnly(setting: string): boolean {
   return useAgentAccess().ownerOnly.has(setting)
+}
+
+function modelRoute(model: Model) {
+  return `${model.provider} ${(model.base_url ?? '').replace(/\/+$/, '')}`
+}
+
+export function OwnerKeyModelNote({
+  models,
+  modelId,
+}: {
+  models: readonly Model[] | undefined
+  modelId: string
+}) {
+  const t = useTranslations('agent.settings.ownerOnly')
+  const { ownerKeyModelId } = useAgentAccess()
+  const chosen = models?.find((model) => model.id === modelId)
+  const current = models?.find((model) => model.id === ownerKeyModelId)
+  if (!chosen || !current || modelRoute(chosen) === modelRoute(current)) return null
+  return (
+    <p role="alert" className="text-xs text-destructive">
+      {t('modelKey', { provider: current.provider })}
+    </p>
+  )
 }
 
 export function OwnerOnlyNote() {

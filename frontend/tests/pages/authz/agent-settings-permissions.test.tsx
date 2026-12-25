@@ -39,7 +39,8 @@ vi.mock('@/lib/hooks/use-agents', () => ({
   useSaveAgentAppearance: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useSaveAgentAvatar: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
-vi.mock('@/lib/hooks/use-models', () => ({ useModels: () => ({ data: [] }) }))
+const mockModels = vi.fn(() => ({ data: [] as unknown[] }))
+vi.mock('@/lib/hooks/use-models', () => ({ useModels: () => mockModels() }))
 vi.mock('@/lib/hooks/use-tools', () => ({ useTools: () => ({ data: [] }) }))
 vi.mock('@/lib/hooks/use-skills', () => ({ useSkills: () => ({ data: [] }) }))
 const mockApproval = vi.fn(() => ({ data: undefined, isError: false }) as unknown)
@@ -66,7 +67,15 @@ vi.mock('@/lib/hooks/use-triggers', () => ({
   useUpdateTrigger: () => ({ mutate: vi.fn() }),
   useDeleteTrigger: () => ({ mutate: vi.fn(), isPending: false }),
 }))
-vi.mock('@/components/model/model-select', () => ({ ModelSelect: () => <select /> }))
+vi.mock('@/components/model/model-select', () => ({
+  ModelSelect: ({ onValueChange }: { onValueChange: (id: string) => void }) => (
+    <>
+      <button onClick={() => onValueChange('same')}>같은 주소 모델</button>
+      <button onClick={() => onValueChange('other')}>다른 제공자 모델</button>
+      <button onClick={() => onValueChange('gateway')}>다른 주소 모델</button>
+    </>
+  ),
+}))
 vi.mock('@/components/agent/assistant-panel', () => ({
   AssistantPanel: () => <div data-testid="assistant-panel" />,
 }))
@@ -230,6 +239,7 @@ describe('someone else’s agent an editor opens', () => {
     mockUpdateAgent.mockReset()
     mockToast.error.mockReset()
     mockToast.success.mockReset()
+    mockModels.mockReturnValue({ data: [] })
     mockApproval.mockReturnValue({
       data: { revision: 0, source: 'stored', settings: null, tools: [], parts: [] },
       isError: false,
@@ -275,6 +285,35 @@ describe('someone else’s agent an editor opens', () => {
     const guardrails = screen.getByTestId('agent-guardrail-card')
     expect(within(guardrails).getByText(NOTE)).toBeInTheDocument()
     for (const button of within(guardrails).getAllByRole('button')) expect(button).toBeDisabled()
+  })
+
+  it('says before saving that the owner’s key does not work with the chosen model', async () => {
+    const user = userEvent.setup()
+    const row = { provider: 'openai', base_url: null, display_name: 'm' }
+    mockModels.mockReturnValue({
+      data: [
+        { ...row, id: agent.model.id },
+        { ...row, id: 'same' },
+        { ...row, id: 'other', provider: 'anthropic' },
+        { ...row, id: 'gateway', base_url: 'https://gateway.example.com/v1' },
+      ],
+    })
+    const refused = /소유자가 연결한 openai 키로 쓸 수 없어 저장되지 않아요/
+    const { unmount } = renderAs({ ...shared, owner_model_connected: true })
+    await user.click(screen.getByRole('button', { name: '모델 설정' }))
+    expect(screen.queryByText(refused)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '다른 제공자 모델' }))
+    expect(screen.getByText(refused)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '같은 주소 모델' }))
+    expect(screen.queryByText(refused)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '다른 주소 모델' }))
+    expect(screen.getByText(refused)).toBeInTheDocument()
+    unmount()
+
+    renderAs({ ...shared, owner_model_connected: false })
+    await user.click(screen.getByRole('button', { name: '모델 설정' }))
+    await user.click(screen.getByRole('button', { name: '다른 제공자 모델' }))
+    expect(screen.queryByText(refused)).not.toBeInTheDocument()
   })
 
   it('leaves everything open for the owner', async () => {

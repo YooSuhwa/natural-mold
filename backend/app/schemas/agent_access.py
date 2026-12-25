@@ -19,6 +19,8 @@ class AgentAccessResponse(AgentResponse):
     my_permissions: list[str]
     owner_only_settings: list[str] = Field(default_factory=list)
     """What this viewer cannot change because it belongs to the owner; empty for the owner."""
+    owner_model_connected: bool = False
+    """The owner connected a key an editor's choice of model must keep to."""
     shared_link_ids: list[uuid.UUID] = Field(default_factory=list)
     """Shown links to what someone else shared with the viewer."""
     hidden_links: dict[Literal["tool", "mcp_tool", "skill", "agent"], int] = Field(

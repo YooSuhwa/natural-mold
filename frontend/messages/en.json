@@ -2687,6 +2687,7 @@
       "sharedLink": "Shared with me",
       "ownerOnly": {
         "note": "Only the owner can change this.",
+        "modelKey": "This model can't use the {provider} key the owner connected, so it won't be saved. Choose a model with the same provider and address as the current one, or ask the owner.",
         "names": {
           "model_connection": "Model connection",
           "identity_mode": "Credential use",

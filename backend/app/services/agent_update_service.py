@@ -49,6 +49,7 @@ from app.services.agent_query_service import _selectin_agent, get_agent
 from app.services.company_execution_settings import validate_agent_capabilities
 from app.services.dependency_graph import check_children
 from app.services.model_connections import connection_model
+from app.services.model_service import require_model_choice
 from app.services.tenants.versioning import bump_timestamp, require_current_version
 
 
@@ -150,6 +151,9 @@ async def update_agent(
     data = _with_unseen(agent, data, unseen)
     if connection and own:
         await _validated_connection(db, agent, data, context)
+    await require_model_choice(
+        db, agent, context, model_id=data.model_id, fallback_ids=data.model_fallback_ids
+    )
     binding_changed = connection and agent.llm_credential_id != data.llm_credential_id
     added_credentials = (
         [data.llm_credential_id] if binding_changed and data.llm_credential_id else []
