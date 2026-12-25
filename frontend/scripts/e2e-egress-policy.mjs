@@ -206,8 +206,9 @@ export function parsePositiveInteger(value, fallback, name) {
   return Number(value)
 }
 
-export function stableReceipt(records) {
+export function stableReceipt(records, attempts) {
   return Object.freeze({
+    attempts,
     records: [...records.entries()]
       .map(([serialized, count]) => Object.freeze({ ...JSON.parse(serialized), count }))
       .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))),

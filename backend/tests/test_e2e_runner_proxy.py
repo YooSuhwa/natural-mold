@@ -114,14 +114,17 @@ def _proxy(receipt: Path) -> ProxyProcess:
     return ProxyProcess(_Process(), io.BytesIO(), "http://127.0.0.1:43123/v1", "token", receipt)  # type: ignore[arg-type]
 
 
-def test_the_result_of_a_live_run_leaves_out_the_model_address(tmp_path: Path) -> None:
+def test_the_result_of_a_live_run_has_every_call_and_leaves_out_the_model_address(
+    tmp_path: Path,
+) -> None:
     receipt = tmp_path / "proxy-receipt.json"
     call = {"method": "POST", "path_class": "chat_completions", "status": 200, "count": 1}
-    receipt.write_text(json.dumps({"records": [{**call, "origin": "https://gateway.invalid"}]}))
+    records = [{**call, "origin": "https://gateway.invalid"}]
+    receipt.write_text(json.dumps({"attempts": 3, "records": records}))
 
     result = read_proxy_receipt(_proxy(receipt), clean_stop=True)
 
-    assert result == {"enabled": True, "clean_stop": True, "records": [call]}
+    assert result == {"enabled": True, "clean_stop": True, "attempts": 3, "records": [call]}
 
 
 @pytest.mark.parametrize(
