@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import copy
+import uuid
 from typing import Final
 
 from langchain_core.tools import StructuredTool
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.assistant.tools.write_tools.attach_guard import commit_links
@@ -23,7 +25,6 @@ from app.authz.assistant_scope import actor_active_trigger_count
 from app.exceptions import AppError, NotFoundError
 from app.models.agent import Agent
 from app.models.model import Model
-from app.services.agent_invocation_service import resolve_fallback_chain
 from app.services.model_service import require_model_choice, resolve_model
 
 _SAMPLING_SUPPORT: Final = {"temperature": supports_temperature, "top_p": supports_top_p}
@@ -152,14 +153,17 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                 else:
                     return f"모델 '{model_name}'을(를) 찾을 수 없습니다."
 
-            fallbacks = await resolve_fallback_chain(session, agent.model_fallback_list) or []
+            fallback_ids = [uuid.UUID(raw) for raw in agent.model_fallback_list or ()]
+            fallbacks = (
+                await session.scalars(select(Model).where(Model.id.in_(fallback_ids)))
+            ).all()
             refused: list[str] = []
             only_fallback: list[str] = []
             asked = {"temperature": temperature, "top_p": top_p}
             for name, supported in _SAMPLING_SUPPORT.items():
                 if asked[name] is None or not model or supported(model.provider, model.model_name):
                     continue
-                if any(supported(str(f["provider"]), str(f["model_name"])) for f in fallbacks):
+                if any(supported(spare.provider, spare.model_name) for spare in fallbacks):
                     only_fallback.append(name)
                 else:
                     refused.append(name)
