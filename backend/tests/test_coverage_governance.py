@@ -18,7 +18,7 @@ from check_coverage_baseline import (
     check_frontend,
     check_update,
 )
-from repository_provenance import ProvenanceError
+from repository_provenance import ProvenanceError, resolve_provenance
 
 
 def _write(path: Path, value: dict[str, object]) -> Path:
@@ -407,6 +407,26 @@ def test_coverage_runner_rejects_nonancestor_source_commit(tmp_path: Path) -> No
 
     with pytest.raises(ProvenanceError, match="base_not_ancestor"):
         run_coverage_gate.run_gate("backend", repo)
+
+
+def test_provenance_ignores_other_git_programs_and_git_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, source = _coverage_repo(tmp_path, "backend")
+    head = _git(repo, "rev-parse", "HEAD")
+    shadow = tmp_path / "shadow"
+    shadow.mkdir()
+    marker = tmp_path / "shadow-ran"
+    program = shadow / "git"
+    program.write_text(f"#!/bin/sh\n/usr/bin/touch '{marker}'\nexit 99\n", encoding="utf-8")
+    program.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{shadow}:{os.environ['PATH']}")
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "another-repository"))
+
+    provenance = resolve_provenance(source, repo)
+
+    assert provenance.head_sha == head
+    assert not marker.exists()
 
 
 def _set_floor(repo: Path, kind: str, percent: float, source: str) -> Path:

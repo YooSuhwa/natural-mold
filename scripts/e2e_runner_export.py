@@ -163,10 +163,7 @@ def _decode_receipt(path: Path, project: Project) -> ExportReceipt:
     )
     legacy_metadata = not present_current
     current_metadata = (
-        (
-            attempt_id is None
-            or (isinstance(attempt_id, str) and SHA256_PATTERN.fullmatch(attempt_id))
-        )
+        attempt_id is None
         and isinstance(directory_absolute, str)
         and Path(directory_absolute).is_absolute()
         and Path(directory_absolute) == REPO_ROOT / directory
