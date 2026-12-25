@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import AsyncIterator
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from sqlalchemy import select, update
@@ -12,9 +13,12 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agent_runtime.skill_sandbox import SkillSandboxError
+from app.authz.org_context import OrgContext
 from app.chat_recovery.fence import claim_run_owner, run_fence_scope
+from app.models.conversation import Conversation
 from app.models.conversation_artifact import ConversationArtifact
 from app.models.conversation_run import ConversationRun, utc_now_naive
+from app.services import goal_sandbox_policy as policy
 from app.services.goal_sandbox_artifacts import index_goal_outputs
 from tests.authz.test_goal_sandbox_policy import BoundRun, bound, goal_tables
 from tests.integration.test_conversation_queue_concurrency import _postgres_session_factory
@@ -82,3 +86,34 @@ async def test_a_cancel_waits_for_the_save_and_blocks_the_next_one(
         )
     )
     assert saved.all() == ["result.txt"]
+
+
+@pytest.mark.parametrize(
+    "change", [{"cancel_requested_at": utc_now_naive()}, {"runtime_policy_hash": "c" * 64}]
+)
+async def test_a_change_made_just_before_the_lock_blocks_the_save(
+    db: AsyncSession,
+    sessions: Sessions,
+    bound: BoundRun,
+    monkeypatch: pytest.MonkeyPatch,
+    change: dict[str, object],
+) -> None:
+    """The recheck has already read the run once when the other session commits."""
+    scope = await bound.resolve(db)
+    assert scope is not None
+    await db.commit()
+    lock_conversation = policy._conversation
+
+    async def change_then_lock(
+        db: AsyncSession, actor: OrgContext, agent_id: UUID, conversation_id: UUID
+    ) -> Conversation:
+        async with sessions() as other:
+            await other.execute(
+                update(ConversationRun).where(ConversationRun.id == bound.run_id).values(**change)
+            )
+            await other.commit()
+        return await lock_conversation(db, actor, agent_id, conversation_id)
+
+    monkeypatch.setattr(policy, "_conversation", change_then_lock)
+    with pytest.raises(SkillSandboxError):
+        await bound.resolve(db, in_flight=scope)
