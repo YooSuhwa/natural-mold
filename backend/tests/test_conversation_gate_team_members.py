@@ -218,7 +218,7 @@ async def test_a_retried_delegation_runs_the_team_member_again() -> None:
         [{"type": "tool_retry", "params": {"max_retries": 1, "initial_delay": 0}}]
     )
     task = {"description": f"{SECRET} 담당 업무 확인", "subagent_type": "helper"}
-    lead = [said("", {"id": "task-1", "name": "task", "args": task}), said("끝")]
+    lead: list[BaseMessage] = [said("", {"id": "task-1", "name": "task", "args": task}), said("끝")]
     graph, config = team.build(
         lead=lead, helper=FailsOnce(responses=[said(f"{SECRET} 확인")]), middleware=retry
     )
