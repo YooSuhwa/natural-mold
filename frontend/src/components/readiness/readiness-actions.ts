@@ -10,6 +10,7 @@ export type ReadinessItemAction =
       readonly definitionKey: string | null
     }
   | { readonly type: 'credentials' }
+  | { readonly type: 'settings'; readonly agentId: string }
   | { readonly type: 'notify' }
   | {
       readonly type: 'request'
@@ -25,11 +26,16 @@ const REQUESTABLE: Partial<Record<ReadinessKind, RequestableType>> = {
   sub_agent: 'agent',
 }
 
+export function keyMisplaced(item: ReadinessItem): boolean {
+  return item.kind === 'llm_model' && item.credential?.status === 'unusable'
+}
+
 export function readinessItemAction(
   item: ReadinessItem,
   agentId: string,
 ): ReadinessItemAction | null {
   if (item.result === 'connect_by_me') {
+    if (keyMisplaced(item)) return { type: 'settings', agentId: item.agent_id ?? agentId }
     const bindable = item.kind === 'tool' || item.kind === 'mcp_server'
     if (bindable && item.id && item.credential?.mode === 'per_user') {
       return {

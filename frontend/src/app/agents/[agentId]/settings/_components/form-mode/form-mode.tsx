@@ -12,7 +12,7 @@ import { AgentLinkRequiredProvider } from '@/components/agent/link-required-cont
 import { TeamPolicy } from '@/components/agent/team-policy'
 import { RuntimePolicySettings } from '@/components/agent/runtime-policy-settings'
 import { useLinkedSubAgents } from '@/components/agent/use-linked-sub-agents'
-import type { RuntimePolicyV1 } from '@/lib/types'
+import type { Agent, RuntimePolicyV1 } from '@/lib/types'
 
 interface FormModeProps {
   disabled?: boolean
@@ -26,6 +26,7 @@ interface FormModeProps {
 
   modelId: string
   onModelIdChange: (v: string) => void
+  onModelSaved?: (agent: Agent) => void
   temperature: number
   onTemperatureChange: (v: number) => void
   topP: number
@@ -66,6 +67,7 @@ export function FormMode({
   currentAgentId,
   modelId,
   onModelIdChange,
+  onModelSaved,
   temperature,
   onTemperatureChange,
   topP,
@@ -124,6 +126,7 @@ export function FormMode({
       <SectionModel
         modelId={modelId}
         onModelIdChange={onModelIdChange}
+        onModelSaved={onModelSaved}
         temperature={temperature}
         onTemperatureChange={onTemperatureChange}
         topP={topP}

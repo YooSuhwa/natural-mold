@@ -2705,9 +2705,10 @@
       },
       "modelKey": {
         "editorConnected": "This model can't use the {provider} key the owner connected, so it won't be saved. Choose a model with the same provider and address as the current one, or ask the owner.",
-        "editor": "This model could use another of the owner’s keys, so it won’t be saved. Choose a model with the same provider, address and default key as the current one, or ask the owner.",
+        "editor": "This model could use a different key than now, so it won’t be saved. Choose a model with the same provider, address and default key as the current one, or ask the owner.",
         "ownerChosen": "The connected key can’t be used with this model, so it won’t be saved as is. Choose a key to use with the model.",
-        "ownerSaved": "The connected key belongs to a different provider than this model, so runs stop. Choose a key that matches the model."
+        "ownerSaved": "The connected key belongs to a different provider than this model, so it isn’t used. Choose a key that matches the model.",
+        "ownerUnsure": "The current model isn’t in the list, so we can’t tell whether the connected key works with this one. Choose a key to use with the model."
       },
       "hiddenLinks": {
         "count": "{count, plural, one {# more connection you can't see} other {# more connections you can't see}}. Saving keeps {count, plural, one {it} other {them}}.",
@@ -9936,7 +9937,8 @@
         "unavailable": "Waiting for an administrator check",
         "middleware_fails": "Can't run with this middleware setup: the agent settings need a change",
         "middleware_skipped": "This middleware is left out of the run",
-        "mcp_tool_missing": "The server no longer offers {tools}: refresh its tools on the MCP servers screen, or remove them from the agent"
+        "mcp_tool_missing": "The server no longer offers {tools}: refresh its tools on the MCP servers screen, or remove them from the agent",
+        "model_key_mismatch": "The connected key belongs to a different provider than this model. Choose it again in the agent settings."
       },
       "chip": {
         "ready": "Ready",
@@ -9964,7 +9966,8 @@
       },
       "open": "View check",
       "confirm": "OK",
-      "notifyNone": "Couldn't notify the owner: the owner's account couldn't be found."
+      "notifyNone": "Couldn't notify the owner: the owner's account couldn't be found.",
+      "openSettings": "Open settings"
     },
     "binding": {
       "title": "Connect {name}",

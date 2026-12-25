@@ -16,7 +16,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.credential_access import AgentCredentialAccess
-from app.agent_runtime.credential_resolution import resolve_llm_api_key_for_agent
+from app.agent_runtime.credential_resolution import (
+    LLMCredentialRequiredError,
+    goes_to_another_provider,
+    resolve_llm_api_key_for_agent,
+    usable_chat_key,
+)
 from app.agent_runtime.identity import (
     AgentRunIdentity,
     AgentRunSource,
@@ -84,6 +89,10 @@ async def collect_conversation_secret_values(
         )
         if api_key:
             secrets |= collect_secret_values(api_key)
+    except LLMCredentialRequiredError:
+        connected = agent.llm_credential
+        if connected is not None and goes_to_another_provider(connected, agent.model):
+            secrets |= collect_secret_values(await usable_chat_key(connected, agent.model))
     except Exception:
         logger.debug("secret-collect api_key skipped for %s", conversation.id, exc_info=True)
 

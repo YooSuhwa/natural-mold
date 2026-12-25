@@ -314,7 +314,7 @@ describe('someone else’s agent an editor opens', () => {
 
   it.each([
     [true, /소유자가 연결한 openai 키로 쓸 수 없어 저장되지 않아요/],
-    [false, /소유자의 다른 키가 쓰일 수 있어 저장되지 않아요/],
+    [false, /지금과 다른 키가 쓰일 수 있어 저장되지 않아요/],
   ])('tells an editor before saving (owner connected a key: %s)', async (connected, refused) => {
     const user = userEvent.setup()
     modelRows()
@@ -357,10 +357,47 @@ describe('someone else’s agent an editor opens', () => {
     expect(mockUpdateAgent).toHaveBeenCalledWith({ model_id: 'other', llm_credential_id: null })
   })
 
+  it('keeps what the owner chose there when the page is saved next', async () => {
+    const user = userEvent.setup()
+    modelRows()
+    renderAs({ ...mine, model_params: { reasoning_effort: 'high' } })
+    await user.click(screen.getByRole('button', { name: '모델 설정' }))
+    await user.click(screen.getByRole('button', { name: '다른 제공자 모델' }))
+    await user.click(screen.getByRole('button', { name: '모델과 키 고르기' }))
+    const dialog = await screen.findByRole('dialog', { name: '대화 모델 연결' })
+    mockUpdateAgent.mockResolvedValue({
+      ...mine,
+      model_params: { reasoning_effort: 'high' },
+      model: { ...agent.model, id: 'gateway' },
+      llm_credential_id: null,
+      updated_at: '2030-01-01T00:00:00',
+    })
+    await user.click(within(dialog).getByRole('button', { name: '에이전트에 저장' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: '완료' }))
+    await user.type(await screen.findByDisplayValue('Test Agent'), '!')
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(mockUpdateAgent).toHaveBeenCalledTimes(2))
+    expect(mockUpdateAgent.mock.lastCall?.[0]).toMatchObject({
+      model_id: 'gateway',
+      model_params: { reasoning_effort: 'high' },
+    })
+  })
+
+  it('offers the owner both when the current model is no longer listed', async () => {
+    const user = userEvent.setup()
+    modelRows()
+    renderAs({ ...mine, model: { ...agent.model, id: 'retired' } })
+    await user.click(screen.getByRole('button', { name: '모델 설정' }))
+    await user.click(screen.getByRole('button', { name: '다른 주소 모델' }))
+    expect(screen.getByText(/지금 모델이 목록에 없어서/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '모델과 키 고르기' })).toBeInTheDocument()
+  })
+
   it('shows the owner of an agent saved with the wrong key what to fix', () => {
     modelRows()
     renderAs({ ...mine, model: { ...agent.model, id: 'other' } })
-    expect(screen.getByText(/다른 제공자의 키라서 실행이 멈춰요/)).toBeInTheDocument()
+    expect(screen.getByText(/다른 제공자의 키라서 쓰이지 않아요/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '모델과 키 고르기' })).toBeInTheDocument()
   })
 

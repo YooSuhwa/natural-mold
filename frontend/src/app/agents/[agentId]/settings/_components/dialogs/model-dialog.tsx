@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/select'
 import { ModelSelect } from '@/components/model/model-select'
 import { useModels } from '@/lib/hooks/use-models'
+import type { Agent } from '@/lib/types'
 
 const MAX_FALLBACKS = 5
 
@@ -27,6 +28,7 @@ interface ModelDialogProps {
   onOpenChange: (v: boolean) => void
   modelId: string
   onModelIdChange: (v: string) => void
+  onModelSaved?: (agent: Agent) => void
   temperature: number
   onTemperatureChange: (v: number) => void
   topP: number
@@ -45,6 +47,7 @@ export function ModelDialog({
   onOpenChange,
   modelId,
   onModelIdChange,
+  onModelSaved,
   temperature,
   onTemperatureChange,
   topP,
@@ -127,7 +130,7 @@ export function ModelDialog({
             allowCustomId
             className="rounded-lg border p-2"
           />
-          <ModelKeyNote models={models} modelId={modelId} />
+          <ModelKeyNote models={models} modelId={modelId} onSaved={onModelSaved} />
         </div>
 
         <div className="space-y-5 rounded-lg border p-4">

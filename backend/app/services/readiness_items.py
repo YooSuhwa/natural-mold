@@ -26,6 +26,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 
+from app.agent_runtime.credential_resolution import goes_to_another_provider
 from app.authz.credential_binding_scope import account_bindings, binding_of
 from app.authz.readiness_verdicts import LinkVerdicts
 from app.authz.registration_state import registered
@@ -155,13 +156,21 @@ class LinkAssessor:
             item.result = "no_permission"
         info = None
         credential = self.agent.llm_credential
-        if item.result == "ready" and credential is not None and credential.status != "active":
+        misplaced = credential is not None and goes_to_another_provider(credential, model)
+        if (
+            item.result == "ready"
+            and credential is not None
+            and (credential.status != "active" or misplaced)
+        ):
             if credential.is_system:
                 item.result = "unavailable"
                 return self.finish(item, None)
             mine = credential.user_id == self.caller
             item.result = "connect_by_me" if mine else "owner_must_connect"
-            info = {"mode": "shared", "status": credential.status}
+            info = {
+                "mode": "shared",
+                "status": "unusable" if credential.status == "active" else credential.status,
+            }
             if not mine and credential.tenant_id is not None:
                 info["owner_credential"] = (credential.id, credential.tenant_id)
         return self.finish(item, info)

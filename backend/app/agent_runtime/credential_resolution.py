@@ -146,11 +146,11 @@ async def resolve_llm_api_key_for_agent(
         if _credential_owned_by_subject(cred, subject) or await llm_credential_delegated(
             cred, agent, access
         ):
-            if not key_fits_model(cred, model):
+            if goes_to_another_provider(cred, model):
                 logger.warning("agent %s: llm_credential is for another provider", agent.id)
                 raise LLMCredentialRequiredError(
-                    "에이전트에 연결한 키가 지금 모델과 다른 제공자의 키입니다. "
-                    "에이전트 설정에서 모델에 맞는 키를 다시 골라 주세요."
+                    f"에이전트 '{agent.name}'에 연결한 키가 지금 모델과 다른 제공자의 키입니다. "
+                    "그 에이전트의 설정에서 모델에 맞는 키를 다시 골라 주세요."
                 )
             key = await usable_chat_key(cred, model)
             if key is not None:
@@ -342,9 +342,14 @@ async def _company_usable(
 
 
 def key_fits_model(cred: Credential, model: Model | None) -> bool:
-    """The key the agent is connected to belongs to the model's provider. A run stops when
-    it does not, rather than send it there or quietly use another key."""
+    """The key the agent is connected to belongs to the model's provider."""
     return model is None or cred.definition_key == PROVIDER_TO_DEFINITION_KEY.get(model.provider)
+
+
+def goes_to_another_provider(cred: Credential, model: Model | None) -> bool:
+    """A run stops here rather than send the key there or quietly use another one. An
+    ``openai_compatible`` key is only ever sent to its own address, so it is passed over."""
+    return cred.definition_key != "openai_compatible" and not key_fits_model(cred, model)
 
 
 async def usable_chat_key(cred, model, *, automatic=False):

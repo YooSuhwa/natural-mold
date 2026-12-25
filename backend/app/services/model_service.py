@@ -18,7 +18,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime.credential_resolution import key_fits_model
+from app.agent_runtime.credential_resolution import key_fits_model, usable_chat_key
 from app.agent_runtime.model_factory import supports_sampling, supports_temperature
 from app.authz.agent_access import is_owner
 from app.authz.agent_owner_settings import owner_only
@@ -356,7 +356,7 @@ async def require_model_choice(
 
     An editor's choice must be on their own model list and must not bring in a key of the
     owner's that the agent does not use: the model keeps the provider and address and, when
-    the owner connected no key, the model's own default key. The owner may go anywhere but
+    no connected key is in use, the model's own default key. The owner may go anywhere but
     chooses the key again (``key_chosen``) when the connected one does not go there. Models
     the agent has are not asked about."""
     own = is_owner(agent, context)
@@ -372,9 +372,15 @@ async def require_model_choice(
         if key is not None and not (kept_route and key_fits_model(key, chosen)):
             raise AppError("model_key_mismatch", KEY_MISMATCH, 422)
         return
+    key = await db.get(Credential, connected) if connected else None
+    in_use = (
+        connected
+        if key is not None and key.status == "active" and await usable_chat_key(key, current)
+        else None
+    )
     if changed:
         chosen = await connection_model(db, context, [model_id], "text")
-        same_key = connected or chosen.default_credential_id == current.default_credential_id
+        same_key = in_use or chosen.default_credential_id == current.default_credential_id
         if not (_route(chosen) == _route(current) and same_key):
             raise owner_only(["model_connection"])
     kept = set(agent.model_fallback_list or ())
@@ -382,7 +388,7 @@ async def require_model_choice(
         if str(fallback_id) not in kept:
             spare = await connection_model(db, context, [fallback_id], "text")
             default = spare.default_credential_id
-            if default is None or default == (connected or current.default_credential_id):
+            if default in (None, connected, None if in_use else current.default_credential_id):
                 continue
             key = await db.get(Credential, default)
             if key is not None and key.user_id == agent.user_id:

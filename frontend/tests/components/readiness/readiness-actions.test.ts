@@ -35,6 +35,20 @@ describe('readinessItemAction (S21 buttons)', () => {
     expect(readinessItemAction(item, 'agent-1')).toEqual({ type: 'credentials' })
   })
 
+  it('sends a model whose connected key is for another provider to its agent’s settings', () => {
+    const item: ReadinessItem = {
+      kind: 'llm_model',
+      required: true,
+      result: 'connect_by_me',
+      credential: { mode: 'shared', status: 'unusable' },
+    }
+    expect(readinessItemAction(item, 'agent-1')).toEqual({ type: 'settings', agentId: 'agent-1' })
+    expect(readinessItemAction({ ...item, agent_id: 'helper' }, 'agent-1')).toEqual({
+      type: 'settings',
+      agentId: 'helper',
+    })
+  })
+
   it('notifies the owner and requests access to a named item or the agent', () => {
     const owner: ReadinessItem = {
       kind: 'tool',

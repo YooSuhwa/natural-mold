@@ -38,6 +38,7 @@ type DraftState = {
 
 type DraftAction =
   | { type: 'syncAgent'; agent: Agent }
+  | { type: 'adoptModel'; agent: Agent }
   | { type: 'send' }
   | { type: 'refused'; shared: boolean }
   | { type: 'saved'; agent: Agent }
@@ -73,6 +74,7 @@ export type AgentSettingsDraftActions = {
   setDescription: (value: string) => void
   setSystemPrompt: (value: string) => void
   setModelId: (value: string) => void
+  adoptModel: (agent: Agent) => void
   setIdentityMode: (value: AgentIdentityMode) => void
   setFallbackIds: (value: string[]) => void
   toggleTool: (id: string) => void
@@ -148,6 +150,17 @@ function agentSettingsDraftReducer(state: DraftState, action: DraftAction): Draf
   switch (action.type) {
     case 'syncAgent':
       return syncAgent(state, action.agent)
+    case 'adoptModel': {
+      const synced = syncAgent(state, action.agent)
+      const { modelId, highReasoning } = buildAgentSettingsDraftFromAgent(action.agent)
+      return {
+        ...synced,
+        draft: { ...synced.draft, modelId, highReasoning },
+        overlaps: synced.overlaps.filter(
+          (field) => field !== 'modelId' && field !== 'highReasoning',
+        ),
+      }
+    }
     case 'finishEditing': {
       const { draft, changedMeanwhile } = finishEditing(state.draft, action.edited, action.opened)
       return { ...state, draft, overlaps: [...new Set([...state.overlaps, ...changedMeanwhile])] }
@@ -283,6 +296,7 @@ export function useAgentSettingsDraft(agent: Agent | undefined) {
       setDescription: (value) => dispatch({ type: 'setDescription', value }),
       setSystemPrompt: (value) => dispatch({ type: 'setSystemPrompt', value }),
       setModelId: (value) => dispatch({ type: 'setModelId', value }),
+      adoptModel: (saved) => dispatch({ type: 'adoptModel', agent: saved }),
       setIdentityMode: (value) => dispatch({ type: 'setIdentityMode', value }),
       setFallbackIds: (value) => dispatch({ type: 'setFallbackIds', value }),
       toggleTool: (id) => dispatch({ type: 'toggleTool', id }),

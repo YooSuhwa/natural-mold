@@ -26,9 +26,11 @@ from app.authz.company_catalog import POLICY_KEY
 from app.credentials import tenant_encryption
 from app.credentials.service import PROVIDER_TO_DEFINITION_KEY
 from app.models.agent import Agent
+from app.models.conversation import Conversation
 from app.models.credential import Credential
 from app.models.model import Model
 from app.models.organization import Organization
+from app.services.chat.secrets import collect_conversation_secret_values
 from tests.authz.d04_support import OTHER_USER_ID, seed_scope
 from tests.authz.e01_support import add_credential
 from tests.authz.shared_agent_support import (
@@ -168,6 +170,36 @@ async def test_without_a_connected_key_a_model_on_the_same_route_will_do(
     assert (await _choice(shared.agent.id))[0] == other.id
 
 
+@pytest.mark.parametrize("why", ["disabled", "another address"])
+async def test_a_connected_key_that_is_not_used_does_not_bring_in_another(
+    client: AsyncClient, db: AsyncSession, use: Access, shared: SharedAgent, why: str
+) -> None:
+    connected = await db.get_one(Credential, shared.agent.llm_credential_id)
+    provider, base_url = "openai", None
+    if why == "disabled":
+        await tenant_encryption.seal(connected, {"api_key": "connected"}, db=db)
+        connected.status = "disabled"
+    else:
+        provider, base_url = "openai_compatible", "https://gateway.example.com/v1"
+        connected.definition_key = provider
+        moved = {"api_key": "connected", "base_url": "https://old.example.com/v1"}
+        await tenant_encryption.seal(connected, moved, db=db)
+    keys = [await add_credential(db, owner=OTHER_USER_ID, definition_key=provider) for _ in "ab"]
+    current, other = [
+        await _model(db, provider, base_url=base_url, default_credential_id=key.id) for key in keys
+    ]
+    shared.agent.model_id = current.id
+    use(shared.agent, *EDITOR, also=_may_use(other))
+    await db.commit()
+    url = f"/api/agents/{shared.agent.id}"
+    refused = await client.put(url, json={"model_id": str(other.id)})
+    assert refused.status_code == 403, refused.text
+    connected.status = "active"
+    await tenant_encryption.seal(connected, {"api_key": "connected", "base_url": base_url}, db=db)
+    await db.commit()
+    assert (await client.put(url, json={"model_id": str(other.id)})).status_code == 200
+
+
 @pytest.mark.parametrize("whose", ["owner", "connected", "current", "someone"])
 async def test_a_fallback_model_does_not_bring_in_another_of_the_owners_keys(
     client: AsyncClient, db: AsyncSession, use: Access, shared: SharedAgent, whose: str
@@ -299,42 +331,95 @@ async def test_an_agent_saved_with_the_wrong_key_can_still_be_edited(
     assert again.json()["error"]["code"] == "model_key_mismatch"
 
 
+async def _run_key(agent_id: UUID) -> str | None:
+    """Chat, API, schedule, workflow and helper runs all ask this for the model's key."""
+    async with TestSession() as session:
+        agent = await session.get_one(
+            Agent,
+            agent_id,
+            options=[joinedload(Agent.model), joinedload(Agent.llm_credential)],
+        )
+        run = resolve_agent_run_identity(
+            agent_id=agent.id,
+            agent_owner_user_id=TEST_USER_ID,
+            runtime_name=agent.runtime_name,
+            identity_mode=AGENT_IDENTITY_FIXED,
+            source=AgentRunSource.CHAT,
+            caller_user_id=TEST_USER_ID,
+        )
+        access = AgentCredentialAccess(unit_context(TEST_USER_ID), run)
+        return await resolve_llm_api_key_for_agent(session, agent, access)
+
+
+async def test_a_key_that_was_never_sent_there_is_passed_over(
+    db: AsyncSession, mine: SharedAgent
+) -> None:
+    """Agents saved like this kept running on the owner's own key for the provider."""
+    connected = await db.get_one(Credential, mine.agent.llm_credential_id)
+    connected.definition_key = "openai_compatible"
+    gateway = {"api_key": "gateway", "base_url": "https://gateway.example.com/v1"}
+    await tenant_encryption.seal(connected, gateway, db=db)
+    own = await add_credential(db, definition_key="openai")
+    await tenant_encryption.seal(own, {"api_key": "own"}, db=db)
+    await db.commit()
+    assert await _run_key(mine.agent.id) == "own"
+
+
+@pytest.mark.parametrize("fits", [True, False])
+async def test_an_agent_with_the_wrong_key_is_not_ready(
+    client: AsyncClient, db: AsyncSession, use: Access, mine: SharedAgent, fits: bool
+) -> None:
+    model = await _model(db, "openai" if fits else "anthropic")
+    mine.agent.model_id = model.id
+    await db.commit()
+    use(mine.agent, *EDITOR, also=_may_use(model))
+    body = (await client.get(f"/api/agents/{mine.agent.id}/readiness")).json()
+    found = next(item for item in body["items"] if item["kind"] == "llm_model")
+    assert found["result"] == ("ready" if fits else "connect_by_me")
+    if not fits:
+        assert found["credential"] == {"mode": "shared", "status": "unusable"}
+        assert body["overall"] != "ready"
+
+
+async def test_the_wrong_key_is_still_masked_in_what_is_read(
+    db: AsyncSession, mine: SharedAgent
+) -> None:
+    connected = await db.get_one(Credential, mine.agent.llm_credential_id)
+    await tenant_encryption.seal(connected, {"api_key": "a-connected-key"}, db=db)
+    mine.agent.model_id = (await _model(db, "anthropic")).id
+    context = unit_context(TEST_USER_ID)
+    talk = Conversation(
+        agent_id=mine.agent.id,
+        agent_name_snapshot=mine.agent.name,
+        last_activity_at=mine.agent.updated_at,
+        user_id=TEST_USER_ID,
+        org_id=context.org_id,
+        tenant_id=context.tenant_id,
+    )
+    db.add(talk)
+    await db.commit()
+    async with TestSession() as session:
+        found = await session.get_one(Conversation, talk.id)
+        masked = await collect_conversation_secret_values(session, found, context=context)
+    assert "a-connected-key" in masked
+
+
 @pytest.mark.parametrize("provider", ["anthropic", "google", "openrouter", "openai_compatible"])
 async def test_a_run_does_not_send_a_key_to_another_provider(
     db: AsyncSession, mine: SharedAgent, provider: str
 ) -> None:
-    """Chat, API, schedule, workflow and helper runs all ask this for the model's key."""
-
-    async def key() -> str | None:
-        async with TestSession() as session:
-            agent = await session.get_one(
-                Agent,
-                mine.agent.id,
-                options=[joinedload(Agent.model), joinedload(Agent.llm_credential)],
-            )
-            run = resolve_agent_run_identity(
-                agent_id=agent.id,
-                agent_owner_user_id=TEST_USER_ID,
-                runtime_name=agent.runtime_name,
-                identity_mode=AGENT_IDENTITY_FIXED,
-                source=AgentRunSource.CHAT,
-                caller_user_id=TEST_USER_ID,
-            )
-            access = AgentCredentialAccess(unit_context(TEST_USER_ID), run)
-            return await resolve_llm_api_key_for_agent(session, agent, access)
-
     bound = await db.get_one(Credential, mine.agent.llm_credential_id)
     await tenant_encryption.seal(bound, {"api_key": "mine"}, db=db)
     await db.commit()
-    assert await key() == "mine"
+    assert await _run_key(mine.agent.id) == "mine"
     base_url = "https://gateway.example.com/v1" if provider == "openai_compatible" else None
     mine.agent.model_id = (await _model(db, provider, base_url=base_url)).id
     other = await add_credential(db, definition_key=PROVIDER_TO_DEFINITION_KEY[provider])
     await tenant_encryption.seal(other, {"api_key": "other", "base_url": base_url}, db=db)
     await db.commit()
     with pytest.raises(LLMCredentialRequiredError) as stopped:
-        await key()
-    assert "다른 제공자" in stopped.value.message
+        await _run_key(mine.agent.id)
+    assert "다른 제공자" in stopped.value.message and mine.agent.name in stopped.value.message
 
 
 def _assistant(agent: Agent):

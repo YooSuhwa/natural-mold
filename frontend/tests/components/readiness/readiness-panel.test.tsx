@@ -56,6 +56,28 @@ describe('ReadinessDialog (S21) and the per-user connection dialog (S23)', () =>
     ])
   })
 
+  it('opens the settings of the agent whose key does not fit its model', async () => {
+    readiness.get.mockResolvedValue({
+      ...body,
+      items: [
+        {
+          kind: 'llm_model',
+          agent_id: 'helper',
+          name: 'Claude',
+          required: true,
+          result: 'connect_by_me',
+          credential: { mode: 'shared', status: 'unusable' },
+        },
+      ],
+    })
+    render(<ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" />)
+    expect(await screen.findByText(/이 모델과 다른 제공자의 키예요/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '설정 열기' })).toHaveAttribute(
+      'href',
+      '/agents/helper/settings',
+    )
+  })
+
   it('lists every item with its state and keeps start off until required items connect', async () => {
     render(
       <ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" agentName="인사 도우미" />,
