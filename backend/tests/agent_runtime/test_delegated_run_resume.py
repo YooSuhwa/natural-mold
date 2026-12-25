@@ -36,6 +36,7 @@ from tests.authz.runtime_prototype import ScriptedModel
 from tests.sqlite_test_engine import TestSession
 
 ROLE = "researcher"
+BUILT_IN = "general-purpose"
 
 
 def call(name: str, call_id: str, **args: str) -> AIMessage:
@@ -49,14 +50,14 @@ def call(name: str, call_id: str, **args: str) -> AIMessage:
 class DelegatedChat:
     """One chat whose agent hands a report to another agent. Only the models are scripted."""
 
-    def __init__(self, db: AsyncSession, seeded: adapter.Seeded) -> None:
-        self.db, self.seeded = db, seeded
+    def __init__(self, db: AsyncSession, seeded: adapter.Seeded, role: str = ROLE) -> None:
+        self.db, self.seeded, self.role = db, seeded, role
         self.saver = InMemorySaver()
         self.sent: list[str] = []
         self.after_sending: Callable[[], Awaitable[None]] | None = None
         self.root = ScriptedModel(
             responses=[
-                call("task", "delegate", description="Send the report", subagent_type=ROLE),
+                call("task", "delegate", description="Send the report", subagent_type=role),
                 AIMessage(id="root-done", content="All done"),
             ]
         )
@@ -109,18 +110,19 @@ class DelegatedChat:
             return "sent"
 
         lifecycle = ChildTaskLifecycle(
-            fence.tenant, self.conversation_id, self.seeded.child_agent_id, ROLE, TestSession
+            fence.tenant, self.conversation_id, self.seeded.child_agent_id, self.role, TestSession
         )
+        tracked = self.role != BUILT_IN
         with run_fence_scope(fence):
             graph = build_agent(
                 self.root,
                 [],
                 "Delegate the report.",
-                middleware=[DelegatedTaskDispatch({ROLE: lifecycle})],
+                middleware=[DelegatedTaskDispatch({self.role: lifecycle} if tracked else {})],
                 checkpointer=RecoveryCheckpointSaver(self.saver, fence),
                 subagents=[
                     {
-                        "name": ROLE,
+                        "name": self.role,
                         "description": "Sends reports",
                         "system_prompt": "Send it.",
                         "model": self.child,
@@ -128,7 +130,7 @@ class DelegatedChat:
                         "interrupt_on": {
                             "send_report": {"allowed_decisions": ["approve", "reject"]}
                         },
-                        "middleware": [lifecycle.middleware()],
+                        "middleware": [lifecycle.middleware()] if tracked else [],
                     }
                 ],
             )
@@ -174,11 +176,12 @@ def instructions(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
     return request.param
 
 
-async def delegated_chat(db: AsyncSession) -> DelegatedChat:
-    return DelegatedChat(db, await adapter.seed(db, admit_chat=True))
+async def delegated_chat(db: AsyncSession, role: str = ROLE) -> DelegatedChat:
+    return DelegatedChat(db, await adapter.seed(db, admit_chat=True), role)
 
 
 @pytest.mark.parametrize("instructions", [True, False], indirect=True, ids=["tracked", "untracked"])
+@pytest.mark.parametrize("role", [ROLE, BUILT_IN])
 @pytest.mark.parametrize(
     ("answers", "sent"),
     [
@@ -188,9 +191,9 @@ async def delegated_chat(db: AsyncSession) -> DelegatedChat:
     ],
 )
 async def test_each_answer_to_a_delegated_agent_continues_its_work(
-    db: AsyncSession, instructions: bool, answers: tuple[str, ...], sent: list[str]
+    db: AsyncSession, instructions: bool, role: str, answers: tuple[str, ...], sent: list[str]
 ) -> None:
-    chat = await delegated_chat(db)
+    chat = await delegated_chat(db, role)
     fence = await chat.start(chat.seeded.run_id)
     result = await chat.invoke(fence, {"messages": [HumanMessage("Report")]})
     for answer in answers:
@@ -211,8 +214,11 @@ async def test_each_answer_to_a_delegated_agent_continues_its_work(
     assert (delegation.state, list(attempts)) == ("completed", ["unknown", "unknown", "completed"])
 
 
-async def test_a_lost_worker_cannot_repeat_an_answered_delegation(db: AsyncSession) -> None:
-    chat = await delegated_chat(db)
+@pytest.mark.parametrize("role", [ROLE, BUILT_IN])
+async def test_a_lost_worker_cannot_repeat_an_answered_delegation(
+    db: AsyncSession, role: str
+) -> None:
+    chat = await delegated_chat(db, role)
     fence = await chat.start(chat.seeded.run_id)
     result = await chat.invoke(fence, {"messages": [HumanMessage("Report")]})
     answered = await chat.answer(fence, await chat.pause(fence, result))
@@ -232,15 +238,16 @@ async def test_a_lost_worker_cannot_repeat_an_answered_delegation(db: AsyncSessi
     assert chat.sent == ["first"]
 
 
+@pytest.mark.parametrize("role", [ROLE, BUILT_IN])
 async def test_an_answer_does_not_repeat_what_the_delegated_agent_already_sent(
-    db: AsyncSession,
+    db: AsyncSession, role: str
 ) -> None:
     """Only the delegation goes on. A tool that asked after sending has an uncertain result."""
 
     async def ask() -> None:
         interrupt({"question": "Send the next one?"})
 
-    chat = await delegated_chat(db)
+    chat = await delegated_chat(db, role)
     chat.after_sending = ask
     fence = await chat.start(chat.seeded.run_id)
     result = await chat.invoke(fence, {"messages": [HumanMessage("Report")]})

@@ -23,9 +23,11 @@ from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.emergency_stop import EmergencyStop
 from app.models.resource_policy import ResourcePolicy
+from app.schemas.ag_ui_snapshot import AgUiSnapshot
 from app.services.ag_ui_legacy_child_authority import require_legacy_child_binding
 from app.services.ag_ui_legacy_child_binding import LegacyChildBinding
 from app.services.ag_ui_pending_checkpoint import read_pending_checkpoint
+from app.services.ag_ui_snapshot import load_ag_ui_snapshot
 from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.services.execution_contract.admission import transition
 from app.tenancy.checkpoint_audit import run_configurable
@@ -238,3 +240,51 @@ async def test_default_child_rechecks_origin_policy_and_requires_a_unique_produc
                 next_case, binding=replace(case.binding, producer_run_id=producer)
             ).authorize(db)
         assert changed_origin.value.status == 404
+
+
+def calls_in(shown: AgUiSnapshot) -> list[str]:
+    return [
+        call.function.name
+        for message in shown.messages
+        for call in getattr(message, "tool_calls", None) or ()
+    ]
+
+
+@pytest.mark.parametrize("instructions", [True, False], ids=["tracked", "untracked"])
+async def test_the_chat_shows_an_approval_the_default_child_waits_for(
+    db: AsyncSession,
+    builtin_child: DefaultChild,
+    monkeypatch: pytest.MonkeyPatch,
+    instructions: bool,
+) -> None:
+    case = builtin_child
+    enable_child_instructions(monkeypatch, instructions)
+    shown = await load_ag_ui_snapshot(db, case.chat, case.actor, include_display=True)
+    [approval] = shown.interrupts
+    assert approval.id == case.run.interrupt_id
+    assert [child.name for child in shown.subagents] == ["general-purpose"]
+    assert calls_in(shown) == ["task"]
+
+
+async def test_the_chat_hides_that_approval_from_someone_who_lost_the_agent(
+    db: AsyncSession, builtin_child: DefaultChild, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = builtin_child
+    enable_child_instructions(monkeypatch)
+    case.grants.allowed = frozenset()
+    shown = await load_ag_ui_snapshot(db, case.chat, case.actor, include_display=True)
+    assert (shown.interrupts, shown.subagents) == ([], [])
+    assert calls_in(shown) == []
+    assert "Please review" not in str(shown.model_dump(mode="json"))
+
+
+async def test_the_chat_shows_no_calls_of_the_default_child_after_the_wait(
+    db: AsyncSession, builtin_child: DefaultChild, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = builtin_child
+    enable_child_instructions(monkeypatch)
+    case.run.status = "canceled"
+    await db.commit()
+    shown = await load_ag_ui_snapshot(db, case.chat, case.actor, include_display=True)
+    assert (shown.interrupts, shown.subagents) == ([], [])
+    assert calls_in(shown) == []

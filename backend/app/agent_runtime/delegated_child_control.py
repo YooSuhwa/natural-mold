@@ -30,8 +30,10 @@ from app.agent_runtime.delegated_child_checkpoint import (
     child_instruction_message_id,
     saved_child_step,
 )
+from app.agent_runtime.lease_checkpoint_namespace import NS_SEP
 from app.agent_runtime.lease_dispatch_permit import DispatchDeniedError
 from app.agent_runtime.model_input_receipt import observe_message_delivery, text_digest
+from app.agent_runtime.offload_storage_types import GENERAL_PURPOSE_ACTOR
 from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.authz.org_context import OrgContext
 from app.chat_recovery.fence import current_run_fence
@@ -456,15 +458,22 @@ def current_delegation_id() -> UUID | None:
 
 
 def opens_delegation(request: ToolCallRequest) -> bool:
-    """Whether this is the ``task`` call that runs the current child, not a tool the child uses."""
+    """Whether this is the ``task`` call that runs the current child, not a tool the child uses.
+
+    ``general-purpose`` has no child task of its own: its call is the agent's own ``task``.
+    """
+    call = request.tool_call
+    if call.get("name") != "task" or request.runtime is None:
+        return False
+    namespace = (request.runtime.config.get("configurable") or {}).get("checkpoint_ns")
     child = _invocation.get()
+    if child is not None:
+        return call.get("id") == child.tool_call_id and namespace == child.namespace
     return (
-        child is not None
-        and request.tool_call.get("name") == "task"
-        and request.tool_call.get("id") == child.tool_call_id
-        and request.runtime is not None
-        and (request.runtime.config.get("configurable") or {}).get("checkpoint_ns")
-        == child.namespace
+        (call.get("args") or {}).get("subagent_type") == GENERAL_PURPOSE_ACTOR
+        and isinstance(namespace, str)
+        and namespace.startswith("tools:")
+        and NS_SEP not in namespace
     )
 
 
