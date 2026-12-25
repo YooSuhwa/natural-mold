@@ -118,24 +118,12 @@ def test_trusted_system_paths_reject_missing_mandatory_prefix(
         docker_trust._trusted_system_paths()
 
 
-def test_cleanup_docker_rejects_override_below_omitted_optional_prefix(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    docker_trust = load_module("cleanup_docker")
-    monkeypatch.setattr(docker_trust, "_trusted_system_paths", lambda: ("/usr/bin", "/bin"))
-    monkeypatch.setenv(docker_trust.DOCKER_ENVIRONMENT_NAME, "/usr/local/bin/docker")
-
-    with pytest.raises(docker_trust.DockerTrustError, match=r"^docker_preflight_failed$"):
-        docker_trust.resolve_trusted_docker()
-
-
 def test_cleanup_docker_automatic_resolution_uses_retained_paths(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     docker_trust = load_module("cleanup_docker")
     captured: list[tuple[str, str]] = []
     monkeypatch.setattr(docker_trust, "_trusted_system_paths", lambda: ("/usr/bin", "/bin"))
-    monkeypatch.delenv(docker_trust.DOCKER_ENVIRONMENT_NAME, raising=False)
 
     def which(command: str, *, path: str) -> None:
         captured.append((command, path))
@@ -166,7 +154,6 @@ def test_cleanup_docker_rejects_symlink_target_below_omitted_prefix(
         (str(retained_root), str(omitted_root)),
     )
     monkeypatch.setattr(docker_trust, "_trusted_system_paths", lambda: (str(retained_root),))
-    monkeypatch.delenv(docker_trust.DOCKER_ENVIRONMENT_NAME, raising=False)
     monkeypatch.setattr(
         docker_trust.shutil,
         "which",
@@ -186,7 +173,6 @@ def test_cleanup_docker_resolution_ignores_inherited_path(
     _write_executable(shadow)
     _write_executable(trusted)
     monkeypatch.setenv("PATH", str(shadow.parent))
-    monkeypatch.delenv(docker_trust.DOCKER_ENVIRONMENT_NAME, raising=False)
     monkeypatch.setattr(docker_trust, "_trusted_system_paths", lambda: (str(trusted.parent),))
 
     selected = docker_trust.resolve_trusted_docker()
@@ -202,21 +188,6 @@ def test_cleanup_docker_resolution_rejects_unsafe_executable(
     _write_executable(docker)
     docker.chmod(0o722)
     monkeypatch.setattr(docker_trust, "_trusted_system_paths", lambda: (str(docker.parent),))
-
-    with pytest.raises(docker_trust.DockerTrustError, match=r"^docker_preflight_failed$"):
-        docker_trust.resolve_trusted_docker()
-
-
-def test_cleanup_docker_resolution_rejects_requested_path_outside_system_prefix(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    docker_trust = load_module("cleanup_docker")
-    trusted = tmp_path / "trusted-system" / "docker"
-    shadow = tmp_path / "shadow" / "docker"
-    _write_executable(trusted)
-    _write_executable(shadow)
-    monkeypatch.setattr(docker_trust, "_trusted_system_paths", lambda: (str(trusted.parent),))
-    monkeypatch.setenv("MOLDY_GATE_DOCKER", str(shadow))
 
     with pytest.raises(docker_trust.DockerTrustError, match=r"^docker_preflight_failed$"):
         docker_trust.resolve_trusted_docker()

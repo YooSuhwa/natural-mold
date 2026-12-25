@@ -20,7 +20,6 @@ from check_coverage_baseline import (
 from repository_provenance import resolve_provenance, verify_provenance
 
 FRONTEND_COVERAGE_DIRECTORY = "MOLDY_VITEST_COVERAGE_DIRECTORY"
-GATE_UV_ENVIRONMENT_NAME = "MOLDY_GATE_UV"
 ISOLATED_RUN_ROOT_ENVIRONMENT_NAME = "MOLDY_TEST_RUN_ROOT"
 ISOLATED_RUN_ROOT_PREFIX = ".moldy-test-run."
 SHARDS = {"backend": 4, "frontend": 3}
@@ -48,28 +47,11 @@ def _require_fresh_report(path: Path) -> None:
 
 
 def _backend_uv() -> str:
-    """Return the reviewed gate uv path, or PATH lookup for standalone execution."""
-    configured = os.environ.get(GATE_UV_ENVIRONMENT_NAME)
-    if configured is None:
-        fallback = shutil.which("uv")
-        if fallback is None:
-            raise RuntimeError("uv is required for backend coverage")
-        return fallback
-    uv = Path(configured)
-    try:
-        metadata = uv.lstat()
-    except OSError as error:
-        raise RuntimeError("MOLDY_GATE_UV must name an executable absolute path") from error
-    unsafe_mode = metadata.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
-    if (
-        not uv.is_absolute()
-        or not stat.S_ISREG(metadata.st_mode)
-        or metadata.st_uid not in {0, os.geteuid()}
-        or unsafe_mode
-        or not os.access(uv, os.X_OK)
-    ):
-        raise RuntimeError("MOLDY_GATE_UV must name an executable absolute path")
-    return str(uv)
+    """Return uv from PATH."""
+    uv = shutil.which("uv")
+    if uv is None:
+        raise RuntimeError("uv is required for backend coverage")
+    return uv
 
 
 def _coverage_temp_parent() -> Path | None:

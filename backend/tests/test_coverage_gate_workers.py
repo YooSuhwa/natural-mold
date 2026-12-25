@@ -33,7 +33,6 @@ def test_backend_coverage_runner_measures_suite_with_xdist_workers(
         _write_measurement_report("backend", argv, env)
         measured.append((argv, env))
 
-    monkeypatch.delenv(run_coverage_gate.GATE_UV_ENVIRONMENT_NAME, raising=False)
     monkeypatch.setattr(run_coverage_gate.shutil, "which", lambda _command: "/fixture/uv")
     monkeypatch.setattr(run_coverage_gate, "_run_measurement", measure)
 

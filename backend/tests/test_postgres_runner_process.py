@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
@@ -66,20 +65,14 @@ def test_run_command_records_unkillable_group_after_base_exception(
         postgres_runner_process.start_process_scope()
 
 
-def test_docker_command_uses_bound_executable_and_endpoint_neutral_environment(
+def test_docker_command_uses_trusted_executable_and_endpoint_neutral_environment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Given hostile Docker selectors, when launched, then only the bound client may run."""
+    """Given hostile Docker selectors, when launched, then only the trusted client may run."""
     docker = tmp_path / "trusted-system" / "docker"
     _write_executable(docker)
-    identity = cleanup_docker.capture_docker_identity(docker)
     captured: list[tuple[list[str], dict[str, str] | None]] = []
     monkeypatch.setattr(cleanup_docker, "_trusted_system_paths", lambda: (str(docker.parent),))
-    monkeypatch.setenv(cleanup_docker.DOCKER_ENVIRONMENT_NAME, str(docker))
-    monkeypatch.setenv(
-        cleanup_docker.DOCKER_IDENTITY_ENVIRONMENT_NAME,
-        cleanup_docker.docker_identity_token(identity),
-    )
     monkeypatch.setenv("DOCKER_HOST", "tcp://127.0.0.1:65535")
 
     def popen(
@@ -113,75 +106,3 @@ def test_docker_command_uses_bound_executable_and_endpoint_neutral_environment(
             },
         )
     ]
-
-
-def test_docker_command_rechecks_identity_after_environment_construction(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Given a late Docker swap, when spawning, then Popen is never reached."""
-    docker = tmp_path / "trusted-system" / "docker"
-    replacement = tmp_path / "replacement"
-    _write_executable(docker)
-    _write_executable(replacement)
-    identity = cleanup_docker.capture_docker_identity(docker)
-    monkeypatch.setattr(cleanup_docker, "_trusted_system_paths", lambda: (str(docker.parent),))
-    monkeypatch.setenv(cleanup_docker.DOCKER_ENVIRONMENT_NAME, str(docker))
-    monkeypatch.setenv(
-        cleanup_docker.DOCKER_IDENTITY_ENVIRONMENT_NAME,
-        cleanup_docker.docker_identity_token(identity),
-    )
-
-    def swap_environment(_environment: dict[str, str] | None) -> dict[str, str]:
-        replacement.replace(docker)
-        return {"HOME": "/", "LC_ALL": "C", "PATH": str(docker.parent)}
-
-    def forbid_popen(*args: str | list[str], **kwargs: bool | Path | int) -> _FinishedProcess:
-        del args, kwargs
-        pytest.fail("Docker Popen ran after executable identity rejection")
-
-    monkeypatch.setattr(
-        postgres_runner_process,
-        "docker_subprocess_environment",
-        swap_environment,
-        raising=False,
-    )
-    monkeypatch.setattr(postgres_runner_process.subprocess, "Popen", forbid_popen)
-
-    with pytest.raises(cleanup_docker.DockerTrustError, match=r"^docker_identity_changed$"):
-        postgres_runner_process.run_command(["docker", "ps", "-aq"])
-
-
-def test_docker_command_rejects_equal_length_rewrite_with_restored_mtime_before_popen(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Given a content rewrite after preflight, when mtime is restored, then Popen is denied."""
-    docker = tmp_path / "trusted-system" / "docker"
-    _write_executable(docker)
-    identity = cleanup_docker.capture_docker_identity(docker)
-    original = docker.stat()
-    monkeypatch.setattr(cleanup_docker, "_trusted_system_paths", lambda: (str(docker.parent),))
-    monkeypatch.setenv(cleanup_docker.DOCKER_ENVIRONMENT_NAME, str(docker))
-    monkeypatch.setenv(
-        cleanup_docker.DOCKER_IDENTITY_ENVIRONMENT_NAME,
-        cleanup_docker.docker_identity_token(identity),
-    )
-
-    def rewrite_environment(_environment: dict[str, str] | None) -> dict[str, str]:
-        docker.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
-        os.utime(docker, ns=(original.st_atime_ns, original.st_mtime_ns))
-        return {"HOME": "/", "LC_ALL": "C", "PATH": str(docker.parent)}
-
-    def forbid_popen(*args: str | list[str], **kwargs: bool | Path | int) -> _FinishedProcess:
-        del args, kwargs
-        pytest.fail("Docker Popen ran after content identity rejection")
-
-    monkeypatch.setattr(
-        postgres_runner_process,
-        "docker_subprocess_environment",
-        rewrite_environment,
-        raising=False,
-    )
-    monkeypatch.setattr(postgres_runner_process.subprocess, "Popen", forbid_popen)
-
-    with pytest.raises(cleanup_docker.DockerTrustError, match=r"^docker_identity_changed$"):
-        postgres_runner_process.run_command(["docker", "ps", "-aq"])
