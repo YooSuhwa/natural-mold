@@ -1,0 +1,88 @@
+"""A company that turned inspection off: what its past inspections still keep closed."""
+
+from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.exceptions import AppError
+from app.models.skill import Skill
+from app.models.skill_intake import (
+    SkillCatalogVerdict,
+    SkillInspection,
+    SkillInstallation,
+    SkillIntake,
+)
+from app.skills.package_hash import PackageHashError, digest_package_files
+
+from . import policy
+from .evidence import decision, files, held, owner, profile_hash, require_revision
+from .owner_check import waiting_changes
+
+REFUSED = {"blocked", "rejected", "awaiting_review"}
+
+
+def _still_closed() -> AppError:
+    return AppError(
+        "skill_held",
+        "검사를 통과하지 못했거나 확인을 기다리는 버전입니다. 이전 버전으로 되돌리거나 "
+        "관리자에게 스킬 검사를 켜 달라고 요청해 주세요.",
+        409,
+    )
+
+
+async def require_not_refused(
+    db: AsyncSession, skill: Skill, rules: policy.Policy, *, publish: bool = False
+) -> None:
+    """Nothing is inspected here any more, so a version opens as any other skill does unless
+    an inspection refused its files or someone still had to confirm them. ``publish`` also
+    keeps back what the company allowed only for its own use."""
+    try:
+        entries = files(skill)
+        await require_revision(db, skill, entries)
+        tree = digest_package_files(entries)
+    except (OSError, ValueError, PackageHashError):
+        raise held() from None
+    if skill.is_system and skill.source_marketplace_version_id:
+        original = await db.get(
+            SkillCatalogVerdict, skill.source_marketplace_version_id, populate_existing=True
+        )
+        if original and original.status == "held":
+            raise _still_closed()
+    link = await db.scalar(
+        select(SkillInstallation)
+        .filter_by(skill_id=skill.id, revision_id=skill.current_revision_id)
+        .execution_options(populate_existing=True)
+    )
+    if link and link.hold_state == "held":
+        raise _still_closed()
+    allowed = link is not None and link.hold_state == "active" and owner(link) == owner(skill)
+    if allowed and not publish:
+        return
+    profile = profile_hash(skill)
+    if not allowed and await waiting_changes(db, skill, content_hash=tree, profile_digest=profile):
+        raise _still_closed()
+    inspected = await db.execute(
+        select(SkillIntake, SkillInspection)
+        .outerjoin(SkillInspection, SkillInspection.id == SkillIntake.inspection_id)
+        .where(
+            SkillIntake.tenant_id == skill.tenant_id,
+            SkillIntake.org_id == skill.org_id,
+            or_(SkillIntake.target_id == skill.id, SkillIntake.user_id == skill.user_id),
+            SkillIntake.content_hash == tree,
+            SkillIntake.inspection_id.is_not(None),
+        )
+        .order_by(SkillIntake.created_at.desc(), SkillIntake.id)
+        .execution_options(populate_existing=True)
+    )
+    for row, item in inspected:
+        result = decision(row, item, rules) if item else None
+        if row.state == "committed":
+            if publish and (result is None or result["verdict"] == "do_not_install"):
+                raise _still_closed()
+            if row.profile_digest == profile:
+                return
+        elif (
+            row.state in REFUSED
+            or result is None
+            or (result["decision"] != "allow" and result["decision_reasons"] != ["incomplete"])
+        ):
+            raise _still_closed()

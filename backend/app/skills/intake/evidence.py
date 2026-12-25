@@ -244,8 +244,12 @@ async def verify(
             .filter_by(skill_id=skill.id, tenant_id=ctx.tenant_id, org_id=ctx.org_id)
             .limit(1)
         )
-        if not existing:
-            return None
+        if existing:
+            from .without_review import require_not_refused
+
+            await require_private_actor(db, ctx)
+            await require_not_refused(db, skill, rules, publish=publish)
+        return None
     await require_private_actor(db, ctx)
     if (skill.tenant_id, skill.org_id) != (
         ctx.tenant_id,

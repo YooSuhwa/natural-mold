@@ -594,6 +594,8 @@ MCP 서버 위임은 허용한 실행 출처를 지정한다. 보관이나 정�
 
 스킬 검사를 끄거나 관찰만 하는 회사에는 확인을 기다리는 단계가 없다. 그래서 키가 필요한 스킬의 본문, 파일, 필요한 도구, 되돌리기는 소유자만 하고, 이름과 설명은 편집으로 공유받은 사람도 저장한다. [change_scope](../../backend/app/skills/change_scope.py) · [owner_check](../../backend/app/skills/intake/owner_check.py) · [편집 권한 검증](../../backend/tests/authz/test_skill_editor_save.py) · [소유자 확인 검증](../../backend/tests/authz/test_skill_owner_check.py) · [PostgreSQL 검증](../../backend/tests/integration/test_skill_shared_change.py) · [화면 검증](../../frontend/src/components/skill/__tests__/skill-intake-panel.test.tsx)
 
+검사를 켰던 회사가 검사를 끄거나 관찰로 바꾸면, 검사 기록이 있는 스킬도 검사 없이 추가한 스킬처럼 쓴다. 예전 결정은 그때의 정책에 묶여 있고 이 회사에서는 다시 검사할 수 없으므로 유효한 결정을 요구하지 않는다. 대신 거절된 기록은 계속 지킨다. 검사가 막은 파일, 관리자가 거절했거나 검토하던 파일, 확인을 기다리던 버전은 이름을 바꾸거나 다른 버전으로 되돌려도 닫혀 있다. 검사한 적이 없거나 검사를 끝내지 못한 버전은 연다. 파일이 버전 기록과 다르거나 회사가 실행을 멈췄거나 플랫폼이 막은 원본이어도 닫는다. 검사를 다시 켜면 새로 검사할 때까지 닫힌다. [without_review](../../backend/app/skills/intake/without_review.py) · [검증](../../backend/tests/authz/test_skill_inspection_turned_off.py)
+
 ### 자격증명 연결과 전송 목적지
 
 개인 계정 유형은 대여하거나 양도할 수 없다. 전송 호스트의 기본값은 자격증명 정의별로 정하고 이전 데이터에도 해당 유형에만 적용해 범용 HTTP 자격증명의 허용 범위를 넓히지 않는다. IP 주소는 소유자가 명시적으로 등록할 때만 목적지로 인정한다. 호스트가 비어 있는 기존 자격증명은 경고 모드에서 운영자가 보완할 수 있도록 기록한다.

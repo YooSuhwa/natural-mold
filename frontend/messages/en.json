@@ -6860,6 +6860,8 @@
       },
       "skillHeldTitle": "This skill is still being checked",
       "skillHeldHint": "This page opens by itself once the check passes. A skill that uses keys or has items to review opens after its owner confirms it. If it takes long, ask the skill owner to confirm it.",
+      "skillClosedTitle": "This version can’t be used right now",
+      "skillClosedHint": "It did not pass the skill check, or was still waiting for its owner to confirm it. Your company has turned the skill check off, so it won’t open by itself. Ask the skill owner to go back to an earlier version.",
       "skillUnavailableTitle": "Skill not found",
       "skillUnavailableHint": "This skill was deleted or you don't have access to it.",
       "backToList": "Back to skills",
