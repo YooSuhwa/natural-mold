@@ -25,7 +25,7 @@ export function SkillContentUnavailable({
     <div className="mx-auto max-w-md space-y-3 py-10 text-center">
       <div role="status" className="space-y-3">
         <h2 className="text-heading">{t('contentClosedTitle')}</h2>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm break-keep text-muted-foreground">
           {t(inspection?.mode === 'enforce' ? 'contentHeldHint' : 'contentClosedHint')}
         </p>
       </div>

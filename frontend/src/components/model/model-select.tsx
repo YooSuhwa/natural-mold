@@ -17,6 +17,7 @@ import { useModels } from '@/lib/hooks/use-models'
 import { credentialDefinition, hasChatOutput } from '@/lib/utils/credential-resolution'
 import { useCredentials, useCredentialTypes } from '@/lib/hooks/use-credentials'
 import { ModelConnectionTest } from './model-connection-test'
+import { ModelOptionLabel } from './model-option-label'
 import type { ModelPick, ModelTestResponse } from '@/lib/types/model'
 
 interface ModelSelectProps {
@@ -192,13 +193,7 @@ export function ModelSelect({
           <SelectContent>
             {sortedModels.map((m) => (
               <SelectItem key={m.id} value={m.id} disabled={ownerOnlyIds?.has(m.id)}>
-                <span className="flex items-center gap-2">
-                  <span>{m.display_name}</span>
-                  <span className="text-xs text-muted-foreground">{m.provider}</span>
-                  {ownerOnlyIds?.has(m.id) ? (
-                    <span className="text-xs text-muted-foreground">{t('ownerOnly')}</span>
-                  ) : null}
-                </span>
+                <ModelOptionLabel model={m} ownerOnly={ownerOnlyIds?.has(m.id)} />
               </SelectItem>
             ))}
           </SelectContent>

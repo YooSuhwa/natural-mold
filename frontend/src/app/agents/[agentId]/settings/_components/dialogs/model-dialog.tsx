@@ -18,6 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { ModelOptionLabel } from '@/components/model/model-option-label'
 import { ModelSelect } from '@/components/model/model-select'
 import { useModels } from '@/lib/hooks/use-models'
 import type { Agent } from '@/lib/types'
@@ -258,7 +259,6 @@ function FallbackSection({
   onRemoveAt,
   onMove,
 }: FallbackSectionProps) {
-  const tm = useTranslations('model.select')
   return (
     <details
       className="rounded-lg border p-4 [&[open]]:bg-muted/10"
@@ -304,15 +304,7 @@ function FallbackSection({
                     <SelectContent>
                       {candidateModels.map((m) => (
                         <SelectItem key={m.id} value={m.id} disabled={ownerOnlyIds.has(m.id)}>
-                          <span className="flex items-center gap-2">
-                            <span>{m.display_name}</span>
-                            <span className="text-xs text-muted-foreground">{m.provider}</span>
-                            {ownerOnlyIds.has(m.id) ? (
-                              <span className="text-xs text-muted-foreground">
-                                {tm('ownerOnly')}
-                              </span>
-                            ) : null}
-                          </span>
+                          <ModelOptionLabel model={m} ownerOnly={ownerOnlyIds.has(m.id)} />
                         </SelectItem>
                       ))}
                     </SelectContent>

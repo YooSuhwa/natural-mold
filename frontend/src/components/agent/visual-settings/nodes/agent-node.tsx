@@ -165,17 +165,19 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
                         {getProviderIcon(model.provider)}
                       </div>
                       <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                        <span className="text-xs font-medium truncate">{model.display_name}</span>
+                        <span className="min-w-0 truncate text-xs font-medium">
+                          {model.display_name}
+                          {ownerOnly.has(model.id) ? (
+                            <span className="block text-xs font-normal text-muted-foreground">
+                              {tm('ownerOnly')}
+                            </span>
+                          ) : null}
+                        </span>
                         {model.context_window && (
                           <Badge variant="outline" className="shrink-0 text-xs px-1 py-0">
                             {formatContextWindow(model.context_window)}
                           </Badge>
                         )}
-                        {ownerOnly.has(model.id) ? (
-                          <span className="shrink-0 text-xs text-muted-foreground">
-                            {tm('ownerOnly')}
-                          </span>
-                        ) : null}
                       </div>
                     </button>
                   ))}
