@@ -3525,7 +3525,7 @@ union을 보존한다.
 Native 및 migration 결과가 사용한 complete source seal은 3,478개 경로와
 `bd312a411948540bee689b903143fb3a4a806af78072efcabc4930106f691a70`이며, full-gate after
 manifest는 `c8b3a0bb5a393e2b573084a1b661c15a2bf4b222317c504f1614861c62f3f65a`이다. file-pin
-delta는 0이며 metadata shape 차이만 있다. 다만 `check_plan_history.py verify`는 canonical
+delta는 0이며 metadata shape 차이만 있다. 다만 계획 이력 검사(지금은 삭제됨)는 canonical
 precondition baseline 부재로 실행할 수 없어 candidate-bound final check가 남아 있다.
 
 따라서 Task 15 final candidate history/atomicity와 F1–F5는 아직 **OPEN**이고, full P0–P8도
@@ -3673,13 +3673,12 @@ flag를 켜기 전에 다음 제품 결정이 필요하다.
   기존 동작)와 F4-5(`Settings` repr이 `jwt_secret`/`encryption_keys`를 일반 `str`로 노출,
   `SecretStr` 강화)는 후속 hardening으로 보류한다.
 - **검증 면제:** `ruff format --check .`가 보고하는 74개 파일은 모두 이 branch diff 밖의 기존
-  파일이다. `scripts/check_project_facts.py`는 baseline `6d5323ee`에서 이미 tracked
+  파일이다. 프로젝트 사실 검사(지금은 삭제됨)는 baseline `6d5323ee`에서 이미 tracked
   `docs/exec-plans/active/org-authz-*.md` 4개가 `active/`·`completed/` 밖이라 실패하며, 이 branch가
   다섯 번째(`org-authz-company-administration-contract.md`)를 더한다. 봉인된 `.omo` 기록이
   이 경로를 참조하므로 이동은 미룬다.
-- **process 도구와 type escape:** `backend/scripts/task10_review_binding.py`(순수 288 LOC)를
-  비롯한 `backend/scripts/task10_*`는 B안 전환으로 은퇴한 I1 검토 도구이며 이력용으로만
-  남긴다. `Any` 등 type escape 증가는 Task 10 runtime 모듈에 몰려 있다.
+- **process 도구와 type escape:** Task 10의 I1 검토 스크립트는 B안 전환으로 은퇴했고
+  지금은 지웠다. 기록은 git에 남아 있다. `Any` 등 type escape 증가는 Task 10 runtime 모듈에 몰려 있다.
 - **trigger 출력 비영속:** lease 아래 trigger 모드의 출력 파일은 run root cleanup 때
   삭제된다. legacy와 다른 동작이며, trigger lease 출력의 artifact 영속화는 구현되지 않았다.
 - **MCP discovery 상한:** materialization lock을 잡은 채 수행하는 selected-MCP discovery는

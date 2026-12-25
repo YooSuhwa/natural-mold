@@ -18,8 +18,6 @@ _PG_MODES: Final = frozenset(
         *SHARDS,
         "all",
         "migration-roundtrip",
-        "stream-resume",
-        "run-lifecycle+stream-resume",
         "self-test",
     }
 )

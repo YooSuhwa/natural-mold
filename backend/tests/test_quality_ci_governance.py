@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 import yaml
 
-from tests.project_gate_wave_support import load_module
+from tests.script_modules import load_module
 
 type Block = dict[str, Any]
 type Workflows = dict[str, Block]

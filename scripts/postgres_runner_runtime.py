@@ -17,7 +17,6 @@ from typing import Final, Literal, NoReturn
 
 import postgres_runner_process
 import psycopg
-from postgres_company_suite import company_administration_argv
 from postgres_failure_diagnostics import print_failed_output
 from postgres_runner_contract import LaneDsns, parse_lane_dsns
 from postgres_shards import SHARDS, Shard, worker_count
@@ -32,41 +31,11 @@ REPO_ROOT: Final = Path(__file__).resolve().parents[1]
 BACKEND_ROOT: Final = REPO_ROOT / "backend"
 OWNER_LABEL: Final = "dev.moldy.postgres-test-owner"
 IMAGE: Final = "postgres:16-alpine"
-QUEUE_CONCURRENCY_TARGETS: Final = (
-    "tests/integration/test_account_reset_concurrency.py",
-    "tests/integration/test_builder_finalization_concurrency.py",
-    "tests/integration/test_conversation_queue_concurrency.py",
-    "tests/integration/test_team_messages.py",
-    "tests/integration/test_team_recovery.py",
-    "tests/integration/test_team_split_pg.py",
-    "tests/integration/test_mcp_refresh_concurrency.py",
-    "tests/integration/test_conversation_job_transaction.py",
-    "tests/integration/test_conversation_worker_ownership.py",
-    "tests/integration/test_run_wake_postgres.py",
-    "tests/integration/test_worker_checkpoint_startup.py",
-    "tests/integration/test_committed_stream_postgres.py",
-    "tests/integration/test_stored_run_command_rls_postgres.py",
-    "tests/integration/test_scheduler_leadership.py",
-    "tests/integration/test_agent_stream_delivery_postgres.py",
-    "tests/integration/test_run_capacity_concurrency.py",
-    "tests/integration/test_chat_steer_concurrency.py",
-    "tests/integration/test_ag_ui_v1_read_faults_postgres.py",
-    "tests/integration/test_steer_recovery.py",
-    (
-        "tests/test_chat_steer_checkpoint.py"
-        "::test_new_process_recovers_consumed_receipt_and_leaves_prepared_row_unconfirmed"
-    ),
-)
 ExternalScenarioKind = Literal[
     "all",
     "paths",
     Shard,
     "migration-roundtrip",
-    "stream-resume",
-    "run-lifecycle+stream-resume",
-    "queue-concurrency",
-    "agent-lifecycle",
-    "company-administration",
 ]
 ScenarioKind = Literal[ExternalScenarioKind, "success", "child_failure", "sigint"]
 
@@ -454,65 +423,6 @@ def run_test_child(env: dict[str, str], kind: ScenarioKind, *targets: str) -> tu
             "-m",
             "integration",
         ],
-        "stream-resume": [
-            str(BACKEND_ROOT / ".venv/bin/pytest"),
-            "-q",
-            "-p",
-            "tests.postgres_execution_plugin",
-            "tests/integration/test_ag_ui_v1_read_faults_postgres.py",
-            "tests/authz/test_ag_ui_read_access_integration.py",
-            "-m",
-            "integration",
-        ],
-        "run-lifecycle+stream-resume": [
-            str(BACKEND_ROOT / ".venv/bin/pytest"),
-            "-q",
-            "-p",
-            "tests.postgres_execution_plugin",
-            "tests/integration/test_conversation_run_lifecycle.py",
-            "tests/integration/test_ag_ui_v1_read_faults_postgres.py",
-            "tests/authz/test_ag_ui_read_access_integration.py",
-            "-m",
-            "integration",
-        ],
-        "queue-concurrency": [
-            str(BACKEND_ROOT / ".venv/bin/pytest"),
-            "-q",
-            "-p",
-            "tests.postgres_execution_plugin",
-            *QUEUE_CONCURRENCY_TARGETS,
-            "-m",
-            "integration",
-        ],
-        "agent-lifecycle": [
-            str(BACKEND_ROOT / ".venv/bin/pytest"),
-            "-q",
-            "-p",
-            "tests.postgres_execution_plugin",
-            "tests/authz/test_agent_lifecycle_fixture.py",
-            "tests/integration/test_agent_lifecycle_locking.py",
-            "tests/integration/test_agent_lifecycle_migration.py",
-            "tests/authz/test_agent_lifecycle_migration_integration.py",
-            "tests/authz/test_agent_lifecycle_retention_constraints_integration.py",
-            "tests/integration/test_agent_lifecycle_run_ownership.py",
-            "tests/integration/test_agent_lifecycle_archive.py",
-            "tests/integration/test_agent_deletion_lifecycle.py",
-            "tests/integration/test_conversation_history_snapshot.py",
-            "tests/integration/test_agent_lifecycle_secondary_fences.py",
-            "tests/integration/test_agent_lifecycle_chat_races.py",
-            "tests/integration/test_agent_lifecycle_api_races.py",
-            "tests/integration/test_agent_lifecycle_trigger_races.py",
-            "tests/authz/test_agentless_history_integration.py",
-            "tests/authz/test_agent_purge_http_integration.py",
-            "tests/integration/test_agent_purge_retention.py",
-            "tests/integration/test_agent_purge_races.py",
-            "tests/integration/test_agent_lifecycle_end_to_end.py",
-            "-m",
-            "integration",
-        ],
-        "company-administration": company_administration_argv(
-            str(BACKEND_ROOT / ".venv/bin/pytest")
-        ),
         "success": [sys.executable, "-c", "raise SystemExit(0)"],
         "child_failure": [sys.executable, "-c", "raise SystemExit(23)"],
         "sigint": [
@@ -521,7 +431,7 @@ def run_test_child(env: dict[str, str], kind: ScenarioKind, *targets: str) -> tu
             "import os,signal;os.kill(os.getpid(),signal.SIGINT)",
         ],
     }
-    timeout = {"all": 1800, "paths": 1800, "company-administration": 1200}.get(kind, 600)
+    timeout = {"all": 1800, "paths": 1800}.get(kind, 600)
     if kind in SHARDS:
         command = commands["all"]
         if (workers := worker_count(kind)) > 1:

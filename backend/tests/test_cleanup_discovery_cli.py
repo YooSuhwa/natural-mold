@@ -111,15 +111,3 @@ def test_canonical_wrapper_supplies_a_bound_active_root() -> None:
 
     assert result.returncode == 0, result.stderr
     assert '"cleanup":"removed"' in result.stdout
-
-
-def test_final_cleanup_catalog_uses_discovery_contract() -> None:
-    from project_gate_catalog import CATALOG
-
-    argv = CATALOG["final-cleanup-discovery"].argv
-
-    assert argv == (
-        "../scripts/check-isolation-cleanup.py",
-        "--discover",
-        "../.omo/evidence/project-restart-consolidated-roadmap",
-    )

@@ -1,10 +1,9 @@
-"""Focused contracts for the disposable PostgreSQL stream-resume lane."""
+"""What the result file of one PostgreSQL run has to say, and what the runner writes into it."""
 
 from __future__ import annotations
 
 import hashlib
 import signal
-import subprocess
 import sys
 from pathlib import Path
 
@@ -16,23 +15,11 @@ sys.path.insert(0, str(BACKEND_ROOT.parent / "scripts"))
 import postgres_manifest_io  # noqa: E402
 import postgres_test_runner  # noqa: E402
 from postgres_cleanup_checker import ManifestValidationError, validate_payload  # noqa: E402
-from postgres_runner_contract import build_lane_dsns  # noqa: E402
-from postgres_runner_runtime import (  # noqa: E402
-    ExternalScenarioKind,
-    ScenarioKind,
-    run_test_child,
-)
-
-_STREAM_TESTS = (
-    "tests/integration/test_ag_ui_v1_read_faults_postgres.py",
-    "tests/authz/test_ag_ui_read_access_integration.py",
-)
+from postgres_runner_runtime import ExternalScenarioKind, ScenarioKind  # noqa: E402
 
 
-def _scenario(name: str = "stream-resume") -> dict[str, object]:
-    selected = [
-        f"{_STREAM_TESTS[0]}::test_two_sse_readers_recover_commits_across_writer_termination"
-    ]
+def _scenario(name: str = "shard-1") -> dict[str, object]:
+    selected = ["tests/integration/test_example.py::test_commits_are_read_again"]
     receipt = {
         "selected_node_ids": selected,
         "executed_node_ids": selected,
@@ -86,7 +73,7 @@ def _scenario(name: str = "stream-resume") -> dict[str, object]:
 
 def _interrupted_scenario() -> dict[str, object]:
     return {
-        "scenario": "stream-resume",
+        "scenario": "shard-1",
         "status": "interrupted",
         "failure_reason": "signal",
         "child_exit_code": 130,
@@ -131,7 +118,7 @@ def _patch_run_cli(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[dict
     monkeypatch.setattr(
         sys,
         "argv",
-        ["postgres_test_runner.py", "stream-resume", "--manifest", str(tmp_path / "x.json")],
+        ["postgres_test_runner.py", "shard-1", "--manifest", str(tmp_path / "x.json")],
     )
     return captured
 
@@ -148,23 +135,23 @@ def _payload(
     }
 
 
-def test_validate_payload_accepts_complete_stream_resume_receipt() -> None:
-    validate_payload(_payload("stream-resume", _scenario()))
+def test_validate_payload_accepts_a_complete_receipt() -> None:
+    validate_payload(_payload("shard-1", _scenario()))
 
 
-def test_validate_payload_rejects_stream_resume_with_wrong_scenario() -> None:
-    payload = _payload("stream-resume", _scenario("all"))
+def test_validate_payload_rejects_the_scenario_of_another_lane() -> None:
+    payload = _payload("shard-1", _scenario("all"))
 
     with pytest.raises(ManifestValidationError) as caught:
         validate_payload(payload)
-    assert str(caught.value) == "stream_resume_scenarios"
+    assert str(caught.value) == "shard_scenarios"
 
 
-def test_validate_payload_accepts_early_stream_resume_interrupt() -> None:
-    validate_payload(_payload("stream-resume", _interrupted_scenario(), status="interrupted"))
+def test_validate_payload_accepts_an_early_interrupt() -> None:
+    validate_payload(_payload("shard-1", _interrupted_scenario(), status="interrupted"))
 
 
-@pytest.mark.parametrize("mode", ["all", "stream-resume"])
+@pytest.mark.parametrize("mode", ["all", "shard-1"])
 def test_validate_payload_rejects_passed_receipt_with_nonzero_child_exit(mode: str) -> None:
     scenario = _scenario(mode)
     scenario["child_exit_code"] = 23
@@ -174,7 +161,7 @@ def test_validate_payload_rejects_passed_receipt_with_nonzero_child_exit(mode: s
     assert str(caught.value) == "child_exit_code"
 
 
-def test_run_cli_dispatches_normal_stream_resume_and_writes_mode(
+def test_run_cli_runs_the_named_lane_and_writes_its_name(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     captured = _patch_run_cli(monkeypatch, tmp_path)
@@ -192,12 +179,12 @@ def test_run_cli_dispatches_normal_stream_resume_and_writes_mode(
     )
 
     assert exit_code == 0
-    assert calls == ["stream-resume"]
-    assert captured[0]["mode"] == "stream-resume"
+    assert calls == ["shard-1"]
+    assert captured[0]["mode"] == "shard-1"
     assert captured[0]["scenarios"] == [_scenario()]
 
 
-def test_run_cli_preserves_stream_resume_mode_after_early_interrupt(
+def test_run_cli_keeps_the_name_of_the_lane_after_an_early_interrupt(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     captured = _patch_run_cli(monkeypatch, tmp_path)
@@ -225,71 +212,9 @@ def test_run_cli_preserves_stream_resume_mode_after_early_interrupt(
     exit_code = postgres_manifest_io.run_cli(interrupted_runner, early_interrupt)
 
     assert exit_code == 130
-    assert captured[0]["mode"] == "stream-resume"
+    assert captured[0]["mode"] == "shard-1"
     scenarios = captured[0]["scenarios"]
     assert isinstance(scenarios, list)
     scenario = scenarios[0]
     assert isinstance(scenario, dict)
-    assert scenario["scenario"] == "stream-resume"
-
-
-def test_runner_selects_only_stream_resume_integration_nodes(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    dsns = build_lane_dsns(user="runner", password="dummy", port=49152, database="moldy_pg_lane_a1")
-    environment = {
-        "DATABASE_URL": dsns.async_url,
-        "DATABASE_URL_SYNC": dsns.sync_url,
-        "INTEGRATION_DATABASE_URL": dsns.integration_url,
-    }
-    commands: list[list[str]] = []
-
-    def record_command(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        commands.append(argv)
-        return subprocess.CompletedProcess(argv, 0, "", "")
-
-    monkeypatch.setattr("postgres_runner_runtime.run_command", record_command)
-    exit_code, _output = run_test_child(environment, "stream-resume")
-
-    assert exit_code == 0
-    assert commands == [
-        [
-            str(BACKEND_ROOT / ".venv/bin/pytest"),
-            "-q",
-            "-p",
-            "tests.postgres_execution_plugin",
-            *_STREAM_TESTS,
-            "-m",
-            "integration",
-        ]
-    ]
-
-
-def test_stream_resume_collection_contract_has_reviewed_node_set() -> None:
-    result = subprocess.run(
-        [
-            str(BACKEND_ROOT / ".venv/bin/pytest"),
-            "-q",
-            "-p",
-            "tests.postgres_execution_plugin",
-            *_STREAM_TESTS,
-            "-m",
-            "integration",
-            "--collect-only",
-        ],
-        cwd=BACKEND_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    nodes = sorted(
-        line
-        for line in result.stdout.splitlines()
-        if line.split("::", 1)[0] in _STREAM_TESTS and "::" in line
-    )
-
-    assert result.returncode == 0
-    assert nodes == [
-        f"{_STREAM_TESTS[1]}::test_polls_use_captured_scope_and_observe_committed_revocation",
-        f"{_STREAM_TESTS[0]}::test_two_sse_readers_recover_commits_across_writer_termination",
-    ]
+    assert scenario["scenario"] == "shard-1"

@@ -17,7 +17,7 @@ from check_coverage_baseline import (
     check_backend,
     check_frontend,
 )
-from project_gate_toolchain import resolve_provenance, verify_provenance
+from repository_provenance import resolve_provenance, verify_provenance
 
 FRONTEND_COVERAGE_DIRECTORY = "MOLDY_VITEST_COVERAGE_DIRECTORY"
 GATE_UV_ENVIRONMENT_NAME = "MOLDY_GATE_UV"

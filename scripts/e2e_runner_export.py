@@ -163,10 +163,7 @@ def _decode_receipt(path: Path, project: Project) -> ExportReceipt:
     )
     legacy_metadata = not present_current
     current_metadata = (
-        (
-            attempt_id is None
-            or (isinstance(attempt_id, str) and SHA256_PATTERN.fullmatch(attempt_id))
-        )
+        attempt_id is None
         and isinstance(directory_absolute, str)
         and Path(directory_absolute).is_absolute()
         and Path(directory_absolute) == REPO_ROOT / directory
@@ -235,12 +232,7 @@ def export_artifacts(
             )
         )
     base_slug = os.environ.get("E2E_EXPORT_SLUG", project)
-    final_match = re.fullmatch(
-        r"runtime-policy-final-([0-9a-f]{64})-"
-        r"(?:scripted|capture|live|f2-[0-9a-f]{16})",
-        base_slug,
-    )
-    slug = base_slug if final_match else f"{base_slug}-{resources.run_id[:12]}"
+    slug = f"{base_slug}-{resources.run_id[:12]}"
     env = {
         key: value
         for key, value in os.environ.items()

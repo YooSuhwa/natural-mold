@@ -41,6 +41,27 @@ def _run(
     return result, json.loads(manifest.read_text())
 
 
+def test_runner_ignores_other_programs_with_the_names_of_its_tools(tmp_path: Path) -> None:
+    shadow = tmp_path / "shadow"
+    shadow.mkdir()
+    marker = tmp_path / "shadow-ran"
+    for name in ("awk", "dirname", "git", "mktemp", "python3", "shasum", "sleep"):
+        program = shadow / name
+        program.write_text(f"#!/bin/sh\n/usr/bin/touch '{marker}'\nexit 99\n", encoding="utf-8")
+        program.chmod(0o700)
+
+    result, manifest = _run(
+        tmp_path,
+        "backend",
+        ["/usr/bin/true"],
+        environment={"PATH": f"{shadow}:{os.environ['PATH']}", "MOLDY_GATE_PYTHON": sys.executable},
+    )
+
+    assert result.returncode == 0
+    assert manifest["cleanup"] == "removed"
+    assert not marker.exists()
+
+
 @pytest.mark.parametrize(("exit_code", "status"), [(0, "passed"), (17, "failed")])
 def test_runner_cleans_root_and_propagates_exit(
     tmp_path: Path, exit_code: int, status: str

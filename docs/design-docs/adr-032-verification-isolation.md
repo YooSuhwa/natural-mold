@@ -104,19 +104,19 @@ SQLite에서 운영 스키마의 제약을 검증하는 사례는 필요한 트�
 
 하트비트가 계속 도착하면 읽기 유휴 제한시간은 갱신되므로 합성 SSE 요청 전체에도 경과시간 상한을 둔다. 검증 프로세스 그룹을 정리할 때는 자손이 종료되기까지 리더의 PID를 회수하지 않아 같은 번호의 다른 프로세스 그룹에 신호를 보내지 않도록 한다. 종료됐으나 회수되지 않은 프로세스와 실행 가능한 자손도 구별한다. 취소 뒤에는 제한시간 안에서 자손을 정리하고 최종 영수증을 원자적으로 기록하는 동안 두 번째 종료 신호가 정리를 끊지 않게 한다.
 
-[에이전트와 모델 정리](../../frontend/e2e/helpers/agent-purge.ts) · [SSE 제한시간](../../scripts/ag_ui_acceptance/http_common.py) · [프로세스 그룹](../../scripts/ag_ui_acceptance/processes.py) · [최종 영수증](../../scripts/project_gate_composite.py)
+[에이전트와 모델 정리](../../frontend/e2e/helpers/agent-purge.ts) · [SSE 제한시간](../../scripts/ag_ui_acceptance/http_common.py) · [프로세스 그룹](../../scripts/ag_ui_acceptance/processes.py)
 
 ## 같은 도구로 반복할 수 있는 정적 검사
 
 프로세스 종료·정리 테스트는 pytest가 없는 기본 Python 이미지에서도 실행할 수 있게 표준 라이브러리의 unittest를 쓴다. 브랜드 검사는 외부 출처를 인용해야 하는 ADR과 실행 계획을 검사 범위에서 뺀다. 금지 이미지 해시 목록은 정책 검토를 거쳐 지정한 파일만 대상으로 하며 기본 목록은 비어 있다. [프로세스 테스트](../../scripts/ag_ui_acceptance/test_processes.py) · [브랜드 검사 범위](../../scripts/check_branding.py)
 
-인가 모델 검사기는 배포 파일을 버전과 체크섬으로 고정한다. 릴리스 서버가 잠시 중단돼도 캐시로 실행할 수 있게 하고 캐시에서 꺼낸 파일도 설치 전에 검증한다. Playwright를 실행하는 PR 작업은 Chromium 설치를 확인한 Ubuntu 이미지를 지정한다. 백엔드 Ruff 회귀 검사는 CI가 동기화한 환경의 실행 파일을 우선 사용한다. Homebrew pnpm도 검증한 Node로 직접 실행해 PATH가 다른 런타임을 선택하지 않게 한다. 계획 이력 검사는 운영자의 작업 디렉터리 대신 검토 시점에서 끝나는 저장소 내 스냅샷을 사용한다.
+인가 모델 검사기는 배포 파일을 버전과 체크섬으로 고정한다. 릴리스 서버가 잠시 중단돼도 캐시로 실행할 수 있게 하고 캐시에서 꺼낸 파일도 설치 전에 검증한다. Playwright를 실행하는 PR 작업은 Chromium 설치를 확인한 Ubuntu 이미지를 지정한다. 백엔드 Ruff 회귀 검사는 CI가 동기화한 환경의 실행 파일을 우선 사용한다.
 
 백엔드는 Pyright basic 진단을 CI에서 차단 조건으로 삼는다. 검사 모드를 바꾸는 일과 현재 모드의 오류를 다시 허용하는 일은 별도로 검토한다. 프런트엔드에서 의도한 타입 오류를 재현할 때는 테스트에 사유가 붙은 expect-error만 허용한다. 번역 범위는 실제 레이아웃과 직접 가져오는 화면이 요구하는 네임스페이스를 대조한다. 모든 번역을 주입하면 누락을 놓치고 간접 의존성 전체를 세면 실제로 그리지 않는 화면까지 포함된다. 루트 오류 화면은 번역 공급자가 없어도 표시해야 하므로 번역 훅을 요구하는 문구 검사의 예외로 둔다.
 
 Ruff의 보안 규칙은 테스트에서도 적용한다. pytest의 assert, 고정된 가짜 자격 증명, 임시 경로, 하네스가 지정한 하위 프로세스처럼 테스트 작성에 필요한 항목만 규칙별로 예외 처리한다. 같은 경로에서도 예외를 삼키는 코드는 검사하고, 제품과 테스트 모두 코드가 없는 일괄 억제 지시문을 거부한다. 이 범위가 넓어지지 않았는지는 같은 코드를 제품 경로와 테스트 경로로 검사해 확인한다. [Ruff 설정](../../backend/pyproject.toml) · [경로별 보안 규칙 검증](../../backend/tests/test_lint_security_rules.py)
 
-[CI 도구와 러너](../../.github/workflows/ci.yml) · [런타임 선택](../../scripts/project_gate_toolchain.py) · [Pyright 범위](../../backend/pyproject.toml) · [TypeScript 진단](../../frontend/scripts/check-type-safety.mjs) · [번역 범위](../../frontend/tests/unit/i18n/route-message-scope.test.ts) · [루트 오류 화면](../../frontend/tests/unit/i18n/static-text-scanner.test.ts) · [계획 이력](../../backend/tests/plan_history_support.py)
+[CI 도구와 러너](../../.github/workflows/ci.yml) · [Pyright 범위](../../backend/pyproject.toml) · [TypeScript 진단](../../frontend/scripts/check-type-safety.mjs) · [번역 범위](../../frontend/tests/unit/i18n/route-message-scope.test.ts) · [루트 오류 화면](../../frontend/tests/unit/i18n/static-text-scanner.test.ts)
 
 ## 브라우저 세션의 권한과 관찰 순서
 

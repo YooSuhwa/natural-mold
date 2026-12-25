@@ -40,7 +40,7 @@ SENSITIVE_WORDS: Final[SecretRules] = {
         re.IGNORECASE,
     )
 }
-TEST_NAME_FIELDS: Final = frozenset({"selected_ids", "executed_ids", "skipped_ids", "node_id"})
+TEST_NAME_FIELDS: Final = frozenset({"selected_ids", "executed_ids", "node_id"})
 
 
 def _mappings(value: object, reason: str) -> list[dict[str, object]]:

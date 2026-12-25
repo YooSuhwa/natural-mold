@@ -32,14 +32,12 @@ def test_timeout_salvages_valid_running_progress_before_cleanup(
     monkeypatch.setattr(postgres_test_runner, "run_test_child", timeout_child)
 
     outcome = postgres_test_runner._run_scenario(
-        "agent-lifecycle", process_id=999999, process_identity="d" * 64
+        "shard-1", process_id=999999, process_identity="d" * 64
     )
 
     shown = capsys.readouterr().out.splitlines()
     assert "tests/example.py " in shown
-    assert (
-        "PostgreSQL agent-lifecycle: child_timeout tests/example.py::test_failure (call)" in shown
-    )
+    assert "PostgreSQL shard-1: child_timeout tests/example.py::test_failure (call)" in shown
     assert outcome["status"] == "failed"
     assert outcome["failure_reason"] == "child_timeout"
     assert outcome["child_exit_code"] == 70
@@ -86,7 +84,7 @@ def test_timeout_missing_or_malformed_progress_fails_closed_without_values(
     monkeypatch.setattr(postgres_test_runner, "run_test_child", timeout_child)
 
     outcome = postgres_test_runner._run_scenario(
-        "agent-lifecycle", process_id=999999, process_identity="d" * 64
+        "shard-1", process_id=999999, process_identity="d" * 64
     )
 
     assert outcome["status"] == "failed"
@@ -110,7 +108,7 @@ def test_normal_child_rejects_unfinished_progress_receipt(
     monkeypatch.setattr(postgres_test_runner, "run_test_child", unfinished_child)
 
     outcome = postgres_test_runner._run_scenario(
-        "agent-lifecycle", process_id=999999, process_identity="d" * 64
+        "shard-1", process_id=999999, process_identity="d" * 64
     )
 
     assert outcome["status"] == "failed"
@@ -133,14 +131,12 @@ def test_child_that_dies_leaves_its_running_test_and_earlier_failures_in_the_log
 
     monkeypatch.setattr(postgres_test_runner, "run_test_child", killed_child)
 
-    postgres_test_runner._run_scenario(
-        "agent-lifecycle", process_id=999999, process_identity="d" * 64
-    )
+    postgres_test_runner._run_scenario("shard-1", process_id=999999, process_identity="d" * 64)
 
     shown = capsys.readouterr().out.splitlines()
     assert earlier in shown
     running = "tests/example.py::test_failure (call)"
-    assert f"PostgreSQL agent-lifecycle: unfinished_progress_receipt {running}" in shown
+    assert f"PostgreSQL shard-1: unfinished_progress_receipt {running}" in shown
 
 
 def test_normal_child_rejects_untrusted_resource_keys_and_values(
@@ -164,7 +160,7 @@ def test_normal_child_rejects_untrusted_resource_keys_and_values(
     monkeypatch.setattr(postgres_test_runner, "run_test_child", untrusted_child)
 
     outcome = postgres_test_runner._run_scenario(
-        "agent-lifecycle", process_id=999999, process_identity="d" * 64
+        "shard-1", process_id=999999, process_identity="d" * 64
     )
 
     assert outcome["status"] == "failed"
@@ -175,7 +171,7 @@ def test_normal_child_rejects_untrusted_resource_keys_and_values(
     assert "must-not-survive" not in json.dumps(outcome, sort_keys=True)
 
 
-def test_company_timeout_preserves_partial_trace_without_raw_output(
+def test_timeout_preserves_partial_trace_without_raw_output(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, "unused")
@@ -193,7 +189,7 @@ def test_company_timeout_preserves_partial_trace_without_raw_output(
 
     monkeypatch.setattr(postgres_test_runner, "run_test_child", timeout_child)
     outcome = postgres_test_runner._run_scenario(
-        "company-administration", process_id=999999, process_identity="d" * 64
+        "shard-2", process_id=999999, process_identity="d" * 64
     )
     assert outcome["failure_reason"] == "child_timeout"
     diagnostics = outcome["child_failure_diagnostics"]

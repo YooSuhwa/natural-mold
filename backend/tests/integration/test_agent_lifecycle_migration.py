@@ -2,53 +2,19 @@
 
 from __future__ import annotations
 
-import json
 import os
-from pathlib import Path
 
 import psycopg
 import pytest
 from sqlalchemy import text
 
 from tests.authz.agent_lifecycle_fixture import (
-    LifecycleGraphProof,
-    RegisteredLifecycleFixture,
     registered_lifecycle_fixture,
 )
 from tests.authz.agent_lifecycle_graph_seed import assert_lifecycle_graph
 from tests.authz.organization_migration_fixture import alembic_head
 
 pytestmark = pytest.mark.integration
-
-
-def _write_graph_receipt(
-    fixture: RegisteredLifecycleFixture,
-    proof: LifecycleGraphProof,
-) -> None:
-    graph = fixture.graph
-    destination = Path(os.environ["MOLDY_PG_TEST_RECEIPT"]).with_name(
-        "lifecycle-graph-receipt.json"
-    )
-    payload = {
-        "tenant_id": str(graph.tenant_id),
-        "org_id": str(graph.org_id),
-        "root_owner_id": str(graph.root_owner_id),
-        "child_owner_id": str(graph.child_owner_id),
-        "root_agent_id": str(graph.root_agent_id),
-        "child_agent_ids": [str(value) for value in graph.child_agent_ids],
-        "conversation_ids": [str(value) for value in graph.conversation_ids],
-        "run_ids": [str(value) for value in graph.run_ids],
-        "input_ids": [str(value) for value in graph.input_ids],
-        "row_counts": dict(proof.row_counts),
-        "row_ids": {surface: list(ids) for surface, ids in proof.row_ids},
-        "attachment_bytes": proof.attachment_bytes,
-        "artifact_version_bytes": list(proof.artifact_version_bytes),
-        "attachment_sha256": proof.attachment_sha256,
-        "artifact_version_sha256": list(proof.artifact_version_sha256),
-        "observed_stage_counts": list(fixture.sentinel.observed_stage_counts),
-        "provider_invocations": fixture.sentinel.provider_invocations,
-    }
-    destination.write_text(json.dumps(payload, sort_keys=True) + "\n")
 
 
 def test_agent_lifecycle_lane_runs_deployable_b11_head() -> None:
@@ -147,4 +113,3 @@ async def test_full_lifecycle_graph_has_real_auth_roles_rows_and_bytes(
         assert proof.artifact_version_sha256[0] != proof.artifact_version_sha256[1]
         assert fixture.sentinel.observed_stage_counts == (1, 8, 1, 1, 1)
         assert fixture.sentinel.provider_invocations == 0
-        _write_graph_receipt(fixture, proof)

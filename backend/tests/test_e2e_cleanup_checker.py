@@ -16,7 +16,6 @@ from pathlib import Path
 import pytest
 
 from tests.cleanup_discovery_support import wait_for_later_file_times
-from tests.e2e_port_fixtures import LanePorts
 from tests.e2e_port_fixtures import reserved_e2e_ports as reserved_e2e_ports
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
@@ -24,15 +23,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import e2e_cleanup_lifecycle as lifecycle
 from e2e_cleanup_checker import (
     ManifestValidationError,
-    load_and_validate,
     validate_payload,
 )
-from project_gate_catalog import CATALOG
 
 _NAME_FIELDS: dict[str, Callable[[str], dict[str, object]]] = {
     "selected": lambda name: {"selected_ids": [name]},
     "executed": lambda name: {"executed_ids": [name]},
-    "skipped": lambda name: {"skipped_ids": [name]},
     "failures": lambda name: {"unexpected_failures": [{"node_id": name}]},
     "rejection": lambda name: {"export": {"source_rejection": {"tests": [{"node_id": name}]}}},
 }
@@ -459,140 +455,6 @@ def test_validate_payload_rejects_extra_and_mixed_export_schema(
         validate_payload(payload, repository_root=tmp_path)
 
 
-def test_validate_payload_rejects_legacy_schema_in_final_attempt_namespace(
-    tmp_path: Path,
-) -> None:
-    payload = _manifest(tmp_path, project="scripted-full")
-    export = payload["export"]
-    assert isinstance(export, dict)
-    old_directory = tmp_path / str(export["export_directory"])
-    final_relative = "output/e2e-captures/20260905-runtime-policy-final-" + "a" * 64 + "-scripted"
-    final_directory = tmp_path / final_relative
-    old_directory.rename(final_directory)
-    export["export_directory"] = final_relative
-
-    with pytest.raises(ManifestValidationError, match="final_attempt_export"):
-        validate_payload(payload, repository_root=tmp_path)
-
-
-def _final_f2_manifest(
-    repository: Path, node: str, project: str, requested_specs: tuple[str, ...]
-) -> tuple[dict[str, object], Path]:
-    payload = _manifest(repository, project=project)
-    attempt_id = "a" * 64
-    token = "c" * 16
-    export = payload["export"]
-    assert isinstance(export, dict)
-    original = repository / str(export["export_directory"])
-    relative = f"output/e2e-captures/20260905-runtime-policy-final-{attempt_id}-f2-{token}"
-    destination = repository / relative
-    original.rename(destination)
-    files = export["files"]
-    assert isinstance(files, list)
-    tree_payload = json.dumps(files, separators=(",", ":")).encode()
-    tree_hash = hashlib.sha256(tree_payload).hexdigest()
-    export.update(
-        failure_code=None,
-        export_directory=relative,
-        attempt_id=attempt_id,
-        export_directory_absolute=str(destination),
-        export_tree_sha256=tree_hash,
-        screenshots_absolute=[],
-        source_rejection=None,
-    )
-    selected = [f"{project}::{spec}::works" for spec in requested_specs]
-    if not selected:
-        selected = [f"{project}::e2e/smoke.spec.ts::works"]
-    payload.update(
-        attempt_id=attempt_id,
-        head_sha="b" * 40,
-        requested_specs=list(requested_specs),
-        skipped_ids=[],
-        export_directory_absolute=str(destination),
-        export_tree_sha256=tree_hash,
-        screenshots=[],
-        selected_ids=selected,
-        executed_ids=selected,
-    )
-    receipt = repository / "final-attempts" / attempt_id / f"f2-static.{node}.{token}.json"
-    receipt.parent.mkdir(parents=True, exist_ok=True)
-    receipt.write_text(json.dumps(payload), encoding="utf-8")
-    receipt.chmod(0o600)
-    return payload, receipt
-
-
-@pytest.mark.parametrize(
-    ("node", "project", "requested_specs"),
-    [
-        (
-            "todo21-runtime-policy-e2e",
-            "scripted-full",
-            (
-                "e2e/agent-settings.spec.ts",
-                "e2e/runtime-todo-policy.spec.ts",
-                "e2e/runtime-filesystem-policy.spec.ts",
-                "e2e/chat-compaction.spec.ts",
-            ),
-        ),
-        (
-            "todo21-visual-capture",
-            "scripted-capture",
-            (
-                "e2e/agent-settings.spec.ts",
-                "e2e/runtime-todo-policy.spec.ts",
-                "e2e/runtime-filesystem-policy.spec.ts",
-                "e2e/chat-compaction.spec.ts",
-            ),
-        ),
-    ],
-)
-def test_checker_accepts_exact_f2_e2e_receipt_binding(
-    tmp_path: Path,
-    node: str,
-    project: str,
-    requested_specs: tuple[str, ...],
-    monkeypatch: pytest.MonkeyPatch,
-    reserved_e2e_ports: LanePorts,
-) -> None:
-    payload, receipt = _final_f2_manifest(tmp_path, node, project, requested_specs)
-    monkeypatch.setattr(lifecycle, "PORTS", reserved_e2e_ports)
-    payload["frontend_port"], payload["backend_port"] = reserved_e2e_ports["scripted"]
-    receipt.write_text(json.dumps(payload), encoding="utf-8")
-    load_and_validate(receipt, repository_root=tmp_path)
-
-
-@pytest.mark.parametrize(
-    "mutation", ["top_key", "export_key", "duplicate_skip", "nonempty_skip", "receipt"]
-)
-def test_final_checker_rejects_schema_skip_and_binding_mutations(
-    tmp_path: Path, mutation: str
-) -> None:
-    specs = (
-        "e2e/agent-settings.spec.ts",
-        "e2e/runtime-todo-policy.spec.ts",
-        "e2e/runtime-filesystem-policy.spec.ts",
-        "e2e/chat-compaction.spec.ts",
-    )
-    payload, receipt = _final_f2_manifest(
-        tmp_path, "todo21-runtime-policy-e2e", "scripted-full", specs
-    )
-    skipped = "scripted-full::e2e/skipped.spec.ts::skipped case"
-    if mutation == "top_key":
-        payload["unknown"] = True
-    elif mutation == "export_key":
-        export = payload["export"]
-        assert isinstance(export, dict)
-        export["unknown"] = True
-    elif mutation == "duplicate_skip":
-        payload["skipped_ids"] = [skipped, skipped]
-    elif mutation == "nonempty_skip":
-        payload["skipped_ids"] = [skipped]
-    else:
-        receipt = receipt.with_name("f2-static.todo21-visual-capture." + "c" * 16 + ".json")
-    with pytest.raises(ManifestValidationError):
-        validate_payload(payload, repository_root=tmp_path, receipt_path=receipt)
-
-
 def _replace_export_with_source_rejection(
     repository: Path, payload: dict[str, object], *nodes: str
 ) -> dict[str, object]:
@@ -1004,24 +866,6 @@ def test_validate_payload_accepts_sensitive_words_in_test_names(tmp_path: Path) 
     )
 
     assert validate_payload(payload, repository_root=tmp_path) == "full"
-
-
-def test_validate_payload_accepts_sensitive_words_in_skipped_test_names(tmp_path: Path) -> None:
-    node = "todo21-runtime-policy-e2e"
-    payload, receipt = _final_f2_manifest(tmp_path, node, "scripted-full", CATALOG[node].argv[1:])
-    selected = payload["selected_ids"]
-    assert isinstance(selected, list)
-    payload.update(
-        status="failed",
-        failure_reason="playwright_failed",
-        child_exit_code=1,
-        skipped_ids=["scripted-full::e2e/skipped.spec.ts::password: is asked later"],
-        unexpected_failures=[{"node_id": selected[0], "status": "failed"}],
-    )
-
-    scope = validate_payload(payload, repository_root=tmp_path, receipt_path=receipt)
-
-    assert scope == "full"
 
 
 @pytest.mark.parametrize(
@@ -1474,15 +1318,14 @@ def test_portless_receipt_binds_each_listener_to_run_id(tmp_path: Path, field: s
 
 
 @pytest.mark.parametrize("synthetic", [False, True])
-def test_team_live_selection_through_final_receipt(tmp_path, monkeypatch, synthetic):
+def test_live_run_has_to_select_exactly_the_cases_of_the_frontend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, synthetic: bool
+) -> None:
     import e2e_cleanup_outcome as cleanup
     import e2e_runner_playwright as runner
-    import final_attempt_review_contract as review
     from e2e_runner_scenario import prepare_live_contract
-    from final_attempt_io import _canonical
 
     project = "live-manual"
-    frontend = Path(__file__).resolve().parents[2] / "frontend"
     node_binary = shutil.which("node")
     assert node_binary
     actual = json.loads(
@@ -1494,68 +1337,41 @@ def test_team_live_selection_through_final_receipt(tmp_path, monkeypatch, synthe
                 "import {LIVE_E2E_CASES as cases} from './scripts/e2e-lane-runtime.mjs';"
                 "console.log(JSON.stringify(cases))",
             ],
-            cwd=frontend,
+            cwd=Path(__file__).resolve().parents[2] / "frontend",
         )
     )
-    assert {(r["spec"], r["title"]) for r in actual} == set(runner.CANONICAL_LIVE_CASES)
+    assert {(case["spec"], case["title"]) for case in actual} == set(runner.CANONICAL_LIVE_CASES)
     assert len(actual) == len(_LIVE_NODES)
-    assert tuple(_LIVE_NODES) == cleanup.LIVE_NODES == review.LIVE_NODES
+    assert tuple(_LIVE_NODES) == cleanup.LIVE_NODES
     if synthetic:
-        cases = tuple((r["spec"], r["title"]) for r in actual[:2]) + tuple(
+        cases = tuple((case["spec"], case["title"]) for case in actual[:2]) + tuple(
             ("e2e/team-messaging-live.spec.ts", f"L0{i} · 협업 시험") for i in range(1, 7)
         )
         monkeypatch.setattr(runner, "CANONICAL_LIVE_CASES", cases)
         nodes = tuple(sorted(f"{project}::{spec}::{title}" for spec, title in cases))
-        for module in (cleanup, review):
-            monkeypatch.setattr(module, "LIVE_NODES", nodes)
+        monkeypatch.setattr(cleanup, "LIVE_NODES", nodes)
     env = {"E2E_LIVE_CASES_JSON": "[]"}
     expected = prepare_live_contract("live", project, env)
     assert expected is not None
     raw = env["E2E_LIVE_CASES_JSON"]
     assert runner.parse_live_cases(raw, project) == expected
-    ids = [n.node_id for n in expected]
+    ids = [node.node_id for node in expected]
     assert ids == list(cleanup.LIVE_NODES)
-    payload, receipt = _final_f2_manifest(tmp_path, "live", project, ())
-    export = payload["export"]
-    assert isinstance(export, dict) and isinstance(export["export_directory_absolute"], str)
-    old = Path(export["export_directory_absolute"])
-    new = old.with_name(old.name.split("-f2-")[0] + "-live")
-    old.rename(new)
-    export.update(
-        export_directory=str(new.relative_to(tmp_path)), export_directory_absolute=str(new)
-    )
+    record = {
+        "method": "POST",
+        "origin": "https://api.example.com",
+        "path_class": "chat_completions",
+        "status": 200,
+        "count": 1,
+    }
+    payload = _manifest(tmp_path, lane="live", project=project)
     payload.update(
-        lane="live",
-        owned_proxy=True,
-        frontend_port=3200,
-        backend_port=8201,
         selected_ids=ids,
         executed_ids=ids,
-        export_directory_absolute=str(new),
-        egress={
-            "enabled": True,
-            "clean_stop": True,
-            "records": [
-                {
-                    "method": "POST",
-                    "origin": "https://api.example.com",
-                    "path_class": "chat_completions",
-                    "status": 200,
-                    "count": 1,
-                }
-            ],
-        },
+        egress={"enabled": True, "clean_stop": True, "records": [record]},
     )
-    final = receipt.with_name("f3-live.json")
+    validate_payload(payload, repository_root=tmp_path)
 
-    def validate(data):
-        final.write_bytes(_canonical(data))
-        final.chmod(0o600)
-        attempt, head = payload["attempt_id"], payload["head_sha"]
-        assert isinstance(attempt, str) and isinstance(head, str)
-        review._validate_final_e2e(tmp_path, final, attempt, head)
-
-    validate(payload)
     cases = json.loads(raw)
     for i, node in enumerate(ids):
         for bad in [cases[:i] + cases[i + 1 :], cases + [cases[i]]]:
@@ -1574,8 +1390,4 @@ def test_team_live_selection_through_final_receipt(tmp_path, monkeypatch, synthe
         ]:
             data = {**payload, "selected_ids": altered, "executed_ids": altered}
             with pytest.raises(ManifestValidationError):
-                validate_payload(data, repository_root=tmp_path, receipt_path=final)
-            with pytest.raises(review.LifecycleError):
-                validate(data)
-        with pytest.raises(review.LifecycleError):
-            validate({**payload, "skipped_ids": [node]})
+                validate_payload(data, repository_root=tmp_path)

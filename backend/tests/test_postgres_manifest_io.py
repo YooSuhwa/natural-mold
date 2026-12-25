@@ -10,6 +10,8 @@ import stat
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
+from typing import NoReturn
 from urllib.parse import quote
 
 import pytest
@@ -17,6 +19,10 @@ import pytest
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_ROOT.parent / "scripts"))
 
+import e2e_runner_cli  # noqa: E402
+import postgres_manifest_io  # noqa: E402
+import postgres_test_runner  # noqa: E402
+from e2e_runner_contract import Lane, Project, SelfTest  # noqa: E402
 from postgres_cleanup_checker import ManifestValidationError, load_manifest  # noqa: E402
 from postgres_manifest_io import (  # noqa: E402
     ManifestPathError,
@@ -251,6 +257,82 @@ def test_write_manifest_rejects_replaced_evidence_root(tmp_path: Path) -> None:
     assert not (displaced / "result.json").exists()
 
 
+def test_write_manifest_rejects_evidence_root_replaced_during_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    trusted = open_evidence_directory(evidence)
+    displaced = tmp_path / "displaced"
+
+    def replace_parent(descriptor: int, payload: bytes) -> None:
+        _write_all(descriptor, payload)
+        evidence.rename(displaced)
+        evidence.mkdir()
+
+    monkeypatch.setattr(postgres_manifest_io, "_write_all", replace_parent)
+    try:
+        with pytest.raises(ManifestPathError, match="evidence_identity"):
+            write_manifest(evidence / "result.json", {"status": "passed"}, trusted)
+    finally:
+        close_evidence_directory(trusted)
+
+    assert not (evidence / "result.json").exists()
+    assert not (displaced / "result.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("module", "lane", "callbacks"), [(postgres_manifest_io, "all", 2), (e2e_runner_cli, "live", 1)]
+)
+def test_no_run_starts_after_the_evidence_root_was_replaced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, module: ModuleType, lane: str, callbacks: int
+) -> None:
+    destination = tmp_path / ".omo/evidence/project-restart-consolidated-roadmap/x.json"
+    started: list[object] = []
+
+    def open_then_replace(root: Path) -> postgres_manifest_io.EvidenceDirectory:
+        opened = open_evidence_directory(root)
+        root.rename(root.with_name("displaced"))
+        root.mkdir()
+        return opened
+
+    def run(*arguments: object, **_kwargs: object) -> NoReturn:
+        started.append(arguments)
+        raise AssertionError("the run started")
+
+    monkeypatch.setattr(module, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(module, "open_evidence_directory", open_then_replace)
+    monkeypatch.setattr(sys, "argv", ["runner", lane, "--manifest", str(destination)])
+
+    with pytest.raises(ManifestPathError, match="evidence_identity"):
+        module.run_cli(*[run] * callbacks)
+
+    assert started == []
+
+
+def test_e2e_cli_prints_why_the_run_failed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    destination = tmp_path / ".omo/evidence/project-restart-consolidated-roadmap/x.json"
+    manifest: dict[str, object] = {"status": "failed"}
+    counted: list[object] = []
+    printed: list[object] = []
+
+    def run(
+        lane: Lane, project: Project, arguments: tuple[str, ...], self_test: SelfTest
+    ) -> tuple[dict[str, object], int]:
+        del lane, project, arguments, self_test
+        return manifest, 1
+
+    monkeypatch.setattr(e2e_runner_cli, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(e2e_runner_cli, "print_canceled_reads", counted.append)
+    monkeypatch.setattr(e2e_runner_cli, "print_failures", printed.append)
+    monkeypatch.setattr(sys, "argv", ["runner", "scripted", "--manifest", str(destination)])
+
+    assert e2e_runner_cli.run_cli(run) == 1
+
+    assert json.loads(destination.read_text()) == manifest
+    assert counted == printed == [manifest]
+
+
 @pytest.mark.parametrize("failure", ["write", "file_fsync", "directory_fsync"])
 def test_write_manifest_removes_partial_leaf_after_interruption(
     failure: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -391,7 +473,3 @@ def test_load_manifest_rejects_symlink_leaf(tmp_path: Path) -> None:
 
     with pytest.raises(ManifestValidationError, match="manifest_file"):
         load_manifest(linked)
-
-
-import postgres_manifest_io  # noqa: E402
-import postgres_test_runner  # noqa: E402

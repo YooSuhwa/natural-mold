@@ -408,9 +408,6 @@ def _postgres_failure_diagnostic(payload: dict[str, object]) -> str | None:
                 "paths",
                 "migration-roundtrip",
                 "self-test",
-                "stream-resume",
-                "run-lifecycle+stream-resume",
-                "queue-concurrency",
             }
         ),
     )
@@ -425,9 +422,6 @@ def _postgres_failure_diagnostic(payload: dict[str, object]) -> str | None:
                 "all",
                 "paths",
                 "migration-roundtrip",
-                "stream-resume",
-                "run-lifecycle+stream-resume",
-                "queue-concurrency",
                 "success",
                 "child_failure",
                 "sigint",
@@ -444,7 +438,6 @@ def _postgres_failure_diagnostic(payload: dict[str, object]) -> str | None:
                 "signal",
                 "cleanup_failed",
                 "docker_snapshot_invalid",
-                "lifecycle_graph_receipt_missing",
                 "worker_database_failed",
                 "RuntimeError",
                 "FileNotFoundError",

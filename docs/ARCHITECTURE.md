@@ -1,7 +1,5 @@
 # Moldy Architecture Map
 
-<!-- project-current-source: migration=i100_agent_office_appearance; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-06 -->
-
 ## Current Snapshot
 
 | Area | Current source state |

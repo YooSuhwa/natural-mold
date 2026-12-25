@@ -18,7 +18,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.integration_marker_scan import refuse_unseen_integration_tests
+from tests.integration_marker_scan import (
+    is_integration_module,
+    refuse_unseen_integration_tests,
+)
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 
@@ -47,3 +50,19 @@ def test_mark_that_the_postgres_run_cannot_see_stops_the_unit_run(
 
     with pytest.raises(RuntimeError, match=r"test_integration_marker_hook\.py: integration"):
         refuse_unseen_integration_tests([test])
+
+
+@pytest.mark.parametrize(
+    ("path", "source", "expected"),
+    [
+        ("tests/authz/test_a.py", "import pytest\npytestmark = pytest.mark.integration\n", True),
+        ("tests/authz/test_a.py", "pytestmark = [pytest.mark.integration, pytest.mark.x]\n", True),
+        ("tests/test_a.py", "@pytest.mark.integration\nasync def test_x():\n    pass\n", True),
+        ("tests/integration/test_a.py", "def test_x():\n    pass\n", True),
+        ("tests/test_a.py", "TEXT = 'pytestmark = pytest.mark.integration'\n", False),
+        ("tests/test_a.py", "pytestmark = pytest.mark.anyio\n", False),
+        ("tests/authz/helper.py", "pytestmark = pytest.mark.integration\n", False),
+    ],
+)
+def test_marker_scan_detects_integration_modules(path: str, source: str, expected: bool) -> None:
+    assert is_integration_module(path, source) is expected

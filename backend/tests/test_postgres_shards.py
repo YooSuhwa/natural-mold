@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from tests.integration_marker_scan import integration_modules
-from tests.project_gate_wave_support import load_module
+from tests.script_modules import load_module
 from tests.test_flaky_patterns import Source, _polls, fixed_sleeps
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.project_gate_wave_support import load_module
+from tests.script_modules import load_module
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts/pre_push_checks.py"

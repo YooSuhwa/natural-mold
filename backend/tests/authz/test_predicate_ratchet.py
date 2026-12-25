@@ -1,6 +1,6 @@
 """The ownership ratchet detects syntax variants and equal-count replacements."""
 
-from tests.project_gate_wave_support import load_module
+from tests.script_modules import load_module
 
 
 def test_multiline_and_reversed_predicates_are_detected_when_scanned():

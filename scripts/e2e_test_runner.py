@@ -12,7 +12,6 @@ from e2e_runner_contract import (
     PROTECTED_PROXY_PORT,
     E2eContractError,
     E2eDsns,
-    FinalE2eRun,
     Lane,
     Project,
     SelfTest,
@@ -90,7 +89,6 @@ def _run(
     project: Project,
     arguments: tuple[str, ...],
     self_test: SelfTest = "normal",
-    final_run: FinalE2eRun | None = None,
 ) -> tuple[dict[str, object], int]:
     resources: E2eResources | None = None
     proxy = None
@@ -356,12 +354,6 @@ def _run(
             status = "failed"
             if reason in {None, "not_started"}:
                 reason = "artifact_export_failed"
-        if final_run is not None and (
-            export.attempt_id != final_run.attempt_id
-            or export.export_directory_absolute is None
-            or export.export_tree_sha256 is None
-        ):
-            status, reason = "failed", "final_export_binding_invalid"
         if lane == "live" and status == "passed" and not live_egress_passed(egress):
             status, reason = "failed", "egress_receipt_invalid"
     keep_out_of_manifest(*secrets_to_scan)
@@ -374,7 +366,6 @@ def _run(
         self_test=self_test,
         selected_ids=selected_ids,
         executed_ids=executed_ids,
-        skipped_ids=skipped_ids,
         unexpected_failures=diagnostics,
         unexpected_failure_count=unexpected_failure_count,
         facts=resource_facts(resources, run_id),
@@ -382,7 +373,6 @@ def _run(
         egress=egress,
         ownership=ownership,
         cleanup=cleanup,
-        final_run=final_run,
     )
     if resources is not None and resources.portless:
         frontend, backend, port = portless_ports(run_id)

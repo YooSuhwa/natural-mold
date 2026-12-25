@@ -1,7 +1,5 @@
 # ADR-022: Versioned Runtime Policy Lifecycle
 
-<!-- runtime-policy-contract: RuntimePolicyV1; schema=1; migration=m72_runtime_policy_snapshot; status=accepted -->
-
 - Status: Accepted
 - Date: 2026-09-05
 - Decision owners: Moldy runtime and persistence boundaries

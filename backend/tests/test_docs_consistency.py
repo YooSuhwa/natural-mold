@@ -387,3 +387,9 @@ def test_cli_reports_concise_success(fixture_repository: Path) -> None:
     assert result.returncode == 0
     assert result.stdout == "documentation inventory OK: 12 documents, 2 ADRs\n"
     assert result.stderr == ""
+
+
+def test_claude_imports_the_shared_repository_instructions() -> None:
+    root = Path(__file__).resolve().parents[2]
+    assert (root / "CLAUDE.md").read_bytes() == b"@AGENTS.md\n"
+    assert (root / "AGENTS.md").read_text().strip()

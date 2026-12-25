@@ -159,6 +159,49 @@ def test_manifest_verify_rejects_ctime_change_when_device_and_inode_match(
         helper.verify_manifest(manifest, parent_identity, file_identity)
 
 
+def test_manifest_finalize_rejects_a_name_swapped_after_the_last_sync(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    helper = _load_manifest_helper(monkeypatch)
+    manifest = tmp_path / "manifest.json"
+    parent_identity, file_identity = helper.prepare_manifest(manifest)
+    displaced = tmp_path / "displaced.json"
+    real_fsync = helper.os.fsync
+
+    def swap_name_after_parent_fsync(descriptor: int) -> None:
+        real_fsync(descriptor)
+        if helper._identity(helper.os.fstat(descriptor)) == parent_identity:
+            manifest.rename(displaced)
+            manifest.write_bytes(b"substituted")
+            manifest.chmod(0o600)
+
+    monkeypatch.setattr(helper.os, "fsync", swap_name_after_parent_fsync)
+
+    with pytest.raises(OSError, match="identity changed"):
+        helper.finalize_manifest(manifest, parent_identity, file_identity, b"payload")
+
+    assert manifest.read_bytes() == b"substituted"
+    assert displaced.read_bytes() == b"payload"
+
+
+@pytest.mark.parametrize("mode", [0o660, 0o666])
+def test_manifest_that_others_may_write_is_never_filled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: int
+) -> None:
+    helper = _load_manifest_helper(monkeypatch)
+    manifest = tmp_path / "manifest.json"
+    parent_identity, _ = helper.prepare_manifest(manifest)
+    manifest.chmod(mode)
+    file_identity = helper._file_identity(manifest.stat())
+
+    with pytest.raises(OSError, match="identity changed"):
+        helper.verify_manifest(manifest, parent_identity, file_identity)
+    with pytest.raises(OSError, match="identity changed"):
+        helper.finalize_manifest(manifest, parent_identity, file_identity, b"payload")
+
+    assert manifest.read_bytes() == b""
+
+
 def test_manifest_success_is_private_regular_json(tmp_path: Path) -> None:
     manifest = tmp_path / "manifest.json"
 

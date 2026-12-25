@@ -13,7 +13,7 @@ from tests.cleanup_discovery_support import (
     absent_probes_fixture as _absent_probes_fixture,  # noqa: F401
 )
 from tests.cleanup_discovery_support import discovery
-from tests.project_gate_wave_support import load_module, synthetic_docker_identity
+from tests.script_modules import load_module
 
 
 def _write_executable(path: Path) -> None:
@@ -348,29 +348,3 @@ def test_e2e_manifest_probe_uses_shared_trusted_docker(
     lifecycle.validate_live_absence({"lane": "scripted", "run_id": "a" * 24})
 
     assert calls == [("container", "inspect", f"moldy-e2e-{'a' * 24}")]
-
-
-def test_gate_environment_overwrites_inherited_docker_executable(tmp_path: Path) -> None:
-    process = load_module("project_gate_process")
-    toolchain = load_module("project_gate_toolchain")
-    trusted = toolchain.TrustedToolchain(
-        Path("/trusted/python"),
-        Path("/trusted/node"),
-        Path("/trusted/bun"),
-        Path("/trusted/uv"),
-        tmp_path,
-        "tester",
-        docker=Path("/usr/local/bin/docker"),
-        identities=(synthetic_docker_identity(),),
-    )
-
-    environment = process.safe_environment(
-        {
-            "MOLDY_GATE_DOCKER": "/shadow/docker",
-            "MOLDY_GATE_DOCKER_IDENTITY": "f" * 64,
-        },
-        trusted,
-    )
-
-    assert environment["MOLDY_GATE_DOCKER"] == "/usr/local/bin/docker"
-    assert environment["MOLDY_GATE_DOCKER_IDENTITY"] != "f" * 64

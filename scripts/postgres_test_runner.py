@@ -64,10 +64,6 @@ from postgres_runner_runtime import (
     wait_ready,
 )
 from postgres_shards import SHARDS, worker_count
-from postgres_task7_receipt import Task7ReceiptError
-from postgres_task7_receipt import (
-    capture_task7_history_receipt as _capture_task7_history_receipt,
-)
 from psycopg import sql
 
 
@@ -279,15 +275,6 @@ def _run_scenario(
                 progress_receipt = load_progress_receipt(receipt, require_finished=False)
                 if progress_receipt["progress"]["state"] == "running":
                     detail = _running_test(progress_receipt)
-        task7_history_receipt = (
-            _capture_task7_history_receipt(
-                run_root,
-                receipt,
-                child_succeeded=exit_code == expected,
-            )
-            if kind == "agent-lifecycle"
-            else None
-        )
         outcome.update(
             {
                 "status": "passed" if exit_code == expected else "failed",
@@ -308,15 +295,6 @@ def _run_scenario(
         )
         if kind in SHARDS and exit_code == 0:
             outcome["collection_sha256"] = (run_root / "collection.sha256").read_text().strip()
-        if kind == "agent-lifecycle":
-            graph_receipt = run_root / "lifecycle-graph-receipt.json"
-            if exit_code == expected and not graph_receipt.is_file():
-                raise RunnerError("lifecycle_graph_receipt_missing")
-            outcome["lifecycle_graph_receipt"] = (
-                json.loads(graph_receipt.read_text()) if graph_receipt.is_file() else None
-            )
-            if task7_history_receipt is not None:
-                outcome["conversation_history_receipt"] = task7_history_receipt
         if migration_roundtrip is not None:
             outcome["migration_roundtrip"] = migration_roundtrip
     except RunnerInterrupted as interrupted:
@@ -330,7 +308,7 @@ def _run_scenario(
     except RunnerError as error:
         outcome.update({"status": "failed", "failure_reason": str(error)})
         print_failed_output(error.output, password)
-    except (Task7ReceiptError, ProgressReceiptError) as error:
+    except ProgressReceiptError as error:
         outcome.update({"status": "failed", "failure_reason": str(error)})
     except Exception as error:  # noqa: BLE001 - scenario boundary must emit cleanup receipt
         outcome["failure_reason"] = type(error).__name__
