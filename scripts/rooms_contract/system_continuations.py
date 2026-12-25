@@ -55,8 +55,14 @@ ENTRIES = {
     ),
     "approvals.inbox._respond": (
         "personal",
-        "require_executable_conversation _pending_value args_digest resume_conversation",
+        "require_executable_conversation _waiting args_digest resume_conversation "
+        "_answer_protected_chat",
         "Personal decisions use this path after the room-specific branch has returned.",
+    ),
+    "approvals.inbox._answer_protected_chat": (
+        "personal",
+        "resume_command submit_ag_ui_run",
+        "Only a chat run pinned to the web chat policy is answered with the chat's command.",
     ),
     "approvals.inbox.close": (
         "terminal",

@@ -36,6 +36,7 @@ from app.authz.organization_execution_proof import (
 )
 from app.authz.room_access import room_not_found
 from app.authz.room_execution_context import RoomExecutionContext
+from app.chat_recovery.fence import APPROVAL_STEP_KEY
 from app.conversation_runs.automatic import INBOX_SOURCE_KEY
 from app.conversation_runs.sources import PARENT_INSTRUCTION
 from app.exceptions import AppError, ConflictError
@@ -308,6 +309,8 @@ async def create_run_from_locked_proof(
                     **(metadata or {}),
                     "basic_tools_v2": latest.metadata_json["basic_tools_v2"],
                 }
+            if (latest.metadata_json or {}).get(APPROVAL_STEP_KEY) is True:
+                metadata = {**(metadata or {}), APPROVAL_STEP_KEY: True}
             if inherited := inherited_manifest(latest.metadata_json):
                 metadata = {**(metadata or {}), **inherited}
             try:

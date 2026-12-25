@@ -230,6 +230,7 @@ def compile_root(
     tool_risk: ToolRiskPolicy | None = None,
     private_summary_history: bool = False,
     child_controls: Mapping[str, ChildTaskLifecycle] | None = None,
+    approval_step: bool = False,
 ) -> Any:
     """Compile the root with ``[interceptor, *app_middleware]`` as the app slice."""
 
@@ -266,4 +267,5 @@ def compile_root(
             prepared_task_middleware=interceptor,
             guard=guard,
             tool_risk=tool_risk,
+            approval_step=approval_step,
         )

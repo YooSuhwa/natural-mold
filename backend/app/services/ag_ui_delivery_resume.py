@@ -67,7 +67,7 @@ def _confirmed_decision(
     else:
         status = "rejected" if all_rejected else "edited" if "edit" in decisions else "approved"
         valid_outcome = (
-            row.channel == "chat"
+            row.channel in ("chat", "inbox")
             and row.status == status
             and approvals.aware(row.expires_at) > approvals.now()
         )

@@ -44,6 +44,7 @@ async def accept_resume(
     entries: Sequence[ResumeEntry],
     admission: CommandAdmission,
     audit_metadata: Mapping[str, str] | None = None,
+    approval_channel: str = "chat",
 ) -> AgUiRunBinding:
     """Verify the answers against the pending checkpoint and create the resume run.
 
@@ -104,7 +105,11 @@ async def accept_resume(
         ),
     )
     await claim_verified_resume(
-        db, verified=verified, actor_id=user.id, resumed_run_id=accepted.run_id
+        db,
+        verified=verified,
+        actor_id=user.id,
+        resumed_run_id=accepted.run_id,
+        channel=approval_channel,
     )
     consented_tools = await apply_session_consent_decisions(
         db,

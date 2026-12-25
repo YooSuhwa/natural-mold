@@ -579,6 +579,7 @@ def build_preparation_inputs(
             stored=_stored(cfg),
             bindings=bindings,
         ),
+        team_split=split,
         skills=None if skills_prefix is None else [skills_prefix],
         memory=memory or None,
         checkpoint_id=cfg.checkpoint_id,

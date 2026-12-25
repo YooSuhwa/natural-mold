@@ -25,6 +25,11 @@ if TYPE_CHECKING:
     from app.agent_runtime.runtime_config import AgentConfig
 
 
+APPROVAL_STEP_KEY = "approval_step_v1"
+"""Run metadata: a run split with team members asked on the ``GuardedApprovalMiddleware``
+node, so the runs that carry the person's answer ask there too (``connection_guard_order``)."""
+
+
 class RunOwnershipLost(GraphBubbleUp, RuntimeError):
     """A worker can no longer act on behalf of this running generation."""
 
@@ -59,6 +64,7 @@ class RunFence:
     company_search: bool = False
     child_paths: tuple[tuple[str, uuid.UUID], ...] = ()
     skill_policy_mode: str = "legacy"
+    approval_step: bool = field(default=False, kw_only=True)
     resume_parent: uuid.UUID | None = None
     chat_resume: bool = False
     fork_source: str | None = None
@@ -218,6 +224,7 @@ def fence_for_run(run: ConversationRun) -> RunFence:
             else None
         ),
         skill_policy_mode=(run.metadata_json or {}).get("skill_policy_mode", "legacy"),
+        approval_step=run.source == "resume" and metadata.get(APPROVAL_STEP_KEY) is True,
         resume_parent=run.parent_run_id if run.source == "resume" else None,
         company_search=(run.metadata_json or {}).get("search_version") == 2,
         fork_source=run.source if tracks_fork_branch(run) else None,

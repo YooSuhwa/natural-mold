@@ -312,7 +312,12 @@ def edited_actions_digest(response: Mapping[str, Any]) -> str | None:
 
 
 async def claim_verified_resume(
-    db: AsyncSession, *, verified: VerifiedResume, actor_id: UUID, resumed_run_id: UUID
+    db: AsyncSession,
+    *,
+    verified: VerifiedResume,
+    actor_id: UUID,
+    resumed_run_id: UUID,
+    channel: str = "chat",
 ) -> None:
     """Claim decisions together with their child run, receipt and session consent."""
     if actor_id != verified.parent_run.user_id:
@@ -343,7 +348,7 @@ async def claim_verified_resume(
                     approvals.Claim(
                         run_id=run_id,
                         decisions=types,
-                        channel="expiry" if expiry else "chat",
+                        channel="expiry" if expiry else channel,
                         actor_id=actor_id,
                         resumed_run_id=resumed_run_id,
                         edited_digests=edited,

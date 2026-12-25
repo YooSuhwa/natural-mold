@@ -1064,6 +1064,7 @@ authz/tuple_types.py	<module>	RUN_SOURCES: Final = ('CHAT', 'TRIGGER', 'CHANNEL'
 chat_recovery/fence.py	fence_for_run	(run.metadata_json or {}).get('moldy_main_tools_v1') is True and (run.metadata_json or {}).get('moldy_platform_read') and (not (run.metadata_json or {}).get('inbox_source')) and (not (run.metadata_json or {}).get('moldy_result_notice')) and (run.run_source == 'CHAT') and (run.source in ('chat', 'resume')) and (run.execution_contract_version == 1)	private-only
 chat_recovery/fence.py	fence_for_run	run.execution_contract_version is not None and run.source == 'resume' and (run.parent_run_id is not None) and bool(run.interrupt_id)	room-resume
 chat_recovery/fence.py	fence_for_run	run.source == 'resume'	room-resume
+chat_recovery/fence.py	fence_for_run	run.source == 'resume' and metadata.get(APPROVAL_STEP_KEY) is True	private-only
 chat_recovery/identity.py	recovery_runtime_digest	(room := cfg.room_execution)	room-recovery
 chat_recovery/identity.py	recovery_runtime_digest	cfg.runtime_profile != 'standard' or cfg.run_path != 'chat' or cfg.room_resume_signature is not None or (not cfg.guardrail_resolved) or (not cfg.agent_id) or (cfg.user_id != str(cfg.org_context.user_id)) or (not cfg.model_id) or (not cfg.resolved_model_credential_id) or (not cfg.api_key) or (attachments is not None and (attachments.files or attachments.load is None)) or (not _skills_bound(cfg)) or (version != 2 and cfg.agent_skills) or cfg.workflow_tools or cfg.past_conversations or cfg.conversation_messages or any((not never_runs(str(config.get('type'))) for config in cfg.middleware_configs or ())) or cfg.model_fallback_chain or any((t.get('definition_key') == 'mcp' or t.get('mcp_server_url') for t in cfg.tools_config))	room-lineage
 chat_recovery/identity.py	recovery_runtime_digest	not children or cfg.room_execution	no-child
@@ -1475,7 +1476,6 @@ services/ag_ui_read_target.py	resolve_web_read_policy	profile is not None and we
 services/ag_ui_reference_labels.py	_sources	Conversation.source == 'ui'	private-only
 services/ag_ui_reference_labels.py	restore_labels	queued.source == 'chat'	private-only
 services/ag_ui_reference_labels.py	restore_labels	run.source == 'chat' and (run.metadata_json or {}).get(NAME) and ((run.metadata_json or {}).get('queue_input_id') == str(key)) and (link := links.get(str(key))) and (link.physical_run_id == str(run.id))	private-only
-services/ag_ui_resume.py	claim_verified_resume	'expiry' if expiry else 'chat'	private-write
 services/ag_ui_retry.py	_eligible_retry_input	ConversationRunInput.source == 'chat'	private-write
 services/ag_ui_retry.py	_eligible_retry_input	status != 'failed' or active or source != 'chat' or (attribution not in (None, 'CHAT')) or (error in _REVIEW_REQUIRED) or partial or (await blocking_receipt_code(db, run_id) == 'recovery_effect_unconfirmed')	private-write
 services/ag_ui_retry.py	load_retry_start	conversation.source == INDEPENDENT_JOB_SOURCE	private-write
