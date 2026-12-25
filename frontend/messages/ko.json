@@ -353,6 +353,7 @@
     "discardChanges": "변경 사항 버리기",
     "retry": "다시 시도",
     "apiError": {
+      "requestId": "요청 번호: {id}",
       "codes": {
         "registrationNotApproved": "관리자 승인을 기다리는 도구나 MCP 서버는 아직 연결할 수 없어요.",
         "registrationReviewRequired": "관리자 승인을 거치는 MCP 서버의 도구는 관리자가 검토해요.",
@@ -1973,6 +1974,27 @@
       "hint": "게시할 때 에이전트 설정을 고정하므로, 고치면 다시 게시해야 실행할 수 있어요."
     },
     "triggerStopReason": {
+      "failures": {
+        "quota_exceeded": "사용 한도를 넘어 실행하지 못했어요. 한도를 확인한 뒤 다시 실행해 주세요.",
+        "agent_emergency_stopped": "에이전트가 긴급 중지되어 실행하지 않았어요.",
+        "agent_identity_error": "에이전트가 사용할 계정 설정이 맞지 않아 실행하지 못했어요. 에이전트 설정을 확인해 주세요.",
+        "agent_model_missing": "에이전트에 연결된 모델이 없어요. 모델을 선택한 뒤 다시 실행해 주세요.",
+        "approval_expired": "승인 기한이 지나 실행을 끝냈어요.",
+        "trigger_inactive": "예약이 꺼져 있어 실행하지 않았어요.",
+        "max_runs_reached": "정해 둔 실행 횟수를 모두 채워 실행하지 않았어요.",
+        "end_at_reached": "예약 종료 시각이 지나 실행하지 않았어요.",
+        "organization_archived": "조직이 보관되어 실행을 멈췄어요.",
+        "forbidden": "이 작업을 실행할 권한이 없어 멈췄어요.",
+        "llm_credential_required": "모델에 연결된 키를 쓸 수 없어요. 모델 연결을 확인한 뒤 다시 실행해 주세요.",
+        "provider_timeout": "모델 응답 시간이 초과됐어요. 잠시 뒤에 다시 실행해 주세요.",
+        "provider_budget_exceeded": "모델 제공사의 사용 한도에 도달했어요. 관리자에게 한도를 확인한 뒤 다시 실행해 주세요.",
+        "partial_model_stream": "모델 답변이 중간에 끊겼어요. 결과를 확인한 뒤 다시 실행해 주세요.",
+        "model_refused": "모델 제공사의 정책에 따라 답변하지 않았어요. 요청 내용을 바꿔 주세요.",
+        "output_truncated": "모델의 출력 한도에 걸려 답변을 끝내지 못했어요. 요청을 나누거나 더 짧은 답을 요청해 주세요.",
+        "moldy_input_limit_missing": "모델의 입력 한도를 확인할 수 없어요. 모델 설정을 확인해 주세요.",
+        "moldy_input_limit_exceeded": "모델의 입력 한도를 넘었어요. 요청 범위를 줄이거나 입력 한도가 더 큰 모델을 선택해 주세요.",
+        "run_failed": "실행 중에 문제가 생겨 끝내지 못했어요. 잠시 뒤에 다시 실행해 주세요."
+      },
       "label": "정지 사유: {reason}",
       "reasons": {
         "permission_revoked": "실행 권한이 회수되었어요",
@@ -3079,6 +3101,16 @@
       "description": "아직 예약이 없어요. ‘예약 실행 생성’을 선택해 주세요."
     },
     "history": {
+      "status": {
+        "queued": "대기 중",
+        "running": "실행 중",
+        "waiting": "승인 대기",
+        "canceling": "취소하는 중",
+        "success": "성공",
+        "failed": "실패",
+        "skipped": "건너뜀",
+        "canceled": "취소됨"
+      },
       "title": "실행 이력",
       "runNow": "즉시 실행",
       "scheduled": "예약 실행",

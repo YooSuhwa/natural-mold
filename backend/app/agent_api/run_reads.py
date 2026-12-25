@@ -13,6 +13,7 @@ from sqlalchemy.orm import selectinload
 
 from app.agent_api.access import ensure_key_can_access_deployment
 from app.agent_api.dependencies import ApiKeyPrincipal, refresh_api_key_principal
+from app.agent_runtime.stream_error_messages import written_for_people
 from app.approvals.api_runs import pending_for
 from app.authz.agent_api_access import require_can_deploy
 from app.authz.agent_api_scope import api_run_of_key_owner
@@ -21,10 +22,32 @@ from app.models.agent_api import AgentApiRun
 from app.schemas.agent_api import AgentRunError, AgentRunPendingApproval, AgentRunResponse
 
 _READ_SCOPES = frozenset({"read", "invoke"})
+_UNKNOWN_FAILURES = frozenset({"AGENT_API_RUN_FAILED", "AGENT_API_STREAM_FAILED"})
+_OWN_TEXTS = frozenset(
+    {
+        "Agent run failed",
+        "Agent stream failed",
+        "Agent run was stopped",
+        "Agent API key is invalid",
+    }
+)
 
 
 def _not_found() -> NotFoundError:
     return NotFoundError("AGENT_API_RUN_NOT_FOUND", "run not found")
+
+
+def _stored_message(code: str, message: str | None) -> str | None:
+    """Hide exception text that a run saved before failures were reduced to public text."""
+    if (
+        code not in _UNKNOWN_FAILURES
+        or message is None
+        or message in _OWN_TEXTS
+        or message.startswith("the resumed run ended ")
+        or written_for_people(message)
+    ):
+        return message
+    return "Agent run failed"
 
 
 async def run_response(
@@ -44,7 +67,9 @@ async def run_response(
             for item in pending
         ],
         error=(
-            AgentRunError(code=run.error_code, message=run.error_message)
+            AgentRunError(
+                code=run.error_code, message=_stored_message(run.error_code, run.error_message)
+            )
             if run.error_code
             else None
         ),

@@ -467,7 +467,7 @@ async def test_stream_exception_yields_error():
     error_events = [e for e in events if "error" in e and "message_start" not in e]
     assert len(error_events) == 1
     data = json.loads(error_events[0].split("data: ")[1].strip())
-    assert "LLM connection failed" in data["message"]
+    assert data["message"] == "응답 생성 중 오류가 발생했습니다."
 
 
 @pytest.mark.asyncio
@@ -492,7 +492,8 @@ async def test_stream_exception_records_error_sink_and_failed_end_status():
 
     assert len(errors) == 1
     assert isinstance(errors[0].error, RuntimeError)
-    assert errors[0].message == "LLM connection failed"
+    assert str(errors[0].error) == "LLM connection failed"
+    assert errors[0].message == "응답 생성 중 오류가 발생했습니다."
 
     end_event = [e for e in events if "message_end" in e][0]
     end_data = json.loads(end_event.split("data: ")[1].strip())

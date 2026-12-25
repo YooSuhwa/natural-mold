@@ -175,8 +175,11 @@ async def test_a_worker_executes_the_stream_and_the_request_sends_the_same_frame
         assert trace is not None and trace.status == "completed"
 
 
-async def test_a_failing_stream_ends_with_the_error_frame_the_request_always_sent(
-    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+async def test_a_failing_stream_ends_with_a_public_error_frame_and_logs_the_cause(
+    client: AsyncClient,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     _agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
     _executor(monkeypatch, fail="the model went away")
@@ -197,12 +200,13 @@ async def test_a_failing_stream_ends_with_the_error_frame_the_request_always_sen
     assert response.status_code == 200, response.text
     frames = _frames(response.text)
     assert [name for name, _ in frames] == ["run_start", "message", "message", "error"]
-    assert frames[-1][1] == {"message": "the model went away"}
+    assert frames[-1][1] == {"message": "Agent run failed"}
+    assert "the model went away" in caplog.text
     run = await _run()
     assert (run.status, run.error_code, run.error_message) == (
         "failed",
         "AGENT_API_STREAM_FAILED",
-        "the model went away",
+        "Agent run failed",
     )
 
 

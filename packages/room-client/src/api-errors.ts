@@ -5,6 +5,7 @@ export class ApiError extends Error {
     public readonly code: string,
     message: string,
     public readonly details: Record<string, unknown> | null = null,
+    public readonly requestId: string | null = null,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -73,5 +74,11 @@ export async function readApiErrorBody(
 
 export async function throwApiError(response: Response, fallbackCode: string): Promise<never> {
   const { code, message, details } = await readApiErrorBody(response, { fallbackCode })
-  throw new ApiError(response.status, code, message, details)
+  throw new ApiError(
+    response.status,
+    code,
+    message,
+    details,
+    response.headers.get('X-Request-Id'),
+  )
 }

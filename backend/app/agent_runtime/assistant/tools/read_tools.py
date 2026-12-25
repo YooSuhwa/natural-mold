@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.assistant.tools.helpers import get_agent_with_eager_load
 from app.agent_runtime.middleware_registry import MIDDLEWARE_REGISTRY, is_offered
+from app.agent_runtime.stream_error_messages import stored_trigger_error
 from app.authz.assistant_scope import keep_linkable
 from app.authz.company_catalog import model_scope
 from app.authz.org_context import OrgContext
@@ -334,7 +335,7 @@ def build_read_tools(
             ),
             "last_status": t.last_status,
             "recent_status": t.last_status,
-            "last_error": t.last_error,
+            "last_error": stored_trigger_error(t.last_error),
             "last_run_at": str(t.last_run_at) if t.last_run_at else None,
             "next_run_at": str(t.next_run_at) if t.next_run_at else None,
             "run_count": t.run_count,

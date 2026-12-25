@@ -14,9 +14,10 @@ from app.agent_runtime.credential_access import AgentCredentialAccess
 from app.agent_runtime.credential_resolution import resolved_llm_credential_scope
 from app.agent_runtime.fallback_credentials import bind_fallback_credentials
 from app.agent_runtime.identity import AgentIdentityError
-from app.agent_runtime.run_error_codes import denial_error_code
+from app.agent_runtime.run_error_codes import denial_error_code, run_error_code
 from app.agent_runtime.run_secrets import collect_cfg_secret_values
 from app.agent_runtime.runtime_config import AgentConfig
+from app.agent_runtime.stream_error_messages import TRIGGER_RUN_FAILED
 from app.agent_runtime.trigger_agent_config import (
     TriggerConfigSource,
     build_trigger_agent_config,
@@ -238,7 +239,11 @@ async def invoke_trigger_run(
         return TriggerOutcome(run)
     except Exception as exc:
         logger.exception("Trigger %s: agent execution failed", trigger_id)
-        message = denial_error_code(exc) or str(exc)
+        message = denial_error_code(exc) or (
+            exc.code
+            if isinstance(exc, trigger_service.PreparedTriggerFailedError)
+            else run_error_code(exc, TRIGGER_RUN_FAILED)
+        )
         reason = trigger_service.dispatch_failure_reason(exc)
         if reason is not None:
             await trigger_service.finish_blocked_trigger_run(

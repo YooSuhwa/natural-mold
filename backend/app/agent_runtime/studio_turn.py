@@ -6,6 +6,7 @@ from pathlib import PurePosixPath
 
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 
+from app.agent_runtime.stream_error_messages import PublicRunError
 from app.skills.studio_review import COMPOSE_TOOL, review_withheld
 
 
@@ -198,7 +199,7 @@ async def respond(request, handler):
             if prior_edits := predecessors(messages[0]):
                 result.result = [defer_edits(messages[0], prior_edits)]
                 return result
-            raise ValueError(
+            raise PublicRunError(
                 "초안 작성 요청을 복구하지 못해 저장하지 않았습니다. 마지막 저장본은 유지됩니다."
             )
         prior = request.system_message

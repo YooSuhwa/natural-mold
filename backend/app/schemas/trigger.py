@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel
+
+from app.agent_runtime.stream_error_messages import stored_trigger_error
+
+PublicTriggerError = Annotated[str | None, AfterValidator(stored_trigger_error)]
 
 
 class TriggerCreate(BaseModel):
@@ -51,7 +55,7 @@ class TriggerResponse(BaseModel):
     last_run_at: datetime | None
     next_run_at: datetime | None
     last_status: str | None
-    last_error: str | None
+    last_error: PublicTriggerError
     run_count: int
     failure_count: int
     max_runs: int | None
@@ -78,7 +82,7 @@ class TriggerRunResponse(BaseModel):
     status: str
     source: str
     input_message: str
-    error_message: str | None
+    error_message: PublicTriggerError
     reason_code: str | None = None
     output_preview: str | None
     duration_ms: int | None

@@ -241,7 +241,13 @@ export class MoldyAgUiAgent extends HttpAgent {
           },
         )
       }
-      throw new ApiError(response.status, code, message, details)
+      throw new ApiError(
+        response.status,
+        code,
+        message,
+        details,
+        response.headers.get('X-Request-Id'),
+      )
     }
     return response
   }

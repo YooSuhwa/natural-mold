@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
@@ -42,6 +43,8 @@ from app.schemas.agent_api import (
 )
 from app.services import audit_service
 from app.services.connection_publish import publish_for_agent
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/v1", tags=["agent-runtime-api"], dependencies=[Depends(bind_agent_api_authz)]
@@ -163,11 +166,12 @@ async def _mark_wait_run_failed_and_raise(
         )
         raise exc
 
+    logger.error("agent API run failed run_id=%s", run.id, exc_info=exc)
     await runtime_service.mark_run_failed(
         db,
         run,
         code="AGENT_API_RUN_FAILED",
-        message=str(exc),
+        message=run_jobs.failure_text(exc),
     )
     raise AppError(
         code="AGENT_API_RUN_FAILED",
@@ -194,7 +198,7 @@ async def _mark_stream_run_failed_and_raise(
         db,
         run,
         code="AGENT_API_STREAM_FAILED",
-        message=str(exc),
+        message=run_jobs.failure_text(exc, "Agent stream failed"),
     )
     raise AppError(
         code="AGENT_API_STREAM_FAILED",
@@ -485,7 +489,7 @@ async def _run_wait_response(
             action=action,
             outcome="failure",
             reason_code=(exc.code if isinstance(exc, AppError) else "AGENT_API_RUN_FAILED"),
-            reason_message=getattr(exc, "message", str(exc)),
+            reason_message=run_jobs.failure_text(exc),
         )
         await db.commit()
         if isinstance(exc, AppError):
@@ -574,11 +578,15 @@ class _StreamFrames:
         if not self._source.stored:
             await runtime_service.mark_run_succeeded(self._db, self._run, output={})
 
-    async def failed(self, error: Exception) -> None:
+    async def failed(self, error: Exception) -> str:
+        """Record the failure and return the text the caller may read."""
+        text = run_jobs.failure_text(error)
         if not self._source.stored:
+            logger.error("agent API stream failed run_id=%s", self._run.id, exc_info=error)
             await runtime_service.mark_run_failed(
-                self._db, self._run, code="AGENT_API_STREAM_FAILED", message=str(error)
+                self._db, self._run, code="AGENT_API_STREAM_FAILED", message=text
             )
+        return text
 
     async def close(self) -> None:
         try:
@@ -710,8 +718,8 @@ async def _run_stream_response(
                     yield chunk
                 await stream.succeeded()
             except Exception as exc:
-                await stream.failed(exc)
-                yield format_sse("error", {"message": str(exc)})
+                text = await stream.failed(exc)
+                yield format_sse("error", {"message": text})
             finally:
                 await adapted.aclose()
 
@@ -784,8 +792,8 @@ async def _run_openai_stream_response(
                     yield chunk
                 await stream.succeeded()
             except Exception as exc:
-                await stream.failed(exc)
-                yield format_openai_data_sse({"error": {"message": str(exc)}})
+                text = await stream.failed(exc)
+                yield format_openai_data_sse({"error": {"message": text}})
                 yield format_openai_data_sse("[DONE]")
             finally:
                 await adapted.aclose()

@@ -44,6 +44,7 @@ from app.services.prepared_trigger_entry import (
     run_prepared_trigger as run_prepared_trigger_execution,
 )
 from app.services.prepared_trigger_resolver import (
+    PreparedTriggerFailedError,
     PreparedTriggerTarget,
     PreparedTriggerTerminalError,
 )
@@ -209,6 +210,7 @@ __all__ = [
     "ExecutionEnvelopeRef",
     "OwnedExecutionRequest",
     "PreparedTriggerTarget",
+    "PreparedTriggerFailedError",
     "PreparedTriggerTerminalError",
     "RuntimeOwnershipRequest",
     "accept_owned_execution",

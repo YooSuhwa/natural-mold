@@ -6,12 +6,16 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from httpx import AsyncClient
 from sqlalchemy import select
 
+from app.agent_runtime.stream_error_messages import public_stream_error_message
+from app.agent_runtime.streaming import StreamErrorRecord
 from app.authz.conversation_scope import require_conversation_agent_id
 from app.authz.worker_conversation_scope import WorkerConversationTarget
 from app.database import SessionTenant
 from app.dependencies import CurrentUser
+from app.exceptions import AppError
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.message_attachment import MessageAttachment
@@ -491,7 +495,12 @@ async def test_completed_run_keeps_trace_before_transition_order(
 
 
 async def _run_once(
-    prompt: str, title: str, *, refused: bool
+    prompt: str,
+    title: str,
+    *,
+    refused: bool = False,
+    failure: Exception | None = None,
+    streamed: bool = False,
 ) -> tuple[ConversationRun, str | None]:
     """Run a chat turn whose request was (or was not) refused; return the run and the title."""
     from app.guardrails import history
@@ -512,11 +521,17 @@ async def _run_once(
         await db.commit()
         run_id = run.id
 
-    async def stream(*_args: Any, **_kwargs: Any) -> AsyncGenerator[str, None]:
+    async def stream(*_args: Any, **kwargs: Any) -> AsyncGenerator[str, None]:
         seen = history._refused_input.get()
         assert seen is not None
         if refused:
             seen.append(prompt[:500])
+        if failure is not None and streamed:
+            kwargs["error_sink"].append(
+                StreamErrorRecord(failure, public_stream_error_message(failure))
+            )
+        elif failure is not None:
+            raise failure
         if False:
             yield ""
 
@@ -540,6 +555,48 @@ async def _run_once(
         conv = await db.get(Conversation, conversation_id)
         assert finished is not None and conv is not None
         return finished, conv.title
+
+
+async def _read_run(client: AsyncClient, run: ConversationRun) -> dict[str, Any]:
+    response = await client.get(f"/api/conversations/{run.conversation_id}/runs/{run.id}")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streamed", [False, True])
+async def test_a_failed_run_hides_the_cause_from_people_and_logs_it(
+    client: AsyncClient, caplog: pytest.LogCaptureFixture, streamed: bool
+) -> None:
+    raw = "upstream internal.example.test refused"
+
+    run, _ = await _run_once("hi", "제목", failure=RuntimeError(raw), streamed=streamed)
+
+    generic = "응답 생성 중 오류가 발생했습니다."
+    assert (run.status, run.error_message) == ("failed", generic)
+    assert (await _read_run(client, run))["error_message"] == generic
+    assert raw in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_failure_written_for_people_still_reaches_them(client: AsyncClient) -> None:
+    guidance = "모델에 연결한 키를 확인해 주세요."
+
+    run, _ = await _run_once("hi", "제목", failure=AppError("MODEL_KEY", guidance))
+
+    assert (await _read_run(client, run))["error_message"] == guidance
+
+
+@pytest.mark.asyncio
+async def test_a_run_saved_with_raw_text_is_read_without_it(client: AsyncClient) -> None:
+    run, _ = await _run_once("hi", "제목", failure=RuntimeError("down"))
+    async with TestSession() as db:
+        saved = await db.get(ConversationRun, run.id)
+        assert saved is not None
+        saved.error_message = "Error code: 500 - {'message': 'http://internal.example.test:8080'}"
+        await db.commit()
+
+    assert (await _read_run(client, run))["error_message"] == "응답 생성 중 오류가 발생했습니다."
 
 
 @pytest.mark.asyncio

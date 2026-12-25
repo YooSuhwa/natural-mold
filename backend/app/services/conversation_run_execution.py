@@ -308,6 +308,12 @@ async def _run_conversation(
             record = ctx.error_sink[0]
             error_code = run_error_code(record.error, "stream_error")
             error_message = _redact_run_error_message(record.message or "", cfg.secret_values)
+            logger.error(
+                "conversation run stream failed run_id=%s error_code=%s",
+                run_id,
+                error_code,
+                exc_info=None if protected else record.error,
+            )
         elif document_errors:
             final_status = "failed"
             error_code = "document_input_incomplete"
