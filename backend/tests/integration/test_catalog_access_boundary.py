@@ -97,8 +97,8 @@ async def assert_waits_for_eligibility(lab, http, item, change):
             async with asyncio.timeout(30):
                 while not writer.scalar(
                     sa.text(
-                        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
-                        "WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid)))"
+                        "SELECT EXISTS (SELECT 1 FROM pg_locks "
+                        "WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))"
                     )
                 ):
                     assert not waiting.done(), (

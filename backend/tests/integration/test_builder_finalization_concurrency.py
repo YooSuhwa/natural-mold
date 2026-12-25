@@ -99,8 +99,8 @@ async def test_second_graph_delivery_waits_and_returns_the_same_agent(
         async with active_chat.sessions() as observer:
             while not await observer.scalar(
                 text(
-                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
-                    "WHERE :holder = ANY(pg_blocking_pids(pid)))"
+                    "SELECT EXISTS (SELECT 1 FROM pg_locks "
+                    "WHERE NOT granted AND :holder = ANY(pg_blocking_pids(pid)))"
                 ),
                 {"holder": holder_pid},
             ):
