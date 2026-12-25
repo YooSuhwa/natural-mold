@@ -65,6 +65,15 @@ export function MemoryRecordItem({
   const isActive = memory.status === 'active'
   const isRevoked = memory.status === 'revoked'
 
+  function startEditing() {
+    const saved = update.data
+    const latest =
+      saved && new Date(saved.updated_at) > new Date(memory.updated_at) ? saved : memory
+    setContent(latest.content)
+    setReason(latest.reason ?? '')
+    setEditing(true)
+  }
+
   async function handleSave() {
     try {
       await update.mutateAsync({
@@ -235,7 +244,7 @@ export function MemoryRecordItem({
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    onClick={() => setEditing(true)}
+                    onClick={startEditing}
                     aria-label={t('list.edit')}
                     data-testid="memory-edit-button"
                   >
