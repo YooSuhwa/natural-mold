@@ -8,17 +8,22 @@ node, or the answer is dropped and the same call is asked again.
 from __future__ import annotations
 
 import uuid
+from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.types import Command
+from pydantic import Field
 
 from app.agent_runtime import runtime_component_builder as builder
+from app.agent_runtime import subagents
 from app.agent_runtime.runtime import connection_guard
 from app.agent_runtime.runtime_hydration_guard import post_marker_execution
+from app.chat_recovery import identity
 from app.chat_recovery.fence import (
     APPROVAL_STEP_KEY,
     RunFence,
@@ -37,12 +42,13 @@ from app.guardrails.policy import CompanyPolicy, policy_to_settings
 from app.models.conversation_run import ConversationRun
 from app.models.organization import Tenant
 from app.schemas.conversation_gate import SETTINGS_KEY, WEB_PUBLISHED_KEY, ConversationGateConfig
+from app.services import conversation_stream_service
 from app.services.agent_execution_acceptance import (
     OwnedExecutionRequest,
     admit_chat_execution,
 )
+from app.services.conversation_agent_context import resolve_agent_context
 from app.services.conversation_run_service import transition_run
-from app.services.prepared_run_adapter import chat_config_resolver
 from tests.authz import prepared_adapter_testkit as adapter
 from tests.authz import prepared_materialization_testkit as kit
 from tests.authz.f07_support import FakeToolModel
@@ -62,9 +68,18 @@ def said(text: str, *tool_calls: dict[str, Any]) -> AIMessage:
     return AIMessage(text, tool_calls=list(tool_calls), id=str(new_model_call_id()))
 
 
-class StoppingModel(FakeToolModel):
-    def _generate(self, *args: Any, **kwargs: Any) -> Any:
-        raise WorkerStopped
+class TurnModel(FakeToolModel):
+    """The agent and its team member take the next reply, also from a copy of the model."""
+
+    replies: Any
+    seen: Any = Field(default_factory=list)
+
+    def _generate(self, messages: Any, *args: Any, **kwargs: Any) -> Any:
+        self.seen.append(messages)
+        reply = self.replies.popleft()
+        if isinstance(reply, WorkerStopped):
+            raise reply
+        return ChatResult(generations=[ChatGeneration(message=reply)])
 
 
 @dataclass
@@ -99,6 +114,7 @@ class Split:
     def __init__(self, db: Any, monkeypatch: pytest.MonkeyPatch, seed: Any, prepare: Any) -> None:
         self.db, self.monkeypatch, self.seed, self.prepare = db, monkeypatch, seed, prepare
         self.resumed: Any = None
+        self.model: Any = None
         self.gate: GatePolicy | None = None
 
     async def protect(self) -> None:
@@ -135,7 +151,12 @@ class Split:
             admission_policy=self.gate,
         )
 
-    async def first(self, *tool_calls: dict[str, Any], history: Sequence[Any] = ()) -> Turn:
+    async def first(
+        self,
+        *tool_calls: dict[str, Any],
+        history: Sequence[Any] = (),
+        member: Sequence[AIMessage] = (),
+    ) -> Turn:
         run = await self.db.get_one(ConversationRun, self.seed.run_id, populate_existing=True)
         await self.pin(self.db, run, resume=False)
         reply = said("" if tool_calls else "done", *tool_calls)
@@ -145,7 +166,7 @@ class Split:
             self.prepare,
             {
                 self.seed.root_model: [reply],
-                self.seed.child_model: [AIMessage("unused")],
+                self.seed.child_model: list(member) or [AIMessage("unused")],
             },
         )
         assert any(i.endswith(":start_team_task") for i in lease.descriptor_ids)
@@ -195,10 +216,11 @@ class Split:
                     allow_legacy_resume=True,
                 ),
             )
+            self.script(replies)
             cfg, fence = await self.claim(db, accepted.run_id, resume=True)
-        self.resumed = cfg, fence.run_id
+        self.resumed = fence.run_id
         answer = Command(resume={waiting.id: {"decisions": decisions}})
-        return Turn(fence.run_id, await self.run(cfg, fence, answer, replies))
+        return Turn(fence.run_id, await self.run(cfg, fence, answer))
 
     async def say(self, after: Turn, *, prepared: bool) -> Turn:
         """The next message of the chat, on the prepared or the ordinary graph."""
@@ -225,17 +247,21 @@ class Split:
                     request=replace(self.seed.request, run_id=accepted.run_id),
                 )
                 return await self.first()
+            self.script(())
             cfg, fence = await self.claim(db, accepted.run_id, resume=False)
         graph_input = {"messages": [HumanMessage("고마워요.", id=str(new_model_call_id()))]}
-        return Turn(fence.run_id, await self.run(cfg, fence, graph_input, ()))
+        return Turn(fence.run_id, await self.run(cfg, fence, graph_input))
 
     async def claim(self, db: Any, run_id: uuid.UUID, *, resume: bool) -> tuple[Any, RunFence]:
         run = await db.get_one(ConversationRun, run_id)
         run.status = "running"
-        claim_run_owner(run, "worker-b")
+        claim_run_owner(run, f"worker-{uuid.uuid4()}")
         await db.commit()
         ctx = self.seed.graph.context
-        cfg = await chat_config_resolver(self.seed.user, ctx)(db, run)
+        cfg = await resolve_agent_context(
+            db, run.conversation_id, self.seed.user, context=ctx, contract_chat=True
+        )
+        cfg.run_path = "chat"
         pinned = await self.pin(db, run, resume=resume)
         cfg.guardrail_rules, cfg.tool_risk = pinned.rules, pinned.tool_risk
         cfg.conversation_gate = pinned.conversation_gate
@@ -244,27 +270,28 @@ class Split:
         await db.commit()
         return cfg, fence
 
-    async def recover(self) -> Turn:
+    async def recover(self, *replies: AIMessage) -> Turn:
         """Another worker takes over the resume run that is still marked as running."""
-        cfg, run_id = self.resumed
+        self.script(replies)
         async with TestSession() as db:
-            run = await db.get_one(ConversationRun, run_id)
-            claim_run_owner(run, "worker-c")
-            fence = fence_for_run(run).with_config(cfg)
-            await db.commit()
-        return Turn(run_id, await self.run(cfg, fence, None, ()))
+            cfg, fence = await self.claim(db, self.resumed, resume=True)
+        return Turn(self.resumed, await self.run(cfg, fence, None))
 
-    async def run(self, cfg: Any, fence: Any, graph_input: Any, replies: Any) -> Any:
-        stopping = any(isinstance(reply, WorkerStopped) for reply in replies)
-        model = (StoppingModel if stopping else FakeToolModel)(
-            responses=[said("done")] if stopping or not replies else list(replies)
-        )
-        self.monkeypatch.setattr(builder, "_build_model_candidates", lambda _cfg: [model])
+    def script(self, replies: Sequence[Any]) -> None:
+        """What the agent and its team member answer, in the order in which they are asked."""
+        self.model = TurnModel(responses=[], replies=deque(replies or [said("done")]))
+        self.monkeypatch.setattr(builder, "_build_model_candidates", lambda _cfg: [self.model])
+
+    async def run(self, cfg: Any, fence: Any, graph_input: Any) -> Any:
         with run_fence_scope(fence):
             graph, _, config = await builder._prepare_agent(
                 cfg, messages_history=[], run_id=str(fence.run_id)
             )
             return await graph.ainvoke(graph_input, config, durability="sync")
+
+
+async def _model_key(*_args: Any, **_kwargs: Any) -> str:
+    return "sk-test"
 
 
 @pytest.fixture(params=[True, False], ids=["guarded", "unguarded"])
@@ -279,6 +306,9 @@ async def split(
     monkeypatch.setattr("app.database.async_session", TestSession)
     monkeypatch.setattr("app.agent_runtime.runtime.usage_guard.async_session", TestSession)
     monkeypatch.setattr(connection_guard, "guard_wanted", lambda *_args, **_kwargs: request.param)
+    monkeypatch.setattr(conversation_stream_service, "resolve_llm_api_key_for_agent", _model_key)
+    monkeypatch.setattr(subagents, "resolve_llm_api_key_for_agent", _model_key)
+    monkeypatch.setattr(identity, "child_runtime_pin", lambda *_args: "pinned")
     registry, seed, prepare = await prepare_team(db, tmp_path, monkeypatch)
     tenant = await db.get_one(Tenant, seed.graph.context.tenant_id)
     tenant.settings = {
@@ -463,3 +493,46 @@ async def test_a_protected_chat_takes_the_next_message(
 
     assert turn.asked == []
     assert turn.result["messages"][-1].content == "done"
+
+
+def delegate(split: Split, call_id: str = "task-1") -> dict[str, Any]:
+    args = {"description": "지금 몇 시인지 확인해 주세요", "subagent_type": split.seed.child_name}
+    return {"id": call_id, "name": "task", "args": args}
+
+
+@pytest.mark.parametrize("protected", [False, True])
+@pytest.mark.parametrize("decision", ["approve", "reject"])
+async def test_a_team_member_asks_before_its_own_tool_runs(
+    split: Split, decision: str, protected: bool
+) -> None:
+    if protected:
+        await split.protect()
+    first = await split.first(delegate(split), member=[said("", CLOCK)])
+    assert first.asked == ["current_datetime"]
+
+    done = await split.answer(first, [{"type": decision}], said("확인했습니다"), said("done"))
+
+    assert done.asked == []
+    assert done.answers == {"task-1": "확인했습니다"}
+    assert done.result["messages"][-1].content == "done"
+    [result] = [m for m in split.model.seen[0] if isinstance(m, ToolMessage)]
+    assert result.tool_call_id == "clock-1"
+    assert ("now_iso" in result.text) is (decision == "approve")
+
+    assert (await split.say(done, prepared=True)).result["messages"][-1].content == "done"
+
+
+@pytest.mark.parametrize("protected", [False, True])
+async def test_a_team_member_can_ask_again(split: Split, protected: bool) -> None:
+    if protected:
+        await split.protect()
+    first = await split.first(delegate(split), member=[said("", CLOCK)])
+
+    again = await split.answer(first, [{"type": "reject"}], said("", {**CLOCK, "id": "clock-2"}))
+    assert again.asked == ["current_datetime"] and again.answers == {}
+    done = await split.answer(again, [{"type": "approve"}], said("확인했습니다"), said("done"))
+
+    assert done.answers == {"task-1": "확인했습니다"}
+    results = {m.tool_call_id: m.text for m in split.model.seen[0] if isinstance(m, ToolMessage)}
+    assert results.keys() == {"clock-1", "clock-2"}
+    assert "now_iso" in results["clock-2"] and "now_iso" not in results["clock-1"]

@@ -20,6 +20,7 @@ from app.chat_recovery.fence import RunFence, run_fence_scope
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.egress import execution_output_policy
+from app.conversation_gate.native_delivery import NativeOutputGate
 from app.conversation_gate.policy import GatePolicy
 
 _RUN = UUID("ddd00000-aaaa-4000-aaaa-000000000001")
@@ -353,3 +354,41 @@ async def test_sensitive_child_namespace_rejected_before_any_output() -> None:
     assert caught.value.reason == GateReason.POLICY_BLOCKED
     assert not capture.persisted and not capture.message_ids and not capture.trace
     assert not capture.delivery.emitted and capture.broker.published_count == 0
+
+
+_CHILD = "tools:01012345-6789-4c37-8d1f-010123456789"
+
+
+async def test_graph_steps_and_checkpoints_that_look_like_numbers_are_delivered() -> None:
+    capture = DeliveryCapture()
+    event = _event(0, {"type": "ai", "id": "answer", "content": "Complete."})
+    event["namespace"] = [_CHILD]
+    event["checkpoint_id"] = "1f2003e4-1654-6546-8006-2eb47abeb1ca"
+
+    await capture.send(event)
+    await capture.delivery.close()
+
+    [row] = capture.persisted
+    assert row["namespace"] == [_CHILD]
+
+
+async def test_a_team_member_that_ends_leaves_the_agents_own_message_open() -> None:
+    gate = NativeOutputGate(
+        replace(_POLICY, surface="web_chat"), run_id=str(_RUN), thread_id=str(_THREAD)
+    )
+    await gate.project(_event(0, {"event": "message-start", "role": "ai", "id": "answer"}))
+    await gate.project(_delta(1, _PARTS[0]))
+    ended = stored_protocol_event(
+        run_id=str(_RUN),
+        thread_id=str(_THREAD),
+        seq=2,
+        method="lifecycle",
+        data={"event": "completed", "namespace": [_CHILD]},
+    )
+
+    [passed] = await gate.project(ended)
+    assert passed["method"] == "lifecycle"
+    await gate.project(_delta(3, _PARTS[1] + _PARTS[2]))
+    finished = await gate.project(_event(4, {"event": "message-finish"}))
+
+    assert _text([row["data"] for row in finished]) == "[이메일]"

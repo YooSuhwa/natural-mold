@@ -476,6 +476,65 @@ async def test_web_ask_user_keeps_only_matching_graph_slot_references(
         )
 
 
+_CHILD = ["tools:8e0c1f6a-2dea-4c37-8d1f-9e00129f8351"]
+
+
+@pytest.mark.parametrize("outer", [[], _CHILD], ids=["root event", "child event"])
+async def test_a_team_members_question_keeps_the_place_it_was_asked(outer: list[str]) -> None:
+    policy = replace(_POLICY, surface="web_chat")
+    action = {"name": "lookup", "args": {"topic": _CONTACT}}
+    data = {
+        "namespace": _CHILD,
+        "interrupt_id": _GRAPH_SLOT,
+        "payload": {"interrupt_id": _GRAPH_SLOT, "action_requests": [action]},
+    }
+    event = {**_event("input.requested", data), "namespace": outer}
+
+    (stored,) = await protect_native_fields(event, policy)
+
+    assert stored["data"]["namespace"] == _CHILD
+    [asked] = stored["data"]["payload"]["action_requests"]
+    assert asked["name"] == "lookup" and asked["args"] == {"topic": "[이메일]"}
+
+
+@pytest.mark.parametrize(
+    ("outer", "inner"),
+    [
+        (_CHILD, ["tools:15f7a82c-2dea-4c37-8d1f-9e00129f8351"]),
+        ([], ["model:8e0c1f6a-2dea-4c37-8d1f-9e00129f8351"]),
+        ([], ["tools:task-a"]),
+        ([], [f"tools:{_CONTACT}"]),
+        ([], _CHILD * 17),
+    ],
+)
+async def test_a_question_from_an_unknown_place_is_refused(
+    outer: list[str], inner: list[str]
+) -> None:
+    policy = replace(_POLICY, surface="web_chat")
+    payload = {"interrupt_id": _GRAPH_SLOT, "action_requests": [{"name": "lookup", "args": {}}]}
+    data = {"namespace": inner, "interrupt_id": _GRAPH_SLOT, "payload": payload}
+    with pytest.raises(GateRejected):
+        await protect_native_fields({**_event("input.requested", data), "namespace": outer}, policy)
+
+
+async def test_a_team_members_progress_keeps_only_its_place_and_its_call() -> None:
+    policy = replace(_POLICY, surface="web_chat")
+    cause = {"type": "toolCall", "tool_call_id": "task-1"}
+    data = {"event": "started", "namespace": _CHILD, "graph_name": _CONTACT, "cause": cause}
+
+    (stored,) = await protect_native_fields(_event("lifecycle", data), policy)
+
+    assert stored["data"] == {"event": "started", "namespace": _CHILD, "cause": cause}
+    for broken in (
+        {**data, "namespace": [_CONTACT]},
+        {**data, "cause": {**cause, "tool_call_id": _CONTACT}},
+    ):
+        with pytest.raises(GateRejected):
+            await protect_native_fields(_event("lifecycle", broken), policy)
+    with pytest.raises(GateRejected):
+        await protect_native_fields(_event("lifecycle", data), replace(policy, surface="room_text"))
+
+
 async def test_web_request_checks_unrelated_ids_arguments_and_private_slots() -> None:
     policy = replace(_POLICY, surface="web_chat")
     data = {

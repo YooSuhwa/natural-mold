@@ -11,6 +11,7 @@ from uuid import UUID
 from app.agent_runtime.ag_ui_v1_activity_payloads import canonical_uuid
 from app.agent_runtime.protocol_events import StoredProtocolEvent, stored_custom_protocol_event
 from app.agent_runtime.protocol_redaction import redact_protocol_data
+from app.conversation_gate.child_state import child_namespace, is_graph_step
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS, inspect_text
 from app.conversation_gate.native_fields import protect_native_fields
@@ -33,13 +34,18 @@ def _generated_cursor(event: StoredProtocolEvent) -> str | None:
     return None
 
 
-async def _checked_identifier(policy: GatePolicy, value: str, run_id: str) -> None:
+async def _checked_identifier(
+    policy: GatePolicy, value: str, run_id: str, *, checkpoint: bool = False
+) -> None:
     if not value or len(value) > 255:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     if redact_protocol_data("messages", value, redact_memory=False) != value:
         raise GateRejected(GateReason.POLICY_BLOCKED)
+    if is_graph_step(value):
+        return
     suffix = value.removeprefix(run_id + ":")
-    await inspect_text(policy, suffix, identifier="runtime", direction="egress")
+    kind = "server" if checkpoint else "runtime"
+    await inspect_text(policy, suffix, identifier=kind, direction="egress")
 
 
 class NativeOutputGate:
@@ -206,7 +212,12 @@ class NativeOutputGate:
                 if not isinstance(identifier, str):
                     raise GateRejected(GateReason.UNSUPPORTED_FIELD)
                 if identifier not in seen:
-                    await _checked_identifier(self.policy, identifier, self.run_id)
+                    await _checked_identifier(
+                        self.policy,
+                        identifier,
+                        self.run_id,
+                        checkpoint=identifier == event["checkpoint_id"],
+                    )
                     seen.add(identifier)
         scope = tuple(namespace)
         if event["method"] == "messages":
@@ -230,7 +241,8 @@ class NativeOutputGate:
             return projected
         flushed: list[StoredProtocolEvent] = []
         if event["method"] == "lifecycle" and isinstance(event["data"], dict):
-            scopes = (scope,) if scope else tuple(self._messages)
+            ended = scope or tuple(child_namespace(event["data"].get("namespace") or []))
+            scopes = (ended,) if ended else tuple(self._messages)
             if event["data"].get("event") in ("completed", "failed", "interrupted", "canceled"):
                 for selected in scopes:
                     if messages := self._messages.get(selected):

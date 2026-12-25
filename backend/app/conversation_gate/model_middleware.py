@@ -41,7 +41,9 @@ from app.agent_runtime.runtime.model_response_content import (
     hit_output_limit,
 )
 from app.chat_recovery.fence import current_run_fence
+from app.conversation_gate.child_state import checked_child_receipt
 from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.history_ids import delegated_input_scope
 from app.conversation_gate.history_messages import safe_history_message, tool_history_text
 from app.conversation_gate.model_messages import message_text, safe_message, without_thinking
 from app.conversation_gate.policy import GatePolicy
@@ -59,6 +61,7 @@ from app.database import tenant_session
 from app.guardrails.history import current_inputs, model_copy
 from app.guardrails.middleware import SUMMARIZATION_MIDDLEWARE_NAME, Guard, middleware_name
 from app.guardrails.rules import Stage
+from app.schemas.conversation_graph_input import CHILD_RECEIPTS_CHANNEL
 
 if TYPE_CHECKING:
     from app.authz.room_execution_context import RoomExecutionContext
@@ -257,6 +260,8 @@ async def _response(
 
 class _TextHistory(AgentMiddleware):
     state_schema = SummarizationState
+    delegated = False
+    """This graph is a team member's, so the server gave the IDs of its messages."""
 
     def __init__(
         self, policy: GatePolicy, blocks: Guard | None, room: RoomExecutionContext | None
@@ -276,16 +281,18 @@ class _TextHistory(AgentMiddleware):
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
     ) -> Any:
-        checked = await _request(self.policy, request, self.blocks, self.room)
+        with delegated_input_scope(self.delegated):
+            checked = await _request(self.policy, request, self.blocks, self.room)
         offered = {tool.name for tool in checked.tools if isinstance(tool, BaseTool)}
         response = await handler(checked)
+        receipt = None
         if isinstance(response, ExtendedModelResponse):
             if response.command is not None:
-                raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+                receipt = await self._receipt(response.command)
             response = response.model_response
         if not isinstance(response, ModelResponse):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-        return await _response(
+        answer = await _response(
             self.policy,
             response,
             self.blocks,
@@ -295,6 +302,25 @@ class _TextHistory(AgentMiddleware):
                 self.room is not None and self.room.control_version == ROOM_CONTROL_VERSION
             ),
         )
+        if receipt is None:
+            return answer
+        return ExtendedModelResponse(model_response=answer, command=receipt)
+
+    async def _receipt(self, command: Command) -> Command:
+        """The proof that a team member read an instruction is the only state a call may add."""
+        update = command.update
+        if (
+            not self.delegated
+            or command.graph is not None
+            or command.goto
+            or command.resume is not None
+            or not isinstance(update, dict)
+            or update.keys() != {CHILD_RECEIPTS_CHANNEL}
+        ):
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        run_id = ensure_config().get("configurable", {}).get("moldy_run_id")
+        proof = await checked_child_receipt(self.policy, update[CHILD_RECEIPTS_CHANNEL], run_id)
+        return Command(update={CHILD_RECEIPTS_CHANNEL: proof})
 
     def wrap_tool_call(self, request: Any, handler: Any) -> Any:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
@@ -377,6 +403,8 @@ class _CachingAfterChecks(AgentMiddleware):
 
 class _TextProvider(ModelRefusalMiddleware):
     """Deep Agents puts the refusal slot inside prompt caching, skills and memory injection."""
+
+    delegated = False
 
     def __init__(
         self,
@@ -482,7 +510,8 @@ class _TextProvider(ModelRefusalMiddleware):
         main = self.room is None and self.policy.surface == "web_chat" and is_main(request.tools)
         if main:
             request = await prepare(request)
-        checked = await _request(self.policy, request, self.blocks, self.room, provider=True)
+        with delegated_input_scope(self.delegated):
+            checked = await _request(self.policy, request, self.blocks, self.room, provider=True)
         if main:
             recheck(checked)
         if checked.tools:
@@ -653,3 +682,22 @@ def text_model_stack(
         _CachingAfterChecks(),
         provider(policy, blocks, room, material_guard, legacy_input),
     ]
+
+
+def child_text_model_stack(
+    middleware: Sequence[Any], policy: GatePolicy, guard: Guard | None
+) -> list[Any]:
+    """A team member's middleware with the root's checks in the slots they check.
+
+    A child compiled ahead of the run already has Deep Agents' own entries there.
+    """
+    from app.agent_runtime.delegated_child_control import ChildInstructionMiddleware
+
+    history, caching, provider = text_model_stack(middleware, policy, guard)[-3:]
+    history.delegated = provider.delegated = True
+    checks = {item.name: item for item in (history, caching, provider)}
+    for item in middleware:
+        if isinstance(item, ChildInstructionMiddleware):
+            item.policy = policy
+    kept = [checks.pop(middleware_name(item) or "", item) for item in middleware]
+    return [*kept, *checks.values()]
