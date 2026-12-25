@@ -41,6 +41,7 @@ __all__ = ["shared"]
 
 pytestmark = pytest.mark.parametrize("shared", [True], indirect=True, ids=["inspected"])
 OPEN, CLOSED = 200, 409
+INTAKES = "/api/skill-intakes"
 
 
 async def choose(**rules: object) -> None:
@@ -311,13 +312,123 @@ async def test_a_stopped_company_stays_closed(shared: Shared) -> None:
 async def test_files_replaced_without_a_new_version_open_as_any_other_skill_does(
     shared: Shared,
 ) -> None:
-    """A marketplace update writes the files without a version when nothing is inspected."""
+    """Marketplace updates used to write the files without a version."""
     skill_id = await shared.create("text", "editor")
     await choose(mode="off")
     skill = await stored(skill_id)
     assert skill.storage_path
     resolve_company_data_path(skill.storage_path, skill.tenant_id).write_text("changed")
     assert await both(shared, skill_id) == {OPEN}
+
+
+async def older() -> None:
+    """Everything inspected so far happened an hour earlier."""
+    async with TestSession() as db:
+        for row in await db.scalars(select(SkillIntake)):
+            row.created_at -= timedelta(hours=1)
+        await db.commit()
+
+
+@pytest.mark.parametrize("ends", ["as it was", "expired"])
+@pytest.mark.parametrize("reason", ["blocked", "review", "caution"])
+async def test_files_another_intake_did_not_let_through_stay_closed(
+    shared: Shared, monkeypatch: pytest.MonkeyPatch, reason: str, ends: str
+) -> None:
+    skill_id = await shared.create("text", "editor")
+    await older()
+    if reason == "review":
+        await choose(review_all=True)
+    else:
+        reports(monkeypatch, **(BLOCKED if reason == "blocked" else CAUTION))
+    shared.act_as(OWNER)
+    draft = {"name": "memo2", "description": "메모", "content": body("고친 내용")}
+    sent = await shared.client.post(
+        f"{INTAKES}/text", headers={"Idempotency-Key": uuid4().hex}, json=draft
+    )
+    assert sent.status_code == 202, sent.text
+    await run_job()
+    if ends == "expired":
+        async with TestSession() as db:
+            row = await db.get_one(SkillIntake, UUID(sent.json()["id"]))
+            row.expires_at = workflow.now()
+            await db.commit()
+            await workflow.purge(db)
+    await choose(mode="off")
+    await rewrite(shared, skill_id)
+    assert await both(shared, skill_id) == {CLOSED}
+
+
+@pytest.mark.parametrize("again", ["observed", "unfinished"])
+async def test_another_look_does_not_replace_what_was_decided(
+    shared: Shared, monkeypatch: pytest.MonkeyPatch, again: str
+) -> None:
+    skill_id = await refuse(shared, monkeypatch, "review")
+    async with TestSession() as db:
+        found = await db.scalar(select(SkillIntake).filter_by(target_id=UUID(skill_id)))
+        assert found
+        url = f"{INTAKES}/{found.id}"
+    shared.act_as(OWNER)
+    seen = (await shared.client.get(url)).json()
+    asked = await shared.client.post(
+        f"{url}/review-request",
+        headers={"Idempotency-Key": uuid4().hex},
+        json={key: seen[key] for key in ("report_digest", "decision_digest")},
+    )
+    assert asked.status_code == 202, asked.text
+    if again == "observed":
+        await choose(mode="observe")
+    else:
+        await choose()
+        reports(monkeypatch, **UNFINISHED)
+    retried = await shared.client.post(f"{url}/retry", headers={"Idempotency-Key": uuid4().hex})
+    assert retried.status_code == 202, retried.text
+    await run_job()
+    if again == "unfinished":
+        await choose(mode="off")
+    renamed = await shared.client.patch(f"/api/skills/{skill_id}", json={"description": "새 설명"})
+    assert renamed.status_code == 200, renamed.text
+    assert await both(shared, skill_id) == {CLOSED}
+
+
+@pytest.mark.parametrize("mode", ["off", "observe"])
+async def test_a_safe_version_observed_before_records_stays_usable(
+    shared: Shared, mode: str
+) -> None:
+    skill_id = await shared.create("text", "editor")
+    await choose(mode="observe")
+    await change(shared, skill_id, OWNER)
+    async with TestSession() as db:
+        row = await db.scalar(select(SkillIntake).filter_by(target_id=UUID(skill_id)))
+        assert row and row.state == "ready"
+        row.result = None
+        await db.commit()
+    await choose(mode=mode)
+    assert await both(shared, skill_id) == {OPEN}
+
+
+@pytest.mark.parametrize("passed", [False, True], ids=["within", "passed"])
+async def test_a_version_in_its_grace_period_keeps_that_time(
+    shared: Shared, monkeypatch: pytest.MonkeyPatch, passed: bool
+) -> None:
+    await choose(rescan_auto_hold=False)
+    skill_id = await shared.create("text", "editor")
+    await older()
+    reports(monkeypatch, **CAUTION)
+    async with TestSession() as db:
+        skill = await db.get_one(Skill, UUID(skill_id))
+        await workflow.submit(
+            db, unit_context(OWNER), "scheduled", "existing", skill, scheduled=True
+        )
+    await run_job()
+    assert await both(shared, skill_id) == {OPEN}
+    async with TestSession() as db:
+        link = await db.scalar(select(SkillInstallation).filter_by(skill_id=UUID(skill_id)))
+        assert link and link.hold_state == "grace"
+        if passed:
+            link.grace_until = workflow.now()
+            await db.commit()
+    await choose(mode="off")
+    assert await both(shared, skill_id) == ({CLOSED} if passed else {OPEN})
 
 
 async def test_a_version_the_company_held_stays_closed(shared: Shared) -> None:

@@ -80,6 +80,7 @@ from app.models.marketplace import MarketplaceInstallation
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
 from app.models.skill import Skill
+from app.services import skill_revision_mutations
 from app.storage.paths import resolve_company_data_path
 
 if TYPE_CHECKING:
@@ -365,7 +366,10 @@ async def update_installation(
         raise marketplace_item_not_found()
     if skill is None:
         raise marketplace_item_not_found()
-    return await _overwrite_skill_installation(
+    parent = await skill_revision_mutations.prepare_mutation_parent(
+        db, skill=skill, user_id=user.id
+    )
+    result = await _overwrite_skill_installation(
         db,
         installation=installation,
         item=item,
@@ -374,6 +378,14 @@ async def update_installation(
         skill=skill,
         context=context,
     )
+    await skill_revision_mutations.create_manual_revision(
+        db,
+        skill=skill,
+        user_id=user.id,
+        operation="marketplace_update",
+        parent_revision_id=parent.parent_revision_id,
+    )
+    return result
 
 
 async def delete_installation(

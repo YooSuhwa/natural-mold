@@ -172,8 +172,10 @@ async def complete(job, ctx, root, expected, profile, fingerprint, cached):
         outcome = decision(row, item, rules)
         state = {"block": "blocked", "retry": "retry_required"}.get(outcome["decision"], "ready")
         row.state = state
-        if outcome["decision"] != "retry" or not row.result:
-            row.result = {"outcome": outcome["decision"] if rules.mode == "enforce" else "observed"}
+        if rules.mode != "enforce":
+            row.result = row.result or {"outcome": "observed"}
+        elif outcome["decision"] != "retry" or not row.result:
+            row.result = {"outcome": outcome["decision"]}
         if state == "ready" and row.source_ref.get("owner_check"):
             row.expires_at = now() + timedelta(days=30)
         if rules.mode == "enforce" and not rules.stopped:

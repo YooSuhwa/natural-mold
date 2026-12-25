@@ -42,6 +42,7 @@ from app.models.marketplace import (
     MarketplaceVersion,
 )
 from app.models.skill import Skill
+from app.models.skill_revision import SkillRevision
 from app.models.user import User
 from app.skills import service as skill_service
 from app.skills.creation import TextSkillCreation
@@ -488,6 +489,10 @@ class TestScenario_10_5_UpdateStrategies:
         assert updated is not None
         assert updated.content_hash == await asyncio.to_thread(compute_package_tree_hash, snap_v2)
         assert v2.content_hash == "e" * 64
+        revision = await db_session.get(SkillRevision, updated.current_revision_id)
+        assert revision is not None
+        assert revision.operation == "marketplace_update"
+        assert revision.content_hash == updated.content_hash
 
 
 class TestScenario_10_6_PublicationStatusBadge:

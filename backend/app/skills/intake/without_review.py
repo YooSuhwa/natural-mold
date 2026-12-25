@@ -15,10 +15,8 @@ from app.models.skill_intake import (
 from app.skills.package_hash import PackageHashError, digest_package_files
 
 from . import policy
-from .evidence import decision, files, held, owner, profile_hash, require_revision
+from .evidence import decision, files, held, now, owner, profile_hash, require_revision, utc
 from .owner_check import waiting_changes
-
-REFUSED = {"blocked", "rejected", "awaiting_review"}
 
 
 def _still_closed() -> AppError:
@@ -30,17 +28,25 @@ def _still_closed() -> AppError:
     )
 
 
-def _stopped(row: SkillIntake, item: SkillInspection | None) -> bool:
+def _stopped(
+    row: SkillIntake, item: SkillInspection | None, hold: str | None, rules: policy.Policy
+) -> bool:
     """Whether an inspection the company enforced finished without letting the files through.
     What it decided is kept on the intake; the rules may have been relaxed since. Intakes from
-    before it was kept are judged by what is left of them."""
+    before it was kept are judged by what is left of them: a safe result nobody held back was
+    only observed, as enforcing would have let it through."""
     if row.state in ("awaiting_review", "rejected"):
         return True
     if row.result:
         return row.result.get("outcome") in ("block", "review", "confirm")
     if row.inspection_id is None:
         return False
-    return item is None or bool(item.report["complete"] or item.report["findings"])
+    if item is None:
+        return True
+    observed = row.state == "ready" and row.target_id and hold != "held"
+    if observed and decision(row, item, rules)["decision"] == "allow":
+        return False
+    return bool(item.report["complete"] or item.report["findings"])
 
 
 async def require_not_refused(
@@ -67,7 +73,16 @@ async def require_not_refused(
     )
     if link and link.hold_state == "held":
         raise _still_closed()
-    allowed = link is not None and link.hold_state == "active" and owner(link) == owner(skill)
+    allowed = (
+        link is not None
+        and owner(link) == owner(skill)
+        and (
+            link.hold_state == "active"
+            or link.hold_state == "grace"
+            and link.grace_until is not None
+            and utc(link.grace_until) > now()
+        )
+    )
     if allowed:
         try:
             await require_revision(db, skill, entries)
@@ -79,27 +94,27 @@ async def require_not_refused(
     if not allowed and await waiting_changes(db, skill, content_hash=tree, profile_digest=profile):
         raise _still_closed()
     inspected = await db.execute(
-        select(SkillIntake, SkillInspection)
+        select(SkillIntake, SkillInspection, SkillInstallation.hold_state)
         .outerjoin(SkillInspection, SkillInspection.id == SkillIntake.inspection_id)
+        .outerjoin(SkillInstallation, SkillInstallation.intake_id == SkillIntake.id)
         .where(
             SkillIntake.tenant_id == skill.tenant_id,
             SkillIntake.org_id == skill.org_id,
             SkillIntake.content_hash == tree,
             or_(
                 SkillIntake.target_id == skill.id,
-                same_private_scope(SkillIntake, skill)
-                & SkillIntake.state.in_({"committed", *REFUSED}),
+                same_private_scope(SkillIntake, skill),
             ),
         )
         .order_by(SkillIntake.created_at.desc(), SkillIntake.id)
         .execution_options(populate_existing=True)
     )
-    for row, item in inspected:
+    for row, item, hold in inspected:
         if row.state == "committed":
             if publish and (
                 item is None or decision(row, item, rules)["verdict"] == "do_not_install"
             ):
                 raise _still_closed()
             return
-        if _stopped(row, item):
+        if _stopped(row, item, hold, rules):
             raise _still_closed()
