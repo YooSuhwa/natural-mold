@@ -5,8 +5,14 @@ from __future__ import annotations
 from langchain_core.messages import AIMessage, AnyMessage, BaseMessage, ToolMessage
 
 from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.history_ids import checked_saved_message_id
 from app.conversation_gate.ingress import inspect_text, is_private_egress_identifier
-from app.conversation_gate.model_messages import message_text, safe_message
+from app.conversation_gate.model_messages import (
+    message_text,
+    safe_message,
+    without_copied_calls,
+    without_thinking,
+)
 from app.conversation_gate.policy import Direction, GatePolicy
 from app.conversation_gate.stream_text import checked_message_text
 from app.conversation_gate.web_content import checked_json
@@ -39,6 +45,27 @@ async def _identity(policy: GatePolicy, value: object, direction: Direction) -> 
 
 
 async def safe_history_message(
+    policy: GatePolicy, message: BaseMessage, *, direction: Direction
+) -> AnyMessage:
+    """Check a saved message, which a chat without protection may have written.
+
+    Such an answer still has what only its provider reads, so that is left out.
+    """
+    if type(message) is AIMessage:
+        message = without_copied_calls(without_thinking(message))
+    if type(message) not in (AIMessage, ToolMessage) or message.id is None:
+        return await safe_tool_activity(policy, message, direction=direction)
+    if not 0 < len(message.id) <= 255:
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    ident = await checked_saved_message_id(
+        policy, message.id, direction=direction, tool=type(message) is ToolMessage
+    )
+    unnamed = message.model_copy(update={"id": None})
+    safe = await safe_tool_activity(policy, unnamed, direction=direction)
+    return safe.model_copy(update={"id": ident})
+
+
+async def safe_tool_activity(
     policy: GatePolicy, message: BaseMessage, *, direction: Direction, server_metadata: bool = True
 ) -> AnyMessage:
     if policy.surface == "room_text" and (

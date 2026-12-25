@@ -11,7 +11,11 @@ from app.agent_runtime.ag_ui_v1_children import parent_call
 from app.agent_runtime.protocol_events import StoredProtocolEvent
 from app.conversation_gate.child_state import child_namespace
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.history_ids import checked_history_input_id, delegated_input_scope
+from app.conversation_gate.history_ids import (
+    checked_history_input_id,
+    checked_saved_message_id,
+    delegated_input_scope,
+)
 from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS, inspect_text
 from app.conversation_gate.message_usage import checked_usage_fields
 from app.conversation_gate.policy import GatePolicy
@@ -91,10 +95,15 @@ async def _state_message(
             await checked_control_call(policy, calls[0], room_tools)
     result: dict[str, Any] = {"type": kind}
     if source.get("id") is not None:
-        if kind == "human" and isinstance(source["id"], str) and 0 < len(source["id"]) <= 255:
-            result["id"] = await checked_history_input_id(policy, source["id"], direction="egress")
+        ident = source["id"]
+        if kind == "system" or not isinstance(ident, str) or not 0 < len(ident) <= 255:
+            result["id"] = await _identifier(policy, ident)
+        elif kind == "human":
+            result["id"] = await checked_history_input_id(policy, ident, direction="egress")
         else:
-            result["id"] = await _identifier(policy, source["id"], runtime=kind in ("ai", "tool"))
+            result["id"] = await checked_saved_message_id(
+                policy, ident, direction="egress", tool=kind == "tool"
+            )
     if kind == "tool":
         result["tool_call_id"] = await _identifier(policy, source.get("tool_call_id"))
     if kind not in ("human", "ai"):

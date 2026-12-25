@@ -79,6 +79,27 @@ def without_thinking(message: AIMessage) -> AIMessage:
     )
 
 
+def without_copied_calls(message: AIMessage) -> AIMessage:
+    """Drop the copies of its calls that Gemini and OpenAI's Responses API add to an answer.
+
+    Everything reads ``tool_calls``, which is checked. Nobody checks or needs the copy.
+    """
+    if not message.tool_calls:
+        return message
+    known = {call.get("id") for call in message.tool_calls}
+    content = message.content
+    if isinstance(content, list):
+        content = [
+            block
+            for block in content
+            if not isinstance(block, dict)
+            or block.get("type") != "function_call"
+            or block.get("call_id") not in known
+        ]
+    extra = {k: v for k, v in message.additional_kwargs.items() if k != "function_call"}
+    return message.model_copy(update={"content": content, "additional_kwargs": extra})
+
+
 def _is_thinking(block: object) -> bool:
     """LangChain streams a redacted thinking block inside a ``non_standard`` one."""
     if isinstance(block, dict) and block.get("type") == "non_standard":
@@ -173,11 +194,11 @@ async def safe_message(
 ) -> AnyMessage:
     extra = {}
     if policy.surface == "web_chat":
-        from app.conversation_gate.history_messages import safe_history_message
+        from app.conversation_gate.history_messages import safe_tool_activity
         from app.conversation_gate.web_content import checked_uploads
 
         if type(message) is ToolMessage or type(message) is AIMessage and message.tool_calls:
-            return await safe_history_message(
+            return await safe_tool_activity(
                 policy, message, direction=direction, server_metadata=server_metadata
             )
         if type(message) is HumanMessage and ATTACHMENT_REFS_KEY in message.additional_kwargs:

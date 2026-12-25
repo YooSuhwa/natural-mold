@@ -1096,7 +1096,7 @@ conversation_gate/egress.py	execution_output_policy	cfg.room_text_only and (cfg.
 conversation_gate/egress.py	execution_output_policy	moldy_source == 'api' or not protects_storage_path(cfg.run_path)	web
 conversation_gate/egress.py	protect_storage_event	not protects_storage_path(run_path)	web
 conversation_gate/egress.py	protects_storage_path	run_path in ('chat', 'channel')	web
-conversation_gate/history_messages.py	safe_history_message	policy.surface == 'room_text' and (isinstance(message, ToolMessage) or (isinstance(message, AIMessage) and message.tool_calls))	privacy
+conversation_gate/history_messages.py	safe_tool_activity	policy.surface == 'room_text' and (isinstance(message, ToolMessage) or (isinstance(message, AIMessage) and message.tool_calls))	privacy
 conversation_gate/ingress.py	_local_findings	policy.surface != 'room_text' and ('표식' in text or '용' in text)	privacy
 conversation_gate/ingress.py	admit	scope.purpose != 'inbox' or scope.source != 'chat' or scope.path != 'web_ingress'	web
 conversation_gate/ingress.py	admit_queue_change	scope.tenant_id != policy.tenant_id or scope.path != 'web_ingress' or scope.source != 'chat'	web

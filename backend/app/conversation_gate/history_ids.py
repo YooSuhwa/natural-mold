@@ -1,9 +1,11 @@
 """Recheck ambiguous graph input IDs against the current worker's immutable web receipts."""
 
+import re
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from typing import Final
 from uuid import UUID
 
 from app.conversation_gate.decisions import GateReason, GateRejected
@@ -11,6 +13,7 @@ from app.conversation_gate.ingress import (
     inspect_text,
     is_private_egress_identifier,
     local_scan_scope,
+    server_random_uuid,
 )
 from app.conversation_gate.policy import Direction, GatePolicy
 
@@ -51,6 +54,27 @@ def delegated_input_scope(delegated: bool = True) -> Iterator[None]:
         yield
     finally:
         _delegated.reset(token)
+
+
+_ANSWER_ID: Final = re.compile(r"lc_run--([0-9a-f-]{36})(?:-[0-9]{1,3})?")
+
+
+async def checked_saved_message_id(
+    policy: GatePolicy, value: str, *, direction: Direction, tool: bool = False
+) -> str:
+    """Check the ID of a saved answer, or of a tool result with ``tool``.
+
+    A chat without protection keeps the random UUIDs that LangChain and LangGraph give, whatever
+    their digits look like. No client sends them, so they are read as the server's own.
+    """
+    if is_private_egress_identifier(value):
+        raise GateRejected(GateReason.POLICY_BLOCKED)
+    answer = _ANSWER_ID.fullmatch(value)
+    ident = answer[1] if answer else value
+    if (answer or tool) and server_random_uuid(ident):
+        await inspect_text(policy, ident, identifier="server", direction=direction)
+        return value
+    return await inspect_text(policy, value, identifier="runtime", direction=direction)
 
 
 async def checked_history_input_id(policy: GatePolicy, value: str, *, direction: Direction) -> str:
