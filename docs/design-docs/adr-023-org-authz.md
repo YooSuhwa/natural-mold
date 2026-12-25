@@ -494,14 +494,13 @@ version nor the audit log.
   F4-4, Agent API run errors keep raw exception text (pre-existing), and F4-5,
   the `Settings` repr shows `jwt_secret` and `encryption_keys` as plain `str`
   (a `SecretStr` change is still to do).
-- Process tooling. `backend/scripts/task10_review_binding.py` (288 pure LOC)
-  and the other `backend/scripts/task10_*` scripts are I1 review tooling,
-  retired by the B-plan process change and kept only for history. Most of the
+- Process tooling. The I1 review scripts of Task 10 were retired by the B-plan
+  process change and have since been deleted; git keeps them. Most of the
   growth in type escapes (`Any` and similar) is in the Task 10 runtime
   modules.
 - Gate waivers. `ruff format --check .` reports 74 files, all of them outside
-  this branch's diff (pre-existing). `scripts/check_project_facts.py` already
-  fails at baseline `6d5323ee` because four tracked
+  this branch's diff (pre-existing). The project facts checker
+  (since deleted) already failed at baseline `6d5323ee` because four tracked
   `docs/exec-plans/active/org-authz-*.md` files are outside `active/` or
   `completed/`. This branch adds a fifth,
   `org-authz-company-administration-contract.md`. Moving the files is deferred

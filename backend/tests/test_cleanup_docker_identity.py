@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from tests.project_gate_wave_support import load_module
+from tests.script_modules import load_module
 
 type RunValue = bool | float | str | tuple[str, ...] | dict[str, str] | None
 
@@ -240,55 +239,3 @@ def test_probe_rejects_invalid_or_mismatched_identity_token(
 
     with pytest.raises(docker_trust.DockerTrustError, match=r"^docker_identity_changed$"):
         docker_trust.probe_docker(("ps", "-aq"), timeout=10)
-
-
-def test_gate_environment_binds_preflight_docker_identity(
-    tmp_path: Path,
-) -> None:
-    """Given a captured toolchain, when sanitized, then its Docker token wins."""
-    docker_trust = load_module("cleanup_docker")
-    process = load_module("project_gate_process")
-    toolchain = load_module("project_gate_toolchain")
-    docker = tmp_path / "trusted-system" / "docker"
-    _write_executable(docker)
-    identity = toolchain._capture_executable(docker)
-    trusted = toolchain.TrustedToolchain(
-        Path("/trusted/python"),
-        Path("/trusted/node"),
-        Path("/trusted/bun"),
-        Path("/trusted/uv"),
-        tmp_path,
-        "tester",
-        docker=docker,
-        identities=(identity,),
-    )
-
-    environment = process.safe_environment(
-        {
-            "MOLDY_GATE_DOCKER": "/shadow/docker",
-            "MOLDY_GATE_DOCKER_IDENTITY": "f" * 64,
-        },
-        trusted,
-    )
-
-    assert environment["MOLDY_GATE_DOCKER"] == str(docker)
-    assert identity.target_sha256 == hashlib.sha256(docker.read_bytes()).hexdigest()
-    assert identity.target_ctime_ns == docker.stat().st_ctime_ns
-    assert environment["MOLDY_GATE_DOCKER_IDENTITY"] == docker_trust.docker_identity_token(identity)
-
-
-def test_gate_environment_rejects_missing_docker_identity(tmp_path: Path) -> None:
-    """Given only a Docker path, when sanitized, then preflight fails closed."""
-    process = load_module("project_gate_process")
-    toolchain = load_module("project_gate_toolchain")
-    trusted = toolchain.TrustedToolchain(
-        Path("/trusted/python"),
-        Path("/trusted/node"),
-        Path("/trusted/bun"),
-        Path("/trusted/uv"),
-        tmp_path,
-        "tester",
-    )
-
-    with pytest.raises(process.ProjectGateError, match=r"^runtime_preflight_failed$"):
-        process.safe_environment({}, trusted)

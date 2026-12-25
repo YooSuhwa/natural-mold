@@ -704,7 +704,7 @@ PY
 
 **D25 · 기존 실행기 계약을 검증한다.** `frontend/scripts/run-e2e-lane.mjs`는 이미 `live --list` 단독 옵션을 허용한다. 조회도 환경변수 세 개가 비어 있으면 실패한다. 아래 조회 명령에만 더미 값을 전달한다. 전역으로 내보내지 않는다. 수집 과정에서 모델 호출과 DB·워커 시작이 없는지 확인한다. 혼합·중복 인자, 임의 필터와 정책 우회를 차단하고 실제 실행에서 `--workers=1`과 `--retries=0`을 유지한다.
 
-**등록과 정리의 기준**은 프로젝트·파일·정확한 제목의 조합이다. `frontend/scripts/e2e-lane-runtime.mjs`의 `LIVE_E2E_CASES`, `scripts/e2e_runner_playwright.py`의 `CANONICAL_LIVE_CASES`, `scripts/e2e_cleanup_contract.py`의 `LIVE_NODES`가 같은 집합인지 자동 검사한다. `scripts/e2e_runner_scenario.py`의 `prepare_live_contract`가 11건을 5건으로 덮어쓰거나 `parse_live_cases`가 `live_case_count`로 거절하면 실패다. 환경 목록으로 허용 대상을 임의 확장하지 않는다. `scripts/final_attempt_review_contract.py`의 최종 판정까지 확인해 누락·중복·낯선 항목·건너뜀을 차단한다.
+**등록과 정리의 기준**은 프로젝트·파일·정확한 제목의 조합이다. `frontend/scripts/e2e-lane-runtime.mjs`의 `LIVE_E2E_CASES`, `scripts/e2e_runner_playwright.py`의 `CANONICAL_LIVE_CASES`, `scripts/e2e_cleanup_contract.py`의 `LIVE_NODES`가 같은 집합인지 자동 검사한다. `scripts/e2e_runner_scenario.py`의 `prepare_live_contract`가 11건을 5건으로 덮어쓰거나 `parse_live_cases`가 `live_case_count`로 거절하면 실패다. 환경 목록으로 허용 대상을 임의 확장하지 않는다. `scripts/e2e_cleanup_outcome.py`의 결과 판정까지 확인해 누락·중복·낯선 항목을 차단한다.
 
 **선택 검증**은 개수와 내용 모두 확인한다. `parse_live_cases`가 확인하는 개수만 맞춰도 다른 제목이 들어올 수 있다. 같은 수의 다른 제목을 넣은 사례를 추가해 `assert_exact_selection`과 `scripts/e2e_cleanup_outcome.py`의 최종 목록 대조에서 거절되는지 검사한다. `frontend/playwright.config.mts`의 실제 모델 프로젝트는 파일과 제목을 모두 거르므로 제목의 공백·가운뎃점과 한글을 포함해 비교한다.
 

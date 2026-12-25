@@ -8,8 +8,6 @@
 
 [English README](README.md) · [시연 영상 2편](#시연-영상) · [빠른 시작](#빠른-시작) · [기능](#기능) · [문서](#문서)
 
-<!-- project-current-source: migration=i100_agent_office_appearance; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-06 -->
-
 </div>
 
 ## Moldy란

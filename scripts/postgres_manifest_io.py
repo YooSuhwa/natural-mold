@@ -31,7 +31,6 @@ _CLEANUP_FIELDS: Final = (
 )
 _SIGNALS: Final = (signal.SIGINT, signal.SIGTERM)
 _RUN_SECRETS: Final[set[str]] = set()
-EVIDENCE_ROOT: Final = REPO_ROOT / ".omo/evidence/project-restart-consolidated-roadmap"
 
 
 class ManifestPathError(RuntimeError):

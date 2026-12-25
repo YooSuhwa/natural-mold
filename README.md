@@ -8,8 +8,6 @@
 
 [몰디 한국어 README](README_KO.md) · [Watch two demos](#product-demos) · [Quick start](#quick-start) · [Features](#features) · [Docs](#documentation)
 
-<!-- project-current-source: migration=i100_agent_office_appearance; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-06 -->
-
 </div>
 
 ## What is Moldy?

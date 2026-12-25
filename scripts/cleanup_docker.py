@@ -31,7 +31,7 @@ READ_CHUNK_BYTES: Final = 1024 * 1024
 
 
 class ExecutableIdentityLike(Protocol):
-    """Structural identity shared with the project-gate preflight."""
+    """Structural identity of the Docker executable that a run was allowed to use."""
 
     @property
     def path(self) -> Path: ...
@@ -170,7 +170,7 @@ def _capture_target_contents(target: Path) -> tuple[os.stat_result, str]:
 
 
 def capture_docker_identity(path: Path) -> DockerExecutableIdentity:
-    """Capture the executable identity used by the project-gate preflight."""
+    """Capture the executable identity that later probes have to match."""
     try:
         link = path.lstat()
         target = path.resolve(strict=True)

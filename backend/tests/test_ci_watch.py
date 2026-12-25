@@ -10,7 +10,7 @@ from urllib.parse import parse_qs
 
 import pytest
 
-from tests.project_gate_wave_support import load_module
+from tests.script_modules import load_module
 
 watch = load_module("ci_watch")
 BOT = "github-actions[bot]"
