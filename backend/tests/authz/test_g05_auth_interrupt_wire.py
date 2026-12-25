@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from fastapi.responses import HTMLResponse
 from langgraph.types import Interrupt
 
 from app.agent_runtime.langgraph_pending_inputs import (
@@ -142,12 +143,17 @@ async def test_legacy_sse_uses_the_langgraph_interrupt_id() -> None:
     assert chunks[0]["type"] == "auth_required"
 
 
+def _callback(credential_id: uuid.UUID, origin: str | None) -> HTMLResponse:
+    message = {"type": "moldy.oauth.completed", "credentialId": str(credential_id)}
+    return _oauth_callback_html(message, origin, title="Connected", text="Close this window.")
+
+
 def test_oauth_callback_never_posts_to_any_origin(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "cors_allowed_origins", "https://app.example,https://b.example")
     credential_id = uuid.uuid4()
 
-    known = bytes(_oauth_callback_html(credential_id, "https://app.example").body).decode()
-    unknown = bytes(_oauth_callback_html(credential_id, None).body).decode()
+    known = bytes(_callback(credential_id, "https://app.example").body).decode()
+    unknown = bytes(_callback(credential_id, None).body).decode()
 
     assert '["https://app.example"]' in known
     assert '["https://app.example", "https://b.example"]' in unknown
@@ -156,8 +162,6 @@ def test_oauth_callback_never_posts_to_any_origin(monkeypatch: pytest.MonkeyPatc
 
 
 def test_oauth_callback_cannot_close_its_script() -> None:
-    html = bytes(
-        _oauth_callback_html(uuid.uuid4(), "https://x.example</script><script>").body
-    ).decode()
+    html = bytes(_callback(uuid.uuid4(), "https://x.example</script><script>").body).decode()
 
     assert "</script><script>" not in html

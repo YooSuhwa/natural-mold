@@ -37,7 +37,7 @@ from app.models.resource_credential_binding import ResourceCredentialBinding as 
 
 Result = Literal["ready", "no_permission", "connect_by_me", "owner_must_connect", "unavailable"]
 BLOCKING = frozenset({"no_permission", "owner_must_connect", "unavailable"})
-_DOWN_SERVER = frozenset({"unreachable", "disabled"})
+_DOWN_SERVER = frozenset({"unreachable", "timeout", "disabled"})
 
 
 @dataclass(slots=True)

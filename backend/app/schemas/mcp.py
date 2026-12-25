@@ -12,7 +12,7 @@ from app.schemas.credential_binding import CredentialMode
 from app.schemas.timestamp import UtcDatetime
 
 Transport = Literal["stdio", "sse", "streamable_http"]
-Status = Literal["unknown", "connected", "auth_needed", "unreachable", "disabled"]
+Status = Literal["unknown", "connected", "auth_needed", "unreachable", "timeout", "disabled"]
 
 assert set(TRANSPORTS) == {"stdio", "sse", "streamable_http"}  # noqa: S101 — import-time consistency check
 assert set(STATUSES) == {  # noqa: S101 — import-time consistency check
@@ -20,6 +20,7 @@ assert set(STATUSES) == {  # noqa: S101 — import-time consistency check
     "connected",
     "auth_needed",
     "unreachable",
+    "timeout",
     "disabled",
 }
 

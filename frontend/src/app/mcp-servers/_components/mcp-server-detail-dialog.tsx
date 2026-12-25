@@ -78,6 +78,7 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
   ): string {
     if (result.auth_status === 'transient') return t('toast.authTransient')
     if (result.auth_status === 'unusable') return t('toast.authUnusable')
+    if (result.auth_status === 'timeout') return t('toast.timeout')
     return result.error ?? fallback
   }
 
@@ -195,7 +196,13 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
                   </span>
                 ) : null}
                 <RegistrationBadge state={server.registration_state} />
-                <StatusChip variant={server.health_status ?? server.status} />
+                <StatusChip
+                  variant={
+                    server.status === 'timeout'
+                      ? 'timeout'
+                      : (server.health_status ?? server.status)
+                  }
+                />
               </div>
             }
           />

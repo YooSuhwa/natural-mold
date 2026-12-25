@@ -583,6 +583,18 @@ async def test_private_failures_do_not_echo_input(monkeypatch: pytest.MonkeyPatc
     ):
         await lookup.ainvoke({"query": "[이메일]"})
     assert EMAIL not in str(search.value)
+    assert not isinstance(search.value, sdk.ToolAnsweredError)
+
+    async def answered(*_args, **_kwargs):
+        return sdk.CallResult(content=[], structured_content=None, meta=None, is_error=True)
+
+    monkeypatch.setattr(sdk, "call_tool", answered)
+    with (
+        tool_scope(policy, None, "one"),
+        contact_scope("search_contacts", EMAIL),
+        pytest.raises(sdk.ToolAnsweredError, match="Contact search failed"),
+    ):
+        await lookup.ainvoke({"query": "[이메일]"})
 
 
 async def test_private_ticket_is_scoped_and_selective(monkeypatch: pytest.MonkeyPatch) -> None:

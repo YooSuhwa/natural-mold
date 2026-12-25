@@ -3,7 +3,13 @@ import type { RegistrationState } from './approval'
 import type { ToolApprovalToolV1 } from './runtime-policy'
 
 export type McpTransport = 'stdio' | 'sse' | 'streamable_http'
-export type McpStatus = 'unknown' | 'connected' | 'auth_needed' | 'unreachable' | 'disabled'
+export type McpStatus =
+  | 'unknown'
+  | 'connected'
+  | 'auth_needed'
+  | 'unreachable'
+  | 'timeout'
+  | 'disabled'
 
 export interface McpServer {
   id: string

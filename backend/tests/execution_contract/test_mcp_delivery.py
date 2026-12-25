@@ -15,6 +15,7 @@ from app.chat_recovery.fence import run_fence_scope
 from app.chat_recovery.receipts import ToolRecoveryBlocked
 from app.config import settings
 from app.mcp.invocation import call_mcp_tool_once
+from app.mcp.sdk import ToolAnsweredError
 from app.models.conversation_run import ConversationRunToolReceipt
 from app.models.execution_contract import Attempt
 from app.models.mcp_server import McpServer
@@ -24,10 +25,18 @@ from tests.execution_contract.test_tool_plans import start
 from tests.mcp_http_fixture import serve
 from tests.test_chat_recovery_tool_receipts import answer, request
 
+KNOWN = {
+    "none": "accepted",
+    "answered": "[MCP Tool Error] submit_ticket: sold out",
+    "read": "[MCP Tool Error] submit_ticket: no answer within 30 seconds",
+}
 
-@pytest.mark.parametrize("loss", ["none", "adapter", "socket"])
+
+@pytest.mark.parametrize("loss", [*KNOWN, "adapter", "socket"])
 async def test_completed_or_uncertain_mcp_write_never_resends(db, monkeypatch, loss):
-    lost = loss != "none"
+    """Only a call whose outcome is unknown stops the chat: not an error that the server
+    answered, and not a lost answer of a tool that only reads."""
+    lost = loss not in KNOWN
     if os.environ.get("MCP_RUNTIME_TEST_URL"):
         monkeypatch.setattr(settings, "mcp_gateway_enabled", True)
         monkeypatch.setattr(settings, "mcp_runtime_url", os.environ["MCP_RUNTIME_TEST_URL"])
@@ -77,14 +86,16 @@ async def test_completed_or_uncertain_mcp_write_never_resends(db, monkeypatch, l
             responses.append(result["success"])
             if not result["success"]:
                 raise RuntimeError(result["error"])
-            if loss == "adapter":
+            if loss in {"adapter", "read"}:
                 raise TimeoutError
+            if loss == "answered":
+                raise ToolAnsweredError("sold out")
             return result["content"][0]["text"]
 
         adapter = StructuredTool.from_function(
             coroutine=send, name=tool.name, description="Submit ticket"
         )
-        wrapped = MCPToolWithRetry(adapter, retry_delay=0)
+        wrapped = MCPToolWithRetry(adapter, retry_delay=0, read_only=loss == "read")
         req = request(wrapped, title="test")
 
         async def handler(value):
@@ -98,7 +109,7 @@ async def test_completed_or_uncertain_mcp_write_never_resends(db, monkeypatch, l
                 assert lost_response.value.code == "recovery_effect_unconfirmed"
             else:
                 result = await dispatch(req, handler)
-                assert getattr(result, "content", None) == "accepted"
+                assert getattr(result, "content", None) == KNOWN[loss]
             assert calls == ["test"]
             assert responses == [loss != "socket"]
             assert log.truncated == int(loss == "socket")

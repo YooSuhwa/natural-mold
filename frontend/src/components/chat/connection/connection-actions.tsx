@@ -534,6 +534,11 @@ function ConnectionOAuthButton({
       setPhase('idle')
       if (canContinue()) onCompleted()
     },
+    onFailed: () => {
+      slot.stop()
+      setPhase('idle')
+      onStatus('popupClosed')
+    },
   })
 
   async function start() {

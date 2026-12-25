@@ -13,6 +13,7 @@ import pytest
 from app.agent_runtime import runtime_component_builder as builder
 from app.agent_runtime import runtime_preparation_support
 from app.agent_runtime.runtime.connection_guard import ConnectionGuardMiddleware
+from app.agent_runtime.runtime.direct_stream_retry import PartialStreamMiddleware
 from app.agent_runtime.runtime_config import AgentConfig
 from app.config import settings
 from app.database import SessionTenant
@@ -186,13 +187,13 @@ async def test_preparation_bindings_are_resolved_at_call_time(
         "memory",
     ]
     expected = ["reliability", "configured", "provider"]
-    if card_enabled:
-        *configured, guard = standard.middleware
-        assert configured == expected
-        assert isinstance(guard, ConnectionGuardMiddleware)
-    else:
-        assert standard.middleware == expected
-    assert trigger.middleware == expected
+    guards = [ConnectionGuardMiddleware] if card_enabled else []
+    for components, added in (
+        (standard, [PartialStreamMiddleware, *guards]),
+        (trigger, [PartialStreamMiddleware]),
+    ):
+        assert components.middleware[:3] == expected
+        assert [type(item) for item in components.middleware[3:]] == added
     assert "<t>\n\n<a>\n\n<i>" in standard.system_prompt
     assert "<memory-context>" in standard.system_prompt
     assert "<i>" not in trigger.system_prompt

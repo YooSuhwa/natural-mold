@@ -26,6 +26,7 @@ from app.agent_runtime.model_provider_registry import (
     _OPENAI_FAMILY_BASE_URLS,
     PROVIDER_MAP,
     TEST_COMPLETION_TOKEN_CAP,
+    idle_timeout_options,
     is_gpt5_family,
 )
 from app.agent_runtime.openai_prompt_cache import ConversationCacheChatOpenAI, prompt_cache_options
@@ -141,7 +142,7 @@ def create_chat_model(
 
     fallback_key = _ENV_FALLBACK.get(provider) if allow_env_fallback else None
     resolved_key = api_key or fallback_key or None
-    kwargs: dict[str, Any] = {"model": model_name}
+    kwargs: dict[str, Any] = {"model": model_name, **idle_timeout_options(provider)}
     if resolved_key:
         kwargs["api_key"] = resolved_key
     if base_url:

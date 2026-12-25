@@ -27,7 +27,7 @@ from langchain_core.exceptions import ModelRefusalError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AnyMessage, BaseMessage
 
-from app.agent_runtime.stream_retry_policy import room_dispatch_denied
+from app.agent_runtime.stream_retry_policy import PartialModelStreamError, room_dispatch_denied
 from app.conversation_gate.runtime_ids import new_model_call_id
 from app.guardrails.history import (
     BLOCKED_SLOTS,
@@ -278,7 +278,7 @@ class RefusalAwareFallbackMiddleware(ModelFallbackMiddleware):
             try:
                 return await handler(attempt)
             except Exception as exc:
-                if room_dispatch_denied(exc):
+                if room_dispatch_denied(exc) or isinstance(exc, PartialModelStreamError):
                     denial = exc
                 elif classify_refusal(exc) is not None:
                     refused.insert(0, (exc, attempt.model))

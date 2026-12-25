@@ -1,4 +1,4 @@
-import { fireEvent } from '@testing-library/react'
+import { act, fireEvent } from '@testing-library/react'
 import { toast } from 'sonner'
 
 import { CredentialDetailDialog } from '@/components/credential/credential-detail-dialog'
@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   listTypes: vi.fn(),
   listAuditLogs: vi.fn(),
   update: vi.fn(),
+  startOAuth2: vi.fn(),
 }))
 const permissions = vi.hoisted(() => ({ list: vi.fn() }))
 
@@ -249,4 +250,27 @@ describe('values the server did not store', () => {
       '자격증명 값을 바꾸지 못했어요. 잠시 뒤 다시 시도해 주세요.',
     )
   })
+})
+
+it('signs in again in a window that can report how it ended', async () => {
+  const popup = { location: { href: 'about:blank' }, close: vi.fn(), focus: vi.fn() }
+  const open = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window)
+  api.listTypes.mockResolvedValue([{ ...headerKey, has_oauth: true }])
+  api.startOAuth2.mockResolvedValue({ authorization_url: 'https://auth.example/go', state: 's' })
+  openDetail('owner', { status: 'auth_needed' })
+  await userEvent.click(await screen.findByRole('button', { name: '다시 인증' }))
+  await waitFor(() => expect(popup.location.href).toBe('https://auth.example/go'))
+  expect(open).toHaveBeenCalledWith('about:blank', 'moldy-oauth', expect.any(String))
+
+  const reads = api.get.mock.calls.length
+  act(() => {
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { type: 'moldy.oauth.completed', credentialId: 'cred-1' },
+        origin: window.location.origin,
+      }),
+    )
+  })
+  await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThan(reads))
+  open.mockRestore()
 })

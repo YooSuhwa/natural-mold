@@ -84,7 +84,7 @@ export function McpServerCard({
 
       <ResourceListCard.StatusRow>
         <StatusChip
-          variant={healthEntry?.status ?? server.status}
+          variant={server.status === 'timeout' ? 'timeout' : (healthEntry?.status ?? server.status)}
           className={resourceStatusChipClassName}
         />
         <RegistrationBadge state={server.registration_state} />

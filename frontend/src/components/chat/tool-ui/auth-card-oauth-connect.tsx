@@ -33,6 +33,7 @@ export function AuthCardOAuthConnect({
       setWaiting(false)
       if (canContinue?.() !== false) onConnected()
     },
+    onFailed: () => setWaiting(false),
   })
 
   async function start() {

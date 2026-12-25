@@ -230,6 +230,18 @@ async def start_oauth(
     return OAuthStartResult(authorization_url=authorization_url, state=state)
 
 
+async def cancel_authorization(db: AsyncSession, *, state: str) -> CredentialOAuthState:
+    """End a pending sign-in that the provider or the person did not complete."""
+
+    now = utcnow_naive()
+    pending = await live_callback_state(db, hash_oauth_state(state), now)
+    if pending is None:
+        raise HTTPException(status_code=400, detail="invalid or expired state")
+    pending.consumed_at = now
+    await db.flush()
+    return pending
+
+
 async def handle_callback(
     db: AsyncSession,
     *,

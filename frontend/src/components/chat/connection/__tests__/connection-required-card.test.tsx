@@ -242,6 +242,34 @@ describe('OAuth button', () => {
     expect(screen.getByRole('button', { name: '다시 확인' })).toBeInTheDocument()
   })
 
+  it('lets the user connect again when the sign-in is cancelled', async () => {
+    const onAllDone = vi.fn()
+    render(
+      <ConnectionRequiredCard
+        requirements={[oauthItem()]}
+        surface="start"
+        agentId="a"
+        onAllDone={onAllDone}
+      />,
+    )
+    const button = screen.getByRole('button', { name: 'Confluence 연결하기' })
+    await userEvent.click(button)
+    await screen.findByText('열린 창에서 연결을 마쳐 주세요.')
+
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: { type: 'moldy.oauth.failed', credentialId: 'cred-1', reason: 'access_denied' },
+          origin: window.location.origin,
+        }),
+      )
+    })
+
+    expect(await screen.findByText(/다시 연결할 수 있어요/)).toBeInTheDocument()
+    expect(button).toBeEnabled()
+    expect(onAllDone).not.toHaveBeenCalled()
+  })
+
   it('sends the widened scope when allowing more access (1-A12)', async () => {
     const scope = oauthItem({ reason: 'scope_upgrade', phase: 'in_run' }, { scope: 'read:page' })
     render(<ConnectionRequiredCard requirements={[scope]} surface="inrun" agentId="a" />)

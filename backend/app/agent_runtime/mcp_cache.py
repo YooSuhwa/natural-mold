@@ -2,8 +2,9 @@
 
 MCP 401/403 responses are typed (``McpAuthError``, F-12): they are never retried
 and come back as an error ToolMessage with an ``mcp_auth_error`` artifact (see
-``mcp_auth_context``). A fenced call has a single dispatch receipt. Its
-outcome cannot be inferred from a transport failure.
+``mcp_auth_context``). An error that the server answered and a timeout are not
+retried either. A fenced call has a single dispatch receipt. Its outcome cannot be
+inferred from a transport failure, unless the tool only reads.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ from app.mcp import decisions
 from app.mcp.apps import sanitize_result_meta, sanitize_result_payload
 from app.mcp.decisions import DecisionContext
 from app.mcp.domain import McpAppRuntimeContext
-from app.mcp.sdk import RESULT_ENVELOPE, GatewayRefused
+from app.mcp.sdk import RESULT_ENVELOPE, GatewayRefused, ToolAnsweredError
 from app.schemas.mcp_apps import McpAppArtifact
 
 logger = logging.getLogger(__name__)
@@ -63,6 +64,7 @@ class MCPToolWithRetry(ReviewedDispatch, BaseTool):
     _binding_recorder: BindingRecorder | None = PrivateAttr(default=None)
     _auth_context: McpAuthContext | None = PrivateAttr(default=None)
     _decision_context: DecisionContext | None = PrivateAttr(default=None)
+    _read_only: bool = PrivateAttr(default=False)
 
     def __init__(
         self,
@@ -75,6 +77,7 @@ class MCPToolWithRetry(ReviewedDispatch, BaseTool):
         binding_recorder: BindingRecorder | None = None,
         auth_context: McpAuthContext | None = None,
         decision_context: DecisionContext | None = None,
+        read_only: bool = False,
     ) -> None:
         super().__init__(
             name=original_tool.name,
@@ -92,6 +95,7 @@ class MCPToolWithRetry(ReviewedDispatch, BaseTool):
         self._binding_recorder = binding_recorder
         self._auth_context = auth_context
         self._decision_context = decision_context
+        self._read_only = read_only
 
     async def ainvoke(
         self,
@@ -292,15 +296,23 @@ class MCPToolWithRetry(ReviewedDispatch, BaseTool):
                     auth_error.call_unsent = auth_error.call_unsent and attempt == 0
                     raise auth_error from None
                 last_error = exc
+                if isinstance(exc, ToolAnsweredError | TimeoutError):
+                    attempts = attempt + 1
+                    break
                 if attempt + 1 < attempts and self._retry_delay > 0:
                     await asyncio.sleep(self._retry_delay)
         assert last_error is not None  # noqa: S101 — retry-loop invariant (type narrowing)
         await decided("failure", f"mcp_error:{type(last_error).__name__}", attempts)
-        if fenced:
+        if fenced and not self._read_only and not isinstance(last_error, ToolAnsweredError):
             from app.chat_recovery.receipts import ToolRecoveryBlocked
 
             raise ToolRecoveryBlocked("recovery_effect_unconfirmed") from None
-        message = f"[MCP Tool Error] {self.name}: {type(last_error).__name__}: {last_error}"
+        detail = f"{type(last_error).__name__}: {last_error}"
+        if isinstance(last_error, ToolAnsweredError):
+            detail = str(last_error)
+        elif isinstance(last_error, TimeoutError):
+            detail = f"no answer within {self._timeout_seconds:g} seconds"
+        message = f"[MCP Tool Error] {self.name}: {detail}"
         return (message, None) if self.response_format == "content_and_artifact" else message
 
     async def _mcp_app_artifact(

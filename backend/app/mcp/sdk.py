@@ -19,7 +19,9 @@ Everything else in the backend works with the plain values here (``ToolDefinitio
 
 from __future__ import annotations
 
+import asyncio
 import datetime
+import json
 import weakref
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from contextlib import asynccontextmanager
@@ -91,6 +93,7 @@ class ToolDefinition:
 
 
 GATEWAY_REFUSED_CODE = -32001
+_NOT_RUN_CODES = frozenset({mcp_types.METHOD_NOT_FOUND, mcp_types.INVALID_PARAMS})
 
 
 class GatewayRefused(Exception):
@@ -372,7 +375,8 @@ async def session(
 async def discover(
     transport: ClientTransport, *, request_timeout: float | None = None
 ) -> tuple[ServerInfo, list[ToolDefinition]]:
-    async with session(transport, request_timeout=request_timeout) as client:
+    """The server's name and tools. ``TimeoutError`` when it does not answer in time."""
+    async with asyncio.timeout(request_timeout), session(transport) as client:
         tools = await client.list_tools()
         info = client.server_info
         server = ServerInfo(info.name, info.version) if info is not None else ServerInfo()
@@ -386,12 +390,19 @@ async def call_tool(
     *,
     request_timeout: float | None = None,
 ) -> CallResult:
-    async with session(transport, request_timeout=request_timeout) as client:
+    """One tool call. ``TimeoutError`` when it takes longer than ``request_timeout``.
+
+    The SDK reports its own request timeout with the code of a gateway refusal, which would
+    say that a call that may have run never did. So this function keeps the time itself.
+    """
+    async with asyncio.timeout(request_timeout), session(transport) as client:
         try:
             result = await client.call_tool(name, arguments, raise_on_error=False)
         except MCPError as exc:
-            if exc.error.code == GATEWAY_REFUSED_CODE:
+            if exc.error.code == GATEWAY_REFUSED_CODE and gateway.enabled():
                 raise GatewayRefused(exc.error.message) from None
+            if exc.error.code in _NOT_RUN_CODES:
+                raise ToolAnsweredError(exc.error.message) from None
             raise
     return CallResult(
         content=list(result.content),
@@ -406,6 +417,10 @@ async def read_resource(
 ) -> list[Any]:
     async with session(transport, request_timeout=request_timeout) as client:
         return list(await client.read_resource(AnyUrl(uri)))
+
+
+class ToolAnsweredError(ToolException):
+    """The server ran the call and answered with an error, so its outcome is known."""
 
 
 def _content_block(content: Any) -> Any:
@@ -426,6 +441,9 @@ def _content_block(content: Any) -> Any:
         if mime and mime.startswith("image/"):
             return create_image_block(base64=resource.blob, mime_type=mime)
         return create_file_block(base64=resource.blob, mime_type=mime)
+    if isinstance(content, mcp_types.AudioContent):
+        size = len(content.data) * 3 // 4
+        return create_text_block(text=f"[audio: {content.mime_type}, {size} bytes]")
     raise ValueError(f"Unsupported MCP content type: {type(content).__name__}")
 
 
@@ -486,7 +504,7 @@ def as_langchain_tool(
                     request_timeout=request_timeout,
                 )
                 if result.is_error:
-                    raise ToolException("Contact search failed")
+                    raise ToolAnsweredError
                 texts = [
                     item.text if isinstance(query, dict) else item.text.replace(query, "[개인정보]")
                     for item in result.content
@@ -506,14 +524,19 @@ def as_langchain_tool(
                     raise auth_error from None
                 if isinstance(exc, GatewayRefused):
                     raise GatewayRefused("Contact search denied") from None
+                if isinstance(exc, ToolAnsweredError):
+                    raise ToolAnsweredError("Contact search failed") from None
                 raise ToolException("Contact search failed") from None
         result = await call_tool(
             make_transport(), definition.name, merged, request_timeout=request_timeout
         )
         blocks = [_content_block(item) for item in result.content]
+        if not blocks and result.structured_content is not None:
+            text = json.dumps(result.structured_content, ensure_ascii=False)
+            blocks = [create_text_block(text=text)]
         if result.is_error:
             texts = [b.get("text", "") for b in blocks if b.get("type") == "text"]
-            raise ToolException("\n".join(texts) if texts else str(blocks))
+            raise ToolAnsweredError("\n".join(texts) if texts else str(blocks))
         return blocks, _artifact(result)
 
     return StructuredTool(

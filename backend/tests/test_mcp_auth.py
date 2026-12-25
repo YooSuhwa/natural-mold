@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.credentials import service as credential_service
 from app.credentials.creation import CredentialCreation
 from app.credentials.registry import registry
-from app.mcp.auth import resolve_mcp_auth
+from app.mcp.auth import connection_headers, resolve_mcp_auth
 from app.models.user import User
 from tests.authz.unit_scope_fixture import create_test_credential, unit_context
 from tests.conftest import TEST_USER_ID
@@ -108,3 +108,22 @@ async def test_resolve_mcp_auth_names_the_state_of_a_credential_the_user_turned_
 
     assert (resolved.status, resolved.credentials) == ("unusable", None)
     assert resolved.error == "이 자격증명은 비활성 또는 만료 상태라 사용할 수 없어요."
+
+
+@pytest.mark.parametrize(
+    ("static", "sent"),
+    [
+        ({}, {"X-Service-Key": "secret"}),
+        ({"x-service-key": ""}, {"X-Service-Key": "secret"}),
+        (
+            {"x-service-key": "Token {{ $credentials.api_key }}", "X-Team": "a"},
+            {"x-service-key": "Token secret", "X-Team": "a"},
+        ),
+    ],
+)
+def test_an_api_key_goes_into_the_header_its_credential_names(
+    static: dict[str, str], sent: dict[str, str]
+) -> None:
+    values = {"header_name": "X-Service-Key", "api_key": "secret"}
+
+    assert connection_headers("http_api_key", static, values) == sent

@@ -73,7 +73,9 @@ export function useMcpWizardProbeController({
             ? t('toast.probeTransient')
             : result.status === 'unusable'
               ? t('toast.probeUnusable')
-              : (result.error ?? t('toast.probeFailed'))
+              : result.status === 'timeout'
+                ? t('toast.probeTimeout')
+                : (result.error ?? t('toast.probeFailed'))
         lastSuccessfulProbeKeyRef.current = null
         lastFailedProbeKeyRef.current = currentProbeKey
         setDiscoveredTools([])

@@ -6,6 +6,7 @@ from langchain_core.tools import BaseTool
 
 from app.agent_runtime.runtime.direct_stream_retry import (
     DirectStreamRetryMiddleware,
+    PartialStreamMiddleware,
     direct_stream_retry_for,
 )
 from app.agent_runtime.runtime.shared_memo import memo_governed
@@ -56,6 +57,7 @@ async def prepare_skill_builder_components_impl(
             configured_types=set(),
         )
         middleware += bindings.get_provider_middleware(cfg.provider)
+        middleware.append(PartialStreamMiddleware())
 
     backend = (
         bindings.scoped_runtime_backend(cfg, run_id=run_id)

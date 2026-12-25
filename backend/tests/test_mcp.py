@@ -340,6 +340,32 @@ async def test_test_endpoint_marks_auth_needed_on_401(
     assert body["status"] == "auth_needed"
 
 
+async def test_a_server_that_does_not_answer_in_time_is_marked_as_timed_out(
+    client: AsyncClient, db: AsyncSession, monkeypatch
+) -> None:
+    server = McpServer(
+        org_id=TEST_ORG_ID,
+        tenant_id=TEST_TENANT_ID,
+        user_id=TEST_USER_ID,
+        name="Silent",
+        transport="streamable_http",
+        url="https://mcp.example.com",
+    )
+    db.add(server)
+    await db.commit()
+    server_id = server.id
+
+    async def silent(*_args: Any, **_kwargs: Any) -> Any:
+        raise TimeoutError
+
+    monkeypatch.setattr(mcp_client.sdk, "discover", silent)
+
+    body = (await client.post(f"/api/mcp-servers/{server_id}/test")).json()
+    assert (body["success"], body["status"]) == (False, "timeout")
+    assert "did not answer within" in body["error"]
+    assert (await client.get(f"/api/mcp-servers/{server_id}")).json()["status"] == "timeout"
+
+
 @pytest.mark.asyncio
 async def test_discover_persists_tools(client: AsyncClient, db: AsyncSession, monkeypatch) -> None:
     server = McpServer(
@@ -952,6 +978,23 @@ async def test_probe_endpoint_says_whether_a_failed_refresh_is_temporary(
     assert response.status_code == 200, response.text
     body = response.json()
     assert (body["success"], body["status"]) == (False, status)
+
+
+@pytest.mark.asyncio
+async def test_probe_endpoint_says_that_a_server_did_not_answer_in_time(
+    client: AsyncClient, monkeypatch
+) -> None:
+    async def silent(**_: Any) -> dict[str, Any]:
+        return {"success": False, "error": "no answer within 10 s", "status": "timeout"}
+
+    monkeypatch.setattr("app.routers.mcp.connect_and_list", silent)
+
+    response = await client.post(
+        "/api/mcp-servers/probe",
+        json={"transport": "streamable_http", "url": "https://mcp.example.com"},
+    )
+
+    assert response.json()["status"] == "timeout", response.text
 
 
 @pytest.mark.asyncio

@@ -19917,23 +19917,31 @@
     },
     "/api/oauth2-credential/callback": {
       "get": {
-        "description": "Exchange ``code`` for tokens (orchestration in ``oauth_service``).",
+        "description": "Exchange ``code`` for tokens (orchestration in ``oauth_service``).\n\nWithout a code, for example when the person declined, the pending sign-in ends and the\nopener learns the provider's error code. The provider's description is never passed on.",
         "operationId": "oauth2_callback_api_oauth2_credential_callback_get",
         "parameters": [
           {
             "in": "query",
             "name": "code",
-            "required": true,
+            "required": false,
             "schema": {
-              "title": "Code",
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
             }
           },
           {
             "in": "query",
             "name": "state",
-            "required": true,
+            "required": false,
             "schema": {
+              "default": "",
               "title": "State",
               "type": "string"
             }
@@ -19952,6 +19960,22 @@
                 }
               ],
               "title": "Iss"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
             }
           }
         ],
@@ -61848,6 +61872,7 @@
                 "connected",
                 "auth_needed",
                 "unreachable",
+                "timeout",
                 "disabled"
               ],
               "type": "string"

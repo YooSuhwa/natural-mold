@@ -133,6 +133,7 @@ class Settings(AuthzSettings):
     health_check_history_retention_days: int = 90
 
     mcp_connection_timeout: int = 10
+    mcp_call_timeout: int = 60
     mcp_read_only_trusted_origins: frozenset[HttpOrigin] = frozenset()
     tool_call_timeout: int = 30
     mcp_health_check_interval_minutes: int = 5

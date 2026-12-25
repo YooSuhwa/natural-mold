@@ -89,6 +89,9 @@ async def test_server(db: AsyncSession, server: McpServer) -> dict[str, Any]:
         await notify_review_needed(db, server, list(observed.flagged))
     elif probe.get("status") == "transient":
         server.last_error = probe.get("error")
+    elif probe.get("status") == "timeout":
+        server.status = "timeout"
+        server.last_error = probe.get("error")
     else:
         err = (probe.get("error") or "").lower()
         if probe.get("status") in ("auth_needed", "unusable") or any(

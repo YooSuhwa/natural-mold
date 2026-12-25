@@ -11,6 +11,7 @@ import { useSession } from '@/lib/auth/session'
 import { takeOfficeReturn } from '@/lib/auth/office-return'
 import { isPublicAuthPage } from '@/lib/auth/public-pages'
 import { ApprovalAttention } from './approval-attention'
+import { OAuthOutcomeListener } from './oauth-outcome-listener'
 import { AppSidebar } from '@/components/layout/app-sidebar'
 import { SettingsSidebar } from '@/components/layout/settings-sidebar'
 import { AppHeader } from '@/components/layout/app-header'
@@ -51,6 +52,7 @@ export function AppLayout({
           children
         ) : (
           <OrgContextProvider>
+            <OAuthOutcomeListener />
             <ApprovalAttention>
               <SidebarProvider
                 initialSidebarWidth={initialSidebarWidth}

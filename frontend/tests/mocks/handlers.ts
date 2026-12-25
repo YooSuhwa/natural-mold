@@ -47,6 +47,7 @@ export const handlers = [
     return HttpResponse.json([])
   }),
 
+  http.get(`${API_BASE}/api/mcp-servers`, () => HttpResponse.json([])),
   http.get(`${API_BASE}/api/mcp-servers/:id/registration`, () =>
     HttpResponse.json(APPROVED_REGISTRATION),
   ),

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from typing import Any
 
@@ -26,20 +27,23 @@ from app.services.tool_connection_waits import request_checks_after_change
 
 oauth_router = APIRouter(prefix="/api/oauth2-credential", tags=["credentials"])
 well_known_router = APIRouter(prefix="/.well-known", tags=["credentials"])
+_ERROR_CODE = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 
 
 def _script_json(value: Any) -> str:
     return json.dumps(value).replace("<", "\\u003c")
 
 
-def _oauth_callback_html(credential_id: uuid.UUID, target_origin: str | None) -> HTMLResponse:
+def _oauth_callback_html(
+    message: dict[str, str], target_origin: str | None, *, title: str, text: str
+) -> HTMLResponse:
+    """Tell the window that opened this one how the sign-in ended, and close this one."""
     targets = [target_origin] if target_origin else settings.cors_origins_list
-    message = {"type": "moldy.oauth.completed", "credentialId": str(credential_id)}
     body = f"""<!doctype html>
 <html>
-  <head><meta charset="utf-8"><title>Moldy OAuth Complete</title></head>
+  <head><meta charset="utf-8"><title>{title}</title></head>
   <body>
-    <p>OAuth authorization completed. You can close this window.</p>
+    <p>{text}</p>
     <script>
       if (window.opener) {{
         for (const origin of {_script_json(targets)}) {{
@@ -84,13 +88,32 @@ async def oauth2_auth_start(
 @authz_policy(PUBLIC)
 async def oauth2_callback(
     request: Request,
-    code: str = Query(...),
-    state: str = Query(...),
+    code: str | None = Query(None),
+    state: str = Query(""),
     iss: str | None = Query(None),
+    error: str | None = Query(None),
     db: AsyncSession = Depends(get_db),
 ) -> HTMLResponse:
-    """Exchange ``code`` for tokens (orchestration in ``oauth_service``)."""
+    """Exchange ``code`` for tokens (orchestration in ``oauth_service``).
 
+    Without a code, for example when the person declined, the pending sign-in ends and the
+    opener learns the provider's error code. The provider's description is never passed on.
+    """
+
+    if error is not None or code is None:
+        cancelled = await oauth_service.cancel_authorization(db, state=state)
+        await db.commit()
+        reason = error if error and _ERROR_CODE.fullmatch(error) else "authorization_failed"
+        return _oauth_callback_html(
+            {
+                "type": "moldy.oauth.failed",
+                "credentialId": str(cancelled.credential_id),
+                "reason": reason,
+            },
+            cancelled.return_to,
+            title="Moldy",
+            text="연결하지 못했습니다. 이 창을 닫고 다시 시도해 주세요.",
+        )
     try:
         result = await oauth_service.handle_callback(db, code=code, state=state, iss=iss)
     except oauth_service.OAuthResponseRejected:
@@ -104,7 +127,12 @@ async def oauth2_callback(
         user_id=result.user_id,
         org_id=result.org_id,
     )
-    return _oauth_callback_html(result.credential_id, result.return_to)
+    return _oauth_callback_html(
+        {"type": "moldy.oauth.completed", "credentialId": str(result.credential_id)},
+        result.return_to,
+        title="Moldy OAuth Complete",
+        text="OAuth authorization completed. You can close this window.",
+    )
 
 
 @well_known_router.get("/oauth-client/{deployment}")

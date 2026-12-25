@@ -30,6 +30,7 @@ class _Status:
     CONNECTED = "connected"
     AUTH_NEEDED = "auth_needed"
     UNREACHABLE = "unreachable"
+    TIMEOUT = "timeout"
     DISABLED = "disabled"
 
 
@@ -111,5 +112,6 @@ STATUSES = (
     _Status.CONNECTED,
     _Status.AUTH_NEEDED,
     _Status.UNREACHABLE,
+    _Status.TIMEOUT,
     _Status.DISABLED,
 )

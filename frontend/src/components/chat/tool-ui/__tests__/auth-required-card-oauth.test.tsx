@@ -83,6 +83,17 @@ function completeOAuth(credentialId: string) {
   })
 }
 
+function declineOAuth(credentialId: string) {
+  act(() => {
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { type: 'moldy.oauth.failed', credentialId, reason: 'access_denied' },
+        origin: window.location.origin,
+      }),
+    )
+  })
+}
+
 function renderWith(
   registerDecision: ReturnType<typeof vi.fn>,
   cardArgs: Record<string, unknown> = args,
@@ -133,6 +144,19 @@ describe('AuthRequiredCard OAuth connect', () => {
     })
     readiness.get.mockResolvedValue({ overall: 'ready', items: [] })
     return () => open.mockRestore()
+  })
+
+  it('offers the button again when the sign-in is cancelled', async () => {
+    const registerDecision = vi.fn().mockResolvedValue(undefined)
+    renderWith(registerDecision)
+    fireEvent.click(screen.getByRole('button', { name: '다시 연결하기' }))
+    await screen.findByText('열린 창에서 연결을 마쳐 주세요.')
+
+    declineOAuth('cred-1')
+
+    expect(await screen.findByRole('button', { name: '다시 연결하기' })).toBeEnabled()
+    expect(screen.queryByText('열린 창에서 연결을 마쳐 주세요.')).not.toBeInTheDocument()
+    expect(registerDecision).not.toHaveBeenCalled()
   })
 
   it('opens the login window, then retries with the attempt once it completes', async () => {

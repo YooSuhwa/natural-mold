@@ -363,6 +363,8 @@ async def load_server_tools(
     config: dict[str, Any], inject: dict[str, dict[str, Any]], request_timeout: float
 ) -> list[BaseTool]:
     """List one server's tools and adapt them; each tool call opens its own session."""
+    from app.config import settings
+
     _server, definitions = await sdk.discover(
         server_transport(config), request_timeout=request_timeout
     )
@@ -371,7 +373,7 @@ async def load_server_tools(
             definition,
             lambda config=config: server_transport(config),
             inject=inject.get(definition.name),
-            request_timeout=request_timeout,
+            request_timeout=float(settings.mcp_call_timeout),
         )
         for definition in definitions
     ]
@@ -505,6 +507,7 @@ def _wrap_selected_tool(
     wrapped = MCPToolWithRetry(
         t,
         max_retries=max_retries if risk.risk_level == ToolRiskLevel.READ_ONLY else 1,
+        read_only=risk.risk_level == ToolRiskLevel.READ_ONLY,
         retry_delay=0.25,
         timeout_seconds=timeout,
         mcp_app_context=app_context,
@@ -607,7 +610,7 @@ async def _build_mcp_tools(mcp_configs: list[dict]) -> list[BaseTool]:
             for t in server_tools:
                 if t.name in needed:
                     wrapped = _wrap_selected_tool(
-                        t, key, config, plan, float(_settings.mcp_connection_timeout)
+                        t, key, config, plan, float(_settings.mcp_call_timeout)
                     )
                     if wrapped is not None:
                         server_collected.append(
