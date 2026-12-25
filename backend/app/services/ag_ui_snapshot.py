@@ -60,7 +60,7 @@ from app.services.ag_ui_snapshot_journal import SnapshotRunReplay, replay_snapsh
 from app.services.ag_ui_snapshot_legacy import read_unlinked_legacy_transcript
 from app.services.ag_ui_snapshot_legacy_assembly import insert_legacy_transcript
 from app.services.ag_ui_snapshot_messages import public_checkpoint_message, public_goal_input
-from app.services.ag_ui_snapshot_runs import SnapshotRuns, snapshot_runs
+from app.services.ag_ui_snapshot_runs import SnapshotRuns, has_run_added_since, snapshot_runs
 from app.services.ag_ui_snapshot_targets import load_completed_root_targets
 from app.services.ag_ui_snapshot_widgets import restore_snapshot_widgets
 from app.services.ag_ui_tool_continuation_cache import ContinuationCache
@@ -835,7 +835,9 @@ async def load_ag_ui_snapshot(
                 fresh = await read_proven_interrupts(
                     db, current, context, latest, checkpoint_id=history.checkpoint_id
                 )
-                if fresh != pending_proof:
+                if fresh != pending_proof or (
+                    not fresh.interrupts and await has_run_added_since(db, current, context, runs)
+                ):
                     raise snapshot_required()
             return widget_bindings
 

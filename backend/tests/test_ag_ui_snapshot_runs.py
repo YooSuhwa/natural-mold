@@ -242,6 +242,26 @@ async def test_child_read_requires_a_permitted_run_even_with_a_real_checkpoint_s
     assert snapshot.message_runs == {"submitted": original.id, "result": resumed.id}
 
 
+async def test_only_a_readable_new_run_outdates_the_selection_of_a_delegated_chat(
+    db: AsyncSession, public_ids: dict[UUID, tuple[str, str | None]], delegation: Delegation
+) -> None:
+    context, _, original, job = delegation
+    original.status, original.is_active = "interrupted", False
+    await db.commit()
+    child = await db.get(Conversation, job.child_conversation_id)
+    assert child is not None
+    history = SnapshotHistory("c1", (), "checkpoint", ("c1",))
+    selected = await runs.snapshot_runs(db, child, context, history, [])
+
+    _child_run(db, job, source="chat", parent_id=None)
+    await db.commit()
+    assert not await runs.has_run_added_since(db, child, context, selected)
+
+    _child_run(db, job, source="resume", parent_id=original.id)
+    await db.commit()
+    assert await runs.has_run_added_since(db, child, context, selected)
+
+
 async def test_requesting_a_run_from_another_conversation_reveals_no_identifier(
     db: AsyncSession, public_ids: dict[UUID, tuple[str, str | None]]
 ) -> None:
