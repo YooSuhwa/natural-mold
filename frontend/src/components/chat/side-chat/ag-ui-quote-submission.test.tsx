@@ -7,7 +7,15 @@ import { csrfStore } from '@/lib/auth/csrf'
 import { AgUiRuntimeSection } from '../ag-ui-runtime-section'
 import type { DocumentNote } from '@/lib/chat/context/document-annotations'
 import { DocumentAnnotationChip } from './document-annotation-chip'
-import { SideChatContext, type MessageQuote } from './side-chat-context'
+import { SideChatContext, type MessageQuote, type SideChatContextValue } from './side-chat-context'
+
+const quote: MessageQuote = {
+  kind: 'conversation',
+  id: 'a8843220-be88-4b7b-a871-67c18a399722',
+  message_id: 'main-answer',
+  message_role: 'assistant',
+  quote: '본 대화에서 선택한 문장',
+}
 
 afterEach(() => {
   cleanup()
@@ -16,13 +24,6 @@ afterEach(() => {
 })
 
 it('preserves a quoted side draft during hydration and sends it once when the side thread is ready', async () => {
-  const quote: MessageQuote = {
-    kind: 'conversation',
-    id: 'a8843220-be88-4b7b-a871-67c18a399722',
-    message_id: 'main-answer',
-    message_role: 'assistant',
-    quote: '본 대화에서 선택한 문장',
-  }
   const text = '선택한 부분을 자세히 알려 주세요.'
   csrfStore.set('synthetic-csrf')
   const api = installChatApi()
@@ -85,6 +86,50 @@ it('preserves a quoted side draft during hydration and sends it once when the si
   } finally {
     snapshot.resolve()
   }
+})
+
+it('leaves a quoted prompt in the message box while a request waits for an answer', async () => {
+  csrfStore.set('synthetic-csrf')
+  const api = installChatApi()
+  const user = userEvent.setup()
+  const acknowledge = vi.fn()
+  const chat = (delivery: SideChatContextValue['delivery']) => (
+    <SideChatContext.Provider
+      value={{
+        mainId: quote.id,
+        mainTitle: '본 대화',
+        sideId: threadId,
+        open: true,
+        loading: false,
+        error: false,
+        delivery,
+        draft: { current: null },
+        show: vi.fn(),
+        close: vi.fn(),
+        deliver: vi.fn(),
+        acknowledge,
+      }}
+    >
+      <AgUiRuntimeSection
+        agentId="synthetic-agent"
+        conversationId={threadId}
+        serverMessages={[]}
+        serverLatestRun={null}
+        onRuntimeStatusChange={vi.fn()}
+        onStreamEnd={vi.fn()}
+        threadProps={{ conversationId: threadId, emptyContent: null, compact: true }}
+      />
+    </SideChatContext.Provider>
+  )
+  const view = render(chat(null))
+  await user.type(await screen.findByRole('textbox'), '보고서를 만들어 줘{Enter}')
+  expect(await screen.findByRole('button', { name: '승인' })).toBeVisible()
+
+  view.rerender(chat({ id: 1, target: 'side', reference: quote, prompt: '자세히 설명해 줘' }))
+  await waitFor(() => expect(acknowledge).toHaveBeenCalledOnce())
+  expect(screen.getByRole('textbox')).toHaveValue('자세히 설명해 줘')
+  expect(screen.getByTestId('quote-context-chips')).toBeVisible()
+  expect(api.commands).toHaveLength(1)
 })
 
 const reference = {

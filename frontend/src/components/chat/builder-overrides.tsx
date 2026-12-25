@@ -30,6 +30,7 @@ import {
 } from '@/lib/chat/group-assistant-parts'
 import { parsePhaseNarration, type PhaseSegment } from './builder-phase-parser'
 import { SystemEventChip } from './system-event-chip'
+import { AnswerFirstNotice } from './answer-first-notice'
 import { ImeSafeComposerInput } from './ime-safe-composer-input'
 import {
   BuilderAssistantName,
@@ -286,7 +287,7 @@ function BuilderSendButton() {
   const t = useTranslations('chat.input')
   return (
     <ComposerPrimitive.Send
-      className={`${buildStyle.send} disabled:cursor-not-allowed`}
+      className={`${buildStyle.send} disabled:cursor-not-allowed disabled:opacity-50`}
       aria-label={t('sendButton')}
     >
       <SendIcon className="size-3.5" />
@@ -300,6 +301,7 @@ export function BuilderComposer({ modelLabel }: { modelLabel?: string }) {
     <div className={buildStyle.composerShell}>
       <div className={`${buildStyle.composerInner} mx-auto`}>
         <ComposerPrimitive.Root className={`${buildStyle.composerRoot} group`}>
+          <AnswerFirstNotice />
           <ImeSafeComposerInput
             autoFocus
             placeholder={t('placeholder')}

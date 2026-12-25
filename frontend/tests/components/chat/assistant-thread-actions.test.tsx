@@ -12,6 +12,8 @@ vi.mock('@/components/auth/UserAvatar', () => ({
   ),
 }))
 
+vi.mock('@assistant-ui/react-ag-ui', () => ({ useAgUiInterrupts: () => [] }))
+
 vi.mock('@assistant-ui/react', () => {
   const passthrough = ({ children, className }: { children?: ReactNode; className?: string }) => (
     <div className={className}>{children}</div>
