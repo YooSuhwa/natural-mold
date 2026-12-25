@@ -392,3 +392,23 @@ async def test_a_team_member_that_ends_leaves_the_agents_own_message_open() -> N
     finished = await gate.project(_event(4, {"event": "message-finish"}))
 
     assert _text([row["data"] for row in finished]) == "[이메일]"
+
+
+@pytest.mark.parametrize("ending", ["completed", "failed"])
+async def test_team_members_that_ended_do_not_count_against_the_next_one(ending: str) -> None:
+    gate = NativeOutputGate(
+        replace(_POLICY, surface="web_chat"), run_id=str(_RUN), thread_id=str(_THREAD)
+    )
+    for number in range(40):
+        member = f"tools:16614578-56fa-4001-bfb0-{number:012x}"
+        reply = _event(3 * number, {"type": "ai", "id": f"answer-{number}", "content": "Complete."})
+        reply["namespace"] = [member]
+        assert await gate.project(reply)
+        ended = stored_protocol_event(
+            run_id=str(_RUN),
+            thread_id=str(_THREAD),
+            seq=3 * number + 1,
+            method="lifecycle",
+            data={"event": ending, "namespace": [member]},
+        )
+        assert await gate.project(ended)

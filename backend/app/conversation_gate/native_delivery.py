@@ -251,6 +251,8 @@ class NativeOutputGate:
                             messages.finish()
                         else:
                             messages.discard()
+                        if selected:
+                            del self._messages[selected]
         return [
             *flushed,
             *await protect_native_fields(

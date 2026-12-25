@@ -12,12 +12,16 @@ from app.conversation_gate.policy import GatePolicy
 
 _MAX_INSTRUCTIONS = 512
 _MAX_DEPTH = 16
-_STEP = re.compile(r"(?:tools|model):[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+_TASK = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+_CALL = rf"tools:{_TASK}(?:\|[1-9][0-9]?)?"
+"""One ``task`` step. A retry runs a second graph in it, which LangGraph numbers from 1."""
+_MEMBER = re.compile(rf"{_CALL}(?:\|{_CALL})*")
+_STEP = re.compile(rf"(?:{_CALL}\|)*(?:{_CALL}|model:{_TASK})")
 
 
 def is_graph_step(value: str) -> bool:
     """A node name and the digest LangGraph gave its task: nothing a person or model wrote."""
-    return all(map(_STEP.fullmatch, value.split("|")))
+    return _STEP.fullmatch(value) is not None
 
 
 def child_namespace(value: Any) -> list[str]:
@@ -25,10 +29,8 @@ def child_namespace(value: Any) -> list[str]:
     if (
         type(value) is not list
         or len(value) > _MAX_DEPTH
-        or not all(
-            isinstance(part, str) and part.startswith("tools:") and _STEP.fullmatch(part)
-            for part in value
-        )
+        or not all(isinstance(part, str) and "|" not in part for part in value)
+        or (value and not _MEMBER.fullmatch("|".join(value)))
     ):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     return value

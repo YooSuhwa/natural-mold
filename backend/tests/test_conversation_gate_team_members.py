@@ -23,6 +23,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
 from app.agent_runtime.delegated_child_control import ChildInstructionState
+from app.agent_runtime.middleware_registry import build_middleware_instances
 from app.agent_runtime.prepared_run_compile import compile_children
 from app.agent_runtime.prepared_subagent_catalog import build_prepared_child_catalog
 from app.agent_runtime.prepared_task_tool_handler import PreparedStateProjector
@@ -76,7 +77,13 @@ class Team:
         self.models: list[SharedModel] = []
 
     def build(
-        self, *, lead: list[BaseMessage], member: list[BaseMessage] | None = None, tools: Any = ()
+        self,
+        *,
+        lead: list[BaseMessage],
+        member: list[BaseMessage] | None = None,
+        helper: SharedModel | None = None,
+        tools: Any = (),
+        middleware: Any = (),
     ) -> tuple[Any, Any]:
         """One run's graph: a resume builds another from nothing."""
 
@@ -90,7 +97,7 @@ class Team:
         self.saver = ProtectedCheckpointSaver(
             self.store, self.policy, thread_id=THREAD, run_id=run_id
         )
-        root, helper = SharedModel(responses=lead), SharedModel(responses=member or [])
+        root, helper = SharedModel(responses=lead), helper or SharedModel(responses=member or [])
         self.models += [root, helper]
         spec = {
             "name": "helper",
@@ -103,7 +110,12 @@ class Team:
         }
         with chat_model_build(self.policy):
             graph = build_agent(
-                root, [*tools], "Be brief.", checkpointer=self.saver, subagents=[spec]
+                root,
+                [*tools],
+                "Be brief.",
+                checkpointer=self.saver,
+                subagents=[spec],
+                middleware=[*middleware],
             )
         self.saver.bind_graph(graph)
         ids = {"thread_id": THREAD, "moldy_run_id": run_id}
@@ -189,6 +201,37 @@ async def test_the_helper_that_every_agent_has_passes_the_same_checks() -> None:
     assert SECRET not in repr(team.saved())
 
 
+class FailsOnce(SharedModel):
+    """The provider refuses the first request."""
+
+    def _generate(self, messages: Any, *args: Any, **kwargs: Any) -> Any:
+        if not self.seen:
+            self.seen.append(list(messages))
+            raise ConnectionError("try again")
+        return super()._generate(messages, *args, **kwargs)
+
+
+async def test_a_retried_delegation_runs_the_team_member_again() -> None:
+    """LangGraph numbers the namespace of the second graph that one step runs."""
+    team = Team()
+    retry = build_middleware_instances(
+        [{"type": "tool_retry", "params": {"max_retries": 1, "initial_delay": 0}}]
+    )
+    task = {"description": f"{SECRET} 담당 업무 확인", "subagent_type": "helper"}
+    lead = [said("", {"id": "task-1", "name": "task", "args": task}), said("끝")]
+    graph, config = team.build(
+        lead=lead, helper=FailsOnce(responses=[said(f"{SECRET} 확인")]), middleware=retry
+    )
+    question = HumanMessage("확인해 주세요", id=str(new_model_call_id()))
+
+    done = await graph.ainvoke({"messages": [question]}, config, durability="sync")
+
+    [result] = [m for m in done["messages"] if isinstance(m, ToolMessage)]
+    assert result.content == f"{MASKED} 확인"
+    saved = team.saved()
+    assert any(name.endswith("|1") for name in saved) and SECRET not in repr(saved)
+
+
 async def test_a_blocking_company_stops_the_team_member_before_its_model() -> None:
     team = Team(action="block")
     with pytest.raises(GateRejected):
@@ -218,6 +261,10 @@ async def test_message_ids_that_look_like_numbers_do_not_stop_the_team_member(
         "model:8e0c1f6a-2dea-4c37-8d1f-9e00129f8351",
         "tools:8e0c1f6a-2dea-4c37-8d1f-9e00129f8351|",
         f"tools:8e0c1f6a-2dea-4c37-8d1f-9e00129f8351|{SECRET}",
+        "1",
+        "tools:8e0c1f6a-2dea-4c37-8d1f-9e00129f8351|0",
+        "tools:8e0c1f6a-2dea-4c37-8d1f-9e00129f8351|1|2",
+        "tools:8e0c1f6a-2dea-4c37-8d1f-9e00129f8351|01012345678",
     ],
 )
 async def test_an_unknown_namespace_is_refused(namespace: str) -> None:
