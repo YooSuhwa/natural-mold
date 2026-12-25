@@ -408,7 +408,7 @@ async def test_readiness_goes_by_the_key_the_run_would_use(
     assert item["result"] == "owner_must_connect"
     with patch("app.routers.agent_readiness.owner_needed_count", return_value=0) as notify:
         await client.post(f"/api/agents/{found.agent.id}/readiness/notify-owner")
-    notify.assert_awaited_once_with(set())  # that notice asks to reconnect a key that works
+    notify.assert_awaited_once_with(set())
 
 
 async def test_a_model_that_needs_no_key_is_ready_whatever_is_connected(
