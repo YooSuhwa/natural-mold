@@ -20,7 +20,7 @@ from app.models.conversation_run import ConversationRun
 from app.services import conversation_run_service
 from app.services.ag_ui_child_terminal_statuses import proven_child_terminal_statuses
 from app.services.ag_ui_historical_child_visibility import historical_child_visibility
-from app.services.ag_ui_pending_checkpoint import read_pending_checkpoint
+from app.services.ag_ui_pending_checkpoint import PendingCheckpoint, read_pending_checkpoint
 from app.services.ag_ui_pending_child_authority import read_pending_child_authority
 
 if TYPE_CHECKING:
@@ -114,7 +114,15 @@ async def show_waiting_general_purpose(
     current = await _waiting_run(db, conversation, context)
     if current is None or (current.id != run.id and current.source != "resume"):
         return visibility
-    proof = await _read_run_proof(db, conversation, context, current)
+    pending = await read_pending_checkpoint(
+        db, conversation=conversation, context=context, parent_run=current
+    )
+    if pending is None or not any(
+        binding is not None and binding.runtime_name == GENERAL_PURPOSE_ACTOR
+        for binding in pending.legacy_child_bindings.values()
+    ):
+        return visibility
+    proof = await _prove(db, conversation, context, current, pending)
     waiting = {
         (binding.tool_call_id, tuple(binding.checkpoint_ns.split(NS_SEP)))
         for binding in proof.legacy_bindings.values()
@@ -143,6 +151,16 @@ async def _read_run_proof(
     )
     if checkpoint is None:
         return CurrentReadInterrupts()
+    return await _prove(db, conversation, context, run, checkpoint)
+
+
+async def _prove(
+    db: AsyncSession,
+    conversation: Conversation,
+    context: OrgContext,
+    run: ConversationRun,
+    checkpoint: PendingCheckpoint,
+) -> CurrentReadInterrupts:
     deadlines = {key: approvals.aware(value) for key, value in checkpoint.expires_at.items()}
     now = approvals.now()
     actionable = bool(checkpoint.interrupts) and all(

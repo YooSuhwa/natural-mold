@@ -319,6 +319,23 @@ async def test_the_chat_shows_the_next_approval_after_an_answer(
     assert calls_in(shown) == ["task"]
 
 
+@pytest.mark.parametrize("source", ["settings_test", "side_chat"])
+async def test_a_private_chat_beside_the_main_one_shows_and_takes_that_approval(
+    db: AsyncSession, builtin_child: DefaultChild, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    case = builtin_child
+    enable_child_instructions(monkeypatch)
+    case.chat.source = source
+    await db.commit()
+    shown = await load_ag_ui_snapshot(db, case.chat, case.actor, include_display=True)
+    assert [approval.id for approval in shown.interrupts] == [case.run.interrupt_id]
+    assert await case.authorize(db) == case.root
+    case.grants.allowed = frozenset()
+    with pytest.raises(AppError) as denied:
+        await case.authorize(db)
+    assert denied.value.status == 404
+
+
 async def test_the_chat_hides_that_approval_from_someone_who_lost_the_agent(
     db: AsyncSession, builtin_child: DefaultChild, monkeypatch: pytest.MonkeyPatch
 ) -> None:
