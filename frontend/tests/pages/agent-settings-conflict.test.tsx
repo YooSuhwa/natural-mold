@@ -596,7 +596,6 @@ describe.each(['form', 'visual'] as const)('the model settings in the %s tab', (
   it('keeps offering what only a fallback model takes and says so', async () => {
     const page = await openSettings({
       model: plain,
-      model_fallback_ids: [onlyTopP.id],
       model_params: { temperature: 0.3, top_p: 0.6, max_tokens: 2048 },
     })
     const { dialog, pick } = await openModelSettings(page)
@@ -604,6 +603,7 @@ describe.each(['form', 'visual'] as const)('the model settings in the %s tab', (
     expect(dialog.getByText('Temperature')).toBeInTheDocument()
     expect(dialog.queryByText(note)).toBeNull()
 
+    await page.somebodyElsesChangeLoads({ model_fallback_ids: [onlyTopP.id] })
     await pick('Neither')
 
     await waitFor(() => expect(dialog.queryByText('Temperature')).toBeNull())
