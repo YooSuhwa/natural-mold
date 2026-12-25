@@ -32,9 +32,13 @@ export function useAgentSummaries() {
 }
 
 export function useAgent(id: string) {
+  const qc = useQueryClient()
   return useQuery({
     queryKey: agentQueryKeys.detail(id),
-    queryFn: () => agentsApi.get(id),
+    queryFn: async () => {
+      const answer = await agentsApi.get(id)
+      return unlessReadLater(answer)(qc.getQueryData(agentQueryKeys.detail(id)))
+    },
     enabled: !!id,
   })
 }

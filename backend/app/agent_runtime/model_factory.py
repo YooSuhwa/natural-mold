@@ -44,7 +44,6 @@ from app.agent_runtime.model_fallback_factory import (
     create_chat_model_with_fallback,
 )
 from app.agent_runtime.model_provider_builders import (
-    _apply_anthropic_quirks,
     _apply_context_window_profile,
     _apply_gpt5_quirks,
     _apply_openai_compatible_base_url,
@@ -53,6 +52,7 @@ from app.agent_runtime.model_provider_builders import (
     create_chat_model_for_test,
     supports_sampling,
     supports_temperature,
+    supports_top_p,
 )
 from app.agent_runtime.model_provider_registry import (
     _ENV_DEFAULTS,
@@ -84,6 +84,7 @@ __all__ = [
     "is_gpt5_family",
     "supports_sampling",
     "supports_temperature",
+    "supports_top_p",
     "sync_env_fallback_from_credentials",
 ]
 __all__ += ["BaseChatModel", "ChatAnthropic", "ChatGoogleGenerativeAI", "ChatOpenAI", "settings"]
@@ -91,7 +92,7 @@ __all__ += ["_ENV_DEFAULTS", "_ENV_FALLBACK", "_FALLBACK_RECOVERABLE_STATUS"]
 __all__ += ["_FALLBACK_RECOVERABLE_TYPES", "_GPT5_DEFAULT_COMPLETION_TOKENS"]
 __all__ += ["_GPT5_FAMILY_PREFIXES", "_MODEL_CACHE", "_MODEL_CACHE_MAXSIZE"]
 __all__ += ["_OPENAI_FAMILY_BASE_URLS", "_TEST_COMPLETION_TOKEN_CAP", "_api_key_fingerprint"]
-__all__ += ["_apply_anthropic_quirks", "_apply_context_window_profile", "_apply_gpt5_quirks"]
+__all__ += ["_apply_context_window_profile", "_apply_gpt5_quirks"]
 __all__ += ["_apply_openai_compatible_base_url", "_apply_openai_ssl_clients"]
 __all__ += ["_audit_fallback_attempt", "_await_close_result", "_close_cached_model"]
 __all__ += ["_close_maybe_async", "_is_fallback_recoverable", "_jsonable"]

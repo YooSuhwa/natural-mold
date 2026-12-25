@@ -7,9 +7,11 @@ from collections.abc import Mapping
 from typing import Any, Final
 
 from app.agent_runtime import event_names
+from app.agent_runtime.ag_ui_v1_children import parent_call
 from app.agent_runtime.protocol_events import StoredProtocolEvent
+from app.conversation_gate.child_state import child_namespace
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.history_ids import checked_history_input_id
+from app.conversation_gate.history_ids import checked_history_input_id, delegated_input_scope
 from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS, inspect_text
 from app.conversation_gate.message_usage import checked_usage_fields
 from app.conversation_gate.policy import GatePolicy
@@ -321,9 +323,11 @@ async def _project(
         if not slots:
             return []
         [slot] = slots
-        if slot["ns"] or event["namespace"]:
+        namespace = child_namespace(slot["ns"])
+        if event["namespace"] not in ([], namespace):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
         result = await _web_request(policy, slot["id"], slot["value"])
+        result["namespace"] = namespace
     elif method == "input.requested" and policy.surface == "room_text":
         result = await control_requested(policy, data, event["namespace"], room_tools)
     elif method == "tools":
@@ -337,9 +341,14 @@ async def _project(
         status = data.get("event")
         if status not in ("running", "started", "completed", "failed", "interrupted", "canceled"):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-        if data.get("namespace"):
-            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
         result = {"event": status}
+        if data.get("namespace"):
+            if policy.surface != "web_chat":
+                raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+            result["namespace"] = child_namespace(data["namespace"])
+            if (call_id := parent_call(data)) is not None:
+                call_id = await _identifier(policy, call_id, runtime=True)
+                result["cause"] = {"type": "toolCall", "tool_call_id": call_id}
         if status == "failed":
             result["error"] = _fixed_error(data.get("error"))
     else:
@@ -353,6 +362,7 @@ async def protect_native_fields(
     """Project only reviewed fields. The caller authenticates the run and envelope."""
     try:
         async with asyncio.timeout(INSPECTION_TIMEOUT_SECONDS):
-            return await _project(event, policy, room_tools)
+            with delegated_input_scope(bool(event["namespace"])):
+                return await _project(event, policy, room_tools)
     except TimeoutError:
         raise GateRejected(GateReason.TIMEOUT) from None

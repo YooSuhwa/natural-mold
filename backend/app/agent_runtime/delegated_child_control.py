@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Annotated, Any, NotRequired
+from typing import TYPE_CHECKING, Annotated, Any, NotRequired
 from uuid import UUID, uuid5
 
 from langchain.agents.middleware import AgentMiddleware, AgentState
@@ -37,10 +37,14 @@ from app.authz.org_context import OrgContext
 from app.chat_recovery.fence import current_run_fence
 from app.child_tasks import persistence as store
 from app.child_tasks.errors import ChildTaskStopped
+from app.conversation_gate.stream_text import checked_message_text
 from app.database import tenant_session
 from app.exceptions import AppError
 from app.feature_settings import child_instructions_allowed
 from app.schemas.conversation_graph_input import CHILD_RECEIPTS_CHANNEL, STEER_INPUT_MARKER
+
+if TYPE_CHECKING:
+    from app.conversation_gate.policy import GatePolicy
 
 type ToolResult = ToolMessage | Command[Any]
 type ToolHandler = Callable[[ToolCallRequest], Awaitable[ToolResult]]
@@ -324,6 +328,7 @@ class ChildInstructionMiddleware(AgentMiddleware[Any, Any, Any]):
 
     def __init__(self, lifecycle: ChildTaskLifecycle) -> None:
         self.lifecycle = lifecycle
+        self.policy: GatePolicy | None = None
 
     def _task(self) -> _Invocation | None:
         task = _invocation.get()
@@ -355,7 +360,12 @@ class ChildInstructionMiddleware(AgentMiddleware[Any, Any, Any]):
             await db.commit()
         present = {item.id for item in state["messages"]}
         messages = []
-        for instruction_id, text, freshly_claimed in instructions:
+        for instruction_id, original, freshly_claimed in instructions:
+            text = (
+                original
+                if self.policy is None
+                else await checked_message_text(self.policy, original, direction="ingress")
+            )
             message_id = child_instruction_message_id(instruction_id)
             if freshly_claimed and message_id not in present:
                 messages.append(
@@ -443,6 +453,19 @@ def current_delegation_id() -> UUID | None:
     if fence and child.run_id != fence.run_id:
         raise ChildTaskStopped("revoked")
     return uuid5(uuid5(child.lifecycle.child_agent_id, child.namespace), child.tool_call_id)
+
+
+def opens_delegation(request: ToolCallRequest) -> bool:
+    """Whether this is the ``task`` call that runs the current child, not a tool the child uses."""
+    child = _invocation.get()
+    return (
+        child is not None
+        and request.tool_call.get("name") == "task"
+        and request.tool_call.get("id") == child.tool_call_id
+        and request.runtime is not None
+        and (request.runtime.config.get("configurable") or {}).get("checkpoint_ns")
+        == child.namespace
+    )
 
 
 def active_child() -> _Invocation | None:

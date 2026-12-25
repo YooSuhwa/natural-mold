@@ -19,7 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.credential_resolution import key_fits_model, usable_chat_key
-from app.agent_runtime.model_factory import supports_sampling, supports_temperature
+from app.agent_runtime.model_factory import supports_temperature, supports_top_p
 from app.authz.agent_access import is_owner
 from app.authz.agent_owner_settings import owner_only
 from app.authz.company_catalog import model_scope
@@ -172,7 +172,7 @@ def serialize_model(model: Model, *, agent_count: int | None = None) -> dict:
         "supports_function_calling": model.supports_function_calling,
         "supports_reasoning": model.supports_reasoning,
         "supports_temperature": supports_temperature(model.provider, model.model_name),
-        "supports_top_p": supports_sampling(model.model_name),
+        "supports_top_p": supports_top_p(model.provider, model.model_name),
         "source": model.source,
         "default_credential_id": model.default_credential_id,
         "agent_count": agent_count or 0,

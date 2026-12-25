@@ -273,6 +273,8 @@ async def test_recovery_competing_workers_claim_once_and_reject_old_fence(
         ("exhausted", "recovery_limit_reached"),
         ("changed_policy", "recovery_policy_changed"),
         ("disabled", "recovery_disabled"),
+        ("approved", "recovery_checkpoint_unavailable"),
+        ("approved_write", "recovery_effect_unconfirmed"),
     ],
 )
 async def test_recovery_stops_under_lock_and_never_launches_again(
@@ -298,7 +300,15 @@ async def test_recovery_stops_under_lock_and_never_launches_again(
         async with dead.sessions() as db:
             run = await db.get(ConversationRun, dead.fence.run_id, with_for_update=True)
             assert run is not None
-            if fault in {"uncertain_write", "completed_write"}:
+            if fault in {"approved", "approved_write"}:
+                run.source = "resume"
+                run.recovery_runtime_digest = None
+                run.metadata_json = {
+                    key: value
+                    for key, value in (run.metadata_json or {}).items()
+                    if key != "recovery_preparation_digest"
+                }
+            if fault in {"uncertain_write", "completed_write", "approved_write"}:
                 db.add(
                     ConversationRunToolReceipt(
                         run_id=run.id,
@@ -309,7 +319,7 @@ async def test_recovery_stops_under_lock_and_never_launches_again(
                         arguments_sha256="5" * 64,
                         effect_kind="external_write",
                         owner_generation=run.owner_generation,
-                        status="completed" if fault == "completed_write" else "started",
+                        status="started" if fault == "uncertain_write" else "completed",
                     )
                 )
             elif fault == "partial_output":

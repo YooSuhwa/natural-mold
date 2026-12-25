@@ -32,7 +32,7 @@ PR #139 회귀 추적에서 드러난 두 갈래의 누적 부채:
 
 |Helper|책임|호출 경로|
 |---|---|---|
-|`_apply_anthropic_quirks`|temperature+top_p 동시 시 top_p drop|`create_chat_model`|
+|`_apply_sampling_support`|모델이 받지 않는 temperature, top_p drop (`supports_temperature`, `supports_top_p`)|양쪽|
 |`_apply_gpt5_quirks`|max_tokens→max_completion_tokens, temperature drop, default cap 주입|`create_chat_model`(default=4096), `create_chat_model_for_test`(default=200)|
 |`_apply_openai_compatible_base_url`|`base_url` 미지정 시 provider canonical pin|양쪽|
 |`_apply_openai_ssl_clients`|`ChatOpenAI` 계열만 truststore SSL 주입|양쪽|

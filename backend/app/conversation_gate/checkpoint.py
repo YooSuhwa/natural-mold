@@ -1,4 +1,8 @@
-"""Protect ordinary root-chat state before either checkpoint blobs or task writes persist."""
+"""Protect ordinary chat state before either checkpoint blobs or task writes persist.
+
+A team member's graph saves under the ``tools:<task id>`` namespace of the ``task`` call that
+runs it. It passes the same checks against the names of the graphs bound with the root.
+"""
 
 from __future__ import annotations
 
@@ -28,7 +32,9 @@ from langgraph.checkpoint.serde.types import ERROR, INTERRUPT, RESUME, TASKS, _D
 from langgraph.types import Overwrite
 
 from app.chat_recovery.fence import current_run_fence
+from app.conversation_gate.child_state import checked_child_receipt, child_namespace
 from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.history_ids import delegated_input_scope
 from app.conversation_gate.history_messages import safe_history_message
 from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS, inspect_text
 from app.conversation_gate.message_tools import check_reference_ids
@@ -66,6 +72,7 @@ from app.conversation_gate.stream_text import checked_message_text
 from app.conversation_gate.tool_repair import repair_write
 from app.conversation_gate.web_content import checked_web_channel
 from app.schemas.conversation_graph_input import (
+    CHILD_RECEIPTS_CHANNEL,
     STEER_INPUT_MARKER,
     STEER_POSITION,
     STEER_RECEIPTS_CHANNEL,
@@ -77,6 +84,7 @@ _PROGRESS_BYTES = 256 * 1024
 _MAX_INSPECTION_WINDOWS = 4
 _TOOL_WORKING_STATE = {"files", "todos", "_blob_payloads", "skill_plans"}
 _MEMORY_NODE = "MemoryMiddleware.before_agent"
+_CHILD_CALL = "lc_subagent_tool_call_id"
 _TODO_NODE = "TodoListMiddleware.after_model"
 _TEAM_CHAT_NODES = {
     "TeamModelMiddleware.after_model",
@@ -171,7 +179,11 @@ def _previous_run_state(
     steps the other may not have. Those are left out, except one that is waiting for a person:
     it is kept, so a graph without it refuses to start.
     """
-    omitted = _TOOL_WORKING_STATE | {"memory_contents", STEER_RECEIPTS_CHANNEL}
+    omitted = _TOOL_WORKING_STATE | {
+        "memory_contents",
+        STEER_RECEIPTS_CHANNEL,
+        CHILD_RECEIPTS_CHANNEL,
+    }
     if skill_resume:
         omitted.discard("skill_plans")
     checkpoint = saved.checkpoint.copy()
@@ -245,6 +257,7 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         *,
         thread_id: str,
         run_id: str | None,
+        nested: bool = False,
     ) -> None:
         super().__init__(serde=upstream.serde)
         self.upstream = upstream
@@ -264,6 +277,35 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         self._news_dispatch_paths: frozenset[str] = frozenset()
         self._pending: dict[str, asyncio.Event] = {}
         self._committed: set[str] = set()
+        self._nested = nested
+        self._children: ProtectedCheckpointSaver | None = (
+            None
+            if nested or policy.surface != "web_chat"
+            else ProtectedCheckpointSaver(
+                upstream, policy, thread_id=thread_id, run_id=run_id, nested=True
+            )
+        )
+
+    def bind_children(self, graph: Any) -> None:
+        """The names of every team member's graph below ``graph``."""
+        from app.agent_runtime.deepagents_private import compiled_subagents
+
+        for child in compiled_subagents(graph):
+            self._nodes.update(child.nodes)
+            self._channels.update(child.channels, {INTERRUPT, RESUME})
+            self._nodes.add(INTERRUPT)
+            tools = getattr(child.nodes.get("tools"), "bound", None)
+            self._web_tools.update(getattr(tools, "tools_by_name", {}))
+            self.bind_children(child)
+
+    def _at(self, config: RunnableConfig | None) -> ProtectedCheckpointSaver:
+        """The saver for the graph this configuration names. Without a bound child, the root."""
+        nested = (config or {}).get("configurable", {}).get("checkpoint_ns")
+        return self._children if nested and self._children and self._children.bound else self
+
+    @property
+    def bound(self) -> bool:
+        return self._nodes != {"__input__"}
 
     def bind_graph(self, graph: Any, *, memory_sources: Sequence[str] | None = None) -> None:
         self._memory_sources = frozenset(memory_sources or ())
@@ -317,6 +359,8 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         ):
             self._channels.update({INTERRUPT, RESUME})
             self._nodes.add(INTERRUPT)
+        if self._children is not None:
+            self._children.bind_children(graph)
 
     def with_allowlist(
         self, extra_allowlist: Collection[tuple[str, ...]]
@@ -327,6 +371,9 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         clone = copy.copy(self)
         clone.upstream = upstream
         clone.serde = upstream.serde
+        if self._children is not None:
+            children = self._children.with_allowlist(extra_allowlist)
+            clone._children = children  # noqa: SLF001 - same-class clone
         return clone
 
     @property
@@ -336,10 +383,21 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
     def get_next_version(self, current: Any, channel: None) -> Any:
         return self.upstream.get_next_version(current, channel)
 
+    def _namespace(self, value: Any) -> str:
+        if not self._nested:
+            _require(not value)
+            return ""
+        if not isinstance(value, str):
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        return "|".join(child_namespace(value.split("|")))
+
     def _config(self, config: RunnableConfig) -> RunnableConfig:
         values = config.get("configurable", {})
-        _require(values.get("thread_id") == self.thread_id and not values.get("checkpoint_ns"))
-        identity = {"thread_id": self.thread_id, "checkpoint_ns": ""}
+        _require(values.get("thread_id") == self.thread_id)
+        identity = {
+            "thread_id": self.thread_id,
+            "checkpoint_ns": self._namespace(values.get("checkpoint_ns")),
+        }
         if checkpoint_id := values.get("checkpoint_id"):
             identity["checkpoint_id"] = _uuid(checkpoint_id)
         for key, expected in (
@@ -351,7 +409,14 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
                 identity[key] = _uuid(expected)
         return {"configurable": identity}
 
-    def _metadata(
+    def _before(self, before: RunnableConfig, listed: RunnableConfig) -> RunnableConfig:
+        """LangGraph's replay names only a checkpoint ID: it bounds the place that is listed."""
+        bound = before.get("configurable", {})
+        if bound.keys() == {"checkpoint_id"}:
+            bound = {**listed.get("configurable", {}), **bound}
+        return self._config({"configurable": bound})
+
+    async def _metadata(
         self, meta: CheckpointMetadata, *, previous_run: bool = False
     ) -> CheckpointMetadata:
         """``previous_run`` drops the counters of the working state that
@@ -364,14 +429,21 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             _require(type(meta["step"]) is int)
             result["step"] = meta["step"]
         if "parents" in meta:
-            _require(meta["parents"] == {})
-            result["parents"] = {}
+            parents = meta["parents"]
+            _require(type(parents) is dict and (self._nested or not parents))
+            result["parents"] = {
+                self._namespace(name) if name else "": _uuid(parent)
+                for name, parent in parents.items()
+            }
         extras = cast(dict[str, Any], meta)
         if "moldy_tenant_id" in extras:
             _require(extras["moldy_tenant_id"] == str(self.policy.tenant_id))
         for key in ("run_id", "moldy_run_id", "moldy_tenant_id"):
             if key in extras:
                 result[key] = _uuid(extras[key])
+        if self._nested and (call_id := extras.get(_CHILD_CALL)) is not None:
+            await check_reference_ids(self.policy, {call_id: None})
+            result[_CHILD_CALL] = call_id
         if "counters_since_delta_snapshot" in meta:
             retired = _TOOL_WORKING_STATE - self._channels if previous_run else frozenset()
             counts = {
@@ -423,7 +495,8 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
                     )
             direction = "egress" if isinstance(item, (AIMessage, ToolMessage)) else "ingress"
             project = safe_history_message if history else safe_message
-            checked = await project(self.policy, item, direction=direction)
+            with delegated_input_scope(self._nested):
+                checked = await project(self.policy, item, direction=direction)
             if self.policy.surface == "web_chat" and public_steer_metadata(item.response_metadata):
                 position = item.response_metadata[STEER_POSITION]
                 previous = position["message_id"]
@@ -471,6 +544,13 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             safe = _checked_steer_receipt(value, self.run_id)
         elif key == "__start__" and isinstance(value, dict) and value.keys() == {"messages"}:
             safe = {"messages": await self._messages(value["messages"], budget)}
+        elif key == "__start__" and self._nested and isinstance(value, dict):
+            safe = {
+                name: await self._value(name, item, budget, history=history)
+                for name, item in value.items()
+            }
+        elif key == CHILD_RECEIPTS_CHANNEL and self._nested and value is not None:
+            safe = await checked_child_receipt(self.policy, value, self.run_id)
         elif (
             self.policy.surface == "web_chat"
             and key
@@ -613,7 +693,7 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             self.run_id is None
             or cast(dict[str, Any], saved.metadata).get("moldy_run_id") != self.run_id
         )
-        metadata = self._metadata(saved.metadata, previous_run=previous_run)
+        metadata = await self._metadata(saved.metadata, previous_run=previous_run)
         if previous_run:
             fence = current_run_fence()
             skill_resume = (
@@ -644,6 +724,8 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         return safe
 
     async def aget_tuple(self, config: RunnableConfig) -> CheckpointTuple | None:
+        if (at := self._at(config)) is not self:
+            return await at.aget_tuple(config)
         saved = await self.upstream.aget_tuple(self._config(config))
         return await self._tuple(saved) if saved is not None else None
 
@@ -655,15 +737,21 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         before: RunnableConfig | None = None,
         limit: int | None = None,
     ) -> AsyncIterator[CheckpointTuple]:
+        if (at := self._at(config)) is not self:
+            async for saved in at.alist(config, filter=filter, before=before, limit=limit):
+                yield saved
+            return
         checked = self._config(config or {})
-        async for saved in self.upstream.alist(
-            checked, filter=filter, before=self._config(before) if before else None, limit=limit
-        ):
+        if before:
+            before = self._before(before, checked)
+        async for saved in self.upstream.alist(checked, filter=filter, before=before, limit=limit):
             yield await self._tuple(saved)
 
     async def aget_delta_channel_history(
         self, *, config: RunnableConfig, channels: Sequence[str]
     ) -> Mapping[str, DeltaChannelHistory]:
+        if (at := self._at(config)) is not self:
+            return await at.aget_delta_channel_history(config=config, channels=channels)
         _require(set(channels) <= self._channels)
         rows = await self.upstream.aget_delta_channel_history(
             config=self._config(config), channels=channels
@@ -684,6 +772,8 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         metadata: CheckpointMetadata,
         new_versions: ChannelVersions,
     ) -> RunnableConfig:
+        if (at := self._at(config)) is not self:
+            return await at.aput(config, checkpoint, metadata, new_versions)
         checked = self._config(config)
         checkpoint_id = _uuid(checkpoint["id"])
         _require(checkpoint_id not in self._pending)
@@ -691,7 +781,9 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         try:
             async with _inspection() as budget:
                 safe = await self._checkpoint(checkpoint, budget)
-            owned = cast(dict[str, Any], self._metadata(metadata))
+            if call_id := (config.get("metadata") or {}).get(_CHILD_CALL):
+                metadata = cast(CheckpointMetadata, {**metadata, _CHILD_CALL: call_id})
+            owned = cast(dict[str, Any], await self._metadata(metadata))
             owned["moldy_tenant_id"] = str(self.policy.tenant_id)
             if self.run_id is not None:
                 owned["moldy_run_id"] = self.run_id
@@ -711,6 +803,9 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         task_id: str,
         task_path: str = "",
     ) -> None:
+        if (at := self._at(config)) is not self:
+            await at.aput_writes(config, writes, task_id, task_path)
+            return
         checked = self._config(config)
         _uuid(task_id)
         _require(

@@ -51,7 +51,6 @@ PROVISIONING_FAILURE_REASONS: Final = frozenset(
         "container_identity_mismatch",
         "container_storage_or_port_mismatch",
         "docker_preflight_failed",
-        "docker_identity_changed",
         "docker_unavailable",
         "unsafe_port_mapping",
         "postgres_not_ready",

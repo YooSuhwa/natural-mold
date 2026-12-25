@@ -13,6 +13,7 @@ from app.authz.service import AuthzService
 from app.config import settings
 from app.jobs.worker import Worker
 from app.models.authz import ResourceGrant
+from app.models.organization import Tenant
 from app.models.skill import Skill
 from app.models.skill_intake import SkillInstallation
 from app.models.skill_revision import SkillRevision
@@ -55,6 +56,13 @@ async def test_a_waiting_change_outlives_a_transfer_or_its_author(
             worker = Worker(maker=lab.sessions, types=(workflow.JOB,), concurrency=1)
             assert await worker.run_once() == 1
             await worker.drain()
+
+        async def choose(mode: str) -> None:
+            async with lab.sessions() as db:
+                skill = await db.get_one(Skill, skill_id)
+                tenant = await db.get_one(Tenant, skill.tenant_id)
+                tenant.settings = {**(tenant.settings or {}), "skill_intake": {"mode": mode}}
+                await db.commit()
 
         def enforce() -> None:
             decided = AuthzService(FakeAuthz(frozenset(allowed)), mode="enforce")
@@ -119,6 +127,9 @@ async def test_a_waiting_change_outlives_a_transfer_or_its_author(
         assert state["hold_state"] == "held"
         [change] = state["owner_check"]["changes"]
         assert change["changed_by"] == ("editor" if leaves == "skill" else None)
+        await choose("off")
+        assert (await client.get(f"{url}/files")).status_code == 409
+        await choose("enforce")
         view = ok(await client.get(f"{ROOT}/{state['intake_id']}"))
         proof = {name: view[name] for name in ("report_digest", "decision_digest")}
         ok(
@@ -129,6 +140,8 @@ async def test_a_waiting_change_outlives_a_transfer_or_its_author(
             )
         )
         assert ok(await client.get(f"{url}/inspection"))["hold_state"] == "active"
+        await choose("off")
+        ok(await client.get(f"{url}/files"))
         async with lab.sessions() as db:
             current = (await db.get_one(Skill, skill_id)).current_revision_id
             assert await db.get(SkillRevision, current) is not None

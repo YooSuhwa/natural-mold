@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
+import uuid
+from typing import Final
 
 from langchain_core.tools import StructuredTool
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.assistant.tools.write_tools.attach_guard import commit_links
@@ -16,12 +20,14 @@ from app.agent_runtime.assistant.tools.write_tools.context import (
 )
 from app.agent_runtime.identity import AGENT_IDENTITY_PER_USER, validate_identity_mode
 from app.agent_runtime.middleware_registry import param_change_errors
-from app.agent_runtime.model_factory import supports_sampling, supports_temperature
+from app.agent_runtime.model_factory import supports_temperature, supports_top_p
 from app.authz.assistant_scope import actor_active_trigger_count
 from app.exceptions import AppError, NotFoundError
 from app.models.agent import Agent
 from app.models.model import Model
 from app.services.model_service import require_model_choice, resolve_model
+
+_SAMPLING_SUPPORT: Final = {"temperature": supports_temperature, "top_p": supports_top_p}
 
 
 async def _model_refusal(
@@ -117,7 +123,8 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
     ) -> str:
         """모델 설정을 변경합니다.
 
-        temperature나 top_p를 받지 않는 모델이면 그 값은 바꾸지 않고 결과에 알려 줍니다.
+        모델과 Fallback 모델이 모두 받지 않는 temperature나 top_p는 바꾸지 않고, Fallback 모델만
+        받는 값은 바꾼 뒤 결과에 알려 줍니다.
 
         Args:
             model_name: 새 모델 (provider:model_id 또는 display_name)
@@ -149,14 +156,26 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                 else:
                     return f"모델 '{model_name}'을(를) 찾을 수 없습니다."
 
+            fallback_ids: list[uuid.UUID] = []
+            for raw in agent.model_fallback_list or ():
+                with contextlib.suppress(ValueError):
+                    fallback_ids.append(uuid.UUID(raw))
+            fallbacks = (
+                await session.scalars(select(Model).where(Model.id.in_(fallback_ids)))
+            ).all()
             refused: list[str] = []
-            if model and not supports_temperature(model.provider, model.model_name):
-                if temperature is not None:
-                    refused.append("temperature")
+            only_fallback: list[str] = []
+            asked = {"temperature": temperature, "top_p": top_p}
+            for name, supported in _SAMPLING_SUPPORT.items():
+                if asked[name] is None or not model or supported(model.provider, model.model_name):
+                    continue
+                if any(supported(spare.provider, spare.model_name) for spare in fallbacks):
+                    only_fallback.append(name)
+                else:
+                    refused.append(name)
+            if "temperature" in refused:
                 temperature = None
-            if model and not supports_sampling(model.model_name):
-                if top_p is not None:
-                    refused.append("top_p")
+            if "top_p" in refused:
                 top_p = None
 
             params = dict(agent.model_params or {})
@@ -176,10 +195,15 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
 
             await session.commit()
             result = f"모델 설정 변경 완료: {', '.join(changes)}" if changes else "변경 사항 없음."
+            if model and only_fallback:
+                result += (
+                    f"\nFallback 모델에만 적용되는 값: {', '.join(only_fallback)}. "
+                    f"'{model.display_name}' 모델에는 이 값을 보내지 않습니다."
+                )
             if model and refused:
                 result += (
                     f"\n바꾸지 않은 값: {', '.join(refused)}. "
-                    f"'{model.display_name}' 모델은 이 값을 받지 않습니다."
+                    f"'{model.display_name}' 모델에는 이 값을 보내지 않습니다."
                 )
             return result
 
@@ -338,7 +362,8 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             name="update_model_config",
             description=(
                 "모델 설정 변경 (모델명, temperature, max_tokens, top_p). "
-                "모델이 받지 않는 temperature와 top_p는 바꾸지 않고 결과에 알려 줌"
+                "모델과 Fallback 모델이 모두 받지 않는 temperature와 top_p는 바꾸지 않고, "
+                "Fallback 모델만 받는 값은 바꾼 뒤 결과에 알려 줌"
             ),
         ),
         StructuredTool.from_function(

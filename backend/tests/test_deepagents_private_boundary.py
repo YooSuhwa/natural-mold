@@ -12,6 +12,9 @@ import inspect
 from typing import Any
 
 import pytest
+from deepagents import SubAgent, create_deep_agent
+from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+from langchain_core.messages import AIMessage
 
 from app.agent_runtime import deepagents_private
 from tests.app_sources import app_sources_with
@@ -83,6 +86,7 @@ SIGNATURES: dict[str, list[str]] = {
         "required_names",
     ],
     "append_prompt_caching_middleware": ["middleware"],
+    "compiled_subagents": ["graph"],
 }
 
 
@@ -109,6 +113,19 @@ def test_the_remaining_internals_keep_their_shape() -> None:
     )
     tool_exclusion = deepagents_private._ToolExclusionMiddleware
     assert _params(tool_exclusion.__init__) == ["self", "excluded"]
+
+
+def test_the_task_tool_still_shows_the_graphs_it_runs() -> None:
+    """The protected checkpointer refuses every team member when this finds none."""
+    model = FakeMessagesListChatModel(responses=[AIMessage("done")])
+    helper = SubAgent(name="helper", description="h", system_prompt="h", model=model, tools=[])
+    graph = create_deep_agent(model=model, subagents=[helper])
+
+    found = deepagents_private.compiled_subagents(graph)
+
+    assert sorted(child.name for child in found) == ["general-purpose", "helper"]
+    assert all("model" in child.nodes for child in found)
+    assert deepagents_private.compiled_subagents(found[0]) == []
 
 
 def test_every_export_is_pinned() -> None:

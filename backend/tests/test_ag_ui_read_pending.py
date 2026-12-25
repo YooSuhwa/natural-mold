@@ -54,17 +54,12 @@ async def test_current_batch_authority_expiry_and_checkpoint_identity(
         == legacy
     )
 
-    current = await ag_ui_read_pending.read_proven_interrupts(
-        db, chat, ctx, run, checkpoint_id="head"
-    )
+    current = await ag_ui_read_pending.read_proven_interrupts(db, chat, ctx, run)
     assert current.actionable and current.legacy_child_ids == {"child"}
     assert current.legacy_bindings == {"child": binding}
     assert current.legacy_namespaces == {"child": ("tools:task-1", "model:task-2")}
     assert current.interrupts[1]["ns"] == ["tools:task-1", "model:task-2"]
     assert current.expires_at == {"child": deadline.isoformat()}
-    assert not (
-        await ag_ui_read_pending.read_proven_interrupts(db, chat, ctx, run, checkpoint_id="sibling")
-    ).interrupts
 
     monkeypatch.setattr(ag_ui_read_pending.approvals, "now", lambda: deadline)
     expired = await ag_ui_read_pending.read_proven_interrupts(db, chat, ctx, run)

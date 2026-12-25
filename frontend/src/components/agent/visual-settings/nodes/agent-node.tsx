@@ -29,6 +29,7 @@ export interface AgentNodeSettings {
 interface AgentNodeData extends AgentNodeSettings {
   modelName: string
   models: Model[]
+  fallbackIds?: string[]
   onFinishEditing: (edited: AgentNodeSettings, opened: AgentNodeSettings) => void
   [key: string]: unknown
 }
@@ -179,6 +180,9 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
                   <div className="space-y-3 border-t border-border px-3 py-3">
                     <ModelSamplingSettings
                       model={data.models.find((m) => m.id === editModelId)}
+                      fallbacks={data.fallbackIds?.map((id) =>
+                        data.models.find((m) => m.id === id),
+                      )}
                       highReasoning={editHighReasoning}
                       onHighReasoningChange={setEditHighReasoning}
                       temperature={

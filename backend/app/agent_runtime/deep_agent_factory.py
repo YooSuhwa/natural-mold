@@ -36,6 +36,7 @@ from app.agent_runtime.offload_storage import ScopedOffloadBackend
 from app.agent_runtime.runtime.connection_guard_order import (
     keep_approval_step,
     order_connection_guard,
+    protect_child_approval,
     protect_web_approval,
     settle_connection_guard_approval,
     with_question,
@@ -44,10 +45,12 @@ from app.agent_runtime.runtime.middleware_slots import place_goal_restrictions
 from app.agent_runtime.skill_executor import RootGoalSkillTool
 from app.approvals.unattended import UnattendedMode, apply_unattended
 from app.conversation_gate.model_middleware import (
+    child_text_model_stack,
     current_model_build_policy,
     irreversible_guard,
     text_model_stack,
 )
+from app.conversation_gate.policy import GatePolicy
 from app.conversation_reference import ConversationReferenceTool
 from app.guardrails.approval import has_approval_rules, with_approvals
 from app.guardrails.middleware import Guard, guard_stack, refusal_copy_stack
@@ -338,6 +341,18 @@ def _agent_permissions(
     return permissions
 
 
+def protect_child(
+    spec: dict[str, Any],
+    policy: GatePolicy,
+    guard: Guard | None,
+    parent_interrupt_on: dict[str, Any] | bool | None,
+    backend: Any,
+) -> dict[str, Any]:
+    """A team member of a protected web chat passes the same checks as the root."""
+    stack = child_text_model_stack(spec.get("middleware") or [], policy, guard)
+    return protect_child_approval({**spec, "middleware": stack}, parent_interrupt_on, backend)
+
+
 def build_agent_impl(
     model: BaseChatModel,
     tools: list[BaseTool],
@@ -544,6 +559,12 @@ def build_agent_impl(
                 _agent_permissions(compatible_middleware, permissions),
                 resolved_backend,
             )
+            compatible_subagents = [
+                spec
+                if "runnable" in spec or "graph_id" in spec
+                else protect_child(spec, conversation_gate, guard, interrupt_on, resolved_backend)
+                for spec in compatible_subagents
+            ]
         if memory is not None and not any(
             item.name == "MemoryMiddleware" for item in compatible_middleware
         ):

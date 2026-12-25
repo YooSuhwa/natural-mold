@@ -3,7 +3,7 @@
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 import pytest
@@ -20,9 +20,10 @@ from app.models.agent import Agent
 from app.models.agent_lifecycle import ConversationRunAgent
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
-from app.models.conversation_child_task import ConversationChildTask
+from app.models.conversation_child_task import ConversationChildInstruction, ConversationChildTask
 from app.models.conversation_run import ConversationRun
-from app.models.organization import Organization, OrganizationMember
+from app.models.organization import Organization, OrganizationMember, Tenant
+from app.schemas.conversation_gate import SETTINGS_KEY, WEB_PUBLISHED_KEY, ConversationGateConfig
 from app.services import agent_execution_owner
 from app.services.agent_execution_acceptance import OwnedExecutionRequest
 from app.services.conversation_run_service import RunSource
@@ -186,6 +187,50 @@ async def test_targeted_instruction_and_cancellation_are_idempotent(
         str(delegation.child_id): "cancelled",
         str(delegation.sibling_id): "running",
     }
+
+
+async def _protect_web_chats(
+    db: AsyncSession, delegation: Delegation, action: Literal["redact", "block"]
+) -> None:
+    tenant = await db.get_one(Tenant, delegation.context.tenant_id, populate_existing=True)
+    tenant.settings = {
+        **(tenant.settings or {}),
+        SETTINGS_KEY: ConversationGateConfig(
+            web_mode="enforce", prohibit_original=True, on_detection=action
+        ).model_dump(),
+        WEB_PUBLISHED_KEY: True,
+    }
+    await db.commit()
+
+
+async def test_a_protected_chat_stores_an_instruction_without_the_original(
+    client: AsyncClient, db: AsyncSession, delegation: Delegation
+) -> None:
+    await _protect_web_chats(db, delegation, "redact")
+    text, key = "owner@example.invalid 기준으로 알려 주세요", uuid4()
+
+    sent = await delegation.send(client, text, key=key)
+    again = await delegation.send(client, text, key=key)
+    other = await delegation.send(client, "다른 지시", key=key)
+
+    assert (sent.status_code, again.status_code, other.status_code) == (200, 200, 409), sent.text
+    assert _event_frames(sent)[1]["value"] == _event_frames(again)[1]["value"]
+    stored = list(await db.scalars(select(ConversationChildInstruction.text)))
+    assert stored == ["[이메일] 기준으로 알려 주세요"]
+
+
+async def test_a_blocking_company_refuses_an_instruction_before_it_is_stored(
+    client: AsyncClient, db: AsyncSession, delegation: Delegation
+) -> None:
+    await _protect_web_chats(db, delegation, "block")
+
+    refused = await delegation.send(client, "owner@example.invalid 기준으로 알려 주세요")
+    accepted = await delegation.send(client, "최근 사례만 알려 주세요")
+
+    assert refused.status_code == 422 and accepted.status_code == 200, refused.text
+    assert refused.json()["error"]["code"] == "CONVERSATION_GATE_POLICY_BLOCKED"
+    stored = list(await db.scalars(select(ConversationChildInstruction.text)))
+    assert stored == ["최근 사례만 알려 주세요"]
 
 
 async def test_ag_ui_instruction_replays_the_target_childs_receipt(

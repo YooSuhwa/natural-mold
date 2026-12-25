@@ -94,13 +94,9 @@ async def _assert_native_and_public_access(
         root = await saver.aget_tuple(
             {"configurable": {"thread_id": str(case.conversation_id), "checkpoint_ns": ""}}
         )
-        assert root is not None and root.checkpoint["id"] == root_id and root.parent_config
-        previous = root.parent_config.get("configurable", {}).get("checkpoint_id")
-        assert isinstance(previous, str) and previous != root_id
-        stale = await read_proven_interrupts(db, conversation, scope, run, checkpoint_id=previous)
-        assert stale.checkpoint_id is None and not stale.interrupts and not stale.actionable
+        assert root is not None and root.checkpoint["id"] == root_id
 
-        proven = await read_proven_interrupts(db, conversation, scope, run, checkpoint_id=root_id)
+        proven = await read_proven_interrupts(db, conversation, scope, run)
         assert proven.checkpoint_id == root_id and proven.actionable
         assert proven.legacy_child_ids == {ident}
         assert proven.legacy_namespaces == {ident: namespace}
@@ -128,7 +124,7 @@ async def _assert_native_and_public_access(
                     AgentSubAgentLink.sub_agent_id == case.child_id,
                 )
             )
-        denied = await read_proven_interrupts(db, conversation, scope, run, checkpoint_id=root_id)
+        denied = await read_proven_interrupts(db, conversation, scope, run)
         assert not denied.actionable
         assert not denied.legacy_child_ids and not denied.legacy_namespaces
         assert not denied.interrupts and not denied.expires_at

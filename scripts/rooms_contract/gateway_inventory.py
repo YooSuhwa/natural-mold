@@ -430,6 +430,8 @@ EXPECTED: dict[str, set[str]] = {
         "services/room_file_objects:stage_file_object",
     },
     "checked_message_text": {
+        "agent_runtime/delegated_child_control:ChildInstructionMiddleware.abefore_model",
+        "services/child_tasks_api:_checked_instruction",
         "conversation_gate/web_content:checked_json",
         "conversation_gate/web_content:checked_uploads",
         "services/room_automations:create",

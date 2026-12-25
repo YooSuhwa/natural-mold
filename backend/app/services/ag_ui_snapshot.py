@@ -286,9 +286,9 @@ async def _current_interrupts(
 ) -> tuple[list[Interrupt], CurrentReadInterrupts | None]:
     if run.status != "interrupted" or history.source != "checkpoint":
         return [], None
-    checkpoint = await read_proven_interrupts(
-        db, conversation, context, run, checkpoint_id=history.checkpoint_id
-    )
+    checkpoint = await read_proven_interrupts(db, conversation, context, run)
+    if checkpoint.checkpoint_id not in (None, *history.lineage_checkpoint_ids):
+        raise snapshot_required()
     if not checkpoint.interrupts or checkpoint.checkpoint_id != history.checkpoint_id:
         return [], checkpoint
     owners = dict(replay.child_namespaces)
@@ -832,9 +832,7 @@ async def load_ag_ui_snapshot(
                 ) != (target.input_status, target.revision, target.position):
                     raise snapshot_required()
             if pending_proof is not None and latest:
-                fresh = await read_proven_interrupts(
-                    db, current, context, latest, checkpoint_id=history.checkpoint_id
-                )
+                fresh = await read_proven_interrupts(db, current, context, latest)
                 if fresh != pending_proof or (
                     not fresh.interrupts and await has_run_added_since(db, current, context, runs)
                 ):
