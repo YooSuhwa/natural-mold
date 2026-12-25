@@ -94,6 +94,24 @@ describe('ToolApprovalSettings', () => {
     expect(screen.getAllByText('회사 정책: 이 위험 등급은 승인 필요').length).toBeGreaterThan(0)
   })
 
+  it('says where a file tool asks only before it changes an existing file', () => {
+    state.tools = [
+      {
+        key: 'builtin:edit_file',
+        name: 'edit_file',
+        level: 'write_internal',
+        locked: true,
+        grantable: false,
+        cells: [cell('chat', 'ask'), { ...cell('trigger', 'ask'), only_changes: true }],
+      },
+    ]
+    render(<ToolApprovalFields agentId="agent-1" value={null} onValueChange={vi.fn()} />)
+
+    expect(screen.getByText('채팅 · 묻기')).toBeInTheDocument()
+    expect(screen.getByText('예약 · 기존 파일만 묻기')).toBeInTheDocument()
+    expect(screen.getByText(/새 파일을 묻지 않고 만들고/)).toBeInTheDocument()
+  })
+
   it('sets a skill and a child agent by their keys, never by a name', async () => {
     state.parts = [
       {

@@ -10911,6 +10911,8 @@
     },
     "effectiveFor": "Effective for {tool}",
     "effectiveHint": "Computed from the saved settings. Save to see your changes here.",
+    "askChanges": "Ask for existing files only",
+    "askChangesHint": "Schedules, workflows and the API create new files, and keep editing them, without asking. A change to a file that was already there waits for approval or is blocked, by the run's own setting.",
     "unresolved": "Settings to check",
     "unresolvedHint": "These settings do not point to a single attached tool (the tool was removed, or several tools share the name). Remove them and set the tool above.",
     "unresolvedRemove": "Remove the {tool} setting",

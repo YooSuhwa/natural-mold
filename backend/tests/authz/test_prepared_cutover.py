@@ -246,3 +246,29 @@ async def test_live_chat_tools_remain_available_before_the_marker(
     assert row.status == "completed" and row.runtime_materialized_at is None
     assert received == [value] and not harness.leases and not kit.SENDS
     assert fallbacks == {"live_chat_tools": 1}
+
+
+@pytest.mark.parametrize("path", ["trigger", "api", "workflow"])
+async def test_the_answer_to_an_unattended_run_resumes_it_outside_a_lease(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    """A lease would rebuild the run as a chat, without the files it made or its file rule."""
+    harness = await ekit.setup(db, tmp_path, monkeypatch, [AIMessage("unused")])
+    cfg = await ekit.entry_cfg(harness)
+    cfg.run_path = path  # type: ignore[assignment]
+    received: list[str] = []
+
+    async def stream(config: Any, **kwargs: Any) -> AsyncIterator[str]:
+        received.append(config.run_path)
+        yield ""
+
+    monkeypatch.setattr(runner, "_run_langgraph_agent_stream", stream)
+    row = await ekit.run_through_worker(
+        harness,
+        harness.seeded.run_id,
+        cfg,
+        queue_kit.PAYLOAD,
+        runner.execute_agent_stream_langgraph,
+    )
+    assert row.status == "completed" and row.runtime_materialized_at is None
+    assert received == [path] and not harness.leases and not kit.SENDS

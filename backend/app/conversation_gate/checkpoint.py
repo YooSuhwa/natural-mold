@@ -31,6 +31,7 @@ from langgraph.checkpoint.base import (
 from langgraph.checkpoint.serde.types import ERROR, INTERRUPT, RESUME, TASKS, _DeltaSnapshot
 from langgraph.types import Overwrite
 
+from app.approvals.file_changes import ASKS, FILES, FileApprovalStep
 from app.chat_recovery.fence import current_run_fence
 from app.conversation_gate.child_state import checked_child_receipt, child_namespace
 from app.conversation_gate.decisions import GateReason, GateRejected
@@ -82,10 +83,11 @@ from app.schemas.conversation_graph_input import (
 _MAX_ITEMS = 512
 _PROGRESS_BYTES = 256 * 1024
 _MAX_INSPECTION_WINDOWS = 4
-_TOOL_WORKING_STATE = {"files", "todos", "_blob_payloads", "skill_plans"}
+_TOOL_WORKING_STATE = {"files", "todos", "_blob_payloads", "skill_plans", FILES, ASKS}
 _MEMORY_NODE = "MemoryMiddleware.before_agent"
 _CHILD_CALL = "lc_subagent_tool_call_id"
 _TODO_NODE = "TodoListMiddleware.after_model"
+_UNATTENDED_NODES = {f"{FileApprovalStep.__name__}.before_agent"}
 _TEAM_CHAT_NODES = {
     "TeamModelMiddleware.after_model",
     "GuardedApprovalMiddleware.after_model",
@@ -176,7 +178,8 @@ def _previous_run_state(
     """The checkpoint without what only the previous run's graph used.
 
     A chat with team members moves between the prepared and the ordinary graph, and each has
-    steps the other may not have. Those are left out, except one that is waiting for a person:
+    steps the other may not have. So has a scheduled or API run whose conversation goes on as a
+    chat. Those are left out, except one that is waiting for a person:
     it is kept, so a graph without it refuses to start.
     """
     omitted = _TOOL_WORKING_STATE | {
@@ -188,12 +191,10 @@ def _previous_run_state(
         omitted.discard("skill_plans")
     checkpoint = saved.checkpoint.copy()
     retired = {_MEMORY_NODE} - nodes
-    if web_chat:
-        retired |= {
-            node
-            for node in _TEAM_CHAT_NODES - nodes
-            if f"branch:to:{node}" not in checkpoint["channel_values"]
-        }
+    left_out = _UNATTENDED_NODES | _TEAM_CHAT_NODES if web_chat else _UNATTENDED_NODES
+    retired |= {
+        node for node in left_out - nodes if f"branch:to:{node}" not in checkpoint["channel_values"]
+    }
     omitted |= {f"branch:to:{node}" for node in retired}
     checkpoint["channel_values"] = {
         k: v for k, v in checkpoint["channel_values"].items() if k not in omitted

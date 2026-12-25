@@ -52,7 +52,7 @@ from app.agent_runtime.runtime_policy_capabilities import STORED_RESERVED_TOOL_N
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
 from app.agent_runtime.tool_manifest import build_tool_manifest_prompt, pinned_tool_manifest
 from app.agent_runtime.tools.memory import build_memory_search_tool
-from app.approvals.tool_modes import legacy_always_from
+from app.approvals.tool_modes import UNATTENDED_PATHS, legacy_always_from
 from app.cancel_deferred import finish_then_cancel
 from app.config import settings
 from app.guardrails.legacy import covered_by_guardrails
@@ -95,15 +95,20 @@ async def load_refusal_retry(cfg: AgentConfig) -> RefusalRetry:
 
 
 def stored_interrupt_policy(
-    interrupt_on: dict[str, Any] | None, middleware_configs: Iterable[Mapping[str, Any]] | None
+    interrupt_on: dict[str, Any] | None,
+    middleware_configs: Iterable[Mapping[str, Any]] | None,
+    *,
+    files_ask: bool = False,
 ) -> dict[str, Any] | None:
     """Stored filesystem permissions replace implicit defaults. Keep explicit file approvals,
-    saved by name or by key (``builtin:write_file``)."""
+    saved by name or by key (``builtin:write_file``), and all of them where ``files_ask``."""
     if interrupt_on is None:
         return None
     saved = legacy_always_from(middleware_configs)
     explicit_file_approvals = {
-        name for name in ("write_file", "edit_file") if {name, builtin_key(name)} & saved
+        name
+        for name in ("write_file", "edit_file")
+        if files_ask or {name, builtin_key(name)} & saved
     }
     retained = {
         tool_name: config
@@ -655,7 +660,11 @@ async def prepare_runtime_components_impl(
     if is_trigger_mode:
         interrupt_on = unattended_interrupt_policy(interrupt_on)
     if stored_policy:
-        interrupt_on = stored_interrupt_policy(interrupt_on, cfg.middleware_configs)
+        interrupt_on = stored_interrupt_policy(
+            interrupt_on,
+            cfg.middleware_configs,
+            files_ask=cfg.run_path == "subagent" or cfg.run_path in UNATTENDED_PATHS,
+        )
     mark_timing("skills_filesystem_ms")
 
     if installed is None:

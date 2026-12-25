@@ -131,6 +131,7 @@
   },
   "trigger": {
     "compiled_nodes": [
+      "FileApprovalStep.before_agent",
       "MemoryMiddleware.before_agent",
       "PatchToolCallsMiddleware.before_agent",
       "TodoListMiddleware.after_model",

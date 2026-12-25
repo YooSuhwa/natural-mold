@@ -12,6 +12,8 @@ company actions, guardrail approval rules), and then:
 
 Children (declared subagents and the general-purpose one) follow the same mode with their
 own policy, so delegating a call to a subagent never skips its approval.
+
+Writing a new file does not ask (``app/approvals/file_changes.py``).
 """
 
 from __future__ import annotations
@@ -76,17 +78,17 @@ class UnattendedApprovalMiddleware(AgentMiddleware):
 
 
 def strip_builtin_defaults(policy: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Without Deep Agents' own file tools at their default approval (17.3).
+    """Without ``ask_user``, which has nobody to ask, and ``execute`` at its default
+    approval: Deep Agents lists it for every agent, but Moldy's file backends offer no shell.
 
-    A scheduled run has always written its own files (reports) without asking; a company
-    action or guardrail rule that asks for more (a ``when`` predicate, other decisions)
-    stays.
+    The file tools stay: ``app.approvals.file_changes`` has already narrowed their default
+    ask to the calls that change a file the run did not make.
     """
-    defaults = default_deepagents_interrupt_policy()
+    shell = default_deepagents_interrupt_policy()["execute"]
     return {
         name: entry
         for name, entry in (policy or {}).items()
-        if entry and name != "ask_user" and not (name in defaults and entry == defaults[name])
+        if entry and name != "ask_user" and not (name == "execute" and entry == shell)
     }
 
 

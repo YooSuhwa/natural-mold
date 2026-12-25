@@ -322,6 +322,7 @@ agent_runtime/runtime/root_context.py	RoomInstructionMiddleware.for_config	room 
 agent_runtime/runtime/root_context.py	RoomInstructionMiddleware.for_config	room.instruction_version_id is None	room-instructions
 agent_runtime/runtime/shared_memo.py	memo_proposals_enabled	cfg.room_execution is not None or not cfg.agent_id	no-personal
 agent_runtime/runtime/usage_guard.py	with_usage_guard	context if isinstance(context, RoomExecutionContext) and is_root else None	room-cost
+agent_runtime/runtime_agent_preparation.py	_own_files_kwargs	cfg.run_path in UNATTENDED_PATHS	envelope
 agent_runtime/runtime_agent_preparation.py	_prepare_agent	cfg.room_execution is not None	room-runtime
 agent_runtime/runtime_agent_preparation.py	_prepare_agent	cfg.run_path == 'chat'	media
 agent_runtime/runtime_agent_preparation.py	_prepare_agent	cfg.run_path == 'trigger'	envelope
@@ -345,6 +346,7 @@ agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	planned and
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	MemoryRecallMiddleware(cfg.memory_recall_block)	switch
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.memory_search_scopes is not None	switch
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.room_controls_enabled and room_question_runtime_enabled(cfg.conversation_gate)	room-question
+agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.run_path == 'subagent' or cfg.run_path in UNATTENDED_PATHS	envelope
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.user_id and execute_skills and (not planned)	room-sandbox
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.user_id is not None and memory_write_policy != 'off'	switch
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	fence and fence.contract_version == 1 and (fence.skill_policy_mode == 'enforce') and (cfg.run_path == 'chat') and (cfg.room_execution is None) and (not cfg.usage_root_agent_id)	room-sandbox
@@ -1884,6 +1886,7 @@ services/office_appearance.py	editable_agents	require_room_revocations_clear(db,
 services/platform/tenant_export_archive.py	_write	Conversation.source == 'room'	privacy
 services/platform/tenant_export_archive.py	_write	sources = safe_sources(sources, rooms, retain_room_records=True)	switch
 services/prepared_conversation_start.py	start_owned_run	cfg.run_path == 'chat' and (cfg.past_conversations and (not split) or cfg.async_subagents or cfg.conversation_messages or cfg.workflow_tools)	room-proof
+services/prepared_conversation_start.py	start_owned_run	cfg.run_path in UNATTENDED_PATHS or (not split and inputs.checkpoint_recovery and (recovery_runtime_digest(cfg) is not None))	envelope
 services/prepared_conversation_start.py	start_owned_run	inputs.cfg.room_execution is not None	room-proof
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	(room or cfg.room_execution) and (cfg.org_context != request.context or cfg.run_path != 'chat')	room-proof
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	await child_instructions_allowed(db, request.context) or (run.source == 'resume' and run.parent_run_id is not None and await has_open_child_tasks(db, context=request.context, conversation_id=run.conversation_id))	no-child

@@ -240,6 +240,9 @@ export function ToolApprovalFields({
           </>
         ) : null}
         <p className="text-xs text-muted-foreground">{t('effectiveHint')}</p>
+        {tools.some((tool) => tool.cells.some((cell) => cell.only_changes)) ? (
+          <p className="text-xs text-muted-foreground">{t('askChangesHint')}</p>
+        ) : null}
         {unresolved.length > 0 ? (
           <div className="moldy-status-surface moldy-status-warn flex flex-col gap-2 rounded-md p-2">
             <p className="text-xs">{t('unresolvedHint')}</p>
@@ -363,7 +366,7 @@ function ApprovalRow({
             )}
             title={cell.reason}
           >
-            {t(`path.${cell.path}`)} · {t(`kind.${cell.kind}`)}
+            {t(`path.${cell.path}`)} · {t(cell.only_changes ? 'askChanges' : `kind.${cell.kind}`)}
           </li>
         ))}
       </ul>

@@ -25,6 +25,7 @@ from app.agent_runtime.runtime_component_builder import (
 )
 from app.agent_runtime.runtime_config import AgentConfig, SpendModel
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
+from app.approvals.file_changes import with_saved_asks
 from app.authz.agent_execution_scope import AgentExecutionTarget, require_executable_agent_tree
 from app.authz.runtime_access_planner import child_link_required
 from app.error_codes import agent_not_found
@@ -289,7 +290,9 @@ async def build_subagents_config(
         if components.permissions:
             spec["permissions"] = components.permissions
         if components.interrupt_on is not None:
-            spec["interrupt_on"] = components.interrupt_on
+            spec["interrupt_on"] = with_saved_asks(
+                components.interrupt_on, child_cfg.middleware_configs
+            )
 
         subagents.append(spec)
         display_names[child_identity.runtime_name] = child.name

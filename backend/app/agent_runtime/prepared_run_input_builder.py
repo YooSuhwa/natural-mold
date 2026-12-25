@@ -14,7 +14,7 @@ run root's ``output`` directory mapped at ``/conversations/<thread_id>``.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -54,6 +54,8 @@ from app.agent_runtime.runtime_config import AgentConfig, OrganizationChatConfig
 from app.agent_runtime.runtime_preparation import stored_interrupt_policy
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
 from app.agent_runtime.runtime_snapshot_catalog import SnapshotCatalogBuilder
+from app.approvals.file_changes import FILE_TOOLS, file_policy
+from app.approvals.tool_modes import ToolApprovalPlan, legacy_always_from, plan_for
 from app.approvals.unattended import strip_builtin_defaults
 from app.conversation_reference.queries import ReferenceScope
 from app.guardrails.events import RunScope, parse_uuid
@@ -182,15 +184,27 @@ def _freeze_agents_md(cfg: AgentConfig, data_dir: Path, builder: SnapshotCatalog
 
 
 def _interrupts(
-    configs: Any, tools: PreparedToolSet, *, trigger: bool, stored: bool, bindings: Any
+    configs: Any,
+    tools: PreparedToolSet,
+    cfg: AgentConfig,
+    *,
+    trigger: bool,
+    bindings: Any,
+    child: bool = False,
 ) -> dict[str, Any] | None:
+    """What a leased agent asks. A run nobody watches is left with nothing here (see
+    ``_refuse_unattended_approvals``): a company policy adds its asks to any that remain.
+    """
     policy = bindings.build_interrupt_on_policy(
         list(configs or []) or None,
         list(tools.tools),
         include_ask_user=any(tool.name == "ask_user" for tool in tools.tools),
         is_trigger_mode=trigger,
     )
-    return stored_interrupt_policy(policy, configs) if stored else policy
+    if cfg.unattended_approval is not None and policy:
+        others = {name: entry for name, entry in policy.items() if name not in FILE_TOOLS}
+        policy = strip_builtin_defaults(others) or None
+    return stored_interrupt_policy(policy, configs, files_ask=child) if _stored(cfg) else policy
 
 
 def _refuse_unattended_approvals(
@@ -202,9 +216,14 @@ def _refuse_unattended_approvals(
     """A run nobody watches with a call needing approval runs unleased (순번 13, 17.3).
 
     Its approvals wait for the inbox or answer BLOCKED (``app/approvals/unattended.py``),
-    which the frozen lease inputs do not carry.
+    which the frozen lease inputs do not carry. A lease writes to an empty folder of its own,
+    so its file tools ask for nothing unless the conversation already has files.
     """
     cfg = sources.cfg
+    plan = plan_for(cfg) or ToolApprovalPlan("trigger", company=cfg.tool_risk)
+    writes = _write_allowed(cfg)
+    folder = sources.data_dir / "conversations" / str(cfg.thread_id)
+    changes_files = writes and any(folder.rglob("*"))
     pairs = [
         (cfg.middleware_configs, root),
         *(
@@ -222,19 +241,23 @@ def _refuse_unattended_approvals(
         policy: Any = unattended_interrupt_policy(attended)
         if cfg.tool_risk is not None:
             policy = interrupts_for(policy, tools.tools, cfg.tool_risk)
-        if strip_builtin_defaults(policy if isinstance(policy, dict) else None):
+        own = replace(plan, legacy_always=legacy_always_from(configs))
+        policy, own_files = file_policy(policy or {}, own)
+        if own_files and changes_files:
+            raise unsupported("unattended_approval")
+        dropped = own_files if writes else FILE_TOOLS
+        policy = {name: entry for name, entry in policy.items() if name not in dropped}
+        if strip_builtin_defaults(policy):
             raise unsupported("unattended_approval")
     for config in root.mcp_configs:
         risk = risk_from_tool_config(dict(config))
         name = str(config.get("mcp_tool_name") or config.get("name") or "")
-        allowed = (
-            cfg.tool_risk is not None
-            and cfg.tool_risk.action(risk.risk_level) in ("allow", "block")
-            and not cfg.tool_risk.always_asks(
-                ref_from_config({"definition_key": "mcp", **config}, name=name)
-            )
-        )
-        if risk.requires_approval and not allowed:
+        ref = ref_from_config({"definition_key": "mcp", **config}, name=name)
+        asks = risk.requires_approval
+        if cfg.tool_risk is not None:
+            action = cfg.tool_risk.action(risk.risk_level)
+            asks = action not in ("allow", "block") or cfg.tool_risk.always_asks(ref)
+        if asks:
             raise unsupported("unattended_approval")
 
 
@@ -266,9 +289,10 @@ def _child_specs(
         interrupts = _interrupts(
             child.middleware_configs,
             tools,
+            cfg,
             trigger=sources.is_trigger_mode,
-            stored=_stored(cfg),
             bindings=bindings,
+            child=True,
         )
         if interrupts is not None:
             spec["interrupt_on"] = interrupts
@@ -562,7 +586,7 @@ def build_preparation_inputs(
             ProviderRefusalMiddleware(),
         ),
         root_middleware=tuple(root_middleware),
-        mcp_interrupts=not trigger,
+        mcp_interrupts=not trigger and cfg.unattended_approval is None,
         saved_interrupt_on=saved_interrupt_on(cfg.middleware_configs),
         child_tools=child_tools,
         child_task_agents={
@@ -575,8 +599,8 @@ def build_preparation_inputs(
         interrupt_on=_interrupts(
             cfg.middleware_configs,
             root_tools,
+            cfg,
             trigger=trigger,
-            stored=_stored(cfg),
             bindings=bindings,
         ),
         team_split=split,

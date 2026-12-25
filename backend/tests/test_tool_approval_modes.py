@@ -321,6 +321,30 @@ async def test_the_effective_table_shows_each_path(client: AsyncClient, db: Asyn
     assert view["settings"]["paths"]["workflow"] == "auto"
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("settings", "narrow"),
+    [
+        (None, {"trigger", "workflow", "api"}),
+        ({"paths": {"trigger": "auto"}}, {"trigger", "workflow", "api"}),
+        ({"tools": {"builtin:edit_file": {"mode": "always"}}}, set()),
+        ({"tools": {"builtin:edit_file": {"mode": "when", "rule": RULE}}}, set()),
+    ],
+    ids=["nothing-set", "automatic-below-the-company-cap", "always", "conditional"],
+)
+async def test_the_effective_table_says_where_new_files_do_not_ask(
+    client: AsyncClient, db: AsyncSession, settings: Any, narrow: set[str]
+) -> None:
+    agent = await _agent_with_mail(db, settings)
+
+    view = (await client.get(f"/api/agents/{agent.id}/tool-approval")).json()
+
+    cells = {tool["name"]: tool["cells"] for tool in view["tools"]}
+    assert {cell["kind"] for cell in cells["edit_file"]} == {"ask"}
+    assert {cell["path"] for cell in cells["edit_file"] if cell["only_changes"]} == narrow
+    assert not any(cell["only_changes"] for cell in cells["send_mail"])
+
+
 async def _mail_key(client: AsyncClient, agent: Agent) -> str:
     view = (await client.get(f"/api/agents/{agent.id}/tool-approval")).json()
     return next(tool["key"] for tool in view["tools"] if tool["name"] == "send_mail")

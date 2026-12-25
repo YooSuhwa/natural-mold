@@ -228,6 +228,7 @@ def build_agent(
     guard: Guard | None = None,
     tool_risk: ToolRiskPolicy | None = None,
     unattended: UnattendedMode | None = None,
+    own_files: bool = False,
     response_format: Any | None = None,
     tool_approval: Any | None = None,
 ) -> Any:
@@ -310,6 +311,7 @@ def build_agent(
         guard=guard,
         tool_risk=tool_risk,
         unattended=unattended,
+        own_files=own_files,
         response_format=response_format,
         tool_approval=tool_approval,
     )

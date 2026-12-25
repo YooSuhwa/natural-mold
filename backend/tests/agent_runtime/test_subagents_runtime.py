@@ -35,6 +35,8 @@ from tests.authz.unit_scope_fixture import (
 )
 from tests.feature_setting_helpers import enable_child_instructions
 
+DEFAULT_ASK = {"allowed_decisions": ["approve", "reject"]}
+
 
 def _agent(
     *,
@@ -111,6 +113,8 @@ async def test_build_subagents_config_uses_child_identity_tools_skills_and_inter
         model=child_model,
         identity_mode=AGENT_IDENTITY_PER_USER,
     )
+    asks = {"interrupt_on": {"write_file": DEFAULT_ASK}}
+    child.middleware_configs = [{"type": "human_in_the_loop", "params": asks}]
     parent.sub_agent_links = [
         AgentSubAgentLink(
             parent_agent_id=parent.id,
@@ -172,7 +176,11 @@ async def test_build_subagents_config_uses_child_identity_tools_skills_and_inter
             system_prompt=cfg.system_prompt,
             skills_sources=["/runtime/thread-1/agents/agent_child/skills/"],
             permissions=[],
-            interrupt_on={"child_only_tool": True},
+            interrupt_on={
+                "child_only_tool": True,
+                "write_file": dict(DEFAULT_ASK),
+                "edit_file": dict(DEFAULT_ASK),
+            },
         )
 
     async def fake_build_tools_config(
@@ -234,7 +242,9 @@ async def test_build_subagents_config_uses_child_identity_tools_skills_and_inter
     assert "Researcher" in spec["description"]
     assert spec["tools"][0].name == "child_only_tool"
     assert spec["skills"] == ["/runtime/thread-1/agents/agent_child/skills/"]
-    assert spec["interrupt_on"] == {"child_only_tool": True}
+    asks = spec["interrupt_on"]
+    assert asks["child_only_tool"] is True and asks["edit_file"] == DEFAULT_ASK
+    assert asks["write_file"] != DEFAULT_ASK and DEFAULT_ASK.items() <= asks["write_file"].items()
     assert observed_cfgs[0].provider == "anthropic"
     assert observed_cfgs[0].api_key == "child-key"
     assert observed_cfgs[0].credential_subject_user_id == str(caller_id)

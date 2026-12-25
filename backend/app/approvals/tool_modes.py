@@ -80,6 +80,7 @@ from app.tools.risk import ToolRiskLevel
 Kind = Literal["ask", "auto", "when", "hidden"]
 Path = Literal["chat", "trigger", "workflow", "api"]
 PATHS: Final[tuple[Path, ...]] = ("chat", "trigger", "workflow", "api")
+UNATTENDED_PATHS: Final[frozenset[Path]] = frozenset({"trigger", "workflow", "api"})
 BUILTIN_TOOLS: Final = ("write_file", "edit_file", "execute")
 GRANTABLE_BY_DEFAULT: Final = frozenset({ToolRiskLevel.WRITE_INTERNAL})
 
@@ -504,7 +505,7 @@ def plan_for(cfg: Any) -> ToolApprovalPlan | None:
     )
 
 
-def _args_text(args: Any) -> str:
+def args_text(args: Any) -> str:
     try:
         return json.dumps(args, ensure_ascii=False, indent=2, sort_keys=True)[:2000]
     except (TypeError, ValueError):
@@ -522,7 +523,7 @@ def _described(entry: Mapping[str, Any], reason: str) -> dict[str, Any]:
     def description(tool_call: Any, _state: Any, _runtime: Any) -> str:
         return (
             f"승인이 필요합니다 ({reason}).\n\n도구: {tool_call.get('name')}\n"
-            f"인자: {_args_text(tool_call.get('args'))}"
+            f"인자: {args_text(tool_call.get('args'))}"
         )
 
     return {**dict(entry), "description": description}
@@ -562,7 +563,7 @@ def _dispatched(
             reason = whole.reason
         return (
             f"승인이 필요합니다 ({reason}).\n\n도구: {tool_call.get('name')}\n"
-            f"인자: {_args_text(tool_call.get('args'))}"
+            f"인자: {args_text(tool_call.get('args'))}"
         )
 
     return {**dict(entry), "description": description, "when": when}
@@ -807,6 +808,7 @@ __all__ = [
     "DELIVERY",
     "PATHS",
     "REASONS",
+    "UNATTENDED_PATHS",
     "AUTO_ALLOWED",
     "Applied",
     "AuditTarget",
@@ -815,6 +817,7 @@ __all__ = [
     "Effective",
     "ToolApprovalPlan",
     "apply",
+    "args_text",
     "decide",
     "decide_child",
     "decide_part",

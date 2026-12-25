@@ -7,7 +7,7 @@ import logging
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Literal
+from typing import Any, Literal
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -77,6 +77,17 @@ def test_stored_interrupt_filter_preserves_explicit_approvals(
         "read_file": True,
         **retained,
     }
+
+
+@pytest.mark.parametrize("file_asks", [True, {"allowed_decisions": ["approve", "reject"]}])
+def test_stored_interrupt_filter_keeps_file_approvals_where_files_ask(file_asks: Any) -> None:
+    from app.agent_runtime.runtime_preparation import stored_interrupt_policy
+
+    files = {"write_file": file_asks, "edit_file": file_asks}
+
+    kept = stored_interrupt_policy({**files, "execute": True, "shell": True}, [], files_ask=True)
+
+    assert kept == files
 
 
 def _cfg(**overrides) -> AgentConfig:
