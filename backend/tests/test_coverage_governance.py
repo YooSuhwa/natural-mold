@@ -18,7 +18,7 @@ from check_coverage_baseline import (
     check_frontend,
     check_update,
 )
-from project_gate_runtime import ProjectGateError
+from repository_provenance import ProvenanceError
 
 
 def _write(path: Path, value: dict[str, object]) -> Path:
@@ -390,7 +390,7 @@ def test_coverage_runner_accepts_older_ancestor_and_fresh_external_report(
 def test_coverage_runner_rejects_nonexistent_source_commit(tmp_path: Path) -> None:
     repo, _ = _coverage_repo(tmp_path, "backend", source="f" * 40)
 
-    with pytest.raises(ProjectGateError, match="base_not_commit"):
+    with pytest.raises(ProvenanceError, match="base_not_commit"):
         run_coverage_gate.run_gate("backend", repo)
 
 
@@ -405,7 +405,7 @@ def test_coverage_runner_rejects_nonancestor_source_commit(tmp_path: Path) -> No
     _git(repo, "add", "backend/quality/coverage-baseline.json")
     _git(repo, "commit", "-qm", "point at nonancestor")
 
-    with pytest.raises(ProjectGateError, match="base_not_ancestor"):
+    with pytest.raises(ProvenanceError, match="base_not_ancestor"):
         run_coverage_gate.run_gate("backend", repo)
 
 
@@ -510,7 +510,7 @@ def test_coverage_runner_rejects_dirty_repository(tmp_path: Path, dirty: str) ->
     target = repo / ("tracked.txt" if dirty == "tracked" else "untracked.txt")
     target.write_text("changed\n", encoding="utf-8")
 
-    with pytest.raises(ProjectGateError, match="repository_changed"):
+    with pytest.raises(ProvenanceError, match="repository_changed"):
         run_coverage_gate.run_gate("backend", repo)
 
 
@@ -530,7 +530,7 @@ def test_coverage_runner_rejects_repository_change_during_measurement(
     monkeypatch.setattr(run_coverage_gate.shutil, "which", lambda _: "/fixture/uv")
     monkeypatch.setattr(run_coverage_gate, "_run_measurement", measure)
 
-    with pytest.raises(ProjectGateError, match="repository_changed"):
+    with pytest.raises(ProvenanceError, match="repository_changed"):
         run_coverage_gate.run_gate("backend", repo)
 
 

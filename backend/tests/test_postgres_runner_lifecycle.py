@@ -19,8 +19,7 @@ from tests.postgres_failure_diagnostics_support import (
     _run_chosen_tests,
     _test_receipt,
 )
-from tests.test_postgres_run_lifecycle_composite_contract import _isolated_script
-from tests.test_postgres_stream_resume_contract import _payload, _scenario
+from tests.test_postgres_lane_contract import _payload, _scenario
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_ROOT.parent / "scripts"))
@@ -53,8 +52,6 @@ from postgres_runner_runtime import (  # noqa: E402
 )
 from postgres_shards import SERIAL, SHARDS  # noqa: E402
 from postgres_test_runner import _run_scenario  # noqa: E402
-from project_gate_receipts import validate_postgres  # noqa: E402
-from project_gate_runtime import ProjectGateError  # noqa: E402
 
 
 def test_lane_dsns_round_trip_when_generated_for_loopback() -> None:
@@ -223,8 +220,7 @@ def test_child_timeout_budgets_cover_full_sharded_and_focused_lanes(monkeypatch)
 
     assert set(observed) == set(modes)
     assert {observed.pop(mode) for mode in ("all", "paths", *SHARDS)} == {1800}
-    assert observed.pop("company-administration") == 1200
-    assert set(observed.values()) == {600}
+    assert set(observed.values()) <= {600}
 
 
 @pytest.mark.parametrize("shard", SHARDS)
@@ -403,6 +399,19 @@ def test_slow_lookup_is_explained_instead_of_a_traceback(
     assert explained.endswith("tests/test_rooms.py\n")
 
 
+def _isolated_script(tmp_path: Path) -> Path:
+    script_dir = tmp_path / "scripts"
+    python_dir = tmp_path / "backend" / ".venv" / "bin"
+    script_dir.mkdir(parents=True)
+    python_dir.mkdir(parents=True)
+    script = script_dir / "run-isolated-postgres-tests.sh"
+    shutil.copy2(BACKEND_ROOT.parent / "scripts" / script.name, script)
+    fake_python = python_dir / "python"
+    fake_python.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\"\n", encoding="utf-8")
+    fake_python.chmod(0o700)
+    return script
+
+
 def test_shell_hands_over_the_names_as_typed(tmp_path: Path) -> None:
     script = _isolated_script(tmp_path)
 
@@ -412,7 +421,19 @@ def test_shell_hands_over_the_names_as_typed(tmp_path: Path) -> None:
 
     typed = ["paths", "tests/a.py", "tests/b.py::test_x[two words]", "--manifest", "x.json"]
     assert run(*typed).stdout.splitlines()[1:] == typed
-    assert run("paths").returncode == run("paths", "--manifest", "x.json").returncode == 64
+    assert run("shard-1", "--manifest", "x.json").stdout.splitlines()[1:] == [
+        "shard-1",
+        "--manifest",
+        "x.json",
+    ]
+    for refused in (
+        ["paths"],
+        ["paths", "--manifest", "x.json"],
+        ["shard-1", "tests/a.py", "--manifest", "x.json"],
+        ["shard-1", "--manifest", "x.json", "-k", "x"],
+        ["stream-resume", "--manifest", "x.json"],
+    ):
+        assert run(*refused).returncode == 64, refused
 
 
 @pytest.mark.parametrize("option", [[], ["-x"]])
@@ -555,18 +576,12 @@ def test_chosen_tests_follow_the_rules_of_a_shard(
 @pytest.mark.parametrize("lane", ["all", "shard-1"])
 def test_chosen_tests_do_not_stand_in_for_a_lane_of_ci(tmp_path: Path, lane: str) -> None:
     payload = _payload("paths", _scenario("paths"))
-    manifest = tmp_path / "f2-static.postgres-all.0123456789abcdef.json"
-    manifest.write_text(json.dumps(payload))
-    final_attempt = postgres_manifest_io.EvidenceDirectory(tmp_path, -1, 1, 1, attempt_id="a" * 64)
+    (tmp_path / "chosen.json").write_text(json.dumps(payload))
 
     with pytest.raises(ManifestValidationError):
         validate_payload({**payload, "mode": lane})
     with pytest.raises(ManifestValidationError, match="^paths_scenarios$"):
         validate_payload(_payload("paths", _scenario(lane)))
-    with pytest.raises(ProjectGateError, match="invalid_child_receipt"):
-        validate_postgres(manifest, tmp_path, lane, 0)
-    with pytest.raises(postgres_manifest_io.ManifestPathError, match="final_postgres_manifest"):
-        postgres_manifest_io._validate_final_postgres_manifest(manifest, final_attempt, "paths")
     assert discover_claims(tmp_path, temp_parents=())[1].receipts == ()
 
 

@@ -20,7 +20,7 @@ from check_coverage_baseline import (
     hand_over,
 )
 from ci_failure_output import announce
-from project_gate_toolchain import resolve_provenance, verify_provenance
+from repository_provenance import resolve_provenance, verify_provenance
 from run_coverage_gate import FRONTEND_COVERAGE_DIRECTORY, SHARDS
 
 TEST_FILE = re.compile(r"(?!e2e/|e2e-demo/).+\.(?:test|spec)\.[cm]?[jt]sx?")

@@ -5,7 +5,6 @@ import os
 from uuid import UUID, uuid4
 
 import pytest
-from anyio import Path
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import empty_checkpoint
@@ -182,24 +181,6 @@ async def test_retained_history_materializes_after_owner_membership_loss(
                 assert graph.checkpoint_ids[-1] in {row.parent_checkpoint_id for row in checkpoints}
                 assert "ui://fixture/static" in serialized
 
-                receipt = {
-                    "manifest_id": str(manifest.id),
-                    "checkpoint_count": manifest.checkpoint_count,
-                    "event_count": manifest.event_count,
-                    "checksum": manifest.canonical_payload_sha256,
-                    "secret_hits": sum(serialized.count(secret) for secret in secrets.values),
-                    "source_agent_present": source_agent.id == graph.root_agent_id,
-                    "owner_membership_status": preparation.owner_membership_status,
-                    "provider_invocations": fixture.sentinel.provider_invocations,
-                }
-                receipt_path = os.environ.get("TASK7_EVIDENCE_PATH")
-                output_path = (
-                    Path(receipt_path)
-                    if receipt_path is not None
-                    else Path(os.environ["MOLDY_TEST_RUN_ROOT"])
-                    / "task7-conversation-history-receipt.json"
-                )
-                await output_path.write_text(
-                    json.dumps(receipt, sort_keys=True),
-                    encoding="utf-8",
-                )
+                assert source_agent.id == graph.root_agent_id
+                assert preparation.owner_membership_status == "removed"
+                assert fixture.sentinel.provider_invocations == 0

@@ -3,18 +3,15 @@ set -euo pipefail
 
 usage() {
   echo "usage: run-isolated-postgres-tests.sh paths <file|test-id>... [--manifest <evidence-json>]" >&2
-  echo "   or: run-isolated-postgres-tests.sh <all|shard-N|migration-roundtrip|self-test|stream-resume|queue-concurrency|agent-lifecycle|company-administration> --manifest <evidence-json>" >&2
-  echo "   or: run-isolated-postgres-tests.sh run-lifecycle stream-resume --manifest <evidence-json>" >&2
+  echo "   or: run-isolated-postgres-tests.sh <all|shard-N|migration-roundtrip|self-test> --manifest <evidence-json>" >&2
   exit 64
 }
 
 if [[ $# -ge 2 && "$1" == "paths" && "$2" != "--manifest" ]]; then
   arguments=("$@")
-elif [[ $# -eq 4 && "$1" == "run-lifecycle" && "$2" == "stream-resume" && "$3" == "--manifest" ]]; then
-  arguments=("run-lifecycle+stream-resume" --manifest "$4")
 elif [[ $# -eq 3 && "$2" == "--manifest" ]]; then
   case "$1" in
-    all|shard-*|migration-roundtrip|self-test|stream-resume|queue-concurrency|agent-lifecycle|company-administration) arguments=("$@") ;;
+    all|shard-*|migration-roundtrip|self-test) arguments=("$@") ;;
     *) usage ;;
   esac
 else

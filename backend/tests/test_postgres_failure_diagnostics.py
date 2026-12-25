@@ -38,7 +38,7 @@ def test_failed_lifecycle_retains_redacted_traceback_after_owned_root_cleanup(
     _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, child_output)
 
     outcome = postgres_test_runner._run_scenario(
-        "agent-lifecycle", process_id=999999, process_identity="d" * 64
+        "shard-1", process_id=999999, process_identity="d" * 64
     )
 
     assert outcome["failure_reason"] == "child_exit", outcome
@@ -164,7 +164,7 @@ def test_failed_run_shows_the_failure_in_its_own_log_without_credentials(
     _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, child_output)
 
     outcome = postgres_test_runner._run_scenario(
-        "agent-lifecycle", process_id=999999, process_identity="d" * 64
+        "shard-1", process_id=999999, process_identity="d" * 64
     )
 
     shown = capsys.readouterr().out
@@ -176,7 +176,7 @@ def test_failed_run_shows_the_failure_in_its_own_log_without_credentials(
     ]
     assert "E   OperationalError: [address] refused" in shown.splitlines()
     assert "progress before the failures" not in shown
-    error = f"PostgreSQL agent-lifecycle: child_exit {failed}"
+    error = f"PostgreSQL shard-1: child_exit {failed}"
     assert f"::error::{error}" in shown.splitlines()
     assert error in summary.read_text().splitlines()
     for value in ("dummy-", "database-password", "49152"):
@@ -221,12 +221,12 @@ def test_failure_before_the_tests_keeps_its_code_and_shows_its_error(
     monkeypatch.setattr(postgres_test_runner, "alembic_state", two_heads)
 
     outcome = postgres_test_runner._run_scenario(
-        "agent-lifecycle", process_id=999999, process_identity="d" * 64
+        "shard-1", process_id=999999, process_identity="d" * 64
     )
 
     shown = capsys.readouterr().out
     assert outcome["failure_reason"] == "alembic_head_count"
-    assert "PostgreSQL agent-lifecycle: alembic_head_count" in shown.splitlines()
+    assert "PostgreSQL shard-1: alembic_head_count" in shown.splitlines()
     assert "m71 (head)" in shown.splitlines()
     assert "database-password" not in shown + json.dumps(outcome)
 
@@ -238,13 +238,11 @@ def test_container_that_docker_refuses_shows_the_answer_of_docker(
     refused = subprocess.CompletedProcess(["docker"], 125, "", "pull rate limit")
     monkeypatch.setattr(postgres_test_runner, "run_command", lambda *_args, **_kwargs: refused)
 
-    postgres_test_runner._run_scenario(
-        "agent-lifecycle", process_id=999999, process_identity="d" * 64
-    )
+    postgres_test_runner._run_scenario("shard-1", process_id=999999, process_identity="d" * 64)
 
     shown = capsys.readouterr().out.splitlines()
     assert "pull rate limit" in shown
-    assert "PostgreSQL agent-lifecycle: container_create_failed" in shown
+    assert "PostgreSQL shard-1: container_create_failed" in shown
 
 
 def test_unexpected_error_shows_its_traceback_without_the_password(
@@ -257,13 +255,11 @@ def test_unexpected_error_shows_its_traceback_without_the_password(
 
     monkeypatch.setattr(postgres_test_runner, "wait_ready", broken)
 
-    postgres_test_runner._run_scenario(
-        "agent-lifecycle", process_id=999999, process_identity="d" * 64
-    )
+    postgres_test_runner._run_scenario("shard-1", process_id=999999, process_identity="d" * 64)
 
     shown = capsys.readouterr().out
     assert "ValueError: rejected [hidden]" in shown.splitlines()
-    assert "PostgreSQL agent-lifecycle: ValueError" in shown.splitlines()
+    assert "PostgreSQL shard-1: ValueError" in shown.splitlines()
     assert "database-password" not in shown
 
 
@@ -278,7 +274,7 @@ def test_failed_migration_command_keeps_its_output(monkeypatch: pytest.MonkeyPat
     assert error.value.output == "bad revision"
 
 
-def test_company_failure_survives_cleanup_failure_without_message_text(
+def test_failure_survives_cleanup_failure_without_message_text(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     output = "app/conversation_gate/ingress.py:303: GateRejected: private-canary"
@@ -290,7 +286,7 @@ def test_company_failure_survives_cleanup_failure_without_message_text(
 
     monkeypatch.setattr(postgres_test_runner, "cleanup_scenario_resources", failed_cleanup)
     outcome = postgres_test_runner._run_scenario(
-        "company-administration", process_id=999999, process_identity="d" * 64
+        "shard-2", process_id=999999, process_identity="d" * 64
     )
     assert outcome["failure_reason"] == "cleanup_failed"
     diagnostics = outcome["child_failure_diagnostics"]
@@ -299,7 +295,7 @@ def test_company_failure_survives_cleanup_failure_without_message_text(
     assert outcome["failure_before_cleanup"] == "child_exit"
     assert "private-canary" not in json.dumps(outcome)
     shown = capsys.readouterr().out.splitlines()
-    failure = f"PostgreSQL company-administration: cleanup_failed after child_exit {output}"
+    failure = f"PostgreSQL shard-2: cleanup_failed after child_exit {output}"
     assert failure in shown
 
 

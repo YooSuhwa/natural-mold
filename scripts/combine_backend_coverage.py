@@ -20,7 +20,7 @@ from check_coverage_baseline import (
     hand_over,
 )
 from ci_failure_output import announce
-from project_gate_toolchain import resolve_provenance, verify_provenance
+from repository_provenance import resolve_provenance, verify_provenance
 from run_coverage_gate import OUTSIDE_UNIT_SHARDS, SHARDS
 
 

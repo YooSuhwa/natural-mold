@@ -235,12 +235,7 @@ def export_artifacts(
             )
         )
     base_slug = os.environ.get("E2E_EXPORT_SLUG", project)
-    final_match = re.fullmatch(
-        r"runtime-policy-final-([0-9a-f]{64})-"
-        r"(?:scripted|capture|live|f2-[0-9a-f]{16})",
-        base_slug,
-    )
-    slug = base_slug if final_match else f"{base_slug}-{resources.run_id[:12]}"
+    slug = f"{base_slug}-{resources.run_id[:12]}"
     env = {
         key: value
         for key, value in os.environ.items()

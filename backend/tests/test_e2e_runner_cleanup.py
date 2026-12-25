@@ -273,25 +273,3 @@ def test_export_adapter_scopes_capture_sources_to_capture_project(
         if value == "--source-dir"
     )
     assert sources == expected_sources
-
-
-def test_final_attempt_export_slug_preserves_full_attempt_id_without_run_suffix(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    attempt_id = "b" * 64
-    slug = f"runtime-policy-final-{attempt_id}-capture"
-    captured_command: list[str] = []
-
-    def record_command(
-        command: list[str], **_kwargs: ExportValue
-    ) -> subprocess.CompletedProcess[str]:
-        captured_command.extend(command)
-        return subprocess.CompletedProcess(command, 1, "", f"{EXPORT_FAILURE_PREFIX}internal\n")
-
-    monkeypatch.setenv("E2E_EXPORT_SLUG", slug)
-    monkeypatch.setattr(export_module, "run_command", record_command)
-
-    export_artifacts(_resources(tmp_path), "scripted", "scripted-capture", ())
-
-    slug_index = captured_command.index("--slug")
-    assert captured_command[slug_index + 1] == slug

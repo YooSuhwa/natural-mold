@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 from typing import Literal, NamedTuple
 from urllib.parse import quote
 
@@ -20,20 +20,6 @@ Project = Literal[
     "scripted-protected-webkit",
 ]
 SelfTest = Literal["normal", "spec-failure", "server-failure", "dsn-failure", "sigint"]
-
-FINAL_CAPTURE_SPECS = (
-    "e2e/agent-settings.spec.ts",
-    "e2e/runtime-todo-policy.spec.ts",
-    "e2e/runtime-filesystem-policy.spec.ts",
-    "e2e/chat-compaction.spec.ts",
-)
-
-
-@dataclass(frozen=True, slots=True)
-class FinalE2eRun:
-    attempt_id: str
-    head_sha: str
-    requested_specs: tuple[str, ...]
 
 
 class E2eDsns(NamedTuple):
@@ -173,64 +159,6 @@ def validate_forwarded_arguments(arguments: tuple[str, ...], lane: Lane) -> tupl
         ):
             raise E2eContractError("playwright_selection_path_forbidden")
     return selections
-
-
-def parse_final_e2e_run(
-    destination: Path,
-    *,
-    lane: Lane,
-    project: Project,
-    requested_specs: tuple[str, ...],
-    export_slug: str | None,
-    attempt_id: str | None,
-    head_sha: str | None,
-) -> FinalE2eRun | None:
-    """Bind the three final E2E filenames to one exact lane, project, selection, and slug."""
-    if attempt_id is None:
-        return None
-    f2_match = re.fullmatch(
-        r"f2-static\.([a-z][a-z0-9-]{0,63})\.([0-9a-f]{16})\.json",
-        destination.name,
-    )
-    if f2_match is not None:
-        from project_gate_catalog import CATALOG
-
-        node = CATALOG.get(f2_match.group(1))
-        if (
-            node is None
-            or node.kind != "e2e"
-            or lane != "scripted"
-            or project != node.argv[0]
-            or requested_specs != node.argv[1:]
-            or head_sha is None
-        ):
-            raise E2eContractError("final_manifest_selection_mismatch")
-        expected_slug = f"runtime-policy-final-{attempt_id}-f2-{f2_match.group(2)}"
-        if export_slug != expected_slug:
-            raise E2eContractError("final_export_slug_mismatch")
-        return FinalE2eRun(attempt_id, head_sha, requested_specs)
-    expected = {
-        "f3-scripted.json": ("scripted", "scripted-full", (), "scripted"),
-        "f3-capture.json": (
-            "scripted",
-            "scripted-capture",
-            FINAL_CAPTURE_SPECS,
-            "capture",
-        ),
-        "f3-live.json": ("live", "live-manual", (), "live"),
-    }.get(destination.name)
-    if expected is None or head_sha is None:
-        raise E2eContractError("final_manifest_name_forbidden")
-    expected_lane, expected_project, expected_specs, suffix = expected
-    if (lane, project, requested_specs) != (
-        expected_lane,
-        expected_project,
-        expected_specs,
-    ):
-        raise E2eContractError("final_manifest_selection_mismatch")
-    if export_slug != f"runtime-policy-final-{attempt_id}-{suffix}":
-        raise E2eContractError("final_export_slug_mismatch")
-    return FinalE2eRun(attempt_id, head_sha, requested_specs)
 
 
 def build_e2e_dsns(*, password: str, port: int, database: str) -> E2eDsns:

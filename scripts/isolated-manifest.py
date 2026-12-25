@@ -10,71 +10,10 @@ import argparse
 import os
 import re
 import stat
-import subprocess
 from pathlib import Path
-
-from final_attempt_authority import (
-    FinalAttemptAuthorityError,
-    verify_open_final_attempt_authority,
-)
 
 type ParentIdentity = tuple[int, int]
 type FileIdentity = tuple[int, int, int]
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EVIDENCE_ROOT = REPO_ROOT / ".omo/evidence/project-restart-consolidated-roadmap"
-
-
-def _validate_path_scope(path: Path) -> None:
-    absolute = path.absolute()
-    if absolute.parent == EVIDENCE_ROOT:
-        return
-    if absolute.parent.parent != EVIDENCE_ROOT / "final-attempts":
-        return
-    matched = re.fullmatch(
-        r"f2-static\.([a-z][a-z0-9-]{0,63})\.([0-9a-f]{16})\.json",
-        absolute.name,
-    )
-    attempt_id = os.environ.get("MOLDY_FINAL_ATTEMPT_ID")
-    node_id = os.environ.get("MOLDY_FINAL_NODE_ID")
-    token = os.environ.get("MOLDY_FINAL_RECEIPT_TOKEN")
-    head = os.environ.get("MOLDY_FINAL_ATTEMPT_HEAD")
-    if (
-        matched is None
-        or attempt_id is None
-        or absolute.parent != EVIDENCE_ROOT / "final-attempts" / attempt_id
-        or (matched.group(1), matched.group(2)) != (node_id, token)
-        or re.fullmatch(r"[0-9a-f]{64}", attempt_id) is None
-        or head is None
-        or re.fullmatch(r"[0-9a-f]{40}", head) is None
-    ):
-        raise OSError("manifest path is outside the producer boundary")
-    root_fd = os.open(
-        EVIDENCE_ROOT,
-        os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
-    )
-    try:
-        try:
-            verify_open_final_attempt_authority(
-                evidence_root=EVIDENCE_ROOT,
-                evidence_root_fd=root_fd,
-                expected_attempt_id=attempt_id,
-                expected_attempt_path=absolute.parent,
-                expected_head=head,
-            )
-        except FinalAttemptAuthorityError as error:
-            raise OSError("final attempt binding is stale") from error
-    finally:
-        os.close(root_fd)
-    current = subprocess.run(
-        ["/usr/bin/git", "rev-parse", "HEAD"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if current.returncode != 0 or current.stdout.strip() != head:
-        raise OSError("final attempt binding is stale")
 
 
 def _identity(metadata: os.stat_result) -> ParentIdentity:
@@ -89,7 +28,6 @@ def _file_identity(metadata: os.stat_result) -> FileIdentity:
 def _open_parent(path: Path) -> int:
     if not path.is_absolute() or path.name in {"", ".", ".."}:
         raise OSError("manifest path must be absolute")
-    _validate_path_scope(path)
     current_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
     try:
         for component in path.parent.parts[1:]:
@@ -176,7 +114,7 @@ def prepare_manifest(path: Path) -> tuple[ParentIdentity, FileIdentity]:
 def verify_manifest(
     path: Path, parent_identity: ParentIdentity, file_identity: FileIdentity
 ) -> None:
-    """Revalidate the final-attempt binding and reserved receipt immediately pre-spawn."""
+    """Revalidate the reserved receipt immediately pre-spawn."""
     parent_fd = _open_parent(path)
     try:
         if _identity(os.fstat(parent_fd)) != parent_identity:
@@ -214,7 +152,6 @@ def finalize_manifest(
             os.fsync(file_fd)
             written_file_identity = _file_identity(os.fstat(file_fd))
             _revalidate_open_manifest(parent_fd, path.name, file_fd, written_file_identity)
-            _validate_path_scope(path)
             os.fsync(parent_fd)
             _revalidate_open_manifest(parent_fd, path.name, file_fd, written_file_identity)
         finally:

@@ -9,67 +9,8 @@ from e2e_failure_diagnostics import (
     failure_diagnostics_payload,
     source_rejection_payload,
 )
-from e2e_runner_contract import FinalE2eRun, Lane, Project, lane_ports
+from e2e_runner_contract import Lane, Project, lane_ports
 from e2e_runner_export import ExportReceipt
-
-FINAL_E2E_TOP_KEYS = frozenset(
-    {
-        "schema_version",
-        "runner",
-        "lane",
-        "project",
-        "workers",
-        "retries",
-        "reuse_existing_server",
-        "status",
-        "failure_reason",
-        "child_exit_code",
-        "self_test",
-        "run_id",
-        "head_sha",
-        "requested_specs",
-        "skipped_ids",
-        "attempt_id",
-        "export_directory_absolute",
-        "export_tree_sha256",
-        "screenshots",
-        "owned_run_root",
-        "owned_database",
-        "owned_backend",
-        "owned_frontend",
-        "owned_proxy",
-        "postgres_image",
-        "server_version_num",
-        "alembic_head",
-        "alembic_current",
-        "schema_fingerprint",
-        "second_upgrade_idempotent",
-        "frontend_port",
-        "backend_port",
-        "selected_ids",
-        "executed_ids",
-        "unexpected_failures",
-        "export",
-        "egress",
-        "cleanup",
-    }
-)
-FINAL_E2E_EXPORT_KEYS = frozenset(
-    {
-        "schema_version",
-        "secret_scan_passed",
-        "failure_code",
-        "export_directory",
-        "attempt_id",
-        "export_directory_absolute",
-        "export_tree_sha256",
-        "screenshots_absolute",
-        "manifest",
-        "files",
-        "screenshots",
-        "source_rejection",
-    }
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,7 +33,6 @@ def build_manifest(
     self_test: str,
     selected_ids: tuple[str, ...],
     executed_ids: tuple[str, ...],
-    skipped_ids: tuple[str, ...] = (),
     unexpected_failures: tuple[FailureDiagnostic, ...],
     unexpected_failure_count: int = 0,
     facts: RunFacts,
@@ -100,7 +40,6 @@ def build_manifest(
     egress: dict[str, object],
     ownership: dict[str, bool],
     cleanup: dict[str, bool | None],
-    final_run: FinalE2eRun | None = None,
 ) -> dict[str, object]:
     """Return only logical ownership facts; physical run-root paths are forbidden."""
     return {
@@ -116,15 +55,6 @@ def build_manifest(
         "child_exit_code": child_exit_code,
         "self_test": self_test,
         "run_id": facts.run_id,
-        **(
-            {
-                "head_sha": final_run.head_sha,
-                "requested_specs": list(final_run.requested_specs),
-                "skipped_ids": list(skipped_ids),
-            }
-            if final_run is not None
-            else {}
-        ),
         **(
             {
                 "attempt_id": export.attempt_id,

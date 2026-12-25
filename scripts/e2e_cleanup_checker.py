@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from typing import Final, Literal
 
@@ -20,14 +19,11 @@ from e2e_failure_diagnostics import (
     parse_failure_diagnostics,
     validated_failure_count,
 )
-from e2e_runner_contract import FINAL_CAPTURE_SPECS
-from e2e_runner_manifest import FINAL_E2E_EXPORT_KEYS, FINAL_E2E_TOP_KEYS
 from postgres_cleanup_checker import (
     ManifestValidationError,
     load_manifest,
     refuse_manifest_secrets,
 )
-from project_gate_catalog import CATALOG
 
 REPO_ROOT: Final = Path(__file__).resolve().parents[1]
 type ArtifactScope = Literal["manifest-only", "full"]
@@ -83,61 +79,6 @@ def _empty_preexecution_export(export: object) -> bool:
     return isinstance(export, dict) and export == _EMPTY_PREEXECUTION_EXPORT
 
 
-def _final_selection(
-    directory: object,
-    attempt_id: str,
-    lane: str,
-    project: str,
-    receipt_path: Path | None,
-) -> tuple[str, ...] | None:
-    if not isinstance(directory, str):
-        return None
-    f3 = {
-        "scripted-full": ("scripted", "scripted", ()),
-        "scripted-protected-webkit": ("scripted", "scripted", ()),
-        "scripted-capture": ("scripted", "capture", FINAL_CAPTURE_SPECS),
-        "live-manual": ("live", "live", ()),
-    }.get(project)
-    if f3 is not None:
-        expected_lane, suffix, specs = f3
-        expected_directory = re.compile(
-            rf"^output/e2e-captures/[0-9]{{8}}-runtime-policy-final-{attempt_id}-{suffix}$"
-        )
-        if lane == expected_lane and expected_directory.fullmatch(directory):
-            return specs
-    matched = re.fullmatch(
-        rf"output/e2e-captures/[0-9]{{8}}-runtime-policy-final-{re.escape(attempt_id)}-f2-([0-9a-f]{{16}})",
-        directory,
-    )
-    if matched is None or lane != "scripted" or receipt_path is None:
-        return None
-    receipt = re.fullmatch(
-        r"f2-static\.([a-z][a-z0-9-]{0,63})\.([0-9a-f]{16})\.json",
-        receipt_path.name,
-    )
-    if receipt is None or receipt.group(2) != matched.group(1):
-        return None
-    if receipt_path.parent.name != attempt_id:
-        return None
-    node = CATALOG.get(receipt.group(1))
-    if node is None or node.kind != "e2e" or node.argv[0] != project:
-        return None
-    return node.argv[1:]
-
-
-def _valid_skipped_ids(value: object, project: str) -> bool:
-    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
-        return False
-    values = [item for item in value if isinstance(item, str)]
-    return len(values) == len(set(values)) and all(
-        0 < len(item) <= 2048
-        and item.startswith(f"{project}::e2e/")
-        and item.count("::") == 2
-        and not any(ord(character) < 32 or ord(character) == 127 for character in item)
-        for item in values
-    )
-
-
 def validate_payload(
     payload: dict[str, object],
     *,
@@ -182,18 +123,6 @@ def validate_payload(
         or (present_top == top_current_keys and present_nested == nested_current_keys),
         "export_schema_variant",
     )
-    directory = export.get("export_directory")
-    final_variant = isinstance(directory, str) and "runtime-policy-final-" in directory
-    final_variant = final_variant or bool(
-        set(payload) & {"head_sha", "requested_specs", "skipped_ids"}
-    )
-    if final_variant:
-        require(present_nested == nested_current_keys, "final_attempt_export")
-        require(
-            set(payload) - {"unexpected_failure_count", "portless_port"} == FINAL_E2E_TOP_KEYS,
-            "final_receipt_schema",
-        )
-        require(set(export) == FINAL_E2E_EXPORT_KEYS, "final_export_schema")
     if present_nested:
         require(payload.get("attempt_id") == export.get("attempt_id"), "attempt_id")
         require(
@@ -208,31 +137,6 @@ def validate_payload(
             payload.get("screenshots") == export.get("screenshots_absolute"),
             "screenshots",
         )
-        if final_variant:
-            attempt_id = export.get("attempt_id")
-            expected_specs = (
-                _final_selection(directory, attempt_id, lane, project, receipt_path)
-                if isinstance(attempt_id, str)
-                else None
-            )
-            skipped = payload.get("skipped_ids")
-            selected = payload.get("selected_ids")
-            executed = payload.get("executed_ids")
-            require(
-                isinstance(attempt_id, str)
-                and re.fullmatch(r"[0-9a-f]{64}", attempt_id) is not None
-                and re.fullmatch(r"[0-9a-f]{40}", str(payload.get("head_sha"))) is not None
-                and expected_specs is not None
-                and payload.get("requested_specs") == list(expected_specs)
-                and _valid_skipped_ids(skipped, project)
-                and isinstance(skipped, list)
-                and isinstance(selected, list)
-                and isinstance(executed, list)
-                and not set(skipped) & set(selected)
-                and not set(skipped) & set(executed)
-                and (payload.get("status") != "passed" or skipped == []),
-                "final_attempt_export",
-            )
     diagnostics_value = payload.get("unexpected_failures")
     if "unexpected_failures" not in payload and (
         payload.get("status") == "passed" or payload.get("self_test") != "normal"
