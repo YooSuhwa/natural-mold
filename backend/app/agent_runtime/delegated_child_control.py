@@ -455,6 +455,19 @@ def current_delegation_id() -> UUID | None:
     return uuid5(uuid5(child.lifecycle.child_agent_id, child.namespace), child.tool_call_id)
 
 
+def opens_delegation(request: ToolCallRequest) -> bool:
+    """Whether this is the ``task`` call that runs the current child, not a tool the child uses."""
+    child = _invocation.get()
+    return (
+        child is not None
+        and request.tool_call.get("name") == "task"
+        and request.tool_call.get("id") == child.tool_call_id
+        and request.runtime is not None
+        and (request.runtime.config.get("configurable") or {}).get("checkpoint_ns")
+        == child.namespace
+    )
+
+
 def active_child() -> _Invocation | None:
     task = _invocation.get()
     return task if isinstance(task, _Invocation) else None

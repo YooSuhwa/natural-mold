@@ -39,6 +39,7 @@ class ToolDispatch:
     slot: str | None = None
     delegation_id: UUID | None = None
     main_read: bool = False
+    opens_delegation: bool = False
 
     @property
     def invocation_id(self) -> UUID | None:

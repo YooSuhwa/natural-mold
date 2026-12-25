@@ -103,7 +103,8 @@ async def _wait_for_signal(event: asyncio.Event, worker: asyncio.Task[None]) -> 
 
 async def _wait_for_blocked_heartbeat(blocker: AsyncSession) -> None:
     blocked = text(
-        "SELECT count(*) FROM pg_stat_activity WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))"
+        "SELECT count(*) FROM pg_locks "
+        "WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))"
     )
     async with asyncio.timeout(15):
         while True:

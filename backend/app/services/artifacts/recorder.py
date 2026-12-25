@@ -22,6 +22,7 @@ from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
 from app.error_codes import conversation_not_found
 from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
+from app.services import trace_storage
 from app.services.artifact_storage import ArtifactStorageBackend, get_artifact_storage_backend
 from app.services.artifacts.run_links import (
     finalize_artifacts_for_run as finalize_artifacts_for_run,
@@ -193,6 +194,7 @@ class ArtifactDeltaRecorder:
             return []
 
         async with self.session_factory() as db:
+            await trace_storage.lock_event_parent(db, self.context.conversation_id)
             events = await ingest_changed_files(
                 db,
                 context=replace(self.context, source_tool_name=tool_name),
