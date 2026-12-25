@@ -24,7 +24,9 @@ function chipVariant(item: ReadinessItem): StatusChipVariant {
 }
 
 function resultKey(item: ReadinessItem): string {
-  if (keyMisplaced(item)) return 'model_key_mismatch'
+  if (keyMisplaced(item)) {
+    return item.result === 'connect_by_me' ? 'model_key_mismatch' : 'model_key_mismatch_owner'
+  }
   if (item.result === 'connect_by_me' && item.credential?.status === 'expired') {
     return 'connect_by_me_expired'
   }

@@ -352,7 +352,7 @@ describe('someone else’s agent an editor opens', () => {
     await user.click(screen.getByRole('button', { name: '모델과 키 고르기' }))
     const dialog = await screen.findByRole('dialog', { name: '대화 모델 연결' })
     expect(within(dialog).getByRole('alert')).toHaveTextContent('내 OpenAI 키')
-    mockUpdateAgent.mockResolvedValue({})
+    mockUpdateAgent.mockResolvedValue({ ...mine, model: { ...agent.model, id: 'other' } })
     await user.click(within(dialog).getByRole('button', { name: '에이전트에 저장' }))
     expect(mockUpdateAgent).toHaveBeenCalledWith({ model_id: 'other', llm_credential_id: null })
   })

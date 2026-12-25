@@ -19,10 +19,12 @@ from app.agent_runtime.credential_resolution import (
 )
 from app.agent_runtime.identity import (
     AGENT_IDENTITY_FIXED,
+    AGENT_IDENTITY_PER_USER,
     AgentRunSource,
     resolve_agent_run_identity,
 )
 from app.authz.company_catalog import POLICY_KEY
+from app.config import settings
 from app.credentials import tenant_encryption
 from app.credentials.service import PROVIDER_TO_DEFINITION_KEY
 from app.models.agent import Agent
@@ -341,9 +343,9 @@ async def _run_key(agent_id: UUID) -> str | None:
         )
         run = resolve_agent_run_identity(
             agent_id=agent.id,
-            agent_owner_user_id=TEST_USER_ID,
+            agent_owner_user_id=agent.user_id,
             runtime_name=agent.runtime_name,
-            identity_mode=AGENT_IDENTITY_FIXED,
+            identity_mode=agent.identity_mode,
             source=AgentRunSource.CHAT,
             caller_user_id=TEST_USER_ID,
         )
@@ -379,6 +381,51 @@ async def test_an_agent_with_the_wrong_key_is_not_ready(
     if not fits:
         assert found["credential"] == {"mode": "shared", "status": "unusable"}
         assert body["overall"] != "ready"
+
+
+@pytest.mark.parametrize("identity", [AGENT_IDENTITY_PER_USER, AGENT_IDENTITY_FIXED])
+async def test_readiness_goes_by_the_key_the_run_would_use(
+    client: AsyncClient, db: AsyncSession, use: Access, identity: str
+) -> None:
+    """The owner's key is for another provider; a caller with their own key does not need it."""
+    found = await linked_agent(db, owner=OTHER_USER_ID, links=OTHER_USER_ID)
+    model = await _model(db, "anthropic")
+    owners = await add_credential(db, definition_key="openai", owner=OTHER_USER_ID)
+    own = await add_credential(db, definition_key="anthropic")
+    await tenant_encryption.seal(own, {"api_key": "own"}, db=db)
+    found.agent.model_id, found.agent.llm_credential_id = model.id, owners.id
+    found.agent.identity_mode = identity
+    await db.commit()
+    use(found.agent, *EDITOR, also=_may_use(model), owner=_may_use(model))
+    body = (await client.get(f"/api/agents/{found.agent.id}/readiness")).json()
+    item = next(item for item in body["items"] if item["kind"] == "llm_model")
+    if identity == AGENT_IDENTITY_PER_USER:
+        assert await _run_key(found.agent.id) == "own"
+        assert item["result"] == "ready"
+        return
+    with pytest.raises(LLMCredentialRequiredError):
+        await _run_key(found.agent.id)
+    assert item["result"] == "owner_must_connect"
+    with patch("app.routers.agent_readiness.owner_needed_count", return_value=0) as notify:
+        await client.post(f"/api/agents/{found.agent.id}/readiness/notify-owner")
+    notify.assert_awaited_once_with(set())  # that notice asks to reconnect a key that works
+
+
+async def test_a_model_that_needs_no_key_is_ready_whatever_is_connected(
+    client: AsyncClient,
+    db: AsyncSession,
+    use: Access,
+    mine: SharedAgent,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "e2e_scripted_model_enabled", True)
+    model = await _model(db, "e2e_scripted")
+    mine.agent.model_id = model.id
+    await db.commit()
+    use(mine.agent, *EDITOR, also=_may_use(model))
+    body = (await client.get(f"/api/agents/{mine.agent.id}/readiness")).json()
+    assert await _run_key(mine.agent.id) is None
+    assert next(i["result"] for i in body["items"] if i["kind"] == "llm_model") == "ready"
 
 
 async def test_the_wrong_key_is_still_masked_in_what_is_read(

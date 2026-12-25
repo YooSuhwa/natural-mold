@@ -48,7 +48,7 @@ export function readinessItemAction(
     }
     return { type: 'credentials' }
   }
-  if (item.result === 'owner_must_connect') return { type: 'notify' }
+  if (item.result === 'owner_must_connect') return keyMisplaced(item) ? null : { type: 'notify' }
   if (item.result === 'no_permission' && item.action?.type === 'request_access') {
     const requestable = REQUESTABLE[item.kind]
     if (item.id && requestable) {

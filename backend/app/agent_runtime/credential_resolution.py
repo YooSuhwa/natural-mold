@@ -141,17 +141,17 @@ async def resolve_llm_api_key_for_agent(
         )
         return None
 
+    if await connected_key_misplaced(agent, access):
+        logger.warning("agent %s: llm_credential is for another provider", agent.id)
+        raise LLMCredentialRequiredError(
+            f"에이전트 '{agent.name}'에 연결한 키가 지금 모델과 다른 제공자의 키입니다. "
+            "그 에이전트의 설정에서 모델에 맞는 키를 다시 골라 주세요."
+        )
     cred = getattr(agent, "llm_credential", None)
     if cred is not None and access.permits_connection(cred.id):
         if _credential_owned_by_subject(cred, subject) or await llm_credential_delegated(
             cred, agent, access
         ):
-            if goes_to_another_provider(cred, model):
-                logger.warning("agent %s: llm_credential is for another provider", agent.id)
-                raise LLMCredentialRequiredError(
-                    f"에이전트 '{agent.name}'에 연결한 키가 지금 모델과 다른 제공자의 키입니다. "
-                    "그 에이전트의 설정에서 모델에 맞는 키를 다시 골라 주세요."
-                )
             key = await usable_chat_key(cred, model)
             if key is not None:
                 _used(cred)
@@ -350,6 +350,24 @@ def goes_to_another_provider(cred: Credential, model: Model | None) -> bool:
     """A run stops here rather than send the key there or quietly use another one. An
     ``openai_compatible`` key is only ever sent to its own address, so it is passed over."""
     return cred.definition_key != "openai_compatible" and not key_fits_model(cred, model)
+
+
+async def connected_key_misplaced(
+    agent: Agent, access: AgentCredentialAccess, *, authz: AuthzService | None = None
+) -> bool:
+    """Whether a run by this subject reaches the connected key and stops because of it. A
+    caller who may not use the owner's key runs on their own instead."""
+    cred, model = getattr(agent, "llm_credential", None), getattr(agent, "model", None)
+    if (
+        cred is None
+        or _allows_keyless_dev_model(model)
+        or not goes_to_another_provider(cred, model)
+    ):
+        return False
+    return access.permits_connection(cred.id) and (
+        _credential_owned_by_subject(cred, access.subject_context)
+        or await llm_credential_delegated(cred, agent, access, authz=authz)
+    )
 
 
 async def usable_chat_key(cred, model, *, automatic=False):

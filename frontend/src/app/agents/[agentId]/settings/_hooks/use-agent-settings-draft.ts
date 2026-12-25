@@ -151,8 +151,10 @@ function agentSettingsDraftReducer(state: DraftState, action: DraftAction): Draf
     case 'syncAgent':
       return syncAgent(state, action.agent)
     case 'adoptModel': {
-      const synced = syncAgent(state, action.agent)
-      const { modelId, highReasoning } = buildAgentSettingsDraftFromAgent(action.agent)
+      const readLater = state.agentId === action.agent.id && state.readAt > action.agent.updated_at
+      const synced = readLater ? state : syncAgent(state, action.agent)
+      const { modelId, highReasoning } =
+        synced.baseline ?? buildAgentSettingsDraftFromAgent(action.agent)
       return {
         ...synced,
         draft: { ...synced.draft, modelId, highReasoning },

@@ -28,6 +28,8 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.credential_access import AgentCredentialAccess
+from app.agent_runtime.credential_resolution import connected_key_misplaced
 from app.agent_runtime.identity import (
     AgentRunIdentity,
     AgentRunSource,
@@ -112,7 +114,9 @@ async def agent_items(
 ) -> list[ReadinessItem]:
     verdicts = await ReadinessPlanner(context, identity, authz).verdicts(agent, root=root)
     assess = LinkAssessor(db, authz, agent, verdicts)
-    items = [await assess.model()]
+    access = AgentCredentialAccess(context, identity)
+    misplaced = await connected_key_misplaced(agent, access, authz=authz)
+    items = [await assess.model(misplaced=misplaced)]
     items += [await assess.tool(link) for link in agent.tool_links]
     items += await assess.mcp_servers()
     from app.skills.intake.evidence import usable

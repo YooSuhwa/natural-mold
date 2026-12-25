@@ -78,6 +78,27 @@ describe('ReadinessDialog (S21) and the per-user connection dialog (S23)', () =>
     )
   })
 
+  it('says the owner has to choose the key again when it is not the viewer’s', async () => {
+    readiness.get.mockResolvedValue({
+      ...body,
+      items: [
+        {
+          kind: 'llm_model',
+          agent_id: 'agent-1',
+          name: 'Claude',
+          required: true,
+          result: 'owner_must_connect',
+          credential: { mode: 'shared', status: 'unusable' },
+        },
+      ],
+    })
+    render(<ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" />)
+    expect(
+      await screen.findByText(/소유자가 에이전트 설정에서 다시 골라야 해요/),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '소유자에게 알림' })).not.toBeInTheDocument()
+  })
+
   it('lists every item with its state and keeps start off until required items connect', async () => {
     render(
       <ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" agentName="인사 도우미" />,

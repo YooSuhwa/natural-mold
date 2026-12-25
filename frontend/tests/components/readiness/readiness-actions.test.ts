@@ -47,6 +47,7 @@ describe('readinessItemAction (S21 buttons)', () => {
       type: 'settings',
       agentId: 'helper',
     })
+    expect(readinessItemAction({ ...item, result: 'owner_must_connect' }, 'agent-1')).toBeNull()
   })
 
   it('notifies the owner and requests access to a named item or the agent', () => {
