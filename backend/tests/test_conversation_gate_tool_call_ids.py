@@ -6,7 +6,9 @@ import uuid
 from typing import Any
 
 import pytest
+from langchain_core.callbacks import AsyncCallbackHandler
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
+from langchain_core.outputs import LLMResult
 from langchain_core.tools import tool
 
 from app.agent_runtime.protocol_events import stored_protocol_event
@@ -124,6 +126,35 @@ async def test_the_stream_shows_the_same_new_id(ident: str, reply: Any, lookup: 
     ]
     assert call["id"] == saved != ident
     assert ident not in repr(shown)
+
+
+class _Answers(AsyncCallbackHandler):
+    def __init__(self) -> None:
+        self.seen: list[LLMResult] = []
+
+    async def on_llm_end(self, response: LLMResult, **_kwargs: Any) -> None:
+        self.seen.append(response)
+
+
+def _responses_api(ident: str) -> AIMessage:
+    """LangChain keeps what a provider says about a call under the call's ID."""
+    extra = {"__openai_function_call_ids__": {ident: "fc_abc"}}
+    return said("", _call(ident)).model_copy(update={"additional_kwargs": extra})
+
+
+@pytest.mark.parametrize("reply", [_anthropic, _openai, _responses_api])
+@pytest.mark.parametrize("ident", [RANDOM, PRIVATE[0]])
+async def test_the_model_callbacks_never_see_the_old_id(
+    ident: str, reply: Any, lookup: Any, looked_up: list[str]
+) -> None:
+    team = Team()
+    graph, config = team.build(lead=[reply(ident), said("끝")], tools=[lookup])
+    answers = _Answers()
+
+    await graph.ainvoke(QUESTION, {**config, "callbacks": [answers]}, durability="sync")
+
+    assert looked_up == ["주간 계획"] and len(answers.seen) == 2
+    assert ident not in repr(answers.seen)
 
 
 async def test_what_the_call_says_is_checked_as_before(lookup: Any, looked_up: list[str]) -> None:

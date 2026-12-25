@@ -64,9 +64,12 @@ async def with_checked_call_ids(policy: GatePolicy, message: BaseMessage) -> Bas
             ids[ident] = f"call_{new_model_call_id().hex}"
     if not ids:
         return message
-    extra = dict(message.additional_kwargs)
-    if "tool_calls" in extra:
-        extra["tool_calls"] = _renamed(extra["tool_calls"], ids)
+    extra = {
+        name: {ids.get(key, key): item for key, item in value.items()}
+        if isinstance(value, dict)
+        else _renamed(value, ids)
+        for name, value in message.additional_kwargs.items()
+    }
     return message.model_copy(
         update={
             "tool_calls": _renamed(message.tool_calls, ids),
@@ -77,7 +80,7 @@ async def with_checked_call_ids(policy: GatePolicy, message: BaseMessage) -> Bas
 
 
 def check_call_ids(model: BaseChatModel, policy: GatePolicy) -> None:
-    """Have ``model`` answer with checked IDs, so that its callbacks see no other."""
+    """Have ``model`` answer with checked IDs, so that its callbacks see the ones the run keeps."""
     generate = model._agenerate  # noqa: SLF001
 
     async def checked(*args: Any, **kwargs: Any) -> ChatResult:
