@@ -17,7 +17,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime.model_factory import supports_sampling
+from app.agent_runtime.model_factory import supports_sampling, supports_temperature
 from app.authz.company_catalog import model_scope
 from app.authz.model_access import require_company_model
 from app.authz.org_context import OrgContext
@@ -164,7 +164,8 @@ def serialize_model(model: Model, *, agent_count: int | None = None) -> dict:
         "supports_vision": model.supports_vision,
         "supports_function_calling": model.supports_function_calling,
         "supports_reasoning": model.supports_reasoning,
-        "supports_sampling": supports_sampling(model.model_name),
+        "supports_temperature": supports_temperature(model.provider, model.model_name),
+        "supports_top_p": supports_sampling(model.model_name),
         "source": model.source,
         "default_credential_id": model.default_credential_id,
         "agent_count": agent_count or 0,

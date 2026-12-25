@@ -868,3 +868,54 @@ async def test_the_agent_editor_can_keep_goals_off_for_its_conversations(
     await db.commit()
     assert conversation.runtime_policy_snapshot is None
     assert (await client.get(_url(conversation))).json()["enabled"] is False
+
+
+async def test_goals_turned_off_in_the_settings_stay_off_in_later_conversations(
+    db: AsyncSession, client: AsyncClient, conversation: Conversation
+) -> None:
+    from app.schemas.conversation_scope import ConversationPolicyTarget
+    from app.services.conversation_runtime_policy import (
+        ensure_conversation_runtime_policy,
+        snapshot_from_conversation,
+    )
+
+    agent_url = f"/api/agents/{conversation.agent_id}"
+    off = {"version": 1, "goals": {"enabled": False}}
+    saved = await client.put(agent_url, json={"runtime_policy": off})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["runtime_policy"]["goals"] == {"enabled": False}
+    assert (await client.get(agent_url)).json()["runtime_policy"]["goals"] == {"enabled": False}
+
+    context = OrgContext(
+        org_id=conversation.org_id, tenant_id=conversation.tenant_id, user_id=conversation.user_id
+    )
+    await ensure_conversation_runtime_policy(db, ConversationPolicyTarget(conversation.id, context))
+    await db.commit()
+    pinned = snapshot_from_conversation(conversation)
+    assert pinned is not None and pinned.effective.goals_allowed is False
+    assert (await client.get(_url(conversation))).json()["enabled"] is False
+    assert (await client.put(_url(conversation), json=_body())).status_code == 409
+
+    on = await client.put(agent_url, json={"runtime_policy": {"version": 1}})
+    assert "goals" not in on.json()["runtime_policy"]
+    assert (await client.get(_url(conversation))).json()["enabled"] is False
+
+
+async def test_a_new_agent_can_start_with_goals_off(
+    db: AsyncSession, client: AsyncClient, conversation: Conversation
+) -> None:
+    from app.models.agent import Agent
+
+    agent = await db.get_one(Agent, conversation.agent_id)
+    created = await client.post(
+        "/api/agents",
+        json={
+            "name": "목표 없는 에이전트",
+            "system_prompt": "도와주세요.",
+            "model_id": str(agent.model_id),
+            "runtime_policy": {"version": 1, "goals": {"enabled": False}},
+        },
+    )
+    assert created.status_code == 201, created.text
+    read = await client.get(f"/api/agents/{created.json()['id']}")
+    assert read.json()["runtime_policy"]["goals"] == {"enabled": False}

@@ -181,44 +181,47 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
                       model={data.models.find((m) => m.id === editModelId)}
                       highReasoning={editHighReasoning}
                       onHighReasoningChange={setEditHighReasoning}
-                    >
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-muted-foreground">{ts('temperatureLabel')}</span>
-                          <span className="font-mono text-xs tabular-nums">
-                            {editTemp.toFixed(1)}
-                          </span>
+                      temperature={
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-muted-foreground">{ts('temperatureLabel')}</span>
+                            <span className="font-mono text-xs tabular-nums">
+                              {editTemp.toFixed(1)}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min="0"
+                            max="2"
+                            step="0.1"
+                            aria-label={ts('temperatureLabel')}
+                            value={editTemp}
+                            onChange={(e) => setEditTemp(Number(e.target.value))}
+                            className="w-full accent-primary"
+                          />
                         </div>
-                        <input
-                          type="range"
-                          min="0"
-                          max="2"
-                          step="0.1"
-                          aria-label={ts('temperatureLabel')}
-                          value={editTemp}
-                          onChange={(e) => setEditTemp(Number(e.target.value))}
-                          className="w-full accent-primary"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-muted-foreground">{ts('topPLabel')}</span>
-                          <span className="font-mono text-xs tabular-nums">
-                            {editTopP.toFixed(1)}
-                          </span>
+                      }
+                      topP={
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-muted-foreground">{ts('topPLabel')}</span>
+                            <span className="font-mono text-xs tabular-nums">
+                              {editTopP.toFixed(1)}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min="0"
+                            max="1"
+                            step="0.1"
+                            aria-label={ts('topPLabel')}
+                            value={editTopP}
+                            onChange={(e) => setEditTopP(Number(e.target.value))}
+                            className="w-full accent-primary"
+                          />
                         </div>
-                        <input
-                          type="range"
-                          min="0"
-                          max="1"
-                          step="0.1"
-                          aria-label={ts('topPLabel')}
-                          value={editTopP}
-                          onChange={(e) => setEditTopP(Number(e.target.value))}
-                          className="w-full accent-primary"
-                        />
-                      </div>
-                    </ModelSamplingSettings>
+                      }
+                    />
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-muted-foreground">{ts('maxTokensLabel')}</span>

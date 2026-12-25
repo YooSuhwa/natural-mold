@@ -88,21 +88,28 @@ async def test_create_model_full_payload(client: AsyncClient) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("model_name", "supported"), [("claude-opus-5-5", False), ("claude-opus-4-6", True)]
+    ("provider", "model_name", "temperature", "top_p"),
+    [
+        ("anthropic", "claude-opus-5-5", False, False),
+        ("anthropic", "claude-opus-4-6", True, True),
+        ("openai", "gpt-5-mini", False, True),
+        ("openai", "o3", False, True),
+        ("openai", "gpt-4o", True, True),
+        ("openrouter", "openai/gpt-5-mini", True, True),
+    ],
 )
-async def test_a_model_tells_whether_it_takes_a_temperature(
-    client: AsyncClient, model_name: str, supported: bool
+async def test_a_model_tells_which_sampling_settings_it_takes(
+    client: AsyncClient, provider: str, model_name: str, temperature: bool, top_p: bool
 ) -> None:
     created = await client.post(
         "/api/models",
-        json={"provider": "anthropic", "model_name": model_name, "display_name": "Opus"},
+        json={"provider": provider, "model_name": model_name, "display_name": "Model"},
     )
     assert created.status_code == 201, created.text
-    assert created.json()["supports_sampling"] is supported
-
     listed = (await client.get("/api/models")).json()
     [model] = [item for item in listed if item["id"] == created.json()["id"]]
-    assert model["supports_sampling"] is supported
+    for body in (created.json(), model):
+        assert (body["supports_temperature"], body["supports_top_p"]) == (temperature, top_p)
 
 
 @pytest.mark.asyncio

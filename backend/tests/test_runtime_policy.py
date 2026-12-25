@@ -13,6 +13,7 @@ from app.agent_runtime.runtime_policy import (
     RuntimePolicyV1,
     canonical_runtime_policy_json,
     resolve_runtime_policy,
+    runtime_policy_to_json,
 )
 
 
@@ -124,3 +125,41 @@ def test_an_agent_is_connected_to_past_conversations_unless_its_policy_says_no()
 def test_every_policy_section_has_an_openapi_output_property() -> None:
     schema = RuntimePolicyV1.model_json_schema(mode="serialization")
     assert set(schema["properties"]) == set(RuntimePolicyV1.model_fields)
+
+
+CHANGED_SECTIONS: dict[str, JsonValue] = {
+    "filesystem": {"mode": "inspect"},
+    "todo": {"enabled": False},
+    "summarization": {"mode": "preset", "preset": "balanced_context_v1"},
+    "tool_approval": {"paths": {"chat": "auto"}},
+    "reference": {"past_conversations": False, "conversation_messages": True},
+    "async_subagents": {
+        "agents": {"0b6f1d2e-4c1a-4a52-9f0e-3d2c1b0a9f8e": {"update_strategy": "interrupt"}}
+    },
+    "goals": {"enabled": False},
+}
+
+
+@pytest.mark.parametrize("section", sorted(set(RuntimePolicyV1.model_fields) - {"version"}))
+def test_a_changed_section_is_saved_and_changes_the_hash(section: str) -> None:
+    assert section in CHANGED_SECTIONS, f"add a changed value of {section} to CHANGED_SECTIONS"
+    changed = resolve_runtime_policy({"version": 1, section: CHANGED_SECTIONS[section]})
+
+    saved = resolve_runtime_policy(runtime_policy_to_json(changed.effective))
+    assert getattr(saved.effective, section) == getattr(changed.effective, section)
+    assert saved.effective != RuntimePolicyV1(version=1)
+    assert saved.policy_hash == changed.policy_hash != resolve_runtime_policy(None).policy_hash
+
+
+@pytest.mark.parametrize("raw", [None, {"version": 1}, {"version": 1, "goals": {"enabled": True}}])
+def test_the_default_policy_keeps_the_json_and_hash_saved_in_conversations(
+    raw: JsonObject | None,
+) -> None:
+    resolved = resolve_runtime_policy(raw)
+    assert resolved.canonical_json == (
+        '{"filesystem":{"mode":"artifact_write"},"summarization":{"mode":"auto"},'
+        '"todo":{"enabled":true},"version":1}'
+    )
+    assert (
+        resolved.policy_hash == "6b4a6a3dd09f19146168b613f9f903526a91a374e71cfd28166d458a79841340"
+    )

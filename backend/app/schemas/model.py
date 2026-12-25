@@ -81,7 +81,8 @@ class ModelResponse(BaseModel):
     supports_vision: bool | None = None
     supports_function_calling: bool | None = None
     supports_reasoning: bool | None = None
-    supports_sampling: bool = True
+    supports_temperature: bool = True
+    supports_top_p: bool = True
     source: str | None = None
     default_credential_id: uuid.UUID | None = None
     rankings: dict[str, Any] | None = None

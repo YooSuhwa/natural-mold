@@ -36,6 +36,11 @@ export function isNotFoundError(error: unknown): error is ApiError {
   return error instanceof ApiError && error.status === 404 && /not_found$/i.test(error.code)
 }
 
+export function isTemporaryError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return true
+  return error.status >= 500 || error.status === 408 || error.status === 429
+}
+
 const CODE_KINDS: ReadonlySet<string> = new Set<ApiErrorUiKind>([
   'permission_required',
   'capability_required',
