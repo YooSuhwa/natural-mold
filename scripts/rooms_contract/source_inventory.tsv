@@ -1438,7 +1438,7 @@ services/ag_ui_fork.py	accept_fork	source='chat'	private-write
 services/ag_ui_fork.py	prepare_fork_delivery	source == 'edit'	private-write
 services/ag_ui_fork.py	prepare_fork_delivery	source not in {'edit', 'regenerate'} or not checkpoint_id or cfg.checkpoint_id != checkpoint_id or (run.conversation_id != conversation.id) or (cfg.thread_id != str(conversation.id)) or (cfg.org_context != context) or (run.parent_run_id is not None) or (run.status != 'queued') or (not run.is_active) or (run.cancel_requested_at is not None) or (run.agent_id != conversation.agent_id) or ((conversation.user_id, conversation.org_id, conversation.tenant_id) != actor) or ((run.user_id, run.org_id, run.tenant_id) != actor) or (user.id != context.user_id) or (not isinstance(payload, dict))	private-write
 services/ag_ui_fork_branch.py	tracks_fork_branch	run is not None and run.source in {'edit', 'regenerate'} and (FORK_SELECTION_KEY in (run.metadata_json or {}))	private-write
-services/ag_ui_general_purpose_authority.py	_original_chat_root	Conversation.source.in_(('ui', 'side_chat'))	no-child
+services/ag_ui_general_purpose_authority.py	_original_chat_root	Conversation.source.in_(('ui', 'side_chat', SETTINGS_TEST_SOURCE))	no-child
 services/ag_ui_general_purpose_authority.py	_original_chat_root	ConversationRun.run_source == 'CHAT'	no-child
 services/ag_ui_historical_child_visibility.py	_successors	run.source == 'resume'	no-child
 services/ag_ui_historical_child_visibility.py	historical_child_visibility	len(successors) != 1 or successors[0].status not in {'interrupted', 'completed'} or (not successors[0].original_checkpoint) or (conversation.agent_lifecycle_state == 'purged') or (conversation.source != 'ui') or (run.conversation_id != conversation.id)	no-child
