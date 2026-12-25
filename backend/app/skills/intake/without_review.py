@@ -30,15 +30,27 @@ def _still_closed() -> AppError:
     )
 
 
+def _stopped(row: SkillIntake, item: SkillInspection | None) -> bool:
+    """Whether an inspection the company enforced finished without letting the files through.
+    What it decided is kept on the intake; the rules may have been relaxed since. Intakes from
+    before it was kept are judged by what is left of them."""
+    if row.state in ("awaiting_review", "rejected"):
+        return True
+    if row.result:
+        return row.result.get("outcome") in ("block", "review", "confirm")
+    if row.inspection_id is None:
+        return False
+    return item is None or bool(item.report["complete"] or item.report["findings"])
+
+
 async def require_not_refused(
     db: AsyncSession, skill: Skill, rules: policy.Policy, *, publish: bool = False
 ) -> None:
     """Nothing is inspected here any more, so a version opens as any other skill does unless
-    an inspection refused its files or someone still had to confirm them. ``publish`` also
+    an inspection stopped its files or someone still had to confirm them. ``publish`` also
     keeps back what the company allowed only for its own use."""
     try:
         entries = files(skill)
-        await require_revision(db, skill, entries)
         tree = digest_package_files(entries)
     except (OSError, ValueError, PackageHashError):
         raise held() from None
@@ -56,6 +68,11 @@ async def require_not_refused(
     if link and link.hold_state == "held":
         raise _still_closed()
     allowed = link is not None and link.hold_state == "active" and owner(link) == owner(skill)
+    if allowed:
+        try:
+            await require_revision(db, skill, entries)
+        except AppError:
+            allowed = False
     if allowed and not publish:
         return
     profile = profile_hash(skill)
@@ -67,23 +84,22 @@ async def require_not_refused(
         .where(
             SkillIntake.tenant_id == skill.tenant_id,
             SkillIntake.org_id == skill.org_id,
-            or_(SkillIntake.target_id == skill.id, same_private_scope(SkillIntake, skill)),
             SkillIntake.content_hash == tree,
-            SkillIntake.inspection_id.is_not(None),
+            or_(
+                SkillIntake.target_id == skill.id,
+                same_private_scope(SkillIntake, skill)
+                & SkillIntake.state.in_({"committed", *REFUSED}),
+            ),
         )
         .order_by(SkillIntake.created_at.desc(), SkillIntake.id)
         .execution_options(populate_existing=True)
     )
     for row, item in inspected:
-        result = decision(row, item, rules) if item else None
         if row.state == "committed":
-            if publish and (result is None or result["verdict"] == "do_not_install"):
+            if publish and (
+                item is None or decision(row, item, rules)["verdict"] == "do_not_install"
+            ):
                 raise _still_closed()
-            if row.profile_digest == profile:
-                return
-        elif (
-            row.state in REFUSED
-            or result is None
-            or (result["decision"] != "allow" and result["decision_reasons"] != ["incomplete"])
-        ):
+            return
+        if _stopped(row, item):
             raise _still_closed()

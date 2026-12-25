@@ -1,5 +1,6 @@
 """Turning inspection off opens what its company could use, not what an inspection refused."""
 
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -13,6 +14,7 @@ from app.models.skill_intake import (
     PlatformSkillInspection,
     SkillCatalogVerdict,
     SkillInspection,
+    SkillInstallation,
     SkillIntake,
 )
 from app.models.skill_revision import SkillRevision
@@ -187,12 +189,19 @@ async def test_a_change_the_owner_has_yet_to_confirm_stays_closed_before_its_ins
     assert await both(shared, skill_id) == {CLOSED}
 
 
+@pytest.mark.parametrize("recorded", [True, False], ids=["recorded", "before-records"])
 async def test_an_inspection_that_could_not_finish_refused_nothing(
-    shared: Shared, monkeypatch: pytest.MonkeyPatch
+    shared: Shared, monkeypatch: pytest.MonkeyPatch, recorded: bool
 ) -> None:
     skill_id = await shared.create("text", "editor")
     reports(monkeypatch, **UNFINISHED)
     await change(shared, skill_id, EDITOR)
+    if not recorded:
+        async with TestSession() as db:
+            row = await db.scalar(select(SkillIntake).filter_by(target_id=UUID(skill_id)))
+            assert row and row.result
+            row.result = None
+            await db.commit()
     await choose(mode="off")
     assert await both(shared, skill_id) == {OPEN}
 
@@ -291,16 +300,150 @@ async def test_the_owner_goes_back_to_the_version_they_confirmed(shared: Shared)
     assert await both(shared, skill_id) == {OPEN}
 
 
-async def test_changed_files_and_a_stopped_company_stay_closed(shared: Shared) -> None:
+async def test_a_stopped_company_stays_closed(shared: Shared) -> None:
     skill_id = await shared.create("text", "editor")
     await choose(mode="off", execution_stopped=True)
     assert await both(shared, skill_id) == {CLOSED}
     await choose(execution_stopped=False)
     assert await both(shared, skill_id) == {OPEN}
+
+
+async def test_files_replaced_without_a_new_version_open_as_any_other_skill_does(
+    shared: Shared,
+) -> None:
+    """A marketplace update writes the files without a version when nothing is inspected."""
+    skill_id = await shared.create("text", "editor")
+    await choose(mode="off")
     skill = await stored(skill_id)
-    assert evidence.files(skill) and skill.storage_path
+    assert skill.storage_path
     resolve_company_data_path(skill.storage_path, skill.tenant_id).write_text("changed")
+    assert await both(shared, skill_id) == {OPEN}
+
+
+async def test_a_version_the_company_held_stays_closed(shared: Shared) -> None:
+    skill_id = await shared.create("text", "editor")
+    async with TestSession() as db:
+        link = await db.scalar(select(SkillInstallation).filter_by(skill_id=UUID(skill_id)))
+        assert link and link.hold_state == "active"
+        link.hold_state = "held"
+        await db.commit()
+    await choose(mode="off")
     assert await both(shared, skill_id) == {CLOSED}
+
+
+async def test_refused_files_written_under_an_allowed_version_stay_closed(
+    shared: Shared, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    skill_id = await shared.create("text", "editor")
+    allowed = (await stored(skill_id)).current_revision_id
+    reports(monkeypatch, **BLOCKED)
+    await change(shared, skill_id, OWNER)
+    await choose(mode="off")
+    async with TestSession() as db:
+        skill = await db.get_one(Skill, UUID(skill_id))
+        skill.current_revision_id = allowed
+        await db.commit()
+    assert await both(shared, skill_id) == {CLOSED}
+
+
+RELAXED: dict[str, object] = {"review_all": False, "caution": "confirm", "always_block_rules": []}
+
+
+@pytest.mark.parametrize("ends", ["as it was", "expired", "cancelled", "retried"])
+@pytest.mark.parametrize("recorded", [True, False], ids=["recorded", "before-records"])
+@pytest.mark.parametrize("reason", ["review", "caution", "listed rule"])
+async def test_relaxed_rules_and_a_new_version_do_not_open_refused_files(
+    shared: Shared, monkeypatch: pytest.MonkeyPatch, reason: str, recorded: bool, ends: str
+) -> None:
+    skill_id = await shared.create("text", "editor")
+    if reason == "review":
+        await choose(review_all=True)
+    elif reason == "caution":
+        reports(monkeypatch, **CAUTION)
+    else:
+        await choose(always_block_rules=["XX1"])
+        reports(monkeypatch, findings=[{"rule_id": "XX1", "severity": "LOW", "file": "SKILL.md"}])
+    await change(shared, skill_id, OWNER)
+    async with TestSession() as db:
+        row = await db.scalar(select(SkillIntake).filter_by(target_id=UUID(skill_id)))
+        assert row and row.state in ("ready", "blocked")
+        if not recorded:
+            row.result = None
+        if ends == "expired":
+            row.expires_at = workflow.now()
+        if ends == "cancelled":
+            row.state = "canceled"
+        if ends == "retried" and recorded:
+            await workflow.enqueue(db, unit_context(OWNER), row)
+            row.state = "canceled"
+        await db.commit()
+        if ends == "expired":
+            await workflow.purge(db)
+    await choose(mode="off", **RELAXED)
+    assert await both(shared, skill_id) == {CLOSED}
+    shared.act_as(OWNER)
+    renamed = await shared.client.patch(f"/api/skills/{skill_id}", json={"description": "새 설명"})
+    assert renamed.status_code == 200, renamed.text
+    assert await both(shared, skill_id) == {CLOSED}
+
+
+@pytest.mark.parametrize("found", [CAUTION, BLOCKED], ids=["caution", "blocked"])
+async def test_what_a_company_only_observes_closes_nothing(
+    shared: Shared, monkeypatch: pytest.MonkeyPatch, found: dict[str, object]
+) -> None:
+    skill_id = await shared.create("text", "editor")
+    await choose(mode="observe")
+    reports(monkeypatch, **found)
+    await change(shared, skill_id, OWNER)
+    assert await both(shared, skill_id) == {OPEN}
+    async with TestSession() as db:
+        row = await db.scalar(select(SkillIntake).filter_by(target_id=UUID(skill_id)))
+        assert row
+        row.state = "rejected"
+        await db.commit()
+    assert await both(shared, skill_id) == {CLOSED}
+    await rewrite(shared, skill_id)
+    await run_job()
+    assert await both(shared, skill_id) == {OPEN}
+
+
+async def test_what_the_owner_confirmed_later_stays_open_under_another_name(
+    shared: Shared, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    skill_id = await shared.create("text", "editor")
+    async with TestSession() as db:
+        first = await db.scalar(select(SkillIntake).where(SkillIntake.inspection_id.is_not(None)))
+        assert first and first.state == "committed"
+        columns = {c.key: getattr(first, c.key) for c in SkillIntake.__table__.columns}
+        earlier = {"id": uuid4(), "key": uuid4().hex, "state": "ready", "result": None}
+        columns |= {"target_id": UUID(skill_id), "created_at": first.created_at - timedelta(1)}
+        db.add(SkillIntake(**{**columns, **earlier}))
+        await db.commit()
+    await choose(mode="off")
+    shared.act_as(OWNER)
+    renamed = await shared.client.patch(f"/api/skills/{skill_id}", json={"description": "새 설명"})
+    assert renamed.status_code == 200, renamed.text
+    assert await both(shared, skill_id) == {OPEN}
+
+
+async def test_the_owner_reads_the_files_of_the_current_version(
+    shared: Shared, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    skill_id = await shared.create("text", "editor")
+    await choose(mode="off")
+
+    async def history() -> int:
+        shared.act_as(OWNER)
+        current = (await stored(skill_id)).current_revision_id
+        url = f"/api/skills/{skill_id}/revisions/{current}/files"
+        return (await shared.client.get(url)).status_code
+
+    assert await history() == OPEN
+    await choose(mode="enforce")
+    reports(monkeypatch, **BLOCKED)
+    await change(shared, skill_id, OWNER)
+    await choose(mode="off")
+    assert await history() == CLOSED
 
 
 async def test_what_only_the_company_may_use_is_not_shared_further(

@@ -524,7 +524,7 @@ async def view(db, row):
         "created_at": row.created_at,
         "expires_at": row.expires_at,
         "approval_request_id": row.approval_id,
-        "result": row.result,
+        "result": row.result if row.state == "committed" else None,
         **values,
     }
 
