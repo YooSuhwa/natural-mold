@@ -384,7 +384,7 @@ async def test_with_fallback_records_audit_on_each_attempt() -> None:
         assert len(failures) == 1
         assert successes[0].log_metadata is not None
         assert successes[0].log_metadata["model_name"] == "claude-sonnet"
-        assert failures[0].error is not None
+        assert failures[0].error == "http_401"
 
 
 @pytest.mark.asyncio

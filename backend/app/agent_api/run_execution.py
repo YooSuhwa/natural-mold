@@ -20,6 +20,7 @@ from app.agent_runtime.message_utils import RuntimeMessage
 from app.agent_runtime.run_error_codes import inherited_envelope_code
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_policy import RuntimePolicySnapshotError
+from app.agent_runtime.stream_error_messages import PublicRunError
 from app.agent_runtime.streaming import StreamErrorRecord
 from app.approvals import recording
 from app.approvals.api_runs import ApiAwaitingApproval
@@ -184,7 +185,7 @@ async def stream_owned_run(request: ApiOwnedExecution) -> AsyncGenerator[str, No
                     continue
                 yield chunk
         if errors:
-            raise RuntimeError(errors[0].message)
+            raise PublicRunError(errors[0].message) from errors[0].error
         if saw_error_event:
             raise RuntimeError("Agent run failed")
 

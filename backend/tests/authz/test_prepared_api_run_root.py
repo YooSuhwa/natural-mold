@@ -19,8 +19,9 @@ import pytest
 from langchain_core.messages import AIMessage
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_api import prepared_execution, run_execution, runtime_service
+from app.agent_api import prepared_execution, run_execution, run_jobs, runtime_service
 from app.agent_runtime.lease_dispatch_permit import DispatchDeniedError
+from app.agent_runtime.runtime.model_response_content import OutputLimitError
 from app.agent_runtime.runtime_config import runtime_data_dir
 from app.models.agent_api import AgentApiRun
 from app.services import prepared_conversation_executor
@@ -127,3 +128,34 @@ async def test_mid_run_denial_is_the_run_code_and_the_envelope_inherits_it(
     envelope = await _fail_envelope(api, str(denied.value))
     assert envelope.error_code == "organization_archived"
     assert not (tmp_path / "prepared-api" / str(api.execution.conversation_run_id)).exists()
+
+
+class _CutShort(kit.GuardedScriptedModel):
+    async def _agenerate(self, *args: Any, **kwargs: Any) -> Any:
+        raise OutputLimitError
+
+
+class _CutShortFactory(kit.ScriptedFactory):
+    def __call__(self, spec: Any, guard: Any) -> kit.FakeOwned:
+        owned = super().__call__(spec, guard)
+        if spec.model_name.startswith("root-"):
+            model = _CutShort(responses=[AIMessage("never")])
+            model._guard, model._tag = guard, spec.model_name
+            owned = self.built[spec.model_name] = kit.FakeOwned(model)
+        return owned
+
+
+@pytest.mark.asyncio
+async def test_a_failed_prepared_stream_keeps_the_text_written_for_people(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    apikit.enable(monkeypatch)
+    api = await apikit.seed_api_run(
+        db, tmp_path, monkeypatch, mode="stream", factory=_CutShortFactory
+    )
+    apikit.forbid_legacy(monkeypatch)
+
+    with pytest.raises(Exception) as failed:  # noqa: PT011 - the text the caller reads is checked
+        await _run(api, "stream")
+
+    assert run_jobs.failure_text(failed.value) == str(OutputLimitError())

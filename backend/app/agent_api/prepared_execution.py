@@ -70,6 +70,7 @@ from app.agent_runtime.prepared_run_input_policy import (
 )
 from app.agent_runtime.prepared_run_inputs import MaterializerSeams
 from app.agent_runtime.runtime_config import AgentConfig
+from app.agent_runtime.stream_error_messages import PublicRunError
 from app.agent_runtime.streaming import StreamErrorRecord
 from app.authz.agent_api_access import fresh_decision_scope, require_can_deploy
 from app.authz.conversation_run_scope import lock_executable_run
@@ -295,6 +296,6 @@ async def stream_prepared_run(
                     continue
                 yield chunk
         if errors:
-            raise RuntimeError(errors[0].message) from errors[0].error
+            raise PublicRunError(errors[0].message) from errors[0].error
         if saw_error_event:
             raise RuntimeError("Agent run failed")

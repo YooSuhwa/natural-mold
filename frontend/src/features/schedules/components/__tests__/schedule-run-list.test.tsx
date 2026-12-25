@@ -67,6 +67,24 @@ describe('ScheduleRunList', () => {
     expect(screen.getByText(/The model's key can't be used/)).toBeInTheDocument()
   })
 
+  it.each([
+    ['call_limit_reached', /한도를 늘리거나 예약 작업을 줄여/, /Raise the limit/],
+    ['team_wait_skipped', /하위 에이전트의 결과를 기다리지 않아/, /did not wait/],
+    ['approval_canceled', /승인 요청이 취소되어/, /approval request was canceled/],
+    ['run_canceled', /실행이 취소되어/, /run was canceled/],
+  ])('says what to do about %s', (error, ko, en) => {
+    const korean = render(<TriggerFailure error={error} />)
+    expect(screen.getByText(ko)).toBeInTheDocument()
+    korean.unmount()
+
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <TriggerFailure error={error} />
+      </NextIntlClientProvider>,
+    )
+    expect(screen.getByText(en)).toBeInTheDocument()
+  })
+
   it('shows no failure text for a run that worked', () => {
     render(list({ status: 'success', error_message: null }))
     expect(screen.getByText('성공')).toBeInTheDocument()

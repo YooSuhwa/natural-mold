@@ -878,6 +878,10 @@ async def test_a_creation_failure_written_for_people_is_kept(monkeypatch):
     [
         ("Build me an agent that summarizes English news every morning.", False),
         ("Build an agent named 서울 that checks the weather every morning.", False),
+        ("Make a bot named 뉴스봇", False),
+        ("AWS EC2 S3 cost report 만들어 줘", True),
+        ("GitHub Pull Request Review 자동 요약", True),
+        ("Summary of the daily news for me 에이전트 만들어 줘", True),
         ("LangGraph docs에서 release note를 찾아 매일 요약해 줘", True),
     ],
 )

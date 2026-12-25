@@ -41,6 +41,7 @@ PUBLIC_RUN_ERROR_CODES = frozenset(DENIAL_RUN_ERROR_CODES.values()) | {
     "model_refused",
     "team_wait_skipped",
     "output_truncated",
+    "call_limit_reached",
     "document_input_incomplete",
     "recovery_authority_revoked",
     "recovery_checkpoint_unavailable",
@@ -241,6 +242,7 @@ def run_terminal_event(
             "model_refused": "The model provider declined to answer this request.",
             "team_wait_skipped": "The model did not wait for its subagent's result.",
             "output_truncated": "The model reached its output limit before it could answer.",
+            "call_limit_reached": "The agent reached a call limit in its settings.",
         }
         return RunErrorEvent(
             message=messages.get(code, "The run could not finish."), code=code, usage=usage

@@ -216,7 +216,7 @@ async def test_google_search_sends_the_key_in_a_header(kind: str, options: dict[
         ),
     ],
 )
-async def test_failed_agent_tool_call_records_only_the_address(
+async def test_failed_agent_tool_call_logs_the_address_and_audits_only_the_status(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -259,8 +259,8 @@ async def test_failed_agent_tool_call_records_only_the_address(
             select(AuditEvent.reason_message).where(AuditEvent.action == "credential.invoke")
         )
     hook_log = next(r.getMessage() for r in caplog.records if "hook.failure" in r.getMessage())
-    for text in (str(raised.value), log, event, hook_log):
-        assert text is not None
+    assert log == event == "http_400"
+    for text in (str(raised.value), hook_log):
         assert "400 Bad Request" in text and f"'{address}'" in text
         assert not any(secret in text for secret in (KEY, "made-up-token", "salary"))
 

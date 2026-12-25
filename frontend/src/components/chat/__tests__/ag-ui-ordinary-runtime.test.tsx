@@ -335,6 +335,7 @@ it.each([
   ['model_refused', /모델 제공사의 정책에 따라 이 요청에는 답변하지 않았어요/],
   ['team_wait_skipped', /모델이 하위 에이전트의 결과를 기다리지 않아 실행을 멈췄어요/],
   ['output_truncated', /모델의 출력 한도에 걸려 답변을 끝내지 못했어요/],
+  ['call_limit_reached', /에이전트 설정에서 한도를 늘리거나/],
   ['CONVERSATION_GATE_DETECTOR_UNAVAILABLE', /개인정보 보호 검사를 완료하지 못했어요/],
   ['CONVERSATION_GATE_POLICY_BLOCKED', /개인정보 보호 정책에 따라 이 메시지를 처리할 수 없어요/],
 ] as const)('shows the %s notice only on the selected failed run', async (code, notice) => {

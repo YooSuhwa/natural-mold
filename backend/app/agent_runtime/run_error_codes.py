@@ -19,6 +19,10 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 
+from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
+from langchain.agents.middleware.tool_call_limit import ToolCallLimitExceededError
+from langgraph.errors import GraphRecursionError
+
 from app.agent_runtime.runtime.model_refusal import RUN_ERROR_CODE as REFUSAL_RUN_ERROR_CODE
 from app.agent_runtime.runtime.model_refusal import classify_refusal
 from app.agent_runtime.runtime.model_response_content import OutputLimitError
@@ -35,6 +39,12 @@ DENIAL_RUN_ERROR_CODES: Mapping[str, str] = {
     "prepared_run_lease_missing": "prepared_run_lease_missing",
     "auth_required": "auth_required",
 }
+CALL_LIMIT_REACHED = "call_limit_reached"
+CALL_LIMIT_ERRORS = (
+    ModelCallLimitExceededError,
+    ToolCallLimitExceededError,
+    GraphRecursionError,
+)
 _INHERITED = frozenset(DENIAL_RUN_ERROR_CODES.values())
 _CODE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}(:[A-Za-z0-9_]{1,64})?")
 _MAX_CHAIN = 8
@@ -61,6 +71,7 @@ _PROTECTED_RUN_CODES = (
         REFUSAL_RUN_ERROR_CODE,
         PartialModelStreamError.code,
         OutputLimitError.code,
+        CALL_LIMIT_REACHED,
         "moldy_input_limit_missing",
         "moldy_input_limit_exceeded",
         "provider_budget_exceeded",
@@ -184,12 +195,16 @@ def run_error_code(error: BaseException | None, default: str) -> str:
     for item in _chain(error):
         if isinstance(item, PartialModelStreamError | TeamWaitSkippedError | OutputLimitError):
             return item.code
+        if isinstance(item, CALL_LIMIT_ERRORS):
+            return CALL_LIMIT_REACHED
+    import anthropic
+    from langchain_openai import StreamChunkTimeoutError
     from openai import APIStatusError, APITimeoutError
 
     if model_login_required(error):
         return "llm_credential_required"
     for item in _chain(error):
-        if isinstance(item, APITimeoutError):
+        if isinstance(item, (APITimeoutError, anthropic.APITimeoutError, StreamChunkTimeoutError)):
             return "provider_timeout"
         if isinstance(item, APIStatusError):
             if item.status_code == 504:
@@ -213,6 +228,8 @@ def inherited_envelope_code(run_error: str | None) -> str | None:
 
 
 __all__ = [
+    "CALL_LIMIT_ERRORS",
+    "CALL_LIMIT_REACHED",
     "DENIAL_RUN_ERROR_CODES",
     "PREPARED_START_FAILED",
     "denial_error_code",

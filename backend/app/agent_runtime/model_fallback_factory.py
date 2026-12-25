@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.model_facade_bindings import model_attr
+from app.agent_runtime.stream_error_messages import audit_error_reason
 
 if TYPE_CHECKING:
     from app.models.agent import Agent
@@ -97,6 +98,8 @@ async def _audit_fallback_attempt(
 
     if agent.llm_credential_id is None:
         return
+    if error is not None:
+        logger.info("model %s/%s could not be created: %r", provider, model_name, error)
     try:
         from app.credentials import service as credential_service
 
@@ -115,7 +118,7 @@ async def _audit_fallback_attempt(
             actor_user_id=agent.user_id,
             action="fallback",
             source="runtime",
-            error=str(error) if error else None,
+            error=audit_error_reason(error) if error else None,
             metadata=metadata,
         )
         await db.commit()

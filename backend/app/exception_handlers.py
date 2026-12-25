@@ -12,10 +12,12 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.authz.execution_lock_cursor import ExecutionProofError
 from app.credentials import connection_requirements as requirements
 from app.exceptions import AppError
+from app.observability.request_context import logged_request_id
 from app.routers.conversation_gate_http import AG_UI_SUBMIT
 from app.security.conversation_access_log import (
     COMPANY_POLICY,
@@ -78,11 +80,36 @@ def _room_validation_fields(route: APIRoute) -> dict[str, Collection[str]]:
 
 
 def _internal_error_response(request: Request) -> JSONResponse:
+    headers = dict(response_cache_headers(request.scope))
+    if request_id := getattr(request.state, "request_id", None):
+        headers["X-Request-Id"] = request_id
     return JSONResponse(
         status_code=500,
         content={"error": {"code": "INTERNAL_ERROR", "message": "서버 오류가 발생했습니다"}},
-        headers=response_cache_headers(request.scope),
+        headers=headers,
     )
+
+
+class UnhandledErrorResponse:
+    """Answer an unhandled error inside the CORS headers; the generic handler still logs it."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        started = False
+
+        async def watched_send(message: Message) -> None:
+            nonlocal started
+            started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, watched_send)
+        except Exception:
+            if scope["type"] == "http" and not started:
+                await _internal_error_response(Request(scope))(scope, receive, send)
+            raise
 
 
 def register_exception_handlers(app: FastAPI) -> None:
@@ -224,7 +251,9 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def generic_error_handler(request: Request, exc: Exception) -> JSONResponse:
-        logger.exception("Unhandled exception: %s", exc)
+        logger.exception(
+            "Unhandled exception in request %s: %s", logged_request_id(request.scope), exc
+        )
         return _internal_error_response(request)
 
     @app.exception_handler(SQLAlchemyError)

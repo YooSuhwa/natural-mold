@@ -93,7 +93,7 @@ async def settle(run_id: uuid.UUID, status: str, context: OrgContext) -> None:
             return
         expired = row.status == "expired"
         outcome = "success" if status == "completed" and not expired else "failed"
-        error = "approval_expired" if expired else None if outcome == "success" else f"run {status}"
+        error = "approval_expired" if expired else None if outcome == "success" else f"run_{status}"
         await _end(
             db,
             trigger_run,

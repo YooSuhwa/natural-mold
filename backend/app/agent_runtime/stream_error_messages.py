@@ -27,6 +27,7 @@ _PROVIDER_ERROR_MARKERS = (
     "google.api",
 )
 _PROVIDER_PACKAGES: Final = frozenset({"openai", "anthropic", "google"})
+_MODEL_SDK_MODULE = re.compile(r"(openai|anthropic|google\.genai)(\.|$)")
 
 _SECRETISH_RE = re.compile(
     r"(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|secret|authorization|bearer)"
@@ -38,6 +39,21 @@ _DEFAULT_MODEL_ERROR_MESSAGE = (
 _DEFAULT_ERROR_MESSAGE = "응답 생성 중 오류가 발생했습니다."
 _MODEL_DISCONNECTED_MESSAGE = "모델 서버와의 연결이 끊겼습니다. 잠시 후 다시 시도해 주세요."
 _MODEL_TIMEOUT_MESSAGE = "모델 서버가 제때 응답하지 않았습니다. 잠시 후 다시 시도해 주세요."
+_SERVICE_DISCONNECTED_MESSAGE = (
+    "외부 서비스와의 연결이 끊겼습니다. 연결 설정을 확인하고 잠시 후 다시 시도해 주세요."
+)
+_SERVICE_TIMEOUT_MESSAGE = "외부 서비스가 제때 응답하지 않았습니다. 잠시 후 다시 시도해 주세요."
+_ADDRESS_BLOCKED_MESSAGE = (
+    "허용되지 않은 주소여서 요청을 보내지 않았습니다. "
+    "도구나 연결에 설정한 주소와 허용된 주소를 확인해 주세요."
+)
+_ADDRESS_UNKNOWN_MESSAGE = (
+    "연결할 주소를 찾지 못했습니다. 도구나 연결에 설정한 주소가 맞는지 확인해 주세요."
+)
+_CALL_LIMIT_MESSAGE = (
+    "에이전트에 정해 둔 호출 한도에 도달해 실행을 멈췄습니다. "
+    "에이전트 설정에서 한도를 늘리거나 작업을 나눠서 요청해 주세요."
+)
 
 TRIGGER_RUN_FAILED: Final = "run_failed"
 _MAX_CHAIN: Final = 8
@@ -50,7 +66,12 @@ _TRIGGER_TEXT_CODES: Final = {
     "max_runs reached": "max_runs_reached",
     "end_at reached": "end_at_reached",
     "agent has no model bound": "agent_model_missing",
+    "run canceled": "run_canceled",
     "긴급 중지된 에이전트는 실행할 수 없습니다": "agent_emergency_stopped",
+}
+_APPROVAL_END_CODES: Final = {
+    "approval_expired": "approval_expired",
+    "emergency_stop": "agent_emergency_stopped",
 }
 
 
@@ -61,12 +82,15 @@ class PublicRunError(ValueError):
 def public_error_text(error: BaseException) -> str | None:
     """The text of ``error`` when it is meant for people or is a machine code."""
     from app.agent_runtime.moldy_budget import MainInputLimitExceeded, MainInputLimitMissing
+    from app.agent_runtime.run_error_codes import CALL_LIMIT_ERRORS
     from app.agent_runtime.runtime.model_response_content import OutputLimitError
     from app.agent_runtime.stream_retry_policy import PartialModelStreamError
     from app.team.split_wait import TeamWaitSkippedError
 
     if isinstance(error, AppError):
         return error.message
+    if isinstance(error, CALL_LIMIT_ERRORS):
+        return _CALL_LIMIT_MESSAGE
     raw = str(error).strip()
     if isinstance(
         error,
@@ -81,41 +105,62 @@ def public_error_text(error: BaseException) -> str | None:
     ):
         return raw or None
     code = getattr(error, "code", None)
-    if isinstance(code, str) and raw.split(":")[0] == code and _CODE.fullmatch(raw):
+    if isinstance(code, str) and _CODE.fullmatch(raw) and code in (raw, raw.split(":")[0]):
         return raw
     return None
 
 
+def audit_error_reason(error: BaseException) -> str:
+    """What an audit row may say about a failed call: public text or a machine code."""
+    from app.agent_runtime.run_error_codes import run_error_code
+
+    status = getattr(getattr(error, "response", None), "status_code", None)
+    fallback = f"http_{status}" if isinstance(status, int) else TRIGGER_RUN_FAILED
+    return public_error_text(error) or run_error_code(error, fallback)
+
+
+def _raised_in_model_sdk(error: BaseException) -> bool:
+    """The model SDKs pass on a raw transport error when a stream breaks while it is read."""
+    trace = error.__traceback__
+    while trace is not None:
+        if _MODEL_SDK_MODULE.match(trace.tb_frame.f_globals.get("__name__", "")):
+            return True
+        trace = trace.tb_next
+    return False
+
+
 def _connection_message(error: BaseException) -> str | None:
-    """A cut connection or a missed deadline of the model call, anywhere in the chain."""
+    """A cut connection, a missed deadline or a refused address behind ``error``."""
     import anthropic
     import httpx
     import httpx2
     import openai
     from langchain_openai import StreamChunkTimeoutError
 
-    timeouts = (
-        httpx.TimeoutException,
-        httpx2.TimeoutException,
-        openai.APITimeoutError,
-        anthropic.APITimeoutError,
-        StreamChunkTimeoutError,
-    )
-    cuts = (
-        httpx.TransportError,
-        httpx2.TransportError,
-        openai.APIConnectionError,
-        anthropic.APIConnectionError,
-    )
+    from app.outbound.destination import OutboundBlockedError, OutboundResolveError
+
     chain: list[BaseException] = []
     item: BaseException | None = error
     while item is not None and len(chain) < _MAX_CHAIN and item not in chain:
         chain.append(item)
-        item = item.__cause__ or item.__context__
-    if any(isinstance(item, timeouts) for item in chain):
-        return _MODEL_TIMEOUT_MESSAGE
-    if any(isinstance(item, cuts) for item in chain):
-        return _MODEL_DISCONNECTED_MESSAGE
+        item = item.__cause__
+    for item in chain:
+        if isinstance(item, OutboundResolveError):
+            return _ADDRESS_UNKNOWN_MESSAGE
+        if isinstance(item, OutboundBlockedError):
+            return _ADDRESS_BLOCKED_MESSAGE
+    for item in chain:
+        if isinstance(
+            item, (openai.APITimeoutError, anthropic.APITimeoutError, StreamChunkTimeoutError)
+        ):
+            return _MODEL_TIMEOUT_MESSAGE
+        if isinstance(item, (openai.APIConnectionError, anthropic.APIConnectionError)):
+            return _MODEL_DISCONNECTED_MESSAGE
+        if isinstance(item, (httpx.TransportError, httpx2.TransportError)):
+            late = isinstance(item, (httpx.TimeoutException, httpx2.TimeoutException))
+            if _raised_in_model_sdk(item):
+                return _MODEL_TIMEOUT_MESSAGE if late else _MODEL_DISCONNECTED_MESSAGE
+            return _SERVICE_TIMEOUT_MESSAGE if late else _SERVICE_DISCONNECTED_MESSAGE
     return None
 
 
@@ -129,11 +174,13 @@ def _from_provider(error: BaseException, raw: str) -> bool:
 
 def public_stream_error_message(error: Exception) -> str:
     text = public_error_text(error)
-    if text is None and (connection := _connection_message(error)) is not None:
+    if text is not None:
+        return text
+    if (connection := _connection_message(error)) is not None:
         return connection
-    if _from_provider(error, text or str(error)):
+    if _from_provider(error, str(error)):
         return _DEFAULT_MODEL_ERROR_MESSAGE
-    return text or _DEFAULT_ERROR_MESSAGE
+    return _DEFAULT_ERROR_MESSAGE
 
 
 def written_for_people(text: str) -> bool:
@@ -160,8 +207,8 @@ def stored_trigger_error(text: str | None) -> str | None:
         return _TRIGGER_TEXT_CODES[text]
     if text.startswith("per_user "):
         return "agent_identity_error"
-    if text.startswith("approval ") and _CODE.fullmatch(reason := text.removeprefix("approval ")):
-        return reason
+    if text.startswith("approval "):
+        return _APPROVAL_END_CODES.get(text.removeprefix("approval "), "approval_canceled")
     blocked = _REASON.fullmatch(text)
     if blocked is not None and blocked[1] in BLOCK_REASONS:
         return text if _CODE.fullmatch(blocked[2]) else blocked[1]
@@ -171,6 +218,7 @@ def stored_trigger_error(text: str | None) -> str | None:
 __all__ = [
     "TRIGGER_RUN_FAILED",
     "PublicRunError",
+    "audit_error_reason",
     "public_error_text",
     "public_stream_error_message",
     "stored_run_error_message",

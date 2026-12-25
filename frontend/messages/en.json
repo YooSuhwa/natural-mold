@@ -1980,6 +1980,8 @@
         "agent_identity_error": "The agent's account settings don't allow this run. Check the agent settings.",
         "agent_model_missing": "The agent has no model. Choose a model and run it again.",
         "approval_expired": "The approval deadline passed, so the run ended.",
+        "approval_canceled": "The approval request was canceled, so the run ended. Run it again if you still need it.",
+        "run_canceled": "The run was canceled before it finished. Run it again if you still need it.",
         "trigger_inactive": "The schedule is off, so it didn't run.",
         "max_runs_reached": "The schedule reached its maximum number of runs, so it didn't run.",
         "end_at_reached": "The schedule's end time has passed, so it didn't run.",
@@ -1991,6 +1993,8 @@
         "partial_model_stream": "The model's answer was cut off. Check the result and run it again.",
         "model_refused": "The model declined to answer under its provider's policy. Try changing the request.",
         "output_truncated": "The model reached its output limit before finishing. Split the request or ask for a shorter answer.",
+        "call_limit_reached": "The agent reached a call limit in its settings, so it stopped. Raise the limit in the agent settings or make the scheduled task smaller.",
+        "team_wait_skipped": "The run stopped because the model did not wait for the subagent's result. Run it again.",
         "moldy_input_limit_missing": "The model's input limit couldn't be checked. Check the model settings.",
         "moldy_input_limit_exceeded": "The request exceeds the model's input limit. Narrow it or choose a model with a larger limit.",
         "run_failed": "Something went wrong and the run didn't finish. Run it again in a moment."
@@ -4106,7 +4110,8 @@
         "recovery_launch_failed": "The run stopped because the saved work could not restart.",
         "model_refused": "The model provider declined to answer this request under its policy. Change the request rather than sending it again.",
         "team_wait_skipped": "The run stopped because the model did not wait for the subagent’s result. Please try again.",
-        "output_truncated": "The model reached its output limit before it could finish the answer. Ask for a shorter answer, or split the request and send it again."
+        "output_truncated": "The model reached its output limit before it could finish the answer. Ask for a shorter answer, or split the request and send it again.",
+        "call_limit_reached": "The run stopped because the agent reached a call limit in its settings. Raise the limit in the agent settings, or split the request and send it again."
       },
       "partialModelStream": "The response stopped partway through.",
       "unsent": "Unsent message",

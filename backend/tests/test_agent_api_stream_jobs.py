@@ -11,8 +11,11 @@ import asyncio
 import json
 import uuid
 from collections.abc import AsyncGenerator, Iterator
+from types import SimpleNamespace
 from typing import Any
 
+import httpx
+import openai
 import pytest
 from httpx import AsyncClient, Response
 from sqlalchemy import delete, select
@@ -21,9 +24,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_api import run_jobs
 from app.agent_api.service import utc_now_naive
+from app.agent_runtime.runtime.model_response_content import OutputLimitError
+from app.agent_runtime.streaming import stream_agent_response
 from app.config import settings
 from app.conversation_runs import site
 from app.conversation_runs.site import API_JOB
+from app.exceptions import AppError
 from app.jobs import registry
 from app.jobs.worker import Worker
 from app.models.agent_api import AgentApiKey, AgentApiRun, AgentDeployment
@@ -208,6 +214,66 @@ async def test_a_failing_stream_ends_with_a_public_error_frame_and_logs_the_caus
         "AGENT_API_STREAM_FAILED",
         "Agent run failed",
     )
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (OutputLimitError(), str(OutputLimitError())),
+        (AppError("quota_exceeded", "사용 한도에 도달했습니다", 429), "사용 한도에 도달했습니다"),
+        (
+            openai.APITimeoutError(httpx.Request("POST", "http://internal.example.test/v1")),
+            "모델 서버가 제때 응답하지 않았습니다. 잠시 후 다시 시도해 주세요.",
+        ),
+        (
+            RuntimeError("http://internal.example.test refused"),
+            "응답 생성 중 오류가 발생했습니다.",
+        ),
+    ],
+    ids=lambda value: type(value).__name__ if isinstance(value, Exception) else "",
+)
+async def test_a_failure_inside_the_agent_stream_tells_the_caller_what_happened(
+    client: AsyncClient,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    message: str,
+) -> None:
+    class FailingAgent:
+        async def astream(self, *_: Any, **__: Any) -> AsyncGenerator[Any, None]:
+            raise error
+            yield
+
+        async def aget_state(self, *_: Any) -> SimpleNamespace:
+            return SimpleNamespace(tasks=[])
+
+    def stream(
+        _cfg: Any, _messages: Any, *, run_id: str, error_sink: list[Any], **_: Any
+    ) -> AsyncGenerator[str, None]:
+        config = {"configurable": {"thread_id": "failing"}}
+        return stream_agent_response(
+            FailingAgent(), [], config, error_sink=error_sink, run_id=run_id
+        )
+
+    _agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
+    monkeypatch.setattr(STREAM, stream)
+    gate = _gate(monkeypatch)
+    worker = await _worker()
+
+    response = await _streamed(
+        _post(
+            client,
+            cleartext,
+            "/v1/runs/stream",
+            {"agent_id": deployment.public_id, "input": {"messages": MESSAGES}},
+        ),
+        worker,
+        gate,
+    )
+
+    assert _frames(response.text)[-1] == ("error", {"message": message})
+    run = await _run()
+    assert (run.status, run.error_message) == ("failed", message)
 
 
 async def test_an_openai_compatible_stream_keeps_its_chunks_and_its_closing_marker(
