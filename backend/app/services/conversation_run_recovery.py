@@ -158,6 +158,16 @@ async def _external_effect_needs_review(db: AsyncSession, run_id: uuid.UUID, *, 
     return await db.scalar(query.limit(1)) is not None
 
 
+async def _unpinned_stop_code(db: AsyncSession, run_id: uuid.UUID) -> str:
+    """Why a run that never pinned a takeover stops, such as one resumed by an approval.
+
+    Its settings did not change. Any write it made counts, as in a Room: a retry could repeat it.
+    """
+    if await _external_effect_needs_review(db, run_id, room=True):
+        return "recovery_effect_unconfirmed"
+    return "recovery_checkpoint_unavailable"
+
+
 async def _require_room_recovery_admission(
     db: AsyncSession, run: ConversationRun, context: OrgContext
 ) -> GatePolicy:
@@ -381,6 +391,9 @@ async def _recover(
                     await model_supports_vision(db, cfg.model_id),
                 ),
             )
+        if not run.recovery_runtime_digest:
+            await _stop(db, run, await _unpinned_stop_code(db, run.id))
+            return False
         if (
             not recovery_pin_matches(run, cfg)
             or not (run.metadata_json or {}).get("recovery_preparation_digest")
