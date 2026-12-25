@@ -15,6 +15,7 @@ from app.authz.skill_access import (
     CREATE_SKILL,
     SKILL_MIN_VISIBLE,
     authorize_skill,
+    change_scope,
     require_create_skill,
     skill_created,
     skill_deleted,
@@ -54,6 +55,7 @@ from app.services import (
 from app.skills import service as skill_service
 from app.skills.creation import TextSkillCreation
 from app.skills.inspector import SkillMetadataError
+from app.skills.intake.owner_check import require_stricter_approval
 from app.skills.package_exporter import build_installed_skill_zip_bytes
 
 router = APIRouter(prefix="/api/skills", tags=["skills"])
@@ -167,7 +169,7 @@ async def patch_skill_metadata(
     updated = await skill_service.update_metadata(
         db,
         skill=skill,
-        context=context,
+        context=change_scope(authz, skill, context),
         name=data.name,
         description=data.description,
         version=data.version,
@@ -219,6 +221,7 @@ async def set_skill_approval_default(
     A setting, not content: it makes no revision.
     """
     skill = await authorize_skill(db, authz, context, skill_id, "can_edit")
+    await require_stricter_approval(db, skill, user.id, payload.stored())
     before, skill.approval_default = skill.approval_default, payload.stored()
     await record_skill_audit(
         db,
@@ -255,7 +258,10 @@ async def put_text_content(
     )
     try:
         updated = await skill_service.update_text_content(
-            db, skill=skill, content=data.content, context=context
+            db,
+            skill=skill,
+            content=data.content,
+            context=change_scope(authz, skill, context),
         )
     except SkillMetadataError as exc:
         raise invalid_skill_package(str(exc)) from None
@@ -474,7 +480,7 @@ async def delete_skill(
         skill=skill,
     )
     deleted = await skill_deleted(db, authz, skill)
-    await skill_service.delete_skill(db, skill, context)
+    await skill_service.delete_skill(db, skill, change_scope(authz, skill, context))
     await db.commit()
     await apply_lifecycle(deleted, authz)
 
@@ -508,7 +514,7 @@ async def put_tool_requirements(
 ) -> RequirementView:
     skill = await authorize_skill(db, authz, context, skill_id, "can_edit")
     parent, revision = await skill_requirements.save(
-        db, skill, context, body, request.headers.get("If-Match")
+        db, skill, change_scope(authz, skill, context), body, request.headers.get("If-Match")
     )
     result = await skill_requirements.view(db, skill, context)
     response.headers["ETag"] = skill_requirements.tag(skill)
@@ -516,4 +522,5 @@ async def put_tool_requirements(
     await record_revision_create_audits(
         db, user=user, request=request, baseline=parent.baseline_revision, revision=revision
     )
+    await db.commit()
     return result

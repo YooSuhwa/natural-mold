@@ -5,7 +5,9 @@ An inbox decision goes through the very path the chat card's answer takes
 arguments, the execution proof (company and organization membership, agent lifecycle),
 the resumed run and the compare-and-set on the request, only with ``channel="inbox"``.
 Before that, the request must still be pending and unexpired, and the run's checkpoint
-must still hold the interrupt with the very arguments the decider was shown.
+must still hold the interrupt with the very arguments the decider was shown. A protected
+chat accepts an answer only as the chat's own command (``submit_ag_ui_run``), so the inbox
+sends that command and the memo and edited arguments pass the same protection checks.
 
 The sweep ends requests past ``expires_at`` as ``expired`` ("승인 만료"): the run resumes
 with a rejection so the agent closes its turn, and the subject hears about it. Requests
@@ -21,6 +23,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final
 
+from ag_ui.core import RunAgentInput
 from fastapi import Request
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,9 +37,10 @@ from app.authz.notifications import Target, notify
 from app.authz.org_context import OrgContext
 from app.database import SessionTenant, async_session, platform_session, tenant_session
 from app.dependencies import CurrentUser
-from app.exceptions import AppError
+from app.exceptions import AppError, ConflictError
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import Conversation
+from app.models.conversation_run import ConversationRun
 from app.models.user import User
 from app.services.conversation_run_steers import resuming_without_decision, review_held_steers
 
@@ -55,21 +59,19 @@ class InboxError(Exception):
         return AppError(self.code, self.message, status=self.status)
 
 
-async def _pending_value(
+async def _waiting(
     db: AsyncSession, conversation: Conversation, context: OrgContext, row: ApprovalRequest
-) -> Any | None:
+) -> dict[str, Any]:
+    """What the request's run still waits for, by interrupt ID."""
     from app.services.conversation_pending_interrupts import load_pending_interrupt_tasks
 
     tasks = await load_pending_interrupt_tasks(
         db, conversation, user_id=context.user_id, context=context
     )
     for task in tasks:
-        if task["id"] != str(row.run_id):
-            continue
-        for interrupt in task["interrupts"]:
-            if interrupt["id"] == row.interrupt_id:
-                return interrupt["value"]
-    return None
+        if task["id"] == str(row.run_id):
+            return {interrupt["id"]: interrupt["value"] for interrupt in task["interrupts"]}
+    return {}
 
 
 async def close(db: AsyncSession, row: ApprovalRequest, reason: str) -> None:
@@ -102,6 +104,66 @@ def _check_decisions(row: ApprovalRequest, decisions: Sequence[Mapping[str, Any]
             raise InboxError("invalid_decision", f"{decision.get('type')} is not allowed here", 422)
 
 
+async def _asked_by_protected_chat(db: AsyncSession, row: ApprovalRequest) -> bool:
+    from app.guardrails.pinning import admission_policy_for_run
+
+    run = await db.get(ConversationRun, row.run_id)
+    policy = admission_policy_for_run(run.metadata_json, row.tenant_id) if run else None
+    return policy is not None and policy.mode != "off" and policy.surface == "web_chat"
+
+
+async def _answer_protected_chat(
+    db: AsyncSession,
+    *,
+    row: ApprovalRequest,
+    conversation: Conversation,
+    decisions: Sequence[Mapping[str, Any]],
+    user: CurrentUser,
+    context: OrgContext,
+    request: Request,
+) -> None:
+    """Send the answer the chat's own card would send, under the chat's protection checks."""
+    from app.services.ag_ui_commands import AgUiRunBinding
+    from app.services.ag_ui_server_submission import resume_command, server_run_id
+    from app.services.ag_ui_submission import submit_ag_ui_run
+    from app.services.conversation_resume_decisions import STALE
+
+    run_id = row.run_id
+    answer = {
+        "interruptId": row.interrupt_id,
+        "status": "resolved",
+        "payload": {"decisions": [dict(d) for d in decisions]},
+    }
+
+    async def answers_this_request(binding: AgUiRunBinding) -> None:
+        resumed = await db.scalar(
+            select(ConversationRun.parent_run_id).where(ConversationRun.id == binding.run_id)
+        )
+        if resumed != run_id:
+            raise InboxError("approval_stale", "another run now waits in this conversation")
+
+    try:
+        await submit_ag_ui_run(
+            db,
+            request=request,
+            context=context,
+            user=user,
+            conversation=conversation,
+            run_input=RunAgentInput.model_validate(
+                {
+                    **resume_command(conversation.id, row.id, [answer]),
+                    "runId": server_run_id("moldy-inbox-", row.id),
+                }
+            ),
+            before_commit=answers_this_request,
+            approval_channel="inbox",
+        )
+    except ConflictError as exc:
+        if exc.code in (STALE, "AG_UI_RUN_ID_CONFLICT"):
+            raise InboxError("approval_stale", exc.message) from exc
+        raise
+
+
 async def _respond(
     db: AsyncSession,
     *,
@@ -118,11 +180,25 @@ async def _respond(
     from app.services.conversation_resume_validation import ResumeRefused
 
     await chat_service.require_executable_conversation(db, conversation.id, context)
-    value = await _pending_value(db, conversation, context, row)
+    waiting = await _waiting(db, conversation, context, row)
+    value = waiting.get(row.interrupt_id)
     if value is None or service.args_digest(value) != row.args_digest:
         if channel == "inbox":
             await close(db, row, "no_longer_pending" if value is None else "arguments_changed")
         raise InboxError("approval_stale", "the run no longer waits for the reviewed arguments")
+    if channel == "inbox" and request is not None and await _asked_by_protected_chat(db, row):
+        if len(waiting) > 1:
+            raise InboxError("approval_in_chat", "the chat answers these requests together")
+        await _answer_protected_chat(
+            db,
+            row=row,
+            conversation=conversation,
+            decisions=decisions,
+            user=user,
+            context=context,
+            request=request,
+        )
+        return
     try:
         await conversation_resume_execution.resume_conversation(
             conversation=conversation,

@@ -13,6 +13,11 @@ approval can never add a second ToolMessage for the same call.
 Guard and approval stay separate graph nodes: each node's ``interrupt()`` sequence is
 then deterministic on resume. Subagent graphs keep Deep Agents' own HITL placement
 (their guard only refuses; see ``connection_guard``).
+
+A person's answer only reaches the node that asked. The first run of a chat split with team
+members asks on the prepared graph and is answered on the ordinary one, where the guard or
+the skill plan step may hold the HITL slot. That run and the runs answering it therefore
+always ask on the ``GuardedApprovalMiddleware`` node (``keep_approval_step``).
 """
 
 from __future__ import annotations
@@ -20,7 +25,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from langchain.agents.middleware import HumanInTheLoopMiddleware
+from langchain.agents.middleware import AgentMiddleware, HumanInTheLoopMiddleware
 from langchain.agents.middleware.human_in_the_loop import InterruptOnConfig
 from langchain_core.messages import ToolMessage
 from langchain_core.messages.tool import ToolCall
@@ -29,7 +34,11 @@ from app.agent_runtime.deepagents_private import (
     _build_interrupt_on_from_permissions,
     _merge_fs_interrupt_on,
 )
-from app.agent_runtime.runtime.connection_guard import GUARD_NAME, ConnectionGuardMiddleware
+from app.agent_runtime.runtime.connection_guard import (
+    GUARD_NAME,
+    ConnectionGuardMiddleware,
+    _last_step,
+)
 
 HITL_SLOT = "HumanInTheLoopMiddleware"
 APPROVAL_NAME = "GuardedApprovalMiddleware"
@@ -82,14 +91,50 @@ class GuardedApprovalMiddleware(ProtectedApprovalMiddleware):
     def _should_interrupt(
         self, tool_call: ToolCall, config: InterruptOnConfig, state: Any, runtime: Any
     ) -> bool:
-        answered = {
-            message.tool_call_id
-            for message in state.get("messages", ())
-            if isinstance(message, ToolMessage)
-        }
-        if tool_call.get("id") in answered:
+        _, answered = _last_step(state["messages"])
+        if tool_call.get("id") in {message.tool_call_id for message in answered}:
             return False
         return super()._should_interrupt(tool_call, config, state, runtime)
+
+
+class ApprovalStepSlot(AgentMiddleware[Any, Any, Any]):
+    """Holds the HITL slot so Deep Agents does not add a second approval step."""
+
+    @property
+    def name(self) -> str:
+        return HITL_SLOT
+
+
+def keep_approval_step(
+    middleware: Sequence[Any],
+    interrupt_on: dict[str, Any] | bool | None,
+    permissions: Sequence[Any] | None,
+) -> list[Any]:
+    """``middleware`` asking on the ``APPROVAL_NAME`` node whatever else the run installs.
+
+    A stack that already asks there (connection guard, skill plan) is returned as it is.
+    """
+    if any(item.name == APPROVAL_NAME for item in middleware):
+        return list(middleware)
+    step = next((m for m in middleware if isinstance(m, ProtectedApprovalMiddleware)), None)
+    asks: Any = _merged(interrupt_on, permissions) if step is None else step.interrupt_on
+    if not asks:
+        return list(middleware)
+    rest = [item for item in middleware if item is not step]
+    return [*rest, GuardedApprovalMiddleware(interrupt_on=asks), ApprovalStepSlot()]
+
+
+def with_question(tools: Sequence[Any], interrupt_on: dict[str, Any] | bool | None) -> Any:
+    """``interrupt_on`` still asking ``ask_user`` in the approval step, as the split run did.
+
+    The tool approval settings leave a read-only tool out, and ``ask_user`` then asks from
+    the tool itself: a question asked together with an approval would lose its answer.
+    """
+    if not isinstance(interrupt_on, dict) or not any(
+        getattr(tool, "name", None) == "ask_user" for tool in tools
+    ):
+        return interrupt_on
+    return {"ask_user": {"allowed_decisions": ["respond"]}, **interrupt_on}
 
 
 def _interactive_guard(middleware: Sequence[Any]) -> ConnectionGuardMiddleware | None:
@@ -171,7 +216,9 @@ __all__ = [
     "APPROVAL_NAME",
     "GuardedApprovalMiddleware",
     "HITL_SLOT",
+    "keep_approval_step",
     "order_connection_guard",
     "protect_web_approval",
     "settle_connection_guard_approval",
+    "with_question",
 ]

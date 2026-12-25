@@ -37,7 +37,7 @@ export function SkillBuilderIndexClient() {
   const [createOpen, setCreateOpen] = useState(false)
   const canCreate = useCapability('cap_create_skill')
   const access = useResourceAccess('skill', skill ? [skill] : null)
-  const canImprove = access.can(skill, 'can_edit')
+  const canImprove = skill?.is_owner !== false && access.can(skill, 'can_edit')
 
   const items = sessions ?? []
 

@@ -34,9 +34,11 @@ from app.agent_runtime.deep_agent_middleware_factory import (
 )
 from app.agent_runtime.offload_storage import ScopedOffloadBackend
 from app.agent_runtime.runtime.connection_guard_order import (
+    keep_approval_step,
     order_connection_guard,
     protect_web_approval,
     settle_connection_guard_approval,
+    with_question,
 )
 from app.agent_runtime.runtime.middleware_slots import place_goal_restrictions
 from app.agent_runtime.skill_executor import RootGoalSkillTool
@@ -358,7 +360,12 @@ def build_agent_impl(
     unattended: UnattendedMode | None = None,
     response_format: Any | None = None,
     tool_approval: Any | None = None,
+    approval_step: bool = False,
 ) -> Any:
+    from app.chat_recovery.fence import current_run_fence
+
+    fence = current_run_fence()
+    approval_step = approval_step or bool(fence and fence.approval_step)
     conversation_gate = current_model_build_policy()
     if (
         guard is not None
@@ -513,6 +520,8 @@ def build_agent_impl(
     tools, interrupt_on, room_news_approved = settle_room_news(
         conversation_gate, tools, interrupt_on
     )
+    if approval_step:
+        interrupt_on = with_question(tools, interrupt_on)
     if prepared_task_middleware is None or room_news_approved:
         compatible_middleware = settle_connection_guard_approval(
             compatible_middleware, interrupt_on=interrupt_on, permissions=permissions
@@ -555,6 +564,8 @@ def build_agent_impl(
     compatible_middleware = install(
         compatible_middleware, tools, tool_approval, guard, interrupt_on, permissions
     )
+    if approval_step:
+        compatible_middleware = keep_approval_step(compatible_middleware, interrupt_on, permissions)
     if main and not (conversation_gate is not None and conversation_gate.text_only_model):
         compatible_middleware.append(MainProviderBudget())
     extra: dict[str, Any] = {} if response_format is None else {"response_format": response_format}

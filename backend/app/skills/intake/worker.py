@@ -172,6 +172,8 @@ async def complete(job, ctx, root, expected, profile, fingerprint, cached):
         outcome = decision(row, item, rules)
         state = {"block": "blocked", "retry": "retry_required"}.get(outcome["decision"], "ready")
         row.state = state
+        if state == "ready" and row.source_ref.get("owner_check"):
+            row.expires_at = now() + timedelta(days=30)
         if rules.mode == "enforce" and not rules.stopped:
             await workflow.inspected_existing(db, ctx, row, outcome, item)
             state = row.state

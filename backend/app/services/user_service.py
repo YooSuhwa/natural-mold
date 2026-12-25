@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.account_erasure import (
     account_file_rows,
+    hand_skill_versions_to_owner,
     lock_account_history,
     lock_account_scopes,
     require_account_resources_released,
@@ -305,6 +306,7 @@ async def delete_user(
         .values(author_name_snapshot=None)
     )
     await retain_erased_room_usage(db, user_id)
+    await hand_skill_versions_to_owner(db, user_id)
     await db.delete(user)
     await db.flush()
     queued = [i for sync in syncs for i in await sync.queue(db)]

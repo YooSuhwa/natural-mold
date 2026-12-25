@@ -106,7 +106,7 @@ def matches_revision(revision: SkillRevision, entries: list[tuple[str, bytes]]) 
 async def require_revision(db, skill, entries):
     rev = await db.scalar(
         select(SkillRevision)
-        .filter_by(id=skill.current_revision_id, skill_id=skill.id, user_id=skill.user_id)
+        .filter_by(id=skill.current_revision_id, skill_id=skill.id)
         .execution_options(populate_existing=True)
     )
     if not rev or rev.content_hash != skill.content_hash or not matches_revision(rev, entries):
@@ -312,7 +312,7 @@ async def verify(
         raise held()
     rev = await db.scalar(
         select(SkillRevision)
-        .filter_by(id=link.revision_id, skill_id=skill.id, user_id=skill.user_id)
+        .filter_by(id=link.revision_id, skill_id=skill.id)
         .execution_options(populate_existing=True)
     )
     if (

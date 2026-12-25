@@ -26,6 +26,8 @@ from app.models.authz import ResourceGrant
 from app.models.conversation import Conversation
 from app.models.message_attachment import MessageAttachment
 from app.models.organization import OrganizationMember
+from app.models.skill import Skill
+from app.models.skill_revision import SkillRevision
 
 if TYPE_CHECKING:
     from app.authz.grants import GrantService
@@ -147,3 +149,19 @@ async def account_file_rows(
         )
     ]
     return conversations, attachments
+
+
+async def hand_skill_versions_to_owner(db: AsyncSession, user_id: UUID) -> None:
+    """Versions the account made of other people's skills stay with those skills, and still
+    count as someone else's change when their owner restores one."""
+    from app.skills.intake.owner_check import BY_OTHER
+
+    found = await db.execute(
+        select(SkillRevision, Skill.user_id)
+        .join(Skill, Skill.id == SkillRevision.skill_id)
+        .where(SkillRevision.user_id == user_id, Skill.user_id != user_id)
+    )
+    for revision, owner_id in found.all():
+        revision.metadata_json = {**(revision.metadata_json or {}), BY_OTHER: True}
+        revision.user_id = owner_id
+    await db.flush()

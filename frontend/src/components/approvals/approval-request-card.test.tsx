@@ -1,6 +1,8 @@
 import { expect, it, vi } from 'vitest'
 import { render, screen, userEvent } from '../../../tests/test-utils'
 import type { ApprovalView } from '@/lib/types/approval'
+import { toast } from 'sonner'
+import { ApiError } from '@/lib/api/client'
 import { ApprovalRequestCard } from './approval-request-card'
 
 const mutate = vi.hoisted(() => vi.fn())
@@ -163,4 +165,30 @@ it('keeps repeated approvals secondary and gives each destination a full touch t
     expect(link).toHaveAttribute('href', '/projects/room?assignment=assignment')
     expect(link).toHaveClass('inline-flex', 'min-h-6', 'pointer-coarse:min-h-11')
   }
+})
+
+it('tells the user to answer in the chat when the conversation waits for several answers', async () => {
+  const error = vi.spyOn(toast, 'error')
+  mutate.mockImplementationOnce((_input, options) =>
+    options.onError(new ApiError(409, 'approval_in_chat', 'together')),
+  )
+  render(<ApprovalRequestCard request={projected} />)
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: '승인' }))
+  await user.click(screen.getByRole('button', { name: '결정 보내기' }))
+  expect(error).toHaveBeenCalledWith(
+    '함께 답해야 하는 요청이 더 있어요. 대화를 열어 한 번에 답해 주세요',
+  )
+})
+
+it('explains when the privacy check of the chat refuses the decision', async () => {
+  const error = vi.spyOn(toast, 'error')
+  mutate.mockImplementationOnce((_input, options) =>
+    options.onError(new ApiError(422, 'CONVERSATION_GATE_POLICY_BLOCKED', 'blocked')),
+  )
+  render(<ApprovalRequestCard request={projected} />)
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: '승인' }))
+  await user.click(screen.getByRole('button', { name: '결정 보내기' }))
+  expect(error).toHaveBeenCalledWith('개인정보 보호 정책에 따라 이 메시지를 처리할 수 없어요.')
 })

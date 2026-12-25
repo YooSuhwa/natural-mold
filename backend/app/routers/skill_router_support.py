@@ -18,7 +18,7 @@ from app.models.skill import Skill
 from app.models.skill_revision import SkillRevision
 from app.schemas.resource_view_context import ResourceViewContext
 from app.schemas.skill import SkillResponse
-from app.services import audit_service, skill_revision_audit
+from app.services import skill_revision_audit
 from app.services.skill_response_enrichment import (
     agent_link_counts_by_skill,
     build_skill_quality_map,
@@ -34,9 +34,10 @@ async def record_skill_audit(
     skill: Skill,
     metadata: dict[str, object] | None = None,
 ) -> None:
-    await audit_service.record_self_event(
+    await skill_revision_audit.record_change_event(
         db,
         user,
+        owner_id=skill.user_id,
         action=action,
         target_type="skill",
         target_id=skill.id,
@@ -69,6 +70,7 @@ async def serialize_skill(
     response.origin_summary = origin
     response.publication_summary = publication
     response.installation = await _derive_installation(db, skill, context)
+    response.is_owner = skill.user_id == context.user_id
     return response
 
 
@@ -103,6 +105,7 @@ async def serialize_skills(
             ResourcePublicationSummaryOut(state="not_published"),
         )
         response.installation = installations.get(skill.id)
+        response.is_owner = skill.user_id == context.user_id
         responses.append(response)
     return responses
 

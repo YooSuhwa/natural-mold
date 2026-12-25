@@ -27,6 +27,7 @@ from app.authz.service import AuthzService, Verdict
 from app.error_codes import skill_not_found
 from app.models.skill import Skill
 from app.skills import service as skill_service
+from app.skills.change_scope import AllowedSkill, SkillScope
 
 SKILL_MIN_VISIBLE = "can_use"
 CREATE_SKILL = "cap_create_skill"
@@ -96,6 +97,11 @@ async def authorize_skill(
 
         await verify(db, context, owned)
     return owned
+
+
+def change_scope(authz: AuthzService, skill: Skill, context: OrgContext) -> SkillScope:
+    """The scope of a change the route just allowed: this skill, or in legacy the caller's own."""
+    return AllowedSkill(skill.id, context) if authz.enforces("skill") else context
 
 
 async def visible_skills(

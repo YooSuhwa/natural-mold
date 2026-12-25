@@ -26,8 +26,8 @@ from app.authz.private_actor import (
 )
 from app.authz.scoping import private_scoped
 from app.config import settings as settings
-from app.error_codes import skill_not_found
 from app.models.skill import Skill
+from app.skills.change_scope import SkillScope, load_for_change
 from app.skills.creation import PackageSkillCreation, TextSkillCreation
 from app.skills.file_service import (
     delete_skill_file,
@@ -203,15 +203,12 @@ async def update_metadata(
     db: AsyncSession,
     *,
     skill: Skill,
-    context: OrgContext,
+    context: SkillScope,
     name: str | None = None,
     description: str | None = None,
     version: str | None = None,
 ) -> Skill:
-    scoped = await get_skill(db, skill.id, context)
-    if scoped is None:
-        raise skill_not_found()
-    skill = scoped
+    skill = await load_for_change(db, skill.id, context)
     check_text((name or "") + " " + (description or "") + " " + (version or ""))
     if name is not None and name != skill.name:
         skill.name = name
@@ -226,12 +223,9 @@ async def update_metadata(
 
 
 async def update_text_content(
-    db: AsyncSession, *, skill: Skill, content: str, context: OrgContext
+    db: AsyncSession, *, skill: Skill, content: str, context: SkillScope
 ) -> Skill:
-    scoped = await get_skill(db, skill.id, context)
-    if scoped is None:
-        raise skill_not_found()
-    skill = scoped
+    skill = await load_for_change(db, skill.id, context)
     if skill.kind != "text":
         raise ValueError("update_text_content only valid for text skills")
     if not skill.storage_path:
@@ -248,17 +242,14 @@ async def update_text_content(
     return skill
 
 
-async def delete_skill(db: AsyncSession, skill: Skill, context: OrgContext) -> None:
+async def delete_skill(db: AsyncSession, skill: Skill, context: SkillScope) -> None:
     """Remove the DB row and the on-disk storage.
 
     Both text and package skills live under ``<storage_dir>/<skill_id>/``;
     we wipe that directory regardless of kind. A missing path is a no-op.
     """
 
-    scoped = await get_skill(db, skill.id, context)
-    if scoped is None:
-        raise skill_not_found()
-    skill = scoped
+    skill = await load_for_change(db, skill.id, context)
     storage = skill.storage_path
     path = resolve_company_data_path(storage, skill.tenant_id) if storage else None
     await db.delete(skill)

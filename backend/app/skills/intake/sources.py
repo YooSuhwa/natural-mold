@@ -39,6 +39,7 @@ from app.skills.staging import staging
 
 from . import workflow as flow
 from .evidence import files, verify
+from .owner_check import replacing
 
 
 class Market(BaseModel):
@@ -131,6 +132,7 @@ async def market(
         "prior_hash": old.content_hash if old else None,
         "previous_id": str(old.id) if old else None,
         "commit": version.source_commit,
+        **await replacing(db, old),
     }
     if not apply or "market_version" in apply.source_ref:
         ref["market_version"] = version.version_label
@@ -257,6 +259,7 @@ async def draft(db, ctx, authz, data: Builder, *, apply=None):
         "draft_digest": digest(session.draft_package),
         "previous": str(source.current_revision_id) if source else None,
         "prior_hash": source.content_hash if source else None,
+        **await replacing(db, source),
     }
     if not apply:
         raw = _draft_zip_bytes(session, draft, slug=slug, zip_from_workspace=data.workspace)

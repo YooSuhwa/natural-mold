@@ -134,6 +134,7 @@ class PreparationInputs:
     delta_channels: tuple[str, ...] = ()
     checkpoint_child_nodes: tuple[str, ...] = ("tools",)
     versions: Mapping[str, str] = field(default_factory=dict)
+    team_split: bool = False
     secret_values: frozenset[str] = field(default_factory=frozenset, repr=False)
     secret_reference_ids: tuple[str, ...] = ()
     guardrails: PreparedGuardrails | None = None

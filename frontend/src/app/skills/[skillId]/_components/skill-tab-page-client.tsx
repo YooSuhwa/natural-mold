@@ -14,7 +14,7 @@ import { PackageSkillEditor } from '@/components/skill/skill-detail-package-edit
 import { TextSkillEditor } from '@/components/skill/skill-detail-text-editor'
 import { SkillEvaluationTab } from '@/components/skill/skill-evaluation-tab'
 import { SkillHistoryTab } from '@/components/skill/skill-history-tab'
-import { ApiError } from '@/lib/api/client'
+import { ApiError, isSkillHeldError } from '@/lib/api/client'
 import { useResourceAccess } from '@/lib/authz/use-resource-access'
 import { useIntakeOptions, useInspection } from '@/lib/hooks/use-skill-intakes'
 import { useSkill } from '@/lib/hooks/use-skills'
@@ -57,6 +57,20 @@ export function SkillTabPageClient({
     )
   }
 
+  if (isSkillHeldError(error)) {
+    return (
+      <div className="moldy-app-surface flex min-h-0 flex-1 items-center justify-center p-3">
+        <div className="moldy-panel max-w-md space-y-3 p-6 text-center">
+          <div role="status" className="space-y-3">
+            <h1 className="text-heading">{t('skillHeldTitle')}</h1>
+            <p className="text-sm text-muted-foreground">{t('skillHeldHint')}</p>
+          </div>
+          {backLink}
+        </div>
+      </div>
+    )
+  }
+
   if (error instanceof ApiError) {
     return (
       <div className="moldy-app-surface flex min-h-0 flex-1 items-center justify-center p-3">
@@ -83,7 +97,7 @@ export function SkillTabPageClient({
     <div className="moldy-app-surface flex min-h-0 flex-1 overflow-hidden p-3">
       <div className="moldy-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <h1 className="sr-only">{skill.name}</h1>
-        <InstalledInspection skillId={skill.id} />
+        <InstalledInspection skillId={skill.id} isOwner={skill.is_owner !== false} />
         <SkillTabBody skill={skill} tab={tab} revisionId={revisionId} />
       </div>
     </div>
@@ -105,6 +119,7 @@ function SkillTabBody({
   const t = useTranslations('skill.intake')
   const access = useResourceAccess('skill', [skill])
   const canEdit = access.can(skill, 'can_edit')
+  const isOwner = skill.is_owner !== false
   const shell = canEdit ? renderSkillStudioTabShell : renderSkillReadOnlyTabShell
   if (access.error) {
     return (
@@ -137,13 +152,17 @@ function SkillTabBody({
           canEdit={canEdit}
           slug={skill.slug}
           evaluationMode={
-            canEdit && intake.enforced && intake.data?.evaluation_enabled && !intake.data.stopped
+            isOwner &&
+            canEdit &&
+            intake.enforced &&
+            intake.data?.evaluation_enabled &&
+            !intake.data.stopped
               ? 'quoted'
               : 'disabled'
           }
           skillId={skill.id}
           skillContentHash={skill.content_hash}
-          needsCredentialSetup={skill.health?.state === 'needs_credentials'}
+          needsCredentialSetup={isOwner && skill.health?.state === 'needs_credentials'}
           onOpenCredentials={() => router.push(`/skills/${skill.id}/settings`)}
         />
       ),
@@ -172,5 +191,9 @@ function SkillTabBody({
   if (skill.kind === 'text') {
     return <TextSkillEditor skillId={skill.id}>{shell}</TextSkillEditor>
   }
-  return <PackageSkillEditor skillId={skill.id}>{shell}</PackageSkillEditor>
+  return (
+    <PackageSkillEditor skillId={skill.id} readOnly={!canEdit}>
+      {shell}
+    </PackageSkillEditor>
+  )
 }

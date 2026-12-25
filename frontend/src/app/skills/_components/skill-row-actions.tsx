@@ -20,7 +20,10 @@ import type { Skill } from '@/lib/types/skill'
 export type SkillPermissionCheck = (skill: Skill, permission: string) => boolean
 
 export function canPublishSkill(skill: Skill): boolean {
-  return !skill.publication_summary?.state || skill.publication_summary.state === 'not_published'
+  return (
+    skill.is_owner !== false &&
+    (!skill.publication_summary?.state || skill.publication_summary.state === 'not_published')
+  )
 }
 
 export interface SkillRowActionHandlers {
@@ -63,7 +66,7 @@ export function SkillRowActions({ skill }: { readonly skill: Skill }) {
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-1">
-      {can(skill, 'can_edit') ? (
+      {skill.is_owner !== false && can(skill, 'can_edit') ? (
         <Button
           type="button"
           variant="outline"

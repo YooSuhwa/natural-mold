@@ -64,12 +64,16 @@ class WaitNotContinuing(Exception):
 _CONSONANTS: Final = "bcdfghjklmnpqrtv"
 
 
+def server_run_id(prefix: str, source_id: uuid.UUID) -> str:
+    """``prefix`` and the id's 32 hex digits written as consonants, as the browser writes
+    its command ids (``newWebCommandId``): a protected conversation's gate inspects the
+    run ID as an identifier, and digits of a UUID can read as a postal code, a phone or a
+    business number."""
+    return prefix + "".join(_CONSONANTS[int(digit, 16)] for digit in source_id.hex)
+
+
 def connection_run_id(wait_id: uuid.UUID) -> str:
-    """``moldy-conn-`` and the wait id's 32 hex digits written as consonants, as the
-    browser writes its command ids (``newWebCommandId``): a protected conversation's gate
-    inspects the run ID as an identifier, and digits of a UUID can read as a postal code,
-    a phone or a business number."""
-    return "moldy-conn-" + "".join(_CONSONANTS[int(digit, 16)] for digit in wait_id.hex)
+    return server_run_id("moldy-conn-", wait_id)
 
 
 def retry_command(conversation_id: uuid.UUID, wait_id: uuid.UUID, input_id: uuid.UUID) -> dict:
@@ -198,5 +202,6 @@ __all__ = [
     "connection_run_id",
     "resume_command",
     "retry_command",
+    "server_run_id",
     "submit_server_ag_ui_command",
 ]

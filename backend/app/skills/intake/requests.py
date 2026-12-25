@@ -4,7 +4,7 @@ import shutil
 
 from sqlalchemy import select, tuple_
 
-from app.authz.skill_intake_scope import installed_parent, own_revisions
+from app.authz.skill_intake_scope import installed_parent
 from app.exceptions import AppError
 from app.models.approval_request import ApprovalRequest
 from app.models.job import Job
@@ -13,6 +13,7 @@ from app.models.skill_revision import SkillRevision
 
 from . import workflow as flow
 from .evidence import now, scope, stage, utc, verify
+from .owner_check import WAITING, describe
 
 
 async def mine(db, ctx, state, cursor, limit):
@@ -100,9 +101,7 @@ async def inspection(db, ctx, skill):
             if pending.state == "inspecting":
                 state = "pending"
     revision = await db.scalar(
-        select(SkillRevision).filter_by(
-            id=skill.current_revision_id, skill_id=skill.id, user_id=ctx.user_id
-        )
+        select(SkillRevision).filter_by(id=skill.current_revision_id, skill_id=skill.id)
     )
     from sqlalchemy import func
 
@@ -110,7 +109,7 @@ async def inspection(db, ctx, skill):
 
     past = await db.scalars(
         select(SkillRevision)
-        .where(own_revisions(ctx, skill.id))
+        .where(SkillRevision.skill_id == skill.id)
         .order_by(SkillRevision.revision_number.desc())
         .limit(100)
     )
@@ -124,6 +123,11 @@ async def inspection(db, ctx, skill):
         }
         for v in past
     ]
+    waiting = None
+    if link and state == "held":
+        intake = await flow.load(db, ctx, link.intake_id)
+        if changes := intake.source_ref.get(WAITING):
+            waiting = await describe(db, skill.id, changes)
     unresolved = await db.scalar(
         select(func.count())
         .select_from(SkillUsageEvent)
@@ -155,6 +159,7 @@ async def inspection(db, ctx, skill):
         ]
     return {
         "keyword_preview": examples,
+        "owner_check": waiting,
         "history": history,
         "unresolved_usage": unresolved,
         "quality": (revision.metadata_json or {}).get("quality")

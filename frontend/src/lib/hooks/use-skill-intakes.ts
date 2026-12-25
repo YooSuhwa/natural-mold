@@ -15,6 +15,18 @@ const intakeKeys = {
   root: (name: string) => [name] as const,
 }
 const root = '/api/skill-intakes'
+export type OwnerCheck = {
+  skill_id: string
+  changes: {
+    revision_id: string
+    number: number
+    changed_by: string | null
+    operation: string
+    files: string[]
+    created_at: string
+  }[]
+  never_asks: boolean
+}
 export type Intake = {
   id: string
   state: string
@@ -23,6 +35,7 @@ export type Intake = {
   decision_reasons?: string[]
   allowed_actions: string[]
   exceptions?: string[]
+  owner_check?: OwnerCheck
   created_at?: string
   source: {
     version?: string
@@ -180,6 +193,7 @@ export function useInspection(skillId: string) {
         history?: { revision_id: string; number: number; state: string }[]
         keyword_preview?: { input: string; expected_skill: string | null; selected: boolean }[]
         intake_id: string | null
+        owner_check?: OwnerCheck | null
         quality?: { grade: string; score: number } | null
       }>(`/api/skills/${skillId}/inspection`),
     refetchInterval: (query) =>

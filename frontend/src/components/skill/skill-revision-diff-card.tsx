@@ -1,16 +1,21 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { FileCode2 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
 import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useSkillRevisionFileContent } from '@/lib/hooks/use-skill-revisions'
+import { useSkillRevisionFileContent, useSkillRevisionFiles } from '@/lib/hooks/use-skill-revisions'
 import { cn } from '@/lib/utils'
-import type { SkillRevisionDetail, SkillRevisionSummary } from '@/lib/types/skill-revision'
+import type {
+  SkillRevisionDetail,
+  SkillRevisionFilesResponse,
+  SkillRevisionSummary,
+} from '@/lib/types/skill-revision'
 
 import {
   computeRevisionDiffLines,
@@ -35,15 +40,27 @@ export function SkillRevisionDiffCard({
   const pruned = Boolean(detail?.metadata_json?.snapshot_pruned)
   const parentRevisionId = detail?.parent_revision_id ?? null
   const contentEnabled = Boolean(detail) && !pruned
+  const currentFiles = useSkillRevisionFiles(skillId, contentEnabled ? revision.id : null)
+  const parentFiles = useSkillRevisionFiles(skillId, contentEnabled ? parentRevisionId : null)
+  const [picked, setPicked] = useState<{ revisionId: string; path: string } | null>(null)
+  const currentPaths = keptPaths(currentFiles.data)
+  const parentPaths = parentRevisionId ? keptPaths(parentFiles.data) : []
+  const recorded = changedPaths(detail)
+  const paths = recorded.length
+    ? recorded
+    : [...new Set([SKILL_MD, ...(currentPaths ?? []), ...(parentPaths ?? [])])]
+  const path = picked?.revisionId === revision.id ? picked.path : paths[0]
+  const added = parentPaths !== undefined && !parentPaths.includes(path)
+  const removed = currentPaths !== undefined && !currentPaths.includes(path)
   const current = useSkillRevisionFileContent(
     skillId,
-    contentEnabled ? revision.id : null,
-    SKILL_MD,
+    contentEnabled && currentPaths && !removed ? revision.id : null,
+    path,
   )
   const parent = useSkillRevisionFileContent(
     skillId,
-    contentEnabled ? parentRevisionId : null,
-    SKILL_MD,
+    contentEnabled && parentPaths && !added ? parentRevisionId : null,
+    path,
   )
 
   return (
@@ -66,21 +83,52 @@ export function SkillRevisionDiffCard({
           {t('viewRevisionSource')}
         </Link>
       </div>
+      {!pruned && paths.length > 1 ? (
+        <Select
+          value={path}
+          onValueChange={(next) => next && setPicked({ revisionId: revision.id, path: next })}
+        >
+          <SelectTrigger aria-label={t('diffFile')} className="max-w-full">
+            <span className="truncate">{path}</span>
+          </SelectTrigger>
+          <SelectContent>
+            {paths.map((item) => (
+              <SelectItem key={item} value={item}>
+                {item}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : null}
       <DiffBody
+        path={path}
         pruned={pruned}
         detailLoaded={Boolean(detail)}
-        currentText={current.data?.content}
-        currentError={current.isError}
-        currentLoading={current.isLoading}
-        parentText={parentRevisionId ? parent.data?.content : ''}
-        parentError={parentRevisionId ? parent.isError : false}
-        parentLoading={parentRevisionId ? parent.isLoading : false}
+        currentText={removed ? '' : current.data?.content}
+        currentError={currentFiles.isError || current.isError}
+        currentLoading={currentFiles.isLoading || current.isLoading}
+        parentText={added ? '' : parent.data?.content}
+        parentError={parentFiles.isError || parent.isError}
+        parentLoading={parentFiles.isLoading || parent.isLoading}
       />
     </section>
   )
 }
 
+function keptPaths(files: SkillRevisionFilesResponse | undefined): string[] | undefined {
+  return files && !files.snapshot_pruned ? files.files.map((file) => file.path) : undefined
+}
+
+function changedPaths(detail: SkillRevisionDetail | undefined): string[] {
+  return (detail?.changed_files ?? []).flatMap((file) =>
+    file && typeof file === 'object' && 'path' in file && typeof file.path === 'string'
+      ? [file.path]
+      : [],
+  )
+}
+
 function DiffBody({
+  path,
   pruned,
   detailLoaded,
   currentText,
@@ -90,6 +138,7 @@ function DiffBody({
   parentError,
   parentLoading,
 }: {
+  readonly path: string
   readonly pruned: boolean
   readonly detailLoaded: boolean
   readonly currentText: string | undefined
@@ -108,19 +157,21 @@ function DiffBody({
     return <Skeleton className="h-24 w-full rounded-md" />
   }
   if (currentError || currentText === undefined) {
-    return <DiffPlaceholder message={t('diffUnavailable')} />
+    return <DiffPlaceholder message={t('diffUnavailable', { path })} />
   }
   if (parentError || parentText === undefined) {
     return <DiffPlaceholder message={t('parentUnavailable')} />
   }
 
-  return <DiffLines parentText={parentText} currentText={currentText} />
+  return <DiffLines path={path} parentText={parentText} currentText={currentText} />
 }
 
 function DiffLines({
+  path,
   parentText,
   currentText,
 }: {
+  readonly path: string
   readonly parentText: string
   readonly currentText: string
 }) {
@@ -133,7 +184,7 @@ function DiffLines({
     return <DiffPlaceholder message={t('diffTooLarge')} />
   }
   if (!hasRevisionDiffChanges(lines)) {
-    return <DiffPlaceholder message={t('noChanges')} />
+    return <DiffPlaceholder message={t('noChanges', { path })} />
   }
 
   return (

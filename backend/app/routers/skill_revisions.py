@@ -9,7 +9,7 @@ from app.authz.org_context import OrgContext
 from app.authz.policies import RES, authz_policy
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
-from app.authz.skill_access import SKILL_MIN_VISIBLE, authorize_skill
+from app.authz.skill_access import SKILL_MIN_VISIBLE, authorize_skill, change_scope
 from app.dependencies import CurrentUser, get_current_user, get_db, get_org_context, verify_csrf
 from app.error_codes import (
     skill_file_not_found,
@@ -27,7 +27,7 @@ from app.schemas.skill_revision import (
     SkillRevisionSummary,
     SkillRollbackResponse,
 )
-from app.services import audit_service, skill_revision_audit, skill_revision_service
+from app.services import skill_revision_audit, skill_revision_service
 
 router = APIRouter(prefix="/api/skills/{skill_id}/revisions", tags=["skill-revisions"])
 
@@ -163,7 +163,7 @@ async def rollback_skill_revision(
             skill=skill,
             user_id=user.id,
             revision=revision,
-            context=context,
+            context=change_scope(authz, skill, context),
             changelog_summary=f"Rolled back to revision {revision.revision_number}.",
         )
     except (
@@ -182,6 +182,7 @@ async def rollback_skill_revision(
         user=user,
         request=request,
         skill_id=skill.id,
+        owner_id=skill.user_id,
         restored_revision_id=revision.id,
         new_revision_id=restored.id,
         old_hash=revision.content_hash,
@@ -230,14 +231,16 @@ async def _record_revision_rollback_audit(
     user: CurrentUser,
     request: Request,
     skill_id: uuid.UUID,
+    owner_id: uuid.UUID,
     restored_revision_id: uuid.UUID,
     new_revision_id: uuid.UUID,
     old_hash: str | None,
     new_hash: str | None,
 ) -> None:
-    await audit_service.record_self_event(
+    await skill_revision_audit.record_change_event(
         db,
         user,
+        owner_id=owner_id,
         action="skill_revision.rollback",
         target_type="skill",
         target_id=skill_id,
