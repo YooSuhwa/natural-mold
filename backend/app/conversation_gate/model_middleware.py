@@ -55,6 +55,7 @@ from app.conversation_gate.room_model_tools import (
     room_history_tool_texts,
 )
 from app.conversation_gate.runtime_ids import new_model_call_id
+from app.conversation_gate.tool_call_ids import check_call_ids
 from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION, supports_room_controls
 from app.database import tenant_session
 from app.guardrails.history import current_inputs, model_copy
@@ -498,7 +499,9 @@ class _TextProvider(ModelRefusalMiddleware):
                 options: dict[str, Any] = {"disable_streaming": True}
                 if getattr(model, "streaming", False):
                     options["streaming"] = False
-                self._tool_model = model, model.model_copy(update=options)
+                answering = model.model_copy(update=options)
+                check_call_ids(answering, self.policy)
+                self._tool_model = model, answering
             checked = checked.override(model=self._tool_model[1])
             if (
                 self.room is not None
