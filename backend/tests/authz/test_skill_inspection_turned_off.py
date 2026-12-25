@@ -358,6 +358,53 @@ async def test_files_another_intake_did_not_let_through_stay_closed(
     assert await both(shared, skill_id) == {CLOSED}
 
 
+async def test_leaving_the_same_files_unconfirmed_elsewhere_keeps_a_confirmed_skill_open(
+    shared: Shared, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reports(monkeypatch, **CAUTION)
+    skill_id = await shared.create("text", "editor")
+    skill = await stored(skill_id)
+    assert skill.storage_path
+    text = resolve_company_data_path(skill.storage_path, skill.tenant_id).read_text()
+    await older()
+    shared.act_as(OWNER)
+    sent = await shared.client.post(
+        f"{INTAKES}/text",
+        headers={"Idempotency-Key": uuid4().hex},
+        json={"name": "memo2", "description": "메모", "content": text},
+    )
+    assert sent.status_code == 202, sent.text
+    await run_job()
+    await choose(mode="off")
+    renamed = await shared.client.patch(f"/api/skills/{skill_id}", json={"description": "새 설명"})
+    assert renamed.status_code == 200, renamed.text
+    assert await both(shared, skill_id) == {OPEN}
+
+
+@pytest.mark.parametrize("held", [True, False])
+async def test_a_newer_inspection_does_not_hide_what_held_an_older_one(
+    shared: Shared, monkeypatch: pytest.MonkeyPatch, held: bool
+) -> None:
+    """The newer one takes over the installation; the older has no decision recorded."""
+    if held:
+        skill_id = await refuse(shared, monkeypatch, "review")
+    else:
+        skill_id = await shared.create("text", "editor")
+        await choose(mode="observe")
+        await change(shared, skill_id, OWNER)
+    await older()
+    async with TestSession() as db:
+        for row in await db.scalars(select(SkillIntake).filter_by(target_id=UUID(skill_id))):
+            row.result = None
+        skill = await db.get_one(Skill, UUID(skill_id))
+        await workflow.submit(db, unit_context(OWNER), "again", "existing", skill, scheduled=True)
+        await db.commit()
+    if not held:
+        await run_job()
+    await choose(mode="off", **RELAXED)
+    assert await both(shared, skill_id) == ({CLOSED} if held else {OPEN})
+
+
 @pytest.mark.parametrize("again", ["observed", "unfinished"])
 async def test_another_look_does_not_replace_what_was_decided(
     shared: Shared, monkeypatch: pytest.MonkeyPatch, again: str

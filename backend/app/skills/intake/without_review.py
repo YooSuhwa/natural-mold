@@ -29,12 +29,13 @@ def _still_closed() -> AppError:
 
 
 def _stopped(
-    row: SkillIntake, item: SkillInspection | None, hold: str | None, rules: policy.Policy
+    row: SkillIntake, item: SkillInspection | None, rules: policy.Policy, *, held_back: bool
 ) -> bool:
     """Whether an inspection the company enforced finished without letting the files through.
     What it decided is kept on the intake; the rules may have been relaxed since. Intakes from
     before it was kept are judged by what is left of them: a safe result nobody held back was
-    only observed, as enforcing would have let it through."""
+    only observed, as enforcing would have let it through. One still waiting for its
+    inspection took over the installation that says so, hence ``held_back`` then too."""
     if row.state in ("awaiting_review", "rejected"):
         return True
     if row.result:
@@ -43,7 +44,7 @@ def _stopped(
         return False
     if item is None:
         return True
-    observed = row.state == "ready" and row.target_id and hold != "held"
+    observed = row.state == "ready" and row.target_id and not held_back
     if observed and decision(row, item, rules)["decision"] == "allow":
         return False
     return bool(item.report["complete"] or item.report["findings"])
@@ -109,6 +110,7 @@ async def require_not_refused(
         .order_by(SkillIntake.created_at.desc(), SkillIntake.id)
         .execution_options(populate_existing=True)
     )
+    unconfirmed = taken_over = False
     for row, item, hold in inspected:
         if row.state == "committed":
             if publish and (
@@ -116,5 +118,11 @@ async def require_not_refused(
             ):
                 raise _still_closed()
             return
-        if _stopped(row, item, hold, rules):
+        if row.target_id != skill.id and (row.result or {}).get("outcome") == "confirm":
+            unconfirmed = True
+            continue
+        if _stopped(row, item, rules, held_back=hold == "held" or taken_over):
             raise _still_closed()
+        taken_over = taken_over or row.target_id is not None and row.inspection_id is None
+    if unconfirmed:
+        raise _still_closed()

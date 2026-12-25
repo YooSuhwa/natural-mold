@@ -16,6 +16,7 @@ returns the requested identity — same approach as
 from __future__ import annotations
 
 import io
+import shutil
 import uuid
 import zipfile
 from collections.abc import AsyncGenerator
@@ -46,6 +47,7 @@ from app.models.skill_revision import SkillRevision
 from app.models.user import User
 from app.skills import service as skill_service
 from app.skills.creation import TextSkillCreation
+from app.storage.paths import resolve_company_data_path
 from tests.authz.unit_scope_fixture import (
     TEST_ORG_ID,
     TEST_TENANT_ID,
@@ -430,8 +432,9 @@ class TestScenario_10_5_UpdateStrategies:
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("legacy_skill_policy")
+    @pytest.mark.parametrize("damaged", [False, True])
     async def test_update_strategy_overwrite_swaps_version(
-        self, db_session: AsyncSession, tmp_path: Path
+        self, db_session: AsyncSession, tmp_path: Path, damaged: bool
     ) -> None:
         user_id = uuid.uuid4()
         await _seed_user(db_session, user_id)
@@ -450,6 +453,11 @@ class TestScenario_10_5_UpdateStrategies:
                 assert inst.status_code == 201
                 installation_id = inst.json()["id"]
                 installed_skill_id = inst.json()["installed_skill_id"]
+
+                if damaged:
+                    skill = await db_session.get(Skill, uuid.UUID(installed_skill_id))
+                    assert skill is not None and skill.storage_path
+                    shutil.rmtree(resolve_company_data_path(skill.storage_path, skill.tenant_id))
 
                 snap_v2 = _seed_snapshot_dir(tmp_path, "v2")
                 v2 = MarketplaceVersion(

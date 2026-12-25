@@ -81,6 +81,7 @@ from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
 from app.models.skill import Skill
 from app.services import skill_revision_mutations
+from app.skills.package_hash import PackageHashError
 from app.storage.paths import resolve_company_data_path
 
 if TYPE_CHECKING:
@@ -366,9 +367,12 @@ async def update_installation(
         raise marketplace_item_not_found()
     if skill is None:
         raise marketplace_item_not_found()
-    parent = await skill_revision_mutations.prepare_mutation_parent(
-        db, skill=skill, user_id=user.id
-    )
+    try:
+        parent = await skill_revision_mutations.prepare_mutation_parent(
+            db, skill=skill, user_id=user.id
+        )
+    except (PackageHashError, OSError):
+        parent = skill_revision_mutations.MutationRevisionParent(parent_revision_id=None)
     result = await _overwrite_skill_installation(
         db,
         installation=installation,
