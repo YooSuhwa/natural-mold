@@ -7,7 +7,11 @@ from __future__ import annotations
 
 import logging
 
-from app.agent_runtime.builder.sub_agents.helpers import invoke_with_json_retry, load_prompt
+from app.agent_runtime.builder.sub_agents.helpers import (
+    invoke_with_json_retry,
+    load_prompt,
+    written_in_korean,
+)
 from app.schemas.builder import AgentCreationIntent
 
 logger = logging.getLogger(__name__)
@@ -25,8 +29,8 @@ def _build_task_description(user_request: str) -> str:
     return (
         f'사용자가 "{user_request}"라고 요청했습니다.\n'
         "다음 정보를 수집해주세요:\n\n"
-        "1. 에이전트 이름 (영문과 한글)\n"
-        "2. 에이전트 설명 (상세한 기능 설명)\n"
+        "1. 에이전트 이름 (영문 이름, 요청을 쓴 언어로 된 이름)\n"
+        "2. 에이전트 설명 (요청을 쓴 언어로 적은 상세한 기능 설명)\n"
         "3. 주요 작업 유형 (primary_task_type)\n"
         "4. 에이전트의 주요 기능들\n"
         "5. 사용자가 원하는 기능의 특징\n\n"
@@ -49,6 +53,16 @@ async def analyze_intent(user_request: str) -> AgentCreationIntent:
     except (ValueError, TypeError) as exc:
         logger.error("Intent parsing failed after retries: %s, using fallback", exc)
 
+    if not written_in_korean(user_request):
+        return AgentCreationIntent(
+            agent_name="Custom Agent",
+            agent_name_ko="Custom Agent",
+            agent_description=f"An agent created from this request: {user_request}",
+            primary_task_type="General tasks",
+            identity_mode="per_user",
+            use_cases=["Handle the user's request"],
+            required_capabilities=["General conversation"],
+        )
     return AgentCreationIntent(
         agent_name="Custom Agent",
         agent_name_ko="맞춤 에이전트",

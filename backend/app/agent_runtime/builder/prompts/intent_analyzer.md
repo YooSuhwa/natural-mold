@@ -17,7 +17,7 @@
 
 {
   "agent_name": "영문 에이전트 이름",
-  "agent_name_ko": "한글 에이전트 이름",
+  "agent_name_ko": "사용자에게 보여 줄 에이전트 이름 (요청을 쓴 언어)",
   "agent_description": "에이전트의 역할과 기능에 대한 상세 설명 (3~5문장)",
   "primary_task_type": "에이전트의 핵심 작업을 한 문장으로 기술",
   "tool_preferences": "선호하는 도구 유형이나 API 종류",
@@ -27,6 +27,13 @@
   "constraints": ["제약 조건"],
   "required_capabilities": ["필수 기능 1", "필수 기능 2"]
 }
+
+## 이름과 설명의 언어
+- agent_name_ko와 agent_description은 사용자가 처음 요청을 쓴 언어로 적는다.
+  영어 요청이면 둘 다 영어로 적는다. 필드 이름에 ko가 있어도 한국어로 옮기지 않는다.
+- 사용자가 이름을 정해 주었으면 번역하거나 음역하지 않고 agent_name_ko에 그대로 적는다.
+  예: "이름은 'NewsPal'로 해 줘" → "NewsPal"
+- 사용자가 이름이나 설명의 언어를 따로 정했으면 그 언어를 따른다.
 
 ## agent_description 품질 기준
 - 핵심 기능 3가지와 대상 사용자/시나리오를 포함해야 한다.

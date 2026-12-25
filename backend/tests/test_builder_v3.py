@@ -9,6 +9,8 @@
 from __future__ import annotations
 
 import json
+import re
+from contextlib import asynccontextmanager
 
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
@@ -26,6 +28,7 @@ from app.agent_runtime.builder_v3.todos import (
     mark_completed_through,
     update_phase_status,
 )
+from app.exceptions import AppError
 
 
 def test_phase_definitions_count():
@@ -822,3 +825,79 @@ async def test_router_image_revision_reaches_the_avatar_step(monkeypatch, builde
     monkeypatch.setattr(router, "interrupt", lambda _payload: "에이전트 아바타")
     command = await router.router({})
     assert command.goto == "phase6_avatar_propose"
+
+
+async def _approve_creation(monkeypatch, failure: Exception) -> tuple[dict, list[str]]:
+    from app.agent_runtime.builder_v3.nodes import phase8_build
+
+    saved: list[str] = []
+
+    @asynccontextmanager
+    async def _failing_session(*_args, **_kwargs):
+        raise failure
+        yield
+
+    async def _save(_state, message: str) -> None:
+        saved.append(message)
+
+    monkeypatch.setattr(phase8_build, "state_tenant", lambda _state: None)
+    monkeypatch.setattr(phase8_build, "tenant_session", _failing_session)
+    monkeypatch.setattr(phase8_build, "interrupt", lambda _payload: {"approved": True})
+    monkeypatch.setattr(phase8_build, "_persist_error", _save)
+    return await phase8_build.phase8_build_wait({"pending_tool_call_id": "tc1"}), saved
+
+
+@pytest.mark.asyncio
+async def test_an_unexpected_creation_failure_is_explained_without_its_raw_text(
+    monkeypatch, caplog
+):
+    raw = "(sqlite3.OperationalError) no such table: agents at internal.example.test"
+
+    result, saved = await _approve_creation(monkeypatch, RuntimeError(raw))
+
+    texts = [str(message.content) for message in result["messages"]]
+    assert saved == [result["error_message"]] == ["에이전트를 만드는 중에 문제가 생겼습니다."]
+    assert len(texts) == 2 and all(saved[0] in text for text in texts)
+    assert not any("internal.example.test" in text for text in texts)
+    assert raw in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_creation_failure_written_for_people_is_kept(monkeypatch):
+    guidance = "사용할 모델을 먼저 등록해 주세요."
+
+    result, saved = await _approve_creation(monkeypatch, AppError("MODEL_REQUIRED", guidance))
+
+    assert saved == [result["error_message"]] == [guidance]
+    assert all(guidance in str(message.content) for message in result["messages"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("request_text", "korean"),
+    [
+        ("Build me an agent that summarizes English news every morning.", False),
+        ("Build an agent named 서울 that checks the weather every morning.", False),
+        ("LangGraph docs에서 release note를 찾아 매일 요약해 줘", True),
+    ],
+)
+async def test_default_names_and_description_follow_the_language_of_the_request(
+    monkeypatch, request_text, korean
+):
+    from app.agent_runtime.builder.sub_agents import intent_analyzer
+    from app.agent_runtime.builder_v3.nodes import phase2_intent
+
+    async def _broken(*_args, **_kwargs):
+        raise ValueError("no JSON")
+
+    monkeypatch.setattr(phase2_intent, "invoke_with_json_retry", _broken)
+    monkeypatch.setattr(intent_analyzer, "invoke_with_json_retry", _broken)
+
+    names = await phase2_intent._suggest_name_options(request_text)
+    intent = await intent_analyzer.analyze_intent(request_text)
+    resumed = phase2_intent._fallback_name_options({"user_request": request_text})
+    description = intent.agent_description.replace(request_text, "")
+
+    shown = [*names, *resumed, intent.agent_name_ko, description]
+    assert len(names) == 3 and resumed
+    assert all(bool(re.search("[가-힣]", text)) is korean for text in shown), shown

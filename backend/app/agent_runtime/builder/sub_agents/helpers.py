@@ -152,6 +152,13 @@ async def _invoke_with_api_retry(
     raise last_exc  # type: ignore[misc]
 
 
+def written_in_korean(user_request: str) -> bool:
+    """Whether the first message of a request is Korean, even with foreign words in it."""
+    words = user_request.strip().split("\n\n", 1)[0].split()
+    korean = sum(any("가" <= char <= "힣" for char in word) for word in words)
+    return korean > 0 and korean * 2 >= len(words)
+
+
 async def invoke_with_json_retry(
     system_prompt: str,
     task_description: str,

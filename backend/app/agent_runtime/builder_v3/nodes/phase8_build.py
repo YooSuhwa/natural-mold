@@ -28,12 +28,15 @@ from app.schemas.builder import BuilderStatus
 
 logger = logging.getLogger(__name__)
 
+_CREATE_FAILED = "에이전트를 만드는 중에 문제가 생겼습니다."
+
 
 async def _confirm_and_create_agent(state: BuilderState) -> tuple[str | None, str | None]:
     """builder_session.status=PREVIEW에서 Agent 생성까지 처리.
 
     Returns:
-        (agent_id, error_message). 성공 시 agent_id만, 실패 시 error만 채워짐.
+        (agent_id, error_message). 성공 시 agent_id만 채워진다. 실패하면 사용자에게
+        보여 줄 문구가 있는 AppError만 error에 담고, 그 밖의 예외 원문은 로그에만 남긴다.
     """
     from app.services.builder_service import confirm_build
 
@@ -47,7 +50,7 @@ async def _confirm_and_create_agent(state: BuilderState) -> tuple[str | None, st
             return str(agent.id), None
     except Exception as exc:  # pragma: no cover
         logger.exception("Phase 8 confirm failed")
-        return None, exc.message if isinstance(exc, AppError) else str(exc)
+        return None, exc.message if isinstance(exc, AppError) else None
 
 
 async def _persist_error(state: BuilderState, error_message: str) -> None:
@@ -123,7 +126,7 @@ async def phase8_build_wait(state: BuilderState) -> dict:
                 "agent_id": agent_id,
                 "pending_tool_call_id": None,
             }
-        err_text = error or "에이전트 생성에 실패했습니다."
+        err_text = error or _CREATE_FAILED
         await _persist_error(state, err_text)
         close_msgs = close_pending_tool_card(pending_tc_id, "draft_approval", f"실패: {err_text}")
         return {
