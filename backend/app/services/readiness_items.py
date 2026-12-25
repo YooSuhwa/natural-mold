@@ -146,7 +146,8 @@ class LinkAssessor:
             return "unavailable", None
         return ("connect_by_me" if account == self.caller else "owner_must_connect"), info
 
-    async def model(self) -> ReadinessItem:
+    async def model(self, *, misplaced: bool) -> ReadinessItem:
+        """``misplaced``: the run would stop at the connected key (another provider's)."""
         model = self.agent.model
         item = self.item("llm_model", True, "ready", model)
         if model is None or not model.is_visible:
@@ -155,16 +156,26 @@ class LinkAssessor:
             item.result = "no_permission"
         info = None
         credential = self.agent.llm_credential
-        if item.result == "ready" and credential is not None and credential.status != "active":
+        if (
+            item.result == "ready"
+            and credential is not None
+            and (credential.status != "active" or misplaced)
+        ):
             if credential.is_system:
                 item.result = "unavailable"
                 return self.finish(item, None)
             mine = credential.user_id == self.caller
             item.result = "connect_by_me" if mine else "owner_must_connect"
-            info = {"mode": "shared", "status": credential.status}
-            if not mine and credential.tenant_id is not None:
+            info = {
+                "mode": "shared",
+                "status": "unusable" if credential.status == "active" else credential.status,
+            }
+            if not mine and not misplaced and credential.tenant_id is not None:
                 info["owner_credential"] = (credential.id, credential.tenant_id)
-        return self.finish(item, info)
+        item = self.finish(item, info)
+        if misplaced and info is not None:
+            item.action = {"type": "choose_model_key"}
+        return item
 
     async def tool(self, link: Any) -> ReadinessItem:
         tool = link.tool

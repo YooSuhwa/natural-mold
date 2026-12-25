@@ -173,6 +173,10 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
         })
         return
       }
+      if (error instanceof ApiError && error.code === 'model_key_mismatch') {
+        toast.error(t('toast.modelKey'), { description: t('toast.modelKeyHint'), duration: 10000 })
+        return
+      }
       const personal = new Set(personalAccountUses(error).map((use) => use.name))
       if (personal.size === 0) {
         toast.error(t('toast.saveFailed'))

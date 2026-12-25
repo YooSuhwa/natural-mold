@@ -7,7 +7,7 @@ import { StatusChip, type StatusChipVariant } from '@/components/shared/status-c
 import { Button } from '@/components/ui/button'
 import type { ReadinessItem } from '@/lib/types/readiness'
 
-import type { ReadinessItemAction } from './readiness-actions'
+import { keyMisplaced, type ReadinessItemAction } from './readiness-actions'
 
 function chipVariant(item: ReadinessItem): StatusChipVariant {
   switch (item.result) {
@@ -24,6 +24,9 @@ function chipVariant(item: ReadinessItem): StatusChipVariant {
 }
 
 function resultKey(item: ReadinessItem): string {
+  if (keyMisplaced(item)) {
+    return item.result === 'connect_by_me' ? 'model_key_mismatch' : 'model_key_mismatch_owner'
+  }
   if (item.result === 'connect_by_me' && item.credential?.status === 'expired') {
     return 'connect_by_me_expired'
   }
@@ -82,6 +85,14 @@ export function ReadinessItemRow({
       {action?.type === 'credentials' ? (
         <Button size="sm" variant="outline" render={<Link href="/settings/credentials" />}>
           {t('openCredentials')}
+        </Button>
+      ) : action?.type === 'settings' ? (
+        <Button
+          size="sm"
+          variant="outline"
+          render={<Link href={`/agents/${action.agentId}/settings`} />}
+        >
+          {t('openSettings')}
         </Button>
       ) : action ? (
         <Button

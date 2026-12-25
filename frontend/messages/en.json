@@ -2617,7 +2617,9 @@
         "personalAccountSharedHint": "Remove {names} or have each user connect their own account, then save again.",
         "deleteFailed": "Operation failed.",
         "ownerOnly": "Not saved. Only the owner can change some of these settings.",
-        "ownerOnlyHint": "Ask the owner to change: {names}."
+        "ownerOnlyHint": "Ask the owner to change: {names}.",
+        "modelKey": "The connected key can’t be used with this model, so nothing was saved.",
+        "modelKeyHint": "Choose the model and its key together in the model settings."
       },
       "overlap": {
         "title": "The same settings were changed first",
@@ -2688,7 +2690,6 @@
       "sharedLink": "Shared with me",
       "ownerOnly": {
         "note": "Only the owner can change this.",
-        "modelKey": "This model can't use the {provider} key the owner connected, so it won't be saved. Choose a model with the same provider and address as the current one, or ask the owner.",
         "names": {
           "model_connection": "Model connection",
           "identity_mode": "Credential use",
@@ -2702,6 +2703,13 @@
           "guardrails": "Safety rules",
           "hidden_links": "Connections you can't see"
         }
+      },
+      "modelKey": {
+        "editorConnected": "This model can't use the {provider} key the owner connected, so it won't be saved. Choose a model with the same provider and address as the current one, or ask the owner.",
+        "editor": "This model could use a different key than now, so it won’t be saved. Choose a model with the same provider, address and default key as the current one, or ask the owner.",
+        "ownerChosen": "The connected key can’t be used with this model, so it won’t be saved as is. Choose a key to use with the model.",
+        "ownerSaved": "The connected key belongs to a different provider than this model, so it isn’t used. Choose a key that matches the model.",
+        "ownerUnsure": "The current model isn’t in the list, so we can’t tell whether the connected key works with this one. Choose a key to use with the model."
       },
       "hiddenLinks": {
         "count": "{count, plural, one {# more connection you can't see} other {# more connections you can't see}}. Saving keeps {count, plural, one {it} other {them}}.",
@@ -7695,7 +7703,12 @@
       "output": "Supports image output",
       "blocked": "Check your image model connection and cost limit",
       "expired": "Could not connect to the model. Check your key or sign in again, then retry.",
-      "retry": "Retry"
+      "retry": "Retry",
+      "chooseBoth": "Choose model and key",
+      "settingsHelp": "Choose the model and the API key this agent uses. Saving here takes effect right away.",
+      "close": "Close",
+      "savedSettings": "Saved the model and key.",
+      "wrongKey": "The connected key “{name}” can’t be used with this model. Choose another key or use the default connection."
     },
     "pageTitle": "Manage models",
     "addModel": "Add Model",
@@ -9927,7 +9940,9 @@
         "unavailable": "Waiting for an administrator check",
         "middleware_fails": "Can't run with this middleware setup: the agent settings need a change",
         "middleware_skipped": "This middleware is left out of the run",
-        "mcp_tool_missing": "The server no longer offers {tools}: refresh its tools on the MCP servers screen, or remove them from the agent"
+        "mcp_tool_missing": "The server no longer offers {tools}: refresh its tools on the MCP servers screen, or remove them from the agent",
+        "model_key_mismatch": "The connected key belongs to a different provider than this model. Choose it again in the agent settings.",
+        "model_key_mismatch_owner": "The connected key belongs to a different provider than this model. The owner needs to choose it again in the agent settings."
       },
       "chip": {
         "ready": "Ready",
@@ -9955,7 +9970,8 @@
       },
       "open": "View check",
       "confirm": "OK",
-      "notifyNone": "Couldn't notify the owner: the owner's account couldn't be found."
+      "notifyNone": "Couldn't notify the owner: the owner's account couldn't be found.",
+      "openSettings": "Open settings"
     },
     "binding": {
       "title": "Connect {name}",

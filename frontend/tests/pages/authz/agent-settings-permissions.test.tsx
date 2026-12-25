@@ -41,6 +41,12 @@ vi.mock('@/lib/hooks/use-agents', () => ({
 }))
 const mockModels = vi.fn(() => ({ data: [] as unknown[] }))
 vi.mock('@/lib/hooks/use-models', () => ({ useModels: () => mockModels() }))
+vi.mock('@/lib/hooks/use-credentials', async (original) => ({
+  ...(await original<typeof import('@/lib/hooks/use-credentials')>()),
+  useCredentials: () => ({
+    data: [{ id: 'cred-1', name: '내 OpenAI 키', definition_key: 'openai' }],
+  }),
+}))
 vi.mock('@/lib/hooks/use-tools', () => ({ useTools: () => ({ data: [] }) }))
 vi.mock('@/lib/hooks/use-skills', () => ({ useSkills: () => ({ data: [] }) }))
 const mockApproval = vi.fn(() => ({ data: undefined, isError: false }) as unknown)
@@ -73,6 +79,7 @@ vi.mock('@/components/model/model-select', () => ({
       <button onClick={() => onValueChange('same')}>같은 주소 모델</button>
       <button onClick={() => onValueChange('other')}>다른 제공자 모델</button>
       <button onClick={() => onValueChange('gateway')}>다른 주소 모델</button>
+      <button onClick={() => onValueChange('own-key')}>기본 키가 다른 모델</button>
     </>
   ),
 }))
@@ -287,19 +294,31 @@ describe('someone else’s agent an editor opens', () => {
     for (const button of within(guardrails).getAllByRole('button')) expect(button).toBeDisabled()
   })
 
-  it('says before saving that the owner’s key does not work with the chosen model', async () => {
-    const user = userEvent.setup()
-    const row = { provider: 'openai', base_url: null, display_name: 'm' }
+  function modelRows() {
+    const row = { provider: 'openai', base_url: null, display_name: 'm', is_visible: true }
     mockModels.mockReturnValue({
       data: [
-        { ...row, id: agent.model.id },
-        { ...row, id: 'same' },
-        { ...row, id: 'other', provider: 'anthropic' },
-        { ...row, id: 'gateway', base_url: 'https://gateway.example.com/v1' },
+        { ...row, id: agent.model.id, default_credential_id: null },
+        { ...row, id: 'same', default_credential_id: null },
+        { ...row, id: 'own-key', default_credential_id: 'cred-other' },
+        { ...row, id: 'other', provider: 'anthropic', default_credential_id: null },
+        {
+          ...row,
+          id: 'gateway',
+          base_url: 'https://gateway.example.com/v1',
+          default_credential_id: null,
+        },
       ],
     })
-    const refused = /소유자가 연결한 openai 키로 쓸 수 없어 저장되지 않아요/
-    const { unmount } = renderAs({ ...shared, owner_model_connected: true })
+  }
+
+  it.each([
+    [true, /소유자가 연결한 openai 키로 쓸 수 없어 저장되지 않아요/],
+    [false, /지금과 다른 키가 쓰일 수 있어 저장되지 않아요/],
+  ])('tells an editor before saving (owner connected a key: %s)', async (connected, refused) => {
+    const user = userEvent.setup()
+    modelRows()
+    renderAs({ ...shared, owner_model_connected: connected })
     await user.click(screen.getByRole('button', { name: '모델 설정' }))
     expect(screen.queryByText(refused)).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '다른 제공자 모델' }))
@@ -308,12 +327,92 @@ describe('someone else’s agent an editor opens', () => {
     expect(screen.queryByText(refused)).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '다른 주소 모델' }))
     expect(screen.getByText(refused)).toBeInTheDocument()
-    unmount()
+    await user.click(screen.getByRole('button', { name: '기본 키가 다른 모델' }))
+    expect(screen.queryByText(refused) !== null).toBe(!connected)
+    expect(screen.queryByRole('button', { name: '모델과 키 고르기' })).not.toBeInTheDocument()
+  })
 
-    renderAs({ ...shared, owner_model_connected: false })
+  const mine = {
+    ...shared,
+    my_permissions: ALL,
+    owner_only_settings: [],
+    owner_model_connected: false,
+    can_manage_model_connection: true,
+    llm_credential_id: 'cred-1',
+  }
+
+  it('lets the owner choose the model and a key that fits it together', async () => {
+    const user = userEvent.setup()
+    modelRows()
+    renderAs(mine)
+    await user.click(screen.getByRole('button', { name: '모델 설정' }))
+    expect(screen.queryByText(/이 모델에 쓸 수 없어/)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '다른 제공자 모델' }))
+    expect(screen.getByText(/이 모델에 쓸 수 없어 이대로는 저장되지 않아요/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '모델과 키 고르기' }))
+    const dialog = await screen.findByRole('dialog', { name: '대화 모델 연결' })
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('내 OpenAI 키')
+    mockUpdateAgent.mockResolvedValue({ ...mine, model: { ...agent.model, id: 'other' } })
+    await user.click(within(dialog).getByRole('button', { name: '에이전트에 저장' }))
+    expect(mockUpdateAgent).toHaveBeenCalledWith({ model_id: 'other', llm_credential_id: null })
+  })
+
+  it('keeps what the owner chose there when the page is saved next', async () => {
+    const user = userEvent.setup()
+    modelRows()
+    renderAs({ ...mine, model_params: { reasoning_effort: 'high' } })
     await user.click(screen.getByRole('button', { name: '모델 설정' }))
     await user.click(screen.getByRole('button', { name: '다른 제공자 모델' }))
-    expect(screen.queryByText(refused)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '모델과 키 고르기' }))
+    const dialog = await screen.findByRole('dialog', { name: '대화 모델 연결' })
+    mockUpdateAgent.mockResolvedValue({
+      ...mine,
+      model_params: { reasoning_effort: 'high' },
+      model: { ...agent.model, id: 'gateway' },
+      llm_credential_id: null,
+      updated_at: '2030-01-01T00:00:00',
+    })
+    await user.click(within(dialog).getByRole('button', { name: '에이전트에 저장' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: '완료' }))
+    await user.type(await screen.findByDisplayValue('Test Agent'), '!')
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(mockUpdateAgent).toHaveBeenCalledTimes(2))
+    expect(mockUpdateAgent.mock.lastCall?.[0]).toMatchObject({
+      model_id: 'gateway',
+      model_params: { reasoning_effort: 'high' },
+    })
+  })
+
+  it('offers the owner both when the current model is no longer listed', async () => {
+    const user = userEvent.setup()
+    modelRows()
+    renderAs({ ...mine, model: { ...agent.model, id: 'retired' } })
+    await user.click(screen.getByRole('button', { name: '모델 설정' }))
+    await user.click(screen.getByRole('button', { name: '다른 주소 모델' }))
+    expect(screen.getByText(/지금 모델이 목록에 없어서/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '모델과 키 고르기' })).toBeInTheDocument()
+  })
+
+  it('shows the owner of an agent saved with the wrong key what to fix', () => {
+    modelRows()
+    renderAs({ ...mine, model: { ...agent.model, id: 'other' } })
+    expect(screen.getByText(/다른 제공자의 키라서 쓰이지 않아요/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '모델과 키 고르기' })).toBeInTheDocument()
+  })
+
+  it('says how to fix a save refused for the model and its key', async () => {
+    const user = userEvent.setup()
+    mockUpdateAgent.mockRejectedValue(new ApiError(422, 'model_key_mismatch', 'x'))
+    renderAs(mine)
+    await user.type(screen.getAllByRole('textbox')[0], '1')
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    await waitFor(() =>
+      expect(mockToast.error).toHaveBeenCalledWith(
+        '연결한 키를 이 모델에는 쓸 수 없어 저장하지 않았어요.',
+        expect.objectContaining({ description: '모델 설정에서 모델과 키를 함께 골라 주세요.' }),
+      ),
+    )
   })
 
   it('leaves everything open for the owner', async () => {

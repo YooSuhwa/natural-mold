@@ -56,6 +56,49 @@ describe('ReadinessDialog (S21) and the per-user connection dialog (S23)', () =>
     ])
   })
 
+  it('opens the settings of the agent whose key does not fit its model', async () => {
+    readiness.get.mockResolvedValue({
+      ...body,
+      items: [
+        {
+          kind: 'llm_model',
+          agent_id: 'helper',
+          name: 'Claude',
+          required: true,
+          result: 'connect_by_me',
+          action: { type: 'choose_model_key' },
+        },
+      ],
+    })
+    render(<ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" />)
+    expect(await screen.findByText(/이 모델과 다른 제공자의 키예요/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '설정 열기' })).toHaveAttribute(
+      'href',
+      '/agents/helper/settings',
+    )
+  })
+
+  it('says the owner has to choose the key again when it is not the viewer’s', async () => {
+    readiness.get.mockResolvedValue({
+      ...body,
+      items: [
+        {
+          kind: 'llm_model',
+          agent_id: 'agent-1',
+          name: 'Claude',
+          required: true,
+          result: 'owner_must_connect',
+          action: { type: 'choose_model_key' },
+        },
+      ],
+    })
+    render(<ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" />)
+    expect(
+      await screen.findByText(/소유자가 에이전트 설정에서 다시 골라야 해요/),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '소유자에게 알림' })).not.toBeInTheDocument()
+  })
+
   it('lists every item with its state and keeps start off until required items connect', async () => {
     render(
       <ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" agentName="인사 도우미" />,

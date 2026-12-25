@@ -26,7 +26,7 @@ class ReadinessCredential(BaseModel):
 
 
 class ReadinessAction(BaseModel):
-    type: Literal["request_access", "notify_owner", "connect", "oauth_start"]
+    type: Literal["request_access", "notify_owner", "connect", "oauth_start", "choose_model_key"]
     via: str | None = None
 
 

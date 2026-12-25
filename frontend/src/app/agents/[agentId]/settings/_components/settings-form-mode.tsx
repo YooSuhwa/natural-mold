@@ -27,6 +27,7 @@ export function SettingsFormMode({ agentId, draft, actions, toolManifest }: Sett
       currentAgentId={agentId}
       modelId={draft.modelId}
       onModelIdChange={actions.setModelId}
+      onModelSaved={actions.adoptModel}
       temperature={draft.temperature}
       onTemperatureChange={actions.setTemperature}
       topP={draft.topP}

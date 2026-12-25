@@ -17,20 +17,24 @@ import { CredentialCreateModal } from '@/components/credential/credential-create
 import { CredentialDetailDialog } from '@/components/credential/credential-detail-dialog'
 import { CredentialPicker } from '@/components/credential/credential-picker'
 import { SkillCredentialBindingsPanel } from '@/components/skill/skill-credential-bindings-panel'
+import { useCredentials } from '@/lib/hooks/use-credentials'
 import { useModels } from '@/lib/hooks/use-models'
 import { useAgent, useUpdateAgent } from '@/lib/hooks/use-agents'
 import { agentCan } from '@/lib/authz/permissions'
 import { useSession } from '@/lib/auth/session'
+import type { Agent } from '@/lib/types'
 import { useChatConnectionAgentId } from '@/components/chat/connection/use-chat-connection-agent-id'
 import { ModelAddDialog } from './model-add-dialog'
 
 interface Props {
   agentId?: string
   skillId?: string
+  modelId?: string
+  onSaved?: (agent: Agent) => void
   disabled?: boolean
 }
 
-export function ModelReconnect({ agentId, skillId, disabled }: Props) {
+export function ModelReconnect({ agentId, skillId, modelId, onSaved, disabled }: Props) {
   const t = useTranslations('model.connection')
   const [open, setOpen] = useState(false)
   const current = useChatConnectionAgentId()
@@ -43,12 +47,14 @@ export function ModelReconnect({ agentId, skillId, disabled }: Props) {
         disabled={disabled}
         onClick={() => setOpen(true)}
       >
-        {t('reconnect')}
+        {t(modelId ? 'chooseBoth' : 'reconnect')}
       </Button>
       {open && !disabled && (
         <ConnectionDialog
           agentId={agentId ?? current}
           skillId={skillId}
+          modelId={modelId}
+          onSaved={onSaved}
           close={() => setOpen(false)}
         />
       )}
@@ -56,7 +62,13 @@ export function ModelReconnect({ agentId, skillId, disabled }: Props) {
   )
 }
 
-function ConnectionDialog({ agentId, skillId, close }: Props & { close: () => void }) {
+function ConnectionDialog({
+  agentId,
+  skillId,
+  modelId,
+  onSaved,
+  close,
+}: Props & { close: () => void }) {
   const t = useTranslations('model.connection')
   const { data: user } = useSession()
   const [adding, setAdding] = useState(false)
@@ -71,7 +83,7 @@ function ConnectionDialog({ agentId, skillId, close }: Props & { close: () => vo
     >
       <DialogShell.Header
         title={t(skillId ? 'image' : 'chat')}
-        description={t(skillId ? 'imageHelp' : 'chatHelp')}
+        description={t(skillId ? 'imageHelp' : modelId ? 'settingsHelp' : 'chatHelp')}
       />
       <DialogShell.Body className="space-y-4">
         {skillId ? (
@@ -83,7 +95,12 @@ function ConnectionDialog({ agentId, skillId, close }: Props & { close: () => vo
             showIntro={false}
           />
         ) : (
-          <ChatConnection agentId={agentId ?? ''} close={close} />
+          <ChatConnection
+            agentId={agentId ?? ''}
+            modelId={modelId}
+            onSaved={onSaved}
+            close={close}
+          />
         )}
         {user?.is_super_user && (
           <Button type="button" variant="outline" onClick={() => setAdding(true)}>
@@ -94,32 +111,50 @@ function ConnectionDialog({ agentId, skillId, close }: Props & { close: () => vo
       </DialogShell.Body>
       <DialogShell.Footer>
         <Button type="button" variant="outline" onClick={close}>
-          {t('back')}
+          {t(modelId ? 'close' : 'back')}
         </Button>
       </DialogShell.Footer>
     </DialogShell>
   )
 }
 
-function ChatConnection({ agentId, close }: { agentId: string; close: () => void }) {
+function ChatConnection({
+  agentId,
+  modelId,
+  onSaved,
+  close,
+}: {
+  agentId: string
+  modelId?: string
+  onSaved?: (agent: Agent) => void
+  close: () => void
+}) {
   const t = useTranslations('model.connection')
   const { data: agent, isLoading } = useAgent(agentId)
   const { data: models, isLoading: loadingModels } = useModels()
+  const { data: credentials } = useCredentials()
   const update = useUpdateAgent(agentId)
-  const [selected, setSelected] = useState<string>()
+  const [selected, setSelected] = useState(modelId)
   const [key, setKey] = useState<string | null>()
   const [create, setCreate] = useState(false)
   const [detail, setDetail] = useState(false)
   const choices = models?.filter((m) => m.is_visible && hasChatOutput(m)) ?? []
   const model = choices.find((m) => m.id === (selected ?? agent?.model?.id))
-  const credential = key === undefined ? agent?.llm_credential_id : key
   const definition = model && credentialDefinition(model.provider)
+  const connected = credentials?.find((c) => c.id === agent?.llm_credential_id)
+  const wrongKey = !!connected && !!definition && connected.definition_key !== definition
+  const keepsKey = !wrongKey && model?.id === agent?.model?.id
+  const credential = key !== undefined ? key : keepsKey ? agent?.llm_credential_id : null
   const edit = agent?.can_manage_model_connection === true && agentCan(agent, 'can_edit')
   async function save() {
     if (!model || !edit || update.isPending) return
     try {
-      await update.mutateAsync({ model_id: model.id, llm_credential_id: credential ?? null })
-      toast.success(t('saved'))
+      const saved = await update.mutateAsync({
+        model_id: model.id,
+        llm_credential_id: credential ?? null,
+      })
+      onSaved?.(saved)
+      toast.success(t(modelId ? 'savedSettings' : 'saved'))
       close()
     } catch {
       toast.error(t('failed'))
@@ -130,6 +165,11 @@ function ChatConnection({ agentId, close }: { agentId: string; close: () => void
     <div className="space-y-3">
       {edit ? (
         <>
+          {wrongKey && key === undefined && (
+            <p role="alert" className="text-sm text-destructive">
+              {t('wrongKey', { name: connected.name })}
+            </p>
+          )}
           <Select
             value={model?.id ?? ''}
             onValueChange={(v) => {

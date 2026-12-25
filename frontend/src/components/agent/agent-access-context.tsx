@@ -20,8 +20,15 @@ export interface AgentAccess {
   canDelete: boolean
   canRun: boolean
   ownerOnly: ReadonlySet<string>
-  ownerKeyModelId: string | null
+  modelKey: AgentModelKey | null
   links: AgentLinks
+}
+
+export interface AgentModelKey {
+  agentId: string
+  modelId: string
+  connected: boolean
+  credentialId: string | null
 }
 
 export interface AgentLinks {
@@ -41,7 +48,15 @@ type AccessSource = {
 } & Partial<
   Pick<
     Agent,
-    'model' | 'tools' | 'mcp_tools' | 'skills' | 'sub_agents' | 'shared_link_ids' | 'hidden_links'
+    | 'id'
+    | 'llm_credential_id'
+    | 'model'
+    | 'tools'
+    | 'mcp_tools'
+    | 'skills'
+    | 'sub_agents'
+    | 'shared_link_ids'
+    | 'hidden_links'
   >
 >
 
@@ -52,7 +67,7 @@ const FULL_ACCESS: AgentAccess = {
   canDelete: true,
   canRun: true,
   ownerOnly: new Set(),
-  ownerKeyModelId: null,
+  modelKey: null,
   links: linksOf(null),
 }
 
@@ -69,6 +84,17 @@ function linksOf(agent: AccessSource | null | undefined): AgentLinks {
   }
 }
 
+function modelKeyOf(agent: AccessSource | null | undefined): AgentModelKey | null {
+  if (!agent?.id || !agent.model) return null
+  const credentialId = agent.llm_credential_id ?? null
+  return {
+    agentId: agent.id,
+    modelId: agent.model.id,
+    connected: agent.owner_model_connected ?? credentialId !== null,
+    credentialId,
+  }
+}
+
 export function agentAccessOf(agent: AccessSource | null | undefined): AgentAccess {
   return {
     canEdit: agentCan(agent, 'can_edit'),
@@ -77,7 +103,7 @@ export function agentAccessOf(agent: AccessSource | null | undefined): AgentAcce
     canDelete: agentCan(agent, 'can_delete'),
     canRun: agentCan(agent, 'can_run'),
     ownerOnly: new Set(agent?.owner_only_settings),
-    ownerKeyModelId: agent?.owner_model_connected ? (agent.model?.id ?? null) : null,
+    modelKey: modelKeyOf(agent),
     links: linksOf(agent),
   }
 }
