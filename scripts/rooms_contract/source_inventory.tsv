@@ -346,7 +346,6 @@ agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	planned and
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	MemoryRecallMiddleware(cfg.memory_recall_block)	switch
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.memory_search_scopes is not None	switch
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.room_controls_enabled and room_question_runtime_enabled(cfg.conversation_gate)	room-question
-agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.run_path == 'subagent' or cfg.run_path in UNATTENDED_PATHS	envelope
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.user_id and execute_skills and (not planned)	room-sandbox
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.user_id is not None and memory_write_policy != 'off'	switch
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	fence and fence.contract_version == 1 and (fence.skill_policy_mode == 'enforce') and (cfg.run_path == 'chat') and (cfg.room_execution is None) and (not cfg.usage_root_agent_id)	room-sandbox

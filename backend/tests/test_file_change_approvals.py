@@ -32,7 +32,8 @@ from app.agent_runtime.prepared_subagent_catalog import ACTOR_ID_KEY
 from app.agent_runtime.runtime_component_builder import _runtime_preparation_bindings
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_policy import resolve_runtime_policy
-from app.approvals.file_changes import FileChangeGate, with_saved_asks
+from app.approvals.file_changes import FILE_TOOLS, FileChangeGate, with_saved_asks
+from app.approvals.tool_modes import plan_for
 from app.config import settings
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.runtime_ids import new_model_call_id
@@ -161,12 +162,6 @@ class Conversation:
     async def resume(self, *decisions: Mapping[str, Any]) -> list[str]:
         return await self._go(Command(resume={"decisions": list(decisions)}))
 
-    async def settle(self, decision: Mapping[str, Any], waiting: list[str]) -> list[str]:
-        """Answers until the run stops asking for ``waiting``: a scheduled run resumed as a
-        chat asks once more on its own approval step."""
-        asked = await self.resume(decision)
-        return await self.resume(decision) if asked == waiting else asked
-
     async def _go(self, given: Any) -> list[str]:
         await self.graph.ainvoke(given, self.config, durability="sync")
         return await self.asked()
@@ -277,6 +272,85 @@ async def test_the_blocked_agent_learns_that_a_new_file_is_possible(
     assert body["required_approval"] is True and "새 파일" in body["reason"]
 
 
+def _saved(asks: Any) -> list[dict[str, Any]]:
+    interrupt_on = {"write_file": asks, "edit_file": asks}
+    return [{"type": "human_in_the_loop", "params": {"interrupt_on": interrupt_on}}]
+
+
+def _tools(mode: str) -> dict[str, Any]:
+    tools = {f"builtin:{name}": {"mode": mode} for name in FILE_TOOLS}
+    return {"version": 1, "tool_approval": {"tools": tools}}
+
+
+def _company(*allowed: str) -> dict[str, ToolPolicy]:
+    policy = ToolPolicy(allowed=frozenset(allowed))  # type: ignore[arg-type]
+    return {f"builtin:{name}": policy for name in FILE_TOOLS}
+
+
+CHAT_AUTO = {"version": 1, "tool_approval": {"paths": {"chat": "auto"}}}
+CHAT_SETTINGS: dict[str, dict[str, Any]] = {
+    "nothing-saved": {},
+    "saved-policy": {"policy": STORED},
+    "another-tool-set": {
+        "policy": {"version": 1, "tool_approval": {"tools": {"mail": {"mode": "always"}}}},
+    },
+    "automatic": {"policy": CHAT_AUTO, "company": RELAXABLE},
+    "automatic-below-the-company": {"policy": CHAT_AUTO},
+    "tools-automatic": {"policy": _tools("never"), "company": RELAXABLE},
+    "tools-always": {"policy": _tools("always"), "company": {"write_internal": "allow"}},
+    "company-allows": {"policy": STORED, "company": {"write_internal": "allow"}},
+    "company-allows-no-policy": {"company": {"write_internal": "allow"}},
+    "company-relaxable": {"policy": STORED, "company": RELAXABLE},
+    "company-always": {
+        "policy": STORED,
+        "company": {"write_internal": "allow"},
+        "always_ask": frozenset({"builtin:write_file", "builtin:edit_file"}),
+    },
+    "company-tool-automatic": {"policy": STORED, "company_tools": _company("never")},
+    "company-tool-always": {"policy": STORED, "company_tools": _company("always")},
+    "allowed-in-this-chat": {
+        "policy": STORED,
+        "company": RELAXABLE,
+        "tool_grants": frozenset({"builtin:write_file", "builtin:edit_file"}),
+    },
+    "saved-to-ask": {"policy": STORED, "middleware_configs": _saved(True)},
+    "saved-to-ask-company-allows": {
+        "company": {"write_internal": "allow"},
+        "middleware_configs": _saved(True),
+    },
+    "saved-not-to-ask": {"policy": STORED, "middleware_configs": _saved(False)},
+    "saved-not-to-ask-no-policy": {"middleware_configs": _saved(False)},
+}
+
+
+@pytest.mark.parametrize("setting", CHAT_SETTINGS)
+@pytest.mark.parametrize("who", ["agent", "subagent"])
+@pytest.mark.parametrize("tool", ["edit_file", "write_file", "new"])
+async def test_a_chat_asks_before_files_as_the_settings_say(
+    conversation: Conversation, tool: str, who: str, setting: str
+) -> None:
+    """The settings page and the run read the same decision, for new files as well. What was
+    allowed in the conversation counts for the agent alone."""
+    conversation.put("report.md", "원래 내용")
+    call = {
+        "edit_file": conversation.edit("report.md", "원래", "바뀐"),
+        "write_file": conversation.write("report.md", "바뀐 내용"),
+        "new": conversation.write("new.md", "바뀐 내용"),
+    }[tool]
+    settings = CHAT_SETTINGS[setting]
+    if who == "subagent":
+        settings = {name: value for name, value in settings.items() if name != "tool_grants"}
+    plan = plan_for(conversation.cfg("chat", **settings))
+    assert plan is not None
+    shown = plan.decide(call[0]).kind
+
+    asked = await conversation.run("chat", _by(who, _calls(call)), **CHAT_SETTINGS[setting])
+
+    assert asked == ([call[0]] if shown == "ask" else [])
+    written = conversation.text("new.md" if tool == "new" else "report.md")
+    assert (written == "바뀐 내용") is (shown != "ask")
+
+
 @pytest.mark.parametrize("mode", ["chat", "wait", "block"])
 @pytest.mark.parametrize("policy", [None, STORED], ids=["no-policy", "stored-policy"])
 async def test_a_subagent_with_its_own_settings_needs_a_person_too(
@@ -346,11 +420,98 @@ async def test_another_worker_goes_on_with_the_same_answers(
     later = [_calls(conversation.edit("new.md", "초안", "수정본")), DONE, DONE]
     await conversation.build(mode, later)
 
-    assert await conversation.settle(APPROVE, ["edit_file"]) == []
+    assert await conversation.resume(APPROVE) == []
 
     assert conversation.text("old.md") == "하나 둘"
     assert conversation.text("second.md") == "둘째"
     assert conversation.text("new.md") == "수정본"
+
+
+@pytest.mark.parametrize("mode", ["wait", "resumed"])
+@pytest.mark.parametrize("who", ["agent", "subagent"])
+@pytest.mark.parametrize("path", ["trigger", "api", "workflow"])
+async def test_one_answer_settles_the_calls_it_was_given_for(
+    conversation: Conversation, path: str, who: str, mode: str
+) -> None:
+    """Each call of the answer runs or is turned down as decided, and nothing asks twice."""
+    for name in ("one.md", "two.md", "three.md"):
+        conversation.put(name, "원래")
+    calls = _calls(
+        conversation.edit("one.md", "원래", "하나"),
+        conversation.edit("two.md", "원래", "둘"),
+        conversation.edit("three.md", "원래", "셋"),
+    )
+    asked = await conversation.run("wait", _by(who, calls), path=path)
+    assert asked == ["edit_file"] * 3
+    name, args = conversation.edit("three.md", "원래", "사람이 고친 셋")
+    edited = {"type": "edit", "edited_action": {"name": name, "args": args}}
+    await conversation.build(mode, [DONE, DONE], path=path)
+
+    assert await conversation.resume(APPROVE, REJECT, edited) == []
+
+    texts = [conversation.text(name) for name in ("one.md", "two.md", "three.md")]
+    assert texts == ["하나", "원래", "사람이 고친 셋"]
+
+
+@pytest.mark.parametrize("mode", ["wait", "resumed"])
+@pytest.mark.parametrize("who", ["agent", "subagent"])
+async def test_the_next_change_of_an_approved_file_asks_again(
+    conversation: Conversation, who: str, mode: str
+) -> None:
+    """An approval is for the one change a person saw."""
+    conversation.put("report.md", "원래")
+    first = _calls(conversation.edit("report.md", "원래", "승인한 내용"))
+    assert await conversation.run("wait", _by(who, first)) == ["edit_file"]
+    second = _calls(conversation.edit("report.md", "승인한 내용", "다음 내용"))
+    await conversation.build(mode, [second, DONE, DONE])
+
+    assert await conversation.resume(APPROVE) == ["edit_file"]
+
+    assert conversation.text("report.md") == "승인한 내용"
+
+
+@pytest.mark.parametrize("tool", ["edit_file", "write_file"])
+@pytest.mark.parametrize("mode", ["wait", "resumed"])
+@pytest.mark.parametrize("who", ["agent", "subagent"])
+async def test_an_approval_ends_when_somebody_else_changes_the_file(
+    conversation: Conversation, who: str, mode: str, tool: str
+) -> None:
+    conversation.put("report.md", "원래")
+    call = {
+        "edit_file": conversation.edit("report.md", "원래", "바뀐"),
+        "write_file": conversation.write("report.md", "바뀐"),
+    }[tool]
+    assert await conversation.run("wait", _by(who, _calls(call))) == [tool]
+    conversation.put("report.md", "원래 내용을 사람이 고침")
+    await conversation.build(mode, [_calls(call), DONE, DONE])
+
+    assert await conversation.resume(APPROVE) == [tool]
+
+    assert conversation.text("report.md") == "원래 내용을 사람이 고침"
+    assert await conversation.resume(APPROVE) == []
+    assert "바뀐" in (conversation.text("report.md") or "")
+
+
+@pytest.mark.parametrize("mode", ["wait", "resumed"])
+async def test_a_run_an_earlier_version_paused_still_goes_on(
+    conversation: Conversation, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    """It waits on Deep Agents' own approval step, so it asks once more and then runs."""
+    conversation.put("report.md", "원래")
+    edit = _calls(conversation.edit("report.md", "원래", "바뀐"))
+    with monkeypatch.context() as earlier:
+        earlier.setattr(
+            "app.agent_runtime.deep_agent_factory.keep_approval_step",
+            lambda middleware, *_args, **_kwargs: list(middleware),
+        )
+        assert await conversation.run("wait", [edit]) == ["edit_file"]
+    await conversation.build(mode, [DONE])
+
+    assert await conversation.resume(APPROVE) == ["edit_file"]
+    assert conversation.text("report.md") == "원래"
+    assert await conversation.resume(APPROVE) == []
+
+    assert conversation.text("report.md") == "바뀐"
 
 
 @pytest.mark.parametrize("mode", ["wait", "resumed"])
@@ -363,7 +524,7 @@ async def test_a_rejection_holds_although_the_file_is_gone_by_then(
     (conversation.folder / "report.md").unlink()
     await conversation.build(mode, [DONE])
 
-    assert await conversation.settle(REJECT, ["write_file"]) == []
+    assert await conversation.resume(REJECT) == []
 
     assert conversation.text("report.md") is None
 
@@ -385,7 +546,7 @@ async def test_a_call_paused_without_a_saved_decision_still_asks(
         assert await conversation.run("wait", [write]) == ["write_file"]
     await conversation.build("resumed", [DONE])
 
-    assert await conversation.settle(REJECT, ["write_file"]) == []
+    assert await conversation.resume(REJECT) == []
 
     assert conversation.text("new.md") is None
 
@@ -441,6 +602,14 @@ ALWAYS: dict[str, dict[str, Any]] = {
         "policy": _write_file({"mode": "always"}),
         "company": RELAXABLE,
     },
+    "tool-setting-company-allows": {
+        "policy": _write_file({"mode": "always"}),
+        "company": {"write_internal": "allow"},
+    },
+    "tool-condition-company-allows": {
+        "policy": _write_file({"mode": "when", "rule": CONTENT_HAS_NUMBER}),
+        "company": {"write_internal": "allow"},
+    },
     "tool-condition": {"policy": _write_file({"mode": "when", "rule": CONTENT_HAS_NUMBER})},
     "tool-condition-relaxable": {
         "policy": _write_file({"mode": "when", "rule": CONTENT_HAS_NUMBER}),
@@ -470,7 +639,7 @@ ALWAYS: dict[str, dict[str, Any]] = {
 
 
 @pytest.mark.parametrize("who", ["agent", "subagent"])
-@pytest.mark.parametrize("mode", ["wait", "block"])
+@pytest.mark.parametrize("mode", ["chat", "wait", "block"])
 @pytest.mark.parametrize("setting", ALWAYS)
 async def test_an_approval_set_for_the_tool_holds_for_new_files(
     conversation: Conversation, setting: str, mode: str, who: str
@@ -479,7 +648,7 @@ async def test_an_approval_set_for_the_tool_holds_for_new_files(
 
     asked = await conversation.run(mode, _by(who, write), **ALWAYS[setting])
 
-    assert asked == (["write_file"] if mode == "wait" else [])
+    assert asked == ([] if mode == "block" else ["write_file"])
     assert conversation.text("new.md") is None
 
 
@@ -563,6 +732,15 @@ async def test_a_lease_starts_only_where_it_cannot_change_a_file(
         await asyncio.to_thread(_lease, conversation, tmp_path, cfg)
 
 
+@pytest.mark.parametrize("policy", [None, STORED], ids=["no-policy", "stored-policy"])
+async def test_a_chat_on_a_lease_asks_before_files_too(
+    conversation: Conversation, tmp_path: Path, policy: Any
+) -> None:
+    inputs = _lease(conversation, tmp_path, conversation.cfg("chat", policy=policy))
+
+    assert {name for name in FILE_TOOLS if (inputs.interrupt_on or {}).get(name)} == set(FILE_TOOLS)
+
+
 @pytest.mark.parametrize("asks", [False, True])
 async def test_a_tool_the_company_always_asks_for_never_takes_a_lease(
     conversation: Conversation, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asks: bool
@@ -618,7 +796,7 @@ async def test_a_file_named_after_a_person_is_recognized_behind_the_pseudonym(
 
     assert asked == ["write_file"]
     assert conversation.text(f"{NAME}.md") == "원래 내용"
-    assert await conversation.settle(APPROVE, asked) == []
+    assert await conversation.resume(APPROVE) == []
     assert conversation.text(f"{NAME}.md") == "바뀐 내용"
     assert conversation.text(f"{NAME}-새 파일.md") == "초안"
 
@@ -664,6 +842,6 @@ async def test_subagents_side_by_side_keep_what_each_other_wrote(
     assert asked == ["edit_file"] and conversation.text("a.md") == "수정"
     await conversation.build("resumed", [], model=model)
 
-    assert await conversation.settle(APPROVE, asked) == []
+    assert await conversation.resume(APPROVE) == []
 
     assert conversation.text("old.md") == "바뀐" and conversation.text("a.md") == "최종"

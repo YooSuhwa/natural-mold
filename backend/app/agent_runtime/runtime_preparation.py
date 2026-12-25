@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Iterable, Mapping
 from functools import partial
 from typing import Any
 from uuid import UUID
@@ -52,14 +51,12 @@ from app.agent_runtime.runtime_policy_capabilities import STORED_RESERVED_TOOL_N
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
 from app.agent_runtime.tool_manifest import build_tool_manifest_prompt, pinned_tool_manifest
 from app.agent_runtime.tools.memory import build_memory_search_tool
-from app.approvals.tool_modes import UNATTENDED_PATHS, legacy_always_from
 from app.cancel_deferred import finish_then_cancel
 from app.config import settings
 from app.guardrails.legacy import covered_by_guardrails
 from app.guardrails.refusal_audit import record_refusal_resend
 from app.guardrails.run import effective_rules
 from app.guardrails.tool_risk import skills_on
-from app.tools.keys import builtin_key
 from app.tools.risk import unattended_interrupt_policy
 
 logger = logging.getLogger(__name__)
@@ -73,9 +70,7 @@ _SHARED_MEMO_PROPOSE = (
     " 메모에 남길 내용이 있으면 propose_agent_memo로 제안하세요. "
     "에이전트 소유자가 승인하면 반영됩니다."
 )
-_STORED_FILESYSTEM_INTERRUPT_NAMES = frozenset(
-    {"delete", "execute", "execute_in_skill", "shell", "write_file", "edit_file"}
-)
+_STORED_SHELL_INTERRUPT_NAMES = frozenset({"delete", "execute", "execute_in_skill", "shell"})
 
 
 async def load_refusal_retry(cfg: AgentConfig) -> RefusalRetry:
@@ -94,27 +89,15 @@ async def load_refusal_retry(cfg: AgentConfig) -> RefusalRetry:
         return RefusalRetry()
 
 
-def stored_interrupt_policy(
-    interrupt_on: dict[str, Any] | None,
-    middleware_configs: Iterable[Mapping[str, Any]] | None,
-    *,
-    files_ask: bool = False,
-) -> dict[str, Any] | None:
-    """Stored filesystem permissions replace implicit defaults. Keep explicit file approvals,
-    saved by name or by key (``builtin:write_file``), and all of them where ``files_ask``."""
+def stored_interrupt_policy(interrupt_on: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A stored policy says which file tools an agent has, not whether they ask: writing a
+    file keeps its approval. The shell tools it never offers have nothing to approve."""
     if interrupt_on is None:
         return None
-    saved = legacy_always_from(middleware_configs)
-    explicit_file_approvals = {
-        name
-        for name in ("write_file", "edit_file")
-        if files_ask or {name, builtin_key(name)} & saved
-    }
     retained = {
         tool_name: config
         for tool_name, config in interrupt_on.items()
-        if tool_name not in _STORED_FILESYSTEM_INTERRUPT_NAMES
-        or tool_name in explicit_file_approvals
+        if tool_name not in _STORED_SHELL_INTERRUPT_NAMES
     }
     return retained or None
 
@@ -660,11 +643,7 @@ async def prepare_runtime_components_impl(
     if is_trigger_mode:
         interrupt_on = unattended_interrupt_policy(interrupt_on)
     if stored_policy:
-        interrupt_on = stored_interrupt_policy(
-            interrupt_on,
-            cfg.middleware_configs,
-            files_ask=cfg.run_path == "subagent" or cfg.run_path in UNATTENDED_PATHS,
-        )
+        interrupt_on = stored_interrupt_policy(interrupt_on)
     mark_timing("skills_filesystem_ms")
 
     if installed is None:

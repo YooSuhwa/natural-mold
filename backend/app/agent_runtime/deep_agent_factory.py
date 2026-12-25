@@ -34,6 +34,7 @@ from app.agent_runtime.deep_agent_middleware_factory import (
 )
 from app.agent_runtime.offload_storage import ScopedOffloadBackend
 from app.agent_runtime.runtime.connection_guard_order import (
+    EarlierApprovalStep,
     keep_approval_step,
     order_connection_guard,
     protect_child_approval,
@@ -482,6 +483,23 @@ def build_agent_impl(
                     }
                     for spec in compatible_subagents
                 ]
+            if interrupt_on is not True:
+                from app.approvals.file_changes import as_the_agent
+
+                named = {child.get("name") for child in subagents or ()}
+                compatible_subagents = [
+                    {
+                        **spec,
+                        "interrupt_on": as_the_agent(
+                            spec["interrupt_on"], interrupt_on or {}, tool_approval
+                        ),
+                    }
+                    if spec.get("name") == GENERAL_PURPOSE_SUBAGENT["name"]
+                    and spec["name"] not in named
+                    and isinstance(spec.get("interrupt_on"), dict)
+                    else spec
+                    for spec in compatible_subagents
+                ]
             if (settled.auto_allowed or settled.auto_parts) and tool_approval.audit is not None:
                 compatible_middleware = [
                     *compatible_middleware,
@@ -604,6 +622,10 @@ def build_agent_impl(
     )
     if approval_step:
         compatible_middleware = keep_approval_step(compatible_middleware, interrupt_on, permissions)
+    elif unattended == "wait" or (own_files and unattended is None):
+        compatible_middleware = keep_approval_step(
+            compatible_middleware, interrupt_on, permissions, slot=EarlierApprovalStep
+        )
     if main and not (conversation_gate is not None and conversation_gate.text_only_model):
         compatible_middleware.append(MainProviderBudget())
     extra: dict[str, Any] = {} if response_format is None else {"response_format": response_format}

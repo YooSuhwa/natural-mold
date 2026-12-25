@@ -39,55 +39,23 @@ def _expected_interrupt_policy() -> dict:
     }
 
 
-@pytest.mark.parametrize(
-    ("explicit", "retained"),
-    [
-        ({}, {}),
-        ({"edit_file": True, "write_file": False}, {"edit_file": True}),
-        (
-            {"write_file": {"allowed_decisions": ["approve", "reject"]}, "shell": True},
-            {"write_file": {"allowed_decisions": ["approve", "reject"]}},
-        ),
-    ],
-)
-def test_stored_interrupt_filter_preserves_explicit_approvals(
-    explicit: dict, retained: dict
-) -> None:
+@pytest.mark.parametrize("file_asks", [True, {"allowed_decisions": ["approve", "reject"]}])
+def test_a_stored_policy_keeps_the_approvals_of_the_tools_it_offers(file_asks: Any) -> None:
     from app.agent_runtime.runtime_preparation import stored_interrupt_policy
 
-    result = stored_interrupt_policy(
-        {
-            "write_file": True,
-            "edit_file": True,
-            "execute": True,
-            "delete": True,
-            "shell": True,
-            "execute_in_skill": True,
-            "ask_user": {"allowed_decisions": ["respond"]},
-            "publish_record": {"allowed_decisions": ["approve", "reject"]},
-            "read_file": True,
-            **explicit,
-        },
-        [{"type": "human_in_the_loop", "params": {"interrupt_on": explicit}}],
-    )
-
-    assert result == {
+    kept = {
+        "write_file": file_asks,
+        "edit_file": file_asks,
         "ask_user": {"allowed_decisions": ["respond"]},
         "publish_record": {"allowed_decisions": ["approve", "reject"]},
         "read_file": True,
-        **retained,
     }
 
+    result = stored_interrupt_policy(
+        {**kept, "execute": True, "delete": True, "shell": True, "execute_in_skill": True}
+    )
 
-@pytest.mark.parametrize("file_asks", [True, {"allowed_decisions": ["approve", "reject"]}])
-def test_stored_interrupt_filter_keeps_file_approvals_where_files_ask(file_asks: Any) -> None:
-    from app.agent_runtime.runtime_preparation import stored_interrupt_policy
-
-    files = {"write_file": file_asks, "edit_file": file_asks}
-
-    kept = stored_interrupt_policy({**files, "execute": True, "shell": True}, [], files_ask=True)
-
-    assert kept == files
+    assert result == kept
 
 
 def _cfg(**overrides) -> AgentConfig:
@@ -1943,7 +1911,7 @@ async def test_prepare_stored_filesystem_profile_omits_skill_execution_capabilit
     assert components.skills_sources == ["/runtime/t-1/skills/"]
     assert {tool.name for tool in components.tools} == {"safe_search"}
     assert components.tools == [configured_tools["safe_search"]]
-    assert components.interrupt_on is None
+    assert set(components.interrupt_on or {}) == {"write_file", "edit_file"}
     assert artifact_prompt.called is expects_artifact_prompt
     resolve_credentials.assert_not_awaited()
     add_skill_secrets.assert_not_called()
