@@ -517,7 +517,7 @@ export function ThreadComposer({
           {agUi?.historyPending ? t('historyNotSent') : t('historyReadyToRetry')}
         </p>
       )}
-      {!keySend && <AnswerFirstNotice />}
+      {!approvalRunId && <AnswerFirstNotice />}
       {binding?.readOnlyAccess && hasAttachments && (
         <p role="status" className="px-3 text-sm">
           {tChoice('access.readFile')}
@@ -848,7 +848,7 @@ function QueueSendButton({
   onSend,
   pending,
 }: QueueButtonAction & { readonly label: string }) {
-  const isEmpty = useAuiState((state) => state.composer.isEmpty)
+  const canSend = useAuiState((state) => state.composer.canSend)
   return (
     <IconButton
       type="button"
@@ -856,7 +856,7 @@ function QueueSendButton({
       label={label}
       size="icon-sm"
       className="rounded-full"
-      disabled={isEmpty || pending}
+      disabled={!canSend || pending}
       onClick={() => onSend(false)}
     >
       <SendIcon className="size-4" />

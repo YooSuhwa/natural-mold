@@ -543,6 +543,11 @@ it('keeps an expired native question read-only when reopening its committed chec
   expect(await screen.findByText(nativeQuestion.question)).toBeVisible()
   const expiredControl = screen.queryByRole('button', { name: confirmName })
   if (expiredControl) expect(expiredControl).toBeDisabled()
+  await userEvent.setup().type(screen.getByRole('textbox'), '계속해줘')
+  expect(
+    await screen.findByText('앞선 요청이 끝나야 보낼 수 있어요. 입력한 내용은 그대로 남아 있어요.'),
+  ).toBeVisible()
+  expect(screen.queryByText(answerFirst)).toBeNull()
   expect(api.appliedResponses).toEqual([])
   expect(api.writes).toEqual(['/api/conversations/' + threadId + '/ag-ui/runs'])
 })
@@ -565,7 +570,6 @@ it.each([
     const composer = await screen.findByRole('textbox')
     await user.type(composer, question + '{Enter}')
     await waitFor(() => expect(api.commands).toHaveLength(1))
-    expect(screen.queryByText(answerFirst)).toBeNull()
 
     await user.type(composer, '이름을 짧게 바꿔줘')
     expect(await screen.findByText(answerFirst)).toHaveAttribute('role', 'status')
@@ -578,7 +582,7 @@ it.each([
 
 it('lets the kept message be sent once the request is answered', async () => {
   csrfStore.set('synthetic-csrf')
-  installChatApi()
+  const api = installChatApi()
   const user = userEvent.setup()
   openChat()
   const composer = await screen.findByRole('textbox')
@@ -592,6 +596,38 @@ it('lets the kept message be sent once the request is answered', async () => {
   await waitFor(() => expect(screen.getByRole('button', { name: '전송' })).toBeEnabled())
   expect(screen.queryByText(answerFirst)).toBeNull()
   expect(composer).toHaveValue('이름을 짧게 바꿔줘')
+  await user.type(composer, '{Enter}')
+  await waitFor(() => expect(api.commands).toHaveLength(3))
+  expect(JSON.stringify(api.commands[2].messages)).toContain('이름을 짧게 바꿔줘')
+  expect(composer).toHaveValue('')
+})
+
+it('explains the lock when another message is already queued', async () => {
+  csrfStore.set('synthetic-csrf')
+  const api = installChatApi()
+  const user = userEvent.setup()
+  const origin = openChat()
+  await user.type(await screen.findByRole('textbox'), question + '{Enter}')
+  expect(await screen.findByRole('button', { name: '승인' })).toBeVisible()
+  origin.unmount()
+
+  const fetchFixture = globalThis.fetch
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+    return url.pathname.endsWith('/run-inputs')
+      ? Response.json(queueList([queuedInput({ conversation_id: threadId, attachment_ids: [] })]))
+      : fetchFixture(input, init)
+  })
+  openChat()
+  expect(await screen.findByRole('button', { name: '승인' })).toBeVisible()
+  const queue = await screen.findByRole('button', { name: '다음 요청으로 대기' })
+  const composer = screen.getByRole('textbox')
+  await user.type(composer, '이름을 짧게 바꿔줘')
+  expect(await screen.findByText(answerFirst)).toBeVisible()
+  expect(queue).toBeDisabled()
+  await user.keyboard('{Enter}')
+  expect(composer).toHaveValue('이름을 짧게 바꿔줘')
+  expect(api.commands).toHaveLength(1)
 })
 
 it('rejects the captured execute_in_skill request only after confirmation', async () => {
