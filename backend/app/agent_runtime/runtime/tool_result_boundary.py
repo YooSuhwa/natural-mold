@@ -85,13 +85,22 @@ def _block(block: Any) -> Any:
     return block
 
 
-def _marked(message: ToolMessage) -> ToolMessage:
+def _marked(message: ToolMessage, text_limit: int | None = None) -> ToolMessage:
     content = message.content
     opening, closing = marks(message.tool_call_id)
     if isinstance(content, str):
-        if not content.strip():
+        if not content.strip() and text_limit is None:
             return message
-        marked: Any = f"{opening}\n{_body(content)}\n{closing}"
+        body = _body(content)
+        if text_limit is not None:
+            limit = text_limit - len(f"{opening}\n\n{closing}".encode())
+            note = "\n[일부만 표시했습니다.]"
+            if limit < len(note.encode()):
+                raise ValueError("tool_result_limit_too_small")
+            encoded = body.encode()
+            if len(encoded) > limit:
+                body = encoded[: limit - len(note.encode())].decode(errors="ignore") + note
+        marked: Any = f"{opening}\n{body}\n{closing}"
     elif content:
         marked = [
             {"type": "text", "text": opening},
@@ -144,7 +153,7 @@ def _answered(messages: Sequence[AnyMessage]) -> Iterator[tuple[ToolMessage, Any
             yield message, calls.get(message.tool_call_id, {})
 
 
-def mark_tool_results(request: ModelRequest) -> ModelRequest:
+def mark_tool_results(request: ModelRequest, *, text_limit: int | None = None) -> ModelRequest:
     """``request`` with each tool result between the marks; stored messages do not change.
 
     A guardrail masks the arguments in ``request.messages``, so the call is read from the state.
@@ -181,7 +190,7 @@ def mark_tool_results(request: ModelRequest) -> ModelRequest:
         )
 
     marked = {
-        id(result): _marked(result)
+        id(result): _marked(result, text_limit)
         for result, call in results
         if not exempt(result, stored.get(result.id or "") or call)
     }
