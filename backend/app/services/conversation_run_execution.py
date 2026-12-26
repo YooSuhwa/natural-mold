@@ -168,6 +168,14 @@ async def _run_conversation(
     owner_context.enter_context(run_fence_scope(fence))
     run_audit = partial(_record_run_audit, user=user, tenant=cfg.org_context)
     try:
+        if moldy_source == "resume" and cfg.org_context is not None:
+            from app.approvals.asked_calls import asked_cards_scope, load_asked_cards
+
+            async with _tenant_session(cfg.org_context) as session:
+                cards = await load_asked_cards(
+                    session, str(conversation_id), cfg.org_context, cfg.checkpoint_id
+                )
+            owner_context.enter_context(asked_cards_scope(cards))
         start, cfg, input_payload = await prepare_owned_start(
             run_id=run_id,
             conversation_id=conversation_id,
