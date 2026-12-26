@@ -6726,6 +6726,16 @@
           "failed": "Evaluation failed",
           "cancelled": "Evaluation cancelled"
         },
+        "gradingReasons": {
+          "show": "View grading reasons for case {number}",
+          "hide": "Close grading reasons for case {number}",
+          "with_skill": "With skill · Attempt {repeat}",
+          "without_skill": "Without skill · Attempt {repeat}",
+          "empty": "No grading reasons were saved for this case.",
+          "expired": "The retention period for grading reasons has ended.",
+          "failure": "Could not load grading reasons.",
+          "loading": "Loading grading reasons…"
+        },
         "abBenchmark": {
           "title": "Results with and without the skill",
           "measured": "Measured",

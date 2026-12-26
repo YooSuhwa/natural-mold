@@ -1,5 +1,14 @@
 import type { JsonValue } from './json'
 
+export type SkillEvaluationArm = 'with_skill' | 'without_skill'
+
+export type SkillEvaluationReason = {
+  readonly case_index: number
+  readonly repeat_index: number
+  readonly arm: SkillEvaluationArm
+  readonly reason: string
+}
+
 export type SkillEvaluationRunStatus =
   | 'queued'
   | 'running'

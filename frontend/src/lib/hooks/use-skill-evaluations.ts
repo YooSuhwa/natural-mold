@@ -4,6 +4,8 @@ import type { EvaluationOptions } from '@/lib/types/skill-evaluation'
 import { useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { skillEvaluationsApi } from '@/lib/api/skill-evaluations'
+import { useSession } from '@/lib/auth/session'
+import { useActiveOrganization } from './use-organizations'
 import { skillQueryKeys } from '@/lib/query-keys/skills'
 import { requireQueryId } from './query-id'
 import type {
@@ -26,7 +28,35 @@ export function skillEvaluationRunsRefetchInterval(
   return 1000
 }
 
+export function useSkillEvaluationScope() {
+  const user = useSession()
+  const org = useActiveOrganization()
+  const tenant = org.activeOrganization?.tenant_id
+  const organization = org.activeOrganization?.id
+  const account = user.data?.id
+  return {
+    key: [tenant, organization, account] as const,
+    ready: !!tenant && !!organization && !!account && !user.isError && !org.isError,
+    isLoading: user.isLoading || org.isLoading,
+    retry: () => Promise.all([user.refetch(), org.refetch()]),
+  }
+}
+
+type EvaluationScope = ReturnType<typeof useSkillEvaluationScope>['key']
+
 export const skillEvaluationKeys = {
+  reasons: (scope: EvaluationScope, skillId: string, setId: string, runId: string) =>
+    [
+      'skills',
+      skillId,
+      'evaluations',
+      ...scope,
+      setId,
+      'runs',
+      'answer',
+      runId,
+      'reasons',
+    ] as const,
   sets: (skillId: string | null | undefined) => ['skills', skillId, 'evaluations'] as const,
   set: (skillId: string | null | undefined, evaluationSetId: string | null | undefined) =>
     ['skills', skillId, 'evaluations', evaluationSetId] as const,
@@ -159,6 +189,18 @@ export function useSkillEvaluationVersionStats(skillId: string | null | undefine
     queryFn: () => skillEvaluationsApi.versionStats(requireQueryId(skillId, 'skillId')),
     enabled: !!skillId,
     staleTime: 30_000,
+  })
+}
+
+export function useSkillEvaluationReasons(run: SkillEvaluationRun) {
+  const scope = useSkillEvaluationScope()
+  return useQuery({
+    queryKey: skillEvaluationKeys.reasons(scope.key, run.skill_id, run.evaluation_set_id, run.id),
+    queryFn: ({ signal }) =>
+      skillEvaluationsApi.reasons(run.skill_id, run.evaluation_set_id, run.id, signal),
+    enabled: scope.ready,
+    retry: false,
+    gcTime: 0,
   })
 }
 

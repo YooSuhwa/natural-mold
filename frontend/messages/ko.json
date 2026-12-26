@@ -6726,6 +6726,16 @@
           "failed": "평가 실패",
           "cancelled": "평가 취소"
         },
+        "gradingReasons": {
+          "show": "사례 {number} 채점 이유 보기",
+          "hide": "사례 {number} 채점 이유 닫기",
+          "with_skill": "스킬 사용 · {repeat}회차",
+          "without_skill": "스킬 없이 · {repeat}회차",
+          "empty": "이 사례에는 저장된 채점 이유가 없어요.",
+          "expired": "보관 기간이 지나 채점 이유는 볼 수 없어요.",
+          "failure": "채점 이유를 불러올 수 없어요.",
+          "loading": "채점 이유를 불러오고 있어요."
+        },
         "abBenchmark": {
           "title": "스킬 사용 여부에 따른 결과",
           "measured": "실측",

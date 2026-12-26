@@ -205,6 +205,7 @@ export function SkillEvaluationTab({
           />
         ) : (
           <SkillEvaluationRunDetail
+            canEdit={canEdit}
             currentSkillContentHash={resolvedContentHash}
             isLoading={runsQuery.isLoading}
             cases={selectedSet?.evals}

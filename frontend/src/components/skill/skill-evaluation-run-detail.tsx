@@ -9,11 +9,13 @@ import { formatDisplayNumber, formatDisplayUsd } from '@/lib/utils/display-forma
 import type { JsonObject, JsonValue } from '@/lib/types/json'
 import type { SkillCaseFeedback, SkillEvaluationRun } from '@/lib/types/skill-evaluation'
 
+import { SkillEvaluationReasons } from './skill-evaluation-reasons'
 import { AnswerChecks } from './skill-evaluation-measurements'
 import { SkillBenchmarkPanel } from './skill-benchmark-panel'
 import { SkillCaseFeedbackControls } from './skill-case-feedback-controls'
 
 type SkillEvaluationRunDetailProps = {
+  readonly canEdit?: boolean
   readonly currentSkillContentHash?: string | null
   readonly isLoading?: boolean
   readonly cases?: readonly JsonValue[]
@@ -61,7 +63,13 @@ function metricItems(run: SkillEvaluationRun, t: ReturnType<typeof useTranslatio
     typeof run.benchmark?.with_average_duration_ms === 'number'
       ? null
       : numberValue(run.summary, 'average_duration_ms')
-  const tokenDelta = run.benchmark ? null : numberValue(run.summary, 'token_delta')
+  const tokenDelta =
+    run.benchmark?.baseline_skipped === true ||
+    typeof run.benchmark?.requested === 'number' ||
+    typeof run.benchmark?.token_pairs === 'number' ||
+    typeof run.benchmark?.without_skill_pass_rate === 'number'
+      ? null
+      : numberValue(run.summary, 'token_delta')
 
   return [
     passRate === null ? null : t('metric.passRate', { rate: normalizedRate(passRate) }),
@@ -101,6 +109,7 @@ function usageItems(run: SkillEvaluationRun, t: ReturnType<typeof useTranslation
 
 export function SkillEvaluationRunDetail({
   currentSkillContentHash,
+  canEdit,
   cases,
   isLoading = false,
   run,
@@ -108,7 +117,7 @@ export function SkillEvaluationRunDetail({
 }: SkillEvaluationRunDetailProps) {
   const t = useTranslations('skill.detailDialog.evaluation')
   const intro = useTranslations('skill.intake')
-  const feedbackEnabled = Boolean(skillId && run && run.status === 'completed')
+  const feedbackEnabled = Boolean(canEdit !== false && skillId && run && run.status === 'completed')
   const { data: caseFeedback } = useSkillEvaluationCaseFeedback(
     feedbackEnabled ? skillId : null,
     feedbackEnabled ? (run?.evaluation_set_id ?? null) : null,
@@ -197,9 +206,9 @@ export function SkillEvaluationRunDetail({
           <div className="mt-2 space-y-2">
             {caseResults.map((item, index) => {
               const record = jsonRecord(item)
-              const title = textValue(record?.name) ?? t('caseTitle', { number: index + 1 })
-              const original =
-                cases?.[typeof record?.case_index === 'number' ? record.case_index : index]
+              const caseIndex = typeof record?.case_index === 'number' ? record.case_index : index
+              const title = textValue(record?.name) ?? t('caseTitle', { number: caseIndex + 1 })
+              const original = cases?.[caseIndex]
               const query = jsonRecord(original ?? null)
               const input = textValue(query?.input ?? query?.prompt ?? original)
               const expected = textValue(query?.expected ?? query?.expected_output)
@@ -240,7 +249,14 @@ export function SkillEvaluationRunDetail({
                     </p>
                   )}
                   {record && <AnswerChecks result={record} />}
-                  {feedback ? <p className="mt-2 text-xs">{feedback}</p> : null}
+                  {canEdit === true &&
+                  run.status === 'completed' &&
+                  Array.isArray(record?.with_skill) &&
+                  record.with_skill.length > 0 ? (
+                    <SkillEvaluationReasons run={run} caseIndex={caseIndex} legacy={feedback} />
+                  ) : canEdit !== false && feedback ? (
+                    <p className="mt-2 text-xs">{feedback}</p>
+                  ) : null}
                   {evidence ? (
                     <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">{evidence}</p>
                   ) : null}
@@ -249,8 +265,8 @@ export function SkillEvaluationRunDetail({
                       skillId={skillId}
                       evaluationSetId={run.evaluation_set_id}
                       runId={run.id}
-                      caseIndex={index}
-                      mine={feedbackByCase.get(index) ?? null}
+                      caseIndex={caseIndex}
+                      mine={feedbackByCase.get(caseIndex) ?? null}
                     />
                   ) : null}
                 </article>

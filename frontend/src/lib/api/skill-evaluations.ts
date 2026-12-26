@@ -3,6 +3,7 @@ import { apiFetch } from './client'
 import type {
   SkillCaseFeedback,
   SkillCaseFeedbackUpsert,
+  SkillEvaluationReason,
   SkillEvaluationRun,
   SkillEvaluationRunCancelRequest,
   SkillEvaluationRunEstimate,
@@ -76,6 +77,12 @@ export const skillEvaluationsApi = {
 
   versionStats: (skillId: string) =>
     apiFetch<SkillEvaluationVersionStats[]>(`/api/skills/${skillId}/evaluations/version-stats`),
+
+  reasons: (skillId: string, setId: string, runId: string, signal: AbortSignal) =>
+    apiFetch<SkillEvaluationReason[]>(
+      `/api/skills/${skillId}/evaluations/${setId}/runs/${runId}/reasons`,
+      { signal, cache: 'no-store' },
+    ),
 
   listCaseFeedback: (skillId: string, evaluationSetId: string, runId: string) =>
     apiFetch<SkillCaseFeedback[]>(
