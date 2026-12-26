@@ -798,3 +798,55 @@ async def test_private_evaluation_routes_recheck_each_parent_without_rls(
     )
     assert (await client.get(path)).json()["id"] == str(saved.id)
     assert (await client.get(f"{path}/runs/{run.id}/trials/{trial.id}")).status_code == 200
+
+
+@pytest.mark.parametrize("prompt", ["1", "independent-3", "independent-4", "independent-5"])
+async def test_only_v2_answers_have_a_reason_deadline(
+    client, db, saved, prompt, monkeypatch, use_authz
+):
+    obj = f"skill:{saved.skill_id}"
+    use_authz.append(_enforce(("can_use", obj), ("can_view", obj), ("can_edit", obj)))
+    legacy = prompt == "1"
+    answer = await _run(
+        db,
+        saved,
+        kind="answer",
+        status="running",
+        eval_schema_version=1 if legacy else 2,
+        grader_prompt_version=prompt,
+        run_config=None if legacy else {"v": 2, "quote": {"prompt": prompt}},
+    )
+    path = _path(saved)
+    runs = f"{path}/runs"
+    assert (await client.get(runs)).json()[0]["reasons_expire_at"] is None
+    answer.status = "completed"
+    answer.completed_at = NOW
+    answer.case_results = [{"grader_feedback": PRIVATE}]
+    await db.commit()
+    expected = None if legacy else "2027-01-25T08:00:00Z"
+    for item in (
+        (await client.get(runs)).json()[0],
+        (await client.get(path)).json()["latest_run"],
+        (await client.get(path.rsplit("/", 1)[0])).json()[0]["latest_run"],
+    ):
+        assert item["reasons_expire_at"] == expected
+        assert "run_config" not in item and PRIVATE not in str(item)
+    reasons = f"{runs}/{answer.id}/reasons"
+    boundary = NOW + timedelta(days=30)
+    monkeypatch.setattr(
+        evaluation_trials, "utc_now_naive", lambda: boundary - timedelta(microseconds=1)
+    )
+    assert (await client.get(reasons)).json()[0]["reason"] == PRIVATE
+    use_authz[0] = _enforce(("can_use", obj), ("can_view", obj))
+    revoked = await client.get(reasons)
+    assert revoked.status_code == 403 and PRIVATE not in revoked.text
+    assert "no-store" in revoked.headers["cache-control"]
+    use_authz[0] = _enforce(("can_use", obj), ("can_view", obj), ("can_edit", obj))
+    for age in (30, 90):
+        monkeypatch.setattr(
+            evaluation_trials, "utc_now_naive", lambda days=age: NOW + timedelta(days=days)
+        )
+        detail = await client.get(reasons)
+        assert detail.status_code == 200 and "no-store" in detail.headers["cache-control"]
+        assert (PRIVATE in detail.text) is legacy
+        assert (await client.get(runs)).json()[0]["reasons_expire_at"] == expected

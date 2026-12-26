@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -31,11 +31,14 @@ from app.schemas.skill_evaluation import (
 from app.services.skill_evaluation_service import latest_runs_by_evaluation_set
 from app.skills.intake.agent_reasons import AGENT_REASONS
 from app.skills.intake.evaluation_trials import (
+    RETENTION,
+    TERMINAL,
     expired_results,
     payload_expired,
     retained_payload,
     trial_query,
     trial_scope,
+    utc_naive,
 )
 
 _ARMS: tuple[EvaluationArm, ...] = ("with_skill", "without_skill")
@@ -168,12 +171,18 @@ async def _progress(
 
 
 def _result_fields(run: Run) -> dict[str, Any]:
-    data = {name: getattr(run, name) for name in SkillEvaluationRunResponse.model_fields}
+    data = {
+        name: getattr(run, name)
+        for name in SkillEvaluationRunResponse.model_fields
+        if name != "reasons_expire_at"
+    }
     payload = ("summary", "benchmark", "case_results", "usage")
     if run.kind == "agent":
         for key in payload:
             data[key] = _public_metrics(retained_payload(data[key]))
         return data
+    if (run.run_config or {}).get("v") == 2 and run.status in TERMINAL and run.completed_at:
+        data["reasons_expire_at"] = (utc_naive(run.completed_at) + RETENTION).replace(tzinfo=UTC)
     if payload_expired(run):
         retained = expired_results(run)
         for key in payload:

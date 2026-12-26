@@ -353,6 +353,7 @@ class _EvaluationRunResponse(BaseModel):
 
 class SkillEvaluationRunResponse(_EvaluationRunResponse):
     kind: Literal["answer"] = "answer"
+    reasons_expire_at: AwareDatetime | None = None
 
 
 def _as_utc(value: datetime | None) -> datetime | None:
