@@ -6958,12 +6958,14 @@
           "difference": "Differences are the values with the skill minus the values without it."
         },
         "usage": {
-          "title": "Usage & cost",
+          "title": "Answer evaluation and chat usage",
+          "scope": "When you choose “Run the skill”, usage and cost appear in that run’s results.",
           "window": "Last {days} days",
           "tokens": "Tokens",
           "cost": "Cost",
+          "noCost": "No cost recorded",
           "costUnknown": "No pricing",
-          "evaluationRuns": "Evaluation runs",
+          "evaluationRuns": "Answer evaluations",
           "executions": "Chat executions",
           "unpricedHint": "{count} events had no pricing and are excluded from cost."
         },

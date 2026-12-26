@@ -6958,12 +6958,14 @@
           "difference": "차이는 스킬을 썼을 때의 값에서 쓰지 않았을 때의 값을 뺀 결과예요."
         },
         "usage": {
-          "title": "사용량·비용",
+          "title": "답변 평가와 채팅 사용량",
+          "scope": "실제 실행 평가의 사용량과 비용은 각 실행 결과에서 확인할 수 있어요.",
           "window": "최근 {days}일",
           "tokens": "토큰",
           "cost": "비용",
+          "noCost": "집계된 비용 없음",
           "costUnknown": "단가 미설정",
-          "evaluationRuns": "평가 실행",
+          "evaluationRuns": "답변 평가 횟수",
           "executions": "채팅 실행",
           "unpricedHint": "단가가 없는 이벤트 {count}건은 비용에 포함되지 않았습니다."
         },
