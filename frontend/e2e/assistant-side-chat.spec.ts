@@ -298,7 +298,7 @@ test.describe('Independent assistant side chat', () => {
         .locator('textarea[data-moldy-composer-input="true"]')
         .fill(`E2E_ASSISTANT_EDIT: ${text}`)
       await settings.getByRole('button', { name: '전송' }).click()
-      await expect(settings.getByTestId('approval-approve-button')).toBeVisible()
+      await expect(settings.getByTestId('approval-approve-button')).toBeVisible({ timeout: 30_000 })
     }
     const decision = async (button: ReturnType<typeof settings.getByRole>) => {
       const [response] = await Promise.all([

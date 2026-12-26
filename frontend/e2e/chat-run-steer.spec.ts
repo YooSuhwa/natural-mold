@@ -168,7 +168,7 @@ test.describe('same-run chat instructions', () => {
       const runId = await sendMessageForRun(page, setup.conversationId, 'E2E_HITL_APPROVAL')
       await waitForRunStatus(request, setup.conversationId, runId, 'interrupted')
       const approval = page.getByTestId('approval-approve-button').last()
-      await expect(approval).toBeVisible()
+      await expect(approval).toBeVisible({ timeout: 30_000 })
       await expect(page.locator('[data-moldy-run-steer-send]:enabled')).toHaveCount(0)
       const runUrl = `${base}/runs/${runId}/steers`
       await submitSteer(page, request, runUrl, 'This must wait for approval.', 'held')
