@@ -233,9 +233,16 @@ def test_interruption_keeps_earlier_verdicts_and_only_known_charges(tmp_path, re
     trials, events, _ = _fixture(context)
     rows = trials[:2]
     rows[1].status, rows[1].passed, rows[1].reason_code = "unmeasured", None, reason
+    unknown = None if reason == "provider_unknown" else 0
     incoming = [
         *events[:4],
-        {**events[4], "tokens_measured": False, "cost_usd": None, "tokens_in": 0, "tokens_out": 0},
+        {
+            **events[4],
+            "tokens_measured": False,
+            "cost_usd": None,
+            "tokens_in": unknown,
+            "tokens_out": unknown,
+        },
     ]
     rows[1].model_calls = 1
     result = build_result(context, rows, incoming, reason_code=reason)
@@ -341,3 +348,52 @@ def test_conflicting_receipts_and_unapproved_slots_do_not_inflate_totals(tmp_pat
         Decimal("0.17745000") - Decimal(events[0]["cost_usd"])
     )
     assert result.usage["measurement_state"] == "partial"
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        {"trials": [{"arm": []}]},
+        {"trials": None},
+        {"slots": [{}]},
+        {"options": []},
+        {"options": {"case_indexes": [2, 7], "repeats": -1, "baseline_comparison": True}},
+        {"options": {"case_indexes": [2, 7], "repeats": True, "baseline_comparison": True}},
+        {"negative_indexes": 5},
+        {"options": {"case_indexes": [2, 7], "repeats": 1_000, "baseline_comparison": True}},
+    ],
+)
+def test_damaged_approval_only_allows_closing_from_saved_metrics(tmp_path, damage):
+    context = _context(tmp_path)
+    trials, events, _ = _fixture(context)
+    context.config["quote"].update(model=PRIVATE, **damage)
+    run = SkillEvaluationRun(id=context.run_id, user_id=TEST_USER_ID, run_config=context.config)
+    with pytest.raises(ValueError, match="evaluation_changed"):
+        build_result(context, trials, events)
+    recovered = build_recovered_result(
+        run, trials[:1], reason_code="evaluation_changed", ctx=unit_context(TEST_USER_ID)
+    )
+    stopped = build_result(context, trials[:1], events, reason_code="evaluation_changed")
+    assert recovered == stopped and PRIVATE not in str(stopped)
+    assert stopped.summary["reason_code"] == "evaluation_changed"
+    assert stopped.summary["passed_count"] == 1 and stopped.summary["failed_count"] == 0
+    assert stopped.benchmark["requested"] == 0 and stopped.benchmark["negative_count"] is None
+    assert stopped.usage and stopped.usage["exact_cost_usd"] == "0.06900000"
+    assert stopped.usage["model_calls"] == 4
+
+
+@pytest.mark.parametrize("trim_slots", [False, True])
+def test_truncated_plan_preserves_both_arms_without_claiming_complete_pairs(tmp_path, trim_slots):
+    context = _context(tmp_path)
+    trials, events, _ = _fixture(context)
+    context.config["quote"]["trials"].pop()
+    if trim_slots:
+        del context.config["quote"]["slots"][-12:]
+    stopped = build_result(context, trials, events, reason_code="evaluation_interrupted")
+    assert stopped.usage and stopped.usage["exact_cost_usd"] == "0.17745000"
+    assert stopped.summary["without_skill"] == {
+        "passed_count": 0,
+        "failed_count": 2,
+        "pass_rate": 0,
+    }
+    assert stopped.benchmark["valid"] == 0 and "lift" not in stopped.benchmark

@@ -8,8 +8,10 @@ from statistics import fmean
 from uuid import UUID
 
 from app.authz.org_context import OrgContext
+from app.exceptions import AppError
 from app.models.skill_evaluation import SkillEvaluationRun
 from app.models.skill_evaluation import SkillEvaluationTrial as Trial
+from app.schemas.skill_evaluation import SkillAgentEvaluationEstimateRequest
 from app.schemas.skill_evaluation_result import JsonObject
 from app.services.skill_evaluation_worker_types import SkillEvaluationContext, SkillEvaluationResult
 
@@ -99,7 +101,7 @@ def _usage(
         if not isinstance(slot, str) or slot not in slots:
             continue
         parts = slot.split("/")
-        if len(parts) != 5 or not parts[1].isdigit() or not parts[2].isdigit():
+        if len(parts) != 5 or not parts[1].isdecimal() or not parts[2].isdecimal():
             continue
         purpose, case, repeat, arm, _ = parts
         key = (int(case), int(repeat), arm)
@@ -153,6 +155,67 @@ def _usage(
     return result
 
 
+def _usable(quote: dict) -> bool:
+    options = quote.get("options")
+    if not isinstance(options, dict) or not {"repeats", "baseline_comparison"} <= options.keys():
+        return False
+    try:
+        request = SkillAgentEvaluationEstimateRequest.model_validate(
+            {**options, "kind": "agent", "version": 2}
+        )
+    except (AppError, ValueError, TypeError):
+        return False
+    indexes = request.case_indexes
+    negative = quote.get("negative_indexes", [])
+    trials = quote.get("trials")
+    slots = quote.get("slots")
+    if not (
+        quote.get("kind") == "agent"
+        and all(isinstance(quote.get(key), str) for key in ("model", "runner_version", "prompt"))
+        and isinstance(negative, list)
+        and len(negative) <= len(indexes)
+        and all(type(i) is int and i in indexes for i in negative)
+        and len(set(negative)) == len(negative)
+        and isinstance(trials, list)
+        and 1 <= len(trials) <= len(indexes) * request.repeats * 2
+        and isinstance(slots, list)
+        and len(slots) <= len(trials) * 12
+        and all(isinstance(slot, str) and len(slot) <= 64 for slot in slots)
+    ):
+        return False
+    if not all(
+        isinstance(item, dict)
+        and type(item.get("case_index")) is int
+        and item["case_index"] in indexes
+        and type(item.get("repeat_index")) is int
+        and 0 <= item["repeat_index"] < request.repeats
+        and item.get("arm") in ("with_skill", "without_skill")
+        for item in trials
+    ):
+        return False
+    keys = {(item["case_index"], item["repeat_index"], item["arm"]) for item in trials}
+    paired = {i for i, _, arm in keys if arm == "without_skill"}
+    if "negative_indexes" in quote:
+        paired = set(indexes) - set(negative)
+    expected = {
+        (i, n, arm)
+        for i in indexes
+        for n in range(request.repeats)
+        for arm in ("with_skill", "without_skill")
+        if arm == "with_skill" or (request.baseline_comparison and i in paired)
+    }
+    return len(keys) == len(trials) and keys == expected
+
+
+def _summary_plan(config: object, reason_code: str | None) -> dict:
+    quote = config.get("quote") if isinstance(config, dict) else None
+    if isinstance(quote, dict) and _usable(quote):
+        return quote
+    if reason_code not in AGENT_REASONS:
+        raise ValueError("evaluation_changed")
+    return {}
+
+
 def build_result(
     context: SkillEvaluationContext,
     trials: Sequence[Trial],
@@ -164,7 +227,13 @@ def build_result(
     if not isinstance(ctx, OrgContext):
         raise ValueError("permission_required")
     return _aggregate(
-        context.config["quote"], context.run_id, ctx.user_id, ctx, trials, events, reason_code
+        _summary_plan(context.config, reason_code),
+        context.run_id,
+        ctx.user_id,
+        ctx,
+        trials,
+        events,
+        reason_code,
     )
 
 
@@ -175,8 +244,7 @@ def build_recovered_result(
     reason_code: str,
     ctx: OrgContext | None = None,
 ) -> SkillEvaluationResult:
-    quote = (run.run_config or {}).get("quote")
-    plan = quote if isinstance(quote, dict) else {}
+    plan = _summary_plan(run.run_config, reason_code)
     return _aggregate(plan, run.id, run.user_id, ctx, trials, [], reason_code)
 
 
@@ -224,7 +292,8 @@ def _aggregate(
         enabled = [_vote(finished.get((index, n, "with_skill"))) for n in range(repeats)]
         baseline = [_vote(finished.get((index, n, "without_skill"))) for n in range(repeats)]
         if index in compared:
-            pairs.append((enabled, baseline))
+            if plan:
+                pairs.append((enabled, baseline))
             comparison.extend(baseline)
         votes.extend(enabled)
         if index in started:
@@ -246,7 +315,7 @@ def _aggregate(
     benchmark["missing"] = result["requested"] - result["valid"]
     benchmark["negative_count"] = len(negative) if negative is not None else None
     summary: JsonObject = {"case_count": len(cases), **_counts(votes), "status": result["status"]}
-    if pairs:
+    if comparison:
         summary["without_skill"] = _counts(comparison)
     if finished and all(row.duration_ms is not None for row in finished.values()):
         summary["duration_ms"] = sum(row.duration_ms or 0 for row in finished.values())
