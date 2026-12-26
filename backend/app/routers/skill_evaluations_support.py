@@ -26,12 +26,14 @@ async def load_evaluation_set_or_404(
     skill: Skill,
     user: CurrentUser,
     evaluation_set_id: uuid.UUID,
+    for_update: bool = False,
 ) -> SkillEvaluationSet:
     row = await skill_evaluation_service.get_evaluation_set(
         db,
         skill=skill,
         user_id=user.id,
         evaluation_set_id=evaluation_set_id,
+        for_update=for_update,
     )
     if row is None:
         raise skill_evaluation_set_not_found()

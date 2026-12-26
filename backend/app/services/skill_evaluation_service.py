@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, cast
 
-from sqlalchemy import ColumnElement, desc, false, func, or_, select, update
+from sqlalchemy import ColumnElement, desc, false, func, or_, select, text, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
@@ -14,6 +14,8 @@ from sqlalchemy.orm import load_only
 from app.agent_runtime.skill_builder.eval_limits import MAX_SKILL_EVAL_CASES, MIN_SKILL_EVAL_CASES
 from app.authz.org_context import OrgContext
 from app.config import settings
+from app.database import is_postgres
+from app.exceptions import AppError
 from app.models.skill import Skill
 from app.models.skill_evaluation import SkillEvaluationRun, SkillEvaluationSet
 from app.schemas.skill_evaluation import EvaluationKind, SkillEvaluationRunEstimate
@@ -21,7 +23,7 @@ from app.services.skill_evaluation_case_limits import (
     SkillEvaluationCaseSizeError,
     validate_evaluation_case_sizes,
 )
-from app.skills.intake.evaluation_trials import owned_runs
+from app.skills.intake.evaluation_trials import kind_matches, owned_runs
 
 CANCELLABLE_STATUSES = frozenset({"queued", "running", "grading"})
 
@@ -102,8 +104,9 @@ async def get_evaluation_set(
     skill: Skill,
     user_id: uuid.UUID,
     evaluation_set_id: uuid.UUID,
+    for_update: bool = False,
 ) -> SkillEvaluationSet | None:
-    result = await db.execute(
+    query = (
         select(SkillEvaluationSet)
         .where(
             SkillEvaluationSet.id == evaluation_set_id,
@@ -112,7 +115,7 @@ async def get_evaluation_set(
         )
         .execution_options(autoflush=False, populate_existing=True)
     )
-    return result.scalar_one_or_none()
+    return await db.scalar(query.with_for_update() if for_update else query)
 
 
 def _agent_owner(context: OrgContext | None) -> ColumnElement[bool]:
@@ -193,17 +196,39 @@ async def get_run(
     evaluation_set: SkillEvaluationSet,
     run_id: uuid.UUID,
     context: OrgContext | None = None,
+    for_update: bool = False,
 ) -> SkillEvaluationRun | None:
-    result = await db.execute(
-        select(SkillEvaluationRun).where(
-            SkillEvaluationRun.id == run_id,
-            SkillEvaluationRun.skill_id == skill.id,
-            SkillEvaluationRun.user_id == user_id,
-            SkillEvaluationRun.evaluation_set_id == evaluation_set.id,
-            or_(SkillEvaluationRun.kind == "answer", _agent_owner(context)),
+    query = select(SkillEvaluationRun).where(
+        SkillEvaluationRun.id == run_id,
+        SkillEvaluationRun.skill_id == skill.id,
+        SkillEvaluationRun.user_id == user_id,
+        SkillEvaluationRun.evaluation_set_id == evaluation_set.id,
+        or_(SkillEvaluationRun.kind == "answer", _agent_owner(context)),
+    )
+    if for_update:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    return await db.scalar(query)
+
+
+async def queue_is_full(
+    db: AsyncSession, context: OrgContext, *, kind: EvaluationKind, limit: int
+) -> bool:
+    """Bound persisted waiters across API processes without inspecting other principals."""
+    if is_postgres(db):
+        key = f"evaluation-queue:{context.tenant_id}:{context.org_id}:{context.user_id}:{kind}"
+        await db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": key}
+        )
+    queued = await db.scalar(
+        select(func.count())
+        .select_from(SkillEvaluationRun)
+        .where(
+            SkillEvaluationRun.id.in_(owned_runs(context)),
+            SkillEvaluationRun.kind == kind,
+            SkillEvaluationRun.status == "queued",
         )
     )
-    return result.scalar_one_or_none()
+    return (queued or 0) >= limit
 
 
 _ESTIMATE_CHARS_PER_TOKEN = 4
@@ -328,29 +353,40 @@ async def create_run(
     skill: Skill,
     evaluation_set: SkillEvaluationSet,
     run_config: dict[str, Any] | None = None,
+    kind: EvaluationKind = "answer",
 ) -> SkillEvaluationRun:
     from app.skills.intake.paid import pins, response
 
     run_config = {**(run_config or {}), "pins": pins(skill, evaluation_set)}
-    estimate = (
-        response(run_config["quote"], len(evaluation_set.evals))
-        if run_config.get("v") == 2
-        else await estimate_run_priced(
-            db,
-            evaluation_set,
-            uses_baseline_comparison=_run_config_baseline(run_config),
-        )
-    )
     run = SkillEvaluationRun(
         user_id=user_id,
         skill_id=skill.id,
         evaluation_set_id=evaluation_set.id,
+        kind=kind,
         status="queued",
         skill_version=skill.version,
         skill_content_hash=skill.content_hash,
         run_config=run_config,
-        estimate=estimate.model_dump(mode="json"),
     )
+    if not kind_matches(run):
+        raise AppError("quote_changed", "평가 견적을 다시 확인해 주세요.", 409)
+    if kind == "agent":
+        from app.skills.intake import agent_quote
+
+        estimate = agent_quote.response(run_config["quote"])
+        run.runner_model = estimate.runner_model
+        run.runner_version = agent_quote.RUNNER_VERSION
+        run.grader_prompt_version = agent_quote.PROMPT_VERSION
+        run.eval_schema_version = 2
+    elif run_config.get("v") == 2:
+        estimate = response(run_config["quote"], len(evaluation_set.evals))
+    else:
+        estimate = await estimate_run_priced(
+            db,
+            evaluation_set,
+            uses_baseline_comparison=_run_config_baseline(run_config),
+        )
+    run.estimate = estimate.model_dump(mode="json")
     db.add(run)
     await db.flush()
     return run
@@ -490,7 +526,7 @@ async def cancel_run(
             .values(
                 status="cancelled",
                 cancellation_requested_at=now,
-                cancellation_reason=reason[:120],
+                cancellation_reason="user_requested" if run.kind == "agent" else reason[:120],
                 completed_at=now,
             )
         ),
@@ -500,6 +536,12 @@ async def cancel_run(
         await db.refresh(run)
         raise SkillEvaluationRunNotCancellable(f"run status is not cancellable: {run.status}")
     await db.refresh(run)
+    if run.kind == "agent":
+        from app.skills.intake.agent_recovery import cancel_running
+
+        run.summary = {**(run.summary or {}), "reason_code": "cancelled"}
+        await cancel_running(db, run)
+        await db.flush()
     return run
 
 

@@ -200,7 +200,9 @@ def _agent_view(run: Run, progress: _Progress) -> SkillAgentEvaluationRunRespons
             "max_trials": quote.get("max_trials", estimate.get("max_trials", 0)),
             "completed_trials": progress.completed,
             "unmeasured_trials": progress.unmeasured,
-            "reason_code": _code((run.summary or {}).get("reason_code")),
+            "reason_code": None
+            if run.status == "cancelled"
+            else _code((run.summary or {}).get("reason_code")),
             "updated_at": max(run.updated_at, progress.latest or run.updated_at),
         }
     )
