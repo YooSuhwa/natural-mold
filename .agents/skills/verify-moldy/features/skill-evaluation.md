@@ -4,8 +4,8 @@ A skill owner imports a package, selects examples, reviews the price and provide
 
 ## Sub-features
 
-- **Execution** uses cases 3 and 8, zero-based indexes 2 and 7. Changing just the grader requires a new quote and three fresh consent checks. The local model holds its first reply until the browser reloads and confirms the same run is still active. Four trials compare the same inputs with and without the skill.
-- **Results** include an actual CSV from the sandbox, a masked trial record, per-case feedback, model usage and the comparison based on valid pairs. One case succeeds with the skill. The second intentionally fails in both groups.
+- **Execution** uses cases 3 and 8, zero-based indexes 2 and 7. Switch the runner to the fallback and back to the primary model before requesting a quote. Changing just the grader requires a new quote and three fresh consent checks. The journey compares the selected roles with the quoted models and the local model requests. The first reply waits until the browser reloads and confirms the same run is still active.
+- **Results** include four trials, masked records, per-case feedback, model usage and a comparison based on valid pairs. Case 3 produces a CSV in the sandbox with the skill. Without the skill, the model reads only the input CSV. Case 8 fails in both groups. The model with the skill reads its guide but never runs the script.
 - **Cancellation** starts an agent evaluation and an answer evaluation, waits for their separate model requests, then cancels each from the corresponding view. The Korean journey cancels the answer evaluation first. The English journey cancels the agent evaluation first. In each case the other evaluation must remain active, with its cancel action available. The first completed run and its feedback survive.
 - **Editing** covers input validation, typing during a pending save, retrying a failed list refresh while continuing to edit, two tabs editing one set, comparing versions and saving a draft after another tab hides the set. The language switcher changes how the same saved set and historical failures appear after reload.
 - **Company settings** let a company admin allow or stop skill execution evaluations independently of the existing intake policy. Saving the setting grants no consent for individual runs.
@@ -24,6 +24,8 @@ E2E_FIXTURE_LOCALE=en bash .agents/skills/verify-moldy/scripts/skill-evaluation.
 ```
 
 The wrapper starts a disposable OpenSandbox service, then starts and checks the app, drives Chromium and tears down the stack. Each journey installs its own synthetic package through the UI. The run directory retains screenshots, ARIA snapshots and results under `.verify-moldy/runs/<RUN_ID>/evidence/`. Inspect the screenshots and console log. Keep traces and the state file private.
+
+Open the records for case 3 with the skill (`trial-record`), case 3 without it (`without-skill-record`) and case 8 with it (`failed-record`). Compare the two failures with their API details. Both have zero commands, no output files and a missing-file reason. The script check is inapplicable without the skill and fails when the skill is available.
 
 ### Company policy
 

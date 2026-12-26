@@ -42,7 +42,10 @@ async function quote(ctx, splitModels) {
   const { expect, route, revisionId } = ctx
   const { card, dialog } = evaluation(ctx)
   const role = splitModels ? 'text_fallback' : 'text_primary'
-  await card.getByTestId('agent-grader-model').selectOption(role)
+  const graderModel = card.getByTestId('agent-grader-model')
+  await graderModel.selectOption(role)
+  await expect(graderModel).toHaveValue(role, visible)
+  await expect(card.getByTestId('agent-runner-model')).toHaveValue('text_primary', visible)
   const response = await responseTo(
     ctx,
     card.getByTestId('agent-estimate'),
@@ -118,7 +121,14 @@ async function startAgent(ctx, first) {
   await type.press('Space')
   await expect(type).toBeChecked(visible)
   await expect(card.getByTestId('agent-repeats')).toHaveValue('1', visible)
-  await expect(card.getByTestId('agent-runner-model')).toHaveValue('text_primary', visible)
+  const runnerModel = card.getByTestId('agent-runner-model')
+  await expect(runnerModel).toHaveValue('text_primary', visible)
+  if (first) {
+    await runnerModel.selectOption('text_fallback')
+    await expect(runnerModel).toHaveValue('text_fallback', visible)
+    await runnerModel.selectOption('text_primary')
+    await expect(runnerModel).toHaveValue('text_primary', visible)
+  }
   for (let index = 0; index < ctx.evals.length; index++) {
     const item = card.getByTestId('agent-case-' + index)
     const initiallySelected = index < 3
@@ -206,6 +216,67 @@ async function reloadWhileRunning(ctx) {
   } finally {
     rmSync(pending)
   }
+}
+
+async function checkMissingFile(ctx, routeTrials, trial, screenshot) {
+  const { expect, locale, page, step } = ctx
+  const { agent } = evaluation(ctx).t
+  const item = page.getByTestId('trial-' + trial.id)
+  const toggle = item.getByTestId('trial-record-' + trial.id)
+  const withSkill = trial.arm === 'with_skill'
+  const missing = locale === 'en' ? 'The sales file is missing.' : '매출 파일이 없습니다.'
+  const heading = agent.trial
+    .replace('{number}', String(trial.case_index + 1))
+    .replace('{repeat}', '1')
+    .replace('{arm}', agent[trial.arm])
+  await expect(item.getByRole('heading', { name: heading, exact: true })).toBeVisible(visible)
+  await expect(item.getByText(agent.trialStatus.failed, { exact: true })).toBeVisible(visible)
+  await expect(item).toContainText(locale === 'en' ? '0 commands' : '명령 0회', visible)
+  const checks = item.getByRole('list', { name: agent.checkList })
+  await expect(checks).toContainText(
+    agent.goal.replace('{value}', agent.trialStatus.failed),
+    visible,
+  )
+  const response = await responseTo(ctx, toggle, 'GET', routeTrials + '/' + trial.id, 200)
+  expect(response.headers()['cache-control']).toContain('no-store')
+  const detail = await response.json()
+  expect(detail).toMatchObject({
+    id: trial.id,
+    run_id: trial.run_id,
+    case_index: trial.case_index,
+    arm: trial.arm,
+    passed: false,
+    command_count: 0,
+    record_status: 'available',
+    files: [],
+    grade: { goal_met: 0, reason: missing },
+  })
+  for (const index of [0, 1, 2]) {
+    const applicable = index === 0 || withSkill
+    expect(detail.checks).toContainEqual({
+      check_index: index,
+      applicable,
+      passed: applicable ? false : null,
+    })
+    const verdict = applicable ? agent.trialStatus.failed : agent.trialStatus.na
+    const label = agent.check.replace('{number}', String(index + 1)).replace('{value}', verdict)
+    await expect(checks.getByText(label, { exact: true })).toBeVisible(visible)
+  }
+  const pathRead = withSkill ? '/workspace/skills/sales-report/SKILL.md' : '/inputs/sales-3.csv'
+  const tools = detail.record.steps.flatMap((row) => row.tool_calls ?? [])
+  expect(tools.find((call) => call.function_name === 'read_file')?.arguments).toMatchObject({
+    file_path: pathRead,
+  })
+  expect(tools.some((call) => call.function_name === 'execute')).toBe(false)
+  expect(JSON.stringify(detail.record)).not.toContain('monthly-ledger-grading-note')
+  if (!withSkill) expect(JSON.stringify(detail.record)).not.toContain('/skills/')
+  await expect(item.getByText(missing, { exact: true })).toBeVisible(visible)
+  await expect(item).toContainText(pathRead, visible)
+  await expect(item.getByRole('heading', { name: agent.files, exact: true })).toHaveCount(0)
+  await item.evaluate((element) => element.scrollIntoView({ block: 'start' }))
+  await step(screenshot)
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false', visible)
 }
 
 async function results(ctx, id) {
@@ -300,6 +371,11 @@ async function results(ctx, id) {
   await recordButton.evaluate((element) => element.scrollIntoView({ block: 'start' }))
   await step('trial-record')
   await recordButton.click()
+  await expect(recordButton).toHaveAttribute('aria-expanded', 'false', visible)
+  const baseline = trials.find((trial) => trial.case_index === 2 && trial.arm === 'without_skill')
+  const failed = trials.find((trial) => trial.case_index === 7 && trial.arm === 'with_skill')
+  await checkMissingFile(ctx, routeTrials, baseline, 'without-skill-record')
+  await checkMissingFile(ctx, routeTrials, failed, 'failed-record')
   return { summary: run.summary, usage: run.usage, files: detail.files, benchmark: run.benchmark }
 }
 
