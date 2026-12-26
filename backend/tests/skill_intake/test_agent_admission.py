@@ -403,3 +403,80 @@ async def test_persisted_kind_and_quote_must_agree(db, ready, kind, plan):
         )
     assert rejected.value.code == "quote_changed" and rejected.value.status == 409
     assert await db.scalar(select(Run.id)) is None
+
+
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
+async def test_queued_quote_expires_at_worker_start_without_reserving_or_sending(
+    client, db, ready, worker, monkeypatch
+):
+    from app.models.execution_contract import Attempt
+    from app.services import skill_evaluation_worker_state as worker_state
+    from app.skills.intake import evidence
+
+    _, _, path = ready
+    instant = evidence.now()
+    monkeypatch.setattr(agent_plan, "now", lambda: instant)
+    monkeypatch.setattr(evidence, "now", lambda: instant)
+    monkeypatch.setattr(worker_state, "_now", lambda: instant.replace(tzinfo=None))
+    rid, quote, submission = await submit_agent(client, path)
+    instant += timedelta(minutes=15)
+    assert instant == datetime.fromisoformat(quote["expires_at"])
+    item = worker.pop_next(kind="agent")
+    assert item and item.run_id == rid
+    await worker.run_once(db, rid, kind=item.kind)
+    await db.commit()
+    listing = await client.get(f"{path}/runs?kind=agent")
+    assert listing.status_code == 200, listing.text
+    closed = listing.json()[0]
+    assert closed["id"] == str(rid) and closed["status"] == "failed", closed
+    assert closed["reason_code"] == "quote_expired", closed
+    assert closed["completed_trials"] == 0 and closed["unmeasured_trials"] == 0
+    assert (await client.get(f"{path}/runs/{rid}/trials")).json() == []
+    assert await db.scalar(select(Reservation.state)) is None
+    assert await db.scalar(select(Attempt.attempt_id)) is None
+    _error(await client.post(f"{path}/runs", json=submission), "quote_expired")
+    assert worker.pop_next(kind="agent") is None
+
+
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
+async def test_interruption_replay_reads_the_failed_run_and_retry_needs_fresh_consent(
+    client, db, ready, worker, monkeypatch
+):
+    from app.skills.intake import agent_run
+
+    async def interrupt_before_reservation(db, job):
+        raise RuntimeError("synthetic task interruption")
+
+    _, _, path = ready
+    instant = agent_plan.now()
+    monkeypatch.setattr(agent_plan, "now", lambda: instant)
+    first, _, submission = await submit_agent(client, path)
+    item = worker.pop_next(kind="agent")
+    assert item and item.run_id == first
+    with monkeypatch.context() as barrier:
+        barrier.setattr(agent_run, "_prepare", interrupt_before_reservation)
+        await worker.run_once(db, first, kind=item.kind)
+    await db.commit()
+    replay = await client.post(f"{path}/runs", json=submission)
+    assert replay.status_code == 201, replay.text
+    assert replay.json()["status"] == "failed" and replay.json()["id"] == str(first)
+    assert replay.json()["reason_code"] == "evaluation_interrupted"
+    assert worker.pop_next(kind="agent") is None
+    instant += timedelta(minutes=1)
+    quote, renewed = await quoted_request(client, path, AGENT)
+    assert quote["quote_id"] != submission["quote_id"]
+    _error(
+        await client.post(f"{path}/runs", json={**renewed, "command_consent": False}),
+        "consent_required",
+    )
+    assert worker.pop_next(kind="agent") is None
+    retried = await client.post(f"{path}/runs", json=renewed)
+    assert retried.status_code == 201, retried.text
+    fresh = UUID(retried.json()["id"])
+    assert fresh != first and retried.json()["status"] == "queued"
+    assert worker.pop_next(kind="agent").run_id == fresh
+    assert dict((await db.execute(select(Run.id, Run.status))).all()) == {
+        first: "failed",
+        fresh: "queued",
+    }
+    assert await db.scalar(select(Reservation.state)) is None
