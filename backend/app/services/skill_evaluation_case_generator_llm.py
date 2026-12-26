@@ -14,6 +14,7 @@ from app.agent_runtime.skill_builder.agent import (
     SkillBuilderChatModel,
 )
 from app.config import settings
+from app.llm_gateway.lifetime import model_lifetime
 from app.models.skill import Skill
 from app.schemas.skill_builder import JsonValue
 from app.services.skill_evaluation_file_adapter import (
@@ -63,6 +64,7 @@ class GeneratedSkillEvaluationPayload:
     model_name: str
 
 
+@model_lifetime()
 async def generate_skill_smoke_eval_payload(
     db: AsyncSession,
     *,

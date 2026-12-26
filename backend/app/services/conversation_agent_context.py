@@ -54,6 +54,7 @@ from app.feature_settings import (
     CONVERSATION_MESSAGES,
     effective_setting,
 )
+from app.llm_gateway.system_chat import role_route
 from app.models.agent import (
     AGENT_RUNTIME_PROFILE_ASSISTANT_EDIT,
     AGENT_RUNTIME_PROFILE_BUILDER,
@@ -486,6 +487,7 @@ async def _resolve_skill_builder_agent_context(
         model_name=resolved.model_name,
         api_key=resolved.api_key,
         base_url=resolved.base_url,
+        system_model_route=await role_route(db, context.tenant_id, resolved, "skill_builder"),
         system_prompt=agent.system_prompt,
         tools_config=[],
         thread_id=str(conv.id),

@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from langchain_core.messages import AIMessage
 
+from app.config import settings
 from app.schemas.builder import (
     AgentCreationIntent,
     MiddlewareRecommendation,
@@ -431,8 +432,8 @@ async def test_generate_system_prompt_no_tools_fallback(
 
 
 @pytest.mark.asyncio
-async def test_invoke_for_text_retry_on_short():
-    """invoke_for_text retries when response is too short."""
+async def test_legacy_builder_reasks_when_text_is_too_short(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(settings, "llm_gateway_callers", "")
     short_response = MagicMock()
     short_response.content = "short"
 
@@ -489,8 +490,11 @@ CUT_PROMPT = "## Role\n## Tool Guidelines\n## Workflow\n## Constraints\n" + "- �
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cuts", [1, 2])
-async def test_a_system_prompt_cut_at_the_output_limit_is_not_used(cuts: int) -> None:
+async def test_legacy_builder_reasks_after_a_truncated_prompt(
+    cuts: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Every required heading is there, but the rules under the last one stop halfway."""
+    monkeypatch.setattr(settings, "llm_gateway_callers", "")
     cut = AIMessage(CUT_PROMPT + "- 개인정보는", response_metadata={"finish_reason": "length"})
     whole = AIMessage(CUT_PROMPT + "- 끝", response_metadata={"finish_reason": "stop"})
     model = AsyncMock()
