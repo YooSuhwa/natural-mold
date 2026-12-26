@@ -197,9 +197,10 @@ async def test_worker_receipts(client, db, tmp_path, monkeypatch, scenario):
     }.get(scenario, 1)
 
 
+@pytest.mark.parametrize("model", ["claude-sonnet-5-5", "claude-sonnet-4-6"])
 @pytest.mark.parametrize(("content", "metadata", "answer"), ANSWERS)
 async def test_gateway_settles_blocks_and_empty_answers(
-    client, db, tmp_path, monkeypatch, content, metadata, answer
+    client, db, tmp_path, monkeypatch, content, metadata, answer, model
 ):
     from sqlalchemy import update
 
@@ -213,17 +214,18 @@ async def test_gateway_settles_blocks_and_empty_answers(
     await register_gateway(db, origin, "synthetic")
     for table in (SystemLlmSetting, Model):
         await db.execute(
-            update(table)
-            .where(table.model_name == "gpt-4o-mini")
-            .values(model_name="claude-sonnet-5-5")
+            update(table).where(table.model_name == "gpt-4o-mini").values(model_name=model)
         )
     await db.commit()
     sent = []
 
     def reply(request):
         body = json.loads(request.content)
-        assert "temperature" not in body
-        assert body["model"] == "claude-sonnet-5-5"
+        if model == "claude-sonnet-5-5":
+            assert "temperature" not in body
+        else:
+            assert body["temperature"] == 0
+        assert body["model"] == model
         sent.append([(m["role"], m["content"]) for m in body["messages"]])
         if len(sent) == 1:
             return response(
@@ -241,3 +243,18 @@ async def test_gateway_settles_blocks_and_empty_answers(
         lambda **_: httpx.AsyncClient(transport=httpx.MockTransport(reply)),
     )
     await assert_paid_answer(client, db, skill, monkeypatch, sent, answer, Decimal("0.00016215"))
+
+
+@pytest.mark.parametrize("count", [None, 0, 2])
+def test_missing_or_ambiguous_choices_preserve_the_charge_only(count):
+    raw = response()
+    body = raw.json()
+    if count is None:
+        del body["choices"]
+    else:
+        body["choices"] *= count
+    receipt = gateway.read_receipt(httpx.Response(200, headers=raw.headers, json=body))
+    assert receipt.content is None
+    assert receipt.call_id == "unique"
+    assert receipt.usage_metadata == {"input_tokens": 7, "output_tokens": 2}
+    assert receipt.charged == Decimal("0.00016215")

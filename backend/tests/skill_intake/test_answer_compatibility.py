@@ -2,6 +2,7 @@ import asyncio
 import json
 from collections import Counter
 from datetime import datetime
+from decimal import Decimal
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -16,10 +17,12 @@ from app.agent_runtime.run_secrets import (
 )
 from app.exceptions import AppError
 from app.models.execution_contract import Attempt, ChargeLink
-from app.models.skill_evaluation import SkillEvaluationRun
+from app.models.organization import Tenant
+from app.models.skill_evaluation import SkillEvaluationRun, SkillEvaluationSet
 from app.services.skill_evaluation_worker import SkillEvaluationWorker
 from app.services.skill_evaluation_worker_types import SkillEvaluationExecutionError
 from app.skills.intake import evaluation, paid, paid_transport
+from tests.authz.unit_scope_fixture import TEST_TENANT_ID
 from tests.skill_intake.test_evaluation import _install_for_evaluation
 
 SCORE = {"goal_met": 1, "criteria": dict.fromkeys(evaluation.CRITERIA, True)}
@@ -130,6 +133,16 @@ async def test_only_previously_accepted_old_quotes_are_runnable(
         old.setattr(paid, "PROMPT", version)
         run = await submit(client, db, path, consent)
         original = json.loads(json.dumps(run.run_config["quote"]))
+        for revision, enabled in enumerate((False, True, False), start=1):
+            tenant = await db.get_one(Tenant, TEST_TENANT_ID)
+            tenant.settings = {
+                **(tenant.settings or {}),
+                "skill_agent_evaluation": {"enabled": enabled, "revision": revision},
+            }
+            await db.commit()
+            replay = await submit(client, db, path, consent)
+            assert replay.id == run.id
+            assert evaluation.same_json(replay.run_config["quote"], original)
     assert "send_path" not in original and "kind" not in original
     calls = []
 
@@ -164,11 +177,28 @@ async def test_only_previously_accepted_old_quotes_are_runnable(
     assert "신규 전용" not in str(completed.case_results)
 
 
-@pytest.mark.parametrize("changed", ["expired", "unknown", "credential", "revoked"])
+@pytest.mark.parametrize(
+    "changed",
+    [
+        "expired",
+        "unknown",
+        "credential",
+        "model",
+        "provider",
+        "rates",
+        "budget",
+        "cost",
+        "cases",
+        "package",
+        "revoked",
+    ],
+)
 async def test_changed_queued_answer_never_sends_or_restarts(
     client, db, tmp_path, monkeypatch, changed
 ):
     from app.models.credential import Credential
+    from app.models.model import Model
+    from app.models.skill import Skill
     from app.models.system_llm_setting import SystemLlmSetting
     from tests.authz.test_f13_skill_evaluation import _enforce
 
@@ -180,11 +210,31 @@ async def test_changed_queued_answer_never_sends_or_restarts(
     elif changed == "unknown":
         plan = {**run.run_config["quote"], "prompt": "unknown"}
         run.run_config = {**run.run_config, "quote": plan}
-    elif changed == "credential":
+    elif changed in ("credential", "model", "provider", "rates"):
         model = await db.scalar(select(SystemLlmSetting).filter_by(role="text_primary"))
         assert model is not None and model.credential_id
         credential = await db.get_one(Credential, model.credential_id)
-        credential.name = "연결 변경"
+        pricing = await db.scalar(select(Model).filter_by(model_name="local-fixture"))
+        assert pricing is not None
+        if changed == "credential":
+            credential.name = "연결 변경"
+        elif changed == "model":
+            model.model_name = pricing.model_name = "local-replacement"
+        elif changed == "provider":
+            credential.definition_key = pricing.provider = "anthropic"
+        else:
+            pricing.cost_per_output_token = Decimal(".000003")
+    elif changed == "budget":
+        run.run_config = {**run.run_config, "budget": "0.01"}
+    elif changed == "cost":
+        plan = {**run.run_config["quote"], "cost": "0.01"}
+        run.run_config = {**run.run_config, "budget": "0.01", "quote": plan}
+    elif changed == "cases":
+        cases = await db.get_one(SkillEvaluationSet, run.evaluation_set_id)
+        cases.evals = [{"input": "교체", "expected": "답", "expected_skill": "memo"}]
+    elif changed == "package":
+        skill = await db.get_one(Skill, run.skill_id)
+        skill.content_hash = "a" * 64
     else:
         _enforce(monkeypatch)
     await db.commit()
@@ -203,6 +253,10 @@ async def test_changed_queued_answer_never_sends_or_restarts(
 async def test_all_repeats_retain_masked_reasons_and_measure_only_answer_calls(
     client, db, tmp_path, monkeypatch
 ):
+    await run_masked_reasons(client, db, tmp_path, monkeypatch)
+
+
+async def run_masked_reasons(client, db, tmp_path, monkeypatch):
     worker, path, consent = await prepare(client, db, tmp_path, monkeypatch, repeats=3)
     run = await submit(client, db, path, consent)
     assert run.run_config["quote"]["prompt"] == "independent-5"
@@ -268,6 +322,61 @@ async def test_all_repeats_retain_masked_reasons_and_measure_only_answer_calls(
         else:
             assert not {"duration_ms", "tokens_in", "tokens_out"}.intersection(event)
     assert summary["missing_grades"] == 0 and benchmark["valid"] == 1
+    return path, completed
+
+
+async def test_optional_reason_boundaries_do_not_spend_retry_slots(
+    client, db, tmp_path, monkeypatch
+):
+    worker, path, consent = await prepare(
+        client, db, tmp_path, monkeypatch, repeats=3, cases=[{"input": "사례", "expected": "답"}]
+    )
+    run = await submit(client, db, path, consent)
+    values = iter(
+        [
+            {},
+            {"reason": "  "},
+            {"reason": "가" * 301},
+            {"reason": ["설명"]},
+            {"reason": None},
+            {"reason": "  " + "가" * 300 + "  "},
+        ]
+    )
+
+    def answer(system, body):
+        if system.startswith("Answer"):
+            return reply("답")
+        assert system == paid.grading_prompt("independent-5")
+        return reply(json.dumps({**SCORE, **next(values)}))
+
+    use_provider(monkeypatch, answer)
+    completed = await worker.run_once(db, run.id)
+    assert completed and completed.status == "completed" and completed.case_results
+    assert completed.summary and completed.summary["missing_grades"] == 0
+    row = completed.case_results[0]
+    assert isinstance(row, dict)
+    retained = []
+    for arm in ("with_skill", "without_skill"):
+        grades = row[arm]
+        assert isinstance(grades, list) and len(grades) == 3
+        for grade in grades:
+            assert isinstance(grade, dict) and grade["goal_met"] == 1
+            if "reason" in grade:
+                retained.append(grade["reason"])
+    assert retained == ["가" * 300]
+    attempts = set(await db.scalars(select(Attempt.attempt_id)))
+    billed = list(await db.scalars(select(ChargeLink.attempt_id)))
+    assert len(attempts) == len(billed) == 12 and set(billed) == attempts
+    events = completed.summary["calls"]
+    assert isinstance(events, list)
+    grading = [
+        event["slot"]
+        for event in events
+        if isinstance(event, dict)
+        and isinstance(event.get("slot"), str)
+        and str(event["slot"]).startswith("grade/")
+    ]
+    assert len(grading) == 6 and all(str(slot).endswith("/0") for slot in grading)
 
 
 def test_pairing_uses_same_case_and_repeat_and_keeps_zero():
@@ -371,3 +480,51 @@ async def test_two_requests_on_a_paid_caller_do_not_share_an_active_session(monk
         ("start", "second"),
         ("finish", "second"),
     ]
+
+
+async def test_only_grading_and_comparison_identity_change_with_new_prompt(
+    client, db, tmp_path, monkeypatch
+):
+    with monkeypatch.context() as old:
+        old.setattr(paid, "PROMPT", "independent-4")
+        worker, path, consent = await prepare(client, db, tmp_path, monkeypatch, compare=False)
+        previous = await submit(client, db, path, consent)
+    original = previous.run_config["quote"]
+    options = {"version": 2, "trigger_enabled": True, "baseline_comparison": False}
+    estimate = await client.post(path.removesuffix("/runs") + "/estimate", json=options)
+    assert estimate.status_code == 200
+    fresh = estimate.json()
+    new = await submit(
+        client,
+        db,
+        path,
+        {
+            **consent,
+            "quote_id": fresh["quote_id"],
+            "expires_at": fresh["expires_at"],
+            "budget_usd": fresh["maximum_usd"],
+        },
+    )
+    assert new.id != previous.id
+    current = new.run_config["quote"]
+    for field in ("v", "cases", "options", "model", "provider", "rates", "skill", "candidates"):
+        assert evaluation.same_json(current[field], original[field])
+    assert original["prompt"] == "independent-4" and current["prompt"] == "independent-5"
+    assert paid.selection_request(
+        original["candidates"], "사례", original["prompt"]
+    ) == paid.selection_request(current["candidates"], "사례", current["prompt"])
+    assert paid.grading_prompt(original["prompt"]) != paid.grading_prompt(current["prompt"])
+
+    def answer(system, body):
+        if system.startswith("Return only"):
+            return reply('"memo"')
+        if system.startswith("Answer"):
+            return reply("답")
+        return reply(json.dumps(SCORE))
+
+    use_provider(monkeypatch, answer)
+    old_result = await worker.run_once(db, previous.id)
+    new_result = await worker.run_once(db, new.id)
+    assert old_result and new_result and old_result.summary and new_result.summary
+    assert old_result.status == new_result.status == "completed"
+    assert old_result.summary["comparison_digest"] != new_result.summary["comparison_digest"]

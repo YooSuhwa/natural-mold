@@ -6,7 +6,7 @@ import asyncio
 import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from random import SystemRandom
 from uuid import UUID, uuid5
 
@@ -162,7 +162,11 @@ async def validate_import_alternatives(db, user_id, skill, cases):
 
 
 async def validate_alternatives(db, ctx, skill, cases):
-    requested = alternatives(cases, skill.slug)
+    await validate_alternative_slugs(db, ctx, skill.slug, cases)
+
+
+async def validate_alternative_slugs(db, ctx, slug, cases):
+    requested = alternatives(cases, slug)
     if not requested:
         return
     if len(requested) > 9:
@@ -739,7 +743,7 @@ def response(plan, count):
     )
 
 
-async def consent(db, ctx, skill, cases, data):
+async def consent(db, ctx, skill, cases, data, *, existing=None):
     if not (
         data.paid_consent
         and data.external_consent
@@ -748,14 +752,42 @@ async def consent(db, ctx, skill, cases, data):
         and data.budget_usd
     ):
         raise AppError("consent_required", "평가 비용과 외부 전송에 각각 동의해 주세요.", 409)
+    changed = AppError("quote_changed", "평가 견적을 다시 확인해 주세요.", 409)
+    version = PROMPT
+    saved = None
+    if existing is not None:
+        config = existing.run_config or {}
+        if (
+            existing.user_id != ctx.user_id
+            or existing.skill_id != skill.id
+            or existing.evaluation_set_id != cases.id
+            or not isinstance(config, dict)
+            or config.get("v") != 2
+            or config.get("paid_consent") is not True
+            or config.get("external_consent") is not True
+        ):
+            raise changed
+        saved = config.get("quote")
+        if not isinstance(saved, dict) or saved.get("quote_id") != data.quote_id:
+            raise changed
+        try:
+            if Decimal(str(config.get("budget"))) != data.budget_usd:
+                raise changed
+        except InvalidOperation:
+            raise changed from None
+        version = saved.get("prompt")
     base, _ = await _quote(
-        db, ctx, skill, cases, options(data), expires=data.expires_at, prompt=PROMPT
+        db, ctx, skill, cases, options(data), expires=data.expires_at, prompt=version
     )
-    paths = (None, *evaluation_send.PATHS) if PROMPT == "independent-5" else (None,)
+    paths = (None, *evaluation_send.PATHS) if version == "independent-5" else (None,)
     plans = [_signed_quote(ctx, base, path) for path in paths]
     matches = [plan for plan in plans if plan["quote_id"] == data.quote_id]
-    if len(matches) != 1 or data.budget_usd != Decimal(base["cost"]):
-        raise AppError("quote_changed", "평가 견적을 다시 확인해 주세요.", 409)
+    if (
+        len(matches) != 1
+        or data.budget_usd != Decimal(base["cost"])
+        or (saved is not None and not same_json(saved, matches[0]))
+    ):
+        raise changed
     return {
         "v": 2,
         "quote": matches[0],

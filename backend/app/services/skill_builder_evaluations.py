@@ -14,6 +14,7 @@ from app.agent_runtime.skill_builder.eval_schema import (
     SkillEvalSchemaError,
     parse_evals_json,
 )
+from app.authz.org_context import OrgContext
 from app.models.skill import Skill
 from app.models.skill_evaluation import SkillEvaluationRun, SkillEvaluationSet
 from app.schemas.skill_builder import JsonValue, SkillDraftPackage
@@ -35,6 +36,32 @@ class BuilderEvaluationPayload:
     template_version: str | None
     generation_strategy: JsonObject | None
     result: JsonObject | None
+
+
+async def validate_builder_evaluation_target(
+    db: AsyncSession,
+    *,
+    context: OrgContext,
+    slug: str,
+    payload: BuilderEvaluationPayload | None,
+    source: Skill | None,
+) -> None:
+    if payload is None:
+        return
+    from app.skills.intake.evaluation import validate_cases
+    from app.skills.intake.paid import alternatives, validate_alternative_slugs
+
+    try:
+        validate_cases(payload.evals, slug=slug)
+        if source is not None and source.slug in alternatives(payload.evals, slug):
+            raise ValueError("invalid_candidate")
+        await validate_alternative_slugs(db, context, slug, payload.evals)
+    except ValueError as exc:
+        raise SkillBuilderValidationError(
+            _eval_error_result(
+                "draft.evals", "평가할 스킬과 대신 선택할 수 있는 스킬의 이름을 확인해 주세요."
+            )
+        ) from exc
 
 
 async def persist_builder_evaluation_records(
