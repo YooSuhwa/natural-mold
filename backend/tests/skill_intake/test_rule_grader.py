@@ -45,6 +45,17 @@ def _extra(row):
     question = "표를 만들어 줘" if positive else "7 더하기 5는?"
     record = AgentRecord("extra-" + row["id"], "sales", question)
     case = {"input": question, "expected_skill": "sales" if positive else None}
+    if row["id"] == "U1":
+        steps = record.record["steps"]
+        steps[0]["step_id"] = 2
+        steps.insert(
+            0,
+            {
+                "step_id": 1,
+                "source": "system",
+                "message": "사용할 수 있는 스킬은 sales입니다. 월별 매출을 정리할 때 씁니다.",
+            },
+        )
     if positive:
         case["expected_script"] = row["target"]
         case["checks"] = [
@@ -56,6 +67,8 @@ def _extra(row):
         step = record.add_step("", [{"id": "c1", "name": "execute_in_skill", "args": args}])
         record.commands.append(event)
         text = event["stdout"] or event["stderr"] or event["state"]
+        if event["returncode"] is not None:
+            text += f"\nexit code: {event['returncode']}"
         record.add_result(step, 0, "c1", text, is_error=event["returncode"] != 0)
     if access := row.get("access"):
         tool = access["tool"]
@@ -64,6 +77,8 @@ def _extra(row):
             args["pattern"] = "/skills/sales/SKILL.md"
         step = record.add_step("", [{"id": "c1", "name": tool, "args": args}])
         text = "\n".join(f"{item['path']} {'x' * item['body_bytes']}" for item in access["items"])
+        if access["outcome"] != "ok":
+            text = access["outcome"]
         record.add_result(step, 0, "c1", text, is_error=access["outcome"] != "ok")
         if not row.get("missing"):
             record.accesses.append(access)
@@ -81,8 +96,8 @@ async def test_fixed_outcomes_and_raw_process_scores(row, monkeypatch):
     data = _baseline(row) if isinstance(row["id"], int) else _extra(row)
     result = await grade_trial(**data)
     expected = OUTCOMES[str(row["id"])]
-    assert result["reason_code"] == expected["reason_code"], row["title"]
     assert result["passed"] is expected["passed"], row["title"]
+    assert result["reason_code"] == expected["reason_code"], row["title"]
     assert result["status"] == ("unmeasured" if expected["passed"] is None else "completed")
     scores = result["scores"]
     for key, name in (

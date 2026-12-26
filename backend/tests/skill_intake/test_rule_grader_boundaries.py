@@ -261,3 +261,33 @@ async def test_storage_limit_counts_utf8_bytes_after_masking(excess, status):
         assert result["grade"] is None
     else:
         assert len(json.dumps(result["record"], ensure_ascii=False).encode()) == 512 * 1024
+
+
+async def test_storage_masks_nested_input_and_quoted_arguments_before_serializing():
+    marker = "PRIVATE_PART'with\"quotes"
+    request = {"nested": [{"client_secret": "private-field", marker: marker}]}
+    record = AgentRecord("trial", "sales", request)
+    call = _command("quoted", "scripts/report.py")
+    call["args"]["argv"].append(marker)
+    step = record.add_step("", [call])
+    record.add_result(step, 0, "quoted", "ok")
+    record.commands.append(_event(record, step, 0, call, 0))
+    record.add_step("완료")
+    result = await grade_trial(
+        record=record,
+        case={"expected": "완료"},
+        has_skill=True,
+        files=[],
+        grade=_grade(),
+        secrets=[marker],
+    )
+    assert result["record_status"] == "available"
+    steps = result["record"]["steps"]
+    assert json.loads(steps[0]["message"])["nested"][0] == {
+        "client_secret": "<redacted>",
+        "<redacted>": "<redacted>",
+    }
+    command = steps[1]["tool_calls"][0]["arguments"]["command"]
+    assert "PRIVATE_PART" not in command
+    assert "<redacted>" in command
+    assert json.loads(record.record["steps"][0]["message"]) == request

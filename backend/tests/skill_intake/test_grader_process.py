@@ -114,15 +114,22 @@ async def test_oversized_grader_output_never_reaches_json_decoder(monkeypatch):
 
 
 @pytest.mark.real_deadlines
-@pytest.mark.parametrize("stop", ["cancel", "deadline"])
-async def test_kills_the_whole_process_group_on_deadline_or_cancellation(monkeypatch, stop):
+@pytest.mark.parametrize(
+    ("mode", "stop"), [("score", "cancel"), ("score", "deadline"), ("regex", "deadline")]
+)
+async def test_kills_the_whole_process_group_on_deadline_or_cancellation(monkeypatch, mode, stop):
     child = "import signal; print('ready',flush=True); signal.pause()"
     command = _script(
         "import signal,subprocess,sys;"
         f"subprocess.Popen({json.dumps(_script(child))});"
         "signal.pause()"
     )
-    monkeypatch.setattr(grader_process, "_launch", lambda *_: command)
+    launch = grader_process._launch
+
+    def isolated(requested, name):
+        return command if requested == mode else launch(requested, name)
+
+    monkeypatch.setattr(grader_process, "_launch", isolated)
     real_start = asyncio.create_subprocess_exec
     real_deadline = asyncio.timeout_at
     started = asyncio.Event()
@@ -131,6 +138,8 @@ async def test_kills_the_whole_process_group_on_deadline_or_cancellation(monkeyp
 
     async def start(*args, **kwargs):
         proc = await real_start(*args, **kwargs)
+        if list(args) != command:
+            return proc
         processes.append(proc)
         assert proc.stdout is not None
         assert await proc.stdout.readline() == b"ready\n"
@@ -144,18 +153,27 @@ async def test_kills_the_whole_process_group_on_deadline_or_cancellation(monkeyp
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", start)
     monkeypatch.setattr(asyncio, "timeout_at", deadline)
-    task = asyncio.create_task(grade_trial(**_answer()))
+    data = _answer()
+    if mode == "regex":
+        data["case"]["checks"] = [
+            {"type": "output_contains", "text": "완료"},
+            {"type": "output_matches", "pattern": "완료"},
+        ]
+    task = asyncio.create_task(grade_trial(**data))
     await asyncio.wait_for(started.wait(), 30)
     if stop == "cancel":
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(task, 30)
     else:
-        deadlines[0].reschedule(asyncio.get_running_loop().time())
+        deadlines[-1].reschedule(asyncio.get_running_loop().time())
         result = await asyncio.wait_for(task, 30)
         assert result["passed"] is None
         assert result["reason_code"] == "grader_error"
         assert result["scores"]["goal_met"] == 1
+        if mode == "regex":
+            assert result["scores"]["security_passed"] is True
+            assert [row["passed"] for row in result["checks"]] == [True, None]
     assert processes[0].returncode == -signal.SIGKILL
     assert processes[0].stdout.at_eof()
 

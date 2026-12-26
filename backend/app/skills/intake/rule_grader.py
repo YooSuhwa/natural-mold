@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shlex
 from collections.abc import Callable, Iterable
 from typing import Any
 
@@ -40,7 +41,13 @@ def _map_strings(value: Any, transform: Callable[[str], str]) -> Any:
 
 
 def _private(record: AgentRecord, files, grade, secrets: Iterable[str]) -> tuple[dict, list[str]]:
-    values = prepare_secret_values(secrets)
+    forms = set()
+    for value in prepare_secret_values(secrets):
+        forms.update((value, json.dumps(value, ensure_ascii=False)[1:-1]))
+        quoted = shlex.quote(value)
+        if quoted.startswith("'"):
+            forms.add(quoted[1:-1])
+    values = prepare_secret_values(forms)
     strings: dict[str, None] = {}
 
     def redact(text: str) -> str:
@@ -50,7 +57,13 @@ def _private(record: AgentRecord, files, grade, secrets: Iterable[str]) -> tuple
         strings[safe] = None
         return safe
 
-    data = redact_keys({"record": record.for_storage(), "files": files, "grade": grade})
+    stored = record.for_storage()
+    if isinstance(record.user_input, dict):
+        for step in stored["steps"]:
+            if step["source"] == "user":
+                message = redact_keys(json.loads(step["message"]))
+                step["message"] = json.dumps(message, ensure_ascii=False, sort_keys=True)
+    data = redact_keys({"record": stored, "files": files, "grade": grade})
     masked = {key: _map_strings(value, redact) for key, value in data.items()}
     return masked, list(strings)
 
@@ -225,7 +238,9 @@ async def grade_trial(
     payload = {
         "record": record.record,
         "skill": record.skill,
-        "user": record.record["steps"][0]["message"],
+        "user": next(
+            (step["message"] for step in record.record["steps"] if step["source"] == "user"), ""
+        ),
         "answer": answer or "",
         "statuses": evidence.statuses() if has_skill else None,
         "positive": is_positive,
