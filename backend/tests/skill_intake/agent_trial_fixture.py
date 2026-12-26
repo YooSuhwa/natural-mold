@@ -157,7 +157,7 @@ def _sandbox(monkeypatch, *, fail=None, pending=False, mismatched=False):
             await hooks.authorize(argv)
             command = {
                 "state": "finished",
-                "skill": "other" if mismatched else "sales",
+                "skill": "other" if mismatched else workspace.slug,
                 "argv": argv,
                 "started": True,
                 "returncode": 0,
