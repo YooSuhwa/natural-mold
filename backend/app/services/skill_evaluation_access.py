@@ -79,7 +79,15 @@ class SkillEvaluationAccessPlanner:
         """The creator's skill mount without credential bindings."""
         skill, organization = target.skill, target.organization
         if run.kind == "agent":
-            if not skill.storage_path or run.user_id != organization.user_id:
+            if (
+                not skill.storage_path
+                or skill.is_system
+                or run.skill_id != skill.id
+                or run.user_id != organization.user_id
+                or skill.user_id != organization.user_id
+                or skill.tenant_id != organization.tenant_id
+                or skill.org_id != organization.org_id
+            ):
                 raise SkillEvaluationExecutionError("skill_held")
             source = resolve_company_data_path(skill.storage_path, organization.tenant_id)
             workspace = Path(settings.data_root) / "skill-evaluation-runs" / str(run.id)

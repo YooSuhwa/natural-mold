@@ -9,6 +9,11 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, ConfigDict, Field
 from wcmatch import glob as wcglob
 
+from app.agent_runtime.filesystem_permissions import (
+    UnsafeFilesystemPath,
+    canonicalize_virtual_path,
+    validate_search_pattern,
+)
 from app.agent_runtime.sandbox_contract import valid_output_name
 from app.skills.package_hash import PackageHashError, canonical_path
 
@@ -80,8 +85,10 @@ def schemas() -> list[dict]:
 def _matcher(pattern: str | None):
     if pattern is None:
         return None
-    if ".." in pattern.replace("\\", "/").split("/"):
-        raise PermissionError
+    try:
+        validate_search_pattern(pattern)
+    except UnsafeFilesystemPath:
+        raise PermissionError from None
     try:
         return wcglob.compile(pattern.lstrip("/"), flags=wcglob.GLOBSTAR | wcglob.BRACE, limit=64)
     except Exception:
@@ -100,7 +107,7 @@ def validate(workspace: TrialWorkspace, name: str, args: dict) -> str:
         raise PermissionError
     parsed = _TOOLS[name][0].model_validate(args)
     if isinstance(parsed, _List):
-        path = parsed.path.removesuffix("/") or "/"
+        raw = parsed.path
         if not parsed.path:
             raise ValueError
         if isinstance(parsed, _Glob):
@@ -108,11 +115,14 @@ def validate(workspace: TrialWorkspace, name: str, args: dict) -> str:
         elif isinstance(parsed, _Grep):
             _matcher(parsed.glob)
     else:
-        path = parsed.file_path
+        raw = parsed.file_path
     try:
-        if path != "/" and (not path.startswith("/") or canonical_path(path[1:]) != path[1:]):
+        path = canonicalize_virtual_path(raw)
+        if not isinstance(parsed, _List) and path != raw:
             raise PermissionError
-    except PackageHashError:
+        if path != "/" and canonical_path(path[1:]) != path[1:]:
+            raise PermissionError
+    except (UnsafeFilesystemPath, PackageHashError):
         raise PermissionError from None
     if isinstance(parsed, (_Write, _Edit)):
         if not path.startswith("/outputs/") or not all(

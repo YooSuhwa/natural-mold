@@ -4,6 +4,7 @@ import errno
 import hashlib
 import os
 import shutil
+import stat
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
@@ -42,7 +43,7 @@ def output_limit() -> int:
 def _outputs(outputs: dict[str, bytes]) -> Entries:
     seen: dict[str, str] = {}
     total = 0
-    if len(outputs) > MAX_FILES:
+    if not isinstance(outputs, dict) or len(outputs) > MAX_FILES:
         raise ValueError
     for name, data in outputs.items():
         if (
@@ -111,7 +112,10 @@ def _compare(fd: int, expected: Tree) -> None:
             with _child(fd, name) as child:
                 _compare(child, value)
         else:
-            opened = open_private_regular(fd, name)
+            inspected = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            if not stat.S_ISREG(inspected.st_mode) or inspected.st_nlink != 1:
+                raise ValueError
+            opened = open_private_regular(fd, name, inspected)
             if opened is None:
                 raise ValueError
             file_fd, metadata = opened
@@ -140,10 +144,11 @@ def cleanup_workspace(run_id: UUID, trial_id: UUID) -> None:
             if parent is None:
                 return
             with _child(parent, str(run_id)) as run:
-                with os.scandir(run) as children:
-                    present = any(item.name == str(trial_id) for item in children)
-                if present:
+                with suppress(FileNotFoundError):
                     shutil.rmtree(str(trial_id), dir_fd=run)
+                with os.scandir(run) as children:
+                    if any(item.name == str(trial_id) for item in children):
+                        raise ValueError
             try:
                 os.rmdir(str(run_id), dir_fd=parent)
             except OSError as exc:
@@ -185,20 +190,25 @@ class TrialWorkspace:
             _skill=skill,
             _inputs=inputs,
         )
+        created = False
         try:
             with _runs(run_id, trial_id, create=True) as parent:
                 if parent is None or canonical_path(slug) != slug or "/" in slug:
                     raise ValueError
                 with suppress(FileExistsError):
                     os.mkdir(str(run_id), mode=0o700, dir_fd=parent)
-                with (
-                    _child(parent, str(run_id)) as run,
-                    _child(run, str(trial_id), new=True) as trial,
-                ):
-                    _write(trial, workspace._tree())
+                with _child(parent, str(run_id)) as run:
+                    os.mkdir(str(trial_id), mode=0o700, dir_fd=run)
+                    created = True
+                    with _child(run, str(trial_id)) as trial:
+                        _write(trial, workspace._tree())
             workspace.verify()
             return workspace
-        except (OSError, ValueError, PackageHashError, RecursionError):
+        except (AppError, OSError, ValueError, PackageHashError, RecursionError) as exc:
+            if created:
+                cleanup_workspace(run_id, trial_id)
+            if isinstance(exc, AppError):
+                raise
             raise _sandbox_error() from None
 
     @property

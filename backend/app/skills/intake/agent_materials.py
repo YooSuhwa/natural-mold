@@ -19,15 +19,16 @@ from app.marketplace.skill_runtime import SkillToolContext
 from app.models.skill import Skill
 from app.models.skill_evaluation import SkillEvaluationSet
 from app.models.skill_intake import SkillInspection, SkillIntake
+from app.services.execution_contract.identity import digest
 from app.services.skill_evaluation_file_adapter import normalize_evaluation_file_payload
 from app.services.skill_evaluation_preparation_payload import MAX_EMBEDDED_EVALS_JSON_BYTES
 from app.skills.package_hash import (
     PackageHashError,
     canonical_path,
-    compute_package_tree_hash,
     digest_package_files,
     register_path,
 )
+from app.storage.paths import resolve_company_data_path
 
 from . import evidence
 from .agent_workspace import Entries, TrialWorkspace, cleanup_workspace
@@ -183,17 +184,21 @@ def _prepare(
         raise _invalid()
     entries = evidence.files(skill)
     source_hash = digest_package_files(entries)
-    if source_hash != proof.execution_tree_hash:
+    if not skill.storage_path or source_hash != proof.execution_tree_hash:
         raise evidence.held()
     if runtime_context is not None:
         mounted = runtime_context.descriptors.get(skill.slug)
+        source = resolve_company_data_path(skill.storage_path, skill.tenant_id)
         if (
             not mounted
             or mounted.id != skill.id
+            or mounted.slug != skill.slug
+            or mounted.revision_id != proof.skill_revision_id
             or mounted.credential_bindings
+            or mounted.original_storage_path != source
+            or mounted.runtime_storage_path != source
             or runtime_context.user_id != skill.user_id
             or runtime_context.tenant_id != skill.tenant_id
-            or compute_package_tree_hash(mounted.runtime_storage_path) != source_hash
         ):
             raise evidence.held()
     if (
@@ -252,6 +257,7 @@ async def _load(
     if (
         not row
         or not isinstance(report, dict)
+        or digest(report) != proof.report_digest
         or not isinstance(row.source_ref, dict)
         or row.source not in _ORIGINS
         or row.source_ref.get("origin", row.source) not in _ORIGINS
@@ -285,11 +291,14 @@ async def _load(
                 private_skill_child_predicate(SkillEvaluationSet, ctx),
             )
         )
-        async for items in history:
-            if not isinstance(items, list):
-                raise _invalid()
-            for case in items:
-                excluded.update(_paths(case))
+        try:
+            async for items in history:
+                if not isinstance(items, list):
+                    raise _invalid()
+                for case in items:
+                    excluded.update(_paths(case))
+        finally:
+            await history.close()
         return await run_sync(
             _prepare, skill, proof, row.source_ref, excluded, selected, runtime_context
         )

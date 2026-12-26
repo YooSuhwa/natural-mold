@@ -94,7 +94,11 @@ async def test_original_is_not_replaced_by_the_sanitized_copy(db, installed, tmp
     )
     await db.commit()
     run = SkillEvaluationRun(
-        id=uuid4(), kind="agent", user_id=ctx.user_id, run_config={"quote": {"kind": "agent"}}
+        id=uuid4(),
+        kind="agent",
+        skill_id=skill.id,
+        user_id=ctx.user_id,
+        run_config={"quote": {"kind": "agent"}},
     )
     runtime = await SkillEvaluationAccessPlanner().runtime_context(
         db, run, AuthorizedEvaluationSkill(skill, ctx)
@@ -202,6 +206,7 @@ async def test_bad_inputs_are_rejected_before_a_quote(db, client, tmp_path, monk
     "manifest",
     [
         "{",
+        '{"evals":[{"input":"a","expected":NaN}]}',
         '{"evals":[]}',
         '{"evals":[{"input":"a","files":"not-a-list"}]}',
         '{"evals":[{"input":"a","files":[],"files":["hidden.txt"]}]}',
@@ -275,3 +280,118 @@ async def test_output_replacement_is_whole_and_repeatable(db, installed, monkeyp
         assert workspace.outputs["one"] == b"a"
     finally:
         workspace.close()
+
+
+@pytest.mark.parametrize(
+    ("entries", "reason"),
+    [
+        ({"scripts/readme.txt": "no scripts"}, "no_script"),
+        ({"bin/run.py": "print(1)"}, "no_script"),
+        (
+            {
+                SCRIPT: "print(1)",
+                "agents/moldy.yaml": "execution_profile: {requires_network: true}",
+            },
+            "network_required",
+        ),
+        (
+            {SCRIPT: "print(1)", "agents/moldy.yaml": "tool_dependencies: [research_search]"},
+            "network_required",
+        ),
+        (
+            {
+                SCRIPT: "print(1)",
+                "agents/moldy.yaml": "execution_profile: {requires_workspace: true}",
+            },
+            "unsupported_skill",
+        ),
+        (
+            {
+                SCRIPT: "print(1)",
+                "agents/moldy.yaml": (
+                    "credential_requirements:\n"
+                    "  - key: api\n"
+                    "    definition_key: http_bearer\n"
+                    "    required: true\n"
+                    "    label: API\n"
+                    "    fields: [token]\n"
+                ),
+            },
+            "credential_required",
+        ),
+    ],
+)
+async def test_declared_execution_requirements_apply_to_inspection_and_planning(
+    db, client, tmp_path, monkeypatch, entries, reason
+):
+    ctx, skill, cases = await install(db, client, monkeypatch, tmp_path, {**entries, INPUT: b"1"})
+    with pytest.raises(AppError) as exc:
+        await inspect_materials(db, ctx, skill)
+    assert exc.value.code == reason
+    with pytest.raises(AppError) as exc:
+        await prepare_materials(db, ctx, skill, cases, case_indexes=[0])
+    assert exc.value.code == reason
+    assert not (tmp_path / "skill-evaluation-runs").exists()
+
+
+async def test_case_inputs_are_separate_and_stable_across_order_and_repeats(
+    db, installed, tmp_path
+):
+    first = await prepare_materials(db, *installed, case_indexes=[1, 0])
+    second = await prepare_materials(db, *installed, case_indexes=[0, 1])
+    assert first.plan() == second.plan()
+    run_id = uuid4()
+    one = first.open_trial(run_id=run_id, trial_id=uuid4(), case_index=1, has_skill=True)
+    other = second.open_trial(run_id=run_id, trial_id=uuid4(), case_index=0, has_skill=True)
+    repeat = first.open_trial(run_id=run_id, trial_id=uuid4(), case_index=0, has_skill=True)
+    try:
+        assert one.inputs == {"inputs/unselected.csv": BUNDLE["inputs/unselected.csv"]}
+        assert other.inputs == repeat.inputs == {INPUT: BUNDLE[INPUT]}
+        assert not set(one.inputs).intersection(other.skill)
+        assert not set(other.inputs).intersection(one.skill)
+        other.replace_outputs({"one.txt": b"unshared"})
+        assert not one.outputs and not repeat.outputs
+        assert repeat.invoke("grep", {"pattern": "unshared"})[1]["items"] == []
+    finally:
+        repeat.close()
+        one.close()
+        other.close()
+    assert not (tmp_path / "skill-evaluation-runs" / str(run_id)).exists()
+    with pytest.raises(AppError) as exc:
+        first.open_trial(run_id=run_id, trial_id=uuid4(), case_index=2, has_skill=True)
+    assert exc.value.code == "invalid_material"
+
+
+async def test_unrelated_sets_or_runtime_cannot_supply_inputs(db, installed, tmp_path):
+    ctx, skill, cases = installed
+    current = SkillEvaluationAccessPlanner()
+    run = SkillEvaluationRun(id=uuid4(), skill_id=skill.id, user_id=ctx.user_id, kind="agent")
+    runtime = await current.runtime_context(db, run, AuthorizedEvaluationSkill(skill, ctx))
+    runtime.descriptors[skill.slug].runtime_storage_path = tmp_path
+    with pytest.raises(AppError) as exc:
+        await prepare_materials(db, ctx, skill, cases, case_indexes=[0], runtime_context=runtime)
+    assert exc.value.code == "skill_held"
+    mismatched = SkillEvaluationSet(skill_id=uuid4(), user_id=ctx.user_id, evals=cases.evals)
+    with pytest.raises(AppError) as exc:
+        await prepare_materials(db, ctx, skill, mismatched, case_indexes=[0])
+    assert exc.value.code == "skill_held"
+    with pytest.raises(AppError) as exc:
+        await prepare_materials(db, unit_context(uuid4()), skill, cases, case_indexes=[0])
+    assert exc.value.code == "skill_held"
+
+
+async def test_only_the_approved_revision_of_the_selected_skill_can_be_mounted(db, installed):
+    from app.services.skill_evaluation_worker_types import SkillEvaluationExecutionError
+
+    ctx, skill, cases = installed
+    target = AuthorizedEvaluationSkill(skill, ctx)
+    planner = SkillEvaluationAccessPlanner()
+    run = SkillEvaluationRun(id=uuid4(), user_id=ctx.user_id, skill_id=uuid4(), kind="agent")
+    with pytest.raises(SkillEvaluationExecutionError, match="skill_held"):
+        await planner.runtime_context(db, run, target)
+    run.skill_id = skill.id
+    runtime = await planner.runtime_context(db, run, target)
+    runtime.descriptors[skill.slug].revision_id = uuid4()
+    with pytest.raises(AppError) as exc:
+        await prepare_materials(db, ctx, skill, cases, case_indexes=[0], runtime_context=runtime)
+    assert exc.value.code == "skill_held"
