@@ -71,6 +71,7 @@ from app.services.connection_resume import resume_left_out
 from app.services.conversation_agent_context import resolve_agent_context
 from app.services.prepared_run_children import resolve_prepared_children
 from app.services.run_feature_settings import configure_run_steering
+from app.services.run_model_routing import routed_model_id
 
 ResolveConfig = Callable[[AsyncSession, ConversationRun], Awaitable[AgentConfig]]
 
@@ -95,6 +96,7 @@ def chat_config_resolver(
             checkpoint_id=checkpoint_id,
             contract_chat=run.execution_contract_version == 1,
             include_subagents=False,
+            routed_model_id=await routed_model_id(db, run.id),
             room_text_policy=gate if gate is not None and gate.surface == "room_text" else None,
         )
         from app.services.conversation_goal_worker import configure_goal_runtime

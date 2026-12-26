@@ -277,6 +277,13 @@ class Settings(AuthzSettings):
     mcp_runtime_token_secret: str = ""
     mcp_gateway_enabled: bool = False
 
+    llm_gateway_transport: Literal["direct", "agentgateway"] = "direct"
+    llm_agentgateway_url: str = ""
+    llm_authz_token_secret: str = ""
+    llm_authz_gateway_secret: str = ""
+    llm_authz_host: str = "127.0.0.1"
+    llm_authz_port: int = 8097
+
     approval_ttl_minutes: int = Field(default=24 * 60, ge=5)
     approval_expiring_notice_minutes: int = Field(default=60, ge=1)
     trigger_min_interval_minutes: int = Field(default=15, ge=1)
@@ -314,7 +321,7 @@ class Settings(AuthzSettings):
     langfuse_secret_key: str = ""
     langfuse_base_url: str = ""
     langfuse_project: str = "moldy"
-    langfuse_capture_input_output: bool = True
+    langfuse_capture_input_output: bool = False
     langfuse_redaction_enabled: bool = True
     langfuse_sample_rate: float = 1.0
 

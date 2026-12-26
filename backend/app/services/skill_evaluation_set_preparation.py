@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import partial
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -108,7 +109,8 @@ async def _prepare_generated_payload(
         generated = await generate_skill_smoke_eval_payload(
             db,
             skill=skill,
-            model_builder=model_builder or build_skill_builder_chat_model,
+            model_builder=model_builder
+            or partial(build_skill_builder_chat_model, tenant_id=skill.tenant_id),
         )
     except SystemModelNotConfiguredError:
         return _skipped(

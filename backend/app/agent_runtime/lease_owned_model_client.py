@@ -21,7 +21,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import threading
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import cached_property
 from types import ModuleType
@@ -30,6 +31,9 @@ from typing import Any
 import anthropic
 import httpx
 from langchain_anthropic import ChatAnthropic
+from langchain_core.messages import AIMessageChunk
+from langchain_core.messages.ai import UsageMetadata, subtract_usage
+from langchain_core.outputs import ChatGenerationChunk
 from pydantic import PrivateAttr
 
 from app.agent_runtime.lease_bound_model import (
@@ -40,9 +44,28 @@ from app.agent_runtime.lease_bound_model import (
 from app.agent_runtime.model_client_cache import _ssl_ctx
 from app.agent_runtime.openai_prompt_cache import ConversationCacheChatOpenAI
 
+_public_route: ContextVar[bool] = ContextVar("public_model_route", default=False)
+
+
+@contextlib.contextmanager
+def public_model_route() -> Iterator[None]:
+    """Direct provider clients must enforce the outbound address policy at connect time."""
+    token = _public_route.set(True)
+    try:
+        yield
+    finally:
+        _public_route.reset(token)
+
 
 def _new_async_transport(lib: ModuleType) -> Any:
-    return lib.AsyncHTTPTransport(retries=0, verify=_ssl_ctx)
+    transport = lib.AsyncHTTPTransport(retries=0, verify=_ssl_ctx)
+    if not _public_route.get():
+        return transport
+    from app.outbound.transport import GuardTransport, PinnedBackend, pin
+
+    backend = transport._pool._network_backend  # noqa: SLF001 - keep the SDK's httpcore version
+    pin(transport, PinnedBackend(backend))
+    return GuardTransport(transport, https_only=True)
 
 
 def _new_sync_transport(lib: ModuleType) -> Any:
@@ -116,7 +139,48 @@ class LeaseChatOpenAI(LeaseBoundChatModelMixin, ConversationCacheChatOpenAI):
     _lease_guard: LeaseSendGuard | None = PrivateAttr(default=None)
 
 
-class LeaseChatAnthropic(LeaseBoundChatModelMixin, ChatAnthropic):
+class _AnthropicUsage(ChatAnthropic):
+    """Carry forward optional inputs, then emit only the increase in cumulative usage."""
+
+    _previous: Any = PrivateAttr(default=None)
+    _reported: UsageMetadata | None = PrivateAttr(default=None)
+
+    def _astream(self, *args: Any, **kwargs: Any) -> AsyncIterator[ChatGenerationChunk]:
+        """Give each send its own counters while keeping the same bound SDK client."""
+        stream = self.model_copy()
+        return super(_AnthropicUsage, stream)._astream(*args, **kwargs)
+
+    def _make_message_chunk_from_anthropic_event(
+        self, event: Any, **kwargs: Any
+    ) -> tuple[AIMessageChunk | None, Any]:
+        if event.type == "message_start":
+            self._previous = event.message.usage
+            self._reported = None
+        elif event.type == "message_delta" and self._previous is not None:
+            missing = {
+                key: getattr(self._previous, key, None)
+                for key in (
+                    "input_tokens",
+                    "cache_read_input_tokens",
+                    "cache_creation_input_tokens",
+                )
+                if getattr(event.usage, key, None) is None
+            }
+            if "cache_creation_input_tokens" in missing and not getattr(
+                event.usage, "cache_creation", None
+            ):
+                missing["cache_creation"] = getattr(self._previous, "cache_creation", None)
+            self._previous = event.usage.model_copy(update=missing)
+            event = event.model_copy(update={"usage": self._previous})
+
+        chunk, block = super()._make_message_chunk_from_anthropic_event(event, **kwargs)
+        if chunk is not None and (total := chunk.usage_metadata):
+            chunk.usage_metadata = subtract_usage(total, self._reported)
+            self._reported = total
+        return chunk, block
+
+
+class LeaseChatAnthropic(LeaseBoundChatModelMixin, _AnthropicUsage):
     """``ChatAnthropic`` whose SDK clients use the lease-owned HTTP clients.
 
     The installed ``_client``/``_async_client`` properties draw from

@@ -38,7 +38,7 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import NoReturn
+from typing import Literal, NoReturn
 
 import anyio
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -83,6 +83,7 @@ from app.services.prepared_trigger_resolver import (
     lock_trigger_envelope,
     trigger_config_resolver,
 )
+from app.services.run_llm_path import record_llm_path
 
 logger = logging.getLogger("app.agent_runtime.trigger_executor")
 FAILED = "prepared_trigger_failed"
@@ -238,6 +239,14 @@ async def _owned_prepared(request: RuntimeOwnershipRequest, digest: str) -> Asyn
         yield
 
 
+async def _note_path(
+    target: PreparedTriggerTarget, path: Literal["lease", "ordinary"], reason: str | None = None
+) -> None:
+    owner = target.ownership
+    sessions = tenant_sessions(owner.context, maker=runtime.async_session)
+    await record_llm_path(sessions, owner.run_id, path, reason)
+
+
 async def run_prepared_trigger(
     target: PreparedTriggerTarget, legacy: Callable[[], Awaitable[str]]
 ) -> str:
@@ -247,7 +256,9 @@ async def run_prepared_trigger(
     except PreparedRunUnsupportedError as exc:
         logger.info("Trigger %s uses legacy execution: %s", target.trigger_id, exc.code)
         await _remove_run_root(target.ownership.run_id)
+        await _note_path(target, "ordinary", exc.reason)
         return await runtime.run_owned_execution(target.ownership, legacy)
+    await _note_path(target, "lease")
     cfg = resolver.execution_cfg
     try:
         async with _owned_prepared(target.ownership, lease.digest):

@@ -23,8 +23,9 @@ nobody watches that waits for the approval inbox: its answer resumes it built li
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import Any
+from collections.abc import Mapping, Sequence
+from copy import copy
+from typing import Any, cast
 
 from langchain.agents.middleware import AgentMiddleware, HumanInTheLoopMiddleware
 from langchain.agents.middleware.human_in_the_loop import InterruptOnConfig
@@ -35,22 +36,76 @@ from app.agent_runtime.deepagents_private import (
     _build_interrupt_on_from_permissions,
     _merge_fs_interrupt_on,
 )
+from app.agent_runtime.message_ids import is_unnamed
 from app.agent_runtime.runtime.connection_guard import (
     GUARD_NAME,
     ConnectionGuardMiddleware,
     _last_step,
 )
-
-HITL_SLOT = "HumanInTheLoopMiddleware"
-APPROVAL_NAME = "GuardedApprovalMiddleware"
+from app.approvals.asked_calls import CHANGED, asked_cards, card_here
+from app.approvals.step_names import APPROVAL_NAME, HITL_SLOT
+from app.exceptions import ConflictError
 
 
 class ProtectedApprovalMiddleware(HumanInTheLoopMiddleware):
-    """Preserve native HITL decisions and allocate IDs before LangGraph does."""
+    """Preserve native HITL decisions and allocate IDs before LangGraph does.
+
+    In a resumed run the step that stopped asks for the calls its card showed
+    (``app.approvals.asked_calls``), whatever the settings of now would ask.
+    """
+
+    _asked: Mapping[str, tuple[str, ...]] | None = None
 
     @property
     def name(self) -> str:
         return HITL_SLOT
+
+    def after_model(self, state: Any, runtime: Any) -> dict[str, Any] | None:
+        card = card_here() if self._asked is None else None
+        if card is None:
+            return super().after_model(state, runtime)
+        message, _ = _last_step(state["messages"])
+        asked = card.match(message.tool_calls) if message is not None else None
+        if message is None or asked is None:
+            raise ConflictError(
+                "STALE_INTERRUPT",
+                "승인 요청과 일치하는 도구 호출을 확인할 수 없습니다. 다시 요청해 주세요.",
+            )
+        shown = {
+            call["name"]: asked[call["id"]] for call in message.tool_calls if call["id"] in asked
+        }
+        step = copy(self)
+        step._asked = asked  # noqa: SLF001 - a copy of this same step
+        step.interrupt_on = {
+            **self.interrupt_on,
+            **{
+                name: cast(
+                    InterruptOnConfig,
+                    {**self.interrupt_on.get(name, {}), "allowed_decisions": list(allowed)},
+                )
+                for name, allowed in shown.items()
+            },
+        }
+        late = [
+            call
+            for call in message.tool_calls
+            if call["id"] not in asked
+            and (config := self.interrupt_on.get(call["name"])) is not None
+            and self._should_interrupt(call, config, state, runtime)
+        ]
+        update = step.after_model(state, runtime) or {}
+        refused = [
+            ToolMessage(CHANGED, tool_call_id=call["id"], name=call["name"], status="error")
+            for call in late
+        ]
+        return {**update, "messages": [*update.get("messages", []), *refused]}
+
+    def _should_interrupt(
+        self, tool_call: ToolCall, config: InterruptOnConfig, state: Any, runtime: Any
+    ) -> bool:
+        if self._asked is not None:
+            return tool_call.get("id") in self._asked
+        return super()._should_interrupt(tool_call, config, state, runtime)
 
     @staticmethod
     def _process_decision(
@@ -61,7 +116,7 @@ class ProtectedApprovalMiddleware(HumanInTheLoopMiddleware):
         call, reply = HumanInTheLoopMiddleware._process_decision(  # noqa: SLF001
             decision, tool_call, config
         )
-        if reply is not None and reply.id is None:
+        if reply is not None and is_unnamed(reply.id):
             reply.id = str(new_model_call_id())
         return call, reply
 
@@ -153,6 +208,56 @@ def keep_approval_step(
         return list(middleware)
     rest = [item for item in middleware if item is not step]
     return [*rest, GuardedApprovalMiddleware(interrupt_on=asks), slot()]
+
+
+def hold_asked_step(
+    middleware: Sequence[Any],
+    interrupt_on: dict[str, Any] | bool | None,
+    permissions: Sequence[Any] | None,
+    backend: Any = None,
+) -> list[Any]:
+    """``middleware`` with the approval step the resumed run's card waits on.
+
+    LangGraph hands an answer only to the node that asked. A setting relaxed since then can
+    leave nothing to ask, and the step (and the answer, a rejection too) would be gone.
+    """
+    card = next((card for card in asked_cards() if card.root), None)
+    kept = list(middleware)
+    if card is None or any(isinstance(m, ProtectedApprovalMiddleware) for m in kept):
+        return kept
+    explicit = interrupt_on if isinstance(interrupt_on, dict) else None
+    rules = _build_interrupt_on_from_permissions(list(permissions or []), backend)
+    asks: Any = _merge_fs_interrupt_on(rules, explicit) or {}
+    if card.name == HITL_SLOT:
+        kept = [m for m in kept if m.name != HITL_SLOT]
+        return [*kept, ProtectedApprovalMiddleware(interrupt_on=asks)]
+    if any(m.name == HITL_SLOT for m in kept):
+        return [*kept[:-1], GuardedApprovalMiddleware(interrupt_on=asks), kept[-1]]
+    return [*kept, GuardedApprovalMiddleware(interrupt_on=asks), ApprovalStepSlot()]
+
+
+def hold_asked_child(
+    spec: dict[str, Any], parent: dict[str, Any] | bool | None = None
+) -> dict[str, Any]:
+    """The child agent ``spec`` with the approval step its card waits on (``hold_asked_step``).
+
+    Deep Agents adds a child's step from ``interrupt_on``, only when that asks for something,
+    so the step goes last in its place. Moldy gives no child a file rule that asks
+    (``permissions`` with ``mode="interrupt"``), which Deep Agents would add itself.
+    """
+    card = next(
+        (c for c in asked_cards() if not c.root and c.agent in (None, spec.get("name"))), None
+    )
+    kept = list(spec.get("middleware") or ())
+    if card is None or any(isinstance(m, ProtectedApprovalMiddleware) for m in kept):
+        return spec
+    asks = spec.get("interrupt_on", parent)
+    step = GuardedApprovalMiddleware if card.name == APPROVAL_NAME else ProtectedApprovalMiddleware
+    return {
+        **spec,
+        "interrupt_on": None,
+        "middleware": [*kept, step(interrupt_on=asks if isinstance(asks, dict) else {})],
+    }
 
 
 def with_question(tools: Sequence[Any], interrupt_on: dict[str, Any] | bool | None) -> Any:
@@ -248,6 +353,8 @@ __all__ = [
     "EarlierApprovalStep",
     "GuardedApprovalMiddleware",
     "HITL_SLOT",
+    "hold_asked_child",
+    "hold_asked_step",
     "keep_approval_step",
     "order_connection_guard",
     "protect_web_approval",

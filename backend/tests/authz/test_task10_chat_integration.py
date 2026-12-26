@@ -350,10 +350,10 @@ class _SlowServer(kit.FakeMcpServer):
             self.open_sessions -= 1
 
 
-async def test_native_chat_mcp_timeout_cleans_up_before_marker(
+async def test_native_chat_answers_without_a_silent_mcp_server(
     task10_lane: Lane, tmp_path: Path
 ) -> None:
-    harness = await _chat(task10_lane, tmp_path, [AIMessage("never")])
+    harness = await _chat(task10_lane, tmp_path, [AIMessage("answered")])
     server = _SlowServer()
     install_chat(
         task10_lane.monkeypatch, harness, harness.factory, server, mcp_per_server_timeout=0.05
@@ -362,8 +362,9 @@ async def test_native_chat_mcp_timeout_cleans_up_before_marker(
 
     row = await finish(_start(harness))
 
-    assert (row.status, row.error_code) == ("failed", "external_service_timeout")
-    assert row.runtime_materialized_at is None and harness.leases == []
-    assert server.discoveries == 1 and server.open_sessions == 0 and kit.SENDS == []
+    _prepared(harness, row)
+    task10_lane.track(row.id, leased=True)
+    assert server.discoveries == 1 and server.open_sessions == 0
+    assert [harness.seeded.root_model] == kit.SENDS
     archived = await finish(task10_lane.lifecycle(admin, "archive"))
     assert archived.status_code == 200

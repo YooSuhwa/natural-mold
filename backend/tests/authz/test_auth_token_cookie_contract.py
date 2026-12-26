@@ -8,7 +8,9 @@ must be a reviewed change to these constants.
 from __future__ import annotations
 
 import ast
+import time
 from pathlib import Path
+from typing import cast
 from uuid import uuid4
 
 import jwt as pyjwt
@@ -166,13 +168,14 @@ def test_scanner_allows_identity_reads_and_unrelated_payloads() -> None:
 
 
 _SIGN_ONLY = "mcp_runtime/tokens.py"
+_SEND_TOKENS = "llm_authz/tokens.py"
 
 
 def test_application_reads_only_identity_claims() -> None:
     offenders = {
         module: reads
         for module, source in app_sources_with({"jwt", "decode_token"})
-        if module not in {"auth/jwt.py", _SIGN_ONLY}
+        if module not in {"auth/jwt.py", _SIGN_ONLY, _SEND_TOKENS}
         and (
             reads := _claim_reads(
                 source,
@@ -205,6 +208,44 @@ def test_the_runtime_token_module_only_signs() -> None:
         if (node.module if isinstance(node, ast.ImportFrom) else alias.name) == "jwt"
     }
     assert (jwt_calls, imports) == ({"encode"}, {"jwt"})
+
+
+def test_a_send_token_and_a_login_token_do_not_open_each_other(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.llm_authz.contract import Refused
+    from app.llm_authz.tokens import AUDIENCE, ISSUER, verify
+
+    now = int(time.time())
+    claims: dict[str, object] = {
+        "iss": ISSUER,
+        "aud": AUDIENCE,
+        "iat": now,
+        "exp": now + 60,
+        "jti": str(uuid4()),
+        "tid": str(uuid4()),
+        "prv": "openai",
+        "mdl": "m",
+        "cid": "platform",
+    }
+    monkeypatch.setattr(settings, "llm_authz_token_secret", "send-token-secret-" * 3)
+
+    def sign(claims: dict[str, object], key: str = "", algorithm: str = "HS256") -> str:
+        secret = None if algorithm == "none" else key or settings.llm_authz_token_secret
+        return pyjwt.encode(claims, cast(str, secret), algorithm=algorithm)
+
+    assert verify(sign(claims)).provider == "openai"
+    refused = [
+        sign(claims, "login-token-secret-" * 3),
+        sign(claims | {"aud": "moldy-mcp-runtime"}),
+        sign(claims | {"exp": now + 3600}),
+        sign(claims | {"iat": now - 90, "exp": now - 30}),
+        sign({key: claims[key] for key in claims if key != "jti"}),
+        sign(claims, algorithm="none"),
+    ]
+    for token in refused:
+        with pytest.raises(Refused):
+            verify(token)
 
 
 def _attributes(header: str) -> set[str]:

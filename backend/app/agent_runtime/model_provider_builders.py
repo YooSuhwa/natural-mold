@@ -11,13 +11,14 @@ import re
 from typing import Any, Final
 
 from langchain_core.language_models import BaseChatModel
+from langchain_openai import ChatOpenAI
 
 from app.agent_runtime.gateway_cost import GatewayChatOpenAI, observe_gateway_cost
 from app.agent_runtime.model_client_cache import (
     _MODEL_CACHE,
     _MODEL_CACHE_MAXSIZE,
-    _close_cached_model,
     _model_cache_key,
+    close_when_unused,
 )
 from app.agent_runtime.model_facade_bindings import model_attr
 from app.agent_runtime.model_provider_registry import (
@@ -199,6 +200,13 @@ def create_chat_model(
         kwargs["http_async_client"].event_hooks["response"].append(observe_gateway_cost)
 
     model = cls(**kwargs)
+    if isinstance(model, ChatOpenAI) and "http_async_client" in kwargs:
+        close_when_unused(
+            model.root_client,
+            kwargs["http_client"],
+            model.root_async_client,
+            kwargs["http_async_client"],
+        )
     if single_send:
         client = getattr(model, "root_async_client", None)
         object.__setattr__(
@@ -208,8 +216,7 @@ def create_chat_model(
     _MODEL_CACHE[cache_key] = model
     _MODEL_CACHE.move_to_end(cache_key)
     while len(_MODEL_CACHE) > _MODEL_CACHE_MAXSIZE:
-        _, evicted = _MODEL_CACHE.popitem(last=False)
-        _close_cached_model(evicted)
+        _MODEL_CACHE.popitem(last=False)
     return model
 
 

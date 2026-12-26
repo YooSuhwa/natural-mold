@@ -1,0 +1,474 @@
+{
+ "versions": {
+  "deepagents": "0.7.43",
+  "langgraph": "1.2.24",
+  "langchain-core": "1.8.5"
+ },
+ "storage": {
+  "items": [
+   [
+    "",
+    {
+     "items": [
+      [
+       "1f200df5-c3cf-69b2-bfff-1b6cf0b2278b",
+       {
+        "tuple": [
+         {
+          "tuple": [
+           "msgpack",
+           {
+            "bytes": "hqF2BKJ0c9kgMjAyNi0xMi0yNlQwMzo0OTozMi43MTEzNjArMDA6MDCiaWTZJDFmMjAwZGY1LWMzY2YtNjliMi1iZmZmLTFiNmNmMGIyMjc4YrBjaGFubmVsX3ZlcnNpb25zgalfX3N0YXJ0X1/ZMzAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAxLjAuOTczNDM4OTgxMjIwOTY2OK12ZXJzaW9uc19zZWVugalfX2lucHV0X1+AsHVwZGF0ZWRfY2hhbm5lbHORqV9fc3RhcnRfXw=="
+           }
+          ]
+         },
+         {
+          "tuple": [
+           "msgpack",
+           {
+            "bytes": "haZzb3VyY2WlaW5wdXSkc3RlcP+ncGFyZW50c4C9Y291bnRlcnNfc2luY2VfZGVsdGFfc25hcHNob3SCqG1lc3NhZ2VzkgABpWZpbGVzkgABrmxzX2ludGVncmF0aW9uqmRlZXBhZ2VudHM="
+           }
+          ]
+         },
+         null
+        ]
+       }
+      ],
+      [
+       "1f200df5-c3d1-6172-8000-f49bccd26c47",
+       {
+        "tuple": [
+         {
+          "tuple": [
+           "msgpack",
+           {
+            "bytes": "hqF2BKJ0c9kgMjAyNi0xMi0yNlQwMzo0OTozMi43MTE5NjIrMDA6MDCiaWTZJDFmMjAwZGY1LWMzZDEtNjE3Mi04MDAwLWY0OWJjY2QyNmM0N7BjaGFubmVsX3ZlcnNpb25zg6lfX3N0YXJ0X1/ZNDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAyLjAuMjUzMjkzMzMxMDIwMTgzMDOobWVzc2FnZXPZNDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAyLjAuMjUzMjkzMzMxMDIwMTgzMDPZL2JyYW5jaDp0bzpQYXRjaFRvb2xDYWxsc01pZGRsZXdhcmUuYmVmb3JlX2FnZW502TQwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMi4wLjI1MzI5MzMzMTAyMDE4MzAzrXZlcnNpb25zX3NlZW6CqV9faW5wdXRfX4CpX19zdGFydF9fgalfX3N0YXJ0X1/ZMzAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAxLjAuOTczNDM4OTgxMjIwOTY2OLB1cGRhdGVkX2NoYW5uZWxzktkvYnJhbmNoOnRvOlBhdGNoVG9vbENhbGxzTWlkZGxld2FyZS5iZWZvcmVfYWdlbnSobWVzc2FnZXM="
+           }
+          ]
+         },
+         {
+          "tuple": [
+           "msgpack",
+           {
+            "bytes": "haZzb3VyY2WkbG9vcKRzdGVwAKdwYXJlbnRzgL1jb3VudGVyc19zaW5jZV9kZWx0YV9zbmFwc2hvdIKobWVzc2FnZXOSAQKlZmlsZXOSAAKubHNfaW50ZWdyYXRpb26qZGVlcGFnZW50cw=="
+           }
+          ]
+         },
+         "1f200df5-c3cf-69b2-bfff-1b6cf0b2278b"
+        ]
+       }
+      ],
+      [
+       "1f200df5-c3d2-6a18-8001-a3768b744cdc",
+       {
+        "tuple": [
+         {
+          "tuple": [
+           "msgpack",
+           {
+            "bytes": "hqF2BKJ0c9kgMjAyNi0xMi0yNlQwMzo0OTozMi43MTI1OTYrMDA6MDCiaWTZJDFmMjAwZGY1LWMzZDItNmExOC04MDAxLWEzNzY4Yjc0NGNkY7BjaGFubmVsX3ZlcnNpb25zhKlfX3N0YXJ0X1/ZNDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAyLjAuMjUzMjkzMzMxMDIwMTgzMDOobWVzc2FnZXPZNDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAyLjAuMjUzMjkzMzMxMDIwMTgzMDPZL2JyYW5jaDp0bzpQYXRjaFRvb2xDYWxsc01pZGRsZXdhcmUuYmVmb3JlX2FnZW502TMwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMy4wLjg1ODIyODMzOTc3NTQ1OTavYnJhbmNoOnRvOm1vZGVs2TMwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMy4wLjg1ODIyODMzOTc3NTQ1OTatdmVyc2lvbnNfc2VlboOpX19pbnB1dF9fgKlfX3N0YXJ0X1+BqV9fc3RhcnRfX9kzMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEuMC45NzM0Mzg5ODEyMjA5NjY42SVQYXRjaFRvb2xDYWxsc01pZGRsZXdhcmUuYmVmb3JlX2FnZW50gdkvYnJhbmNoOnRvOlBhdGNoVG9vbENhbGxzTWlkZGxld2FyZS5iZWZvcmVfYWdlbnTZNDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAyLjAuMjUzMjkzMzMxMDIwMTgzMDOwdXBkYXRlZF9jaGFubmVsc5GvYnJhbmNoOnRvOm1vZGVs"
+           }
+          ]
+         },
+         {
+          "tuple": [
+           "msgpack",
+           {
+            "bytes": "haZzb3VyY2WkbG9vcKRzdGVwAadwYXJlbnRzgL1jb3VudGVyc19zaW5jZV9kZWx0YV9zbmFwc2hvdIKobWVzc2FnZXOSAQOlZmlsZXOSAAOubHNfaW50ZWdyYXRpb26qZGVlcGFnZW50cw=="
+           }
+          ]
+         },
+         "1f200df5-c3d1-6172-8000-f49bccd26c47"
+        ]
+       }
+      ],
+      [
+       "1f200df5-c3e5-6b7c-8002-2806b9607749",
+       {
+        "tuple": [
+         {
+          "tuple": [
+           "msgpack",
+           {
+            "bytes": "hqF2BKJ0c9kgMjAyNi0xMi0yNlQwMzo0OTozMi43MjA0MTArMDA6MDCiaWTZJDFmMjAwZGY1LWMzZTUtNmI3Yy04MDAyLTI4MDZiOTYwNzc0ObBjaGFubmVsX3ZlcnNpb25zhalfX3N0YXJ0X1/ZNDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAyLjAuMjUzMjkzMzMxMDIwMTgzMDOobWVzc2FnZXPZMzAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA0LjAuOTgxNTczMzU2MTY4NDQ1NNkvYnJhbmNoOnRvOlBhdGNoVG9vbENhbGxzTWlkZGxld2FyZS5iZWZvcmVfYWdlbnTZMzAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAzLjAuODU4MjI4MzM5Nzc1NDU5Nq9icmFuY2g6dG86bW9kZWzZMzAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA0LjAuOTgxNTczMzU2MTY4NDQ1NNkuYnJhbmNoOnRvOkh1bWFuSW5UaGVMb29wTWlkZGxld2FyZS5hZnRlcl9tb2RlbNkzMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDQuMC45ODE1NzMzNTYxNjg0NDU0rXZlcnNpb25zX3NlZW6EqV9faW5wdXRfX4CpX19zdGFydF9fgalfX3N0YXJ0X1/ZMzAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAxLjAuOTczNDM4OTgxMjIwOTY2ONklUGF0Y2hUb29sQ2FsbHNNaWRkbGV3YXJlLmJlZm9yZV9hZ2VudIHZL2JyYW5jaDp0bzpQYXRjaFRvb2xDYWxsc01pZGRsZXdhcmUuYmVmb3JlX2FnZW502TQwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMi4wLjI1MzI5MzMzMTAyMDE4MzAzpW1vZGVsga9icmFuY2g6dG86bW9kZWzZMzAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAzLjAuODU4MjI4MzM5Nzc1NDU5NrB1cGRhdGVkX2NoYW5uZWxzktkuYnJhbmNoOnRvOkh1bWFuSW5UaGVMb29wTWlkZGxld2FyZS5hZnRlcl9tb2RlbKhtZXNzYWdlcw=="
+           }
+          ]
+         },
+         {
+          "tuple": [
+           "msgpack",
+           {
+            "bytes": "haZzb3VyY2WkbG9vcKRzdGVwAqdwYXJlbnRzgL1jb3VudGVyc19zaW5jZV9kZWx0YV9zbmFwc2hvdIKobWVzc2FnZXOSAgSlZmlsZXOSAASubHNfaW50ZWdyYXRpb26qZGVlcGFnZW50cw=="
+           }
+          ]
+         },
+         "1f200df5-c3d2-6a18-8001-a3768b744cdc"
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  ]
+ },
+ "writes": {
+  "items": [
+   [
+    {
+     "tuple": [
+      "saved-approval",
+      "",
+      "1f200df5-c3cf-69b2-bfff-1b6cf0b2278b"
+     ]
+    },
+    {
+     "items": [
+      [
+       {
+        "tuple": [
+         "34db56df-6869-4223-abb9-b4c6d965c427",
+         0
+        ]
+       },
+       {
+        "tuple": [
+         "34db56df-6869-4223-abb9-b4c6d965c427",
+         "messages",
+         {
+          "tuple": [
+           "msgpack",
+           {
+            "bytes": "kceaBZS9bGFuZ2NoYWluX2NvcmUubWVzc2FnZXMuaHVtYW6sSHVtYW5NZXNzYWdlhqdjb250ZW50rzcg6rKw7KCc7ZW0IOykmLFhZGRpdGlvbmFsX2t3YXJnc4CxcmVzcG9uc2VfbWV0YWRhdGGApHR5cGWlaHVtYW6kbmFtZcCiaWSmdHVybi0xs21vZGVsX3ZhbGlkYXRlX2pzb24="
+           }
+          ]
+         },
+         "~__pregel_pull, __start__"
+        ]
+       }
+      ],
+      [
+       {
+        "tuple": [
+         "34db56df-6869-4223-abb9-b4c6d965c427",
+         1
+        ]
+       },
+       {
+        "tuple": [
+         "34db56df-6869-4223-abb9-b4c6d965c427",
+         "branch:to:PatchToolCallsMiddleware.before_agent",
+         {
+          "tuple": [
+           "null",
+           {
+            "bytes": ""
+           }
+          ]
+         },
+         "~__pregel_pull, __start__"
+        ]
+       }
+      ]
+     ]
+    }
+   ],
+   [
+    {
+     "tuple": [
+      "saved-approval",
+      "",
+      "1f200df5-c3d1-6172-8000-f49bccd26c47"
+     ]
+    },
+    {
+     "items": [
+      [
+       {
+        "tuple": [
+         "0affb997-ca38-b61f-1f98-1e04e0cb9987",
+         0
+        ]
+       },
+       {
+        "tuple": [
+         "0affb997-ca38-b61f-1f98-1e04e0cb9987",
+         "branch:to:model",
+         {
+          "tuple": [
+           "null",
+           {
+            "bytes": ""
+           }
+          ]
+         },
+         "~__pregel_pull, PatchToolCallsMiddleware.before_agent"
+        ]
+       }
+      ]
+     ]
+    }
+   ],
+   [
+    {
+     "tuple": [
+      "saved-approval",
+      "",
+      "1f200df5-c3d2-6a18-8001-a3768b744cdc"
+     ]
+    },
+    {
+     "items": [
+      [
+       {
+        "tuple": [
+         "fc7e9394-649d-f2bf-1fb5-921cef981758",
+         0
+        ]
+       },
+       {
+        "tuple": [
+         "fc7e9394-649d-f2bf-1fb5-921cef981758",
+         "messages",
+         {
+          "tuple": [
+           "msgpack",
+           {
+            "bytes": "kcgBDwWUumxhbmdjaGFpbl9jb3JlLm1lc3NhZ2VzLmFpqUFJTWVzc2FnZYmnY29udGVudKCxYWRkaXRpb25hbF9rd2FyZ3OAsXJlc3BvbnNlX21ldGFkYXRhgKR0eXBlomFppG5hbWXAomlk2S5sY19ydW4tLTAxYTJiMDc3LWQzYWUtN2M4My04YWY1LTdkZjA2NmRhNGM3Ny0wqnRvb2xfY2FsbHORhKRuYW1lpmNoYXJnZaRhcmdzgaZhbW91bnQHomlkpmNhbGwtMaR0eXBlqXRvb2xfY2FsbLJpbnZhbGlkX3Rvb2xfY2FsbHOQrnVzYWdlX21ldGFkYXRhwLNtb2RlbF92YWxpZGF0ZV9qc29u"
+           }
+          ]
+         },
+         "~__pregel_pull, model"
+        ]
+       }
+      ],
+      [
+       {
+        "tuple": [
+         "fc7e9394-649d-f2bf-1fb5-921cef981758",
+         1
+        ]
+       },
+       {
+        "tuple": [
+         "fc7e9394-649d-f2bf-1fb5-921cef981758",
+         "branch:to:HumanInTheLoopMiddleware.after_model",
+         {
+          "tuple": [
+           "null",
+           {
+            "bytes": ""
+           }
+          ]
+         },
+         "~__pregel_pull, model"
+        ]
+       }
+      ]
+     ]
+    }
+   ],
+   [
+    {
+     "tuple": [
+      "saved-approval",
+      "",
+      "1f200df5-c3e5-6b7c-8002-2806b9607749"
+     ]
+    },
+    {
+     "items": [
+      [
+       {
+        "tuple": [
+         "4acb138e-af9f-dd46-ac00-42e931524384",
+         -3
+        ]
+       },
+       {
+        "tuple": [
+         "4acb138e-af9f-dd46-ac00-42e931524384",
+         "__interrupt__",
+         {
+          "tuple": [
+           "msgpack",
+           {
+            "bytes": "kcgBKAKTr2xhbmdncmFwaC50eXBlc6lJbnRlcnJ1cHSDpXZhbHVlgq9hY3Rpb25fcmVxdWVzdHORg6RuYW1lpmNoYXJnZaRhcmdzgaZhbW91bnQHq2Rlc2NyaXB0aW9u2UJUb29sIGV4ZWN1dGlvbiByZXF1aXJlcyBhcHByb3ZhbAoKVG9vbDogY2hhcmdlCkFyZ3M6IHsnYW1vdW50JzogN32ucmV2aWV3X2NvbmZpZ3ORgqthY3Rpb25fbmFtZaZjaGFyZ2WxYWxsb3dlZF9kZWNpc2lvbnOUp2FwcHJvdmWkZWRpdKZyZWplY3SncmVzcG9uZKJpZNkgMmM0NWM1YzIzMTdmYmFhMzg0YTA0MmViYmQ0OGJiZDOvcmVzcG9uc2Vfc2NoZW1hwA=="
+           }
+          ]
+         },
+         "~__pregel_pull, HumanInTheLoopMiddleware.after_model"
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  ]
+ },
+ "blobs": {
+  "items": [
+   [
+    {
+     "tuple": [
+      "saved-approval",
+      "",
+      "__start__",
+      "00000000000000000000000000000001.0.9734389812209668"
+     ]
+    },
+    {
+     "tuple": [
+      "msgpack",
+      {
+       "bytes": "gahtZXNzYWdlc5HHmgWUvWxhbmdjaGFpbl9jb3JlLm1lc3NhZ2VzLmh1bWFurEh1bWFuTWVzc2FnZYanY29udGVudK83IOqysOygnO2VtCDspJixYWRkaXRpb25hbF9rd2FyZ3OAsXJlc3BvbnNlX21ldGFkYXRhgKR0eXBlpWh1bWFupG5hbWXAomlkpnR1cm4tMbNtb2RlbF92YWxpZGF0ZV9qc29u"
+      }
+     ]
+    }
+   ],
+   [
+    {
+     "tuple": [
+      "saved-approval",
+      "",
+      "__start__",
+      "00000000000000000000000000000002.0.25329333102018303"
+     ]
+    },
+    {
+     "tuple": [
+      "empty",
+      {
+       "bytes": ""
+      }
+     ]
+    }
+   ],
+   [
+    {
+     "tuple": [
+      "saved-approval",
+      "",
+      "messages",
+      "00000000000000000000000000000002.0.25329333102018303"
+     ]
+    },
+    {
+     "tuple": [
+      "empty",
+      {
+       "bytes": ""
+      }
+     ]
+    }
+   ],
+   [
+    {
+     "tuple": [
+      "saved-approval",
+      "",
+      "branch:to:PatchToolCallsMiddleware.before_agent",
+      "00000000000000000000000000000002.0.25329333102018303"
+     ]
+    },
+    {
+     "tuple": [
+      "null",
+      {
+       "bytes": ""
+      }
+     ]
+    }
+   ],
+   [
+    {
+     "tuple": [
+      "saved-approval",
+      "",
+      "branch:to:PatchToolCallsMiddleware.before_agent",
+      "00000000000000000000000000000003.0.8582283397754596"
+     ]
+    },
+    {
+     "tuple": [
+      "empty",
+      {
+       "bytes": ""
+      }
+     ]
+    }
+   ],
+   [
+    {
+     "tuple": [
+      "saved-approval",
+      "",
+      "branch:to:model",
+      "00000000000000000000000000000003.0.8582283397754596"
+     ]
+    },
+    {
+     "tuple": [
+      "null",
+      {
+       "bytes": ""
+      }
+     ]
+    }
+   ],
+   [
+    {
+     "tuple": [
+      "saved-approval",
+      "",
+      "messages",
+      "00000000000000000000000000000004.0.9815733561684454"
+     ]
+    },
+    {
+     "tuple": [
+      "empty",
+      {
+       "bytes": ""
+      }
+     ]
+    }
+   ],
+   [
+    {
+     "tuple": [
+      "saved-approval",
+      "",
+      "branch:to:model",
+      "00000000000000000000000000000004.0.9815733561684454"
+     ]
+    },
+    {
+     "tuple": [
+      "empty",
+      {
+       "bytes": ""
+      }
+     ]
+    }
+   ],
+   [
+    {
+     "tuple": [
+      "saved-approval",
+      "",
+      "branch:to:HumanInTheLoopMiddleware.after_model",
+      "00000000000000000000000000000004.0.9815733561684454"
+     ]
+    },
+    {
+     "tuple": [
+      "null",
+      {
+       "bytes": ""
+      }
+     ]
+    }
+   ]
+  ]
+ }
+}

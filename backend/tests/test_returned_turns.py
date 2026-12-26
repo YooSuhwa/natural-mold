@@ -162,15 +162,9 @@ async def returned_views(client, cid, run_id, data):
 
 
 @pytest.mark.parametrize("restored", ["mask"], indirect=True)
-@pytest.mark.parametrize(
-    ("position", "unsafe_id"),
-    [
-        (-1, "deadcafe-abcd-4bad-8fac-a01012345678"),
-        (0, "2a202677-a493-475b-a734-1412ed5a14bf"),
-    ],
-    ids=["provider", "unreceipted-question"],
-)
-async def test_unverified_message_id_with_private_digits_is_blocked(
+@pytest.mark.parametrize("position", [-1, 0], ids=["provider", "unreceipted-question"])
+@pytest.mark.parametrize("unsafe_id", ["010-1234-5678", "user@example.com"])
+async def test_a_stored_message_id_that_is_private_text_is_blocked(
     client, restored, position: int, unsafe_id: str
 ) -> None:
     _, body, q, archive = restored
@@ -184,6 +178,26 @@ async def test_unverified_message_id_with_private_digits_is_blocked(
         assert response.json()["error"]["code"] == "CONVERSATION_GATE_POLICY_BLOCKED"
         assert TEXT not in response.text
         assert unsafe_id not in response.text
+
+
+@pytest.mark.parametrize("restored", ["mask"], indirect=True)
+@pytest.mark.parametrize(
+    ("position", "stored_id"),
+    [
+        (-1, "deadcafe-abcd-4bad-8fac-a01012345678"),
+        (0, "2a202677-a493-475b-a734-1412ed5a14bf"),
+    ],
+    ids=["provider", "unreceipted-question"],
+)
+async def test_a_stored_random_uuid_does_not_close_the_conversation(
+    client, restored, position: int, stored_id: str
+) -> None:
+    _, body, q, archive = restored
+    cid = body["conversation_id"]
+    data = {"conversation_id": cid, "main": body["main"], "kind": "history", "query": "열람판"}
+    archive.msgs[position].id = stored_id
+    for response in await returned_views(client, cid, q.run_id, data):
+        assert response.status_code == 200
 
 
 @pytest.mark.parametrize("restored", ["off", "mask"], indirect=True)

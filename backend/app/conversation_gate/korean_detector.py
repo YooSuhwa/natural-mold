@@ -19,7 +19,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.policy import LEGACY_LOCAL_DETECTOR_VERSION, LOCAL_DETECTOR_VERSION
+from app.conversation_gate.policy import (
+    LEGACY_LOCAL_DETECTOR_VERSION,
+    LOCAL_DETECTOR_VERSION,
+    PREVIOUS_LOCAL_DETECTOR_VERSION,
+)
 from app.database import guardrail_metadata_session
 from app.guardrails.detectors import Finding, rrn_fallback
 from app.guardrails.model_settings import (
@@ -36,7 +40,8 @@ from app.outbound.transport import PinnedBackend, system_resolver
 MODEL_ID: Final = "schift-io/schift-ko-pii-v7@9d9bc145"
 NOT_AVAILABLE: Final = "kr_model-unavailable"
 _LEGACY_STRICT_BUNDLE = "ko-pii-1.15.2+schift-v7-9d9bc145/v1"
-_STRICT_BUNDLE = "ko-pii-1.15.2+schift-v7-9d9bc145/v2"
+_PREVIOUS_STRICT_BUNDLE = "ko-pii-1.15.2+schift-v7-9d9bc145/v2"
+_STRICT_BUNDLE = "ko-pii-1.15.2+schift-v7-9d9bc145/v3"
 _COMPOSE_ORIGIN = "http://pii-detector:8095"
 _LOCAL_NETWORKS = tuple(
     ipaddress.ip_network(cidr)
@@ -84,27 +89,41 @@ class _SidecarNetwork(PinnedBackend):
 
 def is_legacy_detector_pin(version: str | None) -> bool:
     """Only these two historical pin formats can be executed by a v2 run worker."""
-    if version == LEGACY_LOCAL_DETECTOR_VERSION:
+    return _is_pin(version, LEGACY_LOCAL_DETECTOR_VERSION, _LEGACY_STRICT_BUNDLE)
+
+
+def is_previous_detector_pin(version: str | None) -> bool:
+    """A v3 run worker executes these pins, which a release before the v3 rules wrote."""
+    return _is_pin(version, PREVIOUS_LOCAL_DETECTOR_VERSION, _PREVIOUS_STRICT_BUNDLE)
+
+
+def _is_pin(version: str | None, local: str, strict: str) -> bool:
+    if version == local:
         return True
     bundle, _, origin_digest = (version or "").partition(":")
-    return (
-        bundle == _LEGACY_STRICT_BUNDLE and re.fullmatch("[0-9a-f]{64}", origin_digest) is not None
-    )
+    return bundle == strict and re.fullmatch("[0-9a-f]{64}", origin_digest) is not None
+
+
+def superseded_pins(current: str) -> tuple[str, ...]:
+    """The older pins of the same detector that this release still restores and executes."""
+    if current == LOCAL_DETECTOR_VERSION:
+        return PREVIOUS_LOCAL_DETECTOR_VERSION, LEGACY_LOCAL_DETECTOR_VERSION
+    if _is_pin(current, LOCAL_DETECTOR_VERSION, _STRICT_BUNDLE):
+        digest = current.partition(":")[2]
+        return f"{_PREVIOUS_STRICT_BUNDLE}:{digest}", f"{_LEGACY_STRICT_BUNDLE}:{digest}"
+    return ()
 
 
 def legacy_pin_matches_current_origin(historical: str, current: str) -> bool:
-    """The v1 and v2 rule bundles use the same pinned Schift model at its exact local origin."""
-    bundle, _, digest = historical.partition(":")
-    return (
-        bundle == _LEGACY_STRICT_BUNDLE
-        and is_legacy_detector_pin(historical)
-        and current == f"{_STRICT_BUNDLE}:{digest}"
-    )
+    """Every rule bundle uses the same pinned Schift model at its exact local origin."""
+    return ":" in historical and historical in superseded_pins(current)
 
 
 def uses_contextual_name_rules(version: str) -> bool:
     """The local heuristic is part of both common-only and Schift-assisted pins."""
-    return version == LOCAL_DETECTOR_VERSION or version.startswith(_STRICT_BUNDLE + ":")
+    return version in (LOCAL_DETECTOR_VERSION, PREVIOUS_LOCAL_DETECTOR_VERSION) or (
+        version.startswith((_STRICT_BUNDLE + ":", _PREVIOUS_STRICT_BUNDLE + ":"))
+    )
 
 
 def _version(enabled: bool, url: str, *, bundle: str = _STRICT_BUNDLE) -> str:
@@ -193,7 +212,7 @@ async def _response(
 async def required_findings(text: str, version: str) -> list[Finding]:
     """Confirm readiness before releasing text and require complete, typed results."""
     bundle = version.partition(":")[0]
-    if bundle not in {_STRICT_BUNDLE, _LEGACY_STRICT_BUNDLE}:
+    if bundle not in {_STRICT_BUNDLE, _PREVIOUS_STRICT_BUNDLE, _LEGACY_STRICT_BUNDLE}:
         raise GateRejected(GateReason.DETECTOR_UNAVAILABLE)
     try:
         data = json.dumps({"texts": [text]}, ensure_ascii=False, separators=(",", ":")).encode()

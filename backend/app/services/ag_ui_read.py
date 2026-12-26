@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.ag_ui_v1_activities import is_file_event
 from app.authz.org_context import OrgContext
 from app.conversation_gate.decisions import GateRejected
+from app.conversation_gate.history_ids import saved_input_uuid
 from app.conversation_gate.ingress import inspect_public_run_id
 from app.conversation_gate.policy import current_web_content_policy
 from app.database import tenant_session
@@ -443,8 +444,10 @@ async def ag_ui_run_response(
         raise snapshot_required()
     if reader.target.web_conversation:
         policy = reader.target.output_policy
-        if policy is not None and (
-            reader.target.run is None or public_run_id != str(reader.target.run.id)
+        if (
+            policy is not None
+            and (reader.target.run is None or public_run_id != str(reader.target.run.id))
+            and not saved_input_uuid(policy, public_run_id)
         ):
             await inspect_public_run_id(policy, public_run_id, direction="egress")
         await reader.check_delivery()

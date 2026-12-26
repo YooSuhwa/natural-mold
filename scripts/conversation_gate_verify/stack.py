@@ -152,7 +152,7 @@ state_set "$RUN_DIR" PG_PASSWORD "$PG_PASSWORD"
 set -m
 for index in 1 2; do
   (cd "$RUN_DIR/data" && exec "${BACKEND_ENV[@]}" "$VERIFY_REPO/backend/.venv/bin/python" \\
-    -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3) \\
+    -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.run@v5) \\
     >"$RUN_DIR/logs/worker-$index.log" 2>&1 &
   state_set "$RUN_DIR" "WORKER_PGID_$index" "$!"
 done

@@ -31,7 +31,9 @@ SESSION_BINDERS = frozenset({"platform_scope", "bind_platform"})
 PLATFORM = frozenset({"platform_session", "platform_sessions"}) | SESSION_BINDERS
 
 PLATFORM_REASONS: dict[str, str] = {
+    "llm.abandoned_calls": "List overdue model calls; settle each in its company session.",
     "spend.pending_tenants": "Discover company IDs only; settle each in its tenant session.",
+    "llm_authz.readiness": "Ask the database for nothing but an answer; no table is read.",
     "seed.startup": "8.9 start-up data: platform data only at boot",
     "auth.account_mail_delivery": "Dispatch encrypted pre-account mail with platform scope.",
     "auth.email_signup": "Bind the email challenge and account registration in one transaction.",
@@ -62,6 +64,7 @@ PLATFORM_REASONS: dict[str, str] = {
     "rooms.assignment_lifecycle": "Rooms 3-2: list work routing ids, settle within original tenant",
     "scheduler.run_sweep": "8.9 scheduler: stale-run sweep is platform",
     "scheduler.credential_rotation": "8.9 encryption keys: instance key rotation",
+    "scheduler.model_catalog": "Catalog refresh: fill unset prices of models of every company",
     "scheduler.health_check": "8.9 health checks: health_check_history is platform-write (I-06)",
     "scheduler.independent_job_approvals": "F05: list pending job routing IDs across companies; "
     "checkpoints and inbox items are processed in each owner’s tenant session",

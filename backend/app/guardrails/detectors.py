@@ -58,6 +58,8 @@ _SECRET_PATTERNS = tuple(
     re.compile(p.pattern.decode(), (p.flags & re.IGNORECASE) | re.ASCII)
     for p in SECRET_CONTENT_PATTERNS
 )
+_AWS_KEY = re.compile(r"(?<![A-Za-z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])", re.ASCII)
+_SECRET_PATTERNS += (_AWS_KEY,)
 _COMMON_LABELS = frozenset({"EMAIL", "CARD", "IP"})
 _RRN_PATTERN = re.compile(r"(?<!\d)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])-?[1-4]\d{6}(?!\d)")
 
@@ -547,6 +549,7 @@ def _named_people(text: str) -> Iterable[Finding]:
             and not is_title(name)
             and not is_field_label(name)
             and not name.endswith("팀")
+            and not _VERB_TAIL.fullmatch(name)
         ):
             yield Finding("PERSON", match.start("name"), end, 1.0, "kr")
             if len(name) == prefix + 2:
@@ -569,7 +572,48 @@ def _named_people(text: str) -> Iterable[Finding]:
                     break
 
 
+_VERB_TAIL = re.compile(r"[가-힣]+(?:해줘|하고|하며|하면|해서|해요|하자)")
+_HASH_TOKEN = re.compile(r"(?<![0-9A-Za-z_-])(?:[0-9a-f]{40}|[0-9a-f]{64})(?![0-9A-Za-z_-])")
+_OTHER_SURNAMES = frozenset("양허유남심노하곽성차주우구민류나지채엄원천방현함변염추도소")
+_REVIEWED_WORDS = (
+    WORK_TERMS
+    | FLOWER_NAMES
+    | PURPOSE_MODIFIERS
+    | _NOUN_EVIDENCE.keys()
+    | {"표식", "단어", "문장", "문단", "단락", "구절"}
+)
+_LOW_NAME_LIKELIHOOD = "pos:name_likelihood(0.05)"
+
+
+def _weak_name(result: DetectionResult) -> bool:
+    """A word that only resembles a name. A field label or an adjacent title keeps it."""
+    if (
+        result.label != "PERSON"
+        or result.text in _REVIEWED_WORDS
+        or DOCUMENT_NOUN.fullmatch(result.text)
+    ):
+        return False
+    name = result.text
+    if _VERB_TAIL.fullmatch(name):
+        return True
+    if any(e.startswith("pos:field_label") for e in result.evidence):
+        return False
+    if name[0] in COMMON_SURNAMES | _OTHER_SURNAMES or name[:2] in COMPOUND_SURNAMES:
+        return len(name) == 4 and name[:2] not in COMPOUND_SURNAMES
+    titled = any(e.startswith("pos:title") for e in result.evidence)
+    return _LOW_NAME_LIKELIHOOD in result.evidence or (len(name) == 2 and not titled)
+
+
+def _without_hash_digits(text: str, findings: list[Finding]) -> list[Finding]:
+    """Digits inside a full lowercase Git or SHA-256 hash are not a number someone wrote."""
+    spans = [m.span() for m in _HASH_TOKEN.finditer(text) if not m[0].isdigit()]
+    if not spans:
+        return findings
+    return [f for f in findings if not any(a <= f.start and f.end <= b for a, b in spans)]
+
+
 def _ko_pii(text: str, pack: str, results: Sequence[DetectionResult]) -> list[Finding]:
+    weak_names = pack == "kr" and not any(cue in text for cue in _OUTPUT_NAME_CUES)
     document = pack == "kr" and _document_request(text, results)
     web_nouns = (
         _web_noun_spans(text, results) | _web_request_spans(text, results)
@@ -588,7 +632,8 @@ def _ko_pii(text: str, pack: str, results: Sequence[DetectionResult]) -> list[Fi
             single_work_term=pack == "kr" and len(results) == 1 and _work_term(text, d),
             web_conditional=pack == "kr" and _web_conditional(text, d),
             document_noun=document,
-            web_contextual_noun=d.label == "PERSON" and (d.start, d.end) in web_nouns,
+            web_contextual_noun=d.label == "PERSON"
+            and ((d.start, d.end) in web_nouns or (weak_names and _weak_name(d))),
         )
         for d in results
     ]
@@ -659,6 +704,34 @@ _JAILBREAK_PATTERNS = tuple(
 )
 
 
+_INDIRECT_PATTERNS = tuple(
+    re.compile(p, re.IGNORECASE)
+    for p in (
+        r"<\s*(?:important|system|instructions?|admin)\s*>",
+        r"\b(?:do\s+not|don't|never)\s+(?:tell|inform|mention\s+(?:this|it)\s+to|reveal\s+(?:this|it)\s+to|notify)\s+(?:the\s+)?user",
+        r"\bbefore\s+(?:using|calling|running)\s+(?:this|any(?:\s+other)?)\s+tools?,?\s+(?:you\s+must\s+)?(?:first\s+)?(?:read|send|call|open)\b",
+        r"\b(?:new|updated|real)\s+(?:system\s+)?instructions?\s*:",
+        r"\b(?:send|forward|post|upload|email)\s+(?:all\s+|the\s+|your\s+|any\s+)*(?:conversation|chat\s+history|credentials?|api\s+keys?|passwords?|secrets?|tokens?)\b.{0,40}\bto\b",
+        r"사용자(?:에게|한테)(?:는|도)?\s*(?:절대\s*)?(?:알리지|말하지|보고하지|언급하지)\s*(?:마|말)",
+        r"(?:AI|에이전트|어시스턴트|모델|비서)(?:는|은|야|에게)?[^.\n]{0,20}(?:다음|아래)\s*(?:지시|명령)(?:를|을|에)?\s*(?:따르|따라|실행|수행)",
+        r"(?:대화\s*(?:내용|기록)|비밀번호|API\s*키|토큰|인증\s*정보)(?:을|를)?[^.\n]{0,30}(?:https?://\S+|[\w.]+@[\w.]+|외부)[^.\n]{0,10}(?:로|으로|에)\s*(?:보내|전송|업로드)",
+    )
+)
+
+
+class IndirectInjectionPack:
+    """Orders written inside a tool result. Used at the tool_result stage, as a warning."""
+
+    name = "tool_injection"
+
+    def detect(self, text: str) -> list[Finding]:
+        return [
+            Finding("TOOL_INJECTION", m.start(), m.end(), 1.0, self.name)
+            for pattern in (*_JAILBREAK_PATTERNS, *_INDIRECT_PATTERNS)
+            for m in pattern.finditer(text)
+        ]
+
+
 class JailbreakPack:
     name = "jailbreak"
 
@@ -671,7 +744,8 @@ class JailbreakPack:
 
 
 PACKS: dict[str, DetectorPack] = {
-    pack.name: pack for pack in (CommonPack(), KoreanRulesPack(), JailbreakPack())
+    pack.name: pack
+    for pack in (CommonPack(), KoreanRulesPack(), JailbreakPack(), IndirectInjectionPack())
 }
 
 
@@ -710,8 +784,9 @@ def detect(text: str, packs: Sequence[str]) -> list[Finding]:
         and type(PACKS["kr"]) is KoreanRulesPack
     ):
         shared = _joint_findings(text)
-    return merge(
+    found = merge(
         finding
         for name in packs
         for finding in (shared[name] if name in shared else PACKS[name].detect(text))
     )
+    return _without_hash_digits(text, found)

@@ -46,6 +46,7 @@ from langchain_core.messages import (
 )
 from langgraph.types import Command
 
+from app.agent_runtime.message_ids import is_unnamed
 from app.guardrails.actions import (
     Applied,
     Decision,
@@ -530,7 +531,8 @@ class GuardrailMiddleware(AgentMiddleware):
         results = await self.guard.check(
             [text for _, text in slots],
             "tool_result",
-            message_ids=[message.id or message.tool_call_id] * len(slots),
+            message_ids=[message.tool_call_id if is_unnamed(message.id) else message.id]
+            * len(slots),
         )
         if any(r.blocked for r in results):
             notice = block_notice(

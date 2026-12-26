@@ -1,0 +1,413 @@
+"""Run every send of a model object under the gateway's rules.
+
+A model object asks its guard for each send (``LeaseBoundChatModelMixin``), so tools, structured
+output and prompt-cache marks stay the work of the provider's own class.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from decimal import Decimal
+from time import monotonic
+from typing import Any, NamedTuple, cast
+
+from langchain_core.exceptions import ModelRefusalError
+from langchain_core.messages import AIMessage
+from langchain_core.messages.utils import count_tokens_approximately
+from langchain_core.outputs import ChatGeneration, ChatResult
+
+from app.agent_runtime.lease_bound_model import LeaseSendGuard, _aclose
+from app.agent_runtime.runtime.model_refusal import refusal_in_message
+from app.agent_runtime.stream_retry_policy import PartialModelStreamError
+
+from .attempts import Limits, wait_before_retry
+from .contracts import (
+    CallSpec,
+    Failure,
+    Ledger,
+    LLMErrorKind,
+    LogicalCall,
+    ModelInput,
+    NullLedger,
+    Outcome,
+    Route,
+    RouteCall,
+    Ticket,
+    Usage,
+)
+from .errors import AgentGatewayUnavailable, classify
+from .tracing import CallSpans
+
+logger = logging.getLogger(__name__)
+LOGICAL_CALL: ContextVar[LogicalCall | None] = ContextVar("llm_logical_call", default=None)
+RESERVED_OUTPUT_TOKENS = 8192
+_END = object()
+
+
+class SendPass(NamedTuple):
+    """What one send carries to agentgateway: its token, and its span when it is traced."""
+
+    token: str
+    traceparent: str | None
+
+
+SEND_PASS: ContextVar[SendPass | None] = ContextVar("llm_send_pass", default=None)
+type IssueToken = Callable[[RouteCall, Ticket], Awaitable[str]]
+
+
+def usage_of(message: Any) -> Usage | None:
+    found = getattr(message, "usage_metadata", None)
+    if not found:
+        return None
+    details = found.get("input_token_details") or {}
+    cost = found.get("moldy_cost_usd_e8")
+    return Usage(
+        found.get("input_tokens", 0),
+        found.get("output_tokens", 0),
+        details.get("cache_read") or 0,
+        details.get("cache_creation")
+        or (details.get("ephemeral_5m_input_tokens") or 0)
+        + (details.get("ephemeral_1h_input_tokens") or 0),
+        None if cost is None else Decimal(cost) / 10**8,
+        (getattr(message, "response_metadata", None) or {}).get("model_name"),
+    )
+
+
+def _result_usage(result: Any) -> Usage | None:
+    return usage_of(result.generations[0].message) if result.generations else None
+
+
+def _reported_refusal(answer: object) -> AIMessage | None:
+    """Read the provider's verdict before LangChain merges metadata into the reply."""
+    metadata: dict[str, Any] = {}
+    if isinstance(answer, ChatResult) and answer.generations:
+        metadata = answer.llm_output or {}
+        answer = answer.generations[0]
+    if not isinstance(answer, ChatGeneration) or not isinstance(answer.message, AIMessage):
+        return None
+    message = answer.message
+    if metadata or answer.generation_info:
+        merged = metadata | (answer.generation_info or {}) | message.response_metadata
+        message = message.model_copy(update={"response_metadata": merged})
+    return message if refusal_in_message(message) is not None else None
+
+
+def _refusal(started: float, first_token: int | None = None) -> Outcome:
+    return Outcome(
+        "failed",
+        failure=Failure(LLMErrorKind.REFUSAL),
+        first_token_ms=first_token,
+        latency_ms=round((monotonic() - started) * 1000),
+    )
+
+
+def _has_output(chunk: Any) -> bool:
+    """The opening frame of a stream carries no answer, so a break after it may be resent."""
+    message = getattr(chunk, "message", None)
+    return bool(getattr(message, "content", None) or getattr(message, "tool_call_chunks", None))
+
+
+@asynccontextmanager
+async def _open_door(*_: Any, **__: Any) -> AsyncIterator[None]:
+    yield None
+
+
+@dataclass(frozen=True, slots=True)
+class GatewayGuard(LeaseSendGuard):
+    """``permit_opener`` still asks for a run's permission before every single send."""
+
+    spec: CallSpec = cast(CallSpec, None)
+    route: Route = cast(Route, None)
+    ledger: Ledger = field(default_factory=NullLedger)
+    limits: Limits = Limits()
+    issue_token: IssueToken | None = None
+
+    @classmethod
+    def of(cls, spec: CallSpec, route: Route, ledger: Ledger, **options: Any) -> GatewayGuard:
+        options.setdefault("permit_opener", _open_door)
+        none = cast(Any, None)
+        return cls(
+            none, "llm", frozenset({"llm"}), none, spec=spec, route=route, ledger=ledger, **options
+        )
+
+    def _begin(self, call: ModelInput | None) -> RouteCall:
+        options = call.options if call else {}
+        tokens = (
+            count_tokens_approximately(
+                call.messages, tools=options.get("tools"), chars_per_token=2, tokens_per_image=1600
+            )
+            if call
+            else 0
+        )
+        asked = options.get("max_tokens") or self.spec.max_output_tokens
+        most = min(self.route.max_output_tokens or RESERVED_OUTPUT_TOKENS, RESERVED_OUTPUT_TOKENS)
+        from app.agent_runtime.spend_callback import _event
+
+        logical = LOGICAL_CALL.get() or LogicalCall()
+        return RouteCall(
+            logical,
+            self.spec,
+            self.route,
+            tokens,
+            asked or most,
+            _event(call.run_id) if call and call.run_id else None,
+            spans=CallSpans(self.spec, self.route, logical, call.run_id if call else None),
+        )
+
+    async def _open(self, call: RouteCall) -> tuple[Ticket, SendPass | None]:
+        call.sends += 1
+        call.logical.sends += 1
+        ticket = await self.ledger.open(call)
+        number = call.spans.sending(ticket) if call.spans else None
+        if self.issue_token is None:
+            return ticket, None
+        return ticket, SendPass(await self.issue_token(call, ticket), number)
+
+    @asynccontextmanager
+    async def _admitted(
+        self, call: RouteCall, wait: float | None
+    ) -> AsyncIterator[tuple[Ticket, SendPass | None]]:
+        """Wait, ask for permission again and record the send that follows."""
+        permit = self._permit()
+        entered = False
+        try:
+            if wait is not None:
+                await self.sleep(wait)
+            await permit.__aenter__()
+            entered = True
+            admitted = await self._open(call)
+        except BaseException as error:
+            if entered:
+                await permit.__aexit__(None, None, None)
+            failure = classify(error)
+            state = "cancelled" if failure.kind is LLMErrorKind.CANCELLED else "failed"
+            await self._settled(
+                self.ledger.abandon(call, failure), call, Outcome(state, failure=failure)
+            )
+            raise
+        try:
+            yield admitted
+        finally:
+            await permit.__aexit__(None, None, None)
+
+    async def _close(self, call: RouteCall, ticket: Ticket, outcome: Outcome) -> None:
+        await self._settled(self.ledger.close(call, ticket, outcome), call, outcome)
+
+    async def _settled(
+        self, work: Coroutine[Any, Any, Decimal | None], call: RouteCall, outcome: Outcome
+    ) -> None:
+        booked = asyncio.ensure_future(work)
+        try:
+            await self._shielded(booked, call)
+        finally:
+            if call.spans is not None:
+                call.spans.sent(outcome)
+                if outcome.final:
+                    done = booked.done() and not booked.cancelled() and not booked.exception()
+                    call.spans.finish(outcome, booked.result() if done else None)
+
+    @staticmethod
+    async def _shielded(task: asyncio.Future[Decimal | None], call: RouteCall) -> None:
+        """A cancelled caller must not cancel the record of what it already spent."""
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            await asyncio.wait([task])
+            raise
+        except Exception:
+            logger.warning("llm effect %s was not closed", call.effect_id, exc_info=True)
+
+    async def _fail(
+        self, call: RouteCall, ticket: Ticket, error: BaseException, started: float
+    ) -> float | None:
+        failure = classify(error)
+        gateway_unreachable = (
+            call.route.transport == "agentgateway"
+            and failure.kind is LLMErrorKind.CONNECT
+            and failure.sent == "no"
+        )
+        if gateway_unreachable:
+            failure = Failure(LLMErrorKind.GATEWAY)
+        wait = wait_before_retry(
+            failure,
+            route_sends=call.sends,
+            total_sends=call.logical.sends,
+            limits=self.limits,
+        )
+        cancelled = failure.kind is LLMErrorKind.CANCELLED
+        state = "cancelled" if cancelled else "failed"
+        latency = round((monotonic() - started) * 1000)
+        await self._close(
+            call,
+            ticket,
+            Outcome(state, failure=failure, final=wait is None, latency_ms=latency),
+        )
+        if gateway_unreachable and wait is None:
+            raise AgentGatewayUnavailable("Could not connect to agentgateway") from error
+        return wait
+
+    async def send[T](
+        self,
+        attempt: Callable[[], Awaitable[T]],
+        *,
+        call: ModelInput | None = None,
+        measure: Callable[[T], Usage | None] = _result_usage,
+        input_tokens: int | None = None,
+    ) -> T:
+        record = self._begin(call)
+        if input_tokens is not None:
+            record.input_tokens, record.output_tokens = input_tokens, 0
+        wait = None
+        while True:
+            async with self._admitted(record, wait) as (ticket, carried):
+                started = monotonic()
+                previous = SEND_PASS.set(carried)
+                try:
+                    result = await attempt()
+                except (Exception, asyncio.CancelledError) as error:
+                    wait = await self._fail(record, ticket, error, started)
+                    if wait is None:
+                        raise
+                else:
+                    if _reported_refusal(result) is not None:
+                        outcome = _refusal(started)
+                    else:
+                        latency = round((monotonic() - started) * 1000)
+                        outcome = Outcome("success", measure(result), latency_ms=latency)
+                    await self._close(record, ticket, outcome)
+                    return result
+                finally:
+                    SEND_PASS.reset(previous)
+
+    async def stream[T](
+        self,
+        attempt: Callable[[], AsyncIterator[T]],
+        *,
+        current_base_url: Callable[[], object] | None = None,
+        call: ModelInput | None = None,
+    ) -> AsyncIterator[T]:
+        record = self._begin(call)
+        wait = None
+        while True:
+            waiting: list[T] = []
+            merged: Any = None
+            characters = 0
+            first_token = None
+            refused: AIMessage | None = None
+            chunks = attempt()
+            try:
+                async with self._admitted(record, wait) as (ticket, carried):
+                    started = monotonic()
+                    chunk, broken = await self._first(chunks, carried)
+            except BaseException:
+                await _aclose(chunks)
+                raise
+            try:
+                if broken is not None:
+                    raise broken
+                while chunk is not _END:
+                    if refused is None:
+                        refused = _reported_refusal(chunk)
+                    message = cast(Any, chunk).message
+                    characters += len(str(message.content or message.tool_call_chunks or ""))
+                    if message.usage_metadata:
+                        merged = message if merged is None else merged + message
+                    if first_token is None and not _has_output(chunk):
+                        waiting.append(cast(T, chunk))
+                    else:
+                        if first_token is None:
+                            first_token = round((monotonic() - started) * 1000)
+                            for held in waiting:
+                                yield held
+                        yield cast(T, chunk)
+                    chunk = await anext(chunks, _END)
+                for held in waiting if first_token is None else ():
+                    yield held
+            except (Exception, asyncio.CancelledError, GeneratorExit) as error:
+                kind = classify(error).kind
+                if refused is not None or kind is LLMErrorKind.REFUSAL:
+                    await self._close(record, ticket, _refusal(started, first_token))
+                    if kind in (LLMErrorKind.CANCELLED, LLMErrorKind.REFUSAL):
+                        raise
+                    raise ModelRefusalError(raw_message=refused) from None
+                if first_token is None:
+                    wait = await self._fail(record, ticket, error, started)
+                    if wait is None:
+                        raise
+                else:
+                    await self._close(
+                        record,
+                        ticket,
+                        self._cut(record, error, merged, characters, first_token, started),
+                    )
+                    if kind is LLMErrorKind.CANCELLED:
+                        raise
+                    raise PartialModelStreamError() from error
+            else:
+                if refused is not None:
+                    outcome = _refusal(started, first_token)
+                else:
+                    outcome = Outcome(
+                        "success",
+                        usage_of(merged),
+                        first_token_ms=first_token,
+                        latency_ms=round((monotonic() - started) * 1000),
+                    )
+                await self._close(record, ticket, outcome)
+                return
+            finally:
+                await _aclose(chunks)
+
+    @staticmethod
+    async def _first(
+        chunks: AsyncIterator[Any], carried: SendPass | None
+    ) -> tuple[Any, BaseException | None]:
+        """The request leaves with the first read, so the permission and the token cover it."""
+        previous = SEND_PASS.set(carried)
+        try:
+            return await anext(chunks, _END), None
+        except (Exception, asyncio.CancelledError) as error:
+            return _END, error
+        finally:
+            SEND_PASS.reset(previous)
+
+    @staticmethod
+    def _cut(
+        record: RouteCall,
+        error: BaseException,
+        merged: Any,
+        characters: int,
+        first_token: int,
+        started: float,
+    ) -> Outcome:
+        failure = classify(error)
+        cancelled = failure.kind is LLMErrorKind.CANCELLED
+        known = usage_of(merged)
+        written = -(-characters // 2)
+        usage = Usage(
+            known.tokens_in if known and known.tokens_in else record.input_tokens,
+            max(known.tokens_out if known else 0, written),
+            known.cache_read if known else 0,
+            known.cache_write if known else 0,
+        )
+        return Outcome(
+            "cancelled" if cancelled else "failed",
+            usage,
+            failure if cancelled else classify(PartialModelStreamError()),
+            estimated=True,
+            first_token_ms=first_token,
+            latency_ms=round((monotonic() - started) * 1000),
+        )
+
+
+__all__ = [
+    "LOGICAL_CALL",
+    "SEND_PASS",
+    "GatewayGuard",
+    "usage_of",
+]

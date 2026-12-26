@@ -13,6 +13,7 @@ GateMode = Literal["off", "observe", "enforce"]
 DetectionAction = Literal["redact", "block"]
 EntityAction = Literal["observe", "redact", "block"]
 OutputHold = Literal["progressive", "complete"]
+DisplayRestriction = Literal["protected", "none"]
 PII_ENTITIES: Final = tuple(sorted({*ALL_LABELS, "SECRET"}))
 MAX_OBSERVED_COUNT: Final = 65_535
 RequiredDetector = Literal["common", "kr_model"]
@@ -41,11 +42,14 @@ class ConversationGateUpdate(BaseModel):
         default_factory=dict, max_length=len(PII_ENTITIES)
     )
     output_hold: OutputHold = "progressive"
+    display_restriction: DisplayRestriction = "protected"
 
     @model_validator(mode="after")
     def validate_retention(self) -> Self:
         if self.prohibit_original and self.web_mode != "enforce":
             raise ValueError("Prohibiting original storage requires enforcement")
+        if self.display_restriction == "none" and self.web_mode == "enforce":
+            raise ValueError("Enforcement always restricts what the screen shows")
         if self.entity_actions.keys() - PII_ENTITIES:
             raise ValueError("Unsupported personal data type")
         if self.prohibit_original and "observe" in self.entity_actions.values():
@@ -60,7 +64,7 @@ class ConversationGateUpdate(BaseModel):
             return self
         retained = {
             key: stored[key]
-            for key in ("entity_actions", "output_hold")
+            for key in ("entity_actions", "output_hold", "display_restriction")
             if key not in self.model_fields_set and key in stored
         }
         return ConversationGateUpdate.model_validate({**self.model_dump(), **retained})

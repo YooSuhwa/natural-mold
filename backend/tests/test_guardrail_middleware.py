@@ -69,7 +69,9 @@ async def _run(
         guard=guard,
     )
     config: RunnableConfig = {"configurable": {"thread_id": str(uuid.uuid4())}}
-    await agent.ainvoke({"messages": [{"type": "human", "content": prompt}]}, config)
+    await agent.ainvoke(
+        {"messages": [{"type": "human", "content": prompt}]}, config, durability="sync"
+    )
     return agent, config, guard
 
 

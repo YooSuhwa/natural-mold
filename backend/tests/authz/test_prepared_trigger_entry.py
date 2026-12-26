@@ -64,6 +64,7 @@ async def test_trigger_materializes_then_dispatches_with_exact_terminal_metadata
     assert run.thread_id == str(run.conversation_id) and run.duration_ms is not None
     assert run.finished_at is not None and run.identity_mode == "fixed"
     conversation_run = await tkit.conversation_run(run.conversation_run_id)
+    assert conversation_run.llm_path == "lease"
     assert (conversation_run.status, conversation_run.is_active) == ("completed", False)
     assert conversation_run.runtime_materialized_at is not None
     assert conversation_run.runtime_materialization_sha256
@@ -205,6 +206,8 @@ async def test_unsupported_agent_falls_back_to_legacy_invoke(
     assert (run.status, run.output_preview) == ("success", "legacy output")
     conversation_run = await tkit.conversation_run(run.conversation_run_id)
     assert conversation_run.status == "completed"
+    assert conversation_run.llm_path == "ordinary"
+    assert conversation_run.llm_fallback_reason == "recursion_limit"
     assert conversation_run.runtime_materialized_at is None
     assert kit.SENDS == [] and harness.server.discoveries == 0
 

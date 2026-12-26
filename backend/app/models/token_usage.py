@@ -129,6 +129,8 @@ class TokenUsage(NullableOrgScope, Base):
     run_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
     llm_credential_scope: Mapped[str | None] = mapped_column(String(20), nullable=True)
     invoker_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    purpose: Mapped[str | None] = mapped_column(String(32))
+    cost_source: Mapped[str | None] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(
         default=lambda: datetime.now(UTC).replace(tzinfo=None),
         nullable=False,

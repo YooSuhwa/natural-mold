@@ -16,6 +16,7 @@ from app.agent_runtime.credential_resolution import (
 )
 from app.agent_runtime.fallback_credentials import bind_fallback_credentials
 from app.agent_runtime.identity import (
+    AgentRunIdentity,
     AgentRunSource,
     make_agent_runtime_name,
     resolve_agent_run_identity,
@@ -59,6 +60,7 @@ from app.models.agent import (
     AGENT_RUNTIME_PROFILE_SKILL_BUILDER,
     AGENT_RUNTIME_PROFILE_STANDARD,
     AGENT_RUNTIME_PROFILE_WORKFLOW_EDIT,
+    Agent,
 )
 from app.models.conversation import (
     AGENT_BUILDER_SOURCE,
@@ -68,6 +70,8 @@ from app.models.conversation import (
     WORKFLOW_EDIT_SOURCE,
     Conversation,
 )
+from app.models.credential import Credential
+from app.models.model import Model
 from app.models.organization import Organization
 from app.schemas.retention import org_retention
 from app.services import chat_service
@@ -93,6 +97,35 @@ async def load_execution_conversation(
     return conv
 
 
+async def _routed_model(
+    db: AsyncSession,
+    model_id: uuid.UUID,
+    agent: Agent,
+    context: OrgContext,
+    identity: AgentRunIdentity,
+) -> tuple[Model, dict[str, Any]] | None:
+    """The run's chosen model and its key, or ``None`` when either is no longer available."""
+    from app.services.run_model_routing import usable_model
+
+    model = await usable_model(db, model_id, tenant_id=context.tenant_id, org_id=context.org_id)
+    if model is None:
+        return None
+    entry = {
+        "provider": model.provider,
+        "model_name": model.model_name,
+        "base_url": model.base_url,
+        "model_id": str(model.id),
+    }
+    bound = await bind_fallback_credentials(
+        db, [entry], agent, AgentCredentialAccess(context, identity), record_credential_ids=True
+    )
+    [route] = bound or [{"api_key": None}]
+    if route.get("api_key"):
+        key = await db.get_one(Credential, uuid.UUID(route["resolved_credential_id"]))
+        route["credential_scope"] = "tenant" if key.scope == "tenant" else "personal"
+    return None if "api_key" in route and not route["api_key"] else (model, route)
+
+
 async def resolve_agent_context(
     db: AsyncSession,
     conversation_id: uuid.UUID,
@@ -104,6 +137,7 @@ async def resolve_agent_context(
     contract_chat: bool | None = None,
     room_text_policy: GatePolicy | None = None,
     connection_mode: Literal["raise", "collect"] = "raise",
+    routed_model_id: uuid.UUID | None = None,
 ) -> AgentConfig:
     """conversation + agent -> AgentConfig; ``include_subagents=False`` skips legacy children.
 
@@ -229,7 +263,19 @@ async def resolve_agent_context(
         )
     pin_model = room or contract_chat
     used_credential_version = resolved_llm_credential_version() if pin_model else None
-    base_url = agent.model.base_url
+    model = agent.model
+    if routed_model_id is not None and not room:
+        routed = await _routed_model(db, routed_model_id, agent, context, identity)
+        if routed is not None:
+            model, route = routed
+            if route.get("api_key"):
+                api_key = route["api_key"]
+                used_credential_id = route["resolved_credential_id"]
+                llm_credential_scope = route["credential_scope"]
+                used_credential_version = (
+                    route["resolved_credential_version"] if pin_model else None
+                )
+    base_url = model.base_url
 
     collected: list[dict[str, Any]] | None = [] if connection_mode == "collect" else None
     with connections_collected(collected):
@@ -251,9 +297,7 @@ async def resolve_agent_context(
         AgentCredentialAccess(context, identity),
         record_credential_ids=pin_model,
     )
-    provider_api_keys: dict[str, str | None] | None = (
-        {agent.model.provider: api_key} if api_key else None
-    )
+    provider_api_keys: dict[str, str | None] | None = {model.provider: api_key} if api_key else None
 
     effective_prompt = chat_service.build_effective_prompt(agent)
     profile = ""
@@ -279,15 +323,15 @@ async def resolve_agent_context(
     cfg = OrganizationChatConfig(
         archive_days=archive_days,
         main_output_limit=(
-            agent.model.max_output_tokens
-            if agent.is_moldy_managed and not room and agent.model.provider == "openai_compatible"
+            model.max_output_tokens
+            if agent.is_moldy_managed and not room and model.provider == "openai_compatible"
             else None
         ),
         org_context=context,
-        provider=agent.model.provider,
+        provider=model.provider,
         independent_job=conv.source == INDEPENDENT_JOB_SOURCE,
         memory_writes_allowed=not room and conv.source not in PRIVATE_CHAT_SOURCES,
-        model_name=agent.model.model_name,
+        model_name=model.model_name,
         api_key=api_key,
         base_url=base_url,
         system_prompt=effective_prompt,
@@ -298,31 +342,31 @@ async def resolve_agent_context(
         access_plan=runtime.plan,
         thread_id=str(conversation_id),
         runtime_policy=runtime_policy,
-        model_params=agent.model_params,
+        model_params=(agent.model_params if model.provider == agent.model.provider else None),
         middleware_configs=agent.middleware_configs,
         agent_skills=runtime.agent_skills or None,
         agent_id=str(agent.id),
         agent_name=agent.name,
         provider_api_keys=provider_api_keys,
         cost_per_input_token=(
-            float(agent.model.cost_per_input_token) if agent.model.cost_per_input_token else None
+            float(model.cost_per_input_token) if model.cost_per_input_token else None
         ),
         cost_per_output_token=(
-            float(agent.model.cost_per_output_token) if agent.model.cost_per_output_token else None
+            float(model.cost_per_output_token) if model.cost_per_output_token else None
         ),
-        context_window=agent.model.context_window,
+        context_window=model.context_window,
         user_id=str(user.id),
-        model_id=str(agent.model.id) if agent.model else None,
+        model_id=str(model.id) if model else None,
         llm_credential_id=(
-            str(agent.llm_credential.id) if agent.llm_credential is not None else None
+            str(agent.llm_credential.id)
+            if agent.llm_credential is not None and model is agent.model
+            else None
         ),
         llm_credential_scope=llm_credential_scope,
         resolved_model_credential_id=used_credential_id,
         resolved_model_credential_version=used_credential_version,
         model_default_credential_id=(
-            str(agent.model.default_credential_id)
-            if room and agent.model.default_credential_id
-            else None
+            str(model.default_credential_id) if room and model.default_credential_id else None
         ),
         model_fallback_chain=fallback_chain,
         checkpoint_id=checkpoint_id,
@@ -409,7 +453,7 @@ async def _resolve_skill_builder_agent_context(
         raise conversation_not_found()
 
     try:
-        resolved = await resolve_system_model(db, "text_primary")
+        resolved = await resolve_system_model(db, "text_primary", tenant_id=context.tenant_id)
     except SystemModelNotConfiguredError as exc:
         raise system_llm_not_configured() from exc
 

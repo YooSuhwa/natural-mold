@@ -11,6 +11,7 @@ import sqlalchemy as sa
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.structured_output import OutputStatus, StructuredOutcome
 from app.models.audit_event import AuditEvent
 from app.models.notification import Notification
 from app.models.workflow import WorkflowRun
@@ -236,6 +237,25 @@ async def test_a_webhook_starts_runs_and_reads_only_its_own(
         await client.post(f"{BASE}/{workflow_id}/runs", json={"inputs": {"inquiry": "y"}})
     ).json()
     assert (await client.get(f"{url}/{manual['id']}", headers=auth)).status_code == 404
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["guardrail_blocked", "schema_invalid"])
+async def test_a_webhook_caller_can_tell_a_guardrail_from_a_schema_error(
+    client: AsyncClient, db: AsyncSession, fake: FakeAgent, status: OutputStatus
+) -> None:
+    workflow_id = await _published(client, db)
+    hook = await _webhook(client, workflow_id)
+    url = f"/hooks/workflows/{hook['public_id']}/runs"
+    auth = {"Authorization": f"Bearer {hook['token']}"}
+    started = await client.post(url, json={"inputs": {"inquiry": "배송 문의"}}, headers=auth)
+    run_id = started.json()["run_id"]
+    fake.answers.append(StructuredOutcome(status))
+    assert await _job(run_id) == {"outcome": "failed"}
+    read = (await client.get(f"{url}/{run_id}", headers=auth)).json()
+    blocked = status == "guardrail_blocked"
+    assert read["error_code"] == ("guardrail_blocked" if blocked else "output_schema_invalid")
+    assert ("가드레일" in read["error_message"]) == blocked and read["output"] is None
 
 
 @pytest.mark.asyncio

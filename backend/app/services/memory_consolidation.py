@@ -35,7 +35,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Final, Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.audit_actions import MEMORY_CONSOLIDATION_RUN
@@ -57,6 +57,7 @@ from app.models.memory import (
     MemoryRecord,
     MemorySource,
 )
+from app.models.model import Model
 from app.models.token_usage import TokenUsage
 from app.services import audit_service, memory_index, memory_profile, memory_service
 from app.services.memory_checks import claim_markers, claims_diverge
@@ -874,6 +875,31 @@ async def system_model_call(context: OrgContext) -> ModelCall:
     return call
 
 
+async def _system_cost(
+    db: AsyncSession, context: OrgContext, model_name: str, outcome: Outcome
+) -> Decimal | None:
+    """What the call cost at the catalog price, or None when the catalog has no single price.
+
+    The company's own entry for the model wins over the platform's.
+    """
+    rows = (
+        await db.scalars(
+            select(Model).where(
+                Model.model_name == model_name,
+                Model.kind == "chat",
+                or_(Model.tenant_id == context.tenant_id, Model.tenant_id.is_(None)),
+            )
+        )
+    ).all()
+    rows = [row for row in rows if row.tenant_id is not None] or rows
+    prices = {(row.cost_per_input_token, row.cost_per_output_token) for row in rows}
+    paid_in, paid_out = prices.pop() if len(prices) == 1 else (None, None)
+    if paid_in is None or paid_out is None:
+        logger.warning("no catalog price for the system model %s; its cost is unknown", model_name)
+        return None
+    return paid_in * outcome.tokens_in + paid_out * outcome.tokens_out
+
+
 async def book_job_usage(
     db: AsyncSession,
     context: OrgContext,
@@ -886,6 +912,7 @@ async def book_job_usage(
     person asked for it on a screen, e.g. the workflow AI editor)."""
     if outcome.tokens_in == 0 and outcome.tokens_out == 0:
         return
+    cost = await _system_cost(db, context, model_name, outcome)
     db.add(
         TokenUsage(
             org_id=context.org_id,
@@ -895,6 +922,7 @@ async def book_job_usage(
             prompt_tokens=outcome.tokens_in,
             completion_tokens=outcome.tokens_out,
             total_tokens=outcome.tokens_in + outcome.tokens_out,
+            estimated_cost=cost,
             caller_user_id=context.user_id,
             invoker_type=invoker_type,
         )
@@ -913,7 +941,7 @@ async def book_job_usage(
                 tenant_id=context.tenant_id,
                 tokens_in=outcome.tokens_in,
                 tokens_out=outcome.tokens_out,
-                cost_usd=Decimal("0"),
+                cost_usd=cost or Decimal(0),
             )
         ],
     )

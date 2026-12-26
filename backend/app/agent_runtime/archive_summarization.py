@@ -151,7 +151,7 @@ def _preserve_studio_request(source: ModelRequest, compact: ModelRequest) -> Mod
 
 
 class ArchiveSummarizationMiddleware(PolicyAwareSummarizer):
-    """Replace the Deep Agents 0.7.42 markdown append while keeping its policy, model and media.
+    """Replace the Deep Agents markdown append while keeping its policy, model and media.
 
     Its media step runs after selection and before either the summary model or the legacy
     history append. A failed durable write cannot advance the checkpoint's cutoff.
@@ -185,11 +185,11 @@ class ArchiveSummarizationMiddleware(PolicyAwareSummarizer):
         finally:
             _compaction.reset(handle)
 
-    def _get_session_id(self, state: Mapping[str, Any]) -> str:
+    def _resolve_session_id(self, state: Mapping[str, Any]) -> tuple[str, bool]:
         ctx = _compaction.get()
         if not self.writes_archives and (prior := ctx.previous_archive):
-            return rollback_session_id(prior, ctx.checkpoint_id)
-        return super()._get_session_id(state)
+            return rollback_session_id(prior, ctx.checkpoint_id), False
+        return super()._resolve_session_id(state)
 
     def _restore_legacy(self, backend: BackendProtocol, messages: list[AnyMessage]) -> None:
         ctx = _compaction.get()
@@ -229,21 +229,31 @@ class ArchiveSummarizationMiddleware(PolicyAwareSummarizer):
         return rewritten, failures
 
     def _offload_to_backend(
-        self, backend: BackendProtocol, messages: list[AnyMessage], session_id: str
+        self,
+        backend: BackendProtocol,
+        messages: list[AnyMessage],
+        session_id: str,
+        *,
+        create: bool = False,
     ) -> str | None:
         if _scoped_backend(backend).archive_days is not None:
             return _compaction.get().history_path or ""
         return _compaction.get().history_path or super()._offload_to_backend(
-            backend, messages, session_id
+            backend, messages, session_id, create=create
         )
 
     async def _aoffload_to_backend(
-        self, backend: BackendProtocol, messages: list[AnyMessage], session_id: str
+        self,
+        backend: BackendProtocol,
+        messages: list[AnyMessage],
+        session_id: str,
+        *,
+        create: bool = False,
     ) -> str | None:
         if _scoped_backend(backend).archive_days is not None:
             return _compaction.get().history_path or ""
         return _compaction.get().history_path or await super()._aoffload_to_backend(
-            backend, messages, session_id
+            backend, messages, session_id, create=create
         )
 
 

@@ -19,13 +19,20 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.agent_runtime.message_ids import without_auto_prefix
 from app.agent_runtime.offload_protocol_string_projection import contains_internal_offload_marker
 from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.conversation_gate import policy as policies
 from app.conversation_gate.approval_ids import ApprovalIssuance
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.korean_detector import required_findings, uses_contextual_name_rules
-from app.conversation_gate.policy import LOCAL_DETECTOR_PACKS, Direction, GatePolicy, GateScope
+from app.conversation_gate.policy import (
+    LOCAL_DETECTOR_PACKS,
+    Direction,
+    GatePolicy,
+    GateScope,
+    saved_content_policy,
+)
 from app.conversation_gate.web_names import declared_names
 from app.exceptions import AppError
 from app.guardrails.actions import apply
@@ -183,7 +190,7 @@ def require_admitted(
     return proof
 
 
-def _canonical_runtime_uuid(text: str) -> bool:
+def canonical_runtime_uuid(text: str) -> bool:
     try:
         value = UUID(text)
     except ValueError:
@@ -192,8 +199,12 @@ def _canonical_runtime_uuid(text: str) -> bool:
 
 
 def server_random_uuid(text: str) -> bool:
-    """Versions 4, 6 and 7 carry server randomness and clock bits, never a client-chosen name."""
-    return _canonical_runtime_uuid(text) and UUID(text).version != 5
+    """Versions 4, 6 and 7 carry server randomness and clock bits, never a client-chosen name.
+
+    LangChain's ``lc_<uuid4>`` for a message built without an id counts as its UUID.
+    """
+    ident = without_auto_prefix(text)
+    return canonical_runtime_uuid(ident) and UUID(ident).version != 5
 
 
 _APPROVAL_ID_COLLISIONS: Final = frozenset(
@@ -210,6 +221,15 @@ _APPROVAL_ID_COLLISIONS: Final = frozenset(
 _SERVER_UUID_COLLISIONS: Final = frozenset(
     {("kr", "POSTAL_CODE"), ("kr", "PHONE"), ("kr", "BUSINESS_REG"), ("common", "CARD")}
 )
+
+
+def _random_run_uuid(text: str) -> bool:
+    """A random run ID may look like a short number; a long digit run may be typed in."""
+    return (
+        canonical_runtime_uuid(text)
+        and UUID(text).version in (4, 7)
+        and re.search(r"[0-9]{10}", text.replace("-", "")) is None
+    )
 
 
 def _artifact_thread_spans(policy: GatePolicy, text: str) -> tuple[tuple[int, int], ...]:
@@ -266,7 +286,7 @@ def _runtime_postal_collision(text: str, finding: Finding) -> bool:
     """A local legacy postal code can coincide with a canonical UUID group separator."""
     if not _legacy_postal(text, finding):
         return False
-    for prefix in ("lc_run--", "chatcmpl-", "model:", "tools:", ""):
+    for prefix in ("lc_run--", "lc_", "chatcmpl-", "model:", "tools:", ""):
         if text.startswith(prefix):
             break
     candidate = text[len(prefix) :]
@@ -276,7 +296,7 @@ def _runtime_postal_collision(text: str, finding: Finding) -> bool:
         return False
     if prefix in ("model:", "tools:"):
         return bool(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", candidate))
-    return _canonical_runtime_uuid(candidate)
+    return canonical_runtime_uuid(candidate)
 
 
 def _scoped_uuid_numeric_collision(text: str, finding: Finding) -> bool:
@@ -331,7 +351,7 @@ async def _local_findings(policy: GatePolicy, text: str, packs: set[str]) -> lis
         and policy.prohibit_original
         and policy.required_detector == "common"
     ):
-        key = (policy, tuple(names), hashlib.sha256(text.encode()).digest())
+        key = (saved_content_policy(policy), tuple(names), hashlib.sha256(text.encode()).digest())
         if key in scope.clean:
             await asyncio.sleep(0)
             if scope.active:
@@ -422,7 +442,7 @@ async def inspect_with_observations(
             overrides = dict(policy.entity_actions)
             redactions: list[Finding] = []
             observed: set[tuple[str, int, int]] = set()
-            server_bound = identifier in ("server", "scoped") and _canonical_runtime_uuid(text)
+            server_bound = identifier in ("server", "scoped") and canonical_runtime_uuid(text)
             artifact_spans = (
                 _artifact_thread_spans(policy, text)
                 if model_system
@@ -541,7 +561,12 @@ async def inspect_public_run_id(
         or any(unicodedata.category(c) in {"Cc", "Cs"} for c in run_id)
     ):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-    await inspect_text(policy, run_id, identifier=True, direction=direction)
+    await _inspect_client_id(policy, run_id, direction)
+
+
+async def _inspect_client_id(policy: GatePolicy, value: str, direction: Direction) -> None:
+    kind: Literal["server"] | bool = "server" if _random_run_uuid(value) else True
+    await inspect_text(policy, value, identifier=kind, direction=direction)
 
 
 class _StrictFields(BaseModel):
@@ -624,7 +649,7 @@ async def admit_result_notice(
         or scope.source != "subagent_result"
         or not isinstance(sender, dict)
         or set(sender) != {"task_id", "conversation_id", "run_id"}
-        or not all(isinstance(key, str) and _canonical_runtime_uuid(key) for key in sender.values())
+        or not all(isinstance(key, str) and canonical_runtime_uuid(key) for key in sender.values())
         or value
         != {
             "text": RESULT_NOTICE,
@@ -733,7 +758,7 @@ async def admit(
                 identifiers = (post.client_request_id, post.checkpoint_id, message.id)
             for identifier in identifiers:
                 if identifier is not None:
-                    await inspect_text(policy, identifier, identifier=True)
+                    await _inspect_client_id(policy, identifier, "ingress")
             safe, observed = await inspect_with_observations(
                 policy,
                 message.content,

@@ -34,6 +34,7 @@ from langchain_openai import ChatOpenAI
 from langgraph.runtime import Runtime
 from langgraph.types import Command
 
+from app.agent_runtime.message_ids import is_unnamed
 from app.agent_runtime.runtime.model_refusal import raise_if_filtered
 from app.agent_runtime.runtime.model_response_content import (
     has_cut_tool_call,
@@ -43,10 +44,10 @@ from app.agent_runtime.runtime.model_response_content import (
 from app.agent_runtime.runtime.tool_result_boundary import mark_tool_results
 from app.chat_recovery.fence import current_run_fence
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.history_ids import delegated_input_scope
+from app.conversation_gate.history_ids import delegated_input_scope, saved_history_scope
 from app.conversation_gate.history_messages import safe_history_message, tool_history_text
 from app.conversation_gate.model_messages import message_text, safe_message, without_thinking
-from app.conversation_gate.policy import GatePolicy
+from app.conversation_gate.policy import GatePolicy, saved_content_policy
 from app.conversation_gate.room_model_tools import (
     ROOM_QUESTION_GUIDANCE,
     allowed_room_tools,
@@ -188,9 +189,18 @@ async def _request(
     if system:
         texts.append(message_text(system))
     await _check_blocks(blocks, texts, "llm_send")
-    messages = [
-        await safe_history_message(policy, message, direction="ingress") for message in readable
-    ]
+    inputs = current_inputs(readable)
+    turn = inputs[0][0] if inputs else 0
+    saved = saved_content_policy(policy)
+    messages = []
+    for index, message in enumerate(readable):
+        earlier = index < turn and not isinstance(message, SystemMessage)
+        with saved_history_scope(earlier):
+            messages.append(
+                await safe_history_message(
+                    saved if earlier else policy, message, direction="ingress"
+                )
+            )
     for index, media in images.items():
         messages[index] = messages[index].model_copy(
             update={"content": [{"type": "text", "text": messages[index].content}, *media]}
@@ -358,7 +368,7 @@ class _TextHistory(AgentMiddleware):
             or result.name != call["name"]
         ):
             raise GateRejected(GateReason.INVALID_ADMISSION)
-        if self.policy.surface == "web_chat" and result.id is None:
+        if self.policy.surface == "web_chat" and is_unnamed(result.id):
             result = result.model_copy(update={"id": str(new_model_call_id())})
         await _check_blocks(self.blocks, [message_text(result)], "tool_result")
         checked_result = await safe_message(self.policy, result, direction="egress")
@@ -466,7 +476,7 @@ class _TextProvider(ModelRefusalMiddleware):
             for rule in self.legacy_input:
                 for index, doc in enumerate(safe_docs):
                     changed = rule.before_model({"messages": [doc]}, request.runtime)
-                    if changed:
+                    if changed and "messages" in changed:
                         safe_docs[index] = changed["messages"][0]
         except PIIDetectionError:
             raise GateRejected(GateReason.POLICY_BLOCKED) from None

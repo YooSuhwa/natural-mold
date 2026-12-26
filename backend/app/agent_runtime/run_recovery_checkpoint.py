@@ -18,6 +18,7 @@ from langgraph.checkpoint.base import CheckpointTuple
 from langgraph.types import Overwrite
 
 from app.agent_runtime.chat_steer_model_delivery import run_receipt, steer_message_id
+from app.agent_runtime.message_ids import is_auto_message_id, is_unnamed
 from app.agent_runtime.model_input_receipt import text_digest
 from app.agent_runtime.recovery_stream import recovery_stream_cursor
 from app.agent_runtime.runtime_config import AgentConfig
@@ -51,7 +52,7 @@ def bind_recoverable_input(messages: list[BaseMessage], run_id: str | None) -> N
     ):
         raise RecoveryCheckpointBlocked()
     human = messages[0]
-    if human.id is None:
+    if is_unnamed(human.id):
         human.id = recoverable_input_id(fence.run_id)
     human.response_metadata = {**human.response_metadata, _INPUT_RUN_KEY: str(fence.run_id)}
 
@@ -71,6 +72,8 @@ async def bind_recoverable_state_input(
         raise RecoveryCheckpointBlocked()
     messages = convert_to_messages(payload["messages"])
     supplied_id = messages[0].id if len(messages) == 1 else None
+    if is_auto_message_id(supplied_id):
+        supplied_id = None
     bind_recoverable_input(messages, run_id)
     if supplied_id:
         before = await agent.aget_state(config)

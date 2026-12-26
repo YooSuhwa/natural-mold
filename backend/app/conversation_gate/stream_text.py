@@ -20,7 +20,11 @@ from app.conversation_gate.policy import Direction, GatePolicy
 from app.guardrails.actions import LABELS, label
 from app.marketplace.redaction import prepare_secret_values
 
-_STREAMING_REVISIONS = {"ko-pii-1.15.2+common-kr-v1", "ko-pii-1.15.2+common-kr-v2"}
+_STREAMING_REVISIONS = {
+    "ko-pii-1.15.2+common-kr-v1",
+    "ko-pii-1.15.2+common-kr-v2",
+    "ko-pii-1.15.2+common-kr-v3",
+}
 _POSSIBLE_JSON = re.compile(r'\s*(?:\{|\[\s*(?:\Z|[\[{"\]ntfIN0-9-]))')
 _PATH_SLASH = re.compile(r"(?<![A-Za-z])/|/(?![A-Za-z])")
 _ENGLISH_WORDS = re.compile(r"(?:[A-Za-z]+(?:[_/][A-Za-z]+)+ +(?=[A-Za-z])|[A-Za-z]+ +)+")

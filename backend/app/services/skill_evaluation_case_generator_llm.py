@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.gateway_cost import capture_gateway_cost
 from app.agent_runtime.skill_builder.agent import (
     SkillBuilderChatModel,
-    build_skill_builder_chat_model,
 )
 from app.config import settings
 from app.models.skill import Skill
@@ -68,7 +67,7 @@ async def generate_skill_smoke_eval_payload(
     db: AsyncSession,
     *,
     skill: Skill,
-    model_builder: ModelBuilder = build_skill_builder_chat_model,
+    model_builder: ModelBuilder,
     case_count: int = _DEFAULT_CASE_COUNT,
 ) -> GeneratedSkillEvaluationPayload:
     built_model = await model_builder(db)

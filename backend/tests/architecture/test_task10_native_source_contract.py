@@ -30,7 +30,7 @@ SURFACES: dict[str, frozenset[str]] = {
             "test_native_chat_materialization_transaction_gaps",
             "test_native_chat_checkpoint_lineage_is_exact",
             "test_native_chat_four_tool_classes_dispatch_only_through_archived_lease",
-            "test_native_chat_mcp_timeout_cleans_up_before_marker",
+            "test_native_chat_answers_without_a_silent_mcp_server",
         }
     ),
     "test_task10_external_integration": frozenset(

@@ -27,7 +27,7 @@ from app.authz.org_context import OrgContext
 from app.authz.room_execution_context import RoomExecutionContext
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.korean_detector import is_legacy_detector_pin
+from app.conversation_gate.korean_detector import is_legacy_detector_pin, is_previous_detector_pin
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_runs import site
 from app.conversation_runs.room_controls import (
@@ -41,6 +41,8 @@ from app.conversation_runs.site import (
     GATED_RUN_JOB,
     LEGACY_GATED_ROOM_RUN_JOB,
     LEGACY_GATED_RUN_JOB,
+    PREVIOUS_GATED_ROOM_RUN_JOB,
+    PREVIOUS_GATED_RUN_JOB,
     ROOM_RUN_JOB,
     ROOM_TEXT_CONTROL_JOB,
     ROOM_TEXT_RUN_JOB,
@@ -133,7 +135,10 @@ def _run_binding(context: OrgContext, run_id: uuid.UUID) -> Select:
 
 
 def protected_job_type(detector_version: str | None) -> str:
-    return LEGACY_GATED_RUN_JOB if is_legacy_detector_pin(detector_version) else GATED_RUN_JOB
+    """A worker takes a protected run only when its release can restore the pinned detector."""
+    if is_legacy_detector_pin(detector_version):
+        return LEGACY_GATED_RUN_JOB
+    return PREVIOUS_GATED_RUN_JOB if is_previous_detector_pin(detector_version) else GATED_RUN_JOB
 
 
 def room_job_type(
@@ -148,6 +153,8 @@ def room_job_type(
         return ROOM_TEXT_RUN_JOB
     if detector_version is None:
         return ROOM_RUN_JOB
+    if is_previous_detector_pin(detector_version):
+        return PREVIOUS_GATED_ROOM_RUN_JOB
     return (
         LEGACY_GATED_ROOM_RUN_JOB
         if is_legacy_detector_pin(detector_version)

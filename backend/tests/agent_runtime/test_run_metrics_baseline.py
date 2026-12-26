@@ -11,7 +11,7 @@ def test_baseline_extracts_only_stable_assistant_ids_without_content() -> None:
         [
             HumanMessage(content="historical user secret", id="human-before"),
             AIMessage(content="historical assistant secret", id="assistant-before"),
-            AIMessage(content="missing id"),
+            AIMessage(content="missing id", id=None),
         ]
     )
 

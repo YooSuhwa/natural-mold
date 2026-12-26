@@ -191,29 +191,11 @@ async def _record_block(db: AsyncSession, audit_id: uuid.UUID | None, **values: 
 @contextmanager
 def trace(run_id: str | None, stage: Stage, template: str) -> Iterator[dict[str, Any]]:
     """A ``guardrail`` observation on the run's trace; yields a dict the caller fills."""
-    from app.observability import langfuse
-    from app.observability.langfuse_context import without_exception_details
+    from app.observability.otlp import for_run, observe, set_values
 
     summary: dict[str, Any] = {"stage": stage, "template": template}
     started = time.perf_counter()
-    span_cm = None
-    if run_id is not None and langfuse.is_langfuse_enabled():
-        try:
-            client = langfuse._get_langfuse_client()  # noqa: SLF001 - same package's client cache
-            span_cm = client.start_as_current_observation(
-                as_type="guardrail",
-                name=f"guardrail.{stage}",
-                trace_context={"trace_id": langfuse._trace_id_for_run(client, run_id)},  # noqa: SLF001
-            )
-        except Exception:
-            logger.debug("guardrail span not started", exc_info=True)
-    if span_cm is None:
-        yield summary
-        return
-    with without_exception_details(span_cm) as span:
+    with observe(for_run(run_id), "guardrail", f"guardrail.{stage}") as span:
         yield summary
         summary["duration_ms"] = round((time.perf_counter() - started) * 1000, 1)
-        try:
-            span.update(metadata=summary)
-        except Exception:
-            logger.debug("guardrail span not updated", exc_info=True)
+        set_values(span, **summary)

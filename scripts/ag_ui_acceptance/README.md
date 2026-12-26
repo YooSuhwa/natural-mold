@@ -98,7 +98,7 @@ REF_DIR=$(mktemp -d)
 uv venv --python 3.12 "$REF_DIR/venv"
 REF_PY="$REF_DIR/venv/bin/python"
 uv pip install --python "$REF_PY" 'ag-ui-langgraph[fastapi]==0.0.48' \
-  'ag-ui-protocol==1.0.0' 'langgraph==1.2.24' httpx
+  'ag-ui-protocol==1.0.0' 'langgraph==1.3.6' httpx
 "$REF_PY" scripts/ag_ui_acceptance/compare_approval.py --help
 "$REF_PY" scripts/ag_ui_acceptance/compare_approval.py \
   "$OUT/api/ag-ui-approval-single-interrupt.json" \

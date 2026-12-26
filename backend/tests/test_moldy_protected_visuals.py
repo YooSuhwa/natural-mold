@@ -168,9 +168,14 @@ async def test_completed_main_charts_survive_the_web_gate(db, main_run, configur
         unbound = history.model_copy(deep=True)
         for link in unbound.message_links:
             link.physical_run_id = None
-        with pytest.raises(GateRejected) as missing:
-            await protect_snapshot(unbound, policy, verified_server_ids=verified)
-        assert missing.value.reason == GateReason.POLICY_BLOCKED
+        shown = await protect_snapshot(unbound, policy, verified_server_ids=verified)
+        assert sum(row.role == "activity" for row in shown.messages) == 3
+        for typed in ("deadcafe-abcd-5bad-8fac-a01012345678", "run-01012345678"):
+            for link in unbound.message_links:
+                link.run_id = typed
+            with pytest.raises(GateRejected) as missing:
+                await protect_snapshot(unbound, policy, verified_server_ids=verified)
+            assert missing.value.reason == GateReason.POLICY_BLOCKED
         restored = await protect_snapshot(history, policy, verified_server_ids=verified)
         assert sum(row.role == "activity" for row in restored.messages) == 3
         for link in history.message_links:

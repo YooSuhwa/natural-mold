@@ -47,6 +47,7 @@ from app.agent_runtime.stream_retry_policy import (
     stream_retry_enabled,
 )
 from app.chat_gateway_origin import gateway_origin
+from app.llm_gateway.contracts import ModelInput
 
 PROVIDER_TRANSPORT_NOT_SINGLE_SEND = "provider_transport_not_single_send"
 
@@ -159,7 +160,7 @@ class LeaseSendGuard:
             raise exc
         await self.sleep(self.policy.delay_for(attempt))
 
-    async def send(self, attempt: Callable[[], Awaitable[T]]) -> T:
+    async def send(self, attempt: Callable[[], Awaitable[T]], *, call: Any = None) -> T:
         """Run one non-streaming send per permit with bounded application retry."""
 
         number = 1
@@ -176,6 +177,7 @@ class LeaseSendGuard:
         attempt: Callable[[], AsyncIterator[T]],
         *,
         current_base_url: Callable[[], object] | None = None,
+        call: Any = None,
     ) -> AsyncIterator[T]:
         """Reopen only before delivery. Even an emitted role/tool delta stops replay."""
 
@@ -330,7 +332,8 @@ class LeaseBoundChatModelMixin:
         reject_transport_overrides(kwargs, where="invoke", forbidden_keys=INVOCATION_FORBIDDEN_KEYS)
         parent = cast(Any, super())._agenerate  # noqa: SLF001 — cooperative override
         return await guard.send(
-            lambda: parent(messages, stop=stop, run_manager=run_manager, **kwargs)
+            lambda: parent(messages, stop=stop, run_manager=run_manager, **kwargs),
+            call=ModelInput(messages, kwargs, getattr(run_manager, "run_id", None)),
         )
 
     async def _astream(
@@ -347,6 +350,7 @@ class LeaseBoundChatModelMixin:
         stream = guard.stream(
             lambda: parent(messages, stop=stop, run_manager=run_manager, **kwargs),
             current_base_url=current_base_url,
+            call=ModelInput(messages, kwargs, getattr(run_manager, "run_id", None)),
         )
         async for chunk in stream:
             yield chunk

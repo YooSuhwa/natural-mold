@@ -86,19 +86,23 @@ async def test_failed_call_is_sent_exactly_once() -> None:
 
 
 @pytest.mark.asyncio
-async def test_url_secret_never_reaches_failure_reason() -> None:
+async def test_url_secret_never_reaches_the_log_or_the_unavailable_tool(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     async def discover(_key: str, _config: dict, _inject: dict) -> list[BaseTool]:
         raise ConnectionError(f"refused {PATH_SECRET}")
 
-    with pytest.raises(McpPreparationError) as error:
-        await prepare_mcp_tools(
-            [_config("search", f"https://b.test/mcp/{PATH_SECRET}", "t")],
-            per_server_timeout=1.0,
-            total_timeout=2.0,
-            discover=discover,
-        )
-    assert PATH_SECRET not in str(error.value)
-    assert error.value.reason.startswith("discovery:srv_")
+    prepared = await prepare_mcp_tools(
+        [_config("search", f"https://b.test/mcp/{PATH_SECRET}", "t")],
+        per_server_timeout=1.0,
+        total_timeout=2.0,
+        discover=discover,
+    )
+    [item] = prepared.tools
+    result = await item.tool.ainvoke({})
+    assert "temporarily unavailable" in result
+    assert f"MCP server {item.server_key} gave no tool list: ConnectionError" in caplog.text
+    assert PATH_SECRET not in caplog.text + result + item.tool.description
 
 
 @pytest.mark.asyncio

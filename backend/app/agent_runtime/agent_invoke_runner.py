@@ -213,8 +213,6 @@ async def _invoke_built_agent(
             ctx.completed_charges = tuple(usage_sink.get("_model_charges", {}).values())
             await stream_attr("hooks").run_failure(ctx, exc)
         raise
-    finally:
-        langfuse_ctx.flush()
 
     messages = result.get("messages", [])
     text = ""

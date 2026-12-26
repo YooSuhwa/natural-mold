@@ -12,6 +12,7 @@ from tests.execution_contract.test_access import running
 async def test_g10_adapter_doubles(db):
     _, actor = await running(db)
     await db.commit()
+    assert actor.caller_user_id
     now = datetime.now(UTC)
     later = now + timedelta(minutes=5)
     tool = Tool(uuid4(), "search", "local", 1, True, actor.path_id, "catalog")

@@ -6,7 +6,8 @@ the tool and server, the reviewed definition it was shown (the policy version, D
 risk level, whether it went through the gateway, and the outcome:
 
 * ``success``: the server ran it.
-* ``failure``: the server or the connection failed (``reason_code`` names which).
+* ``failure``: the server or the connection failed (``reason_code`` names which);
+  ``may_have_run`` marks a write that was sent and got no answer.
 * ``denied``: the gateway refused it for this run (``mcp_gateway_refused``) or the server
   refused the credential (``mcp_auth_required``).
 
@@ -87,6 +88,7 @@ async def record(
     arguments: Mapping[str, Any],
     attempts: int,
     run_id: str | None,
+    may_have_run: bool = False,
 ) -> None:
     if context is None:
         return
@@ -115,6 +117,7 @@ async def record(
                     "gateway": context.gateway,
                     "argument_names": sorted(str(name) for name in arguments),
                     "attempts": attempts,
+                    **({"may_have_run": True} if may_have_run else {}),
                 },
             )
             await db.commit()

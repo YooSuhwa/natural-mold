@@ -25,7 +25,8 @@ import datetime
 import json
 import weakref
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -408,6 +409,31 @@ async def discover(
         return server, [ToolDefinition.from_sdk(tool) for tool in tools]
 
 
+@dataclass(slots=True)
+class CallProgress:
+    """How far a tool call got before it failed."""
+
+    connecting: bool = False
+    sent: bool = False
+
+    @property
+    def never_sent(self) -> bool:
+        return self.connecting and not self.sent
+
+
+_PROGRESS: ContextVar[CallProgress | None] = ContextVar("moldy_mcp_call_progress", default=None)
+
+
+@contextmanager
+def call_progress() -> Iterator[CallProgress]:
+    """Follow the ``call_tool`` made inside; one made by other means leaves it as it is."""
+    token = _PROGRESS.set(progress := CallProgress())
+    try:
+        yield progress
+    finally:
+        _PROGRESS.reset(token)
+
+
 async def call_tool(
     transport: ClientTransport,
     name: str,
@@ -420,7 +446,10 @@ async def call_tool(
     The SDK reports its own request timeout with the code of a gateway refusal, which would
     say that a call that may have run never did. So this function keeps the time itself.
     """
+    progress = _PROGRESS.get() or CallProgress()
+    progress.connecting = True
     async with asyncio.timeout(request_timeout), session(transport) as client:
+        progress.sent = True
         try:
             result = await client.call_tool(name, arguments, raise_on_error=False)
         except MCPError as exc:

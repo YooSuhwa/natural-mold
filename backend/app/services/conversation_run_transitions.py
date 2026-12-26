@@ -33,6 +33,7 @@ from app.error_codes import conversation_not_found
 from app.exceptions import AppError
 from app.models.conversation_run import ConversationRun
 from app.observability.conversation_privacy import private_chat_diagnostics
+from app.observability.langfuse import record_wait, waiting_since
 from app.services import conversation_run_service, trace_storage
 from app.services.conversation_run_fence import (
     RunFence,
@@ -389,7 +390,10 @@ async def _transition_to_running(
             require_owner_fence = True
         if require_owner_fence or isinstance(target.conversation.context, RoomExecutionContext):
             claim_run_owner(run, worker_instance_id)
+        waited = await waiting_since(session, run)
         await session.commit()
+        if waited is not None and run.started_at is not None:
+            record_wait(run, waited, run.started_at)
         return run, True
 
 

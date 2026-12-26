@@ -12,6 +12,7 @@ from langchain_core.messages import ToolMessage
 from langgraph.checkpoint.serde.types import INTERRUPT, RESUME, TASKS
 from langgraph.types import Interrupt, Send
 
+from app.approvals.step_names import HITL_NODE
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.room_news_approval import (
@@ -27,7 +28,7 @@ from app.conversation_gate.room_news_fields import (
 from app.conversation_gate.room_question_checkpoint import QUESTION_TASK_PATH
 from app.conversation_gate.room_question_fields import room_question_runtime_enabled
 
-_GUARD_NODES = ("ConnectionGuardMiddleware.after_model", "HumanInTheLoopMiddleware.after_model")
+_GUARD_NODES = ("ConnectionGuardMiddleware.after_model", HITL_NODE)
 NEWS_APPROVAL_PATH = f"~__pregel_pull, {NEWS_APPROVAL_NODE}"
 _MAX_ATTEMPTS = 512
 _SLOT = re.compile(r"[0-9a-f]{32}")

@@ -36,7 +36,7 @@ async def calendar_zone(
 
 
 async def pin_tools(db: AsyncSession, req: ExecutionRequest) -> None:
-    if not req.org_id:
+    if not req.org_id or not req.caller_user_id:
         raise ContractError("scope_mismatch")
     basic = BasicVersion.LEGACY
     if settings.basic_tools_v2:

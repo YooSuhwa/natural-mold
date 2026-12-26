@@ -17,6 +17,7 @@ from langchain_core.messages import (
 from langchain_core.messages.ai import UsageMetadata
 
 from app.agent_runtime.attachment_inputs import ATTACHMENT_REFS_KEY
+from app.agent_runtime.message_ids import is_auto_message_id
 from app.agent_runtime.runtime.memory_recall_middleware import RECALL_MESSAGE_NAME
 from app.agent_runtime.runtime.root_context import RoomInstructionMiddleware
 from app.conversation_gate.decisions import GateReason, GateRejected
@@ -265,7 +266,11 @@ async def safe_message(
             await inspect_text(
                 policy,
                 ident,
-                identifier="runtime" if isinstance(message, AIMessage) else True,
+                identifier="server"
+                if is_auto_message_id(ident)
+                else "runtime"
+                if isinstance(message, AIMessage)
+                else True,
                 direction=direction,
             )
     metadata = await _refusal_metadata(policy, message, direction) if server_metadata else {}

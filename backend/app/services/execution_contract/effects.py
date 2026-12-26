@@ -143,6 +143,33 @@ async def _paused_delegation(
     return None
 
 
+async def _as_paused(
+    db: AsyncSession, actor: Participant, fence: RunFence, call: ToolDispatch, intent: Intent
+) -> Intent:
+    """The answered ``task`` call keeps the plan it paused with.
+
+    The plan holds the versions of the tools' settings, which may change while the child's
+    card waits. The call itself sends nothing: each tool the child uses is planned and checked
+    with the settings of now. Its arguments still have to be the ones it paused with.
+    """
+    if not call.opens_delegation:
+        return intent
+    row = await db.scalar(
+        select(Effect)
+        .where(
+            Effect.request_id == actor.request_id,
+            Effect.path_id == actor.path_id,
+            Effect.slot_key == intent.slot,
+            Effect.effect_kind == intent.kind,
+            Effect.item_key == intent.item,
+        )
+        .with_for_update()
+    )
+    if row is None or await _paused_delegation(db, row, fence, call) is None:
+        return intent
+    return replace(intent, plan=row.plan_digest)
+
+
 async def _prior(db: AsyncSession, row: Effect, call: ToolDispatch | None) -> Claim:
     last = await _last_attempt(db, row)
     if not last:
@@ -374,6 +401,7 @@ async def dispatch_tool(
         )
         if call.delegation_id:
             await _reject_ambiguous_receipt(db, actor, fence, call, intent)
+        intent = await _as_paused(db, actor, fence, call, intent)
         row = await plan_effect(db, actor, intent)
         claim = await _claim_locked(db, actor, row.effect_id, fence, intent.plan, pins, call, False)
         await db.commit()

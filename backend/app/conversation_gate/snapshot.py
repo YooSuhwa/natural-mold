@@ -18,7 +18,12 @@ from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.agent_runtime.run_secrets import reset_run_secrets, set_run_secrets
 from app.conversation_gate.approval_ids import ApprovalIssuance, bound_approvals
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.history_ids import checked_saved_id
+from app.conversation_gate.history_ids import (
+    checked_history_input_id,
+    checked_saved_id,
+    saved_history_scope,
+    saved_input_uuid,
+)
 from app.conversation_gate.ingress import (
     inspect_text,
     inspect_with_observations,
@@ -175,6 +180,13 @@ def _canonical_uuid(value: object) -> bool:
         return False
 
 
+_IdentifierKind = Literal[True, "runtime", "unverified", "server", "scoped", "saved"]
+"""``unverified`` is a chat or run ID that the caller did not prove to be the reader's own.
+
+``saved`` is a random question or run ID that passed the check of new input or predates it.
+"""
+
+
 class _HistoryProjection:
     def __init__(
         self,
@@ -189,19 +201,25 @@ class _HistoryProjection:
         self.verified_server_ids = frozenset(verified_server_ids)
         self.approvals: dict[str, ApprovalIssuance] = {}
         self.withheld_checkpoints: set[str] = set()
-        self.checked: set[tuple[str, Literal[True, "runtime", "server", "scoped"]]] = set()
+        self.checked: set[tuple[str, _IdentifierKind]] = set()
 
-    async def _identifier(
-        self, value: str | None, kind: Literal[True, "runtime", "server", "scoped"]
-    ) -> None:
+    async def _identifier(self, value: str | None, kind: _IdentifierKind) -> None:
         if value is None or (value, kind) in self.checked:
             return
         if not 1 <= len(value) <= 512:
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-        if kind == "runtime":
+        if kind == "saved":
+            with saved_history_scope():
+                await checked_history_input_id(self.policy, value, direction="egress")
+        elif kind == "runtime":
             await checked_saved_id(self.policy, value, direction="egress")
         else:
-            await inspect_text(self.policy, value, identifier=kind, direction="egress")
+            await inspect_text(
+                self.policy,
+                value,
+                identifier="runtime" if kind == "unverified" else kind,
+                direction="egress",
+            )
         self.checked.add((value, kind))
 
     async def identifiers(
@@ -210,6 +228,10 @@ class _HistoryProjection:
         for value in values:
             if server and value in self.verified_server_ids:
                 await self._identifier(value, "scoped")
+            elif server and runtime:
+                await self._identifier(value, "unverified")
+            elif value is not None and not runtime and saved_input_uuid(self.policy, value):
+                await self._identifier(value, "saved")
             else:
                 await self._identifier(value, "runtime" if runtime else True)
 
@@ -220,6 +242,9 @@ class _HistoryProjection:
         await self.identifiers(mid, runtime=True)
 
     async def user_identifier(self, value: str | None) -> None:
+        if value is not None and saved_input_uuid(self.policy, value):
+            await self._identifier(value, "saved")
+            return
         await self._identifier(value, "server" if value in self.verified_input_ids else True)
 
     async def checkpoint(self, value: str | None) -> str | None:
@@ -304,7 +329,10 @@ class _HistoryProjection:
                 row.role == "tool"
                 and server_random_uuid(str(row.id))
                 or row.role == "user"
-                and row.runtime_message_id in self.verified_input_ids
+                and (
+                    row.runtime_message_id in self.verified_input_ids
+                    or saved_input_uuid(self.policy, str(row.id))
+                )
             )
         }
         last_user = len(envelope.messages)

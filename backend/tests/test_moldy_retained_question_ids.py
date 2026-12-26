@@ -14,7 +14,8 @@ from tests.test_returned_turns import restored as restored
 
 @pytest.mark.parametrize("restored", ["mask"], indirect=True)
 @pytest.mark.parametrize(
-    ("slot", "example"), [(a, b) for a in (1, 2, 3, 4) for b in ("postal", "phone")]
+    ("slot", "example"),
+    [(a, b) for a in (1, 2, 3, 4) for b in ("postal", "phone")] + [(2, "named"), (4, "named")],
 )
 async def test_unknown_id(db, client, restored, monkeypatch, slot, example):
     target, body, q, a = restored
@@ -34,9 +35,14 @@ async def test_unknown_id(db, client, restored, monkeypatch, slot, example):
     ]
 
     from app.services.ag_ui_history_input_ids import is_receipted_input
-    from tests.test_conversation_gate_runtime_ids import _PHONE_UUID, _POSTAL_UUID
+    from tests.test_conversation_gate_runtime_ids import (
+        _DERIVED_PHONE_UUID,
+        _PHONE_UUID,
+        _POSTAL_UUID,
+    )
 
-    chosen = _POSTAL_UUID if example == "postal" else _PHONE_UUID
+    ids = {"postal": _POSTAL_UUID, "phone": _PHONE_UUID, "named": _DERIVED_PHONE_UUID}
+    chosen = ids[example]
     assert not await is_receipted_input(db, OWNER, UUID(a.cid), UUID(chosen))
     chain[slot].id = chosen
 
@@ -79,7 +85,7 @@ async def test_unknown_id(db, client, restored, monkeypatch, slot, example):
     before = await counts(db)
     initial = await read()
     assert before == await counts(db)
-    if example == "postal" and isinstance(chain[slot], AIMessage):
+    if example != "named":
         assert all(r.status_code == 200 and derived in r.text for r in initial)
         return
     assert all(

@@ -12,7 +12,6 @@ from typing import Any
 
 from deepagents.middleware.filesystem import FilesystemPermission
 from deepagents.middleware.subagents import GENERAL_PURPOSE_SUBAGENT
-from deepagents.middleware.summarization import create_summarization_middleware
 from langchain_core.language_models import BaseChatModel
 from langchain_core.tools import BaseTool
 
@@ -33,6 +32,7 @@ from app.agent_runtime.runtime_policy_capabilities import (
     RestrictedSubagentSpecError,
     sanitize_child_filesystem_permissions,
 )
+from app.agent_runtime.summarization_defaults import create_summarization_middleware
 
 _SUMMARIZATION_MIDDLEWARE_NAME = "SummarizationMiddleware"
 _GENERAL_PURPOSE_SUBAGENT_NAME = GENERAL_PURPOSE_SUBAGENT["name"]
