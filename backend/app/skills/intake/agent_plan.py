@@ -160,11 +160,11 @@ async def consent(
 
 def _check_time(plan: dict, started: datetime, *, initial: bool) -> None:
     current = now()
-    if current >= started + timedelta(seconds=plan["timeout"]):
-        raise AppError("run_timeout", "실행 제한 시간이 지났어요.", 409)
     expires = _date(plan["expires"])
     if initial and current >= expires:
         raise _expired()
+    if current >= started + timedelta(seconds=plan["timeout"]):
+        raise AppError("run_timeout", "실행 제한 시간이 지났어요.", 409)
     if started >= expires or started > current:
         raise changed()
 

@@ -39,9 +39,10 @@ async def test_fifteen_minute_quote_then_one_hour_execution(db, monkeypatch, acc
     accepted_again = await agent_plan.consent(db, ctx, skill, cases, submission(plan), existing=run)
     assert accepted_again["consented_at"] == context.config["consented_at"]
     monkeypatch.setattr(agent_plan, "now", lambda: START + timedelta(minutes=15))
-    with pytest.raises(AppError) as expired:
-        await agent_plan.consent(db, ctx, skill, cases, submission(plan))
-    assert expired.value.code == "quote_expired"
+    for existing in (None, run):
+        with pytest.raises(AppError) as expired:
+            await agent_plan.consent(db, ctx, skill, cases, submission(plan), existing=existing)
+        assert expired.value.code == "quote_expired"
     with pytest.raises(AppError) as expired_start:
         await agent_plan.revalidate(db, context, initial=True)
     assert expired_start.value.code == "quote_expired"
@@ -50,6 +51,9 @@ async def test_fifteen_minute_quote_then_one_hour_execution(db, monkeypatch, acc
     monkeypatch.setattr(agent_plan, "now", lambda: START + timedelta(seconds=3599))
     await agent_plan.revalidate(db, context, initial=False)
     monkeypatch.setattr(agent_plan, "now", lambda: START + timedelta(hours=1))
+    with pytest.raises(AppError) as unreserved:
+        await agent_plan.revalidate(db, context, initial=True)
+    assert unreserved.value.code == "quote_expired"
     with pytest.raises(AppError) as cutoff:
         await agent_plan.revalidate(db, context, initial=False)
     assert cutoff.value.code == "run_timeout"
