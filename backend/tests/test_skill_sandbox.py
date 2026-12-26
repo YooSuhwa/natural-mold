@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from sqlalchemy import select
@@ -260,11 +261,9 @@ async def test_timeout_is_reported_and_the_sandbox_deleted(
 ) -> None:
     fake.run_code = -1
     clock = iter([0.0, 31.0])
-    monkeypatch.setattr(
-        skill_sandbox.asyncio,
-        "get_running_loop",
-        lambda: SimpleNamespace(time=lambda: next(clock)),
-    )
+    sandbox_asyncio = Mock(wraps=asyncio)
+    sandbox_asyncio.get_running_loop.return_value = SimpleNamespace(time=lambda: next(clock))
+    monkeypatch.setattr(skill_sandbox, "asyncio", sandbox_asyncio)
     tool, _ = _tool(tmp_path)
 
     assert await _invoke(tool) == "Error: script execution timed out (30s)."
