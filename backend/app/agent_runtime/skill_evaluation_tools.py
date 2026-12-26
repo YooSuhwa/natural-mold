@@ -67,6 +67,24 @@ def _command_output(command: dict) -> tuple[str, bool]:
     return "\n".join(part for part in output if part), state != "finished" or code != 0
 
 
+def evaluation_instructions(
+    definitions: list[dict],
+    *,
+    slug: str | None,
+    skill_name: str,
+    description: str,
+) -> tuple[str, list[dict]]:
+    names = [tool["function"]["name"] for tool in definitions]
+    if set(names) != _FILES or len(names) != len(_FILES):
+        raise ValueError("invalid_evaluation_tools")
+    if slug is None:
+        return _PROMPT, definitions
+    prompt = _PROMPT + build_skills_prompt(
+        [{"slug": slug, "name": skill_name, "description": description}]
+    )
+    return prompt, [*definitions, _COMMAND_TOOL]
+
+
 class EvaluationToolGate(ModelRefusalMiddleware):
     def __init__(
         self,
@@ -82,18 +100,14 @@ class EvaluationToolGate(ModelRefusalMiddleware):
         self.execute = execute if workspace.has_skill else None
         self.tool_count = self.command_count = self.step_count = 0
         self.answer: str | None = None
-        self.prompt = _PROMPT
-        self.definitions = workspace.tools()
-        names = [tool["function"]["name"] for tool in self.definitions]
-        if set(names) != _FILES or len(names) != len(_FILES):
-            raise ValueError("invalid_evaluation_tools")
-        if workspace.has_skill:
-            if self.execute is None:
-                raise SkillSandboxError("sandbox_unavailable")
-            self.definitions = [*self.definitions, _COMMAND_TOOL]
-            self.prompt += build_skills_prompt(
-                [{"slug": workspace.slug, "name": skill_name, "description": description}]
-            )
+        if workspace.has_skill and self.execute is None:
+            raise SkillSandboxError("sandbox_unavailable")
+        self.prompt, self.definitions = evaluation_instructions(
+            workspace.tools(),
+            slug=workspace.slug if workspace.has_skill else None,
+            skill_name=skill_name,
+            description=description,
+        )
 
     @property
     def name(self) -> str:

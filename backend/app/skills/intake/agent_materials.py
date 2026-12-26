@@ -60,6 +60,7 @@ class AgentMaterials:
     scripts: tuple[str, ...]
     _skill: Entries = field(repr=False)
     _inputs: tuple[tuple[int, Entries], ...] = field(repr=False)
+    proof: evidence.Evidence | None = field(default=None, repr=False)
 
     def plan(self) -> dict:
         return {
@@ -259,7 +260,7 @@ def _prepare(
     )
     if not scripts:
         raise AppError("no_script", "실행할 스크립트가 없어요. 답변 평가를 이용해 주세요.", 409)
-    return AgentMaterials(skill.slug, source_hash, scripts, clean, inputs)
+    return AgentMaterials(skill.slug, source_hash, scripts, clean, inputs, proof)
 
 
 async def _load(
