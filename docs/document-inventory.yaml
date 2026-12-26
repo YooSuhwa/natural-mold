@@ -153,6 +153,9 @@ documents:
   - path: backend/tests/fixtures/deep-research-0.1.0/SKILL.md
     lifecycle: reference/spec
     status: reference
+  - path: backend/vendor/skillevaluator-1.5.0/skillevaluator-1.5.0.dist-info/licenses/THIRD_PARTY_NOTICES.md
+    lifecycle: reference/spec
+    status: reference
   - path: docs/ARCHITECTURE.md
     lifecycle: canonical-current
     status: current
