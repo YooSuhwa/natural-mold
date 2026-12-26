@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -37,10 +37,12 @@ from app.models.emergency_stop import EmergencyStop
 from app.models.execution_contract import Attempt
 from app.models.model import Model
 from app.models.organization import Tenant
+from app.observability.otlp import trace_id_of
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 from tests.integration.test_execution_contract import seed_chat
 from tests.llm_gateway.fakes import no_wait
-from tests.llm_gateway.live import BINARY, Stack, live_stack
+from tests.llm_gateway.live import BINARY, Stack, access_trace, live_stack
+from tests.observability.receiver import receiving
 
 pytestmark = pytest.mark.skipif(not BINARY, reason="AGENTGATEWAY_BIN is not set")
 MODELS = {
@@ -217,6 +219,43 @@ async def test_the_provider_gets_the_key_and_the_worker_never_reads_it(
     assert attempt.token_used_at is not None
     assert (attempt.tokens_in, attempt.tokens_out) == (10, 4)
     assert company.keys[provider] not in stack.log_text()
+
+
+async def test_access_log_links_the_application_trace_only_for_traced_calls(
+    company: Company, stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = "/openai/v1/chat/completions"
+    sent: list[str | None] = []
+    transmit = httpx.AsyncHTTPTransport.handle_async_request
+
+    async def capture(
+        transport: httpx.AsyncHTTPTransport, request: httpx.Request
+    ) -> httpx.Response:
+        if request.url == httpx.URL(stack.url + path):
+            sent.append(request.headers.get("traceparent"))
+        return await transmit(transport, request)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", capture)
+    with (stack.logs / "agw.log").open() as log:
+        for purpose in ("chat", "private_chat", "room_router"):
+            spec = company.spec
+            if purpose != "chat":
+                spec = replace(spec, purpose=purpose, run_id=None, agent_id=None)
+            with receiving(monkeypatch) as receiver:
+                async with aclosing(transports.chat_model(company.guard(spec=spec))) as chat:
+                    answer = await chat.model.ainvoke("재고")
+                assert "37개" in answer.text
+                header = sent.pop()
+                logged = await access_trace(log, path)
+                if purpose == "chat":
+                    [attempt] = receiver.named("llm.attempt")
+                    assert attempt.trace_id == trace_id_of(str(spec.run_id))
+                    assert header == f"00-{attempt.trace_id}-{attempt.span_id}-01"
+                    assert logged == attempt.trace_id
+                else:
+                    assert header is None
+                    assert logged is None
+                    assert not receiver.spans
 
 
 async def test_the_responses_api_and_embeddings_pass(company: Company, stack: Stack) -> None:

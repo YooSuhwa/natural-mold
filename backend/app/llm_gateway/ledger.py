@@ -248,12 +248,12 @@ class PostgresLedger:
         await db.flush()
         return hold.reservation_id
 
-    async def close(self, call: RouteCall, ticket: Ticket, outcome: Outcome) -> None:
+    async def close(self, call: RouteCall, ticket: Ticket, outcome: Outcome) -> Decimal | None:
         scope = self._scope(call.spec)
         async with self._transaction(scope) as db:
             attempt = await db.get_one(Attempt, ticket.attempt_id, with_for_update=True)
             if attempt.ended_at is not None:
-                return
+                return None
             failure, usage = outcome.failure, outcome.usage
             attempt.first_token_ms = outcome.first_token_ms
             attempt.latency_ms = outcome.latency_ms
@@ -273,13 +273,13 @@ class PostgresLedger:
             elif failure is None or failure.sent == "no":
                 attempt.lost_amount = None
             if outcome.final:
-                await self._settle(db, call, attempt, amount, usage, outcome.state)
-            else:
-                attempt.ended_at, attempt.outcome = datetime.now(UTC), outcome.state
+                return await self._settle(db, call, attempt, amount, usage, outcome.state)
+            attempt.ended_at, attempt.outcome = datetime.now(UTC), outcome.state
+            return None
 
-    async def abandon(self, call: RouteCall, failure: Failure) -> None:
+    async def abandon(self, call: RouteCall, failure: Failure) -> Decimal | None:
         if call.effect_id is None:
-            return
+            return None
         state = "cancelled" if failure.kind is LLMErrorKind.CANCELLED else "failed"
         async with self._transaction(self._scope(call.spec)) as db:
             attempt = await db.scalar(
@@ -290,11 +290,11 @@ class PostgresLedger:
                 .with_for_update()
             )
             if attempt is None:
-                return
+                return None
             if attempt.ended_at is None:
                 attempt.lost_amount = None
                 attempt.error_kind = failure.kind.value
-            await self._settle(db, call, attempt, None, None, state)
+            return await self._settle(db, call, attempt, None, None, state)
 
     async def _settle(
         self,
@@ -304,7 +304,7 @@ class PostgresLedger:
         amount: Decimal | None,
         usage: Usage | None,
         state: str,
-    ) -> None:
+    ) -> Decimal:
         """Bill the answer, and the sends whose end is unknown at their input estimate."""
         await db.flush()
         today = datetime.now(UTC).date()
@@ -355,6 +355,7 @@ class PostgresLedger:
         attempt.ended_at = attempt.ended_at or datetime.now(UTC)
         request = await db.get_one(ExecutionRequest, effect.request_id, with_for_update=True)
         request.state = {"success": "succeeded", "cancelled": "canceled"}.get(state, "failed")
+        return sum((cost for _, cost, _, _ in charges), Decimal(0))
 
     @staticmethod
     async def _team_spend(

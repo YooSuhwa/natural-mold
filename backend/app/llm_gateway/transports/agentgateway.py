@@ -12,7 +12,7 @@ from app.agent_runtime.lease_model_factory import (
 )
 from app.llm_authz.contract import TOKEN_HEADERS, UPSTREAM, VERDICT, official
 
-from ..guard import ATTEMPT_TOKEN, GatewayGuard
+from ..guard import SEND_PASS, GatewayGuard
 
 PREFIXES = {"anthropic": "/anthropic", "google": "/google"}
 OPENAI_PREFIX = "/openai/v1"
@@ -43,10 +43,12 @@ def chat_model(guard: GatewayGuard, gateway_url: str, **params: Any) -> LeaseOwn
     name, prefix = TOKEN_HEADERS[route.provider]
 
     async def carry_token(request: Any) -> None:
-        token = ATTEMPT_TOKEN.get()
-        if token is None:
+        carried = SEND_PASS.get()
+        if carried is None:
             raise MissingAttemptToken(MissingAttemptToken.code)
-        request.headers[name] = prefix + token
+        request.headers[name] = prefix + carried.token
+        if carried.traceparent is not None:
+            request.headers["traceparent"] = carried.traceparent
 
     async def mark_gateway_failure(response: Any) -> None:
         headers = response.headers

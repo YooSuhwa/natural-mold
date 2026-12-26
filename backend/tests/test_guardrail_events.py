@@ -7,9 +7,8 @@ from __future__ import annotations
 
 import json
 import uuid
-from contextlib import contextmanager
 from datetime import UTC, datetime
-from typing import Any, get_args
+from typing import get_args
 
 import pytest
 from langchain_core.messages import AIMessage
@@ -134,34 +133,20 @@ async def test_no_scope_writes_nothing() -> None:
 
 
 async def test_each_check_is_a_guardrail_observation(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.observability import langfuse
+    from app.observability.otlp import trace_id_of
+    from tests.observability.receiver import receiving
 
-    spans: list[dict[str, Any]] = []
-
-    class Span:
-        def update(self, **kwargs: Any) -> None:
-            spans[-1].update(kwargs)
-
-    class Client:
-        @contextmanager
-        def start_as_current_observation(self, **kwargs: Any) -> Any:
-            spans.append(dict(kwargs))
-            yield Span()
-
-    monkeypatch.setattr(langfuse, "is_langfuse_enabled", lambda: True)
-    monkeypatch.setattr(langfuse, "_get_langfuse_client", lambda: Client())
-    monkeypatch.setattr(langfuse, "_trace_id_for_run", lambda _client, run_id: f"trace-{run_id}")
     guard = Guard(KR_DEFAULT, None, RunScope(None, run_id="run-4"))
+    with receiving(monkeypatch) as received:
+        await guard.check([f"주민번호 {RRN}"], "llm_send")
+        await guard.check(["답변"], "output", record=False)
 
-    await guard.check([f"주민번호 {RRN}"], "llm_send")
-    await guard.check(["답변"], "output", record=False)
-
-    [span] = spans
-    assert (span["as_type"], span["name"]) == ("guardrail", "guardrail.llm_send")
-    assert span["trace_context"] == {"trace_id": "trace-run-4"}
-    assert span["metadata"]["decisions"] >= 1 and span["metadata"]["blocked"] is False
-    assert "duration_ms" in span["metadata"]
-    assert RRN not in json.dumps(span, default=str)
+        [span] = received.spans
+        assert (span["type"], span.name) == ("guardrail", "guardrail.llm_send")
+        assert span.trace_id == trace_id_of("run-4")
+        assert span["metadata.decisions"] >= 1 and span["metadata.blocked"] is False
+        assert span["metadata.duration_ms"] >= 0
+        assert RRN.encode() not in received.bytes
 
 
 async def test_replayed_message_blocks_have_one_audit_per_message(db: AsyncSession) -> None:

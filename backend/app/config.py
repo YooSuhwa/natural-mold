@@ -321,7 +321,7 @@ class Settings(AuthzSettings):
     langfuse_secret_key: str = ""
     langfuse_base_url: str = ""
     langfuse_project: str = "moldy"
-    langfuse_capture_input_output: bool = True
+    langfuse_capture_input_output: bool = False
     langfuse_redaction_enabled: bool = True
     langfuse_sample_rate: float = 1.0
 

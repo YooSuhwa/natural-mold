@@ -5,12 +5,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 from uuid import UUID, uuid4
 
 from app.execution_digest import digest
 
 Sent = Literal["no", "maybe"]
+
+if TYPE_CHECKING:
+    from .tracing import CallSpans
 
 
 class LLMErrorKind(StrEnum):
@@ -138,6 +141,7 @@ class RouteCall:
     effect_id: UUID | None = None
     reservation_id: UUID | None = None
     sends: int = 0
+    spans: CallSpans | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,9 +158,11 @@ class Outcome:
 class Ledger(Protocol):
     async def open(self, call: RouteCall) -> Ticket: ...
 
-    async def close(self, call: RouteCall, ticket: Ticket, outcome: Outcome) -> None: ...
+    async def close(self, call: RouteCall, ticket: Ticket, outcome: Outcome) -> Decimal | None:
+        """The amount booked for the whole effect, once a final outcome settles it."""
+        ...
 
-    async def abandon(self, call: RouteCall, failure: Failure) -> None:
+    async def abandon(self, call: RouteCall, failure: Failure) -> Decimal | None:
         """No further send follows on this route: settle what its sends may have cost."""
         ...
 
@@ -165,10 +171,10 @@ class NullLedger:
     async def open(self, call: RouteCall) -> Ticket:
         return Ticket(uuid4(), Decimal(0))
 
-    async def close(self, call: RouteCall, ticket: Ticket, outcome: Outcome) -> None:
+    async def close(self, call: RouteCall, ticket: Ticket, outcome: Outcome) -> Decimal | None:
         return None
 
-    async def abandon(self, call: RouteCall, failure: Failure) -> None:
+    async def abandon(self, call: RouteCall, failure: Failure) -> Decimal | None:
         return None
 
 

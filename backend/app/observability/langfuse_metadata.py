@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.config import settings
 from app.observability.conversation_privacy import protect_chat_observability
 
 
@@ -29,6 +30,22 @@ def _tags_for_run(cfg: Any, *, source: str) -> list[str]:
     if agent_id:
         tags.append(f"agent:{agent_id}")
     return tags
+
+
+def trace_attributes(metadata: dict[str, Any], name: str) -> dict[str, Any]:
+    """Put the trace's own fields on each of its spans, where Langfuse v4 looks for them."""
+    fields = {
+        "langfuse.trace.name": name,
+        "langfuse.user.id": metadata.get("langfuse_user_id"),
+        "langfuse.session.id": metadata.get("langfuse_session_id"),
+        "langfuse.trace.tags": metadata.get("langfuse_tags"),
+        "langfuse.environment": settings.app_env.lower(),
+    } | {
+        f"langfuse.trace.metadata.{key}": value
+        for key, value in metadata.items()
+        if key.startswith("moldy_")
+    }
+    return {key: value for key, value in fields.items() if value is not None}
 
 
 def _metadata_for_run(cfg: Any, *, run_id: str, source: str) -> dict[str, Any]:

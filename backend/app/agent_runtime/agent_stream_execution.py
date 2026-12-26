@@ -188,8 +188,6 @@ async def _stream_with_secrets(
             ctx.completed_charges = tuple(usage_sink.get("_model_charges", {}).values())
             await stream_attr("hooks").run_failure(ctx, exc)
         raise
-    finally:
-        langfuse_ctx.flush()
     if stream_errors:
         if ctx is not None:
             ctx.completed_charges = tuple(usage_sink.get("_model_charges", {}).values())

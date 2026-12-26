@@ -14,7 +14,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from decimal import Decimal
 from time import monotonic
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 from langchain_core.exceptions import ModelRefusalError
 from langchain_core.messages import AIMessage
@@ -41,13 +41,22 @@ from .contracts import (
     Usage,
 )
 from .errors import AgentGatewayUnavailable, classify
+from .tracing import CallSpans
 
 logger = logging.getLogger(__name__)
 LOGICAL_CALL: ContextVar[LogicalCall | None] = ContextVar("llm_logical_call", default=None)
-ATTEMPT_TOKEN: ContextVar[str | None] = ContextVar("llm_attempt_token", default=None)
 RESERVED_OUTPUT_TOKENS = 8192
 _END = object()
 
+
+class SendPass(NamedTuple):
+    """What one send carries to agentgateway: its token, and its span when it is traced."""
+
+    token: str
+    traceparent: str | None
+
+
+SEND_PASS: ContextVar[SendPass | None] = ContextVar("llm_send_pass", default=None)
 type IssueToken = Callable[[RouteCall, Ticket], Awaitable[str]]
 
 
@@ -139,25 +148,30 @@ class GatewayGuard(LeaseSendGuard):
         most = min(self.route.max_output_tokens or RESERVED_OUTPUT_TOKENS, RESERVED_OUTPUT_TOKENS)
         from app.agent_runtime.spend_callback import _event
 
+        logical = LOGICAL_CALL.get() or LogicalCall()
         return RouteCall(
-            LOGICAL_CALL.get() or LogicalCall(),
+            logical,
             self.spec,
             self.route,
             tokens,
             asked or most,
             _event(call.run_id) if call and call.run_id else None,
+            spans=CallSpans(self.spec, self.route, logical, call.run_id if call else None),
         )
 
-    async def _open(self, call: RouteCall) -> tuple[Ticket, str | None]:
+    async def _open(self, call: RouteCall) -> tuple[Ticket, SendPass | None]:
         call.sends += 1
         call.logical.sends += 1
         ticket = await self.ledger.open(call)
-        return ticket, await self.issue_token(call, ticket) if self.issue_token else None
+        number = call.spans.sending(ticket) if call.spans else None
+        if self.issue_token is None:
+            return ticket, None
+        return ticket, SendPass(await self.issue_token(call, ticket), number)
 
     @asynccontextmanager
     async def _admitted(
         self, call: RouteCall, wait: float | None
-    ) -> AsyncIterator[tuple[Ticket, str | None]]:
+    ) -> AsyncIterator[tuple[Ticket, SendPass | None]]:
         """Wait, ask for permission again and record the send that follows."""
         permit = self._permit()
         entered = False
@@ -170,7 +184,11 @@ class GatewayGuard(LeaseSendGuard):
         except BaseException as error:
             if entered:
                 await permit.__aexit__(None, None, None)
-            await self._shielded(self.ledger.abandon(call, classify(error)), call)
+            failure = classify(error)
+            state = "cancelled" if failure.kind is LLMErrorKind.CANCELLED else "failed"
+            await self._settled(
+                self.ledger.abandon(call, failure), call, Outcome(state, failure=failure)
+            )
             raise
         try:
             yield admitted
@@ -178,12 +196,24 @@ class GatewayGuard(LeaseSendGuard):
             await permit.__aexit__(None, None, None)
 
     async def _close(self, call: RouteCall, ticket: Ticket, outcome: Outcome) -> None:
-        await self._shielded(self.ledger.close(call, ticket, outcome), call)
+        await self._settled(self.ledger.close(call, ticket, outcome), call, outcome)
+
+    async def _settled(
+        self, work: Coroutine[Any, Any, Decimal | None], call: RouteCall, outcome: Outcome
+    ) -> None:
+        booked = asyncio.ensure_future(work)
+        try:
+            await self._shielded(booked, call)
+        finally:
+            if call.spans is not None:
+                call.spans.sent(outcome)
+                if outcome.final:
+                    done = booked.done() and not booked.cancelled() and not booked.exception()
+                    call.spans.finish(outcome, booked.result() if done else None)
 
     @staticmethod
-    async def _shielded(work: Coroutine[Any, Any, None], call: RouteCall) -> None:
+    async def _shielded(task: asyncio.Future[Decimal | None], call: RouteCall) -> None:
         """A cancelled caller must not cancel the record of what it already spent."""
-        task = asyncio.ensure_future(work)
         try:
             await asyncio.shield(task)
         except asyncio.CancelledError:
@@ -234,9 +264,9 @@ class GatewayGuard(LeaseSendGuard):
             record.input_tokens, record.output_tokens = input_tokens, 0
         wait = None
         while True:
-            async with self._admitted(record, wait) as (ticket, token):
+            async with self._admitted(record, wait) as (ticket, carried):
                 started = monotonic()
-                previous = ATTEMPT_TOKEN.set(token)
+                previous = SEND_PASS.set(carried)
                 try:
                     result = await attempt()
                 except (Exception, asyncio.CancelledError) as error:
@@ -252,7 +282,7 @@ class GatewayGuard(LeaseSendGuard):
                     await self._close(record, ticket, outcome)
                     return result
                 finally:
-                    ATTEMPT_TOKEN.reset(previous)
+                    SEND_PASS.reset(previous)
 
     async def stream[T](
         self,
@@ -271,9 +301,9 @@ class GatewayGuard(LeaseSendGuard):
             refused: AIMessage | None = None
             chunks = attempt()
             try:
-                async with self._admitted(record, wait) as (ticket, token):
+                async with self._admitted(record, wait) as (ticket, carried):
                     started = monotonic()
-                    chunk, broken = await self._first(chunks, token)
+                    chunk, broken = await self._first(chunks, carried)
             except BaseException:
                 await _aclose(chunks)
                 raise
@@ -335,16 +365,16 @@ class GatewayGuard(LeaseSendGuard):
 
     @staticmethod
     async def _first(
-        chunks: AsyncIterator[Any], token: str | None
+        chunks: AsyncIterator[Any], carried: SendPass | None
     ) -> tuple[Any, BaseException | None]:
         """The request leaves with the first read, so the permission and the token cover it."""
-        previous = ATTEMPT_TOKEN.set(token)
+        previous = SEND_PASS.set(carried)
         try:
             return await anext(chunks, _END), None
         except (Exception, asyncio.CancelledError) as error:
             return _END, error
         finally:
-            ATTEMPT_TOKEN.reset(previous)
+            SEND_PASS.reset(previous)
 
     @staticmethod
     def _cut(
@@ -376,8 +406,8 @@ class GatewayGuard(LeaseSendGuard):
 
 
 __all__ = [
-    "ATTEMPT_TOKEN",
     "LOGICAL_CALL",
+    "SEND_PASS",
     "GatewayGuard",
     "usage_of",
 ]
