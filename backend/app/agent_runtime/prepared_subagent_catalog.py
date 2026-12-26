@@ -172,6 +172,8 @@ class _Builder:
         if child_id in self.children:
             raise PreparedChildCatalogError("child_name_invalid")
         implicit = spec.get("_moldy_origin") == "gp"
+        if not implicit and isinstance(spec.get("model"), str):
+            raise PreparedChildCatalogError("child_model_requires_bound_provider")
         policy = self._policy.get(child_id)
         if policy is None and not implicit:
             raise PreparedChildCatalogError("child_not_in_policy")

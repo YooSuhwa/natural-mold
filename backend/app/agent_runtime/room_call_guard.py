@@ -192,15 +192,27 @@ class RoomCallGuard(AgentMiddleware):
         *,
         auxiliary_model: _AuxiliaryRoute | None = None,
     ) -> BaseChatModel:
-        admission = _ProviderAdmission(self, model_id, auxiliary_model)
-        witness = _RequireAsyncAdmission(admission)
+        from app.llm_gateway.gates import RoomPermit
+
         callbacks = model.callbacks
-        if isinstance(callbacks, BaseCallbackManager):
-            callbacks = callbacks.copy()
-            callbacks.add_handler(admission, inherit=False)
-            callbacks.add_handler(witness, inherit=False)
+        permit = getattr(getattr(model, "_lease_guard", None), "permit_opener", None)
+        if isinstance(permit, RoomPermit):
+            if (
+                permit.guard.context != self.context
+                or permit.guard.policy != self.policy
+                or permit.model_id != model_id
+                or permit.auxiliary_model != auxiliary_model
+            ):
+                raise PermissionError("room_model_authority_mismatch")
         else:
-            callbacks = [*(callbacks or []), admission, witness]
+            admission = _ProviderAdmission(self, model_id, auxiliary_model)
+            witness = _RequireAsyncAdmission(admission)
+            if isinstance(callbacks, BaseCallbackManager):
+                callbacks = callbacks.copy()
+                callbacks.add_handler(admission, inherit=False)
+                callbacks.add_handler(witness, inherit=False)
+            else:
+                callbacks = [*(callbacks or []), admission, witness]
         return model.model_copy(
             update={
                 "callbacks": callbacks,

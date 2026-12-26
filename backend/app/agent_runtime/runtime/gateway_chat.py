@@ -2,24 +2,65 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Mapping
-from contextlib import asynccontextmanager
+from collections.abc import Mapping
+from dataclasses import replace
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from langchain_core.language_models import BaseChatModel, ModelProfile
 
+from app.agent_runtime.fallback_credentials import same_route
 from app.agent_runtime.lease_model_factory import LeaseOwnedModel
 from app.agent_runtime.runtime.direct_stream_retry import configured_attempts
 from app.agent_runtime.runtime_config import AgentConfig
-from app.agent_runtime.stream_retry_authority import check_stream_attempt
+from app.exceptions import AppError
 from app.guardrails.events import parse_uuid
 from app.llm_gateway.attempts import Limits
 from app.llm_gateway.contracts import CallSpec, NullLedger, Route
 from app.llm_gateway.credentials import gateway_enabled, guard_for_call
+from app.llm_gateway.gates import RoomPermit, ordinary_permit
 from app.llm_gateway.guard import GatewayGuard
 from app.llm_gateway.lifetime import lifetime_active, model_run_id, register_model
 from app.llm_gateway.transports import direct
+
+if TYPE_CHECKING:
+    from app.agent_runtime.room_auxiliary_models import RoomAuxiliaryModels
+
+
+class MiddlewareModelCredentialRequiredError(AppError):
+    """Raised when middleware model config has no user-owned provider key."""
+
+    def __init__(self, provider: str) -> None:
+        super().__init__(
+            code="middleware_model_credential_required",
+            message=(
+                f"미들웨어 모델({provider})을 현재 에이전트의 모델 경로에서 사용할 수 없습니다. "
+                "미들웨어 모델을 에이전트와 같은 제공자로 지정하고 에이전트에 연결된 "
+                "자격증명을 확인해 주세요."
+            ),
+            status=422,
+        )
+
+
+def _model_chain(cfg: AgentConfig) -> list[dict[str, Any]]:
+    chain: list[dict[str, Any]] = [
+        {
+            "provider": cfg.provider,
+            "model_name": cfg.model_name,
+            "base_url": cfg.base_url,
+        }
+    ]
+    chain.extend(cfg.model_fallback_chain or [])
+    return chain
+
+
+def _candidate_key(cfg: AgentConfig, entry: dict[str, Any]) -> str | None:
+    if "api_key" not in entry and same_route(cfg.provider, cfg.base_url, entry):
+        return cfg.api_key
+    value = entry.get("api_key")
+    if isinstance(value, str) and value:
+        return value
+    raise MiddlewareModelCredentialRequiredError(entry["provider"])
 
 
 def purpose_for(cfg: AgentConfig) -> str:
@@ -30,7 +71,7 @@ def chat_enabled(cfg: AgentConfig, purpose: str | None = None) -> bool:
     return (
         cfg.runtime_profile == "standard"
         and cfg.provider != "e2e_scripted"
-        and cfg.room_execution is None
+        and (cfg.room_execution is None or gateway_enabled("chat_lease"))
         and (lifetime_active() or cfg.staged_models is not None)
         and gateway_enabled(purpose or purpose_for(cfg))
     )
@@ -46,12 +87,6 @@ def chat_guard(spec: CallSpec, route: Route, *, limits: Limits, **options: Any) 
 
 def chat_model(guard: GatewayGuard, **params: Any) -> LeaseOwnedModel:
     return direct.chat_model(guard, **params)
-
-
-@asynccontextmanager
-async def _admit(*_args: Any, **_kwargs: Any) -> AsyncIterator[None]:
-    await check_stream_attempt()
-    yield
 
 
 def _price(value: object) -> Decimal | None:
@@ -90,6 +125,7 @@ def build_candidate(
     primary: bool,
     purpose: str | None = None,
     params: Mapping[str, Any] | None = None,
+    room_models: RoomAuxiliaryModels | None = None,
 ) -> BaseChatModel:
     purpose = purpose or purpose_for(cfg)
     route = chat_route(cfg, entry, key, primary=primary)
@@ -109,11 +145,23 @@ def build_candidate(
         run_id=parse_uuid(cfg.conversation_run_id) or model_run_id(),
         max_output_tokens=options.get("max_tokens"),
     )
+    permit: Any = ordinary_permit
+    if room_models is not None:
+        auxiliary_id, auxiliary = room_models.routes[f"{route.provider}:{route.model_name}"]
+        route = replace(route, model_id=auxiliary_id)
+        permit = RoomPermit(room_models.guard, auxiliary_id, auxiliary)
+    elif cfg.room_execution is not None:
+        from app.agent_runtime.room_call_guard import RoomCallGuard
+
+        room_guard = RoomCallGuard.for_config(cfg)
+        if room_guard is None or route.model_id is None:
+            raise PermissionError("room_model_requires_authority")
+        permit = RoomPermit(room_guard, route.model_id)
     guard = chat_guard(
         spec,
         route,
         limits=Limits(1, 1) if purpose == "chat_refusal_retry" else limits_for(cfg),
-        permit_opener=_admit,
+        permit_opener=permit,
         current_run=model_run_id,
     )
     owned = chat_model(guard, **options)
@@ -121,6 +169,10 @@ def build_candidate(
         model = cfg.staged_models.add(owned)
     else:
         model = register_model(owned)
+    return apply_catalog_profile(model, catalog)
+
+
+def apply_catalog_profile(model: BaseChatModel, catalog: Mapping[str, Any]) -> BaseChatModel:
     profile: ModelProfile = {**(model.profile or {})}
     if isinstance(vision := catalog.get("supports_vision"), bool):
         profile["image_inputs"] = vision

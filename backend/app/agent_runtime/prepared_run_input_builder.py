@@ -578,7 +578,9 @@ def build_preparation_inputs(
         tool_origins=merged_origins([root_tools, *child_sets]),
         mcp_configs=root_tools.mcp_configs,
         subagents=tuple(children),
-        custom_middleware=(
+        custom_middleware=()
+        if sources.model.gateway
+        else (
             RefusalNoticeMiddleware(),
             EmptyContentRetryMiddleware(max_retries=1),
             ProviderRefusalMiddleware(),

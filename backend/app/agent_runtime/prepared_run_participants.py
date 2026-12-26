@@ -14,10 +14,14 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Any
+
+from langchain_core.language_models import BaseChatModel
 
 from app.agent_runtime.lease_bound_model import LeaseSendGuard
 from app.agent_runtime.lease_dispatch_permit import SessionFactory
+from app.agent_runtime.lease_google_transport import redact_base_url
 from app.agent_runtime.lease_model_factory import LeaseModelSpec
 from app.agent_runtime.prepared_child_controls import child_control_descriptor
 from app.agent_runtime.prepared_child_launch import child_launch_descriptors
@@ -27,7 +31,7 @@ from app.agent_runtime.prepared_run_digest import (
     PreparedRunDigestMaterial,
     compute_prepared_run_digest,
 )
-from app.agent_runtime.prepared_run_inputs import ModelFactory, OwnedModel, PreparationInputs
+from app.agent_runtime.prepared_run_inputs import ModelFactory, PreparationInputs
 from app.agent_runtime.prepared_run_support import (
     LateBoundAuthority,
     OnceCloser,
@@ -42,7 +46,9 @@ from app.agent_runtime.prepared_subagent_catalog import (
     model_identity,
 )
 from app.agent_runtime.room_credentials import room_actor_digests
+from app.agent_runtime.runtime.gateway_chat import apply_catalog_profile, chat_guard
 from app.agent_runtime.runtime.interrupts import under_run_names
+from app.agent_runtime.runtime.reliability import gateway_reliability
 from app.agent_runtime.runtime_config import PreparedRunBinding
 from app.agent_runtime.runtime_effective_capabilities import (
     EffectiveCapabilityCensus,
@@ -50,6 +56,9 @@ from app.agent_runtime.runtime_effective_capabilities import (
     lease_descriptor_ids,
 )
 from app.agent_runtime.tool_access_policy import ToolOrigin
+from app.llm_gateway.contracts import CallSpec
+from app.llm_gateway.gates import LeasePermit
+from app.llm_gateway.middleware import RouteFallbackMiddleware
 from app.tools.risk import interrupt_policy_for_tool
 
 
@@ -99,9 +108,44 @@ def model_specs(inputs: PreparationInputs) -> dict[str, LeaseModelSpec]:
     return specs
 
 
+def _candidates(spec: LeaseModelSpec) -> tuple[LeaseModelSpec, ...]:
+    return (spec, *(spec.gateway.fallbacks if spec.gateway else ()))
+
+
 def providers(path: str, specs: Mapping[str, LeaseModelSpec]) -> tuple[ProviderOrigin, ...]:
     spec = specs.get(path)
-    return () if spec is None else (ProviderOrigin("primary", spec.provider, spec.model_name),)
+    if spec is None:
+        return ()
+    return tuple(
+        ProviderOrigin("primary" if i == 0 else f"fallback:{i - 1}", item.provider, item.model_name)
+        for i, item in enumerate(_candidates(spec))
+    )
+
+
+def _gateway_guard(spec: LeaseModelSpec, guard: LeaseSendGuard) -> LeaseSendGuard:
+    gateway = spec.gateway
+    if gateway is None:
+        return guard
+    binding = guard.lease.binding
+    call = CallSpec(
+        gateway.purpose,
+        binding.tenant_id,
+        binding.org_id,
+        binding.user_id,
+        agent_id=binding.agent_id,
+        run_id=binding.run_id,
+        max_output_tokens=spec.params.get("max_tokens"),
+    )
+    bound = chat_guard(
+        call, gateway.route, limits=gateway.limits, permit_opener=LeasePermit(guard.permit_opener)
+    )
+    return replace(
+        bound,
+        lease=guard.lease,
+        descriptor_id=guard.descriptor_id,
+        allowed_descriptors=guard.allowed_descriptors,
+        session_factory=guard.session_factory,
+    )
 
 
 def build_lease_models(
@@ -112,45 +156,83 @@ def build_lease_models(
     session_factory: SessionFactory,
     factory: ModelFactory,
     closers: OnceCloser,
-) -> dict[str, OwnedModel]:
-    models: dict[str, OwnedModel] = {}
-    for path, spec in specs.items():
-        guard = LeaseSendGuard(
-            lease=unbound_lease(binding),
-            descriptor_id=provider_descriptor_id(path, providers(path, specs)[0]),
-            allowed_descriptors=frozenset(),
-            session_factory=session_factory,
-            permit_opener=authority.open,
-        )
-        models[path] = factory(spec, guard)
-        closers.add(models[path].aclose)
+) -> dict[str, list[BaseChatModel]]:
+    models: dict[str, list[BaseChatModel]] = {}
+    for path, primary in specs.items():
+        models[path] = []
+        for spec, origin in zip(_candidates(primary), providers(path, specs), strict=True):
+            guard = LeaseSendGuard(
+                lease=unbound_lease(binding),
+                descriptor_id=provider_descriptor_id(path, origin),
+                allowed_descriptors=frozenset(),
+                session_factory=session_factory,
+                permit_opener=authority.open,
+            )
+            owned = factory(spec, _gateway_guard(spec, guard))
+            closers.add(owned.aclose)
+            model = owned.model
+            if spec.gateway is not None:
+                apply_catalog_profile(model, spec.gateway.catalog)
+                metadata = {"moldy_model_provider": spec.provider}
+                if binding.room_context is not None and spec.gateway.route.model_id is not None:
+                    metadata["moldy_room_model_id"] = str(spec.gateway.route.model_id)
+                model.metadata = {**(model.metadata or {}), **metadata}
+                object.__setattr__(model, "_moldy_candidate_index", len(models[path]))
+                object.__setattr__(model, "_moldy_refusal_endpoint", spec.base_url)
+            models[path].append(model)
     return models
 
 
-def _owner(path: str, models: Mapping[str, OwnedModel]) -> str:
+def _already_bound(model: BaseChatModel) -> BaseChatModel:
+    """A prepared resend must reuse the exact client in the authorized lease."""
+    return model
+
+
+def model_middleware(
+    specs: Mapping[str, LeaseModelSpec], models: Mapping[str, list[BaseChatModel]]
+) -> dict[str, list[Any]]:
+    stacks: dict[str, list[Any]] = {}
+    for path, spec in specs.items():
+        if spec.gateway is None:
+            continue
+        stack = gateway_reliability(models[path], spec.gateway.limits)
+        for item in stack:
+            if isinstance(item, RouteFallbackMiddleware) and spec.gateway.on_resend is not None:
+                item.retry = spec.gateway.refusal
+                item.on_resend = spec.gateway.on_resend
+                item.single_send_model = _already_bound
+        stacks[path] = [
+            item
+            for item in stack
+            if spec.gateway.fallbacks or not isinstance(item, RouteFallbackMiddleware)
+        ]
+    return stacks
+
+
+def _owner(path: str, models: Mapping[str, list[BaseChatModel]]) -> str:
     while path not in models:
         path = path.rpartition("/")[0]
     return path
 
 
 def child_policy(
-    inputs: PreparationInputs, models: Mapping[str, OwnedModel]
+    inputs: PreparationInputs, models: Mapping[str, list[BaseChatModel]]
 ) -> dict[str, PreparedChildPolicy]:
     return {
-        path: PreparedChildPolicy(model_identity(models[_owner(path, models)].model), allowed)
+        path: PreparedChildPolicy(model_identity(models[_owner(path, models)][0]), allowed)
         for path, allowed in inputs.child_tools.items()
     }
 
 
 def with_models(
-    children: Sequence[Mapping[str, Any]], parent: str, models: Mapping[str, OwnedModel]
+    children: Sequence[Mapping[str, Any]], parent: str, models: Mapping[str, list[BaseChatModel]]
 ) -> list[dict[str, Any]]:
     resolved = []
     for child in children:
         path = f"{parent}/{child.get('name')}"
         spec = dict(child)
         if path in models:
-            spec["model"] = models[path].model
+            spec["model"] = models[path][0]
         if "subagents" in spec:
             spec["subagents"] = with_models(spec["subagents"], path, models)
         resolved.append(spec)
@@ -185,6 +267,31 @@ def build_censuses(
     }
 
 
+def _route_digests(inputs: PreparationInputs) -> dict[str, str]:
+    """Pin added candidates without changing the identity of a saved single-model run."""
+    digests = {}
+    for path, primary in model_specs(inputs).items():
+        if primary.gateway is None or not primary.gateway.fallbacks:
+            continue
+        for i, spec in enumerate(_candidates(primary)):
+            gateway = spec.gateway
+            if gateway is None:
+                raise PreparedCompileError("unbound_lease_route", path)
+            route = gateway.route
+            digests[f"model:{path}:{i}"] = _policy_digest(
+                {
+                    "model": route.model_id,
+                    "address": redact_base_url(route.base_url),
+                    "credential": route.credential_id,
+                    "version": gateway.credential_version,
+                    "limits": gateway.limits,
+                    "profile": gateway.catalog,
+                    "resend": [gateway.refusal.mode, sorted(gateway.refusal.providers)],
+                }
+            )
+    return digests
+
+
 def lease_digest(
     binding: PreparedRunBinding,
     *,
@@ -210,6 +317,7 @@ def lease_digest(
         versions=inputs.versions,
         snapshot_digests={
             **inputs.snapshot_catalog.digests(),
+            **_route_digests(inputs),
             **room_actor_digests(inputs.room_actor_policies),
             "child_catalog": catalog.digest,
             "mcp": mcp.digest,

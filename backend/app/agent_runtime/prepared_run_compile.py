@@ -115,6 +115,7 @@ def compile_children(
     interrupt_on: dict[str, Any] | None,
     skills: list[str] | None,
     parent_middleware: Sequence[Middleware],
+    model_middleware: Mapping[str, Sequence[Middleware]] | None = None,
     guard: Guard | None = None,
     tool_risk: ToolRiskPolicy | None = None,
     private_summary_history: bool = False,
@@ -160,7 +161,11 @@ def compile_children(
                 head.extend(leaf.team_inputs())
         if usage_guard is not None:
             head.append(usage_guard)
-        head.append(EmptyContentRetryMiddleware(max_retries=1))
+        path = ROOT_PATH if child.origin == "general_purpose" else child.child_id
+        if model_middleware and path in model_middleware:
+            head.extend(model_middleware[path])
+        else:
+            head.append(EmptyContentRetryMiddleware(max_retries=1))
         spec = prepared_child_spec(
             child,
             backend=backend,

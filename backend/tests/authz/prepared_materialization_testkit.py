@@ -41,7 +41,6 @@ from app.services.agent_execution_runtime import RuntimeOwnershipRequest
 from app.services.prepared_run_state import fail_prepared_run
 from tests.authz.execution_gateway_testkit import GatewayGraph, seed_graph
 from tests.authz.runtime_prototype import ScriptedModel
-from tests.conftest import TestSession
 
 SENDS: list[str] = []
 ECHOED: list[str] = []
@@ -210,6 +209,14 @@ def binding_for(queued: QueuedRun) -> PreparedRunBinding:
 
 
 def fresh_registry(monkeypatch: Any) -> PreparedRunRegistry:
+    from functools import partial
+
+    from app.database import tenant_session
+
+    monkeypatch.setattr(
+        "app.services.stream_attempt_owner.tenant_session",
+        partial(tenant_session, maker=agent_execution_runtime.async_session),
+    )
     SENDS.clear()
     ECHOED.clear()
     registry = PreparedRunRegistry()
@@ -263,7 +270,8 @@ async def materialize(
         subagents=subagents,
         child_tools=child_tools,
     )
-    async with TestSession() as tx:
+    sessions = agent_execution_runtime.async_session
+    async with sessions() as tx:
         lease = await materialize_and_activate(
             tx,
             agent_execution_runtime.execution_target(queued.request),
@@ -271,7 +279,7 @@ async def materialize(
             mark_running=mark,
             fail_running=fail_prepared_run,
             schedule=schedule,
-            session_factory=TestSession,
+            session_factory=sessions,
             seams=seams(factory),
         )
     return lease, factory, queued

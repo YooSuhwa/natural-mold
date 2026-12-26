@@ -96,6 +96,7 @@ async def open_dispatch_permit(
             if (room := binding.room_context) is not None:
                 from app.agent_runtime.room_credentials import (
                     prepared_room_actor_policy,
+                    prepared_room_model_id,
                     recheck_room_actor,
                 )
                 from app.authz.room_execution_scope import recheck_room_execution
@@ -106,7 +107,7 @@ async def open_dispatch_permit(
                     room,
                     before_model=kind in {"provider", "summary"},
                     before_tool=kind not in {"provider", "summary"},
-                    model_id=policy.model_id,
+                    model_id=prepared_room_model_id(policy, descriptor_id),
                 )
                 await recheck_room_actor(db, room, policy)
                 if kind in {"provider", "summary"}:

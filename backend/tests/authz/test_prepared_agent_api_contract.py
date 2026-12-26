@@ -10,6 +10,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_api import runtime_service
+from app.config import settings
 from app.models.agent import Agent
 from app.services import agent_execution_runtime
 from tests.authz import prepared_agent_api_testkit as apikit
@@ -18,10 +19,18 @@ from tests.authz import prepared_materialization_testkit as kit
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize("gateway", [True, False])
 @pytest.mark.parametrize("shape", ["middleware", "model_params", "provider"])
-async def test_unsupported_shape_or_flag_off_uses_the_legacy_path(
-    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool, shape: str
+async def test_api_uses_a_lease_for_supported_models_and_falls_back_only_when_needed(
+    db: AsyncSession,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    enabled: bool,
+    gateway: bool,
+    shape: str,
 ) -> None:
+    if not gateway:
+        monkeypatch.setattr(settings, "llm_gateway_callers", "")
     apikit.enable(monkeypatch, enabled)
     api = await apikit.seed_api_run(db, tmp_path, monkeypatch)
     agent = await db.get(Agent, api.seeded.graph.agent_id)
@@ -52,14 +61,18 @@ async def test_unsupported_shape_or_flag_off_uses_the_legacy_path(
     monkeypatch.setattr(runtime_service, "execute_agent_invoke", legacy)
     monkeypatch.setattr(agent_execution_runtime, "materialize_prepared_execution", materialize_spy)
 
-    assert await runtime_service.execute_owned_wait(api.execution) == "legacy"
+    leased = enabled and gateway and shape != "provider"
+    expected = "done" if leased else "legacy"
+    assert await runtime_service.execute_owned_wait(api.execution) == expected
 
-    assert calls == [(api.execution.config, "api")]
-    assert materialized == ([1] if enabled else []) and kit.SENDS == []
+    assert calls == ([] if leased else [(api.execution.config, "api")])
+    assert materialized == ([1] if enabled else [])
+    assert ([api.seeded.root_model] if leased else []) == kit.SENDS
     state = await apikit.rows(api)
-    assert state.run.status == "completed" and state.run.runtime_materialized_at is None
+    assert state.run.status == "completed"
+    assert (state.run.runtime_materialized_at is not None) is leased
     [envelope] = state.envelopes
-    assert envelope.output == {"answer": "legacy"}
+    assert envelope.output == {"answer": expected}
     assert envelope.finished_at == state.run.completed_at
 
 
@@ -82,7 +95,6 @@ async def test_http_wait_response_contract_is_unchanged(
     raw_client: AsyncClient,
     worker: bool,
 ) -> None:
-    from app.config import settings
     from app.conversation_runs import site
     from app.jobs import registry
 

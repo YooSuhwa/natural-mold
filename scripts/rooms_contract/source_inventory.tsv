@@ -91,7 +91,7 @@ agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	lock_room_dispatch_o
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	prepared_room_actor_policy(lease, kind=kind, descriptor_id=descriptor_id)	switch
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	recheck_locked_clock(db, room, policy.tools)	room-actor
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	recheck_locked_news(db, room, policy.tools)	room-actor
-agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	recheck_room_execution(db, room, before_model=kind in {'provider', 'summary'}, before_tool=kind not in {'provider', 'summary'}, model_id=policy.model_id)	room-actor
+agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	recheck_room_execution(db, room, before_model=kind in {'provider', 'summary'}, before_tool=kind not in {'provider', 'summary'}, model_id=prepared_room_model_id(policy, descriptor_id))	room-actor
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	room is not None	room-actor
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	room is not None and kind == 'provider'	room-runtime
 agent_runtime/lease_snapshot_backend.py	LeaseSnapshotBackend.__init__	room_context is None	room-sandbox
@@ -134,6 +134,7 @@ agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	room_contex
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	room_question_runtime_enabled(cfg.conversation_gate)	room-question
 agent_runtime/prepared_run_materializer.py	materialize_prepared_lease	room=binding.room_context	room-cost
 agent_runtime/prepared_run_materializer.py	materialize_prepared_lease	room_context=binding.room_context	room-sandbox
+agent_runtime/prepared_run_participants.py	build_lease_models	binding.room_context is not None and spec.gateway.route.model_id is not None	room-runtime
 agent_runtime/prepared_run_transaction.py	_binding	context if isinstance(context, RoomExecutionContext) else None	room-proof
 agent_runtime/prepared_run_transaction.py	_binding	room != (context if isinstance(context, RoomExecutionContext) else None)	room-proof
 agent_runtime/prepared_run_transaction.py	_binding	room is not None and ((room.tenant_id, room.org_id, room.user_id) != (context.tenant_id, context.org_id, context.user_id) or room.agent_id != conversation.agent_id or room.conversation_id != conversation.conversation_id or (room.run_id != target.run_id) or (inputs.thread_id != str(room.conversation_id)))	room-proof
@@ -303,7 +304,8 @@ agent_runtime/room_text_surface.py	configure_room_text	room_clock_configs(cfg.ac
 agent_runtime/runtime/connection_guard.py	_pinned.pin	run.source == 'resume' and run.parent_run_id is not None	room-lineage
 agent_runtime/runtime/connection_guard_policy.py	build_connection_guard_policy	cfg.room_execution is None	credential
 agent_runtime/runtime/direct_stream_retry.py	direct_stream_retry_for	cfg.run_path not in {'chat', 'subagent'}	retry
-agent_runtime/runtime/gateway_chat.py	chat_enabled	cfg.runtime_profile == 'standard' and cfg.provider != 'e2e_scripted' and (cfg.room_execution is None) and (lifetime_active() or cfg.staged_models is not None) and gateway_enabled(purpose or purpose_for(cfg))	credential
+agent_runtime/runtime/gateway_chat.py	build_candidate	cfg.room_execution is not None	credential
+agent_runtime/runtime/gateway_chat.py	chat_enabled	cfg.runtime_profile == 'standard' and cfg.provider != 'e2e_scripted' and (cfg.room_execution is None or gateway_enabled('chat_lease')) and (lifetime_active() or cfg.staged_models is not None) and gateway_enabled(purpose or purpose_for(cfg))	credential
 agent_runtime/runtime/gateway_chat.py	purpose_for	cfg.run_path in {'trigger', 'api'}	room-runtime
 agent_runtime/runtime/memory_context.py	_user_memory_context_in	allowed_scopes_for(cfg.run_path, policy.allowed_scopes)	switch
 agent_runtime/runtime/memory_context.py	_user_memory_context_in	cfg.memory_recall_block = None	switch

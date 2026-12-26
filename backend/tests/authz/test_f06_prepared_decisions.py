@@ -92,16 +92,21 @@ async def test_a_sealed_memo_answers_misses_with_no_and_no_call() -> None:
     assert len(client.queries) == asked and memo.asked_after_seal == 1
 
 
+@pytest.mark.parametrize("middleware", ["openai_moderation", "model_retry"])
 async def test_legacy_prepared_children_check_unsupported_shapes_before_credentials(
-    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, middleware: str
 ) -> None:
     """L4: a child's unsupported shape fails before its tools resolve any connection."""
+    if middleware == "model_retry":
+        from app.config import settings
+
+        monkeypatch.setattr(settings, "llm_gateway_callers", "")
     kit.fresh_registry(monkeypatch)
     akit.patch_keys(monkeypatch)
     seeded = await akit.seed(db)
     child = await db.get(Agent, seeded.child_agent_id)
     assert child is not None
-    child.middleware_configs = [{"type": "model_retry", "params": {}}]
+    child.middleware_configs = [{"type": middleware, "params": {}}]
     ctx = seeded.graph.context
     tool = Tool(
         user_id=ctx.user_id,
@@ -131,5 +136,5 @@ async def test_legacy_prepared_children_check_unsupported_shapes_before_credenti
             await akit.materialize(seeded, prepare, scripts, kit.FakeMcpServer())
     finally:
         event.remove(engine, "before_cursor_execute", record)
-    assert error.value.code.endswith(f"child:{seeded.child_name}:middleware:model_retry")
+    assert error.value.code.endswith(f"child:{seeded.child_name}:middleware:{middleware}")
     assert not any("resource_credential_bindings" in sql for sql in statements)

@@ -13,10 +13,15 @@ from typing import TYPE_CHECKING, Any
 
 from langchain_core.language_models import BaseChatModel
 
-from app.agent_runtime.fallback_credentials import same_route
 from app.agent_runtime.model_client_cache import moderation_clients
 from app.agent_runtime.runtime.direct_stream_retry import direct_stream_retry_for
-from app.agent_runtime.runtime.gateway_chat import build_candidate, chat_enabled
+from app.agent_runtime.runtime.gateway_chat import (
+    MiddlewareModelCredentialRequiredError,
+    _candidate_key,
+    _model_chain,
+    build_candidate,
+    chat_enabled,
+)
 from app.agent_runtime.runtime_config import AgentConfig
 from app.exceptions import AppError
 
@@ -24,21 +29,6 @@ if TYPE_CHECKING:
     from app.agent_runtime.room_auxiliary_models import RoomAuxiliaryModels
 
 logger = logging.getLogger(__name__)
-
-
-class MiddlewareModelCredentialRequiredError(AppError):
-    """Raised when middleware model config has no user-owned provider key."""
-
-    def __init__(self, provider: str) -> None:
-        super().__init__(
-            code="middleware_model_credential_required",
-            message=(
-                f"미들웨어 모델({provider})을 현재 에이전트의 모델 경로에서 사용할 수 없습니다. "
-                "미들웨어 모델을 에이전트와 같은 제공자로 지정하고 에이전트에 연결된 "
-                "자격증명을 확인해 주세요."
-            ),
-            status=422,
-        )
 
 
 class OpenAIModerationModelRequiredError(AppError):
@@ -136,6 +126,7 @@ def _resolve_middleware_model_params(
                         api_key,
                         primary=(prov, mname) == (cfg.provider, cfg.model_name),
                         purpose="middleware",
+                        room_models=room_models,
                     )
                 else:
                     model = create_chat_model(
@@ -223,28 +214,7 @@ def _model_constructor_params(cfg: AgentConfig) -> dict[str, Any]:
     return params
 
 
-def _model_chain(cfg: AgentConfig) -> list[dict[str, Any]]:
-    chain: list[dict[str, Any]] = [
-        {
-            "provider": cfg.provider,
-            "model_name": cfg.model_name,
-            "base_url": cfg.base_url,
-        }
-    ]
-    chain.extend(cfg.model_fallback_chain or [])
-    return chain
-
-
 PROVIDER_TAG = "moldy_model_provider"
-
-
-def _candidate_key(cfg: AgentConfig, entry: dict[str, Any]) -> str | None:
-    if "api_key" not in entry and same_route(cfg.provider, cfg.base_url, entry):
-        return cfg.api_key
-    value = entry.get("api_key")
-    if isinstance(value, str) and value:
-        return value
-    raise MiddlewareModelCredentialRequiredError(entry["provider"])
 
 
 def _build_model_candidates(cfg: AgentConfig) -> list[BaseChatModel]:
@@ -321,16 +291,17 @@ def single_send_candidate(cfg: AgentConfig, candidate: BaseChatModel) -> BaseCha
     if chat_enabled(cfg, "chat_refusal_retry"):
         if not key:
             raise MiddlewareModelCredentialRequiredError(entry["provider"])
-        return build_candidate(
+        model = build_candidate(
             cfg, entry, key, primary=index == 0, purpose="chat_refusal_retry", params=params
         )
-    model = create_chat_model(
-        entry["provider"],
-        entry["model_name"],
-        key,
-        entry.get("base_url"),
-        **params,
-    )
+    else:
+        model = create_chat_model(
+            entry["provider"],
+            entry["model_name"],
+            key,
+            entry.get("base_url"),
+            **params,
+        )
     if cfg.room_execution is not None:
         from app.agent_runtime.room_call_guard import RoomCallGuard, room_candidate
 

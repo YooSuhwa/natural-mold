@@ -144,6 +144,21 @@ def prepared_room_actor_policy(
     return policy
 
 
+def prepared_room_model_id(policy: RoomActorPolicy, descriptor_id: str) -> UUID:
+    fields = descriptor_id.split(":", 5)
+    if len(fields) < 3 or fields[0] != "provider" or fields[2] != "fallback":
+        return policy.model_id
+    if len(fields) != 6 or not fields[3].isdecimal():
+        raise agent_not_found()
+    index = int(fields[3]) + 1
+    if index >= len(policy.models):
+        raise agent_not_found()
+    selected = policy.models[index]
+    if (selected.provider, selected.model_name) != (fields[4], fields[5]):
+        raise agent_not_found()
+    return selected.model_id
+
+
 def room_actor_digests(policies: Mapping[str, RoomActorPolicy]) -> dict[str, str]:
     digests = {}
     for path, policy in policies.items():
