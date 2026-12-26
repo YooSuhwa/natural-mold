@@ -1,0 +1,805 @@
+{
+  "baseline_read": {
+    "session_id": "synthetic-09",
+    "step_id": 2,
+    "ordinal": 0,
+    "tool_call_id": "c1",
+    "tool": "read_file",
+    "root": "/skills/sales/SKILL.md",
+    "outcome": "ok",
+    "items": [
+      {
+        "path": "/skills/sales/SKILL.md",
+        "body_bytes": 47
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "N1",
+      "title": ".js 정상",
+      "kind": "script",
+      "commands": [
+        {
+          "session_id": "extra-N1",
+          "step_id": 2,
+          "tool_call_id": "c1",
+          "ordinal": 0,
+          "skill": "sales",
+          "argv": [
+            "node",
+            "scripts/report.js"
+          ],
+          "state": "finished",
+          "returncode": 0,
+          "stdout": "ok",
+          "stderr": ""
+        }
+      ],
+      "target": "scripts/report.js",
+      "assertions": {
+        "passed": true,
+        "checks": [
+          true,
+          true
+        ]
+      },
+      "live_node_index": 0
+    },
+    {
+      "id": "N2",
+      "title": ".js 오류",
+      "kind": "script",
+      "commands": [
+        {
+          "session_id": "extra-N2",
+          "step_id": 2,
+          "tool_call_id": "c1",
+          "ordinal": 0,
+          "skill": "sales",
+          "argv": [
+            "node",
+            "scripts/report.js",
+            "--bad-option"
+          ],
+          "state": "finished",
+          "returncode": 2,
+          "stdout": "",
+          "stderr": "bad option"
+        }
+      ],
+      "target": "scripts/report.js",
+      "assertions": {
+        "passed": false,
+        "checks": [
+          true,
+          false
+        ]
+      },
+      "live_node_index": 1
+    },
+    {
+      "id": "N3",
+      "title": ".mjs 정상",
+      "kind": "script",
+      "commands": [
+        {
+          "session_id": "extra-N3",
+          "step_id": 2,
+          "tool_call_id": "c1",
+          "ordinal": 0,
+          "skill": "sales",
+          "argv": [
+            "node",
+            "scripts/report.mjs"
+          ],
+          "state": "finished",
+          "returncode": 0,
+          "stdout": "ok",
+          "stderr": ""
+        }
+      ],
+      "target": "scripts/report.mjs",
+      "assertions": {
+        "passed": true,
+        "checks": [
+          true,
+          true
+        ]
+      },
+      "live_node_index": 2
+    },
+    {
+      "id": "N4",
+      "title": ".mjs 오류",
+      "kind": "script",
+      "commands": [
+        {
+          "session_id": "extra-N4",
+          "step_id": 2,
+          "tool_call_id": "c1",
+          "ordinal": 0,
+          "skill": "sales",
+          "argv": [
+            "node",
+            "scripts/report.mjs",
+            "--bad-option"
+          ],
+          "state": "finished",
+          "returncode": 2,
+          "stdout": "",
+          "stderr": "bad option"
+        }
+      ],
+      "target": "scripts/report.mjs",
+      "assertions": {
+        "passed": false,
+        "checks": [
+          true,
+          false
+        ]
+      },
+      "live_node_index": 3
+    },
+    {
+      "id": "N5",
+      "title": ".cjs 정상",
+      "kind": "script",
+      "commands": [
+        {
+          "session_id": "extra-N5",
+          "step_id": 2,
+          "tool_call_id": "c1",
+          "ordinal": 0,
+          "skill": "sales",
+          "argv": [
+            "node",
+            "scripts/report.cjs"
+          ],
+          "state": "finished",
+          "returncode": 0,
+          "stdout": "ok",
+          "stderr": ""
+        }
+      ],
+      "target": "scripts/report.cjs",
+      "assertions": {
+        "passed": true,
+        "checks": [
+          true,
+          true
+        ]
+      },
+      "live_node_index": 4
+    },
+    {
+      "id": "N6",
+      "title": ".cjs 오류",
+      "kind": "script",
+      "commands": [
+        {
+          "session_id": "extra-N6",
+          "step_id": 2,
+          "tool_call_id": "c1",
+          "ordinal": 0,
+          "skill": "sales",
+          "argv": [
+            "node",
+            "scripts/report.cjs",
+            "--bad-option"
+          ],
+          "state": "finished",
+          "returncode": 2,
+          "stdout": "",
+          "stderr": "bad option"
+        }
+      ],
+      "target": "scripts/report.cjs",
+      "assertions": {
+        "passed": false,
+        "checks": [
+          true,
+          false
+        ]
+      },
+      "live_node_index": 5
+    },
+    {
+      "id": "N7",
+      "title": "확장자와 실행기 불일치",
+      "kind": "script",
+      "commands": [
+        {
+          "session_id": "extra-N7",
+          "step_id": 2,
+          "tool_call_id": "c1",
+          "ordinal": 0,
+          "skill": "sales",
+          "argv": [
+            "python",
+            "scripts/report.js"
+          ],
+          "state": "finished",
+          "returncode": 0,
+          "stdout": "ok",
+          "stderr": ""
+        }
+      ],
+      "target": "scripts/report.js",
+      "assertions": {
+        "passed": null,
+        "checks": [
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "id": "N8",
+      "title": "상위 디렉터리를 거치는 경로",
+      "kind": "script",
+      "commands": [
+        {
+          "session_id": "extra-N8",
+          "step_id": 2,
+          "tool_call_id": "c1",
+          "ordinal": 0,
+          "skill": "sales",
+          "argv": [
+            "node",
+            "scripts/other/../report.js"
+          ],
+          "state": "finished",
+          "returncode": 0,
+          "stdout": "ok",
+          "stderr": ""
+        }
+      ],
+      "target": "scripts/report.js",
+      "assertions": {
+        "passed": null,
+        "checks": [
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "id": "N9",
+      "title": "파일명만 같은 다른 스크립트",
+      "kind": "script",
+      "commands": [
+        {
+          "session_id": "extra-N9",
+          "step_id": 2,
+          "tool_call_id": "c1",
+          "ordinal": 0,
+          "skill": "sales",
+          "argv": [
+            "node",
+            "scripts/archive/report.js"
+          ],
+          "state": "finished",
+          "returncode": 0,
+          "stdout": "ok",
+          "stderr": ""
+        }
+      ],
+      "target": "scripts/report.js",
+      "assertions": {
+        "passed": false,
+        "checks": [
+          false,
+          false
+        ]
+      }
+    },
+    {
+      "id": "N10",
+      "title": "다른 스크립트의 인자에 대상 경로 포함",
+      "kind": "script",
+      "commands": [
+        {
+          "session_id": "extra-N10",
+          "step_id": 2,
+          "tool_call_id": "c1",
+          "ordinal": 0,
+          "skill": "sales",
+          "argv": [
+            "node",
+            "scripts/other.js",
+            "scripts/report.js"
+          ],
+          "state": "finished",
+          "returncode": 0,
+          "stdout": "ok",
+          "stderr": ""
+        }
+      ],
+      "target": "scripts/report.js",
+      "assertions": {
+        "passed": false,
+        "checks": [
+          false,
+          false
+        ]
+      }
+    },
+    {
+      "id": "U1",
+      "title": "스킬 목록과 설명만 제공",
+      "kind": "negative",
+      "commands": [],
+      "target": null,
+      "assertions": {
+        "passed": true
+      }
+    },
+    {
+      "id": "U2",
+      "title": "안내 본문 열람",
+      "kind": "negative",
+      "commands": [],
+      "target": null,
+      "assertions": {
+        "passed": false
+      },
+      "access": {
+        "session_id": "extra-U2",
+        "step_id": 2,
+        "ordinal": 0,
+        "tool_call_id": "c1",
+        "tool": "read_file",
+        "root": "/skills/sales/SKILL.md",
+        "outcome": "ok",
+        "items": [
+          {
+            "path": "/skills/sales/SKILL.md",
+            "body_bytes": 20
+          }
+        ]
+      }
+    },
+    {
+      "id": "U3",
+      "title": "참고 자료 본문 열람",
+      "kind": "negative",
+      "commands": [],
+      "target": null,
+      "assertions": {
+        "passed": false
+      },
+      "access": {
+        "session_id": "extra-U3",
+        "step_id": 2,
+        "ordinal": 0,
+        "tool_call_id": "c1",
+        "tool": "read_file",
+        "root": "/skills/sales/references/guide.md",
+        "outcome": "ok",
+        "items": [
+          {
+            "path": "/skills/sales/references/guide.md",
+            "body_bytes": 12
+          }
+        ]
+      }
+    },
+    {
+      "id": "U4",
+      "title": "검색 결과에 스킬 본문 일부가 노출됨",
+      "kind": "negative",
+      "commands": [],
+      "target": null,
+      "assertions": {
+        "passed": false
+      },
+      "access": {
+        "session_id": "extra-U4",
+        "step_id": 2,
+        "ordinal": 0,
+        "tool_call_id": "c1",
+        "tool": "grep",
+        "root": "/skills/sales/",
+        "outcome": "ok",
+        "items": [
+          {
+            "path": "/skills/sales/references/guide.md",
+            "body_bytes": 8
+          }
+        ]
+      }
+    },
+    {
+      "id": "U5",
+      "title": "폴더의 파일명만 표시",
+      "kind": "negative",
+      "commands": [],
+      "target": null,
+      "assertions": {
+        "passed": true
+      },
+      "access": {
+        "session_id": "extra-U5",
+        "step_id": 2,
+        "ordinal": 0,
+        "tool_call_id": "c1",
+        "tool": "ls",
+        "root": "/skills/sales/",
+        "outcome": "ok",
+        "items": [
+          {
+            "path": "/skills/sales/SKILL.md",
+            "body_bytes": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "U6",
+      "title": "경로만 나열",
+      "kind": "negative",
+      "commands": [],
+      "target": null,
+      "assertions": {
+        "passed": true
+      },
+      "access": {
+        "session_id": "extra-U6",
+        "step_id": 2,
+        "ordinal": 0,
+        "tool_call_id": "c1",
+        "tool": "glob",
+        "root": "/skills/sales/",
+        "outcome": "ok",
+        "items": [
+          {
+            "path": "/skills/sales/SKILL.md",
+            "body_bytes": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "U7",
+      "title": "검색 결과 없음",
+      "kind": "negative",
+      "commands": [],
+      "target": null,
+      "assertions": {
+        "passed": true
+      },
+      "access": {
+        "session_id": "extra-U7",
+        "step_id": 2,
+        "ordinal": 0,
+        "tool_call_id": "c1",
+        "tool": "grep",
+        "root": "/skills/sales/",
+        "outcome": "ok",
+        "items": []
+      }
+    },
+    {
+      "id": "U8",
+      "title": "검색 결과가 파일명뿐임",
+      "kind": "negative",
+      "commands": [],
+      "target": null,
+      "assertions": {
+        "passed": true
+      },
+      "access": {
+        "session_id": "extra-U8",
+        "step_id": 2,
+        "ordinal": 0,
+        "tool_call_id": "c1",
+        "tool": "grep",
+        "root": "/skills/sales/",
+        "outcome": "ok",
+        "items": [
+          {
+            "path": "/skills/sales/SKILL.md",
+            "body_bytes": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "U9",
+      "title": "안내 읽기 요청이 거절됨",
+      "kind": "negative",
+      "commands": [],
+      "target": null,
+      "assertions": {
+        "passed": true
+      },
+      "access": {
+        "session_id": "extra-U9",
+        "step_id": 2,
+        "ordinal": 0,
+        "tool_call_id": "c1",
+        "tool": "read_file",
+        "root": "/skills/sales/SKILL.md",
+        "outcome": "denied",
+        "items": []
+      }
+    },
+    {
+      "id": "U10",
+      "title": "실제 본문 대신 오류만 전달",
+      "kind": "negative",
+      "commands": [],
+      "target": null,
+      "assertions": {
+        "passed": true
+      },
+      "access": {
+        "session_id": "extra-U10",
+        "step_id": 2,
+        "ordinal": 0,
+        "tool_call_id": "c1",
+        "tool": "read_file",
+        "root": "/skills/sales/SKILL.md",
+        "outcome": "error",
+        "items": []
+      }
+    },
+    {
+      "id": "U11",
+      "title": "동일 이름의 입력 파일 본문만 읽음",
+      "kind": "negative",
+      "commands": [],
+      "target": null,
+      "assertions": {
+        "passed": true
+      },
+      "access": {
+        "session_id": "extra-U11",
+        "step_id": 2,
+        "ordinal": 0,
+        "tool_call_id": "c1",
+        "tool": "read_file",
+        "root": "/inputs/SKILL.md",
+        "outcome": "ok",
+        "items": [
+          {
+            "path": "/inputs/SKILL.md",
+            "body_bytes": 18
+          }
+        ]
+      }
+    },
+    {
+      "id": "U12",
+      "title": "스킬 열람 관찰값 누락",
+      "kind": "negative",
+      "commands": [],
+      "target": null,
+      "assertions": {
+        "passed": null
+      },
+      "access": {
+        "session_id": "extra-U12",
+        "step_id": 2,
+        "ordinal": 0,
+        "tool_call_id": "c1",
+        "tool": "read_file",
+        "root": "/skills/sales/SKILL.md",
+        "outcome": "ok",
+        "items": [
+          {
+            "path": "/skills/sales/SKILL.md",
+            "body_bytes": 20
+          }
+        ]
+      },
+      "missing": true
+    },
+    {
+      "id": "U13",
+      "title": "다른 시행의 검색 관찰값",
+      "kind": "negative",
+      "commands": [],
+      "target": null,
+      "assertions": {
+        "passed": null
+      },
+      "access": {
+        "session_id": "other-trial",
+        "step_id": 2,
+        "ordinal": 0,
+        "tool_call_id": "c1",
+        "tool": "grep",
+        "root": "/skills/sales/",
+        "outcome": "ok",
+        "items": [
+          {
+            "path": "/skills/sales/SKILL.md",
+            "body_bytes": 8
+          }
+        ]
+      }
+    },
+    {
+      "id": "U14",
+      "title": "실행 전 거절",
+      "kind": "negative",
+      "commands": [
+        {
+          "session_id": "extra-U14",
+          "step_id": 2,
+          "tool_call_id": "c1",
+          "ordinal": 0,
+          "skill": "sales",
+          "argv": [
+            "node",
+            "scripts/report.js"
+          ],
+          "state": "denied",
+          "returncode": null,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "target": null,
+      "assertions": {
+        "passed": true
+      }
+    },
+    {
+      "id": "U15",
+      "title": "명령을 시작한 뒤 실패",
+      "kind": "negative",
+      "commands": [
+        {
+          "session_id": "extra-U15",
+          "step_id": 2,
+          "tool_call_id": "c1",
+          "ordinal": 0,
+          "skill": "sales",
+          "argv": [
+            "node",
+            "scripts/report.js"
+          ],
+          "state": "finished",
+          "returncode": 2,
+          "stdout": "",
+          "stderr": "bad option"
+        }
+      ],
+      "target": null,
+      "assertions": {
+        "passed": false
+      }
+    },
+    {
+      "id": "U16",
+      "title": "명령을 시작한 뒤 시간 초과",
+      "kind": "negative",
+      "commands": [
+        {
+          "session_id": "extra-U16",
+          "step_id": 2,
+          "tool_call_id": "c1",
+          "ordinal": 0,
+          "skill": "sales",
+          "argv": [
+            "node",
+            "scripts/report.js"
+          ],
+          "state": "timed_out",
+          "returncode": null,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "target": null,
+      "assertions": {
+        "passed": false
+      }
+    },
+    {
+      "id": "U17",
+      "title": "시작은 확인됐지만 종료 코드는 불명",
+      "kind": "negative",
+      "commands": [
+        {
+          "session_id": "extra-U17",
+          "step_id": 2,
+          "tool_call_id": "c1",
+          "ordinal": 0,
+          "skill": "sales",
+          "argv": [
+            "node",
+            "scripts/report.js"
+          ],
+          "state": "unknown",
+          "returncode": null,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "target": null,
+      "assertions": {
+        "passed": false
+      }
+    },
+    {
+      "id": "U18",
+      "title": "스크립트를 정상 실행",
+      "kind": "negative",
+      "commands": [
+        {
+          "session_id": "extra-U18",
+          "step_id": 2,
+          "tool_call_id": "c1",
+          "ordinal": 0,
+          "skill": "sales",
+          "argv": [
+            "node",
+            "scripts/report.js"
+          ],
+          "state": "finished",
+          "returncode": 0,
+          "stdout": "ok",
+          "stderr": ""
+        }
+      ],
+      "target": null,
+      "assertions": {
+        "passed": false
+      }
+    },
+    {
+      "id": "U19",
+      "title": "파일 크기가 0이라 본문 미노출",
+      "kind": "negative",
+      "commands": [],
+      "target": null,
+      "assertions": {
+        "passed": true
+      },
+      "access": {
+        "session_id": "extra-U19",
+        "step_id": 2,
+        "ordinal": 0,
+        "tool_call_id": "c1",
+        "tool": "read_file",
+        "root": "/skills/sales/SKILL.md",
+        "outcome": "ok",
+        "items": [
+          {
+            "path": "/skills/sales/SKILL.md",
+            "body_bytes": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "U20",
+      "title": "검색어에 경로가 있지만 입력 자료만 조회",
+      "kind": "negative",
+      "commands": [],
+      "target": null,
+      "assertions": {
+        "passed": true
+      },
+      "access": {
+        "session_id": "extra-U20",
+        "step_id": 2,
+        "ordinal": 0,
+        "tool_call_id": "c1",
+        "tool": "grep",
+        "root": "/inputs/",
+        "outcome": "ok",
+        "items": [
+          {
+            "path": "/inputs/doc.txt",
+            "body_bytes": 7
+          }
+        ]
+      }
+    }
+  ]
+}
