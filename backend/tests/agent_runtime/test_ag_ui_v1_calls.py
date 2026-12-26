@@ -414,6 +414,43 @@ def test_nested_binary_blocks_are_excluded_from_structured_tool_results() -> Non
     assert "encoded-private" not in result["content"]
 
 
+@pytest.mark.parametrize(
+    ("name", "detail", "expected"),
+    [
+        (
+            "research_search",
+            "No approved search provider supports the requested period.",
+            "capability_unsupported",
+        ),
+        (
+            "tavily_search",
+            "Organization research search providers are not enabled",
+            "provider_disabled",
+        ),
+        (
+            "custom",
+            "No approved search provider supports the requested period.",
+            PUBLIC_TOOL_FAILURE,
+        ),
+        ("research_search", "capability_unsupported: private note", PUBLIC_TOOL_FAILURE),
+    ],
+)
+def test_managed_search_stream_releases_only_a_known_public_code(
+    name: str, detail: str, expected: str
+) -> None:
+    calls = PublicToolCalls("run", _allow)
+    calls.message(_proposal(name=name), owner=None, parent_id="p", event_id="proposal")
+    failed = {"type": "tool", "tool_call_id": "call", "content": detail, "status": "error"}
+    events = calls.tool(
+        {"event": "tool-finished", "tool_call_id": "call", "output": failed},
+        owner=None,
+        event_id="native",
+    )
+    (result,) = [frame for frame in _wire(events) if frame["type"] == "TOOL_CALL_RESULT"]
+    assert result["content"] == expected
+    assert result["metadata"] == {"moldy": {"isError": True}}
+
+
 @pytest.mark.parametrize("wrapped", [False, True])
 def test_nested_tool_message_failure_survives_duplicate_synthesized_result(wrapped: bool) -> None:
     calls = PublicToolCalls("run", _allow)

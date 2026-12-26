@@ -66,6 +66,7 @@ export type Intake = {
     missing_checks: string[]
     recommendation?: string
     environment?: string[]
+    allowed_tools?: string[]
     scripts: number
     domains: string[]
     total_findings: number

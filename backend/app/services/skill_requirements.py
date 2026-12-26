@@ -56,7 +56,7 @@ async def inherit(db: AsyncSession, skill: Skill, old: UUID | None, new: UUID) -
         )
 
 
-async def _version(db: AsyncSession, ctx: OrgContext, r: Requirement) -> str:
+async def requirement_version(db: AsyncSession, ctx: OrgContext, r: Requirement) -> str:
     key = r.target_id
     if r.kind == "mcp":
         await _validate_mcp_tool_ids_owned(db, [key], ctx)
@@ -95,7 +95,7 @@ async def view(db: AsyncSession, skill: Skill, ctx: OrgContext) -> RequirementVi
     for row in await rows(db, skill.current_revision_id):
         value = Requirement.model_validate(row)
         try:
-            current = await _version(db, ctx, value)
+            current = await requirement_version(db, ctx, value)
         except (AppError, HTTPException) as error:
             code = error.status if isinstance(error, AppError) else error.status_code
             if code not in {400, 403, 404, 409}:
@@ -126,7 +126,7 @@ async def save(
         raise authorization_error("stale_version")
     ctx = member_of(scope)
     skill = await load_for_change(db, skill.id, scope)
-    versions = {r.logical_key: await _version(db, ctx, r) for r in body.requirements}
+    versions = {r.logical_key: await requirement_version(db, ctx, r) for r in body.requirements}
     parent = await prepare_mutation_parent(db, skill=skill, user_id=ctx.user_id)
     revision = await create_manual_revision(
         db,

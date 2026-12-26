@@ -77,6 +77,7 @@ class ToolPolicy:
     rule: Mapping[str, Any] | None = None
     preapprove_tier3: bool = False
     preapproved_fingerprint: str | None = None
+    max_calls_per_minute: int | None = None
 
     @property
     def is_empty(self) -> bool:
@@ -85,11 +86,17 @@ class ToolPolicy:
             and self.default_mode is None
             and self.allowed is None
             and not self.preapprove_tier3
+            and self.max_calls_per_minute is None
         )
 
     def to_json(self) -> dict[str, Any]:
         return {
             "enabled": self.enabled,
+            **(
+                {"max_calls_per_minute": self.max_calls_per_minute}
+                if self.max_calls_per_minute is not None
+                else {}
+            ),
             "default_mode": self.default_mode,
             "allowed_modes": [mode for mode in MODES if mode in self.allowed]
             if self.allowed is not None
@@ -120,7 +127,12 @@ def tool_policy_from_json(raw: Any) -> ToolPolicy:
         raise InvalidToolRiskError("default_mode must be an allowed mode")
     if rule is not None and not isinstance(rule, Mapping):
         raise InvalidToolRiskError("rule must be a condition")
-    return ToolPolicy(enabled, default, allowed, dict(rule) if rule else None)
+    limit = raw.get("max_calls_per_minute")
+    if limit is not None and (type(limit) is not int or not 0 < limit <= 2_147_483_647):
+        raise InvalidToolRiskError("max_calls_per_minute must be a positive integer")
+    return ToolPolicy(
+        enabled, default, allowed, dict(rule) if rule else None, max_calls_per_minute=limit
+    )
 
 
 def tool_policies_from_json(raw: Any) -> dict[str, ToolPolicy]:
@@ -152,6 +164,9 @@ def _merged(own: ToolPolicy | None, server: ToolPolicy | None) -> ToolPolicy | N
         rule,
         own.preapprove_tier3,
         own.preapproved_fingerprint,
+        own.max_calls_per_minute
+        if own.max_calls_per_minute is not None
+        else server.max_calls_per_minute,
     )
 
 

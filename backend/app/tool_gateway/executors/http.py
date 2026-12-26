@@ -152,6 +152,18 @@ class HttpExecutor:
         *,
         deadline: float,
     ) -> ToolResult:
+        result = await self._attempt(ctx, call, deadline)
+        if result.outcome != "success" and self.tool.source_name in RESEARCH_SEARCH_KEYS:
+            from app.chat_recovery.search_dispatch import current_search_dispatch
+
+            scope = current_search_dispatch()
+            if scope and scope.started:
+                return ToolResult("unknown", MAY_HAVE_RUN, may_have_run=True)
+        return result
+
+    async def _attempt(
+        self, ctx: ToolCallContext, call: PreparedCall, deadline: float
+    ) -> ToolResult:
         name = self.tool.call_name
         try:
             with http_request_errors() if self.track_request else nullcontext():

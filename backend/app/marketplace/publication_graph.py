@@ -29,7 +29,7 @@ from app.models.skill import AgentSkillLink, Skill
 from app.schemas.tool_requirements import Requirement
 from app.services.dependency_graph import check_children
 from app.services.execution_contract.identity import digest
-from app.services.skill_requirements import _version, rows
+from app.services.skill_requirements import requirement_version, rows
 from app.tools.risk import ToolRiskLevel, risk_from_tool_config
 
 
@@ -151,7 +151,7 @@ async def build_graph(
                 if (row.tenant_id, row.org_id) != (ctx.tenant_id, ctx.org_id):
                     raise conflict()
                 requirement = Requirement.model_validate(row)
-                if await _version(db, ctx, requirement) != row.definition_digest:
+                if await requirement_version(db, ctx, requirement) != row.definition_digest:
                     raise conflict()
                 name = row.logical_key if parent == "root" else parent + "." + row.logical_key
                 link(

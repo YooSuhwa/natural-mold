@@ -5,6 +5,7 @@ import fcntl
 import hashlib
 import json
 import os
+import secrets
 import shutil
 import signal
 import socket
@@ -165,13 +166,19 @@ def exec_portless(run_id: str) -> Never:
     os.execv(cli, [str(cli), "run", "--name", "moldy", *command])  # noqa: S606
 
 
-def local_ports(gateway_port: int) -> tuple[int, int]:
-    with socket.socket() as gateway, socket.socket() as web, socket.socket() as api:
+def local_ports(gateway_port: int) -> tuple[int, int, int]:
+    with (
+        socket.socket() as gateway,
+        socket.socket() as web,
+        socket.socket() as api,
+        socket.socket() as runtime,
+    ):
         gateway.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         gateway.bind((HOST, gateway_port))
         web.bind((HOST, 0))
         api.bind((HOST, 0))
-        return web.getsockname()[1], api.getsockname()[1]
+        runtime.bind((HOST, 0))
+        return web.getsockname()[1], api.getsockname()[1], runtime.getsockname()[1]
 
 
 def port_in_use(port: int) -> bool:
@@ -250,25 +257,47 @@ def serve(run_id: str) -> int:
 
 
 def run_stack(session: Session, should_stop: Callable[[], bool]) -> int:
+    from app.config import settings
     from app.conversation_runs.site import RUN_JOBS
 
     if should_stop():
         return 0
     gateway_port = session.gateway_port
-    web_port, api_port = local_ports(gateway_port)
+    web_port, api_port, available = local_ports(gateway_port)
+    local = settings.mcp_gateway_enabled and not settings.mcp_runtime_url.strip()
+    runtime_port = available if local else None
     os.environ.update(
         MOLDY_WEB_ORIGIN=f"http://{HOST}:{web_port}",
         MOLDY_API_ORIGIN=f"http://{HOST}:{api_port}",
     )
     services: dict[str, subprocess.Popen[bytes]] = {}
 
+    web = {k: v for k, v in os.environ.items() if k != "MCP_RUNTIME_TOKEN_SECRET"}
+    backend = dict(os.environ)
+    runtime = {k: v for k, v in web.items() if k in ("PATH", "LANG", "LC_ALL", "TMPDIR")}
+    if runtime_port:
+        token = secrets.token_urlsafe(48)
+        backend.update(
+            MCP_GATEWAY_ENABLED="true",
+            MCP_RUNTIME_URL=f"http://{HOST}:{runtime_port}",
+            MCP_RUNTIME_TOKEN_SECRET=token,
+        )
+        runtime.update(
+            MCP_RUNTIME_HOST=HOST,
+            MCP_RUNTIME_PORT=str(runtime_port),
+            MCP_RUNTIME_TOKEN_SECRET=token,
+        )
+
     def start(name: str, *args: str, cwd: str = "backend") -> None:
+        env = {"backend": backend, "mcp-runtime": runtime}.get(cwd, web)
         services[name] = subprocess.Popen(  # noqa: S603 - fixed commands, no shell
-            args, cwd=ROOT / cwd, start_new_session=True
+            args, cwd=ROOT / cwd, env=env, start_new_session=True
         )
 
     try:
         python = sys.executable
+        if runtime_port:
+            start("mcp-runtime", python, "-m", "moldy_mcp_runtime", cwd="mcp-runtime")
         start(
             "API",
             python,
@@ -310,7 +339,9 @@ def run_stack(session: Session, should_stop: Callable[[], bool]) -> int:
             "--strictPort",
             cwd="office",
         )
-        return monitor(session, services, web_port, api_port, should_stop)
+        return monitor(
+            session, services, web_port, api_port, should_stop, runtime_port=runtime_port
+        )
     finally:
         stop_services(services)
 
@@ -321,10 +352,14 @@ def monitor(
     web_port: int,
     api_port: int,
     should_stop: Callable[[], bool],
+    *,
+    runtime_port: int | None = None,
 ) -> int:
     deadline = time.monotonic() + 120
     next_check = 0.0
     ports = {"API": api_port, "Next.js": web_port}
+    if runtime_port:
+        ports["mcp-runtime"] = runtime_port
     while not should_stop():
         for name, process in services.items():
             code = process.poll()
@@ -339,6 +374,8 @@ def monitor(
             healthy = (
                 session.phase != "starting" or responds(api_port, "/api/health")
             ) and responds(session.gateway_port, "/api/health")
+            if runtime_port:
+                healthy = healthy and responds(runtime_port, "/healthz")
             if session.phase == "starting":
                 if healthy and session.public_ready(login_timeout=15):
                     if should_stop():
@@ -354,14 +391,15 @@ def monitor(
                 session.publish("unhealthy")
                 deadline = now + RELOAD_GRACE
                 print(
-                    f"API unavailable. Waiting up to {RELOAD_GRACE}s for reload.", file=sys.stderr
+                    f"API or MCP runtime unavailable. Waiting up to {RELOAD_GRACE}s for reload.",
+                    file=sys.stderr,
                 )
             elif session.phase == "unhealthy":
                 if healthy:
                     session.publish("ready")
-                    print("Moldy API recovered.", flush=True)
+                    print("Moldy services recovered.", flush=True)
                 elif now >= deadline:
-                    sys.exit("API did not recover. Stopping Moldy.")
+                    sys.exit("API or MCP runtime did not recover. Stopping Moldy.")
             next_check = now + (0.5 if session.phase == "starting" else 3)
         time.sleep(0.5)
     return 0

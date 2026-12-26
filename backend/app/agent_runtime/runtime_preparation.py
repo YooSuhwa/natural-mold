@@ -187,17 +187,15 @@ async def prepare_runtime_components_impl(
     langchain_tools: list[BaseTool] = []
     goal_read_tools: list[BaseTool] = []
     mcp_configs: list[dict[str, Any]] = []
-    runtime_tool_configs = [
-        *cfg.tools_config,
-        *bindings.build_skill_dependency_tool_configs(
-            agent_skills=cfg.agent_skills or [],
-            existing_tool_configs=cfg.tools_config,
-            user_id=str(cfg.org_context.user_id),
-            agent_id=cfg.agent_id,
-            org_id=str(cfg.org_context.org_id),
-            tenant_id=str(cfg.org_context.tenant_id),
-        ),
-    ]
+    runtime_tool_configs = bindings.build_skill_dependency_tool_configs(
+        agent_skills=cfg.agent_skills or [],
+        existing_tool_configs=cfg.tools_config,
+        user_id=str(cfg.org_context.user_id),
+        agent_id=cfg.agent_id,
+        org_id=str(cfg.org_context.org_id),
+        tenant_id=str(cfg.org_context.tenant_id),
+        evaluation=cfg.provider == "evaluation",
+    )
     if cfg.goal_followup:
         runtime_tool_configs = readable_goal_tool_configs(runtime_tool_configs)
     for tool_config in runtime_tool_configs:

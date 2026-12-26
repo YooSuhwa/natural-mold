@@ -13691,6 +13691,41 @@
               "title": "Active",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "resource_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 120,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Resource Key"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
           }
         ],
         "responses": {
@@ -13722,6 +13757,24 @@
       },
       "post": {
         "operationId": "create_stop_api_emergency_stops_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -56755,16 +56808,37 @@
           "title": "Reason",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Resource Key"
+        },
         "scope_id": {
-          "format": "uuid",
-          "title": "Scope Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Scope Id"
         },
         "scope_type": {
           "enum": [
             "agent",
             "user",
-            "mcp_server"
+            "mcp_server",
+            "tool"
           ],
           "title": "Scope Type",
           "type": "string"
@@ -56772,7 +56846,6 @@
       },
       "required": [
         "scope_type",
-        "scope_id",
         "reason"
       ],
       "title": "EmergencyStopCreate",
@@ -56903,6 +56976,17 @@
             }
           ],
           "title": "Released By"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Resource Key"
         },
         "scope_id": {
           "format": "uuid",
@@ -92060,6 +92144,17 @@
           ],
           "title": "Enabled"
         },
+        "max_calls_per_minute": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Calls Per Minute"
+        },
         "preapproval_stale": {
           "default": false,
           "title": "Preapproval Stale",
@@ -92299,6 +92394,19 @@
             }
           ],
           "title": "Enabled"
+        },
+        "max_calls_per_minute": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "maximum": 2147483647.0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Calls Per Minute"
         },
         "preapprove_tier3": {
           "default": false,

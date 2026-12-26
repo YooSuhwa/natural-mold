@@ -8,6 +8,7 @@ from pathlib import Path
 
 from app.config import settings
 from app.services.execution_contract.identity import digest
+from app.skills.moldy_metadata import allowed_tool_names
 from app.skills.package_hash import manifest
 from app.skills.staging import validate, validate_profile, validate_requirements
 
@@ -127,6 +128,7 @@ def unresolved(name, body):
 
 def local_rules(root: Path, declared: dict) -> dict:
     findings = []
+    allowed = []
     domains = set(declared.get("network_domains", []))
     environment = set()
     scripts = shell = 0
@@ -134,6 +136,8 @@ def local_rules(root: Path, declared: dict) -> dict:
     for name, data in manifest(root, settings.skill_max_package_bytes):
         body = data.decode("utf-8", errors="replace")
         path = Path(name)
+        if name == "SKILL.md":
+            allowed = allowed_tool_names(body)
         extension = path.suffix.lower()
         scripts += int(extension in {".py", ".js", ".cjs", ".mjs"})
         shell += int(extension == ".sh")
@@ -174,6 +178,7 @@ def local_rules(root: Path, declared: dict) -> dict:
             missing.add("unresolved_dependency")
     return {
         "environment": sorted(environment),
+        **({"allowed_tools": allowed} if allowed else {}),
         "scripts": scripts,
         "shell": shell,
         "domains": sorted(domains),

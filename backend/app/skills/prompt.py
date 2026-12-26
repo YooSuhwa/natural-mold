@@ -46,6 +46,17 @@ def build_skills_prompt(skills: Iterable[Any]) -> str:
         description = (_attr(skill, "description") or "").strip() or "(no description)"
         lines.append(f"- **{name}**: {description}")
         lines.append(f"  Read `/skills/{slug}/SKILL.md` for full instructions.")
+        bound = _attr(skill, "tool_bindings")
+        if isinstance(bound, dict):
+            from app.skills.moldy_metadata import tool_dependencies
+
+            for dep in tool_dependencies(_attr(skill, "execution_profile") or {}):
+                if call_name := bound.get(dep.key):
+                    lines.append(f"  For `{dep.key}` use the attached tool `{call_name}`.")
+                elif dep.required:
+                    lines.append(
+                        f"  Required tool `{dep.key}` is unavailable. Do not substitute it."
+                    )
     lines.append("")
     return "\n".join(lines)
 

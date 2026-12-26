@@ -40,6 +40,12 @@ from app.tool_gateway.names import dispatch_target
 from app.tools.keys import DELEGATION_TOOL
 
 PUBLIC_TOOL_FAILURE = "도구 실행에 실패했습니다."
+_SEARCH_FAILURE_CODES = {
+    "No approved search provider supports the requested period.": "capability_unsupported",
+    "capability_unsupported": "capability_unsupported",
+    "Organization research search providers are not enabled": "provider_disabled",
+    "Research search provider is not permitted": "provider_disabled",
+}
 _FILESYSTEM_TOOLS = frozenset({"ls", "read_file", "write_file", "edit_file", "glob", "grep"})
 _PRIVATE_RESULTS = MEMORY_TOOL_NAMES | MEMORY_RESULT_TOOL_NAMES
 _ABSENT = object()
@@ -584,6 +590,8 @@ class PublicToolCalls:
             metadata = write_metadata(outcome)
         elif failed:
             result = PUBLIC_TOOL_FAILURE
+            if call.name in ("research_search", "tavily_search") and isinstance(value, str):
+                result = _SEARCH_FAILURE_CODES.get(value, PUBLIC_TOOL_FAILURE)
         else:
             content = _result_content(value)
             if content is _ABSENT:

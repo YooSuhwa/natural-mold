@@ -5,9 +5,10 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
@@ -26,6 +27,7 @@ from app.models import (
     ResourcePolicy,
 )
 from app.models.resource_credential_binding import ResourceCredentialBinding
+from app.models.resource_policy import ToolCallWindow
 from app.tool_gateway.approval_targets import Subject, current_target
 from app.tool_gateway.contracts import (
     ExecutorKind,
@@ -68,6 +70,21 @@ class Delivery:
     ) -> ToolResult:
         self.sent.append(call.call_id)
         return ToolResult("success", "delivered")
+
+
+def limit_one_call(
+    db: AsyncSession, run: ConversationRun, monkeypatch: pytest.MonkeyPatch
+) -> tuple[ResourcePolicy, Mock]:
+    clock = Mock()
+    clock.now.return_value = datetime(2026, 12, 1, tzinfo=UTC)
+    monkeypatch.setattr("app.tool_gateway.limits.datetime", clock)
+    policy = ResourcePolicy(
+        tenant_id=run.tenant_id,
+        resource_key=Delivery.descriptor.resource_key,
+        max_calls_per_minute=1,
+    )
+    db.add(policy)
+    return policy, clock
 
 
 async def _setup(
@@ -155,8 +172,6 @@ async def _setup(
 async def _archived_admission(
     db: AsyncSession, gateway: Gateway
 ) -> AsyncIterator[tuple[ToolCallContext, PreparedCall, ConversationRun]]:
-    from datetime import UTC, datetime
-
     from app.agent_runtime.lease_dispatch_permit import open_dispatch_permit
     from app.agent_runtime.prepared_run_registry import get_prepared_run_registry
     from app.agent_runtime.runtime_config import PreparedRunBinding
@@ -669,14 +684,76 @@ async def test_the_reviewed_connection_uses_the_registered_run_identity(
         assert target.account_label == viewer.name
 
 
+@pytest.mark.parametrize("preapproved", [True, False], ids=["preapproved", "grants-off"])
+async def test_automatic_dispatches_still_share_the_minute_limit(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, preapproved: bool
+) -> None:
+    ctx, call, run = await _setup(db, ask=False)
+    policy, _ = limit_one_call(db, run, monkeypatch)
+    if preapproved:
+        policy.preapprove_tier3 = True
+        policy.preapproved_fingerprint = builtin_tier(call.descriptor.call_name).tool_fingerprint
+    else:
+        monkeypatch.setattr(settings, "approval_grants_enforced", False)
+    await db.commit()
+    executor = Delivery()
+    gateway = Gateway(executor, timeout_seconds=30)
+    assert (await gateway.execute(ctx, call)).outcome == "success"
+    other = replace(call, call_id="other")
+    assert (await gateway.execute(ctx, other)).reason == "tool_rate_limited"
+    assert executor.sent == [call.call_id]
+    assert await db.get(ConversationRunToolReceipt, (run.id, other.call_id)) is None
+
+
+@pytest.mark.parametrize("edited", [False, True])
+async def test_a_full_minute_preserves_the_approval_for_a_later_dispatch(
+    db: AsyncSession, edited: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx, call, run = await _setup(db, edited=edited)
+    _, clock = limit_one_call(db, run, monkeypatch)
+    db.add(
+        ToolCallWindow(
+            tenant_id=run.tenant_id,
+            user_id=run.user_id,
+            resource_key=call.descriptor.resource_key,
+            minute=clock.now.return_value,
+            calls=1,
+        )
+    )
+    await db.commit()
+    executor = Delivery()
+    gateway = Gateway(executor, timeout_seconds=30)
+    blocked = await gateway.execute(ctx, call)
+    assert blocked.outcome == "refused" and blocked.reason == "tool_rate_limited"
+    assert not blocked.may_have_run and not executor.sent
+    grant = (await db.scalars(select(ApprovalGrant).filter_by(tool_call_id=call.call_id))).one()
+    assert grant.status == ("edited" if edited else "approved")
+    assert grant.consumed_at is None and grant.consumed_run_id is None
+    assert await db.get(ConversationRunToolReceipt, (run.id, call.call_id)) is None
+
+    clock.now.return_value += timedelta(minutes=1)
+    assert (await gateway.execute(ctx, call)).outcome == "success"
+    assert executor.sent == [call.call_id]
+    await db.refresh(grant)
+    assert grant.status == "consumed" and grant.consumed_run_id == run.id
+    receipt = await db.get_one(ConversationRunToolReceipt, (run.id, call.call_id))
+    assert receipt.outcome == "success" and receipt.approval_grant_id == grant.id
+
+
+@pytest.mark.parametrize("limited", [False, True])
 @pytest.mark.parametrize("edited", [False, True])
 async def test_receipt_storage_failure_preserves_the_decision_until_dispatch_recovers(
     db: AsyncSession,
     edited: bool,
+    limited: bool,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from sqlalchemy import event
 
     ctx, call, run = await _setup(db, edited=edited)
+    if limited:
+        limit_one_call(db, run, monkeypatch)
+        await db.commit()
     executor = Delivery()
     gateway = Gateway(executor, timeout_seconds=30)
 
@@ -691,6 +768,7 @@ async def test_receipt_storage_failure_preserves_the_decision_until_dispatch_rec
         event.remove(ConversationRunToolReceipt, "before_insert", reject_receipt)
     assert blocked.reason == "availability_unknown"
     assert not executor.sent
+    assert await db.scalar(select(ToolCallWindow.calls)) is None
     grant = (await db.scalars(select(ApprovalGrant).filter_by(tool_call_id=call.call_id))).one()
     assert grant.status == ("edited" if edited else "approved")
     assert grant.consumed_at is None and grant.consumed_run_id is None

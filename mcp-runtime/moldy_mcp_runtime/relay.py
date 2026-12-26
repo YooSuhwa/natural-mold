@@ -94,16 +94,38 @@ def _claims(request: Request) -> tuple[tokens.RunClaims, dict[str, Any]]:
     return claims, upstream
 
 
-async def _check_destination(host: str) -> None:
-    """Link-local and cloud metadata addresses are never relayed to."""
+def _public(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.is_site_local or address.teredo is not None:
+            return False
+        embedded = address.ipv4_mapped or address.sixtofour
+        if embedded is not None and not _public(embedded):
+            return False
+    return address.is_global and not address.is_multicast and not address.is_reserved
+
+
+async def checked_destination(host: str) -> str:
+    """Use a public upstream only when every resolved address is public."""
     try:
         infos = await anyio.getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except OSError as exc:
         raise Refused(502, "upstream host does not resolve") from exc
+    if not infos:
+        raise Refused(502, "upstream host does not resolve")
     for info in infos:
         address = ipaddress.ip_address(info[4][0])
-        if address.is_link_local or address.is_unspecified or address.is_multicast:
+        if not _public(address):
             raise Refused(502, "upstream address blocked")
+    return str(infos[0][4][0])
+
+
+async def pin_destination(request: httpx2.Request) -> None:
+    """Keep the original Host and TLS name while dialing only the checked address."""
+    url = request.url
+    host = url.raw_host.decode("ascii")
+    request.url = url.copy_with(host=await checked_destination(host))
+    request.headers["Host"] = url.netloc.decode("ascii")
+    request.extensions["sni_hostname"] = host
 
 
 def _forward_headers(request: Request, upstream_headers: dict[str, Any]) -> dict[str, str]:
@@ -212,12 +234,15 @@ async def relay(scope: Scope, receive: Receive, send: Send) -> None:
 
 async def _relay(request: Request) -> Response:
     claims, upstream = _claims(request)
-    base = urlsplit(str(upstream.get("url") or ""))
-    if base.scheme not in ("http", "https") or not base.hostname:
+    try:
+        base = urlsplit(str(upstream.get("url") or ""))
+        _ = base.port
+    except ValueError as exc:
+        raise Refused(502, "invalid upstream") from exc
+    if base.scheme not in ("http", "https") or not base.hostname or base.username is not None:
         raise Refused(502, "invalid upstream")
     if upstream.get("https_only") and base.scheme != "https":
         raise Refused(502, "credentials only go out over https")
-    await _check_destination(base.hostname)
     origin = f"{base.scheme}://{base.netloc}"
 
     body = await request.body()
@@ -231,11 +256,15 @@ async def _relay(request: Request) -> Response:
     path = request.url.path[len(request.scope.get("root_path", "")) :] or "/"
     target = origin + path + (f"?{request.url.query}" if request.url.query else "")
     headers = _forward_headers(request, dict(upstream.get("headers") or {}))
-    client = httpx2.AsyncClient(timeout=_TIMEOUT, follow_redirects=False, trust_env=True)
+    client = httpx2.AsyncClient(timeout=_TIMEOUT, follow_redirects=False, trust_env=False)
     try:
         outgoing = client.build_request(request.method, target, headers=headers, content=body)
+        await pin_destination(outgoing)
         answered = await client.send(outgoing, stream=True)
-    except httpx2.HTTPError as exc:
+    except Refused:
+        await client.aclose()
+        raise
+    except (httpx2.HTTPError, httpx2.InvalidURL) as exc:
         await client.aclose()
         logger.info("relay upstream error for run %s: %s", claims.run_id, type(exc).__name__)
         raise Refused(502, "upstream not reachable") from exc

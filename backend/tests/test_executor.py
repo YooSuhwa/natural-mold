@@ -1082,7 +1082,7 @@ def test_skill_dependency_rejects_unrelated_tool_using_runtime_name(
         )
 
 
-def test_missing_definition_does_not_shadow_registered_skill_dependency() -> None:
+def test_missing_definition_does_not_grant_a_search_tool() -> None:
     from app.agent_runtime.skill_tool_dependencies import build_skill_dependency_tool_configs
 
     configs = build_skill_dependency_tool_configs(
@@ -1092,7 +1092,7 @@ def test_missing_definition_does_not_shadow_registered_skill_dependency() -> Non
         agent_id=None,
     )
 
-    assert [config["definition_key"] for config in configs] == ["research_search"]
+    assert [config["definition_key"] for config in configs] == ["deleted_tool"]
 
 
 @pytest.mark.parametrize(
@@ -1109,7 +1109,7 @@ def test_missing_definition_does_not_shadow_registered_skill_dependency() -> Non
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
 @patch("app.agent_runtime.runtime.models.build_candidate")
 @patch("app.agent_runtime.runtime_component_builder.create_tool_for_runtime")
-async def test_execute_stream_injects_skill_tool_dependency(
+async def test_execute_stream_does_not_grant_a_declared_search_without_an_agent_link(
     mock_factory: MagicMock,
     mock_model_factory: MagicMock,
     mock_convert: MagicMock,
@@ -1144,22 +1144,7 @@ async def test_execute_stream_injects_skill_tool_dependency(
         pass
 
     assert cfg.tools_config == []
-    assert captured_configs == [
-        {
-            "tool_id": f"skill-dependency:{dependency}",
-            "definition_key": dependency,
-            "name": dependency,
-            "description": description,
-            "parameters": {},
-            "credential_id": None,
-            "credentials": None,
-            "user_id": str(cfg.org_context.user_id),
-            "org_id": str(cfg.org_context.org_id),
-            "tenant_id": str(cfg.org_context.tenant_id),
-            "agent_id": None,
-            "is_skill_dependency": True,
-        }
-    ]
+    assert captured_configs == []
 
 
 @pytest.mark.asyncio
@@ -1222,7 +1207,7 @@ async def test_execute_stream_dedupes_exact_skill_dependency_name(
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
 @patch("app.agent_runtime.runtime.models.build_candidate")
 @patch("app.agent_runtime.runtime_component_builder.create_tool_for_runtime")
-async def test_execute_stream_keeps_stable_dependency_alias_when_explicit_tool_has_different_name(
+async def test_execute_stream_preserves_the_registered_name_without_adding_a_second_tool(
     mock_factory: MagicMock,
     mock_model_factory: MagicMock,
     mock_convert: MagicMock,
@@ -1265,12 +1250,7 @@ async def test_execute_stream_keeps_stable_dependency_alias_when_explicit_tool_h
     ):
         pass
 
-    assert [config["name"] for config in captured_configs] == [
-        "Research Search",
-        "tavily_search",
-    ]
-    assert captured_configs[1]["definition_key"] == "tavily_search"
-    assert captured_configs[1]["is_skill_dependency"] is True
+    assert captured_configs == [explicit_tool]
 
 
 @pytest.mark.asyncio

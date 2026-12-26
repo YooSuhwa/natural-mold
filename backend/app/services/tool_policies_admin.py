@@ -228,7 +228,9 @@ async def _targets(db: AsyncSession, tenant_id: uuid.UUID) -> list[ToolPolicyTar
     return [*result, *_builtins()]
 
 
-async def _target(db: AsyncSession, tenant_id: uuid.UUID, key: str) -> ToolPolicyTarget:
+async def _target(
+    db: AsyncSession, tenant_id: uuid.UUID, key: str, *, lock: bool = True
+) -> ToolPolicyTarget:
     """The one target ``key`` names; a key of another company is not found, like a typo."""
     kind, _, raw = key.partition(":")
     missing = NotFoundError(NOT_FOUND, "no such tool")
@@ -260,26 +262,24 @@ async def _target(db: AsyncSession, tenant_id: uuid.UUID, key: str) -> ToolPolic
             raise missing
         return ToolPolicyTarget(key=key, name=server.name, kind="mcp_server")
     if kind == "mcp":
-        pair = (
-            await db.execute(
-                select(McpTool, McpServer)
-                .join(McpServer, McpServer.id == McpTool.server_id)
-                .where(McpTool.id == row_id, visible(McpServer, tenant_id))
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-        ).first()
+        query = (
+            select(McpTool, McpServer)
+            .join(McpServer, McpServer.id == McpTool.server_id)
+            .where(McpTool.id == row_id, visible(McpServer, tenant_id))
+            .execution_options(populate_existing=True)
+        )
+        pair = (await db.execute(query.with_for_update() if lock else query)).first()
         if pair is None:
             raise missing
         tool, server = pair
         return _mcp_target(tool, server)
     if kind == "tool":
-        row = await db.scalar(
+        tool_query = (
             select(Tool)
             .where(Tool.id == row_id, visible(Tool, tenant_id))
-            .with_for_update()
             .execution_options(populate_existing=True)
         )
+        row = await db.scalar(tool_query.with_for_update() if lock else tool_query)
         if row is None or row.definition_key.startswith("builtin:"):
             raise missing
         return _tool_target(row)
@@ -301,10 +301,27 @@ async def _target(db: AsyncSession, tenant_id: uuid.UUID, key: str) -> ToolPolic
     raise missing
 
 
+def dispatch_target(target: ToolPolicyTarget) -> bool:
+    return target.kind in ("mcp_tool", "tool", "provider") or target.key in {
+        "builtin:web_search",
+        "builtin:web_scraper",
+    }
+
+
+async def stop_target(
+    db: AsyncSession, tenant_id: uuid.UUID, key: str, *, lock: bool = True
+) -> str:
+    target = await _target(db, tenant_id, key, lock=lock)
+    if not dispatch_target(target):
+        raise NotFoundError(NOT_FOUND, "no such tool")
+    return target.name
+
+
 def _out(row: ResourcePolicy, *, stale: bool = False) -> ToolPolicyOut:
     return ToolPolicyOut(
         preapprove_tier3=row.preapprove_tier3 and not stale,
         preapproval_stale=stale,
+        max_calls_per_minute=row.max_calls_per_minute,
         resource_key=row.resource_key,
         resource_name=row.resource_name,
         enabled=row.enabled,
@@ -349,6 +366,7 @@ def validated(payload: ToolPolicyUpdate) -> ToolPolicy:
         return tool_policy_from_json(
             {
                 "enabled": payload.enabled,
+                "max_calls_per_minute": payload.max_calls_per_minute,
                 "default_mode": default,
                 "allowed_modes": allowed,
                 "rule": rule,
@@ -388,6 +406,10 @@ async def save(
     if payload.preapprove_tier3 and not can_preapprove(key):
         raise ValidationError(INVALID, "개별 도구와 스킬만 미리 허용할 수 있습니다.")
     target = await _target(db, tenant.id, key)
+    if payload.max_calls_per_minute is not None and not dispatch_target(target):
+        raise ValidationError(
+            INVALID, "외부로 요청을 보내는 개별 도구만 호출 횟수를 제한할 수 있습니다."
+        )
     policy = validated(payload)
     if payload.preapprove_tier3:
         require_fingerprint(payload.tool_fingerprint, target.tool_fingerprint)
@@ -414,6 +436,7 @@ async def save(
         stored = policy.to_json()
         row.resource_name = target.name[:200]
         row.enabled = stored["enabled"]
+        row.max_calls_per_minute = policy.max_calls_per_minute
         row.default_mode = stored["default_mode"]
         row.allowed_modes = stored["allowed_modes"]
         row.rule = stored["rule"]

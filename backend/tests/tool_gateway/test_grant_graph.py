@@ -8,7 +8,8 @@ from typing import Any
 import pytest
 from langchain.agents import create_agent
 from langchain.agents.middleware import HumanInTheLoopMiddleware
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
@@ -25,20 +26,22 @@ from app.approvals import recording, service
 from app.approvals.asked_calls import asked_cards_scope
 from app.chat_recovery.fence import RunFence, claim_run_owner, run_fence_scope
 from app.models import ApprovalGrant, ConversationRun, ConversationRunToolReceipt
-from app.tool_gateway.contracts import ToolCallContext
+from app.models.resource_policy import ToolCallWindow
+from app.tool_gateway.contracts import Allow, ToolCallContext
 from app.tool_gateway.gateway import Gateway
 from app.tool_gateway.langchain import GatewayTool
 from app.tool_gateway.names import with_key
 from app.tools.keys import ToolRef, attach_tool_ref
+from app.tools.tiers import builtin_tier
 from tests.authz.g03_support import seed_conversation
 from tests.test_approval_requests import _interrupted_run, _record
 from tests.test_asked_calls import APPROVE, RULE, Model, answers, ask, cards, says
 from tests.test_asked_calls import saver as saver
-from tests.tool_gateway.test_grant_dispatch import Delivery
+from tests.tool_gateway.test_grant_dispatch import Delivery, _setup, limit_one_call
 from tests.tool_gateway.test_names import registered
 
 
-def _where(run: ConversationRun) -> dict[str, Any]:
+def _where(run: ConversationRun) -> RunnableConfig:
     return {
         "configurable": {
             "thread_id": "t",
@@ -157,11 +160,18 @@ async def test_an_approved_graph_dispatch_consumes_the_card_that_stopped_it(
 
 
 @pytest.mark.parametrize("recovered", [False, True])
+@pytest.mark.parametrize("limited", [False, True])
 async def test_rebuilt_graph_requests_fresh_consent_before_sending_to_a_changed_target(
-    db: AsyncSession, saver: InMemorySaver, recovered: bool
+    db: AsyncSession,
+    saver: InMemorySaver,
+    recovered: bool,
+    limited: bool,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     run = await _interrupted_run(db, await seed_conversation(db))
     run.run_source = "CHAT"
+    if limited:
+        limit_one_call(db, run, monkeypatch)
     await db.commit()
     transport = Delivery()
 
@@ -195,17 +205,76 @@ async def test_rebuilt_graph_requests_fresh_consent_before_sending_to_a_changed_
     [fresh] = result["__interrupt__"]
     assert fresh.value["action_requests"][0]["approval_reason"] == "destination_changed"
     assert await db.get(ConversationRunToolReceipt, (resumed.id, "c1")) is None
+    before_approval = await db.scalar(select(ToolCallWindow.calls))
     approved, command = await _resume(db, resumed, fresh)
     with run_fence_scope(await owner(db, approved, recovered)):
         final = await agent(AIMessage("done")).ainvoke(command, _where(approved), durability="sync")
+    assert answers(final, "c1") == ["delivered"]
+    assert before_approval is None
+    assert await db.scalar(select(ToolCallWindow.calls)) == (1 if limited else None)
     receipt = await db.get_one(ConversationRunToolReceipt, (approved.id, "c1"))
     assert (
         receipt.approval_grant_id and receipt.status == "completed" and receipt.outcome == "success"
     )
-    assert answers(final, "c1") == ["delivered"]
     assert transport.sent == ["c1"]
     grants = await db.scalars(select(ApprovalGrant.status))
     assert sorted(grants) == ["consumed", "invalidated"]
+
+
+@pytest.mark.parametrize("occupied", [False, True])
+async def test_withdrawn_preapproval_does_not_spend_the_last_call_while_waiting(
+    db: AsyncSession, saver: InMemorySaver, monkeypatch: pytest.MonkeyPatch, occupied: bool
+) -> None:
+    ctx, call, run = await _setup(db, ask=False)
+    policy, _ = limit_one_call(db, run, monkeypatch)
+    policy.preapprove_tier3 = True
+    policy.preapproved_fingerprint = builtin_tier(call.descriptor.call_name).tool_fingerprint
+    await db.commit()
+    transport = Delivery()
+    gateway = Gateway(transport, timeout_seconds=30)
+    ready = await gateway.prepare(ctx, call.call_id, call.descriptor.call_name, call.arguments)
+    assert isinstance(ready, Allow)
+    policy.preapprove_tier3 = False
+    policy.preapproved_fingerprint = None
+    await db.commit()
+    first = says(ask(call.descriptor.call_name, dict(call.arguments), call.call_id))
+    agent = create_agent(
+        Model(messages=iter([first, AIMessage("done")])),
+        [GatewayTool(call.descriptor, gateway, ctx)],
+        checkpointer=saver,
+        middleware=[RecoveryToolMiddleware()],
+    )
+    with run_fence_scope(await owner(db, run, True)):
+        pending = await agent.ainvoke(
+            {"messages": [HumanMessage("send")]}, _where(run), durability="sync"
+        )
+    [card] = pending["__interrupt__"]
+    assert card.value["action_requests"][0]["approval_reason"] == "approval_required"
+    assert not transport.sent
+    assert await db.get(ConversationRunToolReceipt, (run.id, call.call_id)) is None
+    assert await db.scalar(select(ToolCallWindow.calls)) is None
+
+    if occupied:
+        manual = replace(ctx, run_id=None, explicit_invocation=True)
+        assert (await gateway.execute(manual, replace(call, call_id="other"))).outcome == "success"
+    resumed, command = await _resume(db, run, card)
+    with run_fence_scope(await owner(db, resumed, True)):
+        final = await agent.ainvoke(command, _where(resumed), durability="sync")
+    grant = (
+        await db.scalars(select(ApprovalGrant).execution_options(populate_existing=True))
+    ).one()
+    receipt = await db.get_one(ConversationRunToolReceipt, (resumed.id, call.call_id))
+    assert receipt.status == "completed"
+    assert await db.scalar(select(ToolCallWindow.calls)) == 1
+    if occupied:
+        [notice] = answers(final, call.call_id)
+        assert "분당 호출 한도" in notice and transport.sent == ["other"]
+        assert grant.status == "approved" and grant.consumed_at is None
+        assert receipt.outcome == "refused" and receipt.approval_grant_id is None
+    else:
+        assert answers(final, call.call_id) == ["delivered"] and transport.sent == [call.call_id]
+        assert grant.status == "consumed" and grant.consumed_run_id == resumed.id
+        assert receipt.outcome == "success" and receipt.approval_grant_id == grant.id
 
 
 async def test_reviewed_room_clock_uses_its_native_payload_and_consumes_the_grant_once(

@@ -252,6 +252,7 @@ def row_policy(row: ResourcePolicy) -> ToolPolicy:
     ordinary = tool_policy_from_json(
         {
             "enabled": row.enabled,
+            "max_calls_per_minute": row.max_calls_per_minute,
             "default_mode": row.default_mode,
             "allowed_modes": row.allowed_modes,
             "rule": row.rule,

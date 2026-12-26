@@ -17,6 +17,7 @@ from app.models.approval_request import ApprovalRequest
 from app.models.conversation_run import ConversationRun
 from app.tool_gateway.approval_targets import ApprovalTarget, Subject, current_target
 from app.tool_gateway.contracts import PreparedCall, ToolCallContext
+from app.tool_gateway.limits import reserve_window
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +129,7 @@ async def authorize(
     call: PreparedCall,
     *,
     preview: bool = False,
+    max_calls_per_minute: int | None = None,
 ) -> Authorization:
     if run.tenant_id is None:
         raise ValueError("missing_approval_tenant")
@@ -152,16 +154,17 @@ async def authorize(
             return Authorization(target, reask="account_changed")
         if policy.requires_approval and settings.approval_grants_enforced:
             return Authorization(target, reask="approval_required")
-        return Authorization(target)
-    if grant.status not in {"approved", "edited"}:
+    elif grant.status not in {"approved", "edited"}:
         return Authorization(target, refusal="approval_unavailable")
     hashed = digest(dict(call.arguments))
-    reason = (
-        "account_changed" if target.connection_changed(ctx) else _changed(grant, target, hashed)
-    )
+    reason = None
+    if grant is not None:
+        reason = (
+            "account_changed" if target.connection_changed(ctx) else _changed(grant, target, hashed)
+        )
     if preview:
         return Authorization(target, reask=reason if settings.approval_grants_enforced else None)
-    if reason:
+    if reason and grant is not None:
         await db.execute(
             update(ApprovalGrant)
             .where(
@@ -170,7 +173,15 @@ async def authorize(
             )
             .values(status="invalidated", invalid_reason=reason)
         )
-        return Authorization(target, reask=reason if settings.approval_grants_enforced else None)
+        if settings.approval_grants_enforced:
+            return Authorization(target, reask=reason)
+        grant = None
+    if max_calls_per_minute is not None and not await reserve_window(
+        db, run.tenant_id, run.user_id, tool.resource_key, max_calls_per_minute
+    ):
+        return Authorization(target, refusal="tool_rate_limited")
+    if grant is None:
+        return Authorization(target)
     used = await consume(
         db,
         scope=scope,

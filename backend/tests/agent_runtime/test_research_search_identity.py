@@ -188,3 +188,37 @@ async def test_search_propagates_graph_control_signals(monkeypatch: pytest.Monke
     assert tool is not None
     with pytest.raises(GraphBubbleUp):
         await tool.ainvoke({"query": "q"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key", ["tavily_search", "research_search"])
+@pytest.mark.parametrize("sent", [False, True])
+async def test_gateway_keeps_a_dispatched_search_unconfirmed_after_failure(
+    key: str, sent: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.chat_recovery.receipts import ToolDispatch
+    from app.chat_recovery.search_dispatch import search_dispatch_scope
+    from app.tool_gateway.contracts import PreparedCall, ToolCallContext
+    from app.tool_gateway.executors.http import runtime_executor
+    from app.tool_gateway.gateway import Gateway
+    from app.tools.definitions.search_transport import SearchUnavailable
+
+    async def unavailable(_ctx: ToolRunContext) -> dict:
+        if not sent:
+            raise SearchPolicyError("provider_disabled")
+        scope.started = True
+        raise SearchUnavailable("Research search is temporarily unavailable. Retry later.", 503)
+
+    definition = registry.require(key)
+    monkeypatch.setattr(definition, "runner", unavailable)
+    executor = runtime_executor(
+        {}, definition, "my_search", "Search", {"type": "object"}, tool_factory.get_tool_http_client
+    )
+    gateway = Gateway(executor, timeout_seconds=30)
+    call = PreparedCall(executor.tool, "search-call", {"query": "q"})
+    with search_dispatch_scope(ToolDispatch("search-call", "my_search", "a" * 64, False)) as scope:
+        result = await gateway.execute(ToolCallContext(), call)
+    assert result.outcome == ("unknown" if sent else "tool_error")
+    assert result.may_have_run is sent
+    if sent:
+        assert "Retry later" not in result.content

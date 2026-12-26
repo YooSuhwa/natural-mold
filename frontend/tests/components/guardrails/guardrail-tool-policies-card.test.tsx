@@ -1,6 +1,7 @@
 import { toast } from 'sonner'
 
 import { GuardrailToolPoliciesCard } from '@/features/guardrails/components/guardrail-tool-policies-card'
+import * as apiClient from '@/lib/api/client'
 import { ApiError } from '@/lib/api/client'
 import type { ToolPolicy, ToolPolicyTarget } from '@/lib/types/guardrails'
 import { render, screen, userEvent, waitFor, within } from '../../test-utils'
@@ -57,6 +58,167 @@ describe('GuardrailToolPoliciesCard (회사 도구별 정책)', () => {
     toolPoliciesApi.targets.mockResolvedValue(TARGETS)
     toolPoliciesApi.impact.mockResolvedValue(NO_IMPACT)
     toolPoliciesApi.save.mockResolvedValue({ policy: saved(), warnings: [] })
+  })
+
+  it('validates a per-user limit and shows the stop action only on a tool', async () => {
+    render(<GuardrailToolPoliciesCard tenantId="tenant-1" isAdmin />)
+    await pick('mcp:t1')
+    const limit = editor().getByLabelText('사용자별 분당 호출 한도')
+    expect(limit).toHaveValue('')
+    await userEvent.type(limit, '0')
+    expect(editor().getByRole('button', { name: '저장' })).toBeDisabled()
+    await userEvent.clear(limit)
+    await userEvent.type(limit, '12')
+    expect(editor().getByRole('button', { name: 'Mail · send 긴급 중지' })).toBeInTheDocument()
+    await userEvent.click(editor().getByRole('button', { name: '저장' }))
+    await waitFor(() =>
+      expect(toolPoliciesApi.save).toHaveBeenCalledWith(
+        'tenant-1',
+        'mcp:t1',
+        expect.objectContaining({ max_calls_per_minute: 12 }),
+        '"v1"',
+      ),
+    )
+    await pick('mcp_server:s1')
+    expect(editor().queryByLabelText('사용자별 분당 호출 한도')).not.toBeInTheDocument()
+    expect(editor().queryByRole('button', { name: /긴급 중지/ })).not.toBeInTheDocument()
+  })
+
+  it('asks for a reason and posts the registered tool key for an emergency stop', async () => {
+    const load = vi
+      .spyOn(apiClient, 'apiFetchResponse')
+      .mockResolvedValueOnce(Response.json({ items: [] }, { headers: { ETag: '"stop-1"' } }))
+    const send = vi.spyOn(apiClient, 'apiFetch').mockResolvedValue({})
+    try {
+      render(<GuardrailToolPoliciesCard tenantId="tenant-1" isAdmin />)
+      await pick('mcp:t1')
+      await userEvent.click(editor().getByRole('button', { name: 'Mail · send 긴급 중지' }))
+      const stop = await screen.findByRole('button', { name: '지금 중지' })
+      expect(stop).toBeDisabled()
+      await userEvent.type(screen.getByLabelText('중지 사유'), '점검')
+      await userEvent.click(stop)
+      await waitFor(() =>
+        expect(send).toHaveBeenCalledWith('/api/emergency-stops', {
+          method: 'POST',
+          headers: { 'If-Match': '"stop-1"' },
+          body: JSON.stringify({ scope_type: 'tool', resource_key: 'mcp:t1', reason: '점검' }),
+        }),
+      )
+      expect(load).toHaveBeenCalledWith(
+        '/api/emergency-stops?resource_key=mcp%3At1&tenant_id=tenant-1',
+      )
+    } finally {
+      send.mockRestore()
+      load.mockRestore()
+    }
+  })
+
+  it('keeps the reason and requires confirmation again after refreshing a stale tool stop', async () => {
+    const load = vi
+      .spyOn(apiClient, 'apiFetchResponse')
+      .mockResolvedValueOnce(Response.json({ items: [] }, { headers: { ETag: '"before"' } }))
+      .mockResolvedValueOnce(Response.json({ items: [] }, { headers: { ETag: '"after"' } }))
+    const send = vi
+      .spyOn(apiClient, 'apiFetch')
+      .mockRejectedValueOnce(new ApiError(409, 'stale_version', 'stale'))
+      .mockResolvedValueOnce({})
+    try {
+      render(<GuardrailToolPoliciesCard tenantId="tenant-1" isAdmin />)
+      await pick('mcp:t1')
+      await userEvent.click(editor().getByRole('button', { name: 'Mail · send 긴급 중지' }))
+      const button = await screen.findByRole('button', { name: '지금 중지' })
+      await userEvent.type(screen.getByLabelText('중지 사유'), '연결 점검')
+      await userEvent.click(button)
+      expect(await screen.findByText(/중지 상태가 바뀌었어요/)).toBeVisible()
+      await waitFor(() => expect(button).toBeEnabled())
+      expect(screen.getByLabelText('중지 사유')).toHaveValue('연결 점검')
+      expect(load).toHaveBeenLastCalledWith(
+        '/api/emergency-stops?resource_key=mcp%3At1&tenant_id=tenant-1',
+      )
+      expect(send).toHaveBeenLastCalledWith(
+        '/api/emergency-stops',
+        expect.objectContaining({
+          headers: { 'If-Match': '"before"' },
+        }),
+      )
+      await userEvent.click(button)
+      await waitFor(() =>
+        expect(send).toHaveBeenLastCalledWith('/api/emergency-stops', {
+          method: 'POST',
+          headers: { 'If-Match': '"after"' },
+          body: JSON.stringify({ scope_type: 'tool', resource_key: 'mcp:t1', reason: '연결 점검' }),
+        }),
+      )
+      await waitFor(() => expect(screen.queryByLabelText('중지 사유')).not.toBeInTheDocument())
+    } finally {
+      send.mockRestore()
+      load.mockRestore()
+    }
+  })
+
+  it.each([
+    {
+      state: 'read has no ETag',
+      initial: () => Response.json({ items: [] }),
+      hint: '이 도구의 중지 상태를 확인하지 못했어요.',
+    },
+    {
+      state: 'state is already stopped',
+      initial: () =>
+        Response.json({ items: [{ status: 'active' }] }, { headers: { ETag: '"active"' } }),
+      hint: '이미 긴급 중지한 도구예요.',
+    },
+  ])('can reload the tool stop state when the initial $state', async ({ initial, hint }) => {
+    const load = vi
+      .spyOn(apiClient, 'apiFetchResponse')
+      .mockResolvedValueOnce(initial())
+      .mockResolvedValueOnce(Response.json({ items: [] }, { headers: { ETag: '"new"' } }))
+    const send = vi.spyOn(apiClient, 'apiFetch').mockResolvedValueOnce({})
+    try {
+      render(<GuardrailToolPoliciesCard tenantId="tenant-1" isAdmin />)
+      await pick('mcp:t1')
+      await userEvent.click(editor().getByRole('button', { name: 'Mail · send 긴급 중지' }))
+      const stop = await screen.findByRole('button', { name: '지금 중지' })
+      await userEvent.type(screen.getByLabelText('중지 사유'), '점검')
+      expect(stop).toBeDisabled()
+      expect(send).not.toHaveBeenCalled()
+      expect(await screen.findByText(hint)).toBeVisible()
+      await userEvent.click(await screen.findByRole('button', { name: '상태 다시 확인' }))
+      await waitFor(() => expect(stop).toBeEnabled())
+      await userEvent.click(stop)
+      await waitFor(() =>
+        expect(send).toHaveBeenCalledWith(
+          '/api/emergency-stops',
+          expect.objectContaining({
+            headers: { 'If-Match': '"new"' },
+          }),
+        ),
+      )
+    } finally {
+      send.mockRestore()
+      load.mockRestore()
+    }
+  })
+
+  it('clears only the saved limit while retaining the other policy choices', async () => {
+    toolPoliciesApi.list.mockResolvedValue({
+      version: '"v1"',
+      policies: [saved({ max_calls_per_minute: 11 })],
+    })
+    render(<GuardrailToolPoliciesCard tenantId="tenant-1" isAdmin />)
+    await userEvent.click(await screen.findByRole('button', { name: /send.*편집/ }))
+    const limit = editor().getByLabelText('사용자별 분당 호출 한도')
+    expect(limit).toHaveValue('11')
+    await userEvent.clear(limit)
+    await userEvent.click(editor().getByRole('button', { name: '저장' }))
+    await waitFor(() =>
+      expect(toolPoliciesApi.save).toHaveBeenCalledWith(
+        'tenant-1',
+        'mcp:t1',
+        expect.objectContaining({ max_calls_per_minute: null, default_mode: 'always' }),
+        '"v1"',
+      ),
+    )
   })
 
   it('shows a member the saved policies and nothing to change them with', async () => {

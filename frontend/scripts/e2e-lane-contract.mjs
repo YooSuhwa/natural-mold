@@ -109,6 +109,9 @@ export function buildLaneEnvironment(lane, inheritedEnvironment, project) {
 
   if (lane === 'scripted') {
     if (e2eProject === 'scripted-full') environment.DOCUMENT_READ_V2 = 'true'
+    if (environment.MOLDY_TEST_RUN_ROOT && inheritedEnvironment.MCP_GATEWAY_ENABLED === 'false') {
+      environment.MCP_GATEWAY_ENABLED = 'false'
+    }
     environment.E2E_SCRIPTED_MODEL_ENABLED = 'true'
     delete environment.E2E_LLM_BASE_URL
     delete environment.E2E_LLM_API_KEY

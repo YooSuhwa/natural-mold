@@ -1323,6 +1323,11 @@ async def expire_chat_archives() -> None:
     )
     if count:
         logger.info("Removed %d expired chat archive chunks", count)
+    if not settings.retention_sweep_enabled:
+        from app.services.retention.sweep import purge_tool_windows
+
+        async with platform_session("scheduler.retention_gc", maker=async_session) as db:
+            await purge_tool_windows(db, datetime.now(UTC))
 
 
 def register_archive_expiry_job() -> None:

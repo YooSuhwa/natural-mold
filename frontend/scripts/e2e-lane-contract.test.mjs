@@ -297,6 +297,33 @@ describe('E2E lane contract', () => {
     expect(directory).toBe('/tmp/moldy-local-repository/backend/skill-node/node_modules')
   })
 
+  it('keeps the isolated runner selection for local MCP fixtures only in scripted workers', () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'moldy-mcp-lane-'))
+    try {
+      for (const project of ['scripted-full', 'live-manual']) {
+        for (const directory of ['auth', '.next', 'test-results']) {
+          mkdirSync(path.join(root, 'frontend', directory, project), { recursive: true })
+        }
+      }
+      const runner = { MOLDY_TEST_RUN_ROOT: root, MCP_GATEWAY_ENABLED: 'false' }
+      const scripted = (env) => sanitizePlaywrightEnvironment('scripted', env, 'scripted-full')
+      const worker = scripted(runner)
+      expect(worker.MCP_GATEWAY_ENABLED).toBe('false')
+      expect(scripted(worker).MCP_GATEWAY_ENABLED).toBe('false')
+      expect(scripted({ MOLDY_TEST_RUN_ROOT: root }).MCP_GATEWAY_ENABLED).toBeUndefined()
+      expect(scripted({ MCP_GATEWAY_ENABLED: 'false' }).MCP_GATEWAY_ENABLED).toBeUndefined()
+      expect(scripted({ ...runner, MCP_GATEWAY_ENABLED: 'invalid' }).MCP_GATEWAY_ENABLED).toBeUndefined()
+      const live = sanitizePlaywrightEnvironment(
+        'live',
+        { ...runner, E2E_SELECTION_ONLY: '1' },
+        'live-manual',
+      )
+      expect(live.MCP_GATEWAY_ENABLED).toBeUndefined()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('uses the scripted model when LiteLLM variables are inherited', () => {
     const inheritedEnvironment = {
       E2E_LLM_BASE_URL: 'https://litellm.example.test/v1',

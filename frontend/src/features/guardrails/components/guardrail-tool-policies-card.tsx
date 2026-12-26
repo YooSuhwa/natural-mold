@@ -8,6 +8,8 @@ import { SettingsSectionCard } from '@/components/shared/settings-section-card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { EmergencyStopButton } from '@/features/approvals/components/emergency-stop-button'
 import {
   RuleEditor,
   SELECT_CLASS,
@@ -178,6 +180,9 @@ function PolicySummary({ policy }: { policy: ToolPolicy }) {
   if (policy.enabled === false) return <Badge variant="destructive">{t('off')}</Badge>
   return (
     <>
+      {policy.max_calls_per_minute ? (
+        <Badge variant="outline">{t('limitSummary', { count: policy.max_calls_per_minute })}</Badge>
+      ) : null}
       {policy.preapproval_stale ? (
         <Badge variant="destructive">{t('preapprovalStale')}</Badge>
       ) : null}
@@ -199,6 +204,7 @@ function PolicySummary({ policy }: { policy: ToolPolicy }) {
 
 function sameDraft(a: ToolPolicyUpdate, b: ToolPolicyUpdate): boolean {
   return (
+    (a.max_calls_per_minute ?? null) === (b.max_calls_per_minute ?? null) &&
     Boolean(a.preapprove_tier3) === Boolean(b.preapprove_tier3) &&
     a.enabled === b.enabled &&
     a.default_mode === b.default_mode &&
@@ -223,6 +229,10 @@ function ToolPolicyEditor({
   const save = useSaveToolPolicy(tenantId)
   const setTier = useSetToolTier(tenantId)
   const target = editing.target
+  const canLimit =
+    target &&
+    (['mcp_tool', 'tool', 'provider'].includes(target.kind) ||
+      ['builtin:web_search', 'builtin:web_scraper'].includes(target.key))
   const showPreapproval =
     target?.effective_tier === 3 &&
     target.tool_fingerprint &&
@@ -238,6 +248,9 @@ function ToolPolicyEditor({
   const start: ToolPolicyUpdate = editing.saved
     ? {
         ...(editing.saved.preapprove_tier3 ? { preapprove_tier3: true } : {}),
+        ...(editing.saved.max_calls_per_minute
+          ? { max_calls_per_minute: editing.saved.max_calls_per_minute }
+          : {}),
         enabled: editing.saved.enabled,
         default_mode: editing.saved.default_mode,
         allowed_modes: editing.saved.allowed_modes,
@@ -245,13 +258,16 @@ function ToolPolicyEditor({
       }
     : EMPTY
   const [draft, setDraft] = useState<ToolPolicyUpdate>(start)
+  const [rate, setRate] = useState(String(start.max_calls_per_minute ?? ''))
+  const invalidRate = rate !== '' && (!/^[1-9][0-9]*$/.test(rate) || Number(rate) > 2147483647)
   const [preview, setPreview] = useState<ToolPolicyImpact | null>(null)
 
   const allowed = draft.allowed_modes ?? MODES
   const clause = draft.default_mode === 'when' ? (draft.rule?.all?.[0] ?? EMPTY_CLAUSE) : null
   const empty = sameDraft(draft, EMPTY)
-  const problem =
-    draft.allowed_modes && draft.allowed_modes.length > 1 && !draft.default_mode
+  const problem = invalidRate
+    ? t('invalidLimit')
+    : draft.allowed_modes && draft.allowed_modes.length > 1 && !draft.default_mode
       ? t('needsDefault')
       : clause && !clause.path
         ? t('needsRule')
@@ -322,6 +338,15 @@ function ToolPolicyEditor({
     <div className="moldy-muted-panel space-y-3 p-3" data-tool-policy-editor={editing.key}>
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-sm font-medium text-foreground">{editing.name}</p>
+        {canLimit ? (
+          <EmergencyStopButton
+            key={tenantId}
+            scope="tool"
+            tenantId={tenantId}
+            targetId={editing.key}
+            targetName={editing.name}
+          />
+        ) : null}
         {editing.riskLevel ? <Badge variant="outline">{riskLabel(editing.riskLevel)}</Badge> : null}
       </div>
       {target ? (
@@ -364,6 +389,28 @@ function ToolPolicyEditor({
           <option value="off">{t('enabled.off')}</option>
         </select>
       </label>
+      {canLimit ? (
+        <div className="space-y-1">
+          <label className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <span>{t('limitLabel')}</span>
+            <Input
+              className="w-36"
+              type="text"
+              inputMode="numeric"
+              value={rate}
+              disabled={busy}
+              aria-invalid={invalidRate}
+              placeholder={t('unlimited')}
+              onChange={(event) => {
+                const next = event.target.value
+                setRate(next)
+                change({ max_calls_per_minute: next === '' ? null : Number(next) })
+              }}
+            />
+          </label>
+          <p className="text-xs text-muted-foreground">{t('limitHint')}</p>
+        </div>
+      ) : null}
       {draft.enabled === false ? (
         <p className="text-xs text-muted-foreground">{t('offHint')}</p>
       ) : (

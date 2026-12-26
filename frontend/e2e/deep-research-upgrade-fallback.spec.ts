@@ -188,6 +188,12 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
       providers: { tavily: { ready: true }, searxng: { ready: true } },
       remaining: 4,
     })
+    const search = id.parse(
+      await apiPostJson(request, `${API_BASE}/api/tools`, csrf, {
+        definition_key: 'research_search',
+        name: 'research_search',
+      }),
+    )
     const items = z
       .array(id.extend({ slug: z.string() }))
       .parse(
@@ -232,7 +238,7 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
         name: 'Updated Deep Research fixture',
         model_id: model.id,
         skill_ids: [updated.installed_skill_id],
-        tool_ids: [],
+        tool_ids: [search.id],
         system_prompt: 'Use the attached Deep Research skill to find sources.',
       }),
     )
@@ -323,12 +329,20 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
     await expectCitation()
     await page.reload()
     await expectCitation()
+    await testInfo.attach('restored-research-citation', {
+      contentType: 'image/png',
+      body: await page.screenshot({ animations: 'disabled' }),
+    })
     expect((await observations()).calls).toEqual(observed.calls)
 
     await setProviders(request, csrf, org.id, ['searxng'])
     const unsupported = await searchTurn(page, csrf, agent.id, 'E2E_RESEARCH_WEEK')
     expect(unsupported.result).toMatch(/requested period/i)
     await expect(page.getByText(/요청한 기간을 지원하는 검색 제공자가 없습니다/)).toBeVisible()
+    await testInfo.attach('unsupported-research-period', {
+      contentType: 'image/png',
+      body: await page.screenshot({ animations: 'disabled' }),
+    })
     expect((await observations()).calls).toEqual(observed.calls)
     await setProviders(request, csrf, org.id, [])
     expect(await readiness()).toMatchObject({

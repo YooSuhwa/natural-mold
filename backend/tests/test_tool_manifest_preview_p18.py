@@ -679,8 +679,8 @@ async def test_the_preview_leaves_out_what_a_new_chat_run_leaves_out(
 ) -> None:
     """4-4: a run hides an MCP Apps tool its reviewed metadata shows only to the app, drops
     an MCP tool named like a Deep Agents tool (``grep``) under a stored runtime policy, and
-    adds no dependency tool of a skill the company switched off. The preview leaves out
-    the same tools; with the agent's own policy unset and the skill on, they are listed."""
+    and adds no unlinked dependency of a skill, whether the skill is enabled or off.
+    Tools already available to the agent keep the same visibility as a new chat."""
     await seed(db)
     agent = await shared_agent(db)
     docs = await _server(db, agent, "docs", required=False)
@@ -720,7 +720,7 @@ async def test_the_preview_leaves_out_what_a_new_chat_run_leaves_out(
     lines = unset.split("\n")
     assert lines[:2] == [HEADING, INTRO]
     assert "- docs-tool: docs" in lines and "- grep: shell" in lines
-    assert any(line.startswith("- tavily_search: ") for line in lines)
+    assert not any(line.startswith("- tavily_search: ") for line in lines)
     assert not any(line.startswith("- widget-tool") for line in lines)
 
     stored = runtime_policy_to_json(resolve_runtime_policy(None).effective)

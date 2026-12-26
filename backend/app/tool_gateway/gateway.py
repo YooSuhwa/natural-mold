@@ -27,6 +27,7 @@ from app.tool_gateway.contracts import (
     ToolDescriptor,
     ToolResult,
 )
+from app.tool_gateway.limits import dispatch_limit
 from app.tool_gateway.registry import ToolNameAmbiguous, resolve_name
 from app.tool_gateway.results import refused
 
@@ -123,6 +124,9 @@ class Gateway:
         ctx = call_context(ctx)
         if reason := await execution_refusal(ctx, call, self.session):
             return refused(reason)
+        limit = await dispatch_limit(ctx, call, self.session)
+        if isinstance(limit, str):
+            return refused(limit)
         from app.chat_recovery.receipts import current_dispatch
         from app.tool_gateway.dispatch import begin_dispatch, finish_dispatch
 
@@ -134,8 +138,10 @@ class Gateway:
                 existing = await self.executor.read_existing(ctx, call, deadline=deadline)
                 if existing is not None:
                     return existing
-        dispatch = await begin_dispatch(ctx, call, self.session)
+        dispatch = await begin_dispatch(ctx, call, self.session, max_calls_per_minute=limit)
         if dispatch.refusal:
+            if dispatch.refusal == "tool_rate_limited":
+                return refused(dispatch.refusal)
             preflight = getattr(self.executor, "preflight_refusal", None)
             if preflight and (blocked := await preflight(ctx, call)):
                 return blocked

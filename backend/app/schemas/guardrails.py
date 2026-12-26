@@ -144,6 +144,7 @@ class ToolTierOut(BaseModel):
 class ToolPolicyUpdate(BaseModel):
     """Every field empty removes the policy (the tool follows its risk level again)."""
 
+    max_calls_per_minute: int | None = Field(default=None, strict=True, gt=0, le=2_147_483_647)
     preapprove_tier3: bool = Field(default=False, strict=True)
     tool_fingerprint: str | None = Field(default=None, max_length=64)
     enabled: bool | None = None
@@ -153,6 +154,7 @@ class ToolPolicyUpdate(BaseModel):
 
 
 class ToolPolicyOut(BaseModel):
+    max_calls_per_minute: int | None = None
     preapprove_tier3: bool = False
     preapproval_stale: bool = False
     resource_key: str

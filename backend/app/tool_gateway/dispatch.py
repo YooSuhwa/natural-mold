@@ -171,7 +171,12 @@ async def _without_run(db: AsyncSession, ctx: ToolCallContext, call: PreparedCal
 
 
 async def begin_dispatch(
-    ctx: ToolCallContext, call: PreparedCall, session: AsyncSession | None, *, preview: bool = False
+    ctx: ToolCallContext,
+    call: PreparedCall,
+    session: AsyncSession | None,
+    *,
+    preview: bool = False,
+    max_calls_per_minute: int | None = None,
 ) -> Dispatch:
     if not ctx.tenant_id:
         return Dispatch(refusal="availability_unknown" if ctx.run_id else None)
@@ -185,7 +190,9 @@ async def begin_dispatch(
             run = await _run(db, ctx, call)
             if not run:
                 return Dispatch(refusal="availability_unknown")
-            decision = await authorize(db, ctx, run, call, preview=preview)
+            decision = await authorize(
+                db, ctx, run, call, preview=preview, max_calls_per_minute=max_calls_per_minute
+            )
             if decision.refusal:
                 return Dispatch(refusal=decision.refusal)
             if preview:
@@ -194,7 +201,8 @@ async def begin_dispatch(
                 return Dispatch(refusal="approval_required" if decision.reask else None)
             if not decision.reask:
                 dispatch = await _reserve(db, run, call, decision)
-                await db.commit()
+                if not dispatch.refusal:
+                    await db.commit()
                 return dispatch
             await db.commit()
     except GraphBubbleUp:

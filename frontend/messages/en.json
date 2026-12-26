@@ -6300,6 +6300,11 @@
       "preapproved": "Tier 3 preapproved",
       "preapproveHint": "Each call requires approval unless a company administrator preapproves this specific tool.",
       "preapproveConfirm": "I understand that this tool can run without approval.",
+      "limitLabel": "Calls per user per minute",
+      "limitSummary": "{count} calls/min",
+      "unlimited": "Unlimited",
+      "limitHint": "Leave blank for unlimited calls. Calls can resume at the start of the next minute.",
+      "invalidLimit": "Enter a whole number between 1 and 2,147,483,647.",
       "preapprovalStale": "Needs reapproval",
       "preapprovalChanged": "The tool or its address changed. Review the changes before preapproving it again.",
       "missingVersion": "Reload the policies before editing.",
@@ -7413,6 +7418,7 @@
       "stopped": "An administrator has paused imports.",
       "inspecting": "Inspecting",
       "progress": "{percent}%",
+      "allowedTools": "SKILL.md requests the following tools — {list}. This list grants no permissions.",
       "report": "Risk score {score} · Scripts {scripts} · Findings {issues}",
       "domains": "Domains {list}",
       "findings": "View findings",
@@ -10875,6 +10881,7 @@
       "scope": {
         "agent": "Agent",
         "user": "All agents of a person",
+        "tool": "Tool",
         "mcp_server": "MCP server"
       },
       "state": {
@@ -10897,12 +10904,18 @@
     "description": {
       "agent": "Blocks new runs, cancels running ones, pauses schedules and API deployments, and cancels waiting approval requests.",
       "user": "Stops every agent of this person at once.",
+      "tool": "Block new calls to this tool in this company until a company administrator releases the stop.",
       "mcp_server": "Blocks every call to this MCP server."
     },
     "reason": "Reason for the stop",
     "reasonPlaceholder": "Say why you are stopping it",
     "confirm": "Stop now",
     "stopped": "Emergency stop applied",
+    "loading": "Checking the stop status.",
+    "readFailed": "Could not check whether this tool is stopped.",
+    "reload": "Check status again",
+    "alreadyStopped": "This tool is already stopped.",
+    "changed": "The stop status changed. Confirm again to stop this tool.",
     "failed": "Could not apply the emergency stop"
   },
   "workflows": {

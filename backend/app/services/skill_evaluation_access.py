@@ -133,6 +133,13 @@ class SkillEvaluationAccessPlanner:
         context = build_skill_runtime_context(
             cfg, data_dir=data_dir, output_root=data_dir / "skill-evaluation-runs"
         )
+        for mounted in context.descriptors.values():
+            profile = dict(mounted.execution_profile or {})
+            profile.pop("tool_dependencies", None)
+            profile.pop("network_domains", None)
+            profile["requires_network"] = False
+            profile["requires_sandbox"] = True
+            mounted.execution_profile = profile
         context.run_id = str(run.id)
         context.audit_kind = "skill_evaluation"
         return context

@@ -15,13 +15,13 @@ counts. Leadership is re-checked before each organization.
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Final
 from uuid import UUID
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from pydantic import JsonValue
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 
@@ -32,6 +32,7 @@ from app.models.conversation import Conversation
 from app.models.guardrail_event import GuardrailEvent
 from app.models.memory import MemoryProposal, MemoryRecord
 from app.models.organization import Organization, Tenant
+from app.models.resource_policy import ToolCallWindow
 from app.schemas.retention import (
     RetentionPreview,
     audit_retention_days,
@@ -163,6 +164,30 @@ async def _record(db: AsyncSession, target: PurgeTarget, counts: RetentionPrevie
     await db.commit()
 
 
+async def purge_tool_windows(
+    db: AsyncSession, now: datetime, *, tenant_id: UUID | None = None
+) -> int:
+    window = ToolCallWindow
+    key = (window.tenant_id, window.user_id, window.resource_key, window.minute)
+    expired = select(*key).where(window.minute < now - timedelta(days=1))
+    if tenant_id is not None:
+        expired = expired.where(window.tenant_id == tenant_id)
+    batch = expired.order_by(*key).limit(CHUNK)
+    removed = 0
+    while True:
+        rows = await db.scalars(
+            delete(window)
+            .where(tuple_(*key).in_(batch))
+            .returning(window.calls)
+            .execution_options(synchronize_session=False)
+        )
+        count = len(rows.all())
+        await db.commit()
+        removed += count
+        if count < CHUNK:
+            return removed
+
+
 async def sweep_tenant(request: SweepRequest, tenant_id: UUID) -> dict[UUID, RetentionPreview]:
     """Sweep every organization of one company, then its audit rows; returns the counts."""
     db = request.db
@@ -199,6 +224,7 @@ async def sweep_tenant(request: SweepRequest, tenant_id: UUID) -> dict[UUID, Ret
     guardrail = await delete_in_chunks(
         db, GuardrailEvent, targets.expired_guardrail_events(tenant_id, days, request.now)
     )
+    await purge_tool_windows(db, request.now, tenant_id=tenant_id)
     if expired or guardrail:
         counts = RetentionPreview(audit_events=expired, guardrail_events=guardrail)
         results[tenant_id] = counts

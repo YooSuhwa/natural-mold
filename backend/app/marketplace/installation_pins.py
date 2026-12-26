@@ -27,7 +27,7 @@ from app.models.skill_revision import SkillRevision
 from app.models.tool import Tool
 from app.schemas.tool_requirements import Requirement
 from app.services.execution_contract.identity import digest
-from app.services.skill_requirements import _version
+from app.services.skill_requirements import requirement_version
 from app.skills.intake import evidence, policy
 
 
@@ -115,7 +115,7 @@ async def tool_account(
         resource = await db.get(Tool, key, with_for_update=True, populate_existing=True)
     if resource is None:
         raise conflict()
-    version = await _version(
+    version = await requirement_version(
         db,
         ctx,
         Requirement.model_validate(

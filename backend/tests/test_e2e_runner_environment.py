@@ -44,6 +44,13 @@ def test_capture_tour_rejects_noncanonical_true(
         _environment(tmp_path, "scripted-capture")
 
 
+def test_loopback_mcp_fixtures_are_limited_to_synthetic_runs(tmp_path: Path) -> None:
+    assert _environment(tmp_path, "scripted-full")["MCP_GATEWAY_ENABLED"] == "false"
+    dsns = build_e2e_dsns(password="secret", port=54321, database="moldy_e2e_live_run123")
+    env = build_lane_environment("live", "live-manual", dsns, tmp_path)
+    assert "MCP_GATEWAY_ENABLED" not in env
+
+
 def test_only_ci_limits_the_time_of_a_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.delenv("CI", raising=False)
     assert "E2E_TIME_LIMIT_MINUTES" not in _environment(tmp_path)

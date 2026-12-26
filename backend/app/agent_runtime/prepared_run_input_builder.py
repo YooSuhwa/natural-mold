@@ -374,17 +374,15 @@ def build_preparation_inputs(
             prompt += "\n" + block.replace("/skills/", skills_prefix)
     if sources.memory_prompt:
         prompt += "\n\n" + sources.memory_prompt
-    configs = [
-        *cfg.tools_config,
-        *bindings.build_skill_dependency_tool_configs(
-            agent_skills=cfg.agent_skills or [],
-            existing_tool_configs=cfg.tools_config,
-            user_id=str(cfg.org_context.user_id),
-            agent_id=cfg.agent_id,
-            org_id=str(cfg.org_context.org_id),
-            tenant_id=str(cfg.org_context.tenant_id),
-        ),
-    ]
+    configs = bindings.build_skill_dependency_tool_configs(
+        agent_skills=cfg.agent_skills or [],
+        existing_tool_configs=cfg.tools_config,
+        user_id=str(cfg.org_context.user_id),
+        agent_id=cfg.agent_id,
+        org_id=str(cfg.org_context.org_id),
+        tenant_id=str(cfg.org_context.tenant_id),
+        evaluation=cfg.provider == "evaluation",
+    )
     from app.agent_runtime.room_peer_tool import RoomPeerTool
 
     peer_tool = RoomPeerTool.for_config(cfg) if not trigger and not cfg.independent_job else None

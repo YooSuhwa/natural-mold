@@ -395,7 +395,7 @@ jobs:
       - name: Start mcp-runtime
         working-directory: mcp-runtime
         run: |
-          MCP_RUNTIME_TOKEN_SECRET="$MCP_RUNTIME_TEST_SECRET" nohup .venv/bin/python -m moldy_mcp_runtime > "$RUNNER_TEMP/runtime.log" 2>&1 &
+          MCP_RUNTIME_TOKEN_SECRET="$MCP_RUNTIME_TEST_SECRET" nohup .venv/bin/python -m tests.local_relay > "$RUNNER_TEMP/runtime.log" 2>&1 &
       - name: Start SeaweedFS
         run: |
           printf '{"identities":[{"name":"ci","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' "$STORAGE_TEST_S3_KEY" "$STORAGE_TEST_S3_SECRET" > "$RUNNER_TEMP/s3.json"

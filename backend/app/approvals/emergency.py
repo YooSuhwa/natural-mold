@@ -26,12 +26,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Final
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.approvals.waiters import abandon_best_effort
 from app.authz.approval_scope import active_agent_stop, agents_of_person
 from app.authz.audit_actions import EMERGENCY_STOP_APPLY, EMERGENCY_STOP_RELEASE
+from app.authz.error_codes import authorization_error
 from app.authz.notifications import Target, notify
 from app.authz.org_context import OrgContext
 from app.authz.org_permissions import organization_permissions
@@ -90,8 +91,25 @@ async def _is_org_admin(db: AsyncSession, context: OrgContext, org_id: uuid.UUID
 
 
 async def _target(
-    db: AsyncSession, context: OrgContext, scope_type: str, scope_id: uuid.UUID
+    db: AsyncSession,
+    context: OrgContext,
+    scope_type: str,
+    scope_id: uuid.UUID,
+    resource_key: str | None,
+    *,
+    lock: bool = True,
 ) -> _Target:
+    if scope_type == "tool" and resource_key:
+        from app.exceptions import NotFoundError
+        from app.services.tool_policies_admin import stop_target
+
+        if not await _is_company_admin(db, context):
+            raise _not_found()
+        try:
+            name = await stop_target(db, context.tenant_id, resource_key, lock=lock)
+        except NotFoundError as exc:
+            raise _not_found() from exc
+        return _Target(name, None, None, (), ())
     if scope_type == "agent":
         agent = await db.get(Agent, scope_id)
         if agent is None or agent.tenant_id != context.tenant_id:
@@ -245,6 +263,7 @@ async def _audit(db: AsyncSession, row: EmergencyStop, action: str, context: Org
         org_id=row.org_id,
         metadata={
             "stop_id": str(row.id),
+            **({"resource_key": row.resource_key} if row.resource_key else {}),
             "runs_cancel_requested": len(effects.get("run_ids", [])),
             "schedules_paused": len(effects.get("trigger_ids", [])),
             "deployments_disabled": len(effects.get("deployment_ids", [])),
@@ -254,26 +273,97 @@ async def _audit(db: AsyncSession, row: EmergencyStop, action: str, context: Org
     )
 
 
+def tool_version(tenant_id: uuid.UUID, key: str, latest: EmergencyStop | None) -> str:
+    state = f"{latest.id}:{latest.status}" if latest else "initial"
+    version = uuid.uuid5(tenant_id, f"tool-stop:{key}:{state}")
+    return f'"{version}"'
+
+
+def _tool_history(tenant_id: uuid.UUID, scope_id: uuid.UUID):
+    return (
+        select(EmergencyStop)
+        .where(
+            EmergencyStop.tenant_id == tenant_id,
+            EmergencyStop.scope_type == "tool",
+            EmergencyStop.scope_id == scope_id,
+        )
+        .order_by(
+            (EmergencyStop.status == "active").desc(),
+            EmergencyStop.stopped_at.desc(),
+            EmergencyStop.id.desc(),
+        )
+        .execution_options(populate_existing=True)
+    )
+
+
+async def tool_stops(
+    db: AsyncSession,
+    context: OrgContext,
+    key: str,
+    *,
+    tenant_id: uuid.UUID | None,
+    active_only: bool,
+) -> tuple[list[EmergencyStop], str]:
+    if tenant_id is not None and tenant_id != context.tenant_id:
+        raise _not_found()
+    scope_id = uuid.uuid5(uuid.NAMESPACE_URL, key)
+    await _target(db, context, "tool", scope_id, key, lock=False)
+    query = _tool_history(context.tenant_id, scope_id).limit(1 if active_only else 200)
+    rows = list(await db.scalars(query))
+    version = tool_version(context.tenant_id, key, rows[0] if rows else None)
+    if active_only:
+        rows = [row for row in rows if row.status == "active"]
+    return rows, version
+
+
+async def _current_tool_stop(
+    db: AsyncSession, tenant_id: uuid.UUID, scope_id: uuid.UUID, key: str, if_match: str | None
+) -> EmergencyStop | None:
+    if db.get_bind().dialect.name == "postgresql":
+        lock = uuid.uuid5(tenant_id, f"tool-stop:{key}").bytes[:8]
+        await db.scalar(
+            select(func.pg_advisory_xact_lock(int.from_bytes(lock, "big", signed=True)))
+        )
+    latest = await db.scalar(_tool_history(tenant_id, scope_id).limit(1).with_for_update())
+    if latest is not None and latest.status == "active":
+        return latest
+    if if_match != tool_version(tenant_id, key, latest):
+        raise authorization_error("stale_version")
+    return None
+
+
 async def stop(
     db: AsyncSession,
     context: OrgContext,
     *,
     scope_type: str,
-    scope_id: uuid.UUID,
+    scope_id: uuid.UUID | None,
     reason: str,
+    resource_key: str | None = None,
+    if_match: str | None = None,
 ) -> EmergencyStop:
     """Apply a stop (idempotent per target: an active stop is returned as it is)."""
-    target = await _target(db, context, scope_type, scope_id)
+    if scope_type == "tool" and resource_key:
+        expected = uuid.uuid5(uuid.NAMESPACE_URL, resource_key)
+        if scope_id is not None and scope_id != expected:
+            raise _not_found()
+        scope_id = expected
+    elif scope_id is None or resource_key is not None:
+        raise _not_found()
+    target = await _target(db, context, scope_type, scope_id, resource_key)
     if not await _may_stop(db, context, target):
         raise _not_found()
-    existing = await db.scalar(
-        select(EmergencyStop).where(
-            EmergencyStop.tenant_id == context.tenant_id,
-            EmergencyStop.scope_type == scope_type,
-            EmergencyStop.scope_id == scope_id,
-            EmergencyStop.status == "active",
+    if resource_key:
+        existing = await _current_tool_stop(db, context.tenant_id, scope_id, resource_key, if_match)
+    else:
+        existing = await db.scalar(
+            select(EmergencyStop).where(
+                EmergencyStop.tenant_id == context.tenant_id,
+                EmergencyStop.scope_type == scope_type,
+                EmergencyStop.scope_id == scope_id,
+                EmergencyStop.status == "active",
+            )
         )
-    )
     if existing is not None:
         return existing
     row = EmergencyStop(
@@ -282,6 +372,7 @@ async def stop(
         scope_type=scope_type,
         scope_id=scope_id,
         scope_name=target.name[:200],
+        resource_key=resource_key,
         status="active",
         reason=reason[:500],
         stopped_by=context.user_id,

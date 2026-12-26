@@ -15,6 +15,7 @@ interface StopReasonDialogProps {
   description: string
   confirmLabel: string
   pending: boolean
+  notice?: ReactNode
   onSubmit: (reason: string) => void
 }
 
@@ -30,6 +31,7 @@ function StopReasonDialogInner({
   description,
   confirmLabel,
   pending,
+  notice,
   onSubmit,
 }: StopReasonDialogProps) {
   const t = useTranslations('common')
@@ -37,7 +39,7 @@ function StopReasonDialogInner({
   const [reason, setReason] = useState('')
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (reason.trim()) onSubmit(reason.trim())
+    if (!pending && reason.trim()) onSubmit(reason.trim())
   }
   return (
     <DialogShell open={open} onOpenChange={onOpenChange} size="sm" height="auto">
@@ -52,6 +54,7 @@ function StopReasonDialogInner({
             onChange={(event) => setReason(event.target.value)}
             rows={3}
           />
+          {notice}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               {t('cancel')}

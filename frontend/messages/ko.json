@@ -6300,6 +6300,11 @@
       "preapproved": "3등급 사전 허용 중",
       "preapproveHint": "이 도구는 실행할 때마다 승인이 필요합니다. 회사 관리자가 이 도구를 직접 허용하면 매번 묻지 않습니다.",
       "preapproveConfirm": "이 도구를 승인 없이 실행할 수 있음을 확인했습니다.",
+      "limitLabel": "사용자별 분당 호출 한도",
+      "limitSummary": "분당 {count}회",
+      "unlimited": "제한 없음",
+      "limitHint": "비워 두면 횟수를 제한하지 않습니다. 한도를 넘으면 다음 분부터 다시 호출할 수 있습니다.",
+      "invalidLimit": "호출 한도는 1부터 2,147,483,647 사이의 정수로 입력해 주세요.",
       "preapprovalStale": "다시 허용해야 합니다",
       "preapprovalChanged": "도구의 내용이나 주소가 바뀌어 사전 허용이 해제됐습니다. 변경 내용을 확인한 뒤 다시 허용해 주세요.",
       "missingVersion": "정책 정보를 다시 불러온 뒤 편집해 주세요.",
@@ -7413,6 +7418,7 @@
       "stopped": "관리자가 스킬 반입을 잠시 중지했어요.",
       "inspecting": "검사 중",
       "progress": "{percent}%",
+      "allowedTools": "SKILL.md에서 요청한 도구는 {list}입니다. 이 목록으로 도구 사용 권한이 부여되지는 않습니다.",
       "report": "위험 점수 {score} · 스크립트 {scripts}개 · 발견 항목 {issues}건",
       "domains": "접근 도메인 {list}",
       "findings": "발견한 항목 보기",
@@ -10875,6 +10881,7 @@
       "scope": {
         "agent": "에이전트",
         "user": "사용자의 모든 에이전트",
+        "tool": "도구",
         "mcp_server": "MCP 서버"
       },
       "state": {
@@ -10897,12 +10904,18 @@
     "description": {
       "agent": "새 실행을 막고, 진행 중인 실행을 취소하고, 예약과 API 배포를 멈추고, 기다리는 승인 요청을 취소해요.",
       "user": "이 사람의 모든 에이전트를 한 번에 멈춰요.",
+      "tool": "이 회사에서 선택한 도구의 새 호출을 막아요. 회사 관리자가 직접 해제할 수 있어요.",
       "mcp_server": "이 MCP 서버로 가는 모든 호출을 막아요."
     },
     "reason": "중지 사유",
     "reasonPlaceholder": "왜 멈추는지 적어 주세요",
     "confirm": "지금 중지",
     "stopped": "긴급 중지했어요",
+    "loading": "중지 상태를 확인하고 있어요.",
+    "readFailed": "이 도구의 중지 상태를 확인하지 못했어요.",
+    "reload": "상태 다시 확인",
+    "alreadyStopped": "이미 긴급 중지한 도구예요.",
+    "changed": "중지 상태가 바뀌었어요. 이 도구를 중지하려면 다시 확인해 주세요.",
     "failed": "긴급 중지하지 못했어요"
   },
   "workflows": {

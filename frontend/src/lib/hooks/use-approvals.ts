@@ -140,11 +140,32 @@ export function useEmergencyStops(active: boolean) {
   })
 }
 
+export function useToolStopState(tenantId: string, key: string, open: boolean) {
+  return useQuery({
+    queryKey: approvalQueryKeys.toolStop(tenantId, key),
+    queryFn: () => emergencyStopsApi.toolState(tenantId, key),
+    enabled: open && !!tenantId,
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
+}
+
 export function useEmergencyStop() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ scope, id, reason }: { scope: StopScope; id: string; reason: string }) =>
-      emergencyStopsApi.stop(scope, id, reason),
+    mutationFn: ({
+      scope,
+      id,
+      reason,
+      version,
+    }: {
+      scope: StopScope
+      id: string
+      reason: string
+      version?: string
+    }) => emergencyStopsApi.stop(scope, id, reason, version),
     onSettled: () => qc.invalidateQueries({ queryKey: approvalQueryKeys.all }),
   })
 }

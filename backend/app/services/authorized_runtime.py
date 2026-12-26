@@ -188,6 +188,10 @@ async def bind_authorized_runtime(
         plan = replace(plan, connection_skipped=tuple(skipped))
     descriptors = authorized_skills(plan)
     for raw in descriptors:
+        if (raw.get("execution_profile") or {}).get("tool_dependencies"):
+            from app.skills.catalog_bindings import name_bindings
+
+            raw["tool_bindings"] = await name_bindings(db, plan.subject.context, raw, tools_config)
         if raw.get("id") in proofs:
             raw["inspection"] = proofs[raw["id"]]
             if pin := definitions.get(raw["id"]):

@@ -142,5 +142,8 @@ stamp = datetime.now(ZoneInfo("Asia/Seoul")).strftime("%Y%m%d")
 out = Path(sys.argv[2], "output", "e2e-captures", f"{stamp}-research-search", "acceptance.json")
 out.parent.mkdir(parents=True, exist_ok=True)
 out.write_text(json.dumps(evidence, indent=2, ensure_ascii=False) + "\n")
+for label in ("restored-research-citation", "unsupported-research-period"):
+    screenshot, = [a for a in result["attachments"] if a["name"] == label]
+    out.with_name(label + ".png").write_bytes(base64.b64decode(screenshot["body"]))
 print(out)
 PY

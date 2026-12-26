@@ -558,7 +558,7 @@ async def test_an_unchanged_tier_uses_the_reviewed_version_without_fabricating_a
     assert info and info.risk_tier is None
 
 
-async def test_revoking_preapproval_keeps_the_reviewed_enabled_setting(
+async def test_revoking_preapproval_keeps_the_reviewed_per_user_limit(
     db: AsyncSession,
     client: AsyncClient,
 ) -> None:
@@ -567,24 +567,24 @@ async def test_revoking_preapproval_keeps_the_reviewed_enabled_setting(
     key = f"mcp:{tool.id}"
     path = f"{POLICIES}/{key}"
     fingerprint = (await target(client, key))["tool_fingerprint"]
-    allow = {"preapprove_tier3": True, "tool_fingerprint": fingerprint, "enabled": True}
+    allow = {"preapprove_tier3": True, "tool_fingerprint": fingerprint, "max_calls_per_minute": 1}
     reviewed = await version(client)
     saved = await client.put(path, headers=reviewed, json=allow)
     assert saved.status_code == 200, saved.text
     policy = saved.json()["policy"]
-    assert policy["preapprove_tier3"] and policy["enabled"] is True
+    assert policy["preapprove_tier3"] and policy["max_calls_per_minute"] == 1
     assert saved.json()["warnings"] == []
 
     before = await version(client)
     revoked = await client.put(
-        path, headers=before, json={"preapprove_tier3": False, "enabled": True}
+        path, headers=before, json={"preapprove_tier3": False, "max_calls_per_minute": 1}
     )
     assert revoked.status_code == 200, revoked.text
     assert not revoked.json()["policy"]["preapprove_tier3"]
     stale = await client.put(path, headers=before, json=allow)
     assert (stale.status_code, stale.json()["error"]["code"]) == (409, "stale_version")
     [current] = (await client.get(POLICIES)).json()["policies"]
-    assert current["enabled"] is True and not current["preapprove_tier3"]
+    assert current["max_calls_per_minute"] == 1 and not current["preapprove_tier3"]
     decision = await current_approval(db, TEST_TENANT_ID, key)
     assert decision and not decision.preapproved and decision.requires_approval
     created, changed = [
@@ -595,8 +595,9 @@ async def test_revoking_preapproval_keeps_the_reviewed_enabled_setting(
     assert created and changed
     assert created["after"]["preapprove_tier3"] and changed["before"]["preapprove_tier3"]
     assert not changed["after"]["preapprove_tier3"]
-    assert changed["before"]["enabled"] is True
-    assert changed["after"]["enabled"] is True
+    assert (
+        changed["before"]["max_calls_per_minute"] == changed["after"]["max_calls_per_minute"] == 1
+    )
 
 
 async def test_downward_tier_and_preapproval_need_current_fingerprints_before_any_change(

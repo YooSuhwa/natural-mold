@@ -193,9 +193,7 @@ test('사전 허용을 해제한 뒤 오래된 설정으로 되돌릴 수 없고
     try {
       await dismissWelcomeDialogs(other)
       const stale = await editPolicy(other, url, tool, true)
-      await stale.editor
-        .getByRole('combobox', { name: p.enabled.label, exact: true })
-        .selectOption('on')
+      await stale.editor.getByLabel(p.limitLabel).fill('10')
       const current = await editPolicy(page, url, tool, true)
       expect(current.version).toBe(stale.version)
       expect(current.version).not.toBe(fresh.version)
@@ -246,9 +244,7 @@ test('사전 허용한 도구의 주소가 달라지면 옛 화면의 저장을 
   try {
     await allowTool(page, url, tool)
     const prior = await editPolicy(page, url, tool, true)
-    await prior.editor
-      .getByRole('combobox', { name: p.enabled.label, exact: true })
-      .selectOption('on')
+    await prior.editor.getByLabel(p.limitLabel).fill('10')
     const destination = '/rates?source=branch'
     const changed = await request.patch(API_BASE + '/api/tools/' + tool.id, {
       headers: resources.csrf,

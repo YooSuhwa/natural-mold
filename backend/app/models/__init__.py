@@ -131,7 +131,7 @@ from app.models.refresh_token import RefreshToken
 from app.models.research_dispatch import ResearchAttempt, ResearchProbe, ResearchRun
 from app.models.research_search_usage import ResearchSearchUsage
 from app.models.resource_credential_binding import ResourceCredentialBinding
-from app.models.resource_policy import ResourcePolicy
+from app.models.resource_policy import ResourcePolicy, ToolCallWindow
 from app.models.room import (
     Room,
     RoomAgent,
@@ -337,6 +337,7 @@ __all__ = [
     "ResourceGrant",
     "ResearchSearchUsage",
     "ResourcePolicy",
+    "ToolCallWindow",
     "Room",
     "RoomAgent",
     "RoomFileVersion",

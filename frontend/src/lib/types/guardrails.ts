@@ -182,6 +182,7 @@ export interface ToolTierUpdate {
 }
 
 export interface ToolPolicyUpdate {
+  max_calls_per_minute?: number | null
   preapprove_tier3?: boolean
   tool_fingerprint?: string
   enabled: boolean | null

@@ -19,6 +19,15 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from tests.conftest import relay_token, serve
 
+
+@pytest.fixture(autouse=True)
+def synthetic_upstream(monkeypatch: pytest.MonkeyPatch) -> None:
+    from moldy_mcp_runtime import relay
+    from tests.local_relay import fixture_destination
+
+    monkeypatch.setattr(relay, "checked_destination", fixture_destination)
+
+
 SEEN: list[dict[str, str]] = []
 SSE_SERVER: FastMCP | None = None
 

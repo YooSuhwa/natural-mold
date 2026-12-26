@@ -161,7 +161,7 @@ def test_skills_use_the_name_exposed_to_the_model() -> None:
         agent_id=None,
         user_id=None,
     )
-    assert [row["name"] for row in injected] == ["research_search"]
+    assert [runtime_name(row) for row in injected] == ["find_sources"]
 
 
 @pytest.mark.parametrize(
