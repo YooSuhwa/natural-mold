@@ -19,6 +19,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.agent_runtime.message_ids import without_auto_prefix
 from app.agent_runtime.offload_protocol_string_projection import contains_internal_offload_marker
 from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.conversation_gate import policy as policies
@@ -192,8 +193,12 @@ def _canonical_runtime_uuid(text: str) -> bool:
 
 
 def server_random_uuid(text: str) -> bool:
-    """Versions 4, 6 and 7 carry server randomness and clock bits, never a client-chosen name."""
-    return _canonical_runtime_uuid(text) and UUID(text).version != 5
+    """Versions 4, 6 and 7 carry server randomness and clock bits, never a client-chosen name.
+
+    LangChain's ``lc_<uuid4>`` for a message built without an id counts as its UUID.
+    """
+    ident = without_auto_prefix(text)
+    return _canonical_runtime_uuid(ident) and UUID(ident).version != 5
 
 
 _APPROVAL_ID_COLLISIONS: Final = frozenset(
@@ -266,7 +271,7 @@ def _runtime_postal_collision(text: str, finding: Finding) -> bool:
     """A local legacy postal code can coincide with a canonical UUID group separator."""
     if not _legacy_postal(text, finding):
         return False
-    for prefix in ("lc_run--", "chatcmpl-", "model:", "tools:", ""):
+    for prefix in ("lc_run--", "lc_", "chatcmpl-", "model:", "tools:", ""):
         if text.startswith(prefix):
             break
     candidate = text[len(prefix) :]
