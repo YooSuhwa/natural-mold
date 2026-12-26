@@ -118,7 +118,10 @@ export default function ModelsPage() {
     onTest: setTesting,
   })
 
-  const hasHealth = allModels.some((m) => !!healthByModel.get(m.id)?.checked_at)
+  const hasHealth = allModels.some((model) => {
+    const entry = healthByModel.get(model.id)
+    return entry?.checked_at || entry?.live_state === 'open' || entry?.live_state === 'half_open'
+  })
   const columns = useMemo(
     () =>
       available.filter((c) => {

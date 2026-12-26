@@ -1,3 +1,4 @@
+import type { ModelLiveState } from './health'
 import type { RegistrationPolicy, TenantOverview } from './organization'
 import type { ModelKind } from './model'
 
@@ -135,6 +136,27 @@ export interface TenantModelList {
   prompt_cache: PromptCacheSetting
   items: TenantModel[]
   allow_system_models: boolean
+}
+
+export interface TenantModelRouteInput {
+  provider: string
+  model_name: string
+  credential_id: string
+  base_url: string | null
+  enabled: boolean
+  priority: number
+}
+
+export interface TenantModelRoute extends TenantModelRouteInput, ModelLiveState {
+  id: string
+  row_version: number
+}
+
+export interface TenantModelRoutes {
+  items: TenantModelRoute[]
+  updated_at: string
+  health: ModelLiveState
+  health_version: string
 }
 
 export interface TenantModelCreate {

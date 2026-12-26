@@ -15,6 +15,8 @@ import type {
   TenantModel,
   TenantModelCreate,
   TenantModelList,
+  TenantModelRouteInput,
+  TenantModelRoutes,
   TenantModelUpdate,
 } from '@/lib/types/tenant-admin'
 
@@ -55,6 +57,18 @@ export const tenantCatalogApi = {
       ),
     ),
   listModels: (tenantId: string) => apiFetch<TenantModelList>(tenantPath(tenantId, '/models')),
+  modelRoutes: (tenantId: string, modelId: string) =>
+    apiFetch<TenantModelRoutes>(idPath(tenantId, 'models', modelId) + '/routes'),
+  replaceModelRoutes: (
+    tenantId: string,
+    modelId: string,
+    items: TenantModelRouteInput[],
+    version: string,
+  ) =>
+    apiFetch<TenantModelRoutes>(
+      idPath(tenantId, 'models', modelId) + '/routes',
+      json('PUT', { items }, tenantVersionHeader(version)),
+    ),
   putPromptCache: (tenantId: string, orgIds: string[] | null, version: string) =>
     apiFetch<PromptCacheSetting>(
       tenantPath(tenantId, '/models/prompt-cache'),

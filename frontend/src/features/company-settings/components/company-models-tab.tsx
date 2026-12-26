@@ -27,6 +27,7 @@ import {
 } from '@/lib/hooks/use-tenant-catalog'
 import type { TenantModel } from '@/lib/types/tenant-admin'
 import { CompanyModelDialog } from './company-model-dialog'
+import { CompanyModelRoutesDialog } from './company-model-routes-dialog'
 import { useOrgNames } from './org-multi-select'
 
 export function CompanyModelsTab({ tenantId }: { tenantId: string }) {
@@ -37,6 +38,7 @@ export function CompanyModelsTab({ tenantId }: { tenantId: string }) {
   const { remove } = useTenantModelMutations(tenantId)
   const orgNames = useOrgNames(tenantId)
   const [editing, setEditing] = useState<TenantModel | 'new' | null>(null)
+  const [routeModel, setRouteModel] = useState<TenantModel | null>(null)
   const [deleting, setDeleting] = useState<TenantModel | null>(null)
   const credentialName = (id: string | null) =>
     credentials.data?.find((credential) => credential.id === id)?.name ?? null
@@ -113,6 +115,16 @@ export function CompanyModelsTab({ tenantId }: { tenantId: string }) {
                       <Button
                         size="sm"
                         variant="outline"
+                        aria-label={t('routes.manageFor', { name: model.display_name })}
+                        onClick={() => setRouteModel(model)}
+                      >
+                        {t('routes.manage')}
+                      </Button>
+                    ) : null}
+                    {model.source === 'company' ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
                         aria-label={t('deleteFor', { name: model.display_name })}
                         onClick={() => setDeleting(model)}
                       >
@@ -126,6 +138,14 @@ export function CompanyModelsTab({ tenantId }: { tenantId: string }) {
           </TableBody>
         </Table>
       )}
+      {routeModel ? (
+        <CompanyModelRoutesDialog
+          tenantId={tenantId}
+          model={routeModel}
+          credentials={credentials.data ?? []}
+          onClose={() => setRouteModel(null)}
+        />
+      ) : null}
       {editing ? (
         <CompanyModelDialog
           tenantId={tenantId}

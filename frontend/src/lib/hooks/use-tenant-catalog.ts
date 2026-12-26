@@ -11,6 +11,7 @@ import type {
   TenantCredentialUpdate,
   TenantLlmSettingUpdate,
   TenantModelCreate,
+  TenantModelRouteInput,
   TenantModelUpdate,
 } from '@/lib/types/tenant-admin'
 import { useTenantMutation } from './use-tenant-admin'
@@ -37,6 +38,21 @@ export function useTenantModels(tenantId: string) {
     queryFn: () => tenantCatalogApi.listModels(tenantId),
     retry: false,
   })
+}
+
+export function useTenantModelRoutes(tenantId: string, modelId: string) {
+  const query = useQuery({
+    queryKey: tenantAdminKeys.modelRoutes(tenantId, modelId),
+    queryFn: () => tenantCatalogApi.modelRoutes(tenantId, modelId),
+    refetchInterval: 30_000,
+    retry: false,
+  })
+  const save = useTenantMutation(
+    tenantId,
+    ({ items, version }: { items: TenantModelRouteInput[]; version: string }) =>
+      tenantCatalogApi.replaceModelRoutes(tenantId, modelId, items, version),
+  )
+  return { query, save }
 }
 
 export function useSavePromptCache(tenantId: string) {

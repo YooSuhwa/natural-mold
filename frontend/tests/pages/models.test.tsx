@@ -1,4 +1,9 @@
-import { render, screen } from '../test-utils'
+import { http, HttpResponse } from 'msw'
+import { NextIntlClientProvider } from 'next-intl'
+import ko from '../../messages/ko.json'
+import type { HealthSummaryEntry } from '@/lib/types/health'
+import { server } from '../setup'
+import { render, screen, userEvent, waitFor, within } from '../test-utils'
 import ModelsPage from '@/app/settings/models/page'
 import { mockModelList } from '../mocks/fixtures'
 
@@ -153,6 +158,105 @@ describe('ModelsPage', () => {
     expect(screen.queryByRole('columnheader', { name: /벤치마크|컨텍스트|^상태$/ })).toBeNull()
     expect(screen.getAllByRole('button', { name: /상태 확인/ }).length).toBeGreaterThan(0)
   })
+  it.each([null, '2026-01-01T07:00:00Z'])(
+    'shows the model exclusion, retries a stale reset and clears the right row with last check %s',
+    async (checkedAt) => {
+      mockUseModels.mockReturnValue({ data: modelsWithNewFields, isLoading: false })
+      const [first, other] = modelsWithNewFields
+      const endpoint = '*/api/health/models'
+      let version = 'initial'
+      let recovered = false
+      const snapshot = (id: string): HealthSummaryEntry => ({
+        target_id: id,
+        target_kind: 'model',
+        checked_at: checkedAt,
+        status: checkedAt ? 'healthy' : null,
+        latency_ms: checkedAt ? 20 : null,
+        error_kind: null,
+        error_message: null,
+        live_state: 'closed',
+      })
+      server.use(
+        http.get(endpoint, () =>
+          HttpResponse.json([
+            snapshot(other.id),
+            {
+              ...snapshot(first.id),
+              live_state: recovered ? 'closed' : 'open',
+              open_until: recovered
+                ? null
+                : version === 'initial'
+                  ? '2026-01-01T09:01:00Z'
+                  : '2026-01-01T09:03:00Z',
+              last_error_kind: recovered ? null : 'timeout',
+              health_version: version,
+            },
+          ]),
+        ),
+        http.post(endpoint + '/' + first.id + '/reset', ({ request }) => {
+          if (request.headers.get('If-Match') !== JSON.stringify(version)) {
+            return new HttpResponse(null, { status: 400 })
+          }
+          if (version === 'initial') {
+            version = 'newer'
+            return HttpResponse.json({ error: { code: 'stale_version' } }, { status: 409 })
+          }
+          recovered = true
+          return new HttpResponse(null, { status: 204 })
+        }),
+      )
+      render(
+        <NextIntlClientProvider locale="ko" timeZone="Asia/Seoul" messages={ko}>
+          <ModelsPage />
+        </NextIntlClientProvider>,
+      )
+      const row = () => within(screen.getByRole('row', { name: /GPT-4o/ }))
+      const reset = () => row().getByRole('button', { name: '제외 해제' })
+      expect(await screen.findByRole('columnheader', { name: '상태' })).toBeVisible()
+      expect(row().getByText('일시 제외')).toBeVisible()
+      expect(row().getByText(/6:01:00부터 다시 시도/)).toBeVisible()
+      const otherRow = within(screen.getByRole('row', { name: /Claude Sonnet 4/ }))
+      expect(otherRow.queryByText('일시 제외')).not.toBeInTheDocument()
+      expect(otherRow.queryByRole('button', { name: '제외 해제' })).not.toBeInTheDocument()
+      await userEvent.click(reset())
+      expect(await screen.findByText(/6:03:00부터 다시 시도/)).toBeVisible()
+      expect(row().queryByText(/6:01:00부터 다시 시도/)).not.toBeInTheDocument()
+      await userEvent.click(reset())
+      await waitFor(() => expect(row().queryByText('일시 제외')).not.toBeInTheDocument())
+      expect(recovered).toBe(true)
+      expect(row().queryByRole('button', { name: '제외 해제' })).not.toBeInTheDocument()
+      expect(row().queryByText(/다시 시도/)).not.toBeInTheDocument()
+      if (checkedAt) {
+        expect(row().getByText('정상')).toBeVisible()
+      } else {
+        expect(screen.queryByRole('columnheader', { name: '상태' })).not.toBeInTheDocument()
+      }
+    },
+  )
+
+  it('shows a live probe without a reset action when the viewer lacks a health version', async () => {
+    mockUseModels.mockReturnValue({ data: modelsWithNewFields, isLoading: false })
+    server.use(
+      http.get('*/api/health/models', () =>
+        HttpResponse.json([
+          {
+            target_kind: 'model',
+            target_id: modelsWithNewFields[0].id,
+            status: null,
+            checked_at: null,
+            live_state: 'half_open',
+            health_version: null,
+          },
+        ]),
+      ),
+    )
+    render(<ModelsPage />)
+    expect(await screen.findByText('연결 복구 확인 중')).toBeVisible()
+    const row = within(screen.getByRole('row', { name: /GPT-4o/ }))
+    expect(row.queryByRole('button', { name: '제외 해제' })).not.toBeInTheDocument()
+    expect(row.queryByText(/다시 시도/)).not.toBeInTheDocument()
+  })
+
   it('renders model display names when data is loaded', () => {
     mockUseModels.mockReturnValue({ data: modelsWithNewFields, isLoading: false })
     render(<ModelsPage />)

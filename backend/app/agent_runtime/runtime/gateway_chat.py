@@ -105,6 +105,13 @@ def chat_route(cfg: AgentConfig, entry: Mapping[str, Any], key: str, *, primary:
         base_url=entry.get("base_url"),
         model_id=parse_uuid(cfg.model_id if primary else entry.get("model_id")),
         credential_id=parse_uuid(credential_id),
+        registration_id=parse_uuid(catalog.get("registered_route_id")),
+        registration_version=catalog.get("registered_route_version"),
+        credential_version=(
+            cfg.resolved_model_credential_version
+            if primary
+            else entry.get("resolved_credential_version")
+        ),
         input_price=_price(
             catalog.get("cost_per_input_token", cfg.cost_per_input_token if primary else None)
         ),
