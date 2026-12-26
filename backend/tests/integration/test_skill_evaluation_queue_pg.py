@@ -17,7 +17,7 @@ from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_con
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.integration.test_skill_evaluation_workers_pg import lane as lane
 from tests.skill_intake import test_agent_materials as materials
-from tests.test_skill_evaluation_dispatch import persist_agent, stub_agent
+from tests.test_skill_evaluation_dispatch import never_execute, persist_agent, stub_agent
 
 
 class ObservedWorker(SkillEvaluationWorker):
@@ -292,3 +292,85 @@ async def test_both_kinds_take_turns_while_slots_remain(lane, agents):
         await worker.stop(timeout_seconds=60)
     for run_id in (left, right, first[1], second[1]):
         assert (await stored(run_id)).status == "completed"
+
+
+async def test_leader_cleans_orphans_on_start_and_periodic_recovery(
+    lane, agents, monkeypatch, tmp_path
+):
+    from app.config import settings
+    from app.models.skill_evaluation import SkillEvaluationTrial as Trial
+    from app.skills.intake import agent_resources
+    from app.skills.intake.agent_workspace import TrialWorkspace
+    from app.skills.intake.evaluation_trials import add_trial, cleanup_query
+
+    ctx = unit_context(TEST_USER_ID)
+    worker = ObservedWorker()
+    worker.resume_scan.clear()
+    monkeypatch.setattr(settings, "data_root", str(tmp_path))
+    monkeypatch.setattr(runtime, "_RECOVERY_SECONDS", 0)
+    monkeypatch.setattr(runtime, "_POLL_SECONDS", 0)
+    boxes = {}
+
+    async def cleanup(run_id, trial_id, resource_key, sandbox_id, *, require_match):
+        assert not require_match
+        assert boxes.pop(run_id) == (trial_id, resource_key, sandbox_id)
+        async with tenant_session(ctx, maker=lane.sessions) as rival:
+            assert not await leadership.claim_recovery(rival, run_id)
+        return True
+
+    async def create():
+        job = await agents.queue()
+        async with tenant_session(ctx, maker=lane.sessions) as db:
+            run = await db.get_one(Run, job)
+            run.status, run.started_at = "running", utc_now_naive()
+            await db.commit()
+            trial = await add_trial(db, ctx, job, case_index=0, repeat_index=0, arm="with_skill")
+            assert trial is not None
+            await db.commit()
+            assert await agent_resources.reserve_workspace(db, ctx, job, trial.id)
+            TrialWorkspace.open(
+                run_id=job, trial_id=trial.id, slug="demo", scripts=(), skill=(), inputs=()
+            )
+            hooks = agent_resources.sandbox_hooks(db, ctx, job, trial.id, never_execute)
+            key = uuid4()
+            box = f"sandbox-{key}"
+            assert await hooks.reserve(key)
+            assert await hooks.bind(key, box)
+            boxes[job] = (trial.id, key, box)
+            return job, trial.id
+
+    async def check(job, trial_id, *, live):
+        workspace = tmp_path / "skill-evaluation-runs" / str(job) / str(trial_id)
+        assert workspace.exists() is live
+        assert (job in boxes) is live
+        async with tenant_session(ctx, maker=lane.sessions) as db:
+            run = await db.get_one(Run, job)
+            trial = await db.get_one(Trial, trial_id)
+            assert run.cleanup_pending is live
+            assert run.status == ("running" if live else "failed")
+            assert trial.status == ("running" if live else "unmeasured")
+            assert trial.reason_code == (None if live else "evaluation_interrupted")
+            assert bool(await db.scalar(cleanup_query(ctx, job))) is live
+
+    monkeypatch.setattr(agent_resources, "cleanup_evaluation_sandbox", cleanup)
+    abandoned = await create()
+    active = await create()
+    try:
+        async with asyncio.timeout(60):
+            async with (
+                tenant_session(ctx, maker=lane.sessions) as db,
+                leadership.own_evaluation(db, active[0]) as owns,
+            ):
+                assert owns
+                assert await worker.start(lane.sessions, reconcile_stale=True)
+                assert abandoned[0] not in boxes and active[0] in boxes
+                await worker.scanned.wait()
+                await check(*abandoned, live=False)
+                await check(*active, live=True)
+            worker.scanned.clear()
+            worker.resume_scan.set()
+            await worker.scanned.wait()
+            await check(*active, live=False)
+    finally:
+        worker.resume_scan.set()
+        await worker.stop()
