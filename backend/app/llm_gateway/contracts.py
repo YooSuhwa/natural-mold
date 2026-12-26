@@ -27,6 +27,7 @@ class LLMErrorKind(StrEnum):
     PARTIAL = "partial"
     BUDGET = "budget"
     DENIED = "denied"
+    GATEWAY = "gateway"
     CANCELLED = "cancelled"
 
 
@@ -79,10 +80,12 @@ class Route:
     cache_write_price: Decimal | None = None
     max_output_tokens: int | None = None
     transport: Literal["direct", "agentgateway"] = "direct"
+    credential_id: UUID | None = None
 
     @property
     def key(self) -> str:
-        return digest([self.provider, self.model_name, self.base_url, digest(self.api_key)])
+        key = str(self.credential_id) if self.credential_id else digest(self.api_key)
+        return digest([self.provider, self.model_name, self.base_url, key])
 
     @property
     def rate_version(self) -> str:

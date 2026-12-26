@@ -8,7 +8,7 @@ from .contracts import Failure, LLMErrorKind
 
 K = LLMErrorKind
 LONGEST_WAIT = 30.0
-_SENDS = {K.CONNECT: 3, K.SERVER: 3, K.RATE_LIMIT: 3, K.TIMEOUT: 2}
+_SENDS = {K.CONNECT: 3, K.SERVER: 3, K.RATE_LIMIT: 3, K.TIMEOUT: 2, K.GATEWAY: 3}
 SWITCHABLE = frozenset(
     {
         K.CONNECT,

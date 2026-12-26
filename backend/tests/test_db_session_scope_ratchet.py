@@ -33,6 +33,7 @@ PLATFORM = frozenset({"platform_session", "platform_sessions"}) | SESSION_BINDER
 PLATFORM_REASONS: dict[str, str] = {
     "llm.abandoned_calls": "List overdue model calls; settle each in its company session.",
     "spend.pending_tenants": "Discover company IDs only; settle each in its tenant session.",
+    "llm_authz.readiness": "Ask the database for nothing but an answer; no table is read.",
     "seed.startup": "8.9 start-up data: platform data only at boot",
     "auth.account_mail_delivery": "Dispatch encrypted pre-account mail with platform scope.",
     "auth.email_signup": "Bind the email challenge and account registration in one transaction.",

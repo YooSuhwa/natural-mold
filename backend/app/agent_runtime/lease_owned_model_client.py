@@ -21,7 +21,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import threading
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import cached_property
 from types import ModuleType
@@ -43,9 +44,28 @@ from app.agent_runtime.lease_bound_model import (
 from app.agent_runtime.model_client_cache import _ssl_ctx
 from app.agent_runtime.openai_prompt_cache import ConversationCacheChatOpenAI
 
+_public_route: ContextVar[bool] = ContextVar("public_model_route", default=False)
+
+
+@contextlib.contextmanager
+def public_model_route() -> Iterator[None]:
+    """Direct provider clients must enforce the outbound address policy at connect time."""
+    token = _public_route.set(True)
+    try:
+        yield
+    finally:
+        _public_route.reset(token)
+
 
 def _new_async_transport(lib: ModuleType) -> Any:
-    return lib.AsyncHTTPTransport(retries=0, verify=_ssl_ctx)
+    transport = lib.AsyncHTTPTransport(retries=0, verify=_ssl_ctx)
+    if not _public_route.get():
+        return transport
+    from app.outbound.transport import GuardTransport, PinnedBackend, pin
+
+    backend = transport._pool._network_backend  # noqa: SLF001 - keep the SDK's httpcore version
+    pin(transport, PinnedBackend(backend))
+    return GuardTransport(transport, https_only=True)
 
 
 def _new_sync_transport(lib: ModuleType) -> Any:
