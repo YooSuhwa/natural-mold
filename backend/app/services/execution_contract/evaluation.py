@@ -28,6 +28,7 @@ from app.services.skill_evaluation_worker_types import (
     SkillEvaluationAuthzUnavailable,
     SkillEvaluationExecutionError,
 )
+from app.skills.intake.evaluation_trials import kind_matches
 from app.tenancy.limit_usage import company_timezone, load_tenant
 
 from .budget import Quote, reserve
@@ -63,6 +64,7 @@ async def _authorize(
                     SkillEvaluationRun.id,
                     SkillEvaluationRun.user_id,
                     SkillEvaluationRun.skill_id,
+                    SkillEvaluationRun.kind,
                     SkillEvaluationRun.status,
                     SkillEvaluationRun.started_at,
                     SkillEvaluationRun.cancellation_requested_at,
@@ -103,7 +105,8 @@ async def _authorize(
         raise ContractError("denied")
     run, skill, cases = row
     if (
-        run.status not in {"running", "grading"}
+        not kind_matches(run)
+        or run.status not in {"running", "grading"}
         or run.cancellation_requested_at
         or not run.started_at
         or not run.skill_content_hash

@@ -30,7 +30,9 @@ from app.services.skill_evaluation_worker_state import (
 
 logger = logging.getLogger(__name__)
 
-INTERRUPTED = SkillEvaluationRun.status.in_(("running", "grading"))
+INTERRUPTED = (SkillEvaluationRun.kind == "answer") & SkillEvaluationRun.status.in_(
+    ("running", "grading")
+)
 
 
 def company_session(
@@ -50,7 +52,7 @@ def company_filter(tenant_id: uuid.UUID | None) -> ColumnElement[bool]:
     return SkillEvaluationRun.skill_id.in_(select(Skill.id).where(owner))
 
 
-async def queued_evaluations(limit: int, factory):
+async def queued_evaluations(limit: int, factory, *, kind: str = "answer"):
     """Only persisted v2 queue identities. The worker reauthorizes before loading inputs."""
     async with platform_session("skill_evaluation.pending", maker=factory or async_session) as db:
         return (
@@ -58,6 +60,7 @@ async def queued_evaluations(limit: int, factory):
                 select(SkillEvaluationRun.id, Skill.tenant_id, SkillEvaluationRun.user_id)
                 .join(Skill, skill_child_parent(SkillEvaluationRun))
                 .where(
+                    SkillEvaluationRun.kind == kind,
                     SkillEvaluationRun.status == "queued",
                     Skill.tenant_id.is_not(None),
                     SkillEvaluationRun.cancellation_requested_at.is_(None),
@@ -181,6 +184,7 @@ async def reconcile_interrupted_by_company(
             select(Skill.tenant_id, SkillEvaluationRun.id)
             .join(SkillEvaluationRun, SkillEvaluationRun.skill_id == Skill.id)
             .where(
+                SkillEvaluationRun.kind == "answer",
                 SkillEvaluationRun.status == "cancelled",
                 SkillEvaluationRun.id.in_(_open_evaluations()),
             )

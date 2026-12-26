@@ -164,7 +164,7 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
 
     async def _run_owned(self, db: AsyncSession, run_id: uuid.UUID) -> SkillEvaluationRun | None:
         run = await load_run(db, run_id)
-        if run is None:
+        if run is None or run.kind != "answer":
             return None
         if run.status == "cancelled":
             return run

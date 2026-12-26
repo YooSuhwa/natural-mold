@@ -16,6 +16,7 @@ from app.agent_runtime.skill_builder.eval_cancellation import (
 )
 from app.authz.scoping import PrivateParent, private_parent_scoped
 from app.authz.skill_binding_scope import private_skill_child_predicate
+from app.database import bind_tenant
 from app.models.skill import Skill
 from app.models.skill_evaluation import SkillEvaluationRun, SkillEvaluationSet
 from app.schemas.skill_builder import JsonValue
@@ -26,12 +27,14 @@ from app.services.skill_evaluation_worker_types import (
     SkillEvaluationExecutionError,
     SkillEvaluationResult,
 )
+from app.skills.intake.evaluation_trials import kind_matches
 
 RUN_LIFECYCLE_OPTIONS: Final = load_only(
     SkillEvaluationRun.id,
     SkillEvaluationRun.user_id,
     SkillEvaluationRun.skill_id,
     SkillEvaluationRun.evaluation_set_id,
+    SkillEvaluationRun.kind,
     SkillEvaluationRun.status,
     SkillEvaluationRun.skill_version,
     SkillEvaluationRun.skill_content_hash,
@@ -56,12 +59,13 @@ async def load_run(db: AsyncSession, run_id: uuid.UUID) -> SkillEvaluationRun | 
 class DbSkillEvaluationCancellationProbe:
     db: AsyncSession
     run_id: uuid.UUID
+    kind: str = "answer"
 
     async def raise_if_cancelled(self, checkpoint: EvalCancellationCheckpoint) -> None:
         run = (
             await self.db.execute(
                 select(SkillEvaluationRun.status, SkillEvaluationRun.cancellation_requested_at)
-                .where(SkillEvaluationRun.id == self.run_id)
+                .where(SkillEvaluationRun.id == self.run_id, SkillEvaluationRun.kind == self.kind)
                 .execution_options(autoflush=False)
             )
         ).one_or_none()
@@ -85,6 +89,7 @@ async def _build_context(
 ) -> SkillEvaluationContext:
     planner = SkillEvaluationAccessPlanner()
     target = await planner.authorize(db, run)
+    kind = run.kind
     result = await db.execute(
         private_parent_scoped(
             select(SkillEvaluationSet),
@@ -116,6 +121,7 @@ async def _build_context(
             SkillEvaluationRun.id == run.id,
             SkillEvaluationRun.skill_id == run.skill_id,
             SkillEvaluationRun.evaluation_set_id == run.evaluation_set_id,
+            SkillEvaluationRun.kind == kind,
             private_skill_child_predicate(SkillEvaluationRun, target.organization).correlate(
                 SkillEvaluationRun
             ),
@@ -134,6 +140,10 @@ async def _build_context(
     config = authorized_run.run_config or {}
     skill = target.skill
     ctx = target.organization
+    if not kind_matches(authorized_run):
+        raise SkillEvaluationExecutionError("stale_evaluation")
+    if authorized_run.kind == "agent":
+        await bind_tenant(db, ctx)
     await bind_org(db, ctx.tenant_id, ctx.org_id)
     if (run.skill_content_hash, run.skill_version) != (
         skill.content_hash,
@@ -161,7 +171,7 @@ async def _build_context(
         organization=ctx,
         config=config,
         runtime_context=runtime_context,
-        cancellation=DbSkillEvaluationCancellationProbe(db=db, run_id=run.id),
+        cancellation=DbSkillEvaluationCancellationProbe(db=db, run_id=run.id, kind=kind),
         baseline_comparison=_baseline_comparison(authorized_run.run_config),
     )
 
@@ -181,6 +191,7 @@ async def claim_queued(db: AsyncSession, run: SkillEvaluationRun) -> bool:
             select(SkillEvaluationRun.id)
             .where(
                 SkillEvaluationRun.id == run.id,
+                SkillEvaluationRun.kind == run.kind,
                 SkillEvaluationRun.status == "queued",
                 SkillEvaluationRun.cancellation_requested_at.is_(None),
             )
@@ -213,6 +224,7 @@ async def mark_completed(
             update(SkillEvaluationRun)
             .where(
                 SkillEvaluationRun.id == run.id,
+                SkillEvaluationRun.kind == run.kind,
                 SkillEvaluationRun.status.in_(("running", "grading")),
                 SkillEvaluationRun.cancellation_requested_at.is_(None),
             )
@@ -242,6 +254,7 @@ async def mark_failed(db: AsyncSession, run: SkillEvaluationRun, message: str) -
         update(SkillEvaluationRun)
         .where(
             SkillEvaluationRun.id == run.id,
+            SkillEvaluationRun.kind == run.kind,
             SkillEvaluationRun.status.in_(("queued", "running", "grading")),
         )
         .values(status="failed", error_message=message[:500], completed_at=_now())

@@ -24,6 +24,18 @@ def utc_naive(at: datetime) -> datetime:
     return at.astimezone(UTC).replace(tzinfo=None) if at.tzinfo else at
 
 
+def kind_matches(run: Run) -> bool:
+    config = run.run_config if run.run_config is not None else {}
+    if not isinstance(config, dict):
+        return False
+    quote = config.get("quote", {})
+    if not isinstance(quote, dict):
+        return False
+    if run.kind == "answer":
+        return quote.get("kind", "answer") == "answer"
+    return run.kind == "agent" and config.get("v") == 2 and quote.get("kind") == "agent"
+
+
 def payload_expired(run: Run, *, at: datetime | None = None) -> bool:
     if run.kind != "agent" and (run.run_config or {}).get("v") != 2:
         return False
@@ -69,10 +81,10 @@ _TRANSIENT = frozenset(
 )
 
 
-def _retained(value: Any, *, metadata: bool = False) -> Any:
+def retained_payload(value: Any, *, metadata: bool = False) -> Any:
     if isinstance(value, list):
         return [
-            _retained(item, metadata=metadata)
+            retained_payload(item, metadata=metadata)
             for item in value
             if metadata or not isinstance(item, str)
         ]
@@ -105,7 +117,7 @@ def _retained(value: Any, *, metadata: bool = False) -> Any:
             }
         ):
             continue
-        result[key] = _retained(item, metadata=metadata)
+        result[key] = retained_payload(item, metadata=metadata)
     return result
 
 
@@ -131,7 +143,7 @@ def expired_results(run: Run) -> dict[str, Any]:
         and quote.get("prompt") == "independent-5"
     ):
         values = {
-            key: _retained(value, metadata=key in {"run_config", "estimate"})
+            key: retained_payload(value, metadata=key in {"run_config", "estimate"})
             for key, value in values.items()
         }
         config = values["run_config"] or {}
@@ -156,9 +168,7 @@ def owned_runs(ctx: OrgContext) -> Select[tuple[UUID]]:
         .where(
             private_scope_predicate(Skill, ctx),
             Skill.is_system.is_(False),
-            Run.user_id == ctx.user_id,
-            EvaluationSet.user_id == Run.user_id,
-            EvaluationSet.skill_id == Run.skill_id,
+            skill_child_parent(EvaluationSet),
         )
         .correlate(None)
     )
