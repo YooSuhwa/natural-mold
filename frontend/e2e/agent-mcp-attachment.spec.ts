@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto'
+import { CAPTURE_SIZE, CAPTURE_VERSION } from '@moldy/moldy-character/capture'
+import type { APIRequestContext } from '@playwright/test'
+import sharp from 'sharp'
 import { z } from 'zod'
 
 import {
   API_BASE,
+  type CsrfHeaders,
   apiDeleteOk,
   apiGetJson,
   apiJson,
@@ -17,6 +21,31 @@ import { scriptedModelId } from './helpers/scripted-model'
 
 const idSchema = z.object({ id: z.string() })
 const agentSchema = z.object({ mcp_tools: z.array(idSchema) })
+
+async function saveCurrentAvatar(request: APIRequestContext, csrf: CsrfHeaders, agentUrl: string) {
+  const appearance = z
+    .object({ image_etag: z.string().min(1), version: z.number().int().nonnegative() })
+    .parse(await apiGetJson(request, `${agentUrl}/appearance`))
+  const buffer = await sharp({
+    create: { width: CAPTURE_SIZE, height: CAPTURE_SIZE, channels: 3, background: '#d8f5e6' },
+  })
+    .png()
+    .toBuffer()
+  const response = await request.put(`${agentUrl}/image`, {
+    headers: { ...csrf, 'If-Match': appearance.image_etag },
+    multipart: {
+      file: { name: 'avatar.png', mimeType: 'image/png', buffer },
+      appearance_version: appearance.version,
+      capture_version: CAPTURE_VERSION,
+    },
+  })
+  expect(
+    await apiJson(response, 'Prepare an agent with a current avatar before opening settings'),
+  ).toMatchObject({
+    image_appearance_version: appearance.version,
+    image_capture_version: CAPTURE_VERSION,
+  })
+}
 
 test('discovered MCP tool attaches, survives reload and detaches from agent settings', async ({
   page,
@@ -69,6 +98,7 @@ test('discovered MCP tool attaches, survives reload and detaches from agent sett
       }),
     ).id
     const agentUrl = `${API_BASE}/api/agents/${agentId}`
+    await saveCurrentAvatar(request, csrf, agentUrl)
     await page.goto(`/agents/${agentId}/settings`)
     await page.getByRole('button', { name: '추가', exact: true }).first().click()
     const dialog = page.getByRole('dialog')

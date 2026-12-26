@@ -76,6 +76,14 @@ class _Reads(FakeToolModel):
         return super()._generate(messages, *args, **kwargs)
 
 
+class _LeasedReads(kit.GuardedScriptedModel):
+    _read: list[ToolMessage] = PrivateAttr(default_factory=list)
+
+    def _generate(self, messages: Any, *args: Any, **kwargs: Any) -> Any:
+        self._read.extend(m for m in messages if isinstance(m, ToolMessage))
+        return super()._generate(messages, *args, **kwargs)
+
+
 def tool_calls(*items: tuple[str, dict[str, Any]], prefix: str = "call") -> AIMessage:
     return AIMessage(
         content="",
@@ -267,8 +275,8 @@ class Chat:
         def factory(spec: Any, guard: Any) -> Any:
             self.leases += 1
             who = "child" if spec.model_name == self._child_model else "root"
-            model = kit.GuardedScriptedModel(responses=list(self._leased[who]))
-            model._guard, model._tag = guard, spec.model_name
+            model = _LeasedReads(responses=list(self._leased[who]))
+            model._guard, model._tag, model._read = guard, spec.model_name, self.read
             return kit.FakeOwned(model)
 
         self.patch.setattr(

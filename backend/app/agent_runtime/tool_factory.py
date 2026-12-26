@@ -21,10 +21,12 @@ import time
 import uuid as _uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 import httpx
+from langchain_core.callbacks import AsyncCallbackManagerForToolRun
 from langchain_core.messages import ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, StructuredTool, ToolException
@@ -37,6 +39,13 @@ from app.agent_runtime.temporal import (
     build_temporal_context,
     parse_reference_datetime,
     resolve_relative_date_expression,
+)
+from app.agent_runtime.tool_failures import (
+    ToolCallFailed,
+    failed_result,
+    http_answer_failed,
+    http_call_failed,
+    mark_answered,
 )
 from app.agent_runtime.ui_data_projection import DEMO_UI_DATA_TOOL_NAME, demo_ui_data_tool_name
 from app.agent_runtime.url_guard import BlockedUrlError, ensure_url_allowed
@@ -176,6 +185,7 @@ def get_tool_http_client() -> httpx.AsyncClient:
             follow_redirects=True,
             headers={"User-Agent": "Mozilla/5.0 (Moldy Agent Builder)"},
         )
+        _TOOL_HTTP_CLIENT.event_hooks["response"].append(mark_answered)
     return _TOOL_HTTP_CLIENT
 
 
@@ -796,18 +806,26 @@ def _build_tool_hook_context(
     )
 
 
+_REFUSED: dict[str, str] = {
+    "emergency_stop": "이 에이전트는 긴급 중지되어 요청을 보내지 않았습니다.",
+    "tool_disabled": "꺼 둔 도구라서 요청을 보내지 않았습니다.",
+    "registration_not_approved": "아직 승인되지 않은 도구라서 요청을 보내지 않았습니다.",
+    "availability_unknown": "도구를 쓸 수 있는지 확인하지 못해 요청을 보내지 않았습니다.",
+}
+
 AuthRejection = Callable[[str, str | None], Awaitable[tuple[str, dict[str, Any]] | None]]
 """``(tool name, run id)`` -> the auth error result ``(content, artifact)`` for the
 provider's 401, or ``None`` to fail as before."""
 
 
 class RegistryTool(ReviewedDispatch, StructuredTool):
-    """A registry tool. In a run whose connection guard asks for connections (3-5) the
+    """A registry tool. A failed HTTP call is an error result (``tool_failures``), and the run
+    goes on. In a run whose connection guard asks for connections (3-5) the
     guard arms it, and the provider's 401 becomes the same auth error result as an MCP
-    tool's instead of an exception.
+    tool's.
 
-    Only a call that itself ends with the provider's 401 counts: any other failure, even
-    one raised after a 401, ends the call as before (the tool may have done more).
+    Only a call that itself ends with the provider's 401 counts: the tool may have done more
+    before any other failure, even one raised after a 401.
     """
 
     _auth_rejection: AuthRejection | None = PrivateAttr(default=None)
@@ -823,25 +841,42 @@ class RegistryTool(ReviewedDispatch, StructuredTool):
     ) -> Any:
         try:
             return await super().ainvoke(input, config=config, **kwargs)
-        except httpx.HTTPStatusError as exc:
-            call_id = input.get("id") if isinstance(input, dict) else None
-            if (
-                self._auth_rejection is None
-                or not isinstance(call_id, str)
-                or exc.response.status_code != 401
-            ):
-                raise
-            configurable = (config or {}).get("configurable", {})
-            run_id = configurable.get("moldy_run_id") if isinstance(configurable, dict) else None
-            result = await self._auth_rejection(
-                self.name, run_id if isinstance(run_id, str) else None
-            )
-            if result is None:
-                raise
-            content, artifact = result
-            return ToolMessage(
-                content, artifact=artifact, tool_call_id=call_id, name=self.name, status="error"
-            )
+        except ToolCallFailed as error:
+            refused = await self._refused(error.__cause__, input, config)
+            return refused or failed_result(error, input, self.name)
+
+    async def _arun(
+        self,
+        *args: Any,
+        config: RunnableConfig,
+        run_manager: AsyncCallbackManagerForToolRun | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        try:
+            return await super()._arun(*args, config=config, run_manager=run_manager, **kwargs)
+        except (httpx.HTTPError, httpx.InvalidURL) as error:
+            raise http_call_failed(self.name, error) from error
+
+    async def _refused(
+        self, error: BaseException | None, input: Any, config: RunnableConfig | None
+    ) -> ToolMessage | None:
+        call_id = input.get("id") if isinstance(input, dict) else None
+        if (
+            self._auth_rejection is None
+            or not isinstance(call_id, str)
+            or not isinstance(error, httpx.HTTPStatusError)
+            or error.response.status_code != 401
+        ):
+            return None
+        configurable = (config or {}).get("configurable", {})
+        run_id = configurable.get("moldy_run_id") if isinstance(configurable, dict) else None
+        result = await self._auth_rejection(self.name, run_id if isinstance(run_id, str) else None)
+        if result is None:
+            return None
+        content, artifact = result
+        return ToolMessage(
+            content, artifact=artifact, tool_call_id=call_id, name=self.name, status="error"
+        )
 
 
 def registry_tool_name(tool_config: dict[str, Any], definition: ToolDefinition) -> str:
@@ -937,6 +972,13 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
             scrub,
         )
 
+        if tenant_uuid is not None and tool_uuid is not None:
+            from app.authz import tool_blocks
+
+            refusal = await tool_blocks.http_call_refusal(tenant_uuid, tool_uuid, agent_uuid)
+            if refusal is not None:
+                logger.warning("HTTP tool %s refused at its call: %s", tool_uuid, refusal)
+                raise ToolCallFailed(f"[Tool Error] {safe_name}: {_REFUSED[refusal]}")
         visible = runtime_args
         if definition_key in _CALL_FIELDS:
             visible = {
@@ -956,7 +998,7 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
             visible,
         )
         if reviewed is None:
-            return "Private tool call cancelled."
+            raise ToolCallFailed("Private tool call cancelled.")
         if reviewed:
             merged.update(restore(visible, reviewed))
         if definition_key == "gmail_send" and not stored_params.get("to"):
@@ -967,7 +1009,7 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
                 approved=merged.get("to") in reviewed.values(),
             )
             if not recipient:
-                return "Recipient not confirmed. No email sent."
+                raise ToolCallFailed("Recipient not confirmed. No email sent.")
             merged["to"] = recipient
         await before_transport()
         hook_ctx = _build_tool_hook_context(
@@ -1000,6 +1042,8 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
                         output = await runner(run_ctx)
                         if reviewed:
                             output = await scrub(output, reviewed)
+                    except httpx.HTTPError as exc:
+                        raise http_call_failed(safe_name, exc) from None
                     except Exception:
                         raise ToolException(
                             "Private tool call failed" if reviewed else "Gmail delivery failed"
@@ -1022,6 +1066,16 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
             if hook_ctx is not None:
                 await hooks.run_failure(hook_ctx, failure)
             raise ToolException(str(failure)) from None
+        if definition_key == "http_request" and output["http_status"] >= 400:
+            failed = partial(
+                http_answer_failed,
+                safe_name,
+                output["http_status"],
+                method=str(merged.get("method") or "GET"),
+            )
+            if hook_ctx is not None:
+                await hooks.run_failure(hook_ctx, failed())
+            raise failed(body=json.dumps(output, ensure_ascii=False, default=str))
         if hook_ctx is not None:
             await hooks.run_post(
                 hook_ctx,

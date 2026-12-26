@@ -42,6 +42,14 @@ def dispatch_refusals() -> Iterator[list[ToolMessage]]:
         _refusals.reset(token)
 
 
+def settled_failure(result: ToolMessage) -> ToolMessage:
+    """An error result whose outcome is known: nothing was sent, or the other side answered.
+
+    The receipt of the call closes with it. Any other error result of a write stops the chat.
+    """
+    return refused_before_dispatch(result)
+
+
 def refused_before_dispatch(result: ToolMessage) -> ToolMessage:
     refused = _refusals.get()
     if refused is not None:
