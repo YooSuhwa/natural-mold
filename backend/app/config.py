@@ -195,6 +195,9 @@ class Settings(AuthzSettings):
     skill_evaluation_litellm_call_max_usd: Decimal | None = Field(
         default=None, gt=0, max_digits=12, decimal_places=8
     )
+    skill_agent_evaluation_litellm_call_max_usd: Decimal | None = Field(
+        default=None, gt=0, max_digits=12, decimal_places=8
+    )
     skill_evaluation_max_concurrent: int = 1
     skill_evaluation_queue_max_size: int = 20
     skill_evaluation_run_timeout_seconds: int = 180
