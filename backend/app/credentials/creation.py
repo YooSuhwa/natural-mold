@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date
 
 from pydantic import JsonValue
 
@@ -13,3 +14,4 @@ class CredentialCreation:
     data: Mapping[str, JsonValue]
     is_shared: bool = False
     source: str = "api"
+    expires_on: date | None = None

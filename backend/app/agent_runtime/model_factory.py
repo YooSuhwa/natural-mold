@@ -1,11 +1,7 @@
 """LLM model factory — wrap provider SDKs in a uniform LangChain interface.
 
-Greenfield M5: API keys live exclusively in :class:`Credential` rows now, so
-``PROVIDER_API_KEY_MAP`` and the legacy ``llm_provider`` join are gone. The
-caller (:mod:`app.services.chat_service` via the conversations router and the
-trigger executor) decrypts ``Agent.llm_credential`` and passes the resolved
-``api_key`` here. Env-var fallback is retained for the small set of internal
-sub-agents (Builder/Assistant) that don't have a credential of their own.
+Callers resolve a saved credential per run or carry its ID to the authorization server.
+The provider map only exposes environment settings.
 
 M10 adds :func:`create_chat_model_with_fallback`, an opt-in wrapper that
 walks the ``Agent.model_fallback_list`` chain on transient/auth errors. The
@@ -52,7 +48,6 @@ from app.agent_runtime.model_provider_builders import (
     supports_top_p,
 )
 from app.agent_runtime.model_provider_registry import (
-    _ENV_DEFAULTS,
     _ENV_FALLBACK,
     _GPT5_DEFAULT_COMPLETION_TOKENS,
     _GPT5_FAMILY_PREFIXES,
@@ -63,7 +58,6 @@ from app.agent_runtime.model_provider_registry import (
     TEST_COMPLETION_TOKEN_CAP,
     env_provider_keys,
     is_gpt5_family,
-    sync_env_fallback_from_credentials,
 )
 from app.config import settings
 
@@ -82,10 +76,9 @@ __all__ = [
     "supports_sampling",
     "supports_temperature",
     "supports_top_p",
-    "sync_env_fallback_from_credentials",
 ]
 __all__ += ["BaseChatModel", "ChatAnthropic", "ChatGoogleGenerativeAI", "ChatOpenAI", "settings"]
-__all__ += ["_ENV_DEFAULTS", "_ENV_FALLBACK", "_FALLBACK_RECOVERABLE_STATUS"]
+__all__ += ["_ENV_FALLBACK", "_FALLBACK_RECOVERABLE_STATUS"]
 __all__ += ["_FALLBACK_RECOVERABLE_TYPES", "_GPT5_DEFAULT_COMPLETION_TOKENS"]
 __all__ += ["_GPT5_FAMILY_PREFIXES", "_MODEL_CACHE", "_MODEL_CACHE_MAXSIZE"]
 __all__ += ["_OPENAI_FAMILY_BASE_URLS", "_TEST_COMPLETION_TOKEN_CAP", "_api_key_fingerprint"]

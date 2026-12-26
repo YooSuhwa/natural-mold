@@ -57,6 +57,7 @@ function openDetail(editor: Editor, overrides: Partial<Credential> = {}) {
     is_shared: false,
     status: 'active',
     created_at: '2026-12-23T00:00:00',
+    updated_at: '2026-12-24T14:16:00.000129',
     ...overrides,
   })
   const managed = [{ id: 'cred-1', my_permissions: ['can_use', 'can_edit', 'can_delete'] }]
@@ -100,10 +101,14 @@ describe.each<Editor>(['owner', 'manager'])('changing the values as the %s', (ed
     await save(dialog)
 
     await waitFor(() =>
-      expect(api.update).toHaveBeenCalledWith('cred-1', {
-        data: { api_key: 'new-secret' },
-        merge_data: true,
-      }),
+      expect(api.update).toHaveBeenCalledWith(
+        'cred-1',
+        {
+          data: { api_key: 'new-secret' },
+          merge_data: true,
+        },
+        '2026-12-24T14:16:00.000129',
+      ),
     )
     await waitFor(() => expect(dialog).not.toBeInTheDocument())
     expect(toast.success).toHaveBeenCalledWith('자격증명 값을 바꿨어요')
@@ -135,11 +140,15 @@ describe.each<Editor>(['owner', 'manager'])('changing the values as the %s', (ed
       await save(dialog)
 
       await waitFor(() =>
-        expect(api.update).toHaveBeenCalledWith('cred-1', {
-          data: { api_key: 'new-secret' },
-          merge_data: true,
-          status: 'active',
-        }),
+        expect(api.update).toHaveBeenCalledWith(
+          'cred-1',
+          {
+            data: { api_key: 'new-secret' },
+            merge_data: true,
+            status: 'active',
+          },
+          '2026-12-24T14:16:00.000129',
+        ),
       )
     },
   )
@@ -157,10 +166,14 @@ describe('a stored secret that the type calls optional', () => {
     fill(dialog, /API Key/, 'new-secret')
     await save(dialog)
     await waitFor(() =>
-      expect(api.update).toHaveBeenCalledWith('cred-1', {
-        data: { base_url: 'https://new.example/v1', api_key: 'new-secret' },
-        merge_data: true,
-      }),
+      expect(api.update).toHaveBeenCalledWith(
+        'cred-1',
+        {
+          data: { base_url: 'https://new.example/v1', api_key: 'new-secret' },
+          merge_data: true,
+        },
+        '2026-12-24T14:16:00.000129',
+      ),
     )
   })
 
@@ -170,10 +183,14 @@ describe('a stored secret that the type calls optional', () => {
     fill(dialog, /Base URL/, 'https://new.example/v1')
     await save(dialog)
     await waitFor(() =>
-      expect(api.update).toHaveBeenCalledWith('cred-1', {
-        data: { base_url: 'https://new.example/v1' },
-        merge_data: true,
-      }),
+      expect(api.update).toHaveBeenCalledWith(
+        'cred-1',
+        {
+          data: { base_url: 'https://new.example/v1' },
+          merge_data: true,
+        },
+        '2026-12-24T14:16:00.000129',
+      ),
     )
   })
 
@@ -198,10 +215,14 @@ it('asks a manager for a stored value the type does not declare', async () => {
   fill(dialog, /extra_header/, 'new-extra')
   await save(dialog)
   await waitFor(() =>
-    expect(api.update).toHaveBeenCalledWith('cred-1', {
-      data: { api_key: 'new-secret', extra_header: 'new-extra' },
-      merge_data: true,
-    }),
+    expect(api.update).toHaveBeenCalledWith(
+      'cred-1',
+      {
+        data: { api_key: 'new-secret', extra_header: 'new-extra' },
+        merge_data: true,
+      },
+      '2026-12-24T14:16:00.000129',
+    ),
   )
 })
 
@@ -273,4 +294,25 @@ it('signs in again in a window that can report how it ended', async () => {
   })
   await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThan(reads))
   open.mockRestore()
+})
+
+it('shows the current expiry after a competing save and never retries the stale edit', async () => {
+  openDetail('owner')
+  const date = await screen.findByLabelText('키 만료일(선택)')
+  fireEvent.change(date, { target: { value: '2035-12-16' } })
+  const before = await api.get.mock.results[0]?.value
+  api.get.mockResolvedValue({
+    ...before,
+    expires_on: '2035-12-04',
+    updated_at: '2026-12-24T14:16:00.000130',
+  })
+  api.update.mockRejectedValueOnce(new ApiError(409, 'stale_version', 'server conflict'))
+  await userEvent.click(screen.getByRole('button', { name: '만료일 저장' }))
+  await waitFor(() => expect(screen.getByLabelText('키 만료일(선택)')).toHaveValue('2035-12-04'))
+  expect(toast.error).toHaveBeenCalledWith(
+    '이 자격 증명이 다른 화면에서 변경됐어요. 최신 내용을 확인한 뒤 다시 저장해 주세요.',
+  )
+  expect(api.update).toHaveBeenCalledWith('cred-1', { expires_on: '2035-12-16' }, before.updated_at)
+  expect(screen.queryByRole('button', { name: '만료일 저장' })).toBeNull()
+  expect(toast.success).not.toHaveBeenCalled()
 })

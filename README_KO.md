@@ -631,10 +631,11 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 
 </details>
 
-LLM 키는 화면에서 등록하는 것을 권장합니다. 개발 환경에서는 `OPENAI_API_KEY`,
-`ANTHROPIC_API_KEY` 같은 변수를 기동 시 시스템 자격 증명으로 옮기고, 운영 환경은
-이 과정을 건너뜁니다. 도구 키(Tavily, 네이버, Google)는
-[docs/tool-setup-guide.md](docs/tool-setup-guide.md)에 있습니다.
+LLM 키는 화면에서 등록하는 것을 권장합니다. 개인, 회사, 시스템 자격 증명에서 키의 만료일을 정할 수 있습니다. 비워 두면 만료되지 않습니다. 만료일을 지정하면 30일 전부터 해당 키를 관리하는 사용자에게 알림이 오고, 지정한 날짜가 UTC 기준으로 끝나면 키를 사용할 수 없습니다. 자동으로 갱신되는 OAuth 연결에는 만료일을 따로 지정하지 않습니다.
+
+- 로컬에서 직접 실행할 때는 `backend/.env`에 공급자 키를 둘 수 있습니다. 개발 모드에서는 앱을 처음 실행할 때 이 키를 시스템 자격 증명으로 등록합니다.
+- Docker Compose에서 OpenAI, Anthropic, Google의 환경변수 키는 `backend/.env.llm.example`을 복사해 만든 `backend/.env.llm`에만 넣고 `backend/.env`에서는 제거하세요. 인가 서버(`llm-authz`)만 이 파일을 읽습니다. 공식 주소로 가는 요청은 워커가 자격 증명 ID를 보내고 인가 서버가 전송 직전에 키를 확인합니다.
+- 등록 주소, 연결 시험, 모델 목록 조회, 내용 검사와 같은 직접 호출에는 저장한 키가 필요합니다. 서비스 모델에는 설정의 **시스템 자격 증명**에서 키를 등록하세요. `OPENROUTER_API_KEY`와 가드레일 전용 모델의 키는 `backend/.env`에 둡니다. 도구 키 설정은 [도구 설정 안내](docs/tool-setup-guide.md)를 참고하세요.
 
 ### 사진 생성과 편집 연결
 

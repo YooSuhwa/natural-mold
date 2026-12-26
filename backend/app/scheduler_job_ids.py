@@ -4,6 +4,7 @@ from enum import StrEnum
 
 
 class LeaderSchedulerJobId(StrEnum):
+    CREDENTIAL_EXPIRY = "credential_expiry"
     CREDENTIAL_ROTATION = "credential_rotation"
     CATALOG_UPDATE = "catalog_update"
     CATALOG_BOOTSTRAP = "catalog_update_bootstrap"

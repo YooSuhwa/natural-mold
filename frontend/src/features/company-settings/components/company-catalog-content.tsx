@@ -19,9 +19,9 @@ function isTab(value: string): value is Tab {
   return (TABS as readonly string[]).includes(value)
 }
 
-export function CompanyCatalogContent() {
+export function CompanyCatalogContent({ initialTab }: { initialTab?: string }) {
   const t = useTranslations('orgAdmin.companySettings.catalogPage')
-  const [tab, setTab] = useState<Tab>('models')
+  const [tab, setTab] = useState<Tab>(initialTab && isTab(initialTab) ? initialTab : 'models')
 
   return (
     <CompanyAdminGate title={t('title')} description={t('description')} requireAdmin>

@@ -3,8 +3,7 @@
 Single source of truth for "which API key should this agent's runtime use".
 Mirrors :func:`app.services.credential_resolver.resolve_credential_for_model`
 but operates on an :class:`Agent` (with eager-loaded ``llm_credential`` and
-``model``) and returns the *decrypted* api_key string ready to drop into
-``ChatOpenAI``/``ChatAnthropic`` etc.
+``model``) and binds a credential ID for agentgateway or opens a key for direct sends.
 
 Tiered policy:
   1. ``agent.llm_credential`` (the agent's explicit binding).
@@ -44,6 +43,7 @@ from app.credentials.company_use import company_credential_usable, company_crede
 from app.credentials.run_subject import subject_for_agent
 from app.credentials.service import PROVIDER_TO_DEFINITION_KEY
 from app.exceptions import AppError
+from app.llm_gateway.key_reference import key_stays_with_authz
 from app.models.agent import Agent
 from app.models.credential import Credential
 from app.models.model import Model
@@ -119,8 +119,10 @@ async def resolve_llm_api_key_for_agent(
     db: AsyncSession,
     agent: Agent,
     access: AgentCredentialAccess,
+    *,
+    redaction: bool = False,
 ) -> str | None:
-    """Decrypt the best available credential for ``agent`` and return its key.
+    """Bind an authorized key to the agent or open it for a masked read.
 
     Raises ``LLMCredentialRequiredError`` when no usable user-owned credential
     exists.
@@ -141,6 +143,7 @@ async def resolve_llm_api_key_for_agent(
         )
         return None
 
+    moderation = needs_moderation_key(agent)
     if await connected_key_misplaced(agent, access):
         logger.warning("agent %s: llm_credential is for another provider", agent.id)
         raise LLMCredentialRequiredError(
@@ -152,7 +155,7 @@ async def resolve_llm_api_key_for_agent(
         if _credential_owned_by_subject(cred, subject) or await llm_credential_delegated(
             cred, agent, access
         ):
-            key = await usable_chat_key(cred, model)
+            key = await usable_chat_key(cred, model, direct=moderation, redaction=redaction)
             if key is not None:
                 _used(cred)
                 logger.info(
@@ -190,7 +193,9 @@ async def resolve_llm_api_key_for_agent(
             ):
                 fallback_cred = company_default
         if fallback_cred is not None:
-            key = await usable_chat_key(fallback_cred, model)
+            key = await usable_chat_key(
+                fallback_cred, model, direct=moderation, redaction=redaction
+            )
             if key is not None:
                 _used(fallback_cred)
                 logger.info(
@@ -228,7 +233,9 @@ async def resolve_llm_api_key_for_agent(
             )
         ).scalars()
         for matches in candidates:
-            key = await usable_chat_key(matches, model, automatic=True)
+            key = await usable_chat_key(
+                matches, model, automatic=True, direct=moderation, redaction=redaction
+            )
             if key is not None:
                 _used(matches)
                 logger.info(
@@ -247,7 +254,7 @@ async def resolve_llm_api_key_for_agent(
                 db, company_cred, agent, access
             ):
                 continue
-            key = await usable_chat_key(company_cred, model)
+            key = await usable_chat_key(company_cred, model, direct=moderation, redaction=redaction)
             if key is not None:
                 _used(company_cred)
                 logger.info(
@@ -370,21 +377,43 @@ async def connected_key_misplaced(
     )
 
 
-async def usable_chat_key(cred, model, *, automatic=False):
+def needs_moderation_key(agent: Agent) -> bool:
+    return any(
+        item.get("type") == "openai_moderation" and item.get("enabled", True)
+        for item in getattr(agent, "middleware_configs", None) or ()
+    )
+
+
+async def usable_chat_key(cred, model, *, automatic=False, direct=False, redaction=False):
+    if (
+        not redaction
+        and model is not None
+        and key_stays_with_authz(
+            cred,
+            model.provider,
+            getattr(model, "base_url", None),
+            direct=direct and model.provider == "openai",
+        )
+    ):
+        return ""
     if cred.definition_key == "openai_compatible":
         if not model or model.provider != "openai_compatible" or not model.base_url:
             return None
-        return await _decrypt_api_key(cred, endpoint=model.base_url, automatic=automatic)
-    return await _decrypt_api_key(cred)
+        return await _decrypt_api_key(
+            cred, endpoint=model.base_url, automatic=automatic, redaction=redaction
+        )
+    return await _decrypt_api_key(cred, redaction=redaction)
 
 
 async def _decrypt_api_key(
-    cred: Credential, *, endpoint: str | None = None, automatic=False
+    cred: Credential, *, endpoint: str | None = None, automatic=False, redaction: bool = False
 ) -> str | None:
     """Decrypt and pluck out the conventional ``api_key`` / ``token`` field."""
 
     try:
-        payload = await open_values(cred, "run")
+        payload = (
+            await open_values(cred, "redaction") if redaction else await open_values(cred, "run")
+        )
     except Exception:
         logger.exception("LLM credential %s decryption failed", cred.id)
         return None

@@ -1,6 +1,7 @@
 import { render, screen, userEvent, waitFor } from '../../test-utils'
 import { CompanyCredentialsTab } from '@/features/company-settings/components/company-credentials-tab'
 import { CompanyCatalogContent } from '@/features/company-settings/components/company-catalog-content'
+import { credentialsApi } from '@/lib/api/credentials'
 import { ApiError } from '@/lib/api/client'
 import { makeOrganization } from '../../unit/hooks/organization-fixtures'
 import { orgApiMock } from '../organizations/org-admin-mocks'
@@ -139,6 +140,55 @@ describe('CompanyCatalogContent (S07)', () => {
       ],
       allow_system_models: true,
     })
+  })
+
+  it('preserves company scope and disabled status when a saved key date is cleared', async () => {
+    const definitions = vi.spyOn(credentialsApi, 'listTypes').mockResolvedValue([
+      {
+        key: 'openai_compatible',
+        display_name: '사내 모델',
+        category: 'llm',
+        extends: [],
+        properties: [],
+        has_test: false,
+        has_oauth: false,
+      },
+    ])
+    const key = {
+      id: 'c-1',
+      definition_key: 'openai_compatible',
+      name: '사내 vLLM 키',
+      field_keys: ['api_key'],
+      status: 'disabled',
+      allowed_org_ids: ['org-2'],
+      expires_on: '2035-05-14',
+      created_at: VERSION,
+      updated_at: VERSION,
+    }
+    api.listCredentials.mockResolvedValue([key])
+    api.updateCredential.mockResolvedValueOnce({ ...key, expires_on: null })
+    try {
+      render(<CompanyCredentialsTab tenantId="tenant-1" />)
+      await userEvent.click(await screen.findByRole('button', { name: '사내 vLLM 키 수정' }))
+      expect(await screen.findByLabelText('키 만료일(선택)')).toHaveValue('2035-05-14')
+      await userEvent.click(screen.getByRole('button', { name: '날짜 지우기' }))
+      await userEvent.click(screen.getByRole('button', { name: '저장' }))
+      await waitFor(() =>
+        expect(api.updateCredential).toHaveBeenCalledWith(
+          'tenant-1',
+          key.id,
+          {
+            name: key.name,
+            status: 'disabled',
+            allowed_org_ids: ['org-2'],
+            expires_on: null,
+          },
+          VERSION,
+        ),
+      )
+    } finally {
+      definitions.mockRestore()
+    }
   })
 
   it('shows the tools still using a company credential after a deletion conflict', async () => {

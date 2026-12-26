@@ -83,7 +83,7 @@ async def ask_classifier(
         guard = guard_for(
             await resolve(db, spec.tenant_id, agent.id, agent.runtime_profile), spec.tenant_id
         )
-    if not key:
+    if key is None:
         return Choice("standard", "classifier_unavailable")
     if guard is not None:
         [checked] = await guard.check([text], "llm_send")

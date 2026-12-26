@@ -449,7 +449,9 @@ async def _editor_choice(db: AsyncSession, agent: Agent) -> _EditorChoice:
     connected = agent.llm_credential_id
     key = await db.get(Credential, connected) if connected else None
     in_use = (
-        key is not None and key.status == "active" and bool(await usable_chat_key(key, current))
+        key is not None
+        and key.status == "active"
+        and await usable_chat_key(key, current) is not None
     )
     return _EditorChoice(current, connected, in_use)
 

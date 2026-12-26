@@ -21,6 +21,7 @@ from app.llm_gateway.contracts import CallSpec, Route
 from app.llm_gateway.credentials import gateway_enabled, guard_for_call
 from app.llm_gateway.gates import RoomPermit, ordinary_permit
 from app.llm_gateway.guard import GatewayGuard
+from app.llm_gateway.key_reference import gateway_address
 from app.llm_gateway.lifetime import lifetime_active, model_run_id, register_model
 
 if TYPE_CHECKING:
@@ -55,9 +56,18 @@ def _model_chain(cfg: AgentConfig) -> list[dict[str, Any]]:
 
 
 def _candidate_key(cfg: AgentConfig, entry: dict[str, Any]) -> str | None:
-    if "api_key" not in entry and same_route(cfg.provider, cfg.base_url, entry):
-        return cfg.api_key
-    value = entry.get("api_key")
+    inherited = "api_key" not in entry and same_route(cfg.provider, cfg.base_url, entry)
+    value = cfg.api_key if inherited else entry.get("api_key")
+    if inherited and value is None:
+        return None
+    if value == "":
+        reference = (
+            cfg.resolved_model_credential_id or cfg.llm_credential_id
+            if inherited
+            else entry.get("resolved_credential_id")
+        )
+        if parse_uuid(reference) and gateway_address(entry["provider"], entry.get("base_url")):
+            return ""
     if isinstance(value, str) and value:
         return value
     raise MiddlewareModelCredentialRequiredError(entry["provider"])
@@ -101,7 +111,9 @@ def chat_route(cfg: AgentConfig, entry: Mapping[str, Any], key: str, *, primary:
     return Route(
         provider=entry["provider"],
         model_name=entry["model_name"],
-        api_key=key,
+        api_key=""
+        if credential_id and gateway_address(entry["provider"], entry.get("base_url"))
+        else key,
         base_url=entry.get("base_url"),
         model_id=parse_uuid(cfg.model_id if primary else entry.get("model_id")),
         credential_id=parse_uuid(credential_id),

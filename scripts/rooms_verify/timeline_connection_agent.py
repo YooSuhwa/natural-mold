@@ -128,7 +128,12 @@ async def _expired_binding(requester: httpx.AsyncClient, fx: WorkFixture, tool: 
         raise AssertionError("The caller's binding must target the selected tool and credential")
     expired = (
         await checked(
-            requester, "PATCH", f"/api/credentials/{credential_id}", 200, json={"status": "expired"}
+            requester,
+            "PATCH",
+            f"/api/credentials/{credential_id}",
+            200,
+            headers={"If-Match": '"' + credential["updated_at"] + '"'},
+            json={"status": "expired"},
         )
     ).json()
     if expired["status"] != "expired" or expired["last_tested_at"] is not None:
@@ -240,8 +245,18 @@ async def repair_connection(fx: WorkFixture, agent: UUID) -> None:
         ]:
             raise AssertionError("The pending run must point to the requester's original binding")
         path = f"/api/credentials/{credential}"
-        if (await checked(requester, "GET", path, 200)).json()["status"] != "expired":
+        current = await checked(requester, "GET", path, 200)
+        if current.json()["status"] != "expired":
             raise AssertionError("The original connection is no longer expired")
-        repaired = (await checked(requester, "PATCH", path, 200, json={"status": "active"})).json()
+        repaired = (
+            await checked(
+                requester,
+                "PATCH",
+                path,
+                200,
+                headers={"If-Match": current.headers["etag"]},
+                json={"status": "active"},
+            )
+        ).json()
         if repaired["id"] != str(credential) or repaired["status"] != "active":
             raise AssertionError("The requester could not restore the original credential")

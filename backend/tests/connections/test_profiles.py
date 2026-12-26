@@ -373,13 +373,26 @@ async def test_direct_credential_status_change_also_updates_the_profile(
     identifier = UUID(await _create_local(client, "Calendar", "same"))
     row = await db.get_one(ConnectionProfile, identifier)
     key_path = f"/api/credentials/{row.credential_id}"
-    disabled = await client.patch(key_path, json={"status": "disabled"})
+    shown = await client.get(key_path)
+    assert shown.status_code == 200, shown.text
+    disabled = await client.patch(
+        key_path, json={"status": "disabled"}, headers={"If-Match": shown.headers["ETag"]}
+    )
     assert disabled.status_code == 200, disabled.text
+    assert disabled.headers["ETag"] != shown.headers["ETag"]
     await db.refresh(row)
     assert row.status == "revoked"
     with pytest.raises(ConflictError):
         await service.resolve_account(db, unit_context(TEST_USER_ID), identifier)
-    active = await client.patch(key_path, json={"status": "active"})
+    stale = await client.patch(
+        key_path, json={"status": "active"}, headers={"If-Match": shown.headers["ETag"]}
+    )
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "stale_version"
+    await db.refresh(row)
+    assert row.status == "revoked"
+    active = await client.patch(
+        key_path, json={"status": "active"}, headers={"If-Match": disabled.headers["ETag"]}
+    )
     assert active.status_code == 200, active.text
     await db.refresh(row)
     assert row.status == "active"

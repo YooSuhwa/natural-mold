@@ -253,7 +253,7 @@ async def build_agent_config_for_loaded_agent(
         agent_skills=runtime.agent_skills or None,
         agent_id=str(agent.id),
         agent_name=agent.name,
-        provider_api_keys={agent.model.provider: api_key} if api_key else None,
+        provider_api_keys={agent.model.provider: api_key} if api_key is not None else None,
         cost_per_input_token=(
             float(agent.model.cost_per_input_token) if agent.model.cost_per_input_token else None
         ),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
@@ -519,12 +520,18 @@ async def test_a_model_that_needs_no_key_is_ready_whatever_is_connected(
     assert next(i["result"] for i in body["items"] if i["kind"] == "llm_model") == "ready"
 
 
+@pytest.mark.parametrize("case", ["wrong-provider", "expired", "deferred"])
 async def test_the_wrong_key_is_still_masked_in_what_is_read(
-    db: AsyncSession, mine: SharedAgent
+    db: AsyncSession, mine: SharedAgent, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
     connected = await db.get_one(Credential, mine.agent.llm_credential_id)
     await tenant_encryption.seal(connected, {"api_key": "a-connected-key"}, db=db)
-    mine.agent.model_id = (await _model(db, "anthropic")).id
+    if case == "wrong-provider":
+        mine.agent.model_id = (await _model(db, "anthropic")).id
+    elif case == "expired":
+        connected.expires_on = datetime.now(UTC).date() - timedelta(days=1)
+    else:
+        monkeypatch.setattr(settings, "llm_gateway_transport", "agentgateway")
     context = unit_context(TEST_USER_ID)
     talk = Conversation(
         agent_id=mine.agent.id,

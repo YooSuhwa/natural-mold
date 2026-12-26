@@ -135,7 +135,7 @@ async def resolve_prepared_children(
             runtime_policy=cfg.runtime_policy,
             agent_id=str(child.id),
             user_id=str(child.user_id),
-            provider_api_keys={child.model.provider: api_key} if api_key else None,
+            provider_api_keys={child.model.provider: api_key} if api_key is not None else None,
             model_id=str(child.model.id),
             model_catalog=catalog_details(child.model),
             model_params=child.model_params,

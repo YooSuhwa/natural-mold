@@ -33,7 +33,9 @@ from app.agent_runtime.runtime_snapshot_catalog import (
 from app.agent_runtime.stream_retry_policy import stream_retry_enabled
 from app.chat_recovery.fence import current_run_fence, lock_run_fence, open_run_session
 from app.config import settings
+from app.guardrails.events import parse_uuid
 from app.guardrails.pinning import _snapshot
+from app.llm_gateway.key_reference import gateway_address
 from app.security import key_provider
 
 if TYPE_CHECKING:
@@ -205,11 +207,23 @@ def _mcp_bound(cfg: AgentConfig) -> bool:
     return len(bound) == len(entries) and (cfg.access_plan is None or required == bound)
 
 
+def _pinnable_model_key(cfg: AgentConfig) -> bool:
+    """An ID-only model needs a revision to detect a replacement during suspension."""
+    if cfg.api_key:
+        return True
+    return (
+        cfg.api_key == ""
+        and parse_uuid(cfg.resolved_model_credential_id) is not None
+        and bool(cfg.resolved_model_credential_version)
+        and gateway_address(cfg.provider, cfg.base_url)
+    )
+
+
 def child_runtime_pin(cfg: AgentConfig, spec: dict[str, Any]) -> str | None:
     """Pin the trusted one-hop child at assembly, before discarding its authorized config."""
     plan = cfg.access_plan
     if (
-        not cfg.api_key
+        not _pinnable_model_key(cfg)
         or not cfg.resolved_model_credential_id
         or not cfg.model_id
         or not _skills_bound(cfg)
@@ -317,7 +331,7 @@ def recovery_runtime_digest(cfg: AgentConfig, *, version: int = 1) -> str | None
         or cfg.user_id != str(cfg.org_context.user_id)
         or not cfg.model_id
         or not cfg.resolved_model_credential_id
-        or not cfg.api_key
+        or not _pinnable_model_key(cfg)
         or (attachments is not None and (attachments.files or attachments.load is None))
         or not _skills_bound(cfg)
         or (version != 2 and cfg.agent_skills)
@@ -373,6 +387,7 @@ def recovery_runtime_digest(cfg: AgentConfig, *, version: int = 1) -> str | None
                 seen.add(target.agent_id)
             values["async_subagents"] = [asdict(t) for t in cfg.async_subagents]
         values["subagents_config"] = children
+    if cfg.subagents_config or cfg.api_key == "":
         values["resolved_model_credential_version"] = cfg.resolved_model_credential_version
     if cfg.room_instructions is not None:
         values["room_instructions"] = cfg.room_instructions

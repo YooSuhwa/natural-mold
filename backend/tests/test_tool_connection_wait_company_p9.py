@@ -35,7 +35,11 @@ async def test_a_company_credential_update_wakes_the_waits_naming_it(
     named = await _wait(db, conversation_id, [item])
     other = await _wait(db, conversation_id, [_missing(tool)])
 
-    changed = await client.patch(f"{CREDENTIALS}/{created['id']}", json={"data": {"api_key": "x"}})
+    changed = await client.patch(
+        f"{CREDENTIALS}/{created['id']}",
+        headers={"If-Match": '"' + created["updated_at"] + '"'},
+        json={"data": {"api_key": "x"}},
+    )
 
     assert changed.status_code == 200, changed.text
     assert (await _reload(db, named)).status == "verifying"

@@ -7,7 +7,7 @@ from typing import Any
 
 from app.agent_runtime.lease_model_factory import LeaseOwnedModel
 from app.config import settings
-from app.llm_authz.contract import official
+from app.llm_gateway.key_reference import gateway_address
 
 from ..contracts import Route
 from ..guard import GatewayGuard
@@ -16,9 +16,7 @@ from . import agentgateway, direct
 
 def through_agentgateway(route: Route) -> bool:
     """A registered address stays direct, whatever the setting says (``contract.official``)."""
-    return settings.llm_gateway_transport == "agentgateway" and official(
-        route.provider, route.base_url
-    )
+    return gateway_address(route.provider, route.base_url)
 
 
 def chat_model(guard: GatewayGuard, **params: Any) -> LeaseOwnedModel:

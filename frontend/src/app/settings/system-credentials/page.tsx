@@ -12,6 +12,7 @@ import { PageHeader } from '@/components/shared/page-header'
 import { DomainIcon } from '@/components/shared/icon'
 import { EmptyState } from '@/components/shared/empty-state'
 import { StatusChip } from '@/components/shared/status-chip'
+import { CredentialExpiryEditor } from '@/components/credential/credential-expiry-field'
 import { CredentialCreateModal } from '@/components/credential/credential-create-modal'
 import {
   ConnectionUseNotice,
@@ -21,6 +22,7 @@ import { useSession } from '@/lib/auth/session'
 import {
   useCredentialTypes,
   useDeleteSystemCredential,
+  useUpdateSystemCredential,
   useSystemCredentials,
 } from '@/lib/hooks/use-credentials'
 import { SettingsShell } from '../_components/settings-shell'
@@ -57,6 +59,7 @@ function SystemCredentialsPageInner() {
   const { data: definitions } = useCredentialTypes()
   const { ask, dialog } = useConfirmDialog()
   const tc = useTranslations('common')
+  const update = useUpdateSystemCredential()
   const deleteCred = useDeleteSystemCredential()
   const conflict = connectionConflict(deleteCred.error)
   const [createOpen, setCreateOpen] = useState(false)
@@ -131,6 +134,17 @@ function SystemCredentialsPageInner() {
                   {' · '}
                   {t('fieldCount', { count: c.field_keys.length })}
                 </p>
+                {definitions?.some(
+                  (definition) => definition.key === c.definition_key && !definition.has_oauth,
+                ) ? (
+                  <CredentialExpiryEditor
+                    key={c.id + c.updated_at}
+                    expiresOn={c.expires_on}
+                    save={(expires_on) =>
+                      update.mutateAsync({ id: c.id, version: c.updated_at, data: { expires_on } })
+                    }
+                  />
+                ) : null}
               </div>
               <StatusChip variant={c.status} />
               <Button

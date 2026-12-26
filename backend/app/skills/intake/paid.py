@@ -461,7 +461,7 @@ async def provider(db, plan):
     from app.services.system_credential_resolver import resolve_system_model
 
     model = await resolve_system_model(
-        db, plan["options"]["grader_model_id"], tenant_id=UUID(plan["tenant"])
+        db, plan["options"]["grader_model_id"], tenant_id=UUID(plan["tenant"]), force_direct=True
     )
     if model.provider != plan["provider"] or model.model_name != plan["model"] or not model.api_key:
         raise held()

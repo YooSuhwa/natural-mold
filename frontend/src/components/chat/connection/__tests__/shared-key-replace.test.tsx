@@ -1,11 +1,20 @@
-import { fireEvent } from '@testing-library/react'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { act, fireEvent } from '@testing-library/react'
 import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/lib/api/errors'
 import { connectionRequirement } from '@/lib/chat/__tests__/connection-requirement-fixtures'
+import { credentialQueryKeys } from '@/lib/query-keys/credentials'
 
-import { render, screen, userEvent, waitFor, within } from '../../../../../tests/test-utils'
+import {
+  createTestQueryClient,
+  render,
+  screen,
+  userEvent,
+  waitFor,
+  within,
+} from '../../../../../tests/test-utils'
 
 import { ConnectionRequiredCard } from '../connection-required-card'
 
@@ -43,6 +52,16 @@ const headerKeyType = {
   ],
   has_test: false,
   has_oauth: false,
+}
+
+const sharedCredential = {
+  id: 'c-shared',
+  name: 'Team search',
+  definition_key: 'http_api_key',
+  field_keys: ['header_name', 'api_key'],
+  updated_at: '2026-12-26T01:02:03.123456',
+  status: 'disabled',
+  is_system: false,
 }
 
 const sharedKey = () =>
@@ -96,14 +115,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   credentials.list.mockResolvedValue([])
   credentials.listTypes.mockResolvedValue([headerKeyType])
-  credentials.get.mockResolvedValue({
-    id: 'c-shared',
-    name: 'Team search',
-    definition_key: 'http_api_key',
-    field_keys: ['header_name', 'api_key'],
-    status: 'disabled',
-    is_system: false,
-  })
+  credentials.get.mockResolvedValue(sharedCredential)
   credentials.update.mockResolvedValue({ id: 'c-shared', status: 'active' })
   tools.get.mockResolvedValue({
     id: 'tool-1',
@@ -125,11 +137,15 @@ describe('shared key replace keeps what the owner does not retype', () => {
     await replaceWith(dialog, 'new-secret')
 
     await waitFor(() =>
-      expect(credentials.update).toHaveBeenCalledWith('c-shared', {
-        data: { api_key: 'new-secret' },
-        merge_data: true,
-        status: 'active',
-      }),
+      expect(credentials.update).toHaveBeenCalledWith(
+        'c-shared',
+        {
+          data: { api_key: 'new-secret' },
+          merge_data: true,
+          status: 'active',
+        },
+        sharedCredential.updated_at,
+      ),
     )
     await waitFor(() => expect(onAllDone).toHaveBeenCalledTimes(1))
   })
@@ -144,11 +160,70 @@ describe('shared key replace keeps what the owner does not retype', () => {
     await replaceWith(dialog, 'new-secret')
 
     await waitFor(() =>
-      expect(credentials.update).toHaveBeenCalledWith('c-shared', {
-        data: { header_name: 'X-New-Header', api_key: 'new-secret' },
-        merge_data: true,
-        status: 'active',
-      }),
+      expect(credentials.update).toHaveBeenCalledWith(
+        'c-shared',
+        {
+          data: { header_name: 'X-New-Header', api_key: 'new-secret' },
+          merge_data: true,
+          status: 'active',
+        },
+        sharedCredential.updated_at,
+      ),
+    )
+  })
+
+  it('저장한 대화에서 편집 중 키가 바뀌면 재개를 멈추고 새 버전으로 다시 확인한다', async () => {
+    const onAllDone = vi.fn()
+    const client = createTestQueryClient()
+    render(
+      <QueryClientProvider client={client}>
+        <ConnectionRequiredCard
+          requirements={[sharedKey()]}
+          surface="failed"
+          agentId="agent-1"
+          onAllDone={onAllDone}
+        />
+      </QueryClientProvider>,
+    )
+    const dialog = await openReplaceDialog()
+    fireEvent.change(await within(dialog).findByLabelText(/API Key/), {
+      target: { value: 'first-edit' },
+    })
+    const current = { ...sharedCredential, updated_at: '2026-12-26T01:02:03.123457' }
+    credentials.get.mockResolvedValue(current)
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: credentialQueryKeys.detail('c-shared') })
+    })
+    credentials.update.mockRejectedValueOnce(new ApiError(409, 'stale_version', 'conflict'))
+    await userEvent.click(within(dialog).getByRole('button', { name: '키 바꾸기' }))
+    const confirm = await screen.findByRole('alertdialog', { name: '공유 키를 바꿀까요?' })
+    expect(credentials.update).not.toHaveBeenCalled()
+    await userEvent.click(within(confirm).getByRole('button', { name: '바꾸기' }))
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        '이 자격 증명이 다른 화면에서 변경됐어요. 최신 내용을 확인한 뒤 다시 저장해 주세요.',
+      ),
+    )
+    expect(credentials.update).toHaveBeenCalledExactlyOnceWith(
+      'c-shared',
+      { data: { api_key: 'first-edit' }, merge_data: true, status: 'active' },
+      sharedCredential.updated_at,
+    )
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(onAllDone).not.toHaveBeenCalled()
+    expect(credentials.create).not.toHaveBeenCalled()
+    expect(bindings.bind).not.toHaveBeenCalled()
+
+    const reopened = await openReplaceDialog()
+    expect(await within(reopened).findByLabelText(/API Key/)).toHaveValue('')
+    await replaceWith(reopened, 'next-edit')
+    await waitFor(() => expect(onAllDone).toHaveBeenCalledTimes(1))
+    expect(credentials.update).toHaveBeenCalledTimes(2)
+    expect(credentials.update).toHaveBeenLastCalledWith(
+      'c-shared',
+      { data: { api_key: 'next-edit' }, merge_data: true, status: 'active' },
+      current.updated_at,
     )
   })
 
@@ -163,6 +238,7 @@ describe('shared key replace keeps what the owner does not retype', () => {
 })
 
 describe('a shared key whose secret is optional', () => {
+  const endpointVersion = '2026-12-26T01:02:04.123456'
   const endpointType = {
     key: 'openai_compatible',
     display_name: 'OpenAI Compatible Endpoint',
@@ -187,6 +263,7 @@ describe('a shared key whose secret is optional', () => {
     credentials.get.mockResolvedValue({
       id: 'c-shared',
       name: 'Team endpoint',
+      updated_at: endpointVersion,
       definition_key: 'openai_compatible',
       field_keys: ['base_url'],
       status: 'disabled',
@@ -209,7 +286,11 @@ describe('a shared key whose secret is optional', () => {
     await confirmReplace(dialog)
 
     await waitFor(() =>
-      expect(credentials.update).toHaveBeenCalledWith('c-shared', { status: 'active' }),
+      expect(credentials.update).toHaveBeenCalledWith(
+        'c-shared',
+        { status: 'active' },
+        endpointVersion,
+      ),
     )
     await waitFor(() => expect(onAllDone).toHaveBeenCalledTimes(1))
   })
@@ -224,11 +305,15 @@ describe('a shared key whose secret is optional', () => {
     await confirmReplace(dialog)
 
     await waitFor(() =>
-      expect(credentials.update).toHaveBeenCalledWith('c-shared', {
-        data: { base_url: 'https://new-host/v1' },
-        merge_data: true,
-        status: 'active',
-      }),
+      expect(credentials.update).toHaveBeenCalledWith(
+        'c-shared',
+        {
+          data: { base_url: 'https://new-host/v1' },
+          merge_data: true,
+          status: 'active',
+        },
+        endpointVersion,
+      ),
     )
   })
 })

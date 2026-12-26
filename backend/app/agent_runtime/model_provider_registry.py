@@ -2,20 +2,14 @@
 
 from __future__ import annotations
 
-import logging
-
 from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models import BaseChatModel
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_openai import ChatOpenAI
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.gateway_cost import GatewayChatOpenAI
-from app.agent_runtime.model_client_cache import clear_model_cache
 from app.agent_runtime.openai_prompt_cache import ConversationCacheChatOpenAI
 from app.config import settings
-
-logger = logging.getLogger("app.agent_runtime.model_factory")
 
 PROVIDER_MAP: dict[str, type[BaseChatModel]] = {
     "openai": ConversationCacheChatOpenAI,
@@ -44,41 +38,17 @@ _ENV_FALLBACK: dict[str, str] = {
 PROVIDER_API_KEY_MAP = _ENV_FALLBACK
 
 
-_ENV_DEFAULTS: dict[str, str] = dict(_ENV_FALLBACK)
-
-
-async def sync_env_fallback_from_credentials(db: AsyncSession) -> None:
-    """Refresh ``_ENV_FALLBACK`` from the credentials table (ADR-013).
-
-    Priority (per provider): ``.env`` > system credential > user credential.
-    The dict is mutated in-place so the ``PROVIDER_API_KEY_MAP`` alias used
-    by builder/assistant helpers stays valid (no object replacement).
-
-    Idempotent: every call resets the dict to the import-time ``.env`` snapshot
-    before layering credentials on top, so DELETE/PATCH propagates cleanly.
-    """
-
-    from app.credentials import service as credential_service
-
-    try:
-        cred_keys = await credential_service.get_provider_keys(db)
-    except Exception:
-        logger.exception("sync_env_fallback_from_credentials: read failed")
-        return
-
-    for env_key, default in _ENV_DEFAULTS.items():
-        _ENV_FALLBACK[env_key] = default
-
-    for env_key, cred_key in cred_keys.items():
-        if not _ENV_FALLBACK.get(env_key) and cred_key:
-            _ENV_FALLBACK[env_key] = cred_key
-    clear_model_cache()
+def local_provider_key(provider: str) -> str | None:
+    """Cloud workers must use a saved credential for direct provider calls."""
+    if settings.llm_gateway_transport == "agentgateway" and provider != "openrouter":
+        return None
+    return PROVIDER_API_KEY_MAP.get(provider) or None
 
 
 def env_provider_keys() -> dict[str, str | None]:
     """Return the env-var fallback map. Used by ``provider_api_keys`` paths."""
 
-    return {provider: key or None for provider, key in _ENV_FALLBACK.items()}
+    return {provider: local_provider_key(provider) for provider in PROVIDER_API_KEY_MAP}
 
 
 _GPT5_FAMILY_PREFIXES: tuple[str, ...] = ("gpt-5", "o1", "o3", "o4")

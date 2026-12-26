@@ -91,8 +91,16 @@ export const tenantCatalogApi = {
     apiFetch<TenantCredential[]>(tenantPath(tenantId, '/credentials')),
   createCredential: (tenantId: string, data: TenantCredentialCreate) =>
     apiFetch<TenantCredential>(tenantPath(tenantId, '/credentials'), json('POST', data)),
-  updateCredential: (tenantId: string, credentialId: string, data: TenantCredentialUpdate) =>
-    apiFetch<TenantCredential>(idPath(tenantId, 'credentials', credentialId), json('PATCH', data)),
+  updateCredential: (
+    tenantId: string,
+    credentialId: string,
+    data: TenantCredentialUpdate,
+    version: string,
+  ) =>
+    apiFetch<TenantCredential>(
+      idPath(tenantId, 'credentials', credentialId),
+      json('PATCH', data, tenantVersionHeader(version)),
+    ),
   deleteCredential: (tenantId: string, credentialId: string) =>
     apiFetch<void>(idPath(tenantId, 'credentials', credentialId), json('DELETE')),
 

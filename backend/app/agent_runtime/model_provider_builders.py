@@ -22,16 +22,19 @@ from app.agent_runtime.model_client_cache import (
 )
 from app.agent_runtime.model_facade_bindings import model_attr
 from app.agent_runtime.model_provider_registry import (
-    _ENV_FALLBACK,
     _GPT5_DEFAULT_COMPLETION_TOKENS,
     _OPENAI_FAMILY_BASE_URLS,
     PROVIDER_MAP,
     TEST_COMPLETION_TOKEN_CAP,
     idle_timeout_options,
     is_gpt5_family,
+    local_provider_key,
 )
 from app.agent_runtime.openai_prompt_cache import ConversationCacheChatOpenAI, prompt_cache_options
 from app.chat_gateway_origin import gateway_origin
+from app.config import settings
+from app.exceptions import AppError
+from app.llm_authz.contract import HOSTS
 from app.outbound.client import outbound_http_client, outbound_sync_http_client
 
 logger = logging.getLogger("app.agent_runtime.model_factory")
@@ -141,8 +144,9 @@ def create_chat_model(
 
     context_window = extra.pop("context_window", None)
 
-    fallback_key = _ENV_FALLBACK.get(provider) if allow_env_fallback else None
+    fallback_key = local_provider_key(provider) if allow_env_fallback else None
     resolved_key = api_key or fallback_key or None
+    _require_saved_key(provider, resolved_key)
     kwargs: dict[str, Any] = {"model": model_name, **idle_timeout_options(provider)}
     if resolved_key:
         kwargs["api_key"] = resolved_key
@@ -242,6 +246,7 @@ def create_chat_model_for_test(
     }
     if single_send:
         kwargs["max_retries"] = 1 if provider == "google" else 0
+    _require_saved_key(provider, api_key)
     if api_key:
         kwargs["api_key"] = api_key
     if base_url:
@@ -265,6 +270,15 @@ def _apply_reasoning_support(
             "thinking": {"type": "adaptive"},
             "output_config": {"effort": "high"},
         }
+
+
+def _require_saved_key(provider: str, key: str | None) -> None:
+    if not key and settings.llm_gateway_transport == "agentgateway" and provider in HOSTS:
+        raise AppError(
+            "system_credential_required",
+            "이 모델을 직접 호출하려면 시스템 자격 증명에 제공자 키를 등록해 주세요.",
+            422,
+        )
 
 
 def _apply_sampling_support(provider: str, model_name: str, kwargs: dict[str, Any]) -> None:

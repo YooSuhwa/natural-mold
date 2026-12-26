@@ -152,7 +152,7 @@ async def send(
     )
     key = await resolve_llm_api_key_for_agent(db, agent, AgentCredentialAccess(ctx, identity))
     model = agent.model
-    if not model or (not key and model.provider != "e2e_scripted"):
+    if not model or (key is None and model.provider != "e2e_scripted"):
         raise inactive()
     selected = resolved_llm_credential_id()
     route = model_route(model, key or "", credential_id=UUID(selected) if selected else None)

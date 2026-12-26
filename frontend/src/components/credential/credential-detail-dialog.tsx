@@ -18,6 +18,7 @@ import { ResourceShareButton } from '@/components/sharing/resource-share-button'
 import { isSharedWithMe } from '@/components/sharing/share-permissions'
 import { useApiErrorMessage } from '@/components/shared/api-error-state'
 import { useSession } from '@/lib/auth/session'
+import { isStaleVersionError } from '@/lib/hooks/use-organizations'
 import { usePermissionCheck } from '@/lib/authz/use-permission'
 import { useResourcePermissions } from '@/lib/hooks/use-resource-permissions'
 import { CredentialAuditSection } from './credential-audit-section'
@@ -26,6 +27,7 @@ import {
   connectionConflict,
 } from '@/features/connections/connection-use-notice'
 import { PersonalAccountBadge } from './personal-account-badge'
+import { CredentialExpiryEditor } from './credential-expiry-field'
 import { CredentialTestButton } from './credential-test-button'
 import {
   useCredential,
@@ -50,6 +52,7 @@ function CredentialDetailDialogInner({ credentialId, open, onOpenChange }: Props
   const locale = useLocale()
 
   const t = useTranslations('credentials.detail')
+  const credentialCopy = useTranslations('credentials')
   const tc = useTranslations('common')
   const { data: credential, isLoading } = useCredential(credentialId)
   const { data: types } = useCredentialTypes()
@@ -85,10 +88,18 @@ function CredentialDetailDialogInner({ credentialId, open, onOpenChange }: Props
     if (!credential) return
     const next = credential.status === 'disabled' ? 'active' : 'disabled'
     try {
-      await update.mutateAsync({ id: credential.id, data: { status: next } })
+      await update.mutateAsync({
+        id: credential.id,
+        version: credential.updated_at,
+        data: { status: next },
+      })
       toast.success(t('toast.statusChanged', { status: next }))
     } catch (e) {
-      toast.error(errorMessage(e, t('toast.updateFailed')))
+      toast.error(
+        isStaleVersionError(e)
+          ? credentialCopy('staleVersion')
+          : errorMessage(e, t('toast.updateFailed')),
+      )
     }
   }
 
@@ -173,6 +184,22 @@ function CredentialDetailDialogInner({ credentialId, open, onOpenChange }: Props
               <p className="text-xs text-muted-foreground">{t('sharedMetadataOnly')}</p>
             )}
 
+            {type && !type.has_oauth ? (
+              <CredentialExpiryEditor
+                key={credential.id + credential.updated_at}
+                expiresOn={credential.expires_on}
+                save={
+                  canEdit
+                    ? (expires_on) =>
+                        update.mutateAsync({
+                          id: credential.id,
+                          version: credential.updated_at,
+                          data: { expires_on },
+                        })
+                    : undefined
+                }
+              />
+            ) : null}
             <div className="space-y-2 text-xs">
               <Row label={t('rows.id')} value={credential.id} mono />
               <Row label={t('rows.keyId')} value={credential.key_id} mono />

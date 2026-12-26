@@ -44,6 +44,9 @@ x-backend-entrypoint: &backend-entrypoint
     if [ -n "$${MOLDY_COMPOSE_WARM_IDLE:-}" ]; then
       export GOAL_SANDBOX_WARM_POOL_IDLE_SECONDS="$$MOLDY_COMPOSE_WARM_IDLE"
     fi
+    if [ "$${MOLDY_LLM_AUTHZ_PROCESS:-0}" != 1 ]; then
+      unset OPENAI_API_KEY ANTHROPIC_API_KEY GOOGLE_API_KEY
+    fi
     exec "$$@"
   - moldy-env
 
@@ -66,8 +69,17 @@ x-backend-environment: &backend-environment
   LLM_GATEWAY_TRANSPORT: ${LLM_GATEWAY_TRANSPORT:-agentgateway}
   LLM_AGENTGATEWAY_URL: http://llm-gateway:4000
 
+x-provider-isolation: &provider-isolation
+  MOLDY_LLM_AUTHZ_PROCESS: "0"
+  OPENAI_API_KEY: ""
+  ANTHROPIC_API_KEY: ""
+  GOOGLE_API_KEY: ""
+
+x-worker-environment: &worker-environment
+  <<: [*backend-environment, *provider-isolation]
+
 x-run-environment: &run-environment
-  <<: *backend-environment
+  <<: *worker-environment
   MOLDY_OFFICE_OVERRIDE: ${PROJECTS_ROOMS_OFFICE_ENABLED:-}
   MOLDY_DEMO_SCRIPTED_MODEL: ${MOLDY_DEMO_SCRIPTED_MODEL:-false}
   SKILL_SANDBOX_ENABLED: ${SKILL_SANDBOX_ENABLED:-true}
@@ -216,6 +228,7 @@ services:
 
   opensandbox:
     environment:
+      <<: *provider-isolation
       MOLDY_COMPOSE_SANDBOX_LIMIT: ${SKILL_SANDBOX_MAX_COUNT-}
       APP_ENV: ${APP_ENV:-dev}
       INSTALL_PROFILE: ${INSTALL_PROFILE:-minimal}
@@ -292,7 +305,7 @@ services:
         uv run --no-sync python -m scripts.ensure_app_role
         exec uv run --no-sync alembic upgrade head
     environment:
-      <<: *backend-environment
+      <<: *worker-environment
       MIGRATION_DATABASE_URL: postgresql+asyncpg://moldy:moldy@postgres:5432/moldy
     env_file: *backend-env-file
     volumes:
@@ -328,7 +341,7 @@ services:
         )
         PY
     environment:
-      <<: *backend-environment
+      <<: *worker-environment
       MIGRATION_DATABASE_URL: postgresql+asyncpg://moldy:moldy@postgres:5432/moldy
     env_file: *backend-env-file
     volumes:
@@ -428,6 +441,7 @@ services:
       - LLM_AUTHZ_GATEWAY_SECRET="$$(cat /run/llm-gateway/authz-secret)" exec uv run --no-sync python -m app.llm_authz
     environment:
       <<: *backend-environment
+      MOLDY_LLM_AUTHZ_PROCESS: "1"
       LLM_AUTHZ_HOST: 0.0.0.0
     env_file:
       - path: ./backend/.env
@@ -484,7 +498,7 @@ services:
     entrypoint: *backend-entrypoint
     command: ["uv", "run", "--no-sync", "python", "-m", "app.jobs.worker"]
     environment:
-      <<: *backend-environment
+      <<: *worker-environment
       AUDIT_ARCHIVE_DIR: /var/lib/moldy-audit
       SPEND_JOURNAL_REPLICA_DIR: /var/lib/moldy-spend/receipts
     env_file: *backend-env-file

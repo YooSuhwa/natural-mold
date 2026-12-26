@@ -23,6 +23,7 @@ from app.agent_runtime.runtime.gateway_chat import (
     chat_enabled,
 )
 from app.agent_runtime.runtime.middleware_catalog import MODEL_FIELDS as _MIDDLEWARE_MODEL_FIELDS
+from app.agent_runtime.runtime.middleware_catalog import has_middleware_reference
 from app.agent_runtime.runtime_config import AgentConfig
 from app.exceptions import AppError
 
@@ -53,6 +54,15 @@ def _require_middleware_model_key(provider: str, keys: dict[str, str | None]) ->
     return api_key
 
 
+def _middleware_chat_key(
+    provider: str, keys: dict[str, str | None], cfg: AgentConfig | None = None
+) -> str:
+    api_key = keys.get(provider)
+    if api_key == "" and cfg is not None and has_middleware_reference(cfg, provider):
+        return ""
+    return _require_middleware_model_key(provider, keys)
+
+
 def _moderation_api_key(cfg: AgentConfig) -> str:
     from app.agent_runtime.middleware_registry import run_blocker
 
@@ -77,7 +87,7 @@ def validate_middleware_model_routes(cfg: AgentConfig) -> None:
         if kind == "openai_moderation":
             _moderation_api_key(cfg)
         for provider in middleware_model_providers(kind, config.get("params")):
-            _require_middleware_model_key(provider, keys)
+            _middleware_chat_key(provider, keys, cfg)
 
 
 def _resolve_middleware_model_params(
@@ -112,7 +122,7 @@ def _resolve_middleware_model_params(
             val = params.get(field_name)
             if isinstance(val, str) and ":" in val:
                 prov, mname = val.split(":", 1)
-                api_key = _require_middleware_model_key(prov, provider_api_keys)
+                api_key = _middleware_chat_key(prov, provider_api_keys, cfg)
                 route: dict[str, Any] = {}
                 if base_url := (base_urls or {}).get(prov):
                     route["base_url"] = base_url
@@ -242,7 +252,7 @@ def _build_model_candidates(cfg: AgentConfig) -> list[BaseChatModel]:
         try:
             key = _candidate_key(cfg, entry)
             if chat_enabled(cfg):
-                if not key:
+                if key is None:
                     raise MiddlewareModelCredentialRequiredError(entry["provider"])
                 model = build_candidate(cfg, entry, key, primary=idx == 0, params=params)
             else:
@@ -292,7 +302,7 @@ def single_send_candidate(cfg: AgentConfig, candidate: BaseChatModel) -> BaseCha
     params = {**_model_constructor_params(cfg), "_moldy_single_send": True}
     key = _candidate_key(cfg, entry)
     if chat_enabled(cfg, "chat_refusal_retry"):
-        if not key:
+        if key is None:
             raise MiddlewareModelCredentialRequiredError(entry["provider"])
         model = build_candidate(
             cfg, entry, key, primary=index == 0, purpose="chat_refusal_retry", params=params

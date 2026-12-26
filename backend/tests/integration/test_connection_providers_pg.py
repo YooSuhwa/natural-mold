@@ -162,12 +162,17 @@ async def test_editing_a_credential_and_renaming_its_profile_preserves_both_chan
         profile_id = account.id
         key_path = f"/api/credentials/{key.id}"
     headers = await connection_headers(client)
+    shown = await client.get(key_path)
+    assert shown.status_code == 200, shown.text
     async with asyncio.timeout(30):
         rename, disable = await asyncio.gather(
             client.patch(f"{ROOT}/{profile_id}", json={"label": "Desk"}, headers=headers),
-            client.patch(key_path, json={"status": "disabled"}),
+            client.patch(
+                key_path, json={"status": "disabled"}, headers={"If-Match": shown.headers["ETag"]}
+            ),
         )
     assert disable.status_code == 200, disable.text
+    assert disable.headers["ETag"] != shown.headers["ETag"]
     if rename.status_code == 409:
         assert rename.json()["error"]["code"] == "stale_version"
         rename = await client.patch(
@@ -177,7 +182,14 @@ async def test_editing_a_credential_and_renaming_its_profile_preserves_both_chan
     async with tenant_session(CTX, maker=maker) as db:
         updated = await db.get_one(ConnectionProfile, profile_id)
         assert updated.label == "Desk" and updated.status == "revoked"
-    assert (await client.patch(key_path, json={"status": "active"})).status_code == 200
+    stale = await client.patch(
+        key_path, json={"status": "active"}, headers={"If-Match": shown.headers["ETag"]}
+    )
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "stale_version"
+    active = await client.patch(
+        key_path, json={"status": "active"}, headers={"If-Match": disable.headers["ETag"]}
+    )
+    assert active.status_code == 200, active.text
     async with tenant_session(CTX, maker=maker) as db:
         restored = await db.get_one(ConnectionProfile, profile_id)
         assert restored.status == "active" and restored.label == "Desk"

@@ -38,7 +38,7 @@ def chat_model(guard: GatewayGuard, gateway_url: str, **params: Any) -> LeaseOwn
         raise MissingAttemptToken(MissingAttemptToken.code)
     if not official(guard.route.provider, guard.route.base_url):
         raise UnsupportedAddress(UnsupportedAddress.code)
-    route = replace(guard.route, transport="agentgateway")
+    route = replace(guard.route, api_key="", transport="agentgateway")
     spec = LeaseModelSpec(
         route.provider,
         route.model_name,

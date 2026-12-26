@@ -107,8 +107,8 @@ export function useTenantCredentialMutations(tenantId: string) {
     ),
     update: useTenantMutation(
       tenantId,
-      ({ id, data }: { id: string; data: TenantCredentialUpdate }) =>
-        tenantCatalogApi.updateCredential(tenantId, id, data),
+      ({ id, data, version }: { id: string; data: TenantCredentialUpdate; version: string }) =>
+        tenantCatalogApi.updateCredential(tenantId, id, data, version),
     ),
     remove: useTenantMutation(tenantId, (id: string) =>
       tenantCatalogApi.deleteCredential(tenantId, id),

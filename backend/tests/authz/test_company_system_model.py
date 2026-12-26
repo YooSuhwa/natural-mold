@@ -200,8 +200,13 @@ async def test_auto_preparation_records_the_company_model_with_platform_off(
 
 
 @pytest.mark.usefixtures("concurrent_sqlite_sessions")
+@pytest.mark.parametrize("worker_transport", ["direct", "agentgateway"])
 async def test_paid_evaluation_keeps_the_quoted_model_instead_of_the_company_default(
-    client: AsyncClient, db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    client: AsyncClient,
+    db: AsyncSession,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    worker_transport: str,
 ) -> None:
     import json
     from decimal import Decimal
@@ -238,6 +243,7 @@ async def test_paid_evaluation_keeps_the_quoted_model_instead_of_the_company_def
             },
         )
 
+    monkeypatch.setattr(settings, "llm_gateway_transport", "direct")
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", respond)
     skill = await _install_for_evaluation(db, client, tmp_path, monkeypatch)
     await set_limit(db, allow_system_models=False)
@@ -282,6 +288,7 @@ async def test_paid_evaluation_keeps_the_quoted_model_instead_of_the_company_def
     queued = await client.post(path + "/runs", json=submission)
     assert queued.status_code == 201, queued.text
     assert not sends
+    monkeypatch.setattr(settings, "llm_gateway_transport", worker_transport)
     run = await worker.run_once(db, uuid.UUID(queued.json()["id"]))
     await db.commit()
     assert run is not None and run.status == "completed", (run and run.error_message, sends)

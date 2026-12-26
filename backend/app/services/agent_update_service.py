@@ -104,7 +104,7 @@ async def _validated_connection(db, agent, data, context):
             cred.scope != "personal"
             or cred.status != "active"
             or cred.definition_key != PROVIDER_TO_DEFINITION_KEY.get(model.provider)
-            or not await usable_chat_key(cred, model)
+            or await usable_chat_key(cred, model) is None
         ):
             raise HTTPException(
                 status_code=422, detail="Select an active credential for this provider"

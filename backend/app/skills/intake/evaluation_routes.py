@@ -274,6 +274,7 @@ class _Connection:
                 credential_id=self.credential.id,
                 provider=self.model.provider,
                 tenant=tenant,
+                direct=True,
             )
         except SQLAlchemyError:
             raise

@@ -10143,6 +10143,16 @@
     }
   },
   "credentials": {
+    "staleVersion": "이 자격 증명이 다른 화면에서 변경됐어요. 최신 내용을 확인한 뒤 다시 저장해 주세요.",
+    "expiry": {
+      "label": "키 만료일(선택)",
+      "none": "만료 없음",
+      "help": "비워 두면 만료되지 않아요. 만료 30일 전부터 알림을 보내고, 지정한 날짜가 UTC 기준으로 끝나면 키 사용을 중단해요.",
+      "clear": "날짜 지우기",
+      "save": "만료일 저장",
+      "saved": "키 만료일을 저장했어요",
+      "failed": "만료일을 저장하지 못했어요"
+    },
     "personalAccount": {
       "badge": "개인 계정",
       "hint": "개인 계정 자격 증명은 다른 사람과 공유하거나 소유권을 이전할 수 없습니다."
@@ -10597,6 +10607,8 @@
       "grantReceivedHidden": "공유받은 항목이 있지만 지금은 열 수 없어요",
       "triggerBlocked": "{trigger} 예약 실행이 멈췄어요 ({reason})",
       "credentialBalance": "{target}에 연결된 모델 제공사 계정의 잔액이 부족해요. 결제 설정을 확인해 주세요.",
+      "credentialUnavailable": "지금은 이 키의 만료일을 확인할 수 없어요.",
+      "credentialExpiry": "{target}의 만료일은 {date}이에요. 만료 전에 새 키로 교체해 주세요.",
       "ownerNeeded": "{target} 연결을 다시 해 달라는 요청이 있어요",
       "delegationBroken": "{target}의 연결 하나가 끊겼어요 ({reason})",
       "ownershipNew": "{target}의 소유자가 되었어요",

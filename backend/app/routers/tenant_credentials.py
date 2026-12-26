@@ -5,7 +5,7 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Header, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.policies import GOVERNANCE, authz_policy
@@ -25,6 +25,7 @@ from app.services.tenants.company_credentials import (
     list_company_credentials,
     update_company_credential,
 )
+from app.services.tenants.versioning import etag
 from app.tenancy.admin_context import TenantAdminContext
 
 router = APIRouter(prefix="/api/tenants/{tenant_id}/credentials", tags=["company administration"])
@@ -46,6 +47,7 @@ async def post_company_credential(
     tenant_id: UUID,
     payload: TenantCredentialCreate,
     request: Request,
+    response: Response,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     _csrf: None = Depends(verify_csrf),
@@ -53,7 +55,9 @@ async def post_company_credential(
     authz: AuthzService = Depends(get_authz),
 ) -> TenantCredentialView:
     mutation = TenantCatalogMutation(db, request, user, authz)
-    return await create_company_credential(mutation, tenant_id, payload)
+    result = await create_company_credential(mutation, tenant_id, payload)
+    response.headers["ETag"] = etag(result.updated_at)
+    return result
 
 
 @router.patch("/{credential_id}", response_model=TenantCredentialView)
@@ -63,6 +67,8 @@ async def patch_company_credential(
     credential_id: UUID,
     payload: TenantCredentialUpdate,
     request: Request,
+    response: Response,
+    if_match: str | None = Header(None, alias="If-Match"),
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     _csrf: None = Depends(verify_csrf),
@@ -70,7 +76,11 @@ async def patch_company_credential(
     authz: AuthzService = Depends(get_authz),
 ) -> TenantCredentialView:
     mutation = TenantCatalogMutation(db, request, user, authz)
-    return await update_company_credential(mutation, tenant_id, credential_id, payload)
+    result = await update_company_credential(
+        mutation, tenant_id, credential_id, payload, if_match=if_match
+    )
+    response.headers["ETag"] = etag(result.updated_at)
+    return result
 
 
 @router.delete("/{credential_id}", status_code=204)

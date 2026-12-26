@@ -10,7 +10,7 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -205,8 +205,23 @@ def refused(response: Any) -> tuple[int, str | None]:
 
 @pytest.mark.parametrize("provider", ["openai", "anthropic", "google"])
 async def test_the_provider_gets_the_key_and_the_worker_never_reads_it(
-    provider: str, company: Company, stack: Stack
+    provider: str, company: Company, stack: Stack, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from app.agent_runtime.credential_resolution import usable_chat_key
+    from app.credentials import service
+
+    async def no_worker_key(*_args: Any, **_kwargs: Any) -> None:
+        pytest.fail("the worker opened a provider key")
+
+    monkeypatch.setattr(service, "decrypt_with_external", no_worker_key)
+    route = company.routes[provider]
+    assert route.credential_id and route.model_id
+    async with company.owner() as db:
+        credential = await db.get_one(Credential, route.credential_id)
+        model = await db.get_one(Model, route.model_id)
+        key = await usable_chat_key(credential, model)
+    assert key == ""
+    company.routes[provider] = replace(route, api_key=key)
     answer = await company.model(provider).ainvoke("창고 재고 알려줘")
 
     assert "37개" in answer.text
@@ -366,6 +381,20 @@ async def test_company_deactivated_between_issue_and_send(
     await company.change(Tenant, company.spec.tenant_id, status="active")
     assert (await ask(stack, token)).status_code == 200
     assert (await company.attempts())[0].token_used_at is not None
+
+
+async def test_expiry_is_rechecked_between_binding_and_sending(
+    company: Company, stack: Stack
+) -> None:
+    route = company.routes["openai"]
+    _, token = await recorded(company)
+    await company.change(
+        Credential, route.credential_id, expires_on=datetime.now(UTC).date() - timedelta(days=1)
+    )
+    assert refused(await ask(stack, token)) == (403, "credential_unavailable")
+    assert not stack.provider.seen
+    await company.change(Credential, route.credential_id, expires_on=None)
+    assert (await ask(stack, token)).status_code == 200
 
 
 async def test_what_the_company_took_back_is_refused(company: Company, stack: Stack) -> None:

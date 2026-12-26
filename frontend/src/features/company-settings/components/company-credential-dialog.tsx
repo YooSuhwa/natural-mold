@@ -15,6 +15,8 @@ import { useOrgErrorMessage } from '@/features/organizations/lib/error-message'
 import { useCredentialTypes } from '@/lib/hooks/use-credentials'
 import { useTenantCredentialMutations } from '@/lib/hooks/use-tenant-catalog'
 import type { TenantCredential, TenantCredentialUpdate } from '@/lib/types/tenant-admin'
+import { isStaleVersionError } from '@/lib/hooks/use-organizations'
+import { CredentialExpiryField } from '@/components/credential/credential-expiry-field'
 import { OrgMultiSelect } from './org-multi-select'
 
 interface CompanyCredentialDialogProps {
@@ -30,12 +32,14 @@ export function CompanyCredentialDialog({
 }: CompanyCredentialDialogProps) {
   const t = useTranslations('orgAdmin.companySettings.credentials.dialog')
   const tCommon = useTranslations('orgAdmin.common')
+  const credentialCopy = useTranslations('credentials')
   const tValidation = useTranslations('shared.validation')
   const errorMessage = useOrgErrorMessage()
   const { data: definitions } = useCredentialTypes(true)
   const { create, update } = useTenantCredentialMutations(tenantId)
   const shareable = (definitions ?? []).filter((definition) => !definition.personal)
   const [definitionKey, setDefinitionKey] = useState(credential?.definition_key ?? '')
+  const [expiresOn, setExpiresOn] = useState(credential?.expires_on ?? '')
   const [name, setName] = useState(credential?.name ?? '')
   const [active, setActive] = useState(credential ? credential.status === 'active' : true)
   const [orgIds, setOrgIds] = useState<string[]>(credential?.allowed_org_ids ?? [])
@@ -51,7 +55,14 @@ export function CompanyCredentialDialog({
       toast.success(t('saved'))
       onClose()
     },
-    onError: (err: unknown) => setError(errorMessage(err)),
+    onError: (err: unknown) => {
+      if (isStaleVersionError(err)) {
+        toast.error(credentialCopy('staleVersion'))
+        onClose()
+        return
+      }
+      setError(errorMessage(err))
+    },
   }
 
   function submit() {
@@ -63,7 +74,13 @@ export function CompanyCredentialDialog({
     }
     if (credential === null) {
       create.mutate(
-        { definition_key: definitionKey, name: name.trim(), data, allowed_org_ids: orgIds },
+        {
+          definition_key: definitionKey,
+          name: name.trim(),
+          data,
+          allowed_org_ids: orgIds,
+          ...(!definition?.has_oauth && expiresOn ? { expires_on: expiresOn } : {}),
+        },
         handlers,
       )
       return
@@ -73,8 +90,11 @@ export function CompanyCredentialDialog({
       status: active ? 'active' : 'disabled',
       allowed_org_ids: orgIds,
       ...(replacing ? { data } : {}),
+      ...(definition && !definition.has_oauth && expiresOn !== (credential.expires_on ?? '')
+        ? { expires_on: expiresOn || null }
+        : {}),
     }
-    update.mutate({ id: credential.id, data: patch }, handlers)
+    update.mutate({ id: credential.id, version: credential.updated_at, data: patch }, handlers)
   }
 
   return (
@@ -96,6 +116,7 @@ export function CompanyCredentialDialog({
                 value={definitionKey}
                 onValueChange={(value) => {
                   setDefinitionKey(String(value))
+                  setExpiresOn('')
                   setData({})
                   setErrors({})
                 }}
@@ -135,6 +156,9 @@ export function CompanyCredentialDialog({
           ) : null}
           {replacing && definition ? (
             <DynamicFieldsForm fields={fields} value={data} onChange={setData} errors={errors} />
+          ) : null}
+          {definition && !definition.has_oauth ? (
+            <CredentialExpiryField value={expiresOn} onChange={setExpiresOn} />
           ) : null}
           <OrgMultiSelect
             tenantId={tenantId}

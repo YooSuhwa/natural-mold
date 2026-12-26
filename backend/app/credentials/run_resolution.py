@@ -43,7 +43,7 @@ from app.authz.runtime import runtime_authz
 from app.authz.service import AuthzService
 from app.authz.service_types import Verdict
 from app.credentials import connection_requirements as requirements
-from app.credentials.boundary import ResolvedCredential, SecretValues, open_values
+from app.credentials.boundary import ResolvedCredential, SecretValues, has_expired, open_values
 from app.credentials.company_use import company_credential_usable, is_company_credential
 from app.credentials.oauth_refresh import (
     ResolvedOAuthCredential,
@@ -603,6 +603,8 @@ class RunCredentialResolver:
                     if self.read_only
                     else open_values(credential, "run")
                 )
+            except AppError:
+                raise
             except Exception:
                 logger.exception("credential decryption failed for credential %s", credential.id)
                 self._opened[credential.id] = None
@@ -615,6 +617,20 @@ class RunCredentialResolver:
         if row.credential_mode == "per_user":
             return await self.bound(row, kind, metadata_only=metadata_only)
         return await self._shared(row, metadata_only=metadata_only)
+
+    async def _run_credential(
+        self, row: Resource, kind: str, *, optional: bool
+    ) -> Credential | None:
+        credential = await self.credential_for(row, kind)
+        if (
+            credential is not None
+            and (optional or self._collecting() is not None)
+            and has_expired(credential)
+        ):
+            if is_company_credential(credential, self.subject.context.tenant_id):
+                raise self._auth_needed(row, credential, "credential_expired")
+            return self._missing(kind, row, "unusable", credential)
+        return credential
 
     def _resolved(
         self, credential: Credential, row: Resource, kind: str, values: dict[str, Any] | None
@@ -658,7 +674,7 @@ class RunCredentialResolver:
         if self._may_skip(required, "tool", tool.id):
             name = _loaded(tool, "name")
             return await self._optional(
-                "tool", tool, [name] if name else [], lambda: self._tool(tool)
+                "tool", tool, [name] if name else [], lambda: self._tool(tool, optional=True)
             )
         if (collected := self._collecting()) is not None:
             name = _loaded(tool, "name")
@@ -667,8 +683,8 @@ class RunCredentialResolver:
             )
         return await self._tool(tool)
 
-    async def _tool(self, tool: Tool) -> ResolvedCredential | None:
-        credential = await self.credential_for(tool, "tool")
+    async def _tool(self, tool: Tool, *, optional: bool = False) -> ResolvedCredential | None:
+        credential = await self._run_credential(tool, "tool", optional=optional)
         if credential is None:
             return None
         values = await self._open(credential)
@@ -751,7 +767,10 @@ class RunCredentialResolver:
             return self._servers[server.id]
         if self._may_skip(required, "mcp_server", server.id):
             resolution = await self._optional(
-                "mcp_server", server, tool_names, lambda: self._mcp(server, tool_names)
+                "mcp_server",
+                server,
+                tool_names,
+                lambda: self._mcp(server, tool_names, optional=True),
             )
         elif (collected := self._collecting()) is not None:
             resolution = await self._collect(
@@ -766,13 +785,15 @@ class RunCredentialResolver:
         self._servers[server.id] = resolution
         return resolution
 
-    async def _mcp(self, server: McpServer, tool_names: Sequence[str]) -> McpResolution | None:
+    async def _mcp(
+        self, server: McpServer, tool_names: Sequence[str], *, optional: bool = False
+    ) -> McpResolution | None:
         await self.require_resource(server, "mcp_server", mcp_server_not_found())
         if not server.url or server.transport not in {"streamable_http", "sse"}:
             if server.credential_mode != "per_user":
                 await self._shared(server)
             return None
-        credential = await self.credential_for(server, "mcp_server")
+        credential = await self._run_credential(server, "mcp_server", optional=optional)
         static = dict(server.headers or {})
         if credential is None:
             return McpResolution(None, None, static)

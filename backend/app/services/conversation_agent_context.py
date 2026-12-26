@@ -120,15 +120,20 @@ async def _routed_model(
         "model_id": str(model.id),
     }
     bound = await bind_fallback_credentials(
-        db, [entry], agent, AgentCredentialAccess(context, identity), record_credential_ids=True
+        db,
+        [entry],
+        agent,
+        AgentCredentialAccess(context, identity),
+        record_credential_ids=True,
+        selected_as_primary=True,
     )
     route, *alternatives = bound or [{"api_key": None}]
     if alternatives:
         route["alternatives"] = alternatives
-    if route.get("api_key"):
+    if route.get("api_key") is not None:
         key = await db.get_one(Credential, uuid.UUID(route["resolved_credential_id"]))
         route["credential_scope"] = "tenant" if key.scope == "tenant" else "personal"
-    return None if "api_key" in route and not route["api_key"] else (model, route)
+    return None if "api_key" in route and route["api_key"] is None else (model, route)
 
 
 def _started_by(
@@ -298,7 +303,7 @@ async def resolve_agent_context(
             model, route = routed
             selected_route = route
             registered = []
-            if route.get("api_key"):
+            if route.get("api_key") is not None:
                 api_key = route["api_key"]
                 used_credential_id = route["resolved_credential_id"]
                 llm_credential_scope = route["credential_scope"]
@@ -327,7 +332,9 @@ async def resolve_agent_context(
         AgentCredentialAccess(context, identity),
         record_credential_ids=True,
     )
-    provider_api_keys: dict[str, str | None] | None = {model.provider: api_key} if api_key else None
+    provider_api_keys: dict[str, str | None] | None = (
+        {model.provider: api_key} if api_key is not None else None
+    )
 
     effective_prompt = chat_service.build_effective_prompt(agent)
     profile = ""

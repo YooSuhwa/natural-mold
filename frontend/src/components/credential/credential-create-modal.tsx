@@ -16,6 +16,7 @@ import { EmptyState } from '@/components/shared/empty-state'
 import { Card } from '@/components/ui/card'
 import { DynamicFieldsForm, validateFields } from '@/components/shared/dynamic-fields-form'
 import { PersonalAccountBadge } from './personal-account-badge'
+import { CredentialExpiryField } from './credential-expiry-field'
 import { CredentialTestButton } from './credential-test-button'
 import { useCredentialTypes } from '@/lib/hooks/use-credentials'
 import { useCreateCredential, useCreateSystemCredential } from '@/lib/hooks/use-credentials'
@@ -64,12 +65,14 @@ export function CredentialCreateModal({
   const [definitionKey, setDefinitionKey] = useState<string | null>(presetDefinitionKey ?? null)
   const [name, setName] = useState(initialName ?? '')
   const [data, setData] = useState<Record<string, unknown>>(initialData ?? {})
+  const [expiresOn, setExpiresOn] = useState('')
   const [search, setSearch] = useState('')
 
   function reset() {
     setDefinitionKey(presetDefinitionKey ?? null)
     setName(initialName ?? '')
     setData(initialData ?? {})
+    setExpiresOn('')
     setSearch('')
   }
 
@@ -112,6 +115,7 @@ export function CredentialCreateModal({
         name: name.trim(),
         data,
         is_shared: false,
+        ...(!definition.has_oauth && expiresOn ? { expires_on: expiresOn } : {}),
       })
       if (canContinue?.() === false) return
       toast.success(t('toast.saved'))
@@ -195,6 +199,7 @@ export function CredentialCreateModal({
                   size="sm"
                   onClick={() => {
                     setDefinitionKey(null)
+                    setExpiresOn('')
                     setName('')
                     setData({})
                   }}
@@ -225,6 +230,9 @@ export function CredentialCreateModal({
               />
             </div>
 
+            {!definition.has_oauth ? (
+              <CredentialExpiryField value={expiresOn} onChange={setExpiresOn} />
+            ) : null}
             {notice ? (
               <p role="note" className="text-xs text-muted-foreground break-keep">
                 {notice}

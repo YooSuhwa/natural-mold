@@ -122,6 +122,7 @@ async def test_scheduler_activation_reconciles_persisted_jobs_before_resume(
     monkeypatch.setattr(runtime, "get_scheduler", lambda: scheduler)
     monkeypatch.setattr(runtime, "reconcile_trigger_jobs", reconcile)
     for registration_name in (
+        "register_credential_expiry_job",
         "register_credential_rotation_job",
         "register_health_check_job",
         "register_catalog_update_job",

@@ -10143,6 +10143,16 @@
     }
   },
   "credentials": {
+    "staleVersion": "This credential changed while you were editing it. Review the latest changes before saving again.",
+    "expiry": {
+      "label": "Key expiration date (optional)",
+      "none": "No expiration",
+      "help": "Leave blank for no expiration. Reminders start 30 days before expiry. The key works through the end of this date in UTC.",
+      "clear": "Clear date",
+      "save": "Save expiration date",
+      "saved": "Key expiration date saved",
+      "failed": "Could not save the expiration date"
+    },
     "personalAccount": {
       "badge": "Personal account",
       "hint": "Personal account credentials can't be shared with others or transferred to another owner."
@@ -10597,6 +10607,8 @@
       "grantReceivedHidden": "Something was shared with you, but you can't open it right now",
       "triggerBlocked": "The {trigger} schedule stopped ({reason})",
       "credentialBalance": "The model provider account linked to {target} has insufficient credit. Check its billing settings.",
+      "credentialUnavailable": "The expiration date for this key is no longer available.",
+      "credentialExpiry": "{target} can be used through {date}. Replace it before it expires.",
       "ownerNeeded": "Someone asked you to reconnect {target}",
       "delegationBroken": "A connection of {target} broke ({reason})",
       "ownershipNew": "You are now the owner of {target}",

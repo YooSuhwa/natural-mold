@@ -113,7 +113,7 @@ async def bootstrap_system_credentials(db: AsyncSession) -> list[Credential]:
     """
 
     env_setting = getattr(settings, "environment", None)
-    if env_setting == "production":
+    if settings.app_env == "production" or env_setting == "production":
         logger.info("skip bootstrap_system_credentials: production environment")
         return []
 
@@ -126,6 +126,12 @@ async def bootstrap_system_credentials(db: AsyncSession) -> list[Credential]:
 
     created: list[Credential] = []
     for spec in _ENV_SPECS:
+        if settings.llm_gateway_transport == "agentgateway" and spec.definition_key in {
+            "openai",
+            "anthropic",
+            "google_search",
+        }:
+            continue
         if (spec.definition_key, spec.name) in existing:
             continue
         payload = _gather_env_payload(spec)

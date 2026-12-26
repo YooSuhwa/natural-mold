@@ -14,6 +14,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC as _FIXTURE_UTC
 from datetime import datetime as _fixture_datetime
+from datetime import timedelta
 
 import pytest
 from fastapi import FastAPI
@@ -528,3 +529,94 @@ def test_conversation_routes_declare_an_ownership_gate_or_reviewed_inline_scope(
     ]
     assert {route.endpoint.__name__ for route in inline} == _INLINE_CONVERSATION_ACCESS
     assert len(inline) == len(_INLINE_CONVERSATION_ACCESS)
+
+
+async def test_only_operator_can_change_a_system_key_end_date(raw_client: AsyncClient) -> None:
+    operator = await _register(raw_client, email="expiry-operator@example.com", super_first=True)
+    _apply(raw_client, operator)
+    end = (_fixture_datetime.now(_FIXTURE_UTC).date() + timedelta(days=7)).isoformat()
+    response = await raw_client.post(
+        "/api/system-credentials",
+        json={
+            "name": "fixture",
+            "definition_key": "openai",
+            "data": {"api_key": "expiry-fixture"},
+            "expires_on": end,
+        },
+        headers=operator.headers(),
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["expires_on"] == end
+    assert "expiry-fixture" not in response.text
+    path = f"/api/system-credentials/{response.json()['id']}"
+    member = await _register(raw_client, email="expiry-member@example.com")
+    _apply(raw_client, member)
+    denied = await raw_client.patch(path, json={"expires_on": None}, headers=member.headers())
+    assert denied.status_code == 403
+    _apply(raw_client, operator)
+    saved = await raw_client.get(path)
+    assert saved.json()["expires_on"] == end
+    notices = await raw_client.get("/api/notifications")
+    assert notices.status_code == 200, notices.text
+    notice = next(
+        item
+        for item in notices.json()["items"]
+        if (item.get("target") or {}).get("id") == response.json()["id"]
+    )
+    assert notice["payload"]["expires_on"] == end
+    assert notice["target"]["name"] == "fixture"
+    assert "expiry-fixture" not in notices.text
+    csrf_denied = await raw_client.patch(
+        path, json={"expires_on": None}, headers={"If-Match": saved.headers["etag"]}
+    )
+    assert csrf_denied.status_code == 403
+    cleared = await raw_client.patch(
+        path,
+        json={"expires_on": None},
+        headers={**operator.headers(), "If-Match": saved.headers["etag"]},
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["expires_on"] is None
+    assert end not in (await raw_client.get("/api/notifications")).text
+
+
+@pytest.mark.parametrize("company", [False, True], ids=["personal", "company"])
+async def test_credential_end_dates_require_current_rights_and_csrf(
+    raw_client: AsyncClient, company: bool
+) -> None:
+    from app.migrations.org_authz_v1.contracts import TENANT
+
+    owner = await _register(raw_client, email="expiry-owner@example.com", super_first=True)
+    member = await _register(raw_client, email="expiry-other@example.com")
+    _apply(raw_client, owner)
+    base = f"/api/tenants/{TENANT}/credentials" if company else "/api/credentials"
+    end = (_fixture_datetime.now(_FIXTURE_UTC).date() + timedelta(days=10)).isoformat()
+    payload = {
+        "name": "월별 정산",
+        "definition_key": "openai",
+        "data": {"api_key": "expiry-fixture"},
+        "expires_on": end,
+    }
+    missing = await raw_client.post(base, json=payload)
+    assert missing.status_code == 403 and missing.json()["error"]["code"] == "csrf_mismatch"
+    created = await raw_client.post(base, json=payload, headers=owner.headers())
+    assert created.status_code == 201, created.text
+    path = f"{base}/{created.json()['id']}"
+    version = {"If-Match": created.headers["etag"]}
+    clear = {"expires_on": None}
+    missing = await raw_client.patch(path, json=clear, headers=version)
+    assert missing.status_code == 403 and missing.json()["error"]["code"] == "csrf_mismatch"
+
+    _apply(raw_client, member)
+    denied = await raw_client.patch(path, json=clear, headers={**member.headers(), **version})
+    assert denied.status_code == (403 if company else 404), denied.text
+    assert end not in denied.text and payload["name"] not in denied.text
+
+    _apply(raw_client, owner)
+    current = next(
+        row for row in (await raw_client.get(base)).json() if row["id"] == created.json()["id"]
+    )
+    assert current["expires_on"] == end
+    cleared = await raw_client.patch(path, json=clear, headers={**owner.headers(), **version})
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["expires_on"] is None

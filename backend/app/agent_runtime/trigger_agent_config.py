@@ -59,7 +59,7 @@ def build_trigger_agent_config(source: TriggerConfigSource) -> AgentConfig:
         agent_skills=source.agent_skills or None,
         agent_id=str(agent.id),
         agent_name=agent.name,
-        provider_api_keys={model.provider: api_key} if api_key else None,
+        provider_api_keys={model.provider: api_key} if api_key is not None else None,
         context_window=model.context_window,
         user_id=str(agent.user_id),
         model_id=str(model.id),

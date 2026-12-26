@@ -70,6 +70,7 @@ export interface CredentialDefinition {
 export type CredentialStatus = 'active' | 'auth_needed' | 'expired' | 'disabled' | 'unknown'
 
 export interface Credential {
+  expires_on?: string | null
   id: string
   user_id: string
   definition_key: string
@@ -88,6 +89,7 @@ export interface Credential {
 }
 
 export interface CredentialCreateRequest {
+  expires_on?: string | null
   definition_key: string
   name: string
   data: Record<string, unknown>
@@ -95,6 +97,7 @@ export interface CredentialCreateRequest {
 }
 
 export interface CredentialUpdateRequest {
+  expires_on?: string | null
   name?: string
   data?: Record<string, unknown>
   merge_data?: boolean

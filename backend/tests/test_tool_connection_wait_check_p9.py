@@ -50,6 +50,7 @@ from app.models.user import User
 from app.scheduler_job_ids import LeaderSchedulerJobId
 from app.services import conversation_run_queue_service, conversation_run_service
 from app.services import tool_connection_wait_worker as worker
+from app.services.tenants.versioning import etag
 from app.services.tool_connection_wait_store import set_requirements
 from app.services.tool_connection_waits import request_checks, request_checks_after_change
 from tests.authz.g01_support import enforce as g01_enforce
@@ -670,7 +671,11 @@ async def test_the_owner_fixing_the_shared_account_wakes_the_requesters_wait(
     monkeypatch.setattr(runtime, "_current", None)
 
     act_as(owner)
-    response = await client.patch(f"/api/credentials/{shared.id}", json={"status": "active"})
+    response = await client.patch(
+        f"/api/credentials/{shared.id}",
+        headers={"If-Match": etag(shared.updated_at)},
+        json={"status": "active"},
+    )
 
     assert response.status_code == 200
     assert (await _reload(db, wait)).status == "verifying"
@@ -722,6 +727,7 @@ async def test_the_owner_replacing_their_own_shared_key_releases_their_wait(
 
     response = await client.patch(
         f"/api/credentials/{shared.id}",
+        headers={"If-Match": etag(shared.updated_at)},
         json={"data": {"token": "new-secret"}, "status": "active"},
     )
 

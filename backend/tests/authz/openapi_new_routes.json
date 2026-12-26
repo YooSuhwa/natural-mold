@@ -13259,6 +13259,16 @@
               "title": "Credential Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "If-Match",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -33795,6 +33805,16 @@
               "title": "Credential Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "If-Match",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -35079,6 +35099,22 @@
               "format": "uuid",
               "title": "Credential Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
             }
           }
         ],
@@ -55358,6 +55394,18 @@
           "title": "Definition Key",
           "type": "string"
         },
+        "expires_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires On"
+        },
         "is_shared": {
           "default": false,
           "title": "Is Shared",
@@ -55691,6 +55739,18 @@
           "title": "Definition Key",
           "type": "string"
         },
+        "expires_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires On"
+        },
         "field_keys": {
           "items": {
             "type": "string"
@@ -55881,6 +55941,18 @@
             }
           ],
           "title": "Data"
+        },
+        "expires_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires On"
         },
         "is_shared": {
           "anyOf": [
@@ -89212,6 +89284,18 @@
           "title": "Definition Key",
           "type": "string"
         },
+        "expires_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires On"
+        },
         "name": {
           "maxLength": 200,
           "minLength": 1,
@@ -89259,6 +89343,18 @@
             }
           ],
           "title": "Data"
+        },
+        "expires_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires On"
         },
         "name": {
           "anyOf": [
@@ -89311,6 +89407,18 @@
         "definition_key": {
           "title": "Definition Key",
           "type": "string"
+        },
+        "expires_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires On"
         },
         "field_keys": {
           "items": {

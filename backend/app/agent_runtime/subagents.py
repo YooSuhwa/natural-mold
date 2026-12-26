@@ -218,7 +218,9 @@ async def build_subagents_config(
             agent_skills=skills_on(company, child_runtime.agent_skills) or None,
             agent_id=str(child.id),
             agent_name=child.name,
-            provider_api_keys={child.model.provider: child_api_key} if child_api_key else None,
+            provider_api_keys={child.model.provider: child_api_key}
+            if child_api_key is not None
+            else None,
             context_window=child.model.context_window,
             user_id=str(child.user_id),
             model_id=str(child.model.id),

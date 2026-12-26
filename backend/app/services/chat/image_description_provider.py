@@ -28,6 +28,7 @@ from app.authz.service_types import Verdict
 from app.credentials.boundary import open_values
 from app.credentials.company_use import company_credential_usable
 from app.exceptions import AppError
+from app.llm_gateway.key_reference import key_stays_with_authz
 from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -175,6 +176,8 @@ def _validate_model(
 
 async def _dispatch_key(credential: Credential, policy: ImageDescriptionPolicy) -> str:
     try:
+        if key_stays_with_authz(credential, policy.provider, policy.base_url):
+            return ""
         values = await open_values(credential, "run")
     except Exception:
         raise ImageDescriptionDenied("model_unavailable") from None
