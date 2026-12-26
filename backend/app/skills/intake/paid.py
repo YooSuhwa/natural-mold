@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from dataclasses import replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 from random import SystemRandom
@@ -16,22 +15,19 @@ from app.authz.execution_mode import bind_org
 from app.authz.scoping import private_scoped
 from app.config import settings
 from app.exceptions import AppError
-from app.hooks.base import ModelCharge
 from app.models.model import Model
 from app.models.skill import Skill
 from app.models.skill_evaluation import SkillEvaluationSet
 from app.models.system_llm_setting import SystemLlmSetting
 from app.services.execution_contract.budget import Quote
 from app.services.execution_contract.effects import Intent
-from app.services.execution_contract.evaluation import claim_evaluation
 from app.services.execution_contract.identity import digest, fingerprints
-from app.services.execution_contract.settlement import Evidence, Line, reconcile
-from app.services.skill_evaluation_usage import LlmUsageCollector, ModelPricing
+from app.services.skill_evaluation_usage import ModelPricing
 from app.services.skill_evaluation_worker_types import (
     SkillEvaluationExecutionError,
     SkillEvaluationResult,
 )
-from app.skills.package_hash import PackageHashError, compute_package_tree_hash
+from app.skills.package_hash import PackageHashError
 from app.skills.prompt import build_skills_prompt
 
 from . import evaluation_gateway, policy
@@ -403,7 +399,6 @@ async def provider(db, plan):
 
 
 async def evaluate(db, context):
-    ctx = context.organization
     config = context.config
     plan = config["quote"]
     if (
@@ -424,93 +419,11 @@ async def evaluate(db, context):
         else validate_materials(context.evals, dict(tree))
     )
     instruction = dict(tree)["SKILL.md"].decode("utf-8")
-    usage = LlmUsageCollector()
-    events = []
-    from app.services.skill_evaluation_usage import UNPRICED
+    from .paid_transport import PaidCaller
 
-    price = UNPRICED
-
-    async def call(slot, system, payload):
-        nonlocal price
-        body = json.dumps(payload, ensure_ascii=False, allow_nan=False)
-        if (
-            len((system + body).encode()) + 256 > INPUT_LIMIT
-            or usage.model_calls >= plan["maximum"]
-        ):
-            raise held()
-        await db.commit()
-        await bind_org(db, ctx.tenant_id, ctx.org_id)
-        skill = await db.get(Skill, context.skill_id, populate_existing=True)
-        cases = await db.get(SkillEvaluationSet, context.evaluation_set_id, populate_existing=True)
-        latest, price = await estimate(
-            db,
-            ctx,
-            skill,
-            cases,
-            plan["options"],
-            expires=datetime.fromisoformat(plan["expires"]),
-            prompt=plan["prompt"],
-        )
-        if latest != plan or compute_package_tree_hash(mounted) != plan["skill"]["installation"][2]:
-            raise held()
-        model = await provider(db, plan)
-        intent, quote = allocation(context, slot)
-        grant = await claim_evaluation(db, ctx, context.run_id, intent, quote)
-        await db.commit()
-        if not grant.send:
-            raise SkillEvaluationExecutionError("already_sent")
-        stamp = now()
-        try:
-            response = await asyncio.wait_for(
-                model.ainvoke([("system", system), ("human", body)]),
-                plan.get("call_timeout", settings.skill_evaluation_case_timeout_seconds),
-            )
-            if plan.get("gateway") and not isinstance(response, evaluation_gateway.Receipt):
-                raise held()
-        except (Exception, asyncio.CancelledError):
-            await bind_org(db, ctx.tenant_id, ctx.org_id)
-            await reconcile(db, grant.attempt_id, Evidence("unknown", slot))
-            await db.commit()
-            raise
-        receipt = response if isinstance(response, evaluation_gateway.Receipt) else None
-        billed = receipt.charged if receipt else None
-        before = len(usage.measurements)
-        incoming, outgoing = usage.add_response(response, pricing=price, billed_usd=billed)
-        amount = None
-        if len(usage.measurements) > before:
-            amount = billed if billed is not None else price.cost_for(incoming, outgoing)
-        await bind_org(db, ctx.tenant_id, ctx.org_id)
-        event_id = uuid5(grant.attempt_id, "model")
-        if amount is None:
-            await reconcile(db, grant.attempt_id, Evidence("unknown", slot))
-        else:
-            line = Line.measured(
-                ModelCharge(event_id, incoming, outgoing, float(amount), None, stamp.date())
-            )
-            if receipt:
-                line = replace(line, amount=amount, source=receipt.reference(plan["gateway"]))
-            await reconcile(db, grant.attempt_id, Evidence("charged", line.source or slot), (line,))
-        await db.commit()
-        await asyncio.sleep(0)
-        events.append(
-            {
-                "slot": slot,
-                "at": stamp.isoformat(),
-                "event_id": str(event_id),
-                "attempt_id": str(grant.attempt_id),
-            }
-        )
-        if (
-            amount is None
-            or amount > Decimal(plan["unit"])
-            or incoming > INPUT_LIMIT
-            or outgoing > OUTPUT_LIMIT
-        ):
-            raise held()
-        if not isinstance(response.content, str):
-            raise held()
-        return response.content
-
+    caller = PaidCaller(db, context, mounted)
+    call = caller.request
+    events = caller.events
     pairs = []
     rows = []
     negatives = 0
@@ -535,7 +448,7 @@ async def evaluate(db, context):
             runner_version="moldy-2",
             grader_prompt_version=plan["prompt"],
             eval_schema_version=2,
-            usage=usage.rollup(price),
+            usage=caller.usage.rollup(caller.price),
         )
     for i, case in enumerate(context.evals):
         info = fields(case)
@@ -623,7 +536,7 @@ async def evaluate(db, context):
                     for arm in ("with_skill", "without_skill")
                 ]
             )
-    if not price.available:
+    if not caller.price.available:
         raise held()
     benchmark = summarize(pairs, negatives, opts["repeats"], complete=complete)
     scores = []
@@ -684,7 +597,7 @@ async def evaluate(db, context):
         runner_version="moldy-2",
         grader_prompt_version=plan["prompt"],
         eval_schema_version=2,
-        usage=usage.rollup(price),
+        usage=caller.usage.rollup(caller.price),
     )
 
 
