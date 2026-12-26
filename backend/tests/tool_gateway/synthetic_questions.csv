@@ -1,0 +1,153 @@
+id,korean,english,target
+Q085,어제 수업 녹화 영상을 다시 틀어 줘.,course recorded lecture playback,course/replay_video
+Q088,수업을 마쳤다는 수료 증명서를 뽑아 줘.,course completion certificate issue,course/issue_certificate
+Q022,외국어 오디오 안내기를 빌리고 싶어.,museum borrow audio guide,museum/rent_audio
+Q125,경기장으로 가는 대중교통 지도를 보여 줘.,sports stadium transit map,sports/find_stadium
+Q132,걸어갈 수 있는 가까운 영화관이 있어?,cinema nearby theater finder,cinema/find_theaters
+Q091,집으로 택배를 가지러 오도록 예약해 줘.,parcel courier home collection,parcel/book_pickup
+Q097,냉장고에 남은 재료로 어떤 요리를 만들 수 있어?,recipe matching available ingredients,recipe/find_dish
+Q055,상담이 끝난 분에게 만족도 조사를 보내 줘.,support customer satisfaction survey,support/send_survey
+Q044,배송 상자에 붙일 바코드를 뽑아 줘.,inventory print barcode sticker,inventory/print_label
+Q064,이 뉴스레터는 더 이상 받아 보고 싶지 않아.,mail newsletter unsubscribe request,mail/unsubscribe_list
+Q093,상자가 찌그러져 도착해서 파손 접수하고 싶어.,parcel damage complaint form,parcel/report_damage
+Q004,방금 가져온 책 두 권 반납으로 처리해 줘.,library borrowed book return,library/return_book
+Q100,면을 삶는 동안 타이머를 켜 줘.,recipe cooking countdown timer,recipe/set_timer
+Q033,오후 네 시에 소나기가 올 가능성이 얼마나 돼?,weather hourly rain chance,weather/hourly_rain
+Q008,오후에 쓸 열람실 자리 하나 부탁해.,library reading seat reservation,library/reserve_seat
+Q057,쓰던 이메일은 아직 발송하지 말고 초안으로 보관해 줘.,mail save unsent draft,mail/save_draft
+Q115,이 연주자의 소개를 찾아 줘.,music artist profile search,music/find_artist
+Q039,밤새 눈이 몇 센티미터 쌓였어?,weather recent snow accumulation,weather/snow_depth
+Q034,지금 바람이 어느 쪽으로 얼마나 세게 불어?,weather wind speed direction,weather/wind_report
+Q119,친구한테 보낼 재생 목록 주소를 만들어 줘.,music share playlist link,music/share_playlist
+Q017,박물관에서 지금 볼 수 있는 전시를 알려 줘.,museum current exhibitions,museum/list_exhibits
+Q069,찍어 둔 영수증에서 결제 금액만 뽑아 줘.,accounting receipt image total,accounting/scan_receipt
+Q075,두 커밋에서 뭐가 바뀌었는지 보고 싶어.,code revision changes comparison,code/diff_commits
+Q074,수정 작업을 할 새 브랜치를 만들어 줘.,code start development branch,code/create_branch
+Q137,다음 주에 비어 있는 객실이 있나 알아봐 줘.,lodging available rooms dates,lodging/find_rooms
+Q062,광고 메일은 스팸함으로 보내 줘.,mail report junk message,mail/mark_spam
+Q079,이 함수가 어디에 정의됐는지 찾아 줘.,code locate function definition,code/search_symbols
+Q143,잡아 둔 숙박 일정을 다음 주로 변경해 줘.,lodging revise stay dates,lodging/change_dates
+Q027,기차표를 창가 자리로 옮겨 줘.,rail switch train seat,rail/change_seat
+Q141,숙소에 수건 몇 장 더 갖다 달라고 해 줘.,lodging extra bath towels,lodging/request_towels
+Q050,문의 건에 상담원을 지정해 줘.,support responsible case agent,support/assign_agent
+Q109,오늘 측정한 화초 키를 성장 기록에 남겨 줘.,garden plant height log,garden/track_growth
+Q065,오늘 가계부에 교통비 지출을 적어 줘.,accounting log travel expense,accounting/record_expense
+Q070,이 거래를 식비 항목으로 옮겨 줘.,accounting edit transaction category,accounting/categorize
+Q104,땅콩 알레르기가 있어서 해당 재료가 든 요리는 빼 줘.,recipe exclude food allergens,recipe/filter_allergens
+Q048,창고에서 곧 유통기한이 끝나는 물건을 골라 줘.,inventory product expiration list,inventory/check_expiry
+Q006,제때 못 돌려준 도서와 연체료가 얼마인지 알려 줘.,library late loan fees,library/list_overdue
+Q128,응원하는 구단에서 올린 공지를 읽어 줘.,sports club latest announcements,sports/team_news
+Q117,가장 인기 있는 음악 장르가 뭐야?,music genre popularity rankings,music/show_genres
+Q114,선택한 노래를 내 음악 목록에 넣어 줘.,music add song playlist,music/append_track
+Q058,방금 쓴 편지를 수신자에게 보내 줘.,mail deliver outgoing message,mail/send_message
+Q099,버터가 없는데 무엇으로 대신하면 될까?,recipe ingredient replacement suggestion,recipe/substitute
+Q018,전시 입장권 성인 두 장 살게.,museum admission purchase,museum/buy_ticket
+Q066,이번 달 용돈을 수입으로 기록해 줘.,accounting received income entry,accounting/record_income
+Q146,오늘 회의에서 논의할 안건을 보여 줘.,meetings discussion agenda topics,meetings/list_agenda
+Q031,열차에 자전거를 실을 자리도 신청해 줘.,rail bicycle storage booking,rail/reserve_bike
+Q149,회의 중 의견을 모을 수 있게 투표를 시작해 줘.,meetings open participant poll,meetings/start_vote
+Q139,숙소에서 조금 늦게 나갈 수 있게 신청해 줘.,lodging request late checkout,lodging/late_checkout
+Q142,숙박하는 동안 차를 댈 수 있는지 알려 줘.,lodging guest parking availability,lodging/verify_parking
+Q081,다음 학기 기초 강의에 등록해 줘.,course class enrollment request,course/enroll
+Q077,지금까지 배포된 버전 목록을 보여 줘.,code published release history,code/list_releases
+Q001,작가 이름만 아는데 도서관에서 책 좀 찾아 줄래?,library search author bibliography,library/find_books
+Q026,출퇴근 열차 정기권 한 달짜리 사 줘.,rail commuter pass purchase,rail/buy_pass
+Q082,강의 과제를 다 했으니 올려 줘.,course upload completed homework,course/submit_homework
+Q021,다음 월요일에 박물관이 문을 여는지 알아봐 줘.,museum opening hours holidays,museum/get_hours
+Q036,해가 뜨고 지는 시각을 알려 줘.,weather sunrise sunset today,weather/sun_times
+Q092,포장 후 3킬로그램이면 배송비가 얼마야?,parcel weight shipping fee,parcel/estimate_fee
+Q127,다음 경기 응원석을 예매해 줘.,sports reserve spectator ticket,sports/book_ticket
+Q071,지금 통장에 돈이 얼마나 남았어?,accounting current account funds,accounting/show_balance
+Q134,개봉 예정작 예고편을 보고 싶어.,cinema movie trailer preview,cinema/view_trailer
+Q122,오늘 선발로 뛰는 선수가 누구야?,sports starting player lineup,sports/list_lineup
+Q123,이번 시즌 팀별 순위를 알려 줘.,sports season team ranking,sports/season_table
+Q049,고객센터에 신규 문의를 하나 넣어 줘.,support submit new inquiry,support/open_ticket
+Q059,아직 확인하지 않은 이메일만 보여 줘.,mail unread inbox filter,mail/list_unread
+Q020,그 조각상이 몇 전시실에 있는지 궁금해.,museum artwork gallery location,museum/locate_art
+Q124,우리 팀 다음 경기는 언제야?,sports upcoming match date,sports/next_fixture
+Q148,회의 후에 할 일을 참석자들에게 나눠 줘.,meetings delegate followup tasks,meetings/assign_action
+Q072,가계부에서 매달 자동으로 나가는 돈만 찾아 줘.,accounting recurring fixed charges,accounting/list_recurring
+Q028,열차 도착이 얼마나 늦어지는 중이야?,rail live train delay,rail/track_delay
+Q138,선택한 호텔 방으로 예약을 진행해 줘.,lodging hotel booking request,lodging/reserve_room
+Q108,텃밭에 씨를 뿌리기 좋은 때는 언제야?,garden planting season calendar,garden/seed_dates
+Q080,저장소의 자동화된 검사를 돌려 줘.,code execute automated tests,code/run_tests
+Q095,물품을 다시 판매자에게 보내도록 반품 신청해 줘.,parcel return shipment request,parcel/request_return
+Q010,병원에 가는 약속을 오전으로 앞당겨 줘.,calendar adjust appointment time,calendar/move_event
+Q054,고객센터에서 답을 받기까지 평균 몇 분이나 걸려?,support average response delay,support/measure_wait
+Q014,약속 십 분 전에 알려 줘.,calendar prior event alert,calendar/set_reminder
+Q040,비구름이 움직이는 모습을 지도에서 보여 줘.,weather radar cloud motion,weather/radar_map
+Q037,우리 동네에 폭염 경보 내려졌어?,weather high heat warning,weather/heat_alert
+Q151,회의 참석자 전원의 마이크를 잠시 꺼 줘.,meetings silence all microphones,meetings/mute_all
+Q053,이 문의는 급하니까 처리 순위를 올려 줘.,support escalate ticket urgency,support/escalate_priority
+Q073,저장소에 화면 오류 건을 이슈로 남겨 줘.,code repository bug ticket,code/create_issue
+Q102,오늘 요리에 필요한 장보기 목록을 적어 줘.,recipe grocery checklist preparation,recipe/shopping_list
+Q090,택배 받을 주소를 정정해 줘.,parcel destination address update,parcel/change_address
+Q113,산책할 때 들을 재생 목록 하나 만들어 줘.,music playlist creation,music/new_playlist
+Q035,오늘 미세먼지 수치가 높은 편이야?,weather airborne dust level,weather/air_quality
+Q144,숙박비 영수증 파일을 내려받아 줘.,lodging download paid invoice,lodging/get_receipt
+Q130,영화표 두 장을 나란히 앉도록 예매해 줘.,cinema reserve adjacent seats,cinema/book_seats
+Q086,수업에 쓰인 강의 자료를 내려받아 줘.,course download lecture materials,course/download_notes
+Q047,부품 상자가 어느 선반에 보관됐어?,inventory storage shelf location,inventory/find_bin
+Q145,오후 회의에 쓸 빈 방을 잡아 줘.,meetings book conference space,meetings/book_room
+Q131,오늘 못 갈 것 같아. 영화 예매한 걸 취소해 줘.,cinema ticket booking cancellation,cinema/cancel_booking
+Q094,택배 상자에 붙일 운송장을 인쇄해 줘.,parcel shipping label print,parcel/print_waybill
+Q041,상자 포장재 재고가 몇 개 남았어?,inventory remaining item quantity,inventory/check_stock
+Q136,자막으로 볼 수 있는 상영 회차만 찾아 줘.,cinema subtitled screenings filter,cinema/check_subtitles
+Q107,화단 흙이 얼마나 젖어 있는지 측정값을 보여 줘.,garden soil moisture reading,garden/check_soil
+Q105,화분에 며칠마다 물을 줘야 할지 계획을 짜 줘.,garden plant watering intervals,garden/water_plan
+Q042,오늘 아침 도착한 물품을 창고에 입고해 줘.,inventory incoming goods record,inventory/receive_goods
+Q121,지금 진행 중인 경기 몇 대 몇이야?,sports live match score,sports/match_score
+Q087,강의 내용 중 궁금한 걸 선생님께 질문할래.,course instructor question post,course/ask_tutor
+Q003,전부 대출된 그림책에 예약 걸어 줘.,library reserve checked out book,library/place_hold
+Q103,한 컵이 몇 밀리리터인지 계산해 줘.,recipe measurement unit conversion,recipe/convert_units
+Q060,받은 메일을 다른 분에게도 전달해 줘.,mail forward incoming letter,mail/forward_message
+Q133,이 영화가 몇 살부터 볼 수 있는 등급이야?,cinema age rating lookup,cinema/get_rating
+Q096,수령인이 택배를 받았다는 확인서를 보여 줘.,parcel handover confirmation proof,parcel/proof_delivery
+Q043,1호 창고에 있는 물건을 2호로 옮겨 줘.,inventory transfer storage sites,inventory/transfer_stock
+Q111,해충이 생기지 않게 미리 관리하는 방법을 알려 줘.,garden prevent insect pests,garden/pest_guide
+Q152,참석자들에게 논의한 내용을 요약해서 보내 줘.,meetings distribute discussion recap,meetings/send_summary
+Q029,안 타게 된 승차권은 취소해서 돈 돌려받게 해 줘.,rail ticket cancellation refund,rail/refund_ticket
+Q011,다음 주 행사 일정에 친구 두 명도 불러 줘.,calendar add attendees meeting,calendar/invite_guests
+Q067,한 달에 쓸 수 있는 예산을 정해 줘.,accounting monthly spending cap,accounting/set_budget
+Q025,두 역 사이 저녁 열차가 몇 시에 있어?,rail station departure timetable,rail/search_trips
+Q116,음반을 최근에 발매된 순서대로 정리해 줘.,music album release ordering,music/sort_album
+Q045,재고가 스무 개 밑으로 내려가면 알려 줘.,inventory minimum stock warning,inventory/warn_low
+Q002,빌린 소설을 조금 더 가지고 있게 기한을 늘려 줘.,library extend borrowing period,library/renew_loan
+Q129,오늘 영화가 몇 시에 상영되는지 보여 줘.,cinema film screening schedule,cinema/show_times
+Q051,이미 해결한 상담 건을 마감해 줘.,support finish resolved ticket,support/close_case
+Q024,전시 중인 화가의 이력이 궁금해.,museum artist life history,museum/read_biography
+Q110,이 꽃은 하루 몇 시간 햇볕을 봐야 해?,garden daily sunlight needs,garden/light_needs
+Q135,영화 관람권에 할인 쿠폰을 적용해 줘.,cinema discount voucher redemption,cinema/apply_coupon
+Q150,발표를 시작하려고 해. 내 화면을 공유해 줘.,meetings enable screen sharing,meetings/share_screen
+Q016,휴대폰에서 내보낸 달력 파일을 불러와 줘.,calendar import external ics,calendar/import_ics
+Q015,매주 목요일마다 같은 일정을 잡아 줘.,calendar recurring weekly appointment,calendar/repeat_event
+Q012,둘 다 비어 있는 시간대가 언제야?,calendar mutual availability,calendar/find_free
+Q120,최근에 내가 들은 노래 목록을 보여 줘.,music recent listening history,music/play_history
+Q013,내일 온 일정 초대는 참석하지 않는다고 알려 줘.,calendar reject event invitation,calendar/decline_invite
+Q106,이 잎사귀 사진으로 무슨 식물인지 알아봐 줘.,garden identify leaf species,garden/identify_plant
+Q147,방금 쓴 회의록을 보관해 줘.,meetings save written minutes,meetings/record_minutes
+Q112,오늘 텃밭에서 딴 채소의 무게를 적어 줘.,garden harvest weight log,garden/harvest_log
+Q056,두 번 접수된 문의를 하나로 묶어 줘.,support combine identical cases,support/merge_duplicate
+Q068,가계부에서 이번 달이랑 지난달 소비를 비교해 줘.,accounting compare monthly expenditure,accounting/compare_months
+Q084,연습용 퀴즈를 풀어 보고 싶어.,course begin practice questions,course/take_quiz
+Q140,호텔에서 아침 식사로 어떤 음식이 나와?,lodging breakfast food menu,lodging/breakfast_menu
+Q083,저번 학기 점수를 확인할래.,course semester score report,course/view_grades
+Q078,저장소의 안내 파일 내용을 읽어 줘.,code repository file content,code/read_file
+Q009,금요일 오후에 자전거 수리 일정을 추가해 줘.,calendar schedule appointment,calendar/create_event
+Q076,다른 기여자에게 이 코드 검토를 부탁해 줘.,code contributor review request,code/request_review
+Q019,작품 설명을 들으며 관람하도록 해설 예약해 줘.,museum guided visit booking,museum/book_tour
+Q061,편지에 딸려 온 첨부 문서를 받아 줘.,mail download attached document,mail/download_file
+Q063,이 이메일은 내일 아침에 발송되도록 예약해 줘.,mail deferred delivery schedule,mail/schedule_send
+Q118,목록에 같은 곡이 여러 번 들어갔어. 중복을 지워 줘.,music eliminate duplicate tracks,music/remove_duplicates
+Q046,실사 결과와 안 맞는 장부 수량을 정정해 줘.,inventory reconcile physical stock,inventory/adjust_count
+Q126,두 선수의 이번 시즌 기록을 비교해 줘.,sports athlete statistics comparison,sports/compare_players
+Q089,보낸 택배가 지금 어디쯤 왔는지 알아봐 줘.,parcel current delivery tracking,parcel/track_package
+Q007,도서관을 처음 이용해. 회원증 만들어 줘.,library reader membership card,library/issue_card
+Q030,기차가 몇 번 승강장에서 출발하지?,rail boarding platform number,rail/get_platform
+Q032,이번 구간 기차 요금은 얼마야?,rail train travel cost,rail/estimate_fare
+Q005,여기서 제일 가까운 분관은 어디야?,library nearby branch location,library/find_branches
+Q023,휠체어로 올라갈 수 있는 승강기가 어디야?,museum wheelchair lift access,museum/check_access
+Q052,전에 마친 문의를 다시 열어서 상담받고 싶어.,support reopen resolved inquiry,support/reopen_case
+Q098,두 명 먹는 레시피를 다섯 명 분량으로 바꿔 줘.,recipe adjust servings quantity,recipe/scale_portions
+Q038,앞으로 일주일간 날씨가 얼마나 더울지 알려 줘.,weather weekly temperature forecast,weather/week_forecast
+Q101,이 요리 한 접시에 몇 칼로리야?,recipe energy per serving,recipe/calculate_calories

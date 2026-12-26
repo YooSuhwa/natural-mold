@@ -26,6 +26,19 @@ const failsInVmContext = [
 ]
 
 export default defineConfig({
+  plugins: [
+    {
+      name: 'isolate-serial-vitest-files',
+      configureVitest({ project, vitest }) {
+        const { config } = project
+        config.maxWorkers = vitest.config.maxWorkers
+        if (config.pool === 'vmForks' && config.maxWorkers === 1) {
+          config.pool = 'forks'
+          config.isolate = true
+        }
+      },
+    },
+  ],
   test: {
     environment: 'jsdom',
     setupFiles: ['./tests/vm-globals.ts', './tests/setup.ts'],
