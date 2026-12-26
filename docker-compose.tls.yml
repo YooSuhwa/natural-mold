@@ -18,8 +18,8 @@ x-postgres-tls: &postgres-tls
         -c hba_file="$$tls/pg_hba.conf"
 
 x-backend-tls-env: &backend-tls-env
-  DATABASE_URL: postgresql+asyncpg://moldy:moldy@postgres:5432/moldy?ssl=verify-full
-  DATABASE_URL_SYNC: postgresql://moldy:moldy@postgres:5432/moldy?sslmode=verify-full&sslrootcert=/certs/ca.crt
+  DATABASE_URL: postgresql+asyncpg://moldy_app@postgres:5432/moldy?ssl=verify-full
+  DATABASE_URL_SYNC: postgresql://moldy_app@postgres:5432/moldy?sslmode=verify-full&sslrootcert=/certs/ca.crt
   PGSSLROOTCERT: /certs/ca.crt
   OPENFGA_API_URL: https://openfga:8080
   OPENFGA_API_TOKEN: ${OPENFGA_API_TOKEN:?Set OPENFGA_API_TOKEN}
@@ -58,7 +58,9 @@ services:
       - *tls-certs
 
   migrate:
-    environment: *backend-tls-env
+    environment:
+      <<: *backend-tls-env
+      MIGRATION_DATABASE_URL: postgresql+asyncpg://moldy:moldy@postgres:5432/moldy?ssl=verify-full
     volumes:
       - *tls-certs
 
@@ -79,6 +81,9 @@ services:
     environment: *backend-tls-env
     volumes:
       - *tls-certs
+
+  llm-authz:
+    <<: *worker-tls
 
   run-worker:
     <<: *worker-tls

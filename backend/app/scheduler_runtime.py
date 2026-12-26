@@ -178,6 +178,10 @@ async def run_leader_scheduler_job(job_id: LeaderSchedulerJobId) -> None:
             await expire_private_text()
         case LeaderSchedulerJobId.CHAT_ARCHIVE_EXPIRY:
             await expire_chat_archives()
+        case LeaderSchedulerJobId.AUDIT_ARCHIVE:
+            from app.services.retention.job import run_audit_archive
+
+            await run_audit_archive(still_leader=scheduler_leader_is_healthy)
         case LeaderSchedulerJobId.RETENTION_SWEEP:
             await retention_sweep_run()
         case LeaderSchedulerJobId.TENANT_PURGE:

@@ -21,7 +21,7 @@ from uuid import UUID
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from pydantic import JsonValue
-from sqlalchemy import delete, select, tuple_
+from sqlalchemy import delete, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 
@@ -67,6 +67,7 @@ class OrgRef:
 class SweepRequest:
     db: AsyncSession
     now: datetime
+    copied_before: datetime
     checkpointer: BaseCheckpointSaver[str] | None = None
     still_leader: Leadership = always_leader
 
@@ -188,6 +189,29 @@ async def purge_tool_windows(
             return removed
 
 
+async def _purge_copied_audit(request: SweepRequest, tenant_id: UUID, days: int) -> int:
+    db = request.db
+    if db.get_bind().dialect.name == "sqlite":
+        eligible = targets.expired_audit(tenant_id, days, request.now).where(
+            AuditEvent.created_at < request.copied_before
+        )
+        return await delete_in_chunks(db, AuditEvent, eligible)
+
+    total = 0
+    while await request.still_leader():
+        removed = await db.scalar(
+            text("SELECT public.purge_audit_events(:tenant, :copied_before, :batch)"),
+            {"tenant": tenant_id, "copied_before": request.copied_before, "batch": CHUNK},
+        )
+        await db.commit()
+        if not removed:
+            break
+        total += removed
+        if removed < CHUNK:
+            break
+    return total
+
+
 async def sweep_tenant(request: SweepRequest, tenant_id: UUID) -> dict[UUID, RetentionPreview]:
     """Sweep every organization of one company, then its audit rows; returns the counts."""
     db = request.db
@@ -218,9 +242,7 @@ async def sweep_tenant(request: SweepRequest, tenant_id: UUID) -> dict[UUID, Ret
             await _record(db, PurgeTarget("organization", org.id, org.name, tenant_id), counts)
     if not await request.still_leader():
         return results
-    expired = await delete_in_chunks(
-        db, AuditEvent, targets.expired_audit(tenant_id, days, request.now)
-    )
+    expired = await _purge_copied_audit(request, tenant_id, days)
     guardrail = await delete_in_chunks(
         db, GuardrailEvent, targets.expired_guardrail_events(tenant_id, days, request.now)
     )

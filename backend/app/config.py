@@ -140,6 +140,7 @@ class Settings(AuthzSettings):
     mcp_health_check_interval_minutes: int | None = None
 
     data_root: str = "./data"
+    audit_archive_dir: str = ""
     spend_journal_replica_dir: str = ""
 
     skill_storage_dir: str = "./data/skills"
@@ -542,6 +543,7 @@ class Settings(AuthzSettings):
 
 _LANE_PATH_DEFAULTS: Final[dict[str, str]] = {
     "data_root": "backend/data",
+    "audit_archive_dir": "backend/data/audit-archive",
     "spend_journal_replica_dir": "backend/spend-replica",
     "skill_storage_dir": "backend/data/skills",
     "k_skill_sync_dir": "backend/data/upstreams/k-skill",
@@ -574,6 +576,8 @@ def _load_settings() -> Settings:
         raise RuntimeError("MOLDY_TEST_RUN_ROOT must be absolute")
     resolved_root = run_root.resolve()
     for field_name, relative_default in _LANE_PATH_DEFAULTS.items():
+        if field_name == "audit_archive_dir" and not configured.audit_archive_dir:
+            continue
         raw_value = (
             getattr(configured, field_name)
             if field_name in configured.model_fields_set

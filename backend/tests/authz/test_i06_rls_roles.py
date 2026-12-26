@@ -119,6 +119,47 @@ def test_app_role_is_granted_only_when_roles_are_separated(
     assert rls_activation.app_role(_connection("moldy_app")) is None
 
 
+@pytest.mark.parametrize("tls", [False, True])
+def test_compose_role_provisioning_uses_the_migration_login_and_tls_mode(
+    monkeypatch: pytest.MonkeyPatch, tls: bool
+) -> None:
+    from scripts.ensure_app_role import _migration_url
+
+    query = "?ssl=verify-full" if tls else ""
+    monkeypatch.setattr(
+        settings, "database_url", f"postgresql+asyncpg://moldy_app@db:5432/moldy{query}"
+    )
+    monkeypatch.setattr(
+        settings, "migration_database_url", f"postgresql+asyncpg://owner@db:5432/moldy{query}"
+    )
+    target = _migration_url()
+    assert target.drivername == "postgresql+psycopg"
+    assert (target.username, target.host, target.port, target.database) == (
+        "owner",
+        "db",
+        5432,
+        "moldy",
+    )
+    assert target.query.get("sslmode") == ("verify-full" if tls else None)
+    assert "ssl" not in target.query
+
+
+def test_missing_migration_settings_stop_role_provisioning_until_corrected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.ensure_app_role import _migration_url
+
+    monkeypatch.setattr(settings, "database_url", "postgresql+asyncpg://moldy_app@db/moldy")
+    monkeypatch.setattr(settings, "migration_database_url", "")
+    with pytest.raises(RuntimeError, match="MIGRATION_DATABASE_URL"):
+        _migration_url()
+    monkeypatch.setattr(settings, "migration_database_url", "postgresql+asyncpg://owner@db/other")
+    with pytest.raises(RuntimeError, match="Compose PostgreSQL"):
+        _migration_url()
+    monkeypatch.setattr(settings, "migration_database_url", "postgresql+asyncpg://owner@db/moldy")
+    assert _migration_url().database == "moldy"
+
+
 def test_enabling_rls_requires_a_bypassing_migration_role() -> None:
     with pytest.raises(rls_activation.RlsRoleError, match="BYPASSRLS"):
         rls_activation.require_rls_bypass(_connection("owner"))

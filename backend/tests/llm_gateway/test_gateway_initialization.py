@@ -16,12 +16,12 @@ def test_gateway_initialization_preserves_existing_settings_and_restores_missing
     with TemporaryDirectory() as folder:
         root = Path(folder)
         worker = root / "moldy" / "secrets.env"
+        database = root / "moldy-db" / "password"
         gateway = root / "llm-gateway" / "authz-secret"
         worker.parent.mkdir()
+        database.parent.mkdir()
         gateway.parent.mkdir()
-        script = command.replace("/run/moldy/", "moldy/").replace(
-            "/run/llm-gateway/", "llm-gateway/"
-        )
+        script = command.replace("/run/", "")
 
         def initialize() -> tuple[dict[str, str], str]:
             run([executable, "-I", "-c", script], cwd=root, env={}, stdout=DEVNULL, check=True)
@@ -34,7 +34,8 @@ def test_gateway_initialization_preserves_existing_settings_and_restores_missing
             return values, peer
 
         original, peer = initialize()
-        assert initialize() == (original, peer)
+        password = database.read_text()
+        assert initialize() == (original, peer) and database.read_text() == password
         worker.write_text("UNRELATED=preserved\n")
         recovered, existing_peer = initialize()
         assert recovered["UNRELATED"] == "preserved" and existing_peer == peer

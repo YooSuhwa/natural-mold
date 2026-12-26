@@ -54,7 +54,13 @@ _TABLES = text(
     "AND p.polpermissive AND p.polroles = ARRAY[0::oid] "
     "AND p.polqual IS NOT NULL AND p.polwithcheck IS NULL)) AS policed, "
     "has_table_privilege(c.oid, 'SELECT') AND has_table_privilege(c.oid, 'INSERT') "
-    "AND has_table_privilege(c.oid, 'DELETE') AS writable, "
+    "AND CASE WHEN c.relname = 'audit_events' THEN "
+    "NOT has_table_privilege(c.oid, 'DELETE, TRUNCATE') AND "
+    "NOT has_any_column_privilege(c.oid, 'UPDATE') AND "
+    "has_function_privilege(to_regprocedure('public.purge_deleted_tenant_audit(uuid)'), "
+    "'EXECUTE') AND has_function_privilege("
+    "to_regprocedure('public.purge_audit_events(uuid,timestamp,integer)'), 'EXECUTE') "
+    "ELSE has_table_privilege(c.oid, 'DELETE') END AS writable, "
     "has_table_privilege(c.oid, 'UPDATE') AS updatable "
     "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
     "WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p')"
@@ -141,6 +147,9 @@ ROOM_TABLES_WITHOUT_UPDATE = frozenset(
 )
 
 
+TABLES_WITHOUT_UPDATE = ROOM_TABLES_WITHOUT_UPDATE | {"audit_events"}
+
+
 def _facts(role, rows) -> RoleFacts:
     protected = set(protected_tables(row.relname for row in rows))
     return RoleFacts(
@@ -151,16 +160,11 @@ def _facts(role, rows) -> RoleFacts:
                 r.relname
                 for r in rows
                 if r.relname in protected
-                and (
-                    not r.writable
-                    or (not r.updatable and r.relname not in ROOM_TABLES_WITHOUT_UPDATE)
-                )
+                and (not r.writable or (not r.updatable and r.relname not in TABLES_WITHOUT_UPDATE))
             )
         ),
         unexpected_update=tuple(
-            sorted(
-                r.relname for r in rows if r.relname in ROOM_TABLES_WITHOUT_UPDATE and r.updatable
-            )
+            sorted(r.relname for r in rows if r.relname in TABLES_WITHOUT_UPDATE and r.updatable)
         ),
         superuser=bool(role.rolsuper),
         bypass_rls=bool(role.rolbypassrls),

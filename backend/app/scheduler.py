@@ -1286,6 +1286,8 @@ async def retention_sweep_run() -> None:
 
     from app.services.retention import job
 
+    if not settings.retention_sweep_enabled:
+        return
     try:
         await job.run_retention_sweep(still_leader=scheduler_leader_is_healthy)
     except Exception:
@@ -1341,14 +1343,14 @@ def register_archive_expiry_job() -> None:
 
 def register_retention_sweep_job() -> None:
     scheduler = get_scheduler()
-    job_id = LeaderSchedulerJobId.RETENTION_SWEEP
-    if not settings.retention_sweep_enabled:
-        if scheduler.running and scheduler.get_job(job_id) is not None:
-            scheduler.remove_job(job_id)
-        return
+    sweep = LeaderSchedulerJobId.RETENTION_SWEEP
+    archive = LeaderSchedulerJobId.AUDIT_ARCHIVE
+    job_id, obsolete = (sweep, archive) if settings.retention_sweep_enabled else (archive, sweep)
+    if scheduler.running and scheduler.get_job(obsolete) is not None:
+        scheduler.remove_job(obsolete)
     _register_cron_job(
         job_id=job_id,
         cron_expr=settings.retention_sweep_cron,
         cron_setting_name="retention_sweep_cron",
-        log_label="retention sweep",
+        log_label=job_id.value,
     )

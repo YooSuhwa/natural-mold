@@ -178,8 +178,9 @@ RLS 활성화, 앱·마이그레이션 DB 역할 분리, `REASSIGN OWNED` 처리
 | `MCP_OAUTH_CLIENT_METADATA_BASE_URL` | 빈 값 | 외부 인가 서버가 닿는 공개 URL. 설정 시 CIMD 제공(F-15). 콜백이 시작한 브라우저의 쿠키를 확인하므로 사용자가 접속하는 API 주소와 호스트가 같아야 한다. 폐쇄망은 비움 |
 | `MCP_OAUTH_CLIENT_DEPLOYMENT` | `default` | CIMD 경로의 배포 이름 |
 | `TOOL_GATEWAY_EXECUTORS` | `mcp,http,builtin,workflow` | 공통 게이트웨이로 실행할 도구 종류. 뺀 종류는 게이트웨이를 두기 전 방식으로 실행한다. `mcp`와 `http`는 빼도 도구별 긴급 중지를 확인한다. `builtin`과 `workflow`의 도구별 긴급 중지, 모든 종류의 분당 호출 한도, 승인 한 건을 호출 한 번에만 쓰는 제한은 적용되지 않는다. |
-| `RETENTION_SWEEP_ENABLED` | `false` | 회사·조직 보존 정책 일일 삭제(E-08). 켜기 전에는 아무것도 지우지 않음 |
-| `RETENTION_SWEEP_CRON` | `20 3 * * *` | 보존 삭제 시각 |
+| `RETENTION_SWEEP_ENABLED` | `false` | 회사·조직 보관 정책에 따른 일일 DB 정리(E-08). 꺼져 있어도 감사 기록 백업과 기한이 지난 회사 백업 파일 정리는 실행 |
+| `RETENTION_SWEEP_CRON` | `20 3 * * *` | 감사 기록 백업과 보관 기간이 지난 데이터 정리 시각 |
+| `AUDIT_ARCHIVE_DIR` | `DATA_ROOT` 아래 `audit-archive` | 회사와 UTC 날짜별 감사 기록 JSONL 디렉터리. [앱 권한과 백업 관리](operator-setup.md#81-역할) 참고 |
 | `TENANT_DELETION_GRACE_DAYS` | `30` | 회사 삭제 예약 유예 기간 |
 | `TENANT_EXPORT_TTL_DAYS` | `7` | 내보내기 파일 보관 기간 |
 | `TENANT_PURGE_ENABLED` | `false` | 유예가 끝난 회사의 영구 삭제 leader 작업. 꺼져 있어도 예약·취소는 동작 |

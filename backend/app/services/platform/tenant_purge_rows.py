@@ -21,12 +21,13 @@ from app.authz.tuple_snapshot import load_snapshot
 from app.authz.tuple_types import RelationTuple
 from app.authz.tuples import expected_tuples
 from app.config import settings
-from app.models.audit_event import AuditEvent
 from app.models.organization import Tenant, TenantMember
 from app.models.tenant_export import TenantExport
 from app.models.tenant_purge import TenantPurge
 from app.models.user import User
+from app.schemas.retention import AUDIT_SETTING, audit_retention_days
 from app.security.tenant_keys import destroy_tenant_keys
+from app.services.audit_archive import archive_and_purge_company
 from app.services.platform.tenant_command import TenantCommand, lock_tenant, record
 from app.services.platform.tenant_data_scope import CompanyTable, company_tables
 from app.services.platform.tenant_deletion import due_passed
@@ -92,11 +93,6 @@ async def _finish_rows(
     db: AsyncSession, tenant: Tenant, receipt: TenantPurge, metadata: dict[str, object]
 ) -> None:
     await destroy_tenant_keys(db, tenant.id)
-    await db.execute(
-        delete(AuditEvent).where(
-            AuditEvent.target_type == "tenant", AuditEvent.target_id == str(tenant.id)
-        )
-    )
     await record(TenantCommand(db, tenant.id, None), tenant, audit_actions.TENANT_DELETED, metadata)
     db.add(receipt)
     await db.flush()
@@ -109,7 +105,7 @@ async def delete_company(db: AsyncSession, tenant_id: UUID, now: datetime) -> De
         if tenant is None:
             await db.rollback()
             return None
-        tables = company_tables(tenant_id)
+        tables = company_tables(tenant_id, for_purge=True)
         if blockers := await blocking_references(db, tenant_id, tables):
             raise PurgeBlockedError("outside_reference", blockers)
         members = select(TenantMember.user_id).where(TenantMember.tenant_id == tenant_id)
@@ -117,14 +113,22 @@ async def delete_company(db: AsyncSession, tenant_id: UUID, now: datetime) -> De
         await db.execute(select(User.id).where(User.id.in_(members)).with_for_update())
         files = files_to_json(await company_files(db, tenant_id))
         tuples = await _tuples(db, tenant_id, now)
+        days = audit_retention_days(tenant.settings)
+        archived = await archive_and_purge_company(db, tenant_id, days)
         detached = await detach_foreign_installations(db, tenant_id, tables)
         await detach_outside(db, tenant_id, tables)
         counts = await _delete_tables(db, tables)
+        if archived:
+            counts["audit_events"] = archived
         receipt = TenantPurge(
             tenant_id=tenant_id,
             slug=tenant.slug,
             status="rows_deleted",
-            cleanup={"members": member_ids, "files": files},
+            cleanup={
+                "members": member_ids,
+                "files": files,
+                AUDIT_SETTING: days,
+            },
         )
         metadata: dict[str, object] = {
             "slug": tenant.slug,

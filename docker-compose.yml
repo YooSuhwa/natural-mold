@@ -23,6 +23,12 @@ x-backend-entrypoint: &backend-entrypoint
         if [ -z "$$(printenv "$$key" || true)" ]; then export "$$key=$$value"; fi
       done < "$$file"
     done
+    case "$${DATABASE_URL:-}" in
+      postgresql+asyncpg://moldy_app@*)
+        PGPASSWORD="$$(cat /run/moldy-db/password)"
+        test -n "$$PGPASSWORD"
+        export PGPASSWORD ;;
+    esac
     if [ -n "$${MOLDY_OFFICE_OVERRIDE:-}" ]; then
       export PROJECTS_ROOMS_OFFICE_ENABLED="$$MOLDY_OFFICE_OVERRIDE"
     fi
@@ -43,8 +49,9 @@ x-backend-entrypoint: &backend-entrypoint
 
 x-backend-environment: &backend-environment
   APP_ENV: ${APP_ENV:-dev}
-  DATABASE_URL: postgresql+asyncpg://moldy:moldy@postgres:5432/moldy
-  DATABASE_URL_SYNC: postgresql://moldy:moldy@postgres:5432/moldy
+  DATABASE_URL: postgresql+asyncpg://moldy_app@postgres:5432/moldy
+  DATABASE_URL_SYNC: postgresql://moldy_app@postgres:5432/moldy
+  MIGRATION_DATABASE_URL: ""
   OPENFGA_API_URL: http://openfga:8080
   OPENFGA_API_TOKEN: ${OPENFGA_API_TOKEN:-moldy-dev-openfga-token}
   AUTHZ_MODE: ${AUTHZ_MODE:-legacy}
@@ -176,6 +183,12 @@ services:
                 out.writelines(f"{key}={values[key]()}\n" for key in missing)
             os.replace(path + ".tmp", path)
             print("init-secrets: generated", ", ".join(missing), "in", path)
+        path = "/run/moldy-db/password"
+        if not os.path.exists(path):
+            os.umask(0o077)
+            with open(path + ".tmp", "w") as out:
+                out.write(secrets.token_urlsafe(48))
+            os.replace(path + ".tmp", path)
         path = "/run/llm-gateway/authz-secret"
         if not os.path.exists(path):
             with open(path + ".tmp", "w") as out:
@@ -185,6 +198,7 @@ services:
     volumes:
       - moldy_runtime:/run/moldy
       - llm_gateway_secret:/run/llm-gateway
+      - app_db_secret:/run/moldy-db
 
   skill-sandbox-image:
     build:
@@ -271,10 +285,18 @@ services:
   migrate:
     build: *backend-build
     entrypoint: *backend-entrypoint
-    command: ["uv", "run", "--no-sync", "alembic", "upgrade", "head"]
-    environment: *backend-environment
+    command:
+      - sh
+      - -ec
+      - |
+        uv run --no-sync python -m scripts.ensure_app_role
+        exec uv run --no-sync alembic upgrade head
+    environment:
+      <<: *backend-environment
+      MIGRATION_DATABASE_URL: postgresql+asyncpg://moldy:moldy@postgres:5432/moldy
     env_file: *backend-env-file
     volumes:
+      - app_db_secret:/run/moldy-db:ro
       - moldy_runtime:/run/moldy:ro
     depends_on:
       postgres:
@@ -310,6 +332,7 @@ services:
       MIGRATION_DATABASE_URL: postgresql+asyncpg://moldy:moldy@postgres:5432/moldy
     env_file: *backend-env-file
     volumes:
+      - app_db_secret:/run/moldy-db:ro
       - moldy_runtime:/run/moldy
     depends_on:
       migrate:
@@ -412,6 +435,7 @@ services:
       - path: ./backend/.env.llm
         required: false
     volumes:
+      - app_db_secret:/run/moldy-db:ro
       - moldy_runtime:/run/moldy:ro
       - llm_gateway_secret:/run/llm-gateway:ro
     networks: [llm_keys, llm_db]
@@ -461,13 +485,16 @@ services:
     command: ["uv", "run", "--no-sync", "python", "-m", "app.jobs.worker"]
     environment:
       <<: *backend-environment
+      AUDIT_ARCHIVE_DIR: /var/lib/moldy-audit
       SPEND_JOURNAL_REPLICA_DIR: /var/lib/moldy-spend/receipts
     env_file: *backend-env-file
     volumes:
+      - app_db_secret:/run/moldy-db:ro
       - backend_data:/app/data
       - sandbox_identity:/run/moldy-sandbox:ro
       - sandbox_control:/run/moldy-control:ro
       - ${GOAL_SANDBOX_EVIDENCE_DIR:-./docker/opensandbox/evidence}:/etc/moldy/workspace:ro
+      - ${MOLDY_AUDIT_ARCHIVE_VOLUME:-audit_archive}:/var/lib/moldy-audit
       - spend_journal:/var/lib/moldy-spend
       - moldy_runtime:/run/moldy:ro
     depends_on:
@@ -492,16 +519,19 @@ services:
       - "${MOLDY_BACKEND_PORT:-8001}:8000"
     environment:
       <<: *run-environment
+      AUDIT_ARCHIVE_DIR: /var/lib/moldy-audit
       SPEND_JOURNAL_REPLICA_DIR: /var/lib/moldy-spend/receipts
       CHECKPOINTER_POOL_MIN_SIZE: ${CHECKPOINTER_POOL_MIN_SIZE:-4}
       CHECKPOINTER_POOL_MAX_SIZE: ${CHECKPOINTER_POOL_MAX_SIZE:-20}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:${MOLDY_FRONTEND_PORT:-3000},http://127.0.0.1:${MOLDY_FRONTEND_PORT:-3000}}
     env_file: *backend-env-file
     volumes:
+      - app_db_secret:/run/moldy-db:ro
       - backend_data:/app/data
       - sandbox_identity:/run/moldy-sandbox:ro
       - sandbox_control:/run/moldy-control
       - ${GOAL_SANDBOX_EVIDENCE_DIR:-./docker/opensandbox/evidence}:/etc/moldy/workspace:ro
+      - ${MOLDY_AUDIT_ARCHIVE_VOLUME:-audit_archive}:/var/lib/moldy-audit
       - spend_journal:/var/lib/moldy-spend
       - moldy_runtime:/run/moldy:ro
     healthcheck:
@@ -540,6 +570,7 @@ services:
     command: ["uv", "run", "--no-sync", "python", "-m", "app.jobs.worker", "--types", "conversation.run,conversation.run@v2,conversation.run@v3,conversation.run@v4,conversation.run@v5,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,conversation.room.run@v7,trigger.run,agent_api.run"]
     environment:
       <<: *run-environment
+      AUDIT_ARCHIVE_DIR: /var/lib/moldy-audit
       SPEND_JOURNAL_REPLICA_DIR: /var/lib/moldy-spend/receipts
     depends_on: *run-dependencies
 
@@ -589,6 +620,8 @@ volumes:
   postgres_data:
   backend_data:
   spend_journal:
+  audit_archive:
+  app_db_secret:
   openfga_data:
   moldy_runtime:
   opensandbox_data:
