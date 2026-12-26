@@ -210,10 +210,20 @@ async function reloadWhileRunning(ctx) {
 
 async function results(ctx, id) {
   const { page, api, route, expect, step } = ctx
+  const { card, t } = evaluation(ctx)
   const region = page.getByTestId('agent-run-detail')
   await expect(region).toHaveAttribute('data-status', /^(completed|failed|cancelled)$/, {
     timeout: 360_000,
   })
+  await expect(region).toHaveAttribute('data-run-id', id, visible)
+  await expect(region).toHaveAttribute('data-status', 'completed', visible)
+  await expect(
+    card.getByText(`${t.agent.run} · ${t.status.completed}`, { exact: true }),
+  ).toBeVisible(visible)
+  await expect(page.getByTestId('evaluation-history-' + id)).toContainText(
+    t.status.completed,
+    visible,
+  )
   const run = await byId(ctx, 'agent', id)
   expect(run).toMatchObject({
     kind: 'agent',
@@ -341,6 +351,12 @@ async function waitForModel(ctx, kind) {
 async function cancel(ctx, kind, id) {
   const { expect, route, page, step } = ctx
   const target = page.getByTestId('cancel-run-' + id)
+  const history = page.getByTestId('evaluation-history-' + id)
+  const { t } = evaluation(ctx)
+  await expect(history).toContainText(
+    kind === 'agent' ? t.status.running : t.status.grading,
+    visible,
+  )
   await expect(target).toBeEnabled(visible)
   await target.scrollIntoViewIfNeeded()
   await step('cancel-' + kind)
@@ -351,6 +367,7 @@ async function cancel(ctx, kind, id) {
     .poll(async () => (await byId(ctx, kind, id))?.status, { timeout: 90_000 })
     .toBe('cancelled')
   await expect(target).toBeHidden(visible)
+  await expect(history).toContainText(t.status.cancelled, visible)
   await step(kind + '-cancelled')
 }
 
@@ -399,6 +416,10 @@ async function cancellations(ctx, completedId, comment) {
     await verifyActive(other)
     await select(other)
     await expect(page.getByTestId('cancel-run-' + pending[other])).toBeEnabled(visible)
+    await expect(page.getByTestId('evaluation-history-' + pending[other])).toContainText(
+      t.status[activeState[other]],
+      visible,
+    )
     await step(other + '-still-' + activeState[other])
     await cancel(ctx, other, pending[other])
     await select('agent')
@@ -412,6 +433,9 @@ async function cancellations(ctx, completedId, comment) {
       completed_trials: 4,
     })
     await page.getByTestId('evaluation-history-' + completedId).click()
+    await expect(
+      card.getByText(`${t.agent.run} · ${t.status.cancelled}`, { exact: true }),
+    ).toBeVisible(visible)
     await expect(page.getByTestId('agent-run-detail')).toHaveAttribute(
       'data-run-id',
       completedId,
