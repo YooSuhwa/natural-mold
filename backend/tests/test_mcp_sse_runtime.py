@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Awaitable, Callable, Iterator
 from typing import Any
 
@@ -16,7 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime import mcp_cache, mcp_tool_loader
 from app.agent_runtime.mcp_strict_loader import default_discover, load_selected_mcp_tools_strict
 from app.mcp import sdk
-from tests.mcp_http_fixture import refusing, serve
+from tests.mcp_http_fixture import refusing, refusing_sse_calls, serve
+from tests.test_agents import _create_model
 from tests.test_mcp_call_limit import _linked_config, _run_config
 
 Load = Callable[[dict[str, Any]], Awaitable[BaseTool]]
@@ -58,6 +60,36 @@ async def _no_cached_tools() -> None:
 def sse_url(server: FastMCP) -> Iterator[str]:
     with serve(server, "sse") as (url, _log):
         yield url
+
+
+async def test_an_sse_server_can_be_registered_and_used(
+    client: AsyncClient, db: AsyncSession, sse_url: str, calls: list[str]
+) -> None:
+    created = await client.post(
+        "/api/mcp-servers", json={"name": "Reports", "transport": "sse", "url": sse_url}
+    )
+    assert created.status_code == 201, created.text
+    found = (await client.post(f"/api/mcp-servers/{created.json()['id']}/discover")).json()
+    assert (found["success"], found["status"]) == (True, "connected"), found
+    [tool] = found["tools"]
+    approved = await client.post(
+        f"/api/mcp-servers/{created.json()['id']}/tools/{tool['id']}/review",
+        json={"decision": "approve", "fingerprint": tool["pending_version"]["fingerprint"]},
+    )
+    assert approved.status_code == 200, approved.text
+    agent = await client.post(
+        "/api/agents",
+        json={
+            "name": "Agent",
+            "system_prompt": "prompt",
+            "model_id": await _create_model(client),
+            "mcp_tool_ids": [tool["id"]],
+        },
+    )
+    assert agent.status_code == 201, agent.text
+    loaded = await _chat(await _run_config(db, uuid.UUID(agent.json()["id"])))
+    assert "done" in str(await loaded.ainvoke({}))
+    assert calls == ["report"]
 
 
 @pytest.mark.parametrize("load", [_chat, _lease])
@@ -112,3 +144,32 @@ async def test_an_sse_server_that_refuses_the_account_asks_to_connect_it_again(
         answer = await tool.ainvoke({"type": "tool_call", "id": "1", "name": tool.name, "args": {}})
     assert answer.status == "error"
     assert "mcp_auth_error" in str(answer.artifact)
+
+
+@pytest.mark.parametrize(
+    ("status", "said"), [(401, "mcp_auth_error"), (500, "MCP server answered HTTP 500")]
+)
+async def test_a_refused_call_is_not_waited_for(
+    client: AsyncClient,
+    db: AsyncSession,
+    server: FastMCP,
+    calls: list[str],
+    status: int,
+    said: str,
+) -> None:
+    with refusing_sse_calls(server, status) as url:
+        linked = await _linked_config(client, db, transport="sse", url=url)
+        tool = await _chat(await _run_config(db, linked["agent_id"]))
+        answer = await tool.ainvoke({"type": "tool_call", "id": "1", "name": tool.name, "args": {}})
+    assert said in f"{answer.content} {answer.artifact}"
+    assert calls == []
+
+
+async def test_a_local_server_that_also_has_an_address_is_reached_as_before(
+    client: AsyncClient, db: AsyncSession, server: FastMCP, calls: list[str]
+) -> None:
+    with serve(server) as (url, _log):
+        linked = await _linked_config(client, db, transport="stdio", command="x", url=url)
+        tool = await _lease(await _run_config(db, linked["agent_id"]))
+        assert "done" in str(await tool.ainvoke({}))
+    assert calls == ["report"]

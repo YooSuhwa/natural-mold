@@ -108,6 +108,30 @@ EXPIRED = 'Bearer error="invalid_token"'
 
 
 @contextmanager
+def refusing_sse_calls(server: FastMCP, status: int) -> Iterator[str]:
+    """An SSE server that opens its stream and refuses the POST of every ``tools/call``."""
+    http = server.http_app(transport="sse", path="/sse")
+
+    async def mcp(scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["method"] != "POST":
+            await http(scope, receive, send)
+            return
+        body = await Request(scope, receive).body()
+        if b"tools/call" in body:
+            refusal = Response(status_code=status, headers={"WWW-Authenticate": EXPIRED})
+            await refusal(scope, receive, send)
+            return
+
+        async def replay() -> Message:
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        await http(scope, replay, send)
+
+    with _run(mcp) as base:
+        yield f"{base}/sse"
+
+
+@contextmanager
 def refusing_the_reconnect(calls: list[str]) -> Iterator[str]:
     """An endpoint that runs each ``tools/call`` (noted in ``calls``) and then drops its
     response stream after a resumable event, refusing the client's reconnect GET with 401."""

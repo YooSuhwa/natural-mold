@@ -401,7 +401,7 @@ def _transport_headers(tc: dict) -> dict[str, str]:
 
 
 def _transport(tc: dict) -> str:
-    return str(tc.get("mcp_server_transport") or "streamable_http")
+    return "sse" if tc.get("mcp_server_transport") == "sse" else "streamable_http"
 
 
 def _server_key(tc: dict) -> str:
