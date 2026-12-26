@@ -224,6 +224,7 @@ async def execute_evaluation_command(
     argv: list[str],
 ) -> dict[str, Any]:
     from app.agent_runtime.evaluation_sandbox import run_evaluation_sandbox
+    from app.agent_runtime.evaluation_sandbox_policy import private_sandbox_diagnostics
 
     descriptor = ctx.descriptors.get(workspace.slug)
     outcome, reason = "denied", "policy_denied"
@@ -256,18 +257,20 @@ async def execute_evaluation_command(
         async def authorize(args: list[str]) -> None:
             if ctx.recheck is not None:
                 await ctx.recheck()
-            await hooks.authorize(args)
+            authorization = await hooks.authorize(args)
             if (
-                command != args
+                authorization is not None
+                or command != args
                 or not _evaluation_allowed(ctx, descriptor, workspace, command)
                 or _skill_timeout_seconds(descriptor) != timeout
             ):
                 raise AppError("evaluation_changed", "실행 조건이 변경됐어요.", 409)
 
         outcome, reason = "failure", "sandbox_error"
-        result = await run_evaluation_sandbox(
-            workspace, replace(hooks, authorize=authorize), command, timeout, observe
-        )
+        with private_sandbox_diagnostics():
+            result = await run_evaluation_sandbox(
+                workspace, replace(hooks, authorize=authorize), command, timeout, observe
+            )
         if result["state"] == "timed_out":
             reason = "timeout"
         elif result["returncode"] != 0:

@@ -421,6 +421,7 @@ async def check_evaluation_sandbox(
         or info.image is None
         or info.image.image != settings.skill_sandbox_image
         or any((info.metadata or {}).get(k) != v for k, v in metadata.items())
+        or policy is None
         or not {"default_action", "egress"} <= policy.model_fields_set
         or policy.default_action != "deny"
         or policy.egress != []
@@ -440,16 +441,18 @@ async def cleanup_evaluation_sandbox(
     from opensandbox import SandboxManager
     from opensandbox.exceptions import SandboxException
 
+    from app.agent_runtime.evaluation_sandbox_policy import private_sandbox_diagnostics
     from app.agent_runtime.sandbox_lifecycle import WorkspaceIdentityError, delete_owned_sandbox
 
     metadata = evaluation_metadata(run_id, trial_id, resource_key)
     try:
-        async with (
-            asyncio.timeout(30),
-            await SandboxManager.create(_evaluation_connection(15)) as manager,
-        ):
-            return await delete_owned_sandbox(
-                manager, metadata, sandbox_id, require_match=require_match, wait=True
-            )
+        with private_sandbox_diagnostics():
+            async with (
+                asyncio.timeout(30),
+                await SandboxManager.create(_evaluation_connection(15)) as manager,
+            ):
+                return await delete_owned_sandbox(
+                    manager, metadata, sandbox_id, require_match=require_match, wait=True
+                )
     except (SandboxException, WorkspaceIdentityError, SkillSandboxError, OSError, ValueError):
         return False

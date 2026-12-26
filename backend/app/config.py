@@ -408,6 +408,7 @@ class Settings(AuthzSettings):
 
     @model_validator(mode="after")
     def _pin_personal_image(self) -> "Settings":
+        self._skill_sandbox_key_configured = bool(self.skill_sandbox_api_key.strip())
         if self.skill_sandbox_image == "moldy-skill-sandbox:local" and self._local_profile():
             try:
                 pin = _COMPOSE_IMAGE.read_text(encoding="ascii").strip()
@@ -419,6 +420,12 @@ class Settings(AuthzSettings):
                     self.goal_sandbox_enabled = True
         return self
 
+    _skill_sandbox_key_configured: bool = PrivateAttr(default=False)
+
+    @property
+    def skill_sandbox_key_configured(self) -> bool:
+        return self._skill_sandbox_key_configured
+
     def _local_profile(self) -> bool:
         return (
             self.app_env == "dev"
@@ -427,7 +434,7 @@ class Settings(AuthzSettings):
             and self.skill_sandbox_enabled
             and self.skill_sandbox_use_server_proxy
             and self.skill_sandbox_domain == "opensandbox:8090"
-            and bool(self.skill_sandbox_api_key)
+            and self.skill_sandbox_key_configured
             and self.goal_sandbox_evidence_path is None
         )
 

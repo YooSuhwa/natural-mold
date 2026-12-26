@@ -99,7 +99,13 @@ def tree(path, readonly):
         with item.open('rb') as stream:
             digest.update(hashlib.file_digest(stream, 'sha256').hexdigest().encode() + bytes(1))
     return digest.hexdigest()
-with open('/workspace/.moldy-evaluation.json', 'rb') as stream:
+request = pathlib.Path('/workspace/.moldy-evaluation.json')
+for item in (request.parent, request):
+    if item.is_symlink() or item.stat().st_uid != 0 or item.stat().st_mode & 0o022:
+        raise ValueError('invalid request permissions')
+if not request.is_file() or request.stat().st_nlink != 1:
+    raise ValueError('invalid request')
+with request.open('rb') as stream:
     command = hashlib.file_digest(stream, 'sha256').hexdigest()
 print(json.dumps([tree('/workspace/skill', True), tree('/workspace/inputs', True),
                   tree('/workspace/outputs', False), command]))
@@ -200,13 +206,19 @@ async def _attempt(
 ) -> AsyncIterator[tuple[Sandbox | None, UUID]]:
     resource_key = uuid4()
     await hooks.authorize(list(argv))
-    if not await hooks.reserve(resource_key):
-        raise AppError("evaluation_changed", "실행 권한이 변경됐어요.", 409)
     sandbox: Sandbox | None = None
-    capacity = False
+    reserved = False
+    may_exist = False
+
+    async def reserve() -> None:
+        nonlocal reserved
+        if await hooks.reserve(resource_key) is not True:
+            raise AppError("evaluation_changed", "실행 권한이 변경됐어요.", 409)
+        reserved = True
 
     async def create() -> None:
-        nonlocal sandbox, capacity
+        nonlocal sandbox, may_exist
+        may_exist = True
         try:
             sandbox = await skill_sandbox.create_evaluation_sandbox(
                 workspace, resource_key, timeout_seconds
@@ -214,14 +226,14 @@ async def _attempt(
         except SandboxException as exc:
             if not skill_sandbox.at_capacity(exc):
                 raise
-            capacity = True
+            may_exist = False
             return
-        if not await hooks.bind(resource_key, sandbox.id):
+        if await hooks.bind(resource_key, sandbox.id) is not True:
             raise AppError("evaluation_changed", "실행 권한이 변경됐어요.", 409)
 
     async def dispose() -> bool:
         try:
-            if not capacity and not await skill_sandbox.cleanup_evaluation_sandbox(
+            if may_exist and not await skill_sandbox.cleanup_evaluation_sandbox(
                 workspace.run_id,
                 workspace.trial_id,
                 resource_key,
@@ -229,16 +241,17 @@ async def _attempt(
                 require_match=sandbox is None,
             ):
                 return False
-            return await hooks.release(resource_key)
+            return await hooks.release(resource_key) is True
         finally:
             if sandbox is not None:
                 await sandbox.close()
 
     try:
+        await finish_then_cancel(reserve())
         await finish_then_cancel(create())
         yield sandbox, resource_key
     finally:
-        disposed = await finish_then_cancel(dispose())
+        disposed = not reserved or await finish_then_cancel(dispose())
     if not disposed:
         raise SkillSandboxError("sandbox_error")
 

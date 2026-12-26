@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Protocol
@@ -16,6 +19,36 @@ from app.outbound.client import outbound_http_client
 
 _ENGINES = {".py": "python", ".js": "node", ".mjs": "node", ".cjs": "node"}
 _DISALLOWED = re.compile(r"[\x00-\x1f;&|<>$\x60\\]|://")
+
+
+_sandbox_scope = ContextVar("evaluation_sandbox_diagnostics", default=False)
+
+
+def _ordinary_request(record: logging.LogRecord) -> bool:
+    return not _sandbox_scope.get()
+
+
+@contextmanager
+def private_sandbox_diagnostics() -> Iterator[None]:
+    for name in (
+        "opensandbox.sandbox",
+        "opensandbox.manager",
+        "opensandbox.adapters.sandboxes_adapter",
+        "opensandbox.adapters.command_adapter",
+        "opensandbox.adapters.filesystem_adapter",
+        "opensandbox.adapters.egress_adapter",
+        "opensandbox.adapters.health_adapter",
+        "opensandbox.adapters.converter.command_execution",
+        "opensandbox.adapters.converter.exception_converter",
+        "opensandbox.adapters.converter.response_handler",
+        "httpx",
+    ):
+        logging.getLogger(name).addFilter(_ordinary_request)
+    token = _sandbox_scope.set(True)
+    try:
+        yield
+    finally:
+        _sandbox_scope.reset(token)
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +134,7 @@ def evaluation_sandbox_enabled() -> bool:
     return bool(
         (settings.skill_sandbox_enabled or settings.planned_sandbox_enabled)
         and (policy is None or policy.enabled)
+        and settings.skill_sandbox_key_configured
         and settings.skill_sandbox_domain
         and re.fullmatch(r"sha256:[0-9a-f]{64}", settings.skill_sandbox_image)
     )
@@ -122,10 +156,14 @@ async def _engine_readiness(engines: set[str]) -> str | None:
     if not host.startswith(("http://", "https://")):
         host = f"http://{host}"
     try:
-        async with outbound_http_client(timeout=5, environment_proxies=False) as client:
-            response = await client.get(f"{host}/health")
-            response.raise_for_status()
-            status = response.json()
+        url = httpx.URL(host)
+        if url.userinfo or url.query or url.fragment or not url.host:
+            return "sandbox_unavailable"
+        with private_sandbox_diagnostics():
+            async with outbound_http_client(timeout=5, environment_proxies=False) as client:
+                response = await client.get(f"{host}/health")
+                response.raise_for_status()
+                status = response.json()
     except (httpx.HTTPError, httpx.InvalidURL, ValueError, OSError):
         return "sandbox_unavailable"
     profile = status.get("evaluation") if isinstance(status, dict) else None
