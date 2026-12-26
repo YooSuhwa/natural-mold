@@ -73,6 +73,8 @@ class _Usage:
 
     @classmethod
     def event(cls, event: dict) -> _Usage:
+        if event.get("unsent") is True:
+            return cls(0, 0, 0, Decimal(0))
         measured = event.get("tokens_measured", True) is True
         return cls(
             1,

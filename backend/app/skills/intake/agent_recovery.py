@@ -79,9 +79,9 @@ async def cancel_running(db: AsyncSession, run: Run) -> int:
 async def interrupt_running(db: AsyncSession, ctx: OrgContext, run_id: UUID, reason: str) -> int:
     run = await db.scalar(
         select(Run)
-        .options(load_only(Run.id, Run.user_id, Run.completed_at, Run.status, Run.run_config))
         .where(Run.id == run_id, Run.kind == "agent", Run.id.in_(owned_runs(ctx)))
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if run is None:
         raise SkillEvaluationExecutionError("evaluation_changed")
@@ -131,15 +131,15 @@ async def _restore_metrics(
             Trial.cost_usd,
         )
     )
-    trials = list(await db.scalars(query))
+    trials = list(await db.scalars(query.execution_options(populate_existing=True)))
     if not trials:
         return
-    events = await usage_for_run(db, ctx, run.id)
+    events = await usage_for_run(db, ctx, run.id, include_unsent=True)
     for trial in trials:
         if trial.status != "unmeasured" or trial.reason_code != reason:
             continue
         calls, incoming, outgoing, cost = usage_for_trial(trial, events)
-        if calls is None or calls < (trial.model_calls or 0):
+        if calls is None:
             continue
         trial.model_calls = calls
         if trial.tokens_in is None:

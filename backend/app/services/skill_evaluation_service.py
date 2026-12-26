@@ -539,7 +539,9 @@ async def cancel_run(
     if run.kind == "agent":
         from app.skills.intake.agent_recovery import cancel_running
 
-        run.summary = {**(run.summary or {}), "reason_code": "cancelled"}
+        await db.refresh(run, ("summary",))
+        previous = run.summary if isinstance(run.summary, dict) else {}
+        run.summary = {**previous, "reason_code": "cancelled"}
         await cancel_running(db, run)
         await db.flush()
     return run

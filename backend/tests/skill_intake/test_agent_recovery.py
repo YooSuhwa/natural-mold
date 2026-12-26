@@ -3,17 +3,18 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.database import tenant_session
 from app.models.audit_event import AuditEvent
-from app.models.execution_contract import Attempt, ExecutionRequest
+from app.models.execution_contract import Attempt, ExecutionRequest, Participant
 from app.models.skill_builder_session import utc_now_naive
 from app.models.skill_evaluation import SkillEvaluationRun as Run
 from app.models.skill_evaluation import SkillEvaluationTrial as Trial
 from app.services.execution_contract.evaluation import finish_evaluation
 from app.services.execution_contract.identity import digest
 from app.services.execution_contract.settlement import Evidence, reconcile
+from app.services.skill_evaluation_service import cancel_run
 from app.services.skill_evaluation_worker_types import SkillEvaluationExecutionError
 from app.skills.intake.agent_recovery import cancel_running, interrupt_running, recover_agents
 from tests.conftest import TestSession
@@ -133,12 +134,13 @@ async def test_repair_uses_only_real_receipts_and_never_resends(db, scenario, st
         await scenario.claim(db, SECOND)
         await db.commit()
     if stop in {"cancel", "settled"}:
-        run.status = "cancelled"
-        run.completed_at = run.cancellation_requested_at = utc_now_naive()
         if stop == "cancel":
-            assert await cancel_running(db, run) == 1
+            await cancel_run(db, run, reason="user")
+            assert run.status == "cancelled" and run.cancellation_reason == "user_requested"
             assert (run.usage or {}).get("exact_cost_usd") == "0.00006000"
         else:
+            run.status = "cancelled"
+            run.completed_at = run.cancellation_requested_at = utc_now_naive()
             await finish_evaluation(db, context.organization, run.id)
         await db.commit()
     assert await recover_agents(TestSession) == 1
@@ -147,6 +149,12 @@ async def test_repair_uses_only_real_receipts_and_never_resends(db, scenario, st
         terminal = await saved.get_one(Run, context.run_id)
         cancelled = stop in {"cancel", "settled"}
         assert terminal.status == ("cancelled" if cancelled else "failed")
+        request = await saved.scalar(
+            select(ExecutionRequest.state)
+            .join(Participant, Participant.request_id == ExecutionRequest.request_id)
+            .where(Participant.job_id == terminal.id, Participant.run_source == "skill_evaluation")
+        )
+        assert request == ("canceled" if cancelled else "failed")
         assert terminal.started_at == scenario.start.replace(tzinfo=None)
         assert terminal.run_config == context.config
         trial = (await saved.scalars(select(Trial).where(Trial.run_id == context.run_id))).one()
@@ -171,3 +179,58 @@ async def test_repair_uses_only_real_receipts_and_never_resends(db, scenario, st
             assert usage["exact_cost_usd"] == "0.00006000"
             assert usage["measurement_state"] == "complete"
             assert (await saved.scalars(select(Attempt.attempt_id))).one() == first.attempt_id
+
+
+async def test_locked_cancellation_wins_over_a_stale_worker_object(db, running):
+    ctx, run_id, _, active = running
+    stale = await db.get_one(Run, run_id)
+    completed = utc_now_naive()
+    await db.execute(
+        update(Run)
+        .where(Run.id == run_id)
+        .values(status="cancelled", completed_at=completed, cancellation_requested_at=completed)
+        .execution_options(synchronize_session=False)
+    )
+    assert stale.status == "running"
+    assert await interrupt_running(db, ctx, run_id, "evaluation_interrupted") == 2
+    saved = await db.get_one(Trial, active)
+    assert saved.reason_code == "cancelled"
+    assert saved.completed_at == completed
+
+
+@pytest.mark.parametrize("charged", [False, True])
+async def test_cancelled_grant_later_proved_unsent_discards_only_the_provisional_call(
+    db, scenario, charged
+):
+    await scenario.reserve(db)
+    if charged:
+        sent = await scenario.claim(db)
+        await db.commit()
+        bill = charge(scenario, sent.attempt_id)
+        await reconcile(db, sent.attempt_id, Evidence("charged", FIRST), (bill,))
+        await db.commit()
+    slot = SECOND if charged else FIRST
+    grant = await scenario.claim(db, slot)
+    await db.commit()
+    run = await db.get_one(Run, scenario.context.run_id)
+    run.status = "cancelled"
+    run.completed_at = run.cancellation_requested_at = utc_now_naive()
+    assert await cancel_running(db, run) == 1
+    assert (run.usage or {}).get("model_calls") == 1 + int(charged)
+    assert (run.usage or {}).get("cost_usd") is None
+    await db.commit()
+    proof = Evidence("unsent", "test", uuid4(), "confirmed_no_send")
+    await reconcile(db, grant.attempt_id, proof)
+    await db.commit()
+    assert await recover_agents(TestSession) == 1
+    async with TestSession() as saved:
+        trial = (await saved.scalars(select(Trial).where(Trial.run_id == run.id))).one()
+        assert (await hold_for(saved, scenario, slot)).state == "released"
+        assert trial.model_calls == int(charged)
+        assert trial.tokens_in == (10 if charged else 0)
+        assert trial.tokens_out == (2 if charged else 0)
+        assert trial.cost_usd == (Decimal("0.00006000") if charged else Decimal(0))
+        parent = await saved.get_one(Run, run.id)
+        assert parent.status == "cancelled"
+        assert (parent.usage or {}).get("model_calls") == int(charged)
+        assert (parent.usage or {}).get("cost_usd") == (0.00006 if charged else 0)
