@@ -10,6 +10,7 @@ import pytest
 from langchain.agents import create_agent
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +19,7 @@ from app.agent_runtime.middleware_registry import build_middleware_instances
 from app.models.organization import Organization
 from app.models.research_search_usage import ResearchSearchUsage
 from app.services import research_search_policy
+from tests.fixtures.search_dispatch import registered_search, transport_scope
 from tests.sqlite_test_engine import TestSession
 
 if TYPE_CHECKING:
@@ -56,9 +58,11 @@ async def test_search_failure_returns_once_through_retrying_agent(
             "monthly_attempt_limit": 20,
         }
     }
-    await db.commit()
+    actor = research_search_policy.ResearchSearchActor(
+        org_fixture.tenant, org_fixture.first, org_fixture.user.id
+    )
+    tool_id = await registered_search(db, actor, "research_search")
     monkeypatch.setattr(research_search_policy, "tenant_session", lambda _: TestSession())
-    from tests.fixtures.search_dispatch import transport_scope
 
     monkeypatch.setattr("app.services.search_credentials.dispatch", transport_scope("testing"))
     for hook in ("run_pre", "run_post", "run_failure"):
@@ -76,6 +80,7 @@ async def test_search_failure_returns_once_through_retrying_agent(
             {
                 "definition_key": "research_search",
                 "name": "research_search",
+                "tool_id": tool_id,
                 "org_id": str(org_fixture.first),
                 "tenant_id": str(org_fixture.tenant),
                 "user_id": str(org_fixture.user.id),
@@ -97,8 +102,12 @@ async def test_search_failure_returns_once_through_retrying_agent(
                 AIMessage(content="Search was unavailable."),
             ]
         )
-        graph = create_agent(model, tools=[tool], middleware=retry)
-        state = await graph.ainvoke({"messages": [HumanMessage(content="Research this")]})
+        graph = create_agent(model, tools=[tool], middleware=retry, checkpointer=InMemorySaver())
+        state = await graph.ainvoke(
+            {"messages": [HumanMessage(content="Research this")]},
+            {"configurable": {"thread_id": "retry-search"}},
+            durability="sync",
+        )
 
     assert hosts == expected_hosts
     assert await db.scalar(select(ResearchSearchUsage.attempts)) == len(expected_hosts)

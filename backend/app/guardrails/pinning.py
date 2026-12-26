@@ -254,7 +254,18 @@ async def _revoked_since(
     """What the company took away since the run was pinned: tools it switched off and risk
     levels it blocks. Everything else keeps the pinned policy."""
     pinned = _with_off(pinned, await disabled_tools(db, tenant_id))
-    return _with_blocked_levels(pinned, await resolve_tool_risk(db, tenant_id, "standard"))
+    now = await resolve_tool_risk(db, tenant_id, "standard")
+    pinned = _with_blocked_levels(pinned, now)
+    current = pinned.tool_risk or ToolRiskPolicy(dict(DEFAULT_ACTIONS))
+    tools = dict(current.tools)
+    for key, value in now.tools.items() if now else ():
+        if value.preapprove_tier3:
+            tools[key] = replace(
+                tools.get(key, ToolPolicy()),
+                preapprove_tier3=True,
+                preapproved_fingerprint=value.preapproved_fingerprint,
+            )
+    return replace(pinned, tool_risk=replace(current, tools=tools)) if tools else pinned
 
 
 async def _latest_pinned(
@@ -370,10 +381,12 @@ async def pin_run_guardrails(
         else None
     )
     reused = record is not None
+    fresh = None
     if record is None:
+        fresh = await resolve_tool_risk(db, context.tenant_id, runtime_profile)
         record = _snapshot(
             await resolve(db, context.tenant_id, agent_id, runtime_profile),
-            await resolve_tool_risk(db, context.tenant_id, runtime_profile),
+            fresh,
             admitted or admission_policy,
         )
         if not resume and runtime_profile == "standard":
@@ -389,7 +402,7 @@ async def pin_run_guardrails(
     pinned = _from_snapshot(record, context.tenant_id)
     if reused and runtime_profile == "standard":
         return await _revoked_since(db, pinned, context.tenant_id)
-    return pinned
+    return replace(pinned, tool_risk=fresh) if not reused else pinned
 
 
 async def guardrails_for_takeover(

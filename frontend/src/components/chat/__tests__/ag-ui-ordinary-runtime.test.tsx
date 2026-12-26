@@ -23,11 +23,11 @@ import { MoldyAgUiAgent } from '@/lib/ag-ui/moldy-agent'
 import { ToolApprovalAgent } from '../conversation-context'
 import { AgUiRuntimeSection } from '../ag-ui-runtime-section'
 
-function openChat(
+function chatView(
   approvalAgent: string | null = 'synthetic-agent',
   threadProps?: Partial<ComponentProps<typeof AgUiRuntimeSection>['threadProps']>,
 ) {
-  return render(
+  return (
     <ToolApprovalAgent value={approvalAgent}>
       <AgUiRuntimeSection
         agentId="synthetic-agent"
@@ -42,11 +42,15 @@ function openChat(
           ...threadProps,
         }}
       />
-    </ToolApprovalAgent>,
+    </ToolApprovalAgent>
   )
 }
 
-async function expectIssuerDecision(label: '거절됨' | '승인됨', replay = false) {
+function openChat(...args: Parameters<typeof chatView>) {
+  return render(chatView(...args))
+}
+
+async function expectIssuerDecision(label: '거절됨' | '승인됨' | '수정 승인됨', replay = false) {
   const badge = await screen.findByText(label, { selector: '[data-moldy-message-role] *' })
   await waitFor(() => {
     const notices = screen.queryAllByText(label, { selector: '[role="status"]' })
@@ -328,6 +332,180 @@ it('warns before repeating an unconfirmed external action and keeps other runs i
   expect(screen.getAllByRole('button', { name: '재생성' })).toHaveLength(1)
   expect(regenerate.closest('[data-moldy-message-role]')).toHaveTextContent('이전 답변')
 })
+
+async function editReportName(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: '수정' }))
+  const name = screen.getByRole('textbox', { name: '파일 이름' })
+  const submit = screen.getByRole('button', { name: '수정 후 승인' })
+  expect(name).toHaveValue('report.md')
+  expect(submit).toBeDisabled()
+  await user.clear(name)
+  await user.type(name, 'updated.md')
+  await user.click(submit)
+}
+
+function expectEditedResume(api: ReturnType<typeof installChatApi>) {
+  expect(api.commands[1].resume?.[0]).toEqual({
+    interruptId: docxInterruptId,
+    status: 'resolved',
+    payload: {
+      decisions: [
+        {
+          type: 'edit',
+          edited_action: {
+            name: 'write_file',
+            args: { file_path: '/runtime/updated.md', content: '합성 보고서 내용' },
+          },
+        },
+      ],
+    },
+  })
+}
+
+it('announces the edited file approval and restores only the saved decision on re-entry', async () => {
+  csrfStore.set('synthetic-csrf')
+  const api = installChatApi({ editableFile: true })
+  const user = userEvent.setup()
+  const live = openChat()
+  await user.type(await screen.findByRole('textbox'), question + '{Enter}')
+  await editReportName(user)
+  expect(await screen.findByText(answer)).toBeVisible()
+  expectEditedResume(api)
+  await expectIssuerDecision('수정 승인됨')
+  expect(screen.queryByText('승인됨')).not.toBeInTheDocument()
+  live.unmount()
+  openChat()
+  await expectIssuerDecision('수정 승인됨', true)
+  expect(screen.queryByText('승인됨')).not.toBeInTheDocument()
+  expect(api.commands.map((command) => command.resume?.[0]?.interruptId)).toEqual([
+    undefined,
+    docxInterruptId,
+  ])
+})
+
+it.each([
+  'recorded',
+  'edited',
+  'edited with plain receipt',
+  'declined',
+  'declined with approval receipt',
+  'hidden',
+  'other interrupt',
+  'other action',
+  'other message',
+  'other run',
+  'other tool',
+  'rejected',
+  'duplicate',
+] as const)(
+  'announces only a matching live decision on an unconfirmed write (%s)',
+  async (evidence) => {
+    csrfStore.set('synthetic-csrf')
+    const edited = evidence === 'edited' || evidence === 'edited with plain receipt'
+    const declined = evidence === 'declined' || evidence === 'declined with approval receipt'
+    const api = installChatApi({ editableFile: edited })
+    if (evidence === 'hidden') api.withholdDecisionEvidence()
+    const fetchFixture = globalThis.fetch
+    const code = 'recovery_effect_unconfirmed'
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await fetchFixture(input, init)
+      const resume = api.commands[1]
+      if (!resume) return response
+      const path = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+        .pathname
+      if (path.endsWith('/ag-ui/runs')) {
+        const events = [
+          { type: 'RUN_STARTED', threadId, runId: resume.runId, protocolVersion: '1.0' },
+          { type: 'RUN_ERROR', code, message: 'Outcome unknown' },
+        ]
+        return new Response(
+          events.map((event) => 'data: ' + JSON.stringify(event) + '\n\n').join(''),
+          {
+            headers: response.headers,
+          },
+        )
+      }
+      if (!path.endsWith('/ag-ui/snapshot')) return response
+      const snapshot = await response.json()
+      const receipt = snapshot.approvalDecisions[0]
+      if (evidence === 'other interrupt') receipt.interruptId = 'another'
+      if (evidence === 'other action') receipt.actionIndex = 1
+      if (evidence === 'other run') receipt.physicalRunId = 'another'
+      if (evidence === 'other tool') receipt.toolCallId = 'another'
+      if (evidence === 'rejected') receipt.decision = 'reject'
+      if (evidence === 'edited with plain receipt' || evidence === 'declined with approval receipt')
+        receipt.decision = 'approve'
+      if (evidence === 'duplicate') snapshot.approvalDecisions.push(receipt)
+      snapshot.messageLinks[evidence === 'other message' ? 0 : 1].unconfirmedEffect = true
+      return Response.json({
+        ...snapshot,
+        runStatus: 'failed',
+        errorCode: code,
+        selectedPhysicalRunId: snapshot.latestPhysicalRunId,
+        failedPhysicalRunId: snapshot.latestPhysicalRunId,
+        activeTipMessageId: docxIssuerId,
+        messages: snapshot.messages.slice(0, 2),
+        messageLinks: snapshot.messageLinks.slice(0, 2),
+      })
+    })
+    const user = userEvent.setup()
+    const live = openChat()
+    await user.type(await screen.findByRole('textbox'), question + '{Enter}')
+    if (edited) await editReportName(user)
+    else if (declined) {
+      await user.click(await screen.findByRole('button', { name: '거절' }))
+      await user.click(await screen.findByRole('button', { name: '거절 확인' }))
+    } else await user.click(await screen.findByRole('button', { name: '승인' }))
+    const warning = /같은 요청을 다시 보내기 전에 해당 서비스에서 처리 결과를 확인/
+    expect(await screen.findByText(warning)).toBeVisible()
+    expect(screen.queryByRole('button', { name: '다시 시도' })).not.toBeInTheDocument()
+    expect(screen.queryByText(answer)).not.toBeInTheDocument()
+    if (edited) expectEditedResume(api)
+    if (declined)
+      expect(api.commands[1].resume?.[0].payload).toMatchObject({ decisions: [{ type: 'reject' }] })
+    const visible = !['hidden', 'other run', 'other tool', 'duplicate'].includes(evidence)
+    const label =
+      evidence === 'edited'
+        ? '수정 승인됨'
+        : evidence === 'declined' || evidence === 'rejected'
+          ? '거절됨'
+          : '승인됨'
+    const announce = evidence === 'recorded' || evidence === 'edited'
+    const decision = /^(승인됨|수정 승인됨|거절됨)$/
+    if (visible) await expectIssuerDecision(label, !announce)
+    else expect(screen.queryByText(decision)).not.toBeInTheDocument()
+    if (!announce) expect(screen.queryByText(decision, { selector: '[role="status"]' })).toBeNull()
+    if (announce) {
+      expect(screen.queryByText(edited ? '승인됨' : '수정 승인됨')).not.toBeInTheDocument()
+      const repeated: string[] = []
+      const observer = new MutationObserver((changes) => {
+        for (const { target } of changes) {
+          if (target instanceof Element && target.matches('[role="status"]') && target.textContent)
+            repeated.push(target.textContent)
+        }
+      })
+      observer.observe(live.container, { childList: true, subtree: true })
+      try {
+        live.rerender(chatView(undefined, { readOnlyConversation: true }))
+        live.rerender(chatView())
+        await expectIssuerDecision(label, true)
+        expect(repeated.some((text) => decision.test(text))).toBe(false)
+      } finally {
+        observer.disconnect()
+      }
+    }
+    live.unmount()
+    openChat()
+    expect(await screen.findByText(warning)).toBeVisible()
+    if (visible) await expectIssuerDecision(label, true)
+    else expect(screen.queryByText(decision)).not.toBeInTheDocument()
+    expect(screen.queryByText(decision, { selector: '[role="status"]' })).toBeNull()
+    expect(api.commands.map((command) => command.resume?.[0]?.interruptId)).toEqual([
+      undefined,
+      docxInterruptId,
+    ])
+  },
+)
 
 it.each([
   ['moldy_input_limit_missing', /모델의 입력 한도를 확인할 수 없어요/],

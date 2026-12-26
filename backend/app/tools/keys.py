@@ -47,6 +47,8 @@ class ToolRef:
     asks_first: bool = field(default=False, compare=False)
     aliases: tuple[str, ...] = field(default=(), compare=False)
     previous: str | None = field(default=None, compare=False)
+    effective_tier: int | None = field(default=None, compare=False)
+    tool_fingerprint: str | None = field(default=None, compare=False)
 
     @property
     def policy_names(self) -> tuple[str, ...]:
@@ -115,6 +117,8 @@ def ref_from_config(config: Mapping[str, Any], *, name: str) -> ToolRef:
                 bool(config.get(ASKS_FIRST)),
                 aliases,
                 previous,
+                config.get("effective_tier"),
+                config.get("tool_fingerprint"),
             )
         return ToolRef(builtin_key(name), name)
     tool_id = config.get("tool_id")
@@ -127,6 +131,8 @@ def ref_from_config(config: Mapping[str, Any], *, name: str) -> ToolRef:
         asks_first=bool(config.get(ASKS_FIRST)),
         aliases=aliases,
         previous=previous,
+        effective_tier=config.get("effective_tier"),
+        tool_fingerprint=config.get("tool_fingerprint"),
     )
 
 
@@ -140,6 +146,11 @@ def attach_tool_ref(tool: BaseTool, ref: ToolRef) -> BaseTool:
         **({ASKS_FIRST: True} if ref.asks_first else {}),
         **({"aliases": list(ref.aliases)} if ref.aliases else {}),
         **({"previous": ref.previous} if ref.previous else {}),
+        **(
+            {"effective_tier": ref.effective_tier, "tool_fingerprint": ref.tool_fingerprint}
+            if ref.effective_tier is not None
+            else {}
+        ),
     }
     try:
         tool.metadata = current
@@ -163,6 +174,8 @@ def ref_of(tool: BaseTool | str) -> ToolRef:
             asks_first=bool(raw.get(ASKS_FIRST)),
             aliases=tuple(raw.get("aliases") or ()),
             previous=raw.get("previous"),
+            effective_tier=raw.get("effective_tier"),
+            tool_fingerprint=raw.get("tool_fingerprint"),
         )
     return ToolRef(builtin_key(tool.name), tool.name)
 

@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import httpx
+import httpx2
 import pytest
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
@@ -19,6 +20,8 @@ from app.agent_runtime.mcp_auth_errors import classify_mcp_error
 from app.agent_runtime.mcp_cache import MCPToolWithRetry, _unwrap_mcp_result_artifact
 from app.config import settings
 from app.mcp import sdk
+from tests.authz.f12_mock_mcp import SERVER_URL, MockMcpServer
+from tests.authz.f12_mock_mcp import status as http_status
 from tests.mcp_http_fixture import EXPIRED, refusing, refusing_the_reconnect, serve
 
 CHALLENGE = 'Bearer error="insufficient_scope", scope="write"'
@@ -89,6 +92,41 @@ async def test_only_a_refusal_of_the_first_request_shows_the_call_was_not_sent()
     first, after = classify_mcp_error(refused.value), classify_mcp_error(later.value)
     assert first is not None and first.call_unsent
     assert after is not None and after.reason == "expired" and not after.call_unsent
+
+
+@pytest.mark.parametrize("code", [404, 408, 500, 503])
+async def test_http_reply_to_tool_call_keeps_its_status_after_initialization(
+    monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    server = MockMcpServer(call=http_status(code))
+    server.install(monkeypatch)
+    transport = sdk.http_transport("streamable_http", SERVER_URL)
+    with pytest.raises(sdk.ServerRefusal) as refused:
+        await sdk.call_tool(transport, server.tool_name, {"text": "submit"})
+
+    assert refused.value.response.status_code == code
+    assert not refused.value.first_request
+    assert classify_mcp_error(refused.value) is None
+
+
+async def test_reusing_a_transport_after_a_reply_does_not_mislabel_a_lost_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server = MockMcpServer(call=http_status(503))
+    server.install(monkeypatch)
+    transport = sdk.http_transport("streamable_http", SERVER_URL)
+    with pytest.raises(sdk.ServerRefusal):
+        await sdk.call_tool(transport, server.tool_name, {"text": "first"})
+
+    def lost(request: httpx.Request) -> None:
+        raise httpx.RemoteProtocolError("disconnected", request=request)
+
+    server.call = lost
+    with pytest.raises(httpx2.ReadError, match="disconnected"):
+        await sdk.call_tool(transport, server.tool_name, {"text": "new"})
+    server.call = None
+    reply = await sdk.call_tool(transport, server.tool_name, {"text": "recovered"})
+    assert not reply.is_error
 
 
 def _results_server() -> FastMCP:

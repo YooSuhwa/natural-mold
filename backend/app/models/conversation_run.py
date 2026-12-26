@@ -212,6 +212,10 @@ class ConversationRunToolReceipt(RequiredOrgScope, Base):
         CheckConstraint(
             "status IN ('started','completed','auth_rejected')", name="ck_run_tool_receipt_status"
         ),
+        CheckConstraint(
+            "outcome IS NULL OR outcome IN ('success','tool_error','refused','timeout','unknown')",
+            name="ck_run_tool_receipt_outcome",
+        ),
         CheckConstraint("owner_generation > 0", name="ck_run_tool_receipt_generation"),
         CheckConstraint("length(arguments_sha256) = 64", name="ck_run_tool_receipt_digest"),
     )
@@ -219,6 +223,11 @@ class ConversationRunToolReceipt(RequiredOrgScope, Base):
     run_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     tool_call_id: Mapped[str] = mapped_column(String(255), primary_key=True)
     tool_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    resource_key: Mapped[str | None] = mapped_column(String(120))
+    approval_grant_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("approval_grants.id", name="fk_run_tool_receipt_grant", ondelete="SET NULL")
+    )
+    outcome: Mapped[str | None] = mapped_column(String(20))
     arguments_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     effect_kind: Mapped[str] = mapped_column(String(24), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False)

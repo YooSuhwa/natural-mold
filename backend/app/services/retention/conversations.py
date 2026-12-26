@@ -107,6 +107,10 @@ async def delete_conversation_row(
             if not await detach_conversation(db, member):
                 await batch.rollback()
                 return None
+    from app.services.tool_history import retain_tool_history
+
+    for member in group:
+        await retain_tool_history(db, member, actor_id=None)
     paths = tuple(
         await db.scalars(
             select(MessageAttachment.storage_path).where(MessageAttachment.conversation_id.in_(ids))

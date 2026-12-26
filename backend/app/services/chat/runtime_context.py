@@ -204,6 +204,7 @@ async def build_tools_config(
 
     from app.authz.execution_mode import available
     from app.authz.tool_definitions import DefinitionPin
+    from app.tools.tiers import mcp_tier, tool_tier
 
     pin_tools = available(context.tenant_id, context.org_id) and not preview
 
@@ -256,6 +257,7 @@ async def build_tools_config(
                 **execution_fields(resolved),
                 **room_connection_fields(context, tool, resolved),
                 **default_config(tool.approval_default),
+                **tool_tier(tool).config(),
                 **asks_first(agent, link, tool),
                 **actor,
             }
@@ -324,6 +326,7 @@ async def build_tools_config(
                 "mcp_approved_definition": review.runtime_definition(mcp_tool),
                 "mcp_reviewed_fingerprint": mcp_tool.approved_fingerprint,
                 **default_config(mcp_tool.approval_default, server.approval_default),
+                **mcp_tier(mcp_tool, server).config(),
                 **asks_first(agent, mcp_link_of[mcp_tool.id], server),
                 "org_id": str(context.org_id),
                 "mcp_transport_headers": resolution.headers,

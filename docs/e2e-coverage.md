@@ -235,8 +235,16 @@ Use this group to check model registration, price changes, retirement and automa
 The local model can also return an error, resume serving or hand a request to a second route.
 The tests compare saved replies and costs with the requests that reached the server, including
 a blocked request, a connection check, a private chat, builder conversations and room messages.
-The lease test drops the response to an approved write after accepting it. After a reload and
-a follow-up, the chat still tells the user to check the outcome. The receiver has one submission.
+With the default chat protection and a single model, the first message uses checkpoint recovery
+and the approved write resumes with an execution receipt. The lease cases turn off chat protection
+in the isolated organization, register a backup model and restore the original setting afterward.
+The tests check the actual path before and after approval. On both paths, a missing response
+stops the run and asks the user to check the outcome. The lease cases also verify that an HTTP 503
+response lets the chat continue with a warning and leaves the original approval message free of
+the unanswered-write flag. Each case checks one live approval announcement,
+a persistent approval badge without a new announcement on reload, and a single submission after
+a follow-up. An unanswered write has no retry or regenerate action. A new, unrelated reply still
+allows regeneration.
 
 ```sh
 bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full \

@@ -47,6 +47,7 @@ import { AgUiSubagentRuntimeProvider } from '@/lib/chat/langgraph-runtime/subage
 import type { ConversationRuntimeStatus } from '@/lib/stores/chat-navigator-store'
 import type { ConversationRun, Message, MessagesEnvelope } from '@/lib/types'
 import { AgUiChildPendingForms } from './ag-ui-child-pending-forms'
+import { useUnconfirmedWriteAnnouncement } from './ag-ui-write-announcement'
 import { supportsConversationCommands } from './chat-presets'
 import { RuntimeFrame, type ThreadRenderProps } from './chat-runtime-frame'
 import { CanceledRunSummaryContext } from './run-summary'
@@ -330,12 +331,14 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
         : currentAgUiApprovalKey(conversationId, session.getSnapshot(), pending),
     [conversationId, session, threadProps.readOnlyConversation],
   )
+  const { onUnconfirmedWrite, announcement } = useUnconfirmedWriteAnnouncement(session, state)
   const hitl = useAgUiHitlActions({
     runtime,
     conversationId,
     agentId,
     getReadyBatchKey,
     refreshPending,
+    onUnconfirmedWrite,
   })
   const activityRunId = state.physicalRunId ?? state.lastTerminalPhysicalRunId
   const protectedSnapshot = Boolean(state.snapshot?.outputPolicyVersion)
@@ -496,6 +499,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
         threadHeader: (
           <>
             {threadProps.threadHeader}
+            {!threadProps.readOnlyConversation && announcement}
             {isStale && (
               <p role="status" className="px-4 py-2 text-sm text-muted-foreground">
                 {tReconnect('stale')}

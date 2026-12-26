@@ -21,6 +21,7 @@ from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.tool_gateway.langchain import GatewayTool
 from tests.test_mcp_call_limit import _linked_config, _run_config
+from tests.tool_gateway.dispatch_policy import allow_registered_call
 
 
 @pytest.mark.parametrize("transport", ["streamable_http", "sse"])
@@ -175,7 +176,7 @@ async def test_only_valid_arguments_reach_the_server_in_its_source_name(
     row.approved_fingerprint = review.fingerprint(
         row.name, review.Definition.from_row(row), config["mcp_server_url"]
     )
-    await db.commit()
+    await allow_registered_call(db, row)
     config = await _run_config(db, linked["agent_id"])
     config.update(call_name="reports_v2", call_aliases=["old_report"])
     names: list[str] = []

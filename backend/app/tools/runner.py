@@ -170,7 +170,9 @@ async def run_tool(
             if tool.credential_id or tool.credential_mode == "per_user"
             else None,
         )
-        if reason := await execution_refusal(ToolCallContext.from_config(identity), call, db):
+        if reason := await execution_refusal(
+            ToolCallContext.from_config(identity, explicit_invocation=True), call, db
+        ):
             return ToolRunResult(success=False, error=refused(reason).content)
         resolved = await _load_credential(db, tool, target.context)
     except ToolRunError as exc:
@@ -200,7 +202,8 @@ async def run_tool(
                     **identity,
                     "credential_id": resolved.credential_id if resolved else None,
                     CONNECTION_REVISION: resolved.connection_revision if resolved else None,
-                }
+                },
+                explicit_invocation=True,
             ),
             call,
             definition=definition,

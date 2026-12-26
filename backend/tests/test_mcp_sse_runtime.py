@@ -28,6 +28,7 @@ from tests.conftest import TEST_USER_ID
 from tests.mcp_http_fixture import refusing, refusing_sse_calls, serve
 from tests.test_agents import _create_model
 from tests.test_mcp_call_limit import _linked_config, _run_config
+from tests.tool_gateway.dispatch_policy import allow_registered_call
 
 Load = Callable[[dict[str, Any]], Awaitable[BaseTool]]
 
@@ -95,7 +96,12 @@ async def test_an_sse_server_can_be_registered_and_used(
         },
     )
     assert agent.status_code == 201, agent.text
+    from app.models import McpTool
+
     loaded = await _chat(await _run_config(db, uuid.UUID(agent.json()["id"])))
+    assert "승인이 필요합니다" in str(await loaded.ainvoke({}))
+    assert not calls
+    await allow_registered_call(db, await db.get_one(McpTool, uuid.UUID(tool["id"])))
     assert "done" in str(await loaded.ainvoke({}))
     assert calls == ["report"]
 

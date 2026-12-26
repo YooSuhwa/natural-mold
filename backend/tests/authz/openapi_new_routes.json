@@ -16393,6 +16393,85 @@
         ]
       }
     },
+    "/api/mcp-servers/{server_id}/tools/{tool_id}/risk-tier": {
+      "put": {
+        "operationId": "set_server_tool_tier_api_mcp_servers__server_id__tools__tool_id__risk_tier_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "server_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Server Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tool Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolTierUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolTierOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Server Tool Tier",
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
     "/api/me/active-org": {
       "post": {
         "operationId": "set_active_organization_api_me_active_org_post",
@@ -35536,6 +35615,22 @@
               "title": "Tenant Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
           }
         ],
         "requestBody": {
@@ -35633,6 +35728,84 @@
           }
         },
         "summary": "Preview Tool Policy Impact",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
+    "/api/tenants/{tenant_id}/guardrails/tool-tiers/{resource_key}": {
+      "put": {
+        "operationId": "put_tool_tier_api_tenants__tenant_id__guardrails_tool_tiers__resource_key__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resource_key",
+            "required": true,
+            "schema": {
+              "title": "Resource Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolTierUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolTierOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Tool Tier",
         "tags": [
           "company administration"
         ]
@@ -38960,6 +39133,76 @@
           }
         },
         "summary": "Request Tool Registration",
+        "tags": [
+          "tools",
+          "tools"
+        ]
+      }
+    },
+    "/api/tools/{tool_id}/risk-tier": {
+      "put": {
+        "operationId": "set_tool_tier_api_tools__tool_id__risk_tier_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tool Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolTierUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolTierOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Tool Tier",
         "tags": [
           "tools",
           "tools"
@@ -46937,12 +47180,34 @@
     },
     "ApprovalAction": {
       "properties": {
+        "account_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Account Label"
+        },
         "allowed_decisions": {
           "items": {
             "type": "string"
           },
           "title": "Allowed Decisions",
           "type": "array"
+        },
+        "approval_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Approval Reason"
         },
         "args": {
           "title": "Args"
@@ -46974,6 +47239,17 @@
             }
           ],
           "title": "Description"
+        },
+        "destination": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Destination"
         },
         "name": {
           "title": "Name",
@@ -63200,6 +63476,10 @@
           ],
           "title": "Approval Default"
         },
+        "base_tier": {
+          "title": "Base Tier",
+          "type": "integer"
+        },
         "created_at": {
           "format": "date-time",
           "title": "Created At",
@@ -63215,6 +63495,10 @@
             }
           ],
           "title": "Description"
+        },
+        "effective_tier": {
+          "title": "Effective Tier",
+          "type": "integer"
         },
         "enabled": {
           "default": true,
@@ -63279,9 +63563,28 @@
           ],
           "title": "Reviewed At"
         },
+        "risk_tier": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Risk Tier"
+        },
         "server_id": {
           "format": "uuid",
           "title": "Server Id",
+          "type": "string"
+        },
+        "tier_editable": {
+          "title": "Tier Editable",
+          "type": "boolean"
+        },
+        "tool_fingerprint": {
+          "title": "Tool Fingerprint",
           "type": "string"
         },
         "updated_at": {
@@ -63294,6 +63597,11 @@
         "id",
         "server_id",
         "name",
+        "base_tier",
+        "effective_tier",
+        "risk_tier",
+        "tool_fingerprint",
+        "tier_editable",
         "created_at",
         "updated_at"
       ],
@@ -63327,6 +63635,10 @@
     "McpToolWithServerResponse": {
       "description": "Flat row used by the unified agent Tools picker — embeds the parent\nserver's id/name so the UI can group / label without an extra fetch.",
       "properties": {
+        "base_tier": {
+          "title": "Base Tier",
+          "type": "integer"
+        },
         "description": {
           "anyOf": [
             {
@@ -63337,6 +63649,10 @@
             }
           ],
           "title": "Description"
+        },
+        "effective_tier": {
+          "title": "Effective Tier",
+          "type": "integer"
         },
         "enabled": {
           "title": "Enabled",
@@ -63359,6 +63675,10 @@
         "server_name": {
           "title": "Server Name",
           "type": "string"
+        },
+        "tool_fingerprint": {
+          "title": "Tool Fingerprint",
+          "type": "string"
         }
       },
       "required": [
@@ -63366,7 +63686,10 @@
         "name",
         "enabled",
         "server_id",
-        "server_name"
+        "server_name",
+        "base_tier",
+        "effective_tier",
+        "tool_fingerprint"
       ],
       "title": "McpToolWithServerResponse",
       "type": "object"
@@ -89833,6 +90156,10 @@
           ],
           "title": "Approval Default"
         },
+        "base_tier": {
+          "title": "Base Tier",
+          "type": "integer"
+        },
         "created_at": {
           "format": "date-time",
           "title": "Created At",
@@ -89886,6 +90213,10 @@
           ],
           "title": "Description"
         },
+        "effective_tier": {
+          "title": "Effective Tier",
+          "type": "integer"
+        },
         "enabled": {
           "default": true,
           "title": "Enabled",
@@ -89927,6 +90258,25 @@
           "title": "Registration State",
           "type": "string"
         },
+        "risk_tier": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Risk Tier"
+        },
+        "tier_editable": {
+          "title": "Tier Editable",
+          "type": "boolean"
+        },
+        "tool_fingerprint": {
+          "title": "Tool Fingerprint",
+          "type": "string"
+        },
         "updated_at": {
           "format": "date-time",
           "title": "Updated At",
@@ -89949,6 +90299,11 @@
         "id",
         "definition_key",
         "name",
+        "base_tier",
+        "effective_tier",
+        "risk_tier",
+        "tool_fingerprint",
+        "tier_editable",
         "created_at",
         "updated_at"
       ],
@@ -90398,6 +90753,16 @@
           ],
           "title": "Enabled"
         },
+        "preapproval_stale": {
+          "default": false,
+          "title": "Preapproval Stale",
+          "type": "boolean"
+        },
+        "preapprove_tier3": {
+          "default": false,
+          "title": "Preapprove Tier3",
+          "type": "boolean"
+        },
         "resource_key": {
           "title": "Resource Key",
           "type": "string"
@@ -90465,6 +90830,28 @@
     "ToolPolicyTarget": {
       "description": "Something a policy can name: an MCP server, one of its tools, a tool, a built-in.",
       "properties": {
+        "base_tier": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Base Tier"
+        },
+        "effective_tier": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Effective Tier"
+        },
         "key": {
           "title": "Key",
           "type": "string"
@@ -90496,6 +90883,17 @@
           ],
           "title": "Risk Level"
         },
+        "risk_tier": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Risk Tier"
+        },
         "server_key": {
           "anyOf": [
             {
@@ -90517,6 +90915,22 @@
             }
           ],
           "title": "Source"
+        },
+        "tier_editable": {
+          "default": false,
+          "title": "Tier Editable",
+          "type": "boolean"
+        },
+        "tool_fingerprint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tool Fingerprint"
         }
       },
       "required": [
@@ -90578,6 +90992,11 @@
           ],
           "title": "Enabled"
         },
+        "preapprove_tier3": {
+          "default": false,
+          "title": "Preapprove Tier3",
+          "type": "boolean"
+        },
         "rule": {
           "anyOf": [
             {
@@ -90589,6 +91008,18 @@
             }
           ],
           "title": "Rule"
+        },
+        "tool_fingerprint": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tool Fingerprint"
         }
       },
       "title": "ToolPolicyUpdate",
@@ -90726,6 +91157,81 @@
         "completed"
       ],
       "type": "string"
+    },
+    "ToolTierOut": {
+      "properties": {
+        "base_tier": {
+          "title": "Base Tier",
+          "type": "integer"
+        },
+        "effective_tier": {
+          "title": "Effective Tier",
+          "type": "integer"
+        },
+        "resource_key": {
+          "title": "Resource Key",
+          "type": "string"
+        },
+        "risk_tier": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Risk Tier"
+        },
+        "tool_fingerprint": {
+          "title": "Tool Fingerprint",
+          "type": "string"
+        }
+      },
+      "required": [
+        "resource_key",
+        "base_tier",
+        "risk_tier",
+        "effective_tier",
+        "tool_fingerprint"
+      ],
+      "title": "ToolTierOut",
+      "type": "object"
+    },
+    "ToolTierUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "risk_tier": {
+          "anyOf": [
+            {
+              "maximum": 3.0,
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Risk Tier"
+        },
+        "tool_fingerprint": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tool Fingerprint"
+        }
+      },
+      "required": [
+        "risk_tier"
+      ],
+      "title": "ToolTierUpdate",
+      "type": "object"
     },
     "TraceEvent": {
       "additionalProperties": true,

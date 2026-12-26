@@ -9,7 +9,7 @@ from typing import Any, Final
 from app.agent_runtime import event_names
 from app.agent_runtime.ag_ui_v1_children import parent_call
 from app.agent_runtime.protocol_events import StoredProtocolEvent
-from app.agent_runtime.write_failure import native_write_failure
+from app.agent_runtime.write_failure import native_unconfirmed_effect, native_write_failure
 from app.conversation_gate.child_state import child_namespace
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.history_ids import (
@@ -265,12 +265,14 @@ async def _usage(data: object, policy: GatePolicy, run_id: str) -> dict[str, Any
 async def _tool(data: Mapping[str, Any], policy: GatePolicy) -> dict[str, Any]:
     phase = data.get("event")
     if phase == "tool-error" and policy.surface == "web_chat":
-        failure = {
+        failure: dict[str, Any] = {
             "event": phase,
             "tool_call_id": await _identifier(policy, data.get("tool_call_id")),
             "message": "",
         }
-        if outcome := native_write_failure(data):
+        if native_unconfirmed_effect(data):
+            failure["moldy_unconfirmed_effect"] = True
+        elif outcome := native_write_failure(data):
             failure["moldy_write_failure"] = outcome
         return failure
     if phase not in ("tool-started", "tool-finished"):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from itertools import batched
 from typing import Literal
@@ -19,12 +19,14 @@ from app.approvals.service import _status_for
 from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
+from app.models.approval_grant import ApprovalGrant
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
-from app.models.conversation_run import ConversationRun
+from app.models.conversation_run import ConversationRun, ConversationRunToolReceipt
 from app.services.ag_ui_read_access import load_child_visibility
 from app.services.ag_ui_read_pending import constrain_legacy_child_visibility
 from app.services.independent_job_runs import readable_independent_child_run_ids
+from app.tool_gateway.approval_receipt import ApprovalReceipt
 
 type Decision = Literal["approve", "reject", "edit"]
 
@@ -48,6 +50,7 @@ class ConsumedApprovalDecision:
     namespace: tuple[str, ...]
     args_digest: str
     actions: tuple[ConsumedApprovalAction, ...]
+    unconfirmed_call_digest: str | None = None
 
 
 def _actions(row: ApprovalRequest) -> tuple[ConsumedApprovalAction, ...]:
@@ -95,8 +98,75 @@ def _actions(row: ApprovalRequest) -> tuple[ConsumedApprovalAction, ...]:
     return tuple(items)
 
 
+def _unconfirmed_write(run: ConversationRun) -> bool:
+    return (
+        run.status == "failed"
+        and run.error_code == "recovery_effect_unconfirmed"
+        and not run.is_active
+        and (run.run_source, run.invoker_type) == ("CHAT", "user")
+    )
+
+
+async def _consumed_writes(
+    db: AsyncSession, context: OrgContext, cards: list[UUID], runs: Mapping[UUID, ConversationRun]
+) -> dict[UUID, tuple[str, str]]:
+    """A failed run can prove a private choice, never its result or a new authorization."""
+    card, grant, receipt = ApprovalRequest, ApprovalGrant, ConversationRunToolReceipt
+    proofs: dict[UUID, tuple[str, str]] = {}
+    for group in batched(cards, 256):
+        rows = await db.execute(
+            select(
+                card.id,
+                receipt.run_id,
+                grant.id,
+                grant.tool_call_id,
+                grant.call_name,
+                grant.resource_key,
+                grant.args_digest,
+                receipt.arguments_sha256,
+            )
+            .select_from(card)
+            .join(grant, grant.approval_request_id == card.id)
+            .join(receipt, receipt.approval_grant_id == grant.id)
+            .where(
+                card.id.in_(group),
+                card.source == "chat",
+                grant.tenant_id == context.tenant_id,
+                grant.org_id == context.org_id,
+                grant.subject_user_id == context.user_id,
+                grant.decided_by == card.decided_by,
+                grant.decided_at == card.decided_at,
+                grant.run_id == card.run_id,
+                grant.action_index == 0,
+                grant.status == "consumed",
+                grant.consumed_at.is_not(None),
+                grant.consumed_run_id == card.resumed_run_id,
+                grant.invalid_reason.is_(None),
+                receipt.tenant_id == grant.tenant_id,
+                receipt.org_id == grant.org_id,
+                receipt.run_id == grant.consumed_run_id,
+                receipt.tool_call_id == grant.tool_call_id,
+                receipt.tool_name == grant.call_name,
+                receipt.resource_key == grant.resource_key,
+                receipt.effect_kind == "external_write",
+                receipt.status == "started",
+                receipt.outcome == "unknown",
+                receipt.result_json.is_(None),
+            )
+        )
+        for ident, run_id, grant_id, call, name, resource, approved, sent in rows:
+            run = runs.get(run_id)
+            binding = ApprovalReceipt(grant_id, call, name, resource, approved, sent)
+            if run and binding.matches(run):
+                proofs[ident] = (name, approvals.digest(call))
+    return proofs
+
+
 def _paused_lineage(child: ConversationRun, by_id: dict[UUID, ConversationRun]) -> tuple[UUID, ...]:
-    if child.source != "resume" or child.status not in ("running", "interrupted", "completed"):
+    if child.source != "resume" or (
+        child.status not in ("running", "interrupted", "completed")
+        and not _unconfirmed_write(child)
+    ):
         return ()
     result: list[UUID] = []
     seen = {child.id}
@@ -194,6 +264,17 @@ async def load_consumed_approval_decisions(
                 for row in proofs:
                     if row.resumed_run_id and row.interrupt_id:
                         groups[row.resumed_run_id, row.interrupt_id].append(row)
+        consumed = await _consumed_writes(
+            db,
+            context,
+            [
+                row.id
+                for (rid, _), records in groups.items()
+                if _unconfirmed_write(by_id[rid])
+                for row in records
+            ],
+            by_id,
+        )
         result = []
         visibility_by_run: dict[UUID, frozenset[tuple[str, ...]]] = {}
         for (rid, iid), receipts in groups.items():
@@ -222,6 +303,20 @@ async def load_consumed_approval_decisions(
                 if len(set(facts)) != 1 or len(namespaces) > 1:
                     continue
                 ns = next(iter(namespaces), ())
+                call_digest = None
+                if _unconfirmed_write(by_id[rid]):
+                    if ns or len(receipts) != 1 or origins != {path[-1]}:
+                        continue
+                    proof = consumed.get(receipts[0].id)
+                    actions = facts[0][1]
+                    if (
+                        not proof
+                        or len(actions) != 1
+                        or actions[0].decision not in ("approve", "edit")
+                        or actions[0].tool_name != proof[0]
+                    ):
+                        continue
+                    call_digest = proof[1]
                 if ns:
                     for source in origins:
                         if source not in visibility_by_run:
@@ -247,6 +342,7 @@ async def load_consumed_approval_decisions(
                         ns,
                         digest,
                         actions,
+                        call_digest,
                     )
                 )
         return sorted(

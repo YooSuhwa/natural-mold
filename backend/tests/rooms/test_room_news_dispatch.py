@@ -19,6 +19,7 @@ from app.chat_recovery.fence import RunFence, claim_run_owner, run_fence_scope
 from app.conversation_gate.room_text import read_room_text_policy
 from app.database import Base
 from app.exceptions import AppError
+from app.models.approval_grant import ApprovalGrant
 from app.models.approval_request import ApprovalRequest
 from app.models.audit_event import AuditEvent
 from app.models.conversation_run import ConversationRun
@@ -107,6 +108,7 @@ async def _temporarily_change(
     async with TestSession() as db:
         row = await db.get_one(model, row_id)
         previous = getattr(row, field)
+        revision = row.updated_at if isinstance(row, Credential) else None
         setattr(row, field, value)
         await db.commit()
     try:
@@ -115,6 +117,8 @@ async def _temporarily_change(
         async with TestSession() as db:
             row = await db.get_one(model, row_id)
             setattr(row, field, previous)
+            if isinstance(row, Credential) and revision is not None:
+                row.updated_at = revision
             await db.commit()
 
 
@@ -229,6 +233,11 @@ async def test_only_exact_audited_call_can_send_one_news_request(
     assert len(seen) == 1
     async with TestSession() as db:
         child = await db.get_one(ConversationRun, fence.run_id)
+        grant = await db.scalar(
+            select(ApprovalGrant).where(ApprovalGrant.approval_request_id == approval_id)
+        )
+        assert grant and grant.status == "consumed" and grant.consumed_run_id == child.id
+        assert grant.connection_ref == str(source.credential_id)
         assert child.metadata_json and re.fullmatch(
             r"[a-f0-9]{64}", child.metadata_json["room_news_dispatch_digest"]
         )

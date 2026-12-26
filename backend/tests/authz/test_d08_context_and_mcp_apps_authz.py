@@ -191,6 +191,9 @@ async def test_bound_tool_call_needs_can_invoke(
         AsyncMock(return_value=ResolvedMcpAuth(credentials=None, headers={})),
     )
     monkeypatch.setattr(mcp_apps_service, "call_mcp_tool_once", wire)
+    from tests.tool_gateway.dispatch_policy import allow_registered_call
+
+    await allow_registered_call(db, authorized.origin_tool)
     me, obj = f"user:{case.context.user_id}", f"mcp_tool:{authorized.origin_tool.id}"
     types = frozenset({"mcp_tool"})
     _runtime(monkeypatch, _enforce(types=types))

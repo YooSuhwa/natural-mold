@@ -176,13 +176,11 @@ def http_answer_failed(name: str, status: int, *, method: str, body: str = "") -
 def http_call_failed(name: str, error: httpx.HTTPError | httpx.InvalidURL) -> ToolCallFailed:
     """What a failed HTTP call tells the model, without the address or the error's own text.
 
-    Raises ``ToolRecoveryBlocked`` in a chat with receipts when a write may have happened.
+    Raises ``ToolRecoveryBlocked`` in a chat with receipts for an unanswered write.
     """
     method, answered = _progress(error)
     if isinstance(error, httpx.HTTPStatusError):
         status = error.response.status_code
-        if _unsure(status, (method or "").upper()):
-            stop_if_unconfirmed()
         return http_answer_failed(name, status, method=method or "")
     sent = answered or not isinstance(error, _NOT_SENT)
     if isinstance(error, OutboundResolveError):

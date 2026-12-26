@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from jsonschema import Draft202012Validator
+from langgraph.errors import GraphInterrupt
 from referencing import Registry
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +20,7 @@ from app.tool_gateway.contracts import (
     ExecutorKind,
     Invalid,
     NeedsApproval,
+    NeedsConnection,
     PreparedCall,
     PrepareDecision,
     ToolCallContext,
@@ -82,7 +84,26 @@ class Gateway:
         if not call_id or not _valid_arguments(tool, arguments):
             return Invalid("invalid_arguments")
         call = PreparedCall(tool, call_id, dict(arguments))
-        if tool.risk.requires_approval:
+        ctx = call_context(ctx)
+        if reason := await execution_refusal(ctx, call, self.session):
+            return Deny(reason)
+        if ctx.tenant_id:
+            from app.tool_gateway.dispatch import begin_dispatch
+
+            checked = await begin_dispatch(ctx, call, self.session, preview=True)
+            if checked.refusal and checked.refusal not in {
+                "approval_required",
+                "connection_required",
+            }:
+                return Deny(checked.refusal)
+            if checked.refusal == "connection_required" or (
+                tool.account_kind in {"per_user", "provider"}
+                and not (ctx.credential_id or ctx.profile_id)
+            ):
+                return NeedsConnection(call)
+            if checked.refusal == "approval_required":
+                return NeedsApproval(call)
+        elif tool.risk.requires_approval:
             return NeedsApproval(call)
         return Allow(call)
 
@@ -98,5 +119,31 @@ class Gateway:
         ctx = call_context(ctx)
         if reason := await execution_refusal(ctx, call, self.session):
             return refused(reason)
+        from app.chat_recovery.receipts import current_dispatch
+        from app.tool_gateway.dispatch import begin_dispatch, finish_dispatch
+
         deadline = asyncio.get_running_loop().time() + self.timeout_seconds
-        return await self.executor.invoke(ctx, call, self.account, deadline=deadline)
+        if self.executor.kind == "workflow":
+            from app.tool_gateway.executors.workflow import WorkflowExecutor
+
+            if isinstance(self.executor, WorkflowExecutor):
+                existing = await self.executor.read_existing(ctx, call, deadline=deadline)
+                if existing is not None:
+                    return existing
+        dispatch = await begin_dispatch(ctx, call, self.session)
+        if dispatch.refusal:
+            preflight = getattr(self.executor, "preflight_refusal", None)
+            if preflight and (blocked := await preflight(ctx, call)):
+                return blocked
+            return refused(dispatch.refusal)
+        pending = current_dispatch(call.call_id)
+        if pending and pending.claim:
+            await pending.claim()
+        try:
+            result = await self.executor.invoke(ctx, call, self.account, deadline=deadline)
+        except GraphInterrupt:
+            if self.executor.kind == "workflow":
+                await finish_dispatch(ctx, dispatch, call, ToolResult("success", ""))
+            raise
+        await finish_dispatch(ctx, dispatch, call, result)
+        return result

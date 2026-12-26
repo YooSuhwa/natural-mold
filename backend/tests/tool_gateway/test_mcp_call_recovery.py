@@ -15,6 +15,7 @@ import pytest
 from httpx import AsyncClient
 from langchain_core.messages import ToolMessage
 from langchain_core.tools import BaseTool
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import mcp_tool_loader
@@ -22,9 +23,10 @@ from app.agent_runtime.mcp_preparation import prepare_mcp_tools
 from app.agent_runtime.tool_failures import MAY_HAVE_RUN
 from app.config import settings
 from app.mcp import sdk
-from app.models import McpTool
+from app.models import McpServer, McpTool, ResourcePolicy
 from app.tool_gateway.langchain import GatewayTool
 from tests.test_mcp_call_limit import Load, _linked_config, _patch, _run_config
+from tests.tool_gateway.dispatch_policy import allow_registered_call
 
 
 @pytest.fixture(params=["chat", "lease"])
@@ -153,3 +155,55 @@ async def test_a_missing_tool_recovers_after_a_failed_catalog_refresh(
     recovered = await _invoke(tool, "available")
     assert recovered.status == "success"
     assert json.loads(recovered.text) == {"결과": "보고서 복구 완료"}
+
+
+async def test_a_prepared_tool_obeys_policy_and_only_the_new_connection_can_resume(
+    client: AsyncClient, db: AsyncSession, registered_tool: Load, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    linked = await _linked_config(client, db)
+    config = await _run_config(db, linked["agent_id"])
+    tool = await registered_tool(config)
+    policy = (
+        await db.scalars(
+            select(ResourcePolicy).filter_by(
+                tenant_id=UUID(config["tenant_id"]),
+                org_id=None,
+                resource_key=f"mcp:{config['mcp_tool_id']}",
+            )
+        )
+    ).one()
+    server = await db.get_one(McpServer, UUID(linked["server_id"]))
+    new_url = "https://reports.example.test/updated"
+
+    def transport(kind: str, url: str, *_args: Any, **_kwargs: Any) -> tuple[str, str]:
+        return kind, url
+
+    async def call(
+        target: tuple[str, str], name: str, *_args: Any, **_kwargs: Any
+    ) -> sdk.CallResult:
+        if target != ("streamable_http", new_url) or name != "report":
+            pytest.fail("A withdrawn connection must never receive a request.")
+        return sdk.CallResult([], {"결과": "새 보고서"}, None, False)
+
+    monkeypatch.setattr(sdk, "http_transport", transport)
+    send = AsyncMock(side_effect=call)
+    monkeypatch.setattr(sdk, "call_tool", send)
+    policy.enabled = False
+    await db.commit()
+    denied = await _invoke(tool, "blocked")
+    assert (
+        denied.status == "error" and "사용할 권한이 없어 요청을 보내지 않았습니다" in denied.content
+    )
+    send.assert_not_awaited()
+
+    policy.enabled = True
+    server.url = new_url
+    await allow_registered_call(db, await db.get_one(McpTool, UUID(config["mcp_tool_id"])))
+    stale = await _invoke(tool, "old-target")
+    assert stale.status == "error" and "도구 정보가 바뀌었습니다" in stale.content
+    send.assert_not_awaited()
+
+    refreshed = await registered_tool(await _run_config(db, linked["agent_id"]))
+    current = await _invoke(refreshed, "approved-target")
+    assert current.status == "success"
+    assert json.loads(current.text) == {"결과": "새 보고서"}

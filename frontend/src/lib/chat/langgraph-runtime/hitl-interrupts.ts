@@ -43,6 +43,9 @@ const HITL_METADATA_KEYS = new Set([
   'hitl_action_index',
   'hitl_total_actions',
   'session_consent_eligible',
+  'account_label',
+  'destination',
+  'approval_reason',
   'cost_preview',
   'cost_required',
 ])

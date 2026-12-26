@@ -45,6 +45,7 @@
       "retained-first",
       "retained-second",
       "SummarizationMiddleware",
+      "HumanInTheLoopMiddleware",
       "ModelRefusalMiddleware"
     ],
     "permissions": [
@@ -67,6 +68,7 @@
           "FilesystemMiddleware",
           "TodoListMiddleware",
           "SummarizationMiddleware",
+          "HumanInTheLoopMiddleware",
           "ModelRefusalMiddleware"
         ],
         "name": "general-purpose",

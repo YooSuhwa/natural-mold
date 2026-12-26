@@ -17,6 +17,7 @@ from sqlalchemy import select
 
 from app.agent_runtime.langgraph_pending_inputs import pending_input_requested_events
 from app.agent_runtime.protocol_persistence import persistable_protocol_event
+from app.agent_runtime.runtime.connection_guard_order import bind_child_approval
 from app.approvals import inbox, recording
 from app.config import settings
 from app.credentials.creation import CredentialCreation
@@ -78,7 +79,8 @@ def _graph(saver: AsyncPostgresSaver, count: int, effects: list[tuple[str, str]]
                 "args": {"subagent_type": name, "description": "review"},
             }
         )
-    return create_deep_agent(model=_model(*calls), subagents=children, checkpointer=saver)
+    guarded: list[Any] = [bind_child_approval(child, None, None) for child in children]
+    return create_deep_agent(model=_model(*calls), subagents=guarded, checkpointer=saver)
 
 
 @dataclass
@@ -206,6 +208,7 @@ async def parallel_chat(
 
     monkeypatch.setattr(settings, "chat_run_execution", "api")
     monkeypatch.setattr(recording, "async_session", active_chat.sessions)
+    monkeypatch.setattr("app.approvals.emergency.async_session", active_chat.sessions)
     monkeypatch.setattr(inbox, "async_session", active_chat.sessions)
     monkeypatch.setattr(conversation_run_worker, "start_conversation_run", pickup)
     return chat

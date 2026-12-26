@@ -59,6 +59,11 @@ function parseActionRequest(value: unknown): ActionRequest | null {
     name,
     args,
     ...(description ? { description } : {}),
+    ...(textValue(value.account_label) ? { account_label: textValue(value.account_label) } : {}),
+    ...(textValue(value.destination) ? { destination: textValue(value.destination) } : {}),
+    ...(textValue(value.approval_reason)
+      ? { approval_reason: textValue(value.approval_reason) }
+      : {}),
     ...(value.cost_required === true || value.cost_preview != null
       ? { cost_required: true, cost_preview: value.cost_preview }
       : {}),

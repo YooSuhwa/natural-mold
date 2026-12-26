@@ -359,6 +359,9 @@ const approvals = z.object({
       description: z.string().optional(),
       cost_required: z.boolean().optional(),
       cost_preview: z.unknown().optional(),
+      account_label: z.string().optional(),
+      destination: z.string().optional(),
+      approval_reason: z.string().optional(),
     }),
   ),
   review_configs: z.array(

@@ -84,6 +84,14 @@ interface Options {
   readonly agentId: string
   readonly refreshPending?: () => void
   readonly getReadyBatchKey: (native: readonly AgUiInterrupt[]) => string | null
+  readonly onUnconfirmedWrite?: (choice: SubmittedApproval) => void
+}
+
+export interface SubmittedApproval {
+  readonly interruptId: string
+  readonly toolName: string
+  readonly toolCallId?: string
+  readonly decision: 'approve' | 'edit'
 }
 
 function allowsDecision(
@@ -112,6 +120,7 @@ export function useAgUiHitlActions({
   agentId,
   getReadyBatchKey,
   refreshPending,
+  onUnconfirmedWrite,
 }: Options): Required<HiTLContextValue> {
   const subscribe = useCallback((notify: () => void) => runtime.thread.subscribe(notify), [runtime])
   const getPending = useCallback(() => {
@@ -199,12 +208,34 @@ export function useAgUiHitlActions({
       submissions.current.add(key)
       try {
         await submission
+      } catch (error) {
+        const slot = current[0]
+        const decision = responses.get(slot.id)?.decisions[0]?.type
+        const requests = byId.get(slot.id)?.action_requests
+        if (
+          error instanceof Error &&
+          'code' in error &&
+          error.code === 'recovery_effect_unconfirmed' &&
+          current.length === 1 &&
+          !slot.subagentRunId &&
+          slot.reason === 'moldy.tool_approval' &&
+          requests?.length === 1 &&
+          (decision === 'approve' || decision === 'edit')
+        ) {
+          onUnconfirmedWrite?.({
+            interruptId: slot.id,
+            toolCallId: slot.toolCallId,
+            toolName: requests[0].name,
+            decision,
+          })
+        }
+        throw error
       } finally {
         submissions.current.delete(key)
         notifyApprovals('decision', conversationId)
       }
     },
-    [agentId, byId, conversationId, currentBatch, runtime],
+    [agentId, byId, conversationId, currentBatch, onUnconfirmedWrite, runtime],
   )
   const stream = useMemo(
     () => ({

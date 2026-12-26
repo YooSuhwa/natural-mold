@@ -31,6 +31,7 @@ from app.models.conversation_tool_grant import ConversationToolGrant
 from app.models.tool import AgentToolLink, Tool
 from app.tools.keys import ToolRef, ref_from_config, ref_of, resolve
 from app.tools.risk import ToolRiskLevel
+from app.tools.tiers import tool_tier
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, seed_agent
 
@@ -312,10 +313,10 @@ async def test_the_effective_table_shows_each_path(client: AsyncClient, db: Asyn
         cell["path"]: (cell["kind"], cell["layer"], cell["delivery"]) for cell in mail["cells"]
     }
     assert cells == {
-        "chat": ("ask", "company_forced", "card"),
-        "trigger": ("ask", "company_forced", "per_schedule"),
-        "workflow": ("ask", "company_forced", "wait"),
-        "api": ("ask", "company_forced", "per_deployment"),
+        "chat": ("ask", "tier3_required", "card"),
+        "trigger": ("ask", "tier3_required", "per_schedule"),
+        "workflow": ("ask", "tier3_required", "wait"),
+        "api": ("ask", "tier3_required", "per_deployment"),
     }
     assert mail["locked"] is True and mail["grantable"] is False
     assert view["settings"]["paths"]["workflow"] == "auto"
@@ -377,6 +378,16 @@ async def test_a_grant_needs_a_lifted_cap_and_is_audited(
         return _company(RELAXED)
 
     monkeypatch.setattr(route, "resolve_tool_risk", relaxed)
+    still_refused = await client.post(url, json={"tool": "send_mail"})
+    assert still_refused.status_code == 422
+    tool = (
+        await db.scalars(
+            sa.select(Tool).join(AgentToolLink).where(AgentToolLink.agent_id == agent.id)
+        )
+    ).one()
+    tool.risk_tier = 2
+    tool.risk_tier_fingerprint = tool_tier(tool).tool_fingerprint
+    await db.commit()
     made = await client.post(url, json={"tool": "send_mail"})
     assert made.status_code == 201, made.text
     again = await client.post(url, json={"tool": "send_mail"})
@@ -848,7 +859,7 @@ async def test_a_tool_editor_sets_and_clears_the_default_and_the_table_follows(
     assert set_.json()["approval_default"]["mode"] == "when"
     view = (await client.get(f"/api/agents/{agent.id}/tool-approval")).json()
     mail = next(tool for tool in view["tools"] if tool["name"] == "send_mail")
-    assert {cell["layer"] for cell in mail["cells"]} == {"company_forced"}
+    assert {cell["layer"] for cell in mail["cells"]} == {"tier3_required"}
 
     again = await client.put(url, json={"default": {"mode": "always"}})
     assert again.json()["approval_default"] == {"mode": "always"}
@@ -894,6 +905,12 @@ async def test_mcp_defaults_reach_the_agents_table_tool_before_server(
 
     monkeypatch.setattr(route, "resolve_tool_risk", relaxed)
     assert (await client.put(server_url, json={"default": {"mode": "always"}})).status_code == 200
+    assert await layers() == {"tier3_required"}
+    from app.tools.tiers import mcp_tier
+
+    tool.risk_tier = 2
+    tool.risk_tier_fingerprint = mcp_tier(tool, server).tool_fingerprint
+    await db.commit()
     assert await layers() == {"server_default"}
     set_ = await client.put(tool_url, json={"default": {"mode": "when", "rule": RULE}})
     assert set_.status_code == 200, set_.text

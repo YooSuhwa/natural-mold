@@ -113,11 +113,9 @@ async def tool_manifest_preview(
         if runtime.connection_skipped:
             excluded.append({"reason": "connection_unavailable"})
     if trigger:
-        from app.guardrails.tool_risk import config_blocked
-        from app.tools.risk import trigger_blocked_tools
+        from app.services.chat.trigger_blocked_tools import _unsafe
 
-        considered = [c for c in tools_config if not config_blocked(company, c)]
-        if trigger_blocked_tools(considered, has_agent_skills=bool(runtime.agent_skills)):
+        if _unsafe(company, tools_config, skills=runtime.agent_skills):
             if excluded is not None:
                 excluded.append({"reason": "trigger_unsafe"})
             return ""

@@ -97,7 +97,12 @@ async def current_policy(db: AsyncSession, tenant_id: UUID):
             marker,
             dict(company.actions),
             sorted(company.always_ask),
-            {k: v.to_json() for k, v in company.tools.items()},
+            {
+                k: {**v.to_json(), "preapproved_fingerprint": v.preapproved_fingerprint}
+                if v.preapprove_tier3
+                else v.to_json()
+                for k, v in company.tools.items()
+            },
         ]
     )
 

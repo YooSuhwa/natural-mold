@@ -14,6 +14,9 @@ export type ApprovalDecisionType = 'approve' | 'edit' | 'reject'
 export interface ApprovalAction {
   cost_required?: boolean
   cost_preview?: unknown
+  account_label?: string
+  destination?: string
+  approval_reason?: string
   name: string
   args: unknown
   description: string | null

@@ -262,10 +262,17 @@ def default_deepagents_interrupt_policy() -> dict[str, Any]:
 
 
 def interrupt_policy_for_tool(tool: BaseTool) -> dict[str, Any]:
+    from app.tools.keys import delegated, ref_of
+    from app.tools.tiers import tier_for
+
     risk = get_tool_risk(tool)
-    if not risk.requires_approval:
+    ref = ref_of(tool)
+    if delegated(ref) is not None and not risk.requires_approval:
         return {}
-    return {tool.name: {"allowed_decisions": list(risk.allowed_decisions)}}
+    tier = tier_for(ref, risk.risk_level)
+    if tier == 0 and (ref.effective_tier == 0 or not risk.requires_approval):
+        return {}
+    return {tool.name: {"allowed_decisions": list(risk.allowed_decisions or ("approve", "reject"))}}
 
 
 def unattended_interrupt_policy(policy: dict[str, Any] | None) -> dict[str, Any]:

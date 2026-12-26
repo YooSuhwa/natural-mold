@@ -157,6 +157,7 @@ async def decide_room_approval(
                 {row.interrupt_id: types},
                 "expiry" if expiry else "inbox",
                 None if expiry else actor.user_id,
+                checkpoints={row.interrupt_id: interrupt.payload},
             ),
         )
     except service.ApprovalStale as exc:

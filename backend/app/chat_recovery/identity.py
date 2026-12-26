@@ -90,6 +90,11 @@ def _scope(cfg: AgentConfig) -> dict[str, Any] | None:
             for item in plan.excluded
         ),
         "tools": sorted(str(link.tool_id) for link in plan.tool_links),
+        **(
+            {"mcp_tools": sorted(str(link.mcp_tool_id) for link in plan.mcp_tool_links)}
+            if plan.mcp_tool_links
+            else {}
+        ),
     }
 
 
@@ -140,6 +145,8 @@ def _pinned_tool(entry: dict[str, Any], version: int) -> dict[str, Any]:
     revision = entry.get(CONNECTION_REVISION)
     if version == 2 and revision is not None:
         pinned["credentials"] = {CONNECTION_REVISION: revision}
+        if entry.get("definition_key") == "mcp":
+            pinned.pop("mcp_transport_headers", None)
     return pinned
 
 
@@ -169,6 +176,34 @@ def _skills_bound(cfg: AgentConfig) -> bool:
     return not expected
 
 
+def _mcp_bound(cfg: AgentConfig) -> bool:
+    links = cfg.access_plan.mcp_tool_links if cfg.access_plan else ()
+    entries = [
+        t for t in cfg.tools_config if t.get("definition_key") == "mcp" or t.get("mcp_server_url")
+    ]
+    if not entries:
+        return not links
+    from app.tool_gateway.gateway import enabled
+
+    if not enabled("mcp"):
+        return False
+    required = {str(link.mcp_tool_id) for link in links}
+    bound: set[str] = set()
+    for entry in entries:
+        key = entry.get("mcp_tool_id")
+        if (
+            not key
+            or not entry.get("mcp_server_id")
+            or not entry.get("mcp_server_url")
+            or entry.get("mcp_server_transport") not in {"sse", "streamable_http"}
+            or not isinstance(entry.get("mcp_approved_definition"), dict)
+            or not entry.get("mcp_reviewed_fingerprint")
+        ):
+            return False
+        bound.add(str(key))
+    return len(bound) == len(entries) and (cfg.access_plan is None or required == bound)
+
+
 def child_runtime_pin(cfg: AgentConfig, spec: dict[str, Any]) -> str | None:
     """Pin the trusted one-hop child at assembly, before discarding its authorized config."""
     plan = cfg.access_plan
@@ -179,10 +214,8 @@ def child_runtime_pin(cfg: AgentConfig, spec: dict[str, Any]) -> str | None:
         or not _skills_bound(cfg)
         or cfg.model_fallback_chain
         or cfg.workflow_tools
-        or (plan and (plan.mcp_tool_links or plan.sub_agent_links))
-        or any(
-            t.get("definition_key") == "mcp" or t.get("mcp_server_url") for t in cfg.tools_config
-        )
+        or (plan and plan.sub_agent_links)
+        or not _mcp_bound(cfg)
     ):
         return None
     try:
@@ -291,15 +324,10 @@ def recovery_runtime_digest(cfg: AgentConfig, *, version: int = 1) -> str | None
         or cfg.conversation_messages
         or any(not never_runs(str(config.get("type"))) for config in cfg.middleware_configs or ())
         or cfg.model_fallback_chain
-        or any(
-            t.get("definition_key") == "mcp" or t.get("mcp_server_url") for t in cfg.tools_config
-        )
+        or not _mcp_bound(cfg)
     ):
         return None
-    if cfg.access_plan and (
-        (cfg.access_plan.sub_agent_links and not cfg.subagents_config)
-        or cfg.access_plan.mcp_tool_links
-    ):
+    if cfg.access_plan and cfg.access_plan.sub_agent_links and not cfg.subagents_config:
         return None
     values = {
         field.name: _pinned_value(cfg, field.name)
@@ -312,6 +340,8 @@ def recovery_runtime_digest(cfg: AgentConfig, *, version: int = 1) -> str | None
         for entry in cfg.tools_config:
             if entry.get(CONNECTION_REVISION) is not None:
                 redaction -= collect_secret_values(entry.get("credentials"))
+                if entry.get("definition_key") == "mcp":
+                    redaction -= collect_secret_values(entry.get("mcp_transport_headers"))
     if cfg.async_subagents and not cfg.subagents_config:
         return None
     if cfg.subagents_config:

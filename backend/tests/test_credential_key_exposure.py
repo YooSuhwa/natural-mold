@@ -237,8 +237,10 @@ async def test_failed_agent_tool_call_logs_the_address_and_audits_only_the_statu
         credential_mode="shared",
         credential_definition_key=row.definition_key,
     )
+    from tests.tool_gateway.dispatch_policy import allow_registered_call
+
     db.add(registered)
-    await db.commit()
+    await allow_registered_call(db, registered)
     hooks = HookRegistry()
     hooks.register(LoggingHook())
     hooks.register(AuditHook())

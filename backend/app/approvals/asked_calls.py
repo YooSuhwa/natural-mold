@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Final
 
 from langgraph.checkpoint.serde.types import INTERRUPT
@@ -50,6 +50,7 @@ class AskedCard:
     calls: tuple[tuple[str, Any], ...]
     allowed: tuple[tuple[str, ...], ...]
     agent: str | None = None
+    resource_keys: Mapping[str, str] = field(default_factory=dict, compare=False, repr=False)
 
     @property
     def root(self) -> bool:
@@ -119,6 +120,15 @@ def _card_of(
                 tuple((a["name"], a["args"]) for a in actions),
                 tuple(tuple(c["allowed_decisions"]) for c in configs),
                 agent,
+                resource_keys={
+                    call_id: key
+                    for action, review in zip(actions, configs, strict=False)
+                    if isinstance(call_id := action.get("tool_call_id"), str)
+                    and review.get("action_name") == action["name"]
+                    and isinstance(target := review.get("approval_target"), Mapping)
+                    and target.get("definition_fingerprint")
+                    and isinstance(key := target.get("resource_key"), str)
+                },
             )
     return None
 

@@ -37,25 +37,42 @@ class ToolCallContext:
     run_id: str | None = None
     workflow_run_id: str | None = None
     conversation_id: str | None = None
+    explicit_invocation: bool = False
+    app_invocation: bool = False
     profile_id: str | None = None
+    credential_id: str | None = None
+    credential_subject_user_id: str | None = None
+    connection_revision: str | None = None
     tool_id: str | None = None
     server_key: str | None = None
     execution_definition: tuple[Any, ...] | None = field(default=None, repr=False)
     config: RunnableConfig | None = field(default=None, repr=False, compare=False)
 
     @classmethod
-    def from_config(cls, config: Mapping[str, Any]) -> ToolCallContext:
+    def from_config(
+        cls,
+        config: Mapping[str, Any],
+        *,
+        explicit_invocation: bool = False,
+        app_invocation: bool = False,
+    ) -> ToolCallContext:
         def identity(key: str) -> str | None:
             return str(config[key]) if config.get(key) else None
 
         return cls(
             tenant_id=identity("tenant_id"),
+            explicit_invocation=explicit_invocation,
+            app_invocation=app_invocation,
             org_id=identity("org_id"),
             user_id=identity("scope_user_id") or identity("user_id"),
             agent_id=identity("agent_id"),
             run_id=identity("run_id"),
             conversation_id=identity("conversation_id"),
             profile_id=identity("profile_id"),
+            credential_id=identity("credential_id") or identity("mcp_credential_id"),
+            credential_subject_user_id=identity("credential_subject_user_id"),
+            connection_revision=identity("credential_connection_revision")
+            or identity("execution_credential_revision"),
             tool_id=identity("tool_id"),
             execution_definition=tuple(config["execution_definition"])
             if isinstance(config.get("execution_definition"), list | tuple)

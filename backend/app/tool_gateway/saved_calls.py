@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 from langchain_core.messages import AIMessage, ToolMessage
@@ -35,7 +35,9 @@ def resume_names(tools: Sequence[Any]) -> dict[str, str | None]:
     return renamed
 
 
-def restore_call_names(update: dict[str, Any], names: Mapping[str, str | None]) -> None:
+def restore_call_names(
+    update: dict[str, Any], names: Mapping[str, str | None], *, verified: Collection[str] = ()
+) -> None:
     """Translate only unanswered calls, after matching the original approval card by ID."""
     messages = update.get("messages") or []
     if not names or not messages or not isinstance(messages[0], AIMessage):
@@ -51,6 +53,9 @@ def restore_call_names(update: dict[str, Any], names: Mapping[str, str | None]) 
             continue
         target = names[name]
         if not target:
+            if call_id in verified:
+                calls.append(call)
+                continue
             edits.pop(call_id, None)
             messages.append(
                 ToolMessage(

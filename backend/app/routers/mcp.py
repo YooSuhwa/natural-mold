@@ -7,9 +7,10 @@ this router keeps schema conversion, ``Depends`` guards, and commits.
 from __future__ import annotations
 
 import uuid
+from dataclasses import asdict
 from typing import Any, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.approvals import registrations
@@ -41,6 +42,7 @@ from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
 from app.schemas.approval import RegistrationState, RegistrationStatus
 from app.schemas.credential_binding import CredentialMode
+from app.schemas.guardrails import ToolTierOut, ToolTierUpdate
 from app.schemas.mcp import (
     McpDiscoverResponse,
     McpExportEntry,
@@ -67,7 +69,8 @@ from app.schemas.mcp import (
 )
 from app.schemas.tool_approval import ApprovalDefaultUpdate, default_change
 from app.services import mcp_registry as mcp_registry_service
-from app.services import mcp_service
+from app.services import mcp_service, tool_tiers_admin
+from app.services.guardrails_admin import CompanyMutation
 from app.services.mcp_server_view import (
     export_names,
     masked,
@@ -75,6 +78,7 @@ from app.services.mcp_server_view import (
     visible_args,
     visible_url,
 )
+from app.tools.tiers import mcp_tier
 
 router = APIRouter(prefix="/api/mcp-servers", tags=["mcp"])
 catalog_router = APIRouter(prefix="/api/mcp-server-types", tags=["mcp"])
@@ -116,8 +120,8 @@ def _merged(changes: list[LifecycleChange]) -> LifecycleChange:
     return LifecycleChange(tuple(i for change in changes for i in change.outbox_ids))
 
 
-def _tool_to_response(tool: McpTool, server_url: str | None = None) -> McpToolResponse:
-    pending = review.pending_view(tool, server_url)
+def _tool_to_response(tool: McpTool, server: McpServer) -> McpToolResponse:
+    pending = review.pending_view(tool, server.url)
     return McpToolResponse(
         id=tool.id,
         server_id=tool.server_id,
@@ -129,6 +133,8 @@ def _tool_to_response(tool: McpTool, server_url: str | None = None) -> McpToolRe
         pending_version=McpToolPendingVersion(**pending) if pending else None,
         reviewed_at=tool.reviewed_at,
         approval_default=tool.approval_default,
+        **asdict(mcp_tier(tool, server)),
+        tier_editable=not server.is_system,
         last_seen_at=getattr(tool, "last_seen_at", None),
         created_at=tool.created_at,
         updated_at=tool.updated_at,
@@ -353,17 +359,23 @@ async def list_all_user_mcp_tools(
     to an agent without first navigating to each server detail page."""
 
     rows = await mcp_service.list_all_tools(db, context, authz=authz)
-    return [
-        McpToolWithServerResponse(
-            id=tool.id,
-            name=tool.name,
-            description=tool.description,
-            enabled=tool.enabled,
-            server_id=tool.server_id,
-            server_name=server_name,
+    result = []
+    for tool, server_name in rows:
+        tier = mcp_tier(tool, tool.server)
+        result.append(
+            McpToolWithServerResponse(
+                id=tool.id,
+                name=tool.name,
+                description=tool.description,
+                enabled=tool.enabled,
+                server_id=tool.server_id,
+                server_name=server_name,
+                base_tier=tier.base_tier,
+                effective_tier=tier.effective_tier,
+                tool_fingerprint=tier.tool_fingerprint,
+            )
         )
-        for tool, server_name in rows
-    ]
+    return result
 
 
 @router.post("/import", response_model=McpImportResult)
@@ -449,16 +461,18 @@ async def export_servers(
 @authz_policy(RES("mcp_server", "can_view", param="server_id", min_visible="can_use"))
 async def get_server(
     server_id: uuid.UUID,
+    response: Response,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
     authz: AuthzService = Depends(get_authz),
 ) -> McpServerDetailResponse:
+    response.headers["ETag"] = await tool_tiers_admin.current_etag(db, context.tenant_id)
     server = await mcp_service.load_owned(db, server_id, context, authz=authz)
     tools = await mcp_service.load_tools_for(db, server_id, context, authz=authz)
     base = _server_to_response(server, server.id in await secret_readers(authz, context, [server]))
     return McpServerDetailResponse(
         **base.model_dump(),
-        tools=[_tool_to_response(t, server.url) for t in tools],
+        tools=[_tool_to_response(t, server) for t in tools],
     )
 
 
@@ -598,7 +612,7 @@ async def discover_server_tools(
     return McpDiscoverResponse(
         success=probe["success"],
         status=server.status,
-        tools=[_tool_to_response(t, server.url) for t in tools],
+        tools=[_tool_to_response(t, server) for t in tools],
         error=probe.get("error"),
         auth_status=None if probe["success"] else probe.get("status"),
     )
@@ -638,7 +652,7 @@ async def review_server_tool(
     await db.commit()
     await db.refresh(tool)
     await mcp_service.invalidate_runtime_mcp_cache()
-    return _tool_to_response(tool, server.url)
+    return _tool_to_response(tool, server)
 
 
 @router.get("/{server_id}/registration", response_model=RegistrationStatus)
@@ -707,6 +721,37 @@ async def set_server_approval_default(
     return _server_to_response(server)
 
 
+@router.put("/{server_id}/tools/{tool_id}/risk-tier", response_model=ToolTierOut)
+@authz_policy(RES("mcp_server", "can_edit", param="server_id", min_visible="can_use"))
+async def set_server_tool_tier(
+    server_id: uuid.UUID,
+    tool_id: uuid.UUID,
+    payload: ToolTierUpdate,
+    request: Request,
+    response: Response,
+    if_match: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+    authz: AuthzService = Depends(get_authz),
+) -> ToolTierOut:
+    server = await mcp_service.load_owned(
+        db, server_id, context, authz=authz, permission="can_edit"
+    )
+    tool = await mcp_service.server_tool(db, server, tool_id)
+    result, version = await tool_tiers_admin.for_manager(
+        CompanyMutation(db, request, user, if_match),
+        context.tenant_id,
+        f"mcp:{tool.id}",
+        payload,
+        server_id=server.id,
+    )
+    response.headers["ETag"] = version
+    await mcp_service.invalidate_runtime_mcp_cache()
+    return result
+
+
 @router.put("/{server_id}/tools/{tool_id}/approval-default", response_model=McpToolResponse)
 @authz_policy(RES("mcp_server", "can_edit", param="server_id", min_visible="can_use"))
 async def set_server_tool_approval_default(
@@ -742,7 +787,7 @@ async def set_server_tool_approval_default(
     await db.commit()
     await db.refresh(tool)
     await mcp_service.invalidate_runtime_mcp_cache()
-    return _tool_to_response(tool, server.url)
+    return _tool_to_response(tool, server)
 
 
 @catalog_router.get("", response_model=list[McpRegistryEntry])

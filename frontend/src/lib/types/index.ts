@@ -486,6 +486,9 @@ export type SSEEventType =
 export interface ActionRequest {
   cost_required?: boolean
   cost_preview?: unknown
+  account_label?: string
+  destination?: string
+  approval_reason?: string
   name: string
   args: Record<string, unknown>
   description?: string

@@ -15,7 +15,8 @@ from app.agent_runtime.protocol_events import stored_protocol_event
 from app.conversation_gate.decisions import GateRejected
 from app.conversation_gate.native_stream import NativeMessageGate
 from app.conversation_gate.runtime_ids import new_model_call_id
-from tests.test_conversation_gate_team_members import SECRET, Team, said
+from tests.test_conversation_gate_team_members import SECRET, ApprovalTeam, Team, said
+from tests.test_conversation_gate_team_members import approval_team as approval_team
 
 RANDOM = "toolu_01zpPi5eOhmLM07kg7mLY5Yx"
 ORDINARY = "toolu_01abcdefghijkABCDEFGHIJk"
@@ -60,8 +61,11 @@ async def test_the_call_runs_once_under_an_id_of_our_own(
 
 
 @pytest.mark.parametrize("decision", ["approve", "reject"])
-async def test_a_team_member_that_waits_for_a_person_keeps_the_new_ids(decision: str) -> None:
-    team = Team()
+async def test_a_team_member_that_waits_for_a_person_keeps_the_new_ids(
+    approval_team: ApprovalTeam, decision: str
+) -> None:
+    team = approval_team
+    await team.start()
     task = _call(RANDOM, "task", description="확인", subagent_type="helper")
     graph, config = team.build(lead=[said("", task)], member=[said("", _call(PRIVATE[0]))])
 
@@ -71,6 +75,9 @@ async def test_a_team_member_that_waits_for_a_person_keeps_the_new_ids(decision:
 
     assert team.ran == (["주간 계획"] if decision == "approve" else [])
     assert done["messages"][-1].content == "끝"
+    [proposal] = [m for m in done["messages"] if isinstance(m, AIMessage) and m.tool_calls]
+    [result] = [m for m in done["messages"] if isinstance(m, ToolMessage)]
+    assert result.tool_call_id == proposal.tool_calls[0]["id"] != RANDOM
     kept = repr([asked, done, team.saved(), [model.seen for model in team.models]])
     assert RANDOM not in kept and PRIVATE[0] not in kept
 

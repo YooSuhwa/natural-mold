@@ -14,6 +14,7 @@ import {
 } from '@/features/tool-approval/components/tool-approval-settings'
 import {
   useSaveToolPolicy,
+  useSetToolTier,
   useToolPolicies,
   useToolPolicyImpact,
   useToolPolicyTargets,
@@ -26,6 +27,7 @@ import type {
   ToolPolicyUpdate,
 } from '@/lib/types/guardrails'
 import type { ToolApprovalClause } from '@/lib/types/runtime-policy'
+import { ToolTierControl } from '@/features/tool-approval/components/tool-tier-control'
 import { useGuardrailErrorMessage } from '../lib/labels'
 
 const MODES: readonly ToolPolicyMode[] = ['always', 'when', 'never']
@@ -41,6 +43,8 @@ interface Editing {
   key: string
   name: string
   riskLevel: string | null
+  version: string
+  target: ToolPolicyTarget | undefined
   saved: ToolPolicy | null
 }
 
@@ -56,6 +60,10 @@ export function GuardrailToolPoliciesCard({
   const targets = useToolPolicyTargets(tenantId, isAdmin)
   const [editing, setEditing] = useState<Editing | null>(null)
   const saved = policies.data?.policies ?? []
+  const mixedVersions = targets.data?.some(
+    (target) => target.tierVersion != null && target.tierVersion !== policies.data?.version,
+  )
+  const version = mixedVersions ? null : policies.data?.version
   const byKey = new Map((targets.data ?? []).map((target) => [target.key, target]))
   const free = (targets.data ?? []).filter(
     (target) => !saved.some((policy) => policy.resource_key === target.key),
@@ -63,8 +71,10 @@ export function GuardrailToolPoliciesCard({
 
   function add(key: string) {
     const target = byKey.get(key)
-    if (!target) return
+    if (!target || !version) return
     setEditing({
+      version,
+      target,
       key,
       name: targetLabel(target),
       riskLevel: target.risk_level ?? null,
@@ -90,7 +100,7 @@ export function GuardrailToolPoliciesCard({
                     : policy.resource_name}
                 </p>
                 <PolicySummary policy={policy} />
-                {isAdmin ? (
+                {isAdmin && version ? (
                   <Button
                     size="sm"
                     variant="outline"
@@ -98,6 +108,8 @@ export function GuardrailToolPoliciesCard({
                     onClick={() =>
                       setEditing({
                         key: policy.resource_key,
+                        version,
+                        target: byKey.get(policy.resource_key),
                         name: policy.resource_name,
                         riskLevel: byKey.get(policy.resource_key)?.risk_level ?? null,
                         saved: policy,
@@ -111,13 +123,18 @@ export function GuardrailToolPoliciesCard({
             ))}
           </ul>
         )}
+        {isAdmin && policies.isSuccess && !version ? (
+          <p className="text-sm text-destructive" role="alert">
+            {t('missingVersion')}
+          </p>
+        ) : null}
         {isAdmin && !editing ? (
           <label className="flex flex-wrap items-center gap-2 text-sm">
             <span>{t('add')}</span>
             <select
               className={SELECT_CLASS}
               value=""
-              disabled={free.length === 0}
+              disabled={free.length === 0 || !version}
               onChange={(event) => add(event.target.value)}
             >
               <option value="">{t('pick')}</option>
@@ -161,6 +178,10 @@ function PolicySummary({ policy }: { policy: ToolPolicy }) {
   if (policy.enabled === false) return <Badge variant="destructive">{t('off')}</Badge>
   return (
     <>
+      {policy.preapproval_stale ? (
+        <Badge variant="destructive">{t('preapprovalStale')}</Badge>
+      ) : null}
+      {policy.preapprove_tier3 ? <Badge variant="secondary">{t('preapproved')}</Badge> : null}
       {policy.enabled ? <Badge variant="outline">{t('on')}</Badge> : null}
       {policy.allowed_modes ? (
         <Badge variant="outline">
@@ -178,6 +199,7 @@ function PolicySummary({ policy }: { policy: ToolPolicy }) {
 
 function sameDraft(a: ToolPolicyUpdate, b: ToolPolicyUpdate): boolean {
   return (
+    Boolean(a.preapprove_tier3) === Boolean(b.preapprove_tier3) &&
     a.enabled === b.enabled &&
     a.default_mode === b.default_mode &&
     JSON.stringify(a.allowed_modes) === JSON.stringify(b.allowed_modes) &&
@@ -199,9 +221,23 @@ function ToolPolicyEditor({
   const level = useTranslations('guardrails.toolRisk.level')
   const errorMessage = useGuardrailErrorMessage()
   const save = useSaveToolPolicy(tenantId)
+  const setTier = useSetToolTier(tenantId)
+  const target = editing.target
+  const showPreapproval =
+    target?.effective_tier === 3 &&
+    target.tool_fingerprint &&
+    ![
+      'builtin:execute_in_skill',
+      'builtin:task',
+      'builtin:start_async_task',
+      'builtin:update_async_task',
+      'builtin:cancel_async_task',
+    ].includes(editing.key)
+  const [confirmed, setConfirmed] = useState(false)
   const impact = useToolPolicyImpact(tenantId)
   const start: ToolPolicyUpdate = editing.saved
     ? {
+        ...(editing.saved.preapprove_tier3 ? { preapprove_tier3: true } : {}),
         enabled: editing.saved.enabled,
         default_mode: editing.saved.default_mode,
         allowed_modes: editing.saved.allowed_modes,
@@ -220,12 +256,18 @@ function ToolPolicyEditor({
       : clause && !clause.path
         ? t('needsRule')
         : null
-  const busy = save.isPending || impact.isPending
+  const busy = save.isPending || impact.isPending || setTier.isPending
+  const needsConsent = draft.preapprove_tier3 && !start.preapprove_tier3
   const riskLabel = (risk: string | null | undefined) =>
     risk && level.has(risk) ? level(risk) : (risk ?? '')
 
   function change(next: Partial<ToolPolicyUpdate>) {
     setPreview(null)
+    if (next.enabled === false && draft.preapprove_tier3) {
+      setConfirmed(false)
+      setDraft((prev) => ({ ...prev, ...next, preapprove_tier3: false }))
+      return
+    }
     setDraft((prev) => ({ ...prev, ...next }))
   }
 
@@ -245,7 +287,13 @@ function ToolPolicyEditor({
 
   function write(data: ToolPolicyUpdate) {
     save.mutate(
-      { key: editing.key, data },
+      {
+        key: editing.key,
+        version: editing.version,
+        data: data.preapprove_tier3
+          ? { ...data, tool_fingerprint: target?.tool_fingerprint ?? undefined }
+          : data,
+      },
       {
         onSuccess: (result) => {
           toast.success(result.policy ? t('saved') : t('removed'))
@@ -276,6 +324,30 @@ function ToolPolicyEditor({
         <p className="text-sm font-medium text-foreground">{editing.name}</p>
         {editing.riskLevel ? <Badge variant="outline">{riskLabel(editing.riskLevel)}</Badge> : null}
       </div>
+      {target ? (
+        <ToolTierControl
+          admin
+          target={target}
+          busy={busy || !sameDraft(draft, start)}
+          onSave={(data) =>
+            setTier.mutate(
+              { key: editing.key, data, version: editing.version },
+              {
+                onSuccess: () => {
+                  toast.success(t('tierSaved'))
+                  onClose()
+                },
+                onError: (err) => toast.error(errorMessage(err)),
+              },
+            )
+          }
+        />
+      ) : null}
+      {editing.saved?.preapproval_stale ? (
+        <p role="status" className="moldy-status-warn rounded-md p-2 text-sm">
+          {t('preapprovalChanged')}
+        </p>
+      ) : null}
       <label className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <span>{t('enabled.label')}</span>
         <select
@@ -296,6 +368,32 @@ function ToolPolicyEditor({
         <p className="text-xs text-muted-foreground">{t('offHint')}</p>
       ) : (
         <>
+          {showPreapproval ? (
+            <div className="space-y-2 text-sm">
+              <label className="flex items-center gap-2">
+                <Checkbox
+                  checked={Boolean(draft.preapprove_tier3)}
+                  disabled={busy}
+                  onCheckedChange={(checked) => {
+                    setConfirmed(false)
+                    change({ preapprove_tier3: checked === true })
+                  }}
+                />
+                {t('preapprove')}
+              </label>
+              <p className="text-xs text-muted-foreground">{t('preapproveHint')}</p>
+              {needsConsent ? (
+                <label className="moldy-status-warn flex items-center gap-2 rounded-md p-2">
+                  <Checkbox
+                    checked={confirmed}
+                    disabled={busy}
+                    onCheckedChange={(checked) => setConfirmed(checked === true)}
+                  />
+                  {t('preapproveConfirm')}
+                </label>
+              ) : null}
+            </div>
+          ) : null}
           <fieldset className="space-y-1.5">
             <legend className="text-sm">{t('allowed')}</legend>
             <div className="flex flex-wrap gap-4">
@@ -374,7 +472,11 @@ function ToolPolicyEditor({
         <Button
           size="sm"
           disabled={
-            busy || problem !== null || (empty && !editing.saved) || sameDraft(draft, start)
+            busy ||
+            problem !== null ||
+            (needsConsent && !confirmed) ||
+            (empty && !editing.saved) ||
+            sameDraft(draft, start)
           }
           onClick={submit}
         >

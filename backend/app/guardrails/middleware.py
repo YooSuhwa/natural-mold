@@ -47,6 +47,7 @@ from langchain_core.messages import (
 from langgraph.types import Command
 
 from app.agent_runtime.message_ids import is_unnamed
+from app.approvals.guarded_arguments import guarded_call
 from app.guardrails.actions import (
     Applied,
     Decision,
@@ -236,6 +237,19 @@ class Guard:
             text, keep=lambda entity: not self._restores_for_tools(entity)
         )
 
+    async def approval_arguments(self, args: Any) -> Any:
+        """Preview the arguments of this card using the same tool policy as dispatch."""
+        if not any(rule.restore_for_tools for rule in self.rules.rules):
+            return args
+        entries = leaves(args)
+        restored = [await self.restore(text, for_tools=True) for _, text in entries]
+        if restored == [text for _, text in entries]:
+            return args
+        results = await self.check(restored, "tool_args", record=False)
+        if any(result.blocked for result in results):
+            return args
+        return _with_tool_values(args, entries, results)
+
     def _restores_for_tools(self, entity: str) -> bool:
         return any(
             rule.action == "pseudonymize"
@@ -379,12 +393,28 @@ class Guard:
         )
 
 
+def _with_tool_values(
+    args: Any, entries: list[tuple[tuple[Any, ...], str]], results: list[Applied]
+) -> Any:
+    for (path, text), result in zip(entries, results, strict=True):
+        if result.text != text:
+            args = replace_leaf(args, path, result.text)
+    return args
+
+
+_ToolHandler = Callable[[Any], Awaitable[Any]]
+_ToolWrapper = Callable[[Any, _ToolHandler], Awaitable[Any]]
+
+
 class GuardrailMiddleware(AgentMiddleware):
     """② and ⑤ around the model call (inside the attachment middleware), ③④ around tools.
 
     ⑤ is checked twice: the stream transformer guards what streams to the user, and the
     model response is checked here before the graph stores it.
     """
+
+    apply_approved_edit: _ToolWrapper | None = None
+    review_guarded_call: _ToolWrapper | None = None
 
     def __init__(self, guard: Guard) -> None:
         super().__init__()
@@ -459,6 +489,18 @@ class GuardrailMiddleware(AgentMiddleware):
 
     async def awrap_tool_call(self, request: Any, handler: Callable[[Any], Awaitable[Any]]) -> Any:
         try:
+            if edit := self.apply_approved_edit:
+
+                async def guarded(edited: Any) -> Any:
+                    return await self._guard_tool_call(edited, handler)
+
+                return await edit(request, guarded)
+            if review := self.review_guarded_call:
+
+                async def checked(guarded: Any) -> Any:
+                    return await review(guarded, handler)
+
+                return await self._guard_tool_call(request, checked)
             return await self._guard_tool_call(request, handler)
         finally:
             await self.guard.flush()
@@ -497,12 +539,16 @@ class GuardrailMiddleware(AgentMiddleware):
                 name=call.get("name"),
                 status="error",
             )
-        args = call.get("args")
-        for (path, text), result in zip(arg_leaves, results, strict=True):
-            if result.text != text:
-                args = replace_leaf(args, path, result.text)
+        args = _with_tool_values(call.get("args"), arg_leaves, results)
         if args is not call.get("args"):
             request = request.override(tool_call={**call, "args": args})
+            shown = args
+            for (path, original), text in zip(arg_leaves, restored, strict=True):
+                if text != original:
+                    shown = replace_leaf(shown, path, original)
+            if shown is not args and call.get("id"):
+                with guarded_call(call["id"], shown, args):
+                    return await self._guard_result(await handler(request))
         return await self._guard_result(await handler(request))
 
     async def _guard_result(self, response: Any) -> Any:

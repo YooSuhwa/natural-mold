@@ -136,7 +136,7 @@ class _Refusal:
 
 @dataclass(slots=True)
 class _Exchange:
-    """One transport's requests: how many were sent, and the 401/403 answers.
+    """Track sent requests and HTTP refusals for one session.
 
     ``sse``: a refused message (POST) counts as a refusal with any status and ends the
     session through ``stop``. The SDK only logs it and would wait for an answer that the
@@ -150,7 +150,7 @@ class _Exchange:
 
 
 class ServerRefusal(httpx.HTTPStatusError):
-    """An MCP server's 401/403. ``first_request``: it answered the first request the
+    """An HTTP refusal from the MCP server. ``first_request``: it answered the first request the
     transport sent, so the server had accepted nothing before refusing (3-7)."""
 
     def __init__(
@@ -165,11 +165,19 @@ class ServerRefusal(httpx.HTTPStatusError):
         self.first_request = first_request
 
 
+def _tool_request(body: bytes) -> bool:
+    try:
+        request = json.loads(body)
+    except (ValueError, RecursionError):
+        return False
+    return isinstance(request, dict) and request.get("method") == "tools/call"
+
+
 class HttpxBridge(httpx2.AsyncBaseTransport):
     """Send the SDK's ``httpx2`` requests through a guarded ``httpx`` client.
 
-    401 and 403 answers are noted in ``exchange``: the SDK turns them into a generic
-    JSON-RPC error, and ``session`` gives the caller the status back (F-12 auth errors).
+    The SDK can turn an HTTP refusal into a generic JSON-RPC error. Preserve auth
+    challenges and the status for the tool itself, separately from notification traffic.
     """
 
     def __init__(self, inner: httpx.AsyncClient, exchange: _Exchange | None = None) -> None:
@@ -196,8 +204,9 @@ class HttpxBridge(httpx2.AsyncBaseTransport):
             raise httpx2.ConnectError(str(exc), request=request) from exc
         except httpx.TransportError as exc:
             raise httpx2.ReadError(str(exc), request=request) from exc
-        refused = self._exchange.sse and request.method == "POST" and response.is_error
-        if refused or response.status_code in (401, 403):
+        post_error = request.method == "POST" and response.is_error
+        refused = self._exchange.sse and post_error
+        if response.status_code in (401, 403) or refused or (post_error and _tool_request(body)):
             self._exchange.refusals.append(
                 _Refusal(
                     response.status_code,
@@ -369,14 +378,15 @@ async def session(
 ) -> AsyncIterator[Client[Any]]:
     """An initialized client for one exchange.
 
-    A failure after the server answered 401/403, or refused an SSE message, is raised as
-    ``ServerRefusal`` (an ``httpx.HTTPStatusError``) with that status and its
-    ``WWW-Authenticate`` challenge.
+    An HTTP refusal for a tool call, an SSE message or authentication is raised as
+    ``ServerRefusal`` with its status and any ``WWW-Authenticate`` challenge.
     """
     exchange = _EXCHANGES.get(transport)
     try:
         async with asyncio.timeout(None) as limit:
             if exchange is not None:
+                exchange.sent = 0
+                exchange.refusals.clear()
                 exchange.stop = lambda: _set_end(limit, 0)
             async with _client(transport, request_timeout) as client:
                 yield client

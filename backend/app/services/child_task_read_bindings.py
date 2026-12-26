@@ -4,7 +4,7 @@ from collections import Counter
 from typing import NamedTuple
 from uuid import UUID
 
-from sqlalchemy import Select, and_, or_, select
+from sqlalchemy import Select, and_, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.ag_ui_visibility import ChildVisibility
@@ -141,24 +141,36 @@ async def readable_child_task_visibility(
             return _HIDDEN
 
         latest = await _candidates(db, conversation, context, run_id)
+        initial = {row.task_id: row for row in candidates}
+        seen = candidates | latest
         allowed: set[_Binding] = set()
         current_targets: dict[tuple[tuple[UUID, ...], UUID], bool] = {}
-        for binding in candidates & latest:
-            target = targets.get((binding.current, binding.agent_id))
+        for binding in latest:
+            before = initial.get(binding.task_id)
+            if before is None or before._replace(current=binding.current) != binding:
+                continue
+            target = targets.get((before.current, binding.agent_id))
             if target is None:
                 continue
-            runs = tuple(dict.fromkeys((binding.current, binding.origin, run_id)))
+            if before.current != binding.current:
+                lineage = _resume_relatives(
+                    conversation.id, context, before.current, ancestors=False
+                )
+                if not await db.scalar(select(literal(binding.current).in_(lineage))):
+                    continue
+            runs = tuple(dict.fromkeys((binding.current, before.current, binding.origin, run_id)))
             key = (runs, binding.agent_id)
             if key not in current_targets:
                 current_targets[key] = await child_history_target_is_current(
                     db, context, target, runs
                 )
             if current_targets[key]:
+                if before != binding:
+                    seen.discard(before)
                 allowed.add(binding)
         if epoch != await _page_epoch(db, conversation, context, run_id):
             return _HIDDEN
 
-    seen = candidates | latest
     calls = Counter(binding.tool_call_id for binding in seen)
     namespace_counts = Counter(binding.checkpoint_ns for binding in seen)
     visible_calls = frozenset(row.tool_call_id for row in allowed if calls[row.tool_call_id] == 1)

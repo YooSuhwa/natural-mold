@@ -470,7 +470,7 @@ async def test_a_tool_named_like_the_runs_own_asks_only_for_an_ask_saved_for_it(
     ``execute``, Moldy's ``ask_user``). That own tool's entry is in the lease's
     ``interrupt_on`` before the MCP tools join, and it is no ask for the renamed MCP tools;
     an ask saved under the name is, on both paths. The company allows external mutations;
-    ``execute`` is read-only."""
+    the server advertises ``execute`` as read-only; that hint cannot lower tier three."""
     configs = _configs(2, (tool,))
     cfg = _cfg(
         configs, company=policy_from_actions(ALLOW), interrupt_on={tool: True} if saved else None
@@ -481,13 +481,15 @@ async def test_a_tool_named_like_the_runs_own_asks_only_for_an_ask_saved_for_it(
     tools, policy = await _lease(tmp_path, cfg)
     run = await _run(monkeypatch, cfg)
 
-    assert asks == (set(table) if saved else set())
+    assert asks == (set(table) if saved or tool == EXECUTE else set())
     assert len(tools) == 2 and not {tool} & {t.name for t in tools}
     assert {ref_of(t).key for t in tools if policy.get(t.name)} == asks
     by_name = {t.name: ref_of(t).key for t in _mcp(run.tools)}
     assert {by_name[name] for name in run.asked} == asks
-    if not saved:
+    if not saved and tool != EXECUTE:
         assert sorted(run.ran) == sorted((url, tool) for url, _ in SERVERS)
+    else:
+        assert not run.ran
 
 
 @pytest.mark.parametrize("saved", [False, True], ids=["nothing-saved", "saved-by-name"])
@@ -501,6 +503,10 @@ async def test_an_unattended_lease_starts_only_where_none_of_its_calls_asks(
     cfg = _cfg(configs, company=None, interrupt_on={EXECUTE: True} if saved else None)
     cfg.unattended_approval = "block"
 
+    with pytest.raises(PreparedRunUnsupportedError, match="unattended_approval"):
+        await _lease(tmp_path, cfg)
+    for config in configs:
+        config["effective_tier"] = 0
     if saved:
         with pytest.raises(PreparedRunUnsupportedError, match="unattended_approval"):
             await _lease(tmp_path, cfg)
@@ -566,7 +572,7 @@ async def test_an_ask_saved_for_a_deep_agents_tool_stops_it_as_the_table_says(
 
     asks = saved in ("name", "key", "key-over-false")
     assert table == {
-        builtin_key(name): "ask" if asks and name == tool else "auto"
+        builtin_key(name): "ask" if name == EXECUTE or (asks and name == tool) else "auto"
         for name in tool_modes.BUILTIN_TOOLS
     }
     assert not run.applied_settings
@@ -588,3 +594,34 @@ async def test_a_false_saved_for_deep_agents_tools_keeps_the_asks_the_company_re
 
     assert set(table.values()) == {"ask"}
     assert sorted(run.asked) == sorted(tool_modes.BUILTIN_TOOLS)
+
+
+@pytest.mark.parametrize("preapproval", ["none", "valid", "changed"])
+async def test_tier_three_is_checked_by_resource_on_chat_lease_and_schedule(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preapproval: str
+) -> None:
+    from app.guardrails.tool_risk import ToolPolicy, actions_from_json
+    from app.services.chat.trigger_blocked_tools import _unsafe
+
+    configs = _configs(1, (DELETE,))
+    key = f"mcp:{configs[0]['mcp_tool_id']}"
+    configs[0].update(effective_tier=3, tool_fingerprint="a" * 64)
+    tools = {}
+    if preapproval != "none":
+        tools[key] = ToolPolicy(
+            preapprove_tier3=True,
+            preapproved_fingerprint=("a" if preapproval == "valid" else "b") * 64,
+        )
+    policy = ToolRiskPolicy(actions_from_json(ALLOW), tools=tools)
+    cfg = _cfg(configs, company=policy, interrupt_on=None)
+    ordinary = await _run(monkeypatch, cfg)
+    leased, interrupts = await _lease(tmp_path, cfg)
+    [tool] = leased
+    if preapproval == "valid":
+        assert ordinary.asked == [] and ordinary.ran
+        assert not interrupts.get(tool.name)
+        assert not _unsafe(policy, configs)
+    else:
+        assert ordinary.asked == [DELETE] and ordinary.ran == []
+        assert interrupts.get(tool.name)
+        assert _unsafe(policy, configs)

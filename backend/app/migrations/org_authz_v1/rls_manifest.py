@@ -99,6 +99,7 @@ DIRECT_TENANT: Final = frozenset(
         "agent_trigger_runs",
         "agent_triggers",
         "agents",
+        "approval_grants",
         "approval_requests",
         "audit_events",
         "authz_revocations",

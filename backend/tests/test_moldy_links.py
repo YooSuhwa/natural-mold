@@ -158,6 +158,11 @@ async def test_approved_link_requires_new_turn_and_revalidates_replay(
     monkeypatch.setattr(sdk, "as_langchain_tool", lambda *_args, **_kwargs: tool)
     configs = [t for t in prepared.tools_config if "list_upcoming" in t["name"]]
     [live] = await mcp_tool_loader._build_mcp_tools(configs)
+    assert "승인이 필요합니다" in str(await live.ainvoke({}))
+    assert reads == []
+    from tests.tool_gateway.dispatch_policy import allow_registered_call
+
+    await allow_registered_call(db, await db.get_one(McpTool, link.mcp_tool_id))
     assert await live.ainvoke({}) == "회의 2건"
     assert reads == [True]
     from app.config import settings

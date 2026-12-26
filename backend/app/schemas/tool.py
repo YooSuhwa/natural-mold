@@ -72,6 +72,11 @@ class ToolInstanceResponse(BaseModel):
     credential_definition_key: str | None = None
     enabled: bool = True
     approval_default: dict[str, Any] | None = None
+    base_tier: int
+    effective_tier: int
+    risk_tier: int | None
+    tool_fingerprint: str
+    tier_editable: bool
     registration_state: Literal["approved", "pending", "rejected"] = "approved"
     last_used_at: datetime | None = None
     created_at: datetime

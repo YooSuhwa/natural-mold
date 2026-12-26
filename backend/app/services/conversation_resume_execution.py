@@ -251,7 +251,7 @@ async def resume_conversation(
         await claim_resume(
             db,
             parent_run_id=parent_run.id,
-            responses={item.interrupt_id: item.response for item in resume.submitted},
+            responses=input_payload,
             actor_id=user.id,
             resumed_run_id=accepted.run_id,
             channel=approval_channel,

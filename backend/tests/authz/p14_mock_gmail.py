@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -105,10 +106,13 @@ class MockGmail:
     accepted: str
     refusal: int = 401
     tokens: list[str] = field(default_factory=list)
+    before_reply: Callable[[], Awaitable[None]] | None = None
 
-    def _answer(self, request: httpx.Request) -> httpx.Response:
+    async def _answer(self, request: httpx.Request) -> httpx.Response:
         token = request.headers.get("authorization", "").removeprefix("Bearer ")
         self.tokens.append(token)
+        if self.before_reply:
+            await self.before_reply()
         if token != self.accepted:
             return httpx.Response(self.refusal, json={"error": {"code": self.refusal}})
         return httpx.Response(200, json={"id": f"message-{len(self.tokens)}", "threadId": "t-1"})

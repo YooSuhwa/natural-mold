@@ -33,6 +33,7 @@ from tests.authz.unit_scope_fixture import TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID
 from tests.mcp_http_fixture import serve
 from tests.test_agents import _create_model
+from tests.tool_gateway.dispatch_policy import allow_registered_call
 
 URL = "https://mcp.example.com/mcp"
 Load = Callable[[dict[str, Any]], Awaitable[BaseTool]]
@@ -145,7 +146,8 @@ async def _linked_config(client: AsyncClient, db: AsyncSession, **fields: Any) -
         input_schema={"type": "object", "properties": {}},
     )
     db.add(tool)
-    await db.commit()
+    await db.flush()
+    await allow_registered_call(db, tool)
     agent = await client.post(
         "/api/agents",
         json={

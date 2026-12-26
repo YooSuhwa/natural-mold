@@ -279,7 +279,9 @@ async def test_what_an_editor_adds_asks_first(
         {"tools": {key: {"mode": "never"} for key in asking}}
     )
     lifted = await run_decisions(shared.agent.id, never_asks)
-    assert {lifted[key] for key in asking} == {"auto"}
+    assert lifted[f"tool:{tool.id}"] == "auto"
+    assert lifted[f"mcp:{mcp.id}"] == "auto"
+    assert lifted[f"skill:{skill.id}"] == "ask"
     assert await _asks(shared.agent.id) == {}
     table = await client.get(f"/api/agents/{shared.agent.id}/tool-approval")
     assert table.status_code == 200, table.text

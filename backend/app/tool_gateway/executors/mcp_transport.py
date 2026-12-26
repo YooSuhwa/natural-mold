@@ -426,7 +426,7 @@ class MCPToolWithRetry(ReviewedDispatch, BaseTool):
             self._read_only or progress.never_sent or isinstance(last_error, ToolAnsweredError)
         ) and (http_status is None or http_status == 408 or http_status >= 500)
         await decided("failure", f"mcp_error:{type(last_error).__name__}", attempts, may_have_run)
-        if may_have_run:
+        if may_have_run and http_status is None:
             stop_if_unconfirmed()
         if http_status is not None:
             detail = f"MCP server answered HTTP {http_status}"

@@ -30,7 +30,12 @@ from app.agent_runtime.memory_event_projection import MEMORY_TOOL_NAMES
 from app.agent_runtime.message_utils import content_to_text
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 from app.agent_runtime.protocol_redaction import MEMORY_RESULT_TOOL_NAMES, REDACTED_MEMORY_FIELD
-from app.agent_runtime.write_failure import WRITE_NOTICE, native_write_failure, write_metadata
+from app.agent_runtime.write_failure import (
+    WRITE_NOTICE,
+    native_unconfirmed_effect,
+    native_write_failure,
+    write_metadata,
+)
 from app.tools.keys import DELEGATION_TOOL
 
 PUBLIC_TOOL_FAILURE = "도구 실행에 실패했습니다."
@@ -170,7 +175,7 @@ class _Call:
     fragments: list[str] = field(default_factory=list)
     output_deltas: list[str] = field(default_factory=list)
     args_closed: bool = False
-    result_sent: bool = False
+    result_closed: bool = False
     private_file: bool = False
 
     @property
@@ -249,7 +254,7 @@ class PublicToolCalls:
     def unresolved_tool_calls(self) -> tuple[ToolContinuation, ...]:
         pending = self._continuations.copy()
         for key, call in self._calls.items():
-            if not call.result_sent and key not in self._denied:
+            if not call.result_closed and key not in self._denied:
                 pending[key] = ToolContinuation(
                     call.owner,
                     call.raw_id,
@@ -279,9 +284,9 @@ class PublicToolCalls:
             if (
                 existing
                 and existing.parent_id != parent_id
-                and (existing.result_sent or existing.parent_id)
+                and (existing.result_closed or existing.parent_id)
             ):
-                if not existing.result_sent:
+                if not existing.result_closed:
                     self._ambiguous.add(key)
                 existing = None
                 self._denied.discard(key)
@@ -500,7 +505,7 @@ class PublicToolCalls:
                 call, opened = self._open(owner, raw_id, original.name, None)
                 if call:
                     return [*opened, *self.tool(data, owner=owner, event_id=event_id)]
-        if call is None or call.result_sent:
+        if call is None or call.result_closed:
             return []
         if name and call.name != name:
             self._denied.add((owner, raw_id))
@@ -515,6 +520,10 @@ class PublicToolCalls:
             return []
         if event not in ("tool-finished", "tool-result", "finish", "tool-error", "error"):
             return []
+        if native_unconfirmed_effect(data):
+            call.result_closed = True
+            call.output_deltas.clear()
+            return self._end_args(call)
         failed = event in ("tool-error", "error") or data.get("status") == "error"
         fields = (
             ("message", "error", "content", "output", "result")
@@ -575,7 +584,7 @@ class PublicToolCalls:
                 subagent_run_id=owner,
             )
         )
-        call.result_sent = True
+        call.result_closed = True
         call.output_deltas.clear()
         return events
 

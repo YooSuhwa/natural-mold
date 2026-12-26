@@ -3,12 +3,14 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from typing import Any
+from uuid import UUID
 
 import pytest
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.tools import tool
 from langgraph.checkpoint.memory import MemorySaver
+from sqlalchemy import select
 
 from app.agent_runtime.langgraph_agent_stream_runner import (
     execute_agent_stream_langgraph,
@@ -17,9 +19,13 @@ from app.agent_runtime.langgraph_agent_stream_runner import (
 from app.agent_runtime.runtime_component_builder import build_agent
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_policy import resolve_runtime_policy
+from app.agent_runtime.streaming import StreamErrorRecord
+from app.models import ApprovalGrant
 from app.tenancy.checkpoint_audit import checkpoint_tenant
 from tests.authz.unit_scope_fixture import unit_context
-from tests.conftest import TEST_USER_ID
+from tests.conftest import TEST_USER_ID, TestSession
+from tests.test_connection_guard_pin_p4 import _running_run
+from tests.test_tool_auth_rejection_p14 import _resume
 
 pytestmark = pytest.mark.filterwarnings(
     "ignore:The v3 streaming protocol on Pregel is experimental"
@@ -59,15 +65,17 @@ def _message_text(payloads: list[dict[str, Any]]) -> str:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("pin", "next_review"),
-    [(False, False), (True, False), (True, True)],
-    ids=["unkeyed", "pinned-completion", "pinned-next-review"],
+    ("pin", "next_review", "reject"),
+    [(False, False, False), (True, False, False), (True, True, False), (True, False, True)],
+    ids=["unkeyed", "pinned-completion", "pinned-next-review", "pinned-reject"],
 )
 async def test_langgraph_runner_emits_input_requested_for_execute_in_skill_interrupt(
     monkeypatch: pytest.MonkeyPatch,
     pin: bool,
     next_review: bool,
+    reject: bool,
 ) -> None:
+    conversation_id, agent_id, first = await _running_run()
     executed: list[str] = []
 
     tool_name = "record_document_action" if pin else "execute_in_skill"
@@ -93,7 +101,8 @@ async def test_langgraph_runner_emits_input_requested_for_execute_in_skill_inter
     responses: list[BaseMessage] = [tool_call("create")]
     if next_review:
         responses.append(tool_call("export"))
-    responses.append(AIMessage(content="문서 생성이 완료되었습니다."))
+    final_text = "문서 생성을 취소했습니다." if reject else "문서 생성이 완료되었습니다."
+    responses.append(AIMessage(content=final_text))
     model = FakeToolBindingChatModel(responses=responses)
     saver = MemorySaver()
     monkeypatch.setattr("app.agent_runtime.checkpointer._checkpointer", saver)
@@ -126,7 +135,7 @@ async def test_langgraph_runner_emits_input_requested_for_execute_in_skill_inter
             **checkpoint_tenant(cfg.org_context.tenant_id),
         }
         if cfg.checkpoint_id is not None:
-            assert run_id == "run-resume"
+            assert run_id == str(resume_id)
             configurable["checkpoint_id"] = cfg.checkpoint_id
         return agent, messages_history, {"configurable": configurable}
 
@@ -141,18 +150,24 @@ async def test_langgraph_runner_emits_input_requested_for_execute_in_skill_inter
         base_url=None,
         system_prompt=f"Use {tool_name}.",
         tools_config=[],
-        thread_id="thread-hitl",
+        thread_id=conversation_id,
+        agent_id=agent_id,
+        user_id=str(TEST_USER_ID),
         org_context=unit_context(TEST_USER_ID),
     )
+    errors: list[StreamErrorRecord] = []
     chunks = [
         chunk
         async for chunk in execute_agent_stream_langgraph(
             cfg,
             [{"role": "user", "content": "make a document"}],
-            run_id="run-hitl",
+            run_id=str(first.run_id),
+            error_sink=errors,
         )
     ]
 
+    if errors:
+        raise errors[0].error
     input_requested = [
         payload for payload in _payloads(chunks) if payload.get("method") == "input.requested"
     ]
@@ -165,9 +180,12 @@ async def test_langgraph_runner_emits_input_requested_for_execute_in_skill_inter
     latest = {"configurable": {"thread_id": cfg.thread_id}}
     parent = await agent.aget_state(latest)
     interrupt_id = data["interrupt_id"]
-    assert [i.id for task in parent.tasks for i in task.interrupts] == [interrupt_id]
+    [approval] = [i for task in parent.tasks for i in task.interrupts]
+    assert approval.id == interrupt_id
     assert executed == []
-    answers = {"decisions": [{"type": "approve"}]}
+    resume_id = await _resume(first, claimed=False, approval=approval, reject=reject)
+    assert isinstance(resume_id, UUID)
+    answers = {"decisions": [{"type": "reject" if reject else "approve"}]}
     checkpoint_id = parent.config["configurable"]["checkpoint_id"] if pin else None
     resumed = _payloads(
         [
@@ -175,12 +193,24 @@ async def test_langgraph_runner_emits_input_requested_for_execute_in_skill_inter
             async for chunk in resume_agent_stream_langgraph(
                 replace(cfg, checkpoint_id=checkpoint_id),
                 {interrupt_id: answers} if pin else answers,
-                run_id="run-resume",
+                run_id=str(resume_id),
+                error_sink=errors,
             )
         ]
     )
+    if errors:
+        raise errors[0].error
     if pin:
-        assert executed == ["create"]
+        assert executed == ([] if reject else ["create"])
+        async with TestSession() as db:
+            grants = await db.scalars(
+                select(ApprovalGrant).where(ApprovalGrant.run_id == first.run_id)
+            )
+            [grant] = grants
+            assert grant.resource_key == f"builtin:{tool_name}"
+            assert grant.tool_call_id == "call-create"
+            assert grant.status == ("rejected" if reject else "consumed")
+            assert grant.consumed_run_id == (None if reject else resume_id)
     head = await agent.aget_state(latest)
     assert (
         head.config["configurable"]["checkpoint_id"]
@@ -196,6 +226,6 @@ async def test_langgraph_runner_emits_input_requested_for_execute_in_skill_inter
     else:
         assert not head.next and pending == []
         assert projected == []
-        assert "문서 생성이 완료되었습니다." in _message_text(resumed)
+        assert final_text in _message_text(resumed)
     assert resumed[-1]["method"] == "lifecycle"
     assert resumed[-1]["params"]["data"] == {"event": "interrupted" if next_review else "completed"}

@@ -19,6 +19,7 @@ import type {
   GuardrailTemplateUpdate,
   RegistrationSettingsUpdate,
   ToolPolicyUpdate,
+  ToolTierUpdate,
 } from '@/lib/types/guardrails'
 import { useTenantMutation } from './use-tenant-admin'
 
@@ -138,11 +139,26 @@ interface ToolPolicyInput {
 
 export function useSaveToolPolicy(tenantId: string) {
   const queryClient = useQueryClient()
-  return useTenantMutation(tenantId, async ({ key, data }: ToolPolicyInput) => {
-    const saved = await toolPoliciesApi.save(tenantId, key, data)
-    void queryClient.invalidateQueries({ queryKey: toolApprovalQueryKeys.all })
-    return saved
-  })
+  return useTenantMutation(
+    tenantId,
+    async ({ key, data, version }: ToolPolicyInput & { version: string }) => {
+      const saved = await toolPoliciesApi.save(tenantId, key, data, version)
+      void queryClient.invalidateQueries({ queryKey: toolApprovalQueryKeys.all })
+      return saved
+    },
+  )
+}
+
+export function useSetToolTier(tenantId: string) {
+  const queryClient = useQueryClient()
+  return useTenantMutation(
+    tenantId,
+    async (input: { key: string; data: ToolTierUpdate; version: string }) => {
+      const saved = await toolPoliciesApi.setTier(tenantId, input.key, input.data, input.version)
+      void queryClient.invalidateQueries({ queryKey: toolApprovalQueryKeys.all })
+      return saved
+    },
+  )
 }
 
 export function useToolPolicyImpact(tenantId: string) {

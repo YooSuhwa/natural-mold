@@ -73,6 +73,17 @@ class GatewayTool(ReviewedDispatch, BaseTool):
     def descriptor(self) -> ToolDescriptor:
         return self._descriptor
 
+    @property
+    def approval_account(self) -> ToolCallContext:
+        return ToolCallContext(
+            agent_id=self._ctx.agent_id,
+            credential_subject_user_id=self._ctx.credential_subject_user_id,
+        )
+
+    @property
+    def approval_profile_id(self) -> str | None:
+        return self._ctx.profile_id
+
     def on_auth_rejection(self, handler: Any) -> None:
         if setter := getattr(self._gateway, "on_auth_rejection", None):
             setter(handler)

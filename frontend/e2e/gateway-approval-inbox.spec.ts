@@ -14,7 +14,12 @@ import {
   verifyHistory,
   type Directory,
 } from './helpers/gateway-approval-history'
-import { approveDirectory } from './helpers/gateway-approval-mcp'
+import {
+  approveDirectory,
+  localDirectory,
+  registerDirectory,
+  reviewDirectory,
+} from './helpers/gateway-approval-mcp'
 
 const inbox = ko.approvals
 const labels = ko.chat.approval
@@ -345,4 +350,51 @@ test.describe('보호된 웹 대화', () => {
       )
     }
   })
+})
+
+test('승인을 기다리던 MCP 도구의 주소가 바뀌면 새 주소와 이유를 확인한 뒤에만 실행한다', async ({
+  page,
+  request,
+  resources,
+  directory,
+}) => {
+  const { base, config } = await registerDirectory(request, resources, directory.origin)
+  const agent = await resources.agent('자료실 주소 확인', config)
+  const chat = await resources.conversation(agent, '새 자료실 조회')
+  await page.goto(chat.path)
+  await send(page, 'E2E_GATEWAY_LOOKUP south')
+  const cards = page.getByRole('group', { name: labels.approvalRequired, exact: true })
+  const original = cards.filter({ hasText: directory.origin })
+  await expect(original.getByTestId('approval-approve-button')).toBeEnabled(slow)
+  await expect.poll(async () => (await list(request, chat)).length, slow).toBe(1)
+  const [first] = await list(request, chat)
+  const replacement = await localDirectory()
+  try {
+    const change = await request.patch(base, {
+      headers: resources.csrf,
+      data: { url: replacement.origin + '/mcp' },
+    })
+    expect(await apiJson(change, 'MCP 주소 변경')).toMatchObject({ registration_state: 'approved' })
+    const reviewed = await reviewDirectory(request, resources, base, config.mcp_tool_ids[0])
+    expect(reviewed.mcp_tool_ids).toEqual(config.mcp_tool_ids)
+    await original.getByTestId('approval-approve-button').click()
+    const fresh = cards.filter({ hasText: replacement.origin })
+    await expect(fresh).toContainText(labels.changedDestination, slow)
+    await expect(fresh.getByTestId('approval-approve-button')).toBeEnabled(slow)
+    await expect
+      .poll(async () => (await list(request, chat)).map((row) => row.id), slow)
+      .toEqual([expect.not.stringMatching(first.id)])
+    expect(directory.delivered).toEqual([])
+    expect(replacement.delivered).toEqual([])
+    await page.reload()
+    await expect(fresh).toContainText(labels.changedDestination, slow)
+    await fresh.getByTestId('approval-approve-button').click()
+    await expect(page.getByText('남쪽 조사 완료', { exact: true }).last()).toBeVisible(slow)
+    await waitIdle(request, chat)
+    expect(await list(request, chat)).toEqual([])
+    expect(directory.delivered).toEqual([])
+    expect(replacement.delivered).toEqual([{ area: 'south', query: '남쪽 지점' }])
+  } finally {
+    await replacement.close()
+  }
 })

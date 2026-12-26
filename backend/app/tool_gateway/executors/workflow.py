@@ -41,7 +41,8 @@ async def _find_or_start(
     conversation_id: uuid.UUID,
     tool_call_id: str,
     conversation_run_id: uuid.UUID | None,
-) -> WorkflowRun:
+    read_only: bool,
+) -> WorkflowRun | None:
     from app.services import audit_service
     from app.workflows import runner
 
@@ -71,6 +72,8 @@ async def _find_or_start(
         ):
             raise AppError("WORKFLOW_CALL_CHANGED", "기존 실행과 요청이 다릅니다.")
         return existing
+    if read_only:
+        return None
     workflow = await db.get(Workflow, workflow_id, populate_existing=True)
     if not workflow or (
         spec.published_version_no is not None
@@ -130,6 +133,19 @@ class WorkflowExecutor:
     async def invoke(
         self, ctx: ToolCallContext, call: PreparedCall, account: Any, *, deadline: float
     ) -> ToolResult:
+        result = await self._invoke(ctx, call, deadline=deadline, read_only=False)
+        if result is None:
+            raise RuntimeError("missing_workflow_result")
+        return result
+
+    async def read_existing(
+        self, ctx: ToolCallContext, call: PreparedCall, *, deadline: float
+    ) -> ToolResult | None:
+        return await self._invoke(ctx, call, deadline=deadline, read_only=True)
+
+    async def _invoke(
+        self, ctx: ToolCallContext, call: PreparedCall, *, deadline: float, read_only: bool
+    ) -> ToolResult | None:
         if (
             ctx.tenant_id != str(self.context.tenant_id)
             or ctx.org_id != str(self.context.org_id)
@@ -139,7 +155,9 @@ class WorkflowExecutor:
             return refused("tool_blocked")
         try:
             async with asyncio.timeout_at(deadline):
-                result = await self.run(call.call_id, **call.arguments)
+                result = await self._resolve(
+                    call.call_id, dict(call.arguments), read_only=read_only
+                )
         except GraphBubbleUp:
             raise
         except AppError as exc:
@@ -150,11 +168,21 @@ class WorkflowExecutor:
                 "워크플로 실행 여부를 확인할 수 없습니다. 실행 내역을 확인해 주세요.",
                 may_have_run=True,
             )
+        if result is None:
+            return None
         if result.get("status") in {"failed", "cancelled", "gone"}:
             return ToolResult("tool_error", json.dumps(result, ensure_ascii=False))
         return ToolResult("success", json.dumps(result, ensure_ascii=False))
 
     async def run(self, tool_call_id: str, **inputs: Any) -> dict[str, Any]:
+        result = await self._resolve(tool_call_id, inputs, read_only=False)
+        if result is None:
+            raise RuntimeError("missing_workflow_result")
+        return result
+
+    async def _resolve(
+        self, tool_call_id: str, inputs: dict[str, Any], *, read_only: bool
+    ) -> dict[str, Any] | None:
         from app.database import async_session, tenant_session
         from app.workflows.chat_tool import WAIT_TYPE, run_result
 
@@ -168,7 +196,10 @@ class WorkflowExecutor:
                 conversation_id=self.conversation_id,
                 tool_call_id=tool_call_id,
                 conversation_run_id=self.conversation_run_id,
+                read_only=read_only,
             )
+            if run is None:
+                return None
             run_id = run.id
             if run.status in RUN_TERMINAL:
                 return run_result(run)

@@ -27,6 +27,7 @@ from sqlalchemy.orm import lazyload, load_only
 
 from app.agent_runtime.memory_paths import origin_run_path, unsupported_run_source
 from app.agent_runtime.protocol_redaction import REDACTED_SENSITIVE_FIELD, redact_protocol_data
+from app.approvals import grants
 from app.approvals.independent_visibility import chat_approval_source
 from app.approvals.recorded_interrupts import recorded_approval_displays
 from app.approvals.room_display import room_action_metadata
@@ -135,6 +136,11 @@ def _view(payload: Mapping[str, Any], secret_values: Iterable[str] | None) -> li
             if isinstance(shown, Mapping)
             else None,
             "allowed_decisions": _allowed(payload, index, action.get("name")),
+            **{
+                key: shown[key]
+                for key in ("account_label", "destination", "approval_reason")
+                if isinstance(shown, Mapping) and isinstance(shown.get(key), str)
+            },
             **(
                 {
                     "args": {},
@@ -296,6 +302,7 @@ async def carry_pending(
     moved = []
     for row in rows:
         if matches_interrupt(row, pending[row.interrupt_id]):
+            await grants.carry(db, row, run.id)
             row.run_id = run.id
             moved.append(row)
     if moved:
@@ -436,6 +443,8 @@ async def record_pending(
         )
         db.add(row)
         created.append(row)
+        await db.flush()
+        await grants.issue(db, row, interrupt.payload)
         if (
             room_context is None
             and run.execution_contract_version
@@ -472,6 +481,8 @@ class Claim:
     resumed_run_id: uuid.UUID | None = None
     edited_digests: Mapping[str, str] | None = None
     reason: str | None = None
+    responses: Mapping[str, Any] | None = None
+    checkpoints: Mapping[str, Mapping[str, Any]] | None = None
 
 
 async def claim(db: AsyncSession, request: Claim) -> list[ApprovalRequest]:
@@ -504,6 +515,7 @@ async def claim(db: AsyncSession, request: Claim) -> list[ApprovalRequest]:
         )
         guard = [ApprovalRequest.id == row.id, ApprovalRequest.status == "pending"]
         if not expiry:
+            await grants.recheck_decider(db, row, request.actor_id)
             guard.append(ApprovalRequest.expires_at > stamp)
         result = await db.execute(
             update(ApprovalRequest)
@@ -528,6 +540,12 @@ async def claim(db: AsyncSession, request: Claim) -> list[ApprovalRequest]:
                 current = "expired"
             raise ApprovalStale(current)
         await db.refresh(row)
+        await grants.decide(
+            db,
+            row,
+            (request.responses or {}).get(row.interrupt_id),
+            (request.checkpoints or {}).get(row.interrupt_id),
+        )
         if row.source == "chat" and row.org_id:
             from app.skills.execution.skill_approval import decide_actions
 
@@ -756,6 +774,8 @@ async def pending_count(db: AsyncSession, context: OrgContext) -> int:
 async def _audit(
     db: AsyncSession, row: ApprovalRequest, action: str, *, outcome: str, actor_type: str
 ) -> None:
+    from app.observability.otlp import trace_id_of
+
     metadata = {
         "source": row.source,
         "status": row.status,
@@ -788,6 +808,7 @@ async def _audit(
         outcome=outcome,
         reason_code=row.reason if action != APPROVAL_REQUESTED else None,
         run_id=run_id,
+        trace_id=trace_id_of(str(run_id)) if run_id else None,
         tenant_id=row.tenant_id,
         org_id=row.org_id,
         metadata=metadata,

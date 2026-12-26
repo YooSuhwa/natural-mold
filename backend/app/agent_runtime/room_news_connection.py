@@ -265,6 +265,20 @@ async def require_news_receipt_access(
     await require_run_news_connection(db, context, run, selection.credential_id)
 
 
+def room_news_request(tool_id: UUID, call_id: str, query: str) -> Any:
+    from app.tool_gateway.executors.http import request_call
+    from app.tools.definitions.naver_search import news_definition
+
+    return request_call(
+        news_definition,
+        tool_id,
+        call_id,
+        {"query": query},
+        {"query": query, "display": 1, "start": 1},
+        "per_user",
+    )
+
+
 async def _news_count(capability: _NewsCapability, query: str, call_id: str) -> str:
     from app.agent_runtime.room_news_access import NEWS_HOST, room_news_headers
     from app.config import settings
@@ -272,7 +286,7 @@ async def _news_count(capability: _NewsCapability, query: str, call_id: str) -> 
     from app.database import tenant_session
     from app.outbound.destination import CredentialDestination
     from app.tool_gateway.contracts import ToolCallContext
-    from app.tool_gateway.executors.http import execute_request, request_call
+    from app.tool_gateway.executors.http import execute_request
     from app.tools.definitions.naver_search import news_definition
     from app.tools.domain import ToolRunContext
 
@@ -324,14 +338,7 @@ async def _news_count(capability: _NewsCapability, query: str, call_id: str) -> 
                         "credential_id": selection.credential_id,
                     }
                 ),
-                request_call(
-                    news_definition,
-                    selection.tool_id,
-                    call_id,
-                    {"query": query},
-                    parameters,
-                    "per_user",
-                ),
+                room_news_request(selection.tool_id, call_id, query),
                 definition=news_definition,
                 destination=CredentialDestination((NEWS_HOST,), False),
                 request=ToolRunContext(

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import itertools
 import uuid
+from dataclasses import replace
 from typing import Any, Literal
 from unittest.mock import Mock
 
@@ -22,6 +23,8 @@ from langchain_core.tools import tool
 from langgraph.checkpoint.base import Checkpoint
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.delegated_child_control import ChildInstructionState
 from app.agent_runtime.middleware_registry import build_middleware_instances
@@ -29,6 +32,8 @@ from app.agent_runtime.prepared_run_compile import compile_children
 from app.agent_runtime.prepared_subagent_catalog import build_prepared_child_catalog
 from app.agent_runtime.prepared_task_tool_handler import PreparedStateProjector
 from app.agent_runtime.runtime_agent_builder import build_agent
+from app.approvals import recording, service
+from app.approvals.asked_calls import asked_cards_scope, load_asked_cards
 from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
 from app.conversation_gate.child_state import checked_child_receipt
 from app.conversation_gate.decisions import GateRejected
@@ -37,7 +42,11 @@ from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.runtime_ids import new_model_call_id
 from app.guardrails.middleware import Guard, GuardrailMiddleware
 from app.guardrails.rules import Rule, RuleSet
+from app.models import ApprovalGrant, Conversation, ConversationRun
 from app.schemas.conversation_graph_input import CHILD_RECEIPTS_CHANNEL
+from app.services import conversation_run_service as runs
+from tests.authz.g03_support import seed_conversation
+from tests.authz.unit_scope_fixture import unit_context
 from tests.test_guardrail_middleware import RecordingModel
 
 SECRET = "owner@example.invalid"
@@ -76,6 +85,7 @@ class Team:
         )
         self.ran: list[str] = []
         self.models: list[SharedModel] = []
+        self.run: ConversationRun | None = None
 
     def build(
         self,
@@ -94,9 +104,10 @@ class Team:
             self.ran.append(topic)
             return f"담당자는 {SECRET} 입니다"
 
-        run_id = str(uuid.uuid4())
+        run_id = str(self.run.id if self.run else uuid.uuid4())
+        thread_id = str(self.run.conversation_id) if self.run else THREAD
         self.saver = ProtectedCheckpointSaver(
-            self.store, self.policy, thread_id=THREAD, run_id=run_id
+            self.store, self.policy, thread_id=thread_id, run_id=run_id
         )
         root, helper = SharedModel(responses=lead), helper or SharedModel(responses=member or [])
         self.models += [root, helper]
@@ -119,7 +130,7 @@ class Team:
                 middleware=[*middleware],
             )
         self.saver.bind_graph(graph)
-        ids = {"thread_id": THREAD, "moldy_run_id": run_id}
+        ids = {"thread_id": thread_id, "moldy_run_id": run_id}
         return graph, {"configurable": {**ids, "moldy_tenant_id": str(self.policy.tenant_id)}}
 
     async def ask(self, **place: str) -> Any:
@@ -129,12 +140,6 @@ class Team:
         config["configurable"].update(place)
         question = HumanMessage("확인해 주세요", id=str(new_model_call_id()))
         return await graph.ainvoke({"messages": [question]}, config, durability="sync")
-
-    async def answer(self, asked: Any, decision: dict[str, Any]) -> Any:
-        [waiting] = asked["__interrupt__"]
-        graph, config = self.build(lead=[said("끝")], member=[said(f"{SECRET} 확인")])
-        resume = Command(resume={waiting.id: {"decisions": [decision]}})
-        return await graph.ainvoke(resume, config, durability="sync")
 
     def saved(self) -> dict[str, str]:
         """What each namespace keeps, decoded."""
@@ -153,9 +158,98 @@ class Team:
         return found
 
 
+class ApprovalTeam(Team):
+    """A protected graph with a persisted chat, a fresh run per turn and a real approval."""
+
+    def __init__(self, db: AsyncSession, conversation: Conversation) -> None:
+        super().__init__()
+        self.db = db
+        self.conversation = conversation
+        self.context = unit_context(conversation.user_id)
+        self.policy = replace(self.policy, tenant_id=self.context.tenant_id)
+
+    async def start(self, parent: ConversationRun | None = None) -> ConversationRun:
+        agent_id = self.conversation.agent_id
+        assert agent_id is not None
+        run = await runs.create_run(
+            self.db,
+            conversation_id=self.conversation.id,
+            agent_id=agent_id,
+            context=self.context,
+            source="resume" if parent else "chat",
+            input_preview=None,
+            parent_run_id=parent.id if parent else None,
+            interrupt_id=parent.interrupt_id if parent else None,
+        )
+        run.run_source = "CHAT"
+        await runs.transition_run(self.db, run, "running")
+        if parent is None:
+            await self.db.commit()
+        self.run = run
+        return run
+
+    async def ask(self, **place: str) -> Any:
+        await self.start()
+        return await super().ask(**place)
+
+    async def answer(self, asked: Any, decision: dict[str, Any]) -> Any:
+        [waiting] = asked["__interrupt__"]
+        parent = self.run
+        assert parent is not None
+        await runs.transition_run(self.db, parent, "interrupted", interrupt_id=waiting.id)
+        [request] = await service.record_pending(
+            self.db,
+            parent,
+            [service.PendingInterrupt(waiting.id, waiting.value)],
+            origin=service.RunOrigin("Team"),
+        )
+        await self.db.commit()
+        cards = await load_asked_cards(self.db, str(self.conversation.id), self.context)
+        [card] = cards
+        [action] = waiting.value["action_requests"]
+        assert not card.root and card.calls == ((action["name"], action["args"]),)
+        assert SECRET not in repr(request.actions)
+        resumed = await self.start(parent)
+        responses = {waiting.id: {"decisions": [decision]}}
+        await recording.claim_resume(
+            self.db,
+            parent_run_id=parent.id,
+            actor_id=parent.user_id,
+            responses=responses,
+            resumed_run_id=resumed.id,
+        )
+        await self.db.commit()
+        with asked_cards_scope(cards):
+            graph, config = self.build(lead=[said("끝")], member=[said(f"{SECRET} 확인")])
+            result = await graph.ainvoke(Command(resume=responses), config, durability="sync")
+        grant = await self.db.scalar(
+            select(ApprovalGrant).where(ApprovalGrant.approval_request_id == request.id)
+        )
+        assert grant is not None
+        [tool_result] = [m for m in self.models[-1].seen[-1] if isinstance(m, ToolMessage)]
+        assert tool_result.tool_call_id == grant.tool_call_id == action["tool_call_id"]
+        assert grant.args_digest == service.digest(action["args"])
+        if decision["type"] == "approve":
+            assert grant.status == "consumed" and grant.consumed_run_id == resumed.id
+        else:
+            assert grant.status == "rejected" and grant.consumed_run_id is None
+        await runs.transition_run(self.db, resumed, "completed")
+        await self.db.commit()
+        return result
+
+
+@pytest.fixture
+async def approval_team(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> ApprovalTeam:
+    team = ApprovalTeam(db, await seed_conversation(db))
+    monkeypatch.setattr("app.agent_runtime.checkpointer._checkpointer", team.store)
+    return team
+
+
 @pytest.mark.parametrize("decision", ["approve", "reject"])
-async def test_the_original_reaches_neither_the_model_nor_the_storage(decision: str) -> None:
-    team = Team()
+async def test_the_original_reaches_neither_the_model_nor_the_storage(
+    approval_team: ApprovalTeam, decision: str
+) -> None:
+    team = approval_team
     asked = await team.ask()
     [waiting] = asked["__interrupt__"]
     [action] = waiting.value["action_requests"]
@@ -235,21 +329,27 @@ async def test_a_retried_delegation_runs_the_team_member_again() -> None:
 
 
 @pytest.mark.parametrize("decision", ["approve", "reject"])
-async def test_a_team_member_asks_after_an_earlier_message_is_edited(decision: str) -> None:
+async def test_a_team_member_asks_after_an_earlier_message_is_edited(
+    approval_team: ApprovalTeam, decision: str
+) -> None:
     """LangGraph looks for what the member had saved before the message that was edited."""
-    team = Team()
+    team = approval_team
+    greeting_run = await team.start()
     greeting = HumanMessage("안녕하세요", id=str(new_model_call_id()))
     graph, config = team.build(lead=[said("반갑습니다")])
     await graph.ainvoke({"messages": [greeting]}, config, durability="sync")
     edited_from = (await graph.aget_state(config)).config["configurable"]["checkpoint_id"]
+    await runs.transition_run(team.db, greeting_run, "completed")
+    await team.db.commit()
     await team.answer(await team.ask(), {"type": "approve"})
+    assert team.ran == [f"연락처 {MASKED}"]
     team.ran.clear()
 
     asked = await team.ask(checkpoint_id=edited_from)
     done = await team.answer(asked, {"type": decision})
 
     assert done["messages"][-1].content == "끝"
-    assert len(team.ran) == (1 if decision == "approve" else 0)
+    assert team.ran == ([f"연락처 {MASKED}"] if decision == "approve" else [])
     assert SECRET not in repr(team.saved())
 
 
@@ -279,16 +379,17 @@ async def test_a_blocking_company_stops_the_team_member_before_its_model() -> No
 
 @pytest.mark.parametrize("decision", ["approve", "reject"])
 async def test_message_ids_that_look_like_numbers_do_not_stop_the_team_member(
-    monkeypatch: pytest.MonkeyPatch, decision: str
+    monkeypatch: pytest.MonkeyPatch, approval_team: ApprovalTeam, decision: str
 ) -> None:
     """LangGraph and Deep Agents number the messages of a team member themselves."""
-    team = Team()
+    team = approval_team
     numbers = itertools.count()
     monkeypatch.setattr(
         uuid, "uuid4", lambda: uuid.UUID(f"16614578-56fa-4{next(numbers):03x}-bfb0-7c162070e83f")
     )
     asked = await team.ask()
     done = await team.answer(asked, {"type": decision})
+    assert team.ran == ([f"연락처 {MASKED}"] if decision == "approve" else [])
     assert done["messages"][-1].content == "끝"
 
 

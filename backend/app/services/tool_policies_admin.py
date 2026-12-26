@@ -9,11 +9,13 @@ settings a change would stop applying, before it is saved.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
+from dataclasses import asdict, replace
 from typing import Any, Final
 
 from pydantic import ValidationError as PydanticValidationError
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime_policy import ToolApprovalToolV1, resolve_runtime_policy
@@ -44,6 +46,8 @@ from app.schemas.guardrails import (
     ToolPolicyWarning,
 )
 from app.services.guardrails_admin import CompanyMutation, _audit, _company_admin
+from app.services.tenants.versioning import bump_timestamp, require_current_version
+from app.services.tool_tiers_admin import require_fingerprint
 from app.tenancy.admin_context import (
     TenantAdminContext,
     TenantAdminTarget,
@@ -53,8 +57,17 @@ from app.tools.keys import DELEGATION_TOOL, SKILL_TOOL, builtin_key, server_key
 from app.tools.risk import (
     ToolRiskLevel,
     execute_in_skill_risk,
-    mcp_tool_risk,
     risk_from_tool_config,
+)
+from app.tools.tiers import (
+    builtin_tier,
+    can_preapprove,
+    current_tier,
+    mcp_level,
+    mcp_tier,
+    skill_tier,
+    tool_tier,
+    visible,
 )
 
 NOT_FOUND: Final = "TOOL_POLICY_TARGET_NOT_FOUND"
@@ -69,17 +82,28 @@ _BUILTIN_DEFINITIONS: Final = (
 _BUILTIN_NAMES: Final = ("write_file", "edit_file", "execute")
 
 
-def _visible(model: Any, tenant_id: uuid.UUID) -> Any:
-    """Rows of this company, and the installation's own (system) rows."""
-    return or_(model.tenant_id == tenant_id, model.is_system.is_(True))
+def _mcp_target(tool: McpTool, server: McpServer) -> ToolPolicyTarget:
+    return ToolPolicyTarget(
+        key=f"mcp:{tool.id}",
+        name=tool.name,
+        kind="mcp_tool",
+        server_key=server_key(server.id),
+        source=server.name,
+        risk_level=mcp_level(tool, server).value,
+        **asdict(mcp_tier(tool, server)),
+        tier_editable=not server.is_system,
+    )
 
 
-def _mcp_level(tool: McpTool, server: McpServer) -> ToolRiskLevel:
-    return mcp_tool_risk(
-        tool.name,
-        metadata=tool.annotations_json,
-        config={"url": server.url, "name": tool.name, "description": tool.description},
-    ).risk_level
+def _tool_target(row: Tool) -> ToolPolicyTarget:
+    return ToolPolicyTarget(
+        key=f"tool:{row.id}",
+        name=row.name,
+        kind="tool",
+        risk_level=risk_from_tool_config({"definition_key": row.definition_key}).risk_level.value,
+        **asdict(tool_tier(row)),
+        tier_editable=not row.is_system,
+    )
 
 
 def _skill_target(skill: Skill) -> ToolPolicyTarget:
@@ -88,6 +112,7 @@ def _skill_target(skill: Skill) -> ToolPolicyTarget:
         key=f"skill:{skill.id}",
         name=skill.name,
         kind="skill",
+        **asdict(skill_tier(skill)),
         server_key=builtin_key(SKILL_TOOL),
         risk_level=execute_in_skill_risk().risk_level.value,
     )
@@ -134,7 +159,10 @@ def _builtins() -> list[ToolPolicyTarget]:
         kind="builtin",
         risk_level=execute_in_skill_risk().risk_level.value,
     )
-    return sorted(found.values(), key=lambda item: item.name)
+    return [
+        target.model_copy(update=asdict(builtin_tier(target.name)))
+        for target in sorted(found.values(), key=lambda item: item.name)
+    ]
 
 
 async def _admin(db: AsyncSession, context: TenantAdminContext) -> uuid.UUID:
@@ -154,7 +182,7 @@ async def _targets(db: AsyncSession, tenant_id: uuid.UUID) -> list[ToolPolicyTar
     result: list[ToolPolicyTarget] = []
     servers = list(
         await db.scalars(
-            select(McpServer).where(_visible(McpServer, tenant_id)).order_by(McpServer.name)
+            select(McpServer).where(visible(McpServer, tenant_id)).order_by(McpServer.name)
         )
     )
     by_id = {server.id: server for server in servers}
@@ -168,34 +196,17 @@ async def _targets(db: AsyncSession, tenant_id: uuid.UUID) -> list[ToolPolicyTar
         )
         for tool in tools:
             server = by_id[tool.server_id]
-            result.append(
-                ToolPolicyTarget(
-                    key=f"mcp:{tool.id}",
-                    name=tool.name,
-                    kind="mcp_tool",
-                    server_key=server_key(server.id),
-                    source=server.name,
-                    risk_level=_mcp_level(tool, server).value,
-                )
-            )
-    rows = await db.scalars(select(Tool).where(_visible(Tool, tenant_id)).order_by(Tool.name))
+            result.append(_mcp_target(tool, server))
+    rows = await db.scalars(select(Tool).where(visible(Tool, tenant_id)).order_by(Tool.name))
     for row in rows:
         if row.definition_key.startswith("builtin:"):
             continue
-        result.append(
-            ToolPolicyTarget(
-                key=f"tool:{row.id}",
-                name=row.name,
-                kind="tool",
-                risk_level=risk_from_tool_config(
-                    {"definition_key": row.definition_key}
-                ).risk_level.value,
-            )
-        )
+        result.append(_tool_target(row))
     skills = await db.scalars(
-        select(Skill).where(_visible(Skill, tenant_id)).order_by(Skill.name, Skill.id)
+        select(Skill).where(visible(Skill, tenant_id)).order_by(Skill.name, Skill.id)
     )
-    result.extend(_skill_target(skill) for skill in skills)
+    loaded = list(skills)
+    result.extend(await asyncio.to_thread(lambda: [_skill_target(skill) for skill in loaded]))
     agents = await db.scalars(
         select(Agent).where(*_agents(tenant_id)).order_by(Agent.name, Agent.id)
     )
@@ -216,9 +227,11 @@ async def _target(db: AsyncSession, tenant_id: uuid.UUID, key: str) -> ToolPolic
         row_id = uuid.UUID(raw)
     except ValueError:
         raise missing from None
+    if key != f"{kind}:{row_id}":
+        raise missing
     if kind == "mcp_server":
         server = await db.scalar(
-            select(McpServer).where(McpServer.id == row_id, _visible(McpServer, tenant_id))
+            select(McpServer).where(McpServer.id == row_id, visible(McpServer, tenant_id))
         )
         if server is None:
             raise missing
@@ -228,37 +241,35 @@ async def _target(db: AsyncSession, tenant_id: uuid.UUID, key: str) -> ToolPolic
             await db.execute(
                 select(McpTool, McpServer)
                 .join(McpServer, McpServer.id == McpTool.server_id)
-                .where(McpTool.id == row_id, _visible(McpServer, tenant_id))
+                .where(McpTool.id == row_id, visible(McpServer, tenant_id))
+                .with_for_update()
+                .execution_options(populate_existing=True)
             )
         ).first()
         if pair is None:
             raise missing
         tool, server = pair
-        return ToolPolicyTarget(
-            key=key,
-            name=tool.name,
-            kind="mcp_tool",
-            server_key=server_key(server.id),
-            source=server.name,
-            risk_level=_mcp_level(tool, server).value,
-        )
+        return _mcp_target(tool, server)
     if kind == "tool":
-        row = await db.scalar(select(Tool).where(Tool.id == row_id, _visible(Tool, tenant_id)))
+        row = await db.scalar(
+            select(Tool)
+            .where(Tool.id == row_id, visible(Tool, tenant_id))
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         if row is None or row.definition_key.startswith("builtin:"):
             raise missing
-        return ToolPolicyTarget(
-            key=key,
-            name=row.name,
-            kind="tool",
-            risk_level=risk_from_tool_config(
-                {"definition_key": row.definition_key}
-            ).risk_level.value,
-        )
+        return _tool_target(row)
     if kind == "skill":
-        skill = await db.scalar(select(Skill).where(Skill.id == row_id, _visible(Skill, tenant_id)))
+        skill = await db.scalar(
+            select(Skill)
+            .where(Skill.id == row_id, visible(Skill, tenant_id))
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         if skill is None:
             raise missing
-        return _skill_target(skill)
+        return await asyncio.to_thread(_skill_target, skill)
     if kind == "agent":
         agent = await db.scalar(select(Agent).where(Agent.id == row_id, *_agents(tenant_id)))
         if agent is None:
@@ -267,8 +278,10 @@ async def _target(db: AsyncSession, tenant_id: uuid.UUID, key: str) -> ToolPolic
     raise missing
 
 
-def _out(row: ResourcePolicy) -> ToolPolicyOut:
+def _out(row: ResourcePolicy, *, stale: bool = False) -> ToolPolicyOut:
     return ToolPolicyOut(
+        preapprove_tier3=row.preapprove_tier3 and not stale,
+        preapproval_stale=stale,
         resource_key=row.resource_key,
         resource_name=row.resource_name,
         enabled=row.enabled,
@@ -285,7 +298,14 @@ async def list_policies(db: AsyncSession, tenant_id: uuid.UUID) -> list[ToolPoli
         .where(ResourcePolicy.tenant_id == tenant_id, ResourcePolicy.org_id.is_(None))
         .order_by(ResourcePolicy.resource_name, ResourcePolicy.resource_key)
     )
-    return [_out(row) for row in rows]
+    result: list[ToolPolicyOut] = []
+    for row in rows:
+        stale = False
+        if row.preapprove_tier3:
+            info = await current_tier(db, tenant_id, row.resource_key)
+            stale = info is None or not info.allows(row.preapproved_fingerprint)
+        result.append(_out(row, stale=stale))
+    return result
 
 
 def validated(payload: ToolPolicyUpdate) -> ToolPolicy:
@@ -319,7 +339,7 @@ def warnings_for(target: ToolPolicyTarget, policy: ToolPolicy) -> list[ToolPolic
     """Allowed, but said out loud: a tool that changes things will run without asking."""
     if policy.enabled is False or policy.default_mode != "never":
         return []
-    if target.kind == "agent":
+    if target.kind == "agent" or (target.effective_tier == 3 and not policy.preapprove_tier3):
         return []
     if target.risk_level == ToolRiskLevel.READ_ONLY.value:
         return []
@@ -341,10 +361,22 @@ async def save(
 ) -> ToolPolicySaved:
     db = mutation.db
     tenant: Tenant = await _company_admin(mutation, context)
+    require_current_version(tenant.updated_at, mutation.expected_version)
+    if payload.preapprove_tier3 and not can_preapprove(key):
+        raise ValidationError(INVALID, "개별 도구와 스킬만 미리 허용할 수 있습니다.")
     target = await _target(db, tenant.id, key)
     policy = validated(payload)
+    if payload.preapprove_tier3:
+        require_fingerprint(payload.tool_fingerprint, target.tool_fingerprint)
+        if target.effective_tier != 3:
+            raise ValidationError(INVALID, "3등급 도구만 미리 허용할 수 있습니다.")
+        policy = replace(
+            policy, preapprove_tier3=True, preapproved_fingerprint=target.tool_fingerprint
+        )
     row = await _row(db, tenant.id, key)
     before = guardrail_policy.row_policy(row).to_json() if row is not None else None
+    was_preapproved = bool(row and row.preapprove_tier3)
+    earlier_fingerprint = row.preapproved_fingerprint if row else None
     if policy.is_empty:
         if row is not None:
             await db.delete(row)
@@ -362,9 +394,22 @@ async def save(
         row.default_mode = stored["default_mode"]
         row.allowed_modes = stored["allowed_modes"]
         row.rule = stored["rule"]
+        row.preapprove_tier3 = policy.preapprove_tier3
+        row.preapproved_fingerprint = policy.preapproved_fingerprint
         row.updated_by = mutation.actor.id
         after = stored
     warnings = [] if after is None else warnings_for(target, policy)
+    if was_preapproved or policy.preapprove_tier3:
+        before = {
+            **(before or {}),
+            "preapprove_tier3": was_preapproved,
+            "preapproved_fingerprint": earlier_fingerprint,
+        }
+        after = {
+            **(after or {}),
+            "preapprove_tier3": policy.preapprove_tier3,
+            "preapproved_fingerprint": policy.preapproved_fingerprint,
+        }
     if before != after:
         await _audit(
             db,
@@ -376,9 +421,10 @@ async def save(
             before,
             {**after, "warnings": [w.code for w in warnings]} if after is not None else None,
         )
+    tenant.updated_at = bump_timestamp(tenant.updated_at)
     await db.flush()
     saved = None
-    if after is not None and row is not None:
+    if not policy.is_empty and row is not None:
         await db.refresh(row)
         saved = _out(row)
     await db.commit()

@@ -76,6 +76,7 @@ from app.tools.keys import (
     ref_of,
 )
 from app.tools.risk import ToolRiskLevel
+from app.tools.tiers import matches_preapproval, policy_level, tier_for
 
 Kind = Literal["ask", "auto", "when", "hidden"]
 Path = Literal["chat", "trigger", "workflow", "api"]
@@ -87,6 +88,8 @@ GRANTABLE_BY_DEFAULT: Final = frozenset({ToolRiskLevel.WRITE_INTERNAL})
 AUTO_ALLOWED: Final = APPROVAL_AUTO_ALLOWED
 REASONS: Final[dict[str, str]] = {
     "company_block": "회사 정책: 차단",
+    "tier3_required": "3등급 도구는 실행할 때마다 승인이 필요합니다.",
+    "tier3_preapproved": "회사 관리자가 이 3등급 도구를 미리 허용했습니다.",
     "company_always": "회사 정책: 항상 사람이 승인",
     "company_forced": "회사 정책: 이 위험 등급은 승인 필요",
     "company_tool_disabled": "회사 정책: 이 도구는 사용 금지",
@@ -134,6 +137,8 @@ COMPANY_FIXED: Final = frozenset(
     {
         "company_block",
         "company_always",
+        "tier3_required",
+        "tier3_preapproved",
         "company_forced",
         "company_tool_disabled",
         "company_tool_locked",
@@ -228,9 +233,32 @@ def decide(
     if company is not None and company.blocks(ref, level):
         switched_off = found is not None and found.enabled is False
         return Decision("hidden", "company_tool_disabled" if switched_off else "company_block")
-    action = company.tool_action(ref, level) if company is not None else _action(None, level)
     if company is not None and company.always_asks(ref):
         return Decision("ask", "company_always")
+    tier = tier_for(ref, level)
+    if tier == 3:
+        if not (
+            found
+            and found.preapprove_tier3
+            and matches_preapproval(ref, found.preapproved_fingerprint)
+        ):
+            return Decision("ask", "tier3_required")
+        if found.allowed is not None and "never" not in found.allowed:
+            return Decision("ask", "company_forced")
+        if root and (ref.asks_first or name in legacy_always or ref.key in legacy_always):
+            return Decision("ask", "tool_always")
+        choice = _setting(settings, ref, ambiguous) if root else None
+        if choice is not None and choice.mode != "never":
+            return _by_mode(choice.mode, f"tool_{choice.mode}", choice.rule)
+        if found.default_mode in ("always", "when"):
+            return _by_mode(found.default_mode, "company_tool_default", _company_rule(found))
+        default = _default(ref)
+        if default and default[0].mode != "never":
+            return _by_mode(default[0].mode, default[1], default[0].rule)
+        return Decision("auto", "tier3_preapproved")
+    approval_level = policy_level(ref, level)
+    action = company.tool_action(ref, level) if company else _action(None, approval_level)
+    level = approval_level
     company_rule = _company_rule(found)
     if found is not None and found.allowed is not None:
         allowed = found.allowed
@@ -657,7 +685,9 @@ def apply(
     return Applied(result, auto, {name: found for name, found in auto_parts.items() if found})
 
 
-_CHILD_COMPANY: Final = frozenset({"company_tool_locked", "company_tool_default"})
+_CHILD_COMPANY: Final = frozenset(
+    {"company_tool_locked", "company_tool_default", "tier3_preapproved", "tier3_required"}
+)
 _CHILD_OWN: Final = frozenset({"tool_default", "server_default"})
 
 

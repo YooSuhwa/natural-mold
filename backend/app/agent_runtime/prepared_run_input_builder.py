@@ -252,11 +252,10 @@ def _refuse_unattended_approvals(
         risk = risk_from_tool_config(dict(config))
         name = str(config.get("mcp_tool_name") or config.get("name") or "")
         ref = ref_from_config({"definition_key": "mcp", **config}, name=name)
-        asks = risk.requires_approval
-        if cfg.tool_risk is not None:
-            action = cfg.tool_risk.action(risk.risk_level)
-            asks = action not in ("allow", "block") or cfg.tool_risk.always_asks(ref)
-        if asks:
+        from app.approvals.tool_modes import decide
+
+        decision = decide(ref, risk.risk_level, "trigger", settings=None, company=cfg.tool_risk)
+        if decision.kind in {"ask", "when"}:
             raise unsupported("unattended_approval")
 
 

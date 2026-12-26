@@ -120,7 +120,11 @@ ENTRIES = {
         "assignment",
         "checked_room_news_call tenant_session run_news_selection room_news_headers "
         "room_policy_semantic_digest commit outbound_http_client CredentialDestination "
-        "request_call execute_request",
+        "room_news_request execute_request",
+    ),
+    "agent_runtime.room_news_connection.room_news_request": (
+        "assignment",
+        "request_call news_definition",
     ),
     "agent_runtime.room_news_connection.build_room_news_tool": (
         "assignment",

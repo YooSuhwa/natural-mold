@@ -11,7 +11,7 @@ import asyncio
 import json
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +20,8 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import runtime_component_builder as builder
 from app.agent_runtime.lease_model_factory import LeaseModelSpec
@@ -32,13 +34,18 @@ from app.agent_runtime.prepared_subagent_catalog import ACTOR_ID_KEY
 from app.agent_runtime.runtime_component_builder import _runtime_preparation_bindings
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_policy import resolve_runtime_policy
+from app.approvals import recording, service
+from app.approvals.asked_calls import asked_cards_scope, load_asked_cards
 from app.approvals.file_changes import FILE_TOOLS, FileChangeGate, with_saved_asks
 from app.approvals.tool_modes import plan_for
 from app.config import settings
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.runtime_ids import new_model_call_id
 from app.guardrails.tool_risk import ToolPolicy, policy_from_actions
-from tests.authz.unit_scope_fixture import unit_context
+from app.models import ApprovalGrant, ApprovalRequest, ConversationRun
+from app.models.audit_event import AuditEvent
+from tests.authz.g03_support import seed_conversation
+from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.test_guardrail_approval import RULES
 from tests.test_guardrail_pseudonyms import NAME, PROMPT, _people
@@ -74,7 +81,11 @@ class Conversation:
 
     monkeypatch: pytest.MonkeyPatch
     data: Path
-    thread: str = field(default_factory=lambda: str(uuid.uuid4()))
+    db: AsyncSession
+    thread: str
+    agent_id: uuid.UUID
+    previous: ConversationRun | None = None
+    run_source: str = "CHAT"
     graph: Any = None
     config: Any = None
 
@@ -122,7 +133,7 @@ class Conversation:
             tools_config=[],
             thread_id=self.thread,
             user_id=str(TEST_USER_ID),
-            agent_id=str(uuid.uuid4()),
+            agent_id=str(self.agent_id),
             tool_risk=policy_from_actions(company, always_ask, company_tools),
             run_path="chat" if mode == "chat" else path,  # type: ignore[arg-type]
             **extra,
@@ -146,8 +157,10 @@ class Conversation:
         named = [r.model_copy(update={"id": str(new_model_call_id())}) for r in replies]
         model = model or ToolRecordingModel(responses=[*named], offered=[])
         self.offer(model)
+        cfg = self.cfg(mode, **settings)
+        self.run_source = cfg.run_path.upper()
         self.graph, _, self.config = await builder._prepare_agent(
-            self.cfg(mode, **settings),
+            cfg,
             messages_history=[],
             run_id=str(uuid.uuid4()),
             is_trigger_mode=mode in ("wait", "block"),
@@ -163,14 +176,58 @@ class Conversation:
         return await self._go(Command(resume={"decisions": list(decisions)}))
 
     async def _go(self, given: Any) -> list[str]:
-        await self.graph.ainvoke(given, self.config, durability="sync")
-        return await self.asked()
+        parent = self.previous if isinstance(given, Command) else None
+        config = self.config["configurable"]
+        if parent and config["moldy_run_id"] == str(parent.id):
+            config["moldy_run_id"] = str(uuid.uuid4())
+        run = ConversationRun(
+            id=uuid.UUID(config["moldy_run_id"]),
+            conversation_id=uuid.UUID(self.thread),
+            agent_id=self.agent_id,
+            tenant_id=TEST_TENANT_ID,
+            org_id=TEST_ORG_ID,
+            user_id=TEST_USER_ID,
+            source="resume" if parent else "chat",
+            run_source=parent.run_source if parent else self.run_source,
+            parent_run_id=parent.id if parent else None,
+            status="running",
+            is_active=True,
+        )
+        self.db.add(run)
+        if parent:
+            assert parent.interrupt_id
+            await self.db.flush()
+            await recording.claim_resume(
+                self.db,
+                parent_run_id=parent.id,
+                responses={parent.interrupt_id: given.resume},
+                actor_id=TEST_USER_ID,
+                resumed_run_id=run.id,
+            )
+        await self.db.commit()
 
-    async def asked(self) -> list[str]:
-        """What the run now waits for a person to decide."""
+        cards = (
+            await load_asked_cards(self.db, self.thread, unit_context(TEST_USER_ID))
+            if parent
+            else ()
+        )
+        with asked_cards_scope(cards):
+            await self.graph.ainvoke(given, self.config, durability="sync")
         state = await self.graph.aget_state(self.config, subgraphs=True)
-        waiting = [i.value for task in state.tasks for i in task.interrupts]
-        return [action["name"] for value in waiting for action in value["action_requests"]]
+        waiting = [i for task in state.tasks for i in task.interrupts]
+        run.is_active = False
+        run.status = "interrupted" if waiting else "completed"
+        if waiting:
+            run.interrupt_id = waiting[0].id
+            await service.record_pending(
+                self.db,
+                run,
+                [service.PendingInterrupt(i.id, i.value) for i in waiting],
+                origin=service.RunOrigin(),
+            )
+        await self.db.commit()
+        self.previous = run
+        return [action["name"] for i in waiting for action in i.value["action_requests"]]
 
     async def results(self) -> list[ToolMessage]:
         state = await self.graph.aget_state(self.config)
@@ -178,12 +235,16 @@ class Conversation:
 
 
 @pytest.fixture
-def conversation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Conversation:
+async def conversation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, db: AsyncSession
+) -> Conversation:
     monkeypatch.setattr(builder, "_DATA_DIR", tmp_path)
     monkeypatch.setattr("app.database.async_session", TestSession)
     monkeypatch.setattr("app.agent_runtime.runtime.usage_guard.async_session", TestSession)
     monkeypatch.setattr("app.agent_runtime.checkpointer._checkpointer", MemorySaver())
-    return Conversation(monkeypatch, tmp_path)
+    thread = await seed_conversation(db)
+    assert thread.agent_id
+    return Conversation(monkeypatch, tmp_path, db, str(thread.id), thread.agent_id)
 
 
 def _helper(replies: list[AIMessage], interrupt_on: dict[str, Any] | None) -> dict[str, Any]:
@@ -799,6 +860,221 @@ async def test_a_file_named_after_a_person_is_recognized_behind_the_pseudonym(
     assert await conversation.resume(APPROVE) == []
     assert conversation.text(f"{NAME}.md") == "바뀐 내용"
     assert conversation.text(f"{NAME}-새 파일.md") == "초안"
+
+
+async def _masked_file_grant(
+    conversation: Conversation, expected_value: str, shown_value: str = "<<PERSON_1>>"
+) -> ApprovalGrant:
+    db, run = conversation.db, conversation.previous
+    assert run and run.status == "interrupted"
+    state = await conversation.graph.aget_state(conversation.config, subgraphs=True)
+    [slot] = [i for task in state.tasks for i in task.interrupts]
+    [request] = await db.scalars(select(ApprovalRequest).filter_by(run_id=run.id))
+    [grant] = await db.scalars(select(ApprovalGrant).filter_by(approval_request_id=request.id))
+    [shown] = request.actions
+    field = "new_string" if shown["name"] == "edit_file" else "content"
+    assert shown["args"][field] == shown_value
+    assert grant.status == "pending"
+    assert grant.args_digest == service.digest({**shown["args"], field: expected_value})
+    assert request.args_digest == service.args_digest(slot.value)
+    audit = await db.scalars(select(AuditEvent.event_metadata).filter_by(target_id=str(request.id)))
+    [requested] = audit
+    assert requested and requested.get("args_digest") == request.args_digest
+    stored = json.dumps([request.actions, slot.value, requested], ensure_ascii=False)
+    assert NAME not in stored and "박하늘" not in stored
+    return grant
+
+
+@pytest.mark.parametrize("path", ["chat", "trigger", "api", "workflow"])
+@pytest.mark.parametrize("who", ["agent", "subagent"])
+async def test_a_saved_file_approval_verifies_the_restored_value_once(
+    conversation: Conversation, path: str, who: str
+) -> None:
+    conversation.put("note.md", "기존 내용")
+    call = _calls(conversation.write("note.md", "<<PERSON_1>>"))
+    rules = {"guardrail_rules": _people(True), "guardrail_resolved": True}
+    mode = "chat" if path == "chat" else "wait"
+    assert await conversation.run(mode, _by(who, call), prompt=PROMPT, path=path, **rules) == [
+        "write_file"
+    ]
+    grant = await _masked_file_grant(conversation, NAME)
+    assert conversation.text("note.md") == "기존 내용"
+    await conversation.build("resumed", [DONE, DONE], path=path, **rules)
+    assert await conversation.resume(APPROVE) == []
+    assert conversation.text("note.md") == NAME
+    await conversation.db.refresh(grant)
+    assert conversation.previous and grant.consumed_run_id == conversation.previous.id
+    assert grant.status == "consumed"
+
+
+@pytest.mark.parametrize("legacy", [True, False], ids=["legacy", "changed"])
+@pytest.mark.parametrize("decision", [APPROVE, REJECT], ids=["approve", "reject"])
+async def test_unverified_restoration_asks_again_with_only_the_pseudonym(
+    conversation: Conversation,
+    monkeypatch: pytest.MonkeyPatch,
+    legacy: bool,
+    decision: dict[str, str],
+) -> None:
+    from app.agent_runtime.runtime.connection_guard_order import ProtectedApprovalMiddleware
+    from app.guardrails.middleware import Guard
+
+    conversation.put("note.md", "기존 내용")
+    call = _calls(conversation.write("note.md", "<<PERSON_1>>"))
+    rules = {"guardrail_rules": _people(True), "guardrail_resolved": True}
+    with monkeypatch.context() as earlier:
+        if legacy:
+            original = ProtectedApprovalMiddleware._create_action_and_config
+
+            def old_card(*args: Any, **kw: Any) -> Any:
+                action, review = original(*args, **kw)
+                review.pop("guarded_arguments", None)
+                return action, review
+
+            earlier.setattr(ProtectedApprovalMiddleware, "_create_action_and_config", old_card)
+        assert await conversation.run("wait", [call], prompt=PROMPT, **rules) == ["write_file"]
+    before = await _masked_file_grant(conversation, "<<PERSON_1>>" if legacy else NAME)
+    if not legacy:
+        restore = Guard.restore
+
+        async def changed(self: Guard, text: str, *, for_tools: bool = False) -> str:
+            if for_tools and text == "<<PERSON_1>>":
+                return "박하늘"
+            return await restore(self, text, for_tools=for_tools)
+
+        monkeypatch.setattr(Guard, "restore", changed)
+
+    assert await conversation.resume(APPROVE) == ["write_file"]
+    assert conversation.text("note.md") == "기존 내용"
+    await conversation.db.refresh(before)
+    assert (before.status, before.invalid_reason) == ("invalidated", "arguments_changed")
+    expected = NAME if legacy else "박하늘"
+    next_grant = await _masked_file_grant(conversation, expected)
+    assert next_grant.id != before.id and next_grant.tool_call_id == before.tool_call_id
+    assert await conversation.resume(decision) == []
+    await conversation.db.refresh(next_grant)
+    if decision == APPROVE:
+        assert conversation.text("note.md") == expected
+        assert conversation.previous and next_grant.consumed_run_id == conversation.previous.id
+        assert next_grant.status == "consumed"
+    else:
+        assert conversation.text("note.md") == "기존 내용"
+        assert next_grant.status == "rejected" and next_grant.consumed_run_id is None
+
+
+@pytest.mark.parametrize("mode", ["wait", "resumed"])
+async def test_edited_content_keeps_the_pseudonym_through_reapproval(
+    conversation: Conversation,
+    mode: str,
+) -> None:
+    conversation.put("note.md", "첫째 둘째")
+    call = _calls(conversation.edit("note.md", "첫째", "<<PERSON_1>>"))
+    rules = {"guardrail_rules": _people(True), "guardrail_resolved": True}
+    assert await conversation.run("wait", [call], prompt=PROMPT, **rules) == ["edit_file"]
+    first = await _masked_file_grant(conversation, NAME)
+    name, args = conversation.edit("note.md", "둘째", "<<PERSON_1>>")
+    await conversation.build(mode, [DONE], **rules)
+    assert await conversation.resume(
+        {"type": "edit", "edited_action": {"name": name, "args": args}}
+    ) == ["edit_file"]
+    assert conversation.text("note.md") == "첫째 둘째"
+    await conversation.db.refresh(first)
+    assert (first.status, first.invalid_reason) == ("invalidated", "arguments_changed")
+    renewed = await _masked_file_grant(conversation, NAME)
+    assert renewed.id != first.id and renewed.tool_call_id == first.tool_call_id
+    await conversation.build("resumed", [DONE], **rules)
+    assert await conversation.resume(APPROVE) == []
+    assert conversation.text("note.md") == f"첫째 {NAME}"
+    await conversation.db.refresh(renewed)
+    assert renewed.status == "consumed"
+    assert conversation.previous and renewed.consumed_run_id == conversation.previous.id
+
+
+@pytest.mark.parametrize("mode", ["wait", "resumed"])
+async def test_a_block_on_restored_value_prevents_approval_consumption(
+    conversation: Conversation,
+    mode: str,
+) -> None:
+    from app.guardrails.rules import Rule, RuleSet
+
+    conversation.put("note.md", "기존 내용")
+    shown = PROMPT.replace(NAME, "<<PERSON_1>>")
+    call = _calls(conversation.write("note.md", shown))
+    people = _people(True)
+    assert await conversation.run(
+        "wait", [call], prompt=PROMPT, guardrail_rules=people, guardrail_resolved=True
+    ) == ["write_file"]
+    first = await _masked_file_grant(conversation, PROMPT, shown)
+    block = Rule("block", ("kr",), frozenset({"tool_args"}), "block", frozenset({"PERSON"}))
+    stricter = RuleSet("people", 2, (*people.rules, block))
+    await conversation.build(mode, [DONE], guardrail_rules=stricter, guardrail_resolved=True)
+    assert await conversation.resume(APPROVE) == []
+    assert conversation.text("note.md") == "기존 내용"
+    [result] = await conversation.results()
+    assert result.status == "error"
+    await conversation.db.refresh(first)
+    assert first.consumed_run_id is None
+
+
+@pytest.mark.parametrize("who", ["agent", "subagent"])
+@pytest.mark.parametrize("decision", [APPROVE, REJECT], ids=["approve", "reject"])
+async def test_pre24_file_card_restores_only_after_a_new_masked_approval(
+    conversation: Conversation,
+    monkeypatch: pytest.MonkeyPatch,
+    who: str,
+    decision: dict[str, str],
+) -> None:
+    from langchain.agents.middleware import HumanInTheLoopMiddleware
+
+    from app.agent_runtime.runtime.connection_guard_order import ProtectedApprovalMiddleware
+    from app.approvals import grants
+
+    async def old_storage(*args: Any, **kwargs: Any) -> list[Any]:
+        return []
+
+    conversation.put("note.md", "기존 내용")
+    conversation.put("keep.md", "남긴 내용")
+    call = _calls(
+        conversation.write("note.md", "<<PERSON_1>>"),
+        conversation.write("keep.md", "다른 요청"),
+    )
+    rules = {"guardrail_rules": _people(True), "guardrail_resolved": True}
+    with monkeypatch.context() as earlier:
+        earlier.setattr(
+            ProtectedApprovalMiddleware,
+            "_create_action_and_config",
+            HumanInTheLoopMiddleware._create_action_and_config,
+        )
+        earlier.setattr(grants, "issue", old_storage)
+        assert await conversation.run("wait", _by(who, call), prompt=PROMPT, **rules) == [
+            "write_file",
+            "write_file",
+        ]
+
+    db, run = conversation.db, conversation.previous
+    assert run and run.status == "interrupted"
+    [request] = await db.scalars(select(ApprovalRequest).filter_by(run_id=run.id))
+    original = select(ApprovalGrant).filter_by(approval_request_id=request.id)
+    assert not await db.scalar(original)
+    await conversation.build("resumed", [DONE, DONE], **rules)
+    assert await conversation.resume(APPROVE, REJECT) == ["write_file"]
+    assert conversation.text("note.md") == "기존 내용"
+    assert conversation.text("keep.md") == "남긴 내용"
+    first, second = await db.scalars(original.order_by(ApprovalGrant.action_index))
+    assert (first.status, first.invalid_reason) == ("invalidated", "arguments_changed")
+    assert second.status == "rejected" and second.consumed_run_id is None
+    fresh = await _masked_file_grant(conversation, NAME)
+    assert fresh.tool_call_id == first.tool_call_id and fresh.tool_call_id != second.tool_call_id
+    await conversation.build("resumed", [DONE, DONE], **rules)
+    assert await conversation.resume(decision) == []
+    assert conversation.text("keep.md") == "남긴 내용"
+    await db.refresh(fresh)
+    if decision == APPROVE:
+        assert conversation.text("note.md") == NAME
+        assert conversation.previous and fresh.consumed_run_id == conversation.previous.id
+        assert fresh.status == "consumed"
+    else:
+        assert conversation.text("note.md") == "기존 내용"
+        assert fresh.status == "rejected" and fresh.consumed_run_id is None
 
 
 class _SideBySide(ToolRecordingModel):

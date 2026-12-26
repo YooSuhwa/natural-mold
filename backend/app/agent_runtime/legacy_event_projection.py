@@ -6,6 +6,7 @@ from typing import Any, Literal, TypedDict
 
 from app.agent_runtime import event_names
 from app.agent_runtime.protocol_events import StoredProtocolEvent
+from app.agent_runtime.write_failure import native_unconfirmed_effect
 
 LegacyEventName = Literal[
     "message_start",
@@ -61,6 +62,8 @@ def _project_message_event(event: StoredProtocolEvent) -> list[LegacySSEEvent]:
 
 def _project_tool_event(event: StoredProtocolEvent) -> list[LegacySSEEvent]:
     data = _as_mapping(event["data"])
+    if native_unconfirmed_effect(data):
+        return []
     tool_event = _as_str(data.get("event") or data.get("type"))
     tool_call_id = _as_str(data.get("tool_call_id") or data.get("id"))
     tool_name = _as_str(data.get("name") or data.get("tool_name") or "tool")

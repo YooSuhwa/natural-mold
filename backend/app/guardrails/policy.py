@@ -249,13 +249,18 @@ async def tool_risk_from_settings(
 
 
 def row_policy(row: ResourcePolicy) -> ToolPolicy:
-    return tool_policy_from_json(
+    ordinary = tool_policy_from_json(
         {
             "enabled": row.enabled,
             "default_mode": row.default_mode,
             "allowed_modes": row.allowed_modes,
             "rule": row.rule,
         }
+    )
+    return replace(
+        ordinary,
+        preapprove_tier3=row.preapprove_tier3,
+        preapproved_fingerprint=row.preapproved_fingerprint,
     )
 
 
@@ -272,6 +277,7 @@ async def tool_policies(
         .where(ResourcePolicy.tenant_id == tenant_id, ResourcePolicy.org_id.is_(None))
         .order_by(ResourcePolicy.resource_key)
         .limit(MAX_TOOL_POLICIES)
+        .execution_options(populate_existing=True)
     )
     if resource_key is not None:
         keys = (resource_key,) if isinstance(resource_key, str) else resource_key
@@ -282,7 +288,14 @@ async def tool_policies(
     found: dict[str, ToolPolicy] = {}
     for row in rows:
         try:
-            found[row.resource_key] = row_policy(row)
+            policy = row_policy(row)
+            if policy.preapprove_tier3 and row.resource_key.startswith("skill:"):
+                from app.tools.tiers import current_tier
+
+                info = await current_tier(db, tenant_id, row.resource_key)
+                if info is None or not info.allows(policy.preapproved_fingerprint):
+                    policy = replace(policy, preapprove_tier3=False, preapproved_fingerprint=None)
+            found[row.resource_key] = policy
         except InvalidToolRiskError:
             logger.warning("tool policy %s is unreadable; the tool is off", row.resource_key)
             found[row.resource_key] = ToolPolicy(False, None, None, None)

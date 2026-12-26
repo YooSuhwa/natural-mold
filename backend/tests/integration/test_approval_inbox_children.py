@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select, update
 
 from app.approvals import inbox, service
-from app.models import ApprovalRequest, Notification
+from app.models import ApprovalGrant, ApprovalRequest, Notification
 from app.services.conversation_run_service import create_run, transition_run
 from tests.authz.unit_scope_fixture import unit_context
 from tests.integration.approval_parallel_chat import ParallelChat, parallel_chat
@@ -51,13 +51,30 @@ async def test_each_child_waits_for_its_own_decision(
         assert args["api_key"] == "<redacted>"
         result = await chat.decide(row, decision)
         assert result.status_code == 200, result.text
-        await chat.resume()
+        resumed_id = await chat.resume()
         if decision != "reject":
             text = args["text"]
             effects.append((f"private-{text}", f"new-{text}" if decision == "edit" else text))
         assert chat.effects == effects
         all_rows = await chat.rows()
         assert {(r.id, r.expires_at) for r in all_rows} == {(r.id, r.expires_at) for r in rows}
+        async with chat.chat.sessions() as db:
+            grants = {
+                grant.approval_request_id: grant
+                for grant in await db.scalars(
+                    select(ApprovalGrant).where(
+                        ApprovalGrant.approval_request_id.in_([item.id for item in rows])
+                    )
+                )
+            }
+        assert all(grants[item.id].run_id == item.run_id for item in all_rows)
+        assert all(grants[item.id].status == "pending" for item in rows[index + 1 :])
+        reviewed = grants[row.id]
+        assert reviewed.tool_call_id == "note-" + args["text"]
+        if decision == "reject":
+            assert reviewed.status == "rejected" and not reviewed.consumed_run_id
+        else:
+            assert reviewed.status == "consumed" and reviewed.consumed_run_id == resumed_id
         listed = await chat.chat.client.get("/api/approvals")
         assert listed.status_code == 200 and "private-" not in listed.text
         assert [item["id"] for item in listed.json()["items"]] == [

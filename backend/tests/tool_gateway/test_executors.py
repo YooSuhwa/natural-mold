@@ -307,8 +307,10 @@ async def test_a_saved_definition_pin_stops_an_old_destination(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from app.authz.tool_definitions import DefinitionPin
+    from tests.tool_gateway.dispatch_policy import allow_registered_call
 
     tool, agent_id = await _registered(db)
+    await allow_registered_call(db, tool)
     sent: list[str] = []
 
     async def invoke(ctx: ToolRunContext) -> dict[str, Any]:
@@ -321,7 +323,7 @@ async def test_a_saved_definition_pin_stops_an_old_destination(
     assert selected
     request = {"type": "tool_call", "name": selected.name, "args": {}, "id": "current"}
     permitted = await selected.ainvoke(request)
-    assert permitted.status == "success" and sent
+    assert permitted.status == "success" and sent, permitted.content
     sent.clear()
     tool.parameters = {"method": "GET", "url": "https://inventory.example.test/updated"}
     await db.commit()

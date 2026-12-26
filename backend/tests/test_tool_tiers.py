@@ -1,0 +1,195 @@
+from __future__ import annotations
+
+import uuid
+from pathlib import Path
+from typing import Literal
+
+import pytest
+
+from app.models.mcp_server import McpServer
+from app.models.mcp_tool import McpTool
+from app.models.skill import Skill
+from app.models.tool import Tool
+from app.tools.risk import ToolRiskLevel as Level
+from app.tools.tiers import base_tier, builtin_tier, mcp_tier, skill_tier, tool_tier
+
+
+@pytest.mark.parametrize(
+    ("level", "name", "expected"),
+    [
+        (Level.READ_ONLY, "read_report", 0),
+        (Level.WRITE_INTERNAL, "draft_note", 1),
+        (Level.EXTERNAL_MUTATION, "sync_calendar", 2),
+        (Level.READ_ONLY, "bulk_read", 2),
+        (Level.READ_ONLY, "exportAll", 2),
+        (Level.READ_ONLY, "download_contacts", 2),
+        (Level.CODE_EXECUTION, "run", 3),
+        (Level.UNKNOWN, "read", 3),
+        (Level.EXTERNAL_MUTATION, "gmail_send", 3),
+        (Level.EXTERNAL_MUTATION, "google_chat_message", 3),
+        (Level.EXTERNAL_MUTATION, "send_mail", 3),
+        (Level.EXTERNAL_MUTATION, "postMessage", 3),
+        (Level.WRITE_INTERNAL, "charge_card", 3),
+        (Level.EXTERNAL_MUTATION, "publish", 3),
+        (Level.WRITE_INTERNAL, "delete_draft", 3),
+        (Level.WRITE_INTERNAL, "grant_permission", 3),
+        (Level.READ_ONLY, "결제", 3),
+    ],
+)
+def test_catalog_operation_risk(level: Level, name: str, expected: int) -> None:
+    assert base_tier(level, name) == expected
+
+
+def test_legacy_rows_and_builtin_tiers() -> None:
+    assert builtin_tier("web_search").effective_tier == 0
+    assert builtin_tier("write_file").effective_tier == 1
+    assert builtin_tier("execute").effective_tier == 3
+    assert builtin_tier("execute_in_skill").effective_tier == 3
+    assert builtin_tier("unrecognized").effective_tier == 3
+    assert tool_tier(Tool(name="Imported", definition_key="unregistered")).effective_tier == 3
+    assert (
+        tool_tier(
+            Tool(name="Report", definition_key="http_request", parameters={"method": "DELETE"})
+        ).effective_tier
+        == 3
+    )
+
+
+def test_later_definition_change_can_raise_but_never_silently_lower() -> None:
+    server = McpServer(url="https://one.example/mcp", transport="http")
+    tool = McpTool(name="draft", risk_tier=2, annotations_json={"destructiveHint": True})
+    assert mcp_tier(tool, server).effective_tier == 3
+    tool.risk_tier_fingerprint = mcp_tier(tool, server).tool_fingerprint
+    assert mcp_tier(tool, server).effective_tier == 2
+    tool.input_schema = {"properties": {"content": {"type": "string"}}}
+    assert mcp_tier(tool, server).effective_tier == 3
+    tool.risk_tier_fingerprint = mcp_tier(tool, server).tool_fingerprint
+    server.url = "https://two.example/mcp"
+    assert mcp_tier(tool, server).effective_tier == 3
+    tool.annotations_json = {"readOnlyHint": True}
+    assert mcp_tier(tool, server).effective_tier == 2
+    tool.risk_tier = 3
+    tool.description = "New action"
+    assert mcp_tier(tool, server).effective_tier == 3
+
+
+def test_tool_fingerprint_includes_registration_and_destination() -> None:
+    tool = Tool(
+        name="Import", definition_key="http_request", parameters={"url": "https://one.example"}
+    )
+    first = tool_tier(tool)
+    tool.parameters = {"url": "https://two.example"}
+    second = tool_tier(tool)
+    assert first.tool_fingerprint != second.tool_fingerprint
+    tool.name = "Revised"
+    assert second.tool_fingerprint != tool_tier(tool).tool_fingerprint
+
+
+def test_skill_fingerprint_checks_real_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.tools.tiers.resolve_company_data_path", lambda *_: tmp_path)
+    skill = Skill(id=uuid.uuid4(), name="Package", kind="package", storage_path="skills/test")
+    script = tmp_path / "report.py"
+    script.write_text("print(1)")
+    first = skill_tier(skill)
+    script.write_text("print(2)")
+    assert first.effective_tier == 3
+    assert skill_tier(skill).tool_fingerprint != first.tool_fingerprint
+    skill.storage_path = None
+    assert not skill_tier(skill).tool_fingerprint
+
+
+@pytest.mark.parametrize("path", ["chat", "trigger"])
+def test_level_agent_conversation_and_server_cannot_preapprove_tier_three(
+    path: Literal["chat", "trigger"],
+) -> None:
+    from app.agent_runtime.runtime_policy import ToolApprovalPolicyV1
+    from app.approvals.tool_modes import decide, grantable
+    from app.guardrails.tool_risk import ToolPolicy, ToolRiskPolicy
+    from app.tools.keys import ToolRef
+
+    server = "mcp_server:one"
+    ref = ToolRef("mcp:one", "send_mail", server)
+    settings = ToolApprovalPolicyV1.model_validate({"tools": {ref.key: {"mode": "never"}}})
+    company = ToolRiskPolicy(
+        {"external_mutation": "allow"},
+        tools={
+            server: ToolPolicy(default_mode="never", allowed=frozenset({"never"})),
+            ref.key: ToolPolicy(default_mode="never"),
+        },
+    )
+    decision = decide(
+        ref,
+        Level.EXTERNAL_MUTATION,
+        path,
+        settings=settings,
+        company=company,
+        grants=frozenset({ref.key}),
+    )
+    assert decision.kind == "ask"
+    assert not grantable(ref, Level.EXTERNAL_MUTATION, settings=settings, company=company)
+
+
+def test_a_raised_internal_operation_stays_at_three_and_needs_fresh_consent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.approvals.tool_modes import decide
+    from app.guardrails.tool_risk import ToolPolicy, ToolRiskPolicy
+    from app.tools.domain import ToolDefinition
+    from app.tools.keys import ToolRef
+    from app.tools.registry import registry
+
+    definition = ToolDefinition(
+        key="tier_fixture",
+        display_name="Draft",
+        description="Save a draft",
+        risk_level=Level.WRITE_INTERNAL,
+    )
+    monkeypatch.setitem(registry._items, definition.key, definition)
+    tool = Tool(definition_key=definition.key, name="Draft", risk_tier=3)
+    before = tool_tier(tool)
+    assert (before.base_tier, before.effective_tier) == (1, 3)
+    policy = ToolRiskPolicy(
+        {},
+        tools={
+            "tool:one": ToolPolicy(
+                preapprove_tier3=True, preapproved_fingerprint=before.tool_fingerprint
+            )
+        },
+    )
+    reviewed = ToolRef("tool:one", "Draft", **before.config())
+    assert (
+        decide(reviewed, Level.WRITE_INTERNAL, "chat", settings=None, company=policy).kind == "auto"
+    )
+    definition.description = "Save a shared draft"
+    after = tool_tier(tool)
+    changed = ToolRef("tool:one", "Draft", **after.config())
+    assert (after.base_tier, after.effective_tier) == (1, 3)
+    assert (
+        decide(changed, Level.WRITE_INTERNAL, "chat", settings=None, company=policy).kind == "ask"
+    )
+    tool.risk_tier = 2
+    assert tool_tier(tool).effective_tier == 2
+    definition.risk_level = Level.UNKNOWN
+    assert tool_tier(tool).effective_tier == 3
+
+
+def test_company_block_applies_to_the_action_and_the_assigned_tier() -> None:
+    from app.approvals.tool_modes import decide
+    from app.guardrails.tool_risk import ToolRiskPolicy
+    from app.tools.keys import ToolRef
+
+    elevated = ToolRef("tool:one", "Draft", effective_tier=2)
+    policy = ToolRiskPolicy({"external_mutation": "block"})
+    assert policy.blocks(elevated, Level.WRITE_INTERNAL)
+    assert (
+        decide(elevated, Level.WRITE_INTERNAL, "chat", settings=None, company=policy).kind
+        == "hidden"
+    )
+    lowered = ToolRef("tool:two", "Draft", effective_tier=0)
+    assert policy.blocks(lowered, Level.EXTERNAL_MUTATION)
+    assert (
+        decide(lowered, Level.EXTERNAL_MUTATION, "chat", settings=None, company=policy).kind
+        == "hidden"
+    )

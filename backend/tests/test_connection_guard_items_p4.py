@@ -115,6 +115,9 @@ class _Cfg:
 
 
 async def _graph(configs: list[dict[str, Any]], responses_for: Any) -> tuple[Any, dict]:
+    from app.models.resource_policy import ResourcePolicy
+    from app.tools.tiers import mcp_tier
+
     async with TestSession() as db:
         agent = await add_agent(db)
         for config in configs:
@@ -124,6 +127,7 @@ async def _graph(configs: list[dict[str, Any]], responses_for: Any) -> tuple[Any
                 org_id=TEST_ORG_ID,
                 user_id=TEST_USER_ID,
                 name=config["mcp_server_name"],
+                credential_mode=config["credential_mode"],
                 transport="streamable_http",
                 url=config["mcp_server_url"],
             )
@@ -137,6 +141,18 @@ async def _graph(configs: list[dict[str, Any]], responses_for: Any) -> tuple[Any
             db.add_all([server, row])
             await db.flush()
             db.add(AgentMcpToolLink(agent_id=agent.id, mcp_tool_id=row.id))
+            tier = mcp_tier(row, server)
+            db.add(
+                ResourcePolicy(
+                    tenant_id=TEST_TENANT_ID,
+                    resource_key=f"mcp:{row.id}",
+                    allowed_modes=["never"],
+                    preapprove_tier3=tier.effective_tier == 3,
+                    preapproved_fingerprint=tier.tool_fingerprint
+                    if tier.effective_tier == 3
+                    else None,
+                )
+            )
             config.update(
                 agent_id=str(agent.id),
                 mcp_tool_id=str(row.id),

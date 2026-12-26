@@ -188,6 +188,7 @@ GUARDRAIL_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_GR}/tool-policies": CompanyRoute("SELF", 200, False),
     f"GET {_GR}/tool-policies/targets": CompanyRoute("GOVERNANCE", 200, False),
     f"PUT {_GR}/tool-policies/{{resource_key}}": CompanyRoute("GOVERNANCE", 200, False),
+    f"PUT {_GR}/tool-tiers/{{resource_key}}": CompanyRoute("GOVERNANCE", 200, False),
     f"POST {_GR}/tool-policies/{{resource_key}}/impact": CompanyRoute("GOVERNANCE", 200, False),
 }
 FILE_ROUTES: Final = frozenset({f"GET {_A}/{{tenant_id}}/exports/{{export_id}}/download"})

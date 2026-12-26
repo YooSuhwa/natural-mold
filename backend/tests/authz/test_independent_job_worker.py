@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import checkpointer, prepared_run_inputs
 from app.agent_runtime.langgraph_agent_stream_runner import resume_agent_stream_langgraph
+from app.approvals import recording
 from app.authz.independent_job_execution import authorize_independent_job_execution
 from app.authz.org_context import OrgContext
 from app.config import settings
@@ -24,6 +25,7 @@ from app.database import Base, platform_session
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
 from app.models.agent_subagent import AgentSubAgentLink
+from app.models.approval_grant import ApprovalGrant
 from app.models.audit_event import AuditEvent
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun, ConversationRunToolReceipt, utc_now_naive
@@ -445,6 +447,15 @@ async def _decide_child_tool(
     assert await reconcile_job_approval(db, job.id, ctx)
     await db.commit()
     accepted = await admit_chat_execution(db, resume)
+    assert first.interrupt_id
+    answer = {"decisions": [decision]}
+    [approval] = await recording.claim_resume(
+        db,
+        parent_run_id=first.id,
+        actor_id=ctx.user_id,
+        resumed_run_id=accepted.run_id,
+        responses={first.interrupt_id: answer},
+    )
     await db.commit()
     user = CurrentUser(id=ctx.user_id, email="user@example.test", name="User")
     cfg = await resolve_agent_context(db, job.child_conversation_id, user, context=ctx)
@@ -455,13 +466,26 @@ async def _decide_child_tool(
         conversation_id=job.child_conversation_id,
         cfg=cfg,
         user=user,
-        input_payload={"decisions": [decision]},
+        input_payload=answer,
         moldy_source="resume",
         executor_fn=resume_agent_stream_langgraph,
     )
     resumed = await qkit.await_run(accepted.run_id)
     assert resumed.status == "completed", resumed.error_code
     assert resumed.id != first.id and resumed.parent_run_id == first.id
+    grant = (
+        await db.scalars(
+            select(ApprovalGrant).where(ApprovalGrant.approval_request_id == approval.id)
+        )
+    ).one()
+    assert grant.run_id == first.id and grant.tool_call_id == "lookup-1"
+    assert grant.decided_by == ctx.user_id
+    if approve:
+        assert grant.status == "consumed" and grant.consumed_run_id == resumed.id
+        assert grant.consumed_at is not None
+    else:
+        assert grant.status == "rejected" and grant.consumed_run_id is None
+        assert grant.consumed_at is None
     assert await recover_conversation_queue() == 0
     assert len(kit.SENDS) == 2
     assert handoff.server.discoveries == 0

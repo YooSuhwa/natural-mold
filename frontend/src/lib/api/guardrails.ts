@@ -1,5 +1,6 @@
-import { apiFetch } from './client'
+import { apiFetch, apiFetchResponse, throwApiError } from './client'
 import { tenantPath, tenantVersionHeader } from './tenant-admin'
+import { readToolDetail } from './tool-tier'
 import type {
   AgentGuardrails,
   AgentGuardrailsUpdate,
@@ -19,6 +20,8 @@ import type {
   ToolPolicySaved,
   ToolPolicyTarget,
   ToolPolicyUpdate,
+  ToolTier,
+  ToolTierUpdate,
 } from '@/lib/types/guardrails'
 
 const base = (tenantId: string, rest = '') => tenantPath(tenantId, `/guardrails${rest}`)
@@ -82,13 +85,28 @@ const toolPolicyPath = (tenantId: string, key: string, rest = '') =>
   base(tenantId, `/tool-policies/${encodeURIComponent(key)}${rest}`)
 
 export const toolPoliciesApi = {
-  list: (tenantId: string) =>
-    apiFetch<{ policies: ToolPolicy[] }>(base(tenantId, '/tool-policies')),
-  targets: (tenantId: string) =>
-    apiFetch<ToolPolicyTarget[]>(base(tenantId, '/tool-policies/targets')),
-  save: (tenantId: string, key: string, data: ToolPolicyUpdate) =>
+  list: async (tenantId: string) => {
+    const response = await apiFetchResponse(base(tenantId, '/tool-policies'))
+    if (!response.ok) await throwApiError(response, 'UNKNOWN_ERROR')
+    const body: { policies: ToolPolicy[] } = await response.json()
+    return { ...body, version: response.headers.get('etag') }
+  },
+  targets: async (tenantId: string) => {
+    const { detail, tierVersion } = await readToolDetail<ToolPolicyTarget[]>(
+      base(tenantId, '/tool-policies/targets'),
+    )
+    return detail.map((target) => ({ ...target, tierVersion }))
+  },
+  save: (tenantId: string, key: string, data: ToolPolicyUpdate, version: string) =>
     apiFetch<ToolPolicySaved>(toolPolicyPath(tenantId, key), {
       method: 'PUT',
+      headers: { 'If-Match': version },
+      body: JSON.stringify(data),
+    }),
+  setTier: (tenantId: string, key: string, data: ToolTierUpdate, version: string) =>
+    apiFetch<ToolTier>(base(tenantId, `/tool-tiers/${encodeURIComponent(key)}`), {
+      method: 'PUT',
+      headers: { 'If-Match': version },
       body: JSON.stringify(data),
     }),
   impact: (tenantId: string, key: string, data: ToolPolicyUpdate) =>

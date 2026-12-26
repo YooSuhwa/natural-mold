@@ -77,7 +77,9 @@ async def test_prepared_room_journals_root_delegation_and_child_effects(
     assert fence.generation == 1 and rows.run.runtime_materialization_sha256 == lease.digest
 
     async def invoke() -> dict[str, Any]:
-        return await lease.runnable.ainvoke({"messages": list(lease.messages)}, dict(lease.config))
+        return await lease.runnable.ainvoke(
+            {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
+        )
 
     try:
         for stale in (None, replace(fence, run_id=uuid4()), replace(fence, owner_token=uuid4())):
@@ -88,11 +90,11 @@ async def test_prepared_room_journals_root_delegation_and_child_effects(
             confirm = recovery_tool_middleware.confirm_dispatch
 
             async def lose_child_reply(
-                owner: RunFence, call: ToolDispatch, result: dict[str, Any] | None
+                owner: RunFence, call: ToolDispatch, result: dict[str, Any] | None, **kwargs: Any
             ) -> None:
                 if call.call_id == "child-effect":
                     raise ConnectionError("effect happened but its acknowledgment was lost")
-                await confirm(owner, call, result)
+                await confirm(owner, call, result, **kwargs)
 
             monkeypatch.setattr(recovery_tool_middleware, "confirm_dispatch", lose_child_reply)
         with run_fence_scope(fence):

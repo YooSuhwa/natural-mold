@@ -54,14 +54,60 @@ const nativeResponseSchema = {
   },
 }
 
+function fileWriteApproval() {
+  const { responseSchema } = docxApproval.interrupt
+  const { decisions } = responseSchema.properties
+  const action = {
+    name: 'write_file',
+    args: { file_path: '/runtime/report.md', content: '합성 보고서 내용' },
+  }
+  const edit = {
+    type: 'object',
+    required: ['type', 'edited_action'],
+    additionalProperties: false,
+    properties: {
+      type: { const: 'edit' },
+      edited_action: {
+        type: 'object',
+        required: ['args'],
+        additionalProperties: false,
+        properties: { name: { const: action.name }, args: { type: 'object' } },
+      },
+    },
+  }
+  return {
+    ...docxApproval.interrupt,
+    message: '보고서 파일을 저장할까요?',
+    responseSchema: {
+      ...responseSchema,
+      properties: {
+        decisions: {
+          ...decisions,
+          prefixItems: [{ oneOf: [...decisions.prefixItems[0].oneOf, edit] }],
+        },
+      },
+    },
+    metadata: {
+      moldy: {
+        action_requests: [action],
+        review_configs: [
+          { action_name: action.name, allowed_decisions: ['approve', 'edit', 'reject'] },
+        ],
+      },
+    },
+  }
+}
+
 export function installChatApi({
   activeRunId = null,
   delayNativeCheckpoint = false,
+  editableFile = false,
   textOnly = false,
   withSteer = false,
 }: {
   activeRunId?: string | null
   delayNativeCheckpoint?: boolean
+  editableFile?: boolean
   textOnly?: boolean
   withSteer?: boolean
 } = {}) {
@@ -71,9 +117,10 @@ export function installChatApi({
   let expired = false
   let hasDecisionEvidence = true
 
+  const approval = editableFile ? fileWriteApproval() : docxApproval.interrupt
   const selectedTool = delayNativeCheckpoint
     ? { name: 'ask_user', args: nativeQuestion }
-    : docxApproval.interrupt.metadata.moldy.action_requests[0]
+    : approval.metadata.moldy.action_requests[0]
   const slot = () =>
     delayNativeCheckpoint
       ? {
@@ -90,7 +137,7 @@ export function installChatApi({
             },
           },
         }
-      : { ...docxApproval.interrupt, id: pendingId, expiresAt: '2099-01-01T00:00:00Z' }
+      : { ...approval, id: pendingId, expiresAt: '2099-01-01T00:00:00Z' }
   const observedRunningCheckpoint = vi.fn()
   const observedInterruption = vi.fn()
   const observedCompletedSnapshot = vi.fn()

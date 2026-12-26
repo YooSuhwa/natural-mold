@@ -20,6 +20,7 @@ from typing import Any, ClassVar
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langgraph.stream import StreamTransformer
 
+from app.agent_runtime.write_failure import UnconfirmedEffectText, WriteFailureText
 from app.guardrails.actions import block_notice
 from app.guardrails.public_sources import OMITTED, has_signed_link, safe_tool_result
 from app.guardrails.rules import Stage
@@ -225,6 +226,12 @@ class GuardrailStreamTransformer(StreamTransformer):
                     data[field] = await self.redactor.strings(data[field], "tool_result")
             self.redactor.drop(("tool", call_id))
         elif kind == "tool-error":
-            if isinstance(data.get("message"), str):
-                data["message"] = await self.redactor.check(data["message"], "tool_result")
+            message = data.get("message")
+            if isinstance(message, str):
+                checked = await self.redactor.check(message, "tool_result")
+                if isinstance(message, UnconfirmedEffectText):
+                    checked = UnconfirmedEffectText("")
+                elif isinstance(message, WriteFailureText):
+                    checked = WriteFailureText.from_error(checked, message.outcome)
+                data["message"] = checked
             self.redactor.drop(("tool", call_id))

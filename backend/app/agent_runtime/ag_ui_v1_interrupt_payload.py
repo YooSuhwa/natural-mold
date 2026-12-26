@@ -311,6 +311,10 @@ def _approvals(value: Mapping[str, Any]) -> JsonObject | None:
                 "tools", {"name": name, "args": _public_parameters(args)}
             )["args"]
         public_action = {"name": name, "args": safe_args}
+        if isinstance(config.get("approval_target"), Mapping):
+            for field in ("account_label", "destination", "approval_reason"):
+                if isinstance(action.get(field), str):
+                    public_action[field] = action[field]
         description = action.get("description")
         if (
             isinstance(description, str)

@@ -1,3 +1,4 @@
+import type { ToolTier } from './guardrails'
 import type { RegistrationState } from './approval'
 import type { FieldDef } from './credential'
 import type { CredentialMode } from './readiness'
@@ -14,7 +15,7 @@ export interface ToolDefinition {
   requires_credential: boolean
 }
 
-export interface ToolInstance {
+export interface ToolInstance extends ToolTier {
   id: string
   user_id: string | null
   definition_key: string

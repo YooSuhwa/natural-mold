@@ -16,6 +16,7 @@ from typing import Any
 from fastapi import HTTPException, Request
 from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import contains_eager
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.approvals import registrations
@@ -181,6 +182,11 @@ async def list_all_tools(
             select(McpTool, McpServer.name),
             PrivateParent(model=McpServer, on=McpTool.server_id == McpServer.id),
             context,
+        )
+    )
+    stmt = stmt.options(
+        contains_eager(McpTool.server).load_only(
+            McpServer.url, McpServer.transport, McpServer.is_system
         )
     )
     stmt = stmt.where(McpTool.review_state == "approved")

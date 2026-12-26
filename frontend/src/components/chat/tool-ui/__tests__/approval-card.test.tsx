@@ -27,6 +27,9 @@ type ToolUiRender = {
       hitl_interrupt_id?: string | null
       allowed_decisions?: string[]
       session_consent_eligible?: boolean
+      account_label?: string
+      destination?: string
+      approval_reason?: string
       cost_required?: boolean
       cost_preview?: unknown
       timeout_seconds?: number
@@ -61,6 +64,31 @@ vi.mock('@/lib/hooks/use-verified-conversation-title', () => ({
 }))
 
 describe('ApprovalCard', () => {
+  it('shows the reviewed account and destination with the reason for a new decision', () => {
+    function ApprovalUnderTest() {
+      return renderApproval({
+        args: {
+          approval_id: 'review-again',
+          tool_name: 'send_note',
+          tool_args: { count: 1 },
+          account_label: 'Sample account',
+          destination: 'https://example.test',
+          approval_reason: 'account_changed',
+          allowed_decisions: ['approve', 'reject'],
+        },
+        status: { type: 'requires-action' },
+      })
+    }
+    render(
+      <HiTLContext.Provider value={{ onResumeDecisions: vi.fn() }}>
+        <ApprovalUnderTest />
+      </HiTLContext.Provider>,
+    )
+    expect(screen.getByText('Sample account')).toBeVisible()
+    expect(screen.getByText('https://example.test')).toBeVisible()
+    expect(screen.getByText('changedAccount')).toBeVisible()
+  })
+
   function imageGroup(
     registerDecision: HiTLContextValue['registerDecision'],
     summary = 'photo',

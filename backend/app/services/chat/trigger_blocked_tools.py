@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+from app.approvals.tool_modes import decide
 from app.authz.runtime_access_planner import (
     RuntimeAccessPlan,
     RuntimeAccessPlanner,
@@ -19,7 +20,13 @@ from app.authz.runtime_access_planner import (
 from app.authz.runtime_capability_scope import require_runtime_capability_tree
 from app.guardrails.policy import resolve_tool_risk
 from app.guardrails.tool_risk import ToolRiskPolicy, config_blocked
-from app.tools.risk import ToolRiskLevel, trigger_blocked_tools
+from app.tools.keys import ref_from_config, skill_ref
+from app.tools.risk import (
+    ToolRiskLevel,
+    TriggerBlockedTool,
+    risk_from_tool_config,
+    trigger_blocked_tools,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -45,7 +52,7 @@ async def trigger_blocked_tools_for_agent_tree(
     blocked = _unsafe(
         policy,
         await _judged_tools(agent, context=context, db=db, plan=plan),
-        has_agent_skills=bool(build_agent_skills(agent, context, plan)),
+        skills=build_agent_skills(agent, context, plan),
     )
     planner = RuntimeAccessPlanner(context, None)
     for link in links:
@@ -60,7 +67,7 @@ async def trigger_blocked_tools_for_agent_tree(
             _unsafe(
                 policy,
                 child_tools_config,
-                has_agent_skills=bool(build_agent_skills(child, context, child_plan)),
+                skills=build_agent_skills(child, context, child_plan),
             )
         )
     return blocked
@@ -91,13 +98,33 @@ async def _judged_tools(
 
 
 def _unsafe(
-    policy: ToolRiskPolicy | None, tools_config: list[Any], *, has_agent_skills: bool
-) -> list[Any]:
-    skills_blocked = policy is not None and policy.action(ToolRiskLevel.CODE_EXECUTION) == "block"
-    return trigger_blocked_tools(
-        [config for config in tools_config if not config_blocked(policy, config)],
-        has_agent_skills=has_agent_skills and not skills_blocked,
-    )
+    policy: ToolRiskPolicy | None,
+    tools_config: list[Any],
+    *,
+    has_agent_skills: bool = False,
+    skills: list[dict[str, Any]] | None = None,
+) -> list[TriggerBlockedTool]:
+    from app.approvals.tool_grants import runtime_name
+
+    blocked: list[TriggerBlockedTool] = []
+    for config in tools_config:
+        if config_blocked(policy, config):
+            continue
+        risk = risk_from_tool_config(config)
+        ref = ref_from_config(config, name=runtime_name(config))
+        decision = decide(ref, risk.risk_level, "trigger", settings=None, company=policy)
+        if decision.kind in ("ask", "when"):
+            blocked.append(TriggerBlockedTool(ref.name, risk.risk_level, decision.reason))
+    skill_level = ToolRiskLevel.CODE_EXECUTION
+    if skills:
+        has_agent_skills = any(
+            decide(skill_ref(skill), skill_level, "trigger", settings=None, company=policy).kind
+            in ("ask", "when")
+            for skill in skills
+        )
+    elif policy and policy.action(skill_level) == "block":
+        has_agent_skills = False
+    return [*blocked, *trigger_blocked_tools([], has_agent_skills=has_agent_skills)]
 
 
 __all__ = ["trigger_blocked_tools_for_agent_tree"]

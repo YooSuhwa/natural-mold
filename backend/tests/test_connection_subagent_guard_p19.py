@@ -455,13 +455,27 @@ async def test_a_subagents_provider_401_reaches_the_watching_parent_with_the_run
     fence = await _running(conversation_id, agent_id)
     cfg = await _children(conversation_id, agent_id)
     graph = _graph(model, await _prepare(monkeypatch, cfg, fence, model), cfg)
-    config = {"configurable": {"thread_id": str(uuid.uuid4()), "moldy_run_id": str(fence.run_id)}}
+    from tests.tool_gateway.test_grant_graph import _resume
+
+    config = {
+        "configurable": {
+            "thread_id": str(uuid.uuid4()),
+            "moldy_run_id": str(fence.run_id),
+            "moldy_tenant_id": str(TEST_TENANT_ID),
+        }
+    }
     seen: list[dict[str, Any]] = []
     with watch_refused_connections(seen):
-        asked = await graph.ainvoke({"messages": [HumanMessage("delegate")]}, config)
+        asked = await graph.ainvoke(
+            {"messages": [HumanMessage("delegate")]}, config, durability="sync"
+        )
         (approval,) = asked["__interrupt__"]
         assert [a["name"] for a in approval.value["action_requests"]] == ["gmail_send"]
-        result = await graph.ainvoke(APPROVE, config)
+        async with TestSession() as db:
+            original = await db.get_one(ConversationRun, fence.run_id)
+            resumed, command = await _resume(db, original, approval)
+            config["configurable"]["moldy_run_id"] = str(resumed.id)
+        result = await graph.ainvoke(command, config, durability="sync")
 
     assert result["messages"][-1].content == "final answer"
     assert gmail.tokens == ["old-token"]

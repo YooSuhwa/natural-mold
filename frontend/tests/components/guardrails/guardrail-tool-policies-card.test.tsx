@@ -9,6 +9,7 @@ const toolPoliciesApi = vi.hoisted(() => ({
   list: vi.fn(),
   targets: vi.fn(),
   save: vi.fn(),
+  setTier: vi.fn(),
   impact: vi.fn(),
 }))
 
@@ -52,7 +53,7 @@ async function pick(key: string) {
 describe('GuardrailToolPoliciesCard (회사 도구별 정책)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    toolPoliciesApi.list.mockResolvedValue({ policies: [] })
+    toolPoliciesApi.list.mockResolvedValue({ version: '"v1"', policies: [] })
     toolPoliciesApi.targets.mockResolvedValue(TARGETS)
     toolPoliciesApi.impact.mockResolvedValue(NO_IMPACT)
     toolPoliciesApi.save.mockResolvedValue({ policy: saved(), warnings: [] })
@@ -98,7 +99,7 @@ describe('GuardrailToolPoliciesCard (회사 도구별 정책)', () => {
       rule: null,
     }
     await waitFor(() =>
-      expect(toolPoliciesApi.save).toHaveBeenCalledWith('tenant-1', 'mcp:t1', data),
+      expect(toolPoliciesApi.save).toHaveBeenCalledWith('tenant-1', 'mcp:t1', data, '"v1"'),
     )
     expect(toolPoliciesApi.impact).toHaveBeenCalledWith('tenant-1', 'mcp:t1', data)
     expect(toast.success).toHaveBeenCalledWith('도구별 정책을 저장했습니다.')
@@ -117,12 +118,17 @@ describe('GuardrailToolPoliciesCard (회사 도구별 정책)', () => {
     expect(editor().getByLabelText('기본 단계')).toBeDisabled()
     await userEvent.click(editor().getByRole('button', { name: '저장' }))
     await waitFor(() =>
-      expect(toolPoliciesApi.save).toHaveBeenCalledWith('tenant-1', 'mcp:t1', {
-        enabled: null,
-        default_mode: 'always',
-        allowed_modes: ['always'],
-        rule: null,
-      }),
+      expect(toolPoliciesApi.save).toHaveBeenCalledWith(
+        'tenant-1',
+        'mcp:t1',
+        {
+          enabled: null,
+          default_mode: 'always',
+          allowed_modes: ['always'],
+          rule: null,
+        },
+        '"v1"',
+      ),
     )
   })
 
@@ -162,12 +168,17 @@ describe('GuardrailToolPoliciesCard (회사 도구별 정책)', () => {
     await userEvent.click(await editor().findByRole('button', { name: '이대로 저장' }))
 
     await waitFor(() =>
-      expect(toolPoliciesApi.save).toHaveBeenCalledWith('tenant-1', 'mcp_server:s1', {
-        enabled: false,
-        default_mode: null,
-        allowed_modes: null,
-        rule: null,
-      }),
+      expect(toolPoliciesApi.save).toHaveBeenCalledWith(
+        'tenant-1',
+        'mcp_server:s1',
+        {
+          enabled: false,
+          default_mode: null,
+          allowed_modes: null,
+          rule: null,
+        },
+        '"v1"',
+      ),
     )
   })
 
@@ -192,7 +203,7 @@ describe('GuardrailToolPoliciesCard (회사 도구별 정책)', () => {
   })
 
   it('edits a saved policy, removes it and offers only tools without one', async () => {
-    toolPoliciesApi.list.mockResolvedValue({ policies: [saved()] })
+    toolPoliciesApi.list.mockResolvedValue({ version: '"v1"', policies: [saved()] })
     toolPoliciesApi.save.mockResolvedValue({ policy: null, warnings: [] })
     render(<GuardrailToolPoliciesCard tenantId="tenant-1" isAdmin />)
 
@@ -209,12 +220,17 @@ describe('GuardrailToolPoliciesCard (회사 도구별 정책)', () => {
     await userEvent.click(editor().getByRole('button', { name: '정책 삭제' }))
 
     await waitFor(() =>
-      expect(toolPoliciesApi.save).toHaveBeenCalledWith('tenant-1', 'mcp:t1', {
-        enabled: null,
-        default_mode: null,
-        allowed_modes: null,
-        rule: null,
-      }),
+      expect(toolPoliciesApi.save).toHaveBeenCalledWith(
+        'tenant-1',
+        'mcp:t1',
+        {
+          enabled: null,
+          default_mode: null,
+          allowed_modes: null,
+          rule: null,
+        },
+        '"v1"',
+      ),
     )
     expect(toast.success).toHaveBeenCalledWith('도구별 정책을 삭제했습니다.')
   })
@@ -256,5 +272,141 @@ describe('GuardrailToolPoliciesCard (회사 도구별 정책)', () => {
       ),
     )
     expect(document.querySelector('[data-tool-policy-editor]')).not.toBeNull()
+  })
+
+  it('retains the version the administrator reviewed and needs confirmation to preapprove', async () => {
+    toolPoliciesApi.targets.mockResolvedValue([
+      { ...TARGETS[1], effective_tier: 3, base_tier: 2, tool_fingerprint: 'a'.repeat(64) },
+    ])
+    toolPoliciesApi.list.mockResolvedValue({
+      version: '"v1"',
+      policies: [saved({ allowed_modes: null, default_mode: null, preapproval_stale: true })],
+    })
+    render(<GuardrailToolPoliciesCard tenantId="tenant-1" isAdmin />)
+    expect(await screen.findByText('다시 허용해야 합니다')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'send 정책 편집' }))
+    await userEvent.click(editor().getByRole('checkbox', { name: '3등급 도구 사전 허용' }))
+    expect(editor().getByRole('button', { name: '저장' })).toBeDisabled()
+    await userEvent.click(editor().getByRole('checkbox', { name: /승인 없이 실행할 수 있음/ }))
+    await userEvent.click(editor().getByRole('button', { name: '저장' }))
+    await waitFor(() =>
+      expect(toolPoliciesApi.save).toHaveBeenCalledWith(
+        'tenant-1',
+        'mcp:t1',
+        expect.objectContaining({
+          preapprove_tier3: true,
+          tool_fingerprint: 'a'.repeat(64),
+        }),
+        '"v1"',
+      ),
+    )
+  })
+
+  it('asks to refresh when the displayed tool tiers and policies have different versions', async () => {
+    toolPoliciesApi.targets.mockResolvedValue(
+      TARGETS.map((target) => ({ ...target, tierVersion: '"older"' })),
+    )
+    toolPoliciesApi.list.mockResolvedValue({ version: '"v1"', policies: [saved()] })
+    render(<GuardrailToolPoliciesCard tenantId="tenant-1" isAdmin />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '정책 정보를 다시 불러온 뒤 편집해 주세요.',
+    )
+    expect(screen.getByLabelText('정책 추가')).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'send 정책 편집' })).toBeNull()
+  })
+
+  it('requires confirmation to lower a tier and sends the displayed fingerprint', async () => {
+    toolPoliciesApi.targets.mockResolvedValue([
+      {
+        ...TARGETS[1],
+        effective_tier: 3,
+        base_tier: 3,
+        risk_tier: null,
+        tool_fingerprint: 'a'.repeat(64),
+        tier_editable: true,
+      },
+    ])
+    render(<GuardrailToolPoliciesCard tenantId="tenant-1" isAdmin />)
+    await pick('mcp:t1')
+    expect(editor().getByText('기본 3등급 · 적용 3등급')).toBeInTheDocument()
+    await userEvent.selectOptions(editor().getByLabelText('위험 등급 지정'), '2')
+    expect(editor().getByRole('button', { name: '등급 저장' })).toBeDisabled()
+    await userEvent.click(editor().getByRole('checkbox', { name: /승인 기준이 달라짐/ }))
+    await userEvent.click(editor().getByRole('button', { name: '등급 저장' }))
+    await waitFor(() =>
+      expect(toolPoliciesApi.setTier).toHaveBeenCalledWith(
+        'tenant-1',
+        'mcp:t1',
+        { risk_tier: 2, tool_fingerprint: 'a'.repeat(64) },
+        '"v1"',
+      ),
+    )
+  })
+
+  it('can confirm a previously lowered tier again after a definition change', async () => {
+    toolPoliciesApi.targets.mockResolvedValue([
+      {
+        ...TARGETS[1],
+        effective_tier: 3,
+        base_tier: 3,
+        risk_tier: 1,
+        tool_fingerprint: 'b'.repeat(64),
+        tier_editable: true,
+      },
+    ])
+    render(<GuardrailToolPoliciesCard tenantId="tenant-1" isAdmin />)
+    await pick('mcp:t1')
+    expect(editor().getByRole('button', { name: '등급 저장' })).toBeDisabled()
+    await userEvent.click(editor().getByRole('checkbox', { name: /승인 기준이 달라짐/ }))
+    await userEvent.click(editor().getByRole('button', { name: '등급 저장' }))
+    await waitFor(() =>
+      expect(toolPoliciesApi.setTier).toHaveBeenCalledWith(
+        'tenant-1',
+        'mcp:t1',
+        { risk_tier: 1, tool_fingerprint: 'b'.repeat(64) },
+        '"v1"',
+      ),
+    )
+  })
+
+  it('revokes standing approval when the tool is switched off', async () => {
+    toolPoliciesApi.targets.mockResolvedValue([
+      { ...TARGETS[1], effective_tier: 3, base_tier: 2, tool_fingerprint: 'a'.repeat(64) },
+    ])
+    toolPoliciesApi.list.mockResolvedValue({
+      version: '"v1"',
+      policies: [saved({ allowed_modes: null, default_mode: null, preapprove_tier3: true })],
+    })
+    render(<GuardrailToolPoliciesCard tenantId="tenant-1" isAdmin />)
+    await userEvent.click(await screen.findByRole('button', { name: 'send 정책 편집' }))
+    expect(editor().getByRole('checkbox', { name: '3등급 도구 사전 허용' })).toBeChecked()
+    await userEvent.selectOptions(editor().getByLabelText('사용 여부'), 'off')
+    await userEvent.click(editor().getByRole('button', { name: '저장' }))
+    await waitFor(() =>
+      expect(toolPoliciesApi.save).toHaveBeenCalledWith(
+        'tenant-1',
+        'mcp:t1',
+        expect.objectContaining({ enabled: false, preapprove_tier3: false }),
+        '"v1"',
+      ),
+    )
+  })
+
+  it('never offers standing approval for a group of skills', async () => {
+    const key = 'builtin:execute_in_skill'
+    toolPoliciesApi.targets.mockResolvedValue([
+      {
+        key,
+        name: 'execute_in_skill',
+        kind: 'builtin',
+        effective_tier: 3,
+        base_tier: 3,
+        tool_fingerprint: 'a'.repeat(64),
+      },
+    ])
+    render(<GuardrailToolPoliciesCard tenantId="tenant-1" isAdmin />)
+    await pick(key)
+    expect(editor().queryByRole('checkbox', { name: '3등급 도구 사전 허용' })).toBeNull()
   })
 })

@@ -22,6 +22,7 @@ from app.services import research_search_policy as policy
 from app.tools.definitions.search_transport import ResearchSearchError, SearchUnavailable
 from app.tools.domain import ToolRunContext
 from app.tools.registry import registry
+from tests.fixtures.search_dispatch import registered_search, transport_scope
 from tests.sqlite_test_engine import TestSession
 
 if TYPE_CHECKING:
@@ -34,7 +35,6 @@ ENDPOINT = "https://internal-search.example/dept/search"
 @pytest.fixture
 def actor(monkeypatch: pytest.MonkeyPatch, org_fixture: OrgFixture) -> policy.ResearchSearchActor:
     monkeypatch.setattr(policy, "tenant_session", lambda _: TestSession())
-    from tests.fixtures.search_dispatch import transport_scope
 
     monkeypatch.setattr(
         "app.services.search_credentials.dispatch", transport_scope("only-for-search-test")
@@ -118,6 +118,7 @@ async def test_chat_falls_back_once_preserving_period_and_source(
                 {
                     "definition_key": "research_search",
                     "name": "research_search",
+                    "tool_id": await registered_search(db, actor, "research_search"),
                     "tenant_id": str(actor.tenant_id),
                     "org_id": str(actor.org_id),
                     "user_id": str(actor.user_id),

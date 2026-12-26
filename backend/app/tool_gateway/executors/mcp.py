@@ -57,9 +57,9 @@ class McpExecutor:
     async def describe(self, ctx: ToolCallContext) -> Sequence[ToolDescriptor]:
         return (self.descriptor,)
 
-    async def invoke(
-        self, ctx: ToolCallContext, call: PreparedCall, account: Any, *, deadline: float
-    ) -> ToolResult:
+    async def preflight_refusal(
+        self, ctx: ToolCallContext, call: PreparedCall
+    ) -> ToolResult | None:
         reason = self.blocked
         if not reason and (
             self.target is None
@@ -77,6 +77,13 @@ class McpExecutor:
                 run_id=ctx.run_id,
             )
             return refused(reason)
+        return None
+
+    async def invoke(
+        self, ctx: ToolCallContext, call: PreparedCall, account: Any, *, deadline: float
+    ) -> ToolResult:
+        if refusal := await self.preflight_refusal(ctx, call):
+            return refusal
         result = await self.transport.dispatch(ctx, call, deadline=deadline)
         if result.reason == "mcp_tool_missing" and self.target is not None:
             await self.target.refresh(self.descriptor, self.connection)
@@ -266,6 +273,6 @@ async def execute_app_tool(
         config, definition, config["mcp_tool_name"], app_wire=wire
     )
     return await gateway.execute(
-        ToolCallContext.from_config(config),
+        ToolCallContext.from_config(config, app_invocation=True),
         PreparedCall(descriptor, str(uuid4()), arguments),
     )

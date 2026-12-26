@@ -144,6 +144,8 @@ export async function reviewDirectory(
     id: directory.id,
     review_state: 'approved',
     pending_version: null,
+    base_tier: 3,
+    effective_tier: 3,
   })
   return {
     mcp_tool_ids: [directory.id],

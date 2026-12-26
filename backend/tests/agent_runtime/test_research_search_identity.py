@@ -15,8 +15,10 @@ from app.services.research_search_policy import ResearchSearchActor, SearchPolic
 from app.tools.definitions.search_transport import ResearchSearchError
 from app.tools.domain import ToolRunContext
 from app.tools.registry import registry
+from tests.authz.e01_support import add_agent
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, ensure_unit_scope
 from tests.conftest import TEST_USER_ID, override_get_current_user
+from tests.fixtures.search_dispatch import registered_search
 
 
 @pytest.mark.parametrize("key", ["tavily_search", "research_search"])
@@ -25,8 +27,9 @@ async def test_runtime_uses_trusted_scope_and_only_summarizes_provider_and_count
     key: str, monkeypatch: pytest.MonkeyPatch, db: AsyncSession
 ) -> None:
     await ensure_unit_scope(db, await override_get_current_user())
-    await db.commit()
-    agent_id = uuid4()
+    agent_id = (await add_agent(db)).id
+    actor = ResearchSearchActor(TEST_TENANT_ID, TEST_ORG_ID, TEST_USER_ID, agent_id)
+    tool_id = await registered_search(db, actor, key, name="search_friendly_name")
     forged = str(uuid4())
     seen: list[ResearchSearchActor | None] = []
     provider = "tavily" if key == "tavily_search" else "searxng"
@@ -47,6 +50,7 @@ async def test_runtime_uses_trusted_scope_and_only_summarizes_provider_and_count
         {
             "definition_key": key,
             "name": "search_friendly_name",
+            "tool_id": tool_id,
             "user_id": str(uuid4()),
             "scope_user_id": str(TEST_USER_ID),
             "org_id": str(TEST_ORG_ID),
@@ -146,7 +150,8 @@ async def test_settled_search_error_is_returned_to_the_model_after_failure_hook(
     key: str, error: Exception, message_text: str, monkeypatch: pytest.MonkeyPatch, db: AsyncSession
 ) -> None:
     await ensure_unit_scope(db, await override_get_current_user())
-    await db.commit()
+    actor = ResearchSearchActor(TEST_TENANT_ID, TEST_ORG_ID, TEST_USER_ID)
+    tool_id = await registered_search(db, actor, key, name="research_alias")
     failure = AsyncMock()
     monkeypatch.setattr(tool_factory.hooks, "run_pre", AsyncMock())
     monkeypatch.setattr(tool_factory.hooks, "run_failure", failure)
@@ -156,6 +161,7 @@ async def test_settled_search_error_is_returned_to_the_model_after_failure_hook(
         {
             "definition_key": key,
             "name": "research_alias",
+            "tool_id": tool_id,
             "user_id": str(TEST_USER_ID),
             "org_id": str(TEST_ORG_ID),
             "tenant_id": str(TEST_TENANT_ID),

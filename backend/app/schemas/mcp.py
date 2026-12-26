@@ -77,6 +77,11 @@ class McpToolResponse(BaseModel):
     pending_version: McpToolPendingVersion | None = None
     reviewed_at: UtcDatetime | None = None
     approval_default: dict[str, Any] | None = None
+    base_tier: int
+    effective_tier: int
+    risk_tier: int | None
+    tool_fingerprint: str
+    tier_editable: bool
     last_seen_at: UtcDatetime | None = None
     created_at: UtcDatetime
     updated_at: UtcDatetime
@@ -201,6 +206,9 @@ class McpToolWithServerResponse(BaseModel):
     enabled: bool
     server_id: uuid.UUID
     server_name: str
+    base_tier: int
+    effective_tier: int
+    tool_fingerprint: str
 
 
 class McpRegistryEntry(BaseModel):

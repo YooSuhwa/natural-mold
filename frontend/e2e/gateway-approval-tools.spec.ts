@@ -1,10 +1,10 @@
 import ko from '../messages/ko.json'
 import { supportsWebGL } from '../src/lib/agents/avatar-capture'
 import { API_BASE, apiGetJson, apiJson, expect } from './fixtures'
-import { button, slow } from './helpers/gateway-approval'
-import { callNames, detail, test } from './helpers/gateway-approval-http'
+import { button, send, slow, waitIdle } from './helpers/gateway-approval'
+import { account, callNames, detail, pendingApproval, test } from './helpers/gateway-approval-http'
 
-test('한글 도구 두 개를 설정에 저장한 뒤 다시 열어 각각의 호출 이름을 확인한다', async ({
+test('한글 이름 두 개를 설정에서 저장하고 각각 승인해 다른 주소의 결과를 받는다', async ({
   page,
   request,
   resources,
@@ -16,7 +16,9 @@ test('한글 도구 두 개를 설정에 저장한 뒤 다시 열어 각각의 �
   await page.goto(base + '/settings')
   if (await page.evaluate(supportsWebGL)) {
     const avatar = page.locator('img[src*="/api/agents/' + agent.id + '/image"]')
-    const pending = page.getByRole('status').filter({ hasText: ko.agent.settings.avatar.syncPending })
+    const pending = page
+      .getByRole('status')
+      .filter({ hasText: ko.agent.settings.avatar.syncPending })
     await expect(avatar.or(pending).first()).toBeAttached(slow)
   }
   await button(page, '추가').first().click()
@@ -43,7 +45,23 @@ test('한글 도구 두 개를 설정에 저장한 뒤 다시 열어 각각의 �
       name.locator('..').getByText('호출 이름 ' + names[kind], { exact: true }),
     ).toBeVisible(slow)
   }
+  const chat = await resources.conversation(agent, '지역별 날씨와 환율')
+  await page.goto(chat.path)
+  await send(page, names.prompt)
+  for (const kind of ['weather', 'rates'] as const) {
+    const card = await pendingApproval(page, request, chat.id, names[kind])
+    await expect(card).toContainText(daily.origin, slow)
+    await expect(card).toContainText(account)
+    expect(daily.visits).toEqual(kind === 'weather' ? [] : ['/weather'])
+    await card.getByTestId('approval-approve-button').click()
+  }
+  const answer = page.getByText('날씨와 환율 조회를 마쳤습니다.', { exact: true }).last()
+  await expect(answer).toBeVisible(slow)
+  await waitIdle(request, chat)
+  await page.reload()
+  await expect(answer).toBeVisible(slow)
   expect(await callNames(request, agent, daily)).toEqual(names)
+  expect(daily.visits).toEqual(['/weather', '/rates'])
 })
 
 test('도구 시험 실행은 점검 중인 응답을 실패로 알리고 다시 실행하면 결과를 저장한다', async ({

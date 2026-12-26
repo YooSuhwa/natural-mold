@@ -8,6 +8,7 @@ import { escapeWithin } from '@/lib/display/escape-within'
 import { useState } from 'react'
 import { hashKey } from '@tanstack/react-query'
 import { ApprovalSummary } from '@/components/shared/approval-summary'
+import { ApprovalTargetDetails } from '@/components/shared/approval-target-details'
 import {
   displayAction,
   publicArguments,
@@ -346,6 +347,7 @@ function RequestFields({
                 {!room && pending && action.name === 'send_to_conversation' && (
                   <ConversationRecipient id={review.args.conversation_id} />
                 )}
+                {!room && <ApprovalTargetDetails {...action} />}
                 {action.cost_required && <ImageConsent cost={cost} />}
                 <ApprovalSummary
                   title={review.title}

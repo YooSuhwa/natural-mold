@@ -342,6 +342,7 @@ async def claim_resume(
         service.Claim(
             run_id=parent_run_id,
             decisions={key: decision_types(value) for key, value in responses.items()},
+            responses=responses,
             channel=channel,
             actor_id=actor_id,
             resumed_run_id=resumed_run_id,
