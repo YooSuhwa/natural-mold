@@ -97,7 +97,8 @@ async def funded(db, client, monkeypatch, tmp_path, request):
     ctx, skill, cases = await agent_plan_fixture.scenario(
         db, client, monkeypatch, tmp_path, **model
     )
-    await register(db, name="example-grader", role="text_fallback", supports_tools=False)
+    if mode != "shared":
+        await register(db, name="example-grader", role="text_fallback", supports_tools=False)
     run, context = await agent_plan_fixture.running(
         db,
         ctx,
@@ -105,7 +106,7 @@ async def funded(db, client, monkeypatch, tmp_path, request):
         cases,
         case_indexes=[0],
         baseline_comparison=False,
-        **CHOICE,
+        **({} if mode == "shared" else CHOICE),
     )
     gateway.active = not gateway.active
     assert run.started_at
@@ -162,6 +163,31 @@ async def finalize(db, job):
     await db.flush()
     await finish_evaluation(db, job.ctx, job.run_id)
     await db.commit()
+
+
+@pytest.mark.parametrize("funded", ["shared"], indirect=True)
+async def test_same_model_reserves_and_settles_work_and_grading_separately(db, funded):
+    job = funded
+    work = await hold(db, job.run_id, SLOT)
+    review = await hold(db, job.run_id, GRADE)
+    retry = await hold(db, job.run_id, RETRY)
+    assert work.state == review.state == retry.state == "reserved"
+    assert len({work.reservation_id, review.reservation_id, retry.reservation_id}) == 3
+    await db.commit()
+    job.responses.append(provider_reply(json.dumps(GOOD)))
+    assert (await ask(job.caller)).cost_usd == PRICE
+    verdict, reason = await grade(job)
+    assert reason is None and verdict == {**GOOD, "criteria_rate": 1}
+    (task, _), (graded, _) = job.requests
+    assert task["model"] == graded["model"] == "example-runner"
+    assert job.case["expected"] not in str(task)
+    assert job.case["expected"] in str(graded)
+    assert not graded.get("tools")
+    await finalize(db, job)
+    charges = await agent_budget.usage_for_run(db, job.ctx, job.run_id)
+    assert {c["slot"]: Decimal(c["cost_usd"]) for c in charges} == {SLOT: PRICE, GRADE: PRICE}
+    assert (await hold(db, job.run_id, RETRY)).state == "released"
+    assert await spent(db, job.ctx) - job.before == PRICE * 2
 
 
 @pytest.mark.parametrize("funded", ["direct", "gateway", "reverted"], indirect=True)
