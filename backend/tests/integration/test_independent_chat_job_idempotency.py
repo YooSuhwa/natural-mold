@@ -199,9 +199,9 @@ async def test_preparing_independent_job_twice_recalls_locally_before_marker(
         lambda ctx: tenant_session(ctx, maker=sessions),
     )
     patch_keys(monkeypatch)
-    probes = install_recall_probes(monkeypatch, sessions)
     try:
         context, parent_id, run_id, target_id = await _accepted_parent(seed_sessions)
+        probes = await install_recall_probes(monkeypatch, sessions, context, seed_sessions)
         query = "세션 만료 시간 알려줘"
         fact = "세션 만료 시간은 30분이다"
         async with seed_sessions() as db:
