@@ -234,5 +234,5 @@ async def reconcile_interrupted_by_company(
     if agent is not None:
         from app.skills.intake import agent_recovery
 
-        count += await agent_recovery.recover_agents(session_factory or async_session)
+        count += await agent_recovery.recover_agents(session_factory)
     return count
