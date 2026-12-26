@@ -5,15 +5,12 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Textarea } from '@/components/ui/textarea'
+import { draftCase, newCase, readyToSave } from './skill-case-draft'
+import { CaseFields } from './skill-case-fields'
 import { ApiError, apiFetch } from '@/lib/api/client'
-import type { JsonValue, JsonObject } from '@/lib/types/json'
+import type { JsonValue } from '@/lib/types/json'
 import type { SkillEvaluationSet } from '@/lib/types/skill-evaluation'
 
-function record(item: JsonValue | undefined): item is JsonObject {
-  return !!item && typeof item === 'object' && !Array.isArray(item)
-}
 export function CaseEditor(props: {
   skillId: string
   slug?: string
@@ -48,11 +45,9 @@ function EditCases({
   const t = useTranslations('skill.intake')
   const cache = useQueryClient()
   const [name, setName] = useState(set?.name ?? '')
-  const [cases, update] = useState<JsonObject[]>(
-    () =>
-      (proposals ?? set?.evals)?.map((item) => (record(item) ? item : { input: String(item) })) ?? [
-        { input: '', expected_skill: slug ?? '' },
-      ],
+
+  const [cases, update] = useState(
+    () => (proposals ?? set?.evals)?.map(draftCase) ?? [newCase(slug)],
   )
   const save = useMutation({
     mutationFn: (hide: boolean) =>
@@ -61,7 +56,11 @@ function EditCases({
         headers: set ? { 'If-Match': '"' + set.id + '"' } : undefined,
         body: hide
           ? undefined
-          : JSON.stringify({ name, evals: cases, description: set?.description }),
+          : JSON.stringify({
+              name,
+              evals: cases.map((row) => row.source),
+              description: set?.description,
+            }),
       }),
     onSuccess: async () => {
       await cache.invalidateQueries({ queryKey: skillEvaluationKeys.sets(skillId) })
@@ -69,27 +68,6 @@ function EditCases({
     },
   })
   const stale = save.error instanceof ApiError && save.error.status === 412
-  function modify(i: number, patch: JsonObject) {
-    update(
-      cases.map((v, k) => {
-        if (i !== k) return v
-        const next = { ...v, ...patch }
-        for (const [field, aliases] of Object.entries({
-          input: ['prompt', 'question'],
-          expected: ['expected_output', 'ground_truth'],
-        })) {
-          if (field in patch)
-            for (const alias of aliases) if (alias in v) next[alias] = patch[field]
-        }
-        if (record(v.metadata)) {
-          const meta = { ...v.metadata }
-          for (const field of Object.keys(next)) if (field in meta) meta[field] = next[field]
-          next.metadata = meta
-        }
-        return next
-      }),
-    )
-  }
   return (
     <fieldset
       disabled={save.isPending}
@@ -99,53 +77,28 @@ function EditCases({
         {t('name')}
         <Input value={name} onChange={(e) => setName(e.target.value)} />
       </label>
-      {cases.map((item, i) => {
-        const meta = record(item.metadata) ? item.metadata : {}
-        const target = 'expected_skill' in item ? item.expected_skill : meta.expected_skill
-        return (
-          <div key={i} className="grid gap-2 border-t pt-2">
-            <label>
-              {t('input')} {i + 1}
-              <Textarea
-                value={String(item.input ?? '')}
-                onChange={(e) => modify(i, { input: e.target.value })}
-              />
-            </label>
-            <label>
-              {t('expected')}
-              <Textarea
-                value={String(item.expected ?? '')}
-                onChange={(e) => modify(i, { expected: e.target.value })}
-              />
-            </label>
-            <label className="flex min-h-11 items-center gap-2">
-              <Checkbox
-                checked={target === null || target === ''}
-                onCheckedChange={(v) => modify(i, { expected_skill: v ? null : (slug ?? '') })}
-              />
-              {t('negative')}
-            </label>
-            <Button
-              variant="outline"
-              disabled={cases.length === 1}
-              onClick={() => update(cases.filter((_, k) => k !== i))}
-            >
-              {t('remove')}
-            </Button>
-          </div>
-        )
-      })}
+      {cases.map((row, i) => (
+        <CaseFields
+          key={i}
+          row={row}
+          index={i}
+          slug={slug}
+          onlyCase={cases.length === 1}
+          onChange={(value) => update(cases.map((item, k) => (i === k ? value : item)))}
+          onRemove={() => update(cases.filter((_, k) => k !== i))}
+        />
+      ))}
       <div className="flex flex-wrap gap-2">
         <Button
           variant="outline"
           disabled={cases.length >= 50}
-          onClick={() => update([...cases, { input: '', expected_skill: slug ?? '' }])}
+          onClick={() => update([...cases, newCase(slug)])}
         >
           {t('addCase')}
         </Button>
         <Button
           variant="outline"
-          disabled={!name.trim() || cases.some((row) => !String(row.input ?? '').trim())}
+          disabled={!name.trim() || !cases.length || !cases.every(readyToSave)}
           onClick={() => save.mutate(false)}
         >
           {t('save')}
