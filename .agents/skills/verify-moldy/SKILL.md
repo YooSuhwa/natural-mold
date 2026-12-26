@@ -98,10 +98,17 @@ node $S/drive.mjs <journey> [--run RUN_ID] [--headed]
 | `chat-send` | `features/chat-send.md` | composer send → streamed reply → survives reload + API |
 | `hitl-inbox` | `features/hitl-approval.md` | approve a weekly report, check the DOCX preview, reject a second request and verify both decisions |
 | `hitl-reject` | `features/hitl-approval.md` | approval card → 거부 → tool never ran |
+| `skill-evaluation` | `features/skill-evaluation.md` | install an inspected package, run selected cases in OpenSandbox, open records, save feedback and cancel both kinds of evaluation |
+| `skill-evaluation-edit` | `features/skill-evaluation.md` | edit during save, reconcile concurrent edits and rescue a draft after the other editor hides the set |
 | `skill-approval-settings` | `features/hitl-approval.md` | save and reload approval settings on desktop and mobile |
 | `skill-approval-replay` | `features/hitl-approval.md` | opt-in fixture for document and image approvals, cancellation and recovery |
 | `skill-approval-workflow` | `features/hitl-approval.md` | opt-in fixture for workflow approval across worker restart |
 | `skill-approval-rollout` | `features/hitl-approval.md` | opt-in fixture for staged activation, rollback and receipt lookup |
+
+Start either evaluation journey with `bash "$S/skill-evaluation.sh" <journey>`.
+It creates the private OpenSandbox instance and runs up, doctor, drive and down
+for one run ID. Omit the name to run both journeys in sequence. See the
+[evaluation recipe](features/skill-evaluation.md) for the inspector prerequisite.
 
 For a change not covered, write a journey file (put scratch ones anywhere; promote
 durable ones into `journeys/` and the feature map). Contract:

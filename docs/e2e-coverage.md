@@ -67,7 +67,23 @@ docker build --iidfile docker/skill-sandbox/e2e-image.id -f docker/skill-sandbox
 
 On ARM64, use `bash docker/skill-inspector/install.sh <wheel-directory>` with the wheels listed in `docker/skill-inspector/SHA256SUMS` for the first step. The sandbox build is the same. `scripts/run-research-search-e2e.sh` needs the first image only. Missing inspection evidence blocks installation. The runner supplies the sandbox ID only to isolated scripted processes.
 
-The closed-chat goal case approves the initial write and edit through the inbox, checks each resumed run, and downloads the verified file version. The separate filesystem suite checks denied access outside the conversation. Skill evaluation controls use mocked quotes and require both cost and external processing consent. The scripted directory lookup never sends private input externally.
+The closed-chat goal case approves the initial write and edit through the inbox, checks each resumed run, and downloads the verified file version. The separate filesystem suite checks denied access outside the conversation. The `skill-evaluation-actions` spec uses mocked quotes and checks cost and external processing consent. The scripted directory lookup never sends private input externally.
+
+## Skill evaluation with OpenSandbox
+
+After preparing the [inspector image](#images), run both browser journeys from
+the repository root. The wrapper builds a separate sandbox per run and starts
+a private PostgreSQL cluster, API, workers and Next.js app. Only model responses
+are simulated. The synthetic model prices exercise the real quote and consent
+checks, including separate command consent. No provider account is required.
+
+```bash
+bash .agents/skills/verify-moldy/scripts/skill-evaluation.sh
+E2E_FIXTURE_LOCALE=en bash .agents/skills/verify-moldy/scripts/skill-evaluation.sh
+```
+
+The [evaluation recipe](../.agents/skills/verify-moldy/features/skill-evaluation.md)
+covers running just the execution or editor journey and locating the evidence.
 
 ## How to run (owned throwaway stack)
 

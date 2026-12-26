@@ -1,0 +1,31 @@
+# Skill evaluation
+
+A skill owner imports a package, selects examples, reviews the price and providers, and authorizes an isolated script run. The owner can reopen a run, inspect its evidence, give feedback, cancel work and keep edits across version conflicts.
+
+## Sub-features
+
+- **Execution** uses cases 3 and 8, zero-based indexes 2 and 7. Changing just the grader requires a new quote and three fresh consent checks. The resulting four trials compare the same inputs with and without the skill.
+- **Results** include an actual CSV from the sandbox, a masked trial record, per-case feedback, model usage and the comparison based on valid pairs. One case succeeds with the skill. The second intentionally fails in both groups.
+- **Cancellation** starts an agent evaluation and an answer evaluation, waits for their separate model requests, then cancels each from the corresponding view. The first completed run and its feedback survive.
+- **Editing** covers typing, adding and removing a case during a pending save, two browser tabs editing one set, comparison with the new version and saving a draft after another tab hides the set.
+
+## How to get to it (user POV)
+
+Go to Skills, upload a ZIP, review the inspection, install it and open its Evaluation tab. Choose Run the skill, pick cases and models, review the estimate and confirm each consent. Open a trial record, leave feedback or use the current evaluation's cancel action. To compare drafts, edit the same set in two tabs and save in one tab before the other.
+
+## Driving it with verify-moldy
+
+Prepare the [skill inspector](../../../../docs/e2e-coverage.md#images), Docker, PostgreSQL 16, Chromium and the regular verify-moldy dependencies. From the repository root run either command, or omit the final argument to run both in order.
+
+```bash
+bash .agents/skills/verify-moldy/scripts/skill-evaluation.sh skill-evaluation
+E2E_FIXTURE_LOCALE=en bash .agents/skills/verify-moldy/scripts/skill-evaluation.sh skill-evaluation-edit
+```
+
+The wrapper starts a disposable OpenSandbox service, then starts and checks the app, drives Chromium and tears down the stack. Each journey installs its own synthetic package through the UI. The run directory retains screenshots, ARIA snapshots and results under `.verify-moldy/runs/<RUN_ID>/evidence/`. Inspect the screenshots and console log. Keep traces and the state file private.
+
+## Gotchas
+
+- The normal verification stack has evaluations switched off. This wrapper requires its own cluster, randomized credentials, local inspector and loopback OpenSandbox service. Explicitly disabling evaluation or sandbox execution stops the wrapper.
+- Only the model HTTP transports are replaced in the isolated test processes. The grader alone receives the synthetic expected-answer marker. Recorded calls expose the model, role and flags without prompt contents. Prices and usage are synthetic.
+- The editor journey holds a row lock in the disposable PostgreSQL cluster to keep a real save pending while typing. It rolls back the lock transaction. Two expected HTTP 412 responses come from genuine stale updates. Unexpected exceptions or server errors fail the journey.
