@@ -462,6 +462,15 @@ async function cancellations(ctx, completedId, comment) {
   }
 }
 
+async function cancelledInList({ page, expect, step, messages }) {
+  await page.goto('/skills', { timeout: 120_000 })
+  const row = page.getByRole('row').filter({ hasText: 'sales-report' })
+  await expect(row).toContainText(messages.skill.evaluationSummary.status.cancelled, visible)
+  await expect(row).not.toContainText(messages.skill.stateFilter.evaluation_failed, visible)
+  await expect(row).toContainText(messages.marketplace.badges.origin.created_by_me, visible)
+  await step('cancelled-in-list')
+}
+
 export default async function skillEvaluation(ctx) {
   const installResult = await install(ctx, 'sales-report')
   const openedRecords = []
@@ -476,5 +485,6 @@ export default async function skillEvaluation(ctx) {
   const verified = await results(run, id)
   const comment = await feedback(run, id)
   const cancelled = await cancellations(run, id, comment)
+  await cancelledInList(ctx)
   return { skillId: run.skillId, setId: run.setId, id, ...verified, cancelled, calls: calls(run) }
 }
