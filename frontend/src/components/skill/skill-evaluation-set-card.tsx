@@ -209,9 +209,7 @@ export function SkillEvaluationSetCard({
   const proposal = reviewed?.kind !== 'agent' && reviewed?.generate_cases
   const availabilityMessage = !quoted
     ? a(canEdit ? 'failures.evaluation_disabled' : 'failures.permission_required')
-    : availability.isLoading
-      ? a('checking')
-      : message(availability.data?.reason_code, 'unavailable')
+    : message(availability.data?.reason_code, 'unavailable')
 
   function resetEstimate() {
     requestId.current += 1
@@ -364,9 +362,10 @@ export function SkillEvaluationSetCard({
             onSelect(next)
           }}
           recommended={available}
+          checking={quoted && availability.isFetching}
           reason={availabilityMessage}
           retry={
-            quoted && !available && !availability.isFetching
+            quoted && !available && availability.isFetched
               ? () => void availability.refetch()
               : undefined
           }

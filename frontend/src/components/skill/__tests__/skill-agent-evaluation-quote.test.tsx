@@ -512,6 +512,30 @@ describe('evaluation setup and consent', () => {
     for (const type of ['paid', 'external', 'command']) expect(consent(type)).not.toBeChecked()
   })
 
+  it('keeps keyboard focus when a retry still leaves the agent unavailable', async () => {
+    const unavailable = (reason_code: string) =>
+      HttpResponse.json({ available: false, reason_code, grader_model_id: 'text_primary' })
+    server.use(http.get(base + '/agent-availability', () => unavailable('model_unavailable')))
+    const { user, chooseAgent } = openTab()
+    await chooseAgent()
+    const retry = await screen.findByRole('button', { name: messages.agent.checkAgain })
+    const reply = Promise.withResolvers<Response>()
+    server.use(http.get(base + '/agent-availability', () => reply.promise))
+    retry.focus()
+    await user.keyboard('{Enter}')
+    try {
+      await waitFor(() => expect(retry).toHaveAttribute('aria-disabled', 'true'))
+      expect(retry).toHaveFocus()
+      expect(estimate()).toBeDisabled()
+    } finally {
+      reply.resolve(unavailable('sandbox_unavailable'))
+    }
+    await screen.findByText(messages.agent.failures.sandbox_unavailable)
+    expect(role(messages.agent.checkAgain)).toHaveFocus()
+    expect(retry).not.toHaveAttribute('aria-disabled', 'true')
+    expect(estimate()).toBeDisabled()
+  })
+
   it('leaves the unavailable option discoverable with a keyboard and permits retry', async () => {
     let available = false
     server.use(

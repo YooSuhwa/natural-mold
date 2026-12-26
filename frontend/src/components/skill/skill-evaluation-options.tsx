@@ -19,6 +19,7 @@ export function EvaluationMethod({
   disabled,
   reason,
   recommended,
+  checking,
   retry,
 }: {
   readonly kind: SkillEvaluationKind
@@ -26,6 +27,7 @@ export function EvaluationMethod({
   readonly disabled: boolean
   readonly reason?: string | null
   readonly recommended: boolean
+  readonly checking: boolean
   readonly retry?: () => void
 }) {
   const t = useTranslations('skill.detailDialog.evaluation.agent')
@@ -76,13 +78,14 @@ export function EvaluationMethod({
         role="status"
         className="text-caption text-muted-foreground"
       >
-        {recommended ? t('recommended') : reason}
+        {recommended ? t('recommended') : checking ? t('checking') : reason}
         {retry && (
           <Button
             type="button"
             className="min-h-11 whitespace-normal"
             variant="link"
-            onClick={retry}
+            aria-disabled={checking}
+            onClick={checking ? undefined : retry}
           >
             {t('checkAgain')}
           </Button>
