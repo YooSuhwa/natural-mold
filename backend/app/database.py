@@ -276,6 +276,41 @@ async def _apply_now(session: AsyncSession, values: dict[str, str]) -> None:
         await session.execute(text(sql), params)
 
 
+@asynccontextmanager
+async def skill_transfer_erasure(
+    session: AsyncSession, owner: TenantScoped
+) -> AsyncIterator[AsyncSession]:
+    """Erase a transferred skill's private trials atomically with the authorized transfer."""
+    connection = await session.connection()
+    if connection.dialect.name != "postgresql" or not settings.db_rls_enabled:
+        yield session
+        return
+    original = session.info.get(SCOPE_INFO_KEY)
+    org = session_org(session)
+    if (
+        not original
+        or not original.get("app.user_id")
+        or owner.user_id is None
+        or org is None
+        or session_tenant(session) != owner.tenant_id
+        or org != getattr(owner, "org_id", None)
+    ):
+        raise SessionScopeError("skill transfer requires the current organization")
+    if original["app.user_id"] == str(owner.user_id):
+        yield session
+        return
+    await session.flush()
+    factory = async_sessionmaker(
+        connection,
+        class_=ShieldedAsyncSession,
+        join_transaction_mode="create_savepoint",
+        expire_on_commit=False,
+    )
+    async with tenant_session(owner, maker=factory) as scoped, scoped.begin():
+        yield scoped
+    await _apply_now(session, {**original, "app.org_id": str(org)})
+
+
 async def bind_identity(session: AsyncSession) -> None:
     """Bind a request session to the identity gateway scope (I-06, auth routes only).
 

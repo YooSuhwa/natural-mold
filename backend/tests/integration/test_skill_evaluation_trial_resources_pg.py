@@ -11,9 +11,12 @@ from app.authz.org_context import OrgContext
 from app.config import settings
 from app.database import SessionTenant, bind_tenant, platform_session, tenant_session
 from app.migrations.org_authz_v1.rls_activation import set_rls
+from app.models.audit_event import AuditEvent
 from app.models.skill_evaluation import SkillEvaluationCaseFeedback as Feedback
 from app.models.skill_evaluation import SkillEvaluationRun as Run
+from app.models.skill_evaluation import SkillEvaluationSet as EvaluationSet
 from app.models.skill_evaluation import SkillEvaluationTrial as Trial
+from app.models.spend_event import SpendEvent
 from app.models.user import User
 from app.skills.intake.evaluation_trials import (
     add_trial,
@@ -173,6 +176,8 @@ async def test_expire_owner_payloads_atomically_at_utc_boundary_and_keep_evidenc
     now = datetime(2026, 12, 26, 10, 0, tzinfo=UTC)
     finished = (now - timedelta(days=30)).replace(tzinfo=None)
     previous = now - timedelta(microseconds=1)
+    event_id = uuid4()
+    receipt = {"event_id": str(event_id), "slot": "agent/2/0/with_skill/0", "tokens_in": 150}
     async with tenant_session(ctx, maker=sessions) as db:
         trial = await add_trial(db, ctx, run_id, case_index=2, repeat_index=0, arm="with_skill")
         assert trial
@@ -196,7 +201,32 @@ async def test_expire_owner_payloads_atomically_at_utc_boundary_and_keep_evidenc
         run.status, run.completed_at = "completed", finished
         run.summary = {"pass_rate": 1.0, "reason_code": "unsafe", "details": "private"}
         run.case_results = [{"case_index": 2, "answer": "private", "with_skill_pass_rate": 1.0}]
-        run.usage = {"exact_cost_usd": "0.01234567", "tokens_in": 150}
+        run.usage = {"exact_cost_usd": "0.01234567", "tokens_in": 150, "events": [receipt]}
+        db.add(
+            SpendEvent(
+                **sample.scope,
+                event_id=event_id,
+                settled_at=finished.replace(tzinfo=UTC),
+                spent_on=finished.date(),
+                tokens_in=150,
+                tokens_out=30,
+                cost_usd=trial.cost_usd,
+                request_count=1,
+            )
+        )
+        db.add(
+            AuditEvent(
+                tenant_id=ctx.tenant_id,
+                org_id=ctx.org_id,
+                owner_user_id=ctx.user_id,
+                actor_type="system",
+                action="skill_evaluation.run_complete",
+                target_type="skill_evaluation_run",
+                target_id=str(run_id),
+                outcome="success",
+                event_metadata={"reason_code": "unsafe"},
+            )
+        )
         assert not payload_expired(run, at=previous)
         assert payload_expired(run, at=now)
         answer = Run(
@@ -220,6 +250,29 @@ async def test_expire_owner_payloads_atomically_at_utc_boundary_and_keep_evidenc
         )
         db.add(answer)
         await db.commit()
+
+    async def independent_evidence():
+        async with tenant_session(ctx, maker=sessions) as db:
+            cases = await db.get_one(EvaluationSet, sample.set_id)
+            spend = await db.get_one(SpendEvent, (ctx.tenant_id, event_id))
+            audit = (
+                await db.scalars(select(AuditEvent).where(AuditEvent.target_id == str(run_id)))
+            ).one()
+            feedback = (await db.scalars(select(Feedback).where(Feedback.run_id == run_id))).one()
+            return (
+                cases.evals,
+                feedback.case_index,
+                feedback.comment,
+                audit.id,
+                audit.event_metadata,
+                spend.event_id,
+                spend.settled_at,
+                spend.tokens_in,
+                spend.tokens_out,
+                spend.cost_usd,
+            )
+
+    before = await independent_evidence()
 
     async def sweep(at):
         async with platform_session("scheduler.retention_gc", maker=sessions) as db:
@@ -249,9 +302,21 @@ async def test_expire_owner_payloads_atomically_at_utc_boundary_and_keep_evidenc
         assert "payload_expired" not in ((await db.get_one(Run, run_id)).run_config or {})
     await sweep(now)
     await sweep(now)
+    assert await independent_evidence() == before
     async with tenant_session(ctx, maker=sessions) as db:
         row = await db.get_one(Trial, trial.id)
         assert row.record is row.grade is row.files is None
+        assert (
+            await db.scalar(
+                select(Trial.id).where(
+                    Trial.id == trial.id,
+                    Trial.record.is_(None),
+                    Trial.grade.is_(None),
+                    Trial.files.is_(None),
+                )
+            )
+            == trial.id
+        )
         assert row.scores == {"goal_met": 1, "security_passed": True}
         assert row.checks == [{"check_index": 0, "passed": True, "applicable": True}]
         assert row.cost_usd == Decimal("0.01234567")
@@ -259,7 +324,11 @@ async def test_expire_owner_payloads_atomically_at_utc_boundary_and_keep_evidenc
         assert saved.run_config and saved.run_config["payload_expired"] is True
         assert saved.summary == {"pass_rate": 1.0, "reason_code": "unsafe"}
         assert saved.case_results == [{"case_index": 2, "with_skill_pass_rate": 1.0}]
-        assert saved.usage == {"exact_cost_usd": "0.01234567", "tokens_in": 150}
+        assert saved.usage == {
+            "exact_cost_usd": "0.01234567",
+            "tokens_in": 150,
+            "events": [receipt],
+        }
         assert await db.scalar(select(Feedback.comment).where(Feedback.run_id == run_id)) == "keep"
         text = await db.get_one(Run, answer.id)
         assert text.run_config == {

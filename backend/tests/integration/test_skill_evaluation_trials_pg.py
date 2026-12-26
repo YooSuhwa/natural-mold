@@ -1,3 +1,4 @@
+import asyncio
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
@@ -29,6 +30,7 @@ from app.models.skill_evaluation import (
     SkillEvaluationTrial as Trial,
 )
 from app.models.user import User
+from app.services.skill_evaluation_worker import SkillEvaluationWorker
 from tests.authz.head_template_database import alembic_config
 from tests.authz.i06_rls_lab import async_url, rls_lab
 from tests.authz.test_goal_rls_integration import _actor
@@ -164,6 +166,13 @@ def _reject(db, stmt, code):
     assert getattr(caught.value.orig, "sqlstate", None) == code, caught.value.orig
 
 
+def _downgrade_blocked(lab, config):
+    with pytest.raises(RuntimeError, match="agent evaluation data must be retained"):
+        command.downgrade(config, BEFORE)
+    with lab.admin.connect() as db:
+        assert db.scalar(sa.text("SELECT version_num FROM alembic_version")) == TARGET
+
+
 @pytest.mark.parametrize("rls", [True, False])
 def test_answer_data_survives_upgrade_downgrade_and_agent_rows_prevent_loss(monkeypatch, rls):
     with rls_lab(revision=BEFORE) as lab:
@@ -177,6 +186,11 @@ def test_answer_data_survives_upgrade_downgrade_and_agent_rows_prevent_loss(monk
         assert _old_snapshot(lab, answer) == before
         with lab.admin.begin() as db:
             assert db.scalar(sa.select(Run.kind).where(Run.id == answer)) == "answer"
+            indexes = sa.inspect(db).get_indexes(Run.__tablename__)
+            assert any(
+                item["column_names"] == ["skill_id", "kind", "created_at"] for item in indexes
+            )
+            _reject(db, sa.insert(Run).values(**sample.parent, kind="unknown"), "23514")
             for table in (Trial.__tablename__, Cleanup.__tablename__):
                 flags = db.execute(
                     sa.text("""
@@ -192,8 +206,19 @@ def test_answer_data_survives_upgrade_downgrade_and_agent_rows_prevent_loss(monk
         with lab.admin.connect() as db:
             assert "kind" not in {c["name"] for c in sa.inspect(db).get_columns(Run.__tablename__)}
         command.upgrade(config, TARGET)
-        for state in ("queued", "cancelled", "completed"):
+        monkeypatch.setattr(settings, "skill_evaluation_enabled", False)
+        for state, expired in (
+            ("queued", False),
+            ("cancelled", False),
+            ("queued", True),
+            ("completed", True),
+        ):
             run_id = uuid4()
+            quote = {
+                "kind": "agent",
+                "expires": "2000-01-01T00:00:00Z" if expired else "2100-01-01T00:00:00Z",
+            }
+            retained = {"v": 2, "quote": quote, "payload_expired": state == "completed"}
             with lab.admin.begin() as db:
                 db.execute(
                     sa.insert(Run).values(
@@ -201,19 +226,77 @@ def test_answer_data_survives_upgrade_downgrade_and_agent_rows_prevent_loss(monk
                         id=run_id,
                         kind="agent",
                         status=state,
-                        run_config={"v": 2, "payload_expired": state == "completed"},
+                        run_config=retained,
                         completed_at=None if state == "queued" else utc_now_naive(),
                     )
                 )
-            with pytest.raises(RuntimeError, match="agent evaluation data must be retained"):
-                command.downgrade(config, BEFORE)
+            _downgrade_blocked(lab, config)
             with lab.admin.begin() as db:
                 assert db.scalar(sa.select(Run.status).where(Run.id == run_id)) == state
+                assert db.scalar(sa.select(Run.run_config).where(Run.id == run_id)) == retained
                 db.execute(sa.delete(Run).where(Run.id == run_id))
         with lab.admin.begin() as db:
             db.execute(sa.update(Run).where(Run.id == answer).values(cleanup_pending=True))
-        with pytest.raises(RuntimeError, match="agent evaluation data must be retained"):
-            command.downgrade(config, BEFORE)
+        _downgrade_blocked(lab, config)
+        with lab.admin.begin() as db:
+            db.execute(sa.update(Run).where(Run.id == answer).values(cleanup_pending=False))
+        assert _old_snapshot(lab, answer) == before
+
+
+def test_disabling_the_worker_keeps_trials_and_unresolved_cleanup_across_downgrade(monkeypatch):
+    with rls_lab(revision=BEFORE) as lab:
+        config = _settings(lab, monkeypatch)
+        sample, answer = _seed_old(lab)
+        before = _old_snapshot(lab, answer)
+        command.upgrade(config, TARGET)
+        run, trial, key = uuid4(), uuid4(), uuid4()
+        with lab.admin.begin() as db:
+            db.execute(
+                sa.insert(Run).values(
+                    id=run,
+                    **sample.parent,
+                    kind="agent",
+                    status="failed",
+                    completed_at=utc_now_naive(),
+                    run_config={"v": 2, "quote": {"kind": "agent"}},
+                )
+            )
+            db.execute(
+                sa.insert(Trial).values(
+                    id=trial,
+                    run_id=run,
+                    **sample.scope,
+                    case_index=0,
+                    repeat_index=0,
+                    arm="without_skill",
+                    status="unmeasured",
+                    reason_code="sandbox_error",
+                )
+            )
+        monkeypatch.setattr(settings, "skill_evaluation_enabled", False)
+        assert not asyncio.run(SkillEvaluationWorker().start(reconcile_stale=True))
+        _downgrade_blocked(lab, config)
+        with lab.admin.begin() as db:
+            db.execute(sa.update(Run).where(Run.id == run).values(cleanup_pending=True))
+            db.execute(
+                sa.insert(Cleanup).values(
+                    resource_key=key,
+                    resource_type="sandbox",
+                    run_id=run,
+                    trial_id=trial,
+                    **sample.scope,
+                )
+            )
+        _downgrade_blocked(lab, config)
+        with lab.admin.connect() as db:
+            assert db.scalar(sa.select(Run.cleanup_pending).where(Run.id == run)) is True
+            assert (
+                db.scalar(sa.select(Trial.reason_code).where(Trial.id == trial)) == "sandbox_error"
+            )
+            assert (
+                db.scalar(sa.select(Cleanup.resource_key).where(Cleanup.trial_id == trial)) == key
+            )
+        assert _old_snapshot(lab, answer) == before
 
 
 def test_forced_trial_policy_survives_reinstall_and_parent_cascade_checks_old_scope(monkeypatch):
@@ -230,6 +313,40 @@ def test_forced_trial_policy_survives_reinstall_and_parent_cascade_checks_old_sc
                     id=other_user, name="Team", email=f"{other_user}@example.test"
                 )
             )
+            system = Example(owner, uuid4(), uuid4())
+            sibling = uuid4()
+            db.execute(
+                sa.insert(Skill).values(
+                    id=sibling,
+                    name="Sibling",
+                    slug="sibling",
+                    **sample.scope,
+                )
+            )
+            db.execute(
+                sa.insert(Skill).values(
+                    id=system.skill_id,
+                    name="System",
+                    slug="system-example",
+                    user_id=owner.user_id,
+                    is_system=True,
+                )
+            )
+            db.execute(
+                sa.insert(EvaluationSet).values(
+                    id=system.set_id,
+                    user_id=owner.user_id,
+                    skill_id=system.skill_id,
+                    name="System",
+                    evals=[],
+                )
+            )
+            for invalid in (
+                system.parent,
+                {**sample.parent, "user_id": other_user},
+                {**sample.parent, "evaluation_set_id": system.set_id},
+            ):
+                _reject(db, sa.insert(Run).values(**invalid, kind="agent"), "23514")
             db.execute(
                 sa.insert(Run).values(id=run, **sample.parent, kind="agent", status="running")
             )
@@ -250,6 +367,18 @@ def test_forced_trial_policy_survives_reinstall_and_parent_cascade_checks_old_sc
                 record={"private": "fixture"},
             )
             db.execute(insert.values(id=trial))
+            temporary = uuid4()
+            db.execute(
+                insert.values(id=temporary, case_index=49, repeat_index=2, reason_code="x" * 40)
+            )
+            assert db.scalar(sa.select(Trial.reason_code).where(Trial.id == temporary)) == "x" * 40
+            assert (
+                db.execute(
+                    sa.update(Trial).where(Trial.id == temporary).values(passed=False)
+                ).rowcount
+                == 1
+            )
+            assert db.execute(sa.delete(Trial).where(Trial.id == temporary)).rowcount == 1
             db.execute(
                 sa.insert(Cleanup).values(
                     **sample.scope,
@@ -261,22 +390,66 @@ def test_forced_trial_policy_survives_reinstall_and_parent_cascade_checks_old_sc
             )
             _reject(db, insert.values(run_id=answer), "42501")
             _reject(db, insert, "23505")
+            _reject(db, insert.values(case_index=3, reason_code="x" * 41), "22001")
             for change in (
+                {"case_index": -1},
                 {"case_index": 50},
+                {"repeat_index": -1},
                 {"repeat_index": 3},
                 {"arm": "other"},
                 {"status": "unknown"},
+                {"cost_usd": -1},
+                {"model_calls": -1},
+                {"duration_ms": -1},
             ):
                 _reject(db, insert.values(**{"case_index": 3, **change}), "23514")
-            _reject(db, sa.update(Run).where(Run.id == run).values(skill_id=uuid4()), "23514")
-            _reject(db, sa.update(Trial).where(Trial.id == trial).values(repeat_index=1), "23514")
-            _reject(
-                db,
-                sa.update(Cleanup).where(Cleanup.resource_key == key).values(resource_key=uuid4()),
-                "23514",
+            for changes in (
+                {"id": uuid4()},
+                {"kind": "answer"},
+                {"user_id": other_user},
+                {"skill_id": system.skill_id},
+                {"evaluation_set_id": system.set_id},
+            ):
+                _reject(db, sa.update(Run).where(Run.id == run).values(**changes), "23514")
+            scope_changes = (
+                {"run_id": answer},
+                {"tenant_id": lab.tenant_b},
+                {"org_id": uuid4()},
+                {"user_id": other_user},
             )
+            for changes in (
+                *scope_changes,
+                {"id": uuid4()},
+                {"repeat_index": 1},
+                {"case_index": 3},
+                {"arm": "without_skill"},
+            ):
+                _reject(db, sa.update(Trial).where(Trial.id == trial).values(**changes), "23514")
+            for changes in (
+                *scope_changes,
+                {"trial_id": uuid4()},
+                {"resource_key": uuid4()},
+                {"resource_type": "workspace"},
+            ):
+                _reject(
+                    db,
+                    sa.update(Cleanup).where(Cleanup.resource_key == key).values(**changes),
+                    "23514",
+                )
+            for changes in ({"user_id": other_user}, {"skill_id": sibling}):
+                savepoint = db.begin_nested()
+                db.execute(
+                    sa.update(EvaluationSet)
+                    .where(EvaluationSet.id == sample.set_id)
+                    .values(**changes)
+                )
+                assert not db.scalar(sa.select(Trial.id).where(Trial.id == trial))
+                _reject(db, insert.values(case_index=3), "42501")
+                savepoint.rollback()
             _reject(db, sa.delete(Run).where(Run.id == run), "23503")
             for tenant, org, user, scope in (
+                (None, None, None, ""),
+                (owner.tenant_id, None, None, ""),
                 (owner.tenant_id, owner.org_id, other_user, ""),
                 (owner.tenant_id, uuid4(), owner.user_id, ""),
                 (lab.tenant_b, owner.org_id, owner.user_id, ""),
@@ -317,5 +490,14 @@ def test_forced_trial_policy_survives_reinstall_and_parent_cascade_checks_old_sc
                 "private": "fixture"
             }
             db.execute(sa.delete(Run).where(Run.id == run))
+            trusted = uuid4()
+            db.execute(
+                sa.insert(Run).values(id=trusted, **sample.parent, kind="agent", status="cancelled")
+            )
+            db.execute(insert.values(run_id=trusted))
+            _bind(db, None, None, None, "platform")
+            assert not db.scalar(sa.select(Trial.id).where(Trial.run_id == trusted))
+            assert db.execute(sa.delete(Run).where(Run.id == trusted)).rowcount == 1
         with lab.admin.connect() as db:
             assert db.scalar(sa.select(Trial.id).where(Trial.id == trial)) is None
+            assert db.scalar(sa.select(Trial.id).where(Trial.run_id == trusted)) is None

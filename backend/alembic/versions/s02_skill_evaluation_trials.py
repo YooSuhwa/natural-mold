@@ -129,6 +129,19 @@ def _install_guards() -> None:
         CREATE FUNCTION skill_eval_run_identity_guard() RETURNS trigger
         LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog AS $$
         BEGIN
+          IF TG_OP = 'INSERT' THEN
+            IF NEW.kind = 'agent' AND NOT EXISTS (
+              SELECT 1 FROM public.skills AS s
+              JOIN public.skill_evaluation_sets AS es ON es.skill_id = s.id
+              WHERE s.id = NEW.skill_id AND es.id = NEW.evaluation_set_id
+                AND s.user_id = NEW.user_id AND es.user_id = NEW.user_id
+                AND s.tenant_id IS NOT NULL AND s.org_id IS NOT NULL AND NOT s.is_system
+              FOR KEY SHARE OF s, es
+            ) THEN
+              RAISE EXCEPTION 'invalid evaluation owner' USING ERRCODE = '23514';
+            END IF;
+            RETURN NEW;
+          END IF;
           IF OLD.kind IS DISTINCT FROM NEW.kind OR (OLD.kind = 'agent' AND
              ROW(OLD.id, OLD.user_id, OLD.skill_id, OLD.evaluation_set_id) IS DISTINCT FROM
              ROW(NEW.id, NEW.user_id, NEW.skill_id, NEW.evaluation_set_id)) THEN
@@ -141,8 +154,31 @@ def _install_guards() -> None:
     op.execute("REVOKE ALL ON FUNCTION skill_eval_run_identity_guard() FROM PUBLIC")
     op.execute("""
         CREATE TRIGGER skill_eval_run_identity
-          BEFORE UPDATE OF kind, id, skill_id, evaluation_set_id, user_id
+          BEFORE INSERT OR UPDATE OF kind, id, skill_id, evaluation_set_id, user_id
           ON skill_evaluation_runs FOR EACH ROW EXECUTE FUNCTION skill_eval_run_identity_guard()
+    """)
+    op.execute("""
+        CREATE FUNCTION skill_eval_transfer_guard() RETURNS trigger
+        LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog AS $$
+        BEGIN
+          IF ROW(OLD.user_id, OLD.org_id, OLD.tenant_id, OLD.is_system) IS DISTINCT FROM
+             ROW(NEW.user_id, NEW.org_id, NEW.tenant_id, NEW.is_system)
+             AND EXISTS (
+               SELECT 1 FROM public.skill_evaluation_runs AS r
+               WHERE r.skill_id = OLD.id AND r.user_id = OLD.user_id AND r.kind = 'agent'
+                 AND (r.status NOT IN ('completed','cancelled','failed') OR r.cleanup_pending
+                      OR r.run_config->>'payload_expired' IS DISTINCT FROM 'true')
+             ) THEN
+            RAISE EXCEPTION 'private evaluation must be retired' USING ERRCODE = '23514';
+          END IF;
+          RETURN NEW;
+        END
+        $$
+    """)
+    op.execute("REVOKE ALL ON FUNCTION skill_eval_transfer_guard() FROM PUBLIC")
+    op.execute("""
+        CREATE TRIGGER skill_eval_transfer BEFORE UPDATE OF user_id, org_id, tenant_id, is_system
+          ON skills FOR EACH ROW EXECUTE FUNCTION skill_eval_transfer_guard()
     """)
     op.execute("""
         CREATE FUNCTION skill_eval_trial_identity_guard() RETURNS trigger
@@ -214,6 +250,8 @@ def downgrade() -> None:
         raise RuntimeError("agent evaluation data must be retained")
     op.drop_table(CLEANUPS)
     op.drop_table(TRIALS)
+    op.execute("DROP TRIGGER skill_eval_transfer ON skills")
+    op.execute("DROP FUNCTION skill_eval_transfer_guard()")
     op.execute("DROP FUNCTION skill_eval_cleanup_identity_guard()")
     op.execute("DROP FUNCTION skill_eval_trial_identity_guard()")
     op.execute("DROP TRIGGER skill_eval_run_identity ON skill_evaluation_runs")
