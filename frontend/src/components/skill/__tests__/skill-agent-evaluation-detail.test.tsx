@@ -269,6 +269,36 @@ describe('actual evaluation results', () => {
     expect(detail).not.toHaveTextContent('1 trials')
   })
 
+  it('shows the known portion of a partial settlement without claiming any missing amounts are zero', async () => {
+    withRuns([
+      agentRun({
+        status: 'failed',
+        reason_code: 'provider_unknown',
+        usage: {
+          measured: false,
+          tokens_measured: false,
+          measurement_state: 'partial',
+          model_calls: null,
+          tokens_in: null,
+          tokens_out: null,
+          known_model_calls: 2,
+          known_tokens_in: 1200,
+          known_tokens_out: 150,
+          known_cost_usd: 0.00001234,
+          cost_usd: null,
+          exact_cost_usd: null,
+        },
+      }),
+    ])
+    openTab()
+    const detail = await screen.findByTestId('agent-run-detail')
+    expect(detail).toHaveTextContent('채점 포함 · 확인된 사용량')
+    expect(detail).toHaveTextContent('모델 호출 2회 · 토큰 1350개 · 비용 $0.00001234')
+    expect(detail).toHaveTextContent(a.costPending)
+    expect(detail).not.toHaveTextContent(a.usage)
+    expect(detail).not.toHaveTextContent(/모델 호출 0회|토큰 0개|비용 \$0\.00000000/)
+  })
+
   it('uses the stored case index for feedback without creating comparison bars for zero pairs', async () => {
     withRuns([
       agentRun({
@@ -686,6 +716,10 @@ describe('actual evaluation results', () => {
       ['provider_blocked', 'provider_blocked'],
       ['provider_over_limit', 'provider_over_limit'],
       ['provider_unknown', 'provider_unknown'],
+      ['denied', 'denied'],
+      ['expired', 'expired'],
+      ['provider_stopped', 'provider_stopped'],
+      ['unreserved', 'unreserved'],
       ['unknown_price', 'pricing_unavailable'],
       ['unknown_limit', 'pricing_unavailable'],
       ['internal-unregistered: secret exception', 'unknown'],

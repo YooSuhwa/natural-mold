@@ -33,19 +33,23 @@ function TrialUsage({ run }: { readonly run: SkillEvaluationRun }) {
   const t = useTranslations('skill.detailDialog.evaluation.agent')
   const usage = run.usage
   if (!usage) return null
+  const partial = usage.measurement_state === 'partial'
+  const calls = usage.model_calls ?? usage.known_model_calls
+  const incoming = usage.tokens_in ?? usage.known_tokens_in
+  const outgoing = usage.tokens_out ?? usage.known_tokens_out
   const cost = usage.exact_cost_usd ?? usage.cost_usd
+  const knownCost = cost ?? usage.known_cost_usd?.toFixed(8)
   const lines = [
-    usage.model_calls != null && t('modelCalls', { count: usage.model_calls }),
-    usage.tokens_measured === false
-      ? t('tokensUnavailable')
-      : usage.tokens_in != null &&
-        usage.tokens_out != null &&
-        t('tokens', { count: usage.tokens_in + usage.tokens_out }),
-    cost != null ? t('cost', { value: String(cost) }) : t('costPending'),
+    calls != null && t('modelCalls', { count: calls }),
+    incoming != null && outgoing != null && (usage.tokens_measured !== false || partial)
+      ? t('tokens', { count: incoming + outgoing })
+      : usage.tokens_measured === false && t('tokensUnavailable'),
+    knownCost != null && t('cost', { value: String(knownCost) }),
+    cost == null && t('costPending'),
   ].filter(Boolean)
   return (
     <div className="space-y-1 rounded-lg bg-muted/40 p-3 text-caption">
-      <h4 className="font-medium">{t('usage')}</h4>
+      <h4 className="font-medium">{t(partial ? 'partialUsage' : 'usage')}</h4>
       <p className="tabular-nums">{lines.join(' · ')}</p>
     </div>
   )

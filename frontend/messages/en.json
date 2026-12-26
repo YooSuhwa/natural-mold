@@ -6799,7 +6799,11 @@
             "cancelled": "This trial was left ungraded when the evaluation was cancelled.",
             "unsafe": "The trial failed a safety requirement.",
             "cleanup_pending": "Sandbox cleanup is still in progress.",
-            "unavailable": "Could not verify the execution environment. Try again shortly."
+            "unavailable": "Could not verify the execution environment. Try again shortly.",
+            "denied": "This evaluation is no longer authorized. Ask your administrator to check access.",
+            "expired": "This authorization is no longer valid. Review a new estimate before running again.",
+            "provider_stopped": "Model calls stopped. Check your usage and spending limits.",
+            "unreserved": "The model call budget could not be reserved. Check your budget and request a new estimate."
           },
           "reload": "Reload",
           "loading": "Loading…",
@@ -6922,7 +6926,8 @@
           "caseSelectPrompt": "Select at least one case to run.",
           "reviewAccess": "Checking evaluation permissions again.",
           "difference": "The difference is the pass rate with the skill available minus the pass rate without it.",
-          "updatedAt": "Last updated {time}"
+          "updatedAt": "Last updated {time}",
+          "partialUsage": "Confirmed usage so far, including grading"
         },
         "gradingReasons": {
           "show": "View grading reasons for case {number}",

@@ -91,12 +91,13 @@ export type SkillEvaluationRunEstimate = {
     readonly agent: EvaluationSlotModel
     readonly grade?: EvaluationSlotModel | null
   } | null
-  readonly quote_id?: string
-  readonly expires_at?: string
-  readonly maximum_usd?: string
-  readonly max_model_calls?: number
-  readonly provider?: string
-  readonly revision_id?: string
+  readonly quote_id?: string | null
+  readonly rate_version?: string | null
+  readonly expires_at?: string | null
+  readonly maximum_usd?: string | null
+  readonly max_model_calls?: number | null
+  readonly provider?: string | null
+  readonly revision_id?: string | null
   readonly case_count: number
   readonly model_call_count: number
   readonly estimated_seconds: number
@@ -113,9 +114,14 @@ export type SkillEvaluationRunEstimate = {
 export type SkillEvaluationRunUsage = {
   readonly measured?: boolean
   readonly tokens_measured?: boolean
-  readonly model_calls?: number
-  readonly tokens_in?: number
-  readonly tokens_out?: number
+  readonly measurement_state?: 'complete' | 'not_called' | 'partial' | 'unknown'
+  readonly model_calls?: number | null
+  readonly tokens_in?: number | null
+  readonly tokens_out?: number | null
+  readonly known_model_calls?: number
+  readonly known_tokens_in?: number
+  readonly known_tokens_out?: number
+  readonly known_cost_usd?: number | null
   readonly cost_usd?: number | null
   readonly exact_cost_usd?: string | null
 }

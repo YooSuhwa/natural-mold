@@ -43,6 +43,10 @@ const messages = new Set([
   'cancelled',
   'unsafe',
   'cleanup_pending',
+  'denied',
+  'expired',
+  'provider_stopped',
+  'unreserved',
 ])
 
 const aliases = new Map([

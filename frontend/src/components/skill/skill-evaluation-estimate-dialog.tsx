@@ -58,7 +58,7 @@ function Item({ label, children }: { readonly label: string; readonly children: 
   )
 }
 
-function providerLabel(provider?: string) {
+function providerLabel(provider?: string | null) {
   if (provider === 'openai') return 'OpenAI'
   if (provider === 'anthropic') return 'Anthropic'
   return provider ?? '—'
