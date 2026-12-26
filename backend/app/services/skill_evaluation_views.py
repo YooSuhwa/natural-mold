@@ -29,6 +29,7 @@ from app.schemas.skill_evaluation import (
     SkillEvaluationTrialSummary,
 )
 from app.services.skill_evaluation_service import latest_runs_by_evaluation_set
+from app.skills.intake.agent_reasons import AGENT_REASONS
 from app.skills.intake.evaluation_trials import (
     expired_results,
     payload_expired,
@@ -39,32 +40,6 @@ from app.skills.intake.evaluation_trials import (
 
 _ARMS: tuple[EvaluationArm, ...] = ("with_skill", "without_skill")
 _REASON_KEYS = frozenset(("reason", "grader_feedback", "eval_feedback", "feedback"))
-_AGENT_REASONS = frozenset(
-    {
-        "unsafe",
-        "step_limit",
-        "trial_timeout",
-        "context_limit",
-        "tool_limit",
-        "invalid_tool_call",
-        "sandbox_error",
-        "provider_unknown",
-        "provider_blocked",
-        "provider_over_limit",
-        "grader_error",
-        "evidence_missing",
-        "no_criteria",
-        "evaluation_changed",
-        "run_timeout",
-        "cancelled",
-        "evaluation_interrupted",
-        "skill_held",
-        "timeout",
-        "evaluation_disabled",
-        "quote_changed",
-        "consent_required",
-    }
-)
 _AGENT_LABELS = {
     "status": {
         "unavailable",
@@ -79,12 +54,12 @@ _AGENT_LABELS = {
     },
     "measurement_state": {"not_called", "complete", "partial", "unknown"},
     "reason": {"missing_usage", "invalid_counts"},
-    "reason_code": _AGENT_REASONS,
+    "reason_code": AGENT_REASONS,
 }
 
 
 def _code(value: object) -> str | None:
-    return value if isinstance(value, str) and value in _AGENT_REASONS else None
+    return value if isinstance(value, str) and value in AGENT_REASONS else None
 
 
 def _public_metrics(value: Any) -> Any:

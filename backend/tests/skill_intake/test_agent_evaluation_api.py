@@ -114,6 +114,10 @@ async def test_answer_statistics_badges_and_history_ignore_newer_agent_runs(clie
     answer = await _run(
         db, saved, kind="answer", created_at=NOW - timedelta(days=1), summary={"pass_rate": 1}
     )
+    only_answer = (await client.get(_path(saved))).json()
+    assert only_answer == (await client.get(root)).json()[0]
+    assert only_answer["latest_run"]["id"] == str(answer.id)
+    assert only_answer["latest_agent_run"] is None
     before = (await client.get(f"/api/skills/{saved.skill_id}")).json()
     stats = (await client.get(f"{root}/version-stats")).json()
     agent = await _run(db, saved)
@@ -207,6 +211,12 @@ async def test_trials_disclose_summaries_only_until_editor_opens_one(client, db,
     assert unavailable["record_status"] == "unavailable"
     assert unavailable["tokens_in"] is None and unavailable["cost_usd"] is None
     assert unavailable["goal_met"] is None
+    missing_record = await client.get(f"{path}/{second.id}")
+    assert missing_record.status_code == 200
+    assert "no-store" in missing_record.headers["cache-control"]
+    payload = missing_record.json()
+    assert payload["record_status"] == "unavailable"
+    assert payload["record"] is None and payload["files"] is None and payload["grade"] is None
     detail = await client.get(f"{path}/{trial.id}")
     assert detail.status_code == 200, detail.text
     assert "no-store" in detail.headers["cache-control"]
@@ -217,7 +227,7 @@ async def test_trials_disclose_summaries_only_until_editor_opens_one(client, db,
     assert {k: data[k] for k in public} == public
 
 
-@pytest.mark.parametrize("expired", ["time", "swept"])
+@pytest.mark.parametrize("expired", ["time", "delayed", "swept"])
 async def test_expiry_hides_payload_at_boundary_even_before_cleanup(
     client, db, saved, expired, monkeypatch
 ):
@@ -232,20 +242,21 @@ async def test_expiry_hides_payload_at_boundary_even_before_cleanup(
         lambda: NOW + timedelta(days=30) - timedelta(microseconds=1),
     )
     assert (await client.get(f"{path}/{trial.id}")).json()["record_status"] == "available"
-    if expired == "time":
-        monkeypatch.setattr(evaluation_trials, "utc_now_naive", lambda: NOW + timedelta(days=30))
+    if expired in ("time", "delayed"):
+        age = timedelta(days=30 if expired == "time" else 45)
+        monkeypatch.setattr(evaluation_trials, "utc_now_naive", lambda: NOW + age)
+        assert (await db.scalar(select(Trial.record).where(Trial.id == trial.id))) is not None
     else:
         assert run.run_config is not None
         run.run_config = {**run.run_config, "payload_expired": True}
         await db.commit()
-    for result in (
-        (await client.get(path)).json()[0],
-        (await client.get(f"{path}/{trial.id}")).json(),
-    ):
+    response = await client.get(f"{path}/{trial.id}")
+    assert response.status_code == 200 and "no-store" in response.headers["cache-control"]
+    detail = response.json()
+    for result in ((await client.get(path)).json()[0], detail):
         assert result["record_status"] == "expired"
         assert result["scores"]["skill_execution"] == 1 and result["goal_met"] == 1
         assert PRIVATE not in str(result)
-    detail = (await client.get(f"{path}/{trial.id}")).json()
     assert detail["record"] is None and detail["files"] is None and detail["grade"] is None
 
 
@@ -339,8 +350,14 @@ async def test_editor_reasons_keep_case_arm_repeat_and_outlive_general_projectio
         (7, "without_skill", 0, f"{PRIVATE}-base"),
         (2, "with_skill", 0, f"{PRIVATE}-fallback"),
     }
-    monkeypatch.setattr(evaluation_trials, "utc_now_naive", lambda: NOW + timedelta(days=30))
-    assert (await client.get(endpoint)).json() == []
+    for age in (30, 45):
+        monkeypatch.setattr(
+            evaluation_trials, "utc_now_naive", lambda days=age: NOW + timedelta(days=days)
+        )
+        expired_reasons = await client.get(endpoint)
+        assert expired_reasons.status_code == 200
+        assert "no-store" in expired_reasons.headers["cache-control"]
+        assert expired_reasons.json() == []
     for path in [base.rsplit("/", 1)[0], base, f"{base}/runs"]:
         expired = await client.get(path)
         assert expired.status_code == 200 and "derived-case" not in expired.text
@@ -371,6 +388,7 @@ async def test_estimates_reject_consent_fields_and_cross_kind_options(client, db
     for overrides in [
         {"kind": "answer"},
         {"version": 1},
+        {"repeats": 0},
         {"repeats": 4},
     ]:
         response = await client.post(path, json={**AGENT, **overrides})
@@ -669,3 +687,114 @@ async def test_legacy_answer_reasons_keep_original_retention_and_mask_sensitive_
     assert detail.status_code == 200 and "hidden" not in detail.text
     assert detail.json()[0]["reason"].startswith("검토 의견")
     assert detail.json()[0]["case_index"] == 0
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "quote_expired",
+        "budget_exceeded",
+        "denied",
+        "approval_required",
+        "unknown_price",
+        "unknown_limit",
+    ],
+)
+async def test_agent_limit_and_consent_codes_outlive_details(client, db, saved, code):
+    from app.skills.intake.maintenance import erase_run_payload
+
+    run = await _run(
+        db,
+        saved,
+        status="failed",
+        summary={"status": "failed", "reason_code": code, "details": PRIVATE},
+        usage={"measurement_state": "not_called", "model_calls": 0},
+    )
+    trial = _trial(run, status="unmeasured", reason_code=code, passed=None)
+    db.add(trial)
+    await db.commit()
+    runs = f"{_path(saved)}/runs"
+    trials = f"{runs}/{run.id}/trials"
+    for archive in (False, True):
+        if archive:
+            await erase_run_payload(db, unit_context(TEST_USER_ID), run)
+            await db.commit()
+        [history] = (await client.get(f"{runs}?kind=agent")).json()
+        latest = (await client.get(_path(saved))).json()["latest_agent_run"]
+        assert history == latest
+        assert PRIVATE not in str(history)
+        assert history["reason_code"] == code
+        assert history["summary"] == {"status": "failed", "reason_code": code}
+        assert history["usage"] == {"measurement_state": "not_called", "model_calls": 0}
+        [summary] = (await client.get(trials)).json()
+        detail = (await client.get(f"{trials}/{trial.id}")).json()
+        assert summary["reason_code"] == detail["reason_code"] == code
+        if archive:
+            assert detail["record_status"] == "expired"
+            assert PRIVATE not in str(detail)
+
+
+def test_agent_quote_exposes_matching_slot_identity_and_cannot_fall_back_to_answer():
+    from pydantic import TypeAdapter, ValidationError
+
+    from app.schemas.skill_evaluation import EstimateResponse, SkillAgentEvaluationRunEstimate
+
+    adapter = TypeAdapter(EstimateResponse)
+    identity = {"provider": "fixture", "model_name": "runner"}
+    internal = {**identity, "base_url": PRIVATE, "credential_id": PRIVATE}
+    quote = {
+        "kind": "agent",
+        "quote_id": "fixture",
+        "revision_id": "revision",
+        "expires_at": "2026-12-26T10:15:00Z",
+        "rate_version": "rate",
+        "case_count": 2,
+        "case_indexes": [2, 7],
+        "max_trials": 4,
+        "max_model_calls": 40,
+        "maximum_usd": "0.42000000",
+        "provider": "fixture",
+        "runner_model": "runner",
+        "model_call_count": 40,
+        "estimated_seconds": 60,
+        "timeout_seconds": 3600,
+        "estimated_cost_usd": 0.42,
+        "uses_baseline_comparison": True,
+        "trial_timeout_seconds": 600,
+        "call_timeout_seconds": 60,
+        "slot_models": {"agent": internal},
+    }
+    model = adapter.validate_python(quote)
+    assert isinstance(model, SkillAgentEvaluationRunEstimate)
+    assert model.model_dump()["slot_models"] == {"agent": identity}
+    assert PRIVATE not in model.model_dump_json()
+    grade = {"provider": "second", "model_name": "grader"}
+    split = adapter.validate_python({**quote, "slot_models": {"agent": internal, "grade": grade}})
+    assert isinstance(split, SkillAgentEvaluationRunEstimate)
+    assert split.model_dump()["slot_models"] == {"agent": identity, "grade": grade}
+    for changed in (
+        {"slot_models": None},
+        {"slot_models": {"grade": grade}},
+        {"provider": "second"},
+        {"runner_model": "grader"},
+        {"maximum_usd": "0.42"},
+    ):
+        with pytest.raises(ValidationError):
+            adapter.validate_python({**quote, **changed})
+
+
+async def test_private_evaluation_routes_recheck_each_parent_without_rls(
+    client, db, saved, test_app, monkeypatch
+):
+    from tests.skill_intake.evaluation_scope import assert_foreign_actors_cannot_access_evaluation
+
+    run = await _run(db, saved)
+    trial = _trial(run)
+    db.add(trial)
+    await db.commit()
+    path = _path(saved)
+    await assert_foreign_actors_cannot_access_evaluation(
+        client, test_app, monkeypatch, path=path, current=path, run_id=run.id, trial_id=trial.id
+    )
+    assert (await client.get(path)).json()["id"] == str(saved.id)
+    assert (await client.get(f"{path}/runs/{run.id}/trials/{trial.id}")).status_code == 200

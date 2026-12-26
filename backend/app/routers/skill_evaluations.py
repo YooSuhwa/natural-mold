@@ -249,17 +249,21 @@ async def create_skill_evaluation_run(
     config = None
     if data and data.version == 2:
         await db.refresh(evaluation_set, with_for_update=True)
-        config = await paid.consent(db, context, skill, evaluation_set, data)
-        existing = await db.scalar(
-            select(SkillEvaluationRun)
-            .filter_by(
-                user_id=user.id,
-                skill_id=skill.id,
-                evaluation_set_id=evaluation_set.id,
-                kind="answer",
+        existing = None
+        if data.quote_id:
+            existing = await db.scalar(
+                select(SkillEvaluationRun)
+                .filter_by(
+                    user_id=user.id,
+                    skill_id=skill.id,
+                    evaluation_set_id=evaluation_set.id,
+                    kind="answer",
+                )
+                .where(
+                    SkillEvaluationRun.run_config["quote"]["quote_id"].as_string() == data.quote_id
+                )
             )
-            .where(SkillEvaluationRun.run_config["quote"]["quote_id"].as_string() == data.quote_id)
-        )
+        config = await paid.consent(db, context, skill, evaluation_set, data, existing=existing)
         if existing:
             return await skill_evaluation_views.run_response(db, context, existing)
     elif (await policy.current(db, context.tenant_id)).mode == "enforce":

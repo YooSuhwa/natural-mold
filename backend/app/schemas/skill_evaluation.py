@@ -110,6 +110,13 @@ class SkillEvaluationRunEstimate(_Estimate):
     call_timeout_seconds: int | None = Field(default=None, ge=1)
     pricing_available: bool = False
 
+    @model_validator(mode="before")
+    @classmethod
+    def require_answer_quote(cls, data: object) -> object:
+        if isinstance(data, dict) and data.get("kind", "answer") != "answer":
+            raise ValueError("Expected an answer evaluation quote")
+        return data
+
 
 class SkillAgentEvaluationSlotModel(BaseModel):
     provider: str
@@ -141,6 +148,13 @@ class SkillAgentEvaluationRunEstimate(_Estimate):
     trial_timeout_seconds: int = Field(ge=1, le=600)
     requires_command_consent: Literal[True] = True
     slot_models: SkillAgentEvaluationSlotModels
+
+    @model_validator(mode="after")
+    def require_matching_runner(self):
+        agent = self.slot_models.agent
+        if (self.provider, self.runner_model) != (agent.provider, agent.model_name):
+            raise ValueError("Evaluation quote and execution slot must use the same model")
+        return self
 
 
 class SkillAgentEvaluationAvailability(BaseModel):

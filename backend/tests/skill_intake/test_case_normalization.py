@@ -84,6 +84,11 @@ def test_file_and_editor_preserve_extensions_without_changing_the_original():
 
 @pytest.mark.parametrize("source", ["builder", "embedded", "generated"])
 async def test_prepared_and_builder_sets_survive_editing(db, tmp_path, source):
+    saved = await prepare_case_set(db, tmp_path, source)
+    assert_case_roundtrip(saved.evals)
+
+
+async def prepare_case_set(db, tmp_path, source):
     payload: dict[str, JsonValue] = {"evals": list(deepcopy(CASES))}
     skill = await _package_skill(
         db, tmp_path, eval_payload=payload if source == "embedded" else None
@@ -110,7 +115,7 @@ async def test_prepared_and_builder_sets_survive_editing(db, tmp_path, source):
         saved = await _evaluation_set(db, result.evaluation_set_id)
     assert saved is not None
     await db.refresh(saved)
-    assert_case_roundtrip(saved.evals)
+    return saved
 
 
 @pytest.mark.parametrize(
