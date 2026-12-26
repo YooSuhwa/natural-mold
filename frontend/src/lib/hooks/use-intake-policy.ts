@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch, apiFetchResponse } from '@/lib/api/client'
 import { useActiveOrganization } from '@/lib/hooks/use-organizations'
 import { useSession } from '@/lib/auth/session'
+import { skillQueryKeys } from '@/lib/query-keys/skills'
 import { tenantPath } from '@/lib/api/tenant-admin'
 
 export type Policy = {
@@ -36,7 +37,7 @@ export type ExceptionRule = {
   fingerprint: string
 }
 const policyKey = (tenant: string, scope: (string | boolean | undefined)[]) =>
-  ['skill-intakes', 'policy', tenant, ...scope] as const
+  [...skillQueryKeys.intakePolicy(tenant), ...scope] as const
 const operationsKey = (key: ReturnType<typeof policyKey>) => [...key, 'operations'] as const
 export function useIntakePolicy(tenant: string, admin: boolean) {
   const cache = useQueryClient()

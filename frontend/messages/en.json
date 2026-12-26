@@ -5976,6 +5976,29 @@
     "removeFailed": "Could not remove the agent. Try again."
   },
   "guardrails": {
+    "skillAgent": {
+      "title": "Skill execution evaluations",
+      "description": "Saving applies this setting company-wide. Turning it off leaves answer evaluations unchanged. Existing evaluation and script restrictions still apply. Each run requires consent for paid calls, external transfers, and commands.",
+      "label": "Allow skill execution evaluations",
+      "current": "Saved setting is {value}.",
+      "pending": "Saving will turn this setting {value}.",
+      "on": "on",
+      "off": "off",
+      "loading": "Loading skill execution settings…",
+      "unavailable": "Could not load skill execution settings.",
+      "denied": "Check your permission to save this setting.",
+      "reload": "Reload settings",
+      "readOnly": "Only company admins can change this setting.",
+      "invalid": "Skill execution evaluations are paused because the saved setting is unreadable. Ask a company admin to restore it.",
+      "repair": "Skill execution evaluations are paused because the saved setting is unreadable. Choose whether to allow them and save to restore this setting.",
+      "conflict": "Company settings changed. Your selection is {value}. Compare it with the saved setting above.",
+      "discard": "Use saved value",
+      "keep": "Keep my choice",
+      "save": "Save execution setting",
+      "saving": "Saving settings…",
+      "saved": "Skill execution settings saved.",
+      "failed": "Could not save this setting. Check your selection and try saving again."
+    },
     "conversationGate": {
       "title": "Chat input and output protection",
       "description": "When protection is on, standard web chats accept text only. Messages with attachments or resource references are rejected. Enforcement mode or mandatory company rules can also restrict tool calls, structured responses, and automatic summaries.",

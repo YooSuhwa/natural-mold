@@ -8,6 +8,7 @@ A skill owner imports a package, selects examples, reviews the price and provide
 - **Results** include an actual CSV from the sandbox, a masked trial record, per-case feedback, model usage and the comparison based on valid pairs. One case succeeds with the skill. The second intentionally fails in both groups.
 - **Cancellation** starts an agent evaluation and an answer evaluation, waits for their separate model requests, then cancels each from the corresponding view. The first completed run and its feedback survive.
 - **Editing** covers typing, adding and removing a case during a pending save, two browser tabs editing one set, comparison with the new version and saving a draft after another tab hides the set.
+- **Company settings** let a company admin allow or stop skill execution evaluations independently of the existing intake policy. Saving the setting grants no consent for individual runs.
 
 ## How to get to it (user POV)
 
@@ -23,6 +24,17 @@ E2E_FIXTURE_LOCALE=en bash .agents/skills/verify-moldy/scripts/skill-evaluation.
 ```
 
 The wrapper starts a disposable OpenSandbox service, then starts and checks the app, drives Chromium and tears down the stack. Each journey installs its own synthetic package through the UI. The run directory retains screenshots, ARIA snapshots and results under `.verify-moldy/runs/<RUN_ID>/evidence/`. Inspect the screenshots and console log. Keep traces and the state file private.
+
+### Company policy
+
+Open Company settings, then Guardrails. Find Skill execution evaluations. Change the switch and save.
+Use a fresh regular verify-moldy stack for this journey. It needs no sandbox or model because it only exercises the company setting.
+
+```bash
+node .agents/skills/verify-moldy/scripts/drive.mjs skill-evaluation-policy --run "$RUN_ID"
+```
+
+The journey requires a fresh default setting. It checks the switch with keyboard and pointer input, reloads after each save, and verifies the two revisions and unchanged intake configuration. It captures light and dark themes from 320px to 1440px. Use a separate run for each language.
 
 ## Gotchas
 
