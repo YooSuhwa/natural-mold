@@ -228,7 +228,9 @@ test.describe('Smoke Test - Dynamic Pages', () => {
     const main = page.getByRole('main')
 
     await expect(page.locator('header input').first()).toHaveValue('업무 정리 도우미')
-    await expect(main.getByText('시스템 프롬프트')).toBeVisible()
+    await expect(main.getByPlaceholder('에이전트 지침을 입력하세요')).toHaveValue(
+      'You are a test agent for E2E smoke tests.',
+    )
     await expect(main.getByRole('button', { name: '저장', exact: true })).toBeVisible()
     await expect(main.getByRole('button', { name: '저장 전 지침 비교', exact: true })).toBeVisible()
     await expect(main.getByRole('button', { name: '에이전트 더 보기' })).toBeVisible()

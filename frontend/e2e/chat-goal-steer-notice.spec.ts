@@ -10,12 +10,18 @@ import {
   apiGetJson,
   apiJson,
   apiPostJson,
+  dismissWelcomeDialogs,
   expect,
   isRecord,
   loginApi,
   test,
   type CsrfHeaders,
 } from './fixtures'
+import {
+  restoreCompanyPolicy,
+  saveCompanyPolicy,
+  type SavedCompanyPolicy,
+} from './helpers/company-guardrails'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 import { records, runningDelegation, sendMessageForRun, stringField, submitSteer, waitForRunStatus } from './langgraph-v3-helpers'
 
@@ -177,6 +183,7 @@ async function signInToEmptyContext(
   expect((await context.cookies()).length).toBe(0)
   expect((await context.request.get(`${API_BASE}/api/auth/me`)).status()).toBe(401)
   const inbox = await context.newPage()
+  await dismissWelcomeDialogs(inbox)
   inbox.setDefaultTimeout(12_000)
   await inbox.goto('/login')
   await inbox.locator('#login-email').fill(E2E_EMAIL)
@@ -193,14 +200,26 @@ async function signInToEmptyContext(
   await expect(
     inbox.getByRole('button', { name: E2E_USER_NAME }).first(),
   ).toBeVisible()
-  const onboarding = inbox.getByRole('dialog', {
-    name: /Moldy에 오신 것을 환영합니다|Welcome to Moldy/i,
-  })
-  await inbox.addLocatorHandler(onboarding, async () => {
-    await onboarding.getByRole('button', { name: /^(나중에|Later)$/i }).click()
-  })
   return { inbox, headers: { 'X-CSRF-Token': csrf } }
 }
+
+let companyPolicy: SavedCompanyPolicy | undefined
+
+test.beforeAll(async ({ request }) => {
+  const saved = await saveCompanyPolicy(request)
+  companyPolicy = saved
+  await restoreCompanyPolicy(request, {
+    url: saved.url,
+    body: {
+      ...saved.body,
+      tool_risk: { ...object(saved.body.tool_risk), write_internal: 'approval_relaxable' },
+    },
+  })
+})
+
+test.afterAll(async ({ request }) => {
+  if (companyPolicy) await restoreCompanyPolicy(request, companyPolicy)
+})
 
 test('a goal edited during a tool call delivers one verified result after a fresh sign-in', async ({
   page,
@@ -238,6 +257,12 @@ test('a goal edited during a tool call delivers one verified result after a fres
         filesystem: { mode: 'artifact_write' },
         todo: { enabled: true },
         summarization: { mode: 'auto' },
+        tool_approval: {
+          tools: {
+            'builtin:write_file': { mode: 'never' },
+            'builtin:edit_file': { mode: 'never' },
+          },
+        },
       },
     })
     parentId = stringField(agent, 'id', 'parent')
@@ -317,28 +342,25 @@ test('a goal edited during a tool call delivers one verified result after a fres
       )
       .toEqual([[submitted.id, 'applied']])
 
-    let evidence: Record<string, unknown> | undefined
+    let goal: Record<string, unknown> = {}
     await expect
       .poll(
         async () => {
-          const view = object(await apiGetJson(request, created.url))
-          const goal = object(view.goal)
-          if (goal.status !== 'completed') return false
-          expect(goal).toMatchObject({ id: created.goal.id, version: 2, auto_followups: 1 })
-          const checks = records(object(goal.last_evidence).checks, 'goal evidence')
-          expect(checks).toHaveLength(1)
-          expect(checks[0]).toMatchObject({
-            passed: true,
-            logical_path: resultFile,
-            sha256: createHash('sha256').update(resultBytes).digest('hex'),
-          })
-          evidence = checks[0]
-          return true
+          goal = object(object(await apiGetJson(request, created.url)).goal)
+          return [goal.status, goal.blocked_reason, goal.auto_followups]
         },
         { timeout: 75_000, intervals: [500, 1000] },
       )
-      .toBe(true)
-    if (!evidence) throw new Error('Goal is missing verified artifact evidence')
+      .toEqual(['completed', null, 1])
+    expect(goal).toMatchObject({ id: created.goal.id, version: 2 })
+    const checks = records(object(goal.last_evidence).checks, 'goal evidence')
+    expect(checks).toHaveLength(1)
+    const evidence = checks[0]
+    expect(evidence).toMatchObject({
+      passed: true,
+      logical_path: resultFile,
+      sha256: createHash('sha256').update(resultBytes).digest('hex'),
+    })
     const verifiedRun = stringField(evidence, 'source_run_id', 'evidence')
     const versionId = stringField(evidence, 'version_id', 'evidence')
     expect(verifiedRun).not.toBe(runId)
