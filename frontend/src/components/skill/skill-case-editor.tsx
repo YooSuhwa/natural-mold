@@ -107,8 +107,16 @@ function LatestVersion({
   )
 }
 
+const refreshErrors = {
+  saved: 'caseEditor.savedRefreshFailed',
+  hidden: 'caseEditor.hiddenRefreshFailed',
+  revision: 'caseEditor.refreshFailed',
+  access: 'caseEditor.accessFailed',
+} as const
+
 function EditCases(props: EditorProps) {
   const t = useTranslations('skill.intake')
+  const agent = useTranslations('skill.detailDialog.evaluation.agent')
   const { ask, dialog } = useConfirmDialog(props.skillId)
   const {
     base,
@@ -156,18 +164,16 @@ function EditCases(props: EditorProps) {
           {t('caseEditor.close')}
         </Button>
       </div>
-      {activity && <p role="status">{t(`caseEditor.${activity}`)}</p>}
+      {activity && (
+        <p role="status">
+          {activity === 'checking' ? agent('reviewAccess') : t(`caseEditor.${activity}`)}
+        </p>
+      )}
       {refresh && !activity && (
         <div className="space-y-2">
           <p role="alert">
             {refresh.failed
-              ? t(
-                  refresh.request.kind === 'saved'
-                    ? 'caseEditor.savedRefreshFailed'
-                    : refresh.request.kind === 'hidden'
-                      ? 'caseEditor.hiddenRefreshFailed'
-                      : 'caseEditor.refreshFailed',
-                )
+              ? t(refreshErrors[refresh.request.kind])
               : t(
                   refresh.request.kind === 'revision' && refresh.request.code === 'version_required'
                     ? 'caseEditor.versionRequired'
@@ -187,7 +193,7 @@ function EditCases(props: EditorProps) {
       {!activity && (state.kind === 'failed' || (creating && state.failed)) && (
         <p role="alert">{t('failure')}</p>
       )}
-      {creating && <p role="status">{t('caseEditor.hidden')}</p>}
+      {creating && !activity && <p role="status">{t('caseEditor.hidden')}</p>}
       {!activity && state.kind === 'changed' && (
         <p role="status">{t('caseEditor.changedDuringSave')}</p>
       )}

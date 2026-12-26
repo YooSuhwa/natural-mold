@@ -34,9 +34,9 @@ const api = vi.mocked(apiFetch)
 const button = (name: string) => screen.getByRole('button', { name })
 const nameField = () => screen.getByRole('textbox', { name: '평가 셋 이름' })
 
-async function start() {
+async function start(onCheckEdit?: () => Promise<boolean>) {
   const user = userEvent.setup()
-  render(<CaseEditor skillId="skill" set={first} />)
+  render(<CaseEditor skillId="skill" set={first} onCheckEdit={onCheckEdit} />)
   await user.click(button('평가 셋 수정'))
   await user.type(nameField(), '-draft')
   return user
@@ -135,7 +135,7 @@ describe('동시 편집 시 작성한 내용을 보고 나서 최신 버전을 �
       .mockResolvedValueOnce([third])
       .mockResolvedValueOnce(saved)
       .mockResolvedValueOnce([saved])
-    const user = await start()
+    const user = await start(async () => true)
     await user.click(button('새 버전 저장'))
     await user.click(button('최신 버전 불러오기'))
     expect(await screen.findByText(/이 평가 셋은 숨겨졌어요/)).toBeInTheDocument()
@@ -148,6 +148,116 @@ describe('동시 편집 시 작성한 내용을 보고 나서 최신 버전을 �
     )
     expect(api).not.toHaveBeenCalledWith(path + '/third', versioned('third'))
     await waitFor(() => expect(screen.queryByRole('textbox')).not.toBeInTheDocument())
+  })
+
+  it('does not offer a new set until edit access is confirmed, and closes on denial', async () => {
+    const access = Promise.withResolvers<boolean>()
+    api.mockRejectedValueOnce(conflict(null)).mockResolvedValueOnce([])
+    const user = await start(() => access.promise)
+    await user.click(button('새 버전 저장'))
+    await user.click(button('최신 버전 불러오기'))
+    expect(nameField()).toHaveValue('first-draft')
+    expect(screen.queryByText('새 평가 셋으로 저장')).not.toBeInTheDocument()
+    await act(async () => access.resolve(false))
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(hasUnsavedOrgDrafts()).toBe(false)
+    expect(api).not.toHaveBeenCalledWith(path, expect.objectContaining({ method: 'POST' }))
+    await user.click(button('평가 셋 수정'))
+    expect(nameField()).toHaveValue('first')
+  })
+
+  it('rechecks edit access on explicit create and discards the draft on permission loss', async () => {
+    let allowed = true
+    api.mockRejectedValueOnce(conflict(null)).mockResolvedValueOnce([])
+    const user = await start(async () => allowed)
+    await user.click(button('새 버전 저장'))
+    await user.click(button('최신 버전 불러오기'))
+    allowed = false
+    await user.click(button('새 평가 셋으로 저장'))
+    expect(api).not.toHaveBeenCalledWith(path, expect.objectContaining({ method: 'POST' }))
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(hasUnsavedOrgDrafts()).toBe(false)
+  })
+
+  it.each([401, 403, 404])(
+    'drops the draft on %s from the edit permission check',
+    async (status) => {
+      api.mockRejectedValueOnce(conflict(null)).mockResolvedValueOnce([])
+      const user = await start(async () => {
+        throw new ApiError(status, 'unavailable', 'hidden')
+      })
+      await user.click(button('새 버전 저장'))
+      await user.click(button('최신 버전 불러오기'))
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+      expect(hasUnsavedOrgDrafts()).toBe(false)
+      expect(api).not.toHaveBeenCalledWith(path, expect.objectContaining({ method: 'POST' }))
+    },
+  )
+
+  it('keeps the draft but blocks saving when the editor has no permission checker', async () => {
+    api.mockRejectedValueOnce(conflict(null)).mockResolvedValueOnce([])
+    const user = await start()
+    await user.click(button('새 버전 저장'))
+    await user.click(button('최신 버전 불러오기'))
+    expect(screen.getByRole('alert')).toBeVisible()
+    expect(nameField()).toHaveValue('first-draft')
+    expect(button('새 버전 저장')).toBeDisabled()
+    expect(screen.queryByText('새 평가 셋으로 저장')).not.toBeInTheDocument()
+  })
+
+  it('keeps the draft through temporary access errors and retries only reads until another explicit save', async () => {
+    const check = vi
+      .fn()
+      .mockRejectedValueOnce(later)
+      .mockResolvedValueOnce(true)
+      .mockRejectedValueOnce(later)
+      .mockResolvedValue(true)
+    api
+      .mockRejectedValueOnce(conflict(null))
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(saved)
+      .mockResolvedValueOnce([saved])
+    const user = await start(check)
+    await user.click(button('새 버전 저장'))
+    await user.click(button('최신 버전 불러오기'))
+    expect(screen.getByRole('alert')).toBeVisible()
+    expect(screen.queryByText('새 평가 셋으로 저장')).not.toBeInTheDocument()
+    await user.click(button('다시 불러오기'))
+    await user.click(button('새 평가 셋으로 저장'))
+    expect(screen.getByRole('alert')).toBeVisible()
+    await user.type(nameField(), '-revised')
+    await user.click(button('다시 불러오기'))
+    expect(nameField()).toHaveValue('first-draft-revised')
+    expect(api).not.toHaveBeenCalledWith(path, expect.objectContaining({ method: 'POST' }))
+    await user.click(button('새 평가 셋으로 저장'))
+    expect(api).toHaveBeenCalledWith(
+      path,
+      expect.objectContaining({
+        method: 'POST',
+        headers: undefined,
+        body: JSON.stringify({ name: 'first-draft-revised', evals: first.evals }),
+      }),
+    )
+  })
+
+  it('does not submit after closing while the final edit check is pending', async () => {
+    const access = Promise.withResolvers<boolean>()
+    api.mockRejectedValueOnce(conflict(null)).mockResolvedValueOnce([])
+    const user = await start(
+      vi.fn().mockResolvedValueOnce(true).mockReturnValueOnce(access.promise),
+    )
+    await user.click(button('새 버전 저장'))
+    await user.click(button('최신 버전 불러오기'))
+    await user.click(button('새 평가 셋으로 저장'))
+    await user.click(button('편집 닫기'))
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: '변경 사항 버리기',
+      }),
+    )
+    await act(async () => access.resolve(true))
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(api).not.toHaveBeenCalledWith(path, expect.objectContaining({ method: 'POST' }))
   })
 
   it('requires fresh evidence when the active list contradicts a hidden successor', async () => {
@@ -177,50 +287,66 @@ describe('동시 편집 시 작성한 내용을 보고 나서 최신 버전을 �
 })
 
 describe('편집 중 요청과 닫기', () => {
-  it('keeps additions, changes and removals made after a PUT and after its response while the list is loading', async () => {
-    const user = userEvent.setup()
-    const change = Promise.withResolvers<typeof second>()
-    const list = Promise.withResolvers<(typeof second)[]>()
-    const onSaved = vi.fn()
-    const onClose = vi.fn()
-    const onReload = vi.fn().mockReturnValueOnce(list.promise).mockResolvedValueOnce([saved])
-    api.mockReturnValueOnce(change.promise).mockResolvedValueOnce(saved)
-    render(
-      <CaseEditor
-        skillId="skill"
-        set={{ ...first, evals: [...first.evals, ...third.evals] }}
-        onSaved={onSaved}
-        onReload={onReload}
-        onClose={onClose}
-      />,
-    )
-    await user.click(button('새 버전 저장'))
-    expect(button('새 버전 저장')).toBeDisabled()
-    expect(button('이 평가 셋 숨기기')).toBeDisabled()
-    await user.type(screen.getByDisplayValue('one'), '-edited')
-    await user.click(screen.getAllByRole('button', { name: '질문 삭제' })[1])
-    await user.click(button('질문 추가'))
-    await user.type(screen.getByRole('textbox', { name: '평가 질문 2' }), 'added')
-    await act(async () => change.resolve(second))
-    expect(onSaved).toHaveBeenCalledWith(second)
-    await user.type(nameField(), '-late')
-    await act(async () => list.resolve([second]))
-    expect(onClose).not.toHaveBeenCalled()
-    expect(nameField()).toHaveValue('first-late')
-    expect(screen.getByText(/추가로 바꾼 내용/)).toBeInTheDocument()
-    await user.click(button('새 버전 저장'))
-    expect(api).toHaveBeenCalledWith(path + '/next', versioned('next'))
-    expect(api).toHaveBeenCalledWith(
-      path + '/next',
-      expect.objectContaining({
-        body: JSON.stringify({
-          name: 'first-late',
-          evals: [{ metadata: first.evals[0].metadata, input: 'one-edited' }, { input: 'added' }],
+  it.each(['POST', 'PUT'] as const)(
+    'keeps additions, changes and removals made during a %s through the list refresh',
+    async (method) => {
+      const user = userEvent.setup()
+      const change = Promise.withResolvers<typeof second>()
+      const list = Promise.withResolvers<(typeof second)[]>()
+      const onSaved = vi.fn()
+      const onClose = vi.fn()
+      const onReload = vi.fn().mockReturnValueOnce(list.promise).mockResolvedValueOnce([saved])
+      api.mockReturnValueOnce(change.promise).mockResolvedValueOnce(saved)
+      const evals = [...first.evals, ...third.evals]
+      const source = method === 'POST' ? { proposals: evals } : { set: { ...first, evals } }
+      render(
+        <CaseEditor
+          skillId="skill"
+          {...source}
+          onSaved={onSaved}
+          onReload={onReload}
+          onClose={onClose}
+        />,
+      )
+      if (method === 'POST') await user.type(nameField(), first.name)
+      await user.click(button('새 버전 저장'))
+      expect(api).toHaveBeenCalledWith(
+        method === 'POST' ? path : path + '/old',
+        expect.objectContaining({
+          method,
+          headers: method === 'POST' ? undefined : { 'If-Match': '"old"' },
+          body: JSON.stringify({ name: 'first', evals }),
         }),
-      }),
-    )
-    expect(onClose).toHaveBeenCalled()
-  })
+      )
+      expect(button('새 버전 저장')).toBeDisabled()
+      if (method === 'PUT') expect(button('이 평가 셋 숨기기')).toBeDisabled()
+      await user.type(nameField(), '-edited')
+      await user.type(screen.getByDisplayValue('one'), '-edited')
+      await user.click(screen.getAllByRole('button', { name: '질문 삭제' })[1])
+      await user.click(button('질문 추가'))
+      await user.type(screen.getByRole('textbox', { name: '평가 질문 2' }), 'added')
+      await act(async () => change.resolve(second))
+      expect(onSaved).toHaveBeenCalledWith(second)
+      if (method === 'PUT') await user.type(nameField(), '-late')
+      const latestName = method === 'POST' ? 'first-edited' : 'first-edited-late'
+      await act(async () => list.resolve([second]))
+      expect(onClose).not.toHaveBeenCalled()
+      expect(nameField()).toHaveValue(latestName)
+      expect(screen.getByText(/추가로 바꾼 내용/)).toBeInTheDocument()
+      await user.click(button('새 버전 저장'))
+      expect(api).toHaveBeenCalledWith(path + '/next', versioned('next'))
+      expect(api).toHaveBeenCalledWith(
+        path + '/next',
+        expect.objectContaining({
+          body: JSON.stringify({
+            name: latestName,
+            evals: [{ metadata: first.evals[0].metadata, input: 'one-edited' }, { input: 'added' }],
+          }),
+        }),
+      )
+      expect(onClose).toHaveBeenCalled()
+    },
+  )
 
   it('retries only a failed list read after a successful POST, then edits the returned version', async () => {
     const user = userEvent.setup()

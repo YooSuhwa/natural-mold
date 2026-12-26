@@ -14,6 +14,7 @@ export type EditorProps = {
   readonly onClose: () => void
   readonly onSaved?: (set: SkillEvaluationSet | null) => void
   readonly onReload?: () => Promise<readonly SkillEvaluationSet[]>
+  readonly onCheckEdit?: () => Promise<boolean>
 }
 
 type Revision = {
@@ -22,13 +23,16 @@ type Revision = {
   readonly id: string
   readonly latest?: string | null
 }
-type Refresh = Revision | { readonly kind: 'saved' | 'hidden'; readonly revision: number }
+type Refresh =
+  | Revision
+  | { readonly kind: 'access' }
+  | { readonly kind: 'saved' | 'hidden'; readonly revision: number }
 type State =
   | { readonly kind: 'editing' | 'failed' | 'changed' }
   | { readonly kind: 'reload'; readonly request: Refresh; readonly failed: boolean }
   | { readonly kind: 'review'; readonly latest: SkillEvaluationSet }
   | { readonly kind: 'create'; readonly failed: boolean }
-type Activity = 'saving' | 'hiding' | 'loading'
+type Activity = 'saving' | 'hiding' | 'loading' | 'checking'
 type VisibleSet = SkillEvaluationSet & { readonly latest_visible_id?: string | null }
 
 function versionError(error: unknown, id: string | undefined): Revision | null {
@@ -88,6 +92,7 @@ export function useSkillCaseEditor({
   onClose,
   onSaved,
   onReload,
+  onCheckEdit,
 }: EditorProps) {
   const path = `/api/skills/${skillId}/evaluations`
   const [base, setBase] = useState(set)
@@ -123,7 +128,27 @@ export function useSkillCaseEditor({
     onClose()
   }
 
+  async function checkCreateAccess(signal: AbortSignal) {
+    setActivity('checking')
+    try {
+      if (!onCheckEdit) throw new Error('evaluation_permission_unavailable')
+      const allowed = await onCheckEdit()
+      if (signal.aborted) return false
+      if (allowed !== true) close()
+      return allowed === true
+    } catch (error) {
+      if (signal.aborted) return false
+      if (accessLost(error)) close()
+      else setState({ kind: 'reload', request: { kind: 'access' }, failed: true })
+      return false
+    }
+  }
+
   async function refresh(request: Refresh, signal: AbortSignal) {
+    if (request.kind === 'access') {
+      if (await checkCreateAccess(signal)) setState({ kind: 'create', failed: false })
+      return
+    }
     setActivity('loading')
     setState({ kind: 'reload', request, failed: false })
     try {
@@ -131,8 +156,9 @@ export function useSkillCaseEditor({
       if (signal.aborted) return
       if (request.kind === 'revision') {
         const latest = await getSuccessor(skillId, request, sets, signal)
-        if (!signal.aborted)
-          setState(latest ? { kind: 'review', latest } : { kind: 'create', failed: false })
+        if (signal.aborted) return
+        if (latest) setState({ kind: 'review', latest })
+        else if (await checkCreateAccess(signal)) setState({ kind: 'create', failed: false })
       } else if (request.kind === 'hidden' || edits.current === request.revision) {
         close()
       } else {
@@ -157,6 +183,7 @@ export function useSkillCaseEditor({
         if (state.kind === 'reload') await refresh(state.request, signal)
         return
       }
+      if (state.kind === 'create' && !(await checkCreateAccess(signal))) return
       const hide = action === 'hide'
       setActivity(hide ? 'hiding' : 'saving')
       const result = await apiFetch<SkillEvaluationSet>(target ? path + '/' + target : path, {
