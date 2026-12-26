@@ -1,0 +1,250 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import math
+import time
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
+from decimal import Decimal, DecimalException
+
+import httpx
+from langchain_core.messages import AIMessage, BaseMessage
+
+from app.exceptions import AppError
+from app.execution_digest import canonical_bytes
+from app.outbound.client import outbound_http_client
+from app.services.skill_evaluation_usage import ModelPricing
+
+from . import evaluation_gateway
+from .agent_messages import finish_reason, request_body, response_message
+from .evaluation_routes import LIMITS
+from .evaluation_send import DIRECT
+
+_INVALID = (ValueError, KeyError, TypeError, AttributeError, RecursionError, DecimalException)
+_RESPONSE_BYTES = 1024 * 1024
+
+
+class PreparationError(ValueError):
+    def __init__(self, reason_code: str):
+        self.reason_code = reason_code
+        super().__init__(reason_code)
+
+
+@dataclass(frozen=True, slots=True)
+class PaidReply:
+    message: AIMessage | None = field(repr=False, default=None)
+    usage_metadata: dict[str, int] | None = None
+    cost_usd: Decimal | None = None
+    duration_ms: int = 0
+    receipt_ref: str | None = None
+    reason_code: str | None = None
+    finish_reason: str | None = field(repr=False, default=None)
+
+
+def _endpoint(route: dict) -> str:
+    provider, url = route["provider"], route["base_url"]
+    if provider == "openai_compatible":
+        if evaluation_gateway.endpoint(url) != url:
+            raise PreparationError("evaluation_changed")
+        return url + "/chat/completions"
+    if provider not in DIRECT or DIRECT[provider] != url:
+        raise PreparationError("evaluation_changed")
+    return url + ("/v1/messages" if provider == "anthropic" else "/chat/completions")
+
+
+def _pricing(route: dict) -> ModelPricing:
+    incoming, outgoing = (
+        Decimal(route["cost_per_input_token"]),
+        Decimal(route["cost_per_output_token"]),
+    )
+    if not (incoming.is_finite() and outgoing.is_finite() and min(incoming, outgoing) > 0):
+        raise PreparationError("evaluation_changed")
+    return ModelPricing(incoming, outgoing)
+
+
+def _evidence(response: httpx.Response, data: dict, route: dict) -> PaidReply:
+    provider = route["provider"]
+    usage = data["usage"]
+    if provider == "openai_compatible":
+        receipt = evaluation_gateway.read_receipt(response)
+        return PaidReply(
+            usage_metadata=receipt.usage_metadata,
+            cost_usd=receipt.charged,
+            receipt_ref=receipt.reference(route["base_url"]),
+        )
+    if provider == "anthropic":
+        incoming, outgoing = usage["input_tokens"], usage["output_tokens"]
+        if usage.get("cache_read_input_tokens") or usage.get("cache_creation_input_tokens"):
+            raise ValueError("provider_unknown")
+    else:
+        incoming, outgoing = usage["prompt_tokens"], usage["completion_tokens"]
+    if any(type(n) is not int or not 0 <= n <= 2147483647 for n in (incoming, outgoing)):
+        raise ValueError("provider_unknown")
+    return PaidReply(
+        usage_metadata={"input_tokens": incoming, "output_tokens": outgoing},
+        cost_usd=_pricing(route).cost_for(incoming, outgoing),
+    )
+
+
+def _unique_fields(pairs: list[tuple[str, object]]) -> object:
+    obj = dict(pairs)
+    return obj if len(obj) == len(pairs) else object()
+
+
+def _refused(body: dict, reason: str | None) -> bool:
+    if reason in ("content_filter", "refusal"):
+        return True
+    choices = body.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        return False
+    message = choices[0].get("message")
+    return isinstance(message, dict) and bool(message.get("refusal"))
+
+
+def _rerouted(headers: httpx.Headers, route: dict) -> bool:
+    if route["provider"] != "openai_compatible":
+        return False
+    return (
+        headers.get("x-litellm-attempted-fallbacks", "0") != "0"
+        or headers.get("x-litellm-attempted-retries", "0") != "0"
+        or headers.get("x-litellm-model-group", route["model_name"]) != route["model_name"]
+        or "x-litellm-cache-key" in headers
+        or headers.get("x-litellm-cache-hit", "false").lower() == "true"
+    )
+
+
+def _reply(response: httpx.Response, route: dict, input_limit: int, output_limit: int) -> PaidReply:
+    anthropic = route["provider"] == "anthropic"
+    blocked = response.status_code in (400, 401, 402, 403, 404, 422, 429) or _rerouted(
+        response.headers, route
+    )
+    try:
+        data = response.json(object_pairs_hook=_unique_fields)
+        reason = finish_reason(data, anthropic=anthropic)
+        blocked = blocked or _refused(data, reason)
+        if not isinstance(data["usage"], dict):
+            raise ValueError("provider_unknown")
+        reply = replace(_evidence(response, data, route), finish_reason=reason)
+    except (*_INVALID, AppError):
+        return PaidReply(reason_code="provider_blocked" if blocked else "provider_unknown")
+    counts = reply.usage_metadata
+    if reply.cost_usd is None or not counts:
+        return replace(reply, reason_code="provider_unknown")
+    if (
+        reply.cost_usd > Decimal(route["unit_usd"])
+        or counts["input_tokens"] > input_limit
+        or counts["output_tokens"] > output_limit
+    ):
+        return replace(reply, reason_code="provider_over_limit")
+    if blocked:
+        return replace(reply, reason_code="provider_blocked")
+    if not response.is_success:
+        return replace(reply, reason_code="provider_unknown")
+    if not reason:
+        return replace(reply, reason_code="invalid_tool_call")
+    try:
+        message = response_message(
+            data, anthropic=anthropic, reason=reason, grade=route["purpose"] == "grade"
+        )
+    except _INVALID:
+        return replace(reply, reason_code="invalid_tool_call")
+    return replace(reply, message=message)
+
+
+@dataclass(slots=True)
+class PreparedCall:
+    _route: bytes = field(repr=False)
+    body: bytes = field(repr=False)
+    input_limit: int
+    output_limit: int
+    _sent: bool = field(repr=False, default=False, init=False)
+
+    @property
+    def route(self) -> dict:
+        return json.loads(self._route)
+
+    async def send(self, *, api_key: str, timeout_seconds: float) -> PaidReply:
+        if self._sent:
+            raise PreparationError("already_sent")
+        self._sent = True
+        if not api_key.strip() or not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+            raise PreparationError("evaluation_changed")
+        route = self.route
+        url = _endpoint(route)
+        headers = {"Content-Type": "application/json"}
+        if route["provider"] == "anthropic":
+            headers.update({"x-api-key": api_key, "anthropic-version": "2023-06-01"})
+        else:
+            headers["Authorization"] = "Bearer " + api_key
+        started = time.monotonic_ns()
+        try:
+            async with (
+                asyncio.timeout(timeout_seconds),
+                outbound_http_client(
+                    https_only=True,
+                    ssrf_guard=True,
+                    environment_proxies=False,
+                    follow_redirects=False,
+                    timeout=timeout_seconds,
+                ) as client,
+                client.stream("POST", url, headers=headers, content=self.body) as response,
+            ):
+                payload = bytearray()
+                async for chunk in response.aiter_bytes():
+                    if len(payload) + len(chunk) > _RESPONSE_BYTES:
+                        raise ValueError("provider_unknown")
+                    payload.extend(chunk)
+                receipt_headers = [
+                    (name, value)
+                    for name, value in response.headers.raw
+                    if name.lower().startswith(b"x-litellm-")
+                ]
+                raw = httpx.Response(
+                    response.status_code, headers=receipt_headers, content=bytes(payload)
+                )
+                reply = _reply(raw, route, self.input_limit, self.output_limit)
+        except (OSError, ValueError, httpx.HTTPError):
+            reply = PaidReply(reason_code="provider_unknown")
+        return replace(reply, duration_ms=(time.monotonic_ns() - started) // 1_000_000)
+
+
+def prepare_call(
+    *,
+    route: dict,
+    messages: Sequence[BaseMessage],
+    tools: Sequence[dict],
+    input_limit: int,
+    output_limit: int,
+) -> PreparedCall:
+    try:
+        _endpoint(route)
+        purpose = route["purpose"]
+        max_input, max_output = LIMITS[purpose]
+        limits = (input_limit, output_limit, route["input_limit"], route["output_limit"])
+        if (
+            route["transport"] != "direct"
+            or not isinstance(route["model_name"], str)
+            or not route["model_name"].strip()
+            or any(type(n) is not int or n < 1 for n in limits)
+        ):
+            raise ValueError
+        incoming = min(input_limit, route["input_limit"], max_input)
+        outgoing = min(output_limit, route["output_limit"], max_output)
+        ceiling = Decimal(route["unit_usd"])
+        minimum = _pricing(route).cost_for(incoming, outgoing)
+        if not ceiling.is_finite() or not minimum or ceiling < minimum:
+            raise ValueError
+        saved = canonical_bytes(route)
+    except (*_INVALID, AppError):
+        raise PreparationError("evaluation_changed") from None
+    if purpose == "grade" and (tools or len(messages) != 2):
+        raise PreparationError("invalid_tool_call")
+    try:
+        body = request_body(route["provider"], route["model_name"], messages, tools, outgoing)
+    except _INVALID:
+        raise PreparationError("invalid_tool_call") from None
+    envelope = 256 + 32 * len(messages) + 64 * len(tools)
+    if len(body) + envelope > incoming:
+        raise PreparationError("context_limit")
+    return PreparedCall(saved, body, incoming, outgoing)
