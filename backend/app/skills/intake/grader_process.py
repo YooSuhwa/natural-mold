@@ -77,26 +77,13 @@ def _launch(mode: str, name: str) -> list[str]:
     ]
 
 
-def _local_image() -> bool:
-    import httpx
-
-    transport = httpx.HTTPTransport(uds="/var/run/docker.sock", trust_env=False)
-    url = f"http://localhost/images/{IMAGE}/json"
-    try:
-        with (
-            httpx.Client(transport=transport, trust_env=False, timeout=5.0) as client,
-            client.stream("GET", url) as response,
-        ):
-            return response.status_code == 200
-    except httpx.HTTPError:
-        return False
-
-
 def configured() -> bool:
     try:
         command = _launch("score", "moldy-grader-probe")
         if command[1] == "run":
-            return _local_image()
+            from app.outbound.client import local_docker_image_available
+
+            return local_docker_image_available(IMAGE)
         library = ctypes.CDLL("libseccomp.so.2")
         return os.access(command[0], os.X_OK) and callable(library.seccomp_load)
     except (GraderError, OSError, ValueError, AttributeError):

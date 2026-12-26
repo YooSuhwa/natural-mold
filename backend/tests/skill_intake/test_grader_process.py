@@ -11,6 +11,8 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+from app.http_ssl import get_outbound_ssl_context
+from app.outbound.client import local_docker_image_available
 from app.skills.intake import grader_child, grader_process
 from app.skills.intake.agent_record import AgentRecord
 from app.skills.intake.evaluation import CRITERIA
@@ -211,7 +213,8 @@ def test_mac_setup_reads_only_local_image_metadata(monkeypatch, status, configur
             raise httpx.ConnectError("unavailable")
         return httpx.Response(status, headers={"location": "https://example.invalid"})
 
-    def transport(*, uds, trust_env):
+    def transport(*, uds, trust_env, verify):
+        assert verify is get_outbound_ssl_context()
         assert uds == "/var/run/docker.sock"
         assert trust_env is False
         return httpx.MockTransport(check)
@@ -241,3 +244,14 @@ def test_linux_setup_needs_seccomp_and_executable_and_no_process(monkeypatch, tm
     assert grader_configured() is True
     linux.executable = str(tmp_path / "missing")
     assert grader_configured() is False
+
+
+@pytest.mark.parametrize(
+    "image", ["python", "python:latest", "python@sha256:1234", "a/b@sha256:" + "a" * 64]
+)
+def test_unpinned_or_nested_image_names_do_not_reach_the_local_engine(monkeypatch, image):
+    def unexpected(*args, **kwargs):
+        pytest.fail("고정된 이미지로 확인하기 전에 로컬 엔진 연결을 열었습니다.")
+
+    monkeypatch.setattr(httpx, "HTTPTransport", unexpected)
+    assert local_docker_image_available(image) is False
