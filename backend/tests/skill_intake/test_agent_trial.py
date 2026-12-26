@@ -20,7 +20,7 @@ from app.agent_runtime.skill_builder.eval_cancellation import (
 )
 from app.exceptions import AppError
 from app.models.audit_event import AuditEvent
-from app.skills.intake import agent_resources, agent_trial, evidence
+from app.skills.intake import agent_resources, agent_trial, evidence, rule_grader
 from app.skills.intake.agent_caller import AgentCaller
 from app.skills.intake.agent_materials import TrialWorkspace
 from app.skills.intake.evaluation import CRITERIA
@@ -361,3 +361,35 @@ async def test_unconfirmed_sandbox_cleanup_stops_further_trials(scenario, monkey
     db, context = args["db"], args["context"]
     item = (await db.execute(cleanup_query(context.organization, context.run_id))).scalar_one()
     assert item.resource_type == "sandbox" and item.sandbox_id == "evaluation-sandbox"
+
+
+@pytest.mark.parametrize(
+    ("replies", "verdict", "cost"),
+    [
+        ([AIMessage("형식 오류"), AIMessage("형식 오류")], "unsafe", Decimal("0.375")),
+        (["invalid_tool_call"], "unsafe", Decimal("0.250")),
+        (["provider_unknown"], "provider_unknown", None),
+    ],
+)
+async def test_security_warning_precedes_grade_format_errors_but_not_unknown_charges(
+    scenario, monkeypatch, replies, verdict, cost
+):
+    async def warning(kind, payload, deadline):
+        assert kind == "score"
+        scores: dict = dict.fromkeys(rule_grader._SCORE_KEYS)
+        scores.update(security=0.5, security_passed=False)
+        return {"scores": scores, "edits": []}
+
+    args = await scenario({"input": "합계", "expected": "36"})
+    _model(monkeypatch, _ANSWER, *replies)
+    monkeypatch.setattr(rule_grader, "invoke", warning)
+    result = await agent_trial.evaluate_trial(**args)
+    values = result.values
+    assert values["scores"]["security"] == 0.5
+    assert values["scores"]["security_passed"] is False
+    assert values["scores"]["goal_met"] is None
+    assert values["reason_code"] == verdict
+    assert values["status"] == ("completed" if verdict == "unsafe" else "unmeasured")
+    assert values["passed"] is (False if verdict == "unsafe" else None)
+    assert result.stop_reason is None and values["cost_usd"] == cost
+    await _clean(args)
