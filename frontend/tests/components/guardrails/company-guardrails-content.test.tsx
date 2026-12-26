@@ -121,6 +121,13 @@ const template = (overrides: Partial<GuardrailTemplate> = {}): GuardrailTemplate
   ...overrides,
 })
 
+const settingsLoad = { timeout: 10_000 }
+
+async function chatProtectionMode(name: string) {
+  const modes = await screen.findByRole('group', { name: '웹 채팅 보호 모드' }, settingsLoad)
+  return within(modes).getByRole('button', { name, exact: true })
+}
+
 describe('CompanyGuardrailsContent (회사 가드레일)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -173,7 +180,7 @@ describe('CompanyGuardrailsContent (회사 가드레일)', () => {
     guardrailsApi.putConversationGate.mockResolvedValue(saved)
     render(<CompanyGuardrailsContent />)
 
-    await userEvent.click(await screen.findByRole('button', { name: '강제 적용', exact: true }))
+    await userEvent.click(await chatProtectionMode('강제 적용'))
     await userEvent.click(screen.getByRole('button', { name: '설치 내부의 한국어 모델로 검사' }))
     await userEvent.click(screen.getByRole('button', { name: '전체 차단' }))
     await userEvent.click(screen.getByRole('switch', { name: '원문 보관 금지' }))
@@ -242,7 +249,7 @@ describe('CompanyGuardrailsContent (회사 가드레일)', () => {
       },
     })
     render(<CompanyGuardrailsContent />)
-    await userEvent.click(await screen.findByRole('button', { name: '강제 적용', exact: true }))
+    await userEvent.click(await chatProtectionMode('강제 적용'))
     await userEvent.selectOptions(screen.getByLabelText('개인정보 유형'), 'PERSON')
     await userEvent.selectOptions(screen.getByLabelText('선택한 유형의 처리'), 'observe')
     const retention = screen.getByRole('switch', { name: '원문 보관 금지' })
@@ -348,10 +355,10 @@ describe('CompanyGuardrailsContent (회사 가드레일)', () => {
       guardrailsApi.putConversationGate.mockResolvedValue(gateSettings)
       render(<CompanyGuardrailsContent />)
 
-      const toggle = await screen.findByRole('switch', { name: '원문 보관 금지' })
+      const modeButton = await chatProtectionMode(label)
+      const toggle = screen.getByRole('switch', { name: '원문 보관 금지' })
       expect(toggle).toBeChecked()
-      const modes = screen.getByRole('group', { name: '웹 채팅 보호 모드' })
-      await userEvent.click(within(modes).getByRole('button', { name: label }))
+      await userEvent.click(modeButton)
       expect(toggle).toHaveAttribute('aria-disabled', 'true')
       await userEvent.click(toggle)
       expect(toggle).not.toBeChecked()
@@ -378,7 +385,7 @@ describe('CompanyGuardrailsContent (회사 가드레일)', () => {
     guardrailsApi.putConversationGate.mockRejectedValue(new ApiError(409, 'stale_version', 'x'))
     render(<CompanyGuardrailsContent />)
 
-    await userEvent.click(await screen.findByRole('button', { name: '강제 적용', exact: true }))
+    await userEvent.click(await chatProtectionMode('강제 적용'))
     await userEvent.click(screen.getByRole('button', { name: '채팅 보호 설정 저장' }))
     expect(await screen.findByText('정책 버전 gate-v1-updated')).toBeVisible()
     expect(screen.getByRole('button', { name: '강제 적용', exact: true })).toHaveAttribute(
@@ -472,7 +479,8 @@ describe('CompanyGuardrailsContent (회사 가드레일)', () => {
     guardrailsApi.putPolicy.mockResolvedValue(policy({ mode: 'enforced' }))
     render(<CompanyGuardrailsContent />)
 
-    expect(await screen.findByRole('switch', { name: '실제 실행 평가 허용' })).toBeChecked()
+    expect(await screen.findByText('저장된 설정은 허용이에요.', {}, settingsLoad)).toBeVisible()
+    expect(screen.getByRole('switch', { name: '실제 실행 평가 허용' })).toBeChecked()
     expect(screen.getByRole('button', { name: '실제 실행 평가 설정 저장' })).toBeDisabled()
     await userEvent.click(await screen.findByRole('button', { name: '강제' }))
     const locks = screen.getByRole('group', { name: '잠근 규칙' })
@@ -529,13 +537,13 @@ describe('CompanyGuardrailsContent (회사 가드레일)', () => {
     orgApiMock.tenantsApi.overview.mockResolvedValue(makeOverview('member'))
     render(<CompanyGuardrailsContent />)
 
-    expect(await screen.findByText('저장된 설정은 허용이에요.')).toBeVisible()
+    expect(await screen.findByText('저장된 설정은 허용이에요.', {}, settingsLoad)).toBeVisible()
     expect(screen.queryByRole('switch', { name: '실제 실행 평가 허용' })).not.toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: '실제 실행 평가 설정 저장' }),
     ).not.toBeInTheDocument()
     expect(await screen.findByText(/회사 구성원은 정책을 볼 수만 있습니다/)).toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: '강제 적용', exact: true })).toBeDisabled()
+    expect(await chatProtectionMode('강제 적용')).toBeDisabled()
     expect(screen.queryByRole('button', { name: '채팅 보호 설정 저장' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '강제' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: '정책 저장' })).not.toBeInTheDocument()
