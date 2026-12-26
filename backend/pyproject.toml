@@ -74,6 +74,9 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["app"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"vendor/skillevaluator-1.5.0" = "vendor/skillevaluator-1.5.0"
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
@@ -91,7 +94,8 @@ filterwarnings = [
 [tool.ruff]
 target-version = "py312"
 line-length = 100
-exclude = ["data/skills"]
+exclude = ["data/skills", "vendor/skillevaluator-1.5.0/skillevaluator"]
+force-exclude = true
 
 [tool.ruff.lint]
 select = [
@@ -140,7 +144,7 @@ pythonVersion = "3.12"
 typeCheckingMode = "basic"
 venvPath = "."
 venv = ".venv"
-exclude = ["data", ".venv", "document-worker/.venv", "alembic/versions"]
+exclude = ["data", ".venv", "document-worker/.venv", "alembic/versions", "vendor/skillevaluator-1.5.0/skillevaluator"]
 executionEnvironments = [
     { root = ".", extraPaths = ["scripts", "../scripts"] },
     { root = "../scripts", extraPaths = ["../scripts"] },
