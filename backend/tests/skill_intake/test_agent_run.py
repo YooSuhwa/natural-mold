@@ -377,3 +377,23 @@ async def test_unavailable_dependency_blocks_reservation(db, agent_job, monkeypa
     saved = await agent_run.execute(db, context, run)
     assert saved.status == "failed" and saved.error_message == key + "_unavailable"
     assert not await _trials(db, context.run_id)
+
+
+async def test_unsent_confirmation_replaces_tentative_usage_on_shutdown(db, agent_job, monkeypatch):
+    context, run = agent_job
+    first = context.config["quote"]["trials"][0]
+    slot = f"agent/{first['case_index']}/{first['repeat_index']}/{first['arm']}/0"
+    pending = _outcome("unmeasured", "provider_blocked", stop="provider_blocked")
+    pending.values.update(tokens_in=None, tokens_out=None, cost_usd=None)
+    pending.events.append({"slot": slot, "cost_usd": None})
+    _sequence(monkeypatch, pending)
+
+    async def ledger(session, owner, run_id, *, include_unsent=False):
+        assert run_id == context.run_id and owner == context.organization
+        return [{"slot": slot, "unsent": True}] if include_unsent else []
+
+    monkeypatch.setattr(agent_lifecycle.agent_budget, "usage_for_run", ledger)
+    saved = await agent_run.execute(db, context, run)
+    assert saved.status == "failed" and saved.error_message == "provider_blocked"
+    assert saved.usage and saved.usage["measurement_state"] == "not_called"
+    assert saved.usage["model_calls"] == 0 and saved.usage["exact_cost_usd"] == "0.00000000"

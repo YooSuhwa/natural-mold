@@ -90,6 +90,7 @@ class AgentJob:
         quote = self.context.config["quote"]
         if (
             run.status != status
+            or run.kind != "agent"
             or run.started_at != self.started_at
             or not same_json(run.run_config, self.context.config)
             or run.skill_version != self.context.skill_version
@@ -109,6 +110,7 @@ class AgentJob:
                 self._query().options(
                     load_only(
                         Run.status,
+                        Run.kind,
                         Run.cancellation_requested_at,
                         Run.started_at,
                         Run.run_config,
@@ -187,7 +189,7 @@ class AgentJob:
             )
         )
         if reason and trials:
-            ledger = await agent_budget.usage_for_run(db, self.owner, self.id)
+            ledger = await agent_budget.usage_for_run(db, self.owner, self.id, include_unsent=True)
             reconciled = {event["slot"] for event in ledger}
             events = [event for event in events if event.get("slot") not in reconciled] + ledger
         return agent_summary.build_result(self.context, trials, events, reason_code=reason)
