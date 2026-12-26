@@ -46,6 +46,12 @@ async def persist_builder_evaluation_records(
 ) -> SkillEvaluationSet | None:
     if payload is None:
         return None
+    from app.skills.intake.paid import validate_import_alternatives
+
+    try:
+        await validate_import_alternatives(db, user_id, skill, payload.evals)
+    except ValueError as exc:
+        raise SkillBuilderValidationError(_eval_error_result("draft.evals", str(exc))) from exc
     evaluation_set = await skill_evaluation_service.create_evaluation_set(
         db,
         user_id=user_id,
@@ -75,7 +81,7 @@ def extract_builder_evaluation_payload(
     draft: SkillDraftPackage,
     eval_result: JsonObject | None,
 ) -> BuilderEvaluationPayload | None:
-    from app.skills.intake.evaluation import strip_commands
+    from app.skills.intake.evaluation import normalize_cases
 
     parsed = _parse_draft_evals(draft)
     if parsed is None and eval_result is not None:
@@ -83,10 +89,14 @@ def extract_builder_evaluation_payload(
     if parsed is None:
         return None
 
+    try:
+        evals = normalize_cases([_case_to_json(case) for case in parsed.evals], slug=draft.slug)
+    except ValueError as exc:
+        raise SkillBuilderValidationError(_eval_error_result("draft.evals", str(exc))) from exc
     metadata = draft.evals or eval_result or {}
     return BuilderEvaluationPayload(
         name=parsed.name or f"{draft.name} builder evals",
-        evals=strip_commands([_case_to_json(case) for case in parsed.evals]),
+        evals=list(evals),
         eval_schema_version=parsed.schema_version,
         template_key=_string_field(metadata, "template_key"),
         template_version=_string_field(metadata, "template_version"),
@@ -161,12 +171,9 @@ def _parse_evals_content(content: str, *, path: str) -> SkillEvalFile:
 
 
 def _case_to_json(case: SkillEvalCase) -> JsonObject:
-    return {
-        "input": case.input,
-        "expected": case.expected,
-        "tags": list(case.tags),
-        "metadata": dict(case.metadata),
-    }
+    return case.model_dump(
+        mode="json", exclude=set() if "expected" in case.model_fields_set else {"expected"}
+    )
 
 
 def _string_field(source: JsonObject, key: str) -> str | None:

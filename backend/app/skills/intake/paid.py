@@ -141,6 +141,18 @@ def alternatives(cases, slug):
     return {name for c in cases for name in fields(c).get("acceptable_skills", [])} - {slug}
 
 
+async def validate_import_alternatives(db, user_id, skill, cases):
+    from app.authz.org_context import OrgContext
+
+    if not alternatives(cases, skill.slug):
+        return
+    if skill.user_id != user_id or skill.org_id is None or skill.tenant_id is None:
+        raise ValueError("invalid_candidate")
+    await validate_alternatives(
+        db, OrgContext(skill.org_id, skill.tenant_id, user_id), skill, cases
+    )
+
+
 async def validate_alternatives(db, ctx, skill, cases):
     requested = alternatives(cases, skill.slug)
     if not requested:

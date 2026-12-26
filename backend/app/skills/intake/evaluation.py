@@ -8,6 +8,7 @@ from statistics import fmean
 from typing import Any
 
 from app.agent_runtime.protocol_redaction import redact_protocol_data
+from app.agent_runtime.skill_builder.eval_limits import MAX_SKILL_EVAL_CASES
 from app.guardrails.detectors import mask_secret_spans
 from app.skills.package_hash import PackageHashError, canonical_path
 
@@ -28,7 +29,7 @@ EXTENDED = {
 }
 
 
-def strip_commands(value):
+def strip_commands(value: Any) -> Any:
     if isinstance(value, list):
         return [strip_commands(x) for x in value]
     if isinstance(value, dict):
@@ -60,8 +61,84 @@ def same_json(left, right):
     return left == right
 
 
+_ALIASES = {
+    "prompt": "input",
+    "question": "input",
+    "expected_output": "expected",
+    "ground_truth": "expected",
+    "acceptable_alternates": "acceptable_skills",
+}
+
+
+def _canonical_fields(source: dict) -> dict:
+    result = {}
+    for key, value in source.items():
+        name = _ALIASES.get(key, key)
+        if name in result and not same_json(result[name], value):
+            raise ValueError("conflicting_aliases")
+        result[name] = value
+    return result
+
+
+def _normalize_case(raw: dict) -> dict:
+    case = _canonical_fields(raw)
+    metadata = case.pop("metadata", None)
+    if metadata is not None and not isinstance(metadata, dict):
+        raise ValueError("invalid_metadata")
+    nested = _canonical_fields(metadata or {})
+    for key in nested.keys() & case.keys():
+        if not same_json(case[key], nested.pop(key)):
+            raise ValueError("conflicting_metadata")
+    for key in ("input", "expected", "tags"):
+        if key in nested:
+            case[key] = nested.pop(key)
+    if "input" not in case:
+        raise ValueError("invalid_input")
+    if "tags" in case and (
+        not isinstance(case["tags"], list) or not all(isinstance(tag, str) for tag in case["tags"])
+    ):
+        raise ValueError("invalid_tags")
+    fields = {**nested, **case}
+    if "external_id" in fields and "id" in fields:
+        if not same_json(fields["external_id"], fields["id"]):
+            raise ValueError("invalid_case_id")
+        case.pop("external_id", None)
+        nested.pop("external_id", None)
+    elif "external_id" in case:
+        nested["external_id"] = case.pop("external_id")
+    for source in (case, nested):
+        for key in ("expected_behavior", "expected_script"):
+            if key not in source:
+                continue
+            value = source[key]
+            if key == "expected_script" and value is None:
+                del source[key]
+            elif isinstance(value, list):
+                if not value or not all(isinstance(v, str) and v.strip() for v in value):
+                    raise ValueError("invalid_text")
+                source[key] = "\n".join(value)
+    if metadata is not None or nested:
+        case["metadata"] = nested
+    return strip_commands(case)
+
+
+def normalize_cases(cases: list, *, slug: str | None = None) -> list[dict]:
+    """Normalize only incoming writes. Signed cases must be verified as stored."""
+    from app.services.skill_evaluation_case_limits import validate_evaluation_case_sizes
+
+    if not isinstance(cases, list) or not 1 <= len(cases) <= MAX_SKILL_EVAL_CASES:
+        raise ValueError("case_count")
+    if not all(isinstance(case, dict) for case in cases):
+        raise ValueError("invalid_case")
+    validate_evaluation_case_sizes(cases)
+    normalized = [_normalize_case(case) for case in cases]
+    validate_evaluation_case_sizes(normalized)
+    validate_cases(normalized, slug=slug)
+    return normalized
+
+
 def validate_cases(cases: list, *, slug: str | None = None):
-    if not 1 <= len(cases) <= 50:
+    if not 1 <= len(cases) <= MAX_SKILL_EVAL_CASES:
         raise ValueError("case_count")
     seen = set()
     for case in cases:
@@ -131,7 +208,11 @@ def validate_cases(cases: list, *, slug: str | None = None):
             if key in fields and not isinstance(fields[key], str):
                 raise ValueError("invalid_text")
         if "expected_script" in fields:
-            safe_path(fields["expected_script"])
+            script = fields["expected_script"]
+            if not isinstance(script, str):
+                raise ValueError("invalid_path")
+            for path in script.split("\n"):
+                safe_path(path)
         checks = fields.get("checks", [])
         if not isinstance(checks, list):
             raise ValueError("invalid_checks")
