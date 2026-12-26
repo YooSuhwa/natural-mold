@@ -19,7 +19,7 @@ from app.agent_runtime.chat_steer_checkpoint import confirmed_steer_ids
 from app.config import settings
 from app.models.conversation import Conversation
 from app.models.conversation_goal import GoalAttempt, GoalTransitionIntent
-from app.models.conversation_run import ConversationRun
+from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.conversation_run_steer import ConversationRunSteer
 from app.services import conversation_run_service as runs
@@ -191,6 +191,28 @@ async def test_unconsumed_steer_rolls_over_without_starting_a_goal_followup(
     )
     intent = (await db.scalars(select(GoalTransitionIntent))).one()
     assert (intent.kind, intent.run_id) == ("blocked", run.id)
+
+
+async def test_a_delivered_steer_awaiting_settlement_does_not_block_the_goal(
+    db: AsyncSession, client: AsyncClient, pending_steer: PendingSteer
+) -> None:
+    """The recovery sweep may see the finished run before its steers are settled."""
+    run = pending_steer.run
+    steer = await db.get(ConversationRunSteer, pending_steer.receipt_id)
+    assert steer is not None
+    steer.delivery_started_at = utc_now_naive()
+    await _complete_and_redeliver(db, run)
+    goal = (await client.get(pending_steer.goal_url)).json()["goal"]
+    assert (goal["status"], goal["blocked_reason"]) == ("active", None)
+    assert list(await db.scalars(select(GoalTransitionIntent))) == []
+
+    steer.status = "applied"
+    steer.applied_at = utc_now_naive()
+    await db.commit()
+    await reconcile_goal_run(db, run.id, run.conversation_id)
+    await db.commit()
+    queued = (await db.scalars(select(ConversationRunInput))).one()
+    assert (queued.source, queued.status) == ("goal_followup", "pending")
 
 
 @pytest.mark.parametrize("edited", [False, True])
