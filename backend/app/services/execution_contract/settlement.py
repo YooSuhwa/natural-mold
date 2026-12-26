@@ -25,6 +25,7 @@ from app.services.spend_writer import SpendEntry
 from app.tenancy.company_charges import accounting
 
 from .budget import ZERO, money, release
+from .evaluation_receipts import matches_receipt
 from .identity import ContractError, Scope, digest
 
 
@@ -46,6 +47,9 @@ class Line:
     correction_of: UUID | None = None
     model: ModelCharge | None = None
     account: str = "default"
+
+    def source_key(self, provider: str) -> str:
+        return digest([provider, self.account, self.source or str(self.event_id), self.line_key])
 
     @classmethod
     def measured(cls, call: ModelCharge) -> "Line":
@@ -157,7 +161,7 @@ async def _post(
     company = hold.billing_kind == "company"
     if not line.account or not line.line_key:
         raise ContractError("missing_evidence")
-    key = digest([hold.provider, line.account, line.source or str(line.event_id), line.line_key])
+    key = line.source_key(hold.provider)
     prior = await db.scalar(
         select(ChargeLink).where(
             ChargeLink.tenant_id == hold.tenant_id, ChargeLink.source_key == key
@@ -275,7 +279,7 @@ async def reconcile(
             if effect.state == "dispatching":
                 effect.state = "unknown"
         elif evidence.outcome == "unsent":
-            if not evidence.operator or not evidence.reason:
+            if not evidence.operator or not evidence.reason or not evidence.reason.strip():
                 raise ContractError("missing_evidence")
             proof = f"{evidence.reference}/{evidence.operator}/{evidence.reason}"
             if hold.state == "released" and hold.reconciliation_ref != proof:
@@ -287,6 +291,19 @@ async def reconcile(
             if hold.state == "released" or not charge_lines:
                 raise ContractError("missing_evidence")
             async with accounting(db):
+                if (
+                    attempt.run_id is None
+                    and effect.effect_kind == "paid"
+                    and not await matches_receipt(db, attempt, effect, hold, evidence, charge_lines)
+                ):
+                    if hold.state == "dispatching":
+                        hold.state = "unknown"
+                    if effect.state == "dispatching":
+                        effect.state = "unknown"
+                    attempt.outcome = "conflict"
+                    attempt.ended_at = attempt.ended_at or datetime.now(UTC)
+                    await db.flush()
+                    return Settlement("conflict", hold.state, hold.actual_amount)
                 for line in sorted(charge_lines, key=lambda item: item.event_id.bytes):
                     await _post(db, attempt, hold, evidence, line)
                 total = await db.scalar(
