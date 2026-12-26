@@ -273,3 +273,28 @@ async def _validate_agent_binding_ids(
             await _validate_mcp_tool_ids_owned(db, data.mcp_tool_ids, context)
         if data.skill_ids:
             await _validate_skill_ids_owned(db, data.skill_ids, context)
+
+
+def set_tool_pins(
+    agent: Agent,
+    data: AgentCreate | AgentUpdate,
+    invisible: dict[str, tuple[uuid.UUID, ...]] | None = None,
+) -> None:
+    """Update only attached, visible rows. Omitting a field preserves earlier choices."""
+    hidden = invisible or {}
+    for kind, ids, links, id_field in (
+        ("tool", data.pinned_tool_ids, agent.tool_links, "tool_id"),
+        ("mcp_tool", data.pinned_mcp_tool_ids, agent.mcp_tool_links, "mcp_tool_id"),
+    ):
+        if ids is None:
+            continue
+        editable = {
+            getattr(link, id_field): link
+            for link in links
+            if getattr(link, id_field) not in hidden.get(kind, ())
+        }
+        requested = set(ids)
+        if len(requested) != len(ids) or not requested.issubset(editable):
+            raise HTTPException(status_code=400, detail="연결한 도구만 한 번씩 고정할 수 있어요.")
+        for tool_id, link in editable.items():
+            link.pinned = tool_id in requested

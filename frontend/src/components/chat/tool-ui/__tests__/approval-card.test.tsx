@@ -28,6 +28,7 @@ type ToolUiRender = {
       allowed_decisions?: string[]
       session_consent_eligible?: boolean
       account_label?: string
+      registered_tool?: boolean
       destination?: string
       approval_reason?: string
       cost_required?: boolean
@@ -72,6 +73,7 @@ describe('ApprovalCard', () => {
           tool_name: 'send_note',
           tool_args: { count: 1 },
           account_label: 'Sample account',
+          registered_tool: true,
           destination: 'https://example.test',
           approval_reason: 'account_changed',
           allowed_decisions: ['approve', 'reject'],
@@ -84,6 +86,7 @@ describe('ApprovalCard', () => {
         <ApprovalUnderTest />
       </HiTLContext.Provider>,
     )
+    expect(screen.getByText('send_note')).toBeVisible()
     expect(screen.getByText('Sample account')).toBeVisible()
     expect(screen.getByText('https://example.test')).toBeVisible()
     expect(screen.getByText('changedAccount')).toBeVisible()
@@ -994,6 +997,7 @@ describe('ApprovalCard', () => {
     })
     expect(screen.getByRole('link', { name: 'reviewInbox' })).toHaveAttribute('href', '/approvals')
     expect(document.body).not.toHaveTextContent('private-marker')
+    expect(document.body).not.toHaveTextContent('unknown_operation')
   })
 
   it('falls back to approve+reject (no edit) when allowed_decisions is missing', () => {

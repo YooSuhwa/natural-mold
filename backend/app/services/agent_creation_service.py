@@ -39,6 +39,7 @@ from app.schemas.agent import AgentCreate
 from app.services.agent_binding_service import (
     _build_tool_links,
     _validate_agent_binding_ids,
+    set_tool_pins,
 )
 from app.services.company_execution_settings import validate_agent_capabilities
 from app.tool_gateway.link_names import assign_tool_names
@@ -221,6 +222,7 @@ async def create_agent(
             for idx, sid in enumerate(data.sub_agent_ids)
         ]
 
+    set_tool_pins(agent, data)
     added = await added_keys(
         db,
         tool_ids=[link.tool_id for link in agent.tool_links],

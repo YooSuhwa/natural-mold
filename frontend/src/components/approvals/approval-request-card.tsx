@@ -10,7 +10,7 @@ import { hashKey } from '@tanstack/react-query'
 import { ApprovalSummary } from '@/components/shared/approval-summary'
 import { ApprovalTargetDetails } from '@/components/shared/approval-target-details'
 import {
-  displayAction,
+  approvalAction,
   publicArguments,
   editedArguments,
   privateReview,
@@ -169,7 +169,7 @@ function RequestFields({
         description: typeof args.body === 'string' ? args.body : undefined,
       }
     }
-    const tool = displayAction(action.name, args, catalog)
+    const tool = approvalAction(action.name, args, catalog, !room && action.registered_tool)
     return {
       args,
       fields: room ? [] : publicArguments(action.name, args, catalog),

@@ -4,13 +4,7 @@ import ko from '../messages/ko.json'
 import { API_BASE, apiGetJson, apiJson, dismissWelcomeDialogs, expect } from './fixtures'
 import { companyPolicyUrl } from './helpers/company-guardrails'
 import { button, send, slow, waitIdle, type Resources } from './helpers/gateway-approval'
-import {
-  callNames,
-  detail,
-  pendingApproval,
-  test,
-  type Tool,
-} from './helpers/gateway-approval-http'
+import { callNames, detail, test, type Tool } from './helpers/gateway-approval-http'
 
 const p = ko.guardrails.toolPolicies
 const policy = z.object({
@@ -174,8 +168,9 @@ test('사전 허용을 해제한 뒤 오래된 설정으로 되돌릴 수 없고
   const names = await callNames(request, agent, daily)
   const chat = await resources.conversation(agent, '지점 통계 비교')
   const answer = page.getByText('날씨와 환율 조회를 마쳤습니다.', { exact: true })
+  const card = page.getByRole('group', { name: ko.chat.approval.approvalRequired, exact: true })
   const approve = async (name: string) => {
-    const pending = await pendingApproval(page, request, chat.id, name)
+    const pending = card.filter({ hasText: name }).last()
     await expect(pending).toContainText(daily.origin, slow)
     await pending.getByTestId('approval-approve-button').click()
   }
@@ -190,7 +185,9 @@ test('사전 허용을 해제한 뒤 오래된 설정으로 되돌릴 수 없고
     expect(daily.visits).toEqual(['/weather', '/rates'])
 
     await send(page, names.prompt + ' 다시 조회')
-    await pendingApproval(page, request, chat.id, names.weather)
+    await expect(
+      card.filter({ hasText: names.weather }).last().getByTestId('approval-approve-button'),
+    ).toBeEnabled(slow)
     expect(daily.visits).toEqual(['/weather', '/rates'])
     const other = await page.context().newPage()
     try {
@@ -216,7 +213,9 @@ test('사전 허용을 해제한 뒤 오래된 설정으로 되돌릴 수 없고
     await editPolicy(page, url, tool, false)
     await page.goto(chat.path)
     await approve(names.weather)
-    await pendingApproval(page, request, chat.id, names.rates)
+    await expect(
+      card.filter({ hasText: names.rates }).last().getByTestId('approval-approve-button'),
+    ).toBeEnabled(slow)
     expect(daily.visits).toEqual(['/weather', '/rates', '/weather'])
     await page.reload()
     await approve(names.rates)
@@ -265,9 +264,9 @@ test('사전 허용한 도구의 주소가 달라지면 옛 화면의 저장을 
     await editPolicy(page, url, tool, 'stale')
     await page.goto(chat.path)
     await send(page, names.prompt)
-    const weather = await pendingApproval(page, request, chat.id, names.weather)
-    await weather.getByTestId('approval-approve-button').click()
-    const review = await pendingApproval(page, request, chat.id, names.rates)
+    const cards = page.getByRole('group', { name: ko.chat.approval.approvalRequired, exact: true })
+    await cards.filter({ hasText: names.weather }).getByTestId('approval-approve-button').click()
+    const review = cards.filter({ hasText: names.rates })
     await expect(review).toContainText(daily.origin, slow)
     await expect(review).not.toContainText('source=branch')
     expect(daily.visits).toEqual(['/weather'])

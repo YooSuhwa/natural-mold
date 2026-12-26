@@ -70,6 +70,8 @@ _GENERATED: Mapping[str, ToolAccess] = MappingProxyType(
         "read_file": ToolAccess("snapshot_safe"),
         "glob": ToolAccess("snapshot_safe"),
         "grep": ToolAccess("snapshot_safe"),
+        "tool_search": ToolAccess("snapshot_safe"),
+        "call_tool": ToolAccess("snapshot_safe"),
         "write_file": ToolAccess("run_output"),
         "edit_file": ToolAccess("run_output"),
         "delete": ToolAccess("run_output"),

@@ -43,6 +43,7 @@ from app.agent_runtime.runtime.connection_guard import (
     ConnectionGuardMiddleware,
     _last_step,
 )
+from app.agent_runtime.runtime.middleware_slots import place_tool_search
 from app.approvals.asked_calls import CHANGED, asked_cards, card_here
 from app.approvals.guarded_arguments import argument_proof
 from app.approvals.step_names import APPROVAL_NAME, HITL_SLOT
@@ -490,6 +491,7 @@ def settle_connection_guard_approval[T](
 
 
 __all__ = [
+    "place_tool_search",
     "APPROVAL_NAME",
     "EarlierApprovalStep",
     "GuardedApprovalMiddleware",

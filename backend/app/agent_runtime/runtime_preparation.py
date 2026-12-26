@@ -658,6 +658,7 @@ async def prepare_runtime_components_impl(
                 runtime_tool_configs,
                 langchain_tools,
                 tool_risk=cfg.tool_risk,
+                model=model,
             ),
         )
         if manifest:

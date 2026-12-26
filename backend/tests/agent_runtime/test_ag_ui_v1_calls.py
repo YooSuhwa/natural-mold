@@ -788,3 +788,75 @@ def test_current_resume_proof_restores_a_result_only_message_and_its_privacy() -
     assert frames[-1]["type"] == "TOOL_CALL_RESULT"
     assert frames[-1]["content"] == REDACTED_MEMORY_FIELD
     assert not resumed.unresolved_tool_calls
+
+
+@pytest.mark.parametrize("owner", [None, "child"])
+@pytest.mark.parametrize("shape", ["snapshot", "fragments", "native-finish"])
+def test_tool_search_approval_resumes_with_the_resolved_tool_and_original_public_id(
+    owner: str | None, shape: str
+) -> None:
+    calls = PublicToolCalls("root", _allow, secret_values=("private-phrase",))
+    target = "lookup_library_book"
+    args = {"name": target, "arguments": {"title": "달", "note": "private-phrase"}}
+    proposal = {"name": "call_tool", "args": args, "id": "book"}
+    rows: list[dict[str, Any]] = [{"type": "ai", "tool_calls": [proposal]}]
+    if shape != "snapshot":
+        rows = [
+            {
+                "type": "AIMessageChunk",
+                "tool_call_chunks": [
+                    {"id": "book", "name": "call_tool", "args": '{"name":"lookup_', "index": 0}
+                ],
+            },
+            {
+                "type": "AIMessageChunk",
+                "tool_call_chunks": [
+                    {
+                        "args": 'library_book","arguments":{"title":"달","note":"private-phrase"}}',
+                        "index": 0,
+                    }
+                ],
+            },
+        ]
+        if shape == "native-finish":
+            rows.append(
+                {
+                    "event": "content-block-finish",
+                    "index": 0,
+                    "content": {"type": "tool_call", **proposal},
+                }
+            )
+    start: list[BaseEvent] = []
+    for i, row in enumerate(rows):
+        start.extend(calls.message(row, owner=owner, parent_id="model", event_id=str(i)))
+    start.extend(calls.close(owner))
+    opened, values, ended = _wire(start)
+    assert opened["toolCallName"] == target
+    assert json.loads(values["delta"])["title"] == "달"
+    assert "private-phrase" not in values["delta"] and "call_tool" not in values["delta"]
+    assert ended["type"] == "TOOL_CALL_END"
+    resumed = PublicToolCalls("resumed", _allow, tool_continuations=calls.unresolved_tool_calls)
+    result = resumed.tool(
+        {"event": "tool-finished", "name": target, "tool_call_id": "book", "content": "BOOK-731"},
+        owner=owner,
+        event_id="approved",
+    )
+    [finished] = [e for e in _wire(result) if e["type"] == "TOOL_CALL_RESULT"]
+    assert finished["toolCallId"] == opened["toolCallId"]
+    assert finished["content"] == "BOOK-731"
+    assert not resumed.unresolved_tool_calls
+
+
+@pytest.mark.parametrize("target", ["task", "read_file", "call_tool", "not_allowed"])
+def test_dispatch_respects_both_visibility_rules_and_never_issues_runtime_tools(
+    target: str,
+) -> None:
+    calls = PublicToolCalls(
+        "root", _allow, allow_scoped_tool=lambda name, _raw, _owner: name != "not_allowed"
+    )
+    args = {"name": target, "arguments": {"title": "숨김"}}
+    proposal = {"name": "call_tool", "args": args, "id": "internal"}
+    first = calls.message(
+        {"type": "ai", "tool_calls": [proposal]}, owner="child", parent_id="model", event_id="1"
+    )
+    assert not first and not calls.close("child") and not calls.unresolved_tool_calls

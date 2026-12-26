@@ -657,6 +657,22 @@ def build_agent_impl(
     )
     if main and not (conversation_gate is not None and conversation_gate.text_only_model):
         compatible_middleware.append(MainProviderBudget())
+    from app.agent_runtime.middleware_registry import with_tool_search
+
+    compatible_middleware = with_tool_search(model, tools, list(compatible_middleware))
+    compatible_subagents = [
+        spec
+        if "runnable" in spec or "graph_id" in spec
+        else {
+            **spec,
+            "middleware": with_tool_search(
+                spec.get("model") or model,
+                spec.get("tools") or [],
+                list(spec.get("middleware") or []),
+            ),
+        }
+        for spec in compatible_subagents
+    ]
     compatible_middleware, compatible_subagents = with_tool_result_boundary(
         compatible_middleware, compatible_subagents
     )

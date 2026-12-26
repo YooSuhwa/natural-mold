@@ -2,7 +2,7 @@ import ko from '../messages/ko.json'
 import { supportsWebGL } from '../src/lib/agents/avatar-capture'
 import { API_BASE, apiGetJson, apiJson, expect } from './fixtures'
 import { button, send, slow, waitIdle } from './helpers/gateway-approval'
-import { account, callNames, detail, pendingApproval, test } from './helpers/gateway-approval-http'
+import { account, callNames, detail, test } from './helpers/gateway-approval-http'
 
 test('한글 이름 두 개를 설정에서 저장하고 각각 승인해 다른 주소의 결과를 받는다', async ({
   page,
@@ -16,9 +16,7 @@ test('한글 이름 두 개를 설정에서 저장하고 각각 승인해 다른
   await page.goto(base + '/settings')
   if (await page.evaluate(supportsWebGL)) {
     const avatar = page.locator('img[src*="/api/agents/' + agent.id + '/image"]')
-    const pending = page
-      .getByRole('status')
-      .filter({ hasText: ko.agent.settings.avatar.syncPending })
+    const pending = page.getByRole('status').filter({ hasText: ko.agent.settings.avatar.syncPending })
     await expect(avatar.or(pending).first()).toBeAttached(slow)
   }
   await button(page, '추가').first().click()
@@ -49,7 +47,9 @@ test('한글 이름 두 개를 설정에서 저장하고 각각 승인해 다른
   await page.goto(chat.path)
   await send(page, names.prompt)
   for (const kind of ['weather', 'rates'] as const) {
-    const card = await pendingApproval(page, request, chat.id, names[kind])
+    const card = page
+      .getByRole('group', { name: ko.chat.approval.approvalRequired, exact: true })
+      .filter({ hasText: names[kind] })
     await expect(card).toContainText(daily.origin, slow)
     await expect(card).toContainText(account)
     expect(daily.visits).toEqual(kind === 'weather' ? [] : ['/weather'])

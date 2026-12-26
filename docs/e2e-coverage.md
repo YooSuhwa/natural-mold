@@ -19,6 +19,11 @@ also exercises persisted page transitions independently of browser cache eligibi
 These file and tool scenarios explicitly turn off chat protection in the isolated test companies
 and restore the previous effective configuration at teardown.
 
+The isolated `tool-search.spec.ts` attaches 400 local HTTP tools, pins one in settings,
+checks the first model request against the 10,000-token limit and finds a different tool
+through search. The browser confirms the resolved name before approving. A loopback server
+returns a synthetic book number only after approval. The capture lane covers all three steps.
+
 ## When GitHub runs these tests
 
 A pull request runs what people do most, and `nightly-e2e.yml` (`Scripted E2E`) runs the whole

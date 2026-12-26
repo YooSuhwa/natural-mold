@@ -116,4 +116,7 @@ async def poll_mcp_health_by_company(
             logger.exception("mcp health poll failed for company %s", tenant_id)
             continue
         totals = {name: totals[name] + counters[name] for name in totals}
+    from app.tool_gateway.descriptions import retry_descriptions
+
+    await retry_descriptions(platform, company_sessions)
     return totals

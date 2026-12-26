@@ -64,6 +64,8 @@ class ToolRef:
     previous: str | None = field(default=None, compare=False)
     effective_tier: int | None = field(default=None, compare=False)
     tool_fingerprint: str | None = field(default=None, compare=False)
+    search_text: str | None = field(default=None, compare=False, repr=False)
+    pinned: bool = field(default=False, compare=False)
 
     @property
     def policy_names(self) -> tuple[str, ...]:
@@ -153,6 +155,8 @@ def ref_from_config(config: Mapping[str, Any], *, name: str) -> ToolRef:
                 previous,
                 config.get("effective_tier"),
                 config.get("tool_fingerprint"),
+                search_text=config.get("search_text"),
+                pinned=config.get("pinned") is True,
             )
         return ToolRef(builtin_key(name), name)
     tool_id = config.get("tool_id")
@@ -167,11 +171,15 @@ def ref_from_config(config: Mapping[str, Any], *, name: str) -> ToolRef:
         previous=previous,
         effective_tier=config.get("effective_tier"),
         tool_fingerprint=config.get("tool_fingerprint"),
+        search_text=config.get("search_text"),
+        pinned=config.get("pinned") is True,
     )
 
 
 def attach_tool_ref(tool: BaseTool, ref: ToolRef) -> BaseTool:
-    current = dict(getattr(tool, "metadata", None) or {})
+    from app.tool_gateway.catalog import search_metadata
+
+    current = {**(getattr(tool, "metadata", None) or {}), **search_metadata(ref)}
     current[KEY_METADATA] = {
         "key": ref.key,
         "name": ref.name,
@@ -210,6 +218,9 @@ def ref_of(tool: BaseTool | str) -> ToolRef:
             previous=raw.get("previous"),
             effective_tier=raw.get("effective_tier"),
             tool_fingerprint=raw.get("tool_fingerprint"),
+            source=(tool.metadata or {}).get("server_name"),
+            search_text=(tool.metadata or {}).get("search_text"),
+            pinned=(tool.metadata or {}).get("pinned") is True,
         )
     return ToolRef(builtin_key(tool.name), tool.name)
 

@@ -39,6 +39,7 @@ export function SettingsFormMode({ agentId, draft, actions, toolManifest }: Sett
       onResetModelParams={actions.resetModelParams}
       fallbackIds={draft.fallbackIds}
       onFallbackIdsChange={actions.setFallbackIds}
+      pins={{ tool: draft.pinnedToolIds, mcp: draft.pinnedMcpToolIds, toggle: actions.togglePin }}
       selectedToolIds={draft.selectedToolIds}
       onToggleTool={actions.toggleTool}
       selectedMcpToolIds={draft.selectedMcpToolIds}

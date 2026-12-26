@@ -155,6 +155,10 @@ async def update_tool(
     authz: AuthzService | None = None,
 ) -> Tool:
     tool = await _reload(db, tool.id, context, authz)
+    if (data.name is not None and data.name != tool.name) or (
+        data.description is not None and data.description != tool.description
+    ):
+        tool.search_text = None
     if data.name is not None:
         tool.name = data.name
     if data.description is not None:

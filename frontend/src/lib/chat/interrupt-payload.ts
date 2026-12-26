@@ -59,6 +59,7 @@ function parseActionRequest(value: unknown): ActionRequest | null {
     name,
     args,
     ...(description ? { description } : {}),
+    ...(value.registered_tool === true ? { registered_tool: true } : {}),
     ...(textValue(value.account_label) ? { account_label: textValue(value.account_label) } : {}),
     ...(textValue(value.destination) ? { destination: textValue(value.destination) } : {}),
     ...(textValue(value.approval_reason)

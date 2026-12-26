@@ -48,6 +48,7 @@ from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
 from app.services import audit_service
+from app.tool_gateway.names import registered_review
 
 if TYPE_CHECKING:
     from app.authz.room_execution_context import RoomExecutionContext
@@ -122,6 +123,7 @@ def _view(payload: Mapping[str, Any], secret_values: Iterable[str] | None) -> li
             }
             for index, action in enumerate(actions)
         ]
+    configs = payload.get("review_configs")
     masked = redact_protocol_data(
         "input",
         [dict(action) for action in actions],
@@ -136,6 +138,14 @@ def _view(payload: Mapping[str, Any], secret_values: Iterable[str] | None) -> li
             if isinstance(shown, Mapping)
             else None,
             "allowed_decisions": _allowed(payload, index, action.get("name")),
+            **(
+                {"registered_tool": True}
+                if isinstance(configs, list)
+                and index < len(configs)
+                and isinstance(shown, Mapping)
+                and registered_review(configs[index], shown.get("name"))
+                else {}
+            ),
             **{
                 key: shown[key]
                 for key in ("account_label", "destination", "approval_reason")

@@ -171,16 +171,17 @@ async def materialize_prepared_lease(
             *inputs.tool_origins,
             *(ToolOrigin(item.tool_name, "mcp", item.descriptor_id) for item in mcp.tools),
         ]
+        root_model = models[ROOT_PATH][0]
         if pin_tool_manifest:
             tool_manifest = build_tool_manifest_prompt(
                 lease_tool_configs(inputs.mcp_configs, inputs.tool_origins),
                 tools,
+                model=root_model,
                 tool_risk=inputs.guardrails.tool_risk if inputs.guardrails is not None else None,
             )
         system_prompt = inputs.system_prompt
         if tool_manifest:
             system_prompt += "\n\n" + tool_manifest
-        root_model = models[ROOT_PATH][0]
         reliability = model_middleware(specs, models)
         if ROOT_PATH in reliability:
             inputs = replace(

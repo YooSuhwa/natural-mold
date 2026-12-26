@@ -2588,6 +2588,7 @@
         "toolsTab": "도구",
         "skillsTab": "스킬",
         "callName": "호출 이름 {name}",
+        "alwaysShow": "{name} 도구를 에이전트에 항상 표시",
         "toolsCount": "도구 {n}",
         "mcpCount": "MCP {n}",
         "skillsCount": "스킬 {n}",
@@ -5337,6 +5338,7 @@
     },
     "catalog": {
       "categoriesLabel": "카테고리",
+      "registeredReview": "실행할 도구와 요청 내용을 확인하세요.",
       "builtins": {
         "moldy_save_private_draft": {
           "name": "내 초안에 사본 저장",

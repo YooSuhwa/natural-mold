@@ -699,5 +699,9 @@ async def review_tool(
             "state_after": tool.review_state,
         },
     )
+    if decision == "approve":
+        from app.tool_gateway.descriptions import queue_description
+
+        await queue_description(db, tool, server)
     await db.flush()
     return tool

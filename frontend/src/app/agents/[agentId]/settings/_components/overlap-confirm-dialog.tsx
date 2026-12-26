@@ -15,6 +15,8 @@ const LABELS: Record<AgentSettingsField, string> = {
   fallbackIds: 'modelConfig',
   selectedToolIds: 'toolsSkills.title',
   selectedMcpToolIds: 'toolsSkills.title',
+  pinnedToolIds: 'toolsSkills.title',
+  pinnedMcpToolIds: 'toolsSkills.title',
   selectedSkillIds: 'toolsSkills.title',
   selectedSubAgentIds: 'subAgents.title',
   requiredLinkIds: 'overlap.required',

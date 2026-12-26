@@ -16,6 +16,7 @@ describe('standardInterruptToToolCalls', () => {
           {
             name: 'send_note',
             args: { count: 1 },
+            registered_tool: true,
             account_label: 'Example account',
             destination: 'https://notes.example',
             approval_reason: 'destination_changed',
@@ -34,6 +35,7 @@ describe('standardInterruptToToolCalls', () => {
     const args = standardInterruptToToolCalls(payload)[0]?.args
     expect(args?.tool_args).toEqual({ count: 1 })
     expect(args).toMatchObject({
+      registered_tool: true,
       account_label: 'Example account',
       destination: 'https://notes.example',
       approval_reason: 'destination_changed',

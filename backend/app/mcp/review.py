@@ -188,6 +188,7 @@ def decide(
             _apply(tool, _definition_from_json(tool.pending_definition))
         tool.review_state = "approved"
         tool.approved_fingerprint = target
+        tool.search_text = None
         tool.rejected_fingerprint = None
     else:
         tool.rejected_fingerprint = target

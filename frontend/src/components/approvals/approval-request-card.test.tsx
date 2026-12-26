@@ -39,6 +39,31 @@ const projected: ApprovalView = {
   decided_at: null,
 }
 
+it('shows the reviewed call name and account only for a registered external tool', () => {
+  const action = {
+    ...projected.actions[0],
+    name: 'lookup_library_book',
+    args: { internal: 'do-not-show' },
+    account_label: '독서 모임 계정',
+  }
+  const request: ApprovalView = {
+    ...projected,
+    source: 'chat',
+    room_id: null,
+    assignment_id: null,
+    actions: [{ ...action, registered_tool: true }],
+  }
+  const view = render(<ApprovalRequestCard request={request} />)
+  expect(screen.getByText('lookup_library_book')).toBeVisible()
+  expect(screen.getByText('독서 모임 계정')).toBeVisible()
+  expect(document.body).not.toHaveTextContent('do-not-show')
+  view.rerender(<ApprovalRequestCard request={{ ...request, actions: [action] }} />)
+  expect(document.body).not.toHaveTextContent('lookup_library_book')
+  view.rerender(<ApprovalRequestCard request={{ ...projected, actions: request.actions }} />)
+  expect(document.body).not.toHaveTextContent('lookup_library_book')
+  expect(document.body).not.toHaveTextContent('독서 모임 계정')
+})
+
 it('refuses a paid inbox approval if the review also permits edits', () => {
   const request: ApprovalView = {
     ...projected,

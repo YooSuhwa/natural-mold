@@ -36,6 +36,7 @@ from app.agent_runtime.write_failure import (
     native_write_failure,
     write_metadata,
 )
+from app.tool_gateway.names import dispatch_target
 from app.tools.keys import DELEGATION_TOOL
 
 PUBLIC_TOOL_FAILURE = "도구 실행에 실패했습니다."
@@ -160,6 +161,8 @@ class _Slot:
     raw_id: str | None = None
     name: str | None = None
     conflicting_names: bool = False
+    envelope: Any = _ABSENT
+    dispatched: str | None = None
     fragments: list[str] = field(default_factory=list)
 
 
@@ -360,6 +363,24 @@ class PublicToolCalls:
         events.append(ToolCallEndEvent(tool_call_id=call.public_id, subagent_run_id=call.owner))
         return events
 
+    def _dispatch(self, slot: _Slot, owner: str | None, parent_id: str) -> list[BaseEvent]:
+        if not slot.raw_id or slot.dispatched or slot.conflicting_names:
+            return []
+        target = dispatch_target(
+            slot.envelope if slot.envelope is not _ABSENT else "".join(slot.fragments)
+        )
+        slot.fragments.clear()
+        slot.envelope = _ABSENT
+        if target is None or not self._authorized(owner, "call_tool", slot.raw_id):
+            self._denied.add((owner, slot.raw_id))
+            return []
+        slot.dispatched, arguments = target
+        call, events = self._open(owner, slot.raw_id, slot.dispatched, parent_id)
+        if call and not call.args_closed:
+            call.args = arguments
+            events.extend(self._end_args(call))
+        return events
+
     def _model_call(
         self,
         block: Mapping[str, Any],
@@ -377,7 +398,7 @@ class PublicToolCalls:
             slot = self._slots[key] = _Slot()
         slot.raw_id = incoming_id or slot.raw_id
         name = _identifier(block.get("name"))
-        if name and slot.name and name != slot.name:
+        if name and slot.name and name != slot.name and name != slot.dispatched:
             slot.conflicting_names = True
         if slot.conflicting_names:
             slot.fragments.clear()
@@ -391,6 +412,10 @@ class PublicToolCalls:
         args = block.get("args", _ABSENT)
         if fragment and isinstance(args, str):
             slot.fragments.append(args)
+        if slot.name == "call_tool":
+            if not fragment and args is not _ABSENT:
+                slot.envelope = args
+            return self._dispatch(slot, owner, parent_id) if finish else []
         if not slot.raw_id:
             return []
         call, events = self._open(owner, slot.raw_id, slot.name, parent_id)
@@ -592,7 +617,9 @@ class PublicToolCalls:
         events: list[BaseEvent] = []
         for key in list(self._slots):
             if key[0] == owner and (parent_id is None or key[1] == parent_id):
-                del self._slots[key]
+                slot = self._slots.pop(key)
+                if slot.name == "call_tool":
+                    events.extend(self._dispatch(slot, owner, key[1]))
         for call in self._issuers.values():
             if call.owner == owner and (parent_id is None or call.parent_id == parent_id):
                 events.extend(

@@ -105,30 +105,3 @@ export async function callNames(request: APIRequestContext, agent: Agent, daily:
   expect(weather).not.toBe(rates)
   return { weather, rates, prompt: 'E2E_GATEWAY_DAILY ' + weather + ' ' + rates }
 }
-
-export async function pendingApproval(
-  page: Page,
-  request: APIRequestContext,
-  chatId: string,
-  name: string,
-) {
-  const row = z.object({
-    conversation_id: z.string().nullable(),
-    actions: z.array(z.object({ name: z.string() })),
-  })
-  await expect
-    .poll(async () => {
-      const data = await apiGetJson(request, API_BASE + '/api/approvals?status=pending')
-      return z
-        .object({ items: z.array(row) })
-        .parse(data)
-        .items.filter((entry) => entry.conversation_id === chatId)
-        .flatMap((entry) => entry.actions.map((action) => action.name))
-    }, slow)
-    .toEqual([name])
-  const card = page
-    .getByRole('group', { name: ko.chat.approval.approvalRequired, exact: true })
-    .filter({ has: page.getByTestId('approval-approve-button') })
-  await expect(card.getByTestId('approval-approve-button')).toBeEnabled(slow)
-  return card
-}

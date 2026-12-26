@@ -66,6 +66,8 @@ class AgentCreate(BaseModel):
     model_id: uuid.UUID
     tool_ids: list[uuid.UUID] = []
     mcp_tool_ids: list[uuid.UUID] = []
+    pinned_tool_ids: list[uuid.UUID] = Field(default_factory=list)
+    pinned_mcp_tool_ids: list[uuid.UUID] = Field(default_factory=list)
     skill_ids: list[uuid.UUID] = []
     sub_agent_ids: list[uuid.UUID] = Field(default_factory=list)
     middleware_configs: list[MiddlewareConfigEntry] = []
@@ -103,6 +105,8 @@ class AgentUpdate(BaseModel):
     llm_credential_id: uuid.UUID | None = None
     tool_ids: list[uuid.UUID] | None = None
     mcp_tool_ids: list[uuid.UUID] | None = None
+    pinned_tool_ids: list[uuid.UUID] | None = None
+    pinned_mcp_tool_ids: list[uuid.UUID] | None = None
     skill_ids: list[uuid.UUID] | None = None
     sub_agent_ids: list[uuid.UUID] | None = None
     middleware_configs: list[MiddlewareConfigEntry] | None = None
@@ -145,6 +149,7 @@ class ModelBrief(BaseModel):
 
 
 class ToolBrief(BaseModel):
+    pinned: bool = Field(default=False, exclude_if=lambda value: not value)
     call_name: str | None = None
     id: uuid.UUID
     name: str
@@ -160,6 +165,8 @@ class McpToolBrief(BaseModel):
 
     id: uuid.UUID
     name: str
+    pinned: bool = Field(default=False, exclude_if=lambda value: not value)
+    unsupported_stdio: bool = Field(default=False, exclude_if=lambda value: not value)
     server_id: uuid.UUID
     server_name: str | None = None
 

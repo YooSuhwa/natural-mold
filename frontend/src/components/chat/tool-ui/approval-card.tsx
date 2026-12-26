@@ -21,7 +21,7 @@ import { redactSensitiveRecord } from '@/lib/chat/sensitive-display'
 import { ApprovalSummary } from '@/components/shared/approval-summary'
 import { ApprovalTargetDetails } from '@/components/shared/approval-target-details'
 import {
-  displayAction,
+  approvalAction,
   editedArguments,
   privateReview,
   publicArguments,
@@ -47,6 +47,7 @@ interface ApprovalArgs {
   session_consent_eligible?: boolean
   cost_required?: boolean
   cost_preview?: unknown
+  registered_tool?: boolean
   account_label?: string
   destination?: string
   approval_reason?: string
@@ -515,7 +516,7 @@ function ApprovalFields({
     status.type !== 'complete'
   ) {
     if (!permitted) return null
-    const label = displayAction(args?.tool_name, toolArgs, catalog)
+    const label = approvalAction(args?.tool_name, toolArgs, catalog, args?.registered_tool)
     const selection =
       localResult.decision === 'approved'
         ? 'approve'
@@ -588,7 +589,7 @@ function ApprovalFields({
         {t('preparing')}
       </div>
     )
-  const tool = displayAction(args?.tool_name, toolArgs, catalog)
+  const tool = approvalAction(args?.tool_name, toolArgs, catalog, args?.registered_tool)
   const timer = hasDeadline && permitted && (
     <CountdownBadge
       formatted={formatted}

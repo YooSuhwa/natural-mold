@@ -47,6 +47,7 @@ from app.services.agent_binding_service import (
     Reattach,
     _validate_agent_binding_ids,
     relink,
+    set_tool_pins,
 )
 from app.services.agent_preferences import set_favorite
 from app.services.agent_query_service import _selectin_agent, get_agent
@@ -140,7 +141,9 @@ async def update_agent(
         require_current_version(agent.updated_at, expected_version)
     if data.remove_hidden_links and not own:
         raise owner_only(["hidden_links"])
-    unseen = await _unseen(db, agent, data, context) if keep_unseen else {}
+    pinning = data.pinned_tool_ids is not None or data.pinned_mcp_tool_ids is not None
+    invisible = await _unseen(db, agent, data, context) if keep_unseen or pinning else {}
+    unseen = invisible if keep_unseen else {}
     data = _with_unseen_policy(agent, data, unseen) if keep_unseen else data
     require_owner_settings(agent, context, **_owner_changes(data))
     if data.sub_agent_ids is not None and agent.id in data.sub_agent_ids:
@@ -291,6 +294,8 @@ async def update_agent(
         )
         for idx, link in enumerate(agent.sub_agent_links):
             link.position = idx
+    if pinning:
+        set_tool_pins(agent, data, invisible)
     if data.required_link_ids is not None:
         required = set(data.required_link_ids)
         for link, target in linked_targets(agent):

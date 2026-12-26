@@ -204,6 +204,7 @@ const resourceCaptureSpecGlobs = [
   '**/chat-side-chat.spec.ts',
   '**/profile-personalization.spec.ts',
   '**/agent-mcp-attachment.spec.ts',
+  '**/tool-search.spec.ts',
   '**/marketplace-publish-moderation.spec.ts',
 ]
 const projects = [

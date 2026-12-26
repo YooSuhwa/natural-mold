@@ -99,6 +99,28 @@ export function studioPhase(slug: string | null | undefined, command: unknown) {
   return draft ? (draft[1] ? 'studioPublish' : 'studioReview') : null
 }
 
+export function approvalAction(
+  name: string | undefined,
+  args: Record<string, unknown> | undefined,
+  t: Catalog,
+  registered?: boolean,
+) {
+  const label = displayAction(name, args, t)
+  if (
+    registered !== true ||
+    !name ||
+    !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(name) ||
+    name === 'call_tool' ||
+    name === 'tool_search'
+  )
+    return label
+  return {
+    ...label,
+    display_name: name,
+    description: actionKey(name) === 'unknown' ? t('registeredReview') : label.description,
+  }
+}
+
 export function displayAction(
   name: string | undefined,
   args: Record<string, unknown> | undefined,

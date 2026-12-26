@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import { z } from 'zod'
 
+import { supportsWebGL } from '../../src/lib/agents/avatar-capture'
 import { API_BASE, apiJson, apiPostJson, expect, type CsrfHeaders } from '../fixtures'
 
 export const resource = z.object({ id: z.string().uuid() })
@@ -26,6 +27,19 @@ export async function clickForResponse(page: Page, control: Locator, method: str
     control.click(slow),
   ])
   return response
+}
+
+export async function openNewAgentToolSettings(page: Page, id: string) {
+  await page.goto('/agents/' + id + '/settings')
+  if (!(await page.evaluate(supportsWebGL))) return
+  const avatar = page.locator('img[src*="/api/agents/' + id + '/image"]')
+  const pending = page
+    .getByRole('status')
+    .filter({ hasText: '프로필 사진에 아직 이 외형이 담기지 않았어요.' })
+  await expect(
+    avatar.or(pending).first(),
+    '첫 프로필 사진 저장이 끝나면 도구 설정을 편집합니다.',
+  ).toBeAttached(slow)
 }
 
 export async function startDesk(accounts: Map<string, string> = new Map()) {

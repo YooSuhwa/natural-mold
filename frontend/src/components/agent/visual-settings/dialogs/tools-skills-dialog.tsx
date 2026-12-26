@@ -4,6 +4,7 @@ import { useMemo, useState, type ComponentType, type SVGProps } from 'react'
 import { PackageIcon, ServerIcon, SparklesIcon, WrenchIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
+import { useAgentAccess, withLinked } from '@/components/agent/agent-access-context'
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { LineTabsList, LineTabsTrigger } from '@/components/ui/line-tabs'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
@@ -75,14 +76,18 @@ export function ToolsSkillsDialog({
   const initialTab: DialogTab = mode === 'tools' && defaultTab === 'skills' ? 'tools' : defaultTab
   const [tab, setTab] = useState<DialogTab>(initialTab)
   const { data: allMcpTools } = useAllMcpTools()
+  const { links } = useAgentAccess()
 
   const selectedTools = useMemo(
     () => allTools.filter((tool) => selectedToolIds.has(tool.id)),
     [allTools, selectedToolIds],
   )
   const selectedMcpTools = useMemo(
-    () => (allMcpTools ?? []).filter((tool) => selectedMcpToolIds.has(tool.id)),
-    [allMcpTools, selectedMcpToolIds],
+    () =>
+      withLinked(allMcpTools ?? [], links.mcpTools).filter((tool) =>
+        selectedMcpToolIds.has(tool.id),
+      ),
+    [allMcpTools, links.mcpTools, selectedMcpToolIds],
   )
   const selectedSkills = useMemo(
     () => allSkills.filter((skill) => selectedSkillIds.has(skill.id)),

@@ -481,6 +481,10 @@ async def _decide_tools(
             )
         except review.ReviewConflict as exc:
             raise RegistrationStale(str(exc)) from exc
+        if decision == "approve":
+            from app.tool_gateway.descriptions import queue_description
+
+            await queue_description(db, tool, server)
         done += 1
     return done
 
@@ -491,6 +495,10 @@ async def _approve(
     resource.registration_state = "approved"
     if isinstance(resource, McpServer):
         resource.registration_fingerprint = fingerprint(resource)
+    else:
+        from app.tool_gateway.descriptions import queue_description
+
+        await queue_description(db, resource, resource)
     await _audit(db, resource, audit_actions.REGISTRATION_APPROVED, actor_id=actor_id, row=row)
 
 

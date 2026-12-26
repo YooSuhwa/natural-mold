@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ApprovalAction(BaseModel):
+    registered_tool: bool = Field(default=False, exclude_if=lambda value: not value)
     account_label: str | None = Field(default=None, exclude_if=lambda value: value is None)
     destination: str | None = Field(default=None, exclude_if=lambda value: value is None)
     approval_reason: str | None = Field(default=None, exclude_if=lambda value: value is None)

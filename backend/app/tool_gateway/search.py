@@ -60,11 +60,11 @@ class _Index:
                 )
 
     def scores(self, text: str) -> dict[int, float]:
-        found: dict[int, float] = {}
+        terms: dict[int, list[float]] = {}
         for word in set(words(text)):
             for at, score in self.postings.get(word, ()):
-                found[at] = found.get(at, 0.0) + score
-        return found
+                terms.setdefault(at, []).append(score)
+        return {at: math.fsum(scores) for at, scores in terms.items()}
 
 
 @lru_cache(maxsize=64)

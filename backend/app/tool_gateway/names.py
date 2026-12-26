@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from hashlib import sha256
 
 from app.agent_runtime.runtime_policy_capabilities import STORED_RESERVED_TOOL_NAMES
@@ -25,6 +26,44 @@ RESERVED_TOOL_NAMES = STORED_RESERVED_TOOL_NAMES | {
 }
 
 CALL_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
+
+
+def dispatch_target(envelope: object) -> tuple[str, dict[str, object]] | None:
+    """Read only a complete external call, matching LangChain's dispatch argument format."""
+    try:
+        if isinstance(envelope, str):
+            envelope = json.loads(envelope)
+        if not isinstance(envelope, Mapping):
+            return None
+        name = envelope.get("name")
+        if (
+            not isinstance(name, str)
+            or not CALL_NAME.fullmatch(name)
+            or name in RESERVED_TOOL_NAMES
+        ):
+            return None
+        arguments = envelope.get("arguments", {})
+        if isinstance(arguments, str):
+            arguments = json.loads(arguments)
+    except (ValueError, RecursionError):
+        return None
+    return (name, arguments) if isinstance(arguments, dict) else None
+
+
+def registered_review(review: object, name: object) -> bool:
+    if (
+        not isinstance(name, str)
+        or not CALL_NAME.fullmatch(name)
+        or name in RESERVED_TOOL_NAMES
+        or not isinstance(review, Mapping)
+        or review.get("action_name") != name
+    ):
+        return False
+    target = review.get("approval_target")
+    if not isinstance(target, Mapping) or not target.get("definition_fingerprint"):
+        return False
+    key = target.get("resource_key")
+    return isinstance(key, str) and key.startswith(("tool:", "mcp:", "provider:"))
 
 
 def with_key(name: str, kind: str, resource_key: str) -> str:

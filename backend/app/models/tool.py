@@ -17,7 +17,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, Boolean, CheckConstraint, ForeignKey, SmallInteger, String, Text
+from sqlalchemy import JSON, Boolean, CheckConstraint, ForeignKey, SmallInteger, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -32,6 +32,7 @@ class AgentToolLink(AgentLinkDelegation, Base):
     __tablename__ = "agent_tools"
     __table_args__ = {"extend_existing": True}
 
+    pinned: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     agent_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("agents.id", ondelete="CASCADE"),
         primary_key=True,
@@ -80,6 +81,7 @@ class Tool(CredentialModeColumns, NullableOrgScope, Base):
 
     name: Mapped[str] = mapped_column(String(150), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    search_text: Mapped[str | None] = mapped_column(String(300))
 
     parameters: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
 

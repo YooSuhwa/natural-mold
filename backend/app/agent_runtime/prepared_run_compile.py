@@ -215,9 +215,17 @@ def _guarded_child(
             create_summarizer=lambda: create_summarization_middleware(model, backend),
         ),
     }
-    if gate is None or gate.surface != "web_chat" or not gate.text_only_model:
-        return bind_child_approval(spec, None, backend)
-    return bind_child_approval(protect_child(spec, gate, guard, None, backend), None, backend)
+    from app.agent_runtime.middleware_registry import with_tool_search
+
+    if gate is not None and gate.surface == "web_chat" and gate.text_only_model:
+        spec = protect_child(spec, gate, guard, None, backend)
+    spec = bind_child_approval(spec, None, backend)
+    return {
+        **spec,
+        "middleware": with_tool_search(
+            model, spec.get("tools") or [], list(spec.get("middleware") or [])
+        ),
+    }
 
 
 def _as_is(middleware: Sequence[Any] | None, **_kwargs: Any) -> list[Any]:

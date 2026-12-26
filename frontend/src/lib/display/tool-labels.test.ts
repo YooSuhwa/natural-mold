@@ -2,7 +2,13 @@ import { it, expect } from 'vitest'
 import { createTranslator } from 'next-intl'
 import ko from '../../../messages/ko.json'
 import en from '../../../messages/en.json'
-import { describeTool, displayAction, toolCategory, publicArguments } from './tool-labels'
+import {
+  approvalAction,
+  describeTool,
+  displayAction,
+  toolCategory,
+  publicArguments,
+} from './tool-labels'
 
 it.each([
   ['ko', ko, '도식 PNG 저장'],
@@ -137,3 +143,17 @@ it.each([
     expect(publicArguments(name, args, t)).toEqual([])
   },
 )
+
+it('등록한 사용자 도구에 설명이 없다고 오인하지 않고, 확인할 항목을 안내한다', () => {
+  const translate = createTranslator({ locale: 'ko', messages: ko, namespace: 'tool.catalog' })
+  const t = (key: string) => translate(key as Parameters<typeof translate>[0])
+  const registered = approvalAction('lookup_library_book', {}, t, true)
+  expect(registered.display_name).toBe('lookup_library_book')
+  expect(registered.description).toBe('실행할 도구와 요청 내용을 확인하세요.')
+  expect(approvalAction('lookup_library_book', {}, t).description).toBe(
+    t('builtins.unknown.description'),
+  )
+  expect(approvalAction('gmail_send', {}, t, true).description).toBe(
+    t('builtins.gmail_send.description'),
+  )
+})

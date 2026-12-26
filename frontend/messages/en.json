@@ -2588,6 +2588,7 @@
         "toolsTab": "Tools",
         "skillsTab": "Skills",
         "callName": "Call name {name}",
+        "alwaysShow": "Always show {name} to the agent",
         "toolsCount": "{n} tools",
         "mcpCount": "{n} MCP tools",
         "skillsCount": "{n} skills",
@@ -5337,6 +5338,7 @@
     },
     "catalog": {
       "categoriesLabel": "Categories",
+      "registeredReview": "Check the tool and the request before approving.",
       "builtins": {
         "moldy_save_private_draft": {
           "name": "Save a copy to My drafts",

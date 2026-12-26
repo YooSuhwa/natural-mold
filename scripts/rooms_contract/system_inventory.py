@@ -641,6 +641,11 @@ ENTRIES = {
     ),
     "services.memory_trigger_memo.register_jobs": ("personal", "job:TRIGGER_MEMO_JOB/_run_job"),
     "services.memory_consolidation.register_jobs": ("personal", "job:CONSOLIDATE_JOB/_run_job"),
+    "tool_gateway.descriptions.register_jobs": ("personal", "job:JOB/run_job"),
+    "tool_gateway.descriptions.run_job": (
+        "personal",
+        "check_canceled _approved _unsafe _describe commit",
+    ),
     "services.memory_index.register_jobs": ("personal", "job:INDEX_JOB/_run"),
     "jobs.builtin.register_builtin": (
         "dispatch",

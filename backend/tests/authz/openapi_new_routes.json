@@ -45284,6 +45284,22 @@
           ],
           "title": "Opener Questions"
         },
+        "pinned_mcp_tool_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Pinned Mcp Tool Ids",
+          "type": "array"
+        },
+        "pinned_tool_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Pinned Tool Ids",
+          "type": "array"
+        },
         "runtime_policy": {
           "anyOf": [
             {
@@ -47717,6 +47733,36 @@
           ],
           "title": "Opener Questions"
         },
+        "pinned_mcp_tool_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pinned Mcp Tool Ids"
+        },
+        "pinned_tool_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pinned Tool Ids"
+        },
         "reattach_ids": {
           "anyOf": [
             {
@@ -47987,6 +48033,11 @@
         "name": {
           "title": "Name",
           "type": "string"
+        },
+        "registered_tool": {
+          "default": false,
+          "title": "Registered Tool",
+          "type": "boolean"
         }
       },
       "required": [
@@ -64546,6 +64597,11 @@
           "title": "Name",
           "type": "string"
         },
+        "pinned": {
+          "default": false,
+          "title": "Pinned",
+          "type": "boolean"
+        },
         "server_id": {
           "format": "uuid",
           "title": "Server Id",
@@ -64561,6 +64617,11 @@
             }
           ],
           "title": "Server Name"
+        },
+        "unsupported_stdio": {
+          "default": false,
+          "title": "Unsupported Stdio",
+          "type": "boolean"
         }
       },
       "required": [
@@ -91001,6 +91062,11 @@
         "name": {
           "title": "Name",
           "type": "string"
+        },
+        "pinned": {
+          "default": false,
+          "title": "Pinned",
+          "type": "boolean"
         }
       },
       "required": [

@@ -30,6 +30,7 @@ const HITL_METADATA_KEYS = new Set([
   'hitl_action_index',
   'hitl_total_actions',
   'session_consent_eligible',
+  'registered_tool',
   'account_label',
   'destination',
   'approval_reason',
@@ -161,6 +162,7 @@ export function standardInterruptToToolCalls(payload: StandardInterruptPayload):
       args: {
         tool_name: action.name,
         tool_args: safeArgs,
+        ...(action.registered_tool === true ? { registered_tool: true } : {}),
         ...(action.account_label ? { account_label: action.account_label } : {}),
         ...(action.destination ? { destination: action.destination } : {}),
         ...(action.approval_reason ? { approval_reason: action.approval_reason } : {}),

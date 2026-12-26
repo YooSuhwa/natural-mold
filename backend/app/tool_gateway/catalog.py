@@ -1,0 +1,76 @@
+"""Tool search operates only on the tools already bound to this actor and agent."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from langchain_core.messages import ToolMessage
+from langchain_core.messages.utils import count_tokens_approximately
+from langchain_core.tools import BaseTool
+
+from app.config import settings
+from app.tools.keys import ToolRef, ref_of
+
+MAX_TOOL_TOKENS = 10_000
+RECENT = 5
+
+
+def search_metadata(ref: ToolRef) -> dict[str, Any]:
+    if not ref.key.startswith(("mcp:", "tool:")):
+        return {}
+    return {
+        "server_name": ref.source or "",
+        "search_text": ref.search_text or "",
+        "pinned": ref.pinned,
+    }
+
+
+def _external(tool: BaseTool) -> bool:
+    metadata = tool.metadata or {}
+    key = str(metadata.get("resource_key") or ref_of(tool).key)
+    return key.startswith(("mcp:", "tool:", "provider:")) and not metadata.get("pinned")
+
+
+def _recent(messages: Sequence[Any], allowed: frozenset[str]) -> set[str]:
+    recent = set()
+    for message in reversed(messages):
+        if (
+            isinstance(message, ToolMessage)
+            and message.status != "error"
+            and message.name in allowed
+        ):
+            recent.add(message.name)
+            if len(recent) == RECENT:
+                break
+    return recent
+
+
+class ToolCatalog:
+    """An invocation-local snapshot. Execution still passes through the live gateway."""
+
+    def __init__(self, tools: Sequence[BaseTool]) -> None:
+        self.tools = tuple(tool for tool in tools if _external(tool))
+        self.names = frozenset(tool.name for tool in self.tools)
+
+    async def __call__(self, state: Mapping[str, Any], _runtime: Any) -> Sequence[BaseTool]:
+        visible = _recent(state.get("messages", ()), self.names)
+        return [tool for tool in self.tools if tool.name not in visible]
+
+
+def selected_catalog(model: Any, tools: Sequence[Any]) -> ToolCatalog | None:
+    if not settings.tool_search_enabled:
+        return None
+    bound = [tool for tool in tools if isinstance(tool, BaseTool)]
+    catalog = ToolCatalog(bound)
+    if not catalog.tools:
+        return None
+    profile = getattr(model, "profile", None) or {}
+    window = profile.get("max_input_tokens") if isinstance(profile, Mapping) else None
+    budget = (
+        min(MAX_TOOL_TOKENS, window // 10)
+        if type(window) is int and window > 0
+        else MAX_TOOL_TOKENS
+    )
+    tokens = count_tokens_approximately([], tools=list(bound))
+    return catalog if tokens > budget else None

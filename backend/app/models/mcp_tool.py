@@ -19,8 +19,9 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, query_expression, relationship
 
 from app.database import Base
 from app.models.agent_link_delegation import AgentLinkDelegation
@@ -38,6 +39,7 @@ class AgentMcpToolLink(AgentLinkDelegation, Base):
     __tablename__ = "agent_mcp_tools"
     __table_args__ = {"extend_existing": True}
 
+    pinned: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     agent_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("agents.id", ondelete="CASCADE"),
         primary_key=True,
@@ -77,6 +79,8 @@ class McpTool(Base):
 
     name: Mapped[str] = mapped_column(String(150), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    search_text: Mapped[str | None] = mapped_column(String(300))
+    unsupported_stdio: Mapped[bool | None] = query_expression()
 
     input_schema: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
     metadata_json: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)

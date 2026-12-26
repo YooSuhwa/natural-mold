@@ -1,4 +1,5 @@
 from collections.abc import Set
+from itertools import permutations
 from types import SimpleNamespace
 from typing import Any
 
@@ -35,6 +36,18 @@ def _tool(name: str, description: str, ran: list[str], korean: str = "", server:
         args_schema={"type": "object", "properties": {"title": {"type": "string"}}},
         metadata={"search_text": korean, "server_name": server},
     )
+
+
+def test_equal_keyword_weights_always_break_ties_by_tool_name():
+    tools = [
+        _tool(f"choice_{index}", f"{a} {b} {b} {c} {c} {c}", [])
+        for index, (a, b, c) in enumerate(permutations(("first", "second", "third")))
+    ]
+    hits = KoreanToolRetriever(k=len(tools)).retrieve(
+        "first second third", list(reversed(tools)), SimpleNamespace(state={"messages": []})
+    )
+    assert all(hit.score == hits[0].score for hit in hits)
+    assert [hit.tool.name for hit in hits] == [tool.name for tool in tools]
 
 
 def _catalog(ran: list[str]) -> list[BaseTool]:

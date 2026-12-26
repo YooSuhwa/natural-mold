@@ -7,7 +7,7 @@ from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import selectinload, with_expression
 from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy.orm.interfaces import LoaderOption
 from sqlalchemy.orm.strategy_options import _AbstractLoad
@@ -162,15 +162,21 @@ def projection_options(
     )
 
 
+def mcp_transport_status() -> _AbstractLoad:
+    return with_expression(
+        McpTool.unsupported_stdio, McpTool.server.has(McpServer.transport == "stdio")
+    )
+
+
 def _direct_options(context: OrgContext, view: AgentLinkView) -> tuple[_AbstractLoad, ...]:
     return (
         selectinload(Agent.model),
         selectinload(Agent.tool_links.and_(view.scope("tool", context))).selectinload(
             AgentToolLink.tool
         ),
-        selectinload(Agent.mcp_tool_links.and_(view.scope("mcp_tool", context))).selectinload(
-            AgentMcpToolLink.mcp_tool
-        ),
+        selectinload(Agent.mcp_tool_links.and_(view.scope("mcp_tool", context)))
+        .selectinload(AgentMcpToolLink.mcp_tool)
+        .options(mcp_transport_status()),
         selectinload(Agent.skill_links.and_(view.scope("skill", context))).selectinload(
             AgentSkillLink.skill
         ),

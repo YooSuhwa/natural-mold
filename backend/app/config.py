@@ -283,6 +283,7 @@ class Settings(AuthzSettings):
     mcp_runtime_token_secret: str = ""
     connection_profiles_enabled: bool = True
     mcp_gateway_enabled: bool = False
+    tool_search_enabled: bool = True
     tool_gateway_executors: str = "mcp,http,builtin,workflow"
 
     llm_route_health_enabled: bool = True
@@ -291,7 +292,7 @@ class Settings(AuthzSettings):
         "followup,private_chat,room_router,memory,workflow_node,workflow_edit,model_routing,"
         "memory_search,memory_index,image_description,moderation,model_test,list_models,"
         "credential_test,health_check,builder,skill_builder,assistant,skill_eval,chat,trigger,"
-        "api,middleware,chat_refusal_retry,chat_lease"
+        "api,middleware,chat_refusal_retry,chat_lease,tool_description"
     )
     llm_gateway_reserve: Literal["observe", "enforce"] = "enforce"
     llm_agentgateway_url: str = ""
