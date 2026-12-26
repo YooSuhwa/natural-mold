@@ -11,6 +11,9 @@ cleanup() {
 }
 trap cleanup EXIT
 "${compose[@]}" up -d --build --wait --wait-timeout 300 opensandbox
+server=$("${compose[@]}" images -q opensandbox)
+docker run --rm --pull never --network none -i --entrypoint python "$server" - \
+  < "$root/docker/opensandbox/test-sidecar-ports.py"
 SKILL_SANDBOX_DOMAIN=$("${compose[@]}" port opensandbox 8090)
 SKILL_SANDBOX_IMAGE=$(docker image inspect "$COMPOSE_PROJECT_NAME-skill:local" --format '{{.Id}}')
 export SKILL_SANDBOX_DOMAIN SKILL_SANDBOX_IMAGE
