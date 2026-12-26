@@ -121,7 +121,9 @@ async def _routed_model(
     bound = await bind_fallback_credentials(
         db, [entry], agent, AgentCredentialAccess(context, identity), record_credential_ids=True
     )
-    [route] = bound or [{"api_key": None}]
+    route, *alternatives = bound or [{"api_key": None}]
+    if alternatives:
+        route["alternatives"] = alternatives
     if route.get("api_key"):
         key = await db.get_one(Credential, uuid.UUID(route["resolved_credential_id"]))
         route["credential_scope"] = "tenant" if key.scope == "tenant" else "personal"
@@ -249,8 +251,13 @@ async def resolve_agent_context(
         else user.id,
     )
 
-    api_key = await stream_attr("resolve_llm_api_key_for_agent")(
-        db, agent, AgentCredentialAccess(context, identity)
+    from app.llm_gateway.registry import apply_bindings, resolve_chat_key
+
+    api_key, registered = await resolve_chat_key(
+        db,
+        agent,
+        AgentCredentialAccess(context, identity),
+        stream_attr("resolve_llm_api_key_for_agent"),
     )
     llm_credential_scope = resolved_llm_credential_scope()
     used_credential_id = resolved_llm_credential_id()
@@ -266,10 +273,13 @@ async def resolve_agent_context(
     pin_model = room or contract_chat
     used_credential_version = resolved_llm_credential_version() if pin_model else None
     model = agent.model
+    selected_route: dict[str, Any] | None = None
     if routed_model_id is not None and not room:
         routed = await _routed_model(db, routed_model_id, agent, context, identity)
         if routed is not None:
             model, route = routed
+            selected_route = route
+            registered = []
             if route.get("api_key"):
                 api_key = route["api_key"]
                 used_credential_id = route["resolved_credential_id"]
@@ -277,7 +287,7 @@ async def resolve_agent_context(
                 used_credential_version = (
                     route["resolved_credential_version"] if pin_model else None
                 )
-    base_url = model.base_url
+    base_url = selected_route.get("base_url") if selected_route else model.base_url
 
     collected: list[dict[str, Any]] | None = [] if connection_mode == "collect" else None
     with connections_collected(collected):
@@ -381,6 +391,12 @@ async def resolve_agent_context(
         identity_mode=identity.identity_mode,
         agent_runtime_name=identity.runtime_name,
     )
+    apply_bindings(cfg, registered)
+    if selected_route:
+        cfg.model_catalog = selected_route.get("catalog") or cfg.model_catalog
+        cfg.model_fallback_chain = (
+            selected_route.get("alternatives", []) + (cfg.model_fallback_chain or [])
+        ) or None
     from app.workflows.chat_tool import specs_for_agent
 
     if not room:

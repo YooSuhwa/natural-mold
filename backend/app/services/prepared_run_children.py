@@ -107,8 +107,13 @@ async def resolve_prepared_children(
             raise unsupported(f"{subject}middleware:{configured[0]}")
         if bindings.get_provider_middleware(child.model.provider):
             raise unsupported(f"{subject}provider_middleware:{child.model.provider}")
-        api_key = await resolve_llm_api_key_for_agent(
-            db, child, AgentCredentialAccess(context, identity)
+        from app.llm_gateway.registry import apply_bindings, resolve_chat_key
+
+        api_key, registered = await resolve_chat_key(
+            db,
+            child,
+            AgentCredentialAccess(context, identity),
+            resolve_llm_api_key_for_agent,
         )
         child_credential_id = resolved_llm_credential_id()
         child_credential_version = resolved_llm_credential_version()
@@ -151,6 +156,7 @@ async def resolve_prepared_children(
             resolved_model_credential_version=child_credential_version,
             run_path="subagent",
         )
+        apply_bindings(child_cfg, registered)
         from app.authz.execution_mode import available as contract_available
         from app.authz.execution_pins import credential_pins
 

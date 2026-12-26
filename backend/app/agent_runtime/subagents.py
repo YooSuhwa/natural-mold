@@ -177,10 +177,13 @@ async def build_subagents_config(
             raise ValueError(f"linked subagent {child.id} has no model bound")
 
         child_identity = derive_child_agent_run_identity(parent_identity, child)
-        child_api_key = await resolve_llm_api_key_for_agent(
+        from app.llm_gateway.registry import apply_bindings, resolve_chat_key
+
+        child_api_key, registered = await resolve_chat_key(
             db,
             child,
             AgentCredentialAccess(parent_cfg.org_context, child_identity),
+            resolve_llm_api_key_for_agent,
         )
         child_credential_id = resolved_llm_credential_id()
         child_credential_version = resolved_llm_credential_version()
@@ -239,6 +242,7 @@ async def build_subagents_config(
             resolved_model_credential_version=child_credential_version,
             run_path="subagent",
         )
+        apply_bindings(child_cfg, registered)
         from app.authz.execution_pins import credential_pins
 
         parent_cfg.child_spend_models[child_identity.runtime_name] = SpendModel(

@@ -13569,7 +13569,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/HealthSummaryEntry"
+                    "$ref": "#/components/schemas/ModelHealthSummaryEntry"
                   },
                   "title": "Response List Model Health Api Health Models Get",
                   "type": "array"
@@ -13580,6 +13580,58 @@
           }
         },
         "summary": "List Model Health",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/api/health/models/{model_id}/reset": {
+      "post": {
+        "operationId": "reset_model_health_api_health_models__model_id__reset_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reset Model Health",
         "tags": [
           "health"
         ]
@@ -36079,6 +36131,136 @@
           }
         },
         "summary": "Patch Company Model",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
+    "/api/tenants/{tenant_id}/models/{model_id}/routes": {
+      "get": {
+        "operationId": "get_model_routes_api_tenants__tenant_id__models__model_id__routes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Model Routes",
+        "tags": [
+          "company administration"
+        ]
+      },
+      "put": {
+        "operationId": "put_model_routes_api_tenants__tenant_id__models__model_id__routes_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RouteUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Model Routes",
         "tags": [
           "company administration"
         ]
@@ -59381,6 +59563,45 @@
       "title": "LinkView",
       "type": "object"
     },
+    "LiveState": {
+      "properties": {
+        "last_error_kind": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Error Kind"
+        },
+        "live_state": {
+          "default": "closed",
+          "enum": [
+            "closed",
+            "open",
+            "half_open"
+          ],
+          "title": "Live State",
+          "type": "string"
+        },
+        "open_until": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Open Until"
+        }
+      },
+      "title": "LiveState",
+      "type": "object"
+    },
     "LoginRequest": {
       "description": "POST /api/auth/login payload.",
       "properties": {
@@ -65510,6 +65731,130 @@
         "display_name"
       ],
       "title": "ModelCreate",
+      "type": "object"
+    },
+    "ModelHealthSummaryEntry": {
+      "properties": {
+        "checked_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Checked At"
+        },
+        "error_kind": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error Kind"
+        },
+        "error_message": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error Message"
+        },
+        "health_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Health Version"
+        },
+        "last_error_kind": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Error Kind"
+        },
+        "latency_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Latency Ms"
+        },
+        "live_state": {
+          "default": "closed",
+          "enum": [
+            "closed",
+            "open",
+            "half_open"
+          ],
+          "title": "Live State",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "open_until": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Open Until"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Status"
+        },
+        "target_id": {
+          "format": "uuid",
+          "title": "Target Id",
+          "type": "string"
+        },
+        "target_kind": {
+          "title": "Target Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_kind",
+        "target_id",
+        "name"
+      ],
+      "title": "ModelHealthSummaryEntry",
       "type": "object"
     },
     "ModelRefusalRetry": {
@@ -76681,6 +77026,205 @@
         "items"
       ],
       "title": "RoomWorkItemPage",
+      "type": "object"
+    },
+    "RouteInput": {
+      "additionalProperties": false,
+      "properties": {
+        "base_url": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Base Url"
+        },
+        "credential_id": {
+          "format": "uuid",
+          "title": "Credential Id",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "model_name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Model Name",
+          "type": "string"
+        },
+        "priority": {
+          "default": 0,
+          "maximum": 2147483647.0,
+          "minimum": 0.0,
+          "title": "Priority",
+          "type": "integer"
+        },
+        "provider": {
+          "maxLength": 50,
+          "minLength": 1,
+          "title": "Provider",
+          "type": "string"
+        }
+      },
+      "required": [
+        "credential_id",
+        "provider",
+        "model_name"
+      ],
+      "title": "RouteInput",
+      "type": "object"
+    },
+    "RouteList": {
+      "properties": {
+        "health": {
+          "$ref": "#/components/schemas/LiveState"
+        },
+        "health_version": {
+          "title": "Health Version",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/RouteView"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "updated_at",
+        "health",
+        "health_version"
+      ],
+      "title": "RouteList",
+      "type": "object"
+    },
+    "RouteUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/RouteInput"
+          },
+          "maxItems": 100,
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "RouteUpdate",
+      "type": "object"
+    },
+    "RouteView": {
+      "additionalProperties": false,
+      "properties": {
+        "base_url": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Base Url"
+        },
+        "credential_id": {
+          "format": "uuid",
+          "title": "Credential Id",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "last_error_kind": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Error Kind"
+        },
+        "live_state": {
+          "default": "closed",
+          "enum": [
+            "closed",
+            "open",
+            "half_open"
+          ],
+          "title": "Live State",
+          "type": "string"
+        },
+        "model_name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Model Name",
+          "type": "string"
+        },
+        "open_until": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Open Until"
+        },
+        "priority": {
+          "default": 0,
+          "maximum": 2147483647.0,
+          "minimum": 0.0,
+          "title": "Priority",
+          "type": "integer"
+        },
+        "provider": {
+          "maxLength": 50,
+          "minLength": 1,
+          "title": "Provider",
+          "type": "string"
+        },
+        "row_version": {
+          "title": "Row Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "credential_id",
+        "provider",
+        "model_name",
+        "id",
+        "row_version"
+      ],
+      "title": "RouteView",
       "type": "object"
     },
     "RunAgentInput": {

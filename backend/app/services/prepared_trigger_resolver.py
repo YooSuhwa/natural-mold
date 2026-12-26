@@ -164,8 +164,13 @@ def trigger_config_resolver(target: PreparedTriggerTarget) -> ResolveConfig:
         runtime_policy = await ensure_schedule_conversation_runtime_policy(
             db, ConversationPolicyTarget(run.conversation_id, context, target.trigger_run_id)
         )
-        api_key = await credential_resolution.resolve_llm_api_key_for_agent(
-            db, agent, AgentCredentialAccess(context, identity)
+        from app.llm_gateway.registry import apply_bindings, resolve_chat_key
+
+        api_key, registered = await resolve_chat_key(
+            db,
+            agent,
+            AgentCredentialAccess(context, identity),
+            credential_resolution.resolve_llm_api_key_for_agent,
         )
         from app.agent_runtime.fallback_credentials import bind_fallback_credentials
 
@@ -178,7 +183,7 @@ def trigger_config_resolver(target: PreparedTriggerTarget) -> ResolveConfig:
             AgentCredentialAccess(context, identity),
             record_credential_ids=True,
         )
-        return build_trigger_agent_config(
+        cfg = build_trigger_agent_config(
             TriggerConfigSource(
                 agent=agent,
                 context=context,
@@ -195,5 +200,7 @@ def trigger_config_resolver(target: PreparedTriggerTarget) -> ResolveConfig:
                 access_plan=plan,
             )
         )
+        apply_bindings(cfg, registered)
+        return cfg
 
     return resolve

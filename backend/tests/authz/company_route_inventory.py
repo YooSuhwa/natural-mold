@@ -82,6 +82,8 @@ E07_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_T}/llm-settings": CompanyRoute(_G, 200, False),
     f"PUT {_T}/llm-settings": CompanyRoute(_G, 200, False),
     f"GET {_T}/models": CompanyRoute(_G, 200, False),
+    f"GET {_T}/models/{{model_id}}/routes": CompanyRoute(_G, 200, False),
+    f"PUT {_T}/models/{{model_id}}/routes": CompanyRoute(_G, 200, True),
     f"PUT {_T}/models/prompt-cache": CompanyRoute(_G, 200, True),
     f"POST {_T}/models": CompanyRoute(_G, 201, False),
     f"PATCH {_T}/models/{{model_id}}": CompanyRoute(_G, 200, False),

@@ -18,6 +18,7 @@ from . import transports
 from .attempts import Limits
 from .contracts import CallSpec, Ledger, LogicalCall, Route
 from .guard import LOGICAL_CALL, GatewayGuard
+from .health import RouteHealth
 from .ledger import PostgresLedger
 
 if TYPE_CHECKING:
@@ -99,7 +100,24 @@ def guard_for_call(
 ) -> GatewayGuard:
     if ledger is None:
         ledger = PostgresLedger(limits=settings.llm_gateway_reserve)
+    if spec.purpose not in {
+        "health_check",
+        "model_test",
+        "credential_test",
+        "list_models",
+        "skill_eval_paid",
+    }:
+        options.setdefault("health", RouteHealth())
     return GatewayGuard.of(spec, route, ledger, limits=limits, **options)
+
+
+async def service_guard(
+    spec: CallSpec, route: Route, *, limits: Limits, ledger: Ledger | None = None
+) -> GatewayGuard:
+    from .registry import service_route
+
+    destination, selection = await service_route(spec, route)
+    return guard_for_call(spec, destination, limits=limits, ledger=ledger, preselected=selection)
 
 
 @asynccontextmanager
@@ -132,7 +150,7 @@ async def auxiliary_chat(
         if spec.purpose in {"memory", "workflow_node", "workflow_edit"}
         else Limits(1, 1)
     )
-    guard = guard_for_call(spec, route, limits=limits, ledger=ledger)
+    guard = await service_guard(spec, route, limits=limits, ledger=ledger)
     transport = (
         transports.chat_model
         if enabled and spec.purpose != "model_test"

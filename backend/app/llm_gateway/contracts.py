@@ -15,6 +15,7 @@ Sent = Literal["no", "maybe"]
 if TYPE_CHECKING:
     from app.credentials.balance_notices import BalanceNotice
 
+    from .health import Selection
     from .stream_frames import StreamRetry
     from .tracing import CallSpans
 
@@ -88,6 +89,9 @@ class Route:
     max_output_tokens: int | None = None
     transport: Literal["direct", "agentgateway"] = "direct"
     credential_id: UUID | None = None
+    registration_id: UUID | None = None
+    registration_version: int | None = None
+    credential_version: str | None = None
 
     @property
     def key(self) -> str:
@@ -149,6 +153,7 @@ class RouteCall:
     reservation_id: UUID | None = None
     sends: int = 0
     spans: CallSpans | None = None
+    health_selection: Selection | None = None
 
 
 @dataclass(frozen=True, slots=True)

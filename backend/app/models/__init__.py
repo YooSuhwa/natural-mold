@@ -75,6 +75,7 @@ from app.models.installation_plan import (
     SkillToolRequirement,
 )
 from app.models.job import Job, JobWorker
+from app.models.llm_route import LlmRoute, LlmRouteHealth
 from app.models.login_session import LoginSession
 from app.models.marketplace import (
     MarketplaceInstallation,
@@ -285,6 +286,8 @@ __all__ = [
     "IndependentChatJob",
     "Job",
     "JobWorker",
+    "LlmRoute",
+    "LlmRouteHealth",
     "MarketplaceInstallation",
     "MarketplaceItem",
     "MarketplaceItemACL",

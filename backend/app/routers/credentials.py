@@ -57,6 +57,7 @@ from app.error_codes import (
     unknown_credential_definition,
 )
 from app.exceptions import AppError
+from app.llm_gateway.registry import require_unused
 from app.models.credential import Credential
 from app.routers import credential_oauth
 from app.schemas.credential import (
@@ -321,6 +322,7 @@ async def delete_credential(
     authz: AuthzService = Depends(get_authz),
 ) -> None:
     cred = await _load_owned(db, credential_id, context, authz, "can_delete")
+    await require_unused(db, cred)
     definition_key = cred.definition_key
     await credential_service.write_audit_log(
         db,
@@ -431,6 +433,7 @@ async def delete_system_credential(
     _csrf: None = Depends(verify_csrf),
 ) -> None:
     cred = await _load_system(db, credential_id)
+    await require_unused(db, cred)
     definition_key = cred.definition_key
     await credential_service.write_audit_log(
         db,

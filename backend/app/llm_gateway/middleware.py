@@ -22,7 +22,8 @@ from .attempts import SWITCHABLE, Limits
 from .capabilities import requires_vision, supports_request
 from .contracts import LLMErrorKind, LogicalCall
 from .errors import classify
-from .guard import LOGICAL_CALL
+from .guard import LOGICAL_CALL, GatewayGuard
+from .health import ACTIVE_SELECTION, Selection, unavailable
 
 
 def _window(model: BaseChatModel) -> int:
@@ -54,6 +55,30 @@ def _compatible(request: ModelRequest, fallbacks: Sequence[BaseChatModel]) -> li
     return compatible
 
 
+async def _select(
+    candidates: Sequence[BaseChatModel], start: int, *, force: bool
+) -> tuple[int, GatewayGuard | None, Selection] | None:
+    guards = []
+    for model in candidates[start:]:
+        guard = getattr(model, "_lease_guard", None)
+        if not isinstance(guard, GatewayGuard) or guard.health is None:
+            break
+        guards.append(guard)
+    if guards:
+        health = guards[0].health
+        if health is not None:
+            choice = await health.select(
+                [item.route for item in guards],
+                force=force and start + len(guards) == len(candidates),
+            )
+            if choice is not None:
+                return start + choice.index, guards[choice.index], choice
+    first_plain = start + len(guards)
+    if first_plain >= len(candidates):
+        return None
+    return first_plain, None, Selection(0)
+
+
 async def invoke_with_fallback[T](
     primary: BaseChatModel,
     fallbacks: Sequence[BaseChatModel],
@@ -68,14 +93,23 @@ async def invoke_with_fallback[T](
     token = LOGICAL_CALL.set(logical)
     try:
         candidates = [primary, *fallbacks]
-        index = 0
+        selected = await _select(candidates, 0, force=True)
+        if selected is None:
+            raise unavailable()
         while True:
             logical.balance_notice = None
             before_send = logical.sends
+            index, guard, selection = selected
+            active = ACTIVE_SELECTION.set((guard.route, selection) if guard else None)
             try:
                 return await send(candidates[index])
             except Exception as error:
-                if logical.sends == before_send or logical.stopped or logical.sends >= limits.total:
+                if (
+                    selection.forced
+                    or logical.sends == before_send
+                    or logical.stopped
+                    or logical.sends >= limits.total
+                ):
                     raise
                 retry = logical.stream_retry
                 failure = (
@@ -89,15 +123,19 @@ async def invoke_with_fallback[T](
                 ):
                     raise
                 longest = _window(candidates[index])
-                index += 1
-                if retry is not None:
-                    while index < len(candidates) and not retry.accepts(candidates[index]):
-                        index += 1
-                if kind is LLMErrorKind.CONTEXT:
-                    while index < len(candidates) and _window(candidates[index]) <= longest:
-                        index += 1
-                if index >= len(candidates):
+                eligible = [
+                    i
+                    for i in range(index + 1, len(candidates))
+                    if (retry is None or retry.accepts(candidates[i]))
+                    and (kind is not LLMErrorKind.CONTEXT or _window(candidates[i]) > longest)
+                ]
+                next_choice = await _select([candidates[i] for i in eligible], 0, force=False)
+                if next_choice is None:
                     raise
+                relative_index, next_guard, next_selection = next_choice
+                selected = eligible[relative_index], next_guard, next_selection
+            finally:
+                ACTIVE_SELECTION.reset(active)
     except Exception:
         if logical.balance_notice is not None:
             await logical.balance_notice.deliver()
@@ -141,12 +179,18 @@ class RouteFallbackMiddleware(AgentMiddleware):
                 if self.single_send_model is None:
                     raise error
                 once = self.single_send_model(candidate)
+                chosen = await _select([once], 0, force=False)
+                if chosen is None:
+                    continue
+                _, guard, selection = chosen
                 if self.on_resend is not None:
                     await self.on_resend(provider_of(source), destination)
                 token = resending_refused_request.set(True)
+                active = ACTIVE_SELECTION.set((guard.route, selection) if guard else None)
                 try:
                     return await send(once)
                 finally:
+                    ACTIVE_SELECTION.reset(active)
                     resending_refused_request.reset(token)
             raise error
 

@@ -283,19 +283,27 @@ def _route_digests(inputs: PreparationInputs) -> dict[str, str]:
     """Pin added candidates without changing the identity of a saved single-model run."""
     digests = {}
     for path, primary in model_specs(inputs).items():
-        if primary.gateway is None or not primary.gateway.fallbacks:
+        if primary.gateway is None or (
+            not primary.gateway.fallbacks and primary.gateway.route.registration_id is None
+        ):
             continue
         for i, spec in enumerate(_candidates(primary)):
             gateway = spec.gateway
             if gateway is None:
                 raise PreparedCompileError("unbound_lease_route", path)
             route = gateway.route
+            registration = (
+                {"route_id": route.registration_id, "route_version": route.registration_version}
+                if route.registration_id is not None
+                else {}
+            )
             digests[f"model:{path}:{i}"] = _policy_digest(
                 {
                     "model": route.model_id,
                     "address": redact_base_url(route.base_url),
                     "credential": route.credential_id,
                     "version": gateway.credential_version,
+                    **registration,
                     "limits": gateway.limits,
                     "profile": gateway.catalog,
                     "resend": [gateway.refusal.mode, sorted(gateway.refusal.providers)],

@@ -83,8 +83,13 @@ async def invoke_trigger_run(
         now_str,
     )
 
-    api_key = await _executor_attr("resolve_llm_api_key_for_agent")(
-        db, agent, AgentCredentialAccess(context, identity)
+    from app.llm_gateway.registry import apply_bindings, resolve_chat_key
+
+    api_key, registered = await resolve_chat_key(
+        db,
+        agent,
+        AgentCredentialAccess(context, identity),
+        _executor_attr("resolve_llm_api_key_for_agent"),
     )
     llm_credential_scope = resolved_llm_credential_scope()
     used_credential_id = resolved_llm_credential_id()
@@ -114,6 +119,7 @@ async def invoke_trigger_run(
             approval_policy=trigger.approval_policy,
         )
     )
+    apply_bindings(cfg, registered)
     cfg.guardrail_rules = await resolve_guardrails(
         db, context.tenant_id, agent.id, agent.runtime_profile
     )

@@ -210,8 +210,13 @@ async def build_agent_config_for_loaded_agent(
         source=run_source,
         caller_user_id=principal.caller_user_id,
     )
-    api_key = await resolve_llm_api_key_for_agent(
-        db, agent, AgentCredentialAccess(context, identity)
+    from app.llm_gateway.registry import apply_bindings, resolve_chat_key
+
+    api_key, registered = await resolve_chat_key(
+        db,
+        agent,
+        AgentCredentialAccess(context, identity),
+        resolve_llm_api_key_for_agent,
     )
     llm_credential_scope = resolved_llm_credential_scope()
     used_credential_id = resolved_llm_credential_id()
@@ -272,6 +277,7 @@ async def build_agent_config_for_loaded_agent(
         agent_runtime_name=identity.runtime_name,
         run_path=source,
     )
+    apply_bindings(cfg, registered)
     cfg.guardrail_rules = await resolve_guardrails(
         db, context.tenant_id, agent.id, agent.runtime_profile
     )

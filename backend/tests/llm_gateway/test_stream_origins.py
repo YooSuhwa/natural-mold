@@ -292,3 +292,27 @@ async def test_only_verified_stream_status_guides_a_manual_retry(
     assert run_error_code(caught.value, "stream_error") == (
         code if approved_origin else "provider_failed"
     )
+
+
+async def test_stream_filters_every_candidate_before_skipping_a_cooling_key(
+    monkeypatch: pytest.MonkeyPatch, db: Any
+) -> None:
+    from uuid import uuid4
+
+    from app.llm_gateway.contracts import Failure
+    from app.llm_gateway.health import RouteHealth
+    from tests.conftest import TestSession
+
+    health = RouteHealth(TestSession)
+    cooling = route(base_url=f"https://{BACKUP}/v1", credential_id=uuid4())
+    for _ in range(5):
+        await health.record(cooling, Failure(LLMErrorKind.AUTH, status=401))
+    wire = Provider([event(TIMEOUT)], [event(TIMEOUT)], [frame("완료")]).install(monkeypatch)
+    answer = await ask(
+        endpoint(health=health),
+        model(route_=cooling, health=health),
+        endpoint("unlisted.test", health=health),
+        endpoint(BACKUP, health=health),
+    )
+    assert answer == "완료"
+    assert wire.hosts == [PRIMARY, PRIMARY, BACKUP]

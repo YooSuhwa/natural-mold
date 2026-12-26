@@ -277,6 +277,7 @@ class Settings(AuthzSettings):
     mcp_runtime_token_secret: str = ""
     mcp_gateway_enabled: bool = False
 
+    llm_route_health_enabled: bool = True
     llm_gateway_transport: Literal["direct", "agentgateway"] = "direct"
     llm_gateway_callers: str = (
         "followup,private_chat,room_router,memory,workflow_node,workflow_edit,model_routing,"
