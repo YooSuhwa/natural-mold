@@ -108,14 +108,36 @@ async def test_matching_skill_explains_how_to_read_before_using_a_script(trial):
     assert f'read_file(file_path="{path}")' in system
     assert "요청과 맞" in system and "다음" in system
     assert _SCRIPT not in system and "Read the table." not in system
-    command = next(t["function"] for t in tools if t["function"]["name"] == "execute_in_skill")
-    assert "read_file" in command["description"] and "SKILL.md" in command["description"]
+    descriptions = {t["function"]["name"]: t["function"]["description"] for t in tools}
+    assert (
+        "read_file" in descriptions["execute_in_skill"]
+        and "SKILL.md" in descriptions["execute_in_skill"]
+    )
+    assert path in descriptions["read_file"] and "/inputs" in descriptions["read_file"]
+    assert "SKILL.md" in descriptions["write_file"]
     assert _SCRIPT not in str(tools)
     second, _ = caller.requests["agent/2/1/with_skill/1"]
     guide = second[-1]
     assert guide.status == "success" and "Read the table." in guide.content
     assert guide.content.endswith(marks("guide")[1])
     assert not pair[1].commands
+
+
+async def test_specialized_file_guidance_is_scoped_to_the_current_trial(trial):
+    pair = trial()
+    ordinary = pair[0].tools()
+    caller = _Caller(_ANSWER)
+    await _run(pair, caller, execute=_unexpected)
+    baseline = _Caller(_ANSWER)
+    await _run(trial(False), baseline)
+    _, control = baseline.requests["agent/2/1/without_skill/0"]
+    assert control == ordinary
+    assert "/skills/" not in str(control)
+    _, specialized = caller.requests["agent/2/1/with_skill/0"]
+    parameters = {t["function"]["name"]: t["function"]["parameters"] for t in specialized}
+    for tool in ordinary:
+        function = tool["function"]
+        assert parameters[function["name"]] == function["parameters"]
 
 
 async def test_irrelevant_skill_and_baseline_do_not_read_or_run_anything_for_the_model(trial):
