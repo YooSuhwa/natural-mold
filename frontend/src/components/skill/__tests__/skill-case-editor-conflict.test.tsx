@@ -32,12 +32,12 @@ const conflict = (latest: string | null) =>
   new ApiError(412, 'stale_version', 'changed', { latest })
 const api = vi.mocked(apiFetch)
 const button = (name: string) => screen.getByRole('button', { name })
-const nameField = () => screen.getByRole('textbox', { name: '평가 셋 이름' })
+const nameField = () => screen.getByRole('textbox', { name: '평가 세트 이름' })
 
 async function start(onCheckEdit?: () => Promise<boolean>) {
   const user = userEvent.setup()
   render(<CaseEditor skillId="skill" set={first} onCheckEdit={onCheckEdit} />)
-  await user.click(button('평가 셋 수정'))
+  await user.click(button('평가 세트 수정'))
   await user.type(nameField(), '-draft')
   return user
 }
@@ -60,7 +60,7 @@ describe('동시 편집 시 작성한 내용을 보고 나서 최신 버전을 �
       .mockResolvedValueOnce([saved])
     const user = await start()
     await user.click(button('새 버전 저장'))
-    expect(await screen.findByRole('alert')).toHaveTextContent('평가 셋이 변경')
+    expect(await screen.findByRole('alert')).toHaveTextContent('평가 세트가 변경')
     expect(nameField()).toHaveValue('first-draft')
     expect(button('새 버전 저장')).toBeDisabled()
     await user.click(button('최신 버전 불러오기'))
@@ -141,7 +141,7 @@ describe('동시 편집 시 작성한 내용을 보고 나서 최신 버전을 �
     const user = await start()
     await user.click(button('새 버전 저장'))
     expect(await screen.findByRole('alert')).toHaveTextContent('버전 정보가 빠졌어요')
-    expect(screen.getByRole('alert')).not.toHaveTextContent('평가 셋이 변경')
+    expect(screen.getByRole('alert')).not.toHaveTextContent('평가 세트가 변경')
     await user.click(button('최신 버전 불러오기'))
     await user.click(button('최신 버전을 확인했어요'))
     await user.click(button('새 버전 저장'))
@@ -159,10 +159,10 @@ describe('동시 편집 시 작성한 내용을 보고 나서 최신 버전을 �
     const user = await start(async () => true)
     await user.click(button('새 버전 저장'))
     await user.click(button('최신 버전 불러오기'))
-    expect(await screen.findByText(/이 평가 셋은 숨겨졌어요/)).toBeInTheDocument()
+    expect(await screen.findByText(/이 평가 세트는 숨겨졌어요/)).toBeInTheDocument()
     expect(nameField()).toHaveValue('first-draft')
     expect(api).not.toHaveBeenCalledWith(path, expect.objectContaining({ method: 'POST' }))
-    await user.click(button('새 평가 셋으로 저장'))
+    await user.click(button('새 평가 세트로 저장'))
     expect(api).toHaveBeenCalledWith(
       path,
       expect.objectContaining({ method: 'POST', headers: undefined }),
@@ -178,12 +178,12 @@ describe('동시 편집 시 작성한 내용을 보고 나서 최신 버전을 �
     await user.click(button('새 버전 저장'))
     await user.click(button('최신 버전 불러오기'))
     expect(nameField()).toHaveValue('first-draft')
-    expect(screen.queryByText('새 평가 셋으로 저장')).not.toBeInTheDocument()
+    expect(screen.queryByText('새 평가 세트로 저장')).not.toBeInTheDocument()
     await act(async () => access.resolve(false))
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
     expect(hasUnsavedOrgDrafts()).toBe(false)
     expect(api).not.toHaveBeenCalledWith(path, expect.objectContaining({ method: 'POST' }))
-    await user.click(button('평가 셋 수정'))
+    await user.click(button('평가 세트 수정'))
     expect(nameField()).toHaveValue('first')
   })
 
@@ -194,7 +194,7 @@ describe('동시 편집 시 작성한 내용을 보고 나서 최신 버전을 �
     await user.click(button('새 버전 저장'))
     await user.click(button('최신 버전 불러오기'))
     allowed = false
-    await user.click(button('새 평가 셋으로 저장'))
+    await user.click(button('새 평가 세트로 저장'))
     expect(api).not.toHaveBeenCalledWith(path, expect.objectContaining({ method: 'POST' }))
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
     expect(hasUnsavedOrgDrafts()).toBe(false)
@@ -223,7 +223,7 @@ describe('동시 편집 시 작성한 내용을 보고 나서 최신 버전을 �
     expect(screen.getByRole('alert')).toBeVisible()
     expect(nameField()).toHaveValue('first-draft')
     expect(button('새 버전 저장')).toBeDisabled()
-    expect(screen.queryByText('새 평가 셋으로 저장')).not.toBeInTheDocument()
+    expect(screen.queryByText('새 평가 세트로 저장')).not.toBeInTheDocument()
   })
 
   it('keeps the draft through temporary access errors and retries only reads until another explicit save', async () => {
@@ -242,15 +242,15 @@ describe('동시 편집 시 작성한 내용을 보고 나서 최신 버전을 �
     await user.click(button('새 버전 저장'))
     await user.click(button('최신 버전 불러오기'))
     expect(screen.getByRole('alert')).toBeVisible()
-    expect(screen.queryByText('새 평가 셋으로 저장')).not.toBeInTheDocument()
+    expect(screen.queryByText('새 평가 세트로 저장')).not.toBeInTheDocument()
     await user.click(button('다시 불러오기'))
-    await user.click(button('새 평가 셋으로 저장'))
+    await user.click(button('새 평가 세트로 저장'))
     expect(screen.getByRole('alert')).toBeVisible()
     await user.type(nameField(), '-revised')
     await user.click(button('다시 불러오기'))
     expect(nameField()).toHaveValue('first-draft-revised')
     expect(api).not.toHaveBeenCalledWith(path, expect.objectContaining({ method: 'POST' }))
-    await user.click(button('새 평가 셋으로 저장'))
+    await user.click(button('새 평가 세트로 저장'))
     expect(api).toHaveBeenCalledWith(
       path,
       expect.objectContaining({
@@ -269,7 +269,7 @@ describe('동시 편집 시 작성한 내용을 보고 나서 최신 버전을 �
     )
     await user.click(button('새 버전 저장'))
     await user.click(button('최신 버전 불러오기'))
-    await user.click(button('새 평가 셋으로 저장'))
+    await user.click(button('새 평가 세트로 저장'))
     await user.click(button('편집 닫기'))
     await user.click(
       within(await screen.findByRole('alertdialog')).getByRole('button', {
@@ -288,7 +288,7 @@ describe('동시 편집 시 작성한 내용을 보고 나서 최신 버전을 �
     await user.click(button('최신 버전 불러오기'))
     expect(await screen.findByRole('alert')).toHaveTextContent('최신 버전을 불러오지 못했어요')
     expect(button('새 버전 저장')).toBeDisabled()
-    expect(screen.queryByText('새 평가 셋으로 저장')).not.toBeInTheDocument()
+    expect(screen.queryByText('새 평가 세트로 저장')).not.toBeInTheDocument()
     expect(screen.queryByText('최신 버전을 확인했어요')).not.toBeInTheDocument()
   })
 
@@ -302,7 +302,7 @@ describe('동시 편집 시 작성한 내용을 보고 나서 최신 버전을 �
     await user.click(button('최신 버전 불러오기'))
     expect(await screen.findByRole('alert')).toHaveTextContent('최신 버전을 불러오지 못했어요')
     expect(button('새 버전 저장')).toBeDisabled()
-    expect(screen.queryByText('새 평가 셋으로 저장')).not.toBeInTheDocument()
+    expect(screen.queryByText('새 평가 세트로 저장')).not.toBeInTheDocument()
     expect(nameField()).toHaveValue('first-draft')
   })
 })
@@ -340,7 +340,7 @@ describe('편집 중 요청과 닫기', () => {
         }),
       )
       expect(button('새 버전 저장')).toBeDisabled()
-      if (method === 'PUT') expect(button('이 평가 셋 숨기기')).toBeDisabled()
+      if (method === 'PUT') expect(button('이 평가 세트 숨기기')).toBeDisabled()
       await user.type(nameField(), '-edited')
       await user.type(screen.getByDisplayValue('one'), '-edited')
       await user.click(screen.getAllByRole('button', { name: '질문 삭제' })[1])
@@ -378,7 +378,7 @@ describe('편집 중 요청과 닫기', () => {
       .mockResolvedValueOnce(saved)
       .mockResolvedValueOnce([saved])
     render(<CaseEditor skillId="skill" proposals={[{ input: 'suggested' }]} />)
-    await user.click(button('제안 검토 및 새 셋으로 저장'))
+    await user.click(button('제안 검토 및 새 세트로 저장'))
     await user.type(nameField(), 'proposal')
     await user.click(button('새 버전 저장'))
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -397,11 +397,11 @@ describe('편집 중 요청과 닫기', () => {
   it('confirms hiding, sends the exact version, and never repeats a successful DELETE on refresh failure', async () => {
     api.mockResolvedValueOnce(undefined).mockRejectedValueOnce(later).mockResolvedValueOnce([])
     const user = await start()
-    await user.click(button('이 평가 셋 숨기기'))
+    await user.click(button('이 평가 세트 숨기기'))
     const dialog = await screen.findByRole('alertdialog')
     expect(dialog).toHaveTextContent('저장하지 않은 변경 사항을 버리고')
     expect(api).not.toHaveBeenCalled()
-    await user.click(within(dialog).getByRole('button', { name: '이 평가 셋 숨기기' }))
+    await user.click(within(dialog).getByRole('button', { name: '이 평가 세트 숨기기' }))
     expect(api).toHaveBeenCalledWith(path + '/old', versioned('old', 'DELETE'))
     expect(await screen.findByRole('alert')).toHaveTextContent('숨겼지만 목록을 갱신하지 못했어요')
     await user.click(button('다시 불러오기'))

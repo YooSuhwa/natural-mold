@@ -27,7 +27,7 @@ async function edit(cases: readonly JsonObject[], slug?: string) {
   const saved = { ...original, id: 'new', evals: cases }
   vi.mocked(apiFetch).mockResolvedValueOnce(saved).mockResolvedValueOnce([saved])
   render(<CaseEditor skillId="skill" slug={slug} set={{ ...original, evals: cases }} />)
-  await user.click(screen.getByRole('button', { name: '평가 셋 수정' }))
+  await user.click(screen.getByRole('button', { name: '평가 세트 수정' }))
   return user
 }
 
