@@ -35,6 +35,7 @@ from app.agent_runtime.deepagents_private import (
     _build_interrupt_on_from_permissions,
     _merge_fs_interrupt_on,
 )
+from app.agent_runtime.message_ids import is_unnamed
 from app.agent_runtime.runtime.connection_guard import (
     GUARD_NAME,
     ConnectionGuardMiddleware,
@@ -61,7 +62,7 @@ class ProtectedApprovalMiddleware(HumanInTheLoopMiddleware):
         call, reply = HumanInTheLoopMiddleware._process_decision(  # noqa: SLF001
             decision, tool_call, config
         )
-        if reply is not None and reply.id is None:
+        if reply is not None and is_unnamed(reply.id):
             reply.id = str(new_model_call_id())
         return call, reply
 

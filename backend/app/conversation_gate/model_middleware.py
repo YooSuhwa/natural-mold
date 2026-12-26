@@ -34,6 +34,7 @@ from langchain_openai import ChatOpenAI
 from langgraph.runtime import Runtime
 from langgraph.types import Command
 
+from app.agent_runtime.message_ids import is_unnamed
 from app.agent_runtime.runtime.model_refusal import raise_if_filtered
 from app.agent_runtime.runtime.model_response_content import (
     has_cut_tool_call,
@@ -358,7 +359,7 @@ class _TextHistory(AgentMiddleware):
             or result.name != call["name"]
         ):
             raise GateRejected(GateReason.INVALID_ADMISSION)
-        if self.policy.surface == "web_chat" and result.id is None:
+        if self.policy.surface == "web_chat" and is_unnamed(result.id):
             result = result.model_copy(update={"id": str(new_model_call_id())})
         await _check_blocks(self.blocks, [message_text(result)], "tool_result")
         checked_result = await safe_message(self.policy, result, direction="egress")
@@ -466,7 +467,7 @@ class _TextProvider(ModelRefusalMiddleware):
             for rule in self.legacy_input:
                 for index, doc in enumerate(safe_docs):
                     changed = rule.before_model({"messages": [doc]}, request.runtime)
-                    if changed:
+                    if changed and "messages" in changed:
                         safe_docs[index] = changed["messages"][0]
         except PIIDetectionError:
             raise GateRejected(GateReason.POLICY_BLOCKED) from None

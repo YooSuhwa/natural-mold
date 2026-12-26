@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Final
 from uuid import UUID
 
+from app.agent_runtime.message_ids import is_auto_message_id
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import (
     inspect_text,
@@ -62,7 +63,8 @@ _ANSWER_ID: Final = re.compile(r"lc_run--([0-9a-f-]{36})(?:-[0-9]{1,3})?")
 def _random_part(value: str, *, tool: bool) -> str | None:
     answer = _ANSWER_ID.fullmatch(value)
     ident = answer[1] if answer else value
-    return ident if (answer or tool) and server_random_uuid(ident) else None
+    named_here = answer or tool or is_auto_message_id(value)
+    return ident if named_here and server_random_uuid(ident) else None
 
 
 async def checked_saved_id(
@@ -93,7 +95,10 @@ async def checked_history_input_id(policy: GatePolicy, value: str, *, direction:
         raise GateRejected(GateReason.POLICY_BLOCKED)
     try:
         return await inspect_text(
-            policy, value, identifier="server" if _delegated.get() else True, direction=direction
+            policy,
+            value,
+            identifier="server" if _delegated.get() or is_auto_message_id(value) else True,
+            direction=direction,
         )
     except GateRejected as rejection:
         origin = _origin.get()
