@@ -35,12 +35,16 @@ from app.approvals.file_changes import ASKS, FILES, FileApprovalStep
 from app.chat_recovery.fence import current_run_fence
 from app.conversation_gate.child_state import checked_child_receipt, child_namespace
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.history_ids import checked_saved_id, delegated_input_scope
+from app.conversation_gate.history_ids import (
+    checked_saved_id,
+    delegated_input_scope,
+    saved_history_scope,
+)
 from app.conversation_gate.history_messages import safe_history_message
 from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS
 from app.conversation_gate.message_tools import check_reference_ids
 from app.conversation_gate.model_messages import safe_message
-from app.conversation_gate.policy import GatePolicy
+from app.conversation_gate.policy import GatePolicy, saved_content_policy
 from app.conversation_gate.room_approval_checkpoint import (
     checked_clock_channel,
     clock_channel_kind,
@@ -263,6 +267,7 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         super().__init__(serde=upstream.serde)
         self.upstream = upstream
         self.policy = policy
+        self._saved = saved_content_policy(policy)
         self.thread_id = thread_id
         self.run_id = run_id
         self._memory_sources: frozenset[str] = frozenset()
@@ -459,14 +464,19 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         return cast(CheckpointMetadata, result)
 
     async def _messages(
-        self, values: Any, budget: _InspectionBudget, *, history: bool = False
+        self,
+        values: Any,
+        budget: _InspectionBudget,
+        policy: GatePolicy,
+        *,
+        history: bool = False,
     ) -> Any:
         if (
             self.policy.surface == "web_chat"
             and type(values) is Overwrite
             and type(values.value) is list
         ):
-            return Overwrite(await self._messages(values.value, budget, history=True))
+            return Overwrite(await self._messages(values.value, budget, policy, history=True))
         if not isinstance(values, (list, tuple)):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
         _bounded(values)
@@ -496,8 +506,8 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
                     )
             direction = "egress" if isinstance(item, (AIMessage, ToolMessage)) else "ingress"
             project = safe_history_message if history else safe_message
-            with delegated_input_scope(self._nested):
-                checked = await project(self.policy, item, direction=direction)
+            with delegated_input_scope(self._nested), saved_history_scope(history):
+                checked = await project(policy, item, direction=direction)
             if self.policy.surface == "web_chat" and public_steer_metadata(item.response_metadata):
                 position = item.response_metadata[STEER_POSITION]
                 previous = position["message_id"]
@@ -529,29 +539,27 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         history: bool = False,
         task_id: str | None = None,
     ) -> Any:
+        """``history`` is only for reading: what this run writes keeps every block."""
         _require(key in self._channels)
+        policy = self._saved if history else self.policy
         snapshot = isinstance(value, _DeltaSnapshot)
         if snapshot:
             value = value.value
         if key == "messages":
-            safe = await self._messages(value, budget, history=history or snapshot)
-        elif (
-            key == STEER_RECEIPTS_CHANNEL
-            and self.policy.surface == "web_chat"
-            and value is not None
-        ):
+            safe = await self._messages(value, budget, policy, history=history or snapshot)
+        elif key == STEER_RECEIPTS_CHANNEL and policy.surface == "web_chat" and value is not None:
             safe = _checked_steer_receipt(value, self.run_id)
         elif key == "__start__" and isinstance(value, dict) and value.keys() == {"messages"}:
-            safe = {"messages": await self._messages(value["messages"], budget)}
+            safe = {"messages": await self._messages(value["messages"], budget, policy)}
         elif key == "__start__" and self._nested and isinstance(value, dict):
             safe = {
                 name: await self._value(name, item, budget, history=history)
                 for name, item in value.items()
             }
         elif key == CHILD_RECEIPTS_CHANNEL and self._nested and value is not None:
-            safe = await checked_child_receipt(self.policy, value, self.run_id)
+            safe = await checked_child_receipt(policy, value, self.run_id)
         elif (
-            self.policy.surface == "web_chat"
+            policy.surface == "web_chat"
             and key
             in {"skills_metadata", "skills_load_errors", "pinned_skills", "_skill_tools_disclosed"}
             and value is not None
@@ -561,7 +569,7 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             disclosure = key == "_skill_tools_disclosed"
             _require(isinstance(value, dict if disclosure else list))
             _bounded(value)
-            safe = await checked_json(self.policy, value, direction="ingress")
+            safe = await checked_json(policy, value, direction="ingress")
             if disclosure:
                 _require(safe == value and all(isinstance(name, str) for name in value.values()))
         elif key == "memory_contents":
@@ -570,10 +578,10 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             safe = {}
             for path, content in value.items():
                 _require(isinstance(content, str))
-                _require(await checked_message_text(self.policy, path, direction="ingress") == path)
-                safe[path] = await checked_message_text(self.policy, content, direction="ingress")
+                _require(await checked_message_text(policy, path, direction="ingress") == path)
+                safe[path] = await checked_message_text(policy, content, direction="ingress")
         elif key == "skill_plans" and value is not None:
-            _require(self.policy.surface == "web_chat" and self.run_id is not None)
+            _require(policy.surface == "web_chat" and self.run_id is not None)
             _require(bool(self._web_tools & {"execute_in_skill", "export_saved_pdf"}))
             _require(
                 bool(
@@ -581,34 +589,32 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
                     & {"PrepareSkills.after_model", "GuardedApprovalMiddleware.after_model"}
                 )
             )
-            safe = await _checked_skill_refs(self.policy, value)
+            safe = await _checked_skill_refs(policy, value)
         elif (
             self._web_tools
             and key in (INTERRUPT, RESUME, TASKS, "hitl_edited_tool_calls", "todos", "files")
             and value is not None
         ):
-            safe = await checked_web_channel(self.policy, key, value, self._web_tools)
-        elif self.policy.surface == "room_text" and peer_channel(key, value):
+            safe = await checked_web_channel(policy, key, value, self._web_tools)
+        elif policy.surface == "room_text" and peer_channel(key, value):
             _require(self._room_peer)
-            safe = await checked_peer_channel(self.policy, key, value, task_id)
-        elif self.policy.surface == "room_text" and plan_channel(key, value):
+            safe = await checked_peer_channel(policy, key, value, task_id)
+        elif policy.surface == "room_text" and plan_channel(key, value):
             _require(self._room_plan)
-            safe = await checked_plan_channel(self.policy, value)
-        elif self.policy.surface == "room_text" and news_channel_kind(key, value):
+            safe = await checked_plan_channel(policy, value)
+        elif policy.surface == "room_text" and news_channel_kind(key, value):
             if self._room_news is None:
                 raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-            safe = await checked_news_channel(
-                self.policy, key, value, self._room_news, task_id=task_id
-            )
-        elif self.policy.surface == "room_text" and clock_channel_kind(key, value):
+            safe = await checked_news_channel(policy, key, value, self._room_news, task_id=task_id)
+        elif policy.surface == "room_text" and clock_channel_kind(key, value):
             _require(
                 bool(self._clock_paths)
                 or (self._room_news is not None and key in (RESUME, "hitl_edited_tool_calls"))
             )
-            safe = await checked_clock_channel(self.policy, key, value)
+            safe = await checked_clock_channel(policy, key, value)
         elif key in (INTERRUPT, RESUME) or (key == TASKS and value is not None and value != []):
             _require(self._room_question)
-            safe = await checked_question_channel(self.policy, key, value)
+            safe = await checked_question_channel(policy, key, value)
         elif key == ERROR:
             safe = "conversation_gate_run_interrupted"
         elif (

@@ -124,3 +124,35 @@ async def test_discard_trace_list_when_policy_activates_during_read(
     assert result.status_code == 409, result.text
     assert result.json()["error"]["code"] == "AG_UI_SNAPSHOT_REQUIRED"
     assert marker not in result.text
+
+
+async def test_observation_changes_what_the_reader_sees_only_when_requested(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    run, _, conv = await seed_runtime_run()
+    marker = "visible-only-without-projection@example.invalid"
+    db.add(
+        MessageEvent(
+            conversation_id=conv.id,
+            assistant_msg_id=str(run.id),
+            events=[{"id": "event", "event": "message", "data": {"text": marker}}],
+        )
+    )
+    await db.commit()
+    tenant = await db.get_one(Tenant, TEST_TENANT_ID)
+    for policy, visible in (
+        (ConversationGateConfig(web_mode="off"), True),
+        (ConversationGateConfig(web_mode="observe"), False),
+        (ConversationGateConfig(web_mode="observe", display_restriction="none"), True),
+        (ConversationGateConfig(web_mode="observe", display_restriction="protected"), False),
+    ):
+        tenant.settings = {
+            **(tenant.settings or {}),
+            SETTINGS_KEY: policy.model_dump(),
+            WEB_PUBLISHED_KEY: policy.web_mode != "off",
+        }
+        await db.commit()
+        traces = await client.get(f"/api/conversations/{conv.id}/traces")
+        assert traces.status_code == 200, traces.text
+        assert (marker in traces.text) is visible, policy
+        assert traces.headers["cache-control"] == "private, no-store"

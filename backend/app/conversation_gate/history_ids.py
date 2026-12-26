@@ -57,6 +57,22 @@ def delegated_input_scope(delegated: bool = True) -> Iterator[None]:
         _delegated.reset(token)
 
 
+_saved: ContextVar[bool] = ContextVar("saved_history", default=False)
+
+
+@contextmanager
+def saved_history_scope(saved: bool = True) -> Iterator[None]:
+    """Read saved questions. The current turn still needs a receipt for its ID.
+
+    A run that answers a saved question again holds this for its whole length.
+    """
+    token = _saved.set(saved or _saved.get())
+    try:
+        yield
+    finally:
+        _saved.reset(token)
+
+
 _ANSWER_ID: Final = re.compile(r"lc_run--([0-9a-f-]{36})(?:-[0-9]{1,3})?")
 
 
@@ -65,6 +81,37 @@ def _random_part(value: str, *, tool: bool) -> str | None:
     ident = answer[1] if answer else value
     named_here = answer or tool or is_auto_message_id(value)
     return ident if named_here and server_random_uuid(ident) else None
+
+
+_PROVIDER_ID: Final = re.compile(
+    r"(?:chatcmpl|chatcmpl-tool|call|toolu|msg|resp|run|gen|fc|rs)[-_]"
+    r"(?:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})|([A-Za-z0-9]{20,64}))"
+)
+
+
+def _generated_id(policy: GatePolicy, value: str) -> bool:
+    """The ID of a saved answer or tool call in the form a server or model provider generates.
+
+    Its digits are random, so only the form is checked. No client sends such an ID.
+    """
+    if policy.surface != "web_chat":
+        return False
+    if server_random_uuid(value):
+        return True
+    if (found := _PROVIDER_ID.fullmatch(value)) is None:
+        return False
+    if found[1] is not None:
+        return server_random_uuid(found[1])
+    return re.search("[0-9]", found[2]) is not None and re.search("[A-Za-z]", found[2]) is not None
+
+
+def saved_input_uuid(policy: GatePolicy, value: str) -> bool:
+    """The random UUID of a saved question from before protection, when no receipt was written.
+
+    Only the form is checked here. ``inspect_public_run_id`` and ``admit`` refuse private text in
+    a new ID before anything is saved. An ID in any other form is still scanned.
+    """
+    return policy.surface == "web_chat" and server_random_uuid(value)
 
 
 async def checked_saved_id(
@@ -77,6 +124,9 @@ async def checked_saved_id(
     """
     if is_private_egress_identifier(value):
         raise GateRejected(GateReason.POLICY_BLOCKED)
+    if _generated_id(policy, value):
+        await inspect_text(policy, "", identifier="server", direction=direction)
+        return value
     if (ident := _random_part(value, tool=tool)) is not None:
         await inspect_text(policy, ident, identifier="server", direction=direction)
         return value
@@ -93,6 +143,9 @@ async def checked_saved_reference(policy: GatePolicy, value: str, *, direction: 
 async def checked_history_input_id(policy: GatePolicy, value: str, *, direction: Direction) -> str:
     if is_private_egress_identifier(value):
         raise GateRejected(GateReason.POLICY_BLOCKED)
+    if _saved.get() and saved_input_uuid(policy, value):
+        await inspect_text(policy, "", identifier="server", direction=direction)
+        return value
     try:
         return await inspect_text(
             policy,

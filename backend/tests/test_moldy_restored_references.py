@@ -440,35 +440,56 @@ async def test_archived_source_during_title_protection_is_not_returned(
 
 
 @pytest.mark.parametrize(
-    "public_run_id",
+    ("public_run_id", "readable"),
     [
-        pytest.param("19e83660-b89f-4722-a193-160d92cc5ca1", id="postal-code"),
-        pytest.param("9797b220-9cc8-42f6-b14d-17185343bd21", id="phone"),
+        pytest.param("19e83660-b89f-4722-a193-160d92cc5ca1", True, id="postal-code"),
+        pytest.param("9797b220-9cc8-42f6-b14d-17185343bd21", True, id="phone"),
+        pytest.param("deadcafe-abcd-5bad-8fac-a01012345678", False, id="named"),
+        pytest.param("run-01012345678", False, id="typed-phone"),
+        pytest.param("fixture.privacy@example.org", False, id="typed-email"),
     ],
 )
 async def test_client_run_id_remains_protected_after_policy_change(
-    db, client, mixed, public_run_id: str
+    db, client, mixed, public_run_id: str, readable: bool
 ):
     archive, queued, *_ = mixed
     assert len(await labels(client, archive, queued)) == 4
     await config(db, "mask")
-    denied = await client.get(f"/api/conversations/{archive.cid}/ag-ui/snapshot?display=true")
-    assert denied.status_code == 422
-    assert denied.json()["error"]["code"] == "CONVERSATION_GATE_POLICY_BLOCKED"
-    assert public_run_id not in denied.text and "수국" not in denied.text
+    shown = await client.get(f"/api/conversations/{archive.cid}/ag-ui/snapshot?display=true")
+    if readable:
+        assert shown.status_code == 200
+        return
+    assert shown.status_code == 422
+    assert shown.json()["error"]["code"] == "CONVERSATION_GATE_POLICY_BLOCKED"
+    assert public_run_id not in shown.text and "수국" not in shown.text
 
 
-async def test_unbound_identifier_remains_subject_to_current_protection(db, client, mixed):
+@pytest.mark.parametrize(
+    ("ident", "readable"),
+    [
+        ("71fb2734-0339-4196-80b0-150aa509c700", True),
+        ("deadcafe-abcd-5bad-8fac-a01012345678", False),
+        ("user-01012345678", False),
+        ("fixture.privacy@example.org", False),
+    ],
+)
+async def test_unbound_identifier_remains_subject_to_current_protection(
+    db, client, mixed, ident: str, readable: bool
+):
     a, q, *_ = mixed
     await config(db, "redact")
     before = await labels(client, a, q)
     assert len(before) == 4
     original = a.msgs[0].id
-    a.msgs[0].id = "71fb2734-0339-4196-80b0-150aa509c700"
-    denied = await client.get(f"/api/conversations/{a.cid}/ag-ui/snapshot?display=true")
-    assert denied.status_code == 422
-    assert denied.json()["error"]["code"] == "CONVERSATION_GATE_POLICY_BLOCKED"
-    assert "수국" not in denied.text and "private transcript" not in denied.text
+    a.msgs[0].id = ident
+    shown = await client.get(f"/api/conversations/{a.cid}/ag-ui/snapshot?display=true")
+    if readable:
+        assert shown.status_code == 200
+    else:
+        assert shown.status_code == 422
+        assert shown.json()["error"]["code"] == "CONVERSATION_GATE_POLICY_BLOCKED"
+        assert ident not in shown.text
+        assert "수국" not in shown.text and "private transcript" not in shown.text
     a.msgs[0].id = original
     assert await labels(client, a, q) == before
 

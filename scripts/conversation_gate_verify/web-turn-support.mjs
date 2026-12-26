@@ -71,7 +71,7 @@ export function assertDatabase(db, before, enforced, version, site) {
     assert.equal(apiCalls, 0)
     assert.ok(db.runs[0].worker)
     assert.deepEqual(db.jobs, [{
-      type: enforced ? 'conversation.run@v3' : 'conversation.run',
+      type: enforced ? 'conversation.run@v5' : 'conversation.run',
       state: 'succeeded', attempts: 1, runId: db.runs[0].id,
     }])
   } else {

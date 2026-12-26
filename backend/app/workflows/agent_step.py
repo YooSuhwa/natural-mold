@@ -24,6 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.agent_invoke_runner import execute_agent_invoke_structured
+from app.agent_runtime.structured_output import GUARDRAIL_BLOCKED_MESSAGE
 from app.approvals import recording
 from app.approvals.emergency import STOPPED_CODE
 from app.approvals.service import RunOrigin
@@ -311,6 +312,10 @@ async def execute(
     if outcome.status == "quota_exceeded":
         return StepOutcome(
             "failed", error_code="quota_exceeded", error_message="사용 한도에 도달해 멈췄어요."
+        )
+    if outcome.status == "guardrail_blocked":
+        return StepOutcome(
+            "failed", error_code=outcome.status, error_message=GUARDRAIL_BLOCKED_MESSAGE
         )
     if outcome.status == "ok":
         return StepOutcome("completed", output=outcome.value)

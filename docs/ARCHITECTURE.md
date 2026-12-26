@@ -230,10 +230,13 @@ general StoreBackend-backed memory and async subagent execution remain separate 
 
 The API accepts input and delivers results. With `CHAT_RUN_EXECUTION=worker` it can
 hand each run or firing to a separate worker. Ordinary chat uses `conversation.run`,
-protected web turns use `conversation.run@v2` or `conversation.run@v3` according to
-the pinned detector. Room assignments and resumes use `conversation.room.run@v1`
+protected web turns use `conversation.run@v2`, `conversation.run@v3` or
+`conversation.run@v5` according to the pinned detector (v1, v2 or the current v3 rules).
+A run that waits for an approval keeps its pin over a detector upgrade and resumes on the
+job type of that pin. `conversation.run@v4` is for a team's turn. Room assignments and resumes use `conversation.room.run@v1`
 when their policy is off, `conversation.room.run@v2` for protected turns pinned to
-the legacy detector, and `conversation.room.run@v3` for the current detector.
+the legacy detector, `conversation.room.run@v3` for the previous one, and
+`conversation.room.run@v7` for the current detector.
 Room product text accepted by the previous release keeps its `conversation.room.run@v4` job.
 Existing runs on the v5 control contract keep `conversation.room.run@v5`.
 New physical Room text runs use `conversation.room.run@v6` across all policy modes. The accepting
@@ -243,7 +246,7 @@ These job types use the same chat executor. Scheduled firings use `trigger.run` 
 Agent API calls use `agent_api.run`.
 
 Compose starts the `run-worker` service by default. For a native install start it with
-`python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.run@v4,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,trigger.run,agent_api.run`.
+`python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.run@v4,conversation.run@v5,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,conversation.room.run@v7,trigger.run,agent_api.run`.
 Its concurrency is set by `CHAT_RUN_WORKER_CONCURRENCY`. Workflow and memory jobs use
 the general worker's slots.
 

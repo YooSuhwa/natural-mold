@@ -1079,10 +1079,10 @@ child_tasks/persistence.py	begin_child_task	Conversation.source != INDEPENDENT_J
 child_tasks/persistence.py	begin_child_task	child is None and run.source == 'resume' and (run.parent_run_id is not None)	no-child
 child_tasks/persistence.py	settle_parent_children	ConversationRun.source == 'resume'	no-child
 conversation_gate/checkpoint.py	ProtectedCheckpointSaver._messages	self.policy.surface == 'room_text'	privacy
-conversation_gate/checkpoint.py	ProtectedCheckpointSaver._value	self.policy.surface == 'room_text' and clock_channel_kind(key, value)	privacy
-conversation_gate/checkpoint.py	ProtectedCheckpointSaver._value	self.policy.surface == 'room_text' and news_channel_kind(key, value)	privacy
-conversation_gate/checkpoint.py	ProtectedCheckpointSaver._value	self.policy.surface == 'room_text' and peer_channel(key, value)	room-peer
-conversation_gate/checkpoint.py	ProtectedCheckpointSaver._value	self.policy.surface == 'room_text' and plan_channel(key, value)	office-plan
+conversation_gate/checkpoint.py	ProtectedCheckpointSaver._value	policy.surface == 'room_text' and clock_channel_kind(key, value)	privacy
+conversation_gate/checkpoint.py	ProtectedCheckpointSaver._value	policy.surface == 'room_text' and news_channel_kind(key, value)	privacy
+conversation_gate/checkpoint.py	ProtectedCheckpointSaver._value	policy.surface == 'room_text' and peer_channel(key, value)	room-peer
+conversation_gate/checkpoint.py	ProtectedCheckpointSaver._value	policy.surface == 'room_text' and plan_channel(key, value)	office-plan
 conversation_gate/checkpoint.py	ProtectedCheckpointSaver.aput_writes	self.policy.surface == 'room_text'	privacy
 conversation_gate/checkpoint.py	ProtectedCheckpointSaver.aput_writes	self.policy.surface == 'room_text' and clock_channel_kind(key, value)	privacy
 conversation_gate/checkpoint.py	ProtectedCheckpointSaver.aput_writes	self.policy.surface == 'room_text' and peer_channel(key, value)	room-peer
@@ -1099,7 +1099,7 @@ conversation_gate/history_messages.py	safe_tool_activity	policy.surface == 'room
 conversation_gate/ingress.py	_local_findings	policy.surface != 'room_text' and ('표식' in text or '용' in text)	privacy
 conversation_gate/ingress.py	admit	scope.purpose != 'inbox' or scope.source != 'chat' or scope.path != 'web_ingress'	web
 conversation_gate/ingress.py	admit_queue_change	scope.tenant_id != policy.tenant_id or scope.path != 'web_ingress' or scope.source != 'chat'	web
-conversation_gate/ingress.py	admit_result_notice	policy.tenant_id != scope.tenant_id or scope.path != 'web_ingress' or scope.purpose != 'inbox' or (scope.source != 'subagent_result') or (not isinstance(sender, dict)) or (set(sender) != {'task_id', 'conversation_id', 'run_id'}) or (not all((isinstance(key, str) and _canonical_runtime_uuid(key) for key in sender.values()))) or (value != {'text': RESULT_NOTICE, 'delivery_key': f"{sender['task_id']}:{sender['run_id']}:success", 'details': {'task-id': sender['task_id'], 'status': 'success', 'agent-name': 'subagent'}, 'sender': sender, 'separate_turn': True})	web
+conversation_gate/ingress.py	admit_result_notice	policy.tenant_id != scope.tenant_id or scope.path != 'web_ingress' or scope.purpose != 'inbox' or (scope.source != 'subagent_result') or (not isinstance(sender, dict)) or (set(sender) != {'task_id', 'conversation_id', 'run_id'}) or (not all((isinstance(key, str) and canonical_runtime_uuid(key) for key in sender.values()))) or (value != {'text': RESULT_NOTICE, 'delivery_key': f"{sender['task_id']}:{sender['run_id']}:success", 'details': {'task-id': sender['task_id'], 'status': 'success', 'agent-name': 'subagent'}, 'sender': sender, 'separate_turn': True})	web
 conversation_gate/ingress.py	inspect_with_observations	policy.surface != 'room_text' and policy.action == 'redact'	privacy
 conversation_gate/message_tools.py	checked_message_tool_calls	policy.surface == 'room_text' and calls	room-runtime
 conversation_gate/metadata.py	VisibleTitles.for_list	web_input_path('ui', profile) != 'web_ingress'	web
@@ -1122,7 +1122,7 @@ conversation_gate/native_fields.py	_project	method == 'input.requested' and poli
 conversation_gate/native_fields.py	_project	policy.surface == 'room_text'	privacy
 conversation_gate/native_fields.py	_state_message	policy.surface == 'room_text'	privacy
 conversation_gate/native_stream.py	NativeMessageGate._plain_message	self.policy.surface == 'room_text' and tools and isinstance(finished, Mapping) and limit_in_metadata(finished)	privacy
-conversation_gate/policy.py	GatePolicy.project_output	self.surface == 'room_text' or self.mode != 'off'	privacy
+conversation_gate/policy.py	GatePolicy.project_output	self.surface == 'room_text' or self.mode == 'enforce'	privacy
 conversation_gate/policy.py	GatePolicy.text_only_model	self.surface == 'room_text' or self.mode == 'enforce' or (self.mode == 'observe' and bool(self.minimums))	privacy
 conversation_gate/room_approval_checkpoint.py	room_clock_policy_allows	policy is not None and policy.surface == 'room_text' and (policy.mode in ('off', 'observe')) and (not policy.minimums) and (not policy.prohibit_original) and (policy.required_detector == 'common')	approval
 conversation_gate/room_connection_checkpoint.py	checked_news_channel	checked_room_news_call(policy, send.arg[0], direction='egress')	room-controls
@@ -1288,6 +1288,7 @@ conversation_runs/jobs.py	enqueue_run	isinstance(context, RoomExecutionContext) 
 conversation_runs/jobs.py	enqueue_run	not _job_input_matches_room(binding, input_id) or binding.room_assignment_id != (context.assignment_id if isinstance(context, RoomExecutionContext) else None)	capable-worker
 conversation_runs/jobs.py	register_jobs	CHAT_JOBS	capable-worker
 conversation_runs/jobs.py	room_job_type	LEGACY_GATED_ROOM_RUN_JOB if is_legacy_detector_pin(detector_version) else GATED_ROOM_RUN_JOB	capable-worker
+conversation_runs/jobs.py	room_job_type	return PREVIOUS_GATED_ROOM_RUN_JOB	capable-worker
 conversation_runs/jobs.py	room_job_type	return ROOM_RUN_JOB	capable-worker
 conversation_runs/jobs.py	room_job_type	return ROOM_TEXT_CONTROL_JOB	capable-worker
 conversation_runs/jobs.py	room_job_type	return ROOM_TEXT_RUN_JOB	capable-worker
@@ -1296,11 +1297,12 @@ conversation_runs/room_controls.py	<module>	ROOM_CONTROL_METADATA_KEY: Final = '
 conversation_runs/room_controls.py	verified_control_version	not present	capable-worker
 conversation_runs/room_controls.py	verified_control_version	not room_text or not isinstance(value, int) or (not supports_room_controls(value))	capable-worker
 conversation_runs/room_controls.py	verified_control_version	supports_room_controls(value)	capable-worker
-conversation_runs/site.py	<module>	CHAT_JOBS: Final = (RUN_JOB, LEGACY_GATED_RUN_JOB, GATED_RUN_JOB, TEAM_RUN_JOB, *ROOM_JOBS)	capable-worker
-conversation_runs/site.py	<module>	GATED_ROOM_RUN_JOB: Final = 'conversation.room.run@v3'	capable-worker
+conversation_runs/site.py	<module>	CHAT_JOBS: Final = (RUN_JOB, *PROTECTED_RUN_JOBS, *ROOM_JOBS)	capable-worker
+conversation_runs/site.py	<module>	GATED_ROOM_RUN_JOB: Final = 'conversation.room.run@v7'	capable-worker
 conversation_runs/site.py	<module>	LEGACY_GATED_ROOM_RUN_JOB: Final = 'conversation.room.run@v2'	capable-worker
 conversation_runs/site.py	<module>	LEGACY_ROOM_TEXT_CONTROL_JOB: Final = 'conversation.room.run@v5'	capable-worker
-conversation_runs/site.py	<module>	ROOM_JOBS: Final = (ROOM_RUN_JOB, LEGACY_GATED_ROOM_RUN_JOB, GATED_ROOM_RUN_JOB, ROOM_TEXT_RUN_JOB, LEGACY_ROOM_TEXT_CONTROL_JOB, ROOM_TEXT_CONTROL_JOB)	capable-worker
+conversation_runs/site.py	<module>	PREVIOUS_GATED_ROOM_RUN_JOB: Final = 'conversation.room.run@v3'	capable-worker
+conversation_runs/site.py	<module>	ROOM_JOBS: Final = (ROOM_RUN_JOB, LEGACY_GATED_ROOM_RUN_JOB, PREVIOUS_GATED_ROOM_RUN_JOB, ROOM_TEXT_RUN_JOB, LEGACY_ROOM_TEXT_CONTROL_JOB, ROOM_TEXT_CONTROL_JOB, GATED_ROOM_RUN_JOB)	capable-worker
 conversation_runs/site.py	<module>	ROOM_TEXT_CONTROL_JOB: Final = 'conversation.room.run@v6'	capable-worker
 conversation_runs/site.py	<module>	ROOM_RUN_JOB: Final = 'conversation.room.run@v1'	capable-worker
 conversation_runs/site.py	<module>	ROOM_TEXT_RUN_JOB: Final = 'conversation.room.run@v4'	capable-worker
@@ -1309,7 +1311,7 @@ conversation_runs/site.py	requires_task_worker	source != INDEPENDENT_JOB_SOURCE	
 conversation_runs/site.py	run_worker_alive	job_type in CHAT_JOBS	capable-worker
 conversation_runs/site.py	runs_held_by_workers	job_type in CHAT_JOBS	capable-worker
 conversation_runs/site.py	runs_held_by_workers	or_(and_(Job.type.in_(CHAT_JOBS), Job.idempotency_key.in_(keys)), and_(Job.type == API_JOB, Job.resource_id.in_(keys)))	capable-worker
-conversation_runs/site.py	runs_held_by_workers	run_key and (job_type in (LEGACY_GATED_RUN_JOB, GATED_RUN_JOB, TEAM_RUN_JOB, *ROOM_JOBS) or leased or await run_worker_alive(platform, job_type))	capable-worker
+conversation_runs/site.py	runs_held_by_workers	run_key and (job_type in (*PROTECTED_RUN_JOBS, *ROOM_JOBS) or leased or await run_worker_alive(platform, job_type))	capable-worker
 conversation_runs/sources.py	web_input_path	conversation_source == ROOM_SOURCE	web
 conversation_runs/sources.py	web_input_path	conversation_source in ('ui', 'draft') and runtime_profile == 'standard'	web
 credentials/company_use.py	company_credential_usable	run_source='CHAT'	credential
@@ -1447,6 +1449,8 @@ services/ag_ui_history_input_ids.py	_receipted_return_id	run.source == 'chat'	pr
 services/ag_ui_history_input_ids.py	_verified_inputs	Conversation.source.in_(('ui', 'draft'))	private-only
 services/ag_ui_history_input_ids.py	_verified_inputs	queued.source == 'chat'	private-only
 services/ag_ui_history_input_ids.py	_verified_inputs	run.source == 'chat'	private-only
+services/ag_ui_history_input_ids.py	answers_saved_question	run.source == 'regenerate'	web
+services/ag_ui_history_input_ids.py	answers_saved_question	run.source == 'resume' and run.parent_run_id and (run.id not in seen)	web
 services/ag_ui_history_input_ids.py	verified_steer_ids	Conversation.source.in_(('ui', 'draft'))	private-only
 services/ag_ui_history_pages.py	HistoryWindow.select	any((r.id not in runs.branch_verified or r.run_source != 'CHAT' or (r.is_active and r.id != candidates[-1].id) for r in candidates))	private-read
 services/ag_ui_history_pages.py	HistoryWindow.select	i and pos > last and (pos > 0) and (candidates[pos].source != 'resume') and (candidates[pos - 1].status == 'completed') and (msg['role'] == 'user') and (msg.get('name') not in (STEER_AUTHOR, INBOX_STEER_AUTHOR)) and (entries[i - 1][1]['role'] == 'assistant') and (not entries[i - 1][1].get('toolCalls')) and entries[i - 1][1]['id'] and (len(msg['id']) <= 512)	private-read
@@ -2751,6 +2755,7 @@ conversation_gate/model_middleware.py	_TextProvider._send	self.room is not None 
 conversation_gate/model_middleware.py	_TextProvider._send	self.room is not None and self.room.control_version == ROOM_CONTROL_VERSION	room-controls
 conversation_gate/model_middleware.py	_response	call['name'] == 'ask_user' and (not extended_room_controls) and set(call['args']) - {'question', 'options'}	room-controls
 conversation_gate/policy.py	GatePolicy.with_config	published and self.surface != 'room_text'	privacy
+conversation_gate/policy.py	saved_content_policy	policy.surface == 'room_text'	privacy
 conversation_gate/snapshot.py	protect_run_metadata	run is None or run.status not in RUN_STATUS_VALUES or run.source not in ('chat', 'start', 'edit', 'regenerate', 'resume')	web
 conversation_runs/jobs.py	room_job_type	return site.LEGACY_ROOM_TEXT_CONTROL_JOB	capable-worker
 conversation_runs/jobs.py	room_job_type	version == LEGACY_ROOM_CONTROL_VERSION	capable-worker

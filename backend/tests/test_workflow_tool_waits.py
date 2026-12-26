@@ -20,6 +20,7 @@ from app.agent_runtime.runtime.model_response_content import OutputLimitError
 from app.agent_runtime.structured_output import OUTPUT_TOOL, structured_outcome
 from app.approvals import recording
 from app.approvals.service import PendingInterrupt
+from app.guardrails.history import BLOCKED_SLOTS
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -149,6 +150,28 @@ async def test_the_resumed_step_answers_in_its_schema_and_the_run_continues(
     await tool_waits.settle(resumed.id, "completed", unit_context(TEST_USER_ID))
     await db.refresh(step)
     assert step.status == "failed" and step.error_code == "output_schema_invalid"
+
+
+@pytest.mark.asyncio
+async def test_a_resumed_step_that_a_guardrail_stopped_says_so(
+    client: AsyncClient,
+    db: AsyncSession,
+    fake: FakeAgent,
+    paused: list[PendingInterrupt],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, step = await _waiting_step(client, db, fake)
+    resumed = await _resumed(db, step, "completed")
+    notice = AIMessage("보내지 않았습니다.", response_metadata={BLOCKED_SLOTS: []})
+
+    async def answer(*_: Any) -> Any:
+        return structured_outcome({"messages": [notice]}, CLASSIFY_SCHEMA)
+
+    monkeypatch.setattr(tool_waits, "_answer", answer)
+    await tool_waits.settle(resumed.id, "completed", unit_context(TEST_USER_ID))
+    await db.refresh(step)
+    assert (step.status, step.error_code) == ("failed", "guardrail_blocked")
+    assert step.error_message and "가드레일" in step.error_message
 
 
 @pytest.mark.asyncio

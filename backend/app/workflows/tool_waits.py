@@ -27,7 +27,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.memory_paths import origin_run
 from app.agent_runtime.runtime.model_response_content import OutputLimitError
 from app.agent_runtime.runtime_config import AgentConfig
-from app.agent_runtime.structured_output import StructuredOutcome, structured_outcome
+from app.agent_runtime.structured_output import (
+    GUARDRAIL_BLOCKED_MESSAGE,
+    StructuredOutcome,
+    structured_outcome,
+)
 from app.authz.org_context import OrgContext
 from app.database import TenantScoped, async_session, tenant_session
 from app.jobs.service import EnqueueRequest, enqueue
@@ -154,6 +158,9 @@ def _record(step: WorkflowStepRun, status: str, outcome: Any, secret_values: Ite
     elif status == "completed" and outcome is not None and outcome.status == "quota_exceeded":
         step.status, step.error_code = "failed", "quota_exceeded"
         step.error_message = "사용 한도에 도달해 멈췄어요."
+    elif status == "completed" and outcome is not None and outcome.status == "guardrail_blocked":
+        step.status, step.error_code = "failed", outcome.status
+        step.error_message = GUARDRAIL_BLOCKED_MESSAGE
     elif status == "completed":
         reason = outcome.status if outcome is not None else "schema_invalid"
         step.status, step.error_code = "failed", f"output_{reason}"

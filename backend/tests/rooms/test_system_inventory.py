@@ -55,12 +55,14 @@ def test_system_entries_have_explicit_room_decisions(observed: dict[str, set[str
         "conversation.run@v2",
         "conversation.run@v3",
         "conversation.run@v4",
+        "conversation.run@v5",
         "conversation.room.run@v1",
         "conversation.room.run@v2",
         "conversation.room.run@v3",
         "conversation.room.run@v4",
         "conversation.room.run@v5",
         "conversation.room.run@v6",
+        "conversation.room.run@v7",
     )
 
 

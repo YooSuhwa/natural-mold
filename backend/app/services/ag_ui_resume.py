@@ -201,7 +201,7 @@ async def verify_ag_ui_resume(
         if profile is None:
             raise GateRejected(GateReason.INVALID_ADMISSION)
         current = await fork_policy(db, conversation, context, profile)
-        if current is None or current.version != policy.version:
+        if current is None or policy.version not in current.accepted_versions():
             raise GateRejected(GateReason.STALE_POLICY)
     else:
         await require_unprotected_resume(db, conversation, context, parent)
