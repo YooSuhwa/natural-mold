@@ -31,6 +31,11 @@
       "description": "Provider-specific overrides keyed by 'provider/model'",
       "additionalProperties": {"$ref": "#/$defs/provider_model"}
     },
+    "retirements": {
+      "type": "object",
+      "description": "Exact 'provider/model' name → the day (YYYY-MM-DD) its provider stops serving it",
+      "additionalProperties": {"type": "string", "format": "date"}
+    },
     "aliases": {
       "type": "object",
       "description": "Alias map: raw model id (date-stamped/snapshot/etc.) → canonical model name. Used by resolve_model() at request time to canonicalize user-supplied ids before catalog lookup.",
@@ -74,6 +79,8 @@
         "max_output_tokens": {"type": ["integer", "null"]},
         "cost_per_input_token": {"type": ["number", "string", "null"]},
         "cost_per_output_token": {"type": ["number", "string", "null"]},
+        "cost_per_cache_read_token": {"type": ["number", "string", "null"]},
+        "cost_per_cache_write_token": {"type": ["number", "string", "null"]},
         "input_modalities": {"type": ["array", "null"], "items": {"type": "string"}},
         "output_modalities": {"type": ["array", "null"], "items": {"type": "string"}},
         "supports_vision": {"type": ["boolean", "null"]},
@@ -100,6 +107,8 @@
         "max_output_tokens": {"type": ["integer", "null"]},
         "cost_per_input_token": {"type": ["number", "string", "null"]},
         "cost_per_output_token": {"type": ["number", "string", "null"]},
+        "cost_per_cache_read_token": {"type": ["number", "string", "null"]},
+        "cost_per_cache_write_token": {"type": ["number", "string", "null"]},
         "rankings": {
           "type": ["object", "null"],
           "additionalProperties": {"type": ["number", "integer", "null"]}

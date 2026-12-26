@@ -76,6 +76,8 @@ def _entry_to_provider_model_dict(entry: ModelEntry, model_ref: str) -> dict[str
         "max_output_tokens": entry.max_output_tokens,
         "cost_per_input_token": entry.cost_per_input_token,
         "cost_per_output_token": entry.cost_per_output_token,
+        "cost_per_cache_read_token": entry.cost_per_cache_read_token,
+        "cost_per_cache_write_token": entry.cost_per_cache_write_token,
         "rankings": entry.rankings,
         "sources": list(entry.sources),
     }
@@ -127,6 +129,12 @@ def _merge_two_entries(base: ModelEntry, overlay: ModelEntry) -> ModelEntry:
         max_output_tokens=_pick(base.max_output_tokens, overlay.max_output_tokens),
         cost_per_input_token=_pick(base.cost_per_input_token, overlay.cost_per_input_token),
         cost_per_output_token=_pick(base.cost_per_output_token, overlay.cost_per_output_token),
+        cost_per_cache_read_token=_pick(
+            base.cost_per_cache_read_token, overlay.cost_per_cache_read_token
+        ),
+        cost_per_cache_write_token=_pick(
+            base.cost_per_cache_write_token, overlay.cost_per_cache_write_token
+        ),
         supports_vision=_pick(base.supports_vision, overlay.supports_vision),
         supports_function_calling=_pick(
             base.supports_function_calling, overlay.supports_function_calling
@@ -183,11 +191,15 @@ def build_catalog(
     by_source = normalize_all(snapshots)
 
     by_provider_model: dict[tuple[str, str], ModelEntry] = {}
+    retirements: dict[str, str] = {}
     for source_name in SOURCE_PRIORITY:
         entries = by_source.get(source_name, {})
         for (provider, raw_model_name), entry in entries.items():
             if not provider or not raw_model_name:
                 continue
+            if entry.retires_on:
+                retirements.setdefault(f"{provider}/{raw_model_name}", entry.retires_on)
+                entry.retires_on = None
             canonical = apply_aliases(raw_model_name, aliases)
             if is_excluded(canonical, excluded):
                 continue
@@ -211,6 +223,8 @@ def build_catalog(
                 max_output_tokens=entry.max_output_tokens,
                 cost_per_input_token=entry.cost_per_input_token,
                 cost_per_output_token=entry.cost_per_output_token,
+                cost_per_cache_read_token=entry.cost_per_cache_read_token,
+                cost_per_cache_write_token=entry.cost_per_cache_write_token,
                 supports_vision=entry.supports_vision,
                 supports_function_calling=entry.supports_function_calling,
                 supports_reasoning=entry.supports_reasoning,
@@ -229,6 +243,7 @@ def build_catalog(
         "models": {},
         "provider_models": {},
         "aliases": dict(aliases),
+        "retirements": dict(sorted(retirements.items())),
     }
 
     for canonical, entry in sorted(models_layer.items()):

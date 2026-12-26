@@ -7,12 +7,9 @@ from typing import Any, Literal, cast
 from uuid import UUID
 
 from sqlalchemy import func, select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.execution_access import utc
-from app.database import is_postgres
 from app.models.agent import Agent
 from app.models.execution_contract import (
     Allocation,
@@ -28,9 +25,9 @@ from app.tenancy import limit_usage as limits
 from app.tenancy.company_charges import accounting, company_sum
 
 from .identity import ContractError, Scope
+from .periods import AXES, drop_holds, guard, open_periods, subject_key
 
 ZERO = Decimal(0)
-AXES = ("tenant", "org", "user", "agent", "collaboration", "bundle", "item")
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,7 +118,7 @@ async def _windows(db: AsyncSession, row: Effect, quote: Quote, now: datetime) -
         result.append(
             Window(
                 "user",
-                actor.caller_user_id,
+                member.user_id,
                 period.starts_at,
                 cap if cap is not None else _limit(org.settings.get(key)),
                 period,
@@ -136,27 +133,14 @@ async def _windows(db: AsyncSession, row: Effect, quote: Quote, now: datetime) -
 
 
 async def _lock(db: AsyncSession, row: Effect, window: Window) -> BudgetPeriod:
-    subject = str(window.subject)
-    if window.axis == "user":
-        subject = f"{row.org_id}/{subject}"
     identity = {
         "tenant_id": row.tenant_id,
         "axis": window.axis,
-        "subject_key": subject,
+        "subject_key": subject_key(row.org_id, window.axis, window.subject),
         "period_kind": window.kind,
         "period_start": window.start,
         "currency": "USD",
     }
-    insert = pg_insert if is_postgres(db) else sqlite_insert
-    await db.execute(
-        insert(BudgetPeriod)
-        .values(
-            **identity,
-            period_end=window.period.resets_at if window.period else None,
-            lifetime_limit=window.cap if not window.period else None,
-        )
-        .on_conflict_do_nothing()
-    )
     period = (
         await db.scalars(
             select(BudgetPeriod)
@@ -230,6 +214,7 @@ async def _allocate(
         ordered = sorted(
             windows, key=lambda w: (AXES.index(w.axis), w.subject.bytes, w.kind != "week", w.start)
         )
+        await open_periods(db, row.tenant_id, row.org_id, ordered)
         locked = [(w, await _lock(db, row, w)) for w in ordered]
         if await db.scalar(
             select(Reservation.reservation_id)
@@ -237,6 +222,7 @@ async def _allocate(
                 Reservation.tenant_id == row.tenant_id,
                 Reservation.provider == quote.provider,
                 Reservation.actual_amount > Reservation.max_amount,
+                Reservation.quote_kind == "fixed",
             )
             .limit(1)
         ):
@@ -254,6 +240,7 @@ async def _allocate(
                 select(Allocation).where(Allocation.reservation_id == hold.reservation_id)
             )
         ).all()
+        await drop_holds(db, hold.reservation_id)
         by_id = {a.period_id: a for a in existing}
         for old in existing:
             old.released = old.allocated
@@ -268,7 +255,8 @@ async def _allocate(
                 db.add(allocation)
                 by_id[period.period_id] = allocation
             allocation.allocated = quote.maximum
-            allocation.released = ZERO
+            allocation.released = allocation.drawn = ZERO
+            period.held = BudgetPeriod.held + quote.maximum
         await db.flush()
 
 
@@ -366,6 +354,11 @@ async def reserve_bundle(
             .with_for_update()
         )
         now = datetime.now(UTC)
+        async with accounting(db):
+            windows = [
+                window for row, quote, _ in items for window in await _windows(db, row, quote, now)
+            ]
+            await open_periods(db, items[0][0].tenant_id, items[0][0].org_id, windows)
         locked = {
             row.effect_id: await reserve(db, row, quote, scopes, now=now)
             for row, quote, scopes in sorted(items, key=lambda item: item[0].effect_id.bytes)
@@ -424,6 +417,8 @@ async def release(db: AsyncSession, hold: Reservation, *, unsent_proof: str | No
         return
     if hold.state != "reserved" and not (unsent_proof and hold.state in {"unknown", "dispatching"}):
         raise ContractError("unconfirmed")
+    await guard(db, hold.tenant_id)
+    await drop_holds(db, hold.reservation_id)
     hold.state = "released"
     hold.reconciliation_ref = unsent_proof
     for a in await db.scalars(

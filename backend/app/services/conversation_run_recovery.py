@@ -67,6 +67,7 @@ from app.services.conversation_run_task_registry import RunTaskRegistry
 from app.services.conversation_run_worker import get_run_task_registry, start_conversation_run
 from app.services.room_work_budget import RoomBudgetExceeded
 from app.services.run_feature_settings import configure_run_steering
+from app.services.run_model_routing import routed_model_id
 
 logger = logging.getLogger(__name__)
 type SessionFactory = Callable[[], AsyncSession]
@@ -310,6 +311,7 @@ async def _recover(
                     user,
                     context=context,
                     contract_chat=run.execution_contract_version == 1,
+                    routed_model_id=await routed_model_id(db, run.id),
                     room_text_policy=(
                         room_gate
                         if room_gate is not None and room_gate.surface == "room_text"

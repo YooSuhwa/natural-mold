@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterable
+from datetime import date
+from decimal import Decimal
 from typing import NamedTuple
 
 from fastapi import HTTPException, Request
@@ -165,6 +167,10 @@ def serialize_model(model: Model, *, agent_count: int | None = None) -> dict:
         "is_visible": model.is_visible,
         "cost_per_input_token": model.cost_per_input_token,
         "cost_per_output_token": model.cost_per_output_token,
+        "cost_per_cache_read_token": model.cost_per_cache_read_token,
+        "cost_per_cache_write_token": model.cost_per_cache_write_token,
+        "retires_on": model.retires_on,
+        "successor_model_id": model.successor_model_id,
         "context_window": model.context_window,
         "max_output_tokens": model.max_output_tokens,
         "input_modalities": model.input_modalities,
@@ -215,6 +221,9 @@ async def create_model(db: AsyncSession, *, data: ModelCreate) -> Model:
         is_visible=data.is_visible,
         cost_per_input_token=data.cost_per_input_token,
         cost_per_output_token=data.cost_per_output_token,
+        cost_per_cache_read_token=data.cost_per_cache_read_token,
+        cost_per_cache_write_token=data.cost_per_cache_write_token,
+        retires_on=data.retires_on,
         context_window=data.context_window,
         max_output_tokens=data.max_output_tokens,
         input_modalities=data.input_modalities,
@@ -255,6 +264,14 @@ async def update_model(db: AsyncSession, *, model: Model, data: ModelUpdate) -> 
     )
     if updated.get("kind", model.kind) != model.kind:
         await ensure_model_unused(db, model.id)
+    if successor := updated.get("successor_model_id"):
+        found = await db.scalar(
+            select(Model.id).where(
+                Model.id == successor, model_scope(model.tenant_id), Model.kind == "chat"
+            )
+        )
+        if found is None or successor == model.id:
+            raise HTTPException(status_code=422, detail="successor must be another chat model")
     for key, value in updated.items():
         setattr(model, key, value)
 
@@ -267,6 +284,25 @@ async def update_model(db: AsyncSession, *, model: Model, data: ModelUpdate) -> 
             detail="model update would violate the (provider, model_name) uniqueness",
         ) from exc
     return sorted(updated.keys())
+
+
+async def fill_catalog_facts(db: AsyncSession) -> int:
+    """Give registered models the cache prices and last day they lack; keep what is set."""
+    changed = 0
+    for model in await db.scalars(select(Model).where(Model.kind == "chat")):
+        found = enrich_model(f"{model.provider}/{model.model_name}")
+        facts: dict[str, object] = {
+            name: Decimal(str(found[name]))
+            for name in ("cost_per_cache_read_token", "cost_per_cache_write_token")
+            if found.get(name) is not None
+        }
+        if day := found.get("retires_on"):
+            facts["retires_on"] = date.fromisoformat(day)
+        missing = {name: value for name, value in facts.items() if getattr(model, name) is None}
+        for name, value in missing.items():
+            setattr(model, name, value)
+        changed += bool(missing)
+    return changed
 
 
 async def ensure_model_unused(db: AsyncSession, model_id: uuid.UUID) -> None:

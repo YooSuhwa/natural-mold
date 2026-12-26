@@ -29,6 +29,8 @@ class Scope:
             raise ContractError("unsupported")
 
     def require_effect(self, kind: str) -> None:
+        if kind == "model":
+            return
         if kind == "search_probe":
             from app.authz.execution_mode import company_available
 

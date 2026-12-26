@@ -72,6 +72,7 @@ from app.services.readiness_gate import (
     ends_run,
     require_agent_ready,
 )
+from app.services.run_model_routing import routed_model_id
 
 logger = logging.getLogger(__name__)
 
@@ -223,6 +224,7 @@ async def _prepare(
             context=context,
             checkpoint_id=checkpoint_id,
             contract_chat=run.execution_contract_version == 1,
+            routed_model_id=await routed_model_id(db, run.id),
             include_subagents=not restricted,
             connection_mode="collect" if cancels else "raise",
         )
