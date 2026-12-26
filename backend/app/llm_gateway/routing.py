@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 SETTING = "model_routing"
 type Tier = Literal["light", "standard", "strong"]
 HARD = re.compile(
-    r"```|\b(def|class|SELECT|function)\b|분석|비교|설계|증명|단계별|리팩터|원인|검토|보고서|계획",
+    r"```|\b(def|class|SELECT|function)\b|코드|분석|비교|설계|증명|단계별|리팩터|원인|검토|보고서|계획",
     re.IGNORECASE,
 )
 QUESTION = (
@@ -60,6 +60,8 @@ class Signals:
     attachments: int = 0
     tools: int = 0
     earlier: Tier | None = None
+    needs_vision: bool = False
+    input_tokens: int = 0
 
 
 @dataclass(frozen=True, slots=True)

@@ -142,6 +142,7 @@ export function RunSummaryPanel({
     !summary.isLive &&
     summary.status === 'completed' &&
     !summary.recoveryError &&
+    !summary.modelName &&
     !summary.refusalRetried &&
     !summary.activityTruncated
   )
@@ -182,6 +183,11 @@ export function RunSummaryPanel({
           <span className="inline-flex items-center gap-1 tabular-nums">
             <NetworkIcon className="size-3.5" aria-hidden />
             {t('subagentTotal', { count: countText(subagentTotal) })}
+          </span>
+        )}
+        {summary.modelName && (
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            {t('modelUsed', { name: summary.modelName })}
           </span>
         )}
         {summary.refusalRetried && <span>{t('refusalRetried')}</span>}

@@ -1,5 +1,6 @@
 import { http, HttpResponse } from 'msw'
 import { NextIntlClientProvider } from 'next-intl'
+import en from '../../messages/en.json'
 import ko from '../../messages/ko.json'
 import type { HealthSummaryEntry } from '@/lib/types/health'
 import { server } from '../setup'
@@ -263,6 +264,55 @@ describe('ModelsPage', () => {
     expect(screen.getByText('GPT-4o')).toBeInTheDocument()
     expect(screen.getByText('Claude Sonnet 4')).toBeInTheDocument()
   })
+
+  it.each([
+    {
+      locale: 'ko',
+      messages: ko,
+      retirement: '2040-01-31 종료',
+      read: '캐시 읽기',
+      write: '캐시 쓰기',
+    },
+    {
+      locale: 'en',
+      messages: en,
+      retirement: 'Retires 2040-01-31',
+      read: 'Cache read',
+      write: 'Cache write',
+    },
+  ])(
+    'shows retirement, cache prices and current company usage together in $locale',
+    ({ locale, messages, retirement, read, write }) => {
+      mockUseModels.mockReturnValue({
+        data: [
+          {
+            ...modelsWithNewFields[0],
+            retires_on: '2040-01-31',
+            cost_per_cache_read_token: 0,
+            cost_per_cache_write_token: 0.0000025,
+            agent_count_scope: 'company',
+            agent_count: 17,
+          },
+          modelsWithNewFields[1],
+        ],
+        isLoading: false,
+      })
+      render(
+        <NextIntlClientProvider locale={locale} messages={messages}>
+          <ModelsPage />
+        </NextIntlClientProvider>,
+      )
+      const retiring = within(screen.getByRole('row', { name: /GPT-4o/ }))
+      expect(retiring.getByText(retirement)).toBeVisible()
+      expect(retiring.getByText(read).parentElement).toHaveTextContent('$0 / 1M')
+      expect(retiring.getByText(write).parentElement).toHaveTextContent('$2.5 / 1M')
+      expect(retiring.getByRole('cell', { name: '17' })).toBeVisible()
+      const older = within(screen.getByRole('row', { name: /Claude Sonnet 4/ }))
+      expect(older.queryByText(retirement)).not.toBeInTheDocument()
+      expect(older.queryByText(read)).not.toBeInTheDocument()
+      expect(older.queryByText(write)).not.toBeInTheDocument()
+    },
+  )
 
   it('uses compact pricing and action columns to avoid horizontal overflow', () => {
     mockUseModels.mockReturnValue({ data: modelsWithNewFields, isLoading: false })

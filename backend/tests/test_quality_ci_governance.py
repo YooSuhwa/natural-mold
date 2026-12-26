@@ -142,7 +142,16 @@ RUNS_ITS_ROW = (
 )
 SHARD_CHECK = r"e2e-shard\.mjs --check"
 LEFT_OUT_BY_THE_SHARDS = {
-    ("scripted-full", ""): {"e2e/independent-chat-jobs.spec.ts"},
+    ("scripted-full", ""): {
+        "e2e/independent-chat-jobs.spec.ts",
+        "e2e/gateway-models-routes.spec.ts",
+        "e2e/gateway-models-lifecycle.spec.ts",
+        "e2e/gateway-models-lease-write.spec.ts",
+        "e2e/gateway-usage.spec.ts",
+        "e2e/gateway-usage-private.spec.ts",
+        "e2e/gateway-usage-builder.spec.ts",
+        "e2e/gateway-usage-room.spec.ts",
+    },
     ("scripted-smoke", ""): {"e2e/account-mail.spec.ts"},
 }
 DAILY_SPECS = {
@@ -891,6 +900,9 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "one shard less": lambda w: _merge_rows(w).pop(0),
         "same shard twice": lambda w: _merge_rows(w)[0].update(shard="2/4"),
         "independent jobs left out": lambda w: _drop_row(w, "e2e/independent-chat-jobs.spec.ts"),
+        "gateway model checks left out": lambda w: _drop_row(
+            w, "e2e/gateway-models-routes.spec.ts"
+        ),
         "account mail left out": lambda w: _drop_row(w, "e2e/account-mail.spec.ts"),
         "research search left out": lambda w: _remove(w, RESEARCH_E2E, RESEARCH_E2E),
         "research search once a day": lambda w: _job(w, RESEARCH_E2E).update({"if": ONCE_A_DAY}),

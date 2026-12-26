@@ -89,6 +89,7 @@ async def patch_company_model(
     model_id: UUID,
     payload: TenantModelUpdate,
     request: Request,
+    if_match: str | None = Header(default=None, alias="If-Match"),
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     _csrf: None = Depends(verify_csrf),
@@ -96,7 +97,7 @@ async def patch_company_model(
     authz: AuthzService = Depends(get_authz),
 ) -> TenantModelView:
     mutation = TenantCatalogMutation(db, request, user, authz)
-    return await update_company_model(mutation, tenant_id, model_id, payload)
+    return await update_company_model(mutation, tenant_id, model_id, payload, if_match)
 
 
 @router.delete("/{model_id}", status_code=204)

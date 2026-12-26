@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 import json
+from datetime import date
+from decimal import Decimal
+from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services import model_catalog_updater
+from app import scheduler
+from app.models.model import Model
+from app.services import model_catalog_updater, model_metadata
 from app.services.model_catalog import loaders, validate
+from tests.conftest import TestSession
 
 _FIXTURE_LITELLM = {
     "claude-haiku-4-5": {
@@ -192,3 +200,83 @@ async def test_update_catalog_keeps_old_artifact_when_validation_fails(
 
     on_disk = json.loads((staged_catalog_dir / "catalog.json").read_text())
     assert on_disk == good
+
+
+async def test_scheduled_refresh_preserves_manual_prices_and_recovers_missing_values(
+    db: AsyncSession, staged_catalog_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(model_metadata, "_CATALOG_PATH", staged_catalog_dir / "catalog.json")
+    monkeypatch.setattr(model_metadata, "_catalog", None)
+    monkeypatch.setattr(scheduler, "async_session", TestSession)
+
+    def model(name: str, provider: str = "openai") -> Model:
+        return Model(provider=provider, model_name=name, display_name=name)
+
+    manual = model("manual")
+    manual.cost_per_cache_read_token = Decimal(0)
+    manual.retires_on = date(2035, 1, 1)
+    routed = model("openai/manual", "openrouter")
+    listed = model("listed")
+    unknown = model("new")
+    db.add_all([manual, routed, listed, unknown])
+    await db.commit()
+
+    lite = {
+        "litellm_provider": "openai",
+        "cache_read_input_token_cost": "0.00000013",
+        "cache_creation_input_token_cost": "0.00000017",
+        "deprecation_date": "2030-01-02",
+    }
+    router = {
+        "id": "openai/manual",
+        "expiration_date": "2032-02-02",
+        "pricing": {"input_cache_read": "0.00000021", "input_cache_write": "0.00000022"},
+    }
+    entry = {
+        "aliases": ["openai/listed"],
+        "pricing": {"cached_input_per_mtok": "0.31", "cache_write_per_mtok": "0.32"},
+    }
+    feeds: dict[str, object] = {
+        "litellm": {"manual": lite},
+        "openrouter": {"data": [router]},
+        "ai_model_list": {"models": {"listed": entry}},
+        "llm_prices": {"prices": []},
+        "pydantic_genai": [],
+    }
+    sources = {url: name for name, url in loaders.SOURCES.items()}
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        payload = feeds[sources[str(request.url)]]
+        return httpx.Response(503 if payload is None else 200, json=payload)
+
+    transport = httpx.MockTransport(respond)
+    client = partial(httpx.AsyncClient, transport=transport)
+    monkeypatch.setattr(
+        loaders, "httpx", SimpleNamespace(AsyncClient=client, HTTPError=httpx.HTTPError)
+    )
+
+    async def refresh(row: Model) -> tuple[Decimal | None, Decimal | None, date | None]:
+        await db.refresh(row)
+        return row.cost_per_cache_read_token, row.cost_per_cache_write_token, row.retires_on
+
+    first = await scheduler.update_model_catalog()
+    for source in ("litellm", "openrouter", "ai_model_list"):
+        assert first["sources"][source]["status"] == "ok"
+    assert await refresh(manual) == (Decimal(0), Decimal("2.2e-7"), date(2035, 1, 1))
+    assert await refresh(routed) == (Decimal("2.1e-7"), Decimal("2.2e-7"), date(2032, 2, 2))
+    assert await refresh(listed) == (Decimal("3.1e-7"), Decimal("3.2e-7"), None)
+    assert await refresh(unknown) == (None, None, None)
+
+    feeds["litellm"] = None
+    interrupted = await scheduler.update_model_catalog()
+    assert interrupted["sources"]["litellm"]["status"] == "error"
+    preserved = loaders.load_snapshot("litellm")
+    assert isinstance(preserved, dict)
+    assert preserved["manual"] == lite
+    assert await refresh(unknown) == (None, None, None)
+
+    feeds["litellm"] = {"manual": lite, "new": lite}
+    recovered = await scheduler.update_model_catalog()
+    assert recovered["sources"]["litellm"]["status"] == "ok"
+    assert await refresh(unknown) == (Decimal("1.3e-7"), Decimal("1.7e-7"), date(2030, 1, 2))
+    assert await refresh(manual) == (Decimal(0), Decimal("2.2e-7"), date(2035, 1, 1))

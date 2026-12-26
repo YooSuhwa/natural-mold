@@ -16,6 +16,7 @@ from app.migrations.org_authz_v1.rls_activation import set_rls
 from app.models import Agent, Model, Organization, OrganizationMember, TenantMember, User
 from app.models.audit_event import AuditEvent
 from app.models.marketplace import MarketplaceItem
+from app.models.organization import TenantRoleGrant
 from tests.authz.i06_rls_lab import async_url, rls_lab
 from tests.authz.openfga_fixture import openfga_url as openfga_url
 from tests.authz.platform_tenant_suspension_native_fixture import _client
@@ -188,5 +189,81 @@ async def test_catalog_matrix(raw_test_app, live_config, monkeypatch, rls):
                 http.cookies.set(ACTIVE_ORG_COOKIE, str(orgs[-1]))
                 for change in [{"status": "disabled"}, {"visibility": "private"}]:
                     await assert_waits_for_eligibility(lab, http, items[-1], change)
+        finally:
+            await engine.dispose()
+
+
+async def test_concurrent_model_and_policy_edits_require_current_versions(
+    raw_test_app, monkeypatch
+):
+    monkeypatch.setattr(settings, "db_rls_enabled", True)
+    with rls_lab() as lab:
+        user, model, peer, orgs, _ = seed(lab)
+        with lab.admin.begin() as connection:
+            connection.execute(
+                sa.insert(TenantRoleGrant).values(
+                    tenant_id=lab.tenant_a, user_id=user, role="admin"
+                )
+            )
+        engine = create_async_engine(async_url(lab.app_url))
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        monkeypatch.setattr("app.database.async_session", sessions)
+        monkeypatch.delitem(raw_test_app.dependency_overrides, get_db)
+        try:
+            async with _client(sessions, raw_test_app, user, super_user=True) as http:
+                http.cookies.set(ACTIVE_ORG_COOKIE, str(orgs[0]))
+                path = f"/api/models/{model}"
+                detail = await http.get(path)
+                assert detail.status_code == 200, detail.text
+                version = detail.headers["etag"]
+                writes = await asyncio.gather(
+                    *(
+                        http.patch(
+                            path,
+                            headers={"If-Match": version},
+                            json={"cost_per_cache_read_token": price},
+                        )
+                        for price in (0.000002, 0.000004)
+                    )
+                )
+                assert sorted(response.status_code for response in writes) == [200, 409], [
+                    response.text for response in writes
+                ]
+                winner = next(response for response in writes if response.status_code == 200)
+                final = await http.get(path)
+                assert final.headers["etag"] == winner.headers["etag"] != version
+                assert (
+                    final.json()["cost_per_cache_read_token"]
+                    == winner.json()["cost_per_cache_read_token"]
+                )
+
+                policy = f"/api/tenants/{lab.tenant_a}/model-routing"
+                current = await http.get(policy)
+                assert current.status_code == 200, current.text
+                assert current.json()["mode"] == "off"
+                choices = await asyncio.gather(
+                    *(
+                        http.put(
+                            policy,
+                            headers={"If-Match": current.headers["etag"]},
+                            json={
+                                "mode": "observe",
+                                "light_model_id": str(candidate),
+                                "org_ids": [str(orgs[0])],
+                            },
+                        )
+                        for candidate in (model, peer)
+                    )
+                )
+                assert sorted(response.status_code for response in choices) == [200, 409], [
+                    response.text for response in choices
+                ]
+                saved = next(response for response in choices if response.status_code == 200)
+                persisted = await http.get(policy)
+                assert persisted.headers["etag"] == saved.headers["etag"] != current.headers["etag"]
+                assert persisted.json()["light_model_id"] == saved.json()["light_model_id"]
+                summary = await http.get(f"{policy}/summary")
+                assert summary.status_code == 200, summary.text
+                assert summary.json()["runs"] == 0
         finally:
             await engine.dispose()

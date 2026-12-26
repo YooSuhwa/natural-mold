@@ -48,9 +48,9 @@ async def get_active_conversation_run(
     )
     if run is None or not await can_read_conversation_run_id(db, conversation, run.id, context):
         return None
-    return await visible_run_metadata(
-        db, conversation, context, ConversationRunHistoryResponse.model_validate(run)
-    )
+    history = ConversationRunHistoryResponse.model_validate(run)
+    history.model_name = await conversation_run_service.used_chat_model(db, run, conversation)
+    return await visible_run_metadata(db, conversation, context, history)
 
 
 @router.post(
@@ -109,6 +109,6 @@ async def get_conversation_run(
     )
     if run is None:
         raise resume_not_found()
-    return await visible_run_metadata(
-        db, conversation, context, ConversationRunHistoryResponse.model_validate(run)
-    )
+    history = ConversationRunHistoryResponse.model_validate(run)
+    history.model_name = await conversation_run_service.used_chat_model(db, run, conversation)
+    return await visible_run_metadata(db, conversation, context, history)

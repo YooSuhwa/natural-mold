@@ -74,3 +74,4 @@ class ConversationRunHistoryResponse(ConversationRunResponse):
     """Read-only Run projection whose Agent may have been purged."""
 
     agent_id: uuid.UUID | None
+    model_name: str | None = None

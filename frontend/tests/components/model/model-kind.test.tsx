@@ -1,4 +1,5 @@
 import { render, screen, userEvent, waitFor, within } from '../../test-utils'
+import { ApiError } from '@/lib/api/client'
 import { ModelAddDialog } from '@/components/model/model-add-dialog'
 import { ModelEditDialog } from '@/components/model/model-edit-dialog'
 import { hasChatOutput, resolveCredentialForModel } from '@/lib/utils/credential-resolution'
@@ -7,10 +8,12 @@ import { mockCredential, mockModel } from '../../mocks/fixtures'
 const hooks = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
+  agents: vi.fn(),
   discover: vi.fn(),
   test: vi.fn(),
 }))
 
+vi.mock('@/lib/hooks/use-agents', () => ({ useAgents: hooks.agents }))
 vi.mock('@/lib/hooks/use-models', () => ({
   useCreateModel: () => ({ mutateAsync: hooks.create, isPending: false }),
   useUpdateModel: () => ({ mutateAsync: hooks.update, isPending: false }),
@@ -41,9 +44,149 @@ async function chooseKind(name: string) {
 describe('model kind selector (Q14)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    hooks.agents.mockReturnValue({ data: [] })
     hooks.create.mockResolvedValue(mockModel)
     hooks.update.mockResolvedValue(mockModel)
     hooks.discover.mockResolvedValue([])
+  })
+
+  it('preserves zero cache rates, maps per-million prices and selects another visible chat model', async () => {
+    const retiring = {
+      ...mockModel,
+      cost_per_cache_read_token: 0,
+      cost_per_cache_write_token: 0.000002,
+      version: '"m1"',
+      retires_on: '2030-01-01',
+    }
+    render(
+      <ModelEditDialog
+        model={retiring}
+        models={[
+          retiring,
+          { ...mockModel, id: 'next', display_name: '다음 모델' },
+          { ...mockModel, id: 'hidden', is_visible: false, display_name: '숨긴 모델' },
+        ]}
+        open
+        onOpenChange={vi.fn()}
+      />,
+    )
+    expect(screen.getByLabelText(/캐시 읽기/)).toHaveValue(0)
+    const write = screen.getByLabelText(/캐시 쓰기/)
+    expect(write).toHaveValue(2)
+    await userEvent.clear(write)
+    await userEvent.type(write, '3')
+    expect(screen.getByLabelText('종료일')).toHaveValue('2030-01-01')
+    const replacement = screen.getByLabelText('대체 모델')
+    expect(within(replacement).queryByText(/숨긴 모델/)).not.toBeInTheDocument()
+    await userEvent.selectOptions(replacement, 'next')
+    await userEvent.click(screen.getByRole('button', { name: '변경사항 저장' }))
+    await waitFor(() =>
+      expect(hooks.update).toHaveBeenCalledWith({
+        id: retiring.id,
+        version: '"m1"',
+        data: expect.objectContaining({
+          cost_per_cache_read_token: 0,
+          cost_per_cache_write_token: 0.000003,
+          retires_on: '2030-01-01',
+          successor_model_id: 'next',
+        }),
+      }),
+    )
+  })
+
+  it('links only visible agent settings for a retiring model and its fallback users', async () => {
+    hooks.agents.mockReturnValue({
+      data: [
+        {
+          id: 'first',
+          name: '주 모델',
+          model: { id: mockModel.id },
+          my_permissions: ['can_view_config'],
+        },
+        {
+          id: 'second',
+          name: '예비 모델',
+          model: { id: 'other' },
+          model_fallback_ids: [mockModel.id],
+        },
+        {
+          id: 'hidden',
+          name: '설정 비공개',
+          model: { id: mockModel.id },
+          my_permissions: ['can_use'],
+        },
+        { id: 'other', name: '다른 모델', model: { id: 'other' } },
+      ],
+    })
+    render(
+      <ModelEditDialog
+        model={{ ...mockModel, retires_on: '2099-01-01' }}
+        open
+        onOpenChange={vi.fn()}
+      />,
+    )
+    expect(await screen.findByRole('link', { name: '주 모델' })).toHaveAttribute(
+      'href',
+      '/agents/first/settings',
+    )
+    expect(screen.getByRole('link', { name: '예비 모델' })).toHaveAttribute(
+      'href',
+      '/agents/second/settings',
+    )
+    expect(screen.queryByText('설정 비공개')).not.toBeInTheDocument()
+    expect(screen.queryByText('다른 모델')).not.toBeInTheDocument()
+  })
+
+  it('keeps unknown capabilities unchanged, disallows negative cache rates and closes a stale editor', async () => {
+    const original = {
+      ...mockModel,
+      version: '"before"',
+      supports_function_calling: null,
+      supports_vision: null,
+      supports_reasoning: null,
+      retires_on: '2100-10-10',
+    }
+    const onOpenChange = vi.fn()
+    hooks.update.mockRejectedValueOnce(new ApiError(409, 'stale_version', 'Changed'))
+    render(
+      <ModelEditDialog
+        model={original}
+        models={[
+          original,
+          {
+            ...mockModel,
+            id: 'retired',
+            display_name: '먼저 종료되는 모델',
+            retires_on: '2100-10-09',
+          },
+          { ...mockModel, id: 'vectors', display_name: '벡터 모델', kind: 'embedding' },
+        ]}
+        open
+        onOpenChange={onOpenChange}
+      />,
+    )
+    const replacement = screen.getByLabelText('대체 모델')
+    expect(within(replacement).queryByText(/먼저 종료되는 모델|벡터 모델/)).not.toBeInTheDocument()
+    const read = screen.getByLabelText(/캐시 읽기/)
+    const save = screen.getByRole('button', { name: '변경사항 저장' })
+    await userEvent.type(read, '-1')
+    expect(save).toBeDisabled()
+    await userEvent.clear(read)
+    await userEvent.type(read, '0.001')
+    expect(save).toBeDisabled()
+    await userEvent.clear(read)
+    await userEvent.click(save)
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(hooks.update).toHaveBeenCalledWith({
+      id: original.id,
+      version: original.version,
+      data: expect.objectContaining({
+        supports_function_calling: null,
+        supports_vision: null,
+        supports_reasoning: null,
+        cost_per_cache_read_token: null,
+      }),
+    })
   })
 
   it('requires dimensions for a custom embedding model and sends kind with them', async () => {

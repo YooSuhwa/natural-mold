@@ -150,6 +150,7 @@ export function CompanyModelsTab({ tenantId }: { tenantId: string }) {
         <CompanyModelDialog
           tenantId={tenantId}
           model={editing === 'new' ? null : editing}
+          models={models.data?.items ?? []}
           credentials={credentials.data ?? []}
           onClose={() => setEditing(null)}
         />

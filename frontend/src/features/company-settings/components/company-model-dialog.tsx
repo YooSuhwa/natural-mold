@@ -17,6 +17,11 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select'
 import { useOrgErrorMessage } from '@/features/organizations/lib/error-message'
 import { useTenantModelMutations } from '@/lib/hooks/use-tenant-catalog'
+import {
+  lifecycleDraftFor,
+  modelLifecycle,
+  ModelLifecycleFields,
+} from '@/components/model/model-lifecycle-fields'
 import type { ModelKind } from '@/lib/types/model'
 import type { TenantCredential, TenantModel } from '@/lib/types/tenant-admin'
 import { OrgMultiSelect } from './org-multi-select'
@@ -26,6 +31,7 @@ const NO_CREDENTIAL = 'none'
 interface CompanyModelDialogProps {
   tenantId: string
   model: TenantModel | null
+  models: readonly TenantModel[]
   credentials: TenantCredential[]
   onClose: () => void
 }
@@ -33,6 +39,7 @@ interface CompanyModelDialogProps {
 export function CompanyModelDialog({
   tenantId,
   model,
+  models,
   credentials,
   onClose,
 }: CompanyModelDialogProps) {
@@ -53,6 +60,13 @@ export function CompanyModelDialog({
   )
   const [credentialId, setCredentialId] = useState(model?.default_credential_id ?? NO_CREDENTIAL)
   const [orgIds, setOrgIds] = useState<string[] | null>(model ? model.allowed_org_ids : [])
+  const [lifecycleDraft, setLifecycleDraft] = useState(() => lifecycleDraftFor(model))
+  const available = models.filter(
+    (item) =>
+      item.company_enabled &&
+      (item.allowed_org_ids === null || orgIds?.every((id) => item.allowed_org_ids?.includes(id))),
+  )
+  const lifecycle = modelLifecycle(model?.id, available, kind, lifecycleDraft)
   const [error, setError] = useState<string | null>(null)
   const pending = create.isPending || update.isPending
   const credential = credentialId === NO_CREDENTIAL ? null : credentialId
@@ -60,6 +74,7 @@ export function CompanyModelDialog({
     platform ||
     (displayName.trim() !== '' &&
       modelKindValid(kind, dimensions) &&
+      lifecycle.valid &&
       (model !== null || (provider.trim() !== '' && modelName.trim() !== '')))
   const handlers = {
     onSuccess: () => {
@@ -89,6 +104,8 @@ export function CompanyModelDialog({
     const data = platform
       ? { allowed_org_ids: orgIds }
       : {
+          version: model.version,
+          ...lifecycle.payload,
           display_name: displayName.trim(),
           ...modelKindPayload(kind, dimensions),
           base_url: baseUrl.trim() || null,
@@ -179,6 +196,9 @@ export function CompanyModelDialog({
                 </Select>
               </FormFieldShell>
             </>
+          )}
+          {model && !platform && (
+            <ModelLifecycleFields {...lifecycle.fields} onChange={setLifecycleDraft} />
           )}
           <OrgMultiSelect
             tenantId={tenantId}

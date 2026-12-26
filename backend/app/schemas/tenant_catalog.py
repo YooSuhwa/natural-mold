@@ -1,7 +1,7 @@
 """Company settings tier: models, shared credentials, service LLM, catalog (9.7, S07; E-07)."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
@@ -28,6 +28,11 @@ class TenantModelUpdate(ModelUpdate):
 
 class TenantModelView(BaseModel):
     model_config = ConfigDict(frozen=True)
+    version: str
+    cost_per_cache_read_token: float | None
+    cost_per_cache_write_token: float | None
+    retires_on: date | None
+    successor_model_id: uuid.UUID | None
     id: uuid.UUID
     source: Literal["platform", "company"]
     provider: str

@@ -52,6 +52,17 @@ jobs:
             controls: {}
             specs:
               - e2e/independent-chat-jobs.spec.ts
+          - name: scripted-full-gateway-models
+            project: scripted-full
+            controls: {}
+            specs:
+              - e2e/gateway-models-routes.spec.ts
+              - e2e/gateway-models-lifecycle.spec.ts
+              - e2e/gateway-models-lease-write.spec.ts
+              - e2e/gateway-usage.spec.ts
+              - e2e/gateway-usage-private.spec.ts
+              - e2e/gateway-usage-builder.spec.ts
+              - e2e/gateway-usage-room.spec.ts
           - name: account-mail
             project: scripted-smoke
             controls: {}

@@ -7,6 +7,7 @@ import { tenantAdminKeys } from '@/lib/query-keys/tenant-admin'
 import type {
   CompanySearchChoice,
   CatalogOverride,
+  RoutingSettings,
   TenantCredentialCreate,
   TenantCredentialUpdate,
   TenantLlmSettingUpdate,
@@ -113,6 +114,25 @@ export function useTenantCredentialMutations(tenantId: string) {
       tenantCatalogApi.deleteCredential(tenantId, id),
     ),
   }
+}
+
+export function useTenantModelRouting(tenantId: string) {
+  const policy = useQuery({
+    queryKey: tenantAdminKeys.routing(tenantId),
+    queryFn: () => tenantCatalogApi.getModelRouting(tenantId),
+    retry: false,
+  })
+  const summary = useQuery({
+    queryKey: tenantAdminKeys.routingSummary(tenantId),
+    queryFn: () => tenantCatalogApi.getModelRoutingSummary(tenantId),
+    retry: false,
+  })
+  const save = useTenantMutation(
+    tenantId,
+    ({ data, version }: { data: RoutingSettings | { mode: 'off' }; version: string }) =>
+      tenantCatalogApi.putModelRouting(tenantId, data, version),
+  )
+  return { policy, summary, save }
 }
 
 export function useUpdateTenantCatalogPolicy(tenantId: string) {

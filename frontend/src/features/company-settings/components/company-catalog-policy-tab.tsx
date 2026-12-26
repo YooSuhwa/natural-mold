@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
+import { CompanyRoutingSection } from './company-routing-section'
 import { useOrgErrorMessage } from '@/features/organizations/lib/error-message'
 import {
   useTenantCatalogPolicy,
@@ -26,7 +27,12 @@ export function CompanyCatalogPolicyTab({ tenantId }: { tenantId: string }) {
   if (!policy.data) {
     return <ApiErrorState error={policy.error} onRetry={() => void policy.refetch()} />
   }
-  return <CatalogPolicyForm key={policy.data.updated_at} tenantId={tenantId} policy={policy.data} />
+  return (
+    <>
+      <CompanyRoutingSection tenantId={tenantId} />
+      <CatalogPolicyForm key={policy.data.updated_at} tenantId={tenantId} policy={policy.data} />
+    </>
+  )
 }
 
 function CatalogPolicyForm({

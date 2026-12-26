@@ -36,8 +36,9 @@ time limit only.
   `frontend/scripts/e2e-spec-seconds.json`. A new file counts as a usual one, so it needs no entry.
   The last job, `scripted-full`, compares the shards with the whole list and fails when a test ran
   in none of them or twice.
-- **Three jobs of their own.** `independent-chat-jobs.spec.ts` needs other worker settings than the
+- **Four jobs of their own.** `independent-chat-jobs.spec.ts` needs other worker settings than the
   rest, and `account-mail.spec.ts` needs a test inbox and sign-up by mail.
+  The [gateway model tests](#model-selection-recovery-and-spending-limits) use their own loopback server.
   `deep-research-upgrade-fallback.spec.ts` needs a backend with a search stand-in and an older skill
   package, which only `scripts/run-research-search-e2e.sh` starts. The job `research-search` runs
   that script.
@@ -222,6 +223,31 @@ bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full \
   e2e/gateway-basics-credentials.spec.ts \
   e2e/gateway-basics-builder.spec.ts \
   e2e/gateway-basics-usage.spec.ts
+```
+
+### Model selection, recovery and spending limits
+
+Run these files together or select a subset. The `scripted-full-gateway-models` job has its own
+stack because it permits the API to contact a model server on loopback. The runner rejects
+a selection mixed with unrelated files. Do not enable loopback destinations in a shared app.
+
+Use this group to check model registration, price changes, retirement and automatic selection.
+The local model can also return an error, resume serving or hand a request to a second route.
+The tests compare saved replies and costs with the requests that reached the server, including
+a blocked request, a connection check, a private chat, builder conversations and room messages.
+The lease test drops the response to an approved write after accepting it. After a reload and
+a follow-up, the chat still tells the user to check the outcome. The receiver has one submission.
+
+```sh
+bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full \
+  --manifest .omo/evidence/project-restart-consolidated-roadmap/gateway-models.json -- \
+  e2e/gateway-models-routes.spec.ts \
+  e2e/gateway-models-lifecycle.spec.ts \
+  e2e/gateway-models-lease-write.spec.ts \
+  e2e/gateway-usage.spec.ts \
+  e2e/gateway-usage-private.spec.ts \
+  e2e/gateway-usage-builder.spec.ts \
+  e2e/gateway-usage-room.spec.ts
 ```
 
 ## Team messaging live selection, 2026-12-17

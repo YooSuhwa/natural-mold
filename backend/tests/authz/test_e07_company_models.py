@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.dependencies import verify_csrf
 from app.models.model import Model
 from app.models.organization import Tenant
 from app.services import model_service
@@ -155,3 +156,44 @@ async def test_company_prompt_cache_migration_and_reset(
     assert restored.json()["org_ids"] == [str(TEST_ORG_ID)]
     await db.refresh(tenant)
     assert TEST_ORG_ID in selected_orgs(tenant.settings)
+
+
+async def test_company_model_retirement_uses_a_current_version_and_an_available_model(
+    client: AsyncClient, db: AsyncSession, test_app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await make_admin(db)
+    original = await company_model(db, TEST_TENANT_ID, "Legacy")
+    available = await platform_model(db, "New")
+    foreign = await company_model(db, await foreign_tenant(db), "Other")
+    path = f"{MODELS}/{original.id}"
+    models = (await client.get(MODELS)).json()["items"]
+    first = next(item for item in models if item["id"] == str(original.id))
+    headers = {"If-Match": first["version"]}
+    update = {
+        "cost_per_cache_read_token": 0,
+        "cost_per_cache_write_token": 0.000002,
+        "retires_on": "2040-06-30",
+        "successor_model_id": str(available.id),
+    }
+    with monkeypatch.context() as live:
+        live.delitem(test_app.dependency_overrides, verify_csrf)
+        rejected = await client.patch(path, headers=headers, json=update)
+        assert rejected.status_code == 403 and rejected.json()["error"]["code"] == "csrf_mismatch"
+    assert (await client.patch(path, json=update)).status_code == 409
+    invalid = {**update, "successor_model_id": str(foreign.id)}
+    assert (await client.patch(path, headers=headers, json=invalid)).status_code == 422
+    saved = await client.patch(path, headers=headers, json=update)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["successor_model_id"] == str(available.id)
+    assert saved.json()["cost_per_cache_read_token"] == 0
+    assert saved.json()["version"] != first["version"]
+    event = next(row for row in await actions(original.id) if row.action == "tenant.catalog_update")
+    assert event.event_metadata and event.event_metadata["change"] == "model_update"
+    assert set(update) <= set(event.event_metadata["changed_fields"])
+    assert (await client.patch(path, headers=headers, json=update)).status_code == 409
+    again = (await client.get(MODELS)).json()["items"]
+    persisted = next(item for item in again if item["id"] == str(original.id))
+    assert (
+        persisted["version"] == saved.json()["version"]
+        and persisted["retires_on"] == update["retires_on"]
+    )
