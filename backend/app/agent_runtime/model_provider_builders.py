@@ -226,6 +226,7 @@ def create_chat_model_for_test(
     *,
     api_key: str | None,
     base_url: str | None = None,
+    single_send: bool = False,
 ) -> BaseChatModel:
     """Build a deterministic, low-cost LangChain chat model for the test surface.
 
@@ -247,6 +248,8 @@ def create_chat_model_for_test(
         "max_tokens": TEST_COMPLETION_TOKEN_CAP,
         "temperature": 0,
     }
+    if single_send:
+        kwargs["max_retries"] = 1 if provider == "google" else 0
     if api_key:
         kwargs["api_key"] = api_key
     if base_url:

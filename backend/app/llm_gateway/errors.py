@@ -59,6 +59,14 @@ class AgentGatewayUnavailable(RuntimeError):
     """The worker could not connect to the shared gateway before sending anything."""
 
 
+class RedactedSendError(Exception):
+    """Keep billing and transport status when the caller must discard the source error."""
+
+    def __init__(self, code: str, failure: Failure | None = None) -> None:
+        super().__init__(code)
+        self.failure = failure
+
+
 class BodyTooLarge(LeaseProviderTransportError):
     def __init__(self) -> None:
         super().__init__("모델 요청 본문이 64MiB를 넘었습니다.", code="llm_body_too_large")
@@ -124,6 +132,8 @@ def classify(error: BaseException) -> Failure:
             return Failure(K.CANCELLED, "maybe")
         if isinstance(item, AgentGatewayUnavailable):
             return Failure(K.GATEWAY)
+        if isinstance(item, RedactedSendError) and item.failure is not None:
+            return item.failure
         if isinstance(item, BudgetExceeded):
             return Failure(K.BUDGET)
         if isinstance(item, (DispatchDeniedError, LeaseProviderTransportError)):

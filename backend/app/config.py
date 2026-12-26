@@ -279,7 +279,9 @@ class Settings(AuthzSettings):
 
     llm_gateway_transport: Literal["direct", "agentgateway"] = "direct"
     llm_gateway_callers: str = (
-        "followup,private_chat,room_router,memory,workflow_node,workflow_edit,model_routing"
+        "followup,private_chat,room_router,memory,workflow_node,workflow_edit,model_routing,"
+        "memory_search,memory_index,image_description,moderation,model_test,list_models,"
+        "credential_test,health_check"
     )
     llm_gateway_reserve: Literal["observe", "enforce"] = "observe"
     llm_agentgateway_url: str = ""

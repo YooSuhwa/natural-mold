@@ -643,3 +643,74 @@ async def _drift(company: Company) -> int:
             .group_by(BudgetPeriod.period_id)
         )
         return sum(held != total for held, total in rows)
+
+
+async def test_search_vector_is_available_under_the_recall_deadline_before_settlement(
+    company: Company,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A reader gets a vector under observe, even after exceeding a configured ceiling."""
+    from app import database
+    from app.llm_gateway.guard import drain_search_settlements
+    from app.models.organization import Tenant
+    from app.services import memory_embedder, memory_vectors
+
+    assert company.spec.org_id is not None and company.spec.user_id is not None
+    context = OrgContext(
+        tenant_id=company.spec.tenant_id, org_id=company.spec.org_id, user_id=company.spec.user_id
+    )
+    await company.limit("0.00000001")
+    async with company.owner() as db:
+        model_row = Model(
+            tenant_id=context.tenant_id,
+            provider="openai",
+            model_name="synthetic-embedding",
+            display_name="기억",
+            kind="embedding",
+            embedding_dimensions=2,
+            cost_per_input_token=PRICE_IN,
+        )
+        db.add(model_row)
+        await db.flush()
+        tenant = await db.get_one(Tenant, context.tenant_id)
+        embedder = memory_vectors.bind_embedder(
+            tenant,
+            model_row,
+            org_id=context.org_id,
+            api_key="fixture",
+            key_base_url=None,
+        )
+        await db.commit()
+    assert embedder is not None
+    monkeypatch.setattr(database, "async_session", company.app)
+    monkeypatch.setattr(settings, "llm_gateway_reserve", "enforce")
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        assert request.url == httpx.URL("https://api.openai.com/v1/embeddings")
+        return httpx.Response(
+            200, json={"data": [{"index": 0, "embedding": [3, 4]}], "usage": {"prompt_tokens": 15}}
+        )
+
+    monkeypatch.setattr(
+        memory_embedder,
+        "outbound_http_client",
+        lambda **_kwargs: httpx.AsyncClient(transport=httpx.MockTransport(reply)),
+    )
+    started = perf_counter()
+    [result] = await memory_embedder.search_embeddings(
+        embedder, context, ["기억"], seconds=settings.memory_embedding_timeout_seconds
+    )
+    elapsed = perf_counter() - started
+    await drain_search_settlements()
+    assert result.tolist() == pytest.approx([0.6, 0.8])
+    assert elapsed < settings.memory_embedding_timeout_seconds
+    cost = PRICE_IN * 15
+    [entry], [hold] = await company.rows(SpendEvent), await company.rows(Reservation)
+    assert (entry.purpose, entry.user_id, entry.tokens_in, entry.cost_usd) == (
+        "memory_search",
+        context.user_id,
+        15,
+        cost,
+    )
+    assert (hold.state, hold.actual_amount) == ("settled", cost)
+    assert await company.period() == (0, cost)

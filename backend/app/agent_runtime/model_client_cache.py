@@ -102,15 +102,19 @@ def moderation_clients(api_key: str, base_url: str) -> tuple[OpenAI, AsyncOpenAI
     if cached is not None:
         _MODERATION_CLIENTS.move_to_end(slot)
         return cached
-    from openai import AsyncOpenAI, OpenAI
+    from openai import DEFAULT_MAX_RETRIES, AsyncOpenAI, OpenAI
 
+    from app.llm_gateway.credentials import gateway_enabled
     from app.outbound.client import outbound_http_client, outbound_sync_http_client
 
     sync_http = outbound_sync_http_client(timeout=5.0)
     async_http = outbound_http_client(timeout=5.0)
+    retries = 0 if gateway_enabled("moderation") else DEFAULT_MAX_RETRIES
     clients = (
-        OpenAI(api_key=api_key, base_url=base_url, http_client=sync_http),
-        AsyncOpenAI(api_key=api_key, base_url=base_url, http_client=async_http),
+        OpenAI(api_key=api_key, base_url=base_url, http_client=sync_http, max_retries=retries),
+        AsyncOpenAI(
+            api_key=api_key, base_url=base_url, http_client=async_http, max_retries=retries
+        ),
     )
     close_when_unused(clients[0], sync_http, clients[1], async_http)
     _MODERATION_CLIENTS[slot] = clients

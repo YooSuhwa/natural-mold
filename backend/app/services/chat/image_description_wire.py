@@ -6,11 +6,14 @@ import asyncio
 import base64
 import json
 import math
+from dataclasses import replace
 from typing import Literal
 
 import httpx
 
 from app.agent_runtime.model_provider_registry import is_gpt5_family
+from app.llm_gateway.contracts import Failure
+from app.llm_gateway.errors import RedactedSendError, classify
 from app.models.chat_image_description import MAX_DESCRIPTION_CHARS
 from app.outbound.client import outbound_http_client
 
@@ -18,15 +21,19 @@ _MAX_RESPONSE_BYTES = 64 * 1024
 _MAX_INPUT_TOKENS = 2**31 - 1
 
 
-class ImageDescriptionWireError(Exception):
+class ImageDescriptionWireError(RedactedSendError):
     """Only the error code crosses the provider boundary."""
 
-    def __init__(self, code: Literal["provider_failed", "provider_timeout"]) -> None:
+    def __init__(
+        self, code: Literal["provider_failed", "provider_timeout"], failure: Failure | None = None
+    ) -> None:
         self.code: Literal["provider_failed", "provider_timeout"] = code
-        super().__init__(code)
+        super().__init__(code, failure)
 
 
 async def _description(response: httpx.Response, max_output_tokens: int) -> tuple[str, int, int]:
+    if response.status_code >= 400:
+        response.raise_for_status()
     if (
         response.status_code != 200
         or response.headers.get("content-encoding", "identity") != "identity"
@@ -68,9 +75,11 @@ async def send_image_description(
     question: str,
     max_output_tokens: int,
     timeout_seconds: float,
+    via_gateway: bool = False,
 ) -> tuple[str, int, int]:
     """Describe a single image. The caller has authorized the exact URL, image and key."""
     code: Literal["provider_failed", "provider_timeout"]
+    failure: Failure | None = None
     try:
         url = httpx.URL(endpoint)
         if (
@@ -114,6 +123,15 @@ async def send_image_description(
             ],
         }
 
+        if via_gateway:
+            from app.llm_gateway.adapters import gateway_response
+
+            async with (
+                asyncio.timeout(timeout_seconds),
+                gateway_response("/chat/completions", payload, seconds=timeout_seconds) as response,
+            ):
+                return await _description(response, max_output_tokens)
+
         async with (
             asyncio.timeout(timeout_seconds),
             outbound_http_client(
@@ -127,10 +145,14 @@ async def send_image_description(
             ) as response,
         ):
             return await _description(response, max_output_tokens)
-    except (TimeoutError, httpx.TimeoutException):
-        code = "provider_timeout"
+    except (TimeoutError, httpx.HTTPError) as exc:
+        failure = replace(classify(exc), request_id=None)
+        code = (
+            "provider_timeout"
+            if isinstance(exc, (TimeoutError, httpx.TimeoutException))
+            else "provider_failed"
+        )
     except (
-        httpx.HTTPError,
         httpx.InvalidURL,
         ValueError,
         TypeError,
@@ -139,4 +161,4 @@ async def send_image_description(
         RecursionError,
     ):
         code = "provider_failed"
-    raise ImageDescriptionWireError(code)
+    raise ImageDescriptionWireError(code, failure)

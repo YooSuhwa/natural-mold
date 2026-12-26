@@ -464,7 +464,7 @@ async def test_credential(
     if definition.scopes == ("tenant",):
         raise HTTPException(403, "회사 검색 설정에서 비용을 확인한 뒤 시험해 주세요.")
     data = await open_values(cred, "probe")
-    result = await CredentialTester().run(definition, data)
+    result = await CredentialTester(tenant_id=context.tenant_id).run(definition, data)
     payload = result.to_dict()
     await credential_service.record_test(db, CredentialTestRecord(cred.id, user.id, payload), scope)
     visible = _visible_test(cred, payload, user.id)

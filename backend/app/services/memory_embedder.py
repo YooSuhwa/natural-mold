@@ -8,16 +8,19 @@ registry (``models.kind = 'embedding'``), picked in the company memory settings.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
 import math
 import uuid
-from dataclasses import dataclass
-from typing import Protocol
+from dataclasses import dataclass, field, replace
+from decimal import Decimal
+from typing import Any, Protocol
 
 import numpy as np
 
+from app.authz.org_context import OrgContext
 from app.database import async_session, platform_session
 from app.outbound.client import outbound_http_client
 from app.services.memory_recall_policy import RecallMode
@@ -41,7 +44,7 @@ class MemoryEmbedder(Protocol):
 class OpenAIShapedEmbedder:
     model: str
     dimensions: int
-    api_key: str | None
+    api_key: str | None = field(repr=False)
     base_url: str
     generation: int = 0
     registry_id: uuid.UUID | None = None
@@ -49,22 +52,71 @@ class OpenAIShapedEmbedder:
     recall_mode: RecallMode = "off"
     recall_floor: float | None = None
 
+    tenant_id: uuid.UUID | None = None
+    org_id: uuid.UUID | None = None
+    credential_id: uuid.UUID | None = None
+    input_price: Decimal | None = None
+    search_user_id: uuid.UUID | None = None
+
     async def embed(self, texts: list[str], *, seconds: float) -> list[np.ndarray]:
-        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
-        async with outbound_http_client(timeout=seconds) as client:
-            response = await client.post(
-                f"{self.base_url.rstrip('/')}/embeddings",
-                json={"model": self.model, "input": texts, "dimensions": self.dimensions},
-                headers=headers,
+        from app.llm_gateway.adapters import embedding
+        from app.llm_gateway.contracts import CallSpec, Route
+        from app.llm_gateway.credentials import gateway_enabled
+
+        body = {"model": self.model, "input": texts, "dimensions": self.dimensions}
+
+        async def direct() -> dict[str, Any]:
+            headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+            async with outbound_http_client(
+                timeout=seconds, https_only=bool(self.api_key)
+            ) as client:
+                response = await client.post(
+                    f"{self.base_url.rstrip('/')}/embeddings", json=body, headers=headers
+                )
+                response.raise_for_status()
+                return response.json()
+
+        purpose = "memory_search" if self.search_user_id else "memory_index"
+        if gateway_enabled(purpose):
+            if self.tenant_id is None:
+                raise PermissionError("embedding_tenant_required")
+            spec = CallSpec(purpose, self.tenant_id, self.org_id, self.search_user_id)
+            route = Route(
+                self.provider,
+                self.model,
+                self.api_key or "",
+                self.base_url,
+                model_id=self.registry_id,
+                credential_id=self.credential_id,
+                input_price=self.input_price,
+                output_price=Decimal(0),
             )
-            response.raise_for_status()
-            data = sorted(response.json()["data"], key=lambda item: item["index"])
+            reply = await embedding(spec, route, body, seconds=seconds, direct=direct)
+        else:
+            reply = await direct()
+        data = sorted(reply["data"], key=lambda item: item["index"])
         vectors = [normalized(item["embedding"]) for item in data]
         if [item["index"] for item in data] != list(range(len(texts))) or not all(
             valid_vector(v, self.dimensions) for v in vectors
         ):
             raise ValueError("embedding reply does not match the request")
         return vectors
+
+
+async def search_embeddings(
+    embedder: MemoryEmbedder, context: OrgContext, texts: list[str], *, seconds: float
+) -> list[np.ndarray]:
+    """A query is billed to its caller, unlike the company's background index."""
+    if isinstance(embedder, OpenAIShapedEmbedder):
+        if embedder.tenant_id not in (None, context.tenant_id) or embedder.org_id not in (
+            None,
+            context.org_id,
+        ):
+            raise PermissionError("embedding_scope_changed")
+        embedder = replace(embedder, search_user_id=context.user_id)
+    budget = min(seconds, 1.0)
+    async with asyncio.timeout(budget):
+        return await embedder.embed(texts, seconds=budget)
 
 
 def normalized(values: object) -> np.ndarray:
@@ -137,6 +189,7 @@ __all__ = [
     "from_bytes",
     "normalized",
     "resolve_embedder",
+    "search_embeddings",
     "text_hash",
     "to_bytes",
     "valid_vector",

@@ -354,6 +354,7 @@ async def serve(worker: Worker) -> None:
     from app.agent_runtime.checkpointer import init_checkpointer, shutdown_checkpointer
     from app.config import settings
     from app.hooks import register_default_hooks
+    from app.llm_gateway.guard import drain_search_settlements
     from app.security.production_check import enforce_production_safety
     from app.security.rls_role_check import enforce_rls_role_safety
 
@@ -399,6 +400,7 @@ async def serve(worker: Worker) -> None:
         serve_runs(False)
         await stop_room_progress()
         await wake.close()
+        await drain_search_settlements()
         await spend_queue.stop()
         await close_authz_runtime()
         await shutdown_checkpointer()
