@@ -1,3 +1,7 @@
+import { NextIntlClientProvider } from 'next-intl'
+import en from '../../messages/en.json'
+import ko from '../../messages/ko.json'
+import { OriginBadge } from '@/components/marketplace/badges/origin-badge'
 import { render, screen, userEvent, waitFor, within } from '../test-utils'
 import { SkillsPageClient } from '@/app/skills/_components/skills-page-client'
 import type { Skill } from '@/lib/types/skill'
@@ -130,6 +134,61 @@ describe('SkillsPage', () => {
     expect(screen.getByText('Korea Weather')).toBeInTheDocument()
     expect(screen.getByText(/korea-weather · v0\.1\.0/)).toBeInTheDocument()
     expect(screen.getByText('2개 에이전트')).toBeInTheDocument()
+  })
+
+  it.each(['ko', 'en'] as const)(
+    'localizes skill origins in %s and preserves a named sharing source',
+    async (locale) => {
+      const messages = locale === 'ko' ? ko : en
+      const origins = messages.marketplace.badges.origin
+      const kinds = [
+        ['created_by_me', '직접 만든 리소스'],
+        ['imported_by_me', '내가 가져온 리소스'],
+        ['built_in_k_skill', '기본 제공 (k-skill)'],
+        ['shared_with_me', '공유받은 리소스'],
+        ['community', '커뮤니티'],
+        ['system_seed', '기본 제공'],
+      ] as const
+      mockUseSkills.mockReturnValue({
+        data: [
+          ...kinds.map(([kind, label], i) =>
+            buildSkill({
+              id: 'skill-' + i,
+              name: 'Sample-' + i,
+              slug: 'sample-' + i,
+              origin_summary: { kind, label },
+            }),
+          ),
+          buildSkill({
+            id: 'skill-shared',
+            name: 'Shared sample',
+            origin_summary: {
+              kind: 'shared_with_me',
+              label: '공유받은 리소스',
+              source_name: 'Taylor',
+            },
+          }),
+        ],
+        isLoading: false,
+      })
+      render(
+        <NextIntlClientProvider locale={locale} messages={messages}>
+          <SkillsPageClient />
+        </NextIntlClientProvider>,
+      )
+      const table = await screen.findByRole('table')
+      kinds.forEach(([kind], i) => {
+        const row = within(table).getByRole('row', { name: new RegExp('Sample-' + i) })
+        expect(row).toHaveTextContent(origins[kind])
+      })
+      expect(table).toHaveTextContent(locale === 'ko' ? 'Taylor님이 공유' : 'Shared by Taylor')
+      expect(table).not.toHaveTextContent('직접 만든 리소스')
+    },
+  )
+
+  it('preserves a supplied marketplace badge caption outside the skills list', () => {
+    render(<OriginBadge summary={{ kind: 'created_by_me', label: 'Existing caption' }} />)
+    expect(screen.getByText('Existing caption')).toBeInTheDocument()
   })
 
   it('표 행에 상태·평가 요약 배지를 보여준다', () => {

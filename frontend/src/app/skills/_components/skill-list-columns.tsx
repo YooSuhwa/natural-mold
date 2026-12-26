@@ -72,7 +72,7 @@ export function buildSkillColumns({
             ) : (
               <SkillHealthBadge health={row.original.health} />
             )}
-            <OriginBadge summary={row.original.origin_summary} />
+            <OriginBadge summary={row.original.origin_summary} preferLocalizedKind />
           </div>
         )
       },
