@@ -9,8 +9,10 @@ export async function oversizedDraft(ctx, draft, id, input) {
   await input.fill(long)
   const rejected = await draft.save(id, 422)
   expect(rejected.error).toMatchObject({ code: 'VALIDATION_ERROR' })
-  const message = page.getByRole('alert').filter({ hasText: t.failure })
-  await expect(message).toHaveText(t.failure, visible)
+  const message = page.getByRole('alert').filter({ hasText: t.caseEditor.caseTooLarge })
+  await expect(message).toHaveText(t.caseEditor.caseTooLarge, visible)
+  await expect(input).toBeEditable()
+  await expect(draft.saveButton).toBeEnabled()
   await expect(input).toHaveValue(long)
   await message.scrollIntoViewIfNeeded()
   await step(
@@ -18,6 +20,8 @@ export async function oversizedDraft(ctx, draft, id, input) {
     'Expected validation error (422). The draft remains editable.',
   )
   await input.fill(original)
+  await expect(message).toBeHidden(visible)
+  await expect(draft.saveButton).toBeEnabled()
 }
 
 export async function offlineAfterSave(ctx, draft, id, edit) {
@@ -106,6 +110,7 @@ export async function retryRead(ctx, draft, version, name) {
 export async function bilingualHistory(ctx, set) {
   const { page, expect, step, api, sets, messages, locale } = ctx
   const rows = await historicalFailures(ctx, set.id)
+  await page.setViewportSize({ width: 1440, height: 1500 })
   const other = locale === 'ko' ? 'en' : 'ko'
   const path = new URL('../../../../frontend/messages/' + other + '.json', import.meta.url)
   const next = JSON.parse(readFileSync(path, 'utf8'))
@@ -138,7 +143,10 @@ export async function bilingualHistory(ctx, set) {
       await expect(detail).toContainText(id, visible)
       await expect(detail).toContainText(localized, visible)
       await expect(page.locator('body')).not.toContainText(code)
-      await detail.evaluate((element) => element.scrollIntoView({ block: 'center' }))
+      await detail.evaluate((element) => element.scrollIntoView({ block: 'start' }))
+      await expect(detail.getByText(id, { exact: true })).toBeInViewport(visible)
+      await expect(detail.getByText(localized, { exact: true })).toBeInViewport(visible)
+      await expect(history.getByText(localized, { exact: true })).toBeInViewport(visible)
       await step(
         language + '-' + key,
         'Historical fixture. The same saved run is read via the API in each language.',
