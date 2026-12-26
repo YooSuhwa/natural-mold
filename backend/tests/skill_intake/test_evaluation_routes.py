@@ -4,11 +4,12 @@ from typing import TypedDict
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import event, update
 
 from app.authz.company_catalog import CREDENTIAL_ORGS_KEY, MODEL_ORGS_KEY, with_designation
 from app.authz.platform_scope import PlatformScope
-from app.config import settings
+from app.config import _settings_from_env_file, settings
 from app.credentials.creation import CredentialCreation
 from app.exceptions import AppError
 from app.models.credential import Credential
@@ -432,3 +433,35 @@ async def test_duplicate_pricing_fails_closed_until_exact_model_can_be_resolved(
     await db.commit()
     recovered = await resolve_slot_routes(db, ctx)
     assert recovered["agent"]["unit_usd"] == "0.17817600"
+
+
+def test_litellm_example_values_are_optional_and_validate_limits(monkeypatch):
+    monkeypatch.setenv("SKILL_EVALUATION_LITELLM_ORIGIN", "")
+    monkeypatch.setenv("SKILL_EVALUATION_LITELLM_CALL_MAX_USD", "")
+    monkeypatch.setenv("SKILL_AGENT_EVALUATION_LITELLM_CALL_MAX_USD", "")
+    omitted = _settings_from_env_file(None)
+    assert omitted.skill_evaluation_litellm_origin is None
+    assert omitted.skill_evaluation_litellm_call_max_usd is None
+    assert omitted.skill_agent_evaluation_litellm_call_max_usd is None
+    monkeypatch.setenv("SKILL_EVALUATION_LITELLM_ORIGIN", ORIGIN)
+    monkeypatch.setenv("SKILL_EVALUATION_LITELLM_CALL_MAX_USD", "0.00330000")
+    monkeypatch.setenv("SKILL_AGENT_EVALUATION_LITELLM_CALL_MAX_USD", "0.00900000")
+    configured = _settings_from_env_file(None)
+    assert configured.skill_evaluation_litellm_origin == ORIGIN
+    assert configured.skill_evaluation_litellm_call_max_usd == Decimal("0.00330000")
+    assert configured.skill_agent_evaluation_litellm_call_max_usd == Decimal("0.00900000")
+    for invalid in ("0", "-1", "0.009000001", "NaN"):
+        monkeypatch.setenv("SKILL_AGENT_EVALUATION_LITELLM_CALL_MAX_USD", invalid)
+        with pytest.raises(ValidationError):
+            _settings_from_env_file(None)
+
+
+async def test_litellm_respects_enforced_credential_host_policy(db, ctx, monkeypatch):
+    _, _, key = await register_gateway(db, monkeypatch)
+    monkeypatch.setattr(settings, "credential_empty_hosts_policy", "enforce")
+    with pytest.raises(AppError):
+        await resolve_slot_routes(db, ctx, availability=True)
+    key.allowed_hosts = ["billing.example.invalid"]
+    await db.commit()
+    routes = await resolve_slot_routes(db, ctx)
+    assert routes["agent"]["base_url"] == ORIGIN + "/v1"

@@ -17,7 +17,7 @@ from app.models.credential import Credential
 from app.models.model import Model
 from app.models.organization import Organization, Tenant
 from app.models.system_llm_setting import SystemLlmSetting
-from app.outbound.hosts import host_allowed, host_of
+from app.outbound.destination import CredentialDestination, OutboundBlockedError, check_destination
 from app.services import system_credential_resolver
 from app.services.execution_contract.identity import digest
 from app.services.skill_evaluation_usage import ModelPricing
@@ -277,8 +277,11 @@ async def _connection(
     if model.provider == "openai_compatible" and not url:
         url = f"{settings.skill_evaluation_litellm_origin}/v1"
     endpoint = _endpoint(model.provider, url)
-    if credential.allowed_hosts and not host_allowed(host_of(endpoint), credential.allowed_hosts):
-        raise _unavailable()
+    destination = CredentialDestination(tuple(credential.allowed_hosts or ()), empty_ok=False)
+    try:
+        check_destination(endpoint, destination)
+    except OutboundBlockedError:
+        raise _unavailable() from None
     return _Connection(selected, credential, model, endpoint)
 
 

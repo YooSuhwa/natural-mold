@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Final, Literal
 from uuid import UUID
 
-from pydantic import AliasChoices, Field, PrivateAttr, SecretStr, model_validator
+from pydantic import AliasChoices, Field, PrivateAttr, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.authz.config import AuthzSettings
@@ -395,6 +395,16 @@ class Settings(AuthzSettings):
     cors_allowed_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     _compose_pin: str = PrivateAttr(default="")
+
+    @field_validator(
+        "skill_evaluation_litellm_origin",
+        "skill_evaluation_litellm_call_max_usd",
+        "skill_agent_evaluation_litellm_call_max_usd",
+        mode="before",
+    )
+    @classmethod
+    def _optional_evaluation_gateway(cls, value: object) -> object:
+        return None if value == "" else value
 
     @model_validator(mode="after")
     def _pin_personal_image(self) -> "Settings":

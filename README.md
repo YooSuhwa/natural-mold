@@ -395,6 +395,14 @@ Private chat imports and the evaluation worker default to enabled. Use `SKILL_IN
 
 For paid evaluations through LiteLLM, set `SKILL_EVALUATION_LITELLM_ORIGIN` to a trusted HTTPS origin and use its `/v1` endpoint for the OpenAI-compatible system model. Set `SKILL_EVALUATION_LITELLM_CALL_MAX_USD` to the gateway’s guaranteed per-call ceiling including fees. For agent execution, you can set a separate `SKILL_AGENT_EVALUATION_LITELLM_CALL_MAX_USD`. If omitted, execution uses the same ceiling as grading. Each ceiling must cover the maximum token cost for that role. The gateway must return a unique `x-litellm-call-id` per request, `x-litellm-response-cost` in USD and input/output token counts. Missing evidence leaves the charge pending without automatic retry. A reported overage is recorded and stops subsequent calls.
 
+Use the actual limits guaranteed by your gateway. The following values are examples.
+
+```dotenv
+SKILL_EVALUATION_LITELLM_ORIGIN=https://gateway.example.com
+SKILL_EVALUATION_LITELLM_CALL_MAX_USD=0.00330000
+SKILL_AGENT_EVALUATION_LITELLM_CALL_MAX_USD=0.00900000
+```
+
 ### Skill sandbox
 
 On personal local Docker installations, eligible offline skills reuse their own
