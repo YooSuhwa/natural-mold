@@ -167,7 +167,7 @@ async def _collect_checkpoint_headers(
 ) -> list[_CheckpointHeader]:
     """Collect checkpoint ids/parents without replaying message histories."""
 
-    config = {"configurable": {"thread_id": thread_id}}
+    config = {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
     raw: list[_CheckpointHeader] = []
     async for ct in checkpointer.alist(config):
         cfg = ct.config or {}
@@ -190,9 +190,11 @@ async def _collect_checkpoint_headers(
 
 
 async def checkpoint_exists(checkpointer: Any, thread_id: str, checkpoint_id: str) -> bool:
-    """Return whether a checkpoint belongs to a thread without materializing messages."""
+    """Only root checkpoints are branches that a conversation owner can select."""
 
-    async for ct in checkpointer.alist({"configurable": {"thread_id": thread_id}}):
+    async for ct in checkpointer.alist(
+        {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
+    ):
         cfg = ct.config or {}
         if cfg.get("configurable", {}).get("checkpoint_id") == checkpoint_id:
             return True

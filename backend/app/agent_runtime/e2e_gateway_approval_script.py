@@ -18,6 +18,56 @@ def gateway_approval_message(
     if "E2E_GATEWAY_" not in prompt:
         return None
     last = messages[-1]
+    if "E2E_GATEWAY_BRIEF" in prompt:
+        return AIMessage("확인할 곳은 북쪽과 서쪽 지점입니다.")
+    if "E2E_GATEWAY_CONTINUE" in prompt:
+        return AIMessage("대화를 이어서 확인했습니다.")
+    history = re.search(r"E2E_GATEWAY_HISTORY (failed|canceled) (agent_[0-9a-f]{8})", prompt)
+    if history and "task" in tools:
+        if isinstance(last, ToolMessage):
+            if last.status == "error":
+                raise RuntimeError("The delegated history check could not finish")
+            return AIMessage("조사 결과를 받았습니다.")
+        return AIMessage(
+            "",
+            tool_calls=[
+                _call(
+                    "task",
+                    subagent_type=history[2],
+                    description=f"E2E_GATEWAY_INTERNAL {history[1]}",
+                )
+            ],
+        )
+    internal = re.search(r"E2E_GATEWAY_INTERNAL (failed|canceled)", prompt)
+    if internal and "naver_search_local" in tools:
+        if isinstance(last, ToolMessage):
+            if internal[1] == "failed" and "local-result-north" in last.text:
+                raise RuntimeError("Scripted child failed after receiving the directory result")
+            return AIMessage("북쪽 조사 완료")
+        return AIMessage(
+            "북쪽 자료를 정리하고 있습니다.",
+            tool_calls=[
+                _call("naver_search_local", query="북쪽 지점", api_key="fixture-only-north")
+            ],
+        )
+
+    pair = re.search(r"E2E_GATEWAY_PAIR (agent_[0-9a-f]{8}) (agent_[0-9a-f]{8})", prompt)
+    if pair and "task" in tools:
+        if isinstance(last, ToolMessage):
+            results = [
+                message.text for message in messages[-2:] if isinstance(message, ToolMessage)
+            ]
+            if sorted(results) == ["북쪽 조사 완료", "서쪽 조사 완료"]:
+                return AIMessage("두 지점의 자료를 모두 확인했습니다.")
+            return AIMessage("조사 결과를 확인하지 못했습니다.")
+        return AIMessage(
+            "",
+            tool_calls=[
+                _call("task", subagent_type=agent, description=f"E2E_GATEWAY_LOOKUP {area}")
+                for agent, area in zip(pair.groups(), ("north", "west"), strict=True)
+            ],
+        )
+
     lookup = re.search(r"E2E_GATEWAY_LOOKUP (north|west|south)", prompt)
     if lookup and "naver_search_local" in tools:
         area = lookup[1]
