@@ -5,7 +5,7 @@ from app.tools.parameters import FieldDef, FieldKind
 
 
 async def _run(context: ToolRunContext) -> str:
-    from app.agent_runtime.tool_factory import scrape_web_page
+    from app.tool_gateway.executors.builtin import scrape_web_page
 
     url = context.parameters.get("url")
     if not isinstance(url, str) or not url.strip() or context.credentials is not None:

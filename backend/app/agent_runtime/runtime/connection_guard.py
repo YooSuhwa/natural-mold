@@ -490,11 +490,16 @@ def _arm(guard: ConnectionGuardMiddleware, tools: Sequence[BaseTool]) -> None:
 
     from app.agent_runtime.tool_factory import RegistryTool
     from app.credentials.connection_requirements import runtime_enabled
+    from app.tool_gateway.langchain import GatewayTool
 
     if not runtime_enabled():
         return
     for tool in tools:
-        if isinstance(tool, RegistryTool) and tool.name in guard.policy.guarded:
+        if (
+            isinstance(tool, RegistryTool)
+            or isinstance(tool, GatewayTool)
+            and tool.descriptor.executor == "http"
+        ) and tool.name in guard.policy.guarded:
             tool.on_auth_rejection(guard.provider_rejected)
 
 

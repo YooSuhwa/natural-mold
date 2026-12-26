@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from typing import Any, Final
+from uuid import UUID
 
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -210,18 +211,46 @@ async def run_model_node(
     return StepOutcome("completed", output=answer.value)
 
 
-async def run_tool_node(node: ToolNode, values: dict[str, Any]) -> StepOutcome:
+async def run_tool_node(
+    node: ToolNode,
+    values: dict[str, Any],
+    *,
+    context: OrgContext | None = None,
+    run_id: UUID | None = None,
+    step_id: UUID | None = None,
+) -> StepOutcome:
     """Call the read-only tool with rendered text arguments; its text is the result."""
+    from langchain_core.messages import ToolMessage
+
     from app.agent_runtime.basic_tools import basic_tools_scope
     from app.agent_runtime.tool_factory import create_builtin_tool
+    from app.tool_gateway.contracts import ToolCallContext
 
+    if context is None and node.tool != "current_datetime":
+        return StepOutcome(
+            "failed", error_code="tool_unavailable", error_message="도구 권한을 확인할 수 없습니다."
+        )
+    ctx = ToolCallContext(
+        tenant_id=str(context.tenant_id) if context else None,
+        org_id=str(context.org_id) if context else None,
+        user_id=str(context.user_id) if context else None,
+        workflow_run_id=str(run_id) if run_id else None,
+    )
     with basic_tools_scope(None):
-        tool = create_builtin_tool(f"builtin:{node.tool}")
+        tool = create_builtin_tool(f"builtin:{node.tool}", ctx=ctx)
     if tool is None:
         return StepOutcome("failed", error_code="tool_unavailable", error_message="없는 도구")
     args = {name: render(template, values) for name, template in node.args.items()}
     try:
-        result = await tool.ainvoke(args)
+        result = await tool.ainvoke(
+            {"name": tool.name, "type": "tool_call", "id": str(step_id or node.id), "args": args}
+        )
+        if isinstance(result, ToolMessage):
+            if result.status == "error":
+                return StepOutcome(
+                    "failed", error_code="tool_failed", error_message="도구 호출 실패"
+                )
+            result = result.content
     except Exception:
         logger.exception("workflow tool step %s failed", node.id)
         return StepOutcome("failed", error_code="tool_failed", error_message="도구 호출 실패")

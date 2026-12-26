@@ -35,8 +35,12 @@ class ToolCallContext:
     user_id: str | None = None
     agent_id: str | None = None
     run_id: str | None = None
+    workflow_run_id: str | None = None
     conversation_id: str | None = None
     profile_id: str | None = None
+    tool_id: str | None = None
+    server_key: str | None = None
+    execution_definition: tuple[Any, ...] | None = field(default=None, repr=False)
     config: RunnableConfig | None = field(default=None, repr=False, compare=False)
 
     @classmethod
@@ -47,11 +51,16 @@ class ToolCallContext:
         return cls(
             tenant_id=identity("tenant_id"),
             org_id=identity("org_id"),
-            user_id=identity("user_id"),
+            user_id=identity("scope_user_id") or identity("user_id"),
             agent_id=identity("agent_id"),
             run_id=identity("run_id"),
             conversation_id=identity("conversation_id"),
             profile_id=identity("profile_id"),
+            tool_id=identity("tool_id"),
+            execution_definition=tuple(config["execution_definition"])
+            if isinstance(config.get("execution_definition"), list | tuple)
+            else None,
+            server_key=f"mcp_server:{server}" if (server := identity("mcp_server_id")) else None,
         )
 
 
@@ -96,6 +105,7 @@ class ToolResult:
     content: Any = field(repr=False)
     artifact: Any = field(default=None, repr=False)
     may_have_run: bool = field(default=False, kw_only=True)
+    http_status: int | None = field(default=None, kw_only=True)
     reason: str | None = field(default=None, kw_only=True)
     write_failure: WriteFailure | None = field(default=None, kw_only=True)
 

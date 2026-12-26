@@ -119,7 +119,8 @@ ENTRIES = {
     "agent_runtime.room_news_connection._news_count": (
         "assignment",
         "checked_room_news_call tenant_session run_news_selection room_news_headers "
-        "room_policy_semantic_digest commit bind_destination outbound_http_client runner",
+        "room_policy_semantic_digest commit outbound_http_client CredentialDestination "
+        "request_call execute_request",
     ),
     "agent_runtime.room_news_connection.build_room_news_tool": (
         "assignment",

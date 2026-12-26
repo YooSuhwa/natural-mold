@@ -20,7 +20,7 @@ ZERO = "0" * 40
 
 EVERY_FILE = {"comments", "docs"}
 PYTHON = EVERY_FILE | {"ruff", "format", "types"}
-APP = PYTHON | {"authz", "rooms", "runtime-dependencies"}
+APP = PYTHON | {"authz", "rooms", "runtime-dependencies", "tool-gateway"}
 FRONTEND = EVERY_FILE | {
     "i18n",
     "design-system",

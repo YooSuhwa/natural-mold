@@ -255,6 +255,7 @@ agent_runtime/room_news_connection.py	_news_count	checked['args']['query'] != qu
 agent_runtime/room_news_connection.py	_news_count	checked_room_news_call(capability.policy, call, direction='egress')	credential
 agent_runtime/room_news_connection.py	_news_count	context.run_id is None	credential
 agent_runtime/room_news_connection.py	_news_count	isinstance(response, dict)	credential
+agent_runtime/room_news_connection.py	_news_count	result.outcome != 'success'	credential
 agent_runtime/room_news_connection.py	_news_count	run is None or run_news_selection(run) != selection	credential
 agent_runtime/room_news_connection.py	_news_count	runner is None	credential
 agent_runtime/room_news_connection.py	_news_count	secret in query	credential
@@ -2706,6 +2707,7 @@ team/resume.py	follows	run.id in visited or run.source != 'resume' or (not run.p
 team/runtime.py	runtime_session	not create and (not child) and (not team.closed) and (run.source == 'resume')	no-child
 team/split_wait.py	blocked	approval.tenant_id != run.tenant_id or approval.org_id != run.org_id or approval.conversation_id != run.conversation_id or (approval.subject_user_id != run.user_id) or (approval.agent_id != run.agent_id) or (approval.decider_user_id != run.user_id) or approval.resumed_run_id or (approval.kind != 'tool') or (approval.source not in ('chat', 'subagent'))	no-child
 team/wakeup.py	queue_reply	source='chat'	no-child
+tool_gateway/availability.py	prove_archived_dispatch	binding.independent_job or binding.room_context is not None or ctx.workflow_run_id or (ctx.run_id != str(binding.run_id)) or (active_lease_run() != ctx.run_id) or (ctx.tenant_id != str(binding.tenant_id)) or (ctx.org_id != str(binding.org_id)) or (ctx.user_id != str(binding.user_id)) or (ctx.conversation_id and ctx.conversation_id != str(binding.conversation_id))	room-proof
 tenancy/attribution.py	<module>	ExecutionSource = Literal['chat', 'trigger', 'api', 'workflow']	billing
 tenancy/attribution.py	<module>	_SOURCES: dict[str, tuple[str, InvokerType]] = {'chat': ('CHAT', 'user'), 'trigger': ('TRIGGER', 'schedule'), 'api': ('API', 'api'), 'workflow': ('WORKFLOW', 'user')}	billing
 tenancy/attribution.py	attribute_run	_SOURCES[source]	billing

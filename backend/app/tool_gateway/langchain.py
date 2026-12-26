@@ -6,6 +6,7 @@ from dataclasses import replace
 from typing import Any
 from uuid import uuid4
 
+import httpx
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
 from pydantic import BaseModel, PrivateAttr
@@ -32,6 +33,7 @@ class _CallFailed(Exception):
     def __init__(self, result: ToolResult) -> None:
         super().__init__(result.content)
         self.result = result
+        self.response = httpx.Response(result.http_status) if result.http_status else None
 
     def __str__(self) -> str:
         kind = self.result.write_failure if self.result.may_have_run else None
@@ -114,6 +116,8 @@ class GatewayTool(ReviewedDispatch, BaseTool):
 
     async def _arun(self, *args: Any, **kwargs: Any) -> tuple[Any, Any]:
         call_id, config = _invocation.get()
+        if self.descriptor.executor == "workflow" and not call_id:
+            raise _CallFailed(refused("invalid_arguments"))
         config = config or self._ctx.config
         run_id = (config or {}).get("configurable", {}).get("moldy_run_id")
         ctx = replace(

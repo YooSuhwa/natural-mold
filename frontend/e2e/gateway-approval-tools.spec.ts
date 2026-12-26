@@ -1,8 +1,8 @@
 import ko from '../messages/ko.json'
 import { supportsWebGL } from '../src/lib/agents/avatar-capture'
-import { API_BASE, expect } from './fixtures'
+import { API_BASE, apiGetJson, apiJson, expect } from './fixtures'
 import { button, slow } from './helpers/gateway-approval'
-import { callNames, test } from './helpers/gateway-approval-http'
+import { callNames, detail, test } from './helpers/gateway-approval-http'
 
 test('한글 도구 두 개를 설정에 저장한 뒤 다시 열어 각각의 호출 이름을 확인한다', async ({
   page,
@@ -44,4 +44,35 @@ test('한글 도구 두 개를 설정에 저장한 뒤 다시 열어 각각의 �
     ).toBeVisible(slow)
   }
   expect(await callNames(request, agent, daily)).toEqual(names)
+})
+
+test('도구 시험 실행은 점검 중인 응답을 실패로 알리고 다시 실행하면 결과를 저장한다', async ({
+  page,
+  request,
+  daily,
+}) => {
+  test.setTimeout(120_000)
+  const url = API_BASE + '/api/tools/' + daily.weather.id
+  const labels = ko.tool.runPanel
+  const dialog = await detail(page, daily.weather)
+  async function run(scenario: string) {
+    await dialog.getByLabel(labels.runtimeArgs).fill(JSON.stringify({ query_params: { scenario } }))
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.url() === url + '/run' && r.request().method() === 'POST',
+        slow,
+      ),
+      button(dialog, labels.run).click(),
+    ])
+    return apiJson(response, 'HTTP 도구 시험 실행')
+  }
+  expect(await run('offline')).toMatchObject({ success: false, http_status: 503 })
+  await expect(dialog.locator('pre')).toContainText('"http_status": 503')
+  expect(await apiGetJson(request, url)).toMatchObject({ last_used_at: null })
+  expect(await run('online')).toMatchObject({ success: true, http_status: 200 })
+  await expect(dialog.locator('pre')).toContainText('local-weather-ok')
+  await expect(dialog.locator('pre')).not.toContainText('"http_status": 503')
+  await page.reload()
+  expect(await apiGetJson(request, url)).toMatchObject({ last_used_at: expect.any(String) })
+  expect(daily.visits).toEqual(['/weather?scenario=offline', '/weather?scenario=online'])
 })

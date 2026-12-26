@@ -614,9 +614,13 @@ async def test_a_substitute_never_takes_the_agents_own_tools_place(
     assert _substitutes(components) == []
     graph = _graph(model, components, tool_risk=cfg.tool_risk)
     found = graph.nodes["tools"].bound.tools_by_name.get("search_pages")
-    assert (type(found).__name__ if found is not None else None) == (
-        None if blocked else "RegistryTool"
-    )
+    from app.tool_gateway.langchain import GatewayTool
+
+    if blocked:
+        assert found is None
+    else:
+        assert isinstance(found, GatewayTool)
+        assert found.descriptor.executor == "http"
 
 
 async def test_a_substitute_never_keeps_one_of_the_runtimes_own_tools_out(

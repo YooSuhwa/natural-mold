@@ -270,7 +270,9 @@ async def _news_count(capability: _NewsCapability, query: str, call_id: str) -> 
     from app.config import settings
     from app.conversation_gate.room_news_fields import checked_room_news_call
     from app.database import tenant_session
-    from app.outbound.destination import CredentialDestination, bind_destination
+    from app.outbound.destination import CredentialDestination
+    from app.tool_gateway.contracts import ToolCallContext
+    from app.tool_gateway.executors.http import execute_request, request_call
     from app.tools.definitions.naver_search import news_definition
     from app.tools.domain import ToolRunContext
 
@@ -308,14 +310,39 @@ async def _news_count(capability: _NewsCapability, query: str, call_id: str) -> 
             environment_proxies=False,
             follow_redirects=False,
         ) as client:
-            with bind_destination(CredentialDestination((NEWS_HOST,), False)):
-                response = await runner(
-                    ToolRunContext(
-                        parameters={"query": query, "display": 1, "start": 1},
-                        credentials=credentials,
-                        http_client=client,
-                    )
-                )
+            parameters = {"query": query, "display": 1, "start": 1}
+            result = await execute_request(
+                ToolCallContext.from_config(
+                    {
+                        "tenant_id": context.tenant_id,
+                        "org_id": context.org_id,
+                        "user_id": context.user_id,
+                        "agent_id": context.agent_id,
+                        "run_id": context.run_id,
+                        "conversation_id": context.conversation_id,
+                        "tool_id": selection.tool_id,
+                        "credential_id": selection.credential_id,
+                    }
+                ),
+                request_call(
+                    news_definition,
+                    selection.tool_id,
+                    call_id,
+                    {"query": query},
+                    parameters,
+                    "per_user",
+                ),
+                definition=news_definition,
+                destination=CredentialDestination((NEWS_HOST,), False),
+                request=ToolRunContext(
+                    parameters=parameters,
+                    credentials=credentials,
+                    http_client=client,
+                ),
+            )
+        if result.outcome != "success":
+            raise _invalid()
+        response = result.content
         count = response.get("total") if isinstance(response, dict) else None
         if type(count) is not int or not 0 <= count < 2**63:
             raise ValueError

@@ -53,7 +53,7 @@ from app.services import chat_service, conversation_run_service, conversation_ru
 from app.services.conversation_run_creation import create_run
 from tests.authz.f07_support import FakeToolModel
 from tests.authz.f12_mock_mcp import MockMcpServer, mcp_config, status
-from tests.authz.p14_mock_gmail import MAIL, MockGmail, gmail_credential, gmail_values
+from tests.authz.p14_mock_gmail import MAIL, MockGmail, bind_gmail, gmail_credential, gmail_values
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.integration._seed import seed_conversation_with_agent
@@ -441,6 +441,7 @@ async def test_a_subagents_provider_401_reaches_the_watching_parent_with_the_run
     conversation_id, agent_id, child = await _family()
     async with TestSession() as db:
         credential_id = (await gmail_credential(db, TEST_USER_ID, "old-token")).id
+        await bind_gmail(db, uuid.UUID(TOOL_ID), child.id, credential_id)
     gmail = MockGmail(accepted="new-token")
     gmail.install(monkeypatch)
     _child_tools(monkeypatch, [_gmail(child.id, credential_id)])

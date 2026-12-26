@@ -8,8 +8,10 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 from referencing import Registry
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.tool_gateway.availability import call_context, execution_refusal
 from app.tool_gateway.contracts import (
     Allow,
     Deny,
@@ -47,6 +49,7 @@ class Gateway:
     executor: Executor = field(repr=False)
     timeout_seconds: float = field(kw_only=True)
     account: Any = field(default=None, repr=False, kw_only=True)
+    session: AsyncSession | None = field(default=None, repr=False, kw_only=True)
 
     def __post_init__(self) -> None:
         if self.timeout_seconds <= 0 or not math.isfinite(self.timeout_seconds):
@@ -92,5 +95,8 @@ class Gateway:
             return refused("definition_changed")
         if not call.call_id or not _valid_arguments(call.descriptor, call.arguments):
             return refused("invalid_arguments")
+        ctx = call_context(ctx)
+        if reason := await execution_refusal(ctx, call, self.session):
+            return refused(reason)
         deadline = asyncio.get_running_loop().time() + self.timeout_seconds
         return await self.executor.invoke(ctx, call, self.account, deadline=deadline)

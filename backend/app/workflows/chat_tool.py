@@ -28,9 +28,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
+from app.config import settings
 from app.exceptions import AppError, ValidationError
 from app.models.agent_workflow import AgentWorkflowLink
 from app.models.workflow import RUN_TERMINAL, Workflow, WorkflowRun, WorkflowVersion
+from app.tool_gateway.contracts import ToolCallContext, ToolDescriptor
+from app.tool_gateway.executors.common import descriptor
+from app.tool_gateway.executors.workflow import WorkflowExecutor, error_result
+from app.tool_gateway.gateway import Gateway, enabled
+from app.tool_gateway.langchain import GatewayTool
+from app.tools.risk import builtin_tool_risk
 from app.workflows.definition import WorkflowDefinition, WorkflowInput
 
 TOOL_PREFIX: Final = "workflow_"
@@ -152,10 +159,14 @@ async def set_links(
     return await list_links(db, context, agent_id)
 
 
-def args_model(workflow_id: uuid.UUID, inputs: list[WorkflowInput]) -> type[BaseModel]:
+def args_model(
+    workflow_id: uuid.UUID, inputs: list[WorkflowInput], *, injected: bool = True
+) -> type[BaseModel]:
     """The tool's arguments: the published version's inputs, with their types and limits,
     plus the injected tool call id (hidden from the model)."""
-    fields: dict[str, Any] = {"tool_call_id": (Annotated[str, InjectedToolCallId], ...)}
+    fields: dict[str, Any] = {}
+    if injected:
+        fields["tool_call_id"] = (Annotated[str, InjectedToolCallId], ...)
     for item in inputs:
         if item.type == "file":
             continue
@@ -182,67 +193,14 @@ def run_result(run: WorkflowRun) -> dict[str, Any]:
     }
 
 
-async def _find_or_start(
-    db: AsyncSession,
-    context: OrgContext,
-    workflow_id: uuid.UUID,
-    inputs: dict[str, Any],
-    *,
-    conversation_id: uuid.UUID,
-    tool_call_id: str,
-    conversation_run_id: uuid.UUID | None,
-) -> WorkflowRun:
-    from app.services import audit_service
-    from app.workflows import runner
-
-    existing = await db.scalar(
-        select(WorkflowRun).where(
-            WorkflowRun.parent_conversation_id == conversation_id,
-            WorkflowRun.parent_tool_call_id == tool_call_id,
-        )
-    )
-    if existing is not None:
-        return existing
-    run = await runner.start_run(
-        db,
-        context,
-        workflow_id,
-        inputs,
-        parent={
-            "started_from": "chat_tool",
-            "parent_conversation_id": conversation_id,
-            "parent_tool_call_id": tool_call_id,
-            "parent_conversation_run_id": conversation_run_id,
-        },
-    )
-    await audit_service.record_event(
-        db,
-        actor_type="user",
-        actor_user_id=context.user_id,
-        owner_user_id=context.user_id,
-        action=runner.RUN_STARTED,
-        target_type="workflow_run",
-        target_id=run.id,
-        target_owner_user_id=context.user_id,
-        outcome="success",
-        metadata={
-            "workflow_id": str(workflow_id),
-            "version_id": str(run.version_id),
-            "started_from": "chat_tool",
-            "parent_conversation_id": str(conversation_id),
-            "parent_conversation_run_id": str(conversation_run_id) if conversation_run_id else None,
-        },
-    )
-    await db.commit()
-    return run
-
-
 @dataclass(frozen=True)
 class WorkflowToolSpec:
     workflow_id: uuid.UUID
     name: str
     description: str | None
     inputs: list[WorkflowInput]
+    agent_id: uuid.UUID | None = None
+    published_version_no: int | None = None
 
 
 async def specs_for_agent(
@@ -258,26 +216,51 @@ async def specs_for_agent(
         )
     ).scalars()
     for link in links:
+        if link.link_status != "active":
+            continue
         workflow = await _runnable(db, context, link.workflow_id)
         definition = await _published(db, workflow) if workflow is not None else None
         if workflow is None or definition is None:
             continue
         specs.append(
-            WorkflowToolSpec(workflow.id, workflow.name, workflow.description, definition.inputs)
+            WorkflowToolSpec(
+                workflow.id,
+                workflow.name,
+                workflow.description,
+                definition.inputs,
+                agent_id,
+                workflow.published_version_no,
+            )
         )
     return specs
 
 
-class WorkflowChatTool(StructuredTool):
+class WorkflowChatTool(GatewayTool):
     """A resumed workflow reads its terminal result without starting another run."""
 
+    def __init__(
+        self,
+        tool: ToolDescriptor,
+        gateway: Gateway,
+        ctx: ToolCallContext,
+        *,
+        args_schema: type[BaseModel],
+    ) -> None:
+        super().__init__(tool, gateway, ctx, args_schema=args_schema)
+
+    @property
+    def workflow_id(self) -> uuid.UUID:
+        return uuid.UUID(self.descriptor.source_name)
+
+
+class LegacyWorkflowChatTool(StructuredTool):
     workflow_id: uuid.UUID
 
 
 async def finished_chat_result(
     db: AsyncSession,
     context: OrgContext,
-    tool: WorkflowChatTool,
+    tool: WorkflowChatTool | LegacyWorkflowChatTool,
     conversation_id: uuid.UUID,
     parent: uuid.UUID,
     call_id: str,
@@ -309,57 +292,52 @@ def build_tool(
     conversation_run_id: uuid.UUID | None,
 ) -> BaseTool:
     """One workflow tool for this chat run (see the module docstring for the wait)."""
-    from langgraph.types import interrupt
-
-    from app.database import async_session, tenant_session
-
-    model = args_model(spec.workflow_id, spec.inputs)
-
-    async def call(tool_call_id: Annotated[str, InjectedToolCallId], **inputs: Any) -> str:
-        values = {name: value for name, value in inputs.items() if value is not None}
-        async with tenant_session(context, maker=async_session) as db:
-            try:
-                run = await _find_or_start(
-                    db,
-                    context,
-                    spec.workflow_id,
-                    values,
-                    conversation_id=conversation_id,
-                    tool_call_id=tool_call_id,
-                    conversation_run_id=conversation_run_id,
-                )
-            except AppError as exc:
-                return json.dumps(
-                    {"status": "failed", "error": exc.message, "code": exc.code},
-                    ensure_ascii=False,
-                )
-            run_id, status = run.id, run.status
-            if status in RUN_TERMINAL:
-                return json.dumps(run_result(run), ensure_ascii=False)
-        interrupt(
-            {
-                "type": WAIT_TYPE,
-                "workflow_run_id": str(run_id),
-                "workflow_id": str(spec.workflow_id),
-                "workflow_name": spec.name,
-            }
-        )
-        async with tenant_session(context, maker=async_session) as db:
-            current = await db.get(WorkflowRun, run_id)
-            result = run_result(current) if current else {"status": "gone"}
-        return json.dumps(result, ensure_ascii=False)
-
     description = (
         f"워크플로 '{spec.name}'을(를) 한 번 실행하고 최종 출력을 돌려받습니다. "
         "승인을 기다리느라 오래 걸릴 수 있으며, 끝나면 결과로 대화가 이어집니다."
     )
     if spec.description:
         description += f"\n\n워크플로 설명: {spec.description}"
-    return WorkflowChatTool.from_function(
-        workflow_id=spec.workflow_id,
-        coroutine=call,
+    name = tool_name(spec.workflow_id)
+    key = f"builtin:{name}"
+    model = args_model(spec.workflow_id, spec.inputs, injected=False)
+    tool = descriptor(
+        "workflow",
+        key=key,
         name=tool_name(spec.workflow_id),
+        source=str(spec.workflow_id),
         description=description,
+        schema=model.model_json_schema(),
+        risk=builtin_tool_risk(key),
+        definition=spec.published_version_no,
+    )
+    executor = WorkflowExecutor(tool, spec, context, conversation_id, conversation_run_id)
+    if not enabled("workflow"):
+
+        async def call(tool_call_id: Annotated[str, InjectedToolCallId], **inputs: Any) -> str:
+            try:
+                return json.dumps(await executor.run(tool_call_id, **inputs), ensure_ascii=False)
+            except AppError as exc:
+                return error_result(exc)
+
+        return LegacyWorkflowChatTool.from_function(
+            workflow_id=spec.workflow_id,
+            coroutine=call,
+            name=tool_name(spec.workflow_id),
+            description=description,
+            args_schema=args_model(spec.workflow_id, spec.inputs),
+        )
+    return WorkflowChatTool(
+        tool,
+        Gateway(executor, timeout_seconds=settings.tool_call_timeout),
+        ToolCallContext(
+            tenant_id=str(context.tenant_id),
+            org_id=str(context.org_id),
+            user_id=str(context.user_id),
+            agent_id=str(spec.agent_id) if spec.agent_id else None,
+            conversation_id=str(conversation_id),
+            run_id=str(conversation_run_id) if conversation_run_id else None,
+        ),
         args_schema=model,
     )
 

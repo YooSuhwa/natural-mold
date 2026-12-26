@@ -282,7 +282,7 @@ class Settings(AuthzSettings):
     mcp_runtime_url: str = ""
     mcp_runtime_token_secret: str = ""
     mcp_gateway_enabled: bool = False
-    tool_gateway_executors: str = "mcp"
+    tool_gateway_executors: str = "mcp,http,builtin,workflow"
 
     llm_route_health_enabled: bool = True
     llm_gateway_transport: Literal["direct", "agentgateway"] = "direct"

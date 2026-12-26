@@ -17,20 +17,14 @@ import hashlib
 import json
 import logging
 import re
-import time
-import uuid as _uuid
-from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
-from functools import partial
+from collections.abc import Callable
 from typing import Any
-from urllib.parse import urljoin, urlsplit
 
 import httpx
 from langchain_core.callbacks import AsyncCallbackManagerForToolRun
 from langchain_core.messages import ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, StructuredTool, ToolException
-from langgraph.errors import GraphBubbleUp
 from pydantic import BaseModel, Field, PrivateAttr, create_model
 
 from app.agent_runtime.recovery_read_tool import RecoverySafeReadTool
@@ -43,31 +37,27 @@ from app.agent_runtime.temporal import (
 from app.agent_runtime.tool_failures import (
     ToolCallFailed,
     failed_result,
-    http_answer_failed,
     http_call_failed,
     mark_answered,
+    mark_request,
 )
 from app.agent_runtime.ui_data_projection import DEMO_UI_DATA_TOOL_NAME, demo_ui_data_tool_name
-from app.agent_runtime.url_guard import BlockedUrlError, ensure_url_allowed
 from app.chat_recovery.review_dispatch import ReviewedDispatch, before_transport
 from app.config import settings
-from app.guardrails.public_sources import OMITTED, has_signed_link, public_text
-from app.hooks import HookContext, HookResult, hooks
-from app.marketplace.redaction import without_url_queries
+from app.hooks import hooks as hooks
 from app.outbound.client import outbound_http_client
-from app.outbound.destination import (
-    CredentialDestination,
-    bind_destination,
-    guarded_destination,
-)
-from app.tenancy.limit_usage import Subject
+from app.tool_gateway.contracts import ToolCallContext
+from app.tool_gateway.executors.builtin import web_tool
+from app.tool_gateway.executors.http import _CALL_FIELDS, AuthRejection, runtime_executor
+from app.tool_gateway.gateway import Gateway, enabled
+from app.tool_gateway.langchain import GatewayTool
 from app.tool_gateway.names import legacy_tool_name as _safe_tool_name
 from app.tool_gateway.registry import model_description, stored_name
-from app.tools.domain import ToolDefinition, ToolRunContext
+from app.tools.domain import ToolDefinition
 from app.tools.keys import ToolRef, attach_tool_ref, builtin_key, ref_from_config
 from app.tools.parameters import FieldKind
 from app.tools.registry import registry as tool_registry
-from app.tools.research_errors import RESEARCH_SEARCH_KEYS, public_search_failure
+from app.tools.research_errors import RESEARCH_SEARCH_KEYS
 from app.tools.risk import attach_tool_risk, builtin_tool_risk, risk_from_definition
 
 _KIND_TO_PY_TYPE: dict[FieldKind, type] = {
@@ -83,21 +73,6 @@ _KIND_TO_PY_TYPE: dict[FieldKind, type] = {
 }
 
 
-_CALL_FIELDS = {
-    "gmail_send": {"to", "subject", "body"},
-    "google_chat_message": {"message"},
-    "google_calendar_event": {
-        "title",
-        "start_time",
-        "end_time",
-        "attendees",
-        "description",
-        "location",
-    },
-    "google_search_web": {"query"},
-    "google_search_image": {"query"},
-    "google_search_news": {"query"},
-}
 _OPTIONAL_CALL_FIELDS = {"attendees", "description", "location"}
 
 
@@ -121,6 +96,8 @@ def _build_runtime_args_schema(
             if f.name in _CALL_FIELDS[definition.key] and not stored_params.get(f.name)
         ]
     if not runtime_fields:
+        if definition.key in _CALL_FIELDS:
+            return create_model(f"{definition.key}_args")
         return None
 
     field_specs: dict[str, Any] = {}
@@ -187,6 +164,7 @@ def get_tool_http_client() -> httpx.AsyncClient:
             follow_redirects=True,
             headers={"User-Agent": "Mozilla/5.0 (Moldy Agent Builder)"},
         )
+        _TOOL_HTTP_CLIENT.event_hooks["request"].append(mark_request)
         _TOOL_HTTP_CLIENT.event_hooks["response"].append(mark_answered)
     return _TOOL_HTTP_CLIENT
 
@@ -208,196 +186,15 @@ def reset_tool_http_client_for_tests() -> None:
     _TOOL_HTTP_CLIENT = None
 
 
-def _public_result(row: dict) -> bool:
-    url = row.get("link")
-    if not isinstance(url, str):
-        return False
-    try:
-        parsed = urlsplit(url)
-        return bool(
-            parsed.hostname and parsed.scheme in ("http", "https") and parsed.username is None
-        )
-    except ValueError:
-        return False
-
-
-def _cited(text: str) -> str:
-    return f"retrieved_at={datetime.now(UTC).isoformat()}\n{text}"
-
-
 def _build_web_search_tool(*, cited: bool = False) -> BaseTool:
-    from langchain_community.tools import DuckDuckGoSearchResults
-    from langchain_community.utilities.duckduckgo_search import DuckDuckGoSearchAPIWrapper
-
-    class PublicSearch(DuckDuckGoSearchAPIWrapper):
-        def results(self, query: str, max_results: int, source: str | None = None):
-            rows = super().results(query, max_results, source)
-            return [
-                row
-                for row in rows
-                if not has_signed_link(row) and (not cited or _public_result(row))
-            ]
-
-    class ReviewedSearch(ReviewedDispatch, DuckDuckGoSearchResults):
-        async def _arun(self, query: str, **kwargs: Any) -> Any:
-            import asyncio
-
-            from app.conversation_gate.private_inputs import authorize_arguments, restore, scrub
-
-            payload = {"query": query}
-            values = await authorize_arguments("DuckDuckGo · web_search", [self.backend], payload)
-            if values is None:
-                return "Private search cancelled.", None
-            await before_transport()
-            if not values:
-                content, artifact = await super()._arun(query, **kwargs)
-                return (_cited(content) if cited else content), artifact
-            try:
-                content, _ = await asyncio.to_thread(self._run, restore(payload, values)["query"])
-                safe = await scrub(content, values)
-                return (_cited(safe) if cited else safe), None
-            except Exception:
-                raise ToolException("Private search failed") from None
-
-    return ReviewedSearch(
-        api_wrapper=PublicSearch(),
-        name="web_search",
-        description=(
-            "웹에서 키워드를 검색하여 최신 뉴스와 정보를 찾습니다. "
-            "각 결과에 title, snippet, link(URL), date, source가 포함됩니다. "
-            "반드시 결과의 link를 출처로 사용하세요. URL을 직접 만들지 마세요."
-        ),
-        num_results=5,
-        backend="text" if cited else "news",
-        output_format="json" if cited else "string",
+    return web_tool(
+        "builtin:web_search", ToolCallContext(), lambda: get_tool_http_client(), cited=cited
     )
-
-
-_SCRAPE_MAX_REDIRECTS = 5
-_SCRAPE_MAX_BODY_BYTES = 2 * 1024 * 1024
-
-
-async def _fetch_scrape_response(client: httpx.AsyncClient, url: str) -> tuple[str, bytes, str]:
-    """GET ``url`` with per-hop SSRF validation and a bounded body read.
-
-    Redirects are followed manually (the shared client's follow_redirects
-    would hop to unvalidated targets). Returns (final_url, body, encoding).
-    """
-
-    target = url
-    for _ in range(_SCRAPE_MAX_REDIRECTS + 1):
-        if has_signed_link(target):
-            raise BlockedUrlError(OMITTED)
-        await ensure_url_allowed(target)
-        async with client.stream("GET", target, follow_redirects=False) as resp:
-            if resp.is_redirect:
-                location = resp.headers.get("location")
-                if not location:
-                    raise httpx.HTTPStatusError(
-                        "redirect without Location", request=resp.request, response=resp
-                    )
-                target = str(httpx.URL(target).join(location))
-                continue
-            resp.raise_for_status()
-            chunks: list[bytes] = []
-            total = 0
-            async for chunk in resp.aiter_bytes():
-                remaining = _SCRAPE_MAX_BODY_BYTES - total
-                if len(chunk) >= remaining:
-                    chunks.append(chunk[:remaining])
-                    total += remaining
-                    break
-                chunks.append(chunk)
-                total += len(chunk)
-            return target, b"".join(chunks), resp.encoding or "utf-8"
-    raise BlockedUrlError(f"too many redirects (>{_SCRAPE_MAX_REDIRECTS})")
-
-
-def _article_links(soup: Any, final_url: str) -> str:
-    page = urlsplit(final_url)
-    if page.username is not None:
-        return ""
-    base = soup.find("base", href=True)
-    try:
-        root = urljoin(final_url, base["href"]) if base else final_url
-    except ValueError:
-        return ""
-    links: dict[str, str] = {}
-    budget = 3000
-    content = soup.find("main") or soup
-    for anchor in content.find_all("a", href=True, limit=256):
-        raw = anchor["href"].strip()
-        if not raw or raw.startswith("#") or len(raw) > 480 or "\\" in raw:
-            continue
-        try:
-            url = urlsplit(urljoin(root, raw))
-        except ValueError:
-            continue
-        if (url.scheme, url.netloc) != (page.scheme, page.netloc) or url.query:
-            continue
-        link = url._replace(fragment="").geturl()
-        if url.path == page.path or link in links or has_signed_link(link):
-            continue
-        label = " ".join(anchor.stripped_strings)[:80].strip()
-        if not label or has_signed_link(label):
-            continue
-        line = f"\n{' '.join(label.split())} — {link}"
-        if len(line) > budget:
-            continue
-        links[link] = line
-        budget -= len(line)
-        if len(links) == 24:
-            break
-    return (
-        "\n\n본문에 연결된 같은 사이트의 글 (내용 미확인)" + "".join(links.values())
-        if links
-        else ""
-    )
-
-
-async def scrape_web_page(client: httpx.AsyncClient, url: str, *, cited: bool = False) -> str:
-    try:
-        from bs4 import BeautifulSoup
-    except ImportError:
-        return "Error: beautifulsoup4 패키지가 설치되지 않았습니다."
-
-    try:
-        final_url, body, encoding = await _fetch_scrape_response(client, url)
-    except BlockedUrlError as exc:
-        logger.warning("web_scraper blocked a URL")
-        return f"Error: 허용되지 않는 주소입니다 — {exc}"
-    except httpx.HTTPError as exc:
-        status = (
-            f" (HTTP {exc.response.status_code})" if isinstance(exc, httpx.HTTPStatusError) else ""
-        )
-        return (
-            f"Error: 페이지를 읽지 못했습니다{status}. 이 주소는 근거에서 빼고 "
-            "제목이나 기관명으로 다시 검색해 확인한 다른 원문을 사용하세요."
-        )
-
-    soup = BeautifulSoup(body.decode(encoding, errors="replace"), "html.parser")
-    for tag in soup.select(
-        "script,style,nav,footer,header,template,[hidden],dialog:not([open]),"
-        '.modal[aria-hidden="true" i],[role="dialog"][aria-hidden="true" i],'
-        '[role="alertdialog"][aria-hidden="true" i]'
-    ):
-        tag.decompose()
-    text = public_text(soup.get_text(separator="\n", strip=True)) + _article_links(soup, final_url)
-    return _cited(f"url={final_url}\n{text}") if cited else text
 
 
 def _build_web_scraper_tool(*, cited: bool = False) -> BaseTool:
-    from app.tools.definitions.web_scraper import PAGE_READER_DESCRIPTION
-
-    async def scrape_url(url: str) -> str:
-        if cited:
-            return await scrape_web_page(get_tool_http_client(), url, cited=True)
-        return await scrape_web_page(get_tool_http_client(), url)
-
-    return StructuredTool.from_function(
-        coroutine=scrape_url,
-        name="web_scraper",
-        description=PAGE_READER_DESCRIPTION,
+    return web_tool(
+        "builtin:web_scraper", ToolCallContext(), lambda: get_tool_http_client(), cited=cited
     )
 
 
@@ -696,7 +493,9 @@ _BUILTIN_BUILDERS: dict[str, Callable[[], BaseTool]] = {
 }
 
 
-def create_builtin_tool(definition_key: str, *, cited: bool = False) -> BaseTool | None:
+def create_builtin_tool(
+    definition_key: str, *, cited: bool = False, ctx: ToolCallContext | None = None
+) -> BaseTool | None:
     """Return a built-in helper tool if ``definition_key`` matches one."""
 
     from app.agent_runtime.basic_tools import basis_now, build_basic
@@ -716,10 +515,10 @@ def create_builtin_tool(definition_key: str, *, cited: bool = False) -> BaseTool
     builder = _BUILTIN_BUILDERS.get(definition_key)
     if builder is None:
         return None
-    if cited and definition_key == "builtin:web_search":
-        selected = _build_web_search_tool(cited=True)
-    elif cited and definition_key == "builtin:web_scraper":
-        selected = _build_web_scraper_tool(cited=True)
+    if definition_key in {"builtin:web_search", "builtin:web_scraper"}:
+        selected = web_tool(
+            definition_key, ctx or ToolCallContext(), lambda: get_tool_http_client(), cited=cited
+        )
     else:
         selected = builder()
     tool = attach_tool_risk(selected, builtin_tool_risk(definition_key))
@@ -729,75 +528,6 @@ def create_builtin_tool(definition_key: str, *, cited: bool = False) -> BaseTool
         else builtin_key(tool.name)
     )
     return attach_tool_ref(tool, ToolRef(key, tool.name))
-
-
-def _safe_uuid(value: Any) -> _uuid.UUID | None:
-    """Best-effort coercion of optional correlation IDs to ``UUID``."""
-
-    if value is None or value == "":
-        return None
-    if isinstance(value, _uuid.UUID):
-        return value
-    try:
-        return _uuid.UUID(str(value))
-    except (TypeError, ValueError):
-        return None
-
-
-def _summarize_output(definition_key: str, output: Any) -> str | None:
-    """Record only provider/count for research; other tools keep their capped preview."""
-
-    if definition_key in RESEARCH_SEARCH_KEYS:
-        data = output if isinstance(output, dict) else {}
-        provider = "tavily" if definition_key == "tavily_search" else data.get("provider")
-        if provider not in ("tavily", "searxng"):
-            provider = "unknown"
-        results = data.get("results")
-        count = len(results) if isinstance(results, list) else 0
-        return f"provider={provider} results={count}"
-    if output is None:
-        return None
-    text = output if isinstance(output, str) else str(output)
-    return text[:200]
-
-
-def _build_tool_hook_context(
-    *,
-    user_uuid: _uuid.UUID | None,
-    tenant_uuid: _uuid.UUID | None,
-    tool_uuid: _uuid.UUID | None,
-    credential_uuid: _uuid.UUID | None,
-    agent_uuid: _uuid.UUID | None,
-    tool_name: str,
-    definition_key: str,
-) -> HookContext | None:
-    """Build a ``HookContext`` for a tool call. Returns ``None`` without user/company."""
-
-    if user_uuid is None or tenant_uuid is None:
-        return None
-    return HookContext(
-        request_id=str(_uuid.uuid4()),
-        kind="tool_call",
-        user_id=user_uuid,
-        started_at=datetime.now(UTC).replace(tzinfo=None),
-        agent_id=agent_uuid,
-        tool_id=tool_uuid,
-        credential_id=credential_uuid,
-        metadata={"tool_name": tool_name, "definition_key": definition_key},
-        tenant_id=tenant_uuid,
-    )
-
-
-_REFUSED: dict[str, str] = {
-    "emergency_stop": "이 에이전트는 긴급 중지되어 요청을 보내지 않았습니다.",
-    "tool_disabled": "꺼 둔 도구라서 요청을 보내지 않았습니다.",
-    "registration_not_approved": "아직 승인되지 않은 도구라서 요청을 보내지 않았습니다.",
-    "availability_unknown": "도구를 쓸 수 있는지 확인하지 못해 요청을 보내지 않았습니다.",
-}
-
-AuthRejection = Callable[[str, str | None], Awaitable[tuple[str, dict[str, Any]] | None]]
-"""``(tool name, run id)`` -> the auth error result ``(content, artifact)`` for the
-provider's 401, or ``None`` to fail as before."""
 
 
 class RegistryTool(ReviewedDispatch, StructuredTool):
@@ -910,7 +640,7 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
                 _build_current_datetime_tool(RoomClockTool), builtin_tool_risk(definition_key)
             )
             return attach_tool_ref(tool, ToolRef(builtin_key(tool.name), tool.name))
-    builtin = create_builtin_tool(definition_key)
+    builtin = create_builtin_tool(definition_key, ctx=ToolCallContext.from_config(tool_config))
     if builtin is not None:
         return builtin
 
@@ -923,151 +653,6 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
         )
         return None
 
-    stored_params = dict(tool_config.get("parameters") or {})
-    credentials = tool_config.get("credentials")
-    destination = CredentialDestination.from_config(tool_config.get("credential_destination"))
-
-    runner = definition.runner
-
-    tool_uuid = _safe_uuid(tool_config.get("tool_id"))
-    credential_id = tool_config.get("credential_id")
-    credential_uuid = _safe_uuid(credential_id)
-    user_uuid = _safe_uuid(tool_config.get("user_id"))
-    tenant_uuid = _safe_uuid(tool_config.get("tenant_id"))
-    agent_uuid = _safe_uuid(tool_config.get("agent_id"))
-    org_uuid = _safe_uuid(tool_config.get("org_id"))
-    scope_user_uuid = _safe_uuid(tool_config.get("scope_user_id", user_uuid))
-    search_actor = (
-        Subject(
-            tenant_id=tenant_uuid, org_id=org_uuid, user_id=scope_user_uuid, agent_id=agent_uuid
-        )
-        if tenant_uuid is not None and org_uuid is not None and scope_user_uuid is not None
-        else None
-    )
-    tool_display_name = tool_config.get("name") or definition.display_name
-
-    async def _invoke(**runtime_args: Any) -> Any:
-        from app.conversation_gate.private_inputs import (
-            authorize_arguments,
-            gmail_recipient,
-            restore,
-            scrub,
-        )
-
-        if tenant_uuid is not None and tool_uuid is not None:
-            from app.authz import tool_blocks
-
-            refusal = await tool_blocks.http_call_refusal(tenant_uuid, tool_uuid, agent_uuid)
-            if refusal is not None:
-                logger.warning("HTTP tool %s refused at its call: %s", tool_uuid, refusal)
-                raise ToolCallFailed(f"[Tool Error] {safe_name}: {_REFUSED[refusal]}")
-        visible = runtime_args
-        if definition_key in _CALL_FIELDS:
-            visible = {
-                k: v
-                for k, v in runtime_args.items()
-                if k in _CALL_FIELDS[definition_key] and not stored_params.get(k)
-            }
-        merged = {**stored_params, **visible}
-        reviewed = await authorize_arguments(
-            f"{tool_display_name} · {definition_key}",
-            [
-                str(tool_uuid),
-                str(credential_uuid),
-                stored_params,
-                destination.to_config() if destination else None,
-            ],
-            visible,
-        )
-        if reviewed is None:
-            raise ToolCallFailed("Private tool call cancelled.")
-        if reviewed:
-            merged.update(restore(visible, reviewed))
-        if definition_key == "gmail_send" and not stored_params.get("to"):
-            recipient = await gmail_recipient(
-                str(tool_uuid),
-                str(credential_uuid),
-                merged,
-                approved=merged.get("to") in reviewed.values(),
-            )
-            if not recipient:
-                raise ToolCallFailed("Recipient not confirmed. No email sent.")
-            merged["to"] = recipient
-        await before_transport()
-        hook_ctx = _build_tool_hook_context(
-            user_uuid=user_uuid,
-            tenant_uuid=tenant_uuid,
-            tool_uuid=tool_uuid,
-            credential_uuid=credential_uuid,
-            agent_uuid=agent_uuid,
-            tool_name=tool_display_name,
-            definition_key=definition_key,
-        )
-        if hook_ctx is not None:
-            await hooks.run_pre(hook_ctx)
-        started = time.monotonic()
-        try:
-            if definition_key in RESEARCH_SEARCH_KEYS:
-                from app.tools.definitions.search_transport import require_managed_connection
-
-                require_managed_connection(merged, credential_id)
-            client = get_tool_http_client()
-            run_ctx = ToolRunContext(
-                parameters=merged,
-                credentials=credentials,
-                http_client=client,
-                search_actor=search_actor,
-            )
-            with bind_destination(guarded_destination(credentials, destination)):
-                if reviewed or (definition_key == "gmail_send" and not stored_params.get("to")):
-                    try:
-                        output = await runner(run_ctx)
-                        if reviewed:
-                            output = await scrub(output, reviewed)
-                    except httpx.HTTPError as exc:
-                        raise http_call_failed(safe_name, exc) from None
-                    except Exception:
-                        raise ToolException(
-                            "Private tool call failed" if reviewed else "Gmail delivery failed"
-                        ) from None
-                else:
-                    output = await runner(run_ctx)
-        except Exception as exc:
-            if isinstance(exc, httpx.HTTPStatusError):
-                exc.args = (without_url_queries(str(exc)),)
-            if definition_key not in RESEARCH_SEARCH_KEYS:
-                if hook_ctx is not None:
-                    await hooks.run_failure(hook_ctx, exc)
-                raise
-            if isinstance(exc, GraphBubbleUp):
-                raise
-            from app.chat_recovery.search_dispatch import local_search_rejection
-
-            local_search_rejection(exc)
-            failure = public_search_failure(exc)
-            if hook_ctx is not None:
-                await hooks.run_failure(hook_ctx, failure)
-            raise ToolException(str(failure)) from None
-        if definition_key == "http_request" and output["http_status"] >= 400:
-            failed = partial(
-                http_answer_failed,
-                safe_name,
-                output["http_status"],
-                method=str(merged.get("method") or "GET"),
-            )
-            if hook_ctx is not None:
-                await hooks.run_failure(hook_ctx, failed())
-            raise failed(body=json.dumps(output, ensure_ascii=False, default=str))
-        if hook_ctx is not None:
-            await hooks.run_post(
-                hook_ctx,
-                HookResult(
-                    duration_ms=int((time.monotonic() - started) * 1000),
-                    output=_summarize_output(definition_key, output),
-                ),
-            )
-        return "[]" if output == [] else output
-
     safe_name = registry_tool_name(tool_config, definition)
     description = (
         tool_config.get("description")
@@ -1075,9 +660,28 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
         or f"Tool {definition.display_name}"
     )
 
-    args_schema = _build_runtime_args_schema(definition, stored_params)
+    args_schema = _build_runtime_args_schema(definition, dict(tool_config.get("parameters") or {}))
+    executor = runtime_executor(
+        tool_config,
+        definition,
+        safe_name,
+        model_description(tool_config, description),
+        args_schema.model_json_schema()
+        if args_schema
+        else {"type": "object", "properties": {}, "additionalProperties": False},
+        lambda: get_tool_http_client(),
+    )
+    if enabled("http"):
+        selected = GatewayTool(
+            executor.tool,
+            Gateway(executor, timeout_seconds=settings.tool_call_timeout),
+            ToolCallContext.from_config(tool_config),
+            args_schema=args_schema,
+        )
+        selected.handle_tool_error = definition_key in RESEARCH_SEARCH_KEYS
+        return attach_tool_ref(selected, ref_from_config(tool_config, name=safe_name))
     tool = RegistryTool.from_function(
-        coroutine=_invoke,
+        coroutine=executor.operation,
         name=safe_name,
         description=model_description(tool_config, description),
         args_schema=args_schema,

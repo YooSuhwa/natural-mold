@@ -127,7 +127,7 @@ async def test_scraper_gives_up_after_max_redirects(monkeypatch: pytest.MonkeyPa
 
 
 async def test_scraper_caps_body_size(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(tool_factory, "_SCRAPE_MAX_BODY_BYTES", 64)
+    monkeypatch.setattr("app.tool_gateway.executors.builtin._SCRAPE_MAX_BODY_BYTES", 64)
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, text="<html><p>" + "가" * 10_000 + "</p></html>")

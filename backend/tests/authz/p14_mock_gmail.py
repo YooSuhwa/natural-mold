@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.agent_runtime import tool_factory
 from app.credentials import tenant_encryption
 from app.models.credential import Credential
+from app.models.tool import AgentToolLink, Tool
 from tests.authz.e01_support import add_credential
 
 DEFINITION = "google_workspace_oauth2"
@@ -39,6 +40,29 @@ async def gmail_credential(
     await tenant_encryption.seal(credential, gmail_values(token, expires_in=expires_in), db=db)
     await db.commit()
     return credential
+
+
+async def bind_gmail(db: AsyncSession, tool_id: UUID, agent_id: UUID, credential_id: UUID) -> None:
+    if await db.get(Tool, tool_id) is not None:
+        return
+    credential = await db.get_one(Credential, credential_id)
+    db.add(
+        Tool(
+            id=tool_id,
+            user_id=credential.user_id,
+            org_id=credential.org_id,
+            tenant_id=credential.tenant_id,
+            definition_key="gmail_send",
+            name="gmail_send",
+            parameters=dict(MAIL),
+            credential_mode="shared",
+            credential_id=credential_id,
+            credential_definition_key=DEFINITION,
+        )
+    )
+    await db.flush()
+    db.add(AgentToolLink(agent_id=agent_id, tool_id=tool_id))
+    await db.commit()
 
 
 async def old_release_reconnect(

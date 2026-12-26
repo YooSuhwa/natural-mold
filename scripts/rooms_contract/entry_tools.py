@@ -365,7 +365,20 @@ def scan_module(module: str, source: str) -> set[Entry]:
             continue
         symbol = _symbol(n.func)
         factory = aliases.get(symbol, symbol)
-        if factory in {"from_function", "StructuredTool", *tool_classes} or n in class_constructors:
+        if module == WORKFLOW and factory == "descriptor":
+            opts = {kw.arg: kw.value for kw in n.keywords}
+            name = opts.get("name")
+            tool = (
+                constants.get("TOOL_PREFIX", "") + "*"
+                if isinstance(name, ast.Call) and _symbol(name.func) == "tool_name"
+                else ast.unparse(name)
+                if name
+                else "unknown"
+            )
+            found.add(Entry(module, tool))
+        elif (
+            factory in {"from_function", "StructuredTool", *tool_classes} or n in class_constructors
+        ):
             opts = {kw.arg: kw.value for kw in n.keywords}
             fn = opts.get("coroutine") or opts.get("func") or (n.args[0] if n.args else None)
             record(

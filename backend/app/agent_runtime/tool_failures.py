@@ -11,11 +11,15 @@ that keeps receipts stops there (``stop_if_unconfirmed``).
 
 from __future__ import annotations
 
-from typing import Any, Final
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Final, Literal
 
 import httpx
 from langchain_core.messages import ToolMessage
 from langchain_core.tools import StructuredTool
+from langgraph.errors import GraphBubbleUp
 
 from app.agent_runtime.write_failure import WriteFailure, WriteFailureText
 from app.chat_recovery.review_dispatch import settled_failure
@@ -43,6 +47,8 @@ _NOT_SENT: Final = (
 class ToolCallFailed(Exception):
     """The call failed; the text is what the model and the chat read."""
 
+    outcome: Literal["refused", "timeout", "unknown", "tool_error"] = "refused"
+    may_have_run: bool = False
     response: httpx.Response | None = None
     """The answer with an error status: an audit row keeps the status."""
     write_failure: WriteFailure | None = None
@@ -92,6 +98,46 @@ def stop_if_unconfirmed() -> None:
         raise ToolRecoveryBlocked("recovery_effect_unconfirmed")
 
 
+_writing = ContextVar[bool | None]("tool_http_write", default=None)
+
+
+async def mark_request(request: httpx.Request) -> None:
+    if _writing.get() is False and request.method.upper() not in _READS:
+        _writing.set(True)
+
+
+def interrupted_http_request(error: Exception, detail: str | None = None) -> ToolCallFailed:
+    """The cause may contain reviewed values. Only a safe description reaches the caller."""
+    timeout = isinstance(error, TimeoutError)
+    if _writing.get():
+        stop_if_unconfirmed()
+        text = f"{detail}. {MAY_HAVE_RUN}" if detail else MAY_HAVE_RUN
+        failure = UnconfirmedWrite(text, "timeout" if timeout else "unconfirmed")
+        failure.outcome = "unknown"
+        return failure
+    if timeout:
+        failure = ToolCallFailed(detail or "제한 시간 안에 응답이 오지 않았습니다.")
+        failure.outcome = "timeout"
+    else:
+        failure = ToolCallFailed(detail or "도구를 실행하지 못했습니다. 도구 설정을 확인해 주세요.")
+        failure.outcome = "tool_error"
+    return failure
+
+
+@contextmanager
+def http_request_errors() -> Iterator[None]:
+    """Remember an attempted write across redirects, scoped to this tool call."""
+    token = _writing.set(False)
+    try:
+        yield
+    except GraphBubbleUp:
+        raise
+    except (TimeoutError, RuntimeError, ValueError) as error:
+        raise interrupted_http_request(error) from None
+    finally:
+        _writing.reset(token)
+
+
 async def mark_answered(response: httpx.Response) -> None:
     """Response hook of the tools' HTTP client."""
     response.request.extensions.setdefault(_ANSWERED, response.request.method)
@@ -123,6 +169,7 @@ def http_answer_failed(name: str, status: int, *, method: str, body: str = "") -
     detail = f"{text}\n{body}" if body else text
     failure = UnconfirmedWrite(detail, "unconfirmed") if uncertain else ToolCallFailed(detail)
     failure.response = httpx.Response(status)
+    failure.outcome = "tool_error"
     return failure
 
 
@@ -151,13 +198,21 @@ def http_call_failed(name: str, error: httpx.HTTPError | httpx.InvalidURL) -> To
         reason = "제한 시간 안에 응답이 오지 않았습니다."
     else:
         reason = "응답을 받기 전에 연결이 끊겼습니다."
-    if sent and (method is None or method.upper() not in _READS):
+    uncertain = sent and (method is None or method.upper() not in _READS)
+    if uncertain:
         stop_if_unconfirmed()
-        return UnconfirmedWrite(
+        failure = UnconfirmedWrite(
             f"[Tool Error] {name}: {reason} {MAY_HAVE_RUN}",
             "timeout" if isinstance(error, httpx.TimeoutException) else "disconnected",
         )
-    return ToolCallFailed(f"[Tool Error] {name}: {reason}")
+        failure.outcome = "unknown"
+        return failure
+    failure = ToolCallFailed(f"[Tool Error] {name}: {reason}")
+    if sent and isinstance(error, httpx.TimeoutException):
+        failure.outcome = "timeout"
+    elif sent:
+        failure.outcome = "tool_error"
+    return failure
 
 
 __all__ = [
@@ -168,6 +223,9 @@ __all__ = [
     "failed_result",
     "http_answer_failed",
     "http_call_failed",
+    "http_request_errors",
+    "interrupted_http_request",
     "mark_answered",
+    "mark_request",
     "stop_if_unconfirmed",
 ]

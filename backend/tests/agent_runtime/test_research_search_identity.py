@@ -22,8 +22,10 @@ from tests.conftest import TEST_USER_ID, override_get_current_user
 @pytest.mark.parametrize("key", ["tavily_search", "research_search"])
 @pytest.mark.asyncio
 async def test_runtime_uses_trusted_scope_and_only_summarizes_provider_and_count(
-    key: str, monkeypatch: pytest.MonkeyPatch
+    key: str, monkeypatch: pytest.MonkeyPatch, db: AsyncSession
 ) -> None:
+    await ensure_unit_scope(db, await override_get_current_user())
+    await db.commit()
     agent_id = uuid4()
     forged = str(uuid4())
     seen: list[ResearchSearchActor | None] = []
@@ -141,8 +143,10 @@ async def test_manual_execution_binds_the_http_callers_scope(
 )
 @pytest.mark.asyncio
 async def test_settled_search_error_is_returned_to_the_model_after_failure_hook(
-    key: str, error: Exception, message_text: str, monkeypatch: pytest.MonkeyPatch
+    key: str, error: Exception, message_text: str, monkeypatch: pytest.MonkeyPatch, db: AsyncSession
 ) -> None:
+    await ensure_unit_scope(db, await override_get_current_user())
+    await db.commit()
     failure = AsyncMock()
     monkeypatch.setattr(tool_factory.hooks, "run_pre", AsyncMock())
     monkeypatch.setattr(tool_factory.hooks, "run_failure", failure)

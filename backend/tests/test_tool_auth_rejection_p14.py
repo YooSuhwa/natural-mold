@@ -92,6 +92,7 @@ from tests.authz.p14_mock_gmail import (
     DEFINITION,
     MAIL,
     MockGmail,
+    bind_gmail,
     gmail_credential,
     gmail_values,
     old_release_reconnect,
@@ -165,9 +166,13 @@ async def _receipt(run: Run, call_id: str) -> ConversationRunToolReceipt | None:
         return await db.get(ConversationRunToolReceipt, (run_id, call_id), populate_existing=True)
 
 
-def _gmail_cfg(conversation_id: str, agent_id: str, credential_id: uuid.UUID, token: str) -> Any:
+async def _gmail_cfg(
+    conversation_id: str, agent_id: str, credential_id: uuid.UUID, token: str
+) -> Any:
     """A chat run's config with a Gmail tool on the requester's own credential, in the
     shape ``build_tools_config`` emits for a registry tool."""
+    async with TestSession() as db:
+        await bind_gmail(db, uuid.UUID(TOOL_ID), uuid.UUID(agent_id), credential_id)
     entry = {
         "tool_id": TOOL_ID,
         "definition_key": TOOL,
@@ -201,7 +206,7 @@ class Turn:
         run_id = self.run.run_id if isinstance(self.run, RunFence) else self.run
         config = {"configurable": {"thread_id": self.thread, "moldy_run_id": str(run_id)}}
         with run_fence_scope(self.fence):
-            return await self.graph.ainvoke(value, config)
+            return await self.graph.ainvoke(value, config, durability="sync")
 
 
 async def _turn(
@@ -283,7 +288,7 @@ async def test_a_fenced_mail_send_401_asks_to_connect_and_the_resume_run_sends_o
     gmail = MockGmail(accepted="new-token")
     gmail.install(monkeypatch)
     saver, thread = MemorySaver(), str(uuid.uuid4())
-    cfg = _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
+    cfg = await _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
 
     parent = await _turn(
         monkeypatch, cfg, first, _model(_send("assistant-send", "call-1")), saver, thread
@@ -298,7 +303,7 @@ async def test_a_fenced_mail_send_401_asks_to_connect_and_the_resume_run_sends_o
     again = _model(_send("assistant-resend", "call-2"), AIMessage(id="done", content="Sent."))
     child = await _turn(
         monkeypatch,
-        _gmail_cfg(conversation_id, agent_id, credential_id, "new-token"),
+        await _gmail_cfg(conversation_id, agent_id, credential_id, "new-token"),
         resumed,
         again,
         saver,
@@ -333,7 +338,7 @@ async def test_the_requesters_credential_waits_for_the_connection_instead_of_a_s
     gmail = MockGmail(accepted="new-token")
     gmail.install(monkeypatch)
     saver, thread = MemorySaver(), str(uuid.uuid4())
-    stale = _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
+    stale = await _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
 
     parent = await _turn(
         monkeypatch, stale, first, _model(_send("assistant-send", "call-1")), saver, thread
@@ -351,7 +356,7 @@ async def test_the_requesters_credential_waits_for_the_connection_instead_of_a_s
     await _connect(credential_id, "new-token")
     later = await _resume(early, claimed=claimed)
     retry = _model(_send("assistant-resend", "call-2"), AIMessage(id="done", content="Sent."))
-    fresh = _gmail_cfg(conversation_id, agent_id, credential_id, "new-token")
+    fresh = await _gmail_cfg(conversation_id, agent_id, credential_id, "new-token")
     child = await _turn(monkeypatch, fresh, later, retry, saver, thread)
     asked = await child(RETRY)
     (approval,) = asked["__interrupt__"]
@@ -380,7 +385,7 @@ async def test_a_stale_tokens_401_leaves_a_credential_another_run_refreshed_usab
     new_token = "refreshed-token" if change == "refreshed" else "new-token"
     gmail = MockGmail(accepted=new_token)
     gmail.install(monkeypatch)
-    cfg = _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
+    cfg = await _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
     turn = await _turn(
         monkeypatch,
         cfg,
@@ -412,7 +417,7 @@ async def test_the_next_generation_replays_the_refusal_without_calling_the_tool(
     credential_id = await _credential("old-token")
     gmail = MockGmail(accepted="new-token")
     gmail.install(monkeypatch)
-    cfg = _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
+    cfg = await _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
     thread = str(uuid.uuid4())
 
     lost = await _turn(
@@ -443,7 +448,7 @@ async def test_a_failed_send_that_is_not_a_401_still_stops_the_fenced_run(
     credential_id = await _credential("old-token")
     gmail = MockGmail(accepted="new-token", refusal=500)
     gmail.install(monkeypatch)
-    cfg = _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
+    cfg = await _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
     turn = await _turn(
         monkeypatch,
         cfg,
@@ -478,7 +483,7 @@ async def test_a_401_asks_nobody_to_connect_without_the_flag_or_the_guard(
             await db.commit()
     credential_id = await _credential("old-token")
     MockGmail(accepted="new-token").install(monkeypatch)
-    cfg = _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
+    cfg = await _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
     turn = await _turn(
         monkeypatch,
         cfg,

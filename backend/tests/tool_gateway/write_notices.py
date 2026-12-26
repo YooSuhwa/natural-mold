@@ -25,8 +25,12 @@ from app.services.ag_ui_snapshot_projection import AgUiRunSnapshot
 NOTICE = "요청이 처리됐을 수 있습니다. 다시 보내기 전에 결과를 확인해 주세요."
 
 
-async def stream_failure(tool: BaseTool, kind: str | None) -> ToolMessage:
-    proposed = AIMessage("", tool_calls=[{"name": tool.name, "args": {}, "id": "submit"}])
+async def stream_failure(
+    tool: BaseTool, kind: str | None, *, arguments: dict[str, Any] | None = None
+) -> ToolMessage:
+    proposed = AIMessage(
+        "", tool_calls=[{"name": tool.name, "args": arguments or {}, "id": "submit"}]
+    )
     graph = StateGraph(MessagesState)
     graph.add_node("tools", ToolNode([tool]))
     graph.add_edge(START, "tools")

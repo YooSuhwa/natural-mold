@@ -826,7 +826,9 @@ async def _run_outside(
 ) -> None:
     """A model or tool step, outside the run's transaction; stored with its exit."""
     if isinstance(node, ToolNode):
-        outcome = await node_steps.run_tool_node(node, values)
+        outcome = await node_steps.run_tool_node(
+            node, values, context=context, run_id=run_id, step_id=step_id
+        )
     elif isinstance(node, LlmNode | DecisionNode):
         outcome = await node_steps.run_model_node(context, node, values, session=job.session)
     else:  # pragma: no cover - _advance only returns the kinds above

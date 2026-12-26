@@ -163,6 +163,8 @@ def risk_from_definition(definition: Any) -> ToolRiskMetadata:
 
 
 def builtin_tool_risk(definition_key: str) -> ToolRiskMetadata:
+    if definition_key.startswith("builtin:workflow_"):
+        return coerce_tool_risk(risk_metadata_dict(ToolRiskLevel.WRITE_INTERNAL))
     if definition_key in {
         "builtin:web_search",
         "builtin:web_scraper",

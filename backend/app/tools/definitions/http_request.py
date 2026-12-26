@@ -12,6 +12,8 @@ from __future__ import annotations
 import json as _json
 from typing import Any
 
+import httpx
+
 from app.credentials.authenticate import apply_authentication
 from app.credentials.registry import registry as credential_registry
 from app.tools.domain import ToolDefinition, ToolRunContext
@@ -39,9 +41,8 @@ async def _runner(ctx: ToolRunContext) -> dict[str, Any]:
 
     request_opts: dict[str, Any] = {
         "method": method,
-        "url": url,
+        "url": httpx.URL(url).copy_merge_params(query) if query else url,
         "headers": headers,
-        "params": query,
         "timeout": timeout,
     }
     if json_body is not None:

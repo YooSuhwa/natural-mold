@@ -9,6 +9,11 @@ from app.chat_recovery.review_dispatch import settled_failure
 from app.tool_gateway.contracts import ToolResult
 
 _REFUSED = {
+    "emergency_stop": "긴급 중지 상태라서 요청을 보내지 않았습니다.",
+    "tool_blocked": "이 도구를 사용할 권한이 없어 요청을 보내지 않았습니다.",
+    "tool_disabled": "삭제되거나 꺼진 도구라서 요청을 보내지 않았습니다.",
+    "registration_not_approved": "아직 승인되지 않은 도구라서 요청을 보내지 않았습니다.",
+    "availability_unknown": "도구를 쓸 수 있는지 확인하지 못해 요청을 보내지 않았습니다.",
     "tool_name_ambiguous": "같은 이름을 쓰는 도구가 여럿입니다. 새 이름을 확인해 주세요.",
     "invalid_arguments": "도구에 전달할 값을 확인해 주세요. 요청을 보내지 않았습니다.",
     "definition_changed": "도구 정보가 바뀌었습니다. 도구를 다시 확인해 주세요.",

@@ -16,8 +16,8 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 from typing import Any
+from uuid import uuid4
 
-import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
@@ -29,12 +29,11 @@ from app.error_codes import credential_not_found
 from app.exceptions import ValidationError
 from app.models.tool import Tool
 from app.outbound.client import outbound_http_client
-from app.outbound.destination import CredentialDestination, bind_destination
+from app.outbound.destination import CredentialDestination
 from app.tenancy.limit_usage import Subject
 from app.tools.domain import ToolDefinition, ToolRunContext
 from app.tools.execution_scope import ToolRunOptions, ToolRunTarget, load_execution_tool
 from app.tools.parameters import FieldDef
-from app.tools.research_errors import RESEARCH_SEARCH_KEYS, public_search_failure
 
 
 class ToolRunError(RuntimeError):
@@ -130,6 +129,12 @@ async def run_tool(
     matching the chat runtime's "tool returns error string" pattern.
     """
 
+    from app.chat_recovery.identity import CONNECTION_REVISION
+    from app.tool_gateway.availability import execution_refusal
+    from app.tool_gateway.contracts import ToolCallContext
+    from app.tool_gateway.executors.http import execute_request, request_call
+    from app.tool_gateway.results import refused
+
     tool = await load_execution_tool(db, target)
     definition = options.registry.get(tool.definition_key)
     if definition is None:
@@ -147,8 +152,26 @@ async def run_tool(
     if options.runtime_args:
         merged.update(options.runtime_args)
 
+    identity = {
+        "tenant_id": target.context.tenant_id,
+        "org_id": target.context.org_id,
+        "user_id": target.context.user_id,
+        "tool_id": target.tool_id,
+    }
     try:
         validated = _validate_parameters(definition.parameters, merged)
+        call = request_call(
+            definition,
+            target.tool_id,
+            str(uuid4()),
+            options.runtime_args or {},
+            validated,
+            tool.credential_mode
+            if tool.credential_id or tool.credential_mode == "per_user"
+            else None,
+        )
+        if reason := await execution_refusal(ToolCallContext.from_config(identity), call, db):
+            return ToolRunResult(success=False, error=refused(reason).content)
         resolved = await _load_credential(db, tool, target.context)
     except ToolRunError as exc:
         return ToolRunResult(success=False, error=str(exc), connection=exc.connection)
@@ -158,7 +181,7 @@ async def run_tool(
     own_client = options.http_client is None
     client = options.http_client or outbound_http_client(timeout=30.0, ssrf_guard=True)
     started = time.monotonic()
-    http_status: int | None = None
+
     try:
         ctx = ToolRunContext(
             parameters=validated,
@@ -171,33 +194,26 @@ async def run_tool(
                 agent_id=None,
             ),
         )
-        with bind_destination(destination):
-            result = await definition.runner(ctx)
-        if isinstance(result, dict):
-            maybe_status = result.get("http_status")
-            if isinstance(maybe_status, int):
-                http_status = maybe_status
-        return ToolRunResult(
-            success=True,
-            result=result,
-            http_status=http_status,
-            duration_ms=int((time.monotonic() - started) * 1000),
+        result = await execute_request(
+            ToolCallContext.from_config(
+                {
+                    **identity,
+                    "credential_id": resolved.credential_id if resolved else None,
+                    CONNECTION_REVISION: resolved.connection_revision if resolved else None,
+                }
+            ),
+            call,
+            definition=definition,
+            request=ctx,
+            destination=destination,
+            session=db,
         )
-    except Exception as exc:
-        if definition.key in RESEARCH_SEARCH_KEYS:
-            failure = public_search_failure(exc)
-            error, http_status = str(failure), failure.http_status
-        elif isinstance(exc, httpx.HTTPStatusError):
-            http_status = exc.response.status_code
-            error = f"HTTP {http_status}: {exc.response.text[:200]}"
-        elif isinstance(exc, httpx.HTTPError):
-            error = f"network error: {exc}"
-        else:
-            error = f"{type(exc).__name__}: {exc}"
+        success = result.outcome == "success"
         return ToolRunResult(
-            success=False,
-            error=error,
-            http_status=http_status,
+            success=success,
+            result=result.content if success else None,
+            error=None if success else str(result.content),
+            http_status=result.http_status,
             duration_ms=int((time.monotonic() - started) * 1000),
         )
     finally:

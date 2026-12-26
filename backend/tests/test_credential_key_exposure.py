@@ -8,7 +8,6 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 import httpx
 import pytest
@@ -27,8 +26,10 @@ from app.hooks.registry import HookRegistry
 from app.models.audit_event import AuditEvent
 from app.models.credential import Credential
 from app.models.credential_audit_log import CredentialAuditLog
+from app.models.tool import Tool
 from app.outbound.client import outbound_http_client
 from app.services import model_discovery
+from app.tool_gateway.executors import http as http_executor
 from app.tools.definitions import google_search
 from app.tools.domain import ToolRunContext
 from tests.authz.d04_support import (
@@ -225,10 +226,23 @@ async def test_failed_agent_tool_call_logs_the_address_and_audits_only_the_statu
     address: str,
 ) -> None:
     row = await _google_credential(db)
+    registered = Tool(
+        user_id=TEST_USER_ID,
+        org_id=row.org_id,
+        tenant_id=TEST_TENANT_ID,
+        definition_key=definition_key,
+        name="example",
+        parameters={},
+        credential_id=row.id,
+        credential_mode="shared",
+        credential_definition_key=row.definition_key,
+    )
+    db.add(registered)
+    await db.commit()
     hooks = HookRegistry()
     hooks.register(LoggingHook())
     hooks.register(AuditHook())
-    monkeypatch.setattr(tool_factory, "hooks", hooks)
+    monkeypatch.setattr(http_executor, "hooks", hooks)
     monkeypatch.setattr("app.hooks.builtin.audit_hook.async_session", TestSession)
     refuse = httpx.MockTransport(lambda _request: httpx.Response(400, json={"error": {}}))
     async with httpx.AsyncClient(transport=refuse) as http:
@@ -237,7 +251,7 @@ async def test_failed_agent_tool_call_logs_the_address_and_audits_only_the_statu
             {
                 "definition_key": definition_key,
                 "name": "example",
-                "tool_id": str(uuid4()),
+                "tool_id": str(registered.id),
                 "credential_id": str(row.id),
                 "credentials": credentials,
                 "credential_destination": {"allowed_hosts": [httpx.URL(address).host]},
