@@ -34,6 +34,7 @@ from app.services.tenants.catalog_common import (
     record,
     require_company_orgs,
 )
+from app.services.tenants.model_routing import read_routing
 from app.services.tenants.prompt_cache import cache_setting
 from app.tenancy.admin_context import TenantAdminContext
 
@@ -43,6 +44,15 @@ def model_view(model: Model, tier: CompanyTier) -> TenantModelView:
     designated = tier.model_orgs.get(model.id)
     return TenantModelView(
         id=model.id,
+        version=model_service.model_version(model, designated),
+        cost_per_cache_read_token=float(model.cost_per_cache_read_token)
+        if model.cost_per_cache_read_token is not None
+        else None,
+        cost_per_cache_write_token=float(model.cost_per_cache_write_token)
+        if model.cost_per_cache_write_token is not None
+        else None,
+        retires_on=model.retires_on,
+        successor_model_id=model.successor_model_id if source == "company" else None,
         source=source,
         provider=model.provider,
         model_name=model.model_name,
@@ -127,7 +137,11 @@ async def create_company_model(
 
 
 async def update_company_model(
-    mutation: TenantCatalogMutation, tenant_id: UUID, model_id: UUID, payload: TenantModelUpdate
+    mutation: TenantCatalogMutation,
+    tenant_id: UUID,
+    model_id: UUID,
+    payload: TenantModelUpdate,
+    if_match: str | None = None,
 ) -> TenantModelView:
     tenant = (await lock_for_write(mutation, tenant_id)).tenant
     model = await _company_model(mutation.db, tenant, model_id)
@@ -135,6 +149,24 @@ async def update_company_model(
     fields = payload.model_fields_set - {"allowed_org_ids"}
     if platform and fields:
         raise authorization_error("permission_required")
+    assigned = company_tier(tenant).model_orgs.get(model.id)
+    model_service.require_model_version(
+        payload, if_match, model_service.model_version(model, assigned)
+    )
+    successor = await model_service.check_successor(mutation.db, model, payload)
+    if successor:
+        view = await read_routing(mutation.db, tenant)
+        targets = (
+            payload.allowed_org_ids if "allowed_org_ids" in payload.model_fields_set else assigned
+        )
+        if not any(
+            item.id == successor and set(targets or ()) <= set(item.org_ids) for item in view.models
+        ):
+            raise AppError(
+                code="validation_error",
+                message="사용할 수 있는 대체 모델을 선택하세요.",
+                status=422,
+            )
     for name in sorted(fields):
         setattr(model, name, getattr(payload, name))
     if not platform:

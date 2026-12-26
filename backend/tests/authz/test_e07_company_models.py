@@ -155,3 +155,37 @@ async def test_company_prompt_cache_migration_and_reset(
     assert restored.json()["org_ids"] == [str(TEST_ORG_ID)]
     await db.refresh(tenant)
     assert TEST_ORG_ID in selected_orgs(tenant.settings)
+
+
+async def test_company_model_retirement_uses_a_current_version_and_an_available_model(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    await make_admin(db)
+    original = await company_model(db, TEST_TENANT_ID, "Legacy")
+    available = await platform_model(db, "New")
+    foreign = await company_model(db, await foreign_tenant(db), "Other")
+    path = f"{MODELS}/{original.id}"
+    models = (await client.get(MODELS)).json()["items"]
+    first = next(item for item in models if item["id"] == str(original.id))
+    headers = {"If-Match": first["version"]}
+    update = {
+        "cost_per_cache_read_token": 0,
+        "cost_per_cache_write_token": 0.000002,
+        "retires_on": "2040-06-30",
+        "successor_model_id": str(available.id),
+    }
+    assert (await client.patch(path, json=update)).status_code == 409
+    invalid = {**update, "successor_model_id": str(foreign.id)}
+    assert (await client.patch(path, headers=headers, json=invalid)).status_code == 422
+    saved = await client.patch(path, headers=headers, json=update)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["successor_model_id"] == str(available.id)
+    assert saved.json()["cost_per_cache_read_token"] == 0
+    assert saved.json()["version"] != first["version"]
+    assert (await client.patch(path, headers=headers, json=update)).status_code == 409
+    again = (await client.get(MODELS)).json()["items"]
+    persisted = next(item for item in again if item["id"] == str(original.id))
+    assert (
+        persisted["version"] == saved.json()["version"]
+        and persisted["retires_on"] == update["retires_on"]
+    )

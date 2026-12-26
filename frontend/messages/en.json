@@ -1593,6 +1593,62 @@
         "probeError": "Could not confirm the result. Check search availability and pricing.",
         "save": "Save search settings",
         "saved": "Search settings saved."
+      },
+      "routing": {
+        "title": "Automatic model selection",
+        "description": "Choose a model for each new chat request based on the question and conversation.",
+        "mode": "Selection mode",
+        "modes": {
+          "off": "Off",
+          "observe": "Observe",
+          "on": "On"
+        },
+        "hint": {
+          "off": "The configured agent model answers.",
+          "observe": "Record the selection and keep answering with the agent model.",
+          "on": "The agent model answers if the selected model is unavailable."
+        },
+        "roles": {
+          "light_model_id": "Light model",
+          "heavy_model_id": "Advanced model",
+          "classifier_model_id": "Classifier"
+        },
+        "useAgent": "Use agent model",
+        "noClassifier": "No classifier",
+        "unavailable": "Unavailable model",
+        "organizations": "Apply to",
+        "all": "All organizations",
+        "chooseOrg": "Choose at least one organization.",
+        "noModels": "No chat model is available to every selected organization.",
+        "selectionHint": "Select a light or advanced model. An optional classifier can incur costs even in observe mode.",
+        "rollout": "Observe at least 1,000 runs over two weeks and compare 400 answers. Start with one organization after reviewing the results.",
+        "save": "Save selection settings",
+        "saved": "Model selection settings saved.",
+        "summary": "Selections in the last 14 days · {count, number}",
+        "tier": {
+          "light": "Light",
+          "standard": "Agent",
+          "strong": "Advanced"
+        },
+        "reason": {
+          "no_text": "No text",
+          "long_text": "Long question",
+          "same_conversation": "Same as before",
+          "attachment": "Attachment",
+          "hard_words": "Complex task",
+          "short_text": "Short question",
+          "classifier": "Classifier decision",
+          "classifier_failed": "Classifier failed",
+          "classifier_unavailable": "Classifier unavailable",
+          "classifier_blocked": "Classifier blocked",
+          "undecided": "Default model",
+          "other": "Other"
+        },
+        "runs": "{count, number}",
+        "additionalCost": "Estimated additional cost {cost} ({count, number} priced runs)",
+        "savedCost": "Estimated savings {cost} ({count, number} priced runs)",
+        "noEstimate": "No priced runs for a savings estimate.",
+        "classifierCost": "Classifier cost {cost}"
       }
     },
     "catalog": {
@@ -4923,7 +4979,8 @@
       "observedWait": "Waiting for {duration}",
       "modelResponse": "Model response",
       "activityElapsed": "At {value}",
-      "sinceActivity": "Last activity started {duration} ago."
+      "sinceActivity": "Last activity started {duration} ago.",
+      "modelUsed": "Model used · {name}"
     },
     "compaction": {
       "summary": "Part of the conversation before this point was summarized for future replies.",
@@ -7954,7 +8011,10 @@
       "toast": {
         "noCredential": "Add a credential for a language model first.",
         "healthCheckFailed": "Operation failed."
-      }
+      },
+      "cacheRead": "Cache read",
+      "cacheWrite": "Cache write",
+      "retirement": "Retires {date}"
     },
     "relativeTime": {
       "secondsAgo": "{count} seconds ago",
@@ -8091,7 +8151,8 @@
         "deleteInUse": "Switch all agents using this model to another model before deleting it.",
         "kindInUse": "Agents use this model, so its kind cannot change. Move those agents to another model first.",
         "noCredential": "Add a credential for a language model first.",
-        "healthCheckFailed": "Operation failed."
+        "healthCheckFailed": "Operation failed.",
+        "stale": "Another administrator changed this model. Reopen it to review the latest settings."
       },
       "tabs": {
         "info": "Info",
@@ -8111,7 +8172,14 @@
         "vision": "Vision",
         "functionCalling": "Function Calling",
         "reasoning": "Reasoning",
-        "setDefault": "Set Default"
+        "setDefault": "Set Default",
+        "cacheRead": "Cache read ($/1M tokens)",
+        "cacheWrite": "Cache write ($/1M tokens)",
+        "retirement": "Retirement date",
+        "successor": "Replacement model",
+        "noSuccessor": "None",
+        "unavailable": "Choose another model",
+        "retirementHint": "New chats use the replacement from the retirement date. Update the model for API and scheduled runs manually."
       },
       "usage": "Used by {count} agents in this company",
       "delete": "Delete",
@@ -8123,7 +8191,8 @@
         "latestProbe": "Latest Probe",
         "empty": "No items yet.",
         "checkNow": "Check Now"
-      }
+      },
+      "migrationTargets": "Agents to update in the current organization"
     },
     "testDialog": {
       "title": "Test {name}",

@@ -129,7 +129,11 @@ export default function ModelsPage() {
         if (c.id === 'health') return hasHealth
         if (c.id === 'cost')
           return allModels.some(
-            (m) => m.cost_per_input_token != null || m.cost_per_output_token != null,
+            (m) =>
+              m.cost_per_input_token != null ||
+              m.cost_per_output_token != null ||
+              m.cost_per_cache_read_token != null ||
+              m.cost_per_cache_write_token != null,
           )
         if (c.id === 'context_window') return allModels.some((m) => !!m.context_window)
         if (c.id === 'benchmarks') return allModels.some(modelHasAnyRanking)
@@ -242,6 +246,7 @@ export default function ModelsPage() {
 
         <ModelAddDialog open={addOpen} onOpenChange={setAddOpen} />
         <ModelEditDialog
+          models={allModels}
           model={showOperatorControls ? editing : null}
           open={showOperatorControls && !!editing}
           onOpenChange={(open) => !open && setEditing(null)}

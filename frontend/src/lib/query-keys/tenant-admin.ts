@@ -13,6 +13,9 @@ export const tenantAdminKeys = {
     ['tenant-admin', tenantId, 'models', modelId, 'routes'] as const,
   search: (tenantId: string) => ['tenant-admin', tenantId, 'search-settings'] as const,
   credentials: (tenantId: string) => ['tenant-admin', tenantId, 'credentials'] as const,
+  routing: (tenantId: string) => ['tenant-admin', tenantId, 'model-routing'] as const,
+  routingSummary: (tenantId: string) =>
+    ['tenant-admin', tenantId, 'model-routing-summary'] as const,
   catalog: (tenantId: string) => ['tenant-admin', tenantId, 'catalog-policy'] as const,
   llm: (tenantId: string) => ['tenant-admin', tenantId, 'llm-settings'] as const,
   guardrails: (tenantId: string) => ['tenant-admin', tenantId, 'guardrails'] as const,

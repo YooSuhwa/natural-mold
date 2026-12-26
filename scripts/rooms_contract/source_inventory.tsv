@@ -1810,6 +1810,7 @@ services/conversation_run_recovery.py	_recover	selected_room_news(cfg.tools_conf
 services/conversation_run_recovery.py	_require_room_recovery_admission	not isinstance(context, RoomExecutionContext) or context.run_id != run.id or context.input_id is None	room-recovery
 services/conversation_run_service.py	_resume_exists	resume.source == 'resume'	room-worker
 services/conversation_run_service.py	readable_conversation_run_ids	conversation.source != INDEPENDENT_JOB_SOURCE	private-read
+services/conversation_run_service.py	used_chat_model	conversation.source != 'ui' or run.source not in RUN_OPERATIONS	private-read
 services/conversation_run_state.py	transition_run	Conversation.source == 'ui'	notification
 services/conversation_run_state.py	transition_run	status == 'completed' and run.run_source == 'CHAT' and (run.source in {'chat', 'start', 'resume'}) and run.org_id and run.tenant_id	notification
 services/conversation_run_steer_events.py	RunSteerReceiptFeed.for_chat	source not in {'chat', 'start', 'resume', 'edit', 'regenerate', 'recovery'}	room-steer
@@ -2659,6 +2660,7 @@ services/skill_builder_service.py	attach_chat_runtime	Conversation.source != ROO
 services/skill_evaluation_worker_tenants.py	_open_evaluations	Participant.run_source == 'skill_evaluation'	separate-queue
 services/team_takeover.py	takeover	not run or run.status != 'running' or run.execution_contract_version != 1 or (run.source != 'chat') or (run.run_source != 'CHAT') or run.cancel_requested_at or (not locked_orphan_lease_missing(run, observed_owner=row.worker_instance_id, worker_instance_id=worker, stale_before=stale_before))	no-child
 services/team_takeover.py	takeover	source=AgentRunSource.CHAT	no-child
+services/tenants/model_routing.py	routing_summary	Conversation.source == 'ui'	private-only
 services/tool_connection_wait_cleanup.py	_target_gone	Conversation.source.in_(('draft', 'ui'))	web
 services/tool_connection_wait_cleanup.py	_target_gone	ConversationRun.source == 'resume'	web
 services/tool_connection_wait_cleanup.py	_target_gone	ConversationRunInput.source == 'chat'	web

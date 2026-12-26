@@ -106,7 +106,36 @@ async def test_a_successor_is_another_chat_model(client: AsyncClient, db: AsyncS
     db.add_all((old, new, vectors))
     await db.commit()
     url = f"/api/models/{old.id}"
+    headers = {"If-Match": (await client.get(url)).headers["ETag"]}
     for wrong in (old.id, vectors.id):
-        assert (await client.patch(url, json={"successor_model_id": str(wrong)})).status_code == 422
-    saved = await client.patch(url, json={"successor_model_id": str(new.id)})
+        assert (
+            await client.patch(url, headers=headers, json={"successor_model_id": str(wrong)})
+        ).status_code == 422
+    saved = await client.patch(url, headers=headers, json={"successor_model_id": str(new.id)})
     assert saved.json()["successor_model_id"] == str(new.id), saved.text
+
+
+async def test_new_price_and_retirement_edits_use_the_version_the_operator_loaded(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    original = Model(provider="openai", model_name="cheap", display_name="Cheap")
+    db.add(original)
+    await db.commit()
+    url = f"/api/models/{original.id}"
+    first = await client.get(url)
+    assert first.status_code == 200
+    version = first.headers["ETag"]
+    assert version == first.json()["version"]
+    body = {"cost_per_cache_read_token": 0, "retires_on": "2031-12-31"}
+    assert (await client.patch(url, json=body)).status_code == 409
+    saved = await client.patch(url, headers={"If-Match": version}, json=body)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["cost_per_cache_read_token"] == 0
+    assert saved.json()["version"] == saved.headers["ETag"] != version
+    stale = await client.patch(url, json={"retires_on": None}, headers={"If-Match": version})
+    assert stale.status_code == 409
+    assert (await client.get(url)).json()["retires_on"] == "2031-12-31"
+    bad = await client.patch(
+        url, json={"cost_per_cache_write_token": -1}, headers={"If-Match": saved.headers["ETag"]}
+    )
+    assert bad.status_code == 422

@@ -60,6 +60,8 @@ class Signals:
     attachments: int = 0
     tools: int = 0
     earlier: Tier | None = None
+    needs_vision: bool = False
+    input_tokens: int = 0
 
 
 @dataclass(frozen=True, slots=True)

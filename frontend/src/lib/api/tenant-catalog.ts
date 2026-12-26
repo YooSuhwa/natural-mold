@@ -7,6 +7,9 @@ import type {
   CatalogOverride,
   PromptCacheSetting,
   TenantCatalogPolicy,
+  ModelRoutingSummary,
+  ModelRoutingView,
+  RoutingSettings,
   TenantCredential,
   TenantCredentialCreate,
   TenantCredentialUpdate,
@@ -76,8 +79,11 @@ export const tenantCatalogApi = {
     ),
   createModel: (tenantId: string, data: TenantModelCreate) =>
     apiFetch<TenantModel>(tenantPath(tenantId, '/models'), json('POST', data)),
-  updateModel: (tenantId: string, modelId: string, data: TenantModelUpdate) =>
-    apiFetch<TenantModel>(idPath(tenantId, 'models', modelId), json('PATCH', data)),
+  updateModel: (tenantId: string, modelId: string, { version, ...data }: TenantModelUpdate) =>
+    apiFetch<TenantModel>(
+      idPath(tenantId, 'models', modelId),
+      json('PATCH', data, version ? { 'If-Match': version } : undefined),
+    ),
   deleteModel: (tenantId: string, modelId: string) =>
     apiFetch<void>(idPath(tenantId, 'models', modelId), json('DELETE')),
 
@@ -89,6 +95,16 @@ export const tenantCatalogApi = {
     apiFetch<TenantCredential>(idPath(tenantId, 'credentials', credentialId), json('PATCH', data)),
   deleteCredential: (tenantId: string, credentialId: string) =>
     apiFetch<void>(idPath(tenantId, 'credentials', credentialId), json('DELETE')),
+
+  getModelRouting: (tenantId: string) =>
+    apiFetch<ModelRoutingView>(tenantPath(tenantId, '/model-routing')),
+  getModelRoutingSummary: (tenantId: string) =>
+    apiFetch<ModelRoutingSummary>(tenantPath(tenantId, '/model-routing/summary?days=14')),
+  putModelRouting: (tenantId: string, data: RoutingSettings | { mode: 'off' }, version: string) =>
+    apiFetch<ModelRoutingView>(
+      tenantPath(tenantId, '/model-routing'),
+      json('PUT', data, tenantVersionHeader(version)),
+    ),
 
   getCatalogPolicy: (tenantId: string) =>
     apiFetch<TenantCatalogPolicy>(tenantPath(tenantId, '/catalog-policy')),

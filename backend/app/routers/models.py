@@ -18,7 +18,7 @@ from __future__ import annotations
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.catalog_item_fanout import commit_item_change
@@ -96,13 +96,16 @@ async def list_models(
 @authz_policy(RES("llm_model", "can_use", param="model_id", min_visible="can_use"))
 async def get_model(
     model_id: uuid.UUID,
+    response: Response,
     db: AsyncSession = Depends(get_company_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext | None = Depends(org_context_when_consulted),
     authz: AuthzService = Depends(get_authz),
 ):
     model = await model_service.load_model(db, model_id, context, authz)
-    return serialize_model(require_visible_model(model, user))
+    result = serialize_model(require_visible_model(model, user))
+    response.headers["ETag"] = result["version"]
+    return result
 
 
 @router.post("", status_code=201)
@@ -142,16 +145,18 @@ async def update_model(
     model_id: uuid.UUID,
     payload: ModelUpdate,
     request: Request,
+    response: Response,
+    if_match: str | None = Header(None, alias="If-Match"),
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(require_platform_operator),
     _csrf: None = Depends(verify_csrf),
 ):
-    model = await model_service.get_model(db, model_id)
+    model = await model_service.get_model(db, model_id, for_update=True)
     if not model:
         raise model_not_found()
+    model_service.require_model_version(payload, if_match, model_service.model_version(model))
 
     changed_fields = await model_service.update_model(db, model=model, data=payload)
-    await db.commit()
     await db.refresh(model)
     await model_service.record_model_audit(
         db,
@@ -162,7 +167,9 @@ async def update_model(
         metadata={"changed_fields": changed_fields},
     )
     await commit_item_change(db, request, user.id, "model", model_id)
-    return serialize_model(model)
+    result = serialize_model(model)
+    response.headers["ETag"] = result["version"]
+    return result
 
 
 @router.delete("/{model_id}", status_code=204)

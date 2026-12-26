@@ -35,5 +35,6 @@ export function useCanceledRunSummary(
     run.metrics,
     run.error_code,
     run.refusal_retried,
+    run.model_name,
   )
 }

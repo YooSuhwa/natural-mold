@@ -239,6 +239,7 @@ export interface ConversationRunMetrics {
 }
 
 export interface ConversationRun {
+  model_name?: string | null
   id: string
   conversation_id: string
   agent_id: string

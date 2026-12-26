@@ -77,6 +77,9 @@ E09_ROUTES: Final[dict[str, CompanyRoute]] = {
 }
 _G: Final = "GOVERNANCE"
 E07_ROUTES: Final[dict[str, CompanyRoute]] = {
+    f"GET {_T}/model-routing": CompanyRoute(_G, 200, False),
+    f"PUT {_T}/model-routing": CompanyRoute(_G, 200, True),
+    f"GET {_T}/model-routing/summary": CompanyRoute(_G, 200, False),
     f"GET {_T}/catalog-policy": CompanyRoute(_G, 200, False),
     f"PUT {_T}/catalog-policy": CompanyRoute(_G, 200, True),
     f"GET {_T}/llm-settings": CompanyRoute(_G, 200, False),

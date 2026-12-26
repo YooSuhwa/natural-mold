@@ -12,12 +12,13 @@ from app.authz.org_context import OrgContext
 from app.authz.private_actor import require_private_actor
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import inspect_text
+from app.conversation_gate.message_usage import checked_usage_fields
 from app.conversation_gate.policy import GatePolicy, current_web_output_policy
 from app.conversation_gate.snapshot import protect_run_metadata
 from app.conversation_runs.sources import web_input_path
 from app.models.conversation import Conversation
 from app.schemas.conversation import ConversationSort
-from app.schemas.conversation_run import ConversationRunResponse
+from app.schemas.conversation_run import ConversationRunHistoryResponse, ConversationRunResponse
 from app.services.ag_ui_read_target import conversation_output_policy
 from app.services.chat.conversation_pages import (
     ConversationCursorScope,
@@ -42,6 +43,15 @@ async def visible_run_metadata[T: ConversationRunResponse](
     projected = protect_run_metadata(run)
     if projected is None:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    if (
+        isinstance(run, ConversationRunHistoryResponse)
+        and isinstance(projected, ConversationRunHistoryResponse)
+        and run.model_name
+    ):
+        usage = await checked_usage_fields(
+            policy, {"response_metadata": {"model_name": run.model_name}}
+        )
+        projected.model_name = usage.get("response_metadata", {}).get("model_name")
     return projected
 
 

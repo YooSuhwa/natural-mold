@@ -29,9 +29,10 @@ export const modelsApi = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
-  update: (id: string, data: ModelUpdate) =>
+  update: (id: string, data: ModelUpdate, version?: string) =>
     apiFetch<Model>(`/api/models/${id}`, {
       method: 'PATCH',
+      headers: version ? { 'If-Match': version } : undefined,
       body: JSON.stringify(data),
     }),
   delete: (id: string) => apiFetch<void>(`/api/models/${id}`, { method: 'DELETE' }),
