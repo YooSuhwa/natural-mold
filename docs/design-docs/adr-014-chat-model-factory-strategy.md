@@ -53,7 +53,7 @@ PR #139 회귀 추적에서 드러난 두 갈래의 누적 부채:
 
 - `create_chat_model(provider, model_name, api_key, base_url, **extra)` — 시그니처 유지
 - `create_chat_model_for_test(...)` — 시그니처 유지
-- `create_chat_model_with_fallback(...)` — 시그니처 유지
+- `_build_model_candidates(...)`는 권한을 확인한 모델만 만들고, 게이트웨이에서 예비 모델을 고른다.
 - `TEST_COMPLETION_TOKEN_CAP` (PR #138 에서 public 화) — 유지
 - `_TEST_COMPLETION_TOKEN_CAP` alias — 유지 (backward compat)
 
@@ -71,7 +71,7 @@ PR #139 회귀 추적에서 드러난 두 갈래의 누적 부채:
 - helper 4개로 책임 분리되어 짧은 호출 chain 추적 필요 — 책임명이 명시적이라 가독성 손해 < 가독성 이득
 
 **불변**:
-- 외부에서 import 하는 모든 심볼 (`PROVIDER_API_KEY_MAP`, `PROVIDER_MAP`, `TEST_COMPLETION_TOKEN_CAP`, `sync_env_fallback_from_credentials`, `env_provider_keys`, `create_chat_model*`) 시그니처/이름 유지
+- 공급자와 모델별 기본 한도는 기존 이름으로 조회한다. 저장된 키는 전송할 때 다시 확인하고 환경변수용 사전에 복사하지 않는다.
 - 기존 test 자산 (`tests/test_model_factory.py:188~270` GPT-5/base_url 가드) 변경 없이 통과해야 함
 
 ---
@@ -79,8 +79,8 @@ PR #139 회귀 추적에서 드러난 두 갈래의 누적 부채:
 ## § 검증
 
 - `tests/test_model_factory.py` — GPT-5 가드 + base_url pin 가드 통과
-- `tests/test_credentials_llm_sync.py` — `_ENV_FALLBACK` 동기화 미영향 확인
-- `tests/test_model_fallback.py` — `create_chat_model_with_fallback` 체인 미영향 확인
+- `tests/test_credentials_llm_sync.py`와 `tests/llm_gateway/test_key_stays_with_authz.py`에서 저장된 키의 만료와 전송 경로별 복호화 위치를 확인한다.
+- `tests/test_model_fallback.py`에서 예비 모델 순서와 초기화 오류 처리를 확인한다.
 - pyright 0/0, ruff clean
 
 ## § 후속
@@ -102,7 +102,7 @@ PR #139 회귀 추적에서 드러난 두 갈래의 누적 부채:
 
 일시적인 전송·공급자 오류만 저장된 순서대로 다음 후보에 넘긴다. 후보가 없거나 코드 자체의 오류라면 원래 실패를 전달한다. 직접 스트리밍할 때는 SDK별 전송을 한 번으로 제한하고, 비동기 재시도 계층에서 아직 출력이 노출되지 않았는지와 실행 권한·예산·목적지를 다시 확인한다. 동기 호출은 한 번만 보내고, 자식 모델의 실패로 이미 도구를 호출했을 수 있는 위임 작업 전체를 다시 시작하지 않는다.
 
-열린 스트림 안에서 게이트웨이가 보낸 오류는 알려진 형식과 일관된 상태 정보가 모두 맞아야 재전송 대상으로 인정한다. 다른 공급자로 넘어간 뒤에도 그 주소의 허용 여부를 별도로 확인한다. 비교에 쓰는 최초 목적지는 클라이언트 내부에만 두어 추적 메타데이터와 직렬화 결과에 나타나지 않게 한다. [대체 후보](../../backend/app/agent_runtime/model_fallback_factory.py) · [전송 횟수 검증](../../backend/tests/agent_runtime/test_direct_stream_retry.py) · [오류 판정](../../backend/tests/test_chat_gateway_retry_frames.py) · [목적지 검증](../../backend/tests/test_chat_gateway_retry_origins.py)
+열린 스트림 안에서 게이트웨이가 보낸 오류는 알려진 형식과 일관된 상태 정보가 모두 맞아야 재전송 대상으로 인정한다. 다른 공급자로 넘어간 뒤에도 그 주소의 허용 여부를 별도로 확인한다. 전송을 허용한 주소는 실행에 속한 게이트웨이에서 관리하며 추적 메타데이터와 직렬화 결과에 남기지 않는다. [대체 후보](../../backend/app/llm_gateway/middleware.py) · [전송 횟수 검증](../../backend/tests/agent_runtime/test_direct_stream_retry.py) · [오류 판정](../../backend/tests/test_chat_gateway_retry_frames.py) · [목적지 검증](../../backend/tests/test_chat_gateway_retry_origins.py)
 
 ## 공급자가 요청을 거절한 뒤의 처리
 

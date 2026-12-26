@@ -11,9 +11,9 @@ from typing import Any
 from app.agent_runtime.langgraph_agent_stream_runner import execute_agent_stream_langgraph
 from app.agent_runtime.room_clock_approval import bind_run_clock, selected_clock_id
 from app.agent_runtime.room_text_surface import configure_room_text
-from app.agent_runtime.runtime.direct_stream_retry import (
+from app.agent_runtime.runtime.stream_guard import (
     configured_attempts,
-    direct_stream_retry_for,
+    tracks_recovery_budget,
 )
 from app.agent_runtime.runtime_config import (
     AgentConfig,
@@ -236,9 +236,7 @@ async def prepare_owned_start(
             _transition_to_running,
             recovery_config=cfg,
             recovery_model_attempt_limit=(
-                configured_attempts(cfg.middleware_configs)
-                if direct_stream_retry_for(cfg)
-                else None
+                configured_attempts(cfg.middleware_configs) if tracks_recovery_budget(cfg) else None
             ),
         )
 

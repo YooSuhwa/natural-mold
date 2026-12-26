@@ -186,10 +186,6 @@ def _mcp_bound(cfg: AgentConfig) -> bool:
     ]
     if not entries:
         return not links
-    from app.tool_gateway.gateway import enabled
-
-    if not enabled("mcp"):
-        return False
     required = {str(link.mcp_tool_id) for link in links}
     bound: set[str] = set()
     for entry in entries:

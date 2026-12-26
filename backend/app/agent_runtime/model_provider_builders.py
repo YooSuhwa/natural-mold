@@ -31,7 +31,6 @@ from app.agent_runtime.model_provider_registry import (
     local_provider_key,
 )
 from app.agent_runtime.openai_prompt_cache import ConversationCacheChatOpenAI, prompt_cache_options
-from app.chat_gateway_origin import gateway_origin
 from app.config import settings
 from app.exceptions import AppError
 from app.llm_authz.contract import HOSTS
@@ -202,11 +201,6 @@ def create_chat_model(
             kwargs["http_client"],
             model.root_async_client,
             kwargs["http_async_client"],
-        )
-    if single_send:
-        client = getattr(model, "root_async_client", None)
-        object.__setattr__(
-            model, "_moldy_stream_retry_origin", gateway_origin(getattr(client, "base_url", None))
         )
     _apply_context_window_profile(model, cw)
     _MODEL_CACHE[cache_key] = model

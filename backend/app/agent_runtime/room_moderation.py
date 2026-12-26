@@ -29,13 +29,11 @@ class _AsyncModerations:
     model_id: UUID
     model_name: str
     route: RoomAuxiliaryRoute | None
-    meter: Moderation | None
+    meter: Moderation
 
     async def create(self, *, input: str, model: str) -> ModerationCreateResponse:
         if model != self.model_name:
             raise PermissionError("room_moderation_model_changed")
-        if self.meter is None:
-            return await self._send(input, model)
         return await self.meter.send(input, model, lambda: self._send(input, model))
 
     async def _send(self, text: str, model: str) -> ModerationCreateResponse:
@@ -64,7 +62,7 @@ def room_moderation_clients(
     model_id: UUID,
     route: RoomAuxiliaryRoute | None,
     model_name: str,
-    meter: Moderation | None = None,
+    meter: Moderation,
 ) -> tuple[_Client[_SyncModerations], _Client[_AsyncModerations]]:
     """Expose just the moderation method used by the installed LangChain middleware."""
     single = (

@@ -177,7 +177,6 @@ RLS 활성화, 앱·마이그레이션 DB 역할 분리, `REASSIGN OWNED` 처리
 | `PREPARED_MCP_DISCOVERY_SERVER_TIMEOUT_SECONDS` / `..._TOTAL_TIMEOUT_SECONDS` | `3.0` / `5.0` | lease 구체화 중 MCP 탐색 제한 시간 |
 | `MCP_OAUTH_CLIENT_METADATA_BASE_URL` | 빈 값 | 외부 인가 서버가 닿는 공개 URL. 설정 시 CIMD 제공(F-15). 콜백이 시작한 브라우저의 쿠키를 확인하므로 사용자가 접속하는 API 주소와 호스트가 같아야 한다. 폐쇄망은 비움 |
 | `MCP_OAUTH_CLIENT_DEPLOYMENT` | `default` | CIMD 경로의 배포 이름 |
-| `TOOL_GATEWAY_EXECUTORS` | `mcp,http,builtin,workflow` | 공통 게이트웨이로 실행할 도구 종류. 뺀 종류는 게이트웨이를 두기 전 방식으로 실행한다. `mcp`와 `http`는 빼도 도구별 긴급 중지를 확인한다. `builtin`과 `workflow`의 도구별 긴급 중지, 모든 종류의 분당 호출 한도, 승인 한 건을 호출 한 번에만 쓰는 제한은 적용되지 않는다. |
 | `RETENTION_SWEEP_ENABLED` | `false` | 회사·조직 보관 정책에 따른 일일 DB 정리(E-08). 꺼져 있어도 감사 기록 백업과 기한이 지난 회사 백업 파일 정리는 실행 |
 | `RETENTION_SWEEP_CRON` | `20 3 * * *` | 감사 기록 백업과 보관 기간이 지난 데이터 정리 시각 |
 | `AUDIT_ARCHIVE_DIR` | `DATA_ROOT` 아래 `audit-archive` | 회사와 UTC 날짜별 감사 기록 JSONL 디렉터리. [앱 권한과 백업 관리](operator-setup.md#81-역할) 참고 |

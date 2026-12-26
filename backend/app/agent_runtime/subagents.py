@@ -33,7 +33,6 @@ from app.error_codes import agent_not_found
 from app.feature_settings import child_instructions_allowed
 from app.guardrails.tool_risk import skills_on
 from app.llm_gateway.capabilities import catalog_details
-from app.llm_gateway.credentials import gateway_enabled
 from app.llm_gateway.lifetime import StagedModels
 from app.models.agent import Agent
 from app.services import chat_service
@@ -198,9 +197,7 @@ async def build_subagents_config(
             parent_required=child_link_required(plan, link),
         )
         parent_cfg.add_connection_skipped(child_runtime.connection_skipped)
-        if parent_cfg.staged_models is None and (
-            gateway_enabled("chat") or gateway_enabled("middleware")
-        ):
+        if parent_cfg.staged_models is None:
             parent_cfg.staged_models = StagedModels()
         child_cfg = AgentConfig(
             org_context=parent_cfg.org_context,

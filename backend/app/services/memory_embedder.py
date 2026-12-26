@@ -16,13 +16,12 @@ import math
 import uuid
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from typing import Any, Protocol
+from typing import Protocol
 
 import numpy as np
 
 from app.authz.org_context import OrgContext
 from app.database import async_session, platform_session
-from app.outbound.client import outbound_http_client
 from app.services.memory_recall_policy import RecallMode
 
 logger = logging.getLogger(__name__)
@@ -61,39 +60,24 @@ class OpenAIShapedEmbedder:
     async def embed(self, texts: list[str], *, seconds: float) -> list[np.ndarray]:
         from app.llm_gateway.adapters import embedding
         from app.llm_gateway.contracts import CallSpec, Route
-        from app.llm_gateway.credentials import gateway_enabled
 
         body = {"model": self.model, "input": texts, "dimensions": self.dimensions}
 
-        async def direct() -> dict[str, Any]:
-            headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
-            async with outbound_http_client(
-                timeout=seconds, https_only=bool(self.api_key)
-            ) as client:
-                response = await client.post(
-                    f"{self.base_url.rstrip('/')}/embeddings", json=body, headers=headers
-                )
-                response.raise_for_status()
-                return response.json()
-
         purpose = "memory_search" if self.search_user_id else "memory_index"
-        if gateway_enabled(purpose):
-            if self.tenant_id is None:
-                raise PermissionError("embedding_tenant_required")
-            spec = CallSpec(purpose, self.tenant_id, self.org_id, self.search_user_id)
-            route = Route(
-                self.provider,
-                self.model,
-                self.api_key or "",
-                self.base_url,
-                model_id=self.registry_id,
-                credential_id=self.credential_id,
-                input_price=self.input_price,
-                output_price=Decimal(0),
-            )
-            reply = await embedding(spec, route, body, seconds=seconds, direct=direct)
-        else:
-            reply = await direct()
+        if self.tenant_id is None:
+            raise PermissionError("embedding_tenant_required")
+        spec = CallSpec(purpose, self.tenant_id, self.org_id, self.search_user_id)
+        route = Route(
+            self.provider,
+            self.model,
+            self.api_key or "",
+            self.base_url,
+            model_id=self.registry_id,
+            credential_id=self.credential_id,
+            input_price=self.input_price,
+            output_price=Decimal(0),
+        )
+        reply = await embedding(spec, route, body, seconds=seconds)
         data = sorted(reply["data"], key=lambda item: item["index"])
         vectors = [normalized(item["embedding"]) for item in data]
         if [item["index"] for item in data] != list(range(len(texts))) or not all(

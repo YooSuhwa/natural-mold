@@ -26,7 +26,7 @@ from app.tool_gateway.contracts import (
     ToolResult,
 )
 from app.tool_gateway.executors.common import descriptor
-from app.tool_gateway.gateway import Gateway, enabled
+from app.tool_gateway.gateway import Gateway
 from app.tool_gateway.langchain import GatewayTool
 from app.tool_gateway.results import refused
 from app.tools.risk import builtin_tool_risk
@@ -296,8 +296,6 @@ def web_tool(
         operation = scrape
     else:
         raise ValueError("unknown_builtin")
-    if not enabled("builtin"):
-        return raw
     args = raw.get_input_schema()
     if not issubclass(args, BaseModel):
         raise ValueError("invalid_builtin_schema")

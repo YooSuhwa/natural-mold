@@ -64,7 +64,7 @@ async def test_a_registered_write_cannot_reuse_an_approval_after_a_failed_respon
         await db.commit()
         config = await _run_config(db, linked["agent_id"])
         await db.refresh(conversation)
-        prepared = await prepare_mcp_tools([config], per_server_timeout=30, total_timeout=60)
+        prepared = await prepare_mcp_tools([config])
         [selected] = prepared.tools
         gateway_tool = selected.tool
         assert isinstance(gateway_tool, GatewayTool)

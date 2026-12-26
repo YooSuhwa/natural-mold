@@ -22,9 +22,8 @@ run nobody watches (schedule, Agent API) with a call that needs approval; that c
 the approval inbox or answers BLOCKED (``app/approvals/unattended.py``), which the lease does
 not carry.
 
-With chat_lease enabled, freeze all permitted candidates (including model_retry)
-in the lease. Each actual send reopens the lease authority. When disabled, only
-the original single-model lease is available.
+Freeze all permitted candidates and retry limits in the lease. Each physical send
+reopens the lease authority.
 """
 
 from __future__ import annotations
@@ -37,7 +36,6 @@ from app.agent_runtime.lease_model_factory import SUPPORTED_PROVIDERS, LeaseMode
 from app.agent_runtime.middleware_registry import never_runs
 from app.agent_runtime.runtime_config import AgentConfig
 from app.llm_gateway.contracts import Route
-from app.llm_gateway.credentials import gateway_enabled
 from app.llm_gateway.transports import through_agentgateway
 
 UNSUPPORTED = "prepared_run_unsupported"
@@ -116,14 +114,6 @@ def lease_model_spec(
     params = dict(model_params or {})
     if "recursion_limit" in params:
         raise unsupported(f"{subject}recursion_limit")
-    if not gateway_enabled("chat_lease") and (
-        "reasoning_effort" in params
-        or (provider == "openai_compatible" and model_name == "claude-opus-5-5")
-    ):
-        from app.agent_runtime.lease_bound_model import reject_transport_overrides
-
-        reject_transport_overrides(params, where="lease model params")
-        raise unsupported(f"{subject}model_params")
     if context_window and "context_window" not in params:
         params["context_window"] = context_window
     return LeaseModelSpec(
@@ -147,11 +137,7 @@ def lease_model_spec_for(cfg: AgentConfig, *, subject: str = "") -> LeaseModelSp
     def make(entry: dict[str, Any], *, primary: bool) -> LeaseModelSpec:
         catalog = cfg.model_catalog if primary else entry.get("catalog") or {}
         key = _candidate_key(cfg, entry)
-        route = (
-            chat_route(cfg, entry, key or "", primary=primary)
-            if gateway_enabled("chat_lease")
-            else None
-        )
+        route = chat_route(cfg, entry, key or "", primary=primary)
         spec = lease_model_spec(
             provider=entry["provider"],
             model_name=entry["model_name"],
@@ -162,8 +148,6 @@ def lease_model_spec_for(cfg: AgentConfig, *, subject: str = "") -> LeaseModelSp
             subject=subject,
             route=route,
         )
-        if route is None:
-            return spec
         return replace(
             spec,
             gateway=PreparedModel(
@@ -207,7 +191,7 @@ def configured_middleware_types(
         for config in middleware_configs or ()
         if config.get("type") not in builtin_types
         and not never_runs(str(config.get("type")))
-        and not (config.get("type") == "model_retry" and gateway_enabled("chat_lease"))
+        and config.get("type") != "model_retry"
     ]
 
 
@@ -234,9 +218,8 @@ def require_lease_supported(
 
     if cfg.runtime_profile != "standard":
         raise unsupported(f"{subject}runtime_profile:{cfg.runtime_profile}")
-    if cfg.model_fallback_chain and (
-        not gateway_enabled("chat_lease")
-        or any(not entry.get("model_id") for entry in cfg.model_fallback_chain)
+    if cfg.model_fallback_chain and any(
+        not entry.get("model_id") for entry in cfg.model_fallback_chain
     ):
         raise unsupported(f"{subject}model_fallback")
     configured = configured_middleware_types(cfg.middleware_configs, builtin_types)

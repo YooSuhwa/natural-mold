@@ -10,6 +10,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 import httpx
+from langchain_core.messages import BaseMessage, HumanMessage
 
 from app.config import settings
 from app.llm_authz.contract import UPSTREAM, VERDICT
@@ -18,7 +19,7 @@ from app.outbound.client import outbound_http_client
 
 from .attempts import Limits
 from .contracts import CallSpec, NullLedger, Route, Usage
-from .credentials import gateway_enabled, guard_for_call
+from .credentials import guard_for_call
 from .guard import LOGICAL_CALL, SEND_PASS, GatewayGuard
 from .ledger import PostgresLedger
 from .transports import agentgateway, through_agentgateway
@@ -37,12 +38,39 @@ async def probe[T](
     base_url: str | None = None,
 ) -> T:
     """A platform probe has no tenant. It never issues a token or accesses the ledger."""
-    if not gateway_enabled(purpose):
-        return await attempt()
     spec = CallSpec(purpose, tenant_id or UUID(int=0))
     route = Route(provider, model_name or purpose, "", base_url=base_url)
     guard = guard_for_call(spec, route, limits=_ONCE, ledger=NullLedger())
     return await send_once(guard, attempt, measure=lambda _result: None, input_tokens=0)
+
+
+async def probe_chat(
+    purpose: Literal["model_test", "health_check"],
+    *,
+    provider: str,
+    model_name: str,
+    api_key: str | None,
+    base_url: str | None,
+    tenant_id: UUID | None,
+    prompt: str,
+) -> BaseMessage:
+    from app.agent_runtime.model_factory import create_chat_model_for_test
+
+    model = create_chat_model_for_test(
+        provider=provider,
+        model_name=model_name,
+        api_key=api_key,
+        base_url=base_url,
+        single_send=True,
+    )
+    return await probe(
+        purpose,
+        provider,
+        lambda: model.ainvoke([HumanMessage(content=prompt)]),
+        tenant_id=tenant_id,
+        model_name=model_name,
+        base_url=base_url,
+    )
 
 
 async def send_once[T](
@@ -135,13 +163,22 @@ async def embedding(
     body: dict[str, Any],
     *,
     seconds: float,
-    direct: Callable[[], Awaitable[dict[str, Any]]],
 ) -> dict[str, Any]:
     guard = metered_guard(spec, route)
 
     async def attempt() -> dict[str, Any]:
         if guard.route.transport == "direct":
-            return await direct()
+            if not route.base_url:
+                raise ValueError("embedding_base_url_required")
+            headers = {"Authorization": f"Bearer {route.api_key}"} if route.api_key else {}
+            async with outbound_http_client(
+                timeout=seconds, https_only=bool(route.api_key)
+            ) as client:
+                response = await client.post(
+                    f"{route.base_url.rstrip('/')}/embeddings", json=body, headers=headers
+                )
+                response.raise_for_status()
+                return response.json()
         async with gateway_response("/embeddings", body, seconds=seconds) as response:
             await response.aread()
             return response.json()
@@ -173,3 +210,20 @@ async def probe_http(
         model_name=model_name,
         base_url=httpx.URL(request["url"]).host,
     )
+
+
+async def list_provider_models(
+    provider: str,
+    tenant_id: UUID | None,
+    url: str,
+    headers: dict[str, str],
+) -> httpx.Response:
+    """Model discovery is one direct, non-billable read, including custom API roots."""
+    async with outbound_http_client(timeout=15.0, https_only=bool(headers)) as client:
+        return await probe_http(
+            "list_models",
+            provider,
+            client,
+            request={"method": "GET", "url": url, "headers": headers},
+            tenant_id=tenant_id,
+        )

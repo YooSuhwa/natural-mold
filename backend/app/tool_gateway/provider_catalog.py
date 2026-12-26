@@ -11,7 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.connection_pins import profile_for
 from app.authz.credential_binding_scope import my_profiles
 from app.authz.org_context import OrgContext
-from app.config import settings
 from app.connections.contracts import ConnectionProvider, ProviderTool
 from app.connections.registry import external_providers, validated_tools
 from app.connections.service import enabled_in, provider_enabled
@@ -110,8 +109,6 @@ def _entries(provider: ConnectionProvider) -> Iterable[ProviderEntry]:
 
 
 def registered_entry(key: str) -> ProviderEntry | None:
-    if not settings.connection_profiles_enabled:
-        return None
     for provider in external_providers():
         if key.startswith(f"provider:{provider.key}:"):
             return next((entry for entry in _entries(provider) if entry.key == key), None)
@@ -126,7 +123,7 @@ async def available_entry(db: AsyncSession, tenant_id: UUID, key: str) -> Provid
 
 
 async def catalog_tools(db: AsyncSession, tenant_id: UUID) -> list[ProviderEntry]:
-    if not settings.connection_profiles_enabled or not (providers := external_providers()):
+    if not (providers := external_providers()):
         return []
     policy = await db.scalar(
         select(Tenant.settings).where(Tenant.id == tenant_id, Tenant.status == "active")

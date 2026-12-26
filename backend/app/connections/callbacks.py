@@ -15,7 +15,6 @@ from app.authz.credential_binding_scope import my_profiles
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
 from app.authz.runtime import runtime_authz
-from app.config import settings
 from app.credentials.oauth_callback_scope import live_callback_state
 from app.credentials.oauth_service import hash_oauth_state, utcnow_naive
 from app.exceptions import AppError
@@ -34,7 +33,7 @@ from .versioning import selection_changed
 async def local_target(
     db: AsyncSession, ctx: OrgContext, pending: CredentialOAuthState, credential: Credential
 ) -> ConnectionProfile | None:
-    if not settings.connection_profiles_enabled or pending.profile_id is None:
+    if pending.profile_id is None:
         return None
     await lock_owner(db, ctx)
     metadata = pending.metadata_json or {}

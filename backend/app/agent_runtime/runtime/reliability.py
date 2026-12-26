@@ -12,7 +12,6 @@ from langchain_core.messages import AIMessage
 
 from app.agent_runtime.runtime.model_refusal import (
     ProviderRefusalMiddleware,
-    RefusalAwareFallbackMiddleware,
     RefusalNoticeMiddleware,
     refusal_in_message,
     resending_refused_request,
@@ -26,7 +25,6 @@ from app.agent_runtime.runtime.model_response_content import (
 from app.agent_runtime.runtime.model_response_content import (
     has_visible_ai_content as _has_visible_ai_content,
 )
-from app.agent_runtime.runtime.models import _is_retryable_model_error
 from app.agent_runtime.stream_retry_policy import stop_delegation_retry
 from app.llm_gateway.attempts import Limits
 from app.llm_gateway.middleware import RouteFallbackMiddleware
@@ -118,26 +116,4 @@ def _build_default_reliability_middleware(
     configured_types: set[str],
     gateway_limits: Limits | None = None,
 ) -> list[Any]:
-    if gateway_limits is not None:
-        return gateway_reliability(model_candidates, gateway_limits)
-
-    from app.agent_runtime.runtime.studio_retry import StudioAwareRetry
-
-    middleware: list[Any] = [RefusalNoticeMiddleware()]
-    if len(model_candidates) > 1:
-        middleware.append(RefusalAwareFallbackMiddleware(*model_candidates[1:]))
-    if "model_retry" not in configured_types:
-        middleware.append(
-            StudioAwareRetry(
-                max_retries=2,
-                retry_on=_is_retryable_model_error,
-                on_failure="error",
-                initial_delay=1.0,
-                backoff_factor=2.0,
-                max_delay=60.0,
-                jitter=True,
-            )
-        )
-    middleware.append(EmptyContentRetryMiddleware(max_retries=1))
-    middleware.append(ProviderRefusalMiddleware())
-    return middleware
+    return gateway_reliability(model_candidates, gateway_limits or Limits())

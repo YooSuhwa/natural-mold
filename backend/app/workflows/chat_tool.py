@@ -19,9 +19,9 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import dataclass
-from typing import Annotated, Any, Final
+from typing import Any, Final
 
-from langchain_core.tools import BaseTool, InjectedToolCallId, StructuredTool
+from langchain_core.tools import BaseTool
 from pydantic import BaseModel, Field, create_model
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,8 +34,8 @@ from app.models.agent_workflow import AgentWorkflowLink
 from app.models.workflow import RUN_TERMINAL, Workflow, WorkflowRun, WorkflowVersion
 from app.tool_gateway.contracts import ToolCallContext, ToolDescriptor
 from app.tool_gateway.executors.common import descriptor
-from app.tool_gateway.executors.workflow import WorkflowExecutor, error_result
-from app.tool_gateway.gateway import Gateway, enabled
+from app.tool_gateway.executors.workflow import WorkflowExecutor
+from app.tool_gateway.gateway import Gateway
 from app.tool_gateway.langchain import GatewayTool
 from app.tools.risk import builtin_tool_risk
 from app.workflows.definition import WorkflowDefinition, WorkflowInput
@@ -159,14 +159,9 @@ async def set_links(
     return await list_links(db, context, agent_id)
 
 
-def args_model(
-    workflow_id: uuid.UUID, inputs: list[WorkflowInput], *, injected: bool = True
-) -> type[BaseModel]:
-    """The tool's arguments: the published version's inputs, with their types and limits,
-    plus the injected tool call id (hidden from the model)."""
+def args_model(workflow_id: uuid.UUID, inputs: list[WorkflowInput]) -> type[BaseModel]:
+    """Only published inputs belong in the schema. GatewayTool carries the call ID."""
     fields: dict[str, Any] = {}
-    if injected:
-        fields["tool_call_id"] = (Annotated[str, InjectedToolCallId], ...)
     for item in inputs:
         if item.type == "file":
             continue
@@ -253,14 +248,10 @@ class WorkflowChatTool(GatewayTool):
         return uuid.UUID(self.descriptor.source_name)
 
 
-class LegacyWorkflowChatTool(StructuredTool):
-    workflow_id: uuid.UUID
-
-
 async def finished_chat_result(
     db: AsyncSession,
     context: OrgContext,
-    tool: WorkflowChatTool | LegacyWorkflowChatTool,
+    tool: WorkflowChatTool,
     conversation_id: uuid.UUID,
     parent: uuid.UUID,
     call_id: str,
@@ -300,7 +291,7 @@ def build_tool(
         description += f"\n\n워크플로 설명: {spec.description}"
     name = tool_name(spec.workflow_id)
     key = f"builtin:{name}"
-    model = args_model(spec.workflow_id, spec.inputs, injected=False)
+    model = args_model(spec.workflow_id, spec.inputs)
     tool = descriptor(
         "workflow",
         key=key,
@@ -312,21 +303,6 @@ def build_tool(
         definition=spec.published_version_no,
     )
     executor = WorkflowExecutor(tool, spec, context, conversation_id, conversation_run_id)
-    if not enabled("workflow"):
-
-        async def call(tool_call_id: Annotated[str, InjectedToolCallId], **inputs: Any) -> str:
-            try:
-                return json.dumps(await executor.run(tool_call_id, **inputs), ensure_ascii=False)
-            except AppError as exc:
-                return error_result(exc)
-
-        return LegacyWorkflowChatTool.from_function(
-            workflow_id=spec.workflow_id,
-            coroutine=call,
-            name=tool_name(spec.workflow_id),
-            description=description,
-            args_schema=args_model(spec.workflow_id, spec.inputs),
-        )
     return WorkflowChatTool(
         tool,
         Gateway(executor, timeout_seconds=settings.tool_call_timeout),

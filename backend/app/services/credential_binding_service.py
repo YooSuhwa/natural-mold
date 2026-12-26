@@ -25,7 +25,6 @@ from app.authz.org_context import OrgContext
 from app.authz.private_actor import require_private_actor
 from app.authz.resource_gate import require_same_org
 from app.authz.service import AuthzService
-from app.config import settings
 from app.connections.versioning import IfMatch
 from app.credentials.registry import registry as credential_registry
 from app.credentials.validation import require_credential_use
@@ -222,8 +221,6 @@ async def bind(
         raise authorization_error("credential_mode_not_per_user")
     if (profile_id is None) == (credential_id is None):
         raise authorization_error("not_found")
-    if not settings.connection_profiles_enabled and (profile_id or not is_default):
-        raise ConflictError("connection_profiles_disabled", "연결 프로필 사용이 꺼져 있습니다.")
     if match and not match.legacy:
         await require_private_actor(db, ctx)
     await db.scalar(select(User.id).filter_by(id=ctx.user_id).with_for_update())
@@ -244,10 +241,10 @@ async def bind(
     if match:
         await match.require(db, ctx)
     credential = await _credential(db, ctx, authz, target, credential_id)
-    if legacy and settings.connection_profiles_enabled:
+    if legacy:
         profile_id = await _legacy_profile(db, ctx, credential)
     current = await _mine(db, ctx, resource_type, resource_id)
-    row = await _mine(db, ctx, resource_type, resource_id, profile_id) if profile_id else current
+    row = await _mine(db, ctx, resource_type, resource_id, profile_id)
     previous = current.credential_id if current is not None and is_default else None
     if legacy and is_default and row is None:
         row = current

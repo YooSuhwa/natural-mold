@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from app.agent_runtime.mcp_tool_loader import _create_mcp_error_stub
+from app.agent_runtime.mcp_tool_loader import planned_mcp_tools
 from app.agent_runtime.skill_executor import _create_skill_execute_tool
 from app.agent_runtime.skill_tool_dependencies import build_skill_dependency_tool_configs
 from app.agent_runtime.tool_factory import create_builtin_tool, create_tool_for_runtime
@@ -68,7 +68,16 @@ def test_skill_dependency_resolver_rejects_unsupported_dependency():
 
 
 def test_mcp_tool_defaults_to_external_mutation_metadata():
-    tool = _create_mcp_error_stub("remote_send", TimeoutError())
+    [tool] = planned_mcp_tools(
+        [
+            {
+                "mcp_tool_name": "remote_send",
+                "mcp_tool_id": "send",
+                "mcp_server_url": "https://mcp.example.test",
+                "mcp_approved_definition": {"input_schema": {"type": "object"}},
+            }
+        ]
+    )
 
     risk = get_tool_risk(tool)
     assert risk.risk_level == ToolRiskLevel.EXTERNAL_MUTATION

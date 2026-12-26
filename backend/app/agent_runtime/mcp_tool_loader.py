@@ -1,39 +1,16 @@
 from __future__ import annotations
 
-import asyncio
-import hashlib
-import hmac
-import json
 import logging
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit, urlunsplit
 
-from langchain_core.messages import ToolMessage
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import BaseTool, StructuredTool
-from pydantic import PrivateAttr
+from langchain_core.tools import BaseTool
 
-from app.agent_runtime.mcp_app_runtime import mcp_app_context, record_mcp_app_binding
-from app.agent_runtime.mcp_auth_context import McpAuthContext, substitute_result
-from app.agent_runtime.mcp_auth_errors import McpAuthError, classify_mcp_error
-from app.agent_runtime.mcp_destination import split_blocked
-from app.agent_runtime.mcp_tool_cache import identity_cache_key
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
-from app.agent_runtime.tool_failures import NotRunTool
-from app.mcp import decisions, gateway, sdk
-from app.mcp.apps import normalize_tool_ui_meta, tool_allows_visibility
-from app.security.key_provider import get_active_key
-from app.tool_gateway.executors.mcp_connection import (
-    connection_for,
-    server_transport,
-    transport_headers,
-)
-from app.tool_gateway.names import qualified_mcp_name
-from app.tool_gateway.registry import model_description, stored_name
-from app.tools.keys import attach_tool_ref, ref_from_config
-from app.tools.risk import ToolRiskLevel, attach_tool_risk, mcp_tool_risk
+from app.tool_gateway.executors.mcp_connection import SUBSTITUTE_CONFIG
+from app.tool_gateway.registry import runtime_name
+from app.tools.keys import ref_from_config
+from app.tools.risk import ToolRiskLevel
 
 if TYPE_CHECKING:
     from app.guardrails.tool_risk import ToolRiskPolicy
@@ -41,204 +18,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _url_to_server_key(url: str) -> str:
-    """MCP 서버 URL을 고유 키로 변환: ``<scheme>://[<digest>@]<host><path>``.
+def connection_requirement(tool: BaseTool) -> Mapping[str, Any] | None:
+    from app.tool_gateway.langchain import GatewayTool
 
-    Every part that tells two endpoints apart stays (scheme, host and port, path; a trailing
-    ``/`` aside): URLs that share a key share a connection, which calls the second server's
-    tools at the first one's URL with the first one's credentials. The parts that can carry
-    credentials, userinfo (``user:password@``), path parameters (``;key=…``, from the first
-    ``;`` on) and the query, enter as a digest only: two URLs that differ only there stay two
-    connections and two cache entries, and no key carries the credentials themselves. The
-    digest is keyed with the active master key: without a server id, lease ids (``srv_<id>``,
-    in tool names and failure reasons) and renamed tool names come from this key, so a plain
-    hash would let anyone who sees one and knows the host and path test guesses of a short
-    token offline. Not a per-process key: a HiTL resume rebuilds those names, maybe in
-    another process. Rotating the master key changes them, as rotating the credential does.
-    """
-    parts = urlsplit(url)
-    userinfo, _, host = parts.netloc.rpartition("@")
-    path, semicolon, params = parts.path.rstrip("/").partition(";")
-    if userinfo or semicolon or parts.query:
-        secret = json.dumps([userinfo, params, parts.query]).encode()
-        digest = hmac.digest(get_active_key().raw, b"moldy:mcp-server-key:v1\0" + secret, "sha256")
-        host = f"{digest.hex()[:16]}@{host}"
-    return f"{parts.scheme}://{host}{path}"
-
-
-def _server_label(config: dict[str, Any]) -> str:
-    """How logs name a server: its name, else its URL without userinfo, query or fragment."""
-    if config.get("mcp_server_name"):
-        return str(config["mcp_server_name"])
-    parts = urlsplit(str(config.get("mcp_server_url") or ""))
-    return urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], parts.path, "", ""))
-
-
-@dataclass(frozen=True, slots=True)
-class _Origin:
-    """The server a loaded tool comes from, as a renamed tool names it (never by its URL)."""
-
-    server_name: str
-    identity: str
-
-
-def _origin(config: dict[str, Any], key: str) -> _Origin:
-    return _Origin(
-        str(config.get("mcp_server_name") or ""), str(config.get("mcp_server_id") or key)
-    )
-
-
-def _qualified_name(origin: _Origin, name: str) -> str:
-    """The name a tool gets when a tool of another server has the same one.
-
-    ``<server>_<digest>_<tool>``, within ``^[a-zA-Z][a-zA-Z0-9_-]{0,63}$``. ``<server>`` is the
-    server's name in ASCII, so the model can tell the two apart (``mcp`` when nothing is
-    left); it follows a rename of the server. ``<digest>`` covers the server's id (else its
-    plan key) and the tool name: it survives that rename and a credential rotation, and keeps
-    tools apart when two servers give the same prefix or a long name is cut. No part comes
-    from the URL, which can carry credentials. sha256, not ``hash()``: a HiTL resume rebuilds
-    the agent, maybe in another process, and must get the same names.
-    """
-    return qualified_mcp_name(origin.server_name, origin.identity, name)
-
-
-def _hide_auth_params_from_schema(tool: BaseTool, auth_keys: set[str]) -> None:
-    """도구의 dict 스키마에서 auth 파라미터를 제거하여 LLM에게 숨김."""
-    schema = tool.args_schema
-    if not isinstance(schema, dict) or not auth_keys:
-        return
-    props = schema.get("properties", {})
-    required = schema.get("required", [])
-    for key in auth_keys:
-        props.pop(key, None)
-    schema["required"] = [r for r in required if r not in auth_keys]
-
-
-def _create_mcp_error_stub(name: str, error: Exception) -> BaseTool:
-    """MCP 서버 연결 실패 시 에러를 반환하는 stub 도구."""
-    from app.agent_runtime.mcp_cache import unreached
-
-    reason = unreached(error) or "the server's tools could not be loaded"
-    tool = NotRunTool.saying(
-        name,
-        f"MCP tool (currently unavailable): {name}",
-        f"[MCP Tool Error] {name}: {reason}. "
-        "This tool is temporarily unavailable and the call was not sent. "
-        "Go on without it, and tell the user it could not be used.",
-    )
-    return attach_tool_risk(tool, mcp_tool_risk(name))
-
-
-def _create_mcp_auth_stub(name: str, error: McpAuthError, config: dict[str, Any]) -> BaseTool:
-    """Discovery hit 401/403: calls answer with the typed auth error (F-12)."""
-    from app.agent_runtime.mcp_cache import MCPToolWithRetry
-
-    async def _call(**kwargs: Any) -> str:
-        raise error
-
-    stub = StructuredTool.from_function(
-        coroutine=_call, name=name, description=f"MCP tool (authorization required): {name}"
-    )
-    wrapped = MCPToolWithRetry(stub, max_retries=1, auth_context=McpAuthContext.from_config(config))
-    return attach_tool_risk(wrapped, mcp_tool_risk(name))
-
-
-def _named_mcp_tool(tool: BaseTool, config: dict[str, Any]) -> BaseTool:
-    if name := stored_name(config):
-        tool.name = name
-        tool.description = model_description(config, tool.description)
-    return attach_tool_ref(
-        tool, ref_from_config({"definition_key": "mcp", **config}, name=tool.name)
-    )
-
-
-def _create_mcp_missing_stub(name: str, config: dict[str, Any]) -> BaseTool:
-    """A selected tool the server no longer lists: calls say so instead of the tool vanishing.
-
-    A plain tool (no retry wrapper, auth or decision context), so the connection guard and
-    ``mcp.tool_call`` decisions never see it as a live call. It keeps the live tool's ref and
-    risk level, so company actions, approvals and ``interrupt_on`` decide as for that tool.
-    The text names the server, never its URL (which can carry credentials).
-    """
-    server_name = config.get("mcp_server_name")
-    server = f"MCP server '{server_name}'" if server_name else "this MCP server"
-    remedy = (
-        "Ask the agent's owner to refresh that server's tool list on the MCP servers "
-        "screen, or to remove this tool from the agent."
-    )
-
-    stub = NotRunTool.saying(
-        name,
-        f"MCP tool '{name}' is no longer offered by {server}. {remedy}",
-        f"MCP tool '{name}' was not run: {server} no longer offers it. {remedy}",
-    )
-    approved = config.get("mcp_approved_definition")
-    approved = approved if isinstance(approved, dict) else {}
-    annotations = approved.get("annotations")
-    risk_config = _risk_config(
-        config, name, config.get("mcp_server_url"), str(approved.get("description") or "")
-    )
-    risk = mcp_tool_risk(
-        name,
-        metadata=dict(annotations) if isinstance(annotations, dict) else None,
-        config=risk_config,
-    )
-    _named_mcp_tool(stub, config)
-    return attach_tool_risk(stub, risk)
-
-
-SUBSTITUTE_CONFIG = "mcp_connection_substitute"
-"""Key of a connection substitute's entry among the MCP configs: the left-out server's
-requirement (internal form) the substitute's call asks for (3-4)."""
-
-
-class _CallNotSent(Exception):
-    """A connection substitute's call failing, as the auth stub's call does (3-4)."""
-
-
-class ConnectionSubstituteTool(BaseTool):
-    """An approved MCP tool of a server the run left out for its connection (3-4).
-
-    Same name and input schema as the tool has when connected; a call reaches no server and
-    answers the auth error result of the server's requirement, which the connection guard
-    turns into the in-run card. Like the auth stub's, the call fails, so the chat shows a
-    failed call rather than the result text. No risk level or ref: nothing is sent, so the
-    call asks for no approval before the card (the connected tool's own call does)."""
-
-    _requirement: dict[str, Any] = PrivateAttr(default_factory=dict)
-
-    @classmethod
-    def from_config(cls, config: dict[str, Any]) -> ConnectionSubstituteTool:
-        approved = config.get("mcp_approved_definition") or {}
-        tool = cls(
-            name=stored_name(config) or str(config["mcp_tool_name"]),
-            description=model_description(config, str(approved.get("description") or "")),
-            args_schema=sdk.model_schema(approved["input_schema"]),
-        )
-        tool._requirement = dict(config[SUBSTITUTE_CONFIG])
-        return tool
-
-    @property
-    def requirement(self) -> dict[str, Any]:
-        return dict(self._requirement)
-
-    def _run(self, *args: Any, **kwargs: Any) -> str:
-        return substitute_result(self._requirement, self.name)[0]
-
-    async def _arun(self, *args: Any, **kwargs: Any) -> str:
-        raise _CallNotSent
-
-    async def ainvoke(self, input: Any, config: RunnableConfig | None = None, **kwargs: Any) -> Any:
-        try:
-            return await super().ainvoke(input, config=config, **kwargs)
-        except _CallNotSent:
-            content, artifact = substitute_result(self._requirement, self.name)
-        call_id = input.get("id") if isinstance(input, dict) else None
-        if not isinstance(call_id, str):
-            return content
-        return ToolMessage(
-            content, artifact=artifact, tool_call_id=call_id, name=self.name, status="error"
-        )
+    return tool.descriptor.connection_requirement if isinstance(tool, GatewayTool) else None
 
 
 def substitute_configs(
@@ -278,7 +61,7 @@ def substitute_configs(
                 company,
                 ref_from_config(
                     {"definition_key": "mcp", **config},
-                    name=stored_name(config) or config["mcp_tool_name"],
+                    name=runtime_name(config),
                 ),
                 _offered_level(tool.get("mcp_risk_level")),
             ):
@@ -289,16 +72,13 @@ def substitute_configs(
 
 def substitute_taken_names(tools_config: Iterable[Mapping[str, Any]]) -> frozenset[str]:
     """The names no connection substitute is offered under (3-4): those of the run's own
-    tools other than MCP ones (``_disambiguate`` keeps MCP names of two servers apart) and
+    tools other than MCP ones (the registry keeps MCP names of two servers apart) and
     those Deep Agents and the runtime give their tools (``STORED_RESERVED_TOOL_NAMES``). A
     substitute with one of them would take that tool's place, or a stored runtime policy
     would drop it after the notice left its tool out, so the notice keeps the tool."""
     from app.agent_runtime.runtime_policy_capabilities import STORED_RESERVED_TOOL_NAMES
-    from app.approvals.tool_grants import runtime_name
 
-    own = {
-        runtime_name(dict(config)) for config in tools_config if not config.get("mcp_server_url")
-    }
+    own = {runtime_name(config) for config in tools_config if not config.get("mcp_server_url")}
     return frozenset(own) | STORED_RESERVED_TOOL_NAMES
 
 
@@ -326,296 +106,13 @@ def _offered_level(raw: Any) -> ToolRiskLevel:
         return ToolRiskLevel.EXTERNAL_MUTATION
 
 
-def server_inject(plan: _McpPlan, key: str) -> dict[str, dict[str, Any]]:
-    """Only this server's ``auth_config`` is injected (the cache key covers it)."""
-    return {name: dict(auth) for name, auth in plan.server_tool_auth.get(key, {}).items()}
-
-
-async def load_server_tools(
-    config: dict[str, Any], inject: dict[str, dict[str, Any]], request_timeout: float
-) -> list[BaseTool]:
-    """List one server's tools and adapt them; each tool call opens its own session.
-
-    The adapted tools have no time limit of their own: they are cached, and the limit of a
-    call is its server's (``_wrap_selected_tool``).
-    """
-    _server, definitions = await sdk.discover(
-        server_transport(config), request_timeout=request_timeout
-    )
-    return [
-        sdk.as_langchain_tool(
-            definition,
-            lambda config=config: server_transport(config),
-            inject=inject.get(definition.name),
-        )
-        for definition in definitions
-    ]
-
-
-@dataclass(slots=True)
-class _McpPlan:
-    servers: dict[str, dict[str, Any]] = field(default_factory=dict)
-    tool_filter: dict[str, set[str]] = field(default_factory=dict)
-    tool_auth: dict[str, dict] = field(default_factory=dict)
-    server_tool_auth: dict[str, dict[str, dict]] = field(default_factory=dict)
-    tool_configs: dict[tuple[str, str], dict] = field(default_factory=dict)
-    auth_param_keys: set[str] = field(default_factory=set)
-
-
-def _transport(tc: dict) -> str:
-    return "sse" if tc.get("mcp_server_transport") == "sse" else "streamable_http"
-
-
-def _server_key(tc: dict) -> str:
-    """One connection. An SSE one is marked; the other keys stay as saved runs name them."""
-    headers = transport_headers(tc)
-    material = json.dumps(headers, sort_keys=True).encode()
-    headers_digest = (
-        hmac.digest(get_active_key().raw, b"moldy:mcp-server-headers:v1\0" + material, "sha256")
-        if headers
-        else hashlib.sha256(material).digest()
-    ).hex()[:8]
-    key = f"{_url_to_server_key(tc['mcp_server_url'])}|{headers_digest}"
-    if stored_name(tc) and tc.get("mcp_server_id"):
-        key = f"{key}|server:{tc['mcp_server_id']}"
-    return f"{key}|sse" if _transport(tc) == "sse" else key
-
-
-def _plan_mcp_servers(mcp_configs: list[dict]) -> _McpPlan:
-    plan = _McpPlan()
-    for tc in mcp_configs:
-        tool_name = tc.get("mcp_tool_name") or tc["name"]
-        key = _server_key(tc)
-
-        if key not in plan.servers:
-            plan.servers[key] = connection_for(tc, tools=[])
-            plan.tool_filter[key] = set()
-
-        plan.tool_filter[key].add(tool_name)
-        plan.servers[key]["tools"] = sorted(plan.tool_filter[key])
-        plan.tool_configs[(key, tool_name)] = tc
-
-        auth = tc.get("auth_config")
-        if auth:
-            plan.tool_auth[tool_name] = auth
-            plan.server_tool_auth.setdefault(key, {})[tool_name] = auth
-
-    for auth in plan.tool_auth.values():
-        plan.auth_param_keys.update(auth.keys())
-    return plan
-
-
-def _apply_approved_definition(tool: BaseTool, config: dict[str, Any]) -> None:
-    """D11: show the model the reviewed description, schema and annotations.
-
-    A server that changed a tool since its review keeps being described by the approved
-    version until a manager reviews the change (``app.mcp.review``); risk levels read the
-    approved annotations too.
-    """
-    approved = config.get("mcp_approved_definition")
-    if not isinstance(approved, dict):
-        return
-    tool.description = str(approved.get("description") or "")
-    schema = approved.get("input_schema")
-    if isinstance(schema, dict) and schema:
-        tool.args_schema = sdk.model_schema(schema)
-    metadata = dict(getattr(tool, "metadata", None) or {})
-    for hint in [k for k in metadata if k.endswith("Hint") or k == "title"]:
-        metadata.pop(hint)
-    metadata.update(approved.get("annotations") or {})
-    tool.metadata = metadata
-
-
-def _risk_config(
-    tool_config: dict[str, Any], name: str, server_url: Any, description: str | None
-) -> dict[str, Any]:
-    """The config one selected tool's risk level and ref are read from."""
-    risk_config = dict(tool_config)
-    risk_config.setdefault("definition_key", "mcp")
-    risk_config.setdefault("name", name)
-    risk_config.setdefault("mcp_tool_name", name)
-    risk_config.setdefault("mcp_server_url", server_url)
-    if description and not risk_config.get("description"):
-        risk_config["description"] = description
-    return risk_config
-
-
-def _wrap_selected_tool(
-    t: BaseTool,
-    key: str,
-    config: dict[str, Any],
-    plan: _McpPlan,
-    *,
-    auth_keys: set[str] | None = None,
-    max_retries: int = 2,
-) -> BaseTool | None:
-    """Hide auth params, attach risk/UI metadata and the retry wrapper (``None`` = hidden)."""
-    from app.agent_runtime.mcp_cache import MCPToolWithRetry
-    from app.config import settings
-
-    _apply_approved_definition(t, plan.tool_configs.get((key, t.name), {}))
-    _hide_auth_params_from_schema(t, plan.auth_param_keys if auth_keys is None else auth_keys)
-    risk_config = _risk_config(
-        plan.tool_configs.get((key, t.name), {}), t.name, config.get("url"), t.description
-    )
-    metadata = getattr(t, "metadata", None)
-    raw_meta = metadata.get("_meta") if isinstance(metadata, dict) else None
-    tool_ui_meta = normalize_tool_ui_meta(raw_meta)
-    if tool_ui_meta is not None and not tool_allows_visibility(tool_ui_meta, "model"):
-        return None
-    tool_config = plan.tool_configs.get((key, t.name))
-    call_timeout = (tool_config or {}).get("mcp_call_timeout_seconds")
-    app_context = mcp_app_context(tool_config, tool_ui_meta)
-    risk = mcp_tool_risk(
-        t.name,
-        metadata=metadata if isinstance(metadata, dict) else None,
-        config=risk_config,
-    )
-    wrapped = MCPToolWithRetry(
-        t,
-        max_retries=max_retries if risk.risk_level == ToolRiskLevel.READ_ONLY else 1,
-        read_only=risk.risk_level == ToolRiskLevel.READ_ONLY,
-        retry_delay=0.25,
-        timeout_seconds=float(call_timeout or settings.mcp_call_timeout),
-        mcp_app_context=app_context,
-        binding_recorder=(record_mcp_app_binding if app_context is not None else None),
-        auth_context=McpAuthContext.from_config(tool_config or {}),
-        decision_context=decisions.DecisionContext.from_config(
-            tool_config or {}, risk_level=str(risk.risk_level.value), gateway=gateway.enabled()
-        ),
-    )
-    _named_mcp_tool(wrapped, risk_config)
-    return attach_tool_risk(wrapped, risk)
-
-
-def _disambiguate(collected: list[tuple[BaseTool, _Origin]]) -> list[BaseTool]:
-    name_counts: dict[str, int] = {}
-    for tool, _ in collected:
-        name_counts[tool.name] = name_counts.get(tool.name, 0) + 1
-
-    if any(c > 1 for c in name_counts.values()):
-        for tool, origin in collected:
-            if name_counts.get(tool.name, 0) > 1:
-                tool.name = _qualified_name(origin, tool.name)
-
-    return [tool for tool, _ in collected]
-
-
 def planned_mcp_tools(mcp_configs: list[dict]) -> list[BaseTool]:
-    """The tools ``_build_mcp_tools`` gives ``mcp_configs`` under the same names, without
-    reaching a server (the settings preview of the tool information block, 4-4).
+    """Preview and runtime bind the same approved catalog without contacting a server."""
+    from app.tool_gateway.executors.mcp import selected_tools
 
-    Each selected tool is the stand-in a run has when its server no longer lists it (its
-    ref and risk level), a blocked one the run's stub and a connection substitute itself;
-    ``_disambiguate`` renames them as it renames the run's tools. Only a tool its server's
-    live listing shows to the app alone, which a run hides, is not known here."""
-    substitutes = [config for config in mcp_configs if config.get(SUBSTITUTE_CONFIG)]
-    mcp_configs = [config for config in mcp_configs if not config.get(SUBSTITUTE_CONFIG)]
-    mcp_configs, blocked = split_blocked(mcp_configs)
-    plan = _plan_mcp_servers(mcp_configs)
-    collected: list[tuple[BaseTool, _Origin]] = [
-        (stub, _origin(blocked_config, _server_key(blocked_config)))
-        for blocked_config, stub in blocked
-    ]
-    for (key, tool_name), tool_config in plan.tool_configs.items():
-        collected.append(
-            (_create_mcp_missing_stub(tool_name, tool_config), _origin(tool_config, key))
-        )
-    collected.extend(
-        (ConnectionSubstituteTool.from_config(config), _origin(config, ""))
-        for config in substitutes
-    )
-    return _disambiguate(collected)
-
-
-def unavailable_tool(plan: _McpPlan, key: str, name: str, error: Exception) -> BaseTool:
-    """What a selected tool becomes when its server gave no tool list: calls fail and say why."""
-    config = plan.tool_configs[(key, name)]
-    auth_error = classify_mcp_error(error)
-    stub = (
-        _create_mcp_error_stub(name, error)
-        if auth_error is None
-        else _create_mcp_auth_stub(name, auth_error, config)
-    )
-    return _named_mcp_tool(stub, config)
-
-
-async def _server_tools(plan: _McpPlan, key: str) -> list[tuple[BaseTool, _Origin]]:
-    """The selected tools of one server, or what stands in for them."""
-    from app.agent_runtime.mcp_cache import get_cached_mcp_tools
-    from app.config import settings
-
-    config = plan.servers[key]
-    server_configs = [tc for (k, _), tc in plan.tool_configs.items() if k == key]
-    label = _server_label(server_configs[0])
-    identity_key, cache_tags = identity_cache_key(
-        key, server_configs, plan.server_tool_auth.get(key, {})
-    )
-    timeout = float(settings.mcp_connection_timeout)
-    needed = plan.tool_filter[key]
-
-    async def load() -> list[BaseTool]:
-        return await asyncio.wait_for(
-            load_server_tools(config, server_inject(plan, key), timeout), timeout=timeout
-        )
-
-    collected: list[tuple[BaseTool, _Origin]] = []
-    try:
-        listed = await get_cached_mcp_tools(
-            identity_key, load, ttl_seconds=max(1.0, timeout * 30), tags=cache_tags
-        )
-        for tool in listed:
-            if tool.name not in needed:
-                continue
-            wrapped = _wrap_selected_tool(tool, key, config, plan)
-            if wrapped is not None:
-                collected.append((wrapped, _origin(plan.tool_configs[(key, tool.name)], key)))
-        for name in sorted(needed - {tool.name for tool in listed}):
-            logger.warning("MCP server %s no longer offers tool %s", label, name)
-            tool_config = plan.tool_configs[(key, name)]
-            collected.append(
-                (_create_mcp_missing_stub(name, tool_config), _origin(tool_config, key))
-            )
-    except Exception as exc:
-        auth_error = classify_mcp_error(exc)
-        if auth_error is None:
-            logger.warning("MCP tool loading failed for %s", label, exc_info=True)
-        else:
-            logger.warning("MCP tool loading for %s refused: %s", label, auth_error.kind)
-        return [
-            (unavailable_tool(plan, key, name, exc), _origin(plan.tool_configs[(key, name)], key))
-            for name in needed
-        ]
-    return collected
+    return [item.tool for item in selected_tools(mcp_configs, leased=False)]
 
 
 async def _build_mcp_tools(mcp_configs: list[dict]) -> list[BaseTool]:
-    """MCP 도구를 서버별로 불러와 감싼다 (app.mcp.sdk)."""
     assert_pre_marker("_build_mcp_tools")
-    from app.tool_gateway.gateway import enabled
-
-    if enabled("mcp"):
-        from app.tool_gateway.executors.mcp import selected_tools
-
-        return [item.tool for item in selected_tools(mcp_configs, leased=False)]
-    if not mcp_configs:
-        return []
-
-    substitutes = [config for config in mcp_configs if config.get(SUBSTITUTE_CONFIG)]
-    mcp_configs = [config for config in mcp_configs if not config.get(SUBSTITUTE_CONFIG)]
-    mcp_configs, blocked = split_blocked(mcp_configs)
-    plan = _plan_mcp_servers(mcp_configs)
-
-    collected: list[tuple[BaseTool, _Origin]] = [
-        (stub, _origin(blocked_config, _server_key(blocked_config)))
-        for blocked_config, stub in blocked
-    ]
-
-    for tools in await asyncio.gather(*(_server_tools(plan, key) for key in plan.servers)):
-        collected.extend(tools)
-
-    collected.extend(
-        (ConnectionSubstituteTool.from_config(config), _origin(config, ""))
-        for config in substitutes
-    )
-    return _disambiguate(collected)
+    return planned_mcp_tools(mcp_configs)

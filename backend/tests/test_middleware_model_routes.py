@@ -45,6 +45,7 @@ from app.agent_runtime.runtime_config import AgentConfig
 from app.authz.runtime_access_planner import RuntimeAccessPlan, RuntimeAccessPlanner
 from app.credentials.run_subject import subject_for_agent
 from app.dependencies import CurrentUser
+from app.llm_gateway.lifetime import model_lifetime
 from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.model import Model
@@ -180,9 +181,15 @@ async def _sent(model: Any, seen: list[Any]) -> tuple[str, str]:
         ),
     ],
 )
+@model_lifetime()
 async def test_a_middleware_model_on_the_agent_provider_runs_on_the_agent_route(
-    monkeypatch: pytest.MonkeyPatch, provider: str, base_url: str | None, endpoint: str
+    monkeypatch: pytest.MonkeyPatch,
+    provider: str,
+    base_url: str | None,
+    endpoint: str,
+    unconfigured_company: None,
 ) -> None:
+    monkeypatch.setattr("app.database.async_session", TestSession)
     monkeypatch.setenv("OPENAI_BASE_URL", "https://env-route.invalid/v1")
     captured = _stop_at_middleware_build(monkeypatch)
     seen = _wire(monkeypatch)
@@ -200,7 +207,7 @@ async def test_a_middleware_model_on_another_provider_still_needs_its_own_key(
 ) -> None:
     _stop_at_middleware_build(monkeypatch)
     factory = MagicMock(side_effect=AssertionError("built a model for another provider"))
-    monkeypatch.setattr(builder, "create_chat_model", factory)
+    monkeypatch.setattr("app.agent_runtime.runtime.models.build_candidate", factory)
     cfg = _cfg(
         provider="openai_compatible",
         base_url="https://team-gateway.example/v1",

@@ -466,7 +466,7 @@ execution_profile:
 
     monkeypatch.setattr(sdk, "call_tool", send)
     if prepared:
-        lease = await prepare_mcp_tools(runtime, per_server_timeout=30, total_timeout=60)
+        lease = await prepare_mcp_tools(runtime)
         tool = lease.tools[0].tool
     else:
         [tool] = await mcp_tool_loader._build_mcp_tools(runtime)  # noqa: SLF001

@@ -70,7 +70,21 @@ async def test_old_physical_run_and_auxiliary_receipts_settle_after_reassignment
     for snapshot in (_metered(0.13, "canceled"), _metered(99, "canceled")):
         await persist_run_metrics_and_usage(db, run=old.run, snapshot=snapshot, model_name="first")
         await db.commit()
+    from tests.conftest import TestSession
+    from tests.llm_gateway.image_charge import book_image
+
     for receipt_id, token in receipts.items():
+        assert not await settle_image_description_usage(
+            db,
+            context=old.actor,
+            run_id=old.run.id,
+            receipt_id=receipt_id,
+            settlement_token=token,
+            input_tokens=2,
+            output_tokens=3,
+        )
+        await db.commit()
+        await book_image(TestSession, old.actor, old.run, old.agent.model_id, receipt_id, billing)
         for first_posting in (True, False):
             accepted = await settle_image_description_usage(
                 db,

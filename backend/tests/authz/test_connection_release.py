@@ -8,7 +8,6 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
 from app.dependencies import CurrentUser
 from app.models.audit_event import AuditEvent
 from app.models.connection_profile import ConnectionProfile
@@ -106,18 +105,11 @@ def owns(credential: Credential) -> frozenset[tuple[str, str, str]]:
     return allow(*((name, f"credential:{credential.id}") for name in ("can_use", "can_delete")))
 
 
-@pytest.mark.parametrize("enabled", [True, False])
 @pytest.mark.parametrize("profile", [True, False])
 @pytest.mark.parametrize("action", ["delete", "transfer"])
 async def test_a_connected_member_can_leave_one_organization(
-    client: AsyncClient,
-    db: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
-    action: str,
-    profile: bool,
-    enabled: bool,
+    client: AsyncClient, db: AsyncSession, action: str, profile: bool
 ) -> None:
-    monkeypatch.setattr(settings, "connection_profiles_enabled", enabled)
     tool = await _per_user_tool(db)
     account, elsewhere = [await add_credential(db, owner=OTHER_USER_ID) for _ in range(2)]
     elsewhere.org_id = OTHER_ORG_ID
@@ -291,20 +283,6 @@ async def test_a_company_credential_counts_only_members_it_reaches(
         changed = await client.patch(path, json={"allowed_org_ids": []}, headers=version)
         assert changed.status_code == 200, changed.text
         assert (await client.delete(path)).status_code == 204
-    assert await left() == (set(), set())
-
-
-async def test_turning_accounts_off_deletes_connections_with_the_credential(
-    client: AsyncClient, db: AsyncSession, authz: AuthzSwitch, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    shared = await add_credential(db)
-    tool = await _per_user_tool(db)
-    for user in (TEST_USER_ID, OTHER_USER_ID):
-        await connect(db, shared, user, tool.id)
-    authz.use(owns(shared) | uses(shared, OTHER_USER_ID))
-    monkeypatch.setattr(settings, "connection_profiles_enabled", False)
-    response = await client.delete(f"/api/credentials/{shared.id}")
-    assert response.status_code == 204, response.text
     assert await left() == (set(), set())
 
 

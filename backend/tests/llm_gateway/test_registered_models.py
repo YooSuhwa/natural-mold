@@ -249,7 +249,7 @@ async def test_single_service_call_picks_first_healthy_authorized_route(
     for _ in range(5):
         await RouteHealth().record(route, Failure(LLMErrorKind.AUTH, status=401))
     wire = Provider(401).install(monkeypatch)
-    async with auxiliary_chat(spec, route, enabled=True, ledger=NullLedger()) as chat:
+    async with auxiliary_chat(spec, route, ledger=NullLedger()) as chat:
         with pytest.raises(openai.AuthenticationError):
             await chat.ainvoke("hi")
     assert [headers["authorization"] for _, _, headers in wire.sent] == ["Bearer second"]

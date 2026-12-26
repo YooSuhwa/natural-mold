@@ -49,7 +49,6 @@ from app.agent_runtime.runtime.connection_guard_policy import (
     GuardedTool,
 )
 from app.agent_runtime.runtime_config import AgentConfig
-from app.agent_runtime.tool_factory import RegistryTool
 from app.agent_runtime.tool_failures import MAY_HAVE_RUN
 from app.approvals import recording, service
 from app.chat_recovery.fence import (
@@ -772,9 +771,30 @@ async def test_only_a_call_that_ends_with_the_401_is_the_providers_refusal() -> 
 
     refusal = AsyncMock(return_value=("refused", {"mcp_auth_error": {"interrupt": {"a": 1}}}))
     call = {"id": "call-1", "name": TOOL, "args": {}, "type": "tool_call"}
-    own = RegistryTool.from_function(coroutine=send, name=TOOL)
-    after = RegistryTool.from_function(coroutine=send_again, name=TOOL)
-    assert isinstance(own, RegistryTool) and isinstance(after, RegistryTool)
+    from app.tool_gateway.contracts import ToolCallContext
+    from app.tool_gateway.executors.common import descriptor
+    from app.tool_gateway.executors.http import HttpExecutor
+    from app.tool_gateway.gateway import Gateway
+    from app.tool_gateway.langchain import GatewayTool
+    from app.tools.registry import registry as tool_registry
+    from app.tools.risk import risk_from_definition
+
+    spec = descriptor(
+        "http",
+        key="tool:gmail",
+        name=TOOL,
+        source=TOOL,
+        description="Send",
+        schema={"type": "object"},
+        risk=risk_from_definition(tool_registry.require(TOOL)),
+    )
+
+    def wrap(operation: Callable[..., Awaitable[str]]) -> GatewayTool:
+        return GatewayTool(
+            spec, Gateway(HttpExecutor(spec, operation), timeout_seconds=30), ToolCallContext()
+        )
+
+    own, after = wrap(send), wrap(send_again)
     own.on_auth_rejection(refusal)
     after.on_auth_rejection(refusal)
 
@@ -785,8 +805,9 @@ async def test_only_a_call_that_ends_with_the_401_is_the_providers_refusal() -> 
         "call-1",
         "refused",
     )
-    with pytest.raises(RuntimeError):
-        await after.ainvoke(call)
+    uncertain = await after.ainvoke(call)
+    assert isinstance(uncertain, ToolMessage) and uncertain.status == "error"
+    assert not uncertain.artifact and uncertain.content == MAY_HAVE_RUN
     refusal.assert_awaited_once_with(TOOL, None)
 
 

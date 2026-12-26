@@ -1,8 +1,10 @@
 """The production Room model middleware requests complete typed calls from a real chat client."""
 
 import json
+from types import ModuleType
 from typing import Any
-from uuid import UUID
+from unittest.mock import AsyncMock, Mock
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -10,21 +12,29 @@ from langchain_core.messages import HumanMessage
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
-from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.e2e_scripted_model import ASK_USER_VARIANTS, E2EScriptedChatModel
 from app.agent_runtime.langgraph_streaming import stream_agent_response_langgraph
-from app.agent_runtime.runtime.direct_stream_retry import DirectStreamRetryMiddleware
+from app.agent_runtime.room_call_guard import RoomCallGuard
 from app.agent_runtime.runtime_agent_builder import build_agent
 from app.agent_runtime.tools.room_question import room_ask_user
 from app.chat_recovery.fence import claim_run_owner, run_fence_scope
 from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
 from app.conversation_gate.model_middleware import chat_model_build
 from app.conversation_gate.policy import GatePolicy
+from app.llm_gateway.attempts import Limits
+from app.llm_gateway.contracts import CallSpec, LLMErrorKind, Route
+from app.llm_gateway.gates import RoomPermit
+from app.llm_gateway.guard import GatewayGuard
+from app.llm_gateway.lifetime import model_lifetime, register_model
+from app.llm_gateway.middleware import RouteFallbackMiddleware
+from app.llm_gateway.transports import direct
 from app.models.conversation_run import ConversationRun
 from app.services.conversation_run_interrupts import interrupt_id_from_events
+from tests.authz.lease_provider_wire import install_wire
 from tests.conftest import TestSession
+from tests.llm_gateway.fakes import Notes, no_wait
 from tests.rooms.test_room_model_questions import _authority
 
 
@@ -61,14 +71,42 @@ async def test_room_tool_client_waits_for_complete_checked_arguments(
         variant = ASK_USER_VARIANTS[first_message]
         question, final = variant["args"]["question"], variant["final"]
 
-    def respond(request: httpx.Request) -> httpx.Response:
+    notes = Notes()
+    admission = RoomCallGuard(room, Mock())
+    verify = AsyncMock(spec=admission.verify)
+    monkeypatch.setattr(admission, "verify", verify)
+    model_ids = {"gpt-4o": uuid4(), "gpt-4o-mini": uuid4()}
+    limits = Limits(per_route=1)
+
+    def candidate(name: str) -> ChatOpenAI:
+        spec = CallSpec(
+            "chat", room.tenant_id, room.org_id, room.user_id, room.agent_id, room.run_id
+        )
+        route = Route("openai", name, "scripted", "https://provider.invalid/v1", model_ids[name])
+        guard = GatewayGuard.of(
+            spec,
+            route,
+            notes,
+            limits=limits,
+            sleep=no_wait,
+            permit_opener=RoomPermit(admission, route.model_id),
+        )
+        model = admission.model(register_model(direct.chat_model(guard)), route.model_id)
+        assert isinstance(model, ChatOpenAI)
+        return model.model_copy(update={"streaming": streaming})
+
+    def respond(request: httpx.Request, lib: ModuleType) -> httpx.Response:
         body = json.loads(request.content)
         requests.append(body)
+        assert len(notes.opened) == len(requests)
+        assert verify.await_count == len(requests) and verify.await_args is not None
+        permit = verify.await_args.kwargs
+        assert permit["before_model"] and permit["model_id"] == model_ids[body["model"]]
         assert body.get("stream", False) is False
         assert body["parallel_tool_calls"] is False
         assert [entry["function"]["name"] for entry in body["tools"]] == ["ask_user"]
         if retry and len(requests) == 1:
-            return httpx.Response(503, json={"error": {"message": "provider unavailable"}})
+            return lib.Response(503, json={"error": {"message": "provider unavailable"}})
         if len(requests) == (2 if retry else 1):
             result = {
                 "role": "assistant",
@@ -93,13 +131,13 @@ async def test_room_tool_client_waits_for_complete_checked_arguments(
             }
             result = {"role": "assistant", "content": "Final reply"}
             reason = "stop"
-        return httpx.Response(
+        return lib.Response(
             200,
             json={
                 "id": f"chatcmpl-{len(requests)}",
                 "object": "chat.completion",
                 "created": 1,
-                "model": "gpt-4o",
+                "model": body["model"],
                 "choices": [{"index": 0, "message": result, "finish_reason": reason}],
             },
         )
@@ -110,23 +148,13 @@ async def test_room_tool_client_waits_for_complete_checked_arguments(
     saver = ProtectedCheckpointSaver(InMemorySaver(), policy, thread_id=thread, run_id=run)
     owner = claim_run_owner(await db.get_one(ConversationRun, room.run_id), "room-http")
     await db.commit()
-    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        model = (
-            E2EScriptedChatModel()
-            if private_binding
-            else ChatOpenAI(
-                api_key=SecretStr("scripted"),
-                base_url="http://provider.invalid/v1",
-                model="gpt-4o",
-                http_async_client=client,
-                streaming=streaming,
-                max_retries=0,
-                metadata={"moldy_provider": "openai"},
-            )
-        )
-        fallback = model.model_copy(update={"model_name": "gpt-4o-mini"})
+    install_wire(monkeypatch).handler = respond
+    async with model_lifetime():
+        model = E2EScriptedChatModel() if private_binding else candidate("gpt-4o")
         middleware = (
-            [DirectStreamRetryMiddleware(fallbacks=[fallback], initial_delay=0)] if retry else []
+            [RouteFallbackMiddleware(fallbacks=[candidate("gpt-4o-mini")], limits=limits)]
+            if retry
+            else []
         )
         with chat_model_build(policy, room=room):
             graph = build_agent(
@@ -182,6 +210,11 @@ async def test_room_tool_client_waits_for_complete_checked_arguments(
     assert [body["model"] for body in requests] == (
         ["gpt-4o", "gpt-4o-mini", "gpt-4o"] if retry else ["gpt-4o", "gpt-4o"]
     )
+    if retry:
+        failure = notes.closed[0].failure
+        assert failure and failure.kind is LLMErrorKind.SERVER and failure.status == 503
+        assert [total for _, _, total in notes.opened] == [1, 2, 1]
+    assert [outcome.state for outcome in notes.closed[-2:]] == ["success", "success"]
     for body in requests:
         system = body["messages"][0]
         assert system["role"] == "system"

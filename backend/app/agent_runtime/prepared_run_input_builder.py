@@ -43,11 +43,6 @@ from app.agent_runtime.runtime.goal_run import (
 from app.agent_runtime.runtime.interrupts import saved_interrupt_on
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
 from app.agent_runtime.runtime.middleware_slots import root_input_stack
-from app.agent_runtime.runtime.model_refusal import (
-    ProviderRefusalMiddleware,
-    RefusalNoticeMiddleware,
-)
-from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
 from app.agent_runtime.runtime.root_context import RoomInstructionMiddleware
 from app.agent_runtime.runtime.shared_memo import memo_governed
 from app.agent_runtime.runtime_config import AgentConfig, OrganizationChatConfig
@@ -583,13 +578,7 @@ def build_preparation_inputs(
         tool_origins=merged_origins([root_tools, *child_sets]),
         mcp_configs=root_tools.mcp_configs,
         subagents=tuple(children),
-        custom_middleware=()
-        if sources.model.gateway
-        else (
-            RefusalNoticeMiddleware(),
-            EmptyContentRetryMiddleware(max_retries=1),
-            ProviderRefusalMiddleware(),
-        ),
+        custom_middleware=(),
         root_middleware=tuple(root_middleware),
         mcp_interrupts=not trigger and cfg.unattended_approval is None,
         saved_interrupt_on=saved_interrupt_on(cfg.middleware_configs),

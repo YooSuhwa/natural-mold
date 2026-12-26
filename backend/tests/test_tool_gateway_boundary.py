@@ -5,8 +5,8 @@ import ast
 import pytest
 
 from tests.app_sources import app_sources_with
+from tests.gateway_calls import calls
 
-_DEFINITION_RUNNERS = {"_run", "_runner"}
 _EXTERNAL = {
     "DuckDuckGoSearchResults",
     "DuckDuckGoSearchAPIWrapper",
@@ -15,59 +15,31 @@ _EXTERNAL = {
 }
 _MCP_CALLS = {"call_tool", "call_tool_mcp", "as_langchain_tool", "call_mcp_tool_once"}
 _MCP_ALLOWED = {
-    ("agent_runtime/mcp_tool_loader.py", "load_server_tools", "as_langchain_tool"): (
-        "rollback: only when TOOL_GATEWAY_EXECUTORS leaves out mcp"
-    ),
     ("services/mcp_apps_service.py", "", "call_mcp_tool_once"): "import for call_bound_tool",
     ("services/mcp_apps_service.py", "call_bound_tool", "call_mcp_tool_once"): (
-        "given to the gateway to send with, called directly in the same rollback"
+        "given to the gateway to send with"
     ),
 }
 
 
 def _direct_calls(source: str) -> list[int]:
-    nodes = list(ast.walk(ast.parse(source)))
-    names = _EXTERNAL.copy()
-    definitions: set[str] = set()
-    for node in nodes:
-        if isinstance(node, ast.Import):
-            definitions.update(
-                alias.asname or alias.name
-                for alias in node.names
-                if alias.name.startswith("app.tools.definitions.")
-            )
-        if isinstance(node, ast.ImportFrom):
-            for alias in node.names:
-                if node.module == "app.tools.definitions":
-                    definitions.add(alias.asname or alias.name)
-                if alias.name in _EXTERNAL or (
-                    (node.module or "").startswith("app.tools.definitions.")
-                    and alias.name in _DEFINITION_RUNNERS
-                ):
-                    names.add(alias.asname or alias.name)
-
-    def direct(value: ast.expr) -> bool:
-        if isinstance(value, ast.Name):
-            return value.id in names
-        if not isinstance(value, ast.Attribute):
-            return False
-        return value.attr in _EXTERNAL | {"runner"} or (
-            value.attr in _DEFINITION_RUNNERS and ast.unparse(value.value) in definitions
+    return [
+        call.node.lineno
+        for call in calls(source, include_subclasses=True)
+        if call.name in _EXTERNAL
+        or call.target.endswith(".runner")
+        or (
+            call.name in {"_run", "_runner"}
+            and call.target.startswith(("app.tools.definitions.", "definitions."))
         )
-
-    for node in sorted(nodes, key=lambda n: getattr(n, "lineno", 0)):
-        if isinstance(node, ast.Assign | ast.AnnAssign) and node.value and direct(node.value):
-            targets = node.targets if isinstance(node, ast.Assign) else (node.target,)
-            names.update(target.id for target in targets if isinstance(target, ast.Name))
-        if isinstance(node, ast.ClassDef) and any(direct(base) for base in node.bases):
-            names.add(node.name)
-    return [node.lineno for node in nodes if isinstance(node, ast.Call) and direct(node.func)]
+    ]
 
 
 @pytest.mark.parametrize(
     "body",
     [
         "definition.runner(context)",
+        "getattr(definition, 'runner')(context)",
         "request = definition.runner\nrequest(context)",
         "request: Runner = definition.runner\nstart = request\nstart(context)",
         "from app.tools.definitions.web_scraper import scrape_web_page as read\nread(client, url)",
@@ -101,7 +73,13 @@ def test_external_tool_dispatch_goes_through_the_gateway() -> None:
     direct = {
         path: lines
         for path, source in app_sources_with(
-            {"runner", "DuckDuckGo", "scrape_web_page", "_find_or_start", "app.tools.definitions."}
+            {
+                "runner",
+                "DuckDuckGo",
+                "scrape_web_page",
+                "_find_or_start",
+                "app.tools.definitions.",
+            }
         )
         if not path.startswith("tool_gateway/executors/")
         and path != "tools/definitions/web_scraper.py"
@@ -150,4 +128,21 @@ def test_mcp_tools_are_called_through_the_gateway() -> None:
     assert uses == set(_MCP_ALLOWED), (
         "MCP 도구 호출을 app/tool_gateway/executors/로 옮기세요. "
         "없앤 호출이면 _MCP_ALLOWED에서도 지우세요."
+    )
+
+
+def _provider_calls(source: str) -> list[int]:
+    return [call.node.lineno for call in calls(source) if call.name == "invoke_provider"]
+
+
+def test_provider_dispatch_is_restricted_to_the_provider_executor() -> None:
+    sample = "from app.connections.service import invoke_provider as send\nsend(scope)"
+    assert _provider_calls(sample)
+    offenders = {
+        path: lines
+        for path, source in app_sources_with({"invoke_provider"})
+        if path != "tool_gateway/executors/provider.py" and (lines := _provider_calls(source))
+    }
+    assert not offenders, (
+        f"외부 연결 실행을 tool_gateway/executors/provider.py에 위임하세요. {offenders}"
     )

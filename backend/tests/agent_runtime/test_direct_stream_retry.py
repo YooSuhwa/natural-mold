@@ -6,9 +6,12 @@ import asyncio
 import json
 import logging
 from collections import OrderedDict
-from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass, field
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from typing import Any
+from unittest.mock import Mock
 
 import httpx
 import httpx2
@@ -22,6 +25,7 @@ from langgraph.errors import NodeCancelledError
 
 from app.agent_runtime import model_provider_builders
 from app.agent_runtime.ag_ui_v1_text import PublicTextMessages, message_id
+from app.agent_runtime.lease_bound_model import LeaseBoundChatModelMixin
 from app.agent_runtime.runtime.model_response_content import OutputLimitError
 from app.agent_runtime.runtime_component_builder import _build_model_candidates, _prepare_agent
 from app.agent_runtime.runtime_config import AgentConfig
@@ -29,6 +33,7 @@ from app.agent_runtime.stream_retry_authority import StreamAttemptDenied
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError, delegation_retry_stopped
 from app.config import settings
 from app.guardrails.stream import BURST, LOOKBACK
+from app.llm_gateway.middleware import RouteFallbackMiddleware
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 
@@ -85,8 +90,26 @@ class Gateway:
         return self.respond()
 
 
+@pytest.fixture(autouse=True)
+async def _models_for_this_run(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
+    from dataclasses import replace
+
+    from app.agent_runtime.runtime import gateway_chat
+    from app.llm_gateway.lifetime import model_lifetime
+    from tests.llm_gateway.fakes import no_wait
+
+    base = gateway_chat.chat_guard
+    monkeypatch.setattr(
+        gateway_chat, "chat_guard", lambda *a, **kw: replace(base(*a, **kw), sleep=no_wait)
+    )
+    async with model_lifetime():
+        yield
+
+
 @pytest.fixture
-async def gateway(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Gateway]:
+async def gateway(
+    monkeypatch: pytest.MonkeyPatch, unconfigured_company: None
+) -> AsyncIterator[Gateway]:
     def reject_network(*_args: Any, **_kwargs: Any) -> Any:
         pytest.fail("provider test attempted to connect outside its mock wire")
 
@@ -96,6 +119,9 @@ async def gateway(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Gateway]:
     monkeypatch.setattr("app.database.async_session", TestSession)
     monkeypatch.setattr("app.agent_runtime.runtime.usage_guard.async_session", TestSession)
     wire = Gateway(lambda: _stream(_chunk(content="finished")))
+    from tests.authz.lease_provider_wire import install_wire
+
+    install_wire(monkeypatch).handler = lambda request, lib: wire.handle(request)
     transport = httpx.MockTransport(wire.handle)
     with httpx.Client(transport=transport) as client:
         async with httpx.AsyncClient(transport=transport) as async_client:
@@ -120,6 +146,21 @@ async def gateway(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Gateway]:
                 },
             )
             yield wire
+
+
+def authorized_routes(
+    models: Sequence[Any], authorize: Callable[[], Awaitable[None]]
+) -> RouteFallbackMiddleware:
+    from tests.llm_gateway.fakes import no_wait
+
+    @asynccontextmanager
+    async def approved(*_args: Any, **_kwargs: Any) -> AsyncIterator[None]:
+        await authorize()
+        yield
+
+    for model in models:
+        model._lease_guard = replace(model._lease_guard, permit_opener=approved, sleep=no_wait)
+    return RouteFallbackMiddleware(fallbacks=list(models[1:]))
 
 
 def _config(*, explicit_retries: int | None = None) -> AgentConfig:
@@ -177,21 +218,55 @@ def _text(frames: list[dict[str, Any]]) -> list[str]:
 
 @pytest.mark.parametrize("message", [CONCURRENCY, TIMEOUT])
 async def test_early_sse_error_recovers_once_in_100_graph_runs(
-    gateway: Gateway, message: str
+    gateway: Gateway, message: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from app.agent_runtime.runtime.direct_stream_retry import DirectStreamRetryMiddleware
+    from app.llm_gateway import health
 
+    clock = Mock()
+    monkeypatch.setattr(health, "datetime", clock)
     models = _build_model_candidates(_config())
-    retry = DirectStreamRetryMiddleware(fallbacks=models[1:], initial_delay=0)
+    retry = RouteFallbackMiddleware(fallbacks=models[1:])
     graph = create_agent(model=models[0], middleware=[retry])
     gateway.respond = lambda: (
         _stream(_error(message)) if len(gateway.models) % 2 else _stream(_chunk(content="finished"))
     )
-    for _ in range(100):
+    for index in range(100):
+        clock.now.return_value = datetime(2026, 1, 1, tzinfo=UTC) + index * health.WINDOW
         frames = [frame async for frame in _messages(graph, [{"role": "user", "content": "Hi"}])]
         assert _text(frames) == ["finished"]
         assert sum(frame["event"] == "message-finish" for frame in frames) == 1
-    assert gateway.hosts == ["gateway.test", "fallback.test"] * 100
+    assert gateway.hosts == ["gateway.test"] * 200
+
+
+@pytest.mark.parametrize("message", [CONCURRENCY, TIMEOUT])
+async def test_a_fifth_early_error_in_one_health_window_stops_the_retry(
+    gateway: Gateway,
+    message: str,
+) -> None:
+    from app.llm_gateway.health import RouteHealth
+
+    model = _build_model_candidates(_config())[0]
+    graph = create_agent(model=model, middleware=[RouteFallbackMiddleware([])])
+    gateway.respond = lambda: (
+        _stream(_error(message)) if len(gateway.models) % 2 else _stream(_chunk(content="finished"))
+    )
+
+    async def complete() -> list[str]:
+        frames = [frame async for frame in _messages(graph, [{"role": "user", "content": "Hi"}])]
+        return _text(frames)
+
+    for _ in range(4):
+        assert await complete() == ["finished"]
+    with pytest.raises(openai.APIError):
+        await complete()
+    assert gateway.hosts == ["gateway.test"] * 9
+    assert isinstance(model, LeaseBoundChatModelMixin)
+    guard = model._lease_guard
+    from app.llm_gateway.guard import GatewayGuard
+
+    assert isinstance(guard, GatewayGuard)
+    [status] = await RouteHealth().statuses([guard.route])
+    assert status.live_state == "open"
 
 
 @pytest.mark.parametrize(
@@ -250,12 +325,17 @@ async def test_direct_chat_wiring_never_replays_partial_or_denied(
         async for frame in _messages(graph, history, config):
             frames.append(frame)
 
-    partial = mode in {"text", "held", "role", "tool", "tool_disconnect"}
+    partial = mode in {"text", "held", "tool", "tool_disconnect"}
     with pytest.raises(PartialModelStreamError if partial else expected_error) as caught:
         await consume()
     if partial:
         assert isinstance(caught.value.__cause__, expected_error)
-    assert gateway.models == ["gpt-4o-mini"]
+    if mode == "role":
+        assert gateway.models == ["gpt-4o-mini"] * 2 + ["gpt-4o"] * 2
+    elif mode in {"401", "403"}:
+        assert gateway.models == ["gpt-4o-mini", "gpt-4o"]
+    else:
+        assert gateway.models == ["gpt-4o-mini"]
     if mode == "text":
         assert _text(frames) == [VISIBLE]
     elif mode == "held":
@@ -323,6 +403,11 @@ async def test_a_provider_without_direct_retries_never_repeats_output_the_user_s
             frames.append(frame)
 
     if shown in {"nothing", "opening"}:
+        if cut in {"error", "garbled"}:
+            with pytest.raises(openai.APIError if cut == "error" else json.JSONDecodeError):
+                await consume()
+            assert gateway.models == ["gpt-4o-mini"]
+            return
         await consume()
         assert _text(frames) == ["finished"]
         assert len(gateway.models) == 2
@@ -335,7 +420,6 @@ async def test_a_provider_without_direct_retries_never_repeats_output_the_user_s
 
 
 async def test_stop_before_retry_does_not_send_again(gateway: Gateway) -> None:
-    from app.agent_runtime.runtime.direct_stream_retry import DirectStreamRetryMiddleware
 
     first_send = asyncio.Event()
 
@@ -345,9 +429,16 @@ async def test_stop_before_retry_does_not_send_again(gateway: Gateway) -> None:
 
     gateway.respond = response
     models = _build_model_candidates(_config())
+
+    async def hold(_seconds: float) -> None:
+        await asyncio.Event().wait()
+
+    for model in models:
+        assert isinstance(model, LeaseBoundChatModelMixin)
+        model._lease_guard = replace(model._lease_guard, sleep=hold)
     graph = create_agent(
         model=models[0],
-        middleware=[DirectStreamRetryMiddleware(fallbacks=models[1:], initial_delay=60)],
+        middleware=[RouteFallbackMiddleware(fallbacks=models[1:])],
     )
 
     async def consume() -> None:
@@ -379,13 +470,11 @@ async def test_gateway_exhaustion_honors_configured_total_across_fallback(gatewa
 
     with pytest.raises(openai.RateLimitError):
         await consume()
-    assert len(gateway.models) == 2
+    assert gateway.models == ["gpt-4o-mini"] * 2 + ["gpt-4o"] * 2
 
 
 async def test_retry_after_completed_tool_reuses_result_once(gateway: Gateway) -> None:
     from langchain_core.tools import tool
-
-    from app.agent_runtime.runtime.direct_stream_retry import DirectStreamRetryMiddleware
 
     calls: list[int] = []
 
@@ -413,7 +502,7 @@ async def test_retry_after_completed_tool_reuses_result_once(gateway: Gateway) -
     graph = create_agent(
         model=models[0],
         tools=[count_items],
-        middleware=[DirectStreamRetryMiddleware(fallbacks=models[1:], initial_delay=0)],
+        middleware=[RouteFallbackMiddleware(fallbacks=models[1:])],
     )
     frames = [frame async for frame in _messages(graph, [{"role": "user", "content": "Count"}])]
     assert _text(frames) == ["done"]
@@ -454,7 +543,6 @@ async def test_gateway_opt_in_and_explicit_retry_limit_in_production_chat(
 async def test_general_purpose_retries_only_its_own_models(
     gateway: Gateway, explicit: bool
 ) -> None:
-    from app.agent_runtime.runtime.direct_stream_retry import DirectStreamRetryMiddleware
 
     cfg = _config(explicit_retries=1)
     expected = ["gpt-4o-mini"] * 4
@@ -476,10 +564,10 @@ async def test_general_purpose_retries_only_its_own_models(
                 "description": "Delegate",
                 "system_prompt": "Summarize",
                 "model": models[0],
-                "middleware": [DirectStreamRetryMiddleware(fallbacks=models[1:], initial_delay=0)],
+                "middleware": [RouteFallbackMiddleware(fallbacks=models[1:])],
             }
         ]
-        expected = ["gpt-4o-mini", "explicit-child", "explicit-fallback", "gpt-4o-mini"]
+        expected = ["gpt-4o-mini", "explicit-child", "explicit-child", "gpt-4o-mini"]
     call = {
         "index": 0,
         "id": "task-1",
@@ -544,7 +632,7 @@ async def test_a_tool_call_cut_at_the_output_limit_never_runs(
         async for _ in _messages(graph, history, config):
             pass
     assert all("tool" not in seen for seen in roles)
-    assert len(roles) == int(in_child) + (1 if opted_in else 2)
+    assert len(roles) == int(in_child) + 1
 
 
 @pytest.mark.parametrize("parent_provider", ["openai_compatible", "openrouter"])
@@ -553,8 +641,6 @@ async def test_parent_tool_retry_cannot_replay_child_side_effect_after_terminal_
     gateway: Gateway, parent_provider: str, failure: str
 ) -> None:
     from langchain_core.tools import tool
-
-    from app.agent_runtime.runtime.direct_stream_retry import DirectStreamRetryMiddleware
 
     effects: list[int] = []
 
@@ -604,7 +690,7 @@ async def test_parent_tool_retry_cannot_replay_child_side_effect_after_terminal_
             "system_prompt": "Use the tool once.",
             "tools": [record_item],
             "model": _build_model_candidates(child)[0],
-            "middleware": [DirectStreamRetryMiddleware(fallbacks=[], initial_delay=0)],
+            "middleware": [RouteFallbackMiddleware(fallbacks=[])],
         }
     ]
     graph, history, config = await _prepare_agent(
@@ -621,7 +707,7 @@ async def test_parent_tool_retry_cannot_replay_child_side_effect_after_terminal_
     ):
         await consume()
     assert effects == [7]
-    child_sends = 4 if failure == "exhausted" else 2
+    child_sends = 3 if failure == "exhausted" else 2
     assert gateway.models == ["gpt-4o-mini", *(["child-effect"] * child_sends)]
     visible = "".join(_text(events))
     if failure == "partial":
@@ -701,7 +787,6 @@ async def test_parent_tool_retry_cannot_repeat_the_work_of_a_child_cut_at_the_ou
 async def test_retry_preflight_logs_only_the_request_actually_sent(
     gateway: Gateway, caplog: pytest.LogCaptureFixture, stop: type[BaseException], outcome: str
 ) -> None:
-    from app.agent_runtime.runtime.direct_stream_retry import DirectStreamRetryMiddleware
 
     logger_name = "app.agent_runtime.stream_retry_policy"
     caplog.set_level(logging.INFO, logger=logger_name)
@@ -716,11 +801,7 @@ async def test_retry_preflight_logs_only_the_request_actually_sent(
     models = _build_model_candidates(_config())
     graph = create_agent(
         model=models[0],
-        middleware=[
-            DirectStreamRetryMiddleware(
-                fallbacks=models[1:], check_authority=authorize, initial_delay=0
-            )
-        ],
+        middleware=[authorized_routes(models, authorize)],
     )
     gateway.respond = lambda: _stream(_error(TIMEOUT))
 
@@ -748,7 +829,7 @@ async def test_only_fallback_provider_opted_in_shares_the_attempt_budget(gateway
     assert "openrouter" not in settings.chat_stream_retry_providers
     responses = iter(
         [
-            httpx.Response(429, json={"error": {"message": "Too many requests"}}),
+            httpx.Response(404, json={"error": {"message": "Retired model"}}),
             _stream(_error(TIMEOUT)),
             _stream(_chunk(content="finished")),
         ]
@@ -791,8 +872,16 @@ async def test_unverified_origin_stops_sse_retry(
             }
         ]
     if mode == "redirect":
-        client = model_provider_builders.outbound_http_client(timeout=5.0)
-        monkeypatch.setattr(client, "follow_redirects", True)
+        from app.agent_runtime import lease_owned_model_client
+
+        original = lease_owned_model_client.new_owned_async_client
+
+        def redirected(lib: Any = httpx) -> Any:
+            client = original(lib)
+            client.follow_redirects = True
+            return client
+
+        monkeypatch.setattr(lease_owned_model_client, "new_owned_async_client", redirected)
 
     def response() -> httpx.Response:
         if gateway.hosts[-1] == response_host:
@@ -811,14 +900,18 @@ async def test_unverified_origin_stops_sse_retry(
         async for _ in _messages(graph, history, config):
             pass
     assert error.value.request.url.host == response_host
-    assert gateway.hosts == ([base_host] if mode == "override" else [base_host, response_host])
+    if mode == "override":
+        assert gateway.hosts == [base_host]
+    elif mode == "fallback":
+        assert gateway.hosts == [base_host] * 3 + [response_host]
+    else:
+        assert gateway.hosts == [base_host, response_host]
 
 
 @pytest.mark.parametrize("original_host", ["unknown.test", "fallback.test", None])
 async def test_mutated_or_unpinned_client_does_not_retry_known_frame(
     gateway: Gateway, original_host: str | None
 ) -> None:
-    from app.agent_runtime.runtime.direct_stream_retry import DirectStreamRetryMiddleware
 
     cfg = _config()
     cfg.base_url = f"https://{original_host or 'gateway.test'}/v1"
@@ -826,13 +919,14 @@ async def test_mutated_or_unpinned_client_does_not_retry_known_frame(
     assert "_moldy_stream_retry_origin" not in primary.model_dump()
     assert "_moldy_stream_retry_origin" not in (primary.metadata or {})
     if original_host is None:
-        object.__delattr__(primary, "_moldy_stream_retry_origin")
+        assert isinstance(primary, LeaseBoundChatModelMixin)
+        primary._lease_guard = replace(primary._lease_guard, client_base_url=None)
     else:
         assert isinstance(primary, ChatOpenAI)
         primary.root_async_client.base_url = "https://gateway.test/v1"
     graph = create_agent(
         model=primary,
-        middleware=[DirectStreamRetryMiddleware(fallbacks=[fallback], initial_delay=0)],
+        middleware=[RouteFallbackMiddleware(fallbacks=[fallback])],
     )
     gateway.respond = lambda: _stream(_error(TIMEOUT))
     with pytest.raises(openai.APIError) as error:
@@ -844,13 +938,12 @@ async def test_mutated_or_unpinned_client_does_not_retry_known_frame(
 
 @pytest.mark.parametrize(
     ("http_status", "result_host"),
-    [(200, "gateway.test"), (429, "fallback.test")],
-    ids=["verified-stream-stays-on-primary", "ordinary-http-uses-fallback"],
+    [(200, "gateway.test"), (429, "gateway.test")],
+    ids=["verified-stream-stays-on-primary", "ordinary-http-retries-primary"],
 )
 async def test_unverified_fallback_cannot_receive_in_band_retry(
     gateway: Gateway, monkeypatch: pytest.MonkeyPatch, http_status: int, result_host: str
 ) -> None:
-    from app.agent_runtime.runtime.direct_stream_retry import DirectStreamRetryMiddleware
 
     monkeypatch.setattr(
         settings, "chat_stream_retry_origins", {"openai_compatible": ["https://gateway.test"]}
@@ -858,7 +951,7 @@ async def test_unverified_fallback_cannot_receive_in_band_retry(
     primary, fallback = _build_model_candidates(_config())
     graph = create_agent(
         model=primary,
-        middleware=[DirectStreamRetryMiddleware(fallbacks=[fallback], initial_delay=0)],
+        middleware=[RouteFallbackMiddleware(fallbacks=[fallback])],
     )
     if http_status == 200:
         failure = _stream(_error(TIMEOUT))
@@ -885,11 +978,10 @@ async def test_unverified_fallback_cannot_receive_in_band_retry(
 async def test_origin_change_during_stream_backoff_denies_the_pending_send(
     gateway: Gateway, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, change: str
 ) -> None:
-    from app.agent_runtime.runtime.direct_stream_retry import DirectStreamRetryMiddleware
 
     metric_logger = "app.agent_runtime.stream_retry_policy"
     caplog.set_level(logging.INFO, logger=metric_logger)
-    primary, fallback = _build_model_candidates(_config())
+    primary, fallback = _build_model_candidates(_config(explicit_retries=0))
     assert isinstance(primary, ChatOpenAI) and isinstance(fallback, ChatOpenAI)
     checks = 0
 
@@ -917,11 +1009,7 @@ async def test_origin_change_during_stream_backoff_denies_the_pending_send(
 
     graph = create_agent(
         model=primary,
-        middleware=[
-            DirectStreamRetryMiddleware(
-                fallbacks=[fallback], check_authority=authorize, initial_delay=0
-            )
-        ],
+        middleware=[authorized_routes([primary, fallback], authorize)],
     )
     gateway.respond = lambda: (
         _stream(_error(TIMEOUT))

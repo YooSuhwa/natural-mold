@@ -41,12 +41,6 @@ PROCEDURES_MIN_LENGTH = 1100
 """Three quarters of the procedure prompt's 1500-character floor, the share 1500 was of the
 2000-character floor before the tool guidelines section left (the longest one)."""
 
-PROCEDURES_RETRY_SUFFIX = (
-    "\n\n[시스템] 이전 응답이 너무 짧았습니다 ({char_count}자). 1500~4000자 범위로 작성해주세요."
-)
-"""The retry after a too-short answer asks for the procedure request's own range."""
-
-
 _LANGUAGE_REQUIREMENT = (
     "- 언어: agent_description을 쓴 언어 하나로 제목, 본문, 예시를 모두 쓴다. "
     "이 요청문이나 이름, 말투, 결과 스타일이 한국어여도 agent_description이 영어면 "
@@ -153,7 +147,7 @@ async def generate_system_prompt(
     tools: list[ToolRecommendation],
     middlewares: list[MiddlewareRecommendation],
 ) -> str:
-    """시스템 프롬프트를 생성한다. 실패 시 1회 재시도 후 기본 프롬프트를 반환한다.
+    """시스템 프롬프트를 생성한다. 완전한 응답이 없으면 기본 프롬프트를 반환한다.
 
     With ``tool_manifest_prompt_enabled`` the request, its required headings and the
     fallback leave the tool section out (4-3)."""
@@ -162,7 +156,6 @@ async def generate_system_prompt(
             PROCEDURES_SYSTEM_PROMPT,
             _build_procedure_description(intent, tools, middlewares),
             min_length=PROCEDURES_MIN_LENGTH,
-            retry_suffix_template=PROCEDURES_RETRY_SUFFIX,
         )
         if result is not None and _has_required_sections(result, _PROCEDURE_HEADINGS):
             return result

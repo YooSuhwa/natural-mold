@@ -25,12 +25,8 @@ from typing import Any, Literal
 from uuid import UUID
 
 import httpx
-from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import HumanMessage
 
-from app.agent_runtime.model_factory import create_chat_model_for_test
-from app.llm_gateway.adapters import probe, probe_http
-from app.llm_gateway.credentials import gateway_enabled
+from app.llm_gateway.adapters import probe_chat, probe_http
 
 logger = logging.getLogger(__name__)
 
@@ -130,30 +126,9 @@ async def run_model_test(
     )
     curl_command = _build_curl(raw_request)
 
-    try:
-        chat_model = create_chat_model_for_test(
-            provider=provider,
-            model_name=model_name,
-            api_key=api_key,
-            base_url=effective_base_url,
-            single_send=gateway_enabled(purpose),
-        )
-    except Exception as exc:
-        logger.warning(
-            "create_chat_model_for_test failed: provider=%s error_type=%s",
-            provider,
-            type(exc).__name__,
-        )
-        return ModelTestResult(
-            success=False,
-            latency_ms=0,
-            error=_classify(exc),
-            raw_request=raw_request,
-            curl_command=curl_command,
-        )
-
     return await _invoke_with_timeout(
-        chat_model=chat_model,
+        api_key=api_key,
+        base_url=effective_base_url,
         provider=provider,
         model_name=model_name,
         purpose=purpose,
@@ -285,7 +260,8 @@ async def run_embedding_test(
 
 async def _invoke_with_timeout(
     *,
-    chat_model: BaseChatModel,
+    api_key: str | None,
+    base_url: str | None,
     provider: str,
     model_name: str,
     purpose: Literal["model_test", "health_check"],
@@ -299,13 +275,14 @@ async def _invoke_with_timeout(
 
     try:
         response = await asyncio.wait_for(
-            probe(
+            probe_chat(
                 purpose,
-                provider,
-                lambda: chat_model.ainvoke([HumanMessage(content=_TEST_PROMPT)]),
+                provider=provider,
                 tenant_id=tenant_id,
                 model_name=model_name,
-                base_url=raw_request["url"],
+                base_url=base_url,
+                api_key=api_key,
+                prompt=_TEST_PROMPT,
             ),
             timeout=_TEST_TIMEOUT_SECONDS,
         )

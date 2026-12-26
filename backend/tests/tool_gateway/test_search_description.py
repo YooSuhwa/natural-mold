@@ -124,7 +124,7 @@ async def _assert_search(agent_id, *, saved):
 
     async with TestSession() as session:
         config = await _run_config(session, agent_id)
-    prepared = await prepare_mcp_tools([config], per_server_timeout=30, total_timeout=60)
+    prepared = await prepare_mcp_tools([config])
     [entry] = prepared.tools
     tools = [entry.tool]
     assert _ranked("repository", "", tools) == [entry.tool.name]
@@ -327,16 +327,32 @@ async def test_a_sentence_cut_at_the_output_limit_is_written_again(
     assert tool.search_text == KOREAN
 
 
-@pytest.mark.parametrize("off", ["tool_search_enabled", "llm_gateway_callers", "rejected"])
-async def test_rollback_and_rejected_change_do_not_schedule_a_paid_call(
+@pytest.mark.parametrize("off", ["disabled", "rejected"])
+async def test_disabled_search_and_rejected_changes_do_not_schedule_a_paid_call(
     db, client, monkeypatch, off
 ):
-    if off != "rejected":
-        monkeypatch.setattr(settings, off, False if off == "tool_search_enabled" else "memory")
+    if off == "disabled":
+        monkeypatch.setattr(settings, "tool_search_enabled", False)
     _, tool = await _review(db, client, "reject" if off == "rejected" else "approve")
     if off == "rejected":
         assert tool.search_text == "예전 설명"
     assert await db.scalar(select(Job.id).where(Job.type == "tool.description")) is None
+
+
+async def test_disabling_search_stops_an_already_queued_description(
+    db, client, monkeypatch, system_catalog
+):
+    from app.tool_gateway.descriptions import run_job
+
+    wire = Provider(KOREAN).install(monkeypatch)
+    _, tool = await _review(db, client)
+    job = await _queued(db)
+    monkeypatch.setattr(settings, "tool_search_enabled", False)
+    assert await run_job(_context(job)) == {"status": "disabled"}
+    await db.refresh(tool)
+    assert tool.search_text is None and not wire.sent
+    assert await db.scalar(select(Attempt.attempt_id)) is None
+    assert await db.scalar(select(CompanyCharge.event_id)) is None
 
 
 async def test_skips_superseded_removed_and_unrelated_company_rows(
@@ -484,7 +500,7 @@ async def test_a_server_name_or_saved_korean_description_alone_finds_an_attached
     await db.commit()
 
     config = await _run_config(db, linked["agent_id"])
-    prepared = await prepare_mcp_tools([config], per_server_timeout=30, total_timeout=60)
+    prepared = await prepare_mcp_tools([config])
     [entry] = prepared.tools
     assert entry.tool.description == "report"
     assert _ranked(keyword, "", [entry.tool]) == ["report"]

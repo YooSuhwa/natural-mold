@@ -40,7 +40,6 @@ from app.agent_runtime.runtime_subagent_normalization import _normalize_declarat
 from app.agent_runtime.stream_error_messages import public_stream_error_message
 from app.agent_runtime.stream_retry_authority import StreamAttemptDenied, bind_stream_attempt_check
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError
-from app.config import settings
 from app.llm_authz.contract import REASON, VERDICT, Refusal
 from app.llm_gateway.contracts import LLMErrorKind, Outcome, RouteCall, Ticket
 from app.llm_gateway.gates import RoomPermit
@@ -72,10 +71,17 @@ def test_authorized_fallback_and_model_retry_can_use_a_prepared_chat() -> None:
     _supported()
 
 
-def test_disabled_lease_gateway_keeps_the_legacy_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(settings, "llm_gateway_callers", "chat,trigger,api")
+def test_prepared_chat_requires_an_authorized_fallback_model_id() -> None:
+    cfg = _config(explicit_retries=1)
+    assert cfg.model_fallback_chain
+    cfg.model_fallback_chain[0].pop("model_id", None)
     with pytest.raises(PreparedRunUnsupportedError, match="model_fallback"):
-        _supported()
+        require_lease_supported(
+            cfg,
+            builtin_types=frozenset(),
+            provider_middleware=(),
+            memory_write_policy="off",
+        )
 
 
 def test_subagent_cannot_construct_a_model_from_a_string() -> None:

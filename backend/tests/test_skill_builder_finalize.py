@@ -441,7 +441,9 @@ async def test_finalize_tool_requires_approval_and_never_session_consent() -> No
         skill_builder_consented_tools=["test_skill_draft"],
     )
 
-    with patch.object(rcb, "create_chat_model", return_value=MagicMock()):
+    with patch(
+        "app.agent_runtime.runtime_preparation_skill_builder.graph_model", return_value=MagicMock()
+    ):
         components = await rcb._prepare_runtime_components(
             cfg,
             is_trigger_mode=False,

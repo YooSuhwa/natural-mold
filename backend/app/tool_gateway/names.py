@@ -108,5 +108,21 @@ def qualified_mcp_name(server_name: str, identity: str, name: str) -> str:
     return f"{label}_{digest}_{cleaned}"[:64]
 
 
+def mcp_server_identity(server_id: str, plan_key: str = "") -> str:
+    return opaque_server_id(f"server_id\0{server_id}" if server_id else f"plan_key\0{plan_key}")
+
+
+def historical_mcp_names(
+    server_name: str, server_id: str, name: str, *, plan_key: str = ""
+) -> tuple[str, str]:
+    """Names already present in ordinary and leased checkpoints before link backfill."""
+    lease = mcp_server_identity(server_id, plan_key)
+    return qualified_mcp_name(server_name, server_id or plan_key, name), f"{lease}_{name}"
+
+
+def builtin_name(key: str) -> str:
+    return "tavily_search" if key == "builtin:e2e_scripted_search" else key.removeprefix("builtin:")
+
+
 def opaque_server_id(identity: str) -> str:
     return "srv_" + sha256(identity.encode()).hexdigest()[:16]

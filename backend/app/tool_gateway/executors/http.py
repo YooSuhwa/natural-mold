@@ -45,7 +45,7 @@ from app.tool_gateway.contracts import (
     ToolResult,
 )
 from app.tool_gateway.executors.common import descriptor
-from app.tool_gateway.gateway import Gateway, enabled
+from app.tool_gateway.gateway import Gateway
 from app.tool_gateway.registry import stored_aliases
 from app.tool_gateway.results import refused
 from app.tools.domain import ToolDefinition, ToolRunContext
@@ -272,13 +272,6 @@ def runtime_executor(
             scrub,
         )
 
-        if not enabled("http") and tenant_uuid is not None and tool_uuid is not None:
-            from app.authz import tool_blocks
-
-            refusal = await tool_blocks.http_call_refusal(tenant_uuid, tool_uuid, agent_uuid)
-            if refusal is not None:
-                logger.warning("HTTP tool %s refused at its call: %s", tool_uuid, refusal)
-                raise ToolCallFailed(str(refused(refusal).content))
         visible = runtime_args
         if definition_key in _CALL_FIELDS:
             visible = {
@@ -411,13 +404,6 @@ def runtime_executor(
         else "none",
     )
     track_request = spec.risk.risk_level != ToolRiskLevel.READ_ONLY
-    if track_request and not enabled("http"):
-
-        async def legacy_request(**arguments: Any) -> Any:
-            with http_request_errors():
-                return await _invoke(**arguments)
-
-        return HttpExecutor(spec, legacy_request)
     return HttpExecutor(spec, _invoke, track_request=track_request)
 
 
@@ -484,8 +470,4 @@ async def execute_request(
         else HttpExecutor(call.descriptor, perform, trial=session is not None)
     )
     timeout = settings.tool_call_timeout
-    if not enabled(executor.kind):
-        return await executor.invoke(
-            ctx, call, None, deadline=asyncio.get_running_loop().time() + timeout
-        )
     return await Gateway(executor, timeout_seconds=timeout, session=session).execute(ctx, call)

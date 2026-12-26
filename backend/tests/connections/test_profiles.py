@@ -11,7 +11,6 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
 from app.connections import registry, service
 from app.connections.contracts import HeaderAccount
 from app.credentials.oauth_service import hash_oauth_state
@@ -313,15 +312,19 @@ async def test_callback_checks_current_authority_and_consumes_the_matching_state
     assert row.status == "pending" and row.external_account_ref is None
 
 
-async def test_off_switch_never_creates_new_profile(
-    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+async def test_company_opt_out_only_disables_external_connections(
+    client: AsyncClient, db: AsyncSession, demo: DelegatedProvider
 ) -> None:
-    monkeypatch.setattr(settings, "connection_profiles_enabled", False)
-    assert (await client.get(f"{ROOT}/catalog")).json() == {"enabled": False, "items": []}
-    assert (
-        await client.post(START, json=LOCAL, headers=await connection_headers(client))
-    ).status_code == 404
+    tenant = await db.get_one(Tenant, TEST_TENANT_ID)
+    tenant.settings = {**tenant.settings, "connection_providers": {"moldy": False, "demo": False}}
+    await db.commit()
+    assert (await client.get(f"{ROOT}/catalog")).json() == {"enabled": True, "items": []}
+    denied = await client.post(START, json=REMOTE, headers=await connection_headers(client))
+    assert denied.status_code == 403 and not demo.owners
     assert await db.scalar(select(ConnectionProfile.id)) is None
+    local = await _create_local(client, "회의", "local-only")
+    saved = await db.get_one(ConnectionProfile, UUID(local))
+    assert saved.provider_key == "moldy" and saved.status == "active"
 
 
 @pytest.mark.parametrize(
@@ -477,3 +480,29 @@ async def test_a_provider_outage_during_removal_keeps_the_other_account_and_reco
     )
     assert entry and entry.actor_user_id == TEST_USER_ID
     assert entry.event_metadata == {"provider_key": "demo", "revoked_upstream": False}
+
+
+async def test_retired_profiles_switch_keeps_local_access_and_current_company_choices(
+    db: AsyncSession, client: AsyncClient, demo: DelegatedProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.config import Settings
+
+    monkeypatch.setenv("CONNECTION_PROFILES_ENABLED", "false")
+    assert not hasattr(Settings(), "connection_profiles_enabled")
+    local = await _create_local(client, "업무", "local-fixture")
+    await enable_demo(db)
+    assert any(
+        item["provider_key"] == demo.key
+        for item in (await client.get(f"{ROOT}/catalog")).json()["items"]
+    )
+
+    tenant = await db.get_one(Tenant, TEST_TENANT_ID)
+    tenant.settings = {**tenant.settings, "connection_providers": {demo.key: False}}
+    await db.commit()
+    assert (await client.get(f"{ROOT}/{local}")).json()["status"] == "active"
+    denied = await client.post(START, json=REMOTE, headers=await connection_headers(client))
+    assert denied.status_code == 403 and not demo.owners
+
+    await enable_demo(db)
+    remote = await _authorize(client, "업무 일정")
+    assert (await client.get(f"{ROOT}/{remote}")).json()["status"] == "active"

@@ -134,7 +134,8 @@ GUARDS = Check(
     None,
     "backend",
     f"{UV} pytest -q -n 4 --dist worksteal @tests/guards.txt",
-    "실패한 테스트가 알려 준 목록이나 코드를 고칩니다. 테스트가 하나도 돌지 않았으면 "
+    "실패한 테스트가 알려 준 목록이나 코드를 고칩니다. 모델과 외부 도구는 해당 게이트웨이로 보냅니다. "
+    "테스트가 하나도 돌지 않았으면 "
     "cd backend && uv run pytest tests/test_guard_list.py",
 )
 FULL_SUITES = (

@@ -8,7 +8,6 @@ from typing import Any
 
 import pytest
 from langchain_core.messages import AIMessage
-from langchain_core.tools import BaseTool
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import prepared_run_transaction as transaction
@@ -84,18 +83,6 @@ async def test_late_bound_authority_denies_before_bind() -> None:
     assert denied.value.code == LEASE_MISSING
 
 
-class _HangingServer(kit.FakeMcpServer):
-    def __init__(self) -> None:
-        super().__init__()
-        self.started = asyncio.Event()
-
-    async def discover(self, _key: str, _config: dict, _inject: dict) -> list[BaseTool]:
-        self.discoveries += 1
-        self.started.set()
-        await asyncio.sleep(60)
-        return []
-
-
 async def _materialize(queued: kit.QueuedRun, inputs: Any, seams: Any) -> Any:
     async def schedule(_lease: Any) -> None:
         return None
@@ -106,13 +93,23 @@ async def _materialize(queued: kit.QueuedRun, inputs: Any, seams: Any) -> Any:
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("legacy_mcp_discovery")
-async def test_cancel_during_mcp_discovery_rolls_back_and_closes_transient(
+async def test_cancel_during_mcp_preparation_rolls_back_and_closes_transient(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     registry = kit.fresh_registry(monkeypatch)
     queued = await kit.queued_run(db)
-    server = _HangingServer()
+    from app.agent_runtime import prepared_run_materializer
+
+    started = asyncio.Event()
+    prepare = prepared_run_materializer.prepare_mcp_tools
+
+    async def pause(configs: list[dict]) -> Any:
+        prepared = await prepare(configs)
+        assert prepared.tools and prepared.discovery_count == 0
+        started.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(prepared_run_materializer, "prepare_mcp_tools", pause)
     closed: list[int] = []
 
     async def transient() -> None:
@@ -125,14 +122,14 @@ async def test_cancel_during_mcp_discovery_rolls_back_and_closes_transient(
         transient_closers=(transient,),
     )
     factory = kit.ScriptedFactory({"root": [AIMessage("done")]})
-    task = asyncio.ensure_future(_materialize(queued, inputs, kit.seams(factory, server)))
+    task = asyncio.ensure_future(_materialize(queued, inputs, kit.seams(factory)))
     async with asyncio.timeout(30):
-        await server.started.wait()
+        await started.wait()
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
 
-    assert server.discoveries == 1 and closed == [1] and factory.built == {}
+    assert closed == [1] and factory.built == {}
     assert registry.state(queued.run_id) is None
     async with TestSession() as check:
         row = await check.get(ConversationRun, queued.run_id)

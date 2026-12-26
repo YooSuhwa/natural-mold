@@ -315,9 +315,9 @@ async def _prepare_agent(
             return compile_workflow_editor(cfg, _fenced_saver()), [], {"configurable": configurable}
 
         from app.agent_runtime.assistant.tools.helpers import get_agent_with_eager_load
-        from app.agent_runtime.model_factory import create_chat_model
         from app.authz.assistant_scope import WRITE
         from app.error_codes import conversation_not_found
+        from app.llm_gateway.credentials import scripted_chat
 
         async with tenant_session(cfg.org_context) as db:
             if (
@@ -329,9 +329,7 @@ async def _prepare_agent(
                 raise conversation_not_found()
             model = graph_model(cfg, "assistant", run_id)
             if model is None:
-                model = create_chat_model(
-                    cfg.provider, cfg.model_name, api_key=cfg.api_key, base_url=cfg.base_url
-                )
+                model = scripted_chat(cfg.provider, cfg.model_name)
             assistant = cfg.compile_graph(
                 db,
                 cfg.target_agent_id,

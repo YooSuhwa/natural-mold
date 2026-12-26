@@ -11,14 +11,14 @@ from langchain_core.language_models import BaseChatModel, ModelProfile
 
 from app.agent_runtime.fallback_credentials import same_route
 from app.agent_runtime.lease_model_factory import LeaseOwnedModel
-from app.agent_runtime.runtime.direct_stream_retry import configured_attempts
+from app.agent_runtime.runtime.stream_guard import configured_attempts
 from app.agent_runtime.runtime_config import AgentConfig
 from app.exceptions import AppError
 from app.guardrails.events import parse_uuid
 from app.llm_gateway import transports
 from app.llm_gateway.attempts import Limits
 from app.llm_gateway.contracts import CallSpec, Route
-from app.llm_gateway.credentials import gateway_enabled, guard_for_call
+from app.llm_gateway.credentials import guard_for_call
 from app.llm_gateway.gates import RoomPermit, ordinary_permit
 from app.llm_gateway.guard import GatewayGuard
 from app.llm_gateway.key_reference import gateway_address
@@ -75,16 +75,6 @@ def _candidate_key(cfg: AgentConfig, entry: dict[str, Any]) -> str | None:
 
 def purpose_for(cfg: AgentConfig) -> str:
     return cfg.run_path if cfg.run_path in {"trigger", "api"} else "chat"
-
-
-def chat_enabled(cfg: AgentConfig, purpose: str | None = None) -> bool:
-    return (
-        cfg.runtime_profile == "standard"
-        and cfg.provider != "e2e_scripted"
-        and (cfg.room_execution is None or gateway_enabled("chat_lease"))
-        and (lifetime_active() or cfg.staged_models is not None)
-        and gateway_enabled(purpose or purpose_for(cfg))
-    )
 
 
 def limits_for(cfg: AgentConfig) -> Limits:

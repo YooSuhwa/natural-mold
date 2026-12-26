@@ -592,7 +592,7 @@ async def test_model_probe_logs_exception_type_without_provider_text(
     caplog.set_level("INFO", logger=model_test.__name__)
     problem = TypeError("Missing credentials. Pass api_key=example-provider-marker.")
     failure = (
-        patch.object(model_test, "create_chat_model_for_test", side_effect=problem)
+        patch("app.agent_runtime.model_factory.create_chat_model_for_test", side_effect=problem)
         if during_creation
         else _raise_ainvoke(problem)
     )

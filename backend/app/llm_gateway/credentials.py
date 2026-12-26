@@ -25,11 +25,16 @@ if TYPE_CHECKING:
     from app.services.system_credential_resolver import ResolvedSystemModel
 
 
-def gateway_enabled(purpose: str, provider: str | None = None) -> bool:
-    """The scripted E2E model answers in process, so it has no destination to send to."""
-    return provider != "e2e_scripted" and purpose in (
-        item.strip() for item in settings.llm_gateway_callers.split(",") if item.strip()
-    )
+def scripted_chat(provider: str, model_name: str, **params: Any) -> BaseChatModel:
+    if (
+        provider != "e2e_scripted"
+        or not settings.e2e_scripted_model_enabled
+        or settings.app_env.lower() == "production"
+    ):
+        raise ValueError("scripted_model_required")
+    from app.agent_runtime.e2e_scripted_model import E2EScriptedChatModel
+
+    return E2EScriptedChatModel(model=model_name, **params)
 
 
 def model_route(
@@ -126,25 +131,13 @@ async def auxiliary_chat(
     spec: CallSpec,
     route: Route,
     *,
-    enabled: bool,
     ledger: Ledger | None = None,
     logical_id: UUID | None = None,
     **params: Any,
 ) -> AsyncIterator[BaseChatModel]:
     """One owner per physical invocation. A repair prompt starts a new logical call."""
-    single = spec.purpose in {"followup", "room_router", "private_chat"}
-    if not enabled and spec.purpose != "model_routing":
-        from app.agent_runtime.model_factory import create_chat_model
-
-        yield create_chat_model(
-            route.provider,
-            route.model_name,
-            route.api_key or None,
-            route.base_url,
-            allow_env_fallback=False,
-            _moldy_single_send=single,
-            **params,
-        )
+    if route.provider == "e2e_scripted":
+        yield scripted_chat(route.provider, route.model_name, **params)
         return
     limits = (
         Limits(3, 3)
@@ -153,9 +146,7 @@ async def auxiliary_chat(
     )
     guard = await service_guard(spec, route, limits=limits, ledger=ledger)
     transport = (
-        transports.chat_model
-        if enabled and spec.purpose != "model_test"
-        else transports.direct.chat_model
+        transports.direct.chat_model if spec.purpose == "model_test" else transports.chat_model
     )
     previous = LOGICAL_CALL.set(LogicalCall(logical_id) if logical_id else None)
     try:

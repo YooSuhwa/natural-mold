@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import mcp_cache, mcp_tool_loader
 from app.agent_runtime.mcp_preparation import prepare_mcp_tools
-from app.agent_runtime.mcp_strict_loader import default_discover, load_selected_mcp_tools_strict
+from app.agent_runtime.mcp_strict_loader import load_selected_mcp_tools_strict
 from app.agent_runtime.tool_failures import MAY_HAVE_RUN
 from app.mcp import sdk
 from app.models.mcp_server import McpServer
@@ -39,7 +39,7 @@ async def _chat(config: dict[str, Any]) -> BaseTool:
 
 
 async def _lease(config: dict[str, Any]) -> BaseTool:
-    [selected] = await load_selected_mcp_tools_strict([config], discover=default_discover)
+    [selected] = await load_selected_mcp_tools_strict([config])
     return selected.tool
 
 
@@ -211,7 +211,7 @@ async def test_a_legacy_stdio_server_with_an_address_is_not_used_for_chat_or_lea
         await db.refresh(legacy)
         legacy_config = {**config, "mcp_server_transport": legacy.transport}
         assert await mcp_tool_loader._build_mcp_tools([legacy_config]) == []
-        prepared = await prepare_mcp_tools([legacy_config], per_server_timeout=30, total_timeout=60)
+        prepared = await prepare_mcp_tools([legacy_config])
         assert not prepared.tools
 
         for path, tool in (("chat", chat), ("lease", leased)):

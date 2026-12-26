@@ -134,7 +134,6 @@ class Settings(AuthzSettings):
 
     mcp_connection_timeout: int = 10
     mcp_call_timeout: int = 60
-    tool_call_names_stored: bool = True
     mcp_read_only_trusted_origins: frozenset[HttpOrigin] = frozenset()
     tool_call_timeout: int = 30
     mcp_health_check_interval_minutes: int | None = None
@@ -283,19 +282,10 @@ class Settings(AuthzSettings):
 
     mcp_runtime_url: str = ""
     mcp_runtime_token_secret: str = ""
-    connection_profiles_enabled: bool = True
     mcp_gateway_enabled: bool = True
     tool_search_enabled: bool = True
-    tool_gateway_executors: str = "mcp,http,builtin,workflow"
 
-    llm_route_health_enabled: bool = True
     llm_gateway_transport: Literal["direct", "agentgateway"] = "direct"
-    llm_gateway_callers: str = (
-        "followup,private_chat,room_router,memory,workflow_node,workflow_edit,model_routing,"
-        "memory_search,memory_index,image_description,moderation,model_test,list_models,"
-        "credential_test,health_check,builder,skill_builder,assistant,skill_eval,chat,trigger,"
-        "api,middleware,chat_refusal_retry,chat_lease,tool_description"
-    )
     llm_gateway_reserve: Literal["observe", "enforce"] = "enforce"
     llm_agentgateway_url: str = ""
     llm_authz_token_secret: str = ""
@@ -303,7 +293,6 @@ class Settings(AuthzSettings):
     llm_authz_host: str = "127.0.0.1"
     llm_authz_port: int = 8097
 
-    approval_grants_enforced: bool = True
     approval_ttl_minutes: int = Field(default=24 * 60, ge=5)
     approval_expiring_notice_minutes: int = Field(default=60, ge=1)
     trigger_min_interval_minutes: int = Field(default=15, ge=1)
@@ -411,8 +400,6 @@ class Settings(AuthzSettings):
     chat_archive_writes_enabled: bool = True
     child_tasks_enabled: bool = True
     prepared_run_lease_enabled: bool = True
-    prepared_mcp_discovery_server_timeout_seconds: float = 3.0
-    prepared_mcp_discovery_total_timeout_seconds: float = 5.0
     mcp_oauth_client_metadata_base_url: str = ""
     mcp_oauth_client_deployment: str = "default"
 

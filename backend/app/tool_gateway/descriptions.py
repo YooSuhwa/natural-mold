@@ -21,7 +21,6 @@ from app.guardrails.detectors import detect
 from app.jobs import registry
 from app.jobs import service as jobs
 from app.jobs.context import JobContext
-from app.llm_gateway.credentials import gateway_enabled
 from app.models.job import Job
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
@@ -42,10 +41,6 @@ PROMPT = (
 )
 
 
-def _enabled() -> bool:
-    return settings.tool_search_enabled and gateway_enabled(PURPOSE)
-
-
 def _unsafe(text: str, *allowed: str) -> bool:
     """``ORDINARY`` rules match plain words: 조회하는 as a name, 일본 엔 as a nationality."""
     return any(hit.entity not in {*ORDINARY, *allowed} for hit in detect(text, PACKS))
@@ -59,7 +54,7 @@ def _version(tool: Tool | McpTool) -> str:
 async def queue_description(
     db: AsyncSession, tool: Tool | McpTool, owner: Tool | McpServer, *, after: UUID | None = None
 ) -> None:
-    if not _enabled() or tool.search_text or not tool.enabled:
+    if not settings.tool_search_enabled or tool.search_text or not tool.enabled:
         return
     if not owner.tenant_id or not owner.org_id or not owner.user_id:
         return
@@ -141,7 +136,7 @@ async def _describe(tenant_id: UUID, data: str) -> str:
         resolved = await resolve_system_model(db, "text_primary", tenant_id=tenant_id)
         route = system_route(resolved, await system_catalog_model(db, tenant_id, resolved))
     spec = CallSpec(PURPOSE, tenant_id, max_output_tokens=MAX_TOKENS)
-    async with auxiliary_chat(spec, route, enabled=True, max_tokens=MAX_TOKENS) as model:
+    async with auxiliary_chat(spec, route, max_tokens=MAX_TOKENS) as model:
         reply = await model.ainvoke([SystemMessage(PROMPT), HumanMessage(data)])
     text = reply.text.strip()
     if (
@@ -158,7 +153,7 @@ async def _describe(tenant_id: UUID, data: str) -> str:
 
 async def run_job(job: JobContext) -> dict[str, Any]:
     job.check_canceled()
-    if not _enabled():
+    if not settings.tool_search_enabled:
         return {"status": "disabled"}
     async with job.session() as db:
         row = await _approved(db, job.tenant_id, job.org_id, job.payload)
@@ -196,7 +191,7 @@ async def retry_descriptions(
     platform: Callable[[], AsyncSession],
     company_sessions: Callable[[UUID], Callable[[], AsyncSession]],
 ) -> None:
-    if not _enabled():
+    if not settings.tool_search_enabled:
         return
     newer = aliased(Job)
     failed = select(Job).where(

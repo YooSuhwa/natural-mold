@@ -6,7 +6,7 @@ from langchain_core.messages import HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
+from app.config import Settings
 from app.llm_gateway.contracts import Failure, LLMErrorKind, Route
 from app.llm_gateway.health import RouteHealth, scopes
 from app.models.llm_route import LlmRouteHealth
@@ -169,20 +169,13 @@ async def test_recovered_route_starts_with_an_empty_window(
     assert await health.record(first, failure, now=now)
 
 
-async def test_off_preserves_a_partial_window_across_a_long_gap(
-    health: RouteHealth, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_a_partial_window_restarts_after_a_long_gap(health: RouteHealth) -> None:
     first = route()
     failure = Failure(LLMErrorKind.RATE_LIMIT, status=429)
     now = START + timedelta(days=1)
     for stamp in (START, now):
         for _ in range(4):
             assert not await health.record(first, failure, now=stamp)
-    before = await health.snapshot([first])
-    monkeypatch.setattr(settings, "llm_route_health_enabled", False)
-    assert not await health.record(first, failure, now=now)
-    assert await health.snapshot([first]) == before
-    monkeypatch.setattr(settings, "llm_route_health_enabled", True)
     assert await health.record(first, failure, now=now)
 
 
@@ -220,18 +213,20 @@ async def test_window_and_backoff_recover_with_one_probe(health: RouteHealth) ->
     assert selected and selected.index == 0 and not selected.once
 
 
-async def test_off_preserves_existing_health(
+async def test_obsolete_rollout_flags_cannot_override_saved_route_health(
     health: RouteHealth, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     first, other = route(), route("other")
     await open_route(health, first, LLMErrorKind.AUTH)
-    monkeypatch.setattr(settings, "llm_route_health_enabled", False)
-    choice = await health.select([first, other], now=START)
-    assert choice and choice.index == 0 and not choice.once
-    await health.record(first, None, now=START)
-    monkeypatch.setattr(settings, "llm_route_health_enabled", True)
+    monkeypatch.setenv("LLM_ROUTE_HEALTH_ENABLED", "false")
+    monkeypatch.setenv("LLM_GATEWAY_CALLERS", "")
+    configured = Settings()
+    assert not hasattr(configured, "llm_route_health_enabled")
+    assert not hasattr(configured, "llm_gateway_callers")
     choice = await health.select([first, other], now=START)
     assert choice and choice.index == 1
+    await health.record(first, None, now=START)
+    assert (await health.statuses([first]))[0].live_state == "open"
 
 
 async def test_chat_skips_excluded_key_and_recovers_by_forced_send(

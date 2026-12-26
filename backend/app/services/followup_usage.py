@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID, uuid5
 
@@ -18,12 +17,7 @@ from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
 from app.models.conversation_run import ConversationRun
 from app.models.model import Model
-from app.models.token_usage import TokenUsage
-from app.services.spend_events import link_usage
-from app.services.spend_flush import write_daily_spend
-from app.services.spend_writer import SpendEntry
 from app.services.system_credential_resolver import ResolvedSystemModel
-from app.tenancy.attribution import usage_columns
 from app.tenancy.limits import Subject, UsageLimits
 
 logger = logging.getLogger(__name__)
@@ -116,12 +110,9 @@ async def settle_suggestion(
     db: AsyncSession,
     context: OrgContext,
     run_id: UUID,
-    resolved: ResolvedSystemModel,
     model: Model | None,
     result: object,
     gateway_cost: Decimal | None,
-    *,
-    gateway_booked: bool,
 ) -> None:
     run = await db.scalar(
         select(ConversationRun)
@@ -141,53 +132,6 @@ async def settle_suggestion(
     if gateway_cost is not None and not cost:
         cost = gateway_cost
     run.metadata_json = {**(run.metadata_json or {}), _KEY: "settled" if usage else "unmeasured"}
-    if not gateway_booked and (usage or cost is not None):
-        prompt = usage["prompt_tokens"] if usage else 0
-        completion = usage["completion_tokens"] if usage else 0
-        attribution = usage_columns(run)
-        attribution["credential_subject_user_id"] = None
-        db.add(
-            TokenUsage(
-                id=event_id,
-                auxiliary_run_id=run_id,
-                conversation_id=run.conversation_id,
-                agent_id=run.agent_id,
-                model_name=resolved.model_name[:100],
-                llm_credential_scope="tenant" if resolved.tenant_credential else None,
-                prompt_tokens=prompt,
-                completion_tokens=completion,
-                total_tokens=prompt + completion,
-                estimated_cost=cost,
-                **attribution,
-            )
-        )
-        model_id = (
-            await db.scalar(
-                select(Model.id)
-                .where(Model.id == model.id)
-                .with_for_update(read=True, key_share=True)
-            )
-            if model
-            else None
-        )
-        await write_daily_spend(
-            db,
-            [
-                SpendEntry(
-                    event_id=event_id,
-                    date=datetime.now(UTC).date(),
-                    tenant_id=context.tenant_id,
-                    org_id=context.org_id,
-                    user_id=context.user_id,
-                    agent_id=run.agent_id,
-                    model_id=model_id,
-                    tokens_in=prompt,
-                    tokens_out=completion,
-                    cost_usd=cost or Decimal(0),
-                )
-            ],
-        )
-        await link_usage(db, context.tenant_id, [event_id], event_id)
     await db.commit()
     if usage:
         logger.info(

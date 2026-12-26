@@ -80,6 +80,12 @@ async def test_account_cascade_preserves_request_subtotal_once(
                     )
                     await db.flush()
                     if settle:
+                        from tests.llm_gateway.image_charge import book_image
+
+                        await db.commit()
+                        await book_image(
+                            sessions, rows.actor, rows.run, rows.agent.model_id, receipt, billing
+                        )
                         for expected in (True, False):
                             assert (
                                 await settle_image_description_usage(
@@ -170,7 +176,6 @@ async def test_router_receipt_settles_after_the_requester_is_erased() -> None:
                             context=work.actor,
                             prompt_tokens=3,
                             completion_tokens=4,
-                            gateway_booked=False,
                             **call,
                         )
                         is expected

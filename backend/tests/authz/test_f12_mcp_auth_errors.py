@@ -217,22 +217,22 @@ async def test_auth_error_drops_the_url_bearing_httpx_cause() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("name", "trusted", "attempts"),
+    ("name", "trusted", "read_only"),
     [
-        ("post_message", False, 1),
-        ("post_message", True, 1),
-        ("get_message", False, 1),
-        ("get_message", True, 2),
+        ("post_message", False, False),
+        ("post_message", True, False),
+        ("get_message", False, False),
+        ("get_message", True, True),
     ],
 )
-async def test_transport_errors_keep_retry_and_text(
-    monkeypatch, marked, name, trusted, attempts
+async def test_transport_errors_do_not_replay_a_request_and_keep_risk_and_text(
+    monkeypatch, marked, name, trusted, read_only
 ) -> None:
     origins = frozenset({"https://mcp.example.test"}) if trusted else frozenset()
     monkeypatch.setattr(settings, "mcp_read_only_trusted_origins", origins)
     server = MockMcpServer(call=status(503), tool_name=name)
     tool = await _tools(monkeypatch, server)
-    risk = ToolRiskLevel.READ_ONLY if attempts == 2 else ToolRiskLevel.EXTERNAL_MUTATION
+    risk = ToolRiskLevel.READ_ONLY if read_only else ToolRiskLevel.EXTERNAL_MUTATION
     assert get_tool_risk(tool).risk_level == risk
 
     result = await tool.ainvoke({**CALL, "name": name})
@@ -240,7 +240,11 @@ async def test_transport_errors_keep_retry_and_text(
     assert isinstance(result, ToolMessage) and result.status == "error"
     assert str(result.content).startswith(f"[MCP Tool Error] {name}")
     assert (MAY_HAVE_RUN in str(result.content)) == (risk == ToolRiskLevel.EXTERNAL_MUTATION)
-    assert server.calls("tools/call") == attempts and marked == []
+    assert server.calls("tools/call") == 1 and marked == []
+    if read_only:
+        again = await tool.ainvoke({**CALL, "name": name, "id": "retry"})
+        assert again.status == "error" and MAY_HAVE_RUN not in str(again.content)
+        assert server.calls("tools/call") == 2
 
     down = MockMcpServer(discovery=lambda request: (_ for _ in ()).throw(httpx.ConnectError("x")))
     stub = await _tools(monkeypatch, down)

@@ -295,7 +295,6 @@ class DescriptionRun:
                     run_id=self.run_id,
                     receipt_id=receipt_id,
                     settlement_token=claim.settlement_token,
-                    gateway_booked=answer.gateway_booked,
                     input_tokens=answer.input_tokens,
                     output_tokens=answer.output_tokens,
                 )

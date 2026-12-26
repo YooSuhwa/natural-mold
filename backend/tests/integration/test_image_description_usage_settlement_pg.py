@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.database import ShieldedAsyncSession, tenant_session
-from app.models.conversation_run import ConversationRun
 from app.models.daily_spend_agent import DailySpendAgent
 from app.models.daily_spend_model import DailySpendModel
 from app.models.daily_spend_user import DailySpendUser
@@ -78,6 +77,22 @@ async def test_measured_charge_is_scoped_and_posts_once_after_access_changes(
             assert receipt_id is not None and settlement_token is not None
             pending = await reserve_description(db, **request)
             assert pending.status == "pending" and pending.settlement_token is None
+
+        from app.models.conversation_run import ConversationRun
+        from tests.llm_gateway.image_charge import book_image
+
+        async with tenant_session(context, maker=app) as db:
+            run = await db.get_one(ConversationRun, run_id)
+            await book_image(
+                app,
+                context,
+                run,
+                request["model_id"],
+                receipt_id,
+                billing,
+                incoming=50,
+                outgoing=4,
+            )
 
         if change == "delete_upload":
             async with tenant_session(context, maker=app) as db:

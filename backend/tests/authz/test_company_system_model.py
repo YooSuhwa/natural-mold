@@ -90,10 +90,9 @@ async def test_builder_stops_when_the_company_may_not_use_platform_models(
 async def test_builder_uses_a_fresh_connection_after_a_key_is_saved(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "llm_gateway_callers", "")
     await _company_llm(db, TEST_TENANT_ID, "company-model")
     first = await _builder_model(TEST_TENANT_ID)
-    assert await _builder_model(TEST_TENANT_ID) is first
+    assert await _builder_model(TEST_TENANT_ID) is not first
     clear_model_cache()
     assert await _builder_model(TEST_TENANT_ID) is not first
 
@@ -146,9 +145,8 @@ async def test_a_skill_evaluation_needs_the_company_setting(
     assert refused.value.code == "SYSTEM_LLM_NOT_CONFIGURED"
 
 
-@pytest.mark.parametrize("gateway", [True, False])
 async def test_auto_preparation_records_the_company_model_with_platform_off(
-    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gateway: bool
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
@@ -171,19 +169,11 @@ async def test_auto_preparation_records_the_company_model_with_platform_off(
             responses=['{"evals":[{"input":"Summarize.","expected":"Summary."}]}']
         )
 
-    if not gateway:
-        monkeypatch.setattr(settings, "llm_gateway_callers", "")
-
     def gateway_script(spec: Any, route: Any) -> FakeListChatModel:
-        assert gateway and spec.purpose == "skill_eval"
+        assert spec.purpose == "skill_eval"
         return scripted(route.provider, route.model_name)
 
-    def direct_script(provider: str, model_name: str, **options: Any) -> FakeListChatModel:
-        assert not gateway
-        return scripted(provider, model_name)
-
     monkeypatch.setattr(agent, "role_model", gateway_script)
-    monkeypatch.setattr(agent, "create_chat_model", direct_script)
     result = await prepare_skill_evaluation_set(
         db=db,
         skill=skill,
@@ -213,6 +203,7 @@ async def test_paid_evaluation_keeps_the_quoted_model_instead_of_the_company_def
 
     import httpx
 
+    from app.models.skill_evaluation import SkillEvaluationRun
     from app.services.skill_evaluation_worker import SkillEvaluationWorker
     from app.skills.intake.evaluation import CRITERIA
     from tests.skill_intake.test_evaluation import _install_for_evaluation
@@ -298,6 +289,15 @@ async def test_paid_evaluation_keeps_the_quoted_model_instead_of_the_company_def
     result = next(item for item in history.json() if item["id"] == queued.json()["id"])
     assert result["runner_model"] == quote["runner_model"]
     assert Decimal(result["usage"]["exact_cost_usd"]) == Decimal("0.000072")
+
+    async with TestSession() as reread:
+        stored = await reread.get_one(SkillEvaluationRun, run.id)
+        plan = (stored.run_config or {}).get("quote")
+        assert isinstance(plan, dict)
+        assert plan["quote_id"] == quote["quote_id"] and plan["rates"] == quote["rate_version"]
+        assert plan["provider"] == "openai" and not plan.get("gateway")
+        assert plan["model"] == chosen and stored.runner_model == chosen
+        assert stored.usage and Decimal(str(stored.usage["exact_cost_usd"])) == Decimal("0.000072")
 
 
 @pytest.mark.parametrize("policy", ["company_only", "company_preferred", "inherited"])

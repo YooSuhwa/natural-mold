@@ -5,112 +5,114 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from langchain_core.tools import BaseTool, StructuredTool
 
 from app.agent_runtime.mcp_preparation import McpPreparationError, prepare_mcp_tools
 from app.tools.keys import ref_of
-
-pytestmark = pytest.mark.usefixtures("legacy_mcp_discovery")
-
 
 PATH_SECRET = "sk-path-secret-123"
 
 
 def _config(name: str, url: str, token: str) -> dict[str, Any]:
-    return {
-        "name": name,
-        "mcp_tool_name": name,
-        "mcp_server_url": url,
-        "mcp_transport_headers": {"X-Tenant": url},
-        "auth_config": {"api_token": token},
-    }
+    from uuid import uuid4
 
+    from tests.authz.f12_mock_mcp import mcp_config
 
-def _tool(name: str, calls: list[str], *, fail: bool = False) -> BaseTool:
-    async def call(**_kwargs: Any) -> str:
-        calls.append(name)
-        if fail:
-            raise ConnectionError("transport dropped")
-        return name
-
-    return StructuredTool.from_function(coroutine=call, name=name, description=name)
-
-
-@pytest.mark.asyncio
-async def test_auth_injection_is_scoped_per_server_and_names_are_opaque() -> None:
-    injected: dict[str, dict[str, Any]] = {}
-    calls: list[str] = []
-
-    async def discover(key: str, config: dict, inject: dict) -> list[BaseTool]:
-        injected[config["url"]] = inject
-        return [_tool("search", calls)]
-
-    configs = [
-        {**_config("search", "https://a.test/mcp", "token-a"), "mcp_tool_id": "tool-a"},
-        {
-            **_config("search", f"https://b.test/mcp/{PATH_SECRET}", "token-b"),
-            "mcp_tool_id": "tool-b",
+    return mcp_config(
+        name=name,
+        mcp_tool_name=name,
+        mcp_server_id=str(uuid4()),
+        mcp_server_url=url,
+        mcp_tool_id=str(uuid4()),
+        mcp_transport_headers={"X-Tenant": url},
+        auth_config={"api_token": token},
+        credential_destination=None,
+        credentials=None,
+        mcp_approved_definition={
+            "description": name,
+            "input_schema": {
+                "type": "object",
+                "properties": {"api_token": {"type": "string"}},
+                "required": ["api_token"],
+            },
         },
-    ]
-    prepared = await prepare_mcp_tools(
-        configs, per_server_timeout=1.0, total_timeout=2.0, discover=discover
     )
 
-    assert injected == {
-        config["mcp_server_url"]: {"search": {"api_token": config["auth_config"]["api_token"]}}
-        for config in configs
-    }
+
+@pytest.fixture(autouse=True)
+def server(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.authz.f12_mock_mcp import MockMcpServer
+
+    MockMcpServer().install(monkeypatch)
+
+
+async def test_auth_injection_is_scoped_per_server_and_names_are_opaque(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.mcp import sdk
+    from app.tool_gateway.langchain import GatewayTool
+
+    dispatched: dict[str, dict[str, Any]] = {}
+
+    async def send(transport: Any, name: str, arguments: dict[str, Any], **kwargs: Any):
+        assert name == "search"
+        dispatched[transport.url] = arguments
+        return sdk.CallResult([], {"ok": True}, None, False)
+
+    monkeypatch.setattr(sdk, "call_tool", send)
+    configs = [
+        _config("search", "https://a.test/mcp", "token-a"),
+        _config("search", f"https://b.test/mcp/{PATH_SECRET}", "token-b"),
+    ]
+    prepared = await prepare_mcp_tools(configs)
+    assert not dispatched
     names = sorted(item.tool_name for item in prepared.tools)
     assert len(set(names)) == 2 and all(n.startswith("srv_") for n in names)
     refs = sorted((ref_of(item.tool).key, ref_of(item.tool).name) for item in prepared.tools)
-    assert refs == [("mcp:tool-a", "search"), ("mcp:tool-b", "search")]
+    assert refs == sorted((f"mcp:{config['mcp_tool_id']}", "search") for config in configs)
     assert {item.mcp_tool_name for item in prepared.tools} == {"search"}
     assert PATH_SECRET not in repr([item.digest_fields() for item in prepared.tools])
     assert len({item.header_digest for item in prepared.tools}) == 2
+    for item in prepared.tools:
+        assert isinstance(item.tool, GatewayTool) and "api_token" not in item.tool.args
+        await item.tool.ainvoke({})
+    assert dispatched == {config["mcp_server_url"]: config["auth_config"] for config in configs}
 
 
-@pytest.mark.asyncio
-async def test_failed_call_is_sent_exactly_once() -> None:
+async def test_failed_call_is_sent_exactly_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.mcp import sdk
+
     calls: list[str] = []
 
-    async def discover(_key: str, _config: dict, _inject: dict) -> list[BaseTool]:
-        return [_tool("write", calls, fail=True)]
+    async def fail(_transport: Any, name: str, *args: Any, **kwargs: Any) -> None:
+        calls.append(name)
+        raise ConnectionError("transport dropped")
 
-    prepared = await prepare_mcp_tools(
-        [_config("write", "https://a.test/mcp", "t")],
-        per_server_timeout=1.0,
-        total_timeout=2.0,
-        discover=discover,
-    )
+    monkeypatch.setattr(sdk, "call_tool", fail)
+    prepared = await prepare_mcp_tools([_config("write", "https://a.test/mcp", "t")])
     result = await prepared.tools[0].tool.ainvoke({})
-
     assert calls == ["write"]
     assert "[MCP Tool Error]" in str(result)
 
 
-@pytest.mark.asyncio
 async def test_url_secret_never_reaches_the_log_or_the_unavailable_tool(
-    caplog: pytest.LogCaptureFixture,
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def discover(_key: str, _config: dict, _inject: dict) -> list[BaseTool]:
+    from app.mcp import sdk
+
+    def fail(*args: Any, **kwargs: Any) -> None:
         raise ConnectionError(f"refused {PATH_SECRET}")
 
-    prepared = await prepare_mcp_tools(
-        [_config("search", f"https://b.test/mcp/{PATH_SECRET}", "t")],
-        per_server_timeout=1.0,
-        total_timeout=2.0,
-        discover=discover,
-    )
+    monkeypatch.setattr(sdk, "session", fail)
+    config = _config("search", f"https://b.test/mcp/{PATH_SECRET}", "t")
+    prepared = await prepare_mcp_tools([config])
     [item] = prepared.tools
     result = await item.tool.ainvoke({})
     assert "temporarily unavailable" in result
-    assert f"MCP server {item.server_key} gave no tool list: ConnectionError" in caplog.text
-    assert PATH_SECRET not in caplog.text + result + item.tool.description
+    assert PATH_SECRET not in caplog.text + result + item.tool.description + repr(prepared)
 
 
-@pytest.mark.asyncio
 async def test_malformed_config_is_a_typed_preparation_failure() -> None:
     with pytest.raises(McpPreparationError) as error:
-        await prepare_mcp_tools([{"name": "search"}], per_server_timeout=1.0, total_timeout=2.0)
+        await prepare_mcp_tools([{"name": "search"}])
     assert error.value.code == "mcp_preparation_failed"
-    assert error.value.reason == "internal:KeyError"
+    assert error.value.reason == "selected_tool_missing"

@@ -86,6 +86,7 @@ async def test_old_names_are_filled_once_per_agent_including_lease_aliases(
                 "definition_key": "mcp",
                 "name": "lookup",
                 "mcp_tool_name": "lookup",
+                "mcp_approved_definition": {"input_schema": {"type": "object"}},
                 "mcp_server_id": str(server.id),
                 "mcp_tool_id": str(tool.id),
                 "mcp_server_url": server.url,
@@ -99,9 +100,10 @@ async def test_old_names_are_filled_once_per_agent_including_lease_aliases(
     assert saved["lookup"] is None
     for cfg in configs:
         assert saved[cfg["call_aliases"][0]] == runtime_name(cfg)
-    monkeypatch.setattr(settings, "tool_call_names_stored", False)
-    assert link_fields(link) == {}
-    assert runtime_name(configs[0]) == "lookup"
+    monkeypatch.setenv("TOOL_CALL_NAMES_STORED", "false")
+    assert not hasattr(type(settings)(), "tool_call_names_stored")
+    assert link_fields(link)["call_name"] == configs[-1]["call_name"]
+    assert runtime_name(configs[0]) == configs[0]["call_name"]
     assert normal[regular[1].id].call_aliases == ["send.mail"]
 
 

@@ -10,8 +10,8 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime.mcp_destination import mcp_destination_error, split_blocked
-from app.agent_runtime.mcp_tool_loader import _plan_mcp_servers
+from app.agent_runtime.mcp_destination import mcp_destination_error
+from app.agent_runtime.mcp_tool_loader import _build_mcp_tools
 from app.config import settings
 from app.credentials import mcp_oauth_discovery
 from app.credentials.allowed_hosts import default_allowed_hosts
@@ -23,6 +23,7 @@ from app.outbound import transport as outbound_transport
 from app.outbound.destination import OutboundBlockedError, owner_own_run
 from app.schemas.mcp import McpServerCreate, McpServerUpdate
 from app.services import mcp_service
+from app.tool_gateway.executors.mcp_connection import connection_for
 from tests.authz.e01_support import add_credential, seed
 from tests.authz.unit_scope_fixture import create_test_credential, unit_context
 from tests.conftest import TEST_USER_ID
@@ -64,22 +65,25 @@ def test_mcp_call_time_checks_allowed_hosts_https_and_the_token_resource(
     assert "destination missing" in str(mcp_destination_error(missing))
 
 
-async def test_blocked_mcp_tools_become_stubs_and_never_connect() -> None:
-    config = _config(hosts=["elsewhere.example.com"])
-    allowed, stubs = split_blocked([config])
-    assert allowed == []
-    [(blocked_config, stub)] = stubs
-    assert blocked_config is config
-    assert "cannot send its credential" in await stub.ainvoke({})
+async def test_blocked_mcp_tools_never_open_a_connection(monkeypatch: pytest.MonkeyPatch) -> None:
+    config = _config(
+        hosts=["elsewhere.example.com"],
+        mcp_tool_id="search",
+        mcp_approved_definition={"input_schema": {"type": "object"}},
+    )
+    monkeypatch.setattr(
+        sdk, "http_transport", lambda *a, **kw: pytest.fail("연결이 차단되어야 합니다.")
+    )
+    [tool] = await _build_mcp_tools([config])
+    result = await tool.ainvoke({"type": "tool_call", "id": "one", "name": tool.name, "args": {}})
+    assert result.status == "error" and result.tool_call_id == "one"
 
 
 def test_credentialed_mcp_connections_use_the_guarded_client_factory() -> None:
-    plan = _plan_mcp_servers([_config(hosts=["mcp.example.com"])])
-    [server] = plan.servers.values()
+    server = connection_for(_config(hosts=["mcp.example.com"]), tools=["search"])
     assert server["credentialed"] is True
     bare = {"name": "x", "mcp_tool_name": "x", "mcp_server_url": "http://localhost:9/mcp"}
-    [plain] = _plan_mcp_servers([bare]).servers.values()
-    assert plain["credentialed"] is False
+    assert connection_for(bare, tools=["x"])["credentialed"] is False
 
 
 async def test_the_mcp_client_factory_is_https_only(monkeypatch: pytest.MonkeyPatch) -> None:

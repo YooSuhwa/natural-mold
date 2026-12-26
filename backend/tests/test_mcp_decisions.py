@@ -140,46 +140,50 @@ def test_a_config_without_a_company_records_nothing() -> None:
     assert decisions.DecisionContext.from_config({}, risk_level=None, gateway=False) is None
 
 
-@pytest.mark.usefixtures("legacy_mcp_discovery")
 async def test_the_default_and_the_lease_path_record_the_same_decision(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.agent_runtime import mcp_cache, mcp_tool_loader
+    from app.agent_runtime import mcp_tool_loader
     from app.agent_runtime.mcp_strict_loader import load_selected_mcp_tools_strict
+    from app.mcp import sdk
+    from tests.authz.f12_mock_mcp import MockMcpServer, mcp_config
 
-    calls: list[dict[str, Any]] = []
-    config = {**CONFIG, "name": "send", "mcp_server_url": "https://mail.example.com/mcp"}
+    recorded: list[Any] = []
 
-    async def load(*_args: Any) -> list[Any]:
-        return [_tool("ok", calls)._original_tool]
+    async def capture(context: Any, **_kwargs: Any) -> None:
+        recorded.append(context)
 
-    async def discover(*_args: Any) -> list[Any]:
-        return await load()
+    async def sent(*args: Any, **kwargs: Any) -> sdk.CallResult:
+        return sdk.CallResult([], {"ok": True}, None, False)
 
-    monkeypatch.setattr(mcp_tool_loader, "load_server_tools", load)
-    await mcp_cache.clear_mcp_tool_cache()
+    MockMcpServer().install(monkeypatch)
+    monkeypatch.setattr(decisions, "record", capture)
+    monkeypatch.setattr(sdk, "call_tool", sent)
+    config = mcp_config(**CONFIG, name="send")
     [default] = await mcp_tool_loader._build_mcp_tools([dict(config)])
-    [strict] = await load_selected_mcp_tools_strict([dict(config)], discover=discover)
+    [strict] = await load_selected_mcp_tools_strict([dict(config)])
+    await default.ainvoke({"to": "test"})
+    await strict.tool.ainvoke({"to": "test"})
+    first, second = recorded
+    assert first is not None and first == second and first.tool_id == CONFIG["mcp_tool_id"]
 
-    assert default._decision_context == strict.tool._decision_context  # type: ignore[attr-defined]  # noqa: SLF001
-    assert default._decision_context is not None  # type: ignore[attr-defined]  # noqa: SLF001
 
-
-@pytest.mark.usefixtures("legacy_mcp_discovery")
 async def test_unverified_mcp_write_is_not_repeated_by_default_loader(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.agent_runtime import mcp_cache, mcp_tool_loader
+    from app.agent_runtime import mcp_tool_loader
+    from app.mcp import sdk
+    from tests.authz.f12_mock_mcp import MockMcpServer, mcp_config
 
     calls: list[dict[str, Any]] = []
-    config = {**CONFIG, "name": "send", "mcp_server_url": "https://mail.example.com/mcp"}
 
-    async def load(*_args: Any) -> list[Any]:
-        return [_tool(TimeoutError(), calls)._original_tool]
+    async def timeout(transport: Any, name: str, arguments: dict[str, Any], **kwargs: Any) -> None:
+        calls.append(arguments)
+        raise TimeoutError
 
-    monkeypatch.setattr(mcp_tool_loader, "load_server_tools", load)
-    await mcp_cache.clear_mcp_tool_cache()
-    [tool] = await mcp_tool_loader._build_mcp_tools([dict(config)])
+    MockMcpServer().install(monkeypatch)
+    monkeypatch.setattr(sdk, "call_tool", timeout)
+    [tool] = await mcp_tool_loader._build_mcp_tools([mcp_config(**CONFIG, name="send")])
     await tool.ainvoke({"to": "test"})
     assert calls == [{"to": "test"}]
     [event] = await _events()

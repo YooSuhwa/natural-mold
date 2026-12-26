@@ -39,10 +39,9 @@ from app.agent_runtime.ag_ui_v1_calls import PUBLIC_TOOL_FAILURE
 from app.agent_runtime.ag_ui_v1_interrupt_payload import interrupt_fields
 from app.agent_runtime.langgraph_streaming import stream_agent_response_langgraph
 from app.agent_runtime.mcp_tool_loader import (
-    ConnectionSubstituteTool,
     _build_mcp_tools,
-    _origin,
-    _qualified_name,
+    connection_requirement,
+    planned_mcp_tools,
     substitute_configs,
 )
 from app.agent_runtime.protocol_events import StoredProtocolEvent
@@ -203,7 +202,7 @@ async def _prepare(
 
 
 def _substitutes(components: RuntimeComponents) -> list[BaseTool]:
-    return [t for t in components.tools if isinstance(t, ConnectionSubstituteTool)]
+    return [t for t in components.tools if connection_requirement(t) is not None]
 
 
 def _model(*responses: BaseMessage) -> FakeToolModel:
@@ -454,11 +453,7 @@ def test_every_substitute_the_run_builds_is_one_the_model_sees(case: str, name: 
     assert policy is not None
     item = _left_out(tool=name, tool_id=TOOL_ID, level="external_mutation")
 
-    built = [
-        ConnectionSubstituteTool.from_config(config)
-        for config in substitute_configs([item], company=policy)
-    ]
-
+    built = planned_mcp_tools(substitute_configs([item], company=policy))
     hidden = blocked_names(policy, built)
     assert [tool.name for tool in built if tool.name in hidden] == []
 
@@ -505,7 +500,7 @@ async def test_a_renamed_substitute_is_one_the_model_sees(
 
     tools = await _build_mcp_tools([connected, *substitute_configs([item], company=policy)])
 
-    built = [tool for tool in tools if isinstance(tool, ConnectionSubstituteTool)]
+    built = [tool for tool in tools if connection_requirement(tool) is not None]
     assert all(tool.name != name for tool in built)
     hidden = blocked_names(policy, tools)
     assert [tool.name for tool in built if tool.name in hidden] == []
@@ -549,11 +544,11 @@ async def test_a_substitute_is_named_as_the_connected_tool_when_names_collide(
 
     tools = await _build_mcp_tools([connected, substitute])
 
-    names = {type(t).__name__: t.name for t in tools}
-    assert names["ConnectionSubstituteTool"] == _qualified_name(
-        _origin({"mcp_server_id": LEFT_OUT, "mcp_server_name": "Wiki"}, ""), "post_message"
-    )
-    assert names["ConnectionSubstituteTool"] != "post_message"
+    from app.tool_gateway.names import qualified_mcp_name
+
+    [prompt] = [t for t in tools if connection_requirement(t) is not None]
+    assert prompt.name == qualified_mcp_name("Wiki", LEFT_OUT, "post_message")
+    assert prompt.name != "post_message"
     assert len({t.name for t in tools}) == 2
 
 
@@ -584,7 +579,7 @@ async def test_a_substitute_never_takes_a_deep_agents_tools_place(
     assert _substitutes(components) == []
     found = _graph(model, components).nodes["tools"].bound.tools_by_name.get(name)
     assert found is not None
-    assert not isinstance(found, ConnectionSubstituteTool)
+    assert connection_requirement(found) is None
 
 
 OWN_TOOL = {
@@ -659,3 +654,29 @@ def test_the_offer_names_each_registry_tool_as_the_graph_does(definition: Any, n
 
     assert tool is not None
     assert runtime_name(dict(config)) == tool.name
+
+
+async def test_missing_connection_uses_the_same_gateway_tool_without_opening_transport(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.mcp import sdk
+    from app.tool_gateway.contracts import NeedsConnection, ToolCallContext
+    from app.tool_gateway.langchain import GatewayTool
+
+    def unexpected(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("계정을 연결하기 전에 MCP 전송을 준비했습니다.")
+
+    monkeypatch.setattr(sdk, "as_langchain_tool", unexpected)
+    [config] = substitute_configs([_left_out(tool_id=TOOL_ID)])
+    config.update(call_name="wiki_search", call_aliases=["search_pages"])
+    [tool] = await _build_mcp_tools([config])
+    assert isinstance(tool, GatewayTool)
+    assert tool.name == "wiki_search" and tool.args_schema == SCHEMA
+    decision = await tool._gateway.prepare(
+        ToolCallContext(), "call-1", "search_pages", {"query": "q3"}
+    )
+    assert isinstance(decision, NeedsConnection)
+    result = await tool.ainvoke(dict(CALL))
+    assert result.status == "error" and result.tool_call_id == CALL["id"]
+    assert result.name == "wiki_search"
+    assert result.artifact["mcp_auth_error"]

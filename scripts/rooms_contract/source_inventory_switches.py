@@ -163,7 +163,8 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
     ("routers/room_timeline.py", "room_work_items"): {
         "opened.reader.work_items(opened.actor, opened.expires, room_id, group, offset, "
         "limit, proposal, kind=kind)": (
-            "Count and page the viewer's authorized work using the requested proposal or approval filter."
+            "Count and page the viewer's authorized work using the requested proposal "
+            "or approval filter."
         ),
     },
     ("routers/room_timeline.py", "room_history"): {
@@ -459,8 +460,8 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
             "automatic summarization."
         ),
     },
-    ("agent_runtime/runtime/models.py", "_model_constructor_params"): {
-        "params['allow_env_fallback'] = False": (
+    ("agent_runtime/runtime/gateway_chat.py", "build_candidate"): {
+        "options.pop('allow_env_fallback', None)": (
             "Use the verified room model credential even when a vendor SDK has a host API key."
         ),
     },
@@ -491,8 +492,10 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
         "agent_runtime/recovery_tool_middleware.py",
         "RecoveryToolMiddleware.awrap_tool_call",
     ): {
-        "(request.tool is ask_user or native_question) and request.tool_call.get('name') == ask_user.name": (
-            "Only the built-in question or its pinned Room variant can use the requester's durable wait."
+        "(request.tool is ask_user or native_question) and "
+        "request.tool_call.get('name') == ask_user.name": (
+            "Only the built-in question or its pinned Room variant can use the requester's "
+            "durable wait."
         ),
         "RoomAssignmentRun.run_id == fence.run_id": (
             "Find the question's Room assignment using the current worker's run."
@@ -595,9 +598,20 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
         ),
     },
     ("services/mcp_apps_service.py", "call_bound_tool"): {
-        "call_mcp_tool_once(transport=context.server.transport, url=context.server.url, "
-        "headers=auth.headers, tool_name=tool.name, arguments=arguments, "
-        "request_timeout=float(context.server.call_timeout_seconds or settings.mcp_call_timeout))": (
+        "execute_app_tool({'name': tool.name, 'mcp_tool_name': tool.name, 'mcp_tool_id': "
+        "str(tool.id), 'mcp_server_id': str(context.server.id), 'mcp_server_name': "
+        "context.server.name, 'mcp_server_url': context.server.url, 'mcp_server_transport': "
+        "context.server.transport, 'mcp_transport_headers': auth.headers, 'credential_id': "
+        "str(auth.credential_id) if auth.credential_id else None, 'credential_mode': "
+        "context.server.credential_mode, 'profile_id': str(auth.profile_id) if auth.profile_id "
+        "else None, CONNECTION_REVISION: auth.connection_revision, "
+        "'mcp_call_timeout_seconds': context.server.call_timeout_seconds, "
+        "'mcp_approved_definition': review.runtime_definition(tool), "
+        "'mcp_reviewed_fingerprint': tool.approved_fingerprint, 'agent_id': str(agent_id), "
+        "'run_id': str(context.run.id), 'conversation_id': "
+        "str(context.binding.conversation_id), 'tenant_id': "
+        "str(context.org_context.tenant_id), 'org_id': str(context.org_context.org_id), "
+        "'user_id': str(context.org_context.user_id)}, arguments, call_mcp_tool_once)": (
             "Never execute a room member's widget call with the original requester's MCP "
             "credentials."
         ),

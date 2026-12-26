@@ -53,26 +53,9 @@ def test_origin_does_not_make_a_call_depend_on_a_running_conversation():
     assert call.run_id is None
 
 
-def test_default_selection_and_explicit_rollback(monkeypatch: pytest.MonkeyPatch):
-    from app.llm_gateway.credentials import gateway_enabled
-
-    for purpose in (
-        "followup",
-        "room_router",
-        "private_chat",
-        "memory",
-        "workflow_edit",
-        "workflow_node",
-        "model_routing",
-    ):
-        assert gateway_enabled(purpose)
+def test_the_caller_switch_is_no_longer_a_setting() -> None:
+    assert "llm_gateway_callers" not in type(settings).model_fields
     assert settings.llm_gateway_reserve == "enforce"
-    monkeypatch.setattr(settings, "llm_gateway_callers", "room_router, memory  ")
-    assert gateway_enabled("memory")
-    assert not gateway_enabled("room")
-    assert not gateway_enabled("followup")
-    monkeypatch.setattr(settings, "llm_gateway_callers", "")
-    assert not gateway_enabled("memory")
 
 
 def test_model_route_uses_selected_credential_and_rates():
@@ -160,7 +143,7 @@ async def test_each_auxiliary_purpose_applies_its_send_limit(monkeypatch, purpos
         lambda *args, **kwargs: guard(*args, **kwargs, sleep=no_wait),
     )
     spec = replace(SPEC, purpose=purpose)
-    async with credentials.auxiliary_chat(spec, route(), enabled=True, ledger=notes) as chat:
+    async with credentials.auxiliary_chat(spec, route(), ledger=notes) as chat:
         with pytest.raises(InternalServerError):
             await chat.ainvoke("공급자 점검 중")
     assert len(wire.sent) == limit
@@ -198,11 +181,19 @@ async def test_recorded_reply_preserves_request_and_old_price(monkeypatch, recor
 
     notes = Notes()
     with one_wire_for_both_paths(monkeypatch, reply):
-        async with auxiliary_chat(spec, target, enabled=False, max_tokens=1024) as old:
-            prior = await old.ainvoke("회의 일정을 알려주세요")
-        async with auxiliary_chat(
-            spec, target, enabled=True, ledger=notes, max_tokens=1024
-        ) as current:
+        from app.agent_runtime.model_factory import create_chat_model
+
+        old = create_chat_model(
+            target.provider,
+            target.model_name,
+            target.api_key,
+            target.base_url,
+            allow_env_fallback=False,
+            _moldy_single_send=True,
+            max_tokens=1024,
+        )
+        prior = await old.ainvoke("회의 일정을 알려주세요")
+        async with auxiliary_chat(spec, target, ledger=notes, max_tokens=1024) as current:
             answer = await current.ainvoke("회의 일정을 알려주세요")
 
     previous, after = bodies
@@ -369,7 +360,7 @@ async def test_workflow_assist_charges_the_runner_once(db, monkeypatch, system_c
 
 
 @pytest.mark.parametrize("purpose", ["memory", "workflow_node", "workflow_edit"])
-async def test_auxiliary_caller_switch_keeps_the_request_and_restores_metering(
+async def test_old_caller_list_cannot_disable_auxiliary_metering(
     db, monkeypatch, purpose, system_catalog
 ):
     import json
@@ -378,7 +369,6 @@ async def test_auxiliary_caller_switch_keeps_the_request_and_restores_metering(
     from langchain_core.messages import HumanMessage
     from sqlalchemy import select
 
-    from app.llm_gateway.credentials import gateway_enabled
     from app.models.execution_contract import Attempt, Reservation
     from app.models.spend_event import SpendEvent
     from app.services.memory_consolidation import system_model_call
@@ -417,26 +407,25 @@ async def test_auxiliary_caller_switch_keeps_the_request_and_restores_metering(
         return turn.args, turn.tokens_in, turn.tokens_out
 
     with one_wire_for_both_paths(monkeypatch, reply):
-        with monkeypatch.context() as disabled:
-            disabled.setattr(
-                settings,
-                "llm_gateway_callers",
-                ",".join(x for x in settings.llm_gateway_callers.split(",") if x != purpose),
-            )
-            assert gateway_enabled("followup")
+        with monkeypatch.context() as legacy:
+            legacy.setenv("LLM_GATEWAY_CALLERS", "followup")
             assert await invoke() == (result, 10, 4)
-            assert await db.scalar(select(Attempt)) is None
-            assert await db.scalar(select(SpendEvent)) is None
+            [first] = (await db.scalars(select(Attempt))).all()
+            assert (first.purpose, first.outcome) == (purpose, "success")
+            assert await db.scalar(select(SpendEvent.cost_usd)) == Decimal("0.07")
         assert await invoke() == (result, 10, 4)
     original, restored = wire
     assert original.url == restored.url
     assert json.loads(original.content) == json.loads(restored.content)
-    [attempt] = (await db.scalars(select(Attempt))).all()
-    [charge] = (await db.scalars(select(SpendEvent))).all()
-    [hold] = (await db.scalars(select(Reservation))).all()
-    assert (attempt.purpose, attempt.outcome) == (purpose, "success")
-    assert hold.state == "settled" and hold.effect_id == attempt.effect_id
-    assert (charge.model_id, charge.cost_usd) == (system_catalog.id, Decimal("0.07"))
+    attempts = (await db.scalars(select(Attempt))).all()
+    charges = (await db.scalars(select(SpendEvent))).all()
+    holds = (await db.scalars(select(Reservation))).all()
+    assert [(a.purpose, a.outcome) for a in attempts] == [(purpose, "success")] * 2
+    assert {r.effect_id for r in holds} == {a.effect_id for a in attempts}
+    assert [r.state for r in holds] == ["settled"] * 2
+    assert [(row.model_id, row.cost_usd) for row in charges] == [
+        (system_catalog.id, Decimal("0.07"))
+    ] * 2
 
 
 @pytest.mark.parametrize("purpose", ["workflow_edit", "workflow_node", "memory", "room_router"])
@@ -447,8 +436,7 @@ async def test_the_scripted_model_answers_in_process(db, monkeypatch, purpose, s
     from sqlalchemy import select
 
     from app.agent_runtime.e2e_scripted_model import E2EScriptedChatModel
-    from app.agent_runtime.model_provider_registry import PROVIDER_MAP
-    from app.llm_gateway.credentials import gateway_enabled
+    from app.llm_gateway.credentials import auxiliary_chat, system_route
     from app.models.execution_contract import Attempt
     from app.services.memory_consolidation import system_model_call
     from app.services.system_credential_resolver import ResolvedSystemModel
@@ -458,7 +446,7 @@ async def test_the_scripted_model_answers_in_process(db, monkeypatch, purpose, s
     from tests.workflow_fixtures import CLASSIFY_SCHEMA
 
     scripted = ResolvedSystemModel("e2e_scripted", "e2e-scripted", None, None)
-    monkeypatch.setitem(PROVIDER_MAP, "e2e_scripted", E2EScriptedChatModel)
+    monkeypatch.setattr(settings, "e2e_scripted_model_enabled", True)
     monkeypatch.setattr(
         "app.services.system_credential_resolver.resolve_system_model",
         AsyncMock(return_value=scripted),
@@ -476,7 +464,10 @@ async def test_the_scripted_model_answers_in_process(db, monkeypatch, purpose, s
         turn = await call(question)
         assert turn.args and turn.args["message"] == "어떤 자료를 다루는 흐름인가요?"
     else:
-        assert not gateway_enabled(purpose, scripted.provider)
+        spec = replace(SPEC, purpose=purpose, tenant_id=context.tenant_id)
+        async with auxiliary_chat(spec, system_route(scripted, None)) as chat:
+            assert isinstance(chat, E2EScriptedChatModel)
+        assert await db.scalar(select(Attempt)) is None
         return
     assert call.gateway_booked is False
     assert await db.scalar(select(Attempt)) is None

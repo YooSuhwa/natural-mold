@@ -17,7 +17,6 @@ from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.agent_runtime.langgraph_stream_ingestion import iter_ingested_protocol_events
-from app.agent_runtime.runtime.direct_stream_retry import DirectStreamRetryMiddleware
 from app.agent_runtime.runtime.model_refusal import (
     ProviderRefusalMiddleware,
     RefusalNoticeMiddleware,
@@ -25,11 +24,12 @@ from app.agent_runtime.runtime.model_refusal import (
 from app.agent_runtime.runtime.model_response_content import OutputLimitError
 from app.agent_runtime.runtime.reliability import (
     EmptyContentRetryMiddleware,
-    _build_default_reliability_middleware,
+    gateway_reliability,
 )
 from app.agent_runtime.runtime_agent_builder import build_agent
 from app.conversation_gate.model_middleware import chat_model_build
 from app.conversation_gate.policy import GatePolicy
+from app.llm_gateway.attempts import Limits
 from scripts.record_llm_contract import DONE
 from tests.authz.lease_provider_wire import model_for, one_wire_for_both_paths
 from tests.llm_contract.recordings import RECORDED
@@ -122,13 +122,11 @@ async def _scheduled(graph: Any, question: dict[str, Any], config: dict[str, Any
 def _middleware(
     model: BaseChatModel, leased: bool, configured: set[str]
 ) -> Sequence[AgentMiddleware[Any, Any, Any]]:
-    if leased:
-        return (
-            RefusalNoticeMiddleware(),
-            EmptyContentRetryMiddleware(max_retries=1),
-            ProviderRefusalMiddleware(),
-        )
-    return _build_default_reliability_middleware([model], configured_types=configured)
+    return (
+        RefusalNoticeMiddleware(),
+        EmptyContentRetryMiddleware(max_retries=1),
+        ProviderRefusalMiddleware(),
+    )
 
 
 both_paths = pytest.mark.parametrize("leased", [False, True], ids=["chat", "leased"])
@@ -198,13 +196,9 @@ async def test_an_agent_with_its_own_retry_setting_never_runs_a_cut_call(
 async def test_a_provider_with_its_own_stream_retry_also_ends_with_the_limit_error(
     answer: Callable[[bool], Any], gate: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``CHAT_STREAM_RETRY_PROVIDERS``: that retry replaces ``EmptyContentRetryMiddleware``."""
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
-    async def allowed() -> None:
-        return None
-
-    retry = DirectStreamRetryMiddleware(fallbacks=[], check_authority=allowed, initial_delay=0)
-    stack = [RefusalNoticeMiddleware(), retry, ProviderRefusalMiddleware()]
+    stack = gateway_reliability([FakeListChatModel(responses=["unused"])], Limits())
     await _check_answers([answer], None, monkeypatch, gate=gate, stack=stack)
 
 

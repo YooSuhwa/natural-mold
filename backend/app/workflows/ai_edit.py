@@ -544,7 +544,6 @@ async def system_edit_model(
     from app.llm_gateway.contracts import CallSpec
     from app.llm_gateway.credentials import (
         auxiliary_chat,
-        gateway_enabled,
         system_catalog_model,
         system_route,
     )
@@ -553,8 +552,7 @@ async def system_edit_model(
     async with platform_session("system_llm.resolve", maker=async_session) as db:
         if resolved is None:
             resolved = await resolve_system_model(db, "text_primary", tenant_id=context.tenant_id)
-        enabled = gateway_enabled("workflow_edit", resolved.provider)
-        catalog = await system_catalog_model(db, context.tenant_id, resolved) if enabled else None
+        catalog = await system_catalog_model(db, context.tenant_id, resolved)
         route = system_route(resolved, catalog)
     spec = CallSpec(
         "workflow_edit",
@@ -566,7 +564,7 @@ async def system_edit_model(
     )
 
     async def call(messages: list[Any]) -> ModelTurn:
-        async with auxiliary_chat(spec, route, enabled=enabled) as chat:
+        async with auxiliary_chat(spec, route) as chat:
             bound = chat.bind_tools([tool_spec()], tool_choice=TOOL_NAME)
             reply = await bound.ainvoke(messages, config={"tags": [TAG_NOSTREAM]}, stream=False)
         usage = getattr(reply, "usage_metadata", None) or {}
@@ -580,7 +578,7 @@ async def system_edit_model(
             tokens_out=int(usage.get("output_tokens") or 0),
         )
 
-    call.gateway_booked = enabled
+    call.gateway_booked = resolved.provider != "e2e_scripted"
     return call, resolved.model_name
 
 

@@ -18,7 +18,6 @@ from app.authz.org_context import OrgContext
 from app.authz.private_actor import require_private_actor
 from app.authz.runtime import runtime_authz
 from app.authz.service import AuthzService
-from app.config import settings
 from app.exceptions import (
     AppError,
     ConflictError,
@@ -50,11 +49,6 @@ from .registry import get_provider, validated_tools
 PROVIDER_TIMEOUT = 30
 
 
-def require_profiles() -> None:
-    if not settings.connection_profiles_enabled:
-        raise NotFoundError("connection_profiles_disabled", "연결 프로필 기능이 꺼져 있습니다.")
-
-
 def enabled_in(policy: Mapping[str, Any] | None, provider_key: str) -> bool:
     if provider_key == "moldy":
         return True
@@ -65,8 +59,6 @@ def enabled_in(policy: Mapping[str, Any] | None, provider_key: str) -> bool:
 async def provider_enabled(db: AsyncSession, tenant_id: UUID, provider_key: str) -> bool:
     if provider_key == "moldy":
         return True
-    if not settings.connection_profiles_enabled:
-        return False
     try:
         get_provider(provider_key)
     except NotFoundError:
@@ -78,7 +70,6 @@ async def provider_enabled(db: AsyncSession, tenant_id: UUID, provider_key: str)
 
 
 async def require_provider(db: AsyncSession, tenant_id: UUID, key: str) -> ConnectionProvider:
-    require_profiles()
     provider = get_provider(key)
     if not await provider_enabled(db, tenant_id, key):
         raise ForbiddenError(
@@ -90,7 +81,6 @@ async def require_provider(db: AsyncSession, tenant_id: UUID, key: str) -> Conne
 async def owned_profile(
     db: AsyncSession, ctx: OrgContext, profile_id: UUID, *, lock: bool = False
 ) -> ConnectionProfile:
-    require_profiles()
     await require_private_actor(db, ctx)
     query = (
         select(ConnectionProfile)

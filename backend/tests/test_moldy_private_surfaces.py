@@ -112,7 +112,7 @@ async def test_private_data_stays_out_of_history_memory_and_exports(
             )
 
     monkeypatch.setattr(
-        "app.agent_runtime.model_factory.create_chat_model", lambda *args, **kwargs: Reply()
+        "app.llm_gateway.credentials.scripted_chat", lambda *args, **kwargs: Reply()
     )
 
     async def counts():

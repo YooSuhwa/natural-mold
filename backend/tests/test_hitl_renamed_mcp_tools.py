@@ -61,6 +61,7 @@ from app.guardrails.tool_risk import (
 )
 from app.tools.keys import ToolRef, attach_tool_ref, builtin_key, ref_from_config, ref_of
 from app.tools.risk import attach_tool_risk, mcp_tool_risk, risk_from_tool_config
+from tests.authz.f12_mock_mcp import SYNTHETIC_AGENT, MockMcpServer
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 
@@ -68,11 +69,7 @@ ORIGINS = ("https://first.example.test", "https://second.example.test")
 SERVERS = ((f"{ORIGINS[0]}/mcp", "Jira A"), (f"{ORIGINS[1]}/mcp", "Jira B"))
 DELETE, SEARCH = "delete_issue", "search_issues"
 EDIT, EXECUTE, ASK = "edit_file", "execute", "ask_user"
-LISTED = (DELETE, SEARCH, EDIT, EXECUTE, ASK)
 ALLOW = {"external_mutation": "allow"}
-
-
-pytestmark = pytest.mark.usefixtures("legacy_mcp_discovery")
 
 
 @pytest.fixture(autouse=True)
@@ -95,6 +92,15 @@ def _configs(servers: int, tools: tuple[str, ...]) -> list[dict[str, Any]]:
                     "definition_key": "mcp",
                     "name": tool,
                     "mcp_tool_name": tool,
+                    "agent_id": SYNTHETIC_AGENT,
+                    "user_id": str(TEST_USER_ID),
+                    "org_id": str(unit_context(TEST_USER_ID).org_id),
+                    "tenant_id": str(unit_context(TEST_USER_ID).tenant_id),
+                    "mcp_approved_definition": {
+                        "description": "Search issues." if tool == SEARCH else "Delete an issue.",
+                        "input_schema": {"type": "object"},
+                        "annotations": {"readOnlyHint": True} if tool == EXECUTE else {},
+                    },
                     "mcp_tool_id": str(uuid.uuid4()),
                     "mcp_server_url": url,
                     "mcp_server_id": server_id,
@@ -110,20 +116,6 @@ def _key(configs: list[dict[str, Any]], server_name: str, tool: str) -> str:
         c for c in configs if c["mcp_server_name"] == server_name and c["mcp_tool_name"] == tool
     ]
     return f"mcp:{config['mcp_tool_id']}"
-
-
-def _listed(url: str, tool: str, ran: list[tuple[str, str]]) -> StructuredTool:
-    """A tool as the server lists it; a call that reaches the server is recorded."""
-
-    async def _call(**_: Any) -> str:
-        ran.append((url, tool))
-        return "done"
-
-    description = "Search issues." if tool == SEARCH else "Delete an issue."
-    listed = StructuredTool.from_function(coroutine=_call, name=tool, description=description)
-    if tool == EXECUTE:
-        listed.metadata = {"readOnlyHint": True}
-    return listed
 
 
 class _CallsEveryMcpTool(FakeMessagesListChatModel):
@@ -216,8 +208,11 @@ async def _run(
     states: list[Any] = []
     saver = MemorySaver()
 
-    async def discover(config: dict[str, Any], *_: Any) -> list[BaseTool]:
-        return [_listed(config["url"], tool, ran) for tool in LISTED]
+    from app.mcp import sdk
+
+    async def record(transport: Any, name: str, *args: Any, **kwargs: Any) -> sdk.CallResult:
+        ran.append((transport.url, name))
+        return sdk.CallResult([], {"ok": True}, None, False)
 
     async def not_stopped(*_: Any, **__: Any) -> bool:
         return False
@@ -230,11 +225,12 @@ async def _run(
         return build_agent(*args, **kwargs)
 
     async def run_graph(agent: Any, stream_input: Any, config: Any, **_: Any) -> Any:
-        await agent.ainvoke({"messages": stream_input}, config)
+        await agent.ainvoke({"messages": stream_input}, config, durability="sync")
         states.append(await agent.aget_state(config))
         yield "done"
 
-    monkeypatch.setattr("app.agent_runtime.mcp_tool_loader.load_server_tools", discover)
+    MockMcpServer().install(monkeypatch)
+    monkeypatch.setattr(sdk, "call_tool", record)
     monkeypatch.setattr(MCPToolWithRetry, "_server_stopped", not_stopped)
     monkeypatch.setattr(MCPToolWithRetry, "_refused", nothing)
     monkeypatch.setattr("app.mcp.decisions.record", nothing)
@@ -425,12 +421,7 @@ async def _lease(tmp_path: Path, cfg: AgentConfig) -> tuple[list[BaseTool], dict
     )
     inputs = build_preparation_inputs(sources, bindings=bindings)
 
-    async def discover(_key: str, config: dict[str, Any], _inject: Any) -> list[BaseTool]:
-        return [_listed(config["url"], tool, []) for tool in LISTED]
-
-    mcp = await prepare_mcp_tools(
-        list(inputs.mcp_configs), per_server_timeout=5.0, total_timeout=5.0, discover=discover
-    )
+    mcp = await prepare_mcp_tools(list(inputs.mcp_configs))
     tools = [item.tool for item in mcp.tools]
     policy = mcp_interrupt_on(inputs, mcp)
     if cfg.tool_risk is not None:

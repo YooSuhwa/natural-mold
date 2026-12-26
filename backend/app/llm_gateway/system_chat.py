@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from . import transports
 from .attempts import Limits
 from .contracts import CallSpec, Route
-from .credentials import gateway_enabled, guard_for_call, system_catalog_model, system_route
+from .credentials import guard_for_call, system_catalog_model, system_route
 from .lifetime import register_model
 
 if TYPE_CHECKING:
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 async def role_route(
     db: AsyncSession, tenant_id: UUID | None, role: ResolvedSystemModel, purpose: str
 ) -> Route | None:
-    if not gateway_enabled(purpose, role.provider):
+    if role.provider == "e2e_scripted":
         return None
     if tenant_id is None:
         raise ValueError("system model call requires a tenant")

@@ -542,9 +542,7 @@ async def test_auxiliary_send_links_the_original_run_without_using_it_for_author
         input_price=Decimal("0.003"),
         output_price=Decimal("0.01"),
     )
-    async with auxiliary_chat(
-        spec, route, enabled=True, ledger=PostgresLedger(company.app)
-    ) as chat:
+    async with auxiliary_chat(spec, route, ledger=PostgresLedger(company.app)) as chat:
         assert "37개" in (await chat.ainvoke("창고 재고 알려줘")).text
     [(_, headers)] = stack.provider.seen
     assert headers["authorization"] == "Bearer " + company.keys["openai"]

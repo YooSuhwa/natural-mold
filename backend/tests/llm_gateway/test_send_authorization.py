@@ -214,7 +214,7 @@ async def test_auxiliary_send_keeps_the_origin_without_requiring_an_active_run(
     monkeypatch.setattr(settings, "llm_agentgateway_url", "http://gateway.test")
     monkeypatch.setattr(settings, "llm_authz_token_secret", "fixture" * 8)
     monkeypatch.setattr(lease_owned_model_client, "_new_async_transport", transport)
-    async with auxiliary_chat(spec, selected, enabled=True) as chat:
+    async with auxiliary_chat(spec, selected) as chat:
         assert (await chat.ainvoke("분류해 주세요.")).text == "완료"
 
     [attempt] = (await db.scalars(select(Attempt))).all()

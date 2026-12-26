@@ -17,7 +17,7 @@ from langchain_core.tools import BaseTool
 from sqlalchemy import select
 
 from app.agent_runtime.mcp_tool_loader import (
-    ConnectionSubstituteTool,
+    connection_requirement,
     free_substitutes,
     substitute_configs,
 )
@@ -29,24 +29,17 @@ from app.agent_runtime.runtime.connection_guard import (
     place_subagent_guards,
     with_connection_guard,
 )
-from app.agent_runtime.runtime.direct_stream_retry import (
-    DirectStreamRetryMiddleware,
-    PartialStreamMiddleware,
-    configured_attempts,
-    direct_stream_retry_for,
-)
-from app.agent_runtime.runtime.gateway_chat import chat_enabled, limits_for
+from app.agent_runtime.runtime.gateway_chat import limits_for
 from app.agent_runtime.runtime.goal_run import GoalRunMiddleware, readable_goal_tool_configs
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
 from app.agent_runtime.runtime.middleware_catalog import middleware_catalog
 from app.agent_runtime.runtime.model_refusal import (
-    ProviderRefusalMiddleware,
-    RefusalAwareFallbackMiddleware,
     RefusalNoticeMiddleware,
     RefusalRetry,
     retry_from_settings,
 )
 from app.agent_runtime.runtime.shared_memo import memo_governed, memo_proposals_enabled
+from app.agent_runtime.runtime.stream_guard import PartialStreamMiddleware
 from app.agent_runtime.runtime.usage_guard import with_usage_guard
 from app.agent_runtime.runtime_config import AgentConfig, RuntimeComponents
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
@@ -223,7 +216,7 @@ async def prepare_runtime_components_impl(
             mcp_configs.extend(substitutes)
     held: list[BaseTool] = []
     for tool in await bindings.build_mcp_tools(mcp_configs):
-        (held if isinstance(tool, ConnectionSubstituteTool) else langchain_tools).append(tool)
+        (held if connection_requirement(tool) is not None else langchain_tools).append(tool)
     before_builtin_helpers = len(langchain_tools)
     if (
         fence
@@ -317,14 +310,12 @@ async def prepare_runtime_components_impl(
     configured_middleware_types = {
         str(config.get("type")) for config in (cfg.middleware_configs or []) if config.get("type")
     }
-    gateway = chat_enabled(cfg)
-    guarded_retry = not gateway and direct_stream_retry_for(cfg)
     rules = effective_rules(cfg)
     filtered_middleware = [
         config
         for config in (cfg.middleware_configs or [])
         if config.get("type") not in bindings.deepagent_builtin_types
-        and not ((gateway or guarded_retry) and config.get("type") == "model_retry")
+        and config.get("type") != "model_retry"
         and not covered_by_guardrails(config, rules)
     ]
     if room_guard is not None:
@@ -336,10 +327,9 @@ async def prepare_runtime_components_impl(
     route_options: dict[str, Any] = {}
     if room_models is not None:
         route_options["room_models"] = room_models
-    if chat_enabled(cfg, "middleware"):
-        route_options["cfg"] = cfg
-        if catalog := await middleware_catalog(cfg, filtered_middleware):
-            route_options["catalog"] = catalog
+    route_options["cfg"] = cfg
+    if catalog := await middleware_catalog(cfg, filtered_middleware):
+        route_options["catalog"] = catalog
     resolved_middleware = bindings.with_moderation_clients(
         bindings.resolve_middleware_model_params(
             filtered_middleware,
@@ -350,32 +340,14 @@ async def prepare_runtime_components_impl(
         cfg,
         **({"room_models": room_models} if room_models is not None else {}),
     )
-    if gateway:
-        middleware = bindings.build_default_reliability_middleware(
-            model_candidates,
-            configured_types=configured_middleware_types,
-            gateway_limits=limits_for(cfg),
-        )
-    elif guarded_retry:
-        middleware = []
-    else:
-        middleware = bindings.build_default_reliability_middleware(
-            model_candidates,
-            configured_types=configured_middleware_types,
-        )
+    middleware = bindings.build_default_reliability_middleware(
+        model_candidates,
+        configured_types=configured_middleware_types,
+        gateway_limits=limits_for(cfg),
+    )
     middleware += bindings.build_middleware_instances(resolved_middleware)
     middleware += bindings.get_provider_middleware(cfg.provider)
-    if guarded_retry:
-        middleware.append(
-            DirectStreamRetryMiddleware(
-                fallbacks=model_candidates[1:],
-                max_attempts=configured_attempts(cfg.middleware_configs),
-            )
-        )
-        middleware.insert(0, RefusalNoticeMiddleware())
-        middleware.append(ProviderRefusalMiddleware())
-    else:
-        middleware.append(PartialStreamMiddleware())
+    middleware.append(PartialStreamMiddleware())
     if len(model_candidates) > 1 or cfg.model_fallback_chain:
         retry = await load_refusal_retry(cfg)
         for item in middleware:
@@ -391,19 +363,9 @@ async def prepare_runtime_components_impl(
                     )
                     for entry in cfg.model_fallback_chain or ()
                 )
-            elif isinstance(
-                item,
-                (
-                    DirectStreamRetryMiddleware,
-                    RefusalAwareFallbackMiddleware,
-                    RouteFallbackMiddleware,
-                ),
-            ):
-                if isinstance(item, DirectStreamRetryMiddleware):
-                    item.refusal_retry = retry
-                else:
-                    item.retry = retry
-                    item.single_send_model = partial(bindings.single_send_candidate, cfg)
+            elif isinstance(item, RouteFallbackMiddleware):
+                item.retry = retry
+                item.single_send_model = partial(bindings.single_send_candidate, cfg)
                 item.on_resend = partial(
                     record_refusal_resend, cfg.org_context, cfg.thread_id, run_id
                 )

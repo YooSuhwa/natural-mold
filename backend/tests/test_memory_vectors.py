@@ -317,7 +317,10 @@ async def test_discovery_lists_one_kind(
         for name in ("gpt-5.4-mini", "text-embedding-3-large")
     ]
 
-    async def fake(_data: dict[str, Any]) -> list[model_discovery.DiscoveredModel]:
+    async def fake(
+        _data: dict[str, Any], *, tenant_id: uuid.UUID | None
+    ) -> list[model_discovery.DiscoveredModel]:
+        assert tenant_id == TEST_TENANT_ID
         return list(found)
 
     monkeypatch.setitem(model_discovery._DISPATCH, "openai_compatible", (fake, "openai_compatible"))

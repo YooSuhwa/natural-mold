@@ -36,7 +36,6 @@ from app.models.authz import ResourceGrant
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
 from app.models.organization_group import Group, GroupMember
-from app.models.tool import Tool
 
 logger = logging.getLogger(__name__)
 
@@ -206,27 +205,3 @@ async def call_refusal(
         if await blocked_tool_ids(db, org_id, user_id, [tool_id]):
             return BLOCKED
     return None
-
-
-async def http_call_refusal(tenant_id: UUID, tool_id: UUID, agent_id: UUID | None) -> str | None:
-    """``call_refusal`` for a tool that is no MCP tool: nobody can be blocked from one, and a
-    stop covers its agent. A check that fails refuses the call."""
-    from app.approvals import emergency
-
-    try:
-        async with tenant_session(SessionTenant(tenant_id), maker=emergency.async_session) as db:
-            if agent_id is not None and await emergency.stop_for_agent(
-                db, tenant_id=tenant_id, agent_id=agent_id
-            ):
-                return STOPPED
-            tool = await db.get(Tool, tool_id)
-            if tool is None:
-                return None
-            if await db.scalar(emergency.active_tool_stop(tenant_id, f"tool:{tool_id}")):
-                return STOPPED
-            if not tool.enabled:
-                return TOOL_OFF
-            return None if registered(tool) else NOT_REGISTERED
-    except Exception:
-        logger.warning("availability check failed for tool %s", tool_id, exc_info=True)
-        return UNKNOWN

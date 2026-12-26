@@ -95,7 +95,7 @@ def build_tool_manifest_prompt(
     entries (``build_tools_config``): they tell its own built-in and registry tools from the
     platform's and name each MCP tool's server. A tool the company's ``tool_risk`` blocks
     is left out: the graph is built without it (``apply_to_agent``)."""
-    from app.agent_runtime.mcp_tool_loader import ConnectionSubstituteTool
+    from app.agent_runtime.mcp_tool_loader import connection_requirement
     from app.guardrails.tool_risk import blocked_names
     from app.tool_gateway.catalog import selected_catalog
     from app.tools.keys import ref_of
@@ -114,8 +114,8 @@ def build_tool_manifest_prompt(
             continue
         if tool.name in lines:
             continue
-        if isinstance(tool, ConnectionSubstituteTool):
-            resource = tool.requirement.get("resource") or {}
+        if (requirement := connection_requirement(tool)) is not None:
+            resource = requirement.get("resource") or {}
             name = _flat(str(resource.get("name") or "")) or "MCP"
             lines[tool.name] = f"- {tool.name}: {name} {NEEDS_CONNECTION}"
             substituted = True
@@ -156,7 +156,7 @@ def preview_tool_manifest(
     the time helpers or ``ask_user`` (every chat run has them) has left out as the run
     leaves it out."""
     from app.agent_runtime.mcp_tool_loader import (
-        ConnectionSubstituteTool,
+        connection_requirement,
         free_substitutes,
         planned_mcp_tools,
         substitute_configs,
@@ -185,7 +185,7 @@ def preview_tool_manifest(
     held: list[BaseTool] = []
     for tool in planned_mcp_tools(mcp_configs):
         origins[id(tool)] = "mcp"
-        (held if isinstance(tool, ConnectionSubstituteTool) else tools).append(tool)
+        (held if connection_requirement(tool) is not None else tools).append(tool)
     append_builtin_tools_impl(
         tools, keys=TEMPORAL_BUILTIN_KEYS, create_builtin_tool=create_builtin_tool
     )
@@ -215,9 +215,7 @@ def preview_tool_manifest(
                     else tool.name,
                     "name": tool.name,
                     "origin": origin,
-                    "exposure": "connect"
-                    if isinstance(tool, ConnectionSubstituteTool)
-                    else "direct",
+                    "exposure": "connect" if connection_requirement(tool) is not None else "direct",
                 }
             )
     return build_tool_manifest_prompt(configs, tools, tool_risk=tool_risk)

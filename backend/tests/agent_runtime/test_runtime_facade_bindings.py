@@ -8,7 +8,6 @@ binding at import or first-call time).
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -107,19 +106,7 @@ async def test_public_runtime_facade_observes_replacement_after_first_call(
 async def test_public_model_facade_observes_replacement_after_first_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    agent: Any = SimpleNamespace(
-        model=SimpleNamespace(id=None, provider="openai", model_name="gpt", base_url=None),
-        model_fallback_list=None,
-        llm_credential_id=None,
-    )
-    first, second = object(), object()
     create_chat_model = model_factory.create_chat_model
-
-    monkeypatch.setattr(model_factory, "create_chat_model", lambda *_a, **_k: first)
-    assert await model_factory.create_chat_model_with_fallback(agent, MagicMock()) is first
-    monkeypatch.setattr(model_factory, "create_chat_model", lambda *_a, **_k: second)
-    assert await model_factory.create_chat_model_with_fallback(agent, MagicMock()) is second
-
     model_factory.clear_model_cache()
     first_cls, second_cls = MagicMock(name="first-cls"), MagicMock(name="second-cls")
     monkeypatch.setattr(model_factory, "ChatOpenAI", first_cls)

@@ -21,11 +21,8 @@ from collections.abc import Callable
 from typing import Any
 
 import httpx
-from langchain_core.callbacks import AsyncCallbackManagerForToolRun
-from langchain_core.messages import ToolMessage
-from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, StructuredTool, ToolException
-from pydantic import BaseModel, Field, PrivateAttr, create_model
+from pydantic import BaseModel, Field, create_model
 
 from app.agent_runtime.recovery_read_tool import RecoverySafeReadTool
 from app.agent_runtime.temporal import (
@@ -35,9 +32,6 @@ from app.agent_runtime.temporal import (
     resolve_relative_date_expression,
 )
 from app.agent_runtime.tool_failures import (
-    ToolCallFailed,
-    failed_result,
-    http_call_failed,
     mark_answered,
     mark_request,
 )
@@ -48,17 +42,16 @@ from app.hooks import hooks as hooks
 from app.outbound.client import outbound_http_client
 from app.tool_gateway.contracts import ToolCallContext
 from app.tool_gateway.executors.builtin import web_tool
-from app.tool_gateway.executors.http import _CALL_FIELDS, AuthRejection, runtime_executor
-from app.tool_gateway.gateway import Gateway, enabled
+from app.tool_gateway.executors.http import _CALL_FIELDS, runtime_executor
+from app.tool_gateway.gateway import Gateway
 from app.tool_gateway.langchain import GatewayTool
-from app.tool_gateway.names import legacy_tool_name as _safe_tool_name
-from app.tool_gateway.registry import model_description, stored_name
+from app.tool_gateway.registry import model_description, runtime_name
 from app.tools.domain import ToolDefinition
 from app.tools.keys import ToolRef, attach_tool_ref, builtin_key, ref_from_config
 from app.tools.parameters import FieldKind
 from app.tools.registry import registry as tool_registry
 from app.tools.research_errors import RESEARCH_SEARCH_KEYS
-from app.tools.risk import attach_tool_risk, builtin_tool_risk, risk_from_definition
+from app.tools.risk import attach_tool_risk, builtin_tool_risk
 
 _KIND_TO_PY_TYPE: dict[FieldKind, type] = {
     FieldKind.STRING: str,
@@ -530,77 +523,6 @@ def create_builtin_tool(
     return attach_tool_ref(tool, ToolRef(key, tool.name))
 
 
-class RegistryTool(ReviewedDispatch, StructuredTool):
-    """A registry tool. A failed HTTP call is an error result (``tool_failures``), and the run
-    goes on. In a run whose connection guard asks for connections (3-5) the
-    guard arms it, and the provider's 401 becomes the same auth error result as an MCP
-    tool's.
-
-    Only a call that itself ends with the provider's 401 counts: the tool may have done more
-    before any other failure, even one raised after a 401.
-    """
-
-    _auth_rejection: AuthRejection | None = PrivateAttr(default=None)
-
-    def on_auth_rejection(self, handler: AuthRejection) -> None:
-        self._auth_rejection = handler
-
-    async def ainvoke(
-        self,
-        input: Any,
-        config: RunnableConfig | None = None,
-        **kwargs: Any,
-    ) -> Any:
-        try:
-            return await super().ainvoke(input, config=config, **kwargs)
-        except ToolCallFailed as error:
-            refused = await self._refused(error.__cause__, input, config)
-            return refused or failed_result(error, input, self.name)
-
-    async def _arun(
-        self,
-        *args: Any,
-        config: RunnableConfig,
-        run_manager: AsyncCallbackManagerForToolRun | None = None,
-        **kwargs: Any,
-    ) -> Any:
-        try:
-            return await super()._arun(*args, config=config, run_manager=run_manager, **kwargs)
-        except (httpx.HTTPError, httpx.InvalidURL) as error:
-            raise http_call_failed(self.name, error) from error
-
-    async def _refused(
-        self, error: BaseException | None, input: Any, config: RunnableConfig | None
-    ) -> ToolMessage | None:
-        call_id = input.get("id") if isinstance(input, dict) else None
-        if (
-            self._auth_rejection is None
-            or not isinstance(call_id, str)
-            or not isinstance(error, httpx.HTTPStatusError)
-            or error.response.status_code != 401
-        ):
-            return None
-        configurable = (config or {}).get("configurable", {})
-        run_id = configurable.get("moldy_run_id") if isinstance(configurable, dict) else None
-        result = await self._auth_rejection(self.name, run_id if isinstance(run_id, str) else None)
-        if result is None:
-            return None
-        content, artifact = result
-        return ToolMessage(
-            content, artifact=artifact, tool_call_id=call_id, name=self.name, status="error"
-        )
-
-
-def registry_tool_name(tool_config: dict[str, Any], definition: ToolDefinition) -> str:
-    """The run-time name of a registry tool: its own name, else the definition's display
-    name, made provider safe, falling back to the definition key when neither keeps a
-    usable character (an all-Korean name)."""
-    return stored_name(tool_config) or _safe_tool_name(
-        tool_config.get("name") or definition.display_name,
-        fallback=str(tool_config.get("definition_key") or ""),
-    )
-
-
 def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
     """Translate a chat_service ``tools_config`` entry into a LangChain tool.
 
@@ -657,7 +579,7 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
         )
         return None
 
-    safe_name = registry_tool_name(tool_config, definition)
+    safe_name = runtime_name(tool_config)
     description = (
         tool_config.get("description")
         or definition.description
@@ -675,31 +597,19 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
         else {"type": "object", "properties": {}, "additionalProperties": False},
         lambda: get_tool_http_client(),
     )
-    if enabled("http"):
-        selected = GatewayTool(
-            executor.tool,
-            Gateway(executor, timeout_seconds=settings.tool_call_timeout),
-            ToolCallContext.from_config(tool_config),
-            args_schema=args_schema,
-        )
-        selected.handle_tool_error = definition_key in RESEARCH_SEARCH_KEYS
-        return attach_tool_ref(selected, ref_from_config(tool_config, name=safe_name))
-    tool = RegistryTool.from_function(
-        coroutine=executor.operation,
-        name=safe_name,
-        description=model_description(tool_config, description),
+    selected = GatewayTool(
+        executor.tool,
+        Gateway(executor, timeout_seconds=settings.tool_call_timeout),
+        ToolCallContext.from_config(tool_config),
         args_schema=args_schema,
-        handle_tool_error=definition_key in RESEARCH_SEARCH_KEYS,
     )
-    attach_tool_ref(tool, ref_from_config(tool_config, name=safe_name))
-    return attach_tool_risk(tool, risk_from_definition(definition))
+    selected.handle_tool_error = definition_key in RESEARCH_SEARCH_KEYS
+    return attach_tool_ref(selected, ref_from_config(tool_config, name=safe_name))
 
 
 __all__ = [
-    "RegistryTool",
     "close_tool_http_client",
     "create_builtin_tool",
     "create_tool_for_runtime",
     "get_tool_http_client",
-    "registry_tool_name",
 ]

@@ -477,10 +477,9 @@ version nor the audit log.
   (ADR-024 §8).
 - Successful prepared trigger and Agent API runs ingest output files into
   tenant artifact storage during owner completion before scratch cleanup.
-- Selected-MCP discovery runs while the materialization locks are held, so it
-  is bounded: 3 s per server and 5 s in total
-  (`prepared_mcp_discovery_*_timeout_seconds`). Calls after the marker are
-  bounded at 10 s per call and hold no locks.
+- Selected MCP tools bind to approved database definitions while materializing a run.
+  This stage opens no MCP session. Calls after the marker use the server's
+  configured call timeout and hold no materialization locks.
 - Screen items without a 9.7 route have owners in the contract's screen-item
   table: operator company-admin invite/resend/revoke (S03/S04) belongs to the
   new follow-up B12-F1, because B12 only issues the first-admin link at

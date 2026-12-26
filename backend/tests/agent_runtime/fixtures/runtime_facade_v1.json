@@ -139,7 +139,6 @@
     "_build_model_candidates",
     "_build_model_with_fallback",
     "_configured_recursion_limit",
-    "_create_mcp_error_stub",
     "_create_skill_execute_tool",
     "_expand_shell_vars",
     "_hook_ctx_for_agent",
@@ -160,6 +159,9 @@
     "resume_agent_stream_langgraph"
   ],
   "patch_points": {
+    "runtime.models": {
+      "build_candidate": true
+    },
     "runtime_component_builder": {
       "_DATA_DIR": true,
       "_build_model_candidates": true,
@@ -167,7 +169,6 @@
       "_memory_write_policy_for_run": true,
       "build_agent": true,
       "convert_to_langchain_messages": true,
-      "create_chat_model": true,
       "create_deep_agent": true,
       "create_tool_for_runtime": true
     },
@@ -900,23 +901,6 @@
         }
       ],
       "return": "int | None"
-    },
-    "_create_mcp_error_stub": {
-      "parameters": [
-        {
-          "annotation": "str",
-          "default": "required",
-          "kind": "positional_or_keyword",
-          "name": "name"
-        },
-        {
-          "annotation": "Exception",
-          "default": "required",
-          "kind": "positional_or_keyword",
-          "name": "error"
-        }
-      ],
-      "return": "BaseTool"
     },
     "_create_skill_execute_tool": {
       "parameters": [

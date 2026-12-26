@@ -37,6 +37,7 @@ from app.authz.service import AuthzService
 from app.database import SessionTenant, async_session, tenant_session
 from app.models.credential import Credential
 from app.models.resource_credential_binding import ResourceCredentialBinding as Binding
+from app.tool_gateway.names import legacy_tool_name
 
 logger = logging.getLogger(__name__)
 
@@ -159,14 +160,8 @@ class ConnectionGuardPolicy:
         return self.mode == "interrupt"
 
 
-def _safe_name(raw: str, fallback: str) -> str:
-    from app.agent_runtime.tool_factory import _safe_tool_name
-
-    return _safe_tool_name(raw, fallback=fallback)
-
-
 def _config_for(tool: BaseTool, configs: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | None:
-    from app.tool_gateway.registry import stored_name
+    from app.tool_gateway.registry import runtime_name, stored_name
     from app.tools.keys import ref_of
 
     ref = ref_of(tool)
@@ -198,8 +193,7 @@ def _config_for(tool: BaseTool, configs: Sequence[Mapping[str, Any]]) -> Mapping
     for config in configs:
         if stored_name(config) or config.get("mcp_server_url"):
             continue
-        fallback = str(config.get("definition_key") or "tool")
-        if _safe_name(str(config.get("name") or ""), fallback) == tool.name:
+        if runtime_name(config) == tool.name:
             return config
     return None
 
@@ -242,7 +236,7 @@ def _denied_names(plan: RuntimeAccessPlan) -> dict[str, str]:
         if item.name is None:
             continue
         if item.kind == "tool":
-            safe = _safe_name(item.name, item.definition_key or "tool")
+            safe = legacy_tool_name(item.name, fallback=item.definition_key or "tool")
             names[item.name] = names[safe] = "permission_required"
         elif item.kind == "mcp_tool":
             names[item.name] = "permission_required"

@@ -7,7 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.execution_pins import ResourcePin, bindings_current
 from app.authz.org_context import OrgContext
-from app.config import settings
 from app.models.connection_profile import ConnectionProfile
 from app.models.resource_credential_binding import ResourceCredentialBinding
 from tests.authz.e01_support import OTHER_USER_ID, TEST_ORG_ID, add_credential, add_tool, seed
@@ -161,21 +160,25 @@ async def test_only_own_matching_usable_profile_can_be_chosen(
     assert await db.scalar(select(ResourceCredentialBinding.id)) is None
 
 
-async def test_disabled_profiles_keep_legacy_bindings(
-    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+async def test_a_revoked_account_cannot_replace_the_default_through_either_binding_api(
+    client: AsyncClient, db: AsyncSession
 ) -> None:
     tool = await _per_user_tool(db)
-    profile = await _profile(db)
-    monkeypatch.setattr(settings, "connection_profiles_enabled", False)
+    current, revoked = await _profile(db), await _profile(db, status="revoked")
     url = f"{URL}/tool/{tool.id}"
-    assert (
-        await client.put(
-            url, json={"profile_id": str(profile.id)}, headers=await connection_headers(client)
-        )
-    ).status_code == 409
-    result = await client.put(url, json={"credential_id": str(profile.credential_id)})
-    assert result.status_code == 200, result.text
-    assert result.json()["is_default"]
+    saved = await client.put(url, json={"credential_id": str(current.credential_id)})
+    assert saved.status_code == 200 and saved.json()["profile_id"] == str(current.id)
+    for selection in (
+        {"profile_id": str(revoked.id)},
+        {"credential_id": str(revoked.credential_id)},
+    ):
+        denied = await client.put(url, json=selection, headers=await connection_headers(client))
+        assert denied.status_code == 409
+        assert denied.json()["error"]["code"] == "credential_unusable"
+    [bound] = (await client.get(URL)).json()
+    assert bound["profile_id"] == str(current.id) and bound["is_default"]
+    await db.refresh(revoked)
+    assert revoked.status == "revoked"
 
 
 @pytest.mark.parametrize("kind", ["tool", "mcp_server"])

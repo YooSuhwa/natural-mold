@@ -9,13 +9,11 @@ import pytest
 from langchain.agents import create_agent
 from langgraph.checkpoint.memory import InMemorySaver
 
-from app.agent_runtime.runtime.direct_stream_retry import DirectStreamRetryMiddleware
 from app.agent_runtime.runtime.model_refusal import RefusalRetry
 from app.agent_runtime.runtime.models import _build_model_candidates
 from app.agent_runtime.runtime_agent_preparation import _prepare_runtime_components
 from app.agent_runtime.runtime_config import AgentConfig, RuntimeComponents
 from app.agent_runtime.stream_retry_authority import StreamAttemptDenied, bind_stream_attempt_check
-from app.config import settings
 from app.llm_gateway.guard import GatewayGuard
 from app.llm_gateway.lifetime import model_lifetime
 from app.llm_gateway.middleware import RouteFallbackMiddleware
@@ -127,18 +125,21 @@ async def test_authority_is_checked_again_before_each_send(
 
 @pytest.mark.usefixtures("gateway")
 @pytest.mark.parametrize("path", ["chat", "trigger", "api"])
-async def test_empty_switch_keeps_the_previous_chat_path(
+async def test_chat_requires_a_gateway_owner_without_fallback(
     monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
-    from app.agent_runtime.runtime.studio_retry import StudioAwareRetry
+    from app.config import Settings
 
-    monkeypatch.setattr(settings, "llm_gateway_callers", "")
+    monkeypatch.setenv("LLM_GATEWAY_CALLERS", "")
+    assert not hasattr(Settings(), "llm_gateway_callers")
+    cfg = replace(_config(), run_path=path, model_fallback_chain=None)
+    with pytest.raises(RuntimeError, match="lifetime"):
+        await components(cfg)
     async with model_lifetime():
-        runtime = await components(replace(_config(), run_path=path, model_fallback_chain=None))
-        expected = DirectStreamRetryMiddleware if path == "chat" else StudioAwareRetry
-        assert any(isinstance(item, expected) for item in runtime.middleware)
-        assert not any(isinstance(item, RouteFallbackMiddleware) for item in runtime.middleware)
-        assert not isinstance(getattr(runtime.model, "_lease_guard", None), GatewayGuard)
+        runtime = await components(cfg)
+        assert isinstance(getattr(runtime.model, "_lease_guard", None), GatewayGuard)
+        assert any(isinstance(item, RouteFallbackMiddleware) for item in runtime.middleware)
+        assert runtime.model_candidates == [runtime.model]
 
 
 @pytest.mark.usefixtures("gateway")
@@ -186,7 +187,7 @@ async def test_model_catalog_and_payer_follow_the_actual_selected_route() -> Non
     ("purpose", "host", "sends"),
     [("middleware", "gateway.test", 3), ("chat_refusal_retry", "fallback.test", 1)],
 )
-async def test_disabling_an_auxiliary_chat_route_preserves_the_main_chat_guard(
+async def test_retired_caller_setting_cannot_disable_an_auxiliary_chat_route(
     monkeypatch: pytest.MonkeyPatch, purpose: str, host: str, sends: int
 ) -> None:
     import openai
@@ -218,9 +219,11 @@ async def test_disabling_an_auxiliary_chat_route_preserves_the_main_chat_guard(
             )
             return selector["params"]["model"]
 
-        with monkeypatch.context() as disabled:
-            disabled.setattr(settings, "llm_gateway_callers", "chat")
-            assert not isinstance(getattr(auxiliary(), "_lease_guard", None), GatewayGuard)
+        with monkeypatch.context() as legacy:
+            legacy.setenv("LLM_GATEWAY_CALLERS", "chat")
+            retained = auxiliary()
+            assert isinstance(retained._lease_guard, GatewayGuard)
+            assert retained._lease_guard.spec.purpose == purpose
 
         bound = auxiliary()
         assert isinstance(bound._lease_guard, GatewayGuard)
@@ -229,3 +232,36 @@ async def test_disabling_an_auxiliary_chat_route_preserves_the_main_chat_guard(
         with pytest.raises(openai.InternalServerError):
             await bound.ainvoke("재고")
     assert wire.hosts == [host] * sends
+
+
+@pytest.mark.parametrize("key", [None, ""])
+def test_an_enabled_local_script_can_run_without_a_provider_credential(
+    monkeypatch: pytest.MonkeyPatch, key: str | None
+) -> None:
+    from app.agent_runtime.e2e_scripted_model import E2EScriptedChatModel
+    from app.agent_runtime.runtime.models import single_send_candidate
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "app_env", "dev")
+    monkeypatch.setattr(settings, "e2e_scripted_model_enabled", True)
+    cfg = replace(
+        _config(), provider="e2e_scripted", api_key=key, base_url=None, model_fallback_chain=None
+    )
+    [candidate] = _build_model_candidates(cfg)
+    assert isinstance(candidate, E2EScriptedChatModel)
+    assert single_send_candidate(cfg, candidate) is candidate
+
+
+@pytest.mark.parametrize(("environment", "enabled"), [("dev", False), ("production", True)])
+def test_a_disabled_script_cannot_supply_a_chat_model(
+    monkeypatch: pytest.MonkeyPatch, environment: str, enabled: bool
+) -> None:
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "app_env", environment)
+    monkeypatch.setattr(settings, "e2e_scripted_model_enabled", enabled)
+    cfg = replace(
+        _config(), provider="e2e_scripted", api_key=None, base_url=None, model_fallback_chain=None
+    )
+    with pytest.raises(ValueError, match="scripted_model_required"):
+        _build_model_candidates(cfg)

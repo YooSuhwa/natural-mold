@@ -13,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.tool_factory import create_tool_for_runtime
 from app.authz.connection_pins import pinned_profiles, remember_profiles
-from app.config import settings
 from app.connections import registry
 from app.connections.contracts import ProviderTool
 from app.models.connection_profile import ConnectionProfile
@@ -114,17 +113,28 @@ async def test_company_opt_in_and_current_tool_policy_precede_execution(
     assert blocked.status == "error" and not adapter.calls
 
 
-async def test_connection_profile_off_does_not_offer_or_execute_a_stored_call(
-    db: AsyncSession, adapter: DelegatedProvider, monkeypatch: pytest.MonkeyPatch
+async def test_a_stored_call_never_moves_from_a_revoked_account_to_a_new_default(
+    db: AsyncSession, adapter: DelegatedProvider
 ) -> None:
-    _, agent_id = await _seed(db)
+    adapter.tools = (replace(adapter.tools[0], read_only=True),)
+    original, agent_id = await _seed(db)
     (config,) = await _catalog(db, agent_id)
-    tool = create_tool_for_runtime(config)
-    assert isinstance(tool, GatewayTool)
-    monkeypatch.setattr(settings, "connection_profiles_enabled", False)
+    old_tool = create_tool_for_runtime(config)
+    assert isinstance(old_tool, GatewayTool)
+    original.status, original.is_default = "revoked", False
+    await db.commit()
     assert not await _catalog(db, agent_id)
-    result = await tool.ainvoke(_call(tool))
-    assert result.status == "error" and not adapter.calls
+    replacement = _profile(label="새 일정")
+    db.add(replacement)
+    await db.commit()
+    (fresh,) = await _catalog(db, agent_id)
+    assert fresh["profile_id"] == str(replacement.id)
+    denied = await old_tool.ainvoke(_call(old_tool))
+    assert denied.status == "error" and not adapter.calls
+    current = create_tool_for_runtime(fresh)
+    assert isinstance(current, GatewayTool)
+    assert (await current.ainvoke(_call(current))).status == "success"
+    assert adapter.calls
 
 
 async def test_connection_choice_is_outside_the_model_and_never_falls_back(

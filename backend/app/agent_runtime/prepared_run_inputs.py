@@ -31,12 +31,10 @@ from app.agent_runtime.checkpoint_seed import CheckpointSeed, capture_checkpoint
 from app.agent_runtime.lease_bound_model import LeaseSendGuard
 from app.agent_runtime.lease_checkpoint_namespace import LeaseNamespaceAuthority
 from app.agent_runtime.lease_checkpoint_saver import LeaseCheckpointSaver
-from app.agent_runtime.lease_model_factory import LeaseModelSpec, create_lease_chat_model
-from app.agent_runtime.mcp_strict_loader import DiscoverTools, default_discover
+from app.agent_runtime.lease_model_factory import LeaseModelSpec
 from app.agent_runtime.runtime_config import PreparedRunLease
 from app.agent_runtime.runtime_snapshot_catalog import RuntimeSnapshotCatalog
 from app.agent_runtime.tool_access_policy import ToolOrigin
-from app.config import settings
 from app.conversation_gate.policy import GatePolicy
 from app.guardrails.events import RunScope
 from app.guardrails.rules import RuleSet
@@ -62,14 +60,12 @@ ModelFactory = Callable[[LeaseModelSpec, LeaseSendGuard], OwnedModel]
 
 
 def default_model_factory(spec: LeaseModelSpec, guard: LeaseSendGuard) -> OwnedModel:
-    if spec.gateway is not None:
-        from app.agent_runtime.runtime.gateway_chat import chat_model
-        from app.llm_gateway.guard import GatewayGuard
+    from app.agent_runtime.runtime.gateway_chat import chat_model
+    from app.llm_gateway.guard import GatewayGuard
 
-        if not isinstance(guard, GatewayGuard):
-            raise PermissionError("lease_gateway_requires_authority")
-        return chat_model(guard, **spec.params)
-    return create_lease_chat_model(spec, guard=guard)
+    if spec.gateway is None or not isinstance(guard, GatewayGuard):
+        raise PermissionError("lease_gateway_requires_authority")
+    return chat_model(guard, **spec.params)
 
 
 async def default_lease_checkpointer(
@@ -156,13 +152,6 @@ class PreparationInputs:
 @dataclass(frozen=True, slots=True)
 class MaterializerSeams:
     model_factory: ModelFactory = default_model_factory
-    mcp_discover: DiscoverTools = default_discover
-    mcp_per_server_timeout: float = field(
-        default_factory=lambda: settings.prepared_mcp_discovery_server_timeout_seconds
-    )
-    mcp_total_timeout: float = field(
-        default_factory=lambda: settings.prepared_mcp_discovery_total_timeout_seconds
-    )
     lease_checkpointer: Callable[..., Awaitable[tuple[Any, CheckpointSeed]]] = (
         default_lease_checkpointer
     )

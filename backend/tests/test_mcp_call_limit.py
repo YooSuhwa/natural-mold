@@ -7,7 +7,6 @@ import socket
 import threading
 import uuid
 from collections.abc import Awaitable, Callable
-from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -15,12 +14,12 @@ import httpx2
 import pytest
 from fastmcp import FastMCP
 from httpx import AsyncClient
-from langchain_core.tools import BaseTool, StructuredTool
+from langchain_core.tools import BaseTool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime import mcp_cache, mcp_tool_cache, mcp_tool_loader
-from app.agent_runtime.mcp_strict_loader import default_discover, load_selected_mcp_tools_strict
+from app.agent_runtime import mcp_cache, mcp_tool_loader
+from app.agent_runtime.mcp_strict_loader import load_selected_mcp_tools_strict
 from app.agent_runtime.tool_failures import MAY_HAVE_RUN
 from app.authz.tool_definitions import DefinitionPin
 from app.config import settings
@@ -179,21 +178,16 @@ async def _hangs(*_args: Any, **_kwargs: Any) -> str:
 async def load(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Load:
     """Exercise both run paths without contacting a remote server."""
     monkeypatch.setattr(sdk, "call_tool", _hangs)
-    tool = StructuredTool.from_function(coroutine=_hangs, name="report", description="report")
-
-    async def discover(*_args: Any) -> list[BaseTool]:
-        return [tool]
 
     async def chat(config: dict[str, Any]) -> BaseTool:
         [wrapped] = await mcp_tool_loader._build_mcp_tools([config])  # noqa: SLF001
         return wrapped
 
     async def lease(config: dict[str, Any]) -> BaseTool:
-        [selected] = await load_selected_mcp_tools_strict([config], discover=discover)
+        [selected] = await load_selected_mcp_tools_strict([config])
         return selected.tool
 
     await mcp_cache.clear_mcp_tool_cache()
-    monkeypatch.setattr(mcp_tool_loader, "load_server_tools", discover)
     return chat if request.param == "chat" else lease
 
 
@@ -283,31 +277,32 @@ async def test_a_call_over_the_network_outlasts_the_default_limit(
 @pytest.mark.parametrize(
     ("error", "said"),
     [
-        (TimeoutError(), "no answer from the server"),
+        (TimeoutError(), "no answer within"),
         (httpx2.ConnectError("refused"), "the connection to the server failed"),
-        (
-            sdk.RelayRefused("private_address"),
-            "the connection to the server failed because its address is on a private network",
-        ),
-        (ValueError("broken"), "the server's tools could not be loaded"),
+        (ValueError("broken"), "the connection to the server failed"),
     ],
 )
 async def test_a_tool_whose_server_cannot_be_used_says_why(
-    error: Exception, said: str, monkeypatch: pytest.MonkeyPatch
+    error: Exception,
+    said: str,
+    monkeypatch: pytest.MonkeyPatch,
+    client: AsyncClient,
+    db: AsyncSession,
 ) -> None:
-    monkeypatch.setattr(settings, "tool_gateway_executors", "")
+    from contextlib import asynccontextmanager
 
-    async def failing(*_args: Any) -> list[BaseTool]:
+    @asynccontextmanager
+    async def failing(*_args: Any, **_kwargs: Any):
         raise error
+        yield
 
-    await mcp_cache.clear_mcp_tool_cache()
-    monkeypatch.setattr(mcp_tool_loader, "load_server_tools", failing)
-    [tool] = await mcp_tool_loader._build_mcp_tools(  # noqa: SLF001
-        [{"name": "report", "mcp_tool_name": "report", "mcp_server_url": URL}]
-    )
+    linked = await _linked_config(client, db)
+    config = await _run_config(db, linked["agent_id"])
+    monkeypatch.setattr(sdk, "session", failing)
+    [tool] = await mcp_tool_loader._build_mcp_tools([config])
     answer = str(await tool.ainvoke({}))
-    assert answer.startswith(f"[MCP Tool Error] report: {said}. ")
-    assert "temporarily unavailable" in answer
+    assert answer.startswith(f"[MCP Tool Error] report: {said}")
+    assert "temporarily unavailable" in answer and MAY_HAVE_RUN not in answer
 
 
 async def _call_over_the_network(client: AsyncClient, db: AsyncSession, url: str) -> str:
@@ -357,64 +352,3 @@ async def test_a_call_that_ran_before_its_connection_was_lost_says_so(
         f"{MAY_HAVE_RUN}"
     )
     assert calls == ["report"]
-
-
-@pytest.mark.usefixtures("legacy_mcp_discovery")
-@pytest.mark.parametrize("path", ["chat", "lease"])
-async def test_discovery_recovers_and_call_limits_follow_the_current_server(
-    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, path: str
-) -> None:
-    monkeypatch.setattr(settings, "mcp_connection_timeout", 30)
-    monkeypatch.setattr(settings, "mcp_call_timeout", 75)
-    linked = await _linked_config(client, db, call_timeout_seconds=MAX_CALL_TIMEOUT_SECONDS)
-    now = 0.0
-    monkeypatch.setattr(mcp_tool_cache, "time", SimpleNamespace(monotonic=lambda: now))
-    ready = False
-    answering = False
-
-    async def report() -> str:
-        if not answering:
-            raise TimeoutError
-        return "완료"
-
-    async def discover(_config: Any, _inject: Any, request_timeout: float) -> list[BaseTool]:
-        if not ready:
-            raise TimeoutError
-        assert request_timeout == 30
-        return [StructuredTool.from_function(coroutine=report, name="report", description="report")]
-
-    async def run() -> Any:
-        config = await _run_config(db, linked["agent_id"])
-        if path == "chat":
-            [tool] = await mcp_tool_loader._build_mcp_tools([config])
-        else:
-            [selected] = await load_selected_mcp_tools_strict([config], discover=default_discover)
-            tool = selected.tool
-        return await tool.ainvoke({"name": tool.name, "type": "tool_call", "args": {}, "id": "c"})
-
-    await mcp_cache.clear_mcp_tool_cache()
-    monkeypatch.setattr(mcp_tool_loader, "load_server_tools", discover)
-    unavailable = await run()
-    assert unavailable.status == "error" and "temporarily unavailable" in unavailable.content
-    assert MAY_HAVE_RUN not in unavailable.content
-
-    ready = True
-    if path == "chat":
-        now = mcp_tool_cache.TIMED_OUT_SECONDS - 1
-        paused = await run()
-        assert paused.status == "error" and "temporarily unavailable" in paused.content
-        now = mcp_tool_cache.TIMED_OUT_SECONDS
-    for limit, expected in (
-        (MAX_CALL_TIMEOUT_SECONDS, MAX_CALL_TIMEOUT_SECONDS),
-        (90, 90),
-        (None, 75),
-    ):
-        if limit != MAX_CALL_TIMEOUT_SECONDS:
-            await _patch(client, linked["server_id"], limit)
-        failed = await run()
-        assert failed.status == "error" and MAY_HAVE_RUN in failed.content
-        assert f"no answer within {expected} seconds" in failed.content
-
-    answering = True
-    recovered = await run()
-    assert (recovered.status, recovered.content) == ("success", "완료")

@@ -39,7 +39,11 @@ from app.agent_api import run_execution
 from app.agent_runtime import mcp_auth_context, mcp_cache
 from app.agent_runtime import prepared_run_materializer as materializer
 from app.agent_runtime import runtime_component_builder as builder
-from app.agent_runtime.mcp_tool_loader import ConnectionSubstituteTool, substitute_configs
+from app.agent_runtime.mcp_tool_loader import (
+    connection_requirement,
+    planned_mcp_tools,
+    substitute_configs,
+)
 from app.agent_runtime.prepared_run_inputs import PreparedGuardrails
 from app.agent_runtime.prepared_run_transaction import materialize_and_activate
 from app.agent_runtime.runtime_config import AgentConfig, RuntimeComponents
@@ -314,7 +318,8 @@ def _mcp_tool(name: str, server_id: str, server_name: str, description: str) -> 
 
 def _substitute(name: str = "Confluence", tool: str = "confluence_search") -> BaseTool:
     [config] = substitute_configs([_left_out(name, tool)])
-    return ConnectionSubstituteTool.from_config(config)
+    [prompt] = planned_mcp_tools([config])
+    return prompt
 
 
 def _platform(name: str) -> BaseTool:
@@ -575,7 +580,7 @@ async def test_a_resume_run_takes_its_parents_block_and_never_builds_one(
     )
 
     [live] = [t for t in child.tools if t.name == "search_pages"]
-    assert not isinstance(live, ConnectionSubstituteTool)
+    assert connection_requirement(live) is None
     assert _block(child.system_prompt) == pinned
 
 
@@ -721,7 +726,7 @@ async def test_a_subagent_gets_no_block_and_a_trigger_run_lists_only_its_tools(
     trigger_cfg = _cfg(trigger_conversation, trigger_agent, [_web_search()], [_left_out()])
     scheduled = await _prepare(monkeypatch, trigger_cfg, trigger_run, trigger=True)
 
-    assert not any(isinstance(t, ConnectionSubstituteTool) for t in scheduled.tools)
+    assert all(connection_requirement(t) is None for t in scheduled.tools)
     assert _block(scheduled.system_prompt) == "\n".join([HEADING, INTRO, WEB_SEARCH])
 
 

@@ -16,7 +16,6 @@ from app.authz.credential_usage import require_credential_unused
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import require_private_actor
 from app.authz.service import AuthzService
-from app.config import settings
 from app.credentials.service import get_for_user
 from app.exceptions import (
     AppError,
@@ -47,15 +46,12 @@ from .service import (
     owned_profile,
     provider_profile,
     record,
-    require_profiles,
     require_provider,
 )
 from .versioning import IfMatch
 
 
 async def catalog(db: AsyncSession, ctx: OrgContext) -> ConnectionCatalog:
-    if not settings.connection_profiles_enabled:
-        return ConnectionCatalog(enabled=False, items=[])
     await require_private_actor(db, ctx)
     policy = await db.scalar(
         select(Tenant.settings).where(Tenant.id == ctx.tenant_id, Tenant.status == "active")
@@ -78,7 +74,6 @@ async def catalog(db: AsyncSession, ctx: OrgContext) -> ConnectionCatalog:
 
 async def lock_owner(db: AsyncSession, ctx: OrgContext) -> None:
     """Take the same lock, in the same order, as credential_binding_service.bind."""
-    require_profiles()
     await require_private_actor(db, ctx)
     await db.scalar(select(User.id).filter_by(id=ctx.user_id).with_for_update())
 
@@ -167,7 +162,6 @@ async def view(
 async def list_profiles(
     db: AsyncSession, ctx: OrgContext, authz: AuthzService, definition_key: str | None
 ) -> list[ConnectionView]:
-    require_profiles()
     await require_private_actor(db, ctx)
     query = select(ConnectionProfile).where(my_profiles(ctx))
     if definition_key is not None:

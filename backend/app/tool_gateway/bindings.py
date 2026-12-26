@@ -8,10 +8,10 @@ from uuid import UUID
 from app.tool_gateway.names import (
     CALL_NAME,
     RESERVED_TOOL_NAMES,
+    builtin_name,
     call_name,
+    historical_mcp_names,
     legacy_tool_name,
-    opaque_server_id,
-    qualified_mcp_name,
 )
 
 
@@ -33,9 +33,7 @@ class Binding:
 
     @property
     def builtin_name(self) -> str:
-        if self.definition == "builtin:e2e_scripted_search":
-            return "tavily_search"
-        return self.definition.removeprefix("builtin:")
+        return builtin_name(self.definition)
 
     def historical_names(self, duplicates: set[str]) -> tuple[str, ...]:
         if self.builtin:
@@ -44,11 +42,7 @@ class Binding:
             return (legacy_tool_name(self.name, fallback=self.definition),)
         if self.name not in duplicates:
             return (self.name,)
-        lease_server = opaque_server_id(f"server_id\0{self.server_id}")
-        return (
-            qualified_mcp_name(self.server_name, str(self.server_id), self.name),
-            f"{lease_server}_{self.name}",
-        )
+        return historical_mcp_names(self.server_name, str(self.server_id), self.name)
 
 
 @dataclass(frozen=True, slots=True)

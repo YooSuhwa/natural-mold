@@ -13,7 +13,6 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import select
 
-from app.agent_runtime.runtime.reliability import _build_default_reliability_middleware
 from app.chat_recovery.fence import run_fence_scope
 from app.models.team import Delivery
 from app.team.live import TeamModelMiddleware
@@ -67,10 +66,14 @@ def _human_text(messages: Any) -> str:
 
 async def _run(root: Any, script: list[Any], *middleware: Any) -> tuple[_Model, list[Any]]:
     model = _Model(responses=[], script=script, seen=[], offered=[])
-    retries = _build_default_reliability_middleware([model], configured_types=set())
-    for item in retries:
-        if hasattr(item, "initial_delay"):
-            item.initial_delay = 0.0
+    from langchain.agents.middleware import ModelRetryMiddleware
+
+    from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
+
+    retries = [
+        ModelRetryMiddleware(max_retries=1, initial_delay=0),
+        EmptyContentRetryMiddleware(max_retries=1),
+    ]
     graph = create_agent(
         model,
         tools=tools(child=False),

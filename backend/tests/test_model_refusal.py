@@ -7,12 +7,14 @@ scripted fake models that record what they were sent.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any, Literal
 
 import pytest
 from langchain.agents import create_agent
 from langchain_core.exceptions import ModelRefusalError
+from langchain_core.language_models import BaseChatModel
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
@@ -26,7 +28,6 @@ from app.agent_runtime.runtime.model_refusal import (
     MODEL_REFUSAL,
     ProviderRefusalMiddleware,
     Refusal,
-    RefusalAwareFallbackMiddleware,
     RefusalNoticeMiddleware,
     RefusalRetry,
     classify_refusal,
@@ -40,7 +41,13 @@ from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
 from app.conversation_gate.model_middleware import chat_model_build
 from app.conversation_gate.policy import GatePolicy
 from app.guardrails.history import REFUSED_INPUT_TEXT
+from app.llm_gateway.attempts import Limits
+from app.llm_gateway.contracts import LLMErrorKind, NullLedger, Route
+from app.llm_gateway.guard import GatewayGuard
+from app.llm_gateway.middleware import RouteFallbackMiddleware
 from app.services.ag_ui_start_input import start_message_id
+from tests.llm_gateway.fakes import ANSWERS, SPEC, Notes, Provider
+from tests.llm_gateway.fakes import model as gateway_model
 
 REQUEST = "정책에 걸리는 요청"
 
@@ -54,7 +61,18 @@ class ScriptedModel(FakeMessagesListChatModel):
     def bind_tools(self, tools: Any, **kwargs: Any) -> ScriptedModel:
         return self
 
-    def _generate(self, messages: list[BaseMessage], *args: Any, **kwargs: Any) -> Any:
+    async def _agenerate(
+        self, messages: list[BaseMessage], *args: Any, **kwargs: Any
+    ) -> ChatResult:
+        async def send() -> ChatResult:
+            return self._generate(messages, *args, **kwargs)
+
+        provider = (self.metadata or {})["moldy_model_provider"]
+        route = Route(provider, "scripted", "")
+        guard = GatewayGuard.of(SPEC, route, NullLedger(), limits=Limits(per_route=1))
+        return await guard.send(send)
+
+    def _generate(self, messages: list[BaseMessage], *args: Any, **kwargs: Any) -> ChatResult:
         self.seen.append(list(messages))
         item = self.script.pop(0)
         if isinstance(item, Exception):
@@ -77,15 +95,18 @@ def _text(messages: list[BaseMessage]) -> str:
 
 
 async def _ask(
-    models: list[ScriptedModel], prompt: str = REQUEST, *, retry: RefusalRetry | None = None
+    models: Sequence[BaseChatModel], prompt: str = REQUEST, *, retry: RefusalRetry | None = None
 ) -> tuple[Any, RunnableConfig]:
     chain = _build_default_reliability_middleware(list(models), configured_types={"model_retry"})
     for item in chain:
-        if isinstance(item, RefusalAwareFallbackMiddleware) and retry is not None:
+        if isinstance(item, RouteFallbackMiddleware) and retry is not None:
             item.retry = retry
+            item.single_send_model = lambda candidate: candidate
     agent = create_agent(models[0], tools=[], middleware=chain, checkpointer=MemorySaver())
     config: RunnableConfig = {"configurable": {"thread_id": str(uuid.uuid4())}}
-    await agent.ainvoke({"messages": [{"type": "human", "content": prompt}]}, config)
+    await agent.ainvoke(
+        {"messages": [{"type": "human", "content": prompt}]}, config, durability="sync"
+    )
     return agent, config
 
 
@@ -216,6 +237,60 @@ async def test_an_allowed_provider_gets_exactly_one_resend() -> None:
     assert "모델의 안전 정책" in str((await _last(agent, config)).content)
 
 
+@pytest.mark.parametrize(
+    ("first", "second", "policy", "destination"),
+    [
+        (504, "대신 답합니다", RefusalRetry(), "openai"),
+        (504, "거절", RefusalRetry(), "openai"),
+        ("거절", "같은 제공사", RefusalRetry("same_provider"), "anthropic"),
+        ("거절", "거절", RefusalRetry("allowed_providers", frozenset({"openai"})), "openai"),
+    ],
+)
+async def test_real_gateway_distinguishes_timeouts_from_refused_replies(
+    first: int | str,
+    second: str,
+    policy: RefusalRetry,
+    destination: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def filtered(provider: str) -> Callable[[str], dict[str, Any]]:
+        original = ANSWERS[provider]
+
+        def answer(text: str) -> dict[str, Any]:
+            result = original(text)
+            if text == "거절":
+                if provider == "anthropic":
+                    result["stop_reason"] = "refusal"
+                else:
+                    result["choices"][0]["finish_reason"] = "content_filter"
+            return result
+
+        return answer
+
+    for provider in ("anthropic", "openai"):
+        monkeypatch.setitem(ANSWERS, provider, filtered(provider))
+    wire = Provider(first, second, "허용하지 않은 추가 전송").install(monkeypatch)
+    notes = Notes()
+    models: list[BaseChatModel] = []
+    for provider in ("anthropic", "openai", destination):
+        candidate = gateway_model(provider, notes, limits=Limits(per_route=1))
+        candidate.metadata = {"moldy_model_provider": provider}
+        models.append(candidate)
+
+    agent, config = await _ask(models, retry=policy)
+    assert wire.hosts == ["anthropic.example.test", f"{destination}.example.test"]
+    started, finished = notes.closed
+    expected = LLMErrorKind.TIMEOUT if first == 504 else LLMErrorKind.REFUSAL
+    assert started.failure and started.failure.kind == expected
+    answer = await _last(agent, config)
+    if second == "거절":
+        assert finished.failure and finished.failure.kind == LLMErrorKind.REFUSAL
+        assert "모델의 안전 정책" in str(answer.content)
+    else:
+        assert finished.state == "success"
+        assert answer.text == second
+
+
 async def test_a_filtered_response_ends_in_a_notice_without_a_second_send(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -322,7 +397,7 @@ def test_the_notice_wraps_the_chain_and_the_response_check_is_innermost() -> Non
     chain = _build_default_reliability_middleware([primary, fallback], configured_types=set())
 
     assert isinstance(chain[0], RefusalNoticeMiddleware)
-    assert isinstance(chain[1], RefusalAwareFallbackMiddleware)
+    assert isinstance(chain[1], RouteFallbackMiddleware)
     assert isinstance(chain[-1], ProviderRefusalMiddleware)
 
 
@@ -342,21 +417,16 @@ async def test_the_run_learns_that_the_provider_refused_its_request() -> None:
     assert not refused
 
 
-@pytest.mark.parametrize("enabled", [True, False])
 async def test_a_run_with_fallback_models_follows_the_company_policy(
-    tmp_path: Any, monkeypatch: pytest.MonkeyPatch, enabled: bool
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from unittest.mock import AsyncMock, MagicMock, patch
 
     from app.agent_runtime.agent_stream_runner import execute_agent_stream
-    from app.config import settings
-    from app.llm_gateway.middleware import RouteFallbackMiddleware
     from tests.authz.test_f09_runtime_memo import _cfg
     from tests.conftest import TestSession
 
     monkeypatch.setattr("app.database.async_session", TestSession)
-    if not enabled:
-        monkeypatch.setattr(settings, "llm_gateway_callers", "")
 
     async def fake_stream(*_args: object, **_kwargs: object) -> Any:
         yield "done"
@@ -381,19 +451,16 @@ async def test_a_run_with_fallback_models_follows_the_company_policy(
             pass
 
     chain = build.call_args[1]["middleware"]
-    if enabled:
-        fallback = next(item for item in chain if isinstance(item, RouteFallbackMiddleware))
-        assert fallback.fallbacks == tuple(candidates[1:])
-        assert fallback.single_send_model is not None
-    else:
-        fallback = next(item for item in chain if isinstance(item, RefusalAwareFallbackMiddleware))
-        assert fallback.models == candidates[1:]
+    fallback = next(item for item in chain if isinstance(item, RouteFallbackMiddleware))
+    assert list(fallback.fallbacks) == candidates[1:]
+    assert fallback.single_send_model is not None
     assert fallback.retry == RefusalRetry("same_provider")
 
 
-def test_real_model_candidates_carry_their_provider() -> None:
+async def test_real_model_candidates_carry_their_provider() -> None:
     from app.agent_runtime.runtime.model_refusal import provider_of
     from app.agent_runtime.runtime.models import _build_model_candidates
+    from app.llm_gateway.lifetime import model_lifetime
     from tests.authz.test_f09_runtime_memo import _cfg
 
     cfg = _cfg()
@@ -408,7 +475,8 @@ def test_real_model_candidates_carry_their_provider() -> None:
         {"provider": "openai", "model_name": "gpt-4o-mini", "base_url": None},
     ]
 
-    candidates = _build_model_candidates(cfg)
+    async with model_lifetime():
+        candidates = _build_model_candidates(cfg)
 
     assert [provider_of(model) for model in candidates] == ["openai", "anthropic", "openai"]
 

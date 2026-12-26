@@ -20,7 +20,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agent_runtime.recovery_checkpoint_saver import RecoveryCheckpointSaver
-from app.agent_runtime.runtime.direct_stream_retry import DirectStreamRetryMiddleware
 from app.agent_runtime.runtime_component_builder import _build_model_candidates
 from app.agent_runtime.stream_retry_authority import check_stream_attempt
 from app.authz.conversation_run_scope import RunConversationTarget, RunExecutionTarget
@@ -29,6 +28,7 @@ from app.chat_recovery.fence import RunFence, claim_run_owner, run_fence_scope
 from app.chat_recovery.model_attempts import RecoveryModelAttemptBlocked, new_model_attempt_budget
 from app.config import settings
 from app.database import tenant_session
+from app.llm_gateway.lifetime import model_lifetime
 from app.models.conversation_run import ConversationRun
 from app.services import conversation_run_service
 from app.services.conversation_run_task_registry import RunTaskRegistry
@@ -41,6 +41,7 @@ from tests.agent_runtime.test_direct_stream_retry import (
     _config,
     _error,
     _stream,
+    authorized_routes,
 )
 from tests.agent_runtime.test_direct_stream_retry import gateway as gateway
 from tests.authz.unit_scope_fixture import unit_context
@@ -80,9 +81,7 @@ class BudgetRun:
         tools: Sequence[BaseTool] = (),
     ) -> Any:
         models = _build_model_candidates(_config())
-        retry = DirectStreamRetryMiddleware(
-            fallbacks=models[1:], check_authority=admit, initial_delay=0
-        )
+        retry = authorized_routes(models, admit)
         return create_agent(
             model=models[0],
             middleware=[retry],
@@ -145,7 +144,8 @@ async def run(
         url = engine.url.set(drivername="postgresql").render_as_string(hide_password=False)
         async with AsyncPostgresSaver.from_conn_string(url) as saver:
             await saver.setup()
-            yield BudgetRun(target, sessions, saver)
+            async with model_lifetime():
+                yield BudgetRun(target, sessions, saver)
     finally:
         await engine.dispose()
 

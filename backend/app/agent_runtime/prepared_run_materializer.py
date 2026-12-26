@@ -148,12 +148,7 @@ async def materialize_prepared_lease(
             room_context=binding.room_context,
         )
         trace("snapshot_seed")
-        mcp = await prepare_mcp_tools(
-            list(inputs.mcp_configs),
-            per_server_timeout=seams.mcp_per_server_timeout,
-            total_timeout=seams.mcp_total_timeout,
-            discover=seams.mcp_discover,
-        )
+        mcp = await prepare_mcp_tools(list(inputs.mcp_configs))
         trace("mcp_discovery")
         authority = LateBoundAuthority()
         specs = model_specs(inputs)

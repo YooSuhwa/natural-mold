@@ -92,15 +92,11 @@ async def test_a_sealed_memo_answers_misses_with_no_and_no_call() -> None:
     assert len(client.queries) == asked and memo.asked_after_seal == 1
 
 
-@pytest.mark.parametrize("middleware", ["openai_moderation", "model_retry"])
+@pytest.mark.parametrize("middleware", ["openai_moderation", "tool_retry"])
 async def test_legacy_prepared_children_check_unsupported_shapes_before_credentials(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, middleware: str
 ) -> None:
     """L4: a child's unsupported shape fails before its tools resolve any connection."""
-    if middleware == "model_retry":
-        from app.config import settings
-
-        monkeypatch.setattr(settings, "llm_gateway_callers", "")
     kit.fresh_registry(monkeypatch)
     akit.patch_keys(monkeypatch)
     seeded = await akit.seed(db)
@@ -138,3 +134,24 @@ async def test_legacy_prepared_children_check_unsupported_shapes_before_credenti
         event.remove(engine, "before_cursor_execute", record)
     assert error.value.code.endswith(f"child:{seeded.child_name}:middleware:{middleware}")
     assert not any("resource_credential_bindings" in sql for sql in statements)
+
+
+async def test_prepared_child_uses_its_own_saved_gateway_retry_limit(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = kit.fresh_registry(monkeypatch)
+    akit.patch_keys(monkeypatch)
+    seeded = await akit.seed(db)
+    child = await db.get_one(Agent, seeded.child_agent_id)
+    child.middleware_configs = [{"type": "model_retry", "params": {"max_retries": 0}}]
+    await db.commit()
+    prepare = akit.resolver(seeded, tmp_path, akit.Memory())
+    scripts = {seeded.root_model: [AIMessage("x")], seeded.child_model: []}
+    _, factory = await akit.materialize(seeded, prepare, scripts, kit.FakeMcpServer())
+    try:
+        child_guard = factory.built[seeded.child_model].model._guard
+        root_guard = factory.built[seeded.root_model].model._guard
+        assert child_guard.limits.per_route == 1
+        assert root_guard.limits.per_route == 3
+    finally:
+        await registry.terminalize(seeded.run_id)

@@ -279,6 +279,14 @@ async def check_worker(client, db, tmp_path, monkeypatch, scenario, origin, key,
     print(scenario, "daily", incoming, outgoing, total, "reservations", [h.state for h in holds])
 
     if scenario == "normal":
+        async with TestSession() as reread:
+            stored = await reread.get_one(SkillEvaluationRun, UUID(run_id))
+            plan = (stored.run_config or {}).get("quote")
+            assert isinstance(plan, dict)
+            assert plan["quote_id"] == quote["quote_id"] and plan["rates"] == quote["rate_version"]
+            assert plan["provider"] == "openai_compatible" and plan["gateway"] == origin + "/v1"
+            assert plan["model"] == stored.runner_model == quote["runner_model"]
+            assert stored.usage and Decimal(str(stored.usage["exact_cost_usd"])) == total
         count = len(observed)
         next_quote = (await client.post(path + "/estimate", json=opts)).json()
         assert next_quote["maximum_usd"] == quote["maximum_usd"]

@@ -17,7 +17,7 @@ import pytest
 from langchain_core.messages import AIMessage
 from langchain_core.messages.ai import UsageMetadata
 from langchain_core.outputs import ChatResult
-from langchain_core.tools import BaseTool, StructuredTool, tool
+from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import PrivateAttr
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -160,18 +160,12 @@ class FakeMcpServer:
             self.calls += 1
             return sdk.CallResult([], {"result": "mcp"}, None, False)
 
+        async def unexpected(*_args: Any, **_kwargs: Any) -> None:
+            self.discoveries += 1
+            pytest.fail("MCP 목록은 준비 중에 다시 가져오지 않습니다.")
+
         monkeypatch.setattr(sdk, "call_tool", call)
-
-    async def discover(self, _key: str, _config: dict, _inject: dict) -> list[BaseTool]:
-        self.discoveries += 1
-
-        async def call(**_kwargs: Any) -> str:
-            self.calls += 1
-            return "mcp"
-
-        return [
-            StructuredTool.from_function(coroutine=call, name=n, description=n) for n in self.names
-        ]
+        monkeypatch.setattr(sdk, "discover", unexpected)
 
 
 def mcp_config(name: str = "lookup") -> dict[str, Any]:
@@ -211,8 +205,7 @@ def inputs(tmp_path: Path, **overrides: Any) -> PreparationInputs:
 
 
 def seams(factory: ScriptedFactory, server: FakeMcpServer | None = None) -> MaterializerSeams:
-    server = server or FakeMcpServer()
-    return MaterializerSeams(model_factory=factory, mcp_discover=server.discover)
+    return MaterializerSeams(model_factory=factory)
 
 
 @dataclass(frozen=True)

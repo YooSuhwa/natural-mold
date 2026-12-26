@@ -15,6 +15,7 @@ from langchain_core.tools import StructuredTool
 
 from app.agent_runtime import executor, runtime_config
 from app.agent_runtime import runtime_component_builder as builder
+from app.agent_runtime.runtime import models
 from app.agent_runtime.runtime_config import AgentConfig
 from tests.agent_runtime.runtime_contract_helpers import (
     JSONValue,
@@ -27,7 +28,6 @@ from tests.conftest import TEST_USER_ID, TestSession
 _FIXTURE_NAME = "runtime_facade_v1.json"
 _PATCH_POINTS = (
     "create_deep_agent",
-    "create_chat_model",
     "build_agent",
     "convert_to_langchain_messages",
     "create_tool_for_runtime",
@@ -247,6 +247,7 @@ async def collect_runtime_facade_contract(
         "executor_exports": exported,
         "signatures": signatures,
         "patch_points": {
+            "runtime.models": {"build_candidate": hasattr(models, "build_candidate")},
             "runtime_component_builder": {name: hasattr(builder, name) for name in _PATCH_POINTS},
             "runtime_config": {"_DATA_DIR": hasattr(runtime_config, "_DATA_DIR")},
         },
