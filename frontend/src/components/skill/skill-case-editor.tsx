@@ -143,7 +143,12 @@ function EditCases(props: EditorProps) {
   const refresh = state.kind === 'reload' ? state : null
   const creating = state.kind === 'create'
   const problem = creating || state.kind === 'editing' ? state.problem : undefined
-  const alert = useEvaluationAlertFocus(activity ? null : problem)
+  const saveButton = useRef<HTMLButtonElement>(null)
+  const hideButton = useRef<HTMLButtonElement>(null)
+  const alert = useEvaluationAlertFocus(
+    activity ? null : problem,
+    problem === 'hideFailed' ? hideButton : saveButton,
+  )
 
   async function requestClose() {
     if (!dirty || (await ask(t('caseEditor.discard')))) close()
@@ -244,6 +249,7 @@ function EditCases(props: EditorProps) {
               type="button"
               variant="outline"
               className="h-auto min-h-11 max-w-full whitespace-normal"
+              ref={saveButton}
               disabled={!canSave}
               onClick={() => submit('save')}
             >
@@ -266,6 +272,7 @@ function EditCases(props: EditorProps) {
           <Button
             type="button"
             variant="ghost"
+            ref={hideButton}
             disabled={!canHide}
             className="h-auto min-h-11 max-w-full whitespace-normal"
             onClick={requestHide}

@@ -45,8 +45,8 @@ describe.each(['ko', 'en'] as const)('%s evaluation set save errors', (locale) =
     return user
   }
 
-  it.each(['save', 'hide', 'typing'] as const)(
-    'restores lost focus to the rejection message without interrupting edits during %s',
+  it.each(['save', 'hide', 'typing', 'retained', 'other'] as const)(
+    'shows a rejection at the failed action without moving focus from other controls (%s)',
     async (action) => {
       const pending = Promise.withResolvers<Response>()
       server.use(
@@ -68,18 +68,24 @@ describe.each(['ko', 'en'] as const)('%s evaluation set save errors', (locale) =
         await user.keyboard('{Enter}')
       }
       await waitFor(() => expect(trigger).toBeDisabled())
-      trigger.blur()
-      if (action === 'typing') {
+      if (action === 'retained') {
+        expect(trigger).toHaveFocus()
+      } else if (action === 'other') {
+        button(t.addCase).focus()
+        expect(button(t.addCase)).toHaveFocus()
+      } else if (action === 'typing') {
         await user.type(next, '-more')
         expect(next).toHaveFocus()
       } else {
+        trigger.blur()
         expect(document.body).toHaveFocus()
       }
       const scroll = vi.spyOn(HTMLParagraphElement.prototype, 'scrollIntoView')
       try {
         await act(async () => pending.resolve(reject(422, 'VALIDATION_ERROR')))
         const notice = await screen.findByRole('alert')
-        if (action === 'typing') expect(scroll.mock.contexts).not.toContain(notice)
+        if (action === 'typing' || action === 'other')
+          expect(scroll.mock.contexts).not.toContain(notice)
         else {
           expect(scroll.mock.contexts).toContain(notice)
           expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ block: 'nearest' }))
@@ -89,7 +95,9 @@ describe.each(['ko', 'en'] as const)('%s evaluation set save errors', (locale) =
       }
       const message = screen.getByRole('alert')
       expect(message).toHaveTextContent(action === 'hide' ? editor.hideFailed : editor.caseTooLarge)
-      if (action === 'typing') {
+      if (action === 'other') {
+        expect(button(t.addCase)).toHaveFocus()
+      } else if (action === 'typing') {
         expect(next).toHaveValue('world-more')
         expect(next).toHaveFocus()
         await user.keyboard('!')

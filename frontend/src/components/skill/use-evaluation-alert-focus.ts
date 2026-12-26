@@ -1,8 +1,11 @@
 'use client'
 
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, type RefObject } from 'react'
 
-export function useEvaluationAlertFocus(message: string | null | undefined) {
+export function useEvaluationAlertFocus(
+  message: string | null | undefined,
+  submittedButton?: RefObject<HTMLButtonElement | null>,
+) {
   const alert = useRef<HTMLParagraphElement>(null)
   useLayoutEffect(() => {
     const notice = alert.current
@@ -11,6 +14,7 @@ export function useEvaluationAlertFocus(message: string | null | undefined) {
     if (
       !activeElement ||
       activeElement === body ||
+      activeElement === submittedButton?.current ||
       activeElement.matches(':disabled, [aria-disabled="true"]')
     ) {
       notice.focus()
@@ -18,6 +22,6 @@ export function useEvaluationAlertFocus(message: string | null | undefined) {
         notice.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       }
     }
-  }, [message])
+  }, [message, submittedButton])
   return alert
 }
