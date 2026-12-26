@@ -145,7 +145,7 @@ describe('동시 편집 시 작성한 내용을 보고 나서 최신 버전을 �
     await user.click(button('최신 버전 불러오기'))
     await user.click(button('최신 버전을 확인했어요'))
     await user.click(button('새 버전 저장'))
-    expect(await screen.findByRole('alert')).toHaveTextContent('요청을 처리하지 못했어요')
+    expect(await screen.findByRole('alert')).toHaveTextContent('평가 세트를 저장하지 못했어요')
     expect(screen.queryByText('최신 버전 불러오기')).not.toBeInTheDocument()
     expect(nameField()).toHaveValue('first-draft')
   })
@@ -168,6 +168,35 @@ describe('동시 편집 시 작성한 내용을 보고 나서 최신 버전을 �
       expect.objectContaining({ method: 'POST', headers: undefined }),
     )
     expect(api).not.toHaveBeenCalledWith(path + '/third', versioned('third'))
+    await waitFor(() => expect(screen.queryByRole('textbox')).not.toBeInTheDocument())
+  })
+
+  it('keeps a hidden set draft in create mode after validation fails and rechecks access on retry', async () => {
+    const allowed = vi.fn().mockResolvedValue(true)
+    api
+      .mockRejectedValueOnce(conflict(null))
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new ApiError(422, 'invalid_cases', 'internal failure'))
+      .mockResolvedValueOnce(saved)
+      .mockResolvedValueOnce([saved])
+    const user = await start(allowed)
+    await user.click(button('새 버전 저장'))
+    await user.click(button('최신 버전 불러오기'))
+    await user.click(button('새 평가 세트로 저장'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('평가 질문과 사용할 스킬')
+    expect(nameField()).toHaveValue('first-draft')
+    expect(screen.queryByText('새 버전 저장')).not.toBeInTheDocument()
+    await user.type(nameField(), '-fixed')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await user.click(button('새 평가 세트로 저장'))
+    expect(api).toHaveBeenCalledWith(
+      path,
+      expect.objectContaining({
+        method: 'POST',
+        headers: undefined,
+        body: JSON.stringify({ name: 'first-draft-fixed', evals: first.evals }),
+      }),
+    )
     await waitFor(() => expect(screen.queryByRole('textbox')).not.toBeInTheDocument())
   })
 

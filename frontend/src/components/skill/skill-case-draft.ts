@@ -98,3 +98,13 @@ export function setNegative(row: DraftCase, negative: boolean, slug?: string): D
 export function readyToSave(row: DraftCase): boolean {
   return Boolean(row.input.text.trim() && !row.input.invalid && !row.expected.invalid)
 }
+
+export function hasOversizedCase(rows: readonly DraftCase[]) {
+  const encoder = new TextEncoder()
+  const bytes = (value: JsonValue | undefined) =>
+    value === undefined ? 0 : encoder.encode(JSON.stringify(value)).byteLength
+  return rows.some(
+    ({ source }) =>
+      bytes(source.input) > 16_384 || bytes(source.expected) > 16_384 || bytes(source) > 32_768,
+  )
+}

@@ -141,6 +141,7 @@ function EditCases(props: EditorProps) {
   const reviewing = state.kind === 'review'
   const refresh = state.kind === 'reload' ? state : null
   const creating = state.kind === 'create'
+  const problem = creating || state.kind === 'editing' ? state.problem : undefined
 
   async function requestClose() {
     if (!dirty || (await ask(t('caseEditor.discard')))) close()
@@ -190,9 +191,7 @@ function EditCases(props: EditorProps) {
           </Button>
         </div>
       )}
-      {!activity && (state.kind === 'failed' || (creating && state.failed)) && (
-        <p role="alert">{t('failure')}</p>
-      )}
+      {!activity && problem && <p role="alert">{t(`caseEditor.${problem}`)}</p>}
       {creating && !activity && <p role="status">{t('caseEditor.hidden')}</p>}
       {!activity && state.kind === 'changed' && (
         <p role="status">{t('caseEditor.changedDuringSave')}</p>

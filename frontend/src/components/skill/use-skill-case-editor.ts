@@ -4,7 +4,13 @@ import { apiFetch, ApiError } from '@/lib/api/client'
 import { useRegisterUnsavedOrgDraft } from '@/lib/org-scope/unsaved-drafts'
 import type { JsonValue } from '@/lib/types/json'
 import type { SkillEvaluationSet } from '@/lib/types/skill-evaluation'
-import { draftCase, newCase, readyToSave, type DraftCase } from './skill-case-draft'
+import {
+  draftCase,
+  hasOversizedCase,
+  newCase,
+  readyToSave,
+  type DraftCase,
+} from './skill-case-draft'
 
 export type EditorProps = {
   readonly skillId: string
@@ -27,18 +33,31 @@ type Refresh =
   | Revision
   | { readonly kind: 'access' }
   | { readonly kind: 'saved' | 'hidden'; readonly revision: number }
+type WriteProblem = 'caseTooLarge' | 'invalidCases' | 'invalidSet' | 'saveFailed' | 'hideFailed'
 type State =
-  | { readonly kind: 'editing' | 'failed' | 'changed' }
+  | { readonly kind: 'editing' | 'create'; readonly problem?: WriteProblem }
+  | { readonly kind: 'changed' }
   | { readonly kind: 'reload'; readonly request: Refresh; readonly failed: boolean }
   | { readonly kind: 'review'; readonly latest: SkillEvaluationSet }
-  | { readonly kind: 'create'; readonly failed: boolean }
 type Activity = 'saving' | 'hiding' | 'loading' | 'checking'
 type VisibleSet = SkillEvaluationSet & { readonly latest_visible_id?: string | null }
+
+function writeProblem(error: unknown, hide: boolean, rows: readonly DraftCase[]): WriteProblem {
+  if (hide) return 'hideFailed'
+  if (!(error instanceof ApiError) || error.status !== 422) return 'saveFailed'
+  if (error.code === 'invalid_cases') return 'invalidCases'
+  if (error.code === 'VALIDATION_ERROR' && hasOversizedCase(rows)) return 'caseTooLarge'
+  return 'invalidSet'
+}
 
 function versionError(error: unknown, id: string | undefined): Revision | null {
   if (!id || !(error instanceof ApiError)) return null
   const { code } = error
-  if (code !== 'stale_version' && code !== 'version_required') return null
+  if (
+    !(code === 'stale_version' && error.status === 412) &&
+    !(code === 'version_required' && error.status === 428)
+  )
+    return null
   const latest = error.details?.latest
   return {
     kind: 'revision',
@@ -119,6 +138,9 @@ export function useSkillCaseEditor({
     activity === 'hiding' || (state.kind === 'reload' && state.request.kind === 'hidden')
 
   function edit(patch: { name: string } | { rows: DraftCase[] }) {
+    if ((state.kind === 'editing' || state.kind === 'create') && state.problem) {
+      setState({ kind: state.kind })
+    }
     const revision = ++edits.current
     setDraft((previous) => ({ ...previous, ...patch, revision }))
   }
@@ -146,7 +168,7 @@ export function useSkillCaseEditor({
 
   async function refresh(request: Refresh, signal: AbortSignal) {
     if (request.kind === 'access') {
-      if (await checkCreateAccess(signal)) setState({ kind: 'create', failed: false })
+      if (await checkCreateAccess(signal)) setState({ kind: 'create' })
       return
     }
     setActivity('loading')
@@ -158,7 +180,7 @@ export function useSkillCaseEditor({
         const latest = await getSuccessor(skillId, request, sets, signal)
         if (signal.aborted) return
         if (latest) setState({ kind: 'review', latest })
-        else if (await checkCreateAccess(signal)) setState({ kind: 'create', failed: false })
+        else if (await checkCreateAccess(signal)) setState({ kind: 'create' })
       } else if (request.kind === 'hidden' || edits.current === request.revision) {
         close()
       } else {
@@ -214,7 +236,11 @@ export function useSkillCaseEditor({
       }
       const request = versionError(error, target)
       if (request) setState({ kind: 'reload', request, failed: false })
-      else setState(state.kind === 'create' ? { kind: 'create', failed: true } : { kind: 'failed' })
+      else
+        setState({
+          kind: state.kind === 'create' ? 'create' : 'editing',
+          problem: writeProblem(error, action === 'hide', draft.rows),
+        })
     } finally {
       if (controller === pending.current) {
         pending.current = null

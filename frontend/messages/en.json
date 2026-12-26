@@ -7372,6 +7372,11 @@
         "saving": "Saving. You can keep editing.",
         "hiding": "Hiding this set…",
         "continueEditing": "Continue editing",
+        "caseTooLarge": "This case is too large to save. Keep each question and expected answer within 16 KB and the entire case within 32 KB. Your draft is still here.",
+        "invalidCases": "Check the evaluation questions and the skills they should use, then save again. Your draft is still here.",
+        "invalidSet": "Check the evaluation set name and questions. Use up to 160 characters for the name and include 1 to 50 questions. Your draft is still here.",
+        "saveFailed": "Couldn’t save this evaluation set. Your draft is still here. Try saving again in a moment.",
+        "hideFailed": "Couldn’t hide this evaluation set. Try again in a moment.",
         "accessFailed": "We couldn’t check your editing permissions. Your draft is safe."
       },
       "setChanged": "This set changed or was hidden. Your draft is safe. Check the latest version.",
