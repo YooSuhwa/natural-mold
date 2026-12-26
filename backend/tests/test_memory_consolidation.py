@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -26,6 +27,7 @@ from app.models.organization import Tenant
 from app.models.token_usage import TokenUsage
 from app.services import memory_consolidation as mc
 from app.services import memory_lifecycle, memory_profile, memory_service
+from tests.authz.e07_support import platform_model
 from tests.authz.tenant_invitation_fixture import grant_tenant_admin
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID
@@ -328,6 +330,12 @@ async def test_the_job_books_job_usage_without_a_conversation(
     await _seed_agent(db)
     await _enable(db)
     await _add(db, _record("하나"), _record("둘"))
+    await platform_model(
+        db,
+        "gpt-test",
+        cost_per_input_token=Decimal("0.001"),
+        cost_per_output_token=Decimal("0.002"),
+    )
     call = _reply()
     call.model_name = "gpt-test"
 
@@ -365,6 +373,7 @@ async def test_the_job_books_job_usage_without_a_conversation(
     assert usage is not None
     assert (usage.conversation_id, usage.invoker_type, usage.total_tokens) == (None, "job", 150)
     assert [(e.user_id, e.tokens_in) for e in flushed] == [(TEST_USER_ID, 120)]
+    assert usage.estimated_cost == flushed[0].cost_usd == Decimal("0.18")
 
 
 @pytest.mark.asyncio

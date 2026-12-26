@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -26,6 +27,7 @@ from app.workflows.ai_edit import (
     apply_commands,
 )
 from app.workflows.definition import WorkflowDefinition, empty_definition
+from tests.authz.e07_support import platform_model
 from tests.authz.g03_support import ag_ui_run_input
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, seed_agent
@@ -148,6 +150,12 @@ async def test_a_proposal_saves_nothing_until_it_is_accepted(
 ) -> None:
     _, _, agent = await seed_agent(db)
     await db.commit()
+    await platform_model(
+        db,
+        "fake-edit-model",
+        cost_per_input_token=Decimal("0.001"),
+        cost_per_output_token=Decimal("0.002"),
+    )
     workflow = await _create(client)
     model.append(FakeModel(build(str(agent.id))))
 
@@ -184,6 +192,7 @@ async def test_a_proposal_saves_nothing_until_it_is_accepted(
     )
     ((entry),) = spend
     assert (entry.user_id, entry.tokens_in, entry.tokens_out) == (TEST_USER_ID, 100, 20)
+    assert usage.estimated_cost == entry.cost_usd == Decimal("0.14")
 
 
 @pytest.mark.asyncio
