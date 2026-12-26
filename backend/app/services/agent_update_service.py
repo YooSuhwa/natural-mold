@@ -59,6 +59,7 @@ async def toggle_favorite(db: AsyncSession, agent: Agent, context: OrgContext) -
         raise agent_not_found()
     agent = scoped
     agent.is_favorite = not agent.is_favorite
+    agent.updated_at = bump_timestamp(agent.updated_at).replace(tzinfo=None)
     await db.flush()
     await db.refresh(
         agent,
@@ -180,8 +181,7 @@ async def update_agent(
     if expected_version is not None:
         await db.refresh(agent, ["updated_at"], with_for_update=True)
         require_current_version(agent.updated_at, expected_version)
-    if before is not None or data.required_link_ids is not None:
-        agent.updated_at = bump_timestamp(agent.updated_at).replace(tzinfo=None)
+    version = agent.updated_at
     added = await added_keys(
         db,
         credential_ids=added_credentials,
@@ -297,6 +297,9 @@ async def update_agent(
         if lent and data.confirm_delegation:
             await audit_delegation_confirm(db, context, agent, lent)
         await sync_agent_delegations(db, context, agent.id, added=added)
+    if own or data.model_fields_set - {"is_favorite"}:
+        agent.updated_at = bump_timestamp(version).replace(tzinfo=None)
+        await db.flush()
     await db.refresh(
         agent,
         ["model", "tool_links", "mcp_tool_links", "skill_links", "sub_agent_links"],

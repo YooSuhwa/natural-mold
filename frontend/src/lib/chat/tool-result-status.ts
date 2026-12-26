@@ -42,6 +42,16 @@ export function webPageReadFailure(toolName: string, result: unknown) {
   return { code: match[1] ?? match[2] ?? null }
 }
 
+export function mcpToolFailure(result: unknown) {
+  if (typeof result !== 'string' || !result.startsWith('[MCP Tool Error] ')) return null
+  const reason =
+    /^\[MCP Tool Error\] [^\s:]+: (?:(no answer (?:within|from) )|the connection to the server failed)/.exec(
+      result,
+    )
+  if (!reason) return 'other' as const
+  return reason[1] ? ('timeout' as const) : ('unreachable' as const)
+}
+
 export const privateDraftTool = 'moldy_save_private_draft'
 const mainTools = new Set([
   'moldy_propose_work',
@@ -115,6 +125,7 @@ export function toolResultFailed(toolName: string, result: unknown) {
     return !!value && typeof value === 'object' && 'error' in value && !!value.error
   }
   if (typeof result !== 'string') return false
+  if (mcpToolFailure(result)) return true
   if (toolName === 'web_scraper') return result.startsWith('Error: ')
   if (toolName === 'inspect_saved_document')
     return /^(파일명과 버전을 확인하세요|편집 용량 한도를 초과|문서 구조나 항목 수)/.test(result)

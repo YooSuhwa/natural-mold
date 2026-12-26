@@ -61,7 +61,7 @@ def test_skill_dependency_resolver_rejects_unsupported_dependency():
 
 
 def test_mcp_tool_defaults_to_external_mutation_metadata():
-    tool = _create_mcp_error_stub("remote_send")
+    tool = _create_mcp_error_stub("remote_send", TimeoutError())
 
     risk = get_tool_risk(tool)
     assert risk.risk_level == ToolRiskLevel.EXTERNAL_MUTATION

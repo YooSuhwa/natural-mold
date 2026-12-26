@@ -26,6 +26,12 @@ from app.agent_runtime.mcp_auth_errors import McpAuthError, classify_mcp_error
 from app.agent_runtime.mcp_cache_invalidation import register_mcp_cache_invalidation
 from app.agent_runtime.mcp_tool_cache import clear_mcp_tool_cache, get_cached_mcp_tools
 from app.agent_runtime.protocol_redaction import redact_protocol_data
+from app.agent_runtime.run_error_codes import (
+    ADDRESS_UNKNOWN,
+    SERVICE_DISCONNECTED,
+    SERVICE_TIMEOUT,
+    connection_error_code,
+)
 from app.chat_recovery.review_dispatch import ReviewedDispatch, before_transport
 from app.mcp import decisions
 from app.mcp.apps import sanitize_result_meta, sanitize_result_payload
@@ -51,6 +57,19 @@ BindingRecorder = Callable[
 ]
 
 register_mcp_cache_invalidation()
+
+
+def unreached(error: BaseException) -> str | None:
+    """How a tool result names a server that kept silent or could not be connected to.
+
+    The chat screen reads these words (``mcpToolFailure`` in ``tool-result-status.ts``).
+    """
+    code = connection_error_code(error)
+    if isinstance(error, TimeoutError) or code == SERVICE_TIMEOUT:
+        return "no answer from the server"
+    if code in (SERVICE_DISCONNECTED, ADDRESS_UNKNOWN):
+        return "the connection to the server failed"
+    return None
 
 
 class MCPToolWithRetry(ReviewedDispatch, BaseTool):
@@ -307,11 +326,12 @@ class MCPToolWithRetry(ReviewedDispatch, BaseTool):
             from app.chat_recovery.receipts import ToolRecoveryBlocked
 
             raise ToolRecoveryBlocked("recovery_effect_unconfirmed") from None
-        detail = f"{type(last_error).__name__}: {last_error}"
         if isinstance(last_error, ToolAnsweredError):
             detail = str(last_error)
         elif isinstance(last_error, TimeoutError):
             detail = f"no answer within {self._timeout_seconds:g} seconds"
+        else:
+            detail = unreached(last_error) or f"{type(last_error).__name__}: {last_error}"
         message = f"[MCP Tool Error] {self.name}: {detail}"
         return (message, None) if self.response_format == "content_and_artifact" else message
 

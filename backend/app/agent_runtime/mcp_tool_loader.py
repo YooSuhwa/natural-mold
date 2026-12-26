@@ -125,11 +125,17 @@ def _hide_auth_params_from_schema(tool: BaseTool, auth_keys: set[str]) -> None:
     schema["required"] = [r for r in required if r not in auth_keys]
 
 
-def _create_mcp_error_stub(name: str) -> BaseTool:
+def _create_mcp_error_stub(name: str, error: Exception) -> BaseTool:
     """MCP 서버 연결 실패 시 에러를 반환하는 stub 도구."""
+    from app.agent_runtime.mcp_cache import unreached
+
+    reason = unreached(error) or "the server's tools could not be loaded"
 
     async def _call(**kwargs: Any) -> str:
-        return f"MCP tool '{name}' is temporarily unavailable. Please try again later."
+        return (
+            f"[MCP Tool Error] {name}: {reason}. "
+            "This tool is temporarily unavailable. Please try again later."
+        )
 
     tool = StructuredTool.from_function(
         coroutine=_call,
@@ -362,9 +368,11 @@ def server_transport(config: dict[str, Any]) -> Any:
 async def load_server_tools(
     config: dict[str, Any], inject: dict[str, dict[str, Any]], request_timeout: float
 ) -> list[BaseTool]:
-    """List one server's tools and adapt them; each tool call opens its own session."""
-    from app.config import settings
+    """List one server's tools and adapt them; each tool call opens its own session.
 
+    The adapted tools have no time limit of their own: they are cached, and the limit of a
+    call is its server's (``_wrap_selected_tool``).
+    """
     _server, definitions = await sdk.discover(
         server_transport(config), request_timeout=request_timeout
     )
@@ -373,7 +381,6 @@ async def load_server_tools(
             definition,
             lambda config=config: server_transport(config),
             inject=inject.get(definition.name),
-            request_timeout=float(settings.mcp_call_timeout),
         )
         for definition in definitions
     ]
@@ -479,13 +486,13 @@ def _wrap_selected_tool(
     key: str,
     config: dict[str, Any],
     plan: _McpPlan,
-    timeout: float,
     *,
     auth_keys: set[str] | None = None,
     max_retries: int = 2,
 ) -> BaseTool | None:
     """Hide auth params, attach risk/UI metadata and the retry wrapper (``None`` = hidden)."""
     from app.agent_runtime.mcp_cache import MCPToolWithRetry
+    from app.config import settings
 
     _apply_approved_definition(t, plan.tool_configs.get((key, t.name), {}))
     _hide_auth_params_from_schema(t, plan.auth_param_keys if auth_keys is None else auth_keys)
@@ -498,6 +505,7 @@ def _wrap_selected_tool(
     if tool_ui_meta is not None and not tool_allows_visibility(tool_ui_meta, "model"):
         return None
     tool_config = plan.tool_configs.get((key, t.name))
+    call_timeout = (tool_config or {}).get("mcp_call_timeout_seconds")
     app_context = mcp_app_context(tool_config, tool_ui_meta)
     risk = mcp_tool_risk(
         t.name,
@@ -509,7 +517,7 @@ def _wrap_selected_tool(
         max_retries=max_retries if risk.risk_level == ToolRiskLevel.READ_ONLY else 1,
         read_only=risk.risk_level == ToolRiskLevel.READ_ONLY,
         retry_delay=0.25,
-        timeout_seconds=timeout,
+        timeout_seconds=float(call_timeout or settings.mcp_call_timeout),
         mcp_app_context=app_context,
         binding_recorder=(record_mcp_app_binding if app_context is not None else None),
         auth_context=McpAuthContext.from_config(tool_config or {}),
@@ -609,9 +617,7 @@ async def _build_mcp_tools(mcp_configs: list[dict]) -> list[BaseTool]:
             server_collected: list[tuple[BaseTool, _Origin]] = []
             for t in server_tools:
                 if t.name in needed:
-                    wrapped = _wrap_selected_tool(
-                        t, key, config, plan, float(_settings.mcp_call_timeout)
-                    )
+                    wrapped = _wrap_selected_tool(t, key, config, plan)
                     if wrapped is not None:
                         server_collected.append(
                             (wrapped, _origin(plan.tool_configs[(key, t.name)], key))
@@ -631,7 +637,7 @@ async def _build_mcp_tools(mcp_configs: list[dict]) -> list[BaseTool]:
                 logger.warning("MCP tool loading for %s refused: %s", label, auth_error.kind)
             for tool_name in plan.tool_filter[key]:
                 stub = (
-                    _create_mcp_error_stub(tool_name)
+                    _create_mcp_error_stub(tool_name, exc)
                     if auth_error is None
                     else _create_mcp_auth_stub(
                         tool_name, auth_error, plan.tool_configs[(key, tool_name)]

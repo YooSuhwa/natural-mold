@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import cast
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -145,6 +146,7 @@ async def plan_mcp(db: AsyncSession, request: GraphRequest) -> McpPlan:
                 creation_mapping(spec.get("env_vars")),
                 creation_mapping(spec.get("headers")),
                 credential_id,
+                cast("int | None", spec.get("call_timeout_seconds")),
             )
             servers.append(server)
             pool.append(server)

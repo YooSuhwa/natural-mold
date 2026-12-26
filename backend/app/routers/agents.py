@@ -41,6 +41,7 @@ from app.schemas.agent import (
 from app.schemas.agent_access import (
     AgentDetail,
     AgentListItem,
+    AgentRunnerView,
     AgentSummaryItem,
     OwnerOnlyModelsResponse,
 )
@@ -75,7 +76,7 @@ from app.services.conversation_run_worker import get_run_task_registry
 from app.services.image_preview import get_or_create_image_preview_async
 from app.services.model_service import owner_only_models
 from app.services.prompt_preview import preview
-from app.services.tenants.versioning import require_current_version
+from app.services.tenants.versioning import etag, require_current_version
 from app.services.tool_manifest_preview import tool_manifest_preview
 from app.team.settings import TeamPolicy, TeamPolicyView, read_policy, save_policy
 from app.tools.registry import registry as tool_registry
@@ -192,9 +193,19 @@ async def _scoped_agent_response(
 
 
 async def _present(
-    db: AsyncSession, authz: AuthzService, context: OrgContext, agent_id: uuid.UUID
+    db: AsyncSession,
+    authz: AuthzService,
+    context: OrgContext,
+    agent_id: uuid.UUID,
+    response: Response,
 ) -> AgentDetail:
-    return await agent_access_views.present_agent(db, authz, context, agent_id, _agent_to_response)
+    """The agent, with the ``ETag`` that a save sends back as ``If-Match``."""
+    detail = await agent_access_views.present_agent(
+        db, authz, context, agent_id, _agent_to_response
+    )
+    if not isinstance(detail, AgentRunnerView):
+        response.headers["ETag"] = etag(detail.updated_at)
+    return detail
 
 
 @router.get("", response_model=list[AgentListItem])
@@ -263,6 +274,7 @@ async def post_prompt_preview(
 async def create_agent(
     data: AgentCreate,
     request: Request,
+    response: Response,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
@@ -290,7 +302,7 @@ async def create_agent(
     )
     created = await on_resource_created(db, agent, mode=authz.mode)
     await commit_and_apply(db, authz, created)
-    return await _present(db, authz, context, agent.id)
+    return await _present(db, authz, context, agent.id, response)
 
 
 @router.get("/creation-access", status_code=204)
@@ -307,12 +319,13 @@ async def agent_creation_access(
 @authz_policy(RES("agent", "can_run", param="agent_id", min_visible="can_run"))
 async def get_agent(
     agent_id: uuid.UUID,
+    response: Response,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
     authz: AuthzService = Depends(get_authz),
 ):
-    return await _present(db, authz, context, agent_id)
+    return await _present(db, authz, context, agent_id, response)
 
 
 @router.get("/{agent_id}/owner-only-models", response_model=OwnerOnlyModelsResponse)
@@ -336,6 +349,7 @@ async def update_agent(
     agent_id: uuid.UUID,
     data: AgentUpdate,
     request: Request,
+    response: Response,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
@@ -373,7 +387,7 @@ async def update_agent(
         },
     )
     await commit_and_apply(db, authz)
-    return await _present(db, authz, context, updated.id)
+    return await _present(db, authz, context, updated.id, response)
 
 
 @router.patch("/{agent_id}/favorite", response_model=AgentDetail)
@@ -381,6 +395,7 @@ async def update_agent(
 async def toggle_favorite(
     agent_id: uuid.UUID,
     request: Request,
+    response: Response,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
@@ -401,7 +416,7 @@ async def toggle_favorite(
         metadata={"is_favorite": favorite},
     )
     await db.commit()
-    return await _present(db, authz, context, updated.id)
+    return await _present(db, authz, context, updated.id, response)
 
 
 @router.delete("/{agent_id}", status_code=204)

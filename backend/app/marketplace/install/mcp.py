@@ -162,6 +162,7 @@ async def _install_mcp_item(
         env_vars=dict(payload.get("env_vars") or {}),
         headers=dict(payload.get("headers") or {}),
         credential_id=credential_id,
+        call_timeout_seconds=payload.get("call_timeout_seconds"),
         status="unknown",
         is_system=False,
     )

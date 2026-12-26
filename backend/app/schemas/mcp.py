@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models.mcp_server import STATUSES, TRANSPORTS
+from app.models.mcp_server import MAX_CALL_TIMEOUT_SECONDS, STATUSES, TRANSPORTS
 from app.schemas.credential_binding import CredentialMode
 from app.schemas.timestamp import UtcDatetime
 
 Transport = Literal["stdio", "sse", "streamable_http"]
 Status = Literal["unknown", "connected", "auth_needed", "unreachable", "timeout", "disabled"]
+CallTimeoutSeconds = Annotated[int, Field(ge=1, le=MAX_CALL_TIMEOUT_SECONDS)]
 
 assert set(TRANSPORTS) == {"stdio", "sse", "streamable_http"}  # noqa: S101 — import-time consistency check
 assert set(STATUSES) == {  # noqa: S101 — import-time consistency check
@@ -35,6 +36,7 @@ class McpServerCreate(BaseModel):
     env_vars: dict[str, Any] = Field(default_factory=dict)
     headers: dict[str, Any] = Field(default_factory=dict)
     credential_id: uuid.UUID | None = None
+    call_timeout_seconds: CallTimeoutSeconds | None = None
 
 
 class McpServerUpdate(BaseModel):
@@ -49,6 +51,7 @@ class McpServerUpdate(BaseModel):
     env_vars: dict[str, Any] | None = None
     headers: dict[str, Any] | None = None
     credential_id: uuid.UUID | None = None
+    call_timeout_seconds: CallTimeoutSeconds | None = None
     status: Status | None = None
 
 
@@ -129,6 +132,7 @@ class McpServerResponse(BaseModel):
     health_polled_at: UtcDatetime | None = None
     health_message: str | None = None
     approval_default: dict[str, Any] | None = None
+    call_timeout_seconds: int | None = None
     registration_state: Literal["approved", "pending", "rejected"] = "approved"
     created_at: UtcDatetime
     updated_at: UtcDatetime
@@ -232,6 +236,7 @@ class McpImportEntry(BaseModel):
     headers: dict[str, Any] = Field(default_factory=dict)
     credential_id: uuid.UUID | None = None
     description: str | None = None
+    call_timeout_seconds: CallTimeoutSeconds | None = None
 
 
 class McpImportRequest(BaseModel):
@@ -265,6 +270,7 @@ class McpExportEntry(BaseModel):
     headers: dict[str, Any] = Field(default_factory=dict)
     credential_id: uuid.UUID | None = None
     description: str | None = None
+    call_timeout_seconds: int | None = None
 
 
 class McpExportResponse(BaseModel):

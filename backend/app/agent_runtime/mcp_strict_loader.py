@@ -107,7 +107,7 @@ def _disambiguate(loaded: list[StrictMcpTool]) -> None:
 
 
 async def load_selected_mcp_tools_strict(
-    mcp_configs: list[dict], *, discover: DiscoverTools, call_timeout_seconds: float
+    mcp_configs: list[dict], *, discover: DiscoverTools
 ) -> list[StrictMcpTool]:
     """Any discovery/cleanup failure or missing/hidden selected tool raises."""
 
@@ -132,7 +132,6 @@ async def load_selected_mcp_tools_strict(
                 key,
                 config,
                 plan,
-                call_timeout_seconds,
                 auth_keys=auth_keys,
                 max_retries=1,
             )

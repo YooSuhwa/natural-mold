@@ -247,6 +247,7 @@ async def create_server(
         env_vars=dict(data.env_vars or {}),
         headers=dict(data.headers or {}),
         credential_id=data.credential_id,
+        call_timeout_seconds=data.call_timeout_seconds,
         status="unknown",
     )
     db.add(server)
@@ -343,6 +344,8 @@ async def update_server(
                 allow_company=True,
             )
         server.credential_id = data.credential_id
+    if "call_timeout_seconds" in fields_set:
+        server.call_timeout_seconds = data.call_timeout_seconds
     if "status" in fields_set and data.status is not None:
         server.status = data.status
 
@@ -468,6 +471,7 @@ async def import_servers(
                     env_vars=dict(entry.env or {}),
                     headers=dict(entry.headers or {}),
                     credential_id=credential_id,
+                    call_timeout_seconds=entry.call_timeout_seconds,
                     status="unknown",
                 )
                 db.add(server)
@@ -487,6 +491,7 @@ async def import_servers(
                 existing.env_vars = dict(entry.env or {})
                 existing.headers = dict(entry.headers or {})
                 existing.credential_id = credential_id
+                existing.call_timeout_seconds = entry.call_timeout_seconds
                 result.updated += 1
         except Exception as exc:
             result.errors.append(McpImportError(name=name, reason=str(exc)))
@@ -518,6 +523,7 @@ def server_metadata(server: McpServer) -> dict[str, Any]:
         "env_var_keys": key_names(server.env_vars),
         "header_keys": key_names(server.headers),
         "credential_bound": server.credential_id is not None,
+        "call_timeout_seconds": server.call_timeout_seconds,
         "status": server.status,
     }
 

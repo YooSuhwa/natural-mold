@@ -221,6 +221,11 @@ def _mcp_tool_payload(link: AgentMcpToolLink) -> dict[str, Any]:
             "args": list(server.args or []),
             "env_vars": _clean_mapping(server.env_vars),
             "headers": _clean_mapping(server.headers),
+            **(
+                {"call_timeout_seconds": server.call_timeout_seconds}
+                if server.call_timeout_seconds is not None
+                else {}
+            ),
         },
     }
 

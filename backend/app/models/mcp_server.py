@@ -34,6 +34,8 @@ class _Status:
     DISABLED = "disabled"
 
 
+MAX_CALL_TIMEOUT_SECONDS = 300
+
 from app.database import Base  # noqa: E402  — import after constants for clarity
 from app.models.credential_mode import CredentialModeColumns, credential_mode_check  # noqa: E402
 from app.models.resource_scope import NullableOrgScope, resource_scope_constraints  # noqa: E402
@@ -47,6 +49,10 @@ class McpServer(CredentialModeColumns, NullableOrgScope, Base):
         CheckConstraint(
             "registration_state IN ('approved','pending','rejected')",
             name="ck_mcp_servers_registration_state",
+        ),
+        CheckConstraint(
+            f"call_timeout_seconds BETWEEN 1 AND {MAX_CALL_TIMEOUT_SECONDS}",
+            name="ck_mcp_servers_call_timeout_seconds",
         ),
         {"extend_existing": True},
     )
@@ -70,6 +76,7 @@ class McpServer(CredentialModeColumns, NullableOrgScope, Base):
     env_vars: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
     headers: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
     approval_default: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    call_timeout_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     registration_state: Mapped[str] = mapped_column(
         String(20), nullable=False, default="approved", server_default="approved"
     )

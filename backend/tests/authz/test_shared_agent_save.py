@@ -495,9 +495,11 @@ async def test_an_editors_favorite_is_their_own(
     client: AsyncClient, use: Access, shared: SharedAgent
 ) -> None:
     use(shared.agent, *EDITOR)
+    before = await _stored(shared.agent.id)
     saved = await client.put(f"/api/agents/{shared.agent.id}", json={"is_favorite": True})
     assert saved.status_code == 200 and saved.json()["is_favorite"] is True
-    assert (await _stored(shared.agent.id)).is_favorite is False
+    stored = await _stored(shared.agent.id)
+    assert (stored.is_favorite, stored.updated_at) == (False, before.updated_at)
 
 
 async def test_the_approval_table_hides_what_the_editor_cannot_see(

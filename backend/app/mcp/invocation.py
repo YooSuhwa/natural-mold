@@ -20,6 +20,7 @@ async def call_mcp_tool_once(
     tool_name: str,
     arguments: dict[str, Any],
     credentials: dict[str, Any] | None = None,
+    request_timeout: float | None = None,
 ) -> dict[str, Any]:
     if transport not in {"sse", "streamable_http"}:
         return {"success": False, "error": f"transport '{transport}' is not supported"}
@@ -38,6 +39,7 @@ async def call_mcp_tool_once(
             ),
             tool_name,
             arguments,
+            request_timeout=request_timeout,
         )
     except Exception as exc:
         return {"success": False, "error": str(exc)}

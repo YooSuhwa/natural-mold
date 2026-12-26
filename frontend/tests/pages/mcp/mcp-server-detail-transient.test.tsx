@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   approvalDefault: vi.fn(),
   test: vi.fn(),
   discover: vi.fn(),
+  update: vi.fn(),
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
@@ -26,7 +27,7 @@ vi.mock('@/lib/hooks/use-mcp-servers', () => ({
   useMcpServer: () => ({ data: state.server, isLoading: false, error: state.error }),
   useMcpServers: () => ({ data: state.server ? [state.server] : [], isLoading: false }),
   useExportMcpServers: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useUpdateMcpServer: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateMcpServer: () => ({ mutateAsync: state.update, isPending: false }),
   useDeleteMcpServer: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useTestMcpServer: () => ({ mutateAsync: state.test, isPending: false }),
   useDiscoverMcpTools: () => ({ mutateAsync: state.discover, isPending: false }),
@@ -141,6 +142,25 @@ describe('MCP server detail when a token refresh fails only for now', () => {
     render(<McpServerDetailDialog serverId="mcp-1" open onOpenChange={vi.fn()} />)
 
     expect(await screen.findByText('응답 시간 초과')).toBeInTheDocument()
+  })
+
+  it('saves the call limit of this server, and only for people who may edit it', async () => {
+    state.server = makeServer({ call_timeout_seconds: 90 })
+    const { unmount } = render(
+      <McpServerDetailDialog serverId="mcp-1" open onOpenChange={vi.fn()} />,
+    )
+    const input = await screen.findByLabelText('도구 응답 제한 시간(초)')
+    expect(input).toHaveValue('90')
+    await userEvent.clear(input)
+    await userEvent.type(input, '120')
+    await userEvent.click(screen.getByRole('button', { name: '응답 제한 시간 저장' }))
+    expect(state.update).toHaveBeenCalledWith({ id: 'mcp-1', data: { call_timeout_seconds: 120 } })
+    unmount()
+
+    state.permissions = ['can_use', 'can_view']
+    render(<McpServerDetailDialog serverId="mcp-1" open onOpenChange={vi.fn()} />)
+    expect(await screen.findByText('https://mcp.example.test')).toBeInTheDocument()
+    expect(screen.queryByLabelText('도구 응답 제한 시간(초)')).not.toBeInTheDocument()
   })
 
   it('shows no Korean in the English dialog', async () => {

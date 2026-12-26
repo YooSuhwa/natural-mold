@@ -158,9 +158,7 @@ async def test_the_default_and_the_lease_path_record_the_same_decision(
     monkeypatch.setattr(mcp_tool_loader, "load_server_tools", load)
     await mcp_cache.clear_mcp_tool_cache()
     [default] = await mcp_tool_loader._build_mcp_tools([dict(config)])
-    [strict] = await load_selected_mcp_tools_strict(
-        [dict(config)], discover=discover, call_timeout_seconds=5
-    )
+    [strict] = await load_selected_mcp_tools_strict([dict(config)], discover=discover)
 
     assert default._decision_context == strict.tool._decision_context  # type: ignore[attr-defined]  # noqa: SLF001
     assert default._decision_context is not None  # type: ignore[attr-defined]  # noqa: SLF001

@@ -177,6 +177,7 @@ async def apply_graph(db: AsyncSession, plan: GraphPlan) -> None:
                 env_vars=server.env_vars,
                 headers=server.headers,
                 credential_id=server.credential_id,
+                call_timeout_seconds=server.call_timeout_seconds,
                 status="unknown",
             )
         )

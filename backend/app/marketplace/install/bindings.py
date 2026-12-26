@@ -179,6 +179,7 @@ def _apply_mcp_payload_to_server(
     server.env_vars = dict(payload.get("env_vars") or {})
     server.headers = dict(payload.get("headers") or {})
     server.credential_id = credential_id
+    server.call_timeout_seconds = payload.get("call_timeout_seconds")
     server.status = "unknown"
     server.last_error = None
 

@@ -905,6 +905,12 @@
           "default": "required",
           "kind": "positional_or_keyword",
           "name": "name"
+        },
+        {
+          "annotation": "Exception",
+          "default": "required",
+          "kind": "positional_or_keyword",
+          "name": "error"
         }
       ],
       "return": "BaseTool"
