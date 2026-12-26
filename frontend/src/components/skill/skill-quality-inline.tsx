@@ -2,6 +2,7 @@
 
 import { useTranslations } from 'next-intl'
 
+import { visibleSkillHealth } from '@/lib/skill-state-filters'
 import type { Skill } from '@/lib/types/skill'
 
 import { SkillEvaluationSummaryBadge } from './skill-evaluation-summary-badge'
@@ -15,18 +16,18 @@ export function SkillQualityInline({
   readonly compact?: boolean
 }) {
   const t = useTranslations('skill.detailDialog.evaluation.agent')
-  const { health, latest_evaluation_summary: summary } = skill
+  const health = visibleSkillHealth(skill)
+  const summary = skill.latest_evaluation_summary
   if (!health && !summary) return null
 
   const status = summary?.status
   const repeatedHealth =
-    (health?.state === 'evaluation_failed' && status === 'cancelled') ||
-    (compact &&
-      ((health?.state === 'needs_evaluation' && status === 'missing') ||
-        (health?.state === 'needs_rerun' && status === 'stale') ||
-        (health?.state === 'evaluation_failed' && status === 'failed') ||
-        (health?.state === 'evaluation_running' &&
-          (status === 'queued' || status === 'running' || status === 'grading'))))
+    compact &&
+    ((health?.state === 'needs_evaluation' && status === 'missing') ||
+      (health?.state === 'needs_rerun' && status === 'stale') ||
+      (health?.state === 'evaluation_failed' && status === 'failed') ||
+      (health?.state === 'evaluation_running' &&
+        (status === 'queued' || status === 'running' || status === 'grading')))
 
   return (
     <>

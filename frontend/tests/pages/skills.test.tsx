@@ -186,6 +186,77 @@ describe('SkillsPage', () => {
     },
   )
 
+  it.each(['ko', 'en'] as const)(
+    'keeps cancelled evaluations out of the failure filter and preserves other badges in %s',
+    async (locale) => {
+      const user = userEvent.setup()
+      const messages = locale === 'ko' ? ko : en
+      const t = messages.skill
+      const failure = {
+        state: 'evaluation_failed',
+        label: 'server label',
+        severity: 'warning',
+        reason: 'latest result',
+      } as const
+      const disabled = { state: 'disabled', is_listed: false, shared_user_count: 0 } as const
+      const cancelled = (id: string, overrides: Partial<Skill>) =>
+        buildSkill({
+          id,
+          name: id,
+          health: failure,
+          latest_evaluation_summary: { status: 'cancelled' },
+          ...overrides,
+        })
+      mockUseSkills.mockReturnValue({
+        data: [
+          cancelled('SampleDraft', {}),
+          cancelled('SamplePublished', { publication_summary: publishedSummary('item-1') }),
+          cancelled('SampleDisabled', { publication_summary: disabled }),
+          cancelled('SampleCredential', {
+            health: { ...failure, state: 'needs_credentials' },
+            publication_summary: publishedSummary('item-2'),
+          }),
+          buildSkill({
+            id: 'SampleFailure',
+            name: 'SampleFailure',
+            publication_summary: publishedSummary('item-3'),
+            health: failure,
+            latest_evaluation_summary: { status: 'failed' },
+          }),
+          buildSkill({
+            id: 'SampleReady',
+            name: 'SampleReady',
+            publication_summary: disabled,
+          }),
+        ],
+        isLoading: false,
+      })
+      render(
+        <NextIntlClientProvider locale={locale} messages={messages}>
+          <SkillsPageClient />
+        </NextIntlClientProvider>,
+      )
+      const table = await screen.findByRole('table')
+      const row = (id: string) => within(table).getByRole('row', { name: new RegExp(id) })
+      for (const id of ['SampleDraft', 'SamplePublished', 'SampleDisabled', 'SampleCredential']) {
+        expect(row(id)).toHaveTextContent(t.evaluationSummary.status.cancelled)
+        expect(row(id)).not.toHaveTextContent(t.stateFilter.evaluation_failed)
+      }
+      expect(row('SampleDraft')).toHaveTextContent(t.stateFilter.local_draft)
+      expect(row('SamplePublished')).toHaveTextContent(t.stateFilter.published)
+      expect(row('SampleCredential')).toHaveTextContent(t.stateFilter.needs_credentials)
+      expect(row('SampleCredential')).not.toHaveTextContent(t.stateFilter.published)
+      expect(row('SampleReady')).toHaveTextContent(t.health.ready)
+      expect(row('SampleFailure')).toHaveTextContent(t.evaluationSummary.status.failed)
+      expect(row('SampleFailure')).not.toHaveTextContent(t.stateFilter.published)
+      const failed = t.stateFilter.evaluation_failed + ' ' + t.count.replace('{count}', '1')
+      await user.click(screen.getByRole('button', { name: failed }))
+      const filtered = await screen.findByRole('table')
+      expect(within(filtered).getByRole('row', { name: /SampleFailure/ })).toBeVisible()
+      expect(filtered).not.toHaveTextContent(t.evaluationSummary.status.cancelled)
+    },
+  )
+
   it('preserves a supplied marketplace badge caption outside the skills list', () => {
     render(<OriginBadge summary={{ kind: 'created_by_me', label: 'Existing caption' }} />)
     expect(screen.getByText('Existing caption')).toBeInTheDocument()
