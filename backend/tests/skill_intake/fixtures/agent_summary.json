@@ -1,0 +1,172 @@
+{
+  "trials": [
+    {
+      "case_index": 2,
+      "repeat_index": 0,
+      "arm": "with_skill",
+      "status": "completed",
+      "passed": true,
+      "tokens_in": 17000,
+      "tokens_out": 1200,
+      "cost_usd": "0.06900000",
+      "model_calls": 4,
+      "command_count": 1,
+      "duration_ms": 42000,
+      "created_at": "2026-12-26T10:00:20Z",
+      "completed_at": "2026-12-26T10:01:04Z"
+    },
+    {
+      "case_index": 2,
+      "repeat_index": 0,
+      "arm": "without_skill",
+      "status": "completed",
+      "passed": false,
+      "tokens_in": 8900,
+      "tokens_out": 500,
+      "cost_usd": "0.03420000",
+      "model_calls": 2,
+      "command_count": 0,
+      "duration_ms": 18000,
+      "created_at": "2026-12-26T10:01:04Z",
+      "completed_at": "2026-12-26T10:01:24Z"
+    },
+    {
+      "case_index": 7,
+      "repeat_index": 0,
+      "arm": "with_skill",
+      "status": "completed",
+      "passed": false,
+      "tokens_in": 11500,
+      "tokens_out": 550,
+      "cost_usd": "0.04275000",
+      "model_calls": 3,
+      "command_count": 0,
+      "duration_ms": 20000,
+      "created_at": "2026-12-26T10:01:25Z",
+      "completed_at": "2026-12-26T10:01:47Z"
+    },
+    {
+      "case_index": 7,
+      "repeat_index": 0,
+      "arm": "without_skill",
+      "status": "completed",
+      "passed": false,
+      "tokens_in": 8500,
+      "tokens_out": 400,
+      "cost_usd": "0.03150000",
+      "model_calls": 2,
+      "command_count": 0,
+      "duration_ms": 17000,
+      "created_at": "2026-12-26T10:01:47Z",
+      "completed_at": "2026-12-26T10:02:06Z"
+    }
+  ],
+  "verification_inputs": [
+    {
+      "slot": "agent/2/0/with_skill/0",
+      "tokens_in": 4400,
+      "tokens_out": 210,
+      "cost_usd": "0.01635000"
+    },
+    {
+      "slot": "agent/2/0/with_skill/1",
+      "tokens_in": 5300,
+      "tokens_out": 430,
+      "cost_usd": "0.02235000"
+    },
+    {
+      "slot": "agent/2/0/with_skill/2",
+      "tokens_in": 6000,
+      "tokens_out": 320,
+      "cost_usd": "0.02280000"
+    },
+    {
+      "slot": "grade/2/0/with_skill/0",
+      "tokens_in": 1300,
+      "tokens_out": 240,
+      "cost_usd": "0.00750000"
+    },
+    {
+      "slot": "agent/2/0/without_skill/0",
+      "tokens_in": 7300,
+      "tokens_out": 320,
+      "cost_usd": "0.02670000"
+    },
+    {
+      "slot": "grade/2/0/without_skill/0",
+      "tokens_in": 1600,
+      "tokens_out": 180,
+      "cost_usd": "0.00750000"
+    },
+    {
+      "slot": "agent/7/0/with_skill/0",
+      "tokens_in": 4400,
+      "tokens_out": 110,
+      "cost_usd": "0.01485000"
+    },
+    {
+      "slot": "agent/7/0/with_skill/1",
+      "tokens_in": 5500,
+      "tokens_out": 250,
+      "cost_usd": "0.02025000"
+    },
+    {
+      "slot": "grade/7/0/with_skill/0",
+      "tokens_in": 1600,
+      "tokens_out": 190,
+      "cost_usd": "0.00765000"
+    },
+    {
+      "slot": "agent/7/0/without_skill/0",
+      "tokens_in": 7000,
+      "tokens_out": 240,
+      "cost_usd": "0.02460000"
+    },
+    {
+      "slot": "grade/7/0/without_skill/0",
+      "tokens_in": 1500,
+      "tokens_out": 160,
+      "cost_usd": "0.00690000"
+    }
+  ],
+  "expected": {
+    "summary": {
+      "case_count": 2,
+      "passed_count": 1,
+      "failed_count": 1,
+      "pass_rate": 0.5,
+      "status": "insufficient"
+    },
+    "benchmark": {
+      "requested": 2,
+      "valid": 2,
+      "status": "insufficient",
+      "with_rate": 0.5,
+      "without_rate": 0.0,
+      "lift": 0.5
+    },
+    "case_results": [
+      {
+        "case_index": 2,
+        "with_skill_pass_rate": 1.0,
+        "without_skill_pass_rate": 0.0
+      },
+      {
+        "case_index": 7,
+        "with_skill_pass_rate": 0.0,
+        "without_skill_pass_rate": 0.0
+      }
+    ],
+    "usage": {
+      "measured": true,
+      "tokens_measured": true,
+      "model_calls": 11,
+      "tokens_in": 45900,
+      "tokens_out": 2650,
+      "cost_usd": 0.17745,
+      "exact_cost_usd": "0.17745000"
+    },
+    "started_at": "2026-12-26T10:00:20Z",
+    "completed_at": "2026-12-26T10:02:06Z"
+  }
+}
