@@ -56,8 +56,10 @@ from app.agent_runtime.runtime_effective_capabilities import (
     lease_descriptor_ids,
 )
 from app.agent_runtime.tool_access_policy import ToolOrigin
+from app.config import settings
 from app.llm_gateway.contracts import CallSpec
 from app.llm_gateway.gates import LeasePermit
+from app.llm_gateway.ledger import PostgresLedger
 from app.llm_gateway.middleware import RouteFallbackMiddleware
 from app.tools.risk import interrupt_policy_for_tool
 
@@ -122,7 +124,9 @@ def providers(path: str, specs: Mapping[str, LeaseModelSpec]) -> tuple[ProviderO
     )
 
 
-def _gateway_guard(spec: LeaseModelSpec, guard: LeaseSendGuard) -> LeaseSendGuard:
+def _gateway_guard(
+    spec: LeaseModelSpec, guard: LeaseSendGuard, authority: LateBoundAuthority | None = None
+) -> LeaseSendGuard:
     gateway = spec.gateway
     if gateway is None:
         return guard
@@ -137,7 +141,15 @@ def _gateway_guard(spec: LeaseModelSpec, guard: LeaseSendGuard) -> LeaseSendGuar
         max_output_tokens=spec.params.get("max_tokens"),
     )
     bound = chat_guard(
-        call, gateway.route, limits=gateway.limits, permit_opener=LeasePermit(guard.permit_opener)
+        call,
+        gateway.route,
+        limits=gateway.limits,
+        ledger=PostgresLedger(
+            maker=guard.session_factory,
+            limits=settings.llm_gateway_reserve,
+            prepared=lambda: authority.lease if authority is not None else guard.lease,
+        ),
+        permit_opener=LeasePermit(guard.permit_opener),
     )
     return replace(
         bound,
@@ -168,7 +180,7 @@ def build_lease_models(
                 session_factory=session_factory,
                 permit_opener=authority.open,
             )
-            owned = factory(spec, _gateway_guard(spec, guard))
+            owned = factory(spec, _gateway_guard(spec, guard, authority))
             closers.add(owned.aclose)
             model = owned.model
             if spec.gateway is not None:

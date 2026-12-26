@@ -8,10 +8,10 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from dataclasses import dataclass, replace
+from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_UP, Decimal
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 
 from sqlalchemy import select, update
@@ -35,6 +35,7 @@ from app.services.execution_contract.identity import ContractError, Origin, Scop
 from app.services.execution_contract.settlement import Evidence, Line, reconcile
 from app.services.spend_flush import write_daily_spend
 from app.services.spend_writer import SpendEntry
+from app.team.model_budget import delivery_reservation
 from app.tenancy.company_charges import accounting
 
 from .contracts import (
@@ -49,6 +50,10 @@ from .contracts import (
     Ticket,
     Usage,
 )
+from .receipts import current_event, for_event
+
+if TYPE_CHECKING:
+    from app.agent_runtime.runtime_config import PreparedRunLease
 
 ZERO = Decimal(0)
 UNIT = Decimal("0.00000001")
@@ -83,10 +88,15 @@ class _Company:
 
 class PostgresLedger:
     def __init__(
-        self, maker: Callable[[], AsyncSession] | None = None, *, limits: Mode = "enforce"
+        self,
+        maker: Callable[[], AsyncSession] | None = None,
+        *,
+        limits: Mode = "enforce",
+        prepared: Callable[[], PreparedRunLease | None] | None = None,
     ) -> None:
         self.maker: Any = maker
         self.limits = limits
+        self.prepared = prepared
 
     @asynccontextmanager
     async def _transaction(self, scope: Scope) -> AsyncIterator[AsyncSession]:
@@ -100,9 +110,17 @@ class PostgresLedger:
         return Scope(spec.tenant_id, spec.org_id if spec.user_id else None)
 
     async def open(self, call: RouteCall) -> Ticket:
+        if self.prepared and call.effect_id is None and call.run_event_id is None:
+            lease = self.prepared()
+            if lease is not None and call.spec.run_id == lease.binding.run_id:
+                call.run_event_id = current_event(None)
         scope = self._scope(call.spec)
         estimate, _ = price(call.route, Usage(call.input_tokens))
         async with self._transaction(scope) as db:
+            maximum, _ = price(call.route, Usage(call.input_tokens, call.output_tokens))
+            if team_id := await delivery_reservation(db, call, maximum):
+                call.spec = replace(call.spec, team_reservation_id=team_id)
+                call.reservation_id = team_id
             if call.effect_id is None:
                 effect = await self._begin(db, scope, call)
             else:
@@ -129,8 +147,10 @@ class PostgresLedger:
             db.add(attempt)
             await db.flush()
             if call.effect_id is None and call.spec.team_reservation_id is None:
-                call.reservation_id = await self._reserve(db, scope, call, effect)
+                call.reservation_id = await self._reserve(db, scope, call, effect, maximum)
             ids = effect.effect_id, attempt.attempt_id
+        if receipt := for_event(call.run_event_id):
+            receipt.gateway = True
         call.effect_id = ids[0]
         call.logical.opened = True
         return Ticket(ids[1], estimate)
@@ -147,6 +167,7 @@ class PostgresLedger:
             call_id=str(call_id),
             slot_key=route.key,
             effect_kind="model",
+            item_key=f"team/{spec.team_reservation_id}" if spec.team_reservation_id else "single",
             args_digest=digest([str(call_id), spec.purpose]),
             plan_digest=plan,
             idempotency_class="none",
@@ -202,10 +223,9 @@ class PostgresLedger:
         await db.flush()
 
     async def _reserve(
-        self, db: AsyncSession, scope: Scope, call: RouteCall, effect: Effect
+        self, db: AsyncSession, scope: Scope, call: RouteCall, effect: Effect, amount: Decimal
     ) -> UUID:
         route = call.route
-        amount, _ = price(route, Usage(call.input_tokens, call.output_tokens))
         billing: Literal["company", "member"] = "member" if scope.org_id else "company"
         hold = Reservation(
             **scope.columns(),
@@ -224,7 +244,13 @@ class PostgresLedger:
         quote = Quote(amount, route.rate_version, route.provider, billing)
         windows = [
             window
-            for window in await _windows(db, effect, quote, datetime.now(UTC))
+            for window in await _windows(
+                db,
+                effect,
+                quote,
+                datetime.now(UTC),
+                model_lease=self.prepared() if self.prepared else None,
+            )
             if window.cap is not None
         ]
         windows.sort(
@@ -262,7 +288,7 @@ class PostgresLedger:
                 attempt.error_kind = failure.kind.value
                 attempt.http_status = failure.status
                 attempt.provider_request_id = failure.request_id
-            amount = None
+            amount, source = None, "unknown"
             if usage is not None or outcome.state == "success":
                 usage = usage or Usage(call.input_tokens)
                 amount, source = price(call.route, usage)
@@ -273,10 +299,25 @@ class PostgresLedger:
                 attempt.lost_amount = None
             elif failure is None or failure.sent == "no":
                 attempt.lost_amount = None
-            if outcome.final:
-                return await self._settle(db, call, attempt, amount, usage, outcome.state)
-            attempt.ended_at, attempt.outcome = datetime.now(UTC), outcome.state
-            return None
+            if not outcome.final:
+                attempt.ended_at, attempt.outcome = datetime.now(UTC), outcome.state
+                return None
+            day = datetime.now(UTC).date()
+            total = await self._settle(db, call, attempt, amount, usage, outcome.state, day=day)
+        receipt = for_event(call.run_event_id)
+        if receipt and amount is not None and usage is not None:
+            receipt.usage = usage
+            receipt.charge = ModelCharge(
+                receipt.event_id,
+                usage.tokens_in,
+                usage.tokens_out,
+                float(amount) if source != "unknown" else None,
+                call.route.model_id,
+                day,
+                gateway_booked=True,
+                team_reservation_id=call.spec.team_reservation_id,
+            )
+        return total
 
     async def abandon(self, call: RouteCall, failure: Failure) -> Decimal | None:
         if call.effect_id is None:
@@ -305,10 +346,12 @@ class PostgresLedger:
         amount: Decimal | None,
         usage: Usage | None,
         state: str,
+        *,
+        day: date | None = None,
     ) -> Decimal:
         """Bill the answer, and the sends whose end is unknown at their input estimate."""
         await db.flush()
-        today = datetime.now(UTC).date()
+        today = day or datetime.now(UTC).date()
         lost = await db.execute(
             select(Attempt.attempt_id, Attempt.lost_amount).where(
                 Attempt.effect_id == attempt.effect_id, Attempt.lost_amount > 0
@@ -325,7 +368,7 @@ class PostgresLedger:
             select(Reservation).where(Reservation.effect_id == effect.effect_id).with_for_update()
         )
         if hold is None:
-            await self._team_spend(db, call.spec, call.route, charges)
+            await self._team_spend(db, call.spec, call.route, charges, today)
         elif charges:
             lines = tuple(
                 Line(
@@ -364,6 +407,7 @@ class PostgresLedger:
         spec: CallSpec,
         route: Route,
         charges: Sequence[tuple[UUID, Decimal, Usage, str]],
+        day: date,
     ) -> None:
         """A team already holds the most its member may spend, so spend from that."""
         if spec.team_reservation_id is None:
@@ -374,7 +418,7 @@ class PostgresLedger:
                 user_id=spec.user_id,
                 org_id=spec.org_id,
                 agent_id=spec.agent_id,
-                date=datetime.now(UTC).date(),
+                date=day,
                 event_id=event,
                 model_id=route.model_id,
                 cost_usd=cost,
@@ -425,6 +469,10 @@ class PostgresLedger:
             return False
         person = await db.get_one(Participant, attempt.participant_id)
         hold = await db.scalar(select(Reservation).where(Reservation.effect_id == effect_id))
+        team_id = None
+        if hold is None and effect.item_key.startswith("team/"):
+            team_id = UUID(effect.item_key.removeprefix("team/"))
+            hold = await db.get(Reservation, team_id)
         if hold is None:
             attempt.outcome, attempt.ended_at = "unknown", attempt.ended_at or datetime.now(UTC)
             attempt.cost_source, effect.state = "unknown", "completed"
@@ -435,6 +483,7 @@ class PostgresLedger:
             effect.org_id,
             person.caller_user_id,
             person.actor_agent_id,
+            team_reservation_id=team_id,
         )
         route = Route(hold.provider, "", "", model_id=attempt.model_id)
         call = RouteCall(LogicalCall(effect.request_id, opened=True), spec, route, 0, 0)

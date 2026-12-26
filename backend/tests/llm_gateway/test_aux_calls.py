@@ -66,7 +66,7 @@ def test_default_selection_and_explicit_rollback(monkeypatch: pytest.MonkeyPatch
         "model_routing",
     ):
         assert gateway_enabled(purpose)
-    assert settings.llm_gateway_reserve == "observe"
+    assert settings.llm_gateway_reserve == "enforce"
     monkeypatch.setattr(settings, "llm_gateway_callers", "room_router, memory  ")
     assert gateway_enabled("memory")
     assert not gateway_enabled("room")

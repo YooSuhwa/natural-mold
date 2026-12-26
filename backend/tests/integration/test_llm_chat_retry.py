@@ -22,6 +22,12 @@ from tests.llm_gateway.test_chat_runtime import components, graph, skip_backoff
 pytestmark = pytest.mark.integration
 
 
+@pytest.fixture(autouse=True)
+def chat_sessions(run: BudgetRun, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.database.async_session", run.sessions)
+    monkeypatch.setattr("app.agent_runtime.runtime.usage_guard.async_session", run.sessions)
+
+
 async def _model_step(run: BudgetRun, owner: RunFence) -> Any:
     cfg = replace(
         _config(),

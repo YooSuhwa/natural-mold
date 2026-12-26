@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 from langchain_core.messages import AIMessage
+from langchain_core.messages.ai import UsageMetadata
 from langchain_core.outputs import ChatResult
 from langchain_core.tools import BaseTool, StructuredTool, tool
 from langgraph.checkpoint.memory import InMemorySaver
@@ -35,6 +36,8 @@ from app.agent_runtime.runtime_snapshot_catalog import SnapshotCatalogBuilder
 from app.agent_runtime.tool_access_policy import ToolOrigin
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.organization_execution_proof import live_proof
+from app.llm_gateway.contracts import ModelInput
+from app.llm_gateway.guard import GatewayGuard
 from app.models.conversation_run import ConversationRun
 from app.services import agent_execution_runtime, conversation_run_service
 from app.services.agent_execution_runtime import RuntimeOwnershipRequest
@@ -70,6 +73,7 @@ def task_call(subagent: str, call_id: str) -> AIMessage:
 class GuardedScriptedModel(ScriptedModel):
     """Scripted responses, but each send opens the lease provider permit."""
 
+    scripted_usage: ClassVar[UsageMetadata | None] = None
     _guard: Any = PrivateAttr(default=None)
     _tag: str = PrivateAttr(default="")
 
@@ -78,9 +82,36 @@ class GuardedScriptedModel(ScriptedModel):
     ) -> ChatResult:
         async def attempt() -> ChatResult:
             SENDS.append(self._tag)
-            return self._generate(messages, stop=stop, **kw)
+            result = self._generate(messages, stop=stop, **kw)
+            answer = result.generations[0].message
+            if self.scripted_usage and isinstance(answer, AIMessage) and not answer.usage_metadata:
+                answer.usage_metadata = self.scripted_usage.copy()
+            return result
 
-        return await self._guard.send(attempt)
+        call = ModelInput(messages, kw, getattr(run_manager, "run_id", None))
+        guard = self._guard
+        if self.scripted_usage and isinstance(guard, GatewayGuard):
+            cap = (
+                kw.get("max_tokens")
+                or guard.spec.max_output_tokens
+                or guard.route.max_output_tokens
+            )
+            if cap:
+                guard = replace(guard, spec=replace(guard.spec, max_output_tokens=cap))
+                return await guard.send(
+                    attempt, call=call, input_tokens=self.scripted_usage["input_tokens"]
+                )
+        return await guard.send(attempt, call=call)
+
+
+def meter_scripted_team(
+    monkeypatch: pytest.MonkeyPatch, tokens_in: int = 3, tokens_out: int = 2
+) -> None:
+    """Scripted models consume a fixed number of tokens per step, including the system prompt."""
+    usage = UsageMetadata(
+        input_tokens=tokens_in, output_tokens=tokens_out, total_tokens=tokens_in + tokens_out
+    )
+    monkeypatch.setattr(GuardedScriptedModel, "scripted_usage", usage)
 
 
 @dataclass(eq=False)

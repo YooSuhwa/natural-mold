@@ -1,19 +1,28 @@
-"""Prepared leases must account for model sends after the lease closes."""
+"""Prepared model usage is charged once, including after explicit gateway rollback."""
 
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 import pytest
 from langchain_core.messages import AIMessage
+from langchain_core.outputs import ChatResult
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime_hydration_guard import active_lease_run
+from app.config import settings
 from app.hooks.builtin import spend_hook
+from app.llm_gateway.adapters import send_once
+from app.llm_gateway.contracts import CallSpec, Route, Usage
+from app.llm_gateway.guard import GatewayGuard
+from app.llm_gateway.ledger import PostgresLedger
+from app.llm_gateway.receipts import current_event
 from app.models.daily_spend_model import DailySpendModel
 from app.models.daily_spend_user import DailySpendUser
 from app.models.model import Model
+from app.models.spend_event import SpendEvent
 from app.services import spend_events, spend_journal, spend_writer
 from app.services.spend_writer import DailySpendUpdateQueue, SpendEntry
 from app.services.usage_aggregate import get_daily_spend
@@ -38,11 +47,25 @@ async def price(db: AsyncSession, name: str, value: str) -> Model:
 
 
 @pytest.mark.parametrize(
-    "mode", ["wait", "stream", "trigger", "trigger_disconnect", "trigger_lost_ack"]
+    ("mode", "gateway"),
+    [
+        pytest.param("wait", True, id="wait"),
+        pytest.param("stream", True, id="stream"),
+        pytest.param("trigger", True, id="trigger"),
+        pytest.param("wait", False, id="legacy_wait"),
+        pytest.param("stream", False, id="legacy_stream"),
+        pytest.param("trigger", False, id="legacy_trigger"),
+        pytest.param("trigger_disconnect", False, id="trigger_disconnect"),
+        pytest.param("trigger_lost_ack", False, id="trigger_lost_ack"),
+    ],
 )
 async def test_prepared_priced_dispatch(
-    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, gateway: bool
 ) -> None:
+    if not gateway:
+        enabled = settings.llm_gateway_callers.split(",")
+        enabled.remove("chat_lease")
+        monkeypatch.setattr(settings, "llm_gateway_callers", ",".join(enabled))
     writer = DailySpendUpdateQueue()
     writer._session_factory = TestSession
     writer.journal_dir = tmp_path / "journal"
@@ -103,10 +126,20 @@ async def test_prepared_priced_dispatch(
         user = call.key.user_id
         expected = {root.id: (2, Decimal("0.50")), child.id: (1, Decimal("0.50"))}
     await writer.stop()
-    assert len(inside) == len(kit.SENDS)
-    assert all(entry.user_id == user for entry in inside)
-    assert {e.model_id for e in inside} == set(expected)
+    if gateway:
+        assert not inside
+    else:
+        assert len(inside) == len(kit.SENDS)
+        assert all(entry.user_id == user for entry in inside)
+        assert {e.model_id for e in inside} == set(expected)
     async with TestSession() as check:
+        events = list(await check.scalars(select(SpendEvent).where(SpendEvent.user_id == user)))
+        assert len(events) == sum(count for count, _amount in expected.values())
+        assert all(row.settled_at is not None for row in events)
+        if gateway:
+            assert all(row.purpose and row.cost_source == "catalog" for row in events)
+        else:
+            assert {row.event_id for row in events} == {entry.event_id for entry in inside}
         actual = {
             r.model_id: (r.request_count, r.total_cost_usd)
             for r in await check.scalars(select(DailySpendModel))
@@ -126,3 +159,65 @@ async def test_prepared_priced_dispatch(
         assert {
             r["target_id"]: (r["request_count"], Decimal(str(r["total_cost_usd"]))) for r in rows
         } == {str(k): v for k, v in expected.items()}
+
+
+async def test_prepared_send_without_input_keeps_the_model_receipt_separate_from_auxiliary_cost(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scheduled = await trigger.seed_trigger(db)
+    root = await price(db, scheduled.root_model, "0.05")
+    context = scheduled.graph.context
+    writer = DailySpendUpdateQueue()
+    writer._session_factory = TestSession
+    writer.journal_dir = tmp_path / "journal"
+    monkeypatch.setattr(spend_hook, "spend_queue", writer)
+    trigger.install(monkeypatch, tmp_path, scheduled, {root.model_name: [paid(AIMessage("done"))]})
+    auxiliary = GatewayGuard.of(
+        CallSpec("moderation", context.tenant_id, context.org_id, context.user_id),
+        Route("fixture", "content-check", ""),
+        PostgresLedger(TestSession),
+    )
+    model_events: list[UUID] = []
+
+    async def check_content() -> str:
+        return "ok"
+
+    async def generate(
+        self: kit.GuardedScriptedModel,
+        messages: Any,
+        stop: Any = None,
+        run_manager: Any = None,
+        **kw: Any,
+    ) -> ChatResult:
+        active = current_event(None)
+        assert active is not None
+        model_events.append(active)
+        await send_once(
+            auxiliary,
+            check_content,
+            input_tokens=0,
+            measure=lambda _: Usage(provider_cost=Decimal("0.03")),
+        )
+
+        async def attempt() -> ChatResult:
+            return self._generate(messages, stop=stop, **kw)
+
+        return await self._guard.send(attempt)
+
+    monkeypatch.setattr(kit.GuardedScriptedModel, "_agenerate", generate)
+    result = await trigger.execute(scheduled)
+    await writer.stop()
+    assert result is not None and result.status == "success"
+    [event] = model_events
+    async with TestSession() as check:
+        rows = list(await check.scalars(select(SpendEvent).filter_by(user_id=context.user_id)))
+        assert len(rows) == 2
+        [model] = [row for row in rows if row.event_id == event]
+        [extra] = [row for row in rows if row.purpose == "moderation"]
+        assert model.model_id == root.id and model.cost_usd == Decimal("0.25")
+        assert extra.event_id != event and extra.model_id is None
+        assert extra.cost_usd == Decimal("0.03")
+        member = (
+            await check.scalars(select(DailySpendUser).filter_by(user_id=context.user_id))
+        ).one()
+        assert member.total_cost_usd == Decimal("0.28")

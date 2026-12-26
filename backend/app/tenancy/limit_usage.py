@@ -72,6 +72,7 @@ class LimitState:
     used: Decimal
     period: Period
     source: Literal["member", "org_default"] | None = None
+    held: Decimal = Decimal(0)
 
     @property
     def spend_kind(self) -> Literal["weekly_spend", "monthly_spend"]:
@@ -89,7 +90,7 @@ class LimitState:
 
     @property
     def remaining(self) -> Decimal | None:
-        return None if self.limit is None else max(self.limit - self.used, Decimal(0))
+        return None if self.limit is None else max(self.limit - self.used - self.held, Decimal(0))
 
 
 def company_timezone(tenant_settings: Mapping[str, object] | None) -> ZoneInfo:
@@ -180,6 +181,43 @@ def daily_cost(scope: Scope, scope_id: UUID, period: Period, *, org_id: UUID | N
     return query.scalar_subquery()
 
 
+def held_amount(
+    tenant_id: UUID, scope: Scope, scope_id: UUID, period: Period, *, org_id: UUID | None
+):
+    from app.models.execution_contract import BudgetPeriod
+    from app.services.execution_contract.periods import subject_key
+
+    held = select(BudgetPeriod.held).filter_by(
+        tenant_id=tenant_id,
+        axis=scope,
+        subject_key=subject_key(org_id, scope, scope_id),
+        period_kind=period.kind,
+        period_start=period.starts_at,
+        currency="USD",
+    )
+    return func.coalesce(held.scalar_subquery(), Decimal(0))
+
+
+async def spend_balance(
+    db: AsyncSession,
+    tenant_id: UUID,
+    scope: Scope,
+    scope_id: UUID,
+    period: Period,
+    *,
+    org_id: UUID | None,
+) -> tuple[Decimal, Decimal]:
+    from app.tenancy.company_charges import accounting, company_sum
+
+    posted = daily_cost(scope, scope_id, period, org_id=org_id)
+    if scope == "tenant":
+        posted = posted + company_sum(tenant_id, period.start, period.end)
+    held = held_amount(tenant_id, scope, scope_id, period, org_id=org_id)
+    async with accounting(db):
+        used, reserved = (await db.execute(select(posted, held))).one()
+    return used, reserved
+
+
 async def spend_used(
     db: AsyncSession, scope: Scope, scope_id: UUID, period: Period, *, org_id: UUID | None = None
 ) -> Decimal:
@@ -225,7 +263,7 @@ async def subject_states(
     month: Period,
     week: Period | None,
     *,
-    member_month_cost: Decimal | None = None,
+    member_month_balance: tuple[Decimal, Decimal] | None = None,
 ) -> tuple[LimitState, ...]:
     org = await load_org(db, subject.org_id)
     states: list[LimitState] = []
@@ -237,12 +275,18 @@ async def subject_states(
         period: Period,
         source: Literal["member", "org_default"] | None = None,
     ) -> None:
-        if value is not None:
-            if scope == "user" and period.kind == "month" and member_month_cost is not None:
-                used = member_month_cost
-            else:
-                used = await spend_used(db, scope, sid, period, org_id=subject.org_id)
-            states.append(LimitState(scope, sid, value, used, period, source))
+        if value is None:
+            return
+        if member_month_balance is None:
+            used = await spend_used(db, scope, sid, period, org_id=subject.org_id)
+            held = Decimal(0)
+        elif scope == "user" and period.kind == "month":
+            used, held = member_month_balance
+        else:
+            used, held = await spend_balance(
+                db, subject.tenant_id, scope, sid, period, org_id=subject.org_id
+            )
+        states.append(LimitState(scope, sid, value, used, period, source, held))
 
     if tenant is not None:
         await add(

@@ -241,11 +241,18 @@ def _agent(*, user_id: uuid.UUID, name: str, model: Model) -> Agent:
     return agent
 
 
+@pytest.mark.parametrize("catalog", ["missing", "matched", "other_endpoint", "unassigned"])
 async def test_a_child_agent_middleware_model_runs_on_the_child_route(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, catalog: str
 ) -> None:
-    from app.agent_runtime.subagents import build_subagents_config
+    from decimal import Decimal
 
+    from sqlalchemy import select
+
+    from app.agent_runtime.subagents import build_subagents_config
+    from app.models.execution_contract import Attempt, Reservation
+
+    monkeypatch.setattr("app.database.async_session", TestSession)
     enable_child_instructions(monkeypatch, False)
     owner_id = uuid.uuid4()
     await ensure_unit_scope(
@@ -277,6 +284,21 @@ async def test_a_child_agent_middleware_model_runs_on_the_child_route(
         )
     ]
     db.add_all([parent_model, child_model, parent, child])
+    selector = Model(
+        id=uuid.uuid4(),
+        provider=child_model.provider,
+        model_name="pick",
+        display_name="Select tools",
+        tenant_id=TEST_TENANT_ID if catalog == "unassigned" else None,
+        base_url="https://other.example/v1"
+        if catalog == "other_endpoint"
+        else child_model.base_url,
+        cost_per_input_token=Decimal("0.000001"),
+        cost_per_output_token=Decimal("0.000004"),
+        max_output_tokens=1000,
+    )
+    if catalog != "missing":
+        db.add(selector)
     await db.commit()
     identity = resolve_agent_run_identity(
         agent_id=parent.id,
@@ -333,6 +355,18 @@ async def test_a_child_agent_middleware_model_runs_on_the_child_route(
         "https://child-gateway.example/v1/chat/completions",
         "child-key",
     )
+    async with TestSession() as check:
+        attempt = (await check.scalars(select(Attempt).filter_by(purpose="middleware"))).one()
+        hold = (
+            await check.scalars(select(Reservation).filter_by(effect_id=attempt.effect_id))
+        ).one()
+        if catalog == "matched":
+            assert attempt.model_id == selector.id
+            assert Decimal("0.004") <= hold.max_amount < Decimal("0.005")
+        else:
+            assert attempt.model_id is None
+            assert hold.max_amount == 0
+        assert hold.state == "released"
 
 
 def _moderation(cfg: AgentConfig) -> tuple[Any, Any]:

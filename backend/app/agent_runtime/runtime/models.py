@@ -22,6 +22,7 @@ from app.agent_runtime.runtime.gateway_chat import (
     build_candidate,
     chat_enabled,
 )
+from app.agent_runtime.runtime.middleware_catalog import MODEL_FIELDS as _MIDDLEWARE_MODEL_FIELDS
 from app.agent_runtime.runtime_config import AgentConfig
 from app.exceptions import AppError
 
@@ -43,9 +44,6 @@ class OpenAIModerationModelRequiredError(AppError):
             ),
             status=422,
         )
-
-
-_MIDDLEWARE_MODEL_FIELDS = frozenset({"model", "fallback_model"})
 
 
 def _require_middleware_model_key(provider: str, keys: dict[str, str | None]) -> str:
@@ -89,6 +87,7 @@ def _resolve_middleware_model_params(
     base_urls: dict[str, str | None] | None = None,
     room_models: RoomAuxiliaryModels | None = None,
     cfg: AgentConfig | None = None,
+    catalog: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """미들웨어 config의 model 문자열을 BaseChatModel 객체로 사전 해석.
 
@@ -120,6 +119,10 @@ def _resolve_middleware_model_params(
                 if room_models is not None:
                     route["_moldy_single_send"] = True
                 if cfg is not None and chat_enabled(cfg, "middleware"):
+                    if (entry := (catalog or {}).get(val)) and (
+                        room_models is None or str(room_models.routes[val][0]) == entry["model_id"]
+                    ):
+                        route.update(entry)
                     model = build_candidate(
                         cfg,
                         {"provider": prov, "model_name": mname, **route},

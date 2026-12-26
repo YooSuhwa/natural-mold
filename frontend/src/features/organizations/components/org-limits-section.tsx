@@ -17,6 +17,7 @@ export function OrgLimitsSection({ orgId, canEdit }: { orgId: string; canEdit: b
   const t = useTranslations('orgAdmin.settings.limits')
   const limits = useOrgLimits(orgId)
   const save = useSaveMemberDefaultLimit(orgId)
+  const held = usd(limits.data?.held, true)
   return (
     <SettingsSectionCard title={t('title')} description={t('description')}>
       {limits.isPending ? (
@@ -29,6 +30,11 @@ export function OrgLimitsSection({ orgId, canEdit }: { orgId: string; canEdit: b
               limit: usd(limits.data.monthly_spend_limit, true) ?? t('noLimit'),
             })}
           </p>
+          {held && (
+            <p className="text-xs text-muted-foreground tabular-nums">
+              {t('held', { amount: held })}
+            </p>
+          )}
           <p className="text-xs text-muted-foreground">
             {t('resets', { date: formatDisplayDate(limits.data.resets_at, { locale }) })}
           </p>

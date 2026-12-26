@@ -284,7 +284,7 @@ class Settings(AuthzSettings):
         "credential_test,health_check,builder,skill_builder,assistant,skill_eval,chat,trigger,"
         "api,middleware,chat_refusal_retry,chat_lease"
     )
-    llm_gateway_reserve: Literal["observe", "enforce"] = "observe"
+    llm_gateway_reserve: Literal["observe", "enforce"] = "enforce"
     llm_agentgateway_url: str = ""
     llm_authz_token_secret: str = ""
     llm_authz_gateway_secret: str = ""

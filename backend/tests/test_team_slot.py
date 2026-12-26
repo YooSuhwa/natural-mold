@@ -1,4 +1,5 @@
 from decimal import Decimal
+from functools import wraps
 
 import pytest
 from langchain_core.messages import AIMessage
@@ -125,6 +126,7 @@ async def exercise_slot(
             raise ContractError("budget_exceeded")
 
         monkeypatch.setattr(activation_module, "reserve_input", no_budget)
+    kit.meter_scripted_team(monkeypatch, 4, 1)
     registry = kit.fresh_registry(monkeypatch)
     if saver is not None:
         monkeypatch.setattr(kit.checkpointer, "get_checkpointer", lambda: saver)
@@ -135,6 +137,7 @@ async def exercise_slot(
     generate = kit.GuardedScriptedModel._agenerate
     seen = []
 
+    @wraps(generate)
     async def step(self, messages, *args, **kwargs):
         messages = plain_tool_results(messages)
         seen.append(str(messages[-1].content))
@@ -532,7 +535,19 @@ async def exercise_slot(
             await db.refresh(q)
             assert q.decision == "canceled"
             assert not await db.scalar(select(Delivery.id).filter_by(active=True))
-            assert (await db.scalars(select(Reservation.state))).one() == "released"
+            released = (
+                await db.scalars(
+                    select(Reservation)
+                    .join(Delivery, Delivery.reservation_id == Reservation.reservation_id)
+                    .where(Delivery.run_id == activation.id, Delivery.message_id == q.id)
+                )
+            ).one()
+            assert released.quote_kind == "fixed" and released.max_amount == Decimal("11")
+            assert released.state == "released"
+            others = await db.scalars(
+                select(Reservation).where(Reservation.reservation_id != released.reservation_id)
+            )
+            assert all(r.quote_kind == "estimate" and r.state == "settled" for r in others)
             assert await open_agent_task_count(db, conv.id, OWNER) == 1
             assert not await try_queue(db, OWNER, q.id)
             return
@@ -549,7 +564,9 @@ async def exercise_slot(
         await _end(db, activation.id)
         assert not await try_queue(db, OWNER, q.id)
     elif peer:
-        await answer_in_sibling(db, second, name, tmp_path, q, registry, seen)
+        with monkeypatch.context() as sibling:
+            kit.meter_scripted_team(sibling, 8, 1)
+            await answer_in_sibling(db, second, name, tmp_path, q, registry, seen)
     else:
         await answer_in_active_graph(owner, q.id)
     reply = (await db.scalars(select(Message).filter_by(question_id=q.id))).one()
@@ -756,6 +773,10 @@ async def exercise_slot(
         await db.refresh(reply)
         await db.refresh(task)
         assert reply.read_at and reply.consuming_run_id == resumed and reply.model_event_id
+        from app.models.spend_event import SpendEvent
+
+        charge = await db.get_one(SpendEvent, (OWNER.tenant_id, reply.model_event_id))
+        assert (charge.tokens_in, charge.tokens_out, charge.cost_usd) == (4, 1, Decimal("0.05"))
         assert task.state == "running" and not task.interrupt and not task.waiting_for
         assert not await unfinished(db, worker2)
         receipt = (await db.scalars(select(Delivery).filter_by(run_id=resumed))).one()

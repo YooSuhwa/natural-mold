@@ -308,10 +308,12 @@ describe('OrganizationSettingsContent governance sections (S08)', () => {
   })
 
   it('shows org usage and saves the member default limit under the org limit', async () => {
+    api.getLimits.mockResolvedValue(makeLimitView({ held: '0.00001234' }))
     api.putMemberDefault.mockResolvedValue(makeLimitView({ default_member_limit: '20' }))
     render(<OrganizationSettingsContent />)
 
     expect(await screen.findByText('이번 달 사용 $12.50 / 한도 $100.00')).toBeInTheDocument()
+    expect(screen.getByText(/사용 중 \$0\.00001234/)).toBeVisible()
     for (const name of ['검색 정책 저장', '보존 정책 저장', '기본 한도 저장']) {
       expect(await screen.findByRole('button', { name, exact: true })).not.toHaveClass(
         'bg-primary-strong',

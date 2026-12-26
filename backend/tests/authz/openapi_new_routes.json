@@ -62610,6 +62610,12 @@
     },
     "MemberPeriod": {
       "properties": {
+        "held": {
+          "default": "0",
+          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+          "title": "Held",
+          "type": "string"
+        },
         "limit": {
           "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
           "title": "Limit",
@@ -67648,6 +67654,12 @@
           ],
           "title": "Effective Limit"
         },
+        "held": {
+          "default": "0",
+          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+          "title": "Held",
+          "type": "string"
+        },
         "id": {
           "format": "uuid",
           "title": "Id",
@@ -67787,6 +67799,18 @@
             }
           ],
           "title": "Weekly Effective Limit"
+        },
+        "weekly_held": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Weekly Held"
         },
         "weekly_limits_writable": {
           "anyOf": [
@@ -89050,6 +89074,12 @@
           ],
           "title": "Effective Limit"
         },
+        "held": {
+          "default": "0",
+          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+          "title": "Held",
+          "type": "string"
+        },
         "id": {
           "format": "uuid",
           "title": "Id",
@@ -89177,6 +89207,18 @@
             }
           ],
           "title": "Weekly Effective Limit"
+        },
+        "weekly_held": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Weekly Held"
         },
         "weekly_limits_writable": {
           "anyOf": [

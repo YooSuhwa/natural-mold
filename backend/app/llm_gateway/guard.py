@@ -165,7 +165,7 @@ class GatewayGuard(LeaseSendGuard):
         )
         asked = options.get("max_tokens") or self.spec.max_output_tokens
         most = min(self.route.max_output_tokens or RESERVED_OUTPUT_TOKENS, RESERVED_OUTPUT_TOKENS)
-        from app.agent_runtime.spend_callback import _event
+        from .receipts import current_event
 
         spec = self.spec
         if spec.purpose in {"chat", "trigger", "api"} and resending_refused_request.get():
@@ -180,7 +180,7 @@ class GatewayGuard(LeaseSendGuard):
             self.route,
             tokens,
             asked or most,
-            _event(call.run_id) if call and call.run_id else None,
+            current_event(call.run_id) if call else None,
             spans=CallSpans(spec, self.route, logical, call.run_id if call else None),
         )
 
