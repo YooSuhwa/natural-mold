@@ -14,7 +14,8 @@ export async function oversizedDraft(ctx, draft, id, input) {
   await expect(input).toBeEditable()
   await expect(draft.saveButton).toBeEnabled()
   await expect(input).toHaveValue(long)
-  await message.scrollIntoViewIfNeeded()
+  await expect(message).toBeFocused(visible)
+  await expect(message).toBeInViewport(visible)
   await step(
     'invalid-size-preserved',
     'Expected validation error (422). The draft remains editable.',
