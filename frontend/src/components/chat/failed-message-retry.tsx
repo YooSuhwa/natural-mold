@@ -139,7 +139,7 @@ export function LocalSendIssue({
     </section>
   )
 }
-import type { PartialModelOutput } from '@/lib/chat/partial-model-output'
+import { canRetryPartialOutput, type PartialModelOutput } from '@/lib/chat/partial-model-output'
 import type { ChatCommandActions } from '@/lib/chat/commands/chat-command-types'
 import { conversationGateFailureFromError } from '@/lib/chat-runs/conversation-gate-error'
 import { connectionRequirementsOf } from '@/lib/chat/connection-requirement'
@@ -155,7 +155,11 @@ export interface FailedMessageRetryContextValue {
 type FailedMessageRetryResolution =
   | { readonly kind: 'legacy' }
   | { readonly kind: 'unavailable' }
-  | { readonly kind: 'partial'; readonly output: PartialModelOutput }
+  | {
+      readonly kind: 'partial'
+      readonly output: PartialModelOutput
+      readonly retryAction: RetryAction
+    }
   | { readonly kind: 'available'; readonly retryAction: NonNullable<RetryAction> }
 
 const FailedMessageRetryContext = createContext<FailedMessageRetryContextValue | null>(null)
@@ -194,7 +198,13 @@ export function useFailedMessageRetryAction(
   }
   if (context.partialOutput !== undefined) {
     return context.partialOutput
-      ? { kind: 'partial', output: context.partialOutput }
+      ? {
+          kind: 'partial',
+          output: context.partialOutput,
+          retryAction: canRetryPartialOutput(context.partialOutput)
+            ? context.retryAction
+            : undefined,
+        }
       : { kind: 'unavailable' }
   }
   return context.retryAction
@@ -229,7 +239,7 @@ export function FailedMessageRetryButton({
   const reportError = useFailedRetryErrorToast()
   const submittingRef = useRef(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const retryAction = resolution.kind === 'available' ? resolution.retryAction : undefined
+  const retryAction = 'retryAction' in resolution ? resolution.retryAction : undefined
   const retry = useCallback(async () => {
     if (!retryAction || submittingRef.current) return
     submittingRef.current = true

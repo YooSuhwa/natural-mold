@@ -58,6 +58,7 @@ from app.agent_runtime.model_provider_builders import (
     _apply_context_window_profile,
     _apply_gpt5_quirks,
     _apply_openai_compatible_base_url,
+    _apply_reasoning_support,
     _apply_sampling_support,
 )
 from app.agent_runtime.model_provider_registry import (
@@ -70,7 +71,7 @@ OPENAI_FAMILY = frozenset({"openai", "custom", "openrouter", "openai_compatible"
 SUPPORTED_PROVIDERS = OPENAI_FAMILY | {"anthropic", "google"}
 _SCALAR_PARAMS = ("temperature", "top_p", "max_tokens")
 _ALLOWED_PARAMS = frozenset(
-    {*_SCALAR_PARAMS, "context_window", "use_responses_api", "prompt_cache_key"}
+    {*_SCALAR_PARAMS, "context_window", "use_responses_api", "prompt_cache_key", "reasoning_effort"}
 )
 
 
@@ -121,6 +122,9 @@ def _base_kwargs(spec: LeaseModelSpec) -> tuple[dict[str, Any], int | None]:
             continue
         kwargs[name] = value
     _apply_sampling_support(spec.provider, spec.model_name, kwargs)
+    _apply_reasoning_support(
+        spec.provider, spec.model_name, kwargs, spec.params.get("reasoning_effort")
+    )
     if spec.params.get("use_responses_api") is not None:
         if spec.provider not in OPENAI_FAMILY:
             raise LeaseProviderTransportError("use_responses_api is OpenAI-family only")

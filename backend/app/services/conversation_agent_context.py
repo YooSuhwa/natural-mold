@@ -54,6 +54,7 @@ from app.feature_settings import (
     CONVERSATION_MESSAGES,
     effective_setting,
 )
+from app.llm_gateway.capabilities import catalog_details
 from app.llm_gateway.system_chat import role_route
 from app.models.agent import (
     AGENT_RUNTIME_PROFILE_ASSISTANT_EDIT,
@@ -296,7 +297,7 @@ async def resolve_agent_context(
         fallback_chain,
         agent,
         AgentCredentialAccess(context, identity),
-        record_credential_ids=pin_model,
+        record_credential_ids=True,
     )
     provider_api_keys: dict[str, str | None] | None = {model.provider: api_key} if api_key else None
 
@@ -358,6 +359,7 @@ async def resolve_agent_context(
         context_window=model.context_window,
         user_id=str(user.id),
         model_id=str(model.id) if model else None,
+        model_catalog=catalog_details(model),
         llm_credential_id=(
             str(agent.llm_credential.id)
             if agent.llm_credential is not None and model is agent.model

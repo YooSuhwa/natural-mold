@@ -28,6 +28,8 @@ from app.agent_runtime.runtime.model_response_content import (
 )
 from app.agent_runtime.runtime.models import _is_retryable_model_error
 from app.agent_runtime.stream_retry_policy import stop_delegation_retry
+from app.llm_gateway.attempts import Limits
+from app.llm_gateway.middleware import RouteFallbackMiddleware
 
 
 def _empty_result(response: Any) -> Any:
@@ -101,11 +103,24 @@ class EmptyContentRetryMiddleware(AgentMiddleware):
             return _empty_result(response)
 
 
+def gateway_reliability(candidates: list[BaseChatModel], limits: Limits) -> list[AgentMiddleware]:
+    return [
+        RefusalNoticeMiddleware(),
+        RouteFallbackMiddleware(candidates[1:], limits),
+        EmptyContentRetryMiddleware(max_retries=0),
+        ProviderRefusalMiddleware(),
+    ]
+
+
 def _build_default_reliability_middleware(
     model_candidates: list[BaseChatModel],
     *,
     configured_types: set[str],
+    gateway_limits: Limits | None = None,
 ) -> list[Any]:
+    if gateway_limits is not None:
+        return gateway_reliability(model_candidates, gateway_limits)
+
     from app.agent_runtime.runtime.studio_retry import StudioAwareRetry
 
     middleware: list[Any] = [RefusalNoticeMiddleware()]

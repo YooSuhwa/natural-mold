@@ -1,26 +1,57 @@
-"""Ask the next route when one route has given up.
-
-A model that was given tools holds them in its provider's own form. A change of provider has to
-start from the request before that, so it lives here and not in the model object.
-"""
+"""Switch routes before provider-specific tool and cache formatting, never after output."""
 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
 from langchain.agents.middleware.model_fallback import _sanitize_request_for_fallback
 from langchain_core.language_models import BaseChatModel
+from langchain_core.messages.utils import count_tokens_approximately
+
+from app.agent_runtime.runtime.model_refusal import (
+    RefusalRetry,
+    ResendObserver,
+    provider_of,
+    resending_refused_request,
+)
+from app.agent_runtime.stream_retry_authority import model_attempt_scope
+from app.agent_runtime.stream_retry_policy import stop_delegation_retry
 
 from .attempts import SWITCHABLE, Limits
+from .capabilities import requires_vision, supports_request
 from .contracts import LLMErrorKind, LogicalCall
 from .errors import classify
 from .guard import LOGICAL_CALL
 
 
-def _window(model: Any) -> int:
-    return (getattr(model, "profile", None) or {}).get("max_input_tokens") or 0
+def _window(model: BaseChatModel) -> int:
+    return (model.profile or {}).get("max_input_tokens") or 0
+
+
+def _compatible(request: ModelRequest, fallbacks: Sequence[BaseChatModel]) -> list[BaseChatModel]:
+    if not fallbacks:
+        return []
+    messages = [*request.messages]
+    if request.system_message is not None:
+        messages.insert(0, request.system_message)
+    needs_vision = requires_vision(messages)
+    tokens = count_tokens_approximately(
+        messages, tools=request.tools, chars_per_token=2, tokens_per_image=1600
+    )
+    compatible = []
+    for model in fallbacks:
+        profile = model.profile or {}
+        if supports_request(
+            supports_vision=profile.get("image_inputs"),
+            supports_function_calling=profile.get("tool_calling"),
+            context_window=profile.get("max_input_tokens"),
+            needs_vision=needs_vision,
+            needs_tools=bool(request.tools),
+            input_tokens=tokens,
+        ):
+            compatible.append(model)
+    return compatible
 
 
 async def invoke_with_fallback[T](
@@ -29,6 +60,8 @@ async def invoke_with_fallback[T](
     send: Callable[[BaseChatModel], Awaitable[T]],
     *,
     limits: Limits = Limits(),
+    on_refusal: Callable[[BaseChatModel, Sequence[BaseChatModel], Exception], Awaitable[T]]
+    | None = None,
 ) -> T:
     """Share one send budget across routes, including calls outside an agent graph."""
     logical = LogicalCall()
@@ -37,19 +70,38 @@ async def invoke_with_fallback[T](
         candidates = [primary, *fallbacks]
         index = 0
         while True:
+            logical.balance_notice = None
+            before_send = logical.sends
             try:
                 return await send(candidates[index])
             except Exception as error:
-                kind = classify(error).kind
-                if kind not in SWITCHABLE or logical.sends >= limits.total:
+                if logical.sends == before_send or logical.stopped or logical.sends >= limits.total:
+                    raise
+                retry = logical.stream_retry
+                failure = (
+                    retry.failure if retry is not None and retry.error is error else classify(error)
+                )
+                kind = failure.kind
+                if kind is LLMErrorKind.REFUSAL and on_refusal is not None:
+                    return await on_refusal(candidates[index], candidates[index + 1 :], error)
+                if kind not in SWITCHABLE or (
+                    kind is LLMErrorKind.BAD_REQUEST and failure.status is None
+                ):
                     raise
                 longest = _window(candidates[index])
                 index += 1
+                if retry is not None:
+                    while index < len(candidates) and not retry.accepts(candidates[index]):
+                        index += 1
                 if kind is LLMErrorKind.CONTEXT:
                     while index < len(candidates) and _window(candidates[index]) <= longest:
                         index += 1
                 if index >= len(candidates):
                     raise
+    except Exception:
+        if logical.balance_notice is not None:
+            await logical.balance_notice.deliver()
+        raise
     finally:
         LOGICAL_CALL.reset(token)
 
@@ -59,6 +111,9 @@ class RouteFallbackMiddleware(AgentMiddleware):
         super().__init__()
         self.fallbacks = tuple(fallbacks)
         self.limits = limits or Limits()
+        self.retry = RefusalRetry()
+        self.on_resend: ResendObserver | None = None
+        self.single_send_model: Callable[[BaseChatModel], BaseChatModel] | None = None
 
     async def awrap_model_call(
         self,
@@ -71,4 +126,40 @@ class RouteFallbackMiddleware(AgentMiddleware):
             clean = _sanitize_request_for_fallback(request, candidate)
             return await handler(clean.override(model=candidate))
 
-        return await invoke_with_fallback(request.model, self.fallbacks, send, limits=self.limits)
+        async def refused(
+            source: BaseChatModel, remaining: Sequence[BaseChatModel], error: Exception
+        ) -> ModelResponse:
+            for candidate in remaining:
+                destination = provider_of(candidate)
+                if not destination or not self.retry.allows(
+                    provider_of(source),
+                    destination,
+                    source_url=getattr(source, "_moldy_refusal_endpoint", None),
+                    destination_url=getattr(candidate, "_moldy_refusal_endpoint", None),
+                ):
+                    continue
+                if self.single_send_model is None:
+                    raise error
+                once = self.single_send_model(candidate)
+                if self.on_resend is not None:
+                    await self.on_resend(provider_of(source), destination)
+                token = resending_refused_request.set(True)
+                try:
+                    return await send(once)
+                finally:
+                    resending_refused_request.reset(token)
+            raise error
+
+        execution = getattr(request.runtime, "execution_info", None)
+        with model_attempt_scope(execution, self.limits.per_route):
+            try:
+                return await invoke_with_fallback(
+                    request.model,
+                    _compatible(request, self.fallbacks),
+                    send,
+                    limits=self.limits,
+                    on_refusal=refused,
+                )
+            except Exception as error:
+                stop_delegation_retry(error)
+                raise

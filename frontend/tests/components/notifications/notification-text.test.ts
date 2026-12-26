@@ -2,6 +2,7 @@ import { createTranslator } from 'next-intl'
 
 import { notificationText } from '@/components/notifications/notification-text'
 import type { NotificationView } from '@/lib/types/notification'
+import en from '../../../messages/en.json'
 import ko from '../../../messages/ko.json'
 
 const t = createTranslator({
@@ -136,5 +137,29 @@ describe('chat work transitions', () => {
     ).not.toContain('연구원')
     expect(notificationText(note, t)).toBe(message)
     expect(notificationText({ ...note, target: null }, t)).toBe('이 알림의 대상을 열 수 없어요')
+  })
+})
+
+describe('notificationText provider balance', () => {
+  it('names the affected key only while its owner can see it', () => {
+    const note = grant({
+      kind: 'connection.owner_needed',
+      target: { type: 'credential_quota', id: 'key', name: '기본 모델 키', accessible: true },
+      actor: null,
+      payload: {},
+    })
+    expect(notificationText(note, t)).toMatch(/기본 모델 키.*잔액이 부족/)
+    const english = createTranslator({
+      locale: 'en',
+      messages: en,
+      namespace: 'notifications',
+    }) as unknown as Parameters<typeof notificationText>[1]
+    expect(notificationText(note, english)).toMatch(/기본 모델 키.*insufficient credit/)
+    const hidden = {
+      ...note,
+      target: { type: 'credential_quota', id: null, name: null, accessible: false },
+    }
+    expect(notificationText(hidden, t)).toBe('이 알림의 대상을 열 수 없어요')
+    expect(notificationText(hidden, english)).not.toContain('기본 모델 키')
   })
 })

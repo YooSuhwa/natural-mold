@@ -119,6 +119,8 @@ _SEPARATE_FIELDS = frozenset(
         "steer_store",
         "connection_requirements",
         "conversation_run_id",
+        "staged_models",
+        "model_catalog",
     }
 )
 

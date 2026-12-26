@@ -63,7 +63,7 @@ def _cfg(**overrides) -> AgentConfig:
     defaults: dict[str, object] = {
         "provider": "openai",
         "model_name": "gpt-4o",
-        "api_key": None,
+        "api_key": "unit-model-key",
         "base_url": None,
         "system_prompt": "Hi",
         "tools_config": [],
@@ -835,6 +835,21 @@ async def test_prepare_agent_skips_memory_tools_when_trigger_writes_are_off(
     assert "Long-term Memory Tool Rules" not in build_args[2]
 
 
+async def test_chat_cannot_use_a_server_key_when_the_agent_has_no_credential(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.agent_runtime.runtime.models import (
+        MiddlewareModelCredentialRequiredError,
+        _build_model_candidates,
+    )
+    from app.llm_gateway.lifetime import model_lifetime
+
+    monkeypatch.setenv("OPENAI_API_KEY", "unit-server-key")
+    async with model_lifetime():
+        with pytest.raises(MiddlewareModelCredentialRequiredError):
+            _build_model_candidates(_cfg(api_key=None))
+
+
 def test_resolve_middleware_model_requires_user_key():
     from app.agent_runtime.runtime_component_builder import (
         MiddlewareModelCredentialRequiredError,
@@ -886,7 +901,7 @@ def test_resolve_middleware_model_uses_user_key_without_env_fallback(
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 async def test_execute_stream_keeps_temporal_context_out_of_user_message(
     mock_model_factory: MagicMock,
     mock_convert: MagicMock,
@@ -913,7 +928,11 @@ async def test_execute_stream_keeps_temporal_context_out_of_user_message(
     async for chunk in execute_agent_stream(cfg, []):
         chunks.append(chunk)
 
-    mock_model_factory.assert_called_once_with("openai", "gpt-4o", "sk-test", None)
+    assert mock_model_factory.call_args.args[1:] == (
+        {"provider": "openai", "model_name": "gpt-4o", "base_url": None},
+        "sk-test",
+    )
+    assert mock_model_factory.call_args.kwargs["primary"] is True
     mock_build.assert_called_once()
     tools_passed = mock_build.call_args[0][1]
     tool_names = {tool.name for tool in tools_passed}
@@ -938,7 +957,7 @@ async def test_execute_stream_keeps_temporal_context_out_of_user_message(
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 async def test_execute_stream_forwards_artifact_recorder(
     mock_model_factory: MagicMock,
     mock_convert: MagicMock,
@@ -972,7 +991,7 @@ async def test_execute_stream_forwards_artifact_recorder(
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 @patch("app.agent_runtime.runtime_component_builder.create_tool_for_runtime")
 async def test_execute_stream_runtime_tool_called_per_entry(
     mock_factory: MagicMock,
@@ -1085,7 +1104,7 @@ def test_missing_definition_does_not_shadow_registered_skill_dependency() -> Non
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 @patch("app.agent_runtime.runtime_component_builder.create_tool_for_runtime")
 async def test_execute_stream_injects_skill_tool_dependency(
     mock_factory: MagicMock,
@@ -1145,7 +1164,7 @@ async def test_execute_stream_injects_skill_tool_dependency(
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 @patch("app.agent_runtime.runtime_component_builder.create_tool_for_runtime")
 async def test_execute_stream_dedupes_exact_skill_dependency_name(
     mock_factory: MagicMock,
@@ -1198,7 +1217,7 @@ async def test_execute_stream_dedupes_exact_skill_dependency_name(
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 @patch("app.agent_runtime.runtime_component_builder.create_tool_for_runtime")
 async def test_execute_stream_keeps_stable_dependency_alias_when_explicit_tool_has_different_name(
     mock_factory: MagicMock,
@@ -1256,7 +1275,7 @@ async def test_execute_stream_keeps_stable_dependency_alias_when_explicit_tool_h
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 @patch("app.agent_runtime.runtime_component_builder.create_tool_for_runtime")
 async def test_execute_stream_skips_unknown_tool(
     mock_factory: MagicMock,
@@ -1307,7 +1326,7 @@ async def test_execute_stream_skips_unknown_tool(
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 async def test_execute_stream_skips_custom_without_api_url(
     mock_model_factory: MagicMock,
     mock_convert: MagicMock,
@@ -1343,7 +1362,7 @@ async def test_execute_stream_skips_custom_without_api_url(
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 async def test_execute_stream_passes_thread_id_in_config(
     mock_model_factory: MagicMock,
     mock_convert: MagicMock,
@@ -1379,7 +1398,7 @@ async def test_execute_stream_passes_thread_id_in_config(
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 async def test_execute_stream_passes_recursion_limit_in_config(
     mock_model_factory: MagicMock,
     mock_convert: MagicMock,
@@ -1476,7 +1495,7 @@ async def test_execute_stream_attaches_langfuse_trace_context(monkeypatch):
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 async def test_execute_stream_skips_unknown_tool_type(
     mock_model_factory: MagicMock,
     mock_convert: MagicMock,
@@ -1512,7 +1531,7 @@ async def test_execute_stream_skips_unknown_tool_type(
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 async def test_execute_stream_yields_chunks(
     mock_model_factory: MagicMock,
     mock_convert: MagicMock,
@@ -1696,7 +1715,7 @@ async def test_resume_stream_records_stream_error_in_sink(monkeypatch):
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 async def test_execute_stream_passes_skills_and_memory(
     mock_model_factory: MagicMock,
     mock_convert: MagicMock,
@@ -1749,7 +1768,7 @@ async def test_execute_stream_passes_skills_and_memory(
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 async def test_execute_stream_injects_product_memory_tools_and_prompt(
     mock_model_factory: MagicMock,
     mock_convert: MagicMock,
@@ -1930,7 +1949,7 @@ async def test_prepare_stored_filesystem_profile_omits_skill_execution_capabilit
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 async def test_execute_stream_no_skills_no_memory_when_not_provided(
     mock_model_factory: MagicMock,
     mock_convert: MagicMock,
@@ -1963,7 +1982,7 @@ async def test_execute_stream_no_skills_no_memory_when_not_provided(
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 async def test_interrupt_on_with_write_tools(
     mock_model_factory: MagicMock,
     mock_convert: MagicMock,
@@ -2001,7 +2020,7 @@ async def test_interrupt_on_with_write_tools(
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 async def test_interrupt_on_without_hitl_middleware(
     mock_model_factory: MagicMock,
     mock_convert: MagicMock,
@@ -2036,7 +2055,7 @@ async def test_interrupt_on_without_hitl_middleware(
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 async def test_ask_user_not_included_in_invoke(
     mock_model_factory: MagicMock,
     mock_convert: MagicMock,

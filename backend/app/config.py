@@ -281,7 +281,8 @@ class Settings(AuthzSettings):
     llm_gateway_callers: str = (
         "followup,private_chat,room_router,memory,workflow_node,workflow_edit,model_routing,"
         "memory_search,memory_index,image_description,moderation,model_test,list_models,"
-        "credential_test,health_check,builder,skill_builder,assistant,skill_eval"
+        "credential_test,health_check,builder,skill_builder,assistant,skill_eval,chat,trigger,"
+        "api,middleware,chat_refusal_retry"
     )
     llm_gateway_reserve: Literal["observe", "enforce"] = "observe"
     llm_agentgateway_url: str = ""

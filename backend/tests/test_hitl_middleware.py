@@ -31,7 +31,7 @@ def _cfg(**overrides) -> AgentConfig:
     defaults: dict[str, object] = {
         "provider": "openai",
         "model_name": "gpt-4o",
-        "api_key": None,
+        "api_key": "unit-model-key",
         "base_url": None,
         "system_prompt": "Hi",
         "tools_config": [],
@@ -91,7 +91,7 @@ def test_native_room_ask_user_retains_approval_saved_by_builtin_key() -> None:
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 @patch("app.agent_runtime.runtime_component_builder.create_tool_for_runtime")
 async def test_hitl_policy_passed_through_top_level_when_interrupt_on_provided(
     mock_factory: MagicMock,
@@ -140,7 +140,7 @@ async def test_hitl_policy_passed_through_top_level_when_interrupt_on_provided(
 @patch("app.agent_runtime.checkpointer.get_checkpointer")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 @patch("app.agent_runtime.runtime_component_builder.create_tool_for_runtime")
 async def test_hitl_middleware_not_injected_in_trigger_mode(
     mock_factory: MagicMock,
@@ -197,7 +197,7 @@ async def test_hitl_middleware_not_injected_in_trigger_mode(
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 @patch("app.agent_runtime.runtime_component_builder.create_tool_for_runtime")
 async def test_hitl_middleware_per_tool_policy_applied(
     mock_factory: MagicMock,
@@ -247,7 +247,7 @@ async def test_hitl_middleware_per_tool_policy_applied(
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 @patch("app.agent_runtime.runtime_component_builder.create_tool_for_runtime")
 async def test_hitl_middleware_auto_extraction_from_risk_metadata(
     mock_factory: MagicMock,
@@ -312,7 +312,7 @@ async def test_hitl_middleware_auto_extraction_from_risk_metadata(
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 @patch("app.agent_runtime.runtime_component_builder.create_tool_for_runtime")
 async def test_ask_user_interrupt_policy_added_without_hitl_middleware_config(
     mock_factory: MagicMock,

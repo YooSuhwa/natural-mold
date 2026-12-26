@@ -156,15 +156,7 @@ def create_chat_model(
             kwargs[param] = extra[param]
 
     _apply_sampling_support(provider, model_name, kwargs)
-    if (
-        provider == "openai_compatible"
-        and model_name == "claude-opus-5-5"
-        and extra.get("reasoning_effort") == "high"
-    ):
-        kwargs["extra_body"] = {
-            "thinking": {"type": "adaptive"},
-            "output_config": {"effort": "high"},
-        }
+    _apply_reasoning_support(provider, model_name, kwargs, extra.get("reasoning_effort"))
     _apply_gpt5_quirks(
         provider, model_name, kwargs, completion_token_default=_GPT5_DEFAULT_COMPLETION_TOKENS
     )
@@ -263,6 +255,16 @@ def create_chat_model_for_test(
     _apply_openai_ssl_clients(cls, kwargs)
 
     return cls(**kwargs)
+
+
+def _apply_reasoning_support(
+    provider: str, model_name: str, kwargs: dict[str, Any], effort: object
+) -> None:
+    if provider == "openai_compatible" and model_name == "claude-opus-5-5" and effort == "high":
+        kwargs["extra_body"] = {
+            "thinking": {"type": "adaptive"},
+            "output_config": {"effort": "high"},
+        }
 
 
 def _apply_sampling_support(provider: str, model_name: str, kwargs: dict[str, Any]) -> None:

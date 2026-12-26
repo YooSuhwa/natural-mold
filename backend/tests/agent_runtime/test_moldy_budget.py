@@ -304,11 +304,11 @@ async def test_main_first_turn_overflow_survives_protection_without_dispatch(lim
     assert len(request.tools) == 15
 
 
-def test_unclassified_provider_overflow_is_not_a_local_limit_decision():
+def test_provider_overflow_is_not_a_local_limit_decision():
     from app.agent_runtime.run_error_codes import protected_stream_error, run_error_code
 
     error = ContextOverflowError("private diagnostic: moldy_input_limit_missing")
-    assert run_error_code(error, "runtime_error") == "runtime_error"
+    assert run_error_code(error, "runtime_error") == "provider_context_exceeded"
     safe = protected_stream_error(error)
     assert "private diagnostic" not in str(safe)
-    assert run_error_code(safe, "stream_error") == "stream_error"
+    assert run_error_code(safe, "stream_error") == "provider_context_exceeded"

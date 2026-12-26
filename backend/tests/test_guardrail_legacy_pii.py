@@ -53,7 +53,7 @@ async def _built_middleware(**cfg: Any) -> list[str]:
         patch("app.agent_runtime.agent_stream_runner.stream_agent_response") as stream,
         patch("app.agent_runtime.runtime_component_builder.build_agent") as build,
         patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages"),
-        patch("app.agent_runtime.runtime_component_builder.create_chat_model") as model,
+        patch("app.agent_runtime.runtime.models.build_candidate") as model,
     ):
         model.return_value = MagicMock()
         build.return_value = MagicMock()

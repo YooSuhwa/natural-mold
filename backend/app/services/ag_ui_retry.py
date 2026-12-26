@@ -7,6 +7,7 @@ from typing import cast
 from uuid import UUID
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
@@ -21,8 +22,9 @@ from app.chat_recovery.receipts import blocking_receipt_code
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import GatePolicy
 from app.guardrails.pinning import admission_policy_for_input
+from app.models.approval_request import ApprovalRequest
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, WORKFLOW_EDIT_SOURCE, Conversation
-from app.models.conversation_run import ConversationRun
+from app.models.conversation_run import ConversationRun, ConversationRunToolReceipt
 from app.models.conversation_run_input import ConversationRunInput, JsonValue
 from app.schemas.chat_resource_context import (
     INTERNAL_RESOURCE_CONTEXT_KEY,
@@ -40,7 +42,11 @@ from app.services.conversation_run_queue_mutations import (
     require_unprotected_input,
 )
 from app.services.conversation_run_queue_payload import validate_queue_input_payload
-from app.services.partial_model_output import PARTIAL_OUTPUT_KEY, PARTIAL_STREAM_ERROR
+from app.services.partial_model_output import (
+    PARTIAL_OUTPUT_KEY,
+    PARTIAL_STREAM_ERROR,
+    PartialOutput,
+)
 
 _REVIEW_REQUIRED = {
     "skill_save_pending",
@@ -50,7 +56,6 @@ _REVIEW_REQUIRED = {
     "recovery_output_started",
     AttemptStop.LIMIT,
     AttemptStop.UNPROVEN,
-    PARTIAL_STREAM_ERROR,
 }
 
 
@@ -107,6 +112,23 @@ def _retry_payload(
     return validate_queue_input_payload(payload), uploads
 
 
+async def _text_only_partial(db: AsyncSession, run_id: UUID, partial: object) -> bool:
+    """A fresh user turn must never repeat an approved or dispatched action."""
+    try:
+        output = PartialOutput.model_validate(partial)
+    except ValidationError:
+        return False
+    if output.truncated or output.tools or not output.text.strip():
+        return False
+    receipt = select(ConversationRunToolReceipt.run_id).where(
+        ConversationRunToolReceipt.run_id == run_id
+    )
+    approval = select(ApprovalRequest.id).where(
+        or_(ApprovalRequest.run_id == run_id, ApprovalRequest.resumed_run_id == run_id)
+    )
+    return not await db.scalar(select(or_(receipt.exists(), approval.exists())))
+
+
 async def _eligible_retry_input(
     db: AsyncSession,
     *,
@@ -116,6 +138,7 @@ async def _eligible_retry_input(
     input_id: UUID,
     require_receipt: bool = False,
     recheck: bool = False,
+    manual_retry: bool = False,
 ) -> ConversationRunInput:
     latest_run = (
         select(ConversationRun.id)
@@ -135,7 +158,8 @@ async def _eligible_retry_input(
                     ConversationRun.source,
                     ConversationRun.run_source,
                     ConversationRun.error_code,
-                    ConversationRun.metadata_json[PARTIAL_OUTPUT_KEY].as_string().is_not(None),
+                    ConversationRun.metadata_json[PARTIAL_OUTPUT_KEY],
+                    ConversationRun.parent_run_id,
                 )
                 .select_from(ConversationRunInput)
                 .join(ConversationRun, ConversationRun.id == ConversationRunInput.run_id)
@@ -162,15 +186,22 @@ async def _eligible_retry_input(
     ).one_or_none()
     if eligibility is None:
         raise queue_input_not_found()
-    run_id, status, active, source, attribution, error, partial = eligibility
+    run_id, status, active, source, attribution, error, partial, parent_run_id = eligibility
     if (
         status != "failed"
         or active
         or source != "chat"
         or attribution not in (None, "CHAT")
         or error in _REVIEW_REQUIRED
-        or partial
+        or partial is not None
+        and error != PARTIAL_STREAM_ERROR
         or await blocking_receipt_code(db, run_id) == "recovery_effect_unconfirmed"
+    ):
+        raise _retry_conflict()
+    if error == PARTIAL_STREAM_ERROR and (
+        not manual_retry
+        or parent_run_id is not None
+        or not await _text_only_partial(db, run_id, partial)
     ):
         raise _retry_conflict()
     statement = select(ConversationRunInput).where(
@@ -240,7 +271,12 @@ async def load_retry_start(
     if conversation.source == INDEPENDENT_JOB_SOURCE:
         raise _retry_conflict()
     queued = await _eligible_retry_input(
-        db, context=context, conversation_id=conversation.id, agent_id=agent_id, input_id=input_id
+        db,
+        context=context,
+        conversation_id=conversation.id,
+        agent_id=agent_id,
+        input_id=input_id,
+        manual_retry=True,
     )
     await require_unprotected_input(db, queued, context)
     omitted = await validate_ag_ui_queue_delivery(
@@ -326,6 +362,7 @@ async def read_protected_retry(
         agent_id=agent_id,
         input_id=input_id,
         require_receipt=True,
+        manual_retry=True,
     )
     prior = admission_policy_for_input(queued, context)
     if prior is None:
@@ -363,6 +400,7 @@ async def recheck_protected_retry(
         agent_id=agent_id,
         input_id=source.input_id,
         require_receipt=True,
+        manual_retry=True,
         recheck=True,
     )
     if CheckedRetrySource.from_input(queued) != source:

@@ -176,7 +176,7 @@ def _cfg(
         org_context=unit_context(TEST_USER_ID),
         provider="openai",
         model_name="gpt-4o",
-        api_key=None,
+        api_key="unit-model-key",
         base_url=None,
         system_prompt="Hi",
         tools_config=configs,
@@ -236,7 +236,7 @@ async def _run(
     monkeypatch.setattr(MCPToolWithRetry, "_refused", nothing)
     monkeypatch.setattr(mcp_cache.decisions, "record", nothing)
     monkeypatch.setattr(
-        runtime_component_builder, "create_chat_model", lambda *_, **__: model(responses=[])
+        "app.agent_runtime.runtime.models.build_candidate", lambda *_, **__: model(responses=[])
     )
     monkeypatch.setattr(runtime_component_builder, "build_agent", build)
     monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: saver)

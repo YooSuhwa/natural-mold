@@ -13,6 +13,9 @@ from app.execution_digest import digest
 Sent = Literal["no", "maybe"]
 
 if TYPE_CHECKING:
+    from app.credentials.balance_notices import BalanceNotice
+
+    from .stream_frames import StreamRetry
     from .tracing import CallSpans
 
 
@@ -119,6 +122,9 @@ class LogicalCall:
     call_id: UUID = field(default_factory=uuid4)
     sends: int = 0
     opened: bool = False
+    stopped: bool = False
+    stream_retry: StreamRetry | None = field(default=None, repr=False)
+    balance_notice: BalanceNotice | None = field(default=None, repr=False)
 
 
 @dataclass(slots=True)

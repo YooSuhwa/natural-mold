@@ -281,6 +281,14 @@ _observed_stream: ContextVar[_ObservedStream | None] = ContextVar(
 )
 
 
+def stream_client_base_url(model: object) -> object:
+    root = getattr(model, "root_async_client", None)
+    resource = getattr(model, "async_client", None)
+    if root is None or getattr(resource, "_client", None) is not root:
+        return None
+    return getattr(root, "base_url", None)
+
+
 class LeaseBoundChatModelMixin:
     """Mixin placed before the provider chat model class in the MRO.
 
@@ -344,8 +352,7 @@ class LeaseBoundChatModelMixin:
         parent = cast(Any, super())._astream  # noqa: SLF001 — cooperative override
 
         def current_base_url() -> object:
-            client = getattr(self, "root_async_client", None)
-            return getattr(client, "base_url", None)
+            return stream_client_base_url(self)
 
         stream = guard.stream(
             lambda: parent(messages, stop=stop, run_manager=run_manager, **kwargs),

@@ -346,6 +346,7 @@ async def test_a_run_with_fallback_models_follows_the_company_policy(tmp_path: A
     from unittest.mock import AsyncMock, MagicMock, patch
 
     from app.agent_runtime.agent_stream_runner import execute_agent_stream
+    from app.llm_gateway.middleware import RouteFallbackMiddleware
     from tests.authz.test_f09_runtime_memo import _cfg
 
     async def fake_stream(*_args: object, **_kwargs: object) -> Any:
@@ -371,9 +372,10 @@ async def test_a_run_with_fallback_models_follows_the_company_policy(tmp_path: A
             pass
 
     chain = build.call_args[1]["middleware"]
-    fallback = next(item for item in chain if isinstance(item, RefusalAwareFallbackMiddleware))
+    fallback = next(item for item in chain if isinstance(item, RouteFallbackMiddleware))
     assert fallback.retry == RefusalRetry("same_provider")
-    assert fallback.models == candidates[1:]
+    assert fallback.fallbacks == tuple(candidates[1:])
+    assert fallback.single_send_model is not None
 
 
 def test_real_model_candidates_carry_their_provider() -> None:

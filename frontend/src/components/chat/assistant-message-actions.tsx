@@ -182,11 +182,8 @@ export function RetryButton() {
     </>
   )
   if (retryResolution.kind === 'unavailable') return null
-  if (retryResolution.kind === 'partial') {
-    return <PartialStreamRecovery output={retryResolution.output} />
-  }
-  if (retryResolution.kind === 'available') {
-    return (
+  if (retryResolution.kind !== 'legacy') {
+    const retry = retryResolution.retryAction && (
       <FailedMessageRetryButton
         className={RETRY_BUTTON_CLASS}
         label={t('retry')}
@@ -194,6 +191,11 @@ export function RetryButton() {
       >
         {content}
       </FailedMessageRetryButton>
+    )
+    return retryResolution.kind === 'partial' ? (
+      <PartialStreamRecovery output={retryResolution.output} retry={retry} />
+    ) : (
+      retry
     )
   }
   return (
