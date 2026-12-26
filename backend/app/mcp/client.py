@@ -155,7 +155,7 @@ async def connect_and_list(
     try:
         server, tools = await sdk.discover(
             sdk.http_transport(
-                "streamable_http",
+                transport,
                 url,
                 merged_headers or None,
                 credentialed=credentials is not None,

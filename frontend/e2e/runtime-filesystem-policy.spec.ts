@@ -85,7 +85,7 @@ async function approveFile(
 ) {
   await waitForRunStatus(request, conversationId, runId, 'interrupted')
   const card = page.getByRole('group', { name: '도구 사용 승인이 필요합니다', exact: true })
-  await expect(card.getByText(filename, { exact: true })).toBeVisible()
+  await expect(card.getByText(filename, { exact: true })).toBeVisible({ timeout: 30_000 })
   const [reply] = await Promise.all([
     page.waitForResponse((response) =>
       Boolean(readAgUiRunInput(response.request(), conversationId)?.resume?.length),

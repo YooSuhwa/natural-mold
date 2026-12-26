@@ -39,7 +39,7 @@ from app.mcp import decisions
 from app.mcp.apps import sanitize_result_meta, sanitize_result_payload
 from app.mcp.decisions import DecisionContext
 from app.mcp.domain import McpAppRuntimeContext
-from app.mcp.sdk import RESULT_ENVELOPE, GatewayRefused, ToolAnsweredError
+from app.mcp.sdk import RESULT_ENVELOPE, GatewayRefused, ToolAnsweredError, connection_closed
 from app.schemas.mcp_apps import McpAppArtifact
 
 logger = logging.getLogger(__name__)
@@ -70,7 +70,7 @@ def unreached(error: BaseException) -> str | None:
     code = connection_error_code(error)
     if isinstance(error, TimeoutError) or code == SERVICE_TIMEOUT:
         return "no answer from the server"
-    if code == SERVICE_DISCONNECTED and not _never_connected(error):
+    if connection_closed(error) or (code == SERVICE_DISCONNECTED and not _never_connected(error)):
         return "the connection to the server was lost before it answered"
     if code in (SERVICE_DISCONNECTED, ADDRESS_UNKNOWN):
         return "the connection to the server failed"

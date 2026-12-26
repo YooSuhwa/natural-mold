@@ -400,7 +400,12 @@ def _transport_headers(tc: dict) -> dict[str, str]:
     return tc.get("mcp_transport_headers") or _auth_config_to_headers(tc.get("auth_config"))
 
 
+def _transport(tc: dict) -> str:
+    return "sse" if tc.get("mcp_server_transport") == "sse" else "streamable_http"
+
+
 def _server_key(tc: dict) -> str:
+    """One connection. An SSE one is marked; the other keys stay as saved runs name them."""
     headers = _transport_headers(tc) or {}
     material = json.dumps(headers, sort_keys=True).encode()
     headers_digest = (
@@ -408,7 +413,8 @@ def _server_key(tc: dict) -> str:
         if headers
         else hashlib.sha256(material).digest()
     ).hex()[:8]
-    return f"{_url_to_server_key(tc['mcp_server_url'])}|{headers_digest}"
+    key = f"{_url_to_server_key(tc['mcp_server_url'])}|{headers_digest}"
+    return f"{key}|sse" if _transport(tc) == "sse" else key
 
 
 def _plan_mcp_servers(mcp_configs: list[dict]) -> _McpPlan:
@@ -421,7 +427,7 @@ def _plan_mcp_servers(mcp_configs: list[dict]) -> _McpPlan:
 
         if key not in plan.servers:
             plan.servers[key] = {
-                "transport": "streamable_http",
+                "transport": _transport(tc),
                 "url": url,
                 "headers": headers or None,
                 "credentialed": transport_credentialed(tc),

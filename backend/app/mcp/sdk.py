@@ -20,6 +20,7 @@ Everything else in the backend works with the plain values here (``ToolDefinitio
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime
 import json
 import weakref
@@ -134,10 +135,17 @@ class _Refusal:
 
 @dataclass(slots=True)
 class _Exchange:
-    """One transport's requests: how many were sent, and the 401/403 answers."""
+    """One transport's requests: how many were sent, and the 401/403 answers.
+
+    ``sse``: a refused message (POST) counts as a refusal with any status and ends the
+    session through ``stop``. The SDK only logs it and would wait for an answer that the
+    stream never brings.
+    """
 
     sent: int = 0
     refusals: list[_Refusal] = field(default_factory=list)
+    sse: bool = False
+    stop: Callable[[], None] | None = None
 
 
 class ServerRefusal(httpx.HTTPStatusError):
@@ -187,7 +195,8 @@ class HttpxBridge(httpx2.AsyncBaseTransport):
             raise httpx2.ConnectError(str(exc), request=request) from exc
         except httpx.TransportError as exc:
             raise httpx2.ReadError(str(exc), request=request) from exc
-        if response.status_code in (401, 403):
+        refused = self._exchange.sse and request.method == "POST" and response.is_error
+        if refused or response.status_code in (401, 403):
             self._exchange.refusals.append(
                 _Refusal(
                     response.status_code,
@@ -197,6 +206,8 @@ class HttpxBridge(httpx2.AsyncBaseTransport):
                     first,
                 )
             )
+        if refused and self._exchange.stop is not None:
+            self._exchange.stop()
         return httpx2.Response(
             response.status_code,
             headers=list(response.headers.multi_items()),
@@ -304,7 +315,7 @@ def _http_transport(
     credentialed: bool,
     auth: httpx2.Auth | None = None,
 ) -> ClientTransport:
-    exchange = _Exchange()
+    exchange = _Exchange(sse=transport == "sse")
     factory = http_client_factory(credentialed=credentialed, exchange=exchange)
     built: ClientTransport
     if transport == "sse":
@@ -345,20 +356,32 @@ def _client(transport: ClientTransport, request_timeout: float | None) -> Client
     return Client(transport, timeout=request_timeout, init_timeout=request_timeout)
 
 
+def _set_end(limit: asyncio.Timeout, when: float | None) -> None:
+    """End the session's body at ``when``, unless it has ended already."""
+    with contextlib.suppress(RuntimeError):
+        limit.reschedule(when)
+
+
 @asynccontextmanager
 async def session(
     transport: ClientTransport, *, request_timeout: float | None = None
 ) -> AsyncIterator[Client[Any]]:
     """An initialized client for one exchange.
 
-    A failure after the server answered 401/403 is raised as ``ServerRefusal`` (an
-    ``httpx.HTTPStatusError``) with that status and its ``WWW-Authenticate`` challenge, as
-    before the SDK move.
+    A failure after the server answered 401/403, or refused an SSE message, is raised as
+    ``ServerRefusal`` (an ``httpx.HTTPStatusError``) with that status and its
+    ``WWW-Authenticate`` challenge.
     """
     exchange = _EXCHANGES.get(transport)
     try:
-        async with _client(transport, request_timeout) as client:
-            yield client
+        async with asyncio.timeout(None) as limit:
+            if exchange is not None:
+                exchange.stop = lambda: _set_end(limit, 0)
+            async with _client(transport, request_timeout) as client:
+                yield client
+                if exchange is not None:
+                    exchange.stop = None
+                _set_end(limit, None)
     except Exception as exc:
         if exchange is not None and exchange.refusals:
             raise _status_error(exchange.refusals[0]) from exc
@@ -419,6 +442,17 @@ async def read_resource(
 ) -> list[Any]:
     async with session(transport, request_timeout=request_timeout) as client:
         return list(await client.read_resource(AnyUrl(uri)))
+
+
+def connection_closed(error: BaseException) -> bool:
+    """The SDK's own report that the connection ended before an answer, as SSE does.
+
+    Servers use its code for errors of their own, so the message has to match as well.
+    """
+    return isinstance(error, MCPError) and (error.error.code, error.error.message) == (
+        mcp_types.CONNECTION_CLOSED,
+        "Connection closed",
+    )
 
 
 class ToolAnsweredError(ToolException):
