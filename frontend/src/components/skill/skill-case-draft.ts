@@ -6,6 +6,8 @@ const fields = {
   expected_skill: ['expected_skill'],
 } as const
 
+const limitedFields = [...fields.input, ...fields.expected]
+
 type Field = keyof typeof fields
 type EditableValue = {
   readonly text: string
@@ -103,8 +105,12 @@ export function hasOversizedCase(rows: readonly DraftCase[]) {
   const encoder = new TextEncoder()
   const bytes = (value: JsonValue | undefined) =>
     value === undefined ? 0 : encoder.encode(JSON.stringify(value)).byteLength
+  const hasOversizedField = (source: JsonObject) =>
+    limitedFields.some((key) => bytes(source[key]) > 16_384)
   return rows.some(
     ({ source }) =>
-      bytes(source.input) > 16_384 || bytes(source.expected) > 16_384 || bytes(source) > 32_768,
+      bytes(source) > 32_768 ||
+      hasOversizedField(source) ||
+      (isRecord(source.metadata) && hasOversizedField(source.metadata)),
   )
 }

@@ -182,6 +182,23 @@ describe.each(['ko', 'en'] as const)('%s evaluation set save errors', (locale) =
 
 it.each([
   ['a field at its exact limit', { input: 'x'.repeat(16_382) }, 'invalidSet'],
+  ['an oversized legacy prompt', { prompt: 'x'.repeat(16_383) }, 'caseTooLarge'],
+  ['a question in metadata', { metadata: { question: '가'.repeat(5461) } }, 'caseTooLarge'],
+  [
+    'a nested answer at its exact limit',
+    { input: 'a', metadata: { ground_truth: 'x'.repeat(16_382) } },
+    'invalidSet',
+  ],
+  [
+    'a structured answer in metadata',
+    { input: 'a', metadata: { expected_output: { text: '가'.repeat(5461) } } },
+    'caseTooLarge',
+  ],
+  [
+    'a second answer alias hidden by the displayed value',
+    { input: 'a', expected: 'b', metadata: { ground_truth: '가'.repeat(5461) } },
+    'caseTooLarge',
+  ],
   [
     'encoded newlines in an expected answer',
     { input: 'a', expected: '\n'.repeat(8192) },
