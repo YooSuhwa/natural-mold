@@ -85,6 +85,12 @@ def _pending_terminal_targets() -> Select[tuple[UUID, UUID, UUID, UUID, UUID]]:
     )
 
 
+async def awaits_settlement(db: AsyncSession, run_id: UUID) -> bool:
+    """Whether the finished run still has instructions the recovery sweep will settle."""
+    target = _pending_terminal_targets().where(ConversationRun.id == run_id)
+    return await db.scalar(target.limit(1)) is not None
+
+
 async def queue_at_end(db: AsyncSession, steer: ConversationRunSteer, context: OrgContext) -> None:
     if steer.web_change_id is not None:
         steer.status = "needs_review"

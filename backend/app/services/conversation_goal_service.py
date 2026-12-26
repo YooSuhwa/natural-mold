@@ -884,6 +884,7 @@ async def evaluate_goal_attempt(
 ) -> tuple[ConversationGoal, GoalAttempt] | None:
     """Settle one committed terminal run while holding the authorized conversation lock."""
     from app.services.conversation_goal_evidence import inspect_goal_evidence
+    from app.services.conversation_run_steer_rollover import awaits_settlement
 
     if (
         not _same_run_scope(conversation, run)
@@ -917,6 +918,8 @@ async def evaluate_goal_attempt(
     elif run.status != "completed":
         reason = "approval_pending" if run.status == "interrupted" else "run_" + run.status
     elif marks.has_unresolved:
+        if await awaits_settlement(db, run.id):
+            return None
         reason = "steer_pending"
     elif await _user_input_waits(db, conversation):
         attempt.status = "superseded"
