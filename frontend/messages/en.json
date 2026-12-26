@@ -353,6 +353,7 @@
     "discardChanges": "Discard changes",
     "retry": "Try again",
     "apiError": {
+      "requestId": "Request ID: {id}",
       "codes": {
         "registrationNotApproved": "A tool or MCP server waiting for an administrator cannot be attached yet.",
         "registrationReviewRequired": "Tools of an MCP server under administrator approval are reviewed by administrators.",
@@ -1978,6 +1979,38 @@
       "hint": "Publishing pins agent settings; after a change, publish again to run."
     },
     "triggerStopReason": {
+      "failures": {
+        "quota_exceeded": "The usage limit was reached, so it didn't run. Check the limit and run it again.",
+        "agent_emergency_stopped": "The agent is under an emergency stop, so it didn't run.",
+        "agent_identity_error": "The agent's account settings don't allow this run. Check the agent settings.",
+        "agent_model_missing": "The agent has no model. Choose a model and run it again.",
+        "approval_expired": "The approval deadline passed, so the run ended.",
+        "approval_canceled": "The approval request was canceled, so the run ended. Run it again if you still need it.",
+        "run_canceled": "The run was canceled before it finished. Run it again if you still need it.",
+        "trigger_inactive": "The schedule is off, so it didn't run.",
+        "max_runs_reached": "The schedule reached its maximum number of runs, so it didn't run.",
+        "end_at_reached": "The schedule's end time has passed, so it didn't run.",
+        "organization_archived": "The organization was archived, so the run stopped.",
+        "forbidden": "You don't have permission to run this, so it stopped.",
+        "llm_credential_required": "The model's key can't be used. Check the model connection and run it again.",
+        "provider_timeout": "The model took too long to respond. Run it again in a moment.",
+        "provider_disconnected": "The connection to the model server was lost. Run it again in a moment.",
+        "provider_failed": "The model couldn't process the request. Check the model settings, API key, and usage limits, then run it again.",
+        "external_service_timeout": "An external service took too long to respond. Run it again in a moment.",
+        "external_service_disconnected": "The connection to an external service was lost. Check the connection settings and run it again in a moment.",
+        "external_service_failed": "An external service couldn't process the request. Check the tool settings and the connected account's permissions, then run it again.",
+        "external_address_blocked": "The address isn't allowed, so no request was sent. Check the address in the tool or connection settings and the allowed addresses.",
+        "external_address_unknown": "The address couldn't be found. Check the address in the tool or connection settings.",
+        "provider_budget_exceeded": "The model provider's usage limit was reached. Check the limit with your admin and run it again.",
+        "partial_model_stream": "The model's answer was cut off. Check the result and run it again.",
+        "model_refused": "The model declined to answer under its provider's policy. Try changing the request.",
+        "output_truncated": "The model reached its output limit before finishing. Split the request or ask for a shorter answer.",
+        "call_limit_reached": "The agent reached a call limit in its settings, so it stopped. Raise the limit in the agent settings or make the scheduled task smaller.",
+        "team_wait_skipped": "The run stopped because the model did not wait for the subagent's result. Run it again.",
+        "moldy_input_limit_missing": "The model's input limit couldn't be checked. Check the model settings.",
+        "moldy_input_limit_exceeded": "The request exceeds the model's input limit. Narrow it or choose a model with a larger limit.",
+        "run_failed": "Something went wrong and the run didn't finish. Run it again in a moment."
+      },
       "label": "Stopped: {reason}",
       "reasons": {
         "permission_revoked": "permission to run was revoked",
@@ -3084,6 +3117,16 @@
       "description": "Schedules you create from agent settings will appear here."
     },
     "history": {
+      "status": {
+        "queued": "Queued",
+        "running": "Running",
+        "waiting": "Waiting for approval",
+        "canceling": "Canceling",
+        "success": "Succeeded",
+        "failed": "Failed",
+        "skipped": "Skipped",
+        "canceled": "Canceled"
+      },
       "title": "Run history",
       "runNow": "Run now",
       "scheduled": "Scheduled",
@@ -4079,7 +4122,15 @@
         "recovery_launch_failed": "The run stopped because the saved work could not restart.",
         "model_refused": "The model provider declined to answer this request under its policy. Change the request rather than sending it again.",
         "team_wait_skipped": "The run stopped because the model did not wait for the subagent’s result. Please try again.",
-        "output_truncated": "The model reached its output limit before it could finish the answer. Ask for a shorter answer, or split the request and send it again."
+        "output_truncated": "The model reached its output limit before it could finish the answer. Ask for a shorter answer, or split the request and send it again.",
+        "call_limit_reached": "The run stopped because the agent reached a call limit in its settings. Raise the limit in the agent settings, or split the request and send it again.",
+        "provider_disconnected": "The connection to the model server was lost. Try again in a moment.",
+        "provider_failed": "The model couldn't process the request. Check the model settings, API key, and usage limits, then try again.",
+        "external_service_timeout": "An external service took too long to respond. Try again in a moment.",
+        "external_service_disconnected": "The connection to an external service was lost. Check the connection settings and try again in a moment.",
+        "external_service_failed": "An external service couldn't process the request. Check the tool settings and the connected account's permissions, then try again.",
+        "external_address_blocked": "The address isn't allowed, so no request was sent. Check the address in the tool or connection settings and the allowed addresses.",
+        "external_address_unknown": "The address couldn't be found. Check the address in the tool or connection settings."
       },
       "partialModelStream": "The response stopped partway through.",
       "unsent": "Unsent message",

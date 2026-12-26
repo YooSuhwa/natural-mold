@@ -37,6 +37,14 @@ const recoveryErrorCodes = [
   'model_refused',
   'team_wait_skipped',
   'output_truncated',
+  'call_limit_reached',
+  'provider_disconnected',
+  'provider_failed',
+  'external_service_timeout',
+  'external_service_disconnected',
+  'external_service_failed',
+  'external_address_blocked',
+  'external_address_unknown',
 ] as const
 
 export type RecoveryErrorCode = (typeof recoveryErrorCodes)[number] | ConversationGateNotice

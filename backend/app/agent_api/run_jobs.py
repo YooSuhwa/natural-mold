@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import uuid
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass, replace
@@ -45,6 +46,7 @@ from app.agent_api.dependencies import (
 from app.agent_api.sse_adapter import _parse_internal_sse
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.stream_dispatch_guard import guard_stream_dispatch
+from app.agent_runtime.stream_error_messages import public_error_text
 from app.agent_runtime.streaming import format_sse
 from app.authz.agent_api_access import fresh_decision_scope
 from app.authz.agent_api_scope import api_run_of_key_owner
@@ -66,6 +68,8 @@ from app.services.conversation_run_creation_persistence import finalize_run_outp
 from app.services.conversation_run_state import request_cancel_run, transition_run
 from app.services.spend_flush import write_daily_spend
 from app.services.spend_writer import SpendEntry, collect_run_spend
+
+logger = logging.getLogger(__name__)
 
 FAILED = "AGENT_API_RUN_FAILED"
 STREAM_FAILED = "AGENT_API_STREAM_FAILED"
@@ -295,6 +299,13 @@ def _failure(error: Exception) -> dict[str, Any]:
                 report["details"] = json.loads(json.dumps(dict(error.details)))
         return report
     return {"status": "failed", "code": FAILED, "message": "Agent run failed", "http_status": 500}
+
+
+def failure_text(error: Exception, default: str = "Agent run failed") -> str:
+    """What an API caller may read about ``error``; any other text stays in the log."""
+    if isinstance(error, StreamFailed):
+        return str(error)
+    return public_error_text(error) or default
 
 
 class StreamClaimLost(RuntimeError):
@@ -657,15 +668,16 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
                     return {"status": run.status}
             failure = _failure(error)
             await close_unstarted(db, execution_id)
-            message = failure["message"] if isinstance(error, AppError) else str(error)
+            message = failure_text(error)
+            if not isinstance(error, AppError):
+                logger.error("agent API run failed run_id=%s", run_id, exc_info=error)
             if frames is None:
                 await runtime_service.mark_run_failed(
                     db, run, code=failure["code"], message=message
                 )
             else:
-                text = "Agent run failed" if isinstance(error, SQLAlchemyError) else str(error)
-                await runtime_service.mark_run_failed(db, run, code=STREAM_FAILED, message=text)
-                await frames.fail(text)
+                await runtime_service.mark_run_failed(db, run, code=STREAM_FAILED, message=message)
+                await frames.fail(message)
             return failure
         return {"status": run.status}
 

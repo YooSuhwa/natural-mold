@@ -97,7 +97,7 @@ async def test_langgraph_streaming_fails_when_pending_state_cannot_be_checked() 
     assert payloads[-2]["method"] == "lifecycle"
     assert payloads[-2]["params"]["data"]["event"] == "failed"
     assert payloads[-1]["method"] == "error"
-    assert "state unavailable" in payloads[-1]["params"]["data"]["message"]
+    assert payloads[-1]["params"]["data"]["message"] == "응답 생성 중 오류가 발생했습니다."
 
 
 @pytest.mark.asyncio

@@ -63,7 +63,7 @@ async def test_credential_lost_after_acceptance_fails_run_and_next_fire_proceeds
 
 
 @pytest.mark.asyncio
-async def test_provider_failure_during_dispatch_records_the_exact_message(
+async def test_provider_failure_during_dispatch_records_only_a_public_code(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seeded = await tkit.seed_trigger(db)
@@ -76,7 +76,7 @@ async def test_provider_failure_during_dispatch_records_the_exact_message(
     await tkit.execute(seeded)
 
     (run,) = await tkit.trigger_runs(seeded)
-    assert (run.status, run.error_message) == ("failed", "provider exploded")
+    assert (run.status, run.error_message) == ("failed", "run_failed")
     conversation_run = await tkit.conversation_run(run.conversation_run_id)
     assert conversation_run.status == "failed"
     assert conversation_run.runtime_materialized_at is not None

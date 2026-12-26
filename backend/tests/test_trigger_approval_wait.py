@@ -9,6 +9,7 @@ from unittest.mock import patch
 import pytest
 from sqlalchemy import select
 
+from app.agent_runtime.stream_error_messages import stored_trigger_error
 from app.approvals import recording, service, triggers
 from app.authz.org_context import OrgContext
 from app.models.agent_trigger import AgentTrigger
@@ -157,6 +158,20 @@ async def test_an_expired_request_fails_the_schedule_run(monkeypatch: pytest.Mon
 
 
 @pytest.mark.asyncio
+async def test_a_schedule_run_canceled_after_its_approval_says_so(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    trigger_id = await _paused_schedule_run(monkeypatch)
+    *_, [row] = await _rows(trigger_id)
+    child = await _resume(row, "approve", "approve")
+
+    await triggers.settle(child, "canceled", CONTEXT)
+
+    _trigger, run, *_ = await _rows(trigger_id)
+    assert (run.status, stored_trigger_error(run.error_message)) == ("failed", "run_canceled")
+
+
+@pytest.mark.asyncio
 async def test_a_blocked_schedule_never_waits(monkeypatch: pytest.MonkeyPatch) -> None:
     trigger_id, _ = await _seed_full_setup(
         with_tools=True, tool_definition_key="gmail_send", tool_name="Gmail Send"
@@ -198,4 +213,5 @@ async def test_a_request_retired_without_a_decision_ends_the_schedule_run(
 
     trigger, run, *_ = await _rows(trigger_id)
     assert (run.status, run.reason_code) == ("failed", "arguments_changed")
+    assert stored_trigger_error(run.error_message) == "approval_canceled"
     assert trigger.failure_count == 1 and run.finished_at is not None

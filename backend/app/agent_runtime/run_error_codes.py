@@ -19,6 +19,10 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 
+from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
+from langchain.agents.middleware.tool_call_limit import ToolCallLimitExceededError
+from langgraph.errors import GraphRecursionError
+
 from app.agent_runtime.runtime.model_refusal import RUN_ERROR_CODE as REFUSAL_RUN_ERROR_CODE
 from app.agent_runtime.runtime.model_refusal import classify_refusal
 from app.agent_runtime.runtime.model_response_content import OutputLimitError
@@ -35,8 +39,35 @@ DENIAL_RUN_ERROR_CODES: Mapping[str, str] = {
     "prepared_run_lease_missing": "prepared_run_lease_missing",
     "auth_required": "auth_required",
 }
+CALL_LIMIT_REACHED = "call_limit_reached"
+CALL_LIMIT_ERRORS = (
+    ModelCallLimitExceededError,
+    ToolCallLimitExceededError,
+    GraphRecursionError,
+)
+PROVIDER_TIMEOUT = "provider_timeout"
+PROVIDER_DISCONNECTED = "provider_disconnected"
+PROVIDER_FAILED = "provider_failed"
+SERVICE_TIMEOUT = "external_service_timeout"
+SERVICE_DISCONNECTED = "external_service_disconnected"
+SERVICE_FAILED = "external_service_failed"
+ADDRESS_BLOCKED = "external_address_blocked"
+ADDRESS_UNKNOWN = "external_address_unknown"
+CONNECTION_RUN_CODES = frozenset(
+    {
+        PROVIDER_TIMEOUT,
+        PROVIDER_DISCONNECTED,
+        PROVIDER_FAILED,
+        SERVICE_TIMEOUT,
+        SERVICE_DISCONNECTED,
+        SERVICE_FAILED,
+        ADDRESS_BLOCKED,
+        ADDRESS_UNKNOWN,
+    }
+)
 _INHERITED = frozenset(DENIAL_RUN_ERROR_CODES.values())
 _CODE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}(:[A-Za-z0-9_]{1,64})?")
+_MODEL_SDK_MODULE = re.compile(r"(openai|anthropic|google\.genai|langchain_google_genai)(\.|$)")
 _MAX_CHAIN = 8
 ROOM_BUDGET_RUN_CODES = frozenset(
     f"room_budget_{reason}"
@@ -61,10 +92,10 @@ _PROTECTED_RUN_CODES = (
         REFUSAL_RUN_ERROR_CODE,
         PartialModelStreamError.code,
         OutputLimitError.code,
+        CALL_LIMIT_REACHED,
         "moldy_input_limit_missing",
         "moldy_input_limit_exceeded",
         "provider_budget_exceeded",
-        "provider_timeout",
         "llm_credential_required",
         "team_wait_skipped",
         "recovery_output_started",
@@ -79,6 +110,7 @@ _PROTECTED_RUN_CODES = (
         "tool_receipt_conflict",
         "tool_result_unavailable",
     }
+    | CONNECTION_RUN_CODES
     | ROOM_BUDGET_RUN_CODES
 )
 
@@ -145,6 +177,54 @@ def prestart_error_code(error: BaseException | None) -> str | None:
     return code if code is not None and _CODE.fullmatch(code) else None
 
 
+def _raised_in_model_sdk(error: BaseException) -> bool:
+    """The model SDKs pass on a raw transport error when a stream breaks while it is read."""
+    trace = error.__traceback__
+    while trace is not None:
+        if _MODEL_SDK_MODULE.match(trace.tb_frame.f_globals.get("__name__", "")):
+            return True
+        trace = trace.tb_next
+    return False
+
+
+def connection_error_code(error: BaseException | None) -> str | None:
+    """The code of a failed call to a model server or an external service."""
+    import anthropic
+    import httpx
+    import httpx2
+    import openai
+    from langchain_openai import StreamChunkTimeoutError
+
+    from app.outbound.destination import OutboundBlockedError, OutboundResolveError
+
+    causes: list[BaseException] = []
+    while error is not None and len(causes) < _MAX_CHAIN and error not in causes:
+        causes.append(error)
+        error = error.__cause__
+    for item in causes:
+        if isinstance(item, OutboundResolveError):
+            return ADDRESS_UNKNOWN
+        if isinstance(item, OutboundBlockedError):
+            return ADDRESS_BLOCKED
+    for item in causes:
+        if isinstance(
+            item, (openai.APITimeoutError, anthropic.APITimeoutError, StreamChunkTimeoutError)
+        ):
+            return PROVIDER_TIMEOUT
+        if isinstance(item, (openai.APIConnectionError, anthropic.APIConnectionError)):
+            return PROVIDER_DISCONNECTED
+        if _MODEL_SDK_MODULE.match(type(item).__module__):
+            return PROVIDER_FAILED
+        if isinstance(item, (httpx.TransportError, httpx2.TransportError)):
+            late = isinstance(item, (httpx.TimeoutException, httpx2.TimeoutException))
+            if _raised_in_model_sdk(item):
+                return PROVIDER_TIMEOUT if late else PROVIDER_DISCONNECTED
+            return SERVICE_TIMEOUT if late else SERVICE_DISCONNECTED
+        if isinstance(item, (httpx.HTTPStatusError, httpx2.HTTPStatusError)):
+            return SERVICE_FAILED
+    return None
+
+
 def run_error_code(error: BaseException | None, default: str) -> str:
     """Durable ``ConversationRun.error_code`` for a failed run."""
 
@@ -184,16 +264,16 @@ def run_error_code(error: BaseException | None, default: str) -> str:
     for item in _chain(error):
         if isinstance(item, PartialModelStreamError | TeamWaitSkippedError | OutputLimitError):
             return item.code
-    from openai import APIStatusError, APITimeoutError
+        if isinstance(item, CALL_LIMIT_ERRORS):
+            return CALL_LIMIT_REACHED
+    from openai import APIStatusError
 
     if model_login_required(error):
         return "llm_credential_required"
     for item in _chain(error):
-        if isinstance(item, APITimeoutError):
-            return "provider_timeout"
         if isinstance(item, APIStatusError):
             if item.status_code == 504:
-                return "provider_timeout"
+                return PROVIDER_TIMEOUT
             if item.status_code in (400, 403, 429) and isinstance(item.body, Mapping):
                 detail = item.body.get("error", item.body)
                 if isinstance(detail, Mapping) and detail.get("type") == "budget_exceeded":
@@ -203,7 +283,7 @@ def run_error_code(error: BaseException | None, default: str) -> str:
             return "moldy_input_limit_missing"
         if isinstance(item, MainInputLimitExceeded):
             return "moldy_input_limit_exceeded"
-    return prestart_error_code(error) or default
+    return connection_error_code(error) or prestart_error_code(error) or default
 
 
 def inherited_envelope_code(run_error: str | None) -> str | None:
@@ -213,8 +293,14 @@ def inherited_envelope_code(run_error: str | None) -> str | None:
 
 
 __all__ = [
+    "CALL_LIMIT_ERRORS",
+    "CALL_LIMIT_REACHED",
+    "CONNECTION_RUN_CODES",
     "DENIAL_RUN_ERROR_CODES",
     "PREPARED_START_FAILED",
+    "PROVIDER_FAILED",
+    "SERVICE_FAILED",
+    "connection_error_code",
     "denial_error_code",
     "inherited_envelope_code",
     "model_login_required",

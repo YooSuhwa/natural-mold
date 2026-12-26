@@ -43563,7 +43563,7 @@
           "type": "string"
         },
         "agent_name_ko": {
-          "description": "한글 에이전트 이름",
+          "description": "사용자에게 보여 줄 에이전트 이름 (요청을 쓴 언어)",
           "title": "Agent Name Ko",
           "type": "string"
         },

@@ -81,7 +81,7 @@ class AgentCreationIntent(BaseModel):
     """의도 분석 서브에이전트의 구조화된 출력."""
 
     agent_name: str = Field(..., description="영문 에이전트 이름")
-    agent_name_ko: str = Field(..., description="한글 에이전트 이름")
+    agent_name_ko: str = Field(..., description="사용자에게 보여 줄 에이전트 이름 (요청을 쓴 언어)")
     agent_description: str = Field(
         ..., description="에이전트의 역할과 기능에 대한 상세 설명 (3~5문장)"
     )

@@ -27,6 +27,17 @@ describe('ApiErrorState (plan 13.1 shared error display)', () => {
     expect(screen.getByText(title)).toBeInTheDocument()
   })
 
+  it('shows the request number for a server failure only', () => {
+    const { unmount } = render(
+      <ApiErrorState error={new ApiError(500, 'BOOM', 'x', null, 'req-483')} />,
+    )
+    expect(screen.getByText('요청 번호: req-483')).toBeInTheDocument()
+    unmount()
+
+    render(<ApiErrorState error={new ApiError(404, 'not_found', 'x', null, 'req-484')} />)
+    expect(screen.queryByText(/req-484/)).toBeNull()
+  })
+
   it('retries only transient failures and opens the readiness panel on 409', async () => {
     const onRetry = vi.fn()
     const { unmount } = render(

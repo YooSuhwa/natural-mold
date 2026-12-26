@@ -782,7 +782,8 @@ async def test_langgraph_streaming_does_not_fallback_after_v3_events_started() -
     assert payloads[1]["params"]["data"] == {"chunk": "started"}
     assert payloads[2]["params"]["data"]["event"] == "failed"
     assert agent.fallback_calls == 0
-    assert errors[0].message == "adapter bug after stream opened"
+    assert str(errors[0].error) == "adapter bug after stream opened"
+    assert errors[0].message == "응답 생성 중 오류가 발생했습니다."
 
 
 @pytest.mark.asyncio
@@ -804,7 +805,8 @@ async def test_langgraph_streaming_reports_stream_errors() -> None:
     assert [payload["method"] for payload in payloads] == ["lifecycle", "lifecycle", "error"]
     assert payloads[1]["params"]["data"] == {
         "event": "failed",
-        "error": {"message": "stream failed"},
+        "error": {"message": "응답 생성 중 오류가 발생했습니다."},
     }
-    assert payloads[2]["params"]["data"] == {"message": "stream failed"}
-    assert errors[0].message == "stream failed"
+    assert payloads[2]["params"]["data"] == {"message": "응답 생성 중 오류가 발생했습니다."}
+    assert errors[0].message == "응답 생성 중 오류가 발생했습니다."
+    assert str(errors[0].error) == "stream failed"

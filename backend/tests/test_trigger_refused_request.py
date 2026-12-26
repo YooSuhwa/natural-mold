@@ -73,7 +73,7 @@ async def test_a_refused_schedule_request_feeds_no_memo_and_no_preview(
 
 
 @pytest.mark.asyncio
-async def test_a_schedule_cut_at_the_output_limit_tells_its_owner_what_to_do() -> None:
+async def test_a_schedule_cut_at_the_output_limit_records_a_code_the_screen_explains() -> None:
     trigger_id, _ = await _seed_trigger()
 
     async def invoke(*_args: Any, **_kwargs: Any) -> str:
@@ -94,5 +94,7 @@ async def test_a_schedule_cut_at_the_output_limit_tells_its_owner_what_to_do() -
         trigger = await db.get(AgentTrigger, trigger_id)
     assert trigger_run is not None and trigger is not None
     assert trigger_run.status == "failed"
-    for message in (trigger_run.error_message, trigger.last_error):
-        assert message and "출력 한도" in message and "나눠" in message
+    assert (trigger_run.error_message, trigger.last_error) == (
+        "output_truncated",
+        "output_truncated",
+    )

@@ -6,9 +6,11 @@ import uuid
 from datetime import UTC, datetime
 from unittest.mock import patch
 
+import httpx
+import openai
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.dependencies import CurrentUser
 from app.models.agent import Agent
@@ -18,10 +20,12 @@ from app.models.conversation import Conversation
 from app.models.model import Model
 from app.models.tool import AgentToolLink, Tool
 from app.models.user import User
+from app.outbound.destination import OutboundBlockedError
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, ensure_unit_scope
 from tests.conftest import TEST_USER_ID, TestSession
 
 pytestmark = pytest.mark.usefixtures("legacy_run_executor")
+_REQUEST = httpx.Request("POST", "http://internal.example.test")
 
 
 async def _seed_full_setup(
@@ -230,7 +234,84 @@ async def test_execute_trigger_execution_error():
         assert trigger.run_count == 0
         assert trigger.last_run_at is not None
         assert trigger.last_status == "failed"
-        assert "LLM call failed" in (trigger.last_error or "")
+        assert trigger.last_error == "run_failed"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_schedule_shows_a_code_and_logs_the_cause(client: AsyncClient, caplog):
+    """The person reads a public code; the exception text stays in the server log."""
+    raw = "upstream internal.example.test refused"
+    trigger_id, _ = await _seed_full_setup()
+    with (
+        patch(
+            "app.agent_runtime.trigger_executor.execute_agent_invoke",
+            side_effect=RuntimeError(raw),
+        ),
+        patch("app.agent_runtime.trigger_executor.async_session", TestSession),
+    ):
+        from app.agent_runtime.trigger_executor import execute_trigger
+
+        await execute_trigger(str(trigger_id))
+
+    runs = await client.get(f"/api/triggers/{trigger_id}/runs")
+    schedules = await client.get("/api/triggers")
+    async with TestSession() as db:
+        stored = await db.scalar(select(AgentTriggerRun.error_message))
+
+    assert [run["error_message"] for run in runs.json()] == [stored] == ["run_failed"]
+    assert [item["last_error"] for item in schedules.json()] == ["run_failed"]
+    assert raw in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("failure", "code"),
+    [
+        (openai.APITimeoutError(request=_REQUEST), "provider_timeout"),
+        (openai.APIConnectionError(request=_REQUEST), "provider_disconnected"),
+        (httpx.ConnectError("internal.example.test down"), "external_service_disconnected"),
+        (OutboundBlockedError("host 'internal.example.test'"), "external_address_blocked"),
+    ],
+    ids=lambda value: type(value).__name__ if isinstance(value, Exception) else "",
+)
+async def test_a_schedule_that_lost_a_connection_names_the_cause(failure, code):
+    trigger_id, _ = await _seed_full_setup()
+    with (
+        patch("app.agent_runtime.trigger_executor.execute_agent_invoke", side_effect=failure),
+        patch("app.agent_runtime.trigger_executor.async_session", TestSession),
+    ):
+        from app.agent_runtime.trigger_executor import execute_trigger
+
+        await execute_trigger(str(trigger_id))
+
+    async with TestSession() as db:
+        assert await db.scalar(select(AgentTriggerRun.error_message)) == code
+
+
+@pytest.mark.asyncio
+async def test_a_failure_saved_with_raw_text_is_read_without_it(client: AsyncClient):
+    raw = "Error code: 500 - {'error': {'message': 'http://internal.example.test:8080'}}"
+    trigger_id, _ = await _seed_full_setup()
+    with (
+        patch(
+            "app.agent_runtime.trigger_executor.execute_agent_invoke",
+            side_effect=RuntimeError("down"),
+        ),
+        patch("app.agent_runtime.trigger_executor.async_session", TestSession),
+    ):
+        from app.agent_runtime.trigger_executor import execute_trigger
+
+        await execute_trigger(str(trigger_id))
+    async with TestSession() as db:
+        await db.execute(update(AgentTriggerRun).values(error_message=raw))
+        await db.execute(update(AgentTrigger).values(last_error=raw))
+        await db.commit()
+
+    runs = await client.get(f"/api/triggers/{trigger_id}/runs")
+    schedules = await client.get("/api/triggers")
+
+    assert [run["error_message"] for run in runs.json()] == ["run_failed"]
+    assert [item["last_error"] for item in schedules.json()] == ["run_failed"]
 
 
 @pytest.mark.asyncio
@@ -382,7 +463,7 @@ async def test_execute_trigger_auto_pauses_after_failure_threshold():
         assert trigger is not None
         assert trigger.failure_count == 1
         assert trigger.status == "paused"
-        assert "provider down" in (trigger.last_error or "")
+        assert trigger.last_error == "run_failed"
 
 
 @pytest.mark.asyncio

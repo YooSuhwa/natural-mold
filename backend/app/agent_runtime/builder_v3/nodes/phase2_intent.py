@@ -24,7 +24,7 @@ from typing import Any
 from langchain_core.messages import HumanMessage
 from langgraph.types import interrupt
 
-from app.agent_runtime.builder.sub_agents.helpers import invoke_with_json_retry
+from app.agent_runtime.builder.sub_agents.helpers import invoke_with_json_retry, written_in_korean
 from app.agent_runtime.builder.sub_agents.intent_analyzer import analyze_intent
 from app.agent_runtime.builder_v3.nodes._helpers import (
     _extract_text_from_content,
@@ -42,6 +42,9 @@ logger = logging.getLogger(__name__)
 
 
 _FALLBACK_NAMES = {"Custom Agent", "맞춤 에이전트", ""}
+
+_DEFAULT_NAMES_KO = ["검색 에이전트", "도우미 봇", "어시스턴트"]
+_DEFAULT_NAMES_EN = ["Search Agent", "Helper Bot", "Assistant"]
 
 _ASK_QUESTION = "만들고 싶은 에이전트의 이름을 무엇으로 하시겠습니까?"
 
@@ -130,14 +133,16 @@ def _phase2_selection_summary(
     return " | ".join(part for part in parts if part)
 
 
+def _default_names(user_request: str) -> list[str]:
+    return list(_DEFAULT_NAMES_KO if written_in_korean(user_request) else _DEFAULT_NAMES_EN)
+
+
 def _fallback_name_options(state: BuilderState) -> list[str]:
     intent = state.get("intent") or {}
     candidates = [
         str(intent.get("agent_name_ko") or "").strip(),
         str(intent.get("agent_name") or "").strip(),
-        "검색 에이전트",
-        "도우미 봇",
-        "어시스턴트",
+        *_default_names(state.get("user_request") or get_last_user_text(state)),
     ]
     return [name for name in candidates if name and name not in _FALLBACK_NAMES][:3]
 
@@ -174,13 +179,15 @@ async def _suggest_name_options(user_request: str) -> list[str]:
     """LLM에게 에이전트 이름 후보 3개를 생성해달라고 한다."""
     system = (
         "당신은 AI 에이전트 네이밍 전문가입니다. "
-        "사용자의 요청을 보고 어울리는 에이전트 이름 3개를 한국어로 제시합니다. "
+        "사용자의 요청을 보고 어울리는 에이전트 이름 3개를 그 요청을 쓴 언어로 제시합니다. "
         'JSON 배열 형식으로만 응답하세요. 예: ["이름1", "이름2", "이름3"]'
     )
     task = (
         f"사용자 요청: '{user_request}'\n\n"
         "이 요청에 어울리는 에이전트 이름 후보 3개를 JSON 배열로 제시해주세요. "
-        "각 이름은 5~12자, 한국어, 명사구."
+        "각 이름은 짧은 명사구로, 사용자가 처음 요청을 쓴 언어로 적어주세요. "
+        "한국어 이름은 5~12자, 영어 이름은 두세 단어가 알맞습니다. "
+        "사용자가 이름을 정해 주었으면 번역하거나 음역하지 말고 첫 번째 후보로 그대로 적어주세요."
     )
     try:
         result = await invoke_with_json_retry(system, task, max_retries=1)
@@ -190,7 +197,7 @@ async def _suggest_name_options(user_request: str) -> list[str]:
                 return cleaned[:3]
     except Exception:
         logger.warning("Name suggestion failed, using fallback options", exc_info=True)
-    return ["검색 에이전트", "도우미 봇", "어시스턴트"]
+    return _default_names(user_request)
 
 
 def _format_intent_summary(intent: dict[str, Any]) -> str:

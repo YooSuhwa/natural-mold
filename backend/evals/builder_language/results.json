@@ -1,0 +1,89 @@
+{
+ "model": "claude-sonnet-5-5",
+ "cases": [
+  {
+   "case": "ko_plain",
+   "korean": true,
+   "names": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "description": 1.0,
+   "instructions": 0.919,
+   "instructions_chars": 2752,
+   "failed": []
+  },
+  {
+   "case": "ko_english_terms",
+   "korean": true,
+   "names": [
+    0.5,
+    0.714,
+    1.0,
+    1.0
+   ],
+   "description": 0.759,
+   "instructions": 0.856,
+   "instructions_chars": 3079,
+   "failed": []
+  },
+  {
+   "case": "ko_mostly_english",
+   "korean": true,
+   "names": [
+    0.75,
+    1.0,
+    0.625,
+    1.0
+   ],
+   "description": 0.915,
+   "instructions": 0.886,
+   "instructions_chars": 3342,
+   "failed": []
+  },
+  {
+   "case": "en_plain",
+   "korean": false,
+   "names": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "description": 0.0,
+   "instructions": 0.0,
+   "instructions_chars": 6110,
+   "failed": []
+  },
+  {
+   "case": "en_short",
+   "korean": false,
+   "names": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "description": 0.0,
+   "instructions": 0.0,
+   "instructions_chars": 5754,
+   "failed": []
+  },
+  {
+   "case": "en_korean_name",
+   "korean": false,
+   "names": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "description": 0.0,
+   "instructions": 0.0,
+   "instructions_chars": 4788,
+   "failed": []
+  }
+ ]
+}

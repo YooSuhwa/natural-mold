@@ -12,6 +12,7 @@ import asyncio
 import functools
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,8 @@ from app.services.system_credential_resolver import (
 logger = logging.getLogger(__name__)
 
 
+_KOREAN_REQUEST = re.compile(r"(줘|줘요|세요|[해어아]요|니다)[.!?~]*$")
+_ENGLISH_GRAMMAR = frozenset({"a", "an", "the", "that", "for", "to", "me", "named", "called"})
 _PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 
 
@@ -150,6 +153,15 @@ async def _invoke_with_api_retry(
             raise fallback_exc from last_exc
 
     raise last_exc  # type: ignore[misc]
+
+
+def written_in_korean(user_request: str) -> bool:
+    """Whether the first message is Korean; an English sentence may still name something in it."""
+    words = user_request.strip().split("\n\n", 1)[0].split()
+    korean = sum(any("가" <= char <= "힣" for char in word) for word in words)
+    if korean * 2 >= len(words) or any(map(_KOREAN_REQUEST.search, words)):
+        return korean > 0
+    return korean > 0 and _ENGLISH_GRAMMAR.isdisjoint(map(str.lower, words))
 
 
 async def invoke_with_json_retry(

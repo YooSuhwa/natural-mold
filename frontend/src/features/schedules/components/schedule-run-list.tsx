@@ -1,12 +1,13 @@
 'use client'
 
 import Link from 'next/link'
+import { useTranslations } from 'next-intl'
 
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { TriggerRun } from '@/lib/types'
 
-import { TriggerStopReason } from './trigger-stop-reason'
+import { TriggerFailure } from './trigger-stop-reason'
 
 interface ScheduleRunListLabels {
   runNow: string
@@ -25,6 +26,7 @@ interface ScheduleRunListProps {
 }
 
 export function ScheduleRunList({ runs, loading, labels, formatDate }: ScheduleRunListProps) {
+  const t = useTranslations('scheduleCenter.history.status')
   if (loading) {
     return (
       <div className="space-y-2">
@@ -46,7 +48,7 @@ export function ScheduleRunList({ runs, loading, labels, formatDate }: ScheduleR
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <Badge variant={run.status === 'success' ? 'default' : 'secondary'}>
-                {run.status}
+                {t(run.status)}
               </Badge>
               <span className="text-xs text-muted-foreground">
                 {run.source === 'run_now' ? labels.runNow : labels.scheduled}
@@ -64,17 +66,15 @@ export function ScheduleRunList({ runs, loading, labels, formatDate }: ScheduleR
                 {labels.openConversation}
               </Link>
             ) : null}
-            {run.thread_id ? <span>thread {run.thread_id.slice(0, 8)}</span> : null}
           </div>
           {run.output_preview ? (
             <p className="mt-2 line-clamp-3 rounded-md bg-muted/50 p-2 text-xs text-muted-foreground">
               {run.output_preview}
             </p>
           ) : null}
-          <TriggerStopReason reasonCode={run.reason_code} />
-          {run.error_message ? (
-            <p className="mt-2 text-xs text-destructive">{run.error_message}</p>
-          ) : null}
+          <div className="mt-2 empty:hidden">
+            <TriggerFailure reasonCode={run.reason_code} error={run.error_message} />
+          </div>
         </div>
       ))}
     </div>

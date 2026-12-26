@@ -753,7 +753,15 @@ export interface TriggerRun {
   agent_id: string
   user_id: string
   conversation_id: string | null
-  status: 'running' | 'success' | 'failed' | 'skipped'
+  status:
+    | 'queued'
+    | 'running'
+    | 'waiting'
+    | 'canceling'
+    | 'success'
+    | 'failed'
+    | 'skipped'
+    | 'canceled'
   source: 'scheduled' | 'run_now'
   input_message: string
   error_message: string | null

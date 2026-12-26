@@ -5,15 +5,19 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
+import httpx
+import openai
 import pytest
 from sqlalchemy import select
 
 from app.credentials.creation import CredentialCreation
+from app.exceptions import AppError
 from app.hooks import register_default_hooks
 from app.hooks.base import CustomHook, HookContext, HookResult
 from app.hooks.builtin.audit_hook import AuditHook
 from app.hooks.builtin.logging_hook import LoggingHook
 from app.hooks.registry import HookRegistry
+from app.models.audit_event import AuditEvent
 from app.models.credential_audit_log import CredentialAuditLog
 from app.models.user import User
 from tests.authz.unit_scope_fixture import create_test_credential, unit_context
@@ -225,7 +229,19 @@ async def test_audit_hook_writes_row_only_when_credential_present(monkeypatch) -
 
 
 @pytest.mark.asyncio
-async def test_audit_hook_records_failure_with_error_message(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (RuntimeError("connect to http://internal.example.test:4000 refused"), "run_failed"),
+        (AppError("quota_exceeded", "사용 한도에 도달했습니다", 429), "사용 한도에 도달했습니다"),
+        (
+            openai.APITimeoutError(httpx.Request("POST", "http://internal.example.test/v1")),
+            "provider_timeout",
+        ),
+    ],
+    ids=["unknown", "written for people", "coded"],
+)
+async def test_a_failed_call_is_audited_without_raw_text(monkeypatch, error, reason) -> None:
     monkeypatch.setattr("app.hooks.builtin.audit_hook.async_session", TestSession)
 
     async with TestSession() as db:
@@ -244,7 +260,7 @@ async def test_audit_hook_records_failure_with_error_message(monkeypatch) -> Non
     hook = AuditHook()
     await hook.async_failure_hook(
         _make_ctx(kind="mcp_call", credential_id=cred_id),
-        RuntimeError("upstream 502"),
+        error,
     )
 
     async with TestSession() as db:
@@ -258,6 +274,8 @@ async def test_audit_hook_records_failure_with_error_message(monkeypatch) -> Non
             .all()
         )
         assert len(rows) == 1
-        assert rows[0].error == "upstream 502"
+        assert rows[0].error == reason
+        event = await db.scalar(select(AuditEvent).where(AuditEvent.action == "credential.invoke"))
+        assert event is not None and event.reason_message == reason
         assert rows[0].log_metadata is not None
         assert rows[0].log_metadata["phase"] == "failure"

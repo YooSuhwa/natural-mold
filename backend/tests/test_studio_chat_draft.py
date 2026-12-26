@@ -101,14 +101,13 @@ def test_gateway_quota_and_timeout_have_safe_public_codes():
         (429, {"error": {"type": "budget_exceeded"}}, "provider_budget_exceeded"),
         (401, {}, "llm_credential_required"),
         (504, {}, "provider_timeout"),
-        (400, {"message": "budget_exceeded"}, "stream_error"),
+        (400, {"message": "budget_exceeded"}, "provider_failed"),
     ]:
         err = openai.APIStatusError(
             "private", response=httpx.Response(status, request=req), body=body
         )
         assert run_error_code(err, "stream_error") == expected
-        if expected != "stream_error":
-            assert expected in PUBLIC_RUN_ERROR_CODES
+        assert expected in PUBLIC_RUN_ERROR_CODES
 
 
 def test_only_zero_height_illustrated_cover_footer_is_reflowed():

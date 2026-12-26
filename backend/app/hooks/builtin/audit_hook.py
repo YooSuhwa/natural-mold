@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 
+from app.agent_runtime.stream_error_messages import audit_error_reason
 from app.database import SessionTenant, async_session, tenant_session
 from app.hooks.base import CustomHook, HookContext, HookResult
 from app.observability.conversation_privacy import private_chat_diagnostics
@@ -69,7 +70,7 @@ class AuditHook(CustomHook):
                     actor_user_id=ctx.user_id,
                     action=self._ACTION,
                     source="runtime",
-                    error=str(error) if error else None,
+                    error=audit_error_reason(error) if error else None,
                     metadata=metadata,
                 )
                 await db.commit()

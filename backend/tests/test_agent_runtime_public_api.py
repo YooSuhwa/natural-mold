@@ -455,8 +455,18 @@ async def test_thread_run_wait_marks_run_failed_when_executor_fails(client, db, 
     run = result.scalar_one()
     assert run.status == "failed"
     assert run.error_code == "AGENT_API_RUN_FAILED"
-    assert run.error_message == "executor failed"
+    assert run.error_message == "Agent run failed"
     assert run.finished_at is not None
+
+    run.error_message = "Error code: 500 - http://internal.example.test:8080 refused"
+    await db.commit()
+    read = await client.get(
+        f"/v1/runs/{run.public_id}", headers={"Authorization": f"Bearer {cleartext}"}
+    )
+    assert read.json()["error"] == {
+        "code": "AGENT_API_RUN_FAILED",
+        "message": "Agent run failed",
+    }
 
 
 async def test_run_stream_emits_external_sse_events(client, db, monkeypatch):

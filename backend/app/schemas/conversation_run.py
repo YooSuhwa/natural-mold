@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import uuid
+from typing import Annotated
 
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel
 
+from app.agent_runtime.stream_error_messages import stored_run_error_message
 from app.schemas.timestamp import UtcDatetime
 
 
@@ -51,7 +53,7 @@ class ConversationRunResponse(BaseModel):
     steer_enabled: bool | None = None
     refusal_retried: bool = False
     error_code: str | None = None
-    error_message: str | None = None
+    error_message: Annotated[str | None, AfterValidator(stored_run_error_message)] = None
     runtime_policy_version: int | None = None
     runtime_policy_hash: str | None = None
     runtime_policy_source: str | None = None

@@ -20,7 +20,7 @@ skill credential and an unusable shared credential are ``auth_required`` (stage 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Final, Literal
+from typing import Final, Literal, get_args
 
 from app.credentials.connection_requirements import card_enabled, requirements_of
 from app.exceptions import AppError
@@ -38,6 +38,7 @@ BlockReason = Literal[
     "quota_exceeded",
     "connection_unavailable",
 ]
+BLOCK_REASONS: Final[frozenset[str]] = frozenset(get_args(BlockReason))
 TRANSIENT: Final[frozenset[str]] = frozenset(
     {"authz_unavailable", "quota_exceeded", "connection_unavailable"}
 )
@@ -133,6 +134,7 @@ def blocked_message(reason: str, error: BaseException | None) -> str:
 
 
 __all__ = [
+    "BLOCK_REASONS",
     "TRANSIENT",
     "BlockReason",
     "DispatchBlockedError",

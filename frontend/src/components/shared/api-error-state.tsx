@@ -96,6 +96,10 @@ export function ApiErrorState({ error, resource, onRetry, children }: ApiErrorSt
         />
       </div>
     )
+  const requestId =
+    error instanceof ApiError && (ui.kind === 'unknown' || error.status >= 500)
+      ? error.requestId
+      : null
   const readinessAgent = ui.kind === 'agent_not_ready' ? ui.agentId : null
 
   return (
@@ -104,6 +108,11 @@ export function ApiErrorState({ error, resource, onRetry, children }: ApiErrorSt
       <div>
         <p className="text-sm font-semibold text-foreground">{t(`${key}.title`)}</p>
         <p className="mt-1 text-sm text-muted-foreground">{t(`${key}.description`)}</p>
+        {requestId ? (
+          <p className="mt-1 break-all text-xs text-muted-foreground">
+            {t('requestId', { id: requestId })}
+          </p>
+        ) : null}
       </div>
       <div className="flex flex-wrap justify-center gap-2">
         {ui.kind === 'unauthenticated' ? (

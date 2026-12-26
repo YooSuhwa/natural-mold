@@ -24,7 +24,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.exception_handlers import register_exception_handlers
+from app.exception_handlers import UnhandledErrorResponse, register_exception_handlers
 
 logger = logging.getLogger(__name__)
 
@@ -213,6 +213,7 @@ def create_app() -> FastAPI:
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # type: ignore[arg-type]
 
+    app.add_middleware(UnhandledErrorResponse)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins_list,

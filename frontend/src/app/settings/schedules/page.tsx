@@ -3,7 +3,6 @@
 import { useDeferredValue, useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
-  AlertCircleIcon,
   CalendarClockIcon,
   ExternalLinkIcon,
   HistoryIcon,
@@ -28,6 +27,7 @@ import { useScheduleSummary } from '@/features/schedules/lib/use-schedule-summar
 import { scheduleInstant } from '@/features/schedules/lib/schedule-form-state'
 import { ScheduleDialog } from '@/features/schedules/components/schedule-dialog'
 import { ScheduleRunList } from '@/features/schedules/components/schedule-run-list'
+import { TriggerFailure } from '@/features/schedules/components/trigger-stop-reason'
 import {
   Select,
   SelectContent,
@@ -283,12 +283,9 @@ export default function SchedulesPage() {
                             )}
                             {trigger.input_message}
                           </div>
-                          {trigger.last_error ? (
-                            <div className="mt-1 flex items-center gap-1 text-xs text-destructive">
-                              <AlertCircleIcon className="size-3" />
-                              {trigger.last_error}
-                            </div>
-                          ) : null}
+                          <div className="mt-1 max-w-xs empty:hidden">
+                            <TriggerFailure error={trigger.last_error} />
+                          </div>
                         </td>
                         <td className="px-4 py-3 align-top">
                           <Link
