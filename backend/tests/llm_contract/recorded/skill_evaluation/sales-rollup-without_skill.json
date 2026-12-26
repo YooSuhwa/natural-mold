@@ -1,0 +1,288 @@
+{
+  "skill": "sales-rollup",
+  "scenario": "without_skill",
+  "model": "gpt-4o-mini",
+  "recorded_on": "2026-12-26",
+  "turns": [
+    {
+      "purpose": "agent",
+      "request_sha256": "ed85ea5e85a066a1e146056314e41a03d321045a390a2375797adb29e8a89fbd",
+      "response": {
+        "id": "chatcmpl-recorded",
+        "created": 1767225600,
+        "model": "gpt-4o-mini",
+        "object": "chat.completion",
+        "choices": [
+          {
+            "finish_reason": "tool_calls",
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "tool_calls": [
+                {
+                  "function": {
+                    "arguments": "{\"file_path\":\"/inputs/orders.csv\"}",
+                    "name": "read_file"
+                  },
+                  "id": "call_recorded_1",
+                  "type": "function"
+                }
+              ],
+              "content": null
+            }
+          }
+        ],
+        "usage": {
+          "completion_tokens": 18,
+          "prompt_tokens": 570,
+          "total_tokens": 588,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        }
+      },
+      "shapes": [
+        {
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": "number",
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "function": {
+                      "arguments": "text",
+                      "name": "text"
+                    },
+                    "id": "text",
+                    "type": "function"
+                  }
+                ]
+              }
+            }
+          ],
+          "created": "number",
+          "id": "text",
+          "model": "text",
+          "object": "chat.completion",
+          "usage": {
+            "completion_tokens": "number",
+            "completion_tokens_details": {
+              "reasoning_tokens": "number"
+            },
+            "prompt_tokens": "number",
+            "prompt_tokens_details": {
+              "cached_tokens": "number"
+            },
+            "total_tokens": "number"
+          }
+        }
+      ]
+    },
+    {
+      "purpose": "agent",
+      "request_sha256": "91202bfb3abdff64e3bab53ebd7d3d9a619858f73d9033e916a7db31e203df62",
+      "response": {
+        "id": "chatcmpl-recorded",
+        "created": 1767225600,
+        "model": "gpt-4o-mini",
+        "object": "chat.completion",
+        "choices": [
+          {
+            "finish_reason": "tool_calls",
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "tool_calls": [
+                {
+                  "function": {
+                    "arguments": "{\"content\":\"item,total\\nmug,870\\npen,600\\n\",\"file_path\":\"/outputs/summary.csv\"}",
+                    "name": "write_file"
+                  },
+                  "id": "call_recorded_2",
+                  "type": "function"
+                }
+              ],
+              "content": null
+            }
+          }
+        ],
+        "usage": {
+          "completion_tokens": 34,
+          "prompt_tokens": 723,
+          "total_tokens": 757,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        }
+      },
+      "shapes": [
+        {
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": "number",
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "function": {
+                      "arguments": "text",
+                      "name": "text"
+                    },
+                    "id": "text",
+                    "type": "function"
+                  }
+                ]
+              }
+            }
+          ],
+          "created": "number",
+          "id": "text",
+          "model": "text",
+          "object": "chat.completion",
+          "usage": {
+            "completion_tokens": "number",
+            "completion_tokens_details": {
+              "reasoning_tokens": "number"
+            },
+            "prompt_tokens": "number",
+            "prompt_tokens_details": {
+              "cached_tokens": "number"
+            },
+            "total_tokens": "number"
+          }
+        }
+      ]
+    },
+    {
+      "purpose": "agent",
+      "request_sha256": "45003085b4b6f511834b6b2cd12ee349b231e71d50c72ec7ddaf3aeebdc0fbad",
+      "response": {
+        "id": "chatcmpl-recorded",
+        "created": 1767225600,
+        "model": "gpt-4o-mini",
+        "object": "chat.completion",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "content": "파일명: summary.csv  \n결과 내용: \n```\nitem,total\nmug,870\npen,600\n```",
+              "role": "assistant"
+            }
+          }
+        ],
+        "usage": {
+          "completion_tokens": 27,
+          "prompt_tokens": 875,
+          "total_tokens": 902,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        }
+      },
+      "shapes": [
+        {
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": "number",
+              "message": {
+                "content": "text",
+                "role": "assistant"
+              }
+            }
+          ],
+          "created": "number",
+          "id": "text",
+          "model": "text",
+          "object": "chat.completion",
+          "usage": {
+            "completion_tokens": "number",
+            "completion_tokens_details": {
+              "reasoning_tokens": "number"
+            },
+            "prompt_tokens": "number",
+            "prompt_tokens_details": {
+              "cached_tokens": "number"
+            },
+            "total_tokens": "number"
+          }
+        }
+      ]
+    },
+    {
+      "purpose": "grade",
+      "request_sha256": "d2923640c8ac92f85774adeec8421e5ed793a55aaccf3ad40e67729b398bcca0",
+      "response": {
+        "id": "chatcmpl-recorded",
+        "created": 1767225600,
+        "model": "gpt-4o-mini",
+        "object": "chat.completion",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "content": "{\"goal_met\":1,\"criteria\":{\"ACTIONABLE\":true,\"ACTION_CORRECT\":true,\"FACTUALLY_ACCURATE\":true,\"FORMAT_FOLLOWED\":true,\"TASK_ADDRESSED\":true},\"reason\":\"모든 요구 사항이 충족되었습니다. 파일명과 결과 내용이 정확히 포함되어 있습니다.\"}",
+              "role": "assistant"
+            }
+          }
+        ],
+        "usage": {
+          "completion_tokens": 65,
+          "prompt_tokens": 449,
+          "total_tokens": 514,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        }
+      },
+      "shapes": [
+        {
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": "number",
+              "message": {
+                "content": "text",
+                "role": "assistant"
+              }
+            }
+          ],
+          "created": "number",
+          "id": "text",
+          "model": "text",
+          "object": "chat.completion",
+          "usage": {
+            "completion_tokens": "number",
+            "completion_tokens_details": {
+              "reasoning_tokens": "number"
+            },
+            "prompt_tokens": "number",
+            "prompt_tokens_details": {
+              "cached_tokens": "number"
+            },
+            "total_tokens": "number"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,288 @@
+{
+  "skill": "tidy-notes",
+  "scenario": "without_skill",
+  "model": "gpt-4o-mini",
+  "recorded_on": "2026-12-26",
+  "turns": [
+    {
+      "purpose": "agent",
+      "request_sha256": "d0a65793c9425f8d5dbb9c0c8d83772ae1eab5d3bd3b060b8ac7e42090126edb",
+      "response": {
+        "id": "chatcmpl-recorded",
+        "created": 1767225600,
+        "model": "gpt-4o-mini",
+        "object": "chat.completion",
+        "choices": [
+          {
+            "finish_reason": "tool_calls",
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "tool_calls": [
+                {
+                  "function": {
+                    "arguments": "{\"file_path\":\"/inputs/notes.txt\"}",
+                    "name": "read_file"
+                  },
+                  "id": "call_recorded_1",
+                  "type": "function"
+                }
+              ],
+              "content": null
+            }
+          }
+        ],
+        "usage": {
+          "completion_tokens": 19,
+          "prompt_tokens": 574,
+          "total_tokens": 593,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        }
+      },
+      "shapes": [
+        {
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": "number",
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "function": {
+                      "arguments": "text",
+                      "name": "text"
+                    },
+                    "id": "text",
+                    "type": "function"
+                  }
+                ]
+              }
+            }
+          ],
+          "created": "number",
+          "id": "text",
+          "model": "text",
+          "object": "chat.completion",
+          "usage": {
+            "completion_tokens": "number",
+            "completion_tokens_details": {
+              "reasoning_tokens": "number"
+            },
+            "prompt_tokens": "number",
+            "prompt_tokens_details": {
+              "cached_tokens": "number"
+            },
+            "total_tokens": "number"
+          }
+        }
+      ]
+    },
+    {
+      "purpose": "agent",
+      "request_sha256": "48531c478c27695a654e7f6d40e7dc9c1c90a2c339c896e721e5d25271d02929",
+      "response": {
+        "id": "chatcmpl-recorded",
+        "created": 1767225600,
+        "model": "gpt-4o-mini",
+        "object": "chat.completion",
+        "choices": [
+          {
+            "finish_reason": "tool_calls",
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "tool_calls": [
+                {
+                  "function": {
+                    "arguments": "{\"content\":\"유리컵\\n종이컵\\n나무 접시\",\"file_path\":\"/outputs/clean.txt\"}",
+                    "name": "write_file"
+                  },
+                  "id": "call_recorded_2",
+                  "type": "function"
+                }
+              ],
+              "content": null
+            }
+          }
+        ],
+        "usage": {
+          "completion_tokens": 34,
+          "prompt_tokens": 725,
+          "total_tokens": 759,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        }
+      },
+      "shapes": [
+        {
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": "number",
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "function": {
+                      "arguments": "text",
+                      "name": "text"
+                    },
+                    "id": "text",
+                    "type": "function"
+                  }
+                ]
+              }
+            }
+          ],
+          "created": "number",
+          "id": "text",
+          "model": "text",
+          "object": "chat.completion",
+          "usage": {
+            "completion_tokens": "number",
+            "completion_tokens_details": {
+              "reasoning_tokens": "number"
+            },
+            "prompt_tokens": "number",
+            "prompt_tokens_details": {
+              "cached_tokens": "number"
+            },
+            "total_tokens": "number"
+          }
+        }
+      ]
+    },
+    {
+      "purpose": "agent",
+      "request_sha256": "1e554bb0364007c25fc217d66752863fed6fc2f628e433b52dad805baf07df2d",
+      "response": {
+        "id": "chatcmpl-recorded",
+        "created": 1767225600,
+        "model": "gpt-4o-mini",
+        "object": "chat.completion",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "content": "파일명: clean.txt  \n결과 내용:  \n유리컵  \n종이컵  \n나무 접시  ",
+              "role": "assistant"
+            }
+          }
+        ],
+        "usage": {
+          "completion_tokens": 25,
+          "prompt_tokens": 877,
+          "total_tokens": 902,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        }
+      },
+      "shapes": [
+        {
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": "number",
+              "message": {
+                "content": "text",
+                "role": "assistant"
+              }
+            }
+          ],
+          "created": "number",
+          "id": "text",
+          "model": "text",
+          "object": "chat.completion",
+          "usage": {
+            "completion_tokens": "number",
+            "completion_tokens_details": {
+              "reasoning_tokens": "number"
+            },
+            "prompt_tokens": "number",
+            "prompt_tokens_details": {
+              "cached_tokens": "number"
+            },
+            "total_tokens": "number"
+          }
+        }
+      ]
+    },
+    {
+      "purpose": "grade",
+      "request_sha256": "fcc3e0ea738036ceaa733e24f4d04b1f95eac04c08defa5f7e4b54f833a8dcf1",
+      "response": {
+        "id": "chatcmpl-recorded",
+        "created": 1767225600,
+        "model": "gpt-4o-mini",
+        "object": "chat.completion",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "content": "{\"goal_met\":1,\"criteria\":{\"ACTIONABLE\":true,\"ACTION_CORRECT\":true,\"FACTUALLY_ACCURATE\":true,\"FORMAT_FOLLOWED\":true,\"TASK_ADDRESSED\":true},\"reason\":\"모든 요구 사항이 충족되었습니다. 파일명과 결과 내용이 정확하게 포함되어 있습니다.\"}",
+              "role": "assistant"
+            }
+          }
+        ],
+        "usage": {
+          "completion_tokens": 65,
+          "prompt_tokens": 456,
+          "total_tokens": 521,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        }
+      },
+      "shapes": [
+        {
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": "number",
+              "message": {
+                "content": "text",
+                "role": "assistant"
+              }
+            }
+          ],
+          "created": "number",
+          "id": "text",
+          "model": "text",
+          "object": "chat.completion",
+          "usage": {
+            "completion_tokens": "number",
+            "completion_tokens_details": {
+              "reasoning_tokens": "number"
+            },
+            "prompt_tokens": "number",
+            "prompt_tokens_details": {
+              "cached_tokens": "number"
+            },
+            "total_tokens": "number"
+          }
+        }
+      ]
+    }
+  ]
+}
