@@ -167,6 +167,17 @@ def trigger_config_resolver(target: PreparedTriggerTarget) -> ResolveConfig:
         api_key = await credential_resolution.resolve_llm_api_key_for_agent(
             db, agent, AgentCredentialAccess(context, identity)
         )
+        from app.agent_runtime.fallback_credentials import bind_fallback_credentials
+
+        used_credential_id = credential_resolution.resolved_llm_credential_id()
+        credential_scope = credential_resolution.resolved_llm_credential_scope()
+        fallback_chain = await bind_fallback_credentials(
+            db,
+            await resolve_fallback_chain(db, agent.model_fallback_list),
+            agent,
+            AgentCredentialAccess(context, identity),
+            record_credential_ids=True,
+        )
         return build_trigger_agent_config(
             TriggerConfigSource(
                 agent=agent,
@@ -178,8 +189,9 @@ def trigger_config_resolver(target: PreparedTriggerTarget) -> ResolveConfig:
                 thread_id=str(run.conversation_id),
                 runtime_policy=runtime_policy,
                 api_key=api_key,
-                llm_credential_scope=credential_resolution.resolved_llm_credential_scope(),
-                fallback_chain=await resolve_fallback_chain(db, agent.model_fallback_list),
+                llm_credential_scope=credential_scope,
+                resolved_model_credential_id=used_credential_id,
+                fallback_chain=fallback_chain,
                 access_plan=plan,
             )
         )

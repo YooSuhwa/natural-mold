@@ -346,15 +346,14 @@ async def required_roundtrip(
     completed = []
     role = "temporary-researcher" if dynamic else seed.child_name
     seen = []
-    choices = {}
-    offered = {}
     waits = []
     original_bind = kit.GuardedScriptedModel.bind_tools
 
     def bind(self, tools, **kwargs):
-        choices[id(self)] = kwargs.get("tool_choice")
-        offered[id(self)] = {tool.name for tool in tools}
-        return original_bind(self, tools, **kwargs)
+        return original_bind(self, tools, **kwargs).bind(
+            tool_choice=kwargs.get("tool_choice"),
+            offered_tools={tool.name for tool in tools},
+        )
 
     monkeypatch.setattr(kit.GuardedScriptedModel, "bind_tools", bind)
 
@@ -427,12 +426,12 @@ async def required_roundtrip(
                 call("reply_team_message", "answer", question_id=qid.group(1), text="서울 조사")
             )
         if tools[-1].name == "request_user_decision":
-            assert choices[id(self)] == "wait_team_task"
+            assert kwargs["tool_choice"] == "wait_team_task"
             instruction = json.loads(str(tools[-1].content))
             assert instruction["task_id"] == key
             assert instruction["next_tool"] == "wait_team_task"
             system = str(messages[0].content)
-            waits.append((offered[id(self)], key in system, system))
+            waits.append((kwargs["offered_tools"], key in system, system))
             if len(waits) <= len(instead):
                 if instead[len(waits) - 1] == "other tool":
                     return respond(call("list_teammates", "looked-around"))
@@ -443,7 +442,7 @@ async def required_roundtrip(
             return respond(AIMessage("stopped"))
         assert "error" not in content, seen
         if "지역 확인 완료" in content:
-            assert choices[id(self)] is None
+            assert kwargs["tool_choice"] is None
             return respond(AIMessage("done"))
         assert len(tools) < 5, seen
         return respond(call("wait_team_task", f"get-{len(tools)}", task_id=key))

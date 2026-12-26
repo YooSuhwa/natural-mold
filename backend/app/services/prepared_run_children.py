@@ -25,7 +25,7 @@ from app.agent_runtime.identity import derive_child_agent_run_identity
 from app.agent_runtime.prepared_run_input_builder import PreparedChildSource
 from app.agent_runtime.prepared_run_input_policy import (
     configured_middleware_types,
-    lease_model_spec,
+    lease_model_spec_for,
     require_frozen_connections,
     unsupported,
 )
@@ -40,6 +40,7 @@ from app.agent_runtime.subagents import (
 )
 from app.authz.runtime_access_planner import child_link_required
 from app.error_codes import agent_not_found
+from app.llm_gateway.capabilities import catalog_details
 from app.models.agent import Agent
 from app.services.authorized_runtime import (
     authorized_skills,
@@ -131,6 +132,10 @@ async def resolve_prepared_children(
             user_id=str(child.user_id),
             provider_api_keys={child.model.provider: api_key} if api_key else None,
             model_id=str(child.model.id),
+            model_catalog=catalog_details(child.model),
+            model_params=child.model_params,
+            middleware_configs=child.middleware_configs,
+            context_window=child.model.context_window,
             llm_credential_id=str(child.llm_credential_id) if child.llm_credential_id else None,
             agent_owner_user_id=str(identity.agent_owner_user_id),
             caller_user_id=str(identity.caller_user_id) if identity.caller_user_id else None,
@@ -178,15 +183,7 @@ async def resolve_prepared_children(
                 display_name=child.name,
                 description=_subagent_description(child),
                 base_prompt=_subagent_system_prompt(child),
-                model=lease_model_spec(
-                    provider=child.model.provider,
-                    model_name=child.model.model_name,
-                    api_key=api_key,
-                    base_url=child.model.base_url,
-                    model_params=child.model_params,
-                    context_window=child.model.context_window,
-                    subject=subject,
-                ),
+                model=lease_model_spec_for(child_cfg, subject=subject),
                 tool_configs=tuple(tool_configs),
                 middleware_configs=tuple(child.middleware_configs or ()),
             )

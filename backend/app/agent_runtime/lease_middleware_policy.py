@@ -50,6 +50,7 @@ LEASE_MIDDLEWARE_ALLOWLIST: frozenset[str] = frozenset(
         "langchain.agents.middleware.human_in_the_loop.HumanInTheLoopMiddleware",
         "langchain.agents.middleware.todo.TodoListMiddleware",
         EMPTY_CONTENT_RETRY,
+        "app.llm_gateway.middleware.RouteFallbackMiddleware",
         MEMORY_RECALL,
         "app.agent_runtime.runtime.root_context.RoomInstructionMiddleware",
         RUN_STEER,

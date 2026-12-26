@@ -23,9 +23,11 @@ import dataclasses
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.memory_paths import origin_run_path
@@ -35,7 +37,7 @@ from app.agent_runtime.prepared_run_input_builder import (
     build_preparation_inputs,
 )
 from app.agent_runtime.prepared_run_input_policy import (
-    lease_model_spec,
+    lease_model_spec_for,
     require_lease_supported,
     unsupported,
 )
@@ -206,8 +208,6 @@ class PreparedRunResolver:
         trigger = request.is_trigger_mode
         isolated = False
         if cfg.independent_job:
-            from sqlalchemy import select
-
             from app.models.agent import Agent
 
             isolated = bool(
@@ -282,14 +282,27 @@ class PreparedRunResolver:
         rules = effective_rules(cfg)
         if has_approval_rules(rules):
             raise unsupported("guardrail_policy")
-        model = lease_model_spec(
-            provider=cfg.provider,
-            model_name=cfg.model_name,
-            api_key=cfg.api_key,
-            base_url=cfg.base_url,
-            model_params=cfg.model_params,
-            context_window=cfg.context_window,
-        )
+        model = lease_model_spec_for(cfg)
+        if model.gateway is not None and model.gateway.fallbacks:
+            from app.agent_runtime.runtime.model_refusal import retry_from_settings
+            from app.guardrails.refusal_audit import record_refusal_resend
+            from app.models.organization import Tenant
+
+            stored = await db.scalar(
+                select(Tenant.settings).where(Tenant.id == cfg.org_context.tenant_id)
+            )
+            retry = retry_from_settings(stored)
+            if retry.mode != "off":
+                model = dataclasses.replace(
+                    model,
+                    gateway=dataclasses.replace(
+                        model.gateway,
+                        refusal=retry,
+                        on_resend=partial(
+                            record_refusal_resend, cfg.org_context, cfg.thread_id, str(run.id)
+                        ),
+                    ),
+                )
         conversation = await chat_service.get_owned_conversation_with_agent(
             db, run.conversation_id, request.context
         )

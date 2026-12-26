@@ -25,7 +25,7 @@ from langgraph.errors import NodeCancelledError
 
 from app.agent_runtime.gateway_cost import capture_gateway_cost
 from app.agent_runtime.lease_bound_model import LeaseSendGuard, _aclose
-from app.agent_runtime.runtime.model_refusal import refusal_in_message
+from app.agent_runtime.runtime.model_refusal import refusal_in_message, resending_refused_request
 from app.agent_runtime.stream_retry_authority import current_model_attempt
 from app.agent_runtime.stream_retry_policy import (
     PartialModelStreamError,
@@ -168,6 +168,8 @@ class GatewayGuard(LeaseSendGuard):
         from app.agent_runtime.spend_callback import _event
 
         spec = self.spec
+        if spec.purpose in {"chat", "trigger", "api"} and resending_refused_request.get():
+            spec = replace(spec, purpose="chat_refusal_retry")
         if self.current_run is not None and spec.run_id is None:
             spec = replace(spec, run_id=self.current_run())
         logical = LOGICAL_CALL.get() if spec.purpose != "middleware" else None
@@ -287,7 +289,7 @@ class GatewayGuard(LeaseSendGuard):
             failure,
             route_sends=call.sends,
             total_sends=call.logical.sends,
-            limits=self.limits,
+            limits=Limits(1, 1) if call.spec.purpose == "chat_refusal_retry" else self.limits,
         )
         cancelled = failure.kind is LLMErrorKind.CANCELLED
         state = "cancelled" if cancelled else "failed"

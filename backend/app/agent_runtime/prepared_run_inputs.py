@@ -62,6 +62,13 @@ ModelFactory = Callable[[LeaseModelSpec, LeaseSendGuard], OwnedModel]
 
 
 def default_model_factory(spec: LeaseModelSpec, guard: LeaseSendGuard) -> OwnedModel:
+    if spec.gateway is not None:
+        from app.agent_runtime.runtime.gateway_chat import chat_model
+        from app.llm_gateway.guard import GatewayGuard
+
+        if not isinstance(guard, GatewayGuard):
+            raise PermissionError("lease_gateway_requires_authority")
+        return chat_model(guard, **spec.params)
     return create_lease_chat_model(spec, guard=guard)
 
 
