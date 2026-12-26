@@ -5,6 +5,7 @@ import json
 from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
+from time import monotonic_ns
 from uuid import uuid5
 
 from app.agent_runtime.runtime.model_response_content import hit_output_limit
@@ -72,11 +73,13 @@ class PaidCaller:
         if not grant.send:
             raise SkillEvaluationExecutionError("already_sent")
         stamp = now()
+        started = monotonic_ns()
         try:
             response = await asyncio.wait_for(
                 model.ainvoke([("system", system), ("human", body)]),
                 plan.get("call_timeout", settings.skill_evaluation_case_timeout_seconds),
             )
+            duration_ms = (monotonic_ns() - started) / 1_000_000
             if plan.get("gateway") and not isinstance(response, evaluation_gateway.Receipt):
                 raise held()
         except (Exception, asyncio.CancelledError):
@@ -104,14 +107,15 @@ class PaidCaller:
             await reconcile(db, grant.attempt_id, Evidence("charged", line.source or slot), (line,))
         await db.commit()
         await asyncio.sleep(0)
-        self.events.append(
-            {
-                "slot": slot,
-                "at": stamp.isoformat(),
-                "event_id": str(event_id),
-                "attempt_id": str(grant.attempt_id),
-            }
-        )
+        event = {
+            "slot": slot,
+            "at": stamp.isoformat(),
+            "event_id": str(event_id),
+            "attempt_id": str(grant.attempt_id),
+        }
+        if slot.startswith("answer/"):
+            event.update(duration_ms=duration_ms, tokens_in=incoming, tokens_out=outgoing)
+        self.events.append(event)
         if (
             amount is None
             or amount > Decimal(plan["unit"])

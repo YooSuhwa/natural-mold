@@ -7,6 +7,8 @@ import re
 from statistics import fmean
 from typing import Any
 
+from app.agent_runtime.protocol_redaction import redact_protocol_data
+from app.guardrails.detectors import mask_secret_spans
 from app.skills.package_hash import PackageHashError, canonical_path
 
 CRITERIA = {
@@ -204,14 +206,18 @@ def calls(
     return answers + graded * arms, answers + 2 * graded * arms
 
 
-def grade(raw: str) -> dict:
+def grade(raw: str, *, with_reason: bool = False) -> dict:
     def unique_fields(entries):
         result = dict(entries)
         if len(result) != len(entries):
             raise ValueError("invalid_grade")
         return result
 
-    obj = json.loads(raw, object_pairs_hook=unique_fields)
+    def invalid_constant(_):
+        raise ValueError("invalid_grade")
+
+    obj = json.loads(raw, object_pairs_hook=unique_fields, parse_constant=invalid_constant)
+    reason = obj.pop("reason", None) if with_reason and isinstance(obj, dict) else None
     if (
         not isinstance(obj, dict)
         or set(obj) != {"criteria", "goal_met"}
@@ -226,7 +232,55 @@ def grade(raw: str) -> dict:
         or any(type(v) is not bool for v in flags.values())
     ):
         raise ValueError("invalid_criteria")
-    return {**obj, "criteria_rate": sum(flags.values()) / 5}
+    result = {**obj, "criteria_rate": sum(flags.values()) / 5}
+    if isinstance(reason, str) and 0 < len(reason.strip()) <= 300:
+        clean = reason.strip()
+        if "\x00" not in clean and not re.search(r"[\ud800-\udfff]", clean):
+            masked = mask_secret_spans(redact_protocol_data("skill_evaluation", clean))
+            if len(masked) <= 300:
+                result["reason"] = masked
+    return result
+
+
+def answer_performance(events: list[dict], *, comparison: bool) -> tuple[dict, dict]:
+    durations, tokens = {}, {}
+    for event in events:
+        slot = event["slot"]
+        if not slot.startswith("answer/"):
+            continue
+        trial, _, arm = slot.rpartition("/")
+        durations.setdefault(trial, {})
+        tokens.setdefault(trial, {})
+        duration = event.get("duration_ms")
+        if duration is not None:
+            durations[trial][arm] = duration
+        incoming, outgoing = event.get("tokens_in"), event.get("tokens_out")
+        if incoming is not None and outgoing is not None:
+            tokens[trial][arm] = incoming + outgoing
+
+    summary, benchmark = {}, {}
+    for data, name, average, delta in (
+        (durations, "duration", "average_duration_ms", "duration_delta_ms"),
+        (tokens, "token", "average_tokens", "token_delta"),
+    ):
+        for group in ("with", "without"):
+            arm = group + "_skill"
+            values = [pair[arm] for pair in data.values() if arm in pair]
+            if values:
+                benchmark[group + "_" + average] = fmean(values)
+                if group == "with":
+                    summary[average] = fmean(values)
+        if comparison and data:
+            differences = [
+                pair["with_skill"] - pair["without_skill"]
+                for pair in data.values()
+                if "with_skill" in pair and "without_skill" in pair
+            ]
+            benchmark[name + "_pairs"] = len(differences)
+            benchmark[name + "_missing_pairs"] = len(data) - len(differences)
+            if differences:
+                summary[delta] = benchmark[delta] = fmean(differences)
+    return summary, benchmark
 
 
 def wilson(bits):
