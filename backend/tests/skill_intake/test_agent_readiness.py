@@ -51,6 +51,49 @@ async def test_availability_needs_edit_and_never_opens_secrets_or_runs_commands(
     assert not db.in_transaction()
 
 
+async def _restrict(db, ctx, skill, monkeypatch, change):
+    tenant = await db.get(Tenant, ctx.tenant_id)
+    if change == "all":
+        monkeypatch.setattr(settings, "skill_evaluation_enabled", False)
+    elif change == "stop":
+        monkeypatch.setattr(settings, "execution_contract_stopped", True)
+    elif change == "organization":
+        organization = await db.get(Organization, ctx.org_id)
+        monkeypatch.setattr(
+            organization, "settings", {"features": {"skill_agent_evaluation": False}}
+        )
+    elif change == "user":
+        user = await db.get(User, ctx.user_id)
+        monkeypatch.setattr(user, "preferences", {"skill_agent_evaluation": False})
+    elif change == "skill_approval":
+        monkeypatch.setattr(skill, "approval_default", {"mode": "always"})
+    elif change == "tool_lock":
+        lock = ResourcePolicy(
+            tenant_id=ctx.tenant_id,
+            resource_key=builtin_key("execute_in_skill"),
+            allowed_modes=["always"],
+        )
+        db.add(lock)
+        return lock
+    else:
+        restrictions = {
+            "company": {"skill_agent_evaluation": {"enabled": False, "revision": 1}},
+            "company_execution": {"features": {"chat.execution_contract": False}},
+            "run_stop": {"skill_intake": {"execution_stopped": True}},
+            "script": {"skill_intake": {"scripts": "block"}},
+            "artifact": {"runtime_capabilities": {"artifact_write": "disabled"}},
+            "always": {"guardrails": {"mode": "open", "always_ask_tools": ["execute_in_skill"]}},
+            "tool_block": {
+                "guardrails": {"mode": "open", "tool_risk": {"code_execution": "block"}}
+            },
+            "approval": {
+                "guardrails": {"mode": "open", "tool_risk": {"code_execution": "approval"}}
+            },
+        }
+        monkeypatch.setattr(tenant, "settings", {**tenant.settings, **restrictions[change]})
+    return None
+
+
 @pytest.mark.parametrize(
     ("change", "code"),
     [
@@ -72,61 +115,22 @@ async def test_availability_needs_edit_and_never_opens_secrets_or_runs_commands(
 )
 async def test_explicit_restrictions_override_defaults(db, target, monkeypatch, change, code):
     ctx, skill, cases = target
-    tenant = await db.get(Tenant, ctx.tenant_id)
-    if change == "all":
-        monkeypatch.setattr(settings, "skill_evaluation_enabled", False)
-    elif change == "stop":
-        monkeypatch.setattr(settings, "execution_contract_stopped", True)
-    elif change == "organization":
-        organization = await db.get(Organization, ctx.org_id)
-        organization.settings = {"features": {"skill_agent_evaluation": False}}
-    elif change == "user":
-        user = await db.get(User, ctx.user_id)
-        user.preferences = {"skill_agent_evaluation": False}
-    elif change == "company":
-        tenant.settings = {
-            **tenant.settings,
-            "skill_agent_evaluation": {"enabled": False, "revision": 1},
-        }
-    elif change == "company_execution":
-        tenant.settings = {**tenant.settings, "features": {"chat.execution_contract": False}}
-    elif change == "run_stop":
-        tenant.settings = {**tenant.settings, "skill_intake": {"execution_stopped": True}}
-    elif change == "script":
-        tenant.settings = {**tenant.settings, "skill_intake": {"scripts": "block"}}
-    elif change == "artifact":
-        tenant.settings = {
-            **tenant.settings,
-            "runtime_capabilities": {"artifact_write": "disabled"},
-        }
-    elif change == "skill_approval":
-        skill.approval_default = {"mode": "always"}
-    elif change == "tool_lock":
-        db.add(
-            ResourcePolicy(
-                tenant_id=ctx.tenant_id,
-                resource_key=builtin_key("execute_in_skill"),
-                allowed_modes=["always"],
-            )
-        )
-    elif change == "always":
-        tenant.settings = {
-            **tenant.settings,
-            "guardrails": {"mode": "open", "always_ask_tools": ["execute_in_skill"]},
-        }
-    else:
-        risk = "block" if change == "tool_block" else "approval"
-        tenant.settings = {
-            **tenant.settings,
-            "guardrails": {"mode": "open", "tool_risk": {"code_execution": risk}},
-        }
+    with monkeypatch.context() as restricted:
+        lock = await _restrict(db, ctx, skill, restricted, change)
+        await db.commit()
+        blocked = await availability(db, ctx, skill)
+        assert not blocked.available
+        assert blocked.reason_code == code
+        with pytest.raises(AppError) as error:
+            await agent_plan.estimate(db, ctx, skill, cases, options())
+        assert error.value.code == code
+    if lock is not None:
+        await db.delete(lock)
     await db.commit()
-    blocked = await availability(db, ctx, skill)
-    assert not blocked.available
-    assert blocked.reason_code == code
-    with pytest.raises(AppError) as error:
-        await agent_plan.estimate(db, ctx, skill, cases, options())
-    assert error.value.code == code
+    assert (await availability(db, ctx, skill)).available
+    plan = await agent_plan.estimate(db, ctx, skill, cases, options())
+    approved = await agent_plan.consent(db, ctx, skill, cases, submission(plan))
+    assert approved["quote"] == plan
 
 
 async def test_availability_recovers_but_old_quote_requires_new_consent(db, target):
