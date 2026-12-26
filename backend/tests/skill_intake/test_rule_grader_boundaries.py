@@ -240,11 +240,17 @@ async def test_storage_limit_counts_utf8_bytes_after_masking(excess, status):
     record.add_result(step, 0, "list", "")
     record.add_step("작성 완료")
     empty = len(json.dumps(record.for_storage(), ensure_ascii=False).encode())
-    size = 512 * 1024 + excess - empty
-    text = "가" * (size // 3) + "x" * (size % 3)
+    marker = "TRACE_CANARY"
+    size = 512 * 1024 + excess - empty - len("<redacted>")
+    text = marker + "가" * (size // 3) + "x" * (size % 3)
     record.record["steps"][1]["observation"]["results"][0]["content"] = text
     result = await grade_trial(
-        record=record, case={"expected": "작성 완료"}, has_skill=True, files=[], grade=_grade()
+        record=record,
+        case={"expected": "작성 완료"},
+        has_skill=True,
+        files=[],
+        grade=_grade(),
+        secrets=[marker],
     )
     assert result["record_status"] == status
     assert result["passed"] is True

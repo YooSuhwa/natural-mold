@@ -8,13 +8,14 @@ import sys
 from hashlib import sha256
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from app.skills.intake import grader_child, grader_process
 from app.skills.intake.agent_record import AgentRecord
 from app.skills.intake.evaluation import CRITERIA
 from app.skills.intake.grader_process import GraderError, invoke
-from app.skills.intake.rule_grader import grade_trial, grader_available
+from app.skills.intake.rule_grader import grade_trial, grader_available, grader_configured
 
 
 def _answer():
@@ -35,6 +36,7 @@ def _script(source: str) -> list[str]:
 
 async def test_grader_self_check_needs_isolation_and_does_not_inherit_env(monkeypatch):
     monkeypatch.setenv("MOLDY_TEST_SYNTHETIC", "SYNTHETIC_CANARY")
+    assert grader_configured() is True
     assert await grader_available() is True
 
 
@@ -64,6 +66,7 @@ async def test_grader_rejects_changes_before_loading_code(tmp_path, monkeypatch,
         pytest.fail("검증되지 않은 배포본으로 새 채점 프로세스를 열었습니다.")
 
     monkeypatch.setattr(grader_process, "_exchange", unexpected)
+    assert grader_configured() is False
     assert await grader_available() is False
     result = await grade_trial(**_answer())
     assert result["status"] == "unmeasured"
@@ -75,6 +78,7 @@ async def test_grader_rejects_changes_before_loading_code(tmp_path, monkeypatch,
 async def test_no_host_fallback_while_the_mac_runtime_is_unavailable(monkeypatch):
     monkeypatch.setattr(grader_process, "sys", SimpleNamespace(platform="darwin"))
     monkeypatch.setattr(grader_process.shutil, "which", lambda _: None)
+    assert grader_configured() is False
     assert await grader_available() is False
 
 
@@ -159,3 +163,63 @@ async def test_kills_the_whole_process_group_on_deadline_or_cancellation(monkeyp
 async def test_only_fixed_entry_points_can_run():
     with pytest.raises(GraderError):
         await invoke("unlisted", {}, asyncio.get_running_loop().time() + 30)
+
+
+async def test_parent_always_clears_env_for_process_launcher(monkeypatch):
+    monkeypatch.setenv("MOLDY_TEST_SYNTHETIC", "SYNTHETIC_CANARY")
+    command = _script(
+        "import os,sys,json;sys.stdin.read();"
+        "print(json.dumps({'clean':'MOLDY_TEST_SYNTHETIC' not in os.environ,"
+        "'empty':not os.listdir('.')}))"
+    )
+    monkeypatch.setattr(grader_process, "_launch", lambda *_: command)
+    result = await invoke("score", {}, asyncio.get_running_loop().time() + 30)
+    assert result == {"clean": True, "empty": True}
+
+
+@pytest.mark.parametrize(
+    ("status", "configured"), [(200, True), (302, False), (404, False), (None, False)]
+)
+def test_mac_setup_reads_only_local_image_metadata(monkeypatch, status, configured):
+    def unexpected(*args, **kwargs):
+        pytest.fail("가용성을 조회할 때 프로세스를 실행했습니다.")
+
+    def check(request):
+        assert request.method == "GET"
+        assert str(request.url) == f"http://localhost/images/{grader_process.IMAGE}/json"
+        assert "authorization" not in request.headers
+        assert not request.content
+        if status is None:
+            raise httpx.ConnectError("unavailable")
+        return httpx.Response(status, headers={"location": "https://example.invalid"})
+
+    def transport(*, uds, trust_env):
+        assert uds == "/var/run/docker.sock"
+        assert trust_env is False
+        return httpx.MockTransport(check)
+
+    monkeypatch.setattr(grader_process, "sys", SimpleNamespace(platform="darwin"))
+    monkeypatch.setattr(grader_process.shutil, "which", lambda _: "/usr/local/bin/docker")
+    monkeypatch.setattr(httpx, "HTTPTransport", transport)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", unexpected)
+    assert grader_configured() is configured
+
+
+def test_linux_setup_needs_seccomp_and_executable_and_no_process(monkeypatch, tmp_path):
+    def unavailable(*args):
+        raise OSError
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("가용성을 조회할 때 프로세스를 실행했습니다.")
+
+    linux = SimpleNamespace(platform="linux", executable=sys.executable)
+    monkeypatch.setattr(grader_process, "sys", linux)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", unexpected)
+    monkeypatch.setattr(grader_process.ctypes, "CDLL", unavailable)
+    assert grader_configured() is False
+    monkeypatch.setattr(
+        grader_process.ctypes, "CDLL", lambda _: SimpleNamespace(seccomp_load=lambda: None)
+    )
+    assert grader_configured() is True
+    linux.executable = str(tmp_path / "missing")
+    assert grader_configured() is False

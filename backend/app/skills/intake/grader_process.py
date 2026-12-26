@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ctypes
 import json
 import os
 import shutil
@@ -24,7 +25,12 @@ class GraderError(Exception):
 
 
 def _launch(mode: str, name: str) -> list[str]:
-    if mode not in {"score", "regex"} or not RUNNER.is_file():
+    if (
+        mode not in {"score", "regex"}
+        or not RUNNER.is_file()
+        or RUNNER.is_symlink()
+        or not os.access(RUNNER, os.R_OK)
+    ):
         raise GraderError
     grader_child.verified_sources()
     flags = ["-I", "-S", "-B"]
@@ -69,6 +75,32 @@ def _launch(mode: str, name: str) -> list[str]:
         entry,
         mode,
     ]
+
+
+def _local_image() -> bool:
+    import httpx
+
+    transport = httpx.HTTPTransport(uds="/var/run/docker.sock", trust_env=False)
+    url = f"http://localhost/images/{IMAGE}/json"
+    try:
+        with (
+            httpx.Client(transport=transport, trust_env=False, timeout=5.0) as client,
+            client.stream("GET", url) as response,
+        ):
+            return response.status_code == 200
+    except httpx.HTTPError:
+        return False
+
+
+def configured() -> bool:
+    try:
+        command = _launch("score", "moldy-grader-probe")
+        if command[1] == "run":
+            return _local_image()
+        library = ctypes.CDLL("libseccomp.so.2")
+        return os.access(command[0], os.X_OK) and callable(library.seccomp_load)
+    except (GraderError, OSError, ValueError, AttributeError):
+        return False
 
 
 async def _abort(process: asyncio.subprocess.Process, command: list[str], name: str) -> None:

@@ -60,7 +60,9 @@ bash ../scripts/run-isolated-postgres-tests.sh paths tests/integration/test_name
   Ubuntu·Debian에서는 `sudo apt install libseccomp2`로 설치합니다.
   백엔드 Docker 이미지에는 이 라이브러리가 포함됩니다.
 - macOS에서는 Docker를 실행하고 아래의 고정 이미지를 한 번 받아 두세요.
-  채점 중에는 이미지를 내려받지 않습니다. Python 실행 환경만 읽기 전용
+  실행 가능 여부를 조회할 때는 로컬 Docker 소켓(`/var/run/docker.sock`)으로
+  이미지가 있는지만 확인합니다. 채점 중에는 이미지를 내려받지 않습니다.
+  Python 실행 환경만 읽기 전용
   컨테이너에 격리하고, 외부 네트워크와 앱의 데이터 폴더는 연결하지 않습니다.
 
 ```bash

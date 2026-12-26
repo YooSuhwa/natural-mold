@@ -16,7 +16,7 @@ from .agent_evidence import Evidence, file_metadata, observe
 from .agent_record import AgentRecord
 from .evaluation import CRITERIA
 from .grader_child import MAX_PATTERN, PROCESS_METRICS
-from .grader_process import TIME_LIMIT, GraderError, invoke
+from .grader_process import TIME_LIMIT, GraderError, configured, invoke
 
 MAX_RECORD = 512 * 1024
 _SCORE_KEYS = {
@@ -87,6 +87,10 @@ def _validated_scores(result: dict, strings: list[str]) -> tuple[dict, dict]:
             raise GraderError
         replacements[strings[edit[0]]] = edit[1]
     return scores, replacements
+
+
+def grader_configured() -> bool:
+    return configured()
 
 
 async def grader_available() -> bool:
