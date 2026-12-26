@@ -1,10 +1,10 @@
 {
   "schema_version": 2,
-  "source_commit": "fc4bf64b1296d1bee2645117870d5fe26840a529",
+  "source_commit": "b5803bcb71d5e11d732ea61f83db10a02a88226d",
   "measurement_command": "uv run pytest --cov=app --cov-report=json",
   "allowed_drop_points": 0.5,
   "metric": "line",
-  "covered": 177567,
-  "total": 194809,
-  "minimum_percent": 91.14927955073944
+  "covered": 179956,
+  "total": 197009,
+  "minimum_percent": 91.344050271815
 }
