@@ -20,6 +20,7 @@ from langchain_core.tools import BaseTool
 from app.agent_runtime.tool_failures import NotRunTool
 from app.credentials.mcp_oauth_spec import token_destination_allowed
 from app.outbound.destination import CredentialDestination, OutboundBlockedError, check_destination
+from app.tool_gateway.registry import stored_name
 from app.tools.keys import attach_tool_ref, ref_from_config
 from app.tools.risk import attach_tool_risk, mcp_tool_risk
 
@@ -61,7 +62,7 @@ def split_blocked(configs: list[dict]) -> tuple[list[dict], list[tuple[dict, Bas
         if reason is None:
             allowed.append(config)
             continue
-        name = str(config.get("mcp_tool_name") or config.get("name"))
+        name = stored_name(config) or str(config.get("mcp_tool_name") or config.get("name"))
         logger.warning("MCP tool %s blocked by credential destination: %s", name, reason)
         stub = _blocked_stub(name, reason)
         ref = ref_from_config({"definition_key": "mcp", **config}, name=name)

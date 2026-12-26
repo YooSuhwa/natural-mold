@@ -176,6 +176,12 @@ def _setting(
     if found is not None:
         return found
     named = settings.tools.get(ref.name)
+    if named is None:
+        named = next((settings.tools[n] for n in ref.aliases if n in settings.tools), None)
+    if named is None and ref.previous:
+        previous = settings.tools.get(ref.previous)
+        if previous is not None and previous.mode in ("always", "when"):
+            return previous
     if named is not None and ambiguous and named.mode == "never":
         return None
     return named
@@ -246,7 +252,7 @@ def decide(
             also = company_rule if "never" not in allowed else None
             return Decision("when", "tool_when", setting.rule, also)
         return Decision("auto", "tool_never")
-    asked_before = name in legacy_always or ref.key in legacy_always
+    asked_before = ref.key in legacy_always or any(n in legacy_always for n in ref.policy_names)
     if hands_on and DELEGATION_TOOL in legacy_always:
         asked_before = True
     if root and ref.asks_first and level != ToolRiskLevel.READ_ONLY:

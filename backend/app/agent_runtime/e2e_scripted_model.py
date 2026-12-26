@@ -6,6 +6,7 @@ import re
 import time
 import uuid
 from collections.abc import Callable, Sequence
+from contextvars import ContextVar
 from copy import deepcopy
 from typing import Any
 
@@ -19,10 +20,11 @@ from langchain_core.messages import (
     ToolMessage,
 )
 from langchain_core.messages.ai import UsageMetadata
-from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
+from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult, LLMResult
 from langchain_core.tools import BaseTool
 from pydantic import PrivateAttr
 
+from app.agent_runtime.e2e_gateway_approval_script import gateway_approval_message
 from app.agent_runtime.e2e_langgraph_v3_script import (
     LANGGRAPH_V3_MARKER,
     is_langgraph_v3_prompt,
@@ -46,6 +48,9 @@ from app.config import settings
 from app.seed.e2e_examples import EXAMPLES
 
 logger = logging.getLogger(__name__)
+_invoked_model: ContextVar[E2EScriptedChatModel | None] = ContextVar(
+    "invoked_scripted_model", default=None
+)
 
 SCRIPTED_DOCUMENT_COMMANDS: dict[str, dict[str, str]] = {
     "E2E_CHECKED_REPORT": {
@@ -1090,6 +1095,16 @@ class E2EScriptedChatModel(BaseChatModel):
         clone._bound_tool_names = tuple(names)  # noqa: SLF001 — clone is our own class
         return clone
 
+    async def agenerate(
+        self, messages: list[list[BaseMessage]], *args: Any, **kwargs: Any
+    ) -> LLMResult:
+        """Keep the invoked tool bindings when the ID check calls the pre-binding model."""
+        token = _invoked_model.set(self)
+        try:
+            return await super().agenerate(messages, *args, **kwargs)
+        finally:
+            _invoked_model.reset(token)
+
     def _generate(
         self,
         messages: list[BaseMessage],
@@ -1099,7 +1114,8 @@ class E2EScriptedChatModel(BaseChatModel):
     ) -> ChatResult:
         from app.chat_recovery.fence import current_run_fence
 
-        result = self._script(plain_tool_results(messages), stop, run_manager, **kwargs)
+        model = _invoked_model.get() or self
+        result = model._script(plain_tool_results(messages), stop, run_manager, **kwargs)  # noqa: SLF001
         fence = current_run_fence()
         if fence:
             for generation in result.generations:
@@ -1153,6 +1169,9 @@ class E2EScriptedChatModel(BaseChatModel):
                         ],
                     )
                 return ChatResult(generations=[ChatGeneration(message=reply)])
+        gateway_review = gateway_approval_message(messages, human_text, self._bound_tool_names)
+        if gateway_review is not None:
+            return ChatResult(generations=[ChatGeneration(message=gateway_review)])
         if "E2E_ROOM_HANDOFF_STABLE" in human_text or "Unchanged reference." in human_text:
             return ChatResult(
                 generations=[ChatGeneration(message=AIMessage(content="Unchanged reference."))]

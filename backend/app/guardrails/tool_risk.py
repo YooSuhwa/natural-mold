@@ -189,7 +189,9 @@ class ToolRiskPolicy:
 
     def always_asks(self, ref: ToolRef) -> bool:
         """Named by its resource key, or by name (lists saved before keys; every match asks)."""
-        return ref.key in self.always_ask or ref.name in self.always_ask
+        return ref.key in self.always_ask or any(
+            name in self.always_ask for name in ref.policy_names
+        )
 
     @property
     def is_default(self) -> bool:

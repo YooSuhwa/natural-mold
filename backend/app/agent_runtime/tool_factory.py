@@ -61,6 +61,8 @@ from app.outbound.destination import (
     guarded_destination,
 )
 from app.tenancy.limit_usage import Subject
+from app.tool_gateway.names import legacy_tool_name as _safe_tool_name
+from app.tool_gateway.registry import model_description, stored_name
 from app.tools.domain import ToolDefinition, ToolRunContext
 from app.tools.keys import ToolRef, attach_tool_ref, builtin_key, ref_from_config
 from app.tools.parameters import FieldKind
@@ -729,26 +731,6 @@ def create_builtin_tool(definition_key: str, *, cited: bool = False) -> BaseTool
     return attach_tool_ref(tool, ToolRef(key, tool.name))
 
 
-def _safe_tool_name(raw_name: str, *, fallback: str = "tool") -> str:
-    """Coerce user-facing names into provider-safe function names.
-
-    Vertex/Gemini rejects non-ASCII function names and names that start
-    with a digit. Keep DB display names untouched; only sanitize the
-    runtime tool name sent to the model.
-    """
-
-    def normalize(value: str) -> str:
-        cleaned = re.sub(r"[^A-Za-z0-9_.:-]+", "_", value)
-        return cleaned.strip("_")
-
-    cleaned = normalize(raw_name)
-    if not cleaned:
-        cleaned = normalize(fallback) or "tool"
-    if not re.match(r"^[A-Za-z_]", cleaned):
-        cleaned = f"_{cleaned}"
-    return cleaned[:128]
-
-
 def _safe_uuid(value: Any) -> _uuid.UUID | None:
     """Best-effort coercion of optional correlation IDs to ``UUID``."""
 
@@ -883,7 +865,7 @@ def registry_tool_name(tool_config: dict[str, Any], definition: ToolDefinition) 
     """The run-time name of a registry tool: its own name, else the definition's display
     name, made provider safe, falling back to the definition key when neither keeps a
     usable character (an all-Korean name)."""
-    return _safe_tool_name(
+    return stored_name(tool_config) or _safe_tool_name(
         tool_config.get("name") or definition.display_name,
         fallback=str(tool_config.get("definition_key") or ""),
     )
@@ -1097,7 +1079,7 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
     tool = RegistryTool.from_function(
         coroutine=_invoke,
         name=safe_name,
-        description=description,
+        description=model_description(tool_config, description),
         args_schema=args_schema,
         handle_tool_error=definition_key in RESEARCH_SEARCH_KEYS,
     )

@@ -59,6 +59,7 @@ interface ChipItem {
   id: string
   kind: 'tool' | 'mcp' | 'skill'
   name: string
+  callName?: string | null
   onRemove: () => void
 }
 
@@ -107,11 +108,14 @@ function ToolsSkillsBox({
     [skills, links.skills, selectedSkillIds],
   )
   const items: ChipItem[] = useMemo(() => {
+    const toolNames = new Map(links.tools.map((tool) => [tool.id, tool.call_name]))
+    const mcpNames = new Map(links.mcpTools.map((tool) => [tool.id, tool.call_name]))
     const toolItems: ChipItem[] = selectedTools.map((tool) => ({
       key: `tool:${tool.id}`,
       id: tool.id,
       kind: 'tool',
       name: tool.name,
+      callName: toolNames.get(tool.id),
       onRemove: () => onToggleTool(tool.id),
     }))
     const mcpItems: ChipItem[] = selectedMcpTools.map((mt) => ({
@@ -119,6 +123,7 @@ function ToolsSkillsBox({
       id: mt.id,
       kind: 'mcp',
       name: mt.name,
+      callName: mcpNames.get(mt.id),
       onRemove: () => onToggleMcpTool(mt.id),
     }))
     const skillItems: ChipItem[] = selectedSkills.map((skill) => ({
@@ -130,6 +135,8 @@ function ToolsSkillsBox({
     }))
     return [...toolItems, ...mcpItems, ...skillItems]
   }, [
+    links.tools,
+    links.mcpTools,
     selectedTools,
     selectedMcpTools,
     selectedSkills,
@@ -177,6 +184,7 @@ function ToolsSkillsBox({
                 )
               }
               name={item.name}
+              callName={item.callName ? t('callName', { name: item.callName }) : undefined}
               note={links.sharedIds.has(item.id) ? ta('sharedLink') : undefined}
               onRemove={item.onRemove}
             />

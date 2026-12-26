@@ -1,8 +1,7 @@
 """Resource keys: what a tool setting is attached to (tool-governance-plan 3.2).
 
-A setting names a tool by its row, never by the name the model calls it by: two MCP servers
-may expose the same tool name, and a run then renames both (``<server>_<digest>_…``; a
-prepared lease uses ``srv_…``).
+A setting names a tool by its row. The model uses the name stored on the link to the
+agent. Settings and runs saved before names were stored can carry a previous name.
 
 * ``mcp:<mcp_tools.id>`` — an MCP tool; ``mcp_server:<mcp_servers.id>`` — its server;
 * ``tool:<tools.id>`` — a registered tool;
@@ -46,6 +45,14 @@ class ToolRef:
     source: str | None = field(default=None, compare=False)
     default: Mapping[str, Any] | None = field(default=None, compare=False)
     asks_first: bool = field(default=False, compare=False)
+    aliases: tuple[str, ...] = field(default=(), compare=False)
+    previous: str | None = field(default=None, compare=False)
+
+    @property
+    def policy_names(self) -> tuple[str, ...]:
+        """Old names may still require approval even if shared by different resources."""
+        names = (self.name, *self.aliases)
+        return (*names, self.previous) if self.previous else names
 
 
 def is_key(value: str) -> bool:
@@ -81,7 +88,19 @@ def default_config(
 
 def ref_from_config(config: Mapping[str, Any], *, name: str) -> ToolRef:
     """The ref of a ``build_tools_config`` entry; ``name`` is its un-renamed run-time name."""
+    from app.tool_gateway.names import legacy_tool_name
+    from app.tool_gateway.registry import stored_aliases, stored_name
+
     definition = str(config.get("definition_key") or "")
+    previous = None
+    aliases = stored_aliases(config)
+    if assigned := stored_name(config):
+        name = assigned
+        original = str(config.get("mcp_tool_name") or config.get("name") or "")
+        if definition != "mcp":
+            original = legacy_tool_name(original, fallback=definition)
+        if original and original != name and original not in aliases:
+            previous = original
     default = config.get("approval_default")
     default = default if isinstance(default, Mapping) else None
     if definition == "mcp":
@@ -94,13 +113,20 @@ def ref_from_config(config: Mapping[str, Any], *, name: str) -> ToolRef:
                 config.get("mcp_server_name"),
                 default,
                 bool(config.get(ASKS_FIRST)),
+                aliases,
+                previous,
             )
         return ToolRef(builtin_key(name), name)
     tool_id = config.get("tool_id")
     if definition.startswith("builtin:") or not tool_id:
         return ToolRef(builtin_key(name), name)
     return ToolRef(
-        f"tool:{tool_id}", name, default=default, asks_first=bool(config.get(ASKS_FIRST))
+        f"tool:{tool_id}",
+        name,
+        default=default,
+        asks_first=bool(config.get(ASKS_FIRST)),
+        aliases=aliases,
+        previous=previous,
     )
 
 
@@ -112,6 +138,8 @@ def attach_tool_ref(tool: BaseTool, ref: ToolRef) -> BaseTool:
         "server": ref.server,
         "default": dict(ref.default) if ref.default else None,
         **({ASKS_FIRST: True} if ref.asks_first else {}),
+        **({"aliases": list(ref.aliases)} if ref.aliases else {}),
+        **({"previous": ref.previous} if ref.previous else {}),
     }
     try:
         tool.metadata = current
@@ -133,6 +161,8 @@ def ref_of(tool: BaseTool | str) -> ToolRef:
             raw.get("server"),
             default=default if isinstance(default, Mapping) else None,
             asks_first=bool(raw.get(ASKS_FIRST)),
+            aliases=tuple(raw.get("aliases") or ()),
+            previous=raw.get("previous"),
         )
     return ToolRef(builtin_key(tool.name), tool.name)
 
@@ -214,7 +244,7 @@ def resolve(refs: Iterable[ToolRef], value: str) -> ToolRef | None:
     for ref in listed:
         if ref.key == value:
             return ref
-    named = {ref.key: ref for ref in listed if ref.name == value}
+    named = {ref.key: ref for ref in listed if ref.name == value or value in ref.aliases}
     return next(iter(named.values())) if len(named) == 1 else None
 
 

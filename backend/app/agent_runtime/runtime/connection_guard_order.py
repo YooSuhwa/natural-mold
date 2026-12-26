@@ -45,6 +45,7 @@ from app.agent_runtime.runtime.connection_guard import (
 from app.approvals.asked_calls import CHANGED, asked_cards, card_here
 from app.approvals.step_names import APPROVAL_NAME, HITL_SLOT
 from app.exceptions import ConflictError
+from app.tool_gateway.saved_calls import restore_call_names, resume_names
 
 
 class ProtectedApprovalMiddleware(HumanInTheLoopMiddleware):
@@ -55,6 +56,7 @@ class ProtectedApprovalMiddleware(HumanInTheLoopMiddleware):
     """
 
     _asked: Mapping[str, tuple[str, ...]] | None = None
+    saved_names: Mapping[str, str | None] = {}
 
     @property
     def name(self) -> str:
@@ -90,7 +92,10 @@ class ProtectedApprovalMiddleware(HumanInTheLoopMiddleware):
             call
             for call in message.tool_calls
             if call["id"] not in asked
-            and (config := self.interrupt_on.get(call["name"])) is not None
+            and (
+                config := self.interrupt_on.get(self.saved_names.get(call["name"]) or call["name"])
+            )
+            is not None
             and self._should_interrupt(call, config, state, runtime)
         ]
         update = step.after_model(state, runtime) or {}
@@ -98,7 +103,9 @@ class ProtectedApprovalMiddleware(HumanInTheLoopMiddleware):
             ToolMessage(CHANGED, tool_call_id=call["id"], name=call["name"], status="error")
             for call in late
         ]
-        return {**update, "messages": [*update.get("messages", []), *refused]}
+        update["messages"] = [*update.get("messages", []), *refused]
+        restore_call_names(update, self.saved_names)
+        return update
 
     def _should_interrupt(
         self, tool_call: ToolCall, config: InterruptOnConfig, state: Any, runtime: Any
@@ -210,6 +217,18 @@ def keep_approval_step(
     return [*rest, GuardedApprovalMiddleware(interrupt_on=asks), slot()]
 
 
+def with_saved_names(middleware: list[Any], tools: Sequence[Any]) -> list[Any]:
+    if not asked_cards() or not (names := resume_names(tools)):
+        return middleware
+    result = []
+    for item in middleware:
+        if isinstance(item, ProtectedApprovalMiddleware):
+            item = copy(item)
+            item.saved_names = names
+        result.append(item)
+    return result
+
+
 def hold_asked_step(
     middleware: Sequence[Any],
     interrupt_on: dict[str, Any] | bool | None,
@@ -249,14 +268,19 @@ def hold_asked_child(
         (c for c in asked_cards() if not c.root and c.agent in (None, spec.get("name"))), None
     )
     kept = list(spec.get("middleware") or ())
-    if card is None or any(isinstance(m, ProtectedApprovalMiddleware) for m in kept):
+    if card is None:
         return spec
+    tools = spec.get("tools") or []
+    if any(isinstance(m, ProtectedApprovalMiddleware) for m in kept):
+        return {**spec, "middleware": with_saved_names(kept, tools)}
     asks = spec.get("interrupt_on", parent)
     step = GuardedApprovalMiddleware if card.name == APPROVAL_NAME else ProtectedApprovalMiddleware
     return {
         **spec,
         "interrupt_on": None,
-        "middleware": [*kept, step(interrupt_on=asks if isinstance(asks, dict) else {})],
+        "middleware": with_saved_names(
+            [*kept, step(interrupt_on=asks if isinstance(asks, dict) else {})], tools
+        ),
     }
 
 
@@ -360,4 +384,5 @@ __all__ = [
     "protect_web_approval",
     "settle_connection_guard_approval",
     "with_question",
+    "with_saved_names",
 ]

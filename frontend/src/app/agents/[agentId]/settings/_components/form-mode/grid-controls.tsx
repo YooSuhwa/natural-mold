@@ -21,19 +21,29 @@ export function EditOnlyAddButton({ label, onClick }: { label: string; onClick: 
 interface RowProps {
   icon: ReactNode
   name: string
+  callName?: string
   note?: string
   locked?: string
   onRemove: () => void
 }
 
-export function Row({ icon, name, note, locked, onRemove }: RowProps) {
+export function Row({ icon, name, callName, note, locked, onRemove }: RowProps) {
   const tc = useTranslations('common')
   const { canEdit } = useAgentAccess()
   return (
     <div className="flex items-center justify-between px-4 py-2">
       <div className="flex min-w-0 items-center gap-2">
         {icon}
-        <span className="truncate text-sm">{name}</span>
+        {callName ? (
+          <span className="min-w-0">
+            <span className="block truncate text-sm">{name}</span>
+            <span className="block break-all font-mono text-xs text-muted-foreground">
+              {callName}
+            </span>
+          </span>
+        ) : (
+          <span className="truncate text-sm">{name}</span>
+        )}
         {note ? <span className="shrink-0 text-xs text-muted-foreground">{note}</span> : null}
       </div>
       {canEdit && locked ? (

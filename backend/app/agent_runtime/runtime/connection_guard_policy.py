@@ -147,16 +147,31 @@ def _safe_name(raw: str, fallback: str) -> str:
 
 
 def _config_for(tool: BaseTool, configs: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | None:
+    from app.tool_gateway.registry import stored_name
+    from app.tools.keys import ref_of
+
+    ref = ref_of(tool)
+    for config in configs:
+        if name := stored_name(config):
+            key = (
+                f"mcp:{config['mcp_tool_id']}"
+                if config.get("mcp_tool_id")
+                else f"tool:{config.get('tool_id')}"
+            )
+            if name == tool.name and ref.key == key:
+                return config
     auth = getattr(tool, "_auth_context", None)
     if auth is not None:
         original = getattr(getattr(tool, "_original_tool", None), "name", tool.name)
         for config in configs:
+            if stored_name(config):
+                continue
             name = config.get("mcp_tool_name", config.get("name"))
             if config.get("mcp_server_id") == auth.server_id and name in (original, tool.name):
                 return config
         return None
     for config in configs:
-        if config.get("mcp_server_url"):
+        if stored_name(config) or config.get("mcp_server_url"):
             continue
         fallback = str(config.get("definition_key") or "tool")
         if _safe_name(str(config.get("name") or ""), fallback) == tool.name:

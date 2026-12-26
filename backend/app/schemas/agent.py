@@ -145,6 +145,7 @@ class ModelBrief(BaseModel):
 
 
 class ToolBrief(BaseModel):
+    call_name: str | None = None
     id: uuid.UUID
     name: str
     icon_id: str | None = None
@@ -154,6 +155,8 @@ class ToolBrief(BaseModel):
 
 class McpToolBrief(BaseModel):
     """Per-server MCP tool reference for agent responses."""
+
+    call_name: str | None = None
 
     id: uuid.UUID
     name: str

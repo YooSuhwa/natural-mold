@@ -37,9 +37,15 @@ AGENT_COLUMNS: Final = (
     "runtime_profile",
 )
 PINNED_TABLES: Final[dict[str, tuple[str, frozenset[str]]]] = {
-    "agent_tools": ("agent_id", frozenset({"delegated_by", "broken_reason", "link_status"})),
+    "agent_tools": (
+        "agent_id",
+        frozenset({"delegated_by", "broken_reason", "link_status", "call_name", "call_aliases"}),
+    ),
     "agent_skills": ("agent_id", frozenset({"delegated_by", "broken_reason", "link_status"})),
-    "agent_mcp_tools": ("agent_id", frozenset({"delegated_by", "broken_reason", "link_status"})),
+    "agent_mcp_tools": (
+        "agent_id",
+        frozenset({"delegated_by", "broken_reason", "link_status", "call_name", "call_aliases"}),
+    ),
     "agent_subagents": (
         "parent_agent_id",
         frozenset({"delegated_by", "broken_reason", "link_status", "created_at"}),

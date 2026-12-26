@@ -43,7 +43,11 @@ from app.models.mcp_tool import AgentMcpToolLink
 from app.models.skill import AgentSkillLink
 from app.models.tool import AgentToolLink
 from app.schemas.agent import AgentUpdate
-from app.services.agent_binding_service import Reattach, _validate_agent_binding_ids, relink
+from app.services.agent_binding_service import (
+    Reattach,
+    _validate_agent_binding_ids,
+    relink,
+)
 from app.services.agent_preferences import set_favorite
 from app.services.agent_query_service import _selectin_agent, get_agent
 from app.services.company_execution_settings import validate_agent_capabilities
@@ -51,6 +55,7 @@ from app.services.dependency_graph import check_children
 from app.services.model_connections import connection_model
 from app.services.model_service import require_model_choice
 from app.services.tenants.versioning import bump_timestamp, require_current_version
+from app.tool_gateway.link_names import assign_tool_names
 
 
 async def toggle_favorite(db: AsyncSession, agent: Agent, context: OrgContext) -> Agent:
@@ -266,6 +271,8 @@ async def update_agent(
             lambda mid: AgentMcpToolLink(mcp_tool_id=mid, delegated_by=actor),
             heal,
         )
+    if data.tool_ids is not None or data.mcp_tool_ids is not None:
+        await assign_tool_names(db, agent.id, agent.tool_links, agent.mcp_tool_links)
     if data.skill_ids is not None:
         agent.skill_links = relink(
             agent.skill_links,

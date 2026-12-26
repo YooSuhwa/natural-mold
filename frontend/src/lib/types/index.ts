@@ -35,6 +35,7 @@ export interface ModelBrief {
 export interface McpToolBrief {
   id: string
   name: string
+  call_name?: string | null
   server_id: string
   server_name?: string | null
 }
@@ -42,6 +43,7 @@ export interface McpToolBrief {
 export interface ToolBrief {
   id: string
   name: string
+  call_name?: string | null
   icon_id?: string | null
 }
 

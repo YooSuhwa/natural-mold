@@ -42,6 +42,7 @@ from app.agent_runtime.runtime.connection_guard_order import (
     protect_web_approval,
     settle_connection_guard_approval,
     with_question,
+    with_saved_names,
 )
 from app.agent_runtime.runtime.middleware_slots import place_goal_restrictions
 from app.agent_runtime.runtime.tool_result_boundary import with_tool_result_boundary
@@ -634,6 +635,7 @@ def build_agent_impl(
     compatible_middleware = hold_asked_step(
         compatible_middleware, interrupt_on, permissions, resolved_backend
     )
+    compatible_middleware = with_saved_names(compatible_middleware, tools)
     compatible_subagents = [
         spec if "runnable" in spec or "graph_id" in spec else hold_asked_child(spec, interrupt_on)
         for spec in compatible_subagents

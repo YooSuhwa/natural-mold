@@ -18,7 +18,6 @@ happens after the marker.
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -35,6 +34,7 @@ from app.agent_runtime.mcp_tool_loader import (
     unavailable_tool,
 )
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
+from app.tool_gateway.names import opaque_server_id
 
 logger = logging.getLogger(__name__)
 
@@ -57,10 +57,6 @@ class StrictMcpTool:
     config: dict[str, Any]
     headers: dict[str, Any]
     auth: dict[str, Any]
-
-
-def opaque_server_id(identity: str) -> str:
-    return "srv_" + hashlib.sha256(identity.encode()).hexdigest()[:16]
 
 
 def _lease_server_ids(plan: _McpPlan) -> dict[str, str]:

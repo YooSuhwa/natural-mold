@@ -66,7 +66,11 @@ async def create_fixture_records(
         db.add(tool)
         tools.append(tool)
     await db.flush()
-    db.add_all([AgentMcpToolLink(agent_id=agent_id, mcp_tool_id=tool.id) for tool in tools])
+    from app.tool_gateway.link_names import assign_tool_names
+
+    links = [AgentMcpToolLink(agent_id=agent_id, mcp_tool_id=tool.id) for tool in tools]
+    await assign_tool_names(db, agent_id, [], links)
+    db.add_all(links)
     run = await conversation_run_service.create_run(
         db,
         conversation_id=conversation_id,

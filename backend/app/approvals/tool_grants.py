@@ -34,6 +34,7 @@ from app.guardrails.tool_risk import ToolRiskPolicy, level_of
 from app.models.conversation import Conversation
 from app.models.conversation_tool_grant import ConversationToolGrant
 from app.services import audit_service
+from app.tool_gateway.registry import stored_name
 from app.tools.keys import (
     ToolRef,
     agent_ref,
@@ -61,6 +62,8 @@ def runtime_name(config: dict[str, Any]) -> str:
     )
     from app.tools.registry import registry
 
+    if name := stored_name(config):
+        return name
     key = str(config.get("definition_key") or "")
     if key == "mcp":
         return str(config.get("mcp_tool_name") or config.get("name") or "mcp")
@@ -246,7 +249,7 @@ async def revoke(
     ref: ToolRef | None = None,
 ) -> bool:
     """Revoke the grant stored as ``tool``; with ``ref``, under its key or its name too."""
-    stored = {tool} | ({ref.key, ref.name} if ref is not None else set())
+    stored = {tool} | ({ref.key, ref.name, *ref.aliases} if ref is not None else set())
     result = await db.execute(
         update(ConversationToolGrant)
         .where(

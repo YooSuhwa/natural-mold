@@ -5,7 +5,6 @@ import hashlib
 import hmac
 import json
 import logging
-import re
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -27,6 +26,8 @@ from app.agent_runtime.tool_failures import NotRunTool
 from app.mcp import decisions, gateway, sdk
 from app.mcp.apps import normalize_tool_ui_meta, tool_allows_visibility
 from app.security.key_provider import get_active_key
+from app.tool_gateway.names import qualified_mcp_name
+from app.tool_gateway.registry import model_description, stored_name
 from app.tools.keys import attach_tool_ref, ref_from_config
 from app.tools.risk import ToolRiskLevel, attach_tool_risk, mcp_tool_risk
 
@@ -78,10 +79,6 @@ def _server_label(config: dict[str, Any]) -> str:
     return urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], parts.path, "", ""))
 
 
-_UNSAFE_NAME_CHARS = re.compile(r"[^A-Za-z0-9_-]+")
-_MAX_TOOL_NAME = 64
-
-
 @dataclass(frozen=True, slots=True)
 class _Origin:
     """The server a loaded tool comes from, as a renamed tool names it (never by its URL)."""
@@ -107,11 +104,7 @@ def _qualified_name(origin: _Origin, name: str) -> str:
     from the URL, which can carry credentials. sha256, not ``hash()``: a HiTL resume rebuilds
     the agent, maybe in another process, and must get the same names.
     """
-    digest = hashlib.sha256(f"{origin.identity}\0{name}".encode()).hexdigest()[:8]
-    label = _UNSAFE_NAME_CHARS.sub("_", origin.server_name).lower()[:20].strip("_-")
-    if not label[:1].isalpha():
-        label = f"mcp_{label}" if label else "mcp"
-    return f"{label}_{digest}_{_UNSAFE_NAME_CHARS.sub('_', name)}"[:_MAX_TOOL_NAME]
+    return qualified_mcp_name(origin.server_name, origin.identity, name)
 
 
 def _hide_auth_params_from_schema(tool: BaseTool, auth_keys: set[str]) -> None:
@@ -155,6 +148,15 @@ def _create_mcp_auth_stub(name: str, error: McpAuthError, config: dict[str, Any]
     return attach_tool_risk(wrapped, mcp_tool_risk(name))
 
 
+def _named_mcp_tool(tool: BaseTool, config: dict[str, Any]) -> BaseTool:
+    if name := stored_name(config):
+        tool.name = name
+        tool.description = model_description(config, tool.description)
+    return attach_tool_ref(
+        tool, ref_from_config({"definition_key": "mcp", **config}, name=tool.name)
+    )
+
+
 def _create_mcp_missing_stub(name: str, config: dict[str, Any]) -> BaseTool:
     """A selected tool the server no longer lists: calls say so instead of the tool vanishing.
 
@@ -186,7 +188,7 @@ def _create_mcp_missing_stub(name: str, config: dict[str, Any]) -> BaseTool:
         metadata=dict(annotations) if isinstance(annotations, dict) else None,
         config=risk_config,
     )
-    attach_tool_ref(stub, ref_from_config({"definition_key": "mcp", **config}, name=name))
+    _named_mcp_tool(stub, config)
     return attach_tool_risk(stub, risk)
 
 
@@ -214,8 +216,8 @@ class ConnectionSubstituteTool(BaseTool):
     def from_config(cls, config: dict[str, Any]) -> ConnectionSubstituteTool:
         approved = config.get("mcp_approved_definition") or {}
         tool = cls(
-            name=str(config["mcp_tool_name"]),
-            description=str(approved.get("description") or ""),
+            name=stored_name(config) or str(config["mcp_tool_name"]),
+            description=model_description(config, str(approved.get("description") or "")),
             args_schema=json.loads(json.dumps(approved["input_schema"])),
         )
         tool._requirement = dict(config[SUBSTITUTE_CONFIG])
@@ -272,13 +274,17 @@ def substitute_configs(
                 "mcp_server_id": str((item.get("resource") or {}).get("id")),
                 "mcp_server_name": str(offer.get("mcp_server_name") or ""),
                 "mcp_tool_id": tool.get("mcp_tool_id"),
+                **({k: tool[k] for k in ("call_name", "call_aliases") if k in tool}),
                 "mcp_tool_name": str(tool["mcp_tool_name"]),
                 "mcp_approved_definition": approved,
                 SUBSTITUTE_CONFIG: requirement,
             }
             if company is not None and hides_stand_in(
                 company,
-                ref_from_config({"definition_key": "mcp", **config}, name=config["mcp_tool_name"]),
+                ref_from_config(
+                    {"definition_key": "mcp", **config},
+                    name=stored_name(config) or config["mcp_tool_name"],
+                ),
                 _offered_level(tool.get("mcp_risk_level")),
             ):
                 continue
@@ -407,6 +413,8 @@ def _server_key(tc: dict) -> str:
         else hashlib.sha256(material).digest()
     ).hex()[:8]
     key = f"{_url_to_server_key(tc['mcp_server_url'])}|{headers_digest}"
+    if stored_name(tc) and tc.get("mcp_server_id"):
+        key = f"{key}|server:{tc['mcp_server_id']}"
     return f"{key}|sse" if _transport(tc) == "sse" else key
 
 
@@ -524,7 +532,7 @@ def _wrap_selected_tool(
             tool_config or {}, risk_level=str(risk.risk_level.value), gateway=gateway.enabled()
         ),
     )
-    attach_tool_ref(wrapped, ref_from_config(risk_config, name=t.name))
+    _named_mcp_tool(wrapped, risk_config)
     return attach_tool_risk(wrapped, risk)
 
 
@@ -577,7 +585,7 @@ def unavailable_tool(plan: _McpPlan, key: str, name: str, error: Exception) -> B
         if auth_error is None
         else _create_mcp_auth_stub(name, auth_error, config)
     )
-    return attach_tool_ref(stub, ref_from_config({"definition_key": "mcp", **config}, name=name))
+    return _named_mcp_tool(stub, config)
 
 
 async def _server_tools(plan: _McpPlan, key: str) -> list[tuple[BaseTool, _Origin]]:

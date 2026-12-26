@@ -2587,6 +2587,7 @@
         "addLabel": "추가",
         "toolsTab": "도구",
         "skillsTab": "스킬",
+        "callName": "호출 이름 {name}",
         "toolsCount": "도구 {n}",
         "mcpCount": "MCP {n}",
         "skillsCount": "스킬 {n}",

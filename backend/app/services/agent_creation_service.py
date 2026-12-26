@@ -36,8 +36,12 @@ from app.models.skill import AgentSkillLink
 from app.models.template import Template
 from app.models.tool import Tool
 from app.schemas.agent import AgentCreate
-from app.services.agent_binding_service import _build_tool_links, _validate_agent_binding_ids
+from app.services.agent_binding_service import (
+    _build_tool_links,
+    _validate_agent_binding_ids,
+)
 from app.services.company_execution_settings import validate_agent_capabilities
+from app.tool_gateway.link_names import assign_tool_names
 
 logger = logging.getLogger("app.services.agent_service")
 
@@ -225,6 +229,7 @@ async def create_agent(
         agent_ids=[link.sub_agent_id for link in agent.sub_agent_links],
     )
     await lock_delegations(db, context)
+    await assign_tool_names(db, None, agent.tool_links, agent.mcp_tool_links)
     db.add(agent)
     await db.flush()
     await sync_agent_delegations(db, context, agent.id, added=added)

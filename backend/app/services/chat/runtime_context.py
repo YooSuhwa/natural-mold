@@ -49,6 +49,7 @@ from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.skill import AgentSkillLink
 from app.models.tool import AgentToolLink, Tool
 from app.outbound.destination import destination_config
+from app.tool_gateway.registry import link_fields, stored_name
 from app.tools.keys import default_config, ref_from_config
 from app.tools.risk import risk_from_tool_config
 
@@ -236,6 +237,7 @@ async def build_tools_config(
                     if pin_tools
                     else {}
                 ),
+                **link_fields(link),
                 "tool_id": str(tool.id),
                 "definition_key": tool.definition_key,
                 "name": tool.name,
@@ -306,6 +308,7 @@ async def build_tools_config(
                     if pin_tools
                     else {}
                 ),
+                **link_fields(mcp_link_of[mcp_tool.id]),
                 "tool_id": f"mcp:{mcp_tool.id}",
                 "definition_key": "mcp",
                 "name": mcp_tool.name,
@@ -350,7 +353,9 @@ async def build_tools_config(
             from app.agent_runtime.mcp_tool_loader import substitute_taken_names
 
             company = await resolve_tool_risk(db, context.tenant_id, agent.runtime_profile)
-            items = _with_substitutes(items, usable, company, substitute_taken_names(configs))
+            items = _with_substitutes(
+                items, usable, company, substitute_taken_names(configs), mcp_link_of
+            )
         skipped.extend(items)
     return configs
 
@@ -367,6 +372,7 @@ def _with_substitutes(
     usable: list[Any],
     company: ToolRiskPolicy | None,
     taken: frozenset[str],
+    links: dict[uuid.UUID, AgentMcpToolLink] | None = None,
 ) -> list[dict[str, Any]]:
     """``items`` with the substitute offer of each left-out MCP server (3-4): its tools whose
     approved definition has an input schema, named as the run names them when connected.
@@ -381,7 +387,9 @@ def _with_substitutes(
     names: dict[str, str] = {}
     offers: dict[str, dict[str, dict[str, Any]]] = {}
     for mcp_tool in usable:
-        if mcp_tool.name in taken:
+        fields = link_fields(links.get(mcp_tool.id)) if links else {}
+        name = stored_name(fields) or mcp_tool.name
+        if name in taken:
             continue
         meta = normalize_tool_ui_meta(mcp_tool.metadata_json)
         if meta is not None and not tool_allows_visibility(meta, "model"):
@@ -405,11 +413,12 @@ def _with_substitutes(
         }
         level = risk_from_tool_config(connected).risk_level
         if company is not None and hides_stand_in(
-            company, ref_from_config(connected, name=mcp_tool.name), level
+            company, ref_from_config({**connected, **fields}, name=name), level
         ):
             continue
         names[str(server.id)] = server.name
         offers.setdefault(str(server.id), {})[str(mcp_tool.id)] = {
+            **fields,
             "mcp_tool_id": str(mcp_tool.id),
             "mcp_tool_name": mcp_tool.name,
             "mcp_reviewed_fingerprint": mcp_tool.approved_fingerprint,

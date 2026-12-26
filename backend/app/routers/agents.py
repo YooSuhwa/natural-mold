@@ -124,6 +124,7 @@ def _agent_to_response(agent: Agent) -> AgentResponse:
         tools=[
             ToolBrief(
                 id=link.tool.id,
+                call_name=link.call_name if settings.tool_call_names_stored else None,
                 name=link.tool.name,
                 icon_id=_tool_icon_id(link.tool.definition_key),
             )
@@ -132,6 +133,7 @@ def _agent_to_response(agent: Agent) -> AgentResponse:
         mcp_tools=[
             McpToolBrief(
                 id=link.mcp_tool.id,
+                call_name=link.call_name if settings.tool_call_names_stored else None,
                 name=link.mcp_tool.name,
                 server_id=link.mcp_tool.server_id,
             )

@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from app.agent_runtime.tool_factory import _safe_tool_name
+from app.approvals.tool_grants import runtime_name
 from app.tools.registry import registry
 
 _DEPENDENCY_DESCRIPTIONS = {
@@ -59,16 +59,15 @@ def build_skill_dependency_tool_configs(
     existing_names: set[str] = set()
     for config in existing_tool_configs:
         key = str(config.get("definition_key") or "")
-        if config.get("mcp_server_url"):
-            name = config.get("mcp_tool_name") or config.get("name")
-        elif key.startswith("builtin:"):
+        if key.startswith("builtin:"):
             continue
-        else:
+        if not config.get("mcp_server_url"):
             definition = registry.get(key)
             if definition is None or definition.runner is None:
                 continue
-            raw_name = config.get("name") or definition.display_name
-            name = _safe_tool_name(str(raw_name), fallback=key)
+        name = runtime_name(
+            dict(config, definition_key="mcp") if config.get("mcp_server_url") else dict(config)
+        )
         if name in dependencies:
             if name != key or config.get("mcp_server_url"):
                 raise ValueError(f"Skill requires the registered tool named {name!r}")

@@ -63110,6 +63110,17 @@
     "McpToolBrief": {
       "description": "Per-server MCP tool reference for agent responses.",
       "properties": {
+        "call_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Call Name"
+        },
         "id": {
           "format": "uuid",
           "title": "Id",
@@ -89399,6 +89410,17 @@
     },
     "ToolBrief": {
       "properties": {
+        "call_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Call Name"
+        },
         "icon_id": {
           "anyOf": [
             {

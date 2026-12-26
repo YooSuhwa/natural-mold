@@ -41,6 +41,11 @@ class AgentToolLink(AgentLinkDelegation, Base):
         primary_key=True,
     )
 
+    call_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    call_aliases: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, default=list, server_default="[]"
+    )
+
     tool: Mapped[Tool] = relationship(lazy="joined")
 
 

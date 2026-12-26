@@ -67,6 +67,16 @@ async def commit_links(
         with session.no_autoflush:
             before = await attach_baseline(session, agent_id)
         await require_attachable(session, ctx, tool_ids=tool_ids, mcp_tool_ids=mcp_tool_ids)
+        from app.models.mcp_tool import AgentMcpToolLink
+        from app.models.tool import AgentToolLink
+        from app.tool_gateway.link_names import assign_tool_names
+
+        await assign_tool_names(
+            session,
+            agent_id,
+            [link for link in session.new if isinstance(link, AgentToolLink)],
+            [link for link in session.new if isinstance(link, AgentMcpToolLink)],
+        )
         await session.flush()
         await require_shared_attach(session, ctx, agent_id, before, confirm=False)
     except AppError as error:

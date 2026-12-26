@@ -2587,6 +2587,7 @@
         "addLabel": "Add",
         "toolsTab": "Tools",
         "skillsTab": "Skills",
+        "callName": "Call name {name}",
         "toolsCount": "{n} tools",
         "mcpCount": "{n} MCP tools",
         "skillsCount": "{n} skills",
