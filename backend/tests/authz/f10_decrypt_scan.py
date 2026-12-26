@@ -41,6 +41,7 @@ STORAGE = frozenset(
 PURPOSES: dict[str, frozenset[str]] = {
     "run": frozenset(
         {
+            "llm_authz/decision.py",
             "credentials/run_resolution.py",
             "agent_runtime/credential_resolution.py",
             "services/chat/image_description_provider.py",

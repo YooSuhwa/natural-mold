@@ -40,7 +40,7 @@ from .contracts import (
     Ticket,
     Usage,
 )
-from .errors import classify
+from .errors import AgentGatewayUnavailable, classify
 
 logger = logging.getLogger(__name__)
 LOGICAL_CALL: ContextVar[LogicalCall | None] = ContextVar("llm_logical_call", default=None)
@@ -196,6 +196,13 @@ class GatewayGuard(LeaseSendGuard):
         self, call: RouteCall, ticket: Ticket, error: BaseException, started: float
     ) -> float | None:
         failure = classify(error)
+        gateway_unreachable = (
+            call.route.transport == "agentgateway"
+            and failure.kind is LLMErrorKind.CONNECT
+            and failure.sent == "no"
+        )
+        if gateway_unreachable:
+            failure = Failure(LLMErrorKind.GATEWAY)
         wait = wait_before_retry(
             failure,
             route_sends=call.sends,
@@ -210,6 +217,8 @@ class GatewayGuard(LeaseSendGuard):
             ticket,
             Outcome(state, failure=failure, final=wait is None, latency_ms=latency),
         )
+        if gateway_unreachable and wait is None:
+            raise AgentGatewayUnavailable("Could not connect to agentgateway") from error
         return wait
 
     async def send[T](

@@ -10,21 +10,27 @@ from app.agent_runtime.lease_model_factory import (
     LeaseOwnedModel,
     create_lease_chat_model,
 )
+from app.llm_authz.contract import TOKEN_HEADERS, UPSTREAM, VERDICT, official
 
 from ..guard import ATTEMPT_TOKEN, GatewayGuard
 
 PREFIXES = {"anthropic": "/anthropic", "google": "/google"}
 OPENAI_PREFIX = "/openai/v1"
-HEADERS = {"anthropic": ("x-api-key", ""), "google": ("x-goog-api-key", "")}
 
 
 class MissingAttemptToken(RuntimeError):
     code = "llm_attempt_token_missing"
 
 
+class UnsupportedAddress(RuntimeError):
+    code = "llm_agentgateway_address_unsupported"
+
+
 def chat_model(guard: GatewayGuard, gateway_url: str, **params: Any) -> LeaseOwnedModel:
     if guard.issue_token is None:
         raise MissingAttemptToken(MissingAttemptToken.code)
+    if not official(guard.route.provider, guard.route.base_url):
+        raise UnsupportedAddress(UnsupportedAddress.code)
     route = replace(guard.route, transport="agentgateway")
     spec = LeaseModelSpec(
         route.provider,
@@ -34,7 +40,7 @@ def chat_model(guard: GatewayGuard, gateway_url: str, **params: Any) -> LeaseOwn
         params=params,
     )
     owned = create_lease_chat_model(spec, guard=replace(guard, route=route))
-    name, prefix = HEADERS.get(route.provider, ("authorization", "Bearer "))
+    name, prefix = TOKEN_HEADERS[route.provider]
 
     async def carry_token(request: Any) -> None:
         token = ATTEMPT_TOKEN.get()
@@ -42,7 +48,13 @@ def chat_model(guard: GatewayGuard, gateway_url: str, **params: Any) -> LeaseOwn
             raise MissingAttemptToken(MissingAttemptToken.code)
         request.headers[name] = prefix + token
 
+    async def mark_gateway_failure(response: Any) -> None:
+        headers = response.headers
+        if response.status_code >= 400 and UPSTREAM not in headers:
+            headers.setdefault(VERDICT, "unavailable")
+
     cleanup = owned._cleanup  # noqa: SLF001 - the factory's own HTTP client
     client = getattr(cleanup, "async_client", None) or cleanup.async_http
     client.event_hooks["request"].append(carry_token)
+    client.event_hooks["response"].append(mark_gateway_failure)
     return owned

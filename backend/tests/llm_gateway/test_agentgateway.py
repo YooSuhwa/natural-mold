@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
 
-from app.llm_gateway.contracts import NullLedger, RouteCall, Ticket
+from app.config import settings
+from app.llm_gateway.contracts import NullLedger, Route, RouteCall, Ticket
 from app.llm_gateway.guard import GatewayGuard
-from app.llm_gateway.transports import agentgateway
+from app.llm_gateway.transports import agentgateway, through_agentgateway
 from tests.llm_gateway.fakes import SPEC, Provider, no_wait, route
 
 HEADER = {"openai": "authorization", "anthropic": "x-api-key", "google": "x-goog-api-key"}
@@ -19,7 +21,8 @@ def through_the_gateway(provider: str, issued: list[str]) -> Any:
         issued.append(f"at-{ticket.attempt_id}")
         return issued[-1]
 
-    guard = GatewayGuard.of(SPEC, route(provider), NullLedger(), sleep=no_wait, issue_token=issue)
+    public = replace(route(provider), base_url=None)
+    guard = GatewayGuard.of(SPEC, public, NullLedger(), sleep=no_wait, issue_token=issue)
     return agentgateway.chat_model(guard, "http://anthropic.example.test").model
 
 
@@ -54,3 +57,29 @@ def test_a_route_without_an_issuer_is_refused() -> None:
         agentgateway.chat_model(
             GatewayGuard.of(SPEC, route("openai"), NullLedger()), "http://gateway.example.test"
         )
+
+
+@pytest.mark.parametrize(
+    ("provider", "address", "goes"),
+    [
+        ("openai", None, True),
+        ("openai", "https://api.openai.com/v1", True),
+        ("anthropic", "https://api.anthropic.com", True),
+        ("google", "https://generativelanguage.googleapis.com/", True),
+        ("openai", "http://api.openai.com/v1", False),
+        ("openai", "https://api.openai.com:8443/v1", False),
+        ("openai", "https://api.openai.com.example.test/v1", False),
+        ("openai", "https://someone@api.openai.com/v1", False),
+        ("openai", "https://litellm.internal/v1", False),
+        ("openai_compatible", "https://api.openai.com/v1", False),
+        ("openrouter", None, False),
+    ],
+)
+def test_only_a_providers_own_address_leaves_through_the_gateway(
+    provider: str, address: str | None, goes: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "llm_gateway_transport", "agentgateway")
+    named = Route(provider, "m", "key", address)
+    assert through_agentgateway(named) is goes
+    monkeypatch.setattr(settings, "llm_gateway_transport", "direct")
+    assert not through_agentgateway(named)

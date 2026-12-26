@@ -1,0 +1,147 @@
+config:
+  adminAddr: "off"
+  statsAddr: 0.0.0.0:15020
+  readinessAddr: 0.0.0.0:15021
+  connectionTerminationDeadline: 60s
+
+gateways:
+  default:
+    port: 4000
+
+frontendPolicies:
+  http:
+    maxBufferSize: 67108864
+  accessLog:
+    add:
+      moldy.authz: response.headers["x-moldy-authz"]
+
+routes:
+  - name: openai
+    matches:
+      - path:
+          pathPrefix: /openai/v1
+    policies:
+      urlRewrite:
+        path:
+          prefix: /v1
+      extAuthz:
+        host: llm-authz:8097
+        failureMode:
+          denyWithStatus: 503
+        includeRequestHeaders:
+          - authorization
+        policies: &caller
+          backendAuth:
+            key:
+              value:
+                file: /run/llm-gateway/authz-secret
+              location:
+                header:
+                  name: x-moldy-gateway
+                  prefix: ""
+          http:
+            requestTimeout: 5s
+        protocol:
+          http:
+            path: '"/authorize/openai"'
+            addRequestHeaders: &named
+              x-moldy-path: request.path
+              x-moldy-model: json(request.body).model
+            metadata: &key
+              key: response.headers["x-moldy-key"]
+      transformations: &marked
+        response:
+          remove:
+            - x-moldy-authz
+            - x-moldy-authz-reason
+          set:
+            x-moldy-upstream: '"1"'
+      ai:
+        routes:
+          /v1/chat/completions: completions
+          /v1/responses: responses
+          /v1/embeddings: embeddings
+    backends:
+      - ai:
+          name: openai
+          provider:
+            openAI: {}
+          policies:
+            backendAuth:
+              key:
+                expression: extauthz.key
+
+  - name: anthropic
+    matches:
+      - path:
+          pathPrefix: /anthropic
+    policies:
+      urlRewrite:
+        path:
+          prefix: /
+      extAuthz:
+        host: llm-authz:8097
+        failureMode:
+          denyWithStatus: 503
+        includeRequestHeaders:
+          - x-api-key
+        policies: *caller
+        protocol:
+          http:
+            path: '"/authorize/anthropic"'
+            addRequestHeaders: *named
+            metadata: *key
+      transformations: *marked
+      ai:
+        routes:
+          /v1/messages: messages
+    backends:
+      - ai:
+          name: anthropic
+          provider:
+            anthropic: {}
+          policies:
+            backendAuth:
+              key:
+                expression: extauthz.key
+
+  - name: google
+    matches:
+      - path:
+          pathPrefix: /google
+    policies:
+      urlRewrite:
+        path:
+          prefix: /
+      extAuthz:
+        host: llm-authz:8097
+        failureMode:
+          denyWithStatus: 503
+        includeRequestHeaders:
+          - x-goog-api-key
+        policies: *caller
+        protocol:
+          http:
+            path: '"/authorize/google"'
+            addRequestHeaders:
+              x-moldy-path: request.path
+            metadata: *key
+      transformations: *marked
+      ai:
+        routes:
+          ":generateContent": generateContent
+          ":streamGenerateContent": generateContent
+          "*": passthrough
+    backends:
+      - ai:
+          name: google
+          provider:
+            gemini: {}
+          policies:
+            backendAuth:
+              key:
+                expression: extauthz.key
+                location:
+                  header:
+                    name: x-goog-api-key
+                    prefix: ""

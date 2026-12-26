@@ -251,6 +251,7 @@ class Attempt(Scoped, Base):
     tokens_cached: Mapped[int | None]
     cost_source: Mapped[str | None]
     lost_amount: Mapped[Decimal | None] = mapped_column(MONEY)
+    token_used_at: Mapped[datetime | None] = mapped_column(TIME)
     __table_args__ = (
         *scoped("attempt_id"),
         Check("cost_source IN ('provider','catalog','estimate','unknown')"),

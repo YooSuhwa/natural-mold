@@ -17,6 +17,7 @@ from app.agent_runtime.lease_dispatch_permit import DispatchDeniedError
 from app.agent_runtime.lease_provider_retry_policy import _status_code
 from app.agent_runtime.runtime.model_refusal import classify_refusal
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError
+from app.llm_authz.contract import REASON, VERDICT, Refusal
 
 from .contracts import BudgetExceeded, Failure, LLMErrorKind
 
@@ -54,6 +55,10 @@ _CONTEXT = (
 )
 
 
+class AgentGatewayUnavailable(RuntimeError):
+    """The worker could not connect to the shared gateway before sending anything."""
+
+
 def _chain(error: BaseException | None) -> Iterator[BaseException]:
     for _ in range(8):
         if error is None:
@@ -71,6 +76,16 @@ def _retry_after(error: BaseException) -> float | None:
         return max(0.0, float(_headers(error).get("retry-after", "")))
     except ValueError:
         return None
+
+
+def _gateway_verdict(headers: Mapping[str, str]) -> LLMErrorKind | None:
+    """Moldy's own refusal looks like a provider's 403 or 503. Only the header tells them apart."""
+    verdict = headers.get(VERDICT)
+    if verdict is None:
+        return None
+    if verdict != "denied":
+        return K.GATEWAY
+    return K.AUTH if headers.get(REASON) == Refusal.CREDENTIAL else K.DENIED
 
 
 def _by_status(status: int, text: str) -> tuple[LLMErrorKind, bool]:
@@ -97,6 +112,8 @@ def classify(error: BaseException) -> Failure:
     for item in chain:
         if isinstance(item, (asyncio.CancelledError, GeneratorExit)):
             return Failure(K.CANCELLED, "maybe")
+        if isinstance(item, AgentGatewayUnavailable):
+            return Failure(K.GATEWAY)
         if isinstance(item, BudgetExceeded):
             return Failure(K.BUDGET)
         if isinstance(item, (DispatchDeniedError, LeaseProviderTransportError)):
@@ -108,6 +125,9 @@ def classify(error: BaseException) -> Failure:
     for item in chain:
         status = _status_code(item)
         if status is not None and 400 <= status < 600:
+            refused = _gateway_verdict(_headers(item))
+            if refused is not None:
+                return Failure(refused, "no", status)
             kind, worked = _by_status(status, str(item).lower())
             request_id = getattr(item, "request_id", None) or _headers(item).get("x-request-id")
             return Failure(

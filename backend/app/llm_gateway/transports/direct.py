@@ -9,10 +9,12 @@ from app.agent_runtime.lease_model_factory import (
     LeaseOwnedModel,
     create_lease_chat_model,
 )
+from app.agent_runtime.lease_owned_model_client import public_model_route
 
 from ..guard import GatewayGuard
 
 
+@public_model_route()
 def chat_model(guard: GatewayGuard, **params: Any) -> LeaseOwnedModel:
     route = guard.route
     spec = LeaseModelSpec(

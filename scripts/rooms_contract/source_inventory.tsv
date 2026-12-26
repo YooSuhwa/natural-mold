@@ -1361,6 +1361,7 @@ jobs/service.py	owned_job	ref.type in CHAT_JOBS	capable-worker
 jobs/worker.py	Worker._run.watch_deadline	claim.type in CHAT_JOBS	capable-worker
 jobs/worker.py	serve	name in CHAT_JOBS	capable-worker
 jobs/worker.py	serve	settings.personal_docker and settings.goal_sandbox_warm_pool_enabled and any((name in CHAT_JOBS for name in worker.types))	capable-worker
+llm_authz/decision.py	_use_attempt	Participant.run_source == ExecutionRequest.source_kind	mapper
 marketplace/install_usage.py	claim_generation.settle	TokenUsage.run_source == 'INSTALL_PENDING'	other
 marketplace/skill_runtime.py	build_skill_runtime_context	cfg.room_execution is not None	credential
 marketplace/skill_runtime.py	build_skill_runtime_context	cid and actor == cfg.org_context.user_id and (cfg.room_execution is None)	private-write

@@ -154,6 +154,59 @@ def asked(company: Company, ledger: PostgresLedger | None = None, **guard: Any) 
     return model("openai", ready, spec=company.spec, route_=company.route, **guard)
 
 
+async def test_unavailable_credential_only_charges_the_successful_fallback(
+    company: Company, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from langchain.agents import create_agent
+    from langchain_core.messages import HumanMessage
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from app.llm_authz.contract import REASON, VERDICT, Refusal
+    from app.llm_gateway.middleware import RouteFallbackMiddleware
+    from tests.llm_gateway.fakes import route
+
+    headers = {VERDICT: "denied", REASON: Refusal.CREDENTIAL.value}
+    wire = Provider(403, "대체 모델 응답", headers=headers).install(monkeypatch)
+    alternative = route(
+        "anthropic", input_price=PRICE_IN, output_price=PRICE_OUT, max_output_tokens=1000
+    )
+    async with company.owner() as db:
+        db.add(
+            Model(
+                id=alternative.model_id,
+                tenant_id=company.spec.tenant_id,
+                provider=alternative.provider,
+                model_name=alternative.model_name,
+                display_name="예비 모델",
+                cost_per_input_token=PRICE_IN,
+                cost_per_output_token=PRICE_OUT,
+                context_window=1000,
+                max_output_tokens=1000,
+            )
+        )
+        await db.commit()
+    other = model("anthropic", company.ledger(), spec=company.spec, route_=alternative)
+    middleware: list[Any] = [RouteFallbackMiddleware([other])]
+    agent = create_agent(asked(company), middleware=middleware, checkpointer=InMemorySaver())
+    result = await agent.ainvoke(
+        {"messages": [HumanMessage(content="재고를 알려주세요")]},
+        config={"configurable": {"thread_id": "unavailable-credential"}},
+        durability="sync",
+    )
+    assert result["messages"][-1].text == "대체 모델 응답"
+    assert wire.hosts == ["openai.example.test", "anthropic.example.test"]
+    refused, success = await company.rows(Attempt)
+    assert (refused.outcome, refused.error_kind, refused.http_status) == ("failed", "auth", 403)
+    assert not refused.lost_amount and success.outcome == "success"
+    first, second = await company.rows(Reservation)
+    assert first.state == "released" and not first.actual_amount
+    [expense] = await company.rows(SpendEvent)
+    assert success.tokens_in and success.tokens_out
+    cost = success.tokens_in * PRICE_IN + success.tokens_out * PRICE_OUT
+    assert (second.state, second.actual_amount, expense.cost_usd) == ("settled", cost, cost)
+    assert await company.period() == (0, cost)
+
+
 async def test_an_answer_leaves_one_charge_and_no_hold(
     company: Company, monkeypatch: pytest.MonkeyPatch
 ) -> None:
