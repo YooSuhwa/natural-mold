@@ -303,8 +303,6 @@ async def _stream_langgraph_body(
             ctx.completed_charges = tuple(usage_sink.get("_model_charges", {}).values())
             await langgraph_attr("hooks").run_failure(ctx, exc)
         raise
-    finally:
-        langfuse_ctx.flush()
 
     if stream_errors:
         if ctx is not None:

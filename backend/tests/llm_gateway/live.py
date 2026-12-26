@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 import httpx
 import uvicorn
@@ -195,6 +195,24 @@ class Stack:
         return "".join(path.read_text() for path in self.logs.glob("*.log"))
 
 
+async def access_trace(log: TextIO, path: str) -> str | None:
+    """Read the next successful POST for this path without including log contents in failures."""
+    async with asyncio.timeout(30):
+        line = ""
+        while True:
+            line += await asyncio.to_thread(log.readline)
+            if not line.endswith("\n"):
+                continue
+            row = json.loads(line)
+            line = ""
+            if (
+                row.get("http.method") == "POST"
+                and row.get("http.path") == path
+                and row.get("http.status") == 200
+            ):
+                return row.get("trace.id")
+
+
 def shipped_config(folder: Path, *, port: int, ready: int, authz: int, provider: int) -> Path:
     """The file that Compose mounts. Only addresses change, and TLS to the provider is off."""
     config = yaml.safe_load(CONFIG.read_text())
@@ -235,7 +253,12 @@ async def live_stack(folder: Path, environment: dict[str, str]) -> AsyncIterator
                 | {"LLM_AUTHZ_GATEWAY_SECRET": gateway_secret, "LLM_AUTHZ_PORT": str(authz_port)},
             )
             gateway = await asyncio.create_subprocess_exec(
-                BINARY, "-f", str(config), stdout=log, stderr=log
+                BINARY,
+                "-f",
+                str(config),
+                stdout=log,
+                stderr=log,
+                env=os.environ | {"RUST_LOG": "info", "LOG_FORMAT": "json"},
             )
             try:
                 await until_ready(

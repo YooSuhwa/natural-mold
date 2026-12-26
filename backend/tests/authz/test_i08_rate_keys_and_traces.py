@@ -2,8 +2,6 @@
 traces carry the run's company/organization with no bodies in multi-tenant (plan 8.9)."""
 
 import uuid
-from contextlib import nullcontext
-from typing import Any
 
 from starlette.requests import Request
 
@@ -68,19 +66,7 @@ def _cfg() -> AgentConfig:
     )
 
 
-class _Client:
-    def __init__(self) -> None:
-        self.observations: list[dict[str, Any]] = []
-
-    def create_trace_id(self, seed: str) -> str:
-        return seed.replace("-", "").ljust(32, "0")[:32]
-
-    def start_as_current_observation(self, **kwargs: Any):
-        self.observations.append(kwargs)
-        return nullcontext()
-
-
-def _context(monkeypatch, client: _Client):
+def _context(monkeypatch):
     for name, value in (
         ("langfuse_enabled", True),
         ("langfuse_public_key", "pk-lf-test"),
@@ -89,30 +75,32 @@ def _context(monkeypatch, client: _Client):
         ("langfuse_capture_input_output", True),
     ):
         monkeypatch.setattr(settings, name, value, raising=False)
-    monkeypatch.setattr(langfuse_obs, "_get_langfuse_client", lambda: client)
-    monkeypatch.setattr(langfuse_obs, "_build_callback_handler", lambda *, trace_id: object())
     return langfuse_obs.build_langfuse_run_context(_cfg(), run_id="run-1", source="chat")
 
 
 def test_traces_carry_the_run_company_and_organization(monkeypatch) -> None:
-    ctx = _context(monkeypatch, _Client())
-    assert ctx.metadata is not None and ctx.tags is not None
+    ctx = _context(monkeypatch)
+    assert ctx.metadata is not None and ctx.tags is not None and ctx.spans is not None
     assert ctx.metadata["moldy_tenant_id"] == str(TEST_TENANT_ID)
     assert ctx.metadata["moldy_org_id"] == str(TEST_ORG_ID)
     assert f"tenant:{TEST_TENANT_ID}" in ctx.tags
+    on_each = ctx.spans.attributes
+    assert on_each["langfuse.trace.metadata.moldy_tenant_id"] == str(TEST_TENANT_ID)
+    assert f"tenant:{TEST_TENANT_ID}" in on_each["langfuse.trace.tags"]
 
 
-def test_chat_observations_never_export_unchecked_bodies(monkeypatch) -> None:
-    client = _Client()
-    ctx = _context(monkeypatch, client)
-    with ctx.activate(input_payload={"note": "hello"}):
-        pass
-    assert "input" not in client.observations[-1]
+def test_a_shared_deployment_never_exports_bodies(monkeypatch) -> None:
+    from tests.observability.receiver import receiving
+
+    monkeypatch.setattr(settings, "langfuse_capture_input_output", True)
     monkeypatch.setattr(settings, "deployment_mode", "multi_tenant")
-    with ctx.activate(input_payload={"note": "hello"}, output_payload="answer"):
-        pass
-    assert "input" not in client.observations[-1]
-    assert "output" not in client.observations[-1]
+    with receiving(monkeypatch) as received:
+        for source in ("chat", "workflow"):
+            ctx = langfuse_obs.build_langfuse_run_context(_cfg(), run_id="run-1", source=source)
+            with ctx.activate(input_payload={"note": "hello"}, output_payload="answer"):
+                pass
+        assert len(received.spans) == 2
+        assert all(span["input"] is None and span["output"] is None for span in received.spans)
     assert langfuse_obs.redact_payload({"content": "x", "n": "body"}) == {
         "content": "[redacted]",
         "n": "[redacted]",

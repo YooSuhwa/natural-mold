@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from contextlib import nullcontext
 from typing import Any
 
 import pytest
@@ -50,228 +49,52 @@ def test_langfuse_context_disabled_when_flag_off(monkeypatch) -> None:
         pass
 
 
-def test_langfuse_context_auto_enables_when_connection_env_exists(monkeypatch) -> None:
+def _connect(monkeypatch) -> None:
     from app.config import settings
-    from app.observability import langfuse as langfuse_obs
 
-    class FakeClient:
-        def create_trace_id(self, seed: str) -> str:
-            return f"{seed.replace('-', ''):0<32}"[:32]
-
-        def start_as_current_observation(self, **_kwargs: Any):
-            return nullcontext()
-
-    class FakeHandler:
-        def __init__(self, *, trace_id: str):
-            self.trace_id = trace_id
-
-    monkeypatch.setattr(settings, "langfuse_enabled", None, raising=False)
-    monkeypatch.setattr(settings, "langfuse_public_key", "pk-lf-test", raising=False)
-    monkeypatch.setattr(settings, "langfuse_secret_key", "sk-lf-test", raising=False)
-    monkeypatch.setattr(settings, "langfuse_base_url", "https://langfuse.local", raising=False)
-    monkeypatch.setattr(langfuse_obs, "_get_langfuse_client", lambda: FakeClient())
-    monkeypatch.setattr(
-        langfuse_obs,
-        "_build_callback_handler",
-        lambda *, trace_id: FakeHandler(trace_id=trace_id),
-    )
-
-    ctx = langfuse_obs.build_langfuse_run_context(_cfg(), run_id="run-123", source="chat")
-
-    assert langfuse_obs.is_langfuse_enabled() is True
-    assert ctx.enabled is True
-    assert ctx.trace is not None
-    assert ctx.trace.provider == "langfuse"
+    monkeypatch.setattr(settings, "langfuse_enabled", None)
+    monkeypatch.setattr(settings, "langfuse_public_key", "pk-lf-test")
+    monkeypatch.setattr(settings, "langfuse_secret_key", "sk-lf-test")
+    monkeypatch.setattr(settings, "langfuse_base_url", "https://langfuse.local")
 
 
 def test_langfuse_context_builds_metadata_and_trace_record(monkeypatch) -> None:
-    from app.config import settings
     from app.observability import langfuse as langfuse_obs
+    from app.observability.langfuse_chat import RunObservations
 
-    class FakeClient:
-        def create_trace_id(self, seed: str) -> str:
-            return f"{seed.replace('-', ''):0<32}"[:32]
-
-        def get_trace_url(self, *, trace_id: str) -> str:
-            return f"https://langfuse.local/project/moldy/traces/{trace_id}"
-
-        def start_as_current_observation(self, **_kwargs: Any):
-            return nullcontext()
-
-    class FakeHandler:
-        def __init__(self, *, trace_id: str):
-            self.trace_id = trace_id
-
-    monkeypatch.setattr(settings, "langfuse_enabled", True, raising=False)
-    monkeypatch.setattr(settings, "langfuse_public_key", "pk-lf-test", raising=False)
-    monkeypatch.setattr(settings, "langfuse_secret_key", "sk-lf-test", raising=False)
-    monkeypatch.setattr(settings, "langfuse_base_url", "https://langfuse.local", raising=False)
-    monkeypatch.setattr(settings, "langfuse_sample_rate", 1.0, raising=False)
-    monkeypatch.setattr(langfuse_obs, "_get_langfuse_client", lambda: FakeClient())
-    monkeypatch.setattr(
-        langfuse_obs,
-        "_build_callback_handler",
-        lambda *, trace_id: FakeHandler(trace_id=trace_id),
-    )
-
-    ctx = langfuse_obs.build_langfuse_run_context(
-        _cfg(),
-        run_id="run-123",
-        source="regenerate",
-    )
+    _connect(monkeypatch)
+    assert langfuse_obs.is_langfuse_enabled() is True
+    ctx = langfuse_obs.build_langfuse_run_context(_cfg(), run_id="run-123", source="regenerate")
 
     assert ctx.enabled is True
-    assert ctx.trace is not None
-    assert ctx.trace.provider == "langfuse"
-    assert ctx.trace.trace_id == "run12300000000000000000000000000"
-    assert ctx.metadata is not None
+    assert ctx.trace is not None and ctx.metadata is not None and ctx.tags is not None
+    assert ctx.trace.trace_id == "272812a7ae467f0df0b8fba54cea6740"
+    assert ctx.trace.trace_url == (
+        f"https://langfuse.local/project/moldy/traces/{ctx.trace.trace_id}"
+    )
     assert ctx.metadata["langfuse_user_id"] == "user-123"
     assert ctx.metadata["langfuse_session_id"] == "conv-123"
     assert ctx.metadata["moldy_agent_id"] == "agent-123"
     assert ctx.metadata["moldy_agent_name"] == "Support Assistant"
     assert ctx.metadata["moldy_run_id"] == "run-123"
     assert ctx.metadata["moldy_source"] == "regenerate"
-    assert ctx.tags is not None
     assert "agent:agent-123" in ctx.tags
 
-    config = ctx.configure_config({"configurable": {"thread_id": "conv-123"}})
+    config = ctx.configure_config({"configurable": {"thread_id": "conv-123"}, "tags": ["mine"]})
     assert config["configurable"] == {"thread_id": "conv-123"}
-    from app.observability.langfuse_chat import ChatModelObservations
-
-    assert config["callbacks"] and isinstance(config["callbacks"][0], ChatModelObservations)
-    assert config["callbacks"][0].trace_id == "run12300000000000000000000000000"
+    assert isinstance(config["callbacks"][0], RunObservations)
     assert config["metadata"]["moldy_conversation_id"] == "conv-123"
-    assert config["metadata"]["moldy_agent_name"] == "Support Assistant"
-    assert "source:regenerate" in config["tags"]
-    assert "agent:agent-123" in config["tags"]
+    assert config["tags"][0] == "mine" and "source:regenerate" in config["tags"]
 
 
 def test_langfuse_context_init_failure_is_noop(monkeypatch) -> None:
-    from app.config import settings
     from app.observability import langfuse as langfuse_obs
 
-    monkeypatch.setattr(settings, "langfuse_enabled", True, raising=False)
-    monkeypatch.setattr(settings, "langfuse_public_key", "pk-lf-test", raising=False)
-    monkeypatch.setattr(settings, "langfuse_secret_key", "sk-lf-test", raising=False)
-    monkeypatch.setattr(settings, "langfuse_base_url", "https://langfuse.local", raising=False)
-    monkeypatch.setattr(
-        langfuse_obs, "_get_langfuse_client", lambda: (_ for _ in ()).throw(RuntimeError("down"))
-    )
-
+    _connect(monkeypatch)
+    monkeypatch.setattr(langfuse_obs, "trace_attributes", lambda *_: 1 / 0)
     ctx = langfuse_obs.build_langfuse_run_context(_cfg(), run_id="run-123", source="chat")
-
     assert ctx.enabled is False
     assert ctx.trace is None
-
-
-@pytest.mark.asyncio
-async def test_fetch_observations_falls_back_to_legacy_trace_api(monkeypatch) -> None:
-    from app.config import settings
-    from app.observability import langfuse as langfuse_obs
-
-    class FakeResponse:
-        def __init__(self, status_code: int, payload: dict[str, Any]):
-            self.status_code = status_code
-            self._payload = payload
-
-        @property
-        def is_success(self) -> bool:
-            return 200 <= self.status_code < 300
-
-        def json(self) -> dict[str, Any]:
-            return self._payload
-
-    class FakeClient:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *_args):
-            return None
-
-        async def get(self, url: str, **_kwargs: Any) -> FakeResponse:
-            if url.endswith("/api/public/v2/observations"):
-                return FakeResponse(501, {"message": "Not Implemented"})
-            if "/api/public/traces/" in url:
-                return FakeResponse(
-                    200,
-                    {
-                        "observations": [
-                            {
-                                "id": "obs-1",
-                                "name": "ChatOpenAI",
-                                "type": "GENERATION",
-                                "level": "DEFAULT",
-                            }
-                        ]
-                    },
-                )
-            raise AssertionError(f"unexpected URL: {url}")
-
-    monkeypatch.setattr(settings, "langfuse_enabled", True, raising=False)
-    monkeypatch.setattr(settings, "langfuse_public_key", "pk-lf-test", raising=False)
-    monkeypatch.setattr(settings, "langfuse_secret_key", "sk-lf-test", raising=False)
-    monkeypatch.setattr(settings, "langfuse_base_url", "https://langfuse.local", raising=False)
-    monkeypatch.setattr(langfuse_obs.httpx, "AsyncClient", lambda **_kwargs: FakeClient())
-
-    rows, error = await langfuse_obs.fetch_langfuse_observations("trace-123")
-
-    assert error is None
-    assert rows == [
-        {
-            "id": "obs-1",
-            "name": "ChatOpenAI",
-            "type": "GENERATION",
-            "level": "DEFAULT",
-            "traceId": "trace-123",
-        }
-    ]
-
-
-@pytest.mark.asyncio
-async def test_fetch_observations_hides_upstream_http_errors(monkeypatch) -> None:
-    from app.config import settings
-    from app.observability import langfuse as langfuse_obs
-
-    class FakeResponse:
-        def __init__(self, status_code: int, payload: dict[str, Any]):
-            self.status_code = status_code
-            self._payload = payload
-
-        @property
-        def is_success(self) -> bool:
-            return 200 <= self.status_code < 300
-
-        def json(self) -> dict[str, Any]:
-            return self._payload
-
-    class FakeClient:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *_args):
-            return None
-
-        async def get(self, url: str, **_kwargs: Any) -> FakeResponse:
-            if url.endswith("/api/public/v2/observations"):
-                return FakeResponse(501, {"message": "Not Implemented"})
-            if "/api/public/traces/" in url:
-                return FakeResponse(404, {"message": "Not Found"})
-            if url.endswith("/api/public/observations"):
-                return FakeResponse(404, {"message": "Not Found"})
-            raise AssertionError(f"unexpected URL: {url}")
-
-    monkeypatch.setattr(settings, "langfuse_enabled", True, raising=False)
-    monkeypatch.setattr(settings, "langfuse_public_key", "pk-lf-test", raising=False)
-    monkeypatch.setattr(settings, "langfuse_secret_key", "sk-lf-test", raising=False)
-    monkeypatch.setattr(settings, "langfuse_base_url", "https://langfuse.local", raising=False)
-    monkeypatch.setattr(langfuse_obs.httpx, "AsyncClient", lambda **_kwargs: FakeClient())
-
-    rows, error = await langfuse_obs.fetch_langfuse_observations("trace-123")
-
-    assert rows == []
-    assert error == "Langfuse observations unavailable; showing local trace events fallback"
-    assert "501" not in error
-    assert "/api/public/v2/observations" not in error
 
 
 _INJECTED_SECRET = "tok-live-9f3c2b1a7e6d5c4b3a2f1e0d"
@@ -389,62 +212,6 @@ def test_redact_payload_capture_disabled_path_unchanged(monkeypatch) -> None:
         assert out == {"input": "[redacted]", "other": "[redacted]"}
     finally:
         reset_run_secrets(token)
-
-
-def test_chat_model_spans_capture_counts_without_graph_content() -> None:
-    from unittest.mock import Mock
-    from uuid import uuid4
-
-    from langchain_core.messages import AIMessage, HumanMessage
-    from langchain_core.outputs import ChatGeneration, LLMResult
-
-    from app.observability.langfuse_chat import ChatModelObservations
-
-    client = Mock()
-    handler = ChatModelObservations(client, "trace")
-    run_id = uuid4()
-    private = "owner-only fixture"
-    handler.on_chat_model_start({}, [[HumanMessage(content=private)]], run_id=run_id)
-    counts = {"input_tokens": 3, "output_tokens": 2, "total_tokens": 5}
-    handler.on_llm_end(
-        LLMResult(
-            generations=[
-                [ChatGeneration(message=AIMessage(content=private, usage_metadata=counts))]
-            ]
-        ),
-        run_id=run_id,
-    )
-    client.start_observation.return_value.update.assert_called_once_with(usage_details=counts)
-    handler.on_chat_model_start({}, [[HumanMessage(content=private)]], run_id=run_id)
-    handler.on_llm_error(ValueError(private), run_id=run_id)
-    assert private not in str(client.mock_calls)
-    assert client.start_observation.return_value.end.call_count == 2
-
-
-def test_chat_exception_reaches_the_caller_without_reaching_the_observation() -> None:
-    from collections.abc import Iterator
-    from contextlib import contextmanager
-
-    from app.observability.langfuse_context import without_exception_details
-
-    exits = []
-
-    @contextmanager
-    def observation() -> Iterator[None]:
-        try:
-            yield
-        except BaseException as exc:
-            exits.append(exc)
-            raise
-        else:
-            exits.append(None)
-
-    with (
-        pytest.raises(ValueError, match="owner-only fixture"),
-        without_exception_details(observation()),
-    ):
-        raise ValueError("owner-only fixture")
-    assert exits == [None]
 
 
 @pytest.mark.parametrize("mode", ["enforce", "observe"])

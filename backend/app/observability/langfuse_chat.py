@@ -1,28 +1,33 @@
-"""Chat observations contain timing and token counts, even before a turn has a verdict."""
+"""Tool calls and model calls of a graph, as timing, state and token counts only."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import BaseMessage
 from langchain_core.outputs import LLMResult
+from langgraph.errors import GraphBubbleUp
+from opentelemetry.trace import Span
+
+from .otlp import Trace, end, fail, set_json, set_values, start
 
 
-class ChatModelObservations(BaseCallbackHandler):
-    """The SDK's general handler captures unchecked graph inputs, media and exceptions.
+class RunObservations(BaseCallbackHandler):
+    """A policy may refuse a turn after its spans were sent, so no span carries its text.
 
-    Use lifecycle events alone for a conversation. A later policy decision cannot revoke
-    a span which was already sent, including a child span for a tool or model call.
+    The model gateway writes the generation of its own calls (``Trace.claimed``). This writes the
+    generation of a call that did not pass through it, without a cost.
     """
 
     run_inline = True
 
-    def __init__(self, client: Any, trace_id: str) -> None:
-        self.client = client
-        self.trace_id = trace_id
-        self.pending: dict[UUID, Any] = {}
+    def __init__(self, trace: Trace) -> None:
+        self.trace = trace
+        self.models: dict[UUID, datetime] = {}
+        self.tools: dict[UUID, Span] = {}
 
     def on_chat_model_start(
         self,
@@ -32,34 +37,57 @@ class ChatModelObservations(BaseCallbackHandler):
         run_id: UUID,
         **kwargs: Any,
     ) -> None:
-        self.pending[run_id] = self.client.start_observation(
-            as_type="generation",
-            name="chat.model",
-            trace_context={"trace_id": self.trace_id},
-        )
+        self.models[run_id] = datetime.now(UTC)
 
     def on_llm_end(self, response: LLMResult, *, run_id: UUID, **kwargs: Any) -> None:
-        span = self.pending.pop(run_id, None)
+        span = self._generation(run_id)
         if span is None:
             return
-        try:
-            counts: dict[str, int] = {}
-            for batch in response.generations:
-                for generation in batch:
-                    usage = getattr(getattr(generation, "message", None), "usage_metadata", None)
-                    if isinstance(usage, dict):
-                        for key in ("input_tokens", "output_tokens", "total_tokens"):
-                            if type(usage.get(key)) is int:
-                                counts[key] = counts.get(key, 0) + usage[key]
-            if counts:
-                span.update(usage_details=counts)
-        finally:
-            span.end()
+        counts: dict[str, int] = {}
+        for generation in (item for batch in response.generations for item in batch):
+            usage = getattr(getattr(generation, "message", None), "usage_metadata", None) or {}
+            for name, key in (("input", "input_tokens"), ("output", "output_tokens")):
+                if type(usage.get(key)) is int:
+                    counts[name] = counts.get(name, 0) + usage[key]
+        if counts:
+            set_json(span, "usage_details", counts)
+        end(span)
 
     def on_llm_error(self, error: BaseException, *, run_id: UUID, **kwargs: Any) -> None:
-        span = self.pending.pop(run_id, None)
+        span = self._generation(run_id)
         if span is not None:
-            try:
-                span.update(level="ERROR")
-            finally:
-                span.end()
+            fail(span, "model_failed")
+            end(span)
+
+    def _generation(self, run_id: UUID) -> Span | None:
+        started = self.models.pop(run_id, None)
+        if started is None or run_id in self.trace.claimed:
+            self.trace.claimed.discard(run_id)
+            return None
+        return start(self.trace, "generation", "llm.chat", at=started)
+
+    def on_tool_start(
+        self, serialized: dict[str, Any], input_str: str, *, run_id: UUID, **kwargs: Any
+    ) -> None:
+        name = (serialized or {}).get("name") if self.trace.names else None
+        span = start(self.trace, "tool", f"tool.{name or 'call'}")
+        set_values(span, tool_call_id=kwargs.get("tool_call_id"))
+        self.tools[run_id] = span
+
+    def on_tool_end(self, output: Any, *, run_id: UUID, **kwargs: Any) -> None:
+        span = self.tools.pop(run_id, None)
+        if span is None:
+            return
+        if getattr(output, "status", None) == "error":
+            fail(span, "tool_failed")
+        end(span)
+
+    def on_tool_error(self, error: BaseException, *, run_id: UUID, **kwargs: Any) -> None:
+        span = self.tools.pop(run_id, None)
+        if span is None:
+            return
+        if isinstance(error, GraphBubbleUp):
+            set_values(span, state="waiting")
+        else:
+            fail(span, "tool_failed")
+        end(span)
