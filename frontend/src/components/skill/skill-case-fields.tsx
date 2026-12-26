@@ -24,7 +24,10 @@ export function CaseFields({
   const t = useTranslations('skill.intake')
   const id = useId()
   return (
-    <div className="grid min-w-0 gap-2 border-t pt-2">
+    <fieldset className="grid min-w-0 gap-2 border-t pt-2">
+      <legend className="sr-only">
+        {t('input')} {index + 1}
+      </legend>
       {(['input', 'expected'] as const).map((key) => {
         const field = row[key]
         const inputId = id + key
@@ -60,9 +63,15 @@ export function CaseFields({
         />
         {t('negative')}
       </label>
-      <Button type="button" variant="outline" disabled={onlyCase} onClick={onRemove}>
+      <Button
+        type="button"
+        variant="outline"
+        className="min-h-11"
+        disabled={onlyCase}
+        onClick={onRemove}
+      >
         {t('remove')}
       </Button>
-    </div>
+    </fieldset>
   )
 }

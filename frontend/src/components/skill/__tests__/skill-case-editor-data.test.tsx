@@ -47,7 +47,9 @@ async function request(user: ReturnType<typeof userEvent.setup>) {
   return JSON.parse(body)
 }
 
-beforeEach(() => vi.mocked(apiFetch).mockReset())
+beforeEach(() => {
+  vi.mocked(apiFetch).mockReset()
+})
 
 describe('CaseEditor data round trip', () => {
   it('edits legacy aliases without flattening metadata, changing types or manufacturing goal text', async () => {
