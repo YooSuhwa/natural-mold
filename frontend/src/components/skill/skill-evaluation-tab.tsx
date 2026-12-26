@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   EvaluationEditContext,
+  isActiveEvaluation,
   skillEvaluationKeys,
   useInvalidateSkillMetricsOnRunCompletion,
   useSkillEvaluationRuns,
@@ -16,7 +17,12 @@ import {
 } from '@/lib/hooks/use-skill-evaluations'
 import { useInspection } from '@/lib/hooks/use-skill-intakes'
 import type { JsonValue } from '@/lib/types/json'
-import type { SkillEvaluationKind, SkillEvaluationSet } from '@/lib/types/skill-evaluation'
+import type {
+  SkillEvaluationKind,
+  SkillEvaluationRun,
+  SkillEvaluationSet,
+} from '@/lib/types/skill-evaluation'
+import { parseTimestamp } from '@/lib/utils/format-relative-time'
 
 import { SkillAgentEvaluationDetail } from './skill-agent-evaluation-detail'
 import { CaseEditor } from './skill-case-editor'
@@ -29,6 +35,21 @@ import { SkillFeedbackCard } from './skill-feedback-card'
 import { SkillUsageSummaryCard } from './skill-usage-summary-card'
 import { SkillVersionPassRatePanel } from './skill-version-pass-rate-panel'
 import { defaultEvaluationKind, useEvaluationSelection } from './use-evaluation-selection'
+
+function currentSnapshot(history: SkillEvaluationRun, listed?: SkillEvaluationRun | null) {
+  if (
+    !listed ||
+    listed.id !== history.id ||
+    listed.skill_id !== history.skill_id ||
+    listed.evaluation_set_id !== history.evaluation_set_id ||
+    (listed.kind ?? 'answer') !== (history.kind ?? 'answer')
+  )
+    return history
+  if (isActiveEvaluation(listed) !== isActiveEvaluation(history)) {
+    return isActiveEvaluation(listed) ? history : listed
+  }
+  return parseTimestamp(listed.updated_at) > parseTimestamp(history.updated_at) ? listed : history
+}
 
 type SkillEvaluationTabProps = {
   readonly evaluationMode?: 'quoted' | 'disabled'
@@ -125,7 +146,13 @@ function EvaluationWorkspace({
             run.skill_id === skillId &&
             run.evaluation_set_id === selected?.id,
         )
+        .map((run) => currentSnapshot(run, latest))
         .sort((lhs, rhs) => rhs.created_at.localeCompare(lhs.created_at))
+  const latestSnapshot = latest && runs.find((run) => run.id === latest.id)
+  const displayedSet =
+    selected && latestSnapshot && latestSnapshot !== latest
+      ? { ...selected, [kind === 'agent' ? 'latest_agent_run' : 'latest_run']: latestSnapshot }
+      : selected
   const current = historyDenied
     ? null
     : runId
@@ -273,7 +300,7 @@ function EvaluationWorkspace({
                     selected={active}
                     selectedRun={active ? current : null}
                     kind={method}
-                    set={set}
+                    set={active && displayedSet ? displayedSet : set}
                     skillId={skillId}
                   />
                 )

@@ -8,6 +8,8 @@ import { server } from '../../../../tests/setup'
 import { screen, waitFor, within } from '../../../../tests/test-utils'
 import {
   agentRun,
+  base,
+  evaluationSet,
   english,
   fail,
   messages,
@@ -674,6 +676,89 @@ describe('actual evaluation results', () => {
     expect(await screen.findByTestId('trial-record-trial')).toBeInTheDocument()
     expect(screen.getByTestId('trial-trial')).toHaveTextContent(a.trialStatus.passed)
     expect(early).toBe(false)
+  })
+
+  it.each([
+    ['agent', 'sets', 'ko'],
+    ['agent', 'history', 'en'],
+    ['answer', 'sets', 'en'],
+    ['answer', 'history', 'ko'],
+  ] as const)(
+    'keeps the %s card and history complete despite a delayed %s response in %s',
+    async (kind, late, locale) => {
+      const t = locale === 'ko' ? messages : english
+      const final = agentRun({
+        kind,
+        updated_at: '2026-12-26T12:20:01Z',
+        completed_at: '2026-12-26T12:20:01Z',
+        summary: kind === 'agent' ? { pass_rate: 1 } : null,
+        case_results: [],
+      })
+      const grading = {
+        ...final,
+        status: 'grading' as const,
+        completed_at: null,
+        updated_at: '2026-12-26T12:20:00Z',
+        summary: null,
+      }
+      const card = late === 'sets' ? grading : final
+      const history = late === 'history' ? grading : final
+      server.use(
+        http.get(base, () =>
+          HttpResponse.json([
+            {
+              ...evaluationSet,
+              latest_agent_run: kind === 'agent' ? card : null,
+              latest_run: kind === 'answer' ? card : null,
+            },
+          ]),
+        ),
+        http.get(runs, () => HttpResponse.json([history])),
+      )
+      const { client } = openTab({ locale })
+      const list = await screen.findByTestId('evaluation-history-run')
+      const set = screen.getByTestId('evaluation-set-set')
+      await waitFor(() =>
+        expect(
+          client.getQueryData(skillEvaluationKeys.runs(scope, 'skill', 'set', kind)),
+        ).toBeDefined(),
+      )
+      expect(list).toHaveTextContent(t.status.completed)
+      expect(set).toHaveTextContent(t.status.completed)
+      const gradingLabel =
+        kind === 'agent' ? t.agent.run + ' · ' + t.status.grading : t.status.grading
+      expect(within(set).queryByText(gradingLabel)).not.toBeInTheDocument()
+      if (kind === 'agent') expect(agentDetail()).toHaveTextContent(t.status.completed)
+      expect(screen.queryByTestId('cancel-run-run')).not.toBeInTheDocument()
+      await waitFor(() => expect(within(set).getByTestId(kind + '-estimate')).toBeEnabled())
+    },
+  )
+
+  it('uses the newer active phase for the matching run without replacing the selected history', async () => {
+    const previous = agentRun({ id: 'prior', created_at: '2020-01-01T00:00:00Z' })
+    const running = agentRun({
+      status: 'running',
+      completed_at: null,
+      completed_trials: 1,
+      updated_at: '2026-12-26T12:20:00Z',
+    })
+    const grading = {
+      ...running,
+      status: 'grading' as const,
+      updated_at: '2026-12-26T21:20:02+09:00',
+    }
+    server.use(
+      http.get(base, () => HttpResponse.json([{ ...evaluationSet, latest_agent_run: running }])),
+      http.get(runs, () => HttpResponse.json([grading, previous])),
+    )
+    const { user } = openTab()
+    await user.click(await screen.findByTestId('evaluation-history-prior'))
+    expect(agentDetail()).toHaveAttribute('data-run-id', 'prior')
+    expect(screen.getByTestId('evaluation-set-set')).toHaveTextContent(messages.status.grading)
+    expect(screen.queryByTestId('cancel-run-run')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: a.latest }))
+    expect(agentDetail()).toHaveAttribute('data-run-id', 'run')
+    expect(screen.getByTestId('cancel-run-run')).toBeEnabled()
   })
 
   it('does not cancel a newer evaluation when the reader selected a completed run', async () => {
