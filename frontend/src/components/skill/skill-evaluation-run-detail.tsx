@@ -9,7 +9,7 @@ import { formatDisplayNumber, formatDisplayUsd } from '@/lib/utils/display-forma
 import type { JsonObject, JsonValue } from '@/lib/types/json'
 import type { SkillCaseFeedback, SkillEvaluationRun } from '@/lib/types/skill-evaluation'
 
-import { ComparisonIntervals, AnswerChecks } from './skill-evaluation-measurements'
+import { AnswerChecks } from './skill-evaluation-measurements'
 import { SkillBenchmarkPanel } from './skill-benchmark-panel'
 import { SkillCaseFeedbackControls } from './skill-case-feedback-controls'
 
@@ -57,8 +57,11 @@ function jsonRecord(value: JsonValue): JsonObject | null {
 function metricItems(run: SkillEvaluationRun, t: ReturnType<typeof useTranslations>) {
   const passRate = numberValue(run.summary, 'pass_rate')
   const triggerAccuracy = numberValue(run.summary, 'trigger_accuracy')
-  const averageDurationMs = numberValue(run.summary, 'average_duration_ms')
-  const tokenDelta = numberValue(run.summary, 'token_delta')
+  const averageDurationMs =
+    typeof run.benchmark?.with_average_duration_ms === 'number'
+      ? null
+      : numberValue(run.summary, 'average_duration_ms')
+  const tokenDelta = run.benchmark ? null : numberValue(run.summary, 'token_delta')
 
   return [
     passRate === null ? null : t('metric.passRate', { rate: normalizedRate(passRate) }),
@@ -147,9 +150,7 @@ export function SkillEvaluationRunDetail({
         </span>
       </div>
 
-      {(
-        ['target_recall', 'false_positive_rate', 'selection_errors', 'missing_grades'] as const
-      ).map((key) => {
+      {(['target_recall', 'false_positive_rate', 'selection_errors'] as const).map((key) => {
         const value = numberValue(run.summary, key)
         return value === null ? null : (
           <p key={key} className="text-body">
@@ -162,25 +163,6 @@ export function SkillEvaluationRunDetail({
           </p>
         )
       })}
-      {typeof run.benchmark?.status === 'string' &&
-        ['improved', 'worse', 'similar', 'insufficient', 'unavailable'].includes(
-          run.benchmark.status,
-        ) && (
-          <div className="mt-3 rounded-lg border p-3 text-body">
-            <strong>{intro(run.benchmark.status)}</strong>
-            {typeof run.benchmark.lift === 'number' && (
-              <p>
-                {intro('lift', {
-                  delta: (100 * run.benchmark.lift).toFixed(1),
-                  valid: Number(run.benchmark.valid),
-                  total: Number(run.benchmark.requested),
-                })}
-              </p>
-            )}
-            <ComparisonIntervals benchmark={run.benchmark} />
-            {run.benchmark.uncertain === true && <p>{intro('uncertain')}</p>}
-          </div>
-        )}
       {metrics.length > 0 ? (
         <dl className="mt-4 grid gap-2 sm:grid-cols-2">
           {metrics.map((metric) => (

@@ -1,102 +1,139 @@
 'use client'
 
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 
 import { Badge } from '@/components/ui/badge'
 import { formatDisplayNumber } from '@/lib/utils/display-format'
 import type { JsonValue } from '@/lib/types/json'
 import type { SkillEvaluationRun } from '@/lib/types/skill-evaluation'
 
+import { ComparisonIntervals } from './skill-evaluation-measurements'
 import { SkillMetricBarList, type SkillMetricBarRow } from './skill-metric-bar-list'
 
 function numberOrNull(value: JsonValue | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
-function ratePercent(value: number): string {
-  const percent = value <= 1 && value >= -1 ? value * 100 : value
-  return `${Math.max(0, Math.min(100, Math.round(percent)))}%`
+function ratio(value: number): number {
+  return Math.max(-1, Math.min(1, Math.abs(value) <= 1 ? value : value / 100))
 }
 
-function signedRatePercent(value: number): string {
-  const percent = Math.round(value <= 1 && value >= -1 ? value * 100 : value)
-  const clamped = Math.max(-100, Math.min(100, percent))
-  return `${clamped > 0 ? '+' : ''}${clamped}%`
-}
+const statuses = ['improved', 'worse', 'similar', 'insufficient', 'unavailable'] as const
 
 export function SkillBenchmarkPanel({ run }: { readonly run: SkillEvaluationRun }) {
   const t = useTranslations('skill.detailDialog.evaluation.abBenchmark')
-  const benchmark = run.benchmark ?? null
-  if (!benchmark) return null
+  const intro = useTranslations('skill.intake')
+  const locale = useLocale()
+  const benchmark = run.benchmark
+  const missing = numberOrNull(run.summary?.missing_grades)
+  if (!benchmark)
+    return missing === null ? null : <p>{intro('missing_grades', { value: missing })}</p>
 
-  const measured = benchmark['measured'] === true
-  const baselineSkipped = benchmark['baseline_skipped'] === true
-  const withPassRate = numberOrNull(benchmark['with_skill_pass_rate'])
-  const withoutPassRate = numberOrNull(benchmark['without_skill_pass_rate'])
-  const passRateDelta = numberOrNull(benchmark['pass_rate_delta'])
-  const tokenDelta = numberOrNull(benchmark['token_delta'])
-  const durationDelta = numberOrNull(benchmark['duration_delta_ms'])
+  const valid = numberOrNull(benchmark.valid)
+  const total = numberOrNull(benchmark.requested)
+  const status = statuses.find((value) => value === benchmark.status)
+  const skipped = benchmark.baseline_skipped === true || total === 0
+  const withRate = numberOrNull(benchmark.with_rate) ?? numberOrNull(benchmark.with_skill_pass_rate)
+  const withoutRate =
+    numberOrNull(benchmark.without_rate) ?? numberOrNull(benchmark.without_skill_pass_rate)
+  const lift = numberOrNull(benchmark.lift) ?? numberOrNull(benchmark.pass_rate_delta)
+  const measured =
+    benchmark.measured === true ||
+    (benchmark.measured !== false && (valid !== null || run.usage?.measured === true))
+  const fmt = (value: number) => formatDisplayNumber(value, { locale, maximumFractionDigits: 2 })
+  const rows: SkillMetricBarRow[] = []
+  const lines: string[] = []
+  const deltas: string[] = []
 
-  if (withPassRate === null) return null
-
-  const rows: SkillMetricBarRow[] = [
-    {
-      key: 'with',
-      label: t('withSkill'),
-      ratio: withPassRate,
-      display: ratePercent(withPassRate),
-      tone: 'primary',
-    },
-  ]
-  if (withoutPassRate !== null) {
-    rows.push({
-      key: 'without',
-      label: t('withoutSkill'),
-      ratio: withoutPassRate,
-      display: ratePercent(withoutPassRate),
-      tone: 'baseline',
-    })
+  for (const arm of ['with', 'without'] as const) {
+    if (skipped && arm === 'without') continue
+    const label = t(arm === 'with' ? 'withSkill' : 'withoutSkill')
+    const rate = arm === 'with' ? withRate : withoutRate
+    if (rate !== null && valid !== 0) {
+      rows.push({
+        key: arm,
+        label,
+        ratio: ratio(rate),
+        display: `${fmt(ratio(rate) * 100)}%`,
+        tone: arm === 'with' ? 'primary' : 'baseline',
+      })
+    }
+    const duration = numberOrNull(benchmark[`${arm}_average_duration_ms`])
+    const tokens = numberOrNull(benchmark[`${arm}_average_tokens`])
+    if (duration !== null) lines.push(t('averageDuration', { arm: label, count: fmt(duration) }))
+    if (tokens !== null) lines.push(t('averageTokens', { arm: label, count: fmt(tokens) }))
   }
 
-  const deltaItems = [
-    passRateDelta === null ? null : t('passRateDelta', { rate: signedRatePercent(passRateDelta) }),
-    tokenDelta === null
-      ? null
-      : t('tokenDelta', { count: formatDisplayNumber(Math.round(tokenDelta)) }),
-    durationDelta === null
-      ? null
-      : t('durationDelta', { count: formatDisplayNumber(Math.round(durationDelta)) }),
-  ].filter((item): item is string => item !== null)
+  if (!skipped) {
+    if (valid !== null && total !== null) {
+      lines.push(
+        missing === null
+          ? intro('pairs', { valid, total })
+          : t('validGrades', { valid, total, missing }),
+      )
+    }
+    if (lift !== null && valid !== 0 && (valid !== null || withoutRate !== null)) {
+      const value = ratio(lift) * 100
+      const suffix = typeof benchmark.lift === 'number' ? (locale === 'ko' ? '%p' : ' pp') : '%'
+      deltas.push(t('passRateDelta', { rate: `${value > 0 ? '+' : ''}${fmt(value)}${suffix}` }))
+    }
+    for (const metric of ['duration', 'token'] as const) {
+      const pairs = numberOrNull(benchmark[`${metric}_pairs`])
+      const absent = numberOrNull(benchmark[`${metric}_missing_pairs`])
+      if (pairs !== null && absent !== null) {
+        lines.push(
+          t(metric === 'token' ? 'tokenPairs' : 'durationPairs', { valid: pairs, missing: absent }),
+        )
+      }
+      const key = metric === 'token' ? 'token_delta' : 'duration_delta_ms'
+      const delta = numberOrNull(run.summary?.[key]) ?? numberOrNull(benchmark[key])
+      if (delta !== null && (pairs === null ? withoutRate !== null : pairs > 0)) {
+        deltas.push(t(metric === 'token' ? 'tokenDelta' : 'durationDelta', { count: fmt(delta) }))
+      }
+    }
+  }
+  if (missing !== null && (skipped || valid === null || total === null)) {
+    lines.push(intro('missing_grades', { value: missing }))
+  }
+  if (!rows.length && !lines.length && !deltas.length && !status) return null
 
   return (
-    <div className="mt-4" data-testid="skill-benchmark-panel">
+    <div className="mt-4 min-w-0 space-y-2 text-caption" data-testid="skill-benchmark-panel">
       <div className="flex flex-wrap items-center gap-2">
-        <h4 className="text-xs text-muted-foreground">{t('title')}</h4>
+        <h4 className="text-muted-foreground">{t('title')}</h4>
         {measured ? (
-          <Badge variant="secondary" className="text-xs" data-testid="benchmark-measured">
+          <Badge variant="secondary" data-testid="benchmark-measured">
             {t('measured')}
           </Badge>
         ) : (
-          <Badge variant="outline" className="text-xs" data-testid="benchmark-estimated">
+          <Badge variant="outline" data-testid="benchmark-estimated">
             {t('estimated')}
           </Badge>
         )}
-        {baselineSkipped ? (
-          <span className="text-xs text-muted-foreground">{t('baselineSkipped')}</span>
-        ) : null}
+        {skipped ? <span>{t('baselineSkipped')}</span> : status && <strong>{intro(status)}</strong>}
       </div>
-      <div className="mt-2">
-        <SkillMetricBarList rows={rows} testId="skill-benchmark-bars" />
-      </div>
-      {deltaItems.length > 0 ? (
-        <ul className="mt-2 space-y-1">
-          {deltaItems.map((item) => (
-            <li key={item} className="text-xs text-muted-foreground">
-              {item}
-            </li>
+      {rows.length > 0 && <SkillMetricBarList rows={rows} testId="skill-benchmark-bars" />}
+      {lines.length > 0 && (
+        <ul className="space-y-1">
+          {lines.map((item) => (
+            <li key={item}>{item}</li>
           ))}
         </ul>
-      ) : null}
+      )}
+      {deltas.length > 0 && (
+        <div className="space-y-1">
+          {deltas.map((item) => (
+            <p key={item}>{item}</p>
+          ))}
+          <p className="text-muted-foreground">{t('difference')}</p>
+        </div>
+      )}
+      {!skipped && valid !== 0 && (
+        <>
+          <ComparisonIntervals benchmark={benchmark} />
+          {benchmark.uncertain === true && <p>{intro('uncertain')}</p>}
+        </>
+      )}
     </div>
   )
 }
