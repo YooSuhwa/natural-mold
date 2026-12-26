@@ -57,6 +57,12 @@ for anchor, replacement in (
             sidecar_for = labels.get(EGRESS_SIDECAR_LABEL)""",
     ),
     (
+        "        image_uri = image_tags[0] if image_tags else container.image.short_id",
+        """        image_uri = image_tags[0] if image_tags else container.image.short_id
+        if labels.get("app") == "moldy" and labels.get("kind") == "skill_evaluation_agent":
+            image_uri = container.attrs["Image"]""",
+    ),
+    (
         "    def _provision_sandbox(",
         "    @limit_creation(SANDBOX_ID_LABEL)\n    def _provision_sandbox(",
     ),
@@ -65,3 +71,21 @@ for anchor, replacement in (
         raise RuntimeError(f"Expected one OpenSandbox Docker patch site: {anchor}")
     text = text.replace(anchor, replacement)
 service.write_text(text, encoding="utf-8")
+
+main = Path(get_path("purelib")) / "opensandbox_server/main.py"
+source = main.read_bytes()
+if sha256(source).hexdigest() != "346b220c700aa68c4823682731c2679ad01e59bc82c3c8cb0392de164d16e2dc":
+    raise RuntimeError("Review OpenSandbox readiness before upgrading the server")
+anchor = '    return {"status": "healthy"}'
+health = """    import os
+    status = {"status": "healthy"}
+    if image := os.getenv("MOLDY_EVALUATION_IMAGE"):
+        status["evaluation"] = {
+            "image_fingerprint": image,
+            "engines": os.environ["MOLDY_EVALUATION_ENGINES"].split(","),
+        }
+    return status"""
+text = source.decode()
+if text.count(anchor) != 1:
+    raise RuntimeError("Expected one OpenSandbox health check")
+main.write_text(text.replace(anchor, health), encoding="utf-8")

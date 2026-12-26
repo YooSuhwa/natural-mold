@@ -27,7 +27,26 @@ from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
+from app.agent_runtime.evaluation_sandbox_policy import (
+    EvaluationSandboxHooks as EvaluationSandboxHooks,
+)
+from app.agent_runtime.evaluation_sandbox_policy import (
+    EvaluationWorkspace as EvaluationWorkspace,
+)
+from app.agent_runtime.evaluation_sandbox_policy import (
+    evaluation_sandbox_available as evaluation_sandbox_available,
+)
+from app.agent_runtime.evaluation_sandbox_policy import (
+    evaluation_sandbox_enabled as evaluation_sandbox_enabled,
+)
+from app.agent_runtime.evaluation_sandbox_policy import (
+    evaluation_sandbox_reason as evaluation_sandbox_reason,
+)
+from app.agent_runtime.evaluation_sandbox_policy import (
+    valid_evaluation_command as valid_evaluation_command,
+)
 from app.agent_runtime.sandbox_contract import (
     MAX_OUTPUT_FILE_BYTES,
     OUTPUT_DIR,
@@ -350,3 +369,87 @@ async def _discard(sandbox: Sandbox) -> None:
         await sandbox.close()
     except Exception:
         logger.debug("skill sandbox close failed", exc_info=True)
+
+
+def evaluation_metadata(run_id: UUID, trial_id: UUID, resource_key: UUID) -> dict[str, str]:
+    return {
+        "app": "moldy",
+        "kind": "skill_evaluation_agent",
+        "run_id": str(run_id),
+        "trial_id": str(trial_id),
+        "resource_key": str(resource_key),
+    }
+
+
+def _evaluation_connection(timeout_seconds: float) -> ConnectionConfig:
+    from opensandbox.transport import RetryPolicy
+
+    if not settings.skill_sandbox_domain or not settings.skill_sandbox_api_key:
+        raise SkillSandboxError("sandbox_unavailable")
+    cfg = connection_config(timeout_seconds)
+    cfg.retry_policy = RetryPolicy.disabled()
+    cfg.disable_metrics = True
+    return cfg
+
+
+async def create_evaluation_sandbox(
+    workspace: EvaluationWorkspace, resource_key: UUID, timeout_seconds: float
+) -> Sandbox:
+    from opensandbox import Sandbox
+
+    if not evaluation_sandbox_enabled():
+        raise SkillSandboxError("sandbox_unavailable")
+    return await Sandbox.create(
+        settings.skill_sandbox_image,
+        connection_config=_evaluation_connection(timeout_seconds),
+        network_policy=network_policy(()),
+        resource={"cpu": settings.skill_sandbox_cpu, "memory": settings.skill_sandbox_memory},
+        metadata=evaluation_metadata(workspace.run_id, workspace.trial_id, resource_key),
+        timeout=timedelta(seconds=timeout_seconds + _LIFETIME_MARGIN_SECONDS),
+        ready_timeout=timedelta(seconds=60),
+    )
+
+
+async def check_evaluation_sandbox(
+    sandbox: Sandbox, workspace: EvaluationWorkspace, resource_key: UUID
+) -> None:
+    info = await sandbox.get_info()
+    metadata = evaluation_metadata(workspace.run_id, workspace.trial_id, resource_key)
+    policy = await sandbox.get_egress_policy()
+    if (
+        info.id != sandbox.id
+        or info.image is None
+        or info.image.image != settings.skill_sandbox_image
+        or any((info.metadata or {}).get(k) != v for k, v in metadata.items())
+        or not {"default_action", "egress"} <= policy.model_fields_set
+        or policy.default_action != "deny"
+        or policy.egress != []
+        or not evaluation_sandbox_enabled()
+    ):
+        raise SkillSandboxError("sandbox_unavailable")
+
+
+async def cleanup_evaluation_sandbox(
+    run_id: UUID,
+    trial_id: UUID,
+    resource_key: UUID,
+    sandbox_id: str | None,
+    *,
+    require_match: bool = False,
+) -> bool:
+    from opensandbox import SandboxManager
+    from opensandbox.exceptions import SandboxException
+
+    from app.agent_runtime.sandbox_lifecycle import WorkspaceIdentityError, delete_owned_sandbox
+
+    metadata = evaluation_metadata(run_id, trial_id, resource_key)
+    try:
+        async with (
+            asyncio.timeout(30),
+            await SandboxManager.create(_evaluation_connection(15)) as manager,
+        ):
+            return await delete_owned_sandbox(
+                manager, metadata, sandbox_id, require_match=require_match, wait=True
+            )
+    except (SandboxException, WorkspaceIdentityError, SkillSandboxError, OSError, ValueError):
+        return False

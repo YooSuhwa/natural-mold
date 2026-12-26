@@ -80,6 +80,9 @@ async def record_sandbox_run(
             ctx, descriptor, outcome=outcome, reason_code=reason_code, details=details
         )
     except Exception:
+        if ctx.audit_kind == "skill_evaluation.agent":
+            logger.warning("evaluation sandbox audit unavailable skill_id=%s", descriptor.id)
+            return
         logger.warning(
             "skill sandbox run audit write failed skill=%s thread=%s",
             descriptor.slug,
@@ -101,10 +104,11 @@ async def _write_sandbox_run(
     metadata: dict[str, object] = {
         "kind": ctx.audit_kind,
         "skill_id": str(descriptor.id),
-        "skill_slug": descriptor.slug,
-        "thread_id": ctx.thread_id,
         **details,
     }
+    evaluation = ctx.audit_kind == "skill_evaluation.agent"
+    if not evaluation:
+        metadata.update(skill_slug=descriptor.slug, thread_id=ctx.thread_id)
     async with tenant_session(_scope(ctx), maker=async_session) as db:
         await audit_service.record_event(
             db,
@@ -118,7 +122,7 @@ async def _write_sandbox_run(
             outcome=outcome,
             reason_code=reason_code,
             run_id=ctx.run_id,
-            execution_conversation_id=ctx.thread_id,
+            execution_conversation_id=None if evaluation else ctx.thread_id,
             metadata=metadata,
         )
         await db.commit()

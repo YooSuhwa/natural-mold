@@ -4,10 +4,12 @@ import asyncio
 import json
 import os
 import re
+import shlex
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import PrivateAttr
@@ -31,6 +33,7 @@ from app.agent_runtime.skill_executor_audit import (
 )
 from app.agent_runtime.skill_sandbox import SkillRunResult, SkillSandboxError
 from app.config import settings
+from app.exceptions import AppError
 from app.marketplace.diagram_export import export_png
 from app.marketplace.document_skills import DOCUMENT_STUDIOS
 from app.marketplace.skill_runtime import (
@@ -43,6 +46,7 @@ from app.tools.risk import attach_tool_risk, execute_in_skill_risk
 
 __all__ = [
     "_create_skill_execute_tool",
+    "execute_evaluation_command",
     "_expand_shell_vars",
     "_prepare_skill_subprocess_args",
     "_skill_timeout_seconds",
@@ -166,6 +170,124 @@ async def _run_sandboxed(
     return run
 
 
+def _evaluation_allowed(
+    ctx: SkillToolContext,
+    descriptor: SkillRuntimeDescriptor,
+    workspace: skill_sandbox.EvaluationWorkspace,
+    argv: list[str],
+) -> bool:
+    from app.agent_runtime.runtime_policy import ToolApprovalToolV1
+    from app.approvals.tool_modes import Decision
+
+    profile = descriptor.execution_profile or {}
+    if (
+        ctx.audit_kind != "skill_evaluation.agent"
+        or ctx.user_id is None
+        or ctx.run_id != str(workspace.run_id)
+        or not workspace.has_skill
+        or descriptor.slug != workspace.slug
+        or ctx.descriptors.get(workspace.slug) is not descriptor
+        or descriptor.credential_bindings
+        or descriptor.asks_first
+        or descriptor.slug in skill_sandbox.HOST_WORKSPACE_SKILLS
+        or descriptor.slug in DOCUMENT_STUDIOS
+        or descriptor.slug in {"verified-document", "image-generation"}
+        or profile.get("requires_workspace")
+        or profile.get("requires_network")
+        or profile.get("network_domains")
+        or profile.get("tool_dependencies")
+        or (descriptor.inspection or {}).get("network")
+        or skill_timeout_policy_error(descriptor)
+        or not skill_sandbox.valid_evaluation_command(argv, workspace.scripts)
+    ):
+        return False
+    if not descriptor.approval_default:
+        return True
+    try:
+        approval = ToolApprovalToolV1.model_validate(descriptor.approval_default)
+    except ValueError:
+        return False
+    if approval.mode != "when":
+        return approval.mode == "never"
+    args = {
+        "command": shlex.join(argv),
+        "argv": argv,
+        "skill_directory": f"/skills/{workspace.slug}",
+    }
+    return Decision("when", "tool_default", approval.rule).for_arguments(args) == "auto"
+
+
+async def execute_evaluation_command(
+    ctx: SkillToolContext,
+    workspace: skill_sandbox.EvaluationWorkspace,
+    hooks: skill_sandbox.EvaluationSandboxHooks,
+    argv: list[str],
+) -> dict[str, Any]:
+    from app.agent_runtime.evaluation_sandbox import run_evaluation_sandbox
+
+    descriptor = ctx.descriptors.get(workspace.slug)
+    outcome, reason = "denied", "policy_denied"
+    details: dict[str, object] = {"trial_id": str(workspace.trial_id)}
+
+    def observe(record: dict[str, Any]) -> None:
+        details.update(sandbox_id=record["sandbox_id"], exit_code=record["returncode"])
+        if ctx.evaluation_observer is not None:
+            ctx.evaluation_observer({**record, "argv": list(record["argv"])})
+
+    try:
+        if descriptor is None or not _evaluation_allowed(ctx, descriptor, workspace, argv):
+            denial = {
+                "skill": workspace.slug,
+                "argv": list(argv) if isinstance(argv, list) else [],
+                "state": "denied",
+                "started": False,
+                "returncode": None,
+                "started_at": None,
+                "completed_at": None,
+                "sandbox_id": None,
+                "stdout": "",
+                "stderr": "",
+            }
+            observe(denial)
+            return denial
+        timeout = _skill_timeout_seconds(descriptor)
+        command = list(argv)
+
+        async def authorize(args: list[str]) -> None:
+            if ctx.recheck is not None:
+                await ctx.recheck()
+            await hooks.authorize(args)
+            if (
+                command != args
+                or not _evaluation_allowed(ctx, descriptor, workspace, command)
+                or _skill_timeout_seconds(descriptor) != timeout
+            ):
+                raise AppError("evaluation_changed", "실행 조건이 변경됐어요.", 409)
+
+        outcome, reason = "failure", "sandbox_error"
+        result = await run_evaluation_sandbox(
+            workspace, replace(hooks, authorize=authorize), command, timeout, observe
+        )
+        if result["state"] == "timed_out":
+            reason = "timeout"
+        elif result["returncode"] != 0:
+            reason = "nonzero_exit"
+        else:
+            outcome, reason = "success", None
+        return result
+    except asyncio.CancelledError:
+        outcome, reason = "failure", "cancelled"
+        raise
+    except AppError:
+        outcome, reason = "denied", "policy_denied"
+        raise
+    finally:
+        if descriptor is not None and ctx.audit_kind == "skill_evaluation.agent":
+            await record_sandbox_run(
+                ctx, descriptor, outcome=outcome, reason_code=reason, details=details
+            )
+
+
 class RootGoalSkillTool(StructuredTool):
     """The ordinary skill tool with a root-only authorization for retained workspaces."""
 
@@ -226,7 +348,7 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
         ):
             return "Error: 사진 전송과 비용을 승인할 수 있는 대화에서 시도해 주세요."
 
-        if ctx.audit_kind == "skill_evaluation":
+        if ctx.audit_kind in {"skill_evaluation", "skill_evaluation.agent"}:
             return "Error: test_approval_required"
         if ctx.recheck:
             await ctx.recheck()
