@@ -17,8 +17,9 @@ from app.services.skill_evaluation_worker_types import SkillEvaluationContext
 from app.skills.intake import agent_lifecycle, agent_run, agent_schedule
 from app.skills.intake.agent_materials import AgentMaterials
 from app.skills.intake.agent_trial import TrialOutcome
+from tests.execution_contract.test_evaluation import job as job
 
-pytest_plugins = ["tests.execution_contract.test_evaluation"]
+pytest_plugins = ["tests.authz.test_f13_skill_evaluation"]
 
 
 @pytest.fixture

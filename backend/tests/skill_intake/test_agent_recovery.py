@@ -21,9 +21,10 @@ from tests.conftest import TestSession
 from tests.execution_contract.test_agent_budget import FIRST, GRADE, SECOND
 from tests.execution_contract.test_agent_budget import scenario as scenario
 from tests.execution_contract.test_agent_receipts import charge, hold_for, spend
+from tests.execution_contract.test_evaluation import job as job
 from tests.skill_intake.test_agent_resources import running as running
 
-pytest_plugins = ["tests.execution_contract.test_evaluation"]
+pytest_plugins = ["tests.authz.test_f13_skill_evaluation"]
 
 
 async def test_cancel_is_atomic_scoped_and_idempotent_without_rls(db, running):
