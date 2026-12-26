@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from uuid import uuid4
 
 import pytest
@@ -13,6 +14,7 @@ from app.agent_runtime.sandbox_contract import SkillSandboxError
 from app.agent_runtime.skill_evaluation_agent import run_trial
 from app.config import settings
 from app.exceptions import AppError
+from app.execution_digest import canonical_bytes
 from app.observability.conversation_privacy import private_chat_diagnostics
 from app.skills.intake.agent_messages import request_body
 from app.skills.intake.agent_record import AgentRecord
@@ -425,3 +427,53 @@ async def test_lost_or_denied_command_observations_end_the_trial_before_the_next
     with pytest.raises(SkillSandboxError, match="sandbox_error"):
         await _run(pair, _Caller(_batch(_COMMAND, _WRITE)), execute=unknown)
     assert not pair[0].outputs
+
+
+async def test_commands_in_a_batch_never_overlap(trial):
+    peak = active = 0
+    progress = []
+
+    async def execute(argv):
+        nonlocal peak, active
+        active += 1
+        peak = max(peak, active)
+        progress.append(("start", argv[-1]))
+        ready = asyncio.Event()
+        asyncio.get_running_loop().call_soon(ready.set)
+        await ready.wait()
+        progress.append(("finish", argv[-1]))
+        active -= 1
+        return {"state": "finished", "returncode": 0, "argv": argv, "skill": "sales"}
+
+    calls = [
+        tool_call(name="execute_in_skill", args={"argv": [*_ARGV, tag]}, id=tag)
+        for tag in ("first", "second")
+    ]
+    result = await _run(trial(), _Caller(_batch(*calls), _ANSWER), execute=execute)
+    assert result.answer == _ANSWER.content
+    assert peak == 1
+    assert progress == [
+        ("start", "first"),
+        ("finish", "first"),
+        ("start", "second"),
+        ("finish", "second"),
+    ]
+
+
+async def test_system_and_tools_allow_exactly_16384_bytes(trial):
+    def size(caller):
+        messages, tools = caller.requests["agent/2/1/with_skill/0"]
+        return len(canonical_bytes({"system": messages[0].content, "tools": tools}))
+
+    anchor = "보고서"
+    first = _Caller(_ANSWER)
+    await _run(trial(), first, execute=_unexpected, description=anchor)
+    padded = anchor + "x" * (16_384 - size(first))
+    boundary = _Caller(_ANSWER)
+    result = await _run(trial(), boundary, execute=_unexpected, description=padded)
+    assert result.answer == _ANSWER.content
+    assert size(boundary) == 16_384
+    over = _Caller(_ANSWER)
+    result = await _run(trial(), over, execute=_unexpected, description=padded + "x")
+    assert result.reason_code == "context_limit"
+    assert not over.requests
