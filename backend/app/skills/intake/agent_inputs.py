@@ -10,12 +10,9 @@ from app.execution_digest import canonical_bytes, digest
 from app.models.skill import Skill
 from app.schemas.skill_builder import JsonValue
 
-from . import agent_file_tools, agent_transport, paid
-from .agent_grade import grading_messages
+from . import agent_file_tools, agent_grade, agent_transport, paid
 from .agent_record import AgentRecord
 from .evidence import held
-
-PROMPT_VERSION = "independent-5"
 
 
 def _context_limit() -> AppError:
@@ -62,5 +59,5 @@ def check(skill: Skill, routes: dict, selected: Sequence[JsonValue] = ()) -> str
         message = record.record["steps"][0]["message"]
         _check_request(runner, [SystemMessage(prompt), HumanMessage(message)], definitions)
         if paid.positive(case) and paid.has_goal(case):
-            _check_request(routes["grade"], grading_messages(case, "", []), [])
-    return digest([prompt, definitions, paid.grading_prompt(PROMPT_VERSION)])
+            _check_request(routes["grade"], agent_grade.grading_messages(case, "", []), [])
+    return digest([prompt, definitions, agent_grade.grading_instructions()])

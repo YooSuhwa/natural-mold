@@ -11,6 +11,8 @@ from . import paid
 from .evaluation import grade
 from .evaluation_routes import LIMITS
 
+PROMPT_VERSION = "independent-5"
+
 if TYPE_CHECKING:
     from app.agent_runtime.skill_evaluation_agent import TrialCaller
 
@@ -22,6 +24,19 @@ if TYPE_CHECKING:
         def workspace(self) -> GradeFiles: ...
 
 
+def grading_instructions() -> str:
+    return (
+        paid.grading_prompt(PROMPT_VERSION)
+        + "\nJudge the requested outcome. The files field lists actual output file names. "
+        "Check required names against that list. Only the answer can show file contents. "
+        "Execution is assessed separately. Do not infer which tools ran or require "
+        "execution logs unless the task explicitly asks for them in the answer. "
+        "Compare the answer to the expected result item by item, checking values, types, "
+        "counts, order and formatting as required by the task. "
+        "For a failed criterion, identify the specific mismatch or omission in the reason."
+    )
+
+
 def grading_messages(case: dict, answer: str, files: list[str]) -> list[BaseMessage]:
     payload = {
         "task": case["input"],
@@ -30,7 +45,7 @@ def grading_messages(case: dict, answer: str, files: list[str]) -> list[BaseMess
         "files": files,
     }
     body = canonical_bytes(payload).decode()
-    return [SystemMessage(paid.grading_prompt("independent-5")), HumanMessage(body)]
+    return [SystemMessage(grading_instructions()), HumanMessage(body)]
 
 
 async def grade_goal(

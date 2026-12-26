@@ -4,8 +4,9 @@ from datetime import datetime
 
 import pytest
 
+from app.agent_runtime import skill_evaluation_tools
 from app.exceptions import AppError
-from app.skills.intake import agent_plan, agent_quote
+from app.skills.intake import agent_grade, agent_plan, agent_quote, paid
 from tests.skill_intake.agent_plan_fixture import running, scenario, submission
 
 
@@ -27,6 +28,30 @@ def revised(original, field):
     else:
         target[key] = f"{value}-updated"
     return agent_quote.signed(base, expires, path)
+
+
+@pytest.mark.parametrize("changed_role", ["agent", "grade"])
+async def test_changed_instructions_require_fresh_consent_before_start_or_resume(
+    db, client, monkeypatch, tmp_path, changed_role
+):
+    ctx, skill, cases = await scenario(db, client, monkeypatch, tmp_path)
+    with monkeypatch.context() as earlier:
+        if changed_role == "agent":
+            earlier.setattr(skill_evaluation_tools, "_PROMPT", "이전에 승인한 실행 지침")
+        else:
+            earlier.setattr(
+                agent_grade, "grading_instructions", lambda: paid.grading_prompt("independent-5")
+            )
+        _, context = await running(db, ctx, skill, cases)
+        await agent_plan.revalidate(db, context, initial=True)
+
+    with pytest.raises(AppError) as changed:
+        await agent_plan.consent(db, ctx, skill, cases, submission(context.config["quote"]))
+    assert changed.value.code == "quote_changed"
+    for initial in (True, False):
+        with pytest.raises(AppError) as rejected:
+            await agent_plan.revalidate(db, context, initial=initial)
+        assert rejected.value.code == "evaluation_changed"
 
 
 @pytest.mark.parametrize(

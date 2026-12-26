@@ -31,7 +31,7 @@ from . import (
     grader_child,
     paid,
 )
-from .agent_inputs import PROMPT_VERSION as PROMPT_VERSION
+from .agent_grade import PROMPT_VERSION as PROMPT_VERSION
 from .evaluation import same_json, strip_commands
 from .evidence import held, utc
 
