@@ -45,7 +45,7 @@ export function SkillUsageSummaryCard({ skillId }: { readonly skillId: string })
 
   return (
     <section
-      className="rounded-lg border border-border/70 p-3"
+      className="min-w-0 rounded-lg border border-border/70 p-3 break-keep wrap-anywhere"
       data-testid="skill-usage-summary-card"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
