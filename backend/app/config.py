@@ -199,6 +199,8 @@ class Settings(AuthzSettings):
         default=None, gt=0, max_digits=12, decimal_places=8
     )
     skill_evaluation_max_concurrent: int = 1
+    skill_agent_evaluation_max_concurrent: int = Field(default=1, ge=1)
+    skill_agent_evaluation_run_timeout_seconds: int = Field(default=3600, ge=1, le=3600)
     skill_evaluation_queue_max_size: int = 20
     skill_evaluation_run_timeout_seconds: int = 180
     skill_evaluation_run_timeout_max_seconds: int = 1800

@@ -256,11 +256,11 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
         return await mark_interrupted_runs(db)
 
     async def _refill(self) -> None:
-        room = self.queue_max_size - len(self._queue) - self._reserved_slots
+        room = self._room("answer")
         if room <= 0:
             return
         for job, tenant, user in await queued_evaluations(room, self._session_factory):
-            if len(self._queue) + self._reserved_slots >= self.queue_max_size:
+            if self._room("answer") <= 0:
                 break
             self.enqueue(job, tenant_id=tenant, user_id=user)
 
@@ -319,7 +319,11 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
                     self._active_tasks, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
                 )
                 continue
-            if self._queue and self._holds_leader_lock and not await still_leader():
+            if (
+                self._lane("answer").pending
+                and self._holds_leader_lock
+                and not await still_leader()
+            ):
                 await self._step_down()
                 continue
             if stopping.is_set():
