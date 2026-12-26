@@ -387,6 +387,7 @@ async def test_new_run_settles_mixed_held_receipts_in_one_update_after_inbox_shu
     await db.commit()
     user_row = await _admit(db, run, "Keep my instruction with its original approval")
     await db.commit()
+    sender_run = await _running(db, sender.id)
     agent = await admit_inbox_post(
         db,
         AgentInput(
@@ -395,7 +396,7 @@ async def test_new_run_settles_mixed_held_receipts_in_one_update_after_inbox_shu
             source="conversation_message",
             text="Review the previous comparison",
             delivery_key="request-1",
-            sender=InputSender(sender.id, uuid.uuid4()),
+            sender=InputSender(sender.id, sender_run.id),
         ),
     )
     agent_row = agent.given

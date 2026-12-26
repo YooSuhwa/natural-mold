@@ -14,7 +14,7 @@ from app.conversation_gate import ingress
 from app.conversation_gate.decisions import GateReason, GateRejected, record_decision
 from app.conversation_gate.ingress import (
     admit,
-    admit_unenforced,
+    admit_input,
     inspect_public_run_id,
     require_admitted,
 )
@@ -93,14 +93,16 @@ async def test_rollout_closes_existing_off_tokens_only_on_the_integrated_path(
 
     scope = _scope()
     monkeypatch.setattr(settings, "conversation_gate_web_enabled", False)
-    old = admit_unenforced(scope, _body())
+    policy = GatePolicy(scope.tenant_id, "off")
+    _, old = await admit_input(policy, scope, _body())
     monkeypatch.setattr(settings, "conversation_gate_web_enabled", True)
     with pytest.raises(GateRejected):
         require_admitted(old, scope, _body(), policy_version=old.policy_version)
     with pytest.raises(GateRejected):
-        admit_unenforced(scope, _body())
+        await admit_input(policy, scope, _body())
     other = replace(scope, path="other_web", purpose="delivery")
-    assert require_admitted(admit_unenforced(other, _body()), other, _body())
+    _, proof = await admit_input(policy, other, _body())
+    assert require_admitted(proof, other, _body(), policy_version=policy.version)
 
 
 async def test_observation_preserves_ordinary_values_and_keeps_company_minimums() -> None:

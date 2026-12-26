@@ -17,8 +17,8 @@ from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof
 from app.chat_recovery.fence import RunFence, lock_run_fence
 from app.config import settings
-from app.conversation_gate.ingress import inspect_text
-from app.conversation_gate.policy import current_web_ingress_policy
+from app.conversation_gate.ingress import admit_input, inspect_text
+from app.conversation_gate.policy import GateScope, current_web_ingress_policy
 from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.models.conversation_child_task import ConversationChildTask
@@ -465,5 +465,11 @@ async def screen(db: AsyncSession, source: Bound, target: Bound, body: str) -> t
     outgoing = await current_web_ingress_policy(db, source.task.tenant_id)
     safe = await inspect_text(outgoing, body, direction="egress")
     incoming = await current_web_ingress_policy(db, target.task.tenant_id)
-    safe = await inspect_text(incoming, safe, direction="ingress")
-    return safe, outgoing.version, incoming.version
+    checked, _ = await admit_input(
+        incoming,
+        GateScope.from_context(
+            target.pins.context, target.run.conversation_id, "input", "team", sender="agent"
+        ),
+        {"text": safe},
+    )
+    return checked["text"], outgoing.version, incoming.version

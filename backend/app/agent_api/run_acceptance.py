@@ -16,6 +16,8 @@ from app.agent_api.thread_runtime import create_api_conversation
 from app.agent_runtime.message_utils import RuntimeMessage, is_runtime_message
 from app.agent_runtime.runtime_policy import RuntimePolicySnapshotError
 from app.authz.scoping import private_scoped
+from app.conversation_gate.ingress import admit_input
+from app.conversation_gate.policy import GateScope, current_web_ingress_policy
 from app.exceptions import AppError, ConflictError, NotFoundError, ValidationError
 from app.models.agent_api import AgentApiRun, AgentApiThread, AgentDeployment, utc_now_naive
 from app.models.conversation import ROOM_SOURCE, Conversation
@@ -100,6 +102,12 @@ async def create_run_row(
             )
         except RuntimePolicySnapshotError as exc:
             raise ConflictError(exc.code, exc.code) from None
+    checked, _ = await admit_input(
+        await current_web_ingress_policy(db, principal.context.tenant_id),
+        GateScope.from_context(principal.context, conversation_id, "input", "agent_api"),
+        {"messages": input_payload["messages"], "metadata": metadata},
+    )
+    input_payload = {"messages": checked["messages"]}
     row = AgentApiRun(
         public_id=f"run_{uuid.uuid4().hex}",
         user_id=principal.user_id,
@@ -112,7 +120,7 @@ async def create_run_row(
         mode=mode,
         status="pending",
         input=input_payload,
-        meta=metadata,
+        meta=checked["metadata"],
     )
     db.add(row)
     await db.flush()

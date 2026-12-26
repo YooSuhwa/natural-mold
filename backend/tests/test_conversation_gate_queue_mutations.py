@@ -30,7 +30,7 @@ from app.services.conversation_run_queue_mutations import delete_pending_input
 from app.services.conversation_run_queue_promotion import promote_pending_input
 from tests.feature_setting_helpers import company_default_on
 from tests.integration._seed import seed_conversation_with_agent
-from tests.test_conversation_inbox import OWNER, _message, _run
+from tests.test_conversation_inbox import OWNER, _message, _pair, _run
 
 _MARKER = "queue-editor@example.invalid"
 
@@ -161,8 +161,7 @@ async def test_transfer_to_an_active_run_cannot_reuse_a_different_admission(
 async def test_direct_uninspected_steer_cannot_enter_a_protected_turn(
     db: AsyncSession, sender: str
 ) -> None:
-    target = await seed_conversation_with_agent()
-    origin = await seed_conversation_with_agent()
+    target, origin = await _pair()
     run = await _run(db, target)
     policy = await _policy(db, active=True)
     run.metadata_json = {**(run.metadata_json or {}), ADMISSION_METADATA_KEY: policy.to_snapshot()}

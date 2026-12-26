@@ -154,7 +154,7 @@ async def invoke_trigger_run(
                 context=context,
                 source="trigger",
                 run_metadata=run_clock(run.id) or None,
-                input_preview=trigger.input_message,
+                input_preview=run.input_message,
                 envelope=trigger_service.ExecutionEnvelopeRef("trigger", run.id),
             ),
         )
@@ -188,7 +188,7 @@ async def invoke_trigger_run(
     async def invoke() -> Any:
         return await _executor_attr("_invoke_trigger")(
             _executor_attr("_TriggerInvocation")(
-                cfg, trigger.input_message, accepted.run_id, trigger.id, run.id
+                cfg, run.input_message, accepted.run_id, trigger.id, run.id
             )
         )
 

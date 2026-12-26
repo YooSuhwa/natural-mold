@@ -1115,6 +1115,10 @@ conversation_gate/egress.py	protects_storage_path	run_path in ('chat', 'channel'
 conversation_gate/history_messages.py	safe_tool_activity	policy.surface == 'room_text' and (isinstance(message, ToolMessage) or (isinstance(message, AIMessage) and message.tool_calls))	privacy
 conversation_gate/ingress.py	_local_findings	policy.surface != 'room_text' and ('표식' in text or '용' in text)	privacy
 conversation_gate/ingress.py	admit	scope.purpose != 'inbox' or scope.source != 'chat' or scope.path != 'web_ingress'	web
+conversation_gate/ingress.py	admit_input	exc.reason == GateReason.POLICY_BLOCKED and scope.source in {'agent_api', 'workflow', 'webhook'}	privacy
+conversation_gate/ingress.py	admit_input	field_name == 'input_payload' and scope.source in {'edit', 'regenerate', 'resume'} and isinstance(content, dict) and (set(content) == {'sealed'})	privacy
+conversation_gate/ingress.py	admit_input	not policies.product_path_integrated('web_ingress') and policy.surface != 'room_text'	privacy
+conversation_gate/ingress.py	admit_input	scope.path == 'ag_ui_command_receipts.delivery_encrypted.v1' and scope.source == 'resume' and isinstance(payload, dict)	privacy
 conversation_gate/ingress.py	admit_queue_change	scope.tenant_id != policy.tenant_id or scope.path != 'web_ingress' or scope.source != 'chat'	web
 conversation_gate/ingress.py	admit_result_notice	policy.tenant_id != scope.tenant_id or scope.path != 'web_ingress' or scope.purpose != 'inbox' or (scope.source != 'subagent_result') or (not isinstance(sender, dict)) or (set(sender) != {'task_id', 'conversation_id', 'run_id'}) or (not all((isinstance(key, str) and canonical_runtime_uuid(key) for key in sender.values()))) or (value != {'text': RESULT_NOTICE, 'delivery_key': f"{sender['task_id']}:{sender['run_id']}:success", 'details': {'task-id': sender['task_id'], 'status': 'success', 'agent-name': 'subagent'}, 'sender': sender, 'separate_turn': True})	web
 conversation_gate/ingress.py	inspect_with_observations	policy.surface != 'room_text' and policy.action == 'redact'	privacy

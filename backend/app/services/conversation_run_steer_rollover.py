@@ -24,9 +24,13 @@ from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_many
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_scope_predicate
+from app.conversation_gate.decisions import GateRejected
+from app.conversation_gate.ingress import admit_input
+from app.conversation_gate.policy import GateScope, current_web_ingress_policy
 from app.conversation_runs.sources import PARENT_INSTRUCTION, USER_STEER
 from app.database import TenantScoped
 from app.exceptions import AppError
+from app.guardrails.pinning import pin_admission_guardrails
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import Conversation
 from app.models.conversation_run import RUN_TERMINAL_STATUSES, ConversationRun, utc_now_naive
@@ -96,6 +100,22 @@ async def queue_at_end(db: AsyncSession, steer: ConversationRunSteer, context: O
         steer.status = "needs_review"
         return
     typed = steer.source == USER_STEER
+    admission = None
+    if not typed:
+        try:
+            policy = await current_web_ingress_policy(db, context.tenant_id)
+            scope = GateScope.from_context(
+                context, steer.conversation_id, "inbox", steer.source, sender="agent"
+            )
+            _, admission = await admit_input(policy, scope, {"text": steer.text})
+        except GateRejected as exc:
+            if exc.status != 422:
+                raise
+            steer.status = "needs_review"
+            return
+        if admission.outcome != "allowed":
+            steer.status = "needs_review"
+            return
     try:
         result = await enqueue_input_with_result(
             db,
@@ -118,6 +138,8 @@ async def queue_at_end(db: AsyncSession, steer: ConversationRunSteer, context: O
         steer.status = "needs_review"
         return
     if result.created:
+        if admission is not None:
+            pin_admission_guardrails(result.input, admission)
         if steer.image_description_admission:
             result.input.image_description_admission = steer.image_description_admission
         steer.queued_input_id = result.input.id

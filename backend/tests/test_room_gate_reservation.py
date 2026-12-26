@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.ingress import admit, admit_unenforced, require_admitted
+from app.conversation_gate.ingress import admit, admit_input, require_admitted
 from app.conversation_gate.policy import GatePolicy, GateScope
 from app.conversation_runs.inbox import UserMessage, admit_inbox_post
 from app.conversation_runs.sources import web_input_path
@@ -34,7 +34,7 @@ async def test_personal_web_cannot_attest_room_content(
     monkeypatch.setattr(settings, "conversation_gate_room_text_enabled", room_enabled)
     scope = GateScope.from_context(unit_context(TEST_USER_ID), uuid4(), "inbox", "chat", path=path)
     with pytest.raises(GateRejected) as missing:
-        admit_unenforced(scope, {})
+        await admit_input(GatePolicy(scope.tenant_id, "off"), scope, {})
     assert missing.value.reason is GateReason.STALE_POLICY
     for mode in ("off", "enforce"):
         policy = GatePolicy(scope.tenant_id, mode)
@@ -45,8 +45,9 @@ async def test_personal_web_cannot_attest_room_content(
             await admit(policy, scope, {})
         assert unsupported.value.reason is GateReason.UNSUPPORTED_FIELD
     other = replace(scope, path="other_web_ingress")
+    _, proof = await admit_input(GatePolicy(scope.tenant_id, "off"), other, {})
     with pytest.raises(GateRejected) as wrong_path:
-        require_admitted(admit_unenforced(other, {}), scope, {})
+        require_admitted(proof, scope, {}, policy_version=proof.policy_version)
     assert wrong_path.value.reason is GateReason.INVALID_ADMISSION
 
 

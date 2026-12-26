@@ -17,6 +17,7 @@ calls under those same locks: it re-reads the agent and rebuilds the trigger
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from dataclasses import dataclass
 
@@ -125,7 +126,11 @@ async def lock_trigger_envelope(
     )
     if envelope is None or envelope.status != "queued":
         raise PreparedTriggerStaleError("envelope_not_queued")
-    if envelope.input_message != trigger.input_message:
+    if (
+        envelope.input_sha256 != hashlib.sha256(trigger.input_message.encode()).hexdigest()
+        if envelope.input_sha256 is not None
+        else envelope.input_message != trigger.input_message
+    ):
         raise PreparedTriggerStaleError("input_changed")
     from app.conversation_runs.sources import schedule_input_id
 

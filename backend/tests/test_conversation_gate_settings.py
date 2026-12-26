@@ -235,7 +235,7 @@ async def test_publication_and_operational_pause_preserve_the_read_policy(
     assert published.status_code == 200, published.text
     active = published.json()
     assert active["effective"]["web_ingress"] == active["effective"]["web_output"] == "enforce"
-    assert active["effective"]["agent_api"] == "not_applied"
+    assert active["effective"]["agent_api"] == active["effective"]["other_web"] == "enforce"
     assert active["policy_version"] != pending["policy_version"]
 
     monkeypatch.setattr(settings, "conversation_gate_web_enabled", False)
@@ -319,7 +319,7 @@ async def test_detector_outage_and_recovery_change_only_live_web_status(
     assert offline["required_detector_ready"] is False
     assert offline["effective"]["web_ingress"] == offline["effective"]["web_output"] == "paused"
     assert offline["effective"]["room_ingress"] == offline["effective"]["room_output"] == "paused"
-    assert offline["effective"]["agent_api"] == "not_applied"
+    assert offline["effective"]["agent_api"] == offline["effective"]["other_web"] == "paused"
 
     monkeypatch.setattr(settings, "guardrail_pii_model_url", "http://pii-detector:8095")
     available = False
@@ -373,7 +373,7 @@ async def test_default_installation_masks_until_the_company_chooses_otherwise(
         body = current.json()
         assert body["configured"]["web_mode"] == mode
         assert {body["effective"][path] for path in paths} == {mode}
-        assert body["effective"]["agent_api"] == "not_applied"
+        assert body["effective"]["agent_api"] == body["effective"]["other_web"] == mode
         assert (await client.get(GATE)).json() == body
 
 

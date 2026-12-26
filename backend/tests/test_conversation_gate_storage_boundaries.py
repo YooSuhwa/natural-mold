@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.ingress import admit, admit_unenforced
+from app.conversation_gate.ingress import admit, admit_input
 from app.conversation_gate.policy import GatePolicy, GateScope, current_web_ingress_policy
 from app.conversation_runs.inbox import (
     AgentInput,
@@ -80,7 +80,7 @@ async def test_inbox_rejects_missing_changed_or_retargeted_input(
     if enabled:
         _, proof = await admit(GatePolicy(context.tenant_id, "off"), scope, value)
     else:
-        proof = admit_unenforced(scope, value)
+        _, proof = await admit_input(GatePolicy(context.tenant_id, "off"), scope, value)
     for attempt, token in (
         (post, None),
         (replace(post, input_payload={"text": marker}), proof),
@@ -184,7 +184,7 @@ async def test_agent_sender_and_label_are_part_of_the_approved_value(db: AsyncSe
         InputSender(conversation_id=uuid4()),
         {"from-title": "old"},
     )
-    proof = admit_unenforced(*inbox_gate_value(post))
+    _, proof = await admit_input(GatePolicy(post.context.tenant_id, "off"), *inbox_gate_value(post))
     for changed in (
         replace(post, details={"from-title": "changed"}),
         replace(post, sender=InputSender(conversation_id=uuid4())),
@@ -207,8 +207,14 @@ async def test_private_seal_refuses_unchecked_body_or_different_command(db: Asyn
         None,
         "checkpoint",
     )
-    scope = GateScope.from_context(context, identity.conversation_id, "delivery", identity.source)
-    proof = admit_unenforced(scope, {"binding": _binding(identity), "payload": "accepted"})
+    scope = GateScope.from_context(
+        context, identity.conversation_id, "delivery", identity.source, path=identity.purpose
+    )
+    _, proof = await admit_input(
+        GatePolicy(context.tenant_id, "off"),
+        scope,
+        {"binding": _binding(identity), "payload": "accepted"},
+    )
     for target, payload, token in (
         (identity, "accepted", None),
         (identity, "changed", proof),
@@ -230,7 +236,7 @@ async def test_chat_preview_requires_approval_bound_to_run_before_db_lock(db: As
         "approved",
     )
     scope, value = _preview_value(request)
-    proof = admit_unenforced(scope, value)
+    _, proof = await admit_input(GatePolicy(scope.tenant_id, "off"), scope, value)
     for attempt, token in (
         (request, None),
         (replace(request, root_agent_id=uuid4()), proof),

@@ -37,6 +37,7 @@ class AgentTriggerRun(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="running")
     source: Mapped[str] = mapped_column(String(20), nullable=False, default="scheduled")
     input_message: Mapped[str] = mapped_column(Text, nullable=False)
+    input_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     reason_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
     output_preview: Mapped[str | None] = mapped_column(Text, nullable=True)

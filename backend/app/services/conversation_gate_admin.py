@@ -55,6 +55,7 @@ async def _view(policy: GatePolicy, *, room_only: bool = False) -> ConversationG
     }
     if room_only:
         effective["web_ingress"] = effective["web_output"] = "not_applied"
+        effective["agent_api"] = effective["other_web"] = "not_applied"
     if effective["web_ingress"] in ("observe", "enforce"):
         try:
             await require_gate_capable_workers(queue_sessions())

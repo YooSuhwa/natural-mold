@@ -158,8 +158,31 @@ async def start_run(
             status=422,
             details={"problems": problems},
         )
+    from app.conversation_gate.ingress import admit_input
+    from app.conversation_gate.policy import GateScope, Sender, current_web_ingress_policy
+
     await _check_agents(db, context, definition, version)
     files = await _input_files(db, context, definition.inputs, inputs)
+    sender: Sender = "user"
+    if parent:
+        sender = (
+            "webhook"
+            if parent.get("webhook_id")
+            else "system"
+            if parent.get("schedule_id")
+            else "agent"
+        )
+    accepted, _ = await admit_input(
+        await current_web_ingress_policy(db, context.tenant_id),
+        GateScope.from_context(
+            context,
+            workflow_id,
+            "input",
+            "webhook" if sender == "webhook" else "workflow",
+            sender=sender,
+        ),
+        {**inputs, **{name: item["filename"] for name, item in files.items()}},
+    )
     run = WorkflowRun(
         workflow_id=workflow.id,
         version_id=version.id,
@@ -167,9 +190,9 @@ async def start_run(
         org_id=workflow.org_id,
         tenant_id=workflow.tenant_id,
         status="queued",
-        input={**inputs, **{name: item["filename"] for name, item in files.items()}},
+        input=accepted,
         files={
-            name: {"id": str(item["row"].id), "filename": item["filename"]}
+            name: {"id": str(item["row"].id), "filename": accepted[name]}
             for name, item in files.items()
         }
         or None,

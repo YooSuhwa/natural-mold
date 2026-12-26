@@ -350,7 +350,7 @@ async def accept_start(
         conversation=conversation,
         request=request,
         admitted=checked.proof if checked else None,
-        message_preview=input_preview(payload),
+        message_preview=input_preview(enqueued.queued.input_payload),
         attachment_ids=attachments,
         source="ag_ui",
         cfg=cfg,

@@ -20,8 +20,8 @@ from app.authz.room_execution_scope import room_context_for_run
 from app.authz.service import AuthzService
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.ingress import admit, admit_unenforced
-from app.conversation_gate.policy import GatePolicy, GateScope
+from app.conversation_gate.ingress import admit, admit_input
+from app.conversation_gate.policy import GatePolicy, GateScope, compatibility_version
 from app.conversation_gate.room_delivery import room_policy_semantic_digest
 from app.conversation_gate.room_text import (
     AdmittedRoomText,
@@ -43,7 +43,7 @@ from app.conversation_runs.inbox import (
 from app.conversation_runs.sources import web_input_path
 from app.exceptions import AppError
 from app.feature_settings import PROJECTS_ROOMS, with_feature
-from app.guardrails.pinning import admission_policy_for_input, pin_admission_guardrails
+from app.guardrails.pinning import admission_policy_for_input
 from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -379,7 +379,10 @@ async def test_private_preview_cannot_create_a_room_run(
     )
     if explicit_proof:
         scope, value = _preview_value(replace(request, context=rows.actor))
-        admission = accept_owned_execution(db, request, admitted=admit_unenforced(scope, value))
+        _, proof = await admit_input(GatePolicy(scope.tenant_id, "off"), scope, value)
+        admission = accept_owned_execution(
+            db, request, admitted=proof, policy_version=proof.policy_version
+        )
     else:
         admission = admit_chat_execution(db, request)
     with pytest.raises((AppError, HTTPException)) as refused:
@@ -459,8 +462,8 @@ def test_legacy_queue_proof_restores_no_inspected_policy() -> None:
     row = ConversationRunInput(
         conversation_id=scope.conversation_id, user_id=context.user_id, source="chat"
     )
-    proof = admit_unenforced(scope, {"text": "old private input"})
-    pin_admission_guardrails(row, proof)
+    row.admission_policy_version = compatibility_version(scope.tenant_id)
+    row.admission_inspection_status = "not_required"
     assert row.admission_inspection_status == "not_required"
     assert admission_policy_for_input(row, context) is None
 

@@ -16,9 +16,15 @@ from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.conversation_gate.ingress import Admitted, admit_unenforced, require_admitted
-from app.conversation_gate.policy import GateScope
+from app.conversation_gate.ingress import Admitted, admit_input, require_admitted
+from app.conversation_gate.policy import (
+    GatePolicy,
+    GateScope,
+    current_web_ingress_policy,
+    read_room_publication_policy,
+)
 from app.security import cipher, key_provider, tenant_keys
+from app.services.ag_ui_request_digest import ag_ui_request_digest
 
 
 @dataclass(frozen=True)
@@ -62,6 +68,8 @@ class _Envelope(BaseModel):
 
     binding: str
     payload: JsonValue
+    policy_version: str | None = None
+    value_sha256: str | None = None
 
 
 def _instance_delivery_key(key: cipher.CipherKey, binding: str) -> cipher.CipherKey:
@@ -84,15 +92,33 @@ def _scope(identity: DeliveryIdentity) -> GateScope:
         identity.conversation_id,
         "delivery",
         identity.source,
+        path=identity.purpose,
+        sender="agent"
+        if identity.purpose in {"moldy.team-reply.v1", "room_peer_delegations.question.v1"}
+        else "user",
     )
+
+
+async def _delivery_policy(db: AsyncSession, identity: DeliveryIdentity) -> GatePolicy:
+    if identity.purpose.startswith(
+        ("room_", "approval_requests.room_", "conversation_run_inputs.room_")
+    ):
+        return await read_room_publication_policy(db, identity.tenant_id)
+    return await current_web_ingress_policy(db, identity.tenant_id)
 
 
 async def admit_private_delivery(
     db: AsyncSession, identity: DeliveryIdentity, payload: object
 ) -> str:
     envelope = _envelope(identity, payload)
-    admitted = admit_unenforced(_scope(identity), envelope.model_dump())
-    return await seal_delivery(db, identity, envelope.payload, admitted=admitted)
+    checked, admitted = await admit_input(
+        await _delivery_policy(db, identity),
+        _scope(identity),
+        envelope.model_dump(exclude_unset=True),
+    )
+    return await seal_delivery(
+        db, identity, checked["payload"], admitted=admitted, policy_version=admitted.policy_version
+    )
 
 
 async def seal_delivery(
@@ -104,8 +130,9 @@ async def seal_delivery(
     policy_version: str | None = None,
 ) -> str:
     envelope = _envelope(identity, payload)
-    body = envelope.model_dump()
-    require_admitted(admitted, _scope(identity), body, policy_version=policy_version)
+    body = envelope.model_dump(exclude_unset=True)
+    decision = require_admitted(admitted, _scope(identity), body, policy_version=policy_version)
+    body.update(policy_version=decision.policy_version, value_sha256=decision.value_sha256)
     binding = envelope.binding
     plaintext = json.dumps(body, separators=(",", ":"), allow_nan=False)
     if settings.tenant_data_keys_enabled:
@@ -143,4 +170,11 @@ async def open_delivery(db: AsyncSession, identity: DeliveryIdentity, blob: str)
         raise InvalidDelivery("Invalid AG-UI delivery") from None
     if envelope.binding != binding:
         raise InvalidDelivery("Invalid AG-UI delivery")
-    return envelope.payload
+    body = {"binding": binding, "payload": envelope.payload}
+    policy = await _delivery_policy(db, identity)
+    if envelope.policy_version == policy.version and envelope.value_sha256 == ag_ui_request_digest(
+        body
+    ):
+        return envelope.payload
+    checked, _ = await admit_input(policy, _scope(identity), body)
+    return checked["payload"]

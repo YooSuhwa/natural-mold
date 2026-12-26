@@ -48,7 +48,7 @@ from app.services.conversation_run_steer_rollover import reconcile_terminal_stee
 from app.services.conversation_run_steers import claim_steers_for_model
 from app.services.conversation_steer_history import restore_legacy_steers
 from tests.authz.unit_scope_fixture import unit_context
-from tests.conftest import TEST_USER_ID
+from tests.conftest import TEST_USER_ID, TestSession
 from tests.integration._seed import seed_conversation_with_agent
 
 OWNER = unit_context(TEST_USER_ID)
@@ -87,7 +87,7 @@ def _message(
         source="conversation_message",
         text=text,
         delivery_key=key,
-        sender=InputSender(conversation_id=sender, run_id=uuid.uuid4()),
+        sender=InputSender(conversation_id=sender, run_id=uuid.uuid5(sender, "send")),
         details={"from-title": "지난 회의", "reply": "expected"},
     )
 
@@ -99,7 +99,25 @@ async def _typed_message(db: AsyncSession, post: UserMessage) -> InboxReceipt:
 
 
 async def _pair() -> tuple[uuid.UUID, uuid.UUID]:
-    return await seed_conversation_with_agent(), await seed_conversation_with_agent()
+    target, sender = await seed_conversation_with_agent(), await seed_conversation_with_agent()
+    async with TestSession() as db:
+        source = await db.get_one(Conversation, sender)
+        db.add(
+            ConversationRun(
+                id=uuid.uuid5(sender, "send"),
+                conversation_id=sender,
+                agent_id=source.agent_id,
+                user_id=OWNER.user_id,
+                org_id=OWNER.org_id,
+                tenant_id=OWNER.tenant_id,
+                source="chat",
+                run_source="CHAT",
+                status="completed",
+                is_active=False,
+            )
+        )
+        await db.commit()
+    return target, sender
 
 
 async def test_agent_input_is_refused_until_the_installation_accepts_it(

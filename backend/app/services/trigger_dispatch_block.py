@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.run_error_codes import denial_error_code
 from app.authz import runtime
 from app.authz.dispatch_block import TRANSIENT, block_reason, blocked_message
+from app.guardrails.conversation_copies import REFUSED_INPUT_PREVIEW
 from app.models.agent import Agent
 from app.models.agent_trigger import AgentTrigger
 from app.models.agent_trigger_run import AgentTriggerRun
@@ -137,7 +138,11 @@ async def record_blocked_claim(
             raise schedule.TriggerRunInFlightError(in_flight.id)
         return None
     run = await schedule.start_trigger_run(
-        db, trigger, source="run_now" if force else "scheduled", firing_id=firing_id
+        db,
+        trigger,
+        source="run_now" if force else "scheduled",
+        firing_id=firing_id,
+        admitted_message=REFUSED_INPUT_PREVIEW,
     )
     logger.warning("Trigger %s blocked at dispatch: %s", trigger_uuid, reason)
     await finish_blocked_trigger_run(db, trigger=trigger, run=run, reason=reason, error=error)
