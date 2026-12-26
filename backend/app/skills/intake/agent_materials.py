@@ -33,6 +33,7 @@ from app.storage.paths import resolve_company_data_path
 from . import evidence
 from .agent_workspace import Entries, TrialWorkspace, cleanup_workspace
 from .evaluation import validate_cases
+from .evidence import invalid_material as _invalid
 
 __all__ = [
     "AgentMaterials",
@@ -47,10 +48,6 @@ _SCRIPT_TYPES = {".py", ".js", ".mjs", ".cjs"}
 _NON_INPUT_TYPES = _SCRIPT_TYPES | {".sh", ".bat", ".cmd", ".ps1", ".exe", ".ts", ".pyw"}
 _ORIGINS = {"text", "upload", "builder", "marketplace", "existing", "attachment", "github"}
 _IMPORTED = ("builder", "package_import", "marketplace_import", "manual_prepare", "import")
-
-
-def _invalid() -> AppError:
-    return AppError("invalid_material", "평가 자료의 출처와 파일 형식, 크기를 확인해 주세요.", 422)
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,6 +260,35 @@ def _prepare(
     return AgentMaterials(skill.slug, source_hash, scripts, clean, inputs, proof)
 
 
+def _select_inputs(
+    ctx: OrgContext,
+    skill: Skill,
+    cases: SkillEvaluationSet | None,
+    case_indexes: Sequence[int],
+) -> tuple[set[str], dict[int, tuple[str, list[str]]]]:
+    excluded: set[str] = set()
+    selected: dict[int, tuple[str, list[str]]] = {}
+    try:
+        if cases is not None:
+            if cases.skill_id != skill.id or cases.user_id != ctx.user_id:
+                raise evidence.held()
+            validate_cases(cases.evals, slug=skill.slug)
+            if (
+                not 1 <= len(case_indexes) <= 5
+                or any(type(i) is not int or not 0 <= i < len(cases.evals) for i in case_indexes)
+                or len(set(case_indexes)) != len(case_indexes)
+            ):
+                raise _invalid()
+            for i, case in enumerate(cases.evals):
+                paths = _paths(case)
+                excluded.update(paths)
+                if i in case_indexes:
+                    selected[i] = (_case_key(case), paths)
+    except (ValueError, TypeError, AttributeError, RecursionError, PackageHashError):
+        raise _invalid() from None
+    return excluded, selected
+
+
 async def _load(
     db: AsyncSession,
     ctx: OrgContext,
@@ -271,9 +297,11 @@ async def _load(
     case_indexes: Sequence[int],
     runtime_context: SkillToolContext | None,
 ) -> AgentMaterials:
-    if skill.is_system or skill.user_id != ctx.user_id:
+    if skill.is_system or evidence.owner(skill) != evidence.scope(ctx):
         raise evidence.held()
-    proof = await evidence.verify(db, ctx, skill, required=True)
+    excluded, selected = _select_inputs(ctx, skill, cases, case_indexes)
+    inputs = frozenset(path for _, paths in selected.values() for path in paths)
+    proof = await evidence.verify(db, ctx, skill, required=True, evaluation_inputs=inputs)
     if not proof:
         raise evidence.held()
     row = await db.scalar(
@@ -297,26 +325,9 @@ async def _load(
         raise _invalid()
     if skill.kind == "text":
         raise AppError("no_script", "실행할 스크립트가 없어요. 답변 평가를 이용해 주세요.", 409)
-    excluded: set[str] = set()
-    selected: dict[int, tuple[str, list[str]]] = {}
     origins: dict[str, set[str]] = {}
     try:
         _eligibility(skill, report)
-        if cases is not None:
-            if cases.skill_id != skill.id or cases.user_id != ctx.user_id:
-                raise evidence.held()
-            validate_cases(cases.evals, slug=skill.slug)
-            if (
-                not 1 <= len(case_indexes) <= 5
-                or any(type(i) is not int or not 0 <= i < len(cases.evals) for i in case_indexes)
-                or len(set(case_indexes)) != len(case_indexes)
-            ):
-                raise _invalid()
-            for i, case in enumerate(cases.evals):
-                paths = _paths(case)
-                excluded.update(paths)
-                if i in case_indexes:
-                    selected[i] = (_case_key(case), paths)
         history = await db.stream_scalars(
             select(SkillEvaluationSet.evals).where(
                 SkillEvaluationSet.skill_id == skill.id,
