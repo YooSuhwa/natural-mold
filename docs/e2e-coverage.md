@@ -84,6 +84,8 @@ E2E_FIXTURE_LOCALE=en bash .agents/skills/verify-moldy/scripts/skill-evaluation.
 
 The [evaluation recipe](../.agents/skills/verify-moldy/features/skill-evaluation.md)
 covers running just the execution or editor journey and locating the evidence.
+The [skill evaluation guide](qa/skill-agent-evaluation.md) maps the seven sets
+of changes to regression tests, including worker interruption and settlement.
 
 ## How to run (owned throwaway stack)
 

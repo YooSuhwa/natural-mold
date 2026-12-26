@@ -24,6 +24,9 @@ documents:
   - path: .agents/skills/verify-moldy/features/moldy-main.md
     lifecycle: reference/spec
     status: reference
+  - path: .agents/skills/verify-moldy/features/skill-evaluation.md
+    lifecycle: reference/spec
+    status: reference
   - path: .agents/skills/verify-trigger-admission/SKILL.md
     lifecycle: reference/spec
     status: reference
@@ -656,6 +659,9 @@ documents:
   - path: docs/qa/instruction-ablation/REPORT.md
     lifecycle: generated-evidence
     status: generated
+  - path: docs/qa/skill-agent-evaluation.md
+    lifecycle: reference/spec
+    status: reference
   - path: docs/refactoring-plan-2026-07.md
     lifecycle: active-plan
     status: active
