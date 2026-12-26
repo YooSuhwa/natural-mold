@@ -145,3 +145,15 @@ def test_only_complete_evidence_can_be_totaled():
         "tokens_out": None,
         "cost_usd": None,
     }
+
+
+def test_unrecognized_reply_metadata_is_not_written_to_the_event_or_reason():
+    marker = "opaque-reply-diagnostic"
+    override: dict = {"reason_code": marker, "duration_ms": marker}
+    bad = replace(BASE, **override)
+    reply = verified_reply(bad, prepared(), elapsed_ms=34)
+    event, evidence, lines = charge(SLOT, uuid4(), reply, STAMP)
+    assert evidence.outcome == "charged" and lines[0].amount == BASE.cost_usd
+    assert reply.reason_code == "provider_unknown" and not reply.message
+    assert marker not in str(event)
+    assert event["duration_ms"] == 34

@@ -15,7 +15,17 @@ from app.services.skill_evaluation_usage import ModelPricing
 from .agent_transport import PaidReply, PreparedCall
 
 
-def verified_reply(reply: PaidReply, prepared: PreparedCall) -> PaidReply:
+def verified_reply(reply: PaidReply, prepared: PreparedCall, *, elapsed_ms: int = 0) -> PaidReply:
+    if type(reply.duration_ms) is not int or not 0 <= reply.duration_ms <= 2147483647:
+        reply = replace(reply, duration_ms=elapsed_ms)
+    if reply.reason_code not in (
+        None,
+        "invalid_tool_call",
+        "provider_unknown",
+        "provider_blocked",
+        "provider_over_limit",
+    ):
+        reply = replace(reply, message=None, reason_code="provider_unknown")
     route = prepared.route
     usage = reply.usage_metadata
     incoming = usage.get("input_tokens") if isinstance(usage, dict) else None

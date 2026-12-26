@@ -362,15 +362,28 @@ async def test_workspace_must_match_the_approved_materials(job, db):
     assert not job.grants
 
 
-@pytest.mark.parametrize("seconds", [960, 3599, 3600])
+@pytest.mark.parametrize(
+    ("seconds", "trial_left", "expected"),
+    [
+        (960, 600, 60),
+        (3599, 600, 1),
+        (3600, 600, "run_timeout"),
+        (3550, 29.75, 29.75),
+        (3550, 0, "trial_timeout"),
+    ],
+)
 async def test_reserved_run_uses_its_own_deadline_and_remaining_call_limit(
-    job, monkeypatch, seconds
+    job, monkeypatch, seconds, trial_left, expected
 ):
     job.current = NOW + timedelta(seconds=seconds)
-    if seconds >= 3600:
+    clock = SimpleNamespace(time=lambda: 100)
+    timer = SimpleNamespace(get_running_loop=lambda: clock, timeout=asyncio.timeout)
+    monkeypatch.setattr(agent_caller, "asyncio", timer)
+    job.caller._deadline = 100 + trial_left
+    if isinstance(expected, str):
         with pytest.raises(AppError) as exc:
             await request(job.caller)
-        assert exc.value.code == "run_timeout" and not job.sent and not job.grants
+        assert exc.value.code == expected and not job.sent and not job.grants
         return
     observed = []
     original = agent_transport.PreparedCall.send
@@ -381,7 +394,7 @@ async def test_reserved_run_uses_its_own_deadline_and_remaining_call_limit(
 
     monkeypatch.setattr(agent_transport.PreparedCall, "send", observe)
     assert not (await request(job.caller)).reason_code
-    assert observed == [min(60, 3600 - seconds)]
+    assert observed == [expected]
 
 
 async def test_cancellation_after_provider_return_preserves_the_settlement(job, monkeypatch):

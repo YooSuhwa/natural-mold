@@ -250,11 +250,10 @@ class AgentCaller:
             raise
         except Exception:
             reply = None
+        elapsed_ms = (monotonic_ns() - started) // 1_000_000
         if not isinstance(reply, PaidReply):
-            return PaidReply(
-                reason_code="provider_unknown", duration_ms=(monotonic_ns() - started) // 1_000_000
-            )
-        return verified_reply(reply, prepared)
+            return PaidReply(reason_code="provider_unknown", duration_ms=elapsed_ms)
+        return verified_reply(reply, prepared, elapsed_ms=elapsed_ms)
 
     async def _settle(
         self, slot: str, grant: Claim, reply: PaidReply, stamp: datetime
