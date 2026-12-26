@@ -4651,6 +4651,7 @@
       "pageReadErrorStatus": "Could not read the source ({code})",
       "serverTimeout": "Timed out",
       "serverUnreachable": "Could not connect",
+      "serverDisconnected": "Connection lost before an answer",
       "calling": "Calling",
       "completed": "Done",
       "parameters": "Parameters",

@@ -16,6 +16,8 @@ from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from typing import Any
 
+import httpx
+import httpx2
 from langchain_core.messages import ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
@@ -62,14 +64,25 @@ register_mcp_cache_invalidation()
 def unreached(error: BaseException) -> str | None:
     """How a tool result names a server that kept silent or could not be connected to.
 
-    The chat screen reads these words (``mcpToolFailure`` in ``tool-result-status.ts``).
+    A connection lost later is named apart, because the server may have run the call. The
+    chat screen reads these words (``mcpToolFailure`` in ``tool-result-status.ts``).
     """
     code = connection_error_code(error)
     if isinstance(error, TimeoutError) or code == SERVICE_TIMEOUT:
         return "no answer from the server"
+    if code == SERVICE_DISCONNECTED and not _never_connected(error):
+        return "the connection to the server was lost before it answered"
     if code in (SERVICE_DISCONNECTED, ADDRESS_UNKNOWN):
         return "the connection to the server failed"
     return None
+
+
+def _never_connected(error: BaseException | None) -> bool:
+    while error is not None:
+        if isinstance(error, (httpx.ConnectError, httpx2.ConnectError)):
+            return True
+        error = error.__cause__
+    return False
 
 
 class MCPToolWithRetry(ReviewedDispatch, BaseTool):

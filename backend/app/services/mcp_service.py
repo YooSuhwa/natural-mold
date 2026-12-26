@@ -491,7 +491,8 @@ async def import_servers(
                 existing.env_vars = dict(entry.env or {})
                 existing.headers = dict(entry.headers or {})
                 existing.credential_id = credential_id
-                existing.call_timeout_seconds = entry.call_timeout_seconds
+                if "call_timeout_seconds" in entry.model_fields_set:
+                    existing.call_timeout_seconds = entry.call_timeout_seconds
                 result.updated += 1
         except Exception as exc:
             result.errors.append(McpImportError(name=name, reason=str(exc)))

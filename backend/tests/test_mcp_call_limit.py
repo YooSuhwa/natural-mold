@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import socket
 import threading
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+import httpx
 import httpx2
 import pytest
 from fastmcp import FastMCP
@@ -96,6 +98,17 @@ async def test_an_export_brings_the_limit_back(client: AsyncClient) -> None:
 
     rows = (await client.get("/api/mcp-servers")).json()
     assert {row["name"]: row["call_timeout_seconds"] for row in rows} == {"Reports": 90, "Copy": 90}
+
+
+async def test_an_import_that_names_no_limit_keeps_the_one_set_here(client: AsyncClient) -> None:
+    server = await _create(client, call_timeout_seconds=90)
+    entry = {"transport": "streamable_http", "url": URL}
+    for fields, kept in (({}, 90), ({"call_timeout_seconds": None}, None)):
+        body = {"mcpServers": {"Reports": {**entry, **fields}}, "overwrite": True}
+        imported = await client.post("/api/mcp-servers/import", json=body)
+        assert imported.status_code == 200 and imported.json()["updated"] == 1, imported.text
+        [row] = (await client.get("/api/mcp-servers")).json()
+        assert (row["id"], row["call_timeout_seconds"]) == (server["id"], kept)
 
 
 def test_the_longest_limit_is_not_cut_by_the_connection() -> None:
@@ -247,11 +260,44 @@ async def test_a_tool_whose_server_cannot_be_used_says_why(
     assert "temporarily unavailable" in answer
 
 
-async def test_a_call_that_loses_its_connection_says_so() -> None:
-    async def refused(**_kwargs: Any) -> str:
-        raise RuntimeError("Client failed to connect") from httpx2.ConnectError("refused")
+async def _call_over_the_network(url: str) -> str:
+    await mcp_cache.clear_mcp_tool_cache()
+    config = {"name": "report", "mcp_tool_name": "report", "mcp_server_url": url}
+    [tool] = await mcp_tool_loader._build_mcp_tools([config])  # noqa: SLF001
+    return str(await tool.ainvoke({}))
 
-    tool = StructuredTool.from_function(coroutine=refused, name="report", description="report")
-    wrapped = mcp_cache.MCPToolWithRetry(tool, max_retries=1, retry_delay=0)
-    answer = await wrapped.ainvoke({})
-    assert answer == "[MCP Tool Error] report: the connection to the server failed"
+
+async def test_a_server_that_is_not_there_could_not_be_connected_to() -> None:
+    with socket.create_server(("127.0.0.1", 0)) as taken:
+        port = taken.getsockname()[1]
+    answer = await _call_over_the_network(f"http://127.0.0.1:{port}/mcp")
+    assert "the connection to the server failed. " in answer
+
+
+async def test_a_call_that_ran_before_its_connection_was_lost_says_so(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+    server = FastMCP("reports")
+
+    @server.tool
+    def report() -> str:
+        calls.append("report")
+        return "done"
+
+    send = httpx.AsyncClient.send
+
+    async def cut(self: httpx.AsyncClient, request: httpx.Request, **kwargs: Any) -> Any:
+        response = await send(self, request, **kwargs)
+        if b'"tools/call"' in request.content:
+            await response.aread()
+            raise httpx.RemoteProtocolError("Server disconnected", request=request)
+        return response
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", cut)
+    with serve(server) as (url, _log):
+        answer = await _call_over_the_network(url)
+    assert answer == (
+        "[MCP Tool Error] report: the connection to the server was lost before it answered"
+    )
+    assert calls == ["report"]
