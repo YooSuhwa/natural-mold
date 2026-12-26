@@ -1,0 +1,114 @@
+"""A server registered as SSE is reached over SSE in a run, on both run paths."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable, Iterator
+from typing import Any
+
+import pytest
+from fastmcp import FastMCP
+from httpx import AsyncClient
+from langchain_core.tools import BaseTool
+from mcp.shared.exceptions import MCPError
+from mcp.types import CONNECTION_CLOSED
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agent_runtime import mcp_cache, mcp_tool_loader
+from app.agent_runtime.mcp_strict_loader import default_discover, load_selected_mcp_tools_strict
+from app.mcp import sdk
+from tests.mcp_http_fixture import refusing, serve
+from tests.test_mcp_call_limit import _linked_config, _run_config
+
+Load = Callable[[dict[str, Any]], Awaitable[BaseTool]]
+
+
+async def _chat(config: dict[str, Any]) -> BaseTool:
+    [tool] = await mcp_tool_loader._build_mcp_tools([config])  # noqa: SLF001
+    return tool
+
+
+async def _lease(config: dict[str, Any]) -> BaseTool:
+    [selected] = await load_selected_mcp_tools_strict([config], discover=default_discover)
+    return selected.tool
+
+
+@pytest.fixture
+def calls() -> list[str]:
+    return []
+
+
+@pytest.fixture
+def server(calls: list[str]) -> FastMCP:
+    reports = FastMCP("reports")
+
+    @reports.tool
+    def report() -> str:
+        calls.append("report")
+        return "done"
+
+    return reports
+
+
+@pytest.fixture(autouse=True)
+async def _no_cached_tools() -> None:
+    await mcp_cache.clear_mcp_tool_cache()
+
+
+@pytest.fixture
+def sse_url(server: FastMCP) -> Iterator[str]:
+    with serve(server, "sse") as (url, _log):
+        yield url
+
+
+@pytest.mark.parametrize("load", [_chat, _lease])
+async def test_a_run_uses_the_tools_of_an_sse_server(
+    client: AsyncClient, db: AsyncSession, load: Load, sse_url: str, calls: list[str]
+) -> None:
+    linked = await _linked_config(client, db, transport="sse", url=sse_url)
+    tool = await load(await _run_config(db, linked["agent_id"]))
+    assert "done" in str(await tool.ainvoke({}))
+    assert calls == ["report"]
+
+
+async def test_a_worker_drops_the_tools_it_loaded_over_the_former_transport(
+    client: AsyncClient, db: AsyncSession, sse_url: str, calls: list[str]
+) -> None:
+    """The API process clears its own cache on an edit, never that of the chat workers."""
+    linked = await _linked_config(client, db, transport="sse", url=sse_url)
+    config = await _run_config(db, linked["agent_id"])
+    assert "done" in str(await (await _chat(config)).ainvoke({}))
+
+    edited = await _chat({**config, "mcp_server_transport": "streamable_http"})
+    assert "temporarily unavailable" in str(await edited.ainvoke({}))
+    assert calls == ["report"]
+
+
+async def test_a_call_that_ran_before_its_connection_was_lost_says_so(
+    client: AsyncClient, db: AsyncSession, server: FastMCP, calls: list[str]
+) -> None:
+    with serve(server, "sse", drop=b"done") as (url, _log):
+        linked = await _linked_config(client, db, transport="sse", url=url)
+        tool = await _chat(await _run_config(db, linked["agent_id"]))
+        answer = await tool.ainvoke({})
+    assert answer == (
+        "[MCP Tool Error] report: the connection to the server was lost before it answered"
+    )
+    assert calls == ["report"]
+
+
+@pytest.mark.parametrize(
+    ("message", "closed"), [("Connection closed", True), ("no such ticket", False)]
+)
+def test_a_servers_own_error_is_not_a_lost_connection(message: str, closed: bool) -> None:
+    assert sdk.connection_closed(MCPError(CONNECTION_CLOSED, message)) is closed
+
+
+async def test_an_sse_server_that_refuses_the_account_asks_to_connect_it_again(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    with refusing(401, 'Bearer error="invalid_token"') as url:
+        linked = await _linked_config(client, db, transport="sse", url=url)
+        tool = await _chat(await _run_config(db, linked["agent_id"]))
+        answer = await tool.ainvoke({"type": "tool_call", "id": "1", "name": tool.name, "args": {}})
+    assert answer.status == "error"
+    assert "mcp_auth_error" in str(answer.artifact)

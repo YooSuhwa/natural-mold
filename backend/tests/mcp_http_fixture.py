@@ -30,8 +30,15 @@ class RequestLog:
 
 
 class _Recorder:
-    def __init__(self, app: ASGIApp, log: RequestLog, truncate: bytes | None = None) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        log: RequestLog,
+        truncate: bytes | None = None,
+        drop: bytes | None = None,
+    ) -> None:
         self.truncate = truncate
+        self.drop = drop
         self.app = app
         self.log = log
 
@@ -40,11 +47,13 @@ class _Recorder:
             self.log.headers.append(
                 {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
             )
-        if not self.truncate or scope["type"] != "http":
+        if not (self.truncate or self.drop) or scope["type"] != "http":
             await self.app(scope, receive, send)
             return
 
         async def cut_response(message: Message) -> None:
+            if self.drop and self.drop in message.get("body", b""):
+                raise ConnectionResetError("dropped by the test")
             if self.truncate and self.truncate in message.get("body", b""):
                 self.log.truncated += 1
                 message = {**message, "body": b"{", "more_body": True}
@@ -157,9 +166,16 @@ def _run(app: Any) -> Iterator[str]:
 
 @contextmanager
 def serve(
-    server: FastMCP, transport: str = "streamable-http", *, truncate: bytes | None = None
+    server: FastMCP,
+    transport: str = "streamable-http",
+    *,
+    truncate: bytes | None = None,
+    drop: bytes | None = None,
 ) -> Iterator[tuple[str, RequestLog]]:
-    """Yield the endpoint URL (``/mcp`` or ``/sse``) and the request log."""
+    """Yield the endpoint URL (``/mcp`` or ``/sse``) and the request log.
+
+    A response that holds ``drop`` ends its connection there instead.
+    """
     log = RequestLog()
     path = "/sse" if transport == "sse" else "/mcp"
     http = server.http_app(
@@ -167,6 +183,6 @@ def serve(
         path=path,
         json_response=True if truncate else None,
     )
-    app = _Recorder(http, log, truncate)
+    app = _Recorder(http, log, truncate, drop)
     with _run(app) as base:
         yield f"{base}{path}", log

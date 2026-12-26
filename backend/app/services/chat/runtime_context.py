@@ -312,6 +312,7 @@ async def build_tools_config(
                 "description": mcp_tool.description,
                 "parameters": {},
                 "mcp_server_url": server.url,
+                "mcp_server_transport": server.transport,
                 "mcp_server_id": str(server.id),
                 "mcp_server_name": server.name,
                 "mcp_call_timeout_seconds": server.call_timeout_seconds,

@@ -421,6 +421,17 @@ async def read_resource(
         return list(await client.read_resource(AnyUrl(uri)))
 
 
+def connection_closed(error: BaseException) -> bool:
+    """The SDK's own report that the connection ended before an answer, as SSE does.
+
+    Servers use its code for errors of their own, so the message has to match as well.
+    """
+    return isinstance(error, MCPError) and (error.error.code, error.error.message) == (
+        mcp_types.CONNECTION_CLOSED,
+        "Connection closed",
+    )
+
+
 class ToolAnsweredError(ToolException):
     """The server ran the call and answered with an error, so its outcome is known."""
 
