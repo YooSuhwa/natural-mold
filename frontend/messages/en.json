@@ -6727,15 +6727,21 @@
           "cancelled": "Evaluation cancelled"
         },
         "abBenchmark": {
-          "title": "A/B benchmark (with vs without skill)",
+          "title": "Results with and without the skill",
           "measured": "Measured",
           "estimated": "Estimated",
-          "baselineSkipped": "Baseline arm skipped",
+          "baselineSkipped": "Ran without a comparison.",
           "withSkill": "With skill",
           "withoutSkill": "Without skill",
           "passRateDelta": "Pass-rate delta {rate}",
           "tokenDelta": "Token delta {count}",
-          "durationDelta": "Latency delta {count}ms"
+          "durationDelta": "Latency delta {count}ms",
+          "averageDuration": "{arm} · Average response time {count}ms",
+          "averageTokens": "{arm} · {count} tokens on average",
+          "durationPairs": "Response time · {valid} pairs compared, {missing} missing",
+          "tokenPairs": "Tokens · {valid} pairs compared, {missing} missing",
+          "validGrades": "{valid} of {total} valid pairs · {missing} missing grades",
+          "difference": "Differences are the values with the skill minus the values without it."
         },
         "usage": {
           "title": "Usage & cost",
@@ -7129,6 +7135,10 @@
       "installOrReuse": "Install this version or reuse the matching installation.",
       "overwriteAck": "I reviewed the inspection and understand that overwriting can discard my edits.",
       "overwriteAction": "Overwrite with this version",
+      "caseEditor": {
+        "invalidJson": "Enter valid JSON to keep the original data type.",
+        "structured": "Enter a JSON value."
+      },
       "setChanged": "This set was changed or hidden. Your changes were not saved. Copy any edits you need before reloading the list.",
       "reloadSets": "Close the editor and reload the list",
       "requiredConnections": "Required connections {list}",

@@ -6727,15 +6727,21 @@
           "cancelled": "평가 취소"
         },
         "abBenchmark": {
-          "title": "A/B 벤치마크 (스킬 유/무)",
+          "title": "스킬 사용 여부에 따른 결과",
           "measured": "실측",
           "estimated": "추정",
-          "baselineSkipped": "baseline 미실행 런",
+          "baselineSkipped": "비교 없이 실행했어요.",
           "withSkill": "스킬 사용",
           "withoutSkill": "스킬 없이",
           "passRateDelta": "통과율 차이 {rate}",
           "tokenDelta": "토큰 차이 {count}",
-          "durationDelta": "응답 시간 차이 {count}ms"
+          "durationDelta": "응답 시간 차이 {count}ms",
+          "averageDuration": "{arm} · 평균 응답 시간 {count}ms",
+          "averageTokens": "{arm} · 평균 {count}토큰",
+          "durationPairs": "응답 시간 비교 {valid}쌍 · 누락 {missing}쌍",
+          "tokenPairs": "토큰 비교 {valid}쌍 · 누락 {missing}쌍",
+          "validGrades": "유효 {valid}/{total}쌍 · 채점 누락 {missing}건",
+          "difference": "차이는 스킬을 썼을 때의 값에서 쓰지 않았을 때의 값을 뺀 결과예요."
         },
         "usage": {
           "title": "사용량·비용",
@@ -7129,6 +7135,10 @@
       "installOrReuse": "이 버전을 설치하거나 같은 버전의 설치본을 사용합니다.",
       "overwriteAck": "검사 결과를 확인했고 덮어쓰기로 직접 편집한 내용이 사라질 수 있음을 이해했습니다.",
       "overwriteAction": "이 버전으로 덮어쓰기",
+      "caseEditor": {
+        "invalidJson": "원래 자료형을 유지하려면 올바른 JSON으로 입력해 주세요.",
+        "structured": "JSON 형식으로 입력해 주세요."
+      },
       "setChanged": "평가 셋이 변경되었거나 숨겨졌습니다. 작성한 내용은 저장되지 않았어요. 필요한 내용을 복사한 뒤 최신 목록을 확인해 주세요.",
       "reloadSets": "편집을 닫고 최신 목록 보기",
       "requiredConnections": "필요한 연결 {list}",
