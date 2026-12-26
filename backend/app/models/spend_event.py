@@ -31,6 +31,8 @@ class SpendEvent(Base):
     cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
     request_count: Mapped[int | None] = mapped_column()
     attempts: Mapped[int] = mapped_column(server_default="0")
+    purpose: Mapped[str | None] = mapped_column()
+    cost_source: Mapped[str | None] = mapped_column()
 
     __table_args__ = (
         Index("ix_spend_events_caller_day", user_id, spent_on),

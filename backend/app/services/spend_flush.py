@@ -59,9 +59,15 @@ def bucket_entries(entries: Sequence[SpendEntry]) -> tuple[dict[BucketKey, Bucke
 
 async def write_daily_spend(db: AsyncSession, entries: Sequence[SpendEntry]) -> None:
     """Write a single company's aggregates inside the caller's transaction."""
-    buckets = bucket_entries(await claim(db, entries))
+    from app.services.execution_contract.periods import guard, post_spend
+
+    if entries:
+        await guard(db, entries[0].tenant_id)
+    claimed = await claim(db, entries)
+    buckets = bucket_entries(claimed)
     for (table_cls, target_col), axis_buckets in zip(AXES, buckets, strict=True):
         await upsert_axis(db, table_cls, target_col, axis_buckets)
+    await post_spend(db, claimed)
 
 
 async def flush_tenant(

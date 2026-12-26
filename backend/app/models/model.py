@@ -8,13 +8,14 @@ and are referenced via ``agents.llm_credential_id``) and ``provider_id``
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
     JSON,
     Boolean,
     CheckConstraint,
+    Date,
     ForeignKey,
     ForeignKeyConstraint,
     Integer,
@@ -62,6 +63,12 @@ class Model(Base):
     )
     cost_per_input_token: Mapped[Decimal | None] = mapped_column(Numeric(12, 8), nullable=True)
     cost_per_output_token: Mapped[Decimal | None] = mapped_column(Numeric(12, 8), nullable=True)
+    cost_per_cache_read_token: Mapped[Decimal | None] = mapped_column(Numeric(12, 8))
+    cost_per_cache_write_token: Mapped[Decimal | None] = mapped_column(Numeric(12, 8))
+    retires_on: Mapped[date | None] = mapped_column(Date)
+    successor_model_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("models.id", ondelete="SET NULL")
+    )
     context_window: Mapped[int | None] = mapped_column(Integer, nullable=True)
     max_output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     input_modalities: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)

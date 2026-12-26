@@ -21,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import threading
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from functools import cached_property
 from types import ModuleType
@@ -30,6 +30,9 @@ from typing import Any
 import anthropic
 import httpx
 from langchain_anthropic import ChatAnthropic
+from langchain_core.messages import AIMessageChunk
+from langchain_core.messages.ai import UsageMetadata, subtract_usage
+from langchain_core.outputs import ChatGenerationChunk
 from pydantic import PrivateAttr
 
 from app.agent_runtime.lease_bound_model import (
@@ -116,7 +119,48 @@ class LeaseChatOpenAI(LeaseBoundChatModelMixin, ConversationCacheChatOpenAI):
     _lease_guard: LeaseSendGuard | None = PrivateAttr(default=None)
 
 
-class LeaseChatAnthropic(LeaseBoundChatModelMixin, ChatAnthropic):
+class _AnthropicUsage(ChatAnthropic):
+    """Carry forward optional inputs, then emit only the increase in cumulative usage."""
+
+    _previous: Any = PrivateAttr(default=None)
+    _reported: UsageMetadata | None = PrivateAttr(default=None)
+
+    def _astream(self, *args: Any, **kwargs: Any) -> AsyncIterator[ChatGenerationChunk]:
+        """Give each send its own counters while keeping the same bound SDK client."""
+        stream = self.model_copy()
+        return super(_AnthropicUsage, stream)._astream(*args, **kwargs)
+
+    def _make_message_chunk_from_anthropic_event(
+        self, event: Any, **kwargs: Any
+    ) -> tuple[AIMessageChunk | None, Any]:
+        if event.type == "message_start":
+            self._previous = event.message.usage
+            self._reported = None
+        elif event.type == "message_delta" and self._previous is not None:
+            missing = {
+                key: getattr(self._previous, key, None)
+                for key in (
+                    "input_tokens",
+                    "cache_read_input_tokens",
+                    "cache_creation_input_tokens",
+                )
+                if getattr(event.usage, key, None) is None
+            }
+            if "cache_creation_input_tokens" in missing and not getattr(
+                event.usage, "cache_creation", None
+            ):
+                missing["cache_creation"] = getattr(self._previous, "cache_creation", None)
+            self._previous = event.usage.model_copy(update=missing)
+            event = event.model_copy(update={"usage": self._previous})
+
+        chunk, block = super()._make_message_chunk_from_anthropic_event(event, **kwargs)
+        if chunk is not None and (total := chunk.usage_metadata):
+            chunk.usage_metadata = subtract_usage(total, self._reported)
+            self._reported = total
+        return chunk, block
+
+
+class LeaseChatAnthropic(LeaseBoundChatModelMixin, _AnthropicUsage):
     """``ChatAnthropic`` whose SDK clients use the lease-owned HTTP clients.
 
     The installed ``_client``/``_async_client`` properties draw from

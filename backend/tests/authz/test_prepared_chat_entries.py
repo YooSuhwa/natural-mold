@@ -61,6 +61,7 @@ def _assert_prepared(harness: ekit.Harness, row: ConversationRun, *, sends: int)
     assert not prepared_conversation_start.FALLBACKS, prepared_conversation_start.FALLBACKS
     assert row.status == "completed", (row.status, row.error_code, row.error_message)
     assert row.runtime_materialized_at is not None
+    assert (row.llm_path, row.llm_fallback_reason) == ("lease", None)
     assert row.runtime_materialization_sha256 == harness.leases[-1].digest
     assert harness.resolutions[-1] == (False, True)
     assert all(after is False for after, _ in harness.resolutions)
@@ -330,6 +331,7 @@ async def test_unsupported_agent_falls_back_to_legacy_deterministically(
     )
 
     assert prepared_conversation_start.FALLBACKS == {"middleware:openai_moderation": 1}
+    assert (row.llm_path, row.llm_fallback_reason) == ("ordinary", "middleware:openai_moderation")
     assert harness.prepare_agent_calls == 1 and harness.leases == []
     assert (row.status, row.error_code) == ("failed", "runtime_error")
     assert row.started_at is not None and row.worker_instance_id is not None

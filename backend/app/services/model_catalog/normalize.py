@@ -19,6 +19,7 @@ can keep provider+model collisions distinct.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -53,7 +54,7 @@ _PROVIDER_ALIASES: dict[str, str] = {
 }
 
 
-def _normalize_provider(raw: str | None) -> str | None:
+def normalize_provider(raw: str | None) -> str | None:
     if not raw:
         return None
     lowered = raw.lower().strip()
@@ -88,6 +89,9 @@ class ModelEntry:
     max_output_tokens: int | None = None
     cost_per_input_token: Decimal | None = None
     cost_per_output_token: Decimal | None = None
+    cost_per_cache_read_token: Decimal | None = None
+    cost_per_cache_write_token: Decimal | None = None
+    retires_on: str | None = None
     supports_vision: bool | None = None
     supports_function_calling: bool | None = None
     supports_reasoning: bool | None = None
@@ -128,7 +132,7 @@ def normalize_litellm(raw: dict[str, Any]) -> dict[tuple[str | None, str | None]
 
         prefix_provider, model_name = _split_litellm_id(key)
         provider_raw = meta.get("litellm_provider") or prefix_provider
-        provider = _normalize_provider(provider_raw)
+        provider = normalize_provider(provider_raw)
         if not provider or not model_name:
             continue
 
@@ -140,6 +144,9 @@ def normalize_litellm(raw: dict[str, Any]) -> dict[tuple[str | None, str | None]
             max_output_tokens=_safe_int(meta.get("max_output_tokens")),
             cost_per_input_token=_to_decimal(meta.get("input_cost_per_token")),
             cost_per_output_token=_to_decimal(meta.get("output_cost_per_token")),
+            cost_per_cache_read_token=_to_decimal(meta.get("cache_read_input_token_cost")),
+            cost_per_cache_write_token=_to_decimal(meta.get("cache_creation_input_token_cost")),
+            retires_on=_safe_day(meta.get("deprecation_date")),
             supports_vision=_safe_bool(meta.get("supports_vision")),
             supports_function_calling=_safe_bool(meta.get("supports_function_calling")),
             supports_reasoning=_safe_bool(meta.get("supports_reasoning")),
@@ -172,7 +179,7 @@ def normalize_openrouter(raw: Any) -> dict[tuple[str | None, str | None], ModelE
             continue
         owner_raw, model_name = ident.split("/", 1)
 
-        provider = _normalize_provider(owner_raw)
+        provider = normalize_provider(owner_raw)
         if not provider or not model_name:
             continue
 
@@ -192,6 +199,9 @@ def normalize_openrouter(raw: Any) -> dict[tuple[str | None, str | None], ModelE
             max_output_tokens=_safe_int(top.get("max_completion_tokens")),
             cost_per_input_token=_to_decimal(pricing.get("prompt")),
             cost_per_output_token=_to_decimal(pricing.get("completion")),
+            cost_per_cache_read_token=_to_decimal(pricing.get("input_cache_read")),
+            cost_per_cache_write_token=_to_decimal(pricing.get("input_cache_write")),
+            retires_on=_safe_day(item.get("expiration_date")),
             supports_vision=("image" in input_mod) if input_mod else None,
             supports_function_calling=("tools" in supported) if supported else None,
             supports_reasoning=("reasoning" in supported) if supported else None,
@@ -220,7 +230,7 @@ def normalize_llm_prices(raw: Any) -> dict[tuple[str | None, str | None], ModelE
     for item in items:
         if not isinstance(item, dict):
             continue
-        provider = _normalize_provider(item.get("vendor"))
+        provider = normalize_provider(item.get("vendor"))
         model_name = item.get("id")
         if not provider or not model_name:
             continue
@@ -293,7 +303,7 @@ def normalize_pydantic_genai(
     for provider_item in raw:
         if not isinstance(provider_item, dict):
             continue
-        provider = _normalize_provider(provider_item.get("id"))
+        provider = normalize_provider(provider_item.get("id"))
         if not provider:
             continue
 
@@ -329,6 +339,13 @@ NORMALIZER_BY_SOURCE = {
     "llm_prices": normalize_llm_prices,
     "pydantic_genai": normalize_pydantic_genai,
 }
+
+
+def _safe_day(value: Any) -> str | None:
+    try:
+        return date.fromisoformat(value[:10]).isoformat() if isinstance(value, str) else None
+    except ValueError:
+        return None
 
 
 def _safe_int(value: Any) -> int | None:
@@ -425,12 +442,12 @@ def normalize_ai_model_list(
 
         pricing_raw = node.get("pricing")
         pricing: dict[str, Any] = pricing_raw if isinstance(pricing_raw, dict) else {}
-        cost_in = _to_decimal(pricing.get("input_per_mtok"))
-        cost_out = _to_decimal(pricing.get("output_per_mtok"))
-        if cost_in is not None:
-            cost_in = cost_in / Decimal(1_000_000)
-        if cost_out is not None:
-            cost_out = cost_out / Decimal(1_000_000)
+
+        def per_token(name: str, pricing: dict[str, Any] = pricing) -> Decimal | None:
+            price = _to_decimal(pricing.get(name))
+            return None if price is None else price / Decimal(1_000_000)
+
+        cost_in, cost_out = per_token("input_per_mtok"), per_token("output_per_mtok")
 
         modalities_raw = node.get("modalities")
         modalities: dict[str, Any] = modalities_raw if isinstance(modalities_raw, dict) else {}
@@ -444,6 +461,9 @@ def normalize_ai_model_list(
             max_output_tokens=_safe_int(node.get("max_output_tokens")),
             cost_per_input_token=cost_in,
             cost_per_output_token=cost_out,
+            cost_per_cache_read_token=per_token("cached_input_per_mtok"),
+            cost_per_cache_write_token=per_token("cache_write_per_mtok"),
+            retires_on=_safe_day(node.get("deprecation_date")),
             input_modalities=_safe_list(modalities.get("input")),
             output_modalities=_safe_list(modalities.get("output")),
             rankings=rankings,
@@ -457,7 +477,7 @@ def normalize_ai_model_list(
                 if not isinstance(alias, str) or "/" not in alias:
                     continue
                 provider_raw, model_part = alias.split("/", 1)
-                provider = _normalize_provider(provider_raw)
+                provider = normalize_provider(provider_raw)
                 if not provider:
                     continue
                 aliased = ModelEntry(
@@ -468,6 +488,8 @@ def normalize_ai_model_list(
                     max_output_tokens=entry.max_output_tokens,
                     cost_per_input_token=entry.cost_per_input_token,
                     cost_per_output_token=entry.cost_per_output_token,
+                    cost_per_cache_read_token=entry.cost_per_cache_read_token,
+                    cost_per_cache_write_token=entry.cost_per_cache_write_token,
                     input_modalities=entry.input_modalities,
                     output_modalities=entry.output_modalities,
                     rankings=rankings,

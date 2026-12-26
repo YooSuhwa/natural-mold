@@ -74,11 +74,16 @@ ENTRIES = {
     ),
     "services.conversation_run_queue_launch.launch_claimed_input": (
         "dispatch",
-        "_launch_claimed_input",
+        "_launch_with_model",
     ),
     "services.conversation_run_queue_launch.launch_claimed_input_here": (
         "dispatch",
+        "_launch_with_model",
+    ),
+    "services.conversation_run_queue_launch._launch_with_model": (
+        "dispatch",
         "_launch_claimed_input",
+        "Start again from the first check after a model was chosen for the question.",
     ),
     "services.conversation_run_queue_launch._launch_claimed_input": (
         "assignment",

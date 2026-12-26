@@ -481,9 +481,14 @@ async def update_model_catalog() -> dict[str, Any]:
     """Run the multi-source catalog refresh + 3-layer merge build."""
 
     from app.services.model_catalog_updater import update_catalog
+    from app.services.model_service import fill_catalog_facts
 
     try:
-        return await update_catalog()
+        report = await update_catalog()
+        async with platform_session("scheduler.model_catalog", maker=async_session) as db:
+            await fill_catalog_facts(db)
+            await db.commit()
+        return report
     except Exception:
         logger.exception("model catalog update failed; will retry next run")
         return {"status": "error"}
@@ -1142,6 +1147,39 @@ def register_skill_runtime_cleanup_job() -> None:
         "Scheduled skill runtime root cleanup: every %ds (retention=%ds)",
         _SKILL_RUNTIME_CLEANUP_INTERVAL_SECONDS,
         _SKILL_RUNTIME_RETENTION_SECONDS,
+    )
+
+
+LLM_CALL_SETTLEMENT_JOB_ID = "llm_call_settlement"
+_LLM_CALL_SETTLEMENT_INTERVAL_SECONDS = 60
+
+
+async def settle_abandoned_llm_calls() -> None:
+    """Give back what model calls of a process that died still hold against a limit."""
+    from app.llm_gateway.ledger import PostgresLedger
+
+    try:
+        settled = await PostgresLedger().reap()
+        if settled:
+            logger.info("Settled %d abandoned model calls", settled)
+    except Exception:
+        logger.exception("Abandoned model calls were not settled; will retry next run")
+
+
+def register_llm_call_settlement_job() -> None:
+    """Register the settlement of abandoned model calls. Idempotent."""
+    scheduler = get_scheduler()
+    if not scheduler.running:
+        logger.debug("Scheduler not running; skipping model call settlement registration")
+        return
+    scheduler.add_job(
+        _leader_job_runner(),
+        IntervalTrigger(seconds=_LLM_CALL_SETTLEMENT_INTERVAL_SECONDS),
+        id=LLM_CALL_SETTLEMENT_JOB_ID,
+        args=[LeaderSchedulerJobId.LLM_CALL_SETTLEMENT],
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
     )
 
 

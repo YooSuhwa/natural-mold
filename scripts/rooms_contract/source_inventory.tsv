@@ -1634,7 +1634,6 @@ services/company_execution_settings.py	skill_mode	conversation.source != 'ui' or
 services/conversation_agent_context.py	_resolve_skill_builder_agent_context	source=AgentRunSource.CHAT	origin
 services/conversation_agent_context.py	async_subagent_targets	not chosen or not subagents or conv.source not in {'ui', 'draft'} or (conv.side_chat_parent_id is not None) or (not settings.inbox_agent_sources_enabled) or ((await effective_setting(db, AGENTS_ASYNC_SUBAGENTS, context)).value is not True)	no-child
 services/conversation_agent_context.py	resolve_agent_context	agent is None or (room and agent.runtime_profile != AGENT_RUNTIME_PROFILE_STANDARD)	room-actor
-services/conversation_agent_context.py	resolve_agent_context	agent.model.max_output_tokens if agent.is_moldy_managed and (not room) and (agent.model.provider == 'openai_compatible') else None	private-only
 services/conversation_agent_context.py	resolve_agent_context	archive_days = 0	switch
 services/conversation_agent_context.py	resolve_agent_context	await read_run_instructions(db, context) if room else None	room-instructions
 services/conversation_agent_context.py	resolve_agent_context	conv.source == 'ui' and runtime_policy.effective.conversation_messages and settings.inbox_agent_sources_enabled and ((await effective_setting(db, CONVERSATION_MESSAGES, context)).value is True)	private-only
@@ -1647,6 +1646,7 @@ services/conversation_agent_context.py	resolve_agent_context	conv.source == WORK
 services/conversation_agent_context.py	resolve_agent_context	include_subagents and (not cfg.independent_job) and (not cfg.room_text_only)	switch
 services/conversation_agent_context.py	resolve_agent_context	live_tool_grants(db, conversation_id)	switch
 services/conversation_agent_context.py	resolve_agent_context	load_execution_conversation(db, conversation_id, context)	room-proof
+services/conversation_agent_context.py	resolve_agent_context	model.max_output_tokens if agent.is_moldy_managed and (not room) and (model.provider == 'openai_compatible') else None	private-only
 services/conversation_agent_context.py	resolve_agent_context	not room	room-runtime
 services/conversation_agent_context.py	resolve_agent_context	not room	room-runtime
 services/conversation_agent_context.py	resolve_agent_context	not room	room-runtime
@@ -1656,8 +1656,9 @@ services/conversation_agent_context.py	resolve_agent_context	not room and conv.s
 services/conversation_agent_context.py	resolve_agent_context	not room and conv.source not in PRIVATE_CHAT_SOURCES	no-personal
 services/conversation_agent_context.py	resolve_agent_context	room and user.id != context.user_id	room-actor
 services/conversation_agent_context.py	resolve_agent_context	room_text_policy is not None and (not room or room_text_policy.surface != 'room_text' or room_text_policy.tenant_id != context.tenant_id)	room-instructions
+services/conversation_agent_context.py	resolve_agent_context	routed_model_id is not None and (not room)	private-only
 services/conversation_agent_context.py	resolve_agent_context	specs_for_agent(db, context, agent.id)	switch
-services/conversation_agent_context.py	resolve_agent_context	str(agent.model.default_credential_id) if room and agent.model.default_credential_id else None	credential
+services/conversation_agent_context.py	resolve_agent_context	str(model.default_credential_id) if room and model.default_credential_id else None	credential
 services/conversation_agent_context.py	resolve_agent_context	stream_attr('with_user_display_name_context')('', user)	switch
 services/conversation_archive_public_text.py	load_archive_public_text	ConversationRun.source == 'chat'	retain
 services/conversation_archive_public_text.py	load_archive_public_text	ConversationRun.source.in_(('start', 'chat', 'edit'))	retain
@@ -1891,6 +1892,7 @@ services/office_appearance.py	editable_agents	require_room_revocations_clear(db,
 services/platform/tenant_export_archive.py	_write	Conversation.source == 'room'	privacy
 services/platform/tenant_export_archive.py	_write	sources = safe_sources(sources, rooms, retain_room_records=True)	switch
 services/prepared_conversation_start.py	start_owned_run	cfg.run_path == 'chat' and (cfg.past_conversations and (not split) or cfg.async_subagents or cfg.conversation_messages or cfg.workflow_tools)	room-proof
+services/prepared_conversation_start.py	start_owned_run	cfg.run_path in UNATTENDED_PATHS	envelope
 services/prepared_conversation_start.py	start_owned_run	cfg.run_path in UNATTENDED_PATHS or (not split and inputs.checkpoint_recovery and (recovery_runtime_digest(cfg) is not None))	envelope
 services/prepared_conversation_start.py	start_owned_run	inputs.cfg.room_execution is not None	room-proof
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	(room or cfg.room_execution) and (cfg.org_context != request.context or cfg.run_path != 'chat')	room-proof
@@ -2641,6 +2643,9 @@ services/rooms_participants.py	agent_candidates	require_room_revocations_clear(d
 services/run_feature_settings.py	configure_run_steering	cfg.room_execution is not None	room-steer
 services/run_feature_settings.py	configure_run_steering	cfg.steer_store = None	switch
 services/run_feature_settings.py	configure_run_steering	wanted and cfg.run_path == 'chat' and (cfg.runtime_profile == 'standard')	room-steer
+services/run_model_routing.py	_open_choice	Conversation.source == 'ui'	private-only
+services/run_model_routing.py	_open_choice	ConversationRunInput.source == 'chat'	private-only
+services/run_model_routing.py	routed_model_id	row is None or row.routed_model_id is not None or row.source != 'resume'	private-only
 services/share_service.py	create_or_get_active_share	conversation.source in PRIVATE_CHAT_SOURCES or not await can_read_thread(db, context, conversation.id, public=True)	no-share
 services/share_service.py	load_share_with_conversation_and_agent	conversation is None or conversation.agent_id is None or conversation.source in PRIVATE_CHAT_SOURCES or (conversation.source == ROOM_SOURCE)	no-share
 services/share_service.py	load_share_with_conversation_and_agent	conversation.source == INDEPENDENT_JOB_SOURCE	no-share

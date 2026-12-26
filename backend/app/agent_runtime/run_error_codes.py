@@ -38,6 +38,7 @@ DENIAL_RUN_ERROR_CODES: Mapping[str, str] = {
     "organization_archived": "organization_archived",
     "prepared_run_lease_missing": "prepared_run_lease_missing",
     "auth_required": "auth_required",
+    "quota_exceeded": "quota_exceeded",
 }
 CALL_LIMIT_REACHED = "call_limit_reached"
 CALL_LIMIT_ERRORS = (

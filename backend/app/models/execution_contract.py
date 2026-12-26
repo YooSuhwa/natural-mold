@@ -68,7 +68,7 @@ class ExecutionRequest(Scoped, Base):
     request_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     source_kind: Mapped[str]
     source_id: Mapped[str]
-    caller_user_id: Mapped[UUID]
+    caller_user_id: Mapped[UUID | None]
     target_id: Mapped[UUID]
     input_id: Mapped[UUID | None]
     conversation_id: Mapped[UUID | None]
@@ -85,6 +85,10 @@ class ExecutionRequest(Scoped, Base):
     contract_version: Mapped[int] = mapped_column(server_default="1")
     state: Mapped[str] = mapped_column(default="accepted")
     __table_args__ = (
+        Check(
+            "caller_user_id IS NOT NULL OR source_kind IN "
+            "('memory_index','health_check','llm_system')"
+        ),
         *scoped("request_id"),
         Unique(*K, "accept_key"),
         Unique("request_id", "conversation_id"),
@@ -124,7 +128,7 @@ class Participant(Scoped, Base):
     parent_path_id: Mapped[UUID | None]
     run_source: Mapped[str]
     invoker_type: Mapped[str]
-    caller_user_id: Mapped[UUID]
+    caller_user_id: Mapped[UUID | None]
     actor_agent_id: Mapped[UUID | None]
     resource_owner_user_id: Mapped[UUID | None]
     on_behalf_of_user_id: Mapped[UUID | None]
@@ -132,6 +136,10 @@ class Participant(Scoped, Base):
     billing_scope: Mapped[str]
     policy_version: Mapped[str]
     __table_args__ = (
+        Check(
+            "caller_user_id IS NOT NULL OR run_source IN "
+            "('memory_index','health_check','llm_system')"
+        ),
         *scoped("participant_id"),
         ref("requests", "request_id"),
         run_ref("run_id"),
@@ -228,8 +236,24 @@ class Attempt(Scoped, Base):
     started_at: Mapped[datetime] = mapped_column(TIME, server_default=func.now())
     ended_at: Mapped[datetime | None] = mapped_column(TIME)
     outcome: Mapped[str | None]
+    purpose: Mapped[str | None]
+    model_id: Mapped[UUID | None] = mapped_column(ForeignKey("models.id", ondelete="SET NULL"))
+    route_key: Mapped[str | None]
+    transport: Mapped[str | None]
+    error_kind: Mapped[str | None]
+    http_status: Mapped[int | None]
+    provider_request_id: Mapped[str | None]
+    response_model: Mapped[str | None]
+    first_token_ms: Mapped[int | None]
+    latency_ms: Mapped[int | None]
+    tokens_in: Mapped[int | None]
+    tokens_out: Mapped[int | None]
+    tokens_cached: Mapped[int | None]
+    cost_source: Mapped[str | None]
+    lost_amount: Mapped[Decimal | None] = mapped_column(MONEY)
     __table_args__ = (
         *scoped("attempt_id"),
+        Check("cost_source IN ('provider','catalog','estimate','unknown')"),
         Unique(*K, "effect_id", "attempt_id"),
         ref("effects", "request_id", "path_id", "effect_id"),
         ref("participants", "request_id", "path_id", "participant_id"),
@@ -266,6 +290,7 @@ class Reservation(Scoped, Base):
     provider: Mapped[str]
     currency: Mapped[str] = mapped_column(default="USD")
     rate_version: Mapped[str]
+    quote_kind: Mapped[str] = mapped_column(default="fixed", server_default="fixed")
     max_amount: Mapped[Decimal] = mapped_column(MONEY)
     actual_amount: Mapped[Decimal | None] = mapped_column(MONEY)
     state: Mapped[str] = mapped_column(default="reserved")
@@ -277,6 +302,7 @@ class Reservation(Scoped, Base):
         Unique(*K, "effect_id"),
         Unique(*K, "reservation_id", "effect_id"),
         Check("max_amount>=0 AND actual_amount>=0 AND currency='USD'"),
+        Check("quote_kind IN ('fixed','estimate')"),
         Check("state IN ('reserved','dispatching','confirmed','settled','released','unknown')"),
         Index("ix_execution_hold_expiry", "tenant_id", "state", "expires_at"),
         Index("ix_execution_hold_age", "tenant_id", "state", "updated_at"),
@@ -293,6 +319,8 @@ class BudgetPeriod(Versioned, Base):
     lifetime_limit: Mapped[Decimal | None] = mapped_column(MONEY)
     period_end: Mapped[datetime | None] = mapped_column(TIME)
     currency: Mapped[str] = mapped_column(default="USD")
+    held: Mapped[Decimal] = mapped_column(MONEY, default=0, server_default="0")
+    posted: Mapped[Decimal] = mapped_column(MONEY, default=0, server_default="0")
     __table_args__ = (
         Unique("tenant_id", "period_id"),
         Unique("tenant_id", "axis", "subject_key", "period_kind", "period_start", "currency"),
@@ -307,6 +335,7 @@ class Allocation(Scoped, Base):
     period_id: Mapped[UUID] = mapped_column(primary_key=True)
     allocated: Mapped[Decimal] = mapped_column(MONEY)
     released: Mapped[Decimal] = mapped_column(MONEY, default=0)
+    drawn: Mapped[Decimal] = mapped_column(MONEY, default=0, server_default="0")
     __table_args__ = (
         *scoped("reservation_id", "period_id"),
         ref("reservations", "reservation_id"),

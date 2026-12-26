@@ -156,15 +156,15 @@ async def test_interrupted_team_upgrade_preserves_legacy_decisions_and_explicit_
                     "agent_id": aid,
                     "conversation_id": cid,
                 }
-                run = ConversationRun(
+                run_id = uuid4()
+                values = {
                     **common,
-                    user_id=ctx.user_id,
-                    source="chat",
-                    status="interrupted",
-                    interrupt_id="legacy",
-                )
-                db.add(run)
-                await db.flush()
+                    "user_id": ctx.user_id,
+                    "source": "chat",
+                    "status": "interrupted",
+                    "interrupt_id": "legacy",
+                }
+                await db.execute(insert(ConversationRun).values(id=run_id, **values))
                 approval_id = uuid4()
                 await db.execute(
                     insert(ApprovalRequest).values(
@@ -172,7 +172,7 @@ async def test_interrupted_team_upgrade_preserves_legacy_decisions_and_explicit_
                         **common,
                         subject_user_id=ctx.user_id,
                         decider_user_id=ctx.user_id,
-                        run_id=run.id,
+                        run_id=run_id,
                         interrupt_id="legacy",
                         args_digest="b" * 64,
                         source="chat",
@@ -182,7 +182,7 @@ async def test_interrupted_team_upgrade_preserves_legacy_decisions_and_explicit_
                 wait = ToolConnectionWait(
                     **common,
                     user_id=ctx.user_id,
-                    source_run_id=run.id,
+                    source_run_id=run_id,
                     target_kind="checkpoint",
                     slots=[{"id": "legacy"}],
                     status="waiting",
@@ -193,7 +193,15 @@ async def test_interrupted_team_upgrade_preserves_legacy_decisions_and_explicit_
 
             async def check_legacy():
                 async with sessions() as db:
-                    old = await db.get_one(ConversationRun, run.id)
+                    old = (
+                        await db.execute(
+                            select(
+                                ConversationRun.id,
+                                ConversationRun.status,
+                                ConversationRun.interrupt_id,
+                            ).filter_by(id=run_id)
+                        )
+                    ).one()
                     decision = (
                         await db.execute(
                             select(
