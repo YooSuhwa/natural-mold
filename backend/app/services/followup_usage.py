@@ -60,21 +60,9 @@ async def latest_turn(
 async def system_catalog_model(
     db: AsyncSession, context: OrgContext, resolved: ResolvedSystemModel
 ) -> Model | None:
-    """Only an unambiguous catalog match can supply rates and model attribution."""
-    rows = (
-        await db.scalars(
-            select(Model)
-            .where(
-                Model.provider == resolved.provider,
-                Model.model_name == resolved.model_name,
-                Model.kind == "chat",
-                Model.base_url == resolved.base_url,
-                Model.tenant_id == (context.tenant_id if resolved.tenant_credential else None),
-            )
-            .limit(2)
-        )
-    ).all()
-    return rows[0] if len(rows) == 1 else None
+    from app.llm_gateway import credentials
+
+    return await credentials.system_catalog_model(db, context.tenant_id, resolved)
 
 
 async def claim_suggestion(
@@ -132,6 +120,8 @@ async def settle_suggestion(
     model: Model | None,
     result: object,
     gateway_cost: Decimal | None,
+    *,
+    gateway_booked: bool,
 ) -> None:
     run = await db.scalar(
         select(ConversationRun)
@@ -151,7 +141,7 @@ async def settle_suggestion(
     if gateway_cost is not None and not cost:
         cost = gateway_cost
     run.metadata_json = {**(run.metadata_json or {}), _KEY: "settled" if usage else "unmeasured"}
-    if usage or cost is not None:
+    if not gateway_booked and (usage or cost is not None):
         prompt = usage["prompt_tokens"] if usage else 0
         completion = usage["completion_tokens"] if usage else 0
         attribution = usage_columns(run)

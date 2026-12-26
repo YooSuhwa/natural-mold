@@ -59,12 +59,22 @@ class AgentGatewayUnavailable(RuntimeError):
     """The worker could not connect to the shared gateway before sending anything."""
 
 
+class BodyTooLarge(LeaseProviderTransportError):
+    def __init__(self) -> None:
+        super().__init__("모델 요청 본문이 64MiB를 넘었습니다.", code="llm_body_too_large")
+
+
 def _chain(error: BaseException | None) -> Iterator[BaseException]:
     for _ in range(8):
         if error is None:
             return
         yield error
         error = error.__cause__ or error.__context__
+
+
+def oversized_body(error: BaseException) -> BodyTooLarge | None:
+    """The SDKs wrap local HTTP request-hook failures as connection errors."""
+    return next((item for item in _chain(error) if isinstance(item, BodyTooLarge)), None)
 
 
 def _headers(error: BaseException) -> Mapping[str, str]:

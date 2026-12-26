@@ -54,8 +54,17 @@ def compile_workflow_editor(cfg: WorkflowEditGraphConfig, checkpointer: BaseChec
             model, _ = await ai_edit.system_edit_model(
                 cfg.org_context,
                 resolved=ResolvedSystemModel(
-                    cfg.provider, cfg.model_name, cfg.api_key, cfg.base_url
+                    cfg.provider,
+                    cfg.model_name,
+                    cfg.api_key,
+                    cfg.base_url,
+                    tenant_credential=cfg.llm_credential_scope == "tenant",
+                    credential_id=UUID(cfg.resolved_model_credential_id)
+                    if cfg.resolved_model_credential_id
+                    else None,
                 ),
+                run_id=run_id,
+                agent_id=UUID(cfg.agent_id) if cfg.agent_id else None,
             )
             result = await ai_edit.assist(
                 db,

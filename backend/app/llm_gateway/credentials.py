@@ -24,8 +24,9 @@ if TYPE_CHECKING:
     from app.services.system_credential_resolver import ResolvedSystemModel
 
 
-def gateway_enabled(purpose: str) -> bool:
-    return purpose in (
+def gateway_enabled(purpose: str, provider: str | None = None) -> bool:
+    """The scripted E2E model answers in process, so it has no destination to send to."""
+    return provider != "e2e_scripted" and purpose in (
         item.strip() for item in settings.llm_gateway_callers.split(",") if item.strip()
     )
 

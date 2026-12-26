@@ -111,7 +111,9 @@ async def test_private_data_stays_out_of_history_memory_and_exports(
                 usage_metadata={"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
             )
 
-    monkeypatch.setattr(runner, "create_chat_model", lambda *args, **kwargs: Reply())
+    monkeypatch.setattr(
+        "app.agent_runtime.model_factory.create_chat_model", lambda *args, **kwargs: Reply()
+    )
 
     async def counts():
         return [

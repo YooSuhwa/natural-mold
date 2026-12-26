@@ -170,6 +170,7 @@ class PostgresLedger:
                 request_id=call_id,
                 source_kind=spec.source_kind,
                 source_id=source_id,
+                origin_run_id=spec.origin_run_id,
                 caller_user_id=spec.user_id if scope.org_id else None,
                 target_id=target,
                 revision=1,

@@ -122,6 +122,8 @@ async def resolve_workflow_editor(
         cost_per_output_token=float(output_rate) if output_rate is not None else None,
         api_key=model.api_key,
         base_url=model.base_url,
+        llm_credential_scope="tenant" if model.tenant_credential else None,
+        resolved_model_credential_id=str(model.credential_id) if model.credential_id else None,
         system_prompt=agent.system_prompt,
         tools_config=[],
         thread_id=str(conversation.id),

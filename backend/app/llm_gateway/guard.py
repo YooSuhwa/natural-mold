@@ -11,7 +11,7 @@ import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from time import monotonic
 from typing import Any, NamedTuple, cast
@@ -21,6 +21,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.outputs import ChatGeneration, ChatResult
 
+from app.agent_runtime.gateway_cost import capture_gateway_cost
 from app.agent_runtime.lease_bound_model import LeaseSendGuard, _aclose
 from app.agent_runtime.runtime.model_refusal import refusal_in_message
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError
@@ -40,7 +41,7 @@ from .contracts import (
     Ticket,
     Usage,
 )
-from .errors import AgentGatewayUnavailable, classify
+from .errors import AgentGatewayUnavailable, classify, oversized_body
 from .tracing import CallSpans
 
 logger = logging.getLogger(__name__)
@@ -249,6 +250,8 @@ class GatewayGuard(LeaseSendGuard):
         )
         if gateway_unreachable and wait is None:
             raise AgentGatewayUnavailable("Could not connect to agentgateway") from error
+        if (too_large := oversized_body(error)) is not None and too_large is not error:
+            raise too_large from None
         return wait
 
     async def send[T](
@@ -268,7 +271,8 @@ class GatewayGuard(LeaseSendGuard):
                 started = monotonic()
                 previous = SEND_PASS.set(carried)
                 try:
-                    result = await attempt()
+                    with capture_gateway_cost() as receipt:
+                        result = await attempt()
                 except (Exception, asyncio.CancelledError) as error:
                     wait = await self._fail(record, ticket, error, started)
                     if wait is None:
@@ -278,7 +282,12 @@ class GatewayGuard(LeaseSendGuard):
                         outcome = _refusal(started)
                     else:
                         latency = round((monotonic() - started) * 1000)
-                        outcome = Outcome("success", measure(result), latency_ms=latency)
+                        usage = measure(result)
+                        if receipt.cost is not None and (
+                            usage is None or usage.provider_cost is None
+                        ):
+                            usage = replace(usage or Usage(), provider_cost=receipt.cost)
+                        outcome = Outcome("success", usage, latency_ms=latency)
                     await self._close(record, ticket, outcome)
                     return result
                 finally:

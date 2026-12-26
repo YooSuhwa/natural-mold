@@ -10,13 +10,14 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chat_recovery.identity import recovery_runtime_digest
-from app.llm_gateway.contracts import CallSpec
+from app.llm_gateway.contracts import CallSpec, RouteCall, Ticket
 from app.llm_gateway.routing import (
     SETTING,
     Choice,
@@ -262,7 +263,8 @@ async def test_the_classifier_is_asked_without_a_database_session(chat: Chat) ->
                 open_sessions.remove(db)
 
     async def classify(_: Any, policy: RoutingPolicy, text: str, spec: CallSpec) -> Choice:
-        assert spec.run_id == chat.seeded.run_id
+        assert spec.run_id is None
+        assert spec.origin_run_id == chat.seeded.run_id
         assert not open_sessions
         asked.append(text)
         return Choice("light", "classifier")
@@ -271,16 +273,60 @@ async def test_the_classifier_is_asked_without_a_database_session(chat: Chat) ->
     assert len(asked) == 1 and run.routed_model_id == chat.light
 
 
+async def test_classifier_checks_the_key_against_the_selected_address(
+    chat: Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.authz.e07_support import credential
+
+    ctx = chat.seeded.graph.context
+    key = await credential(chat.db, tenant_id=ctx.tenant_id)
+    key.allowed_hosts = ["other.example.test"]
+    await chat.db.execute(
+        update(Model)
+        .where(Model.id == chat.light)
+        .values(provider="openai", base_url=URLS["openai"], default_credential_id=key.id)
+    )
+    await chat.db.commit()
+    wire = Provider("light").install(monkeypatch)
+    policy = RoutingPolicy(mode="on", classifier_model_id=chat.light)
+    spec = CallSpec(
+        "model_routing",
+        ctx.tenant_id,
+        ctx.org_id,
+        ctx.user_id,
+        chat.seeded.graph.agent_id,
+        origin_run_id=chat.seeded.run_id,
+    )
+
+    async def classify() -> Choice:
+        return await ask_classifier(TestSession, policy, "질문", spec, ledger=Notes())
+
+    assert await classify() == Choice("standard", "classifier_unavailable")
+    assert not wire.sent
+    key.allowed_hosts = ["openai.example.test"]
+    await chat.db.commit()
+    assert await classify() == Choice("light", "classifier")
+    assert wire.hosts == ["openai.example.test"]
+
+
 async def test_the_classifier_call_goes_through_the_gateway(
     chat: Chat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await chat.policy(mode="on", classifier_model_id=chat.light)
-    wire, notes = Provider("light").install(monkeypatch), Notes()
+    selected = uuid.uuid4()
 
-    async def key(*_: Any, **__: Any) -> tuple[str, None]:
-        return "sk-company", None
+    class ClassifierLedger(Notes):
+        async def open(self, call: RouteCall) -> Ticket:
+            assert call.route.credential_id == selected
+            assert call.spec.run_id is None and call.spec.origin_run_id == chat.seeded.run_id
+            return await super().open(call)
 
-    monkeypatch.setattr("app.services.run_model_routing.open_model_key", key)
+    wire, notes = Provider("light").install(monkeypatch), ClassifierLedger()
+
+    async def key(*_: Any, **__: Any) -> tuple[str, None, uuid.UUID]:
+        return "sk-company", None, selected
+
+    monkeypatch.setattr("app.services.run_model_routing.open_model_credential", key)
     await chat.db.execute(
         update(Model).where(Model.id == chat.light).values(base_url=URLS["anthropic"])
     )
@@ -305,6 +351,75 @@ async def test_a_failure_leaves_the_agents_model(
     assert (await chat.ask("안녕")).routed_model_id is None
     async with TestSession() as db:
         assert await db.scalar(select(ConversationRun.model_routing)) is None
+
+
+async def test_classifier_switch_restores_authorized_transport_without_disabling_routing(
+    chat: Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    import httpx
+
+    from app.config import settings
+    from app.llm_authz.tokens import verify
+    from app.llm_gateway.ledger import PostgresLedger
+    from app.models.execution_contract import Attempt, ExecutionRequest
+    from tests.authz.lease_provider_wire import one_wire_for_both_paths
+    from tests.llm_gateway.fakes import ANSWERS, MODELS
+
+    selected = uuid.uuid4()
+    policy = RoutingPolicy(mode="on", classifier_model_id=chat.light)
+    context = chat.seeded.graph.context
+    spec = CallSpec(
+        "model_routing",
+        context.tenant_id,
+        context.org_id,
+        context.user_id,
+        chat.seeded.graph.agent_id,
+        origin_run_id=chat.seeded.run_id,
+    )
+    await chat.db.execute(
+        update(Model)
+        .where(Model.id == chat.light)
+        .values(provider="openai", model_name=MODELS["openai"], base_url=None)
+    )
+    await chat.db.commit()
+    monkeypatch.setattr(settings, "llm_gateway_transport", "agentgateway")
+    monkeypatch.setattr(settings, "llm_agentgateway_url", "http://gateway.test")
+    monkeypatch.setattr(settings, "llm_authz_token_secret", "fixture" * 8)
+    monkeypatch.setattr(
+        "app.services.run_model_routing.open_model_credential",
+        AsyncMock(return_value=("fixture-model-key", None, selected)),
+    )
+    wire: list[httpx.Request] = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        wire.append(request)
+        return httpx.Response(200, json=ANSWERS["openai"]("light"))
+
+    async def classify() -> Choice:
+        return await ask_classifier(
+            TestSession, policy, "재고를 확인해 주세요.", spec, ledger=PostgresLedger(TestSession)
+        )
+
+    with one_wire_for_both_paths(monkeypatch, reply):
+        with monkeypatch.context() as disabled:
+            disabled.setattr(settings, "llm_gateway_callers", "followup")
+            assert await classify() == Choice("light", "classifier")
+        assert await classify() == Choice("light", "classifier")
+    direct, restored = wire
+    assert str(direct.url) == "https://api.openai.com/v1/chat/completions"
+    assert direct.headers["authorization"] == "Bearer fixture-model-key"
+    assert str(restored.url) == "http://gateway.test/openai/v1/chat/completions"
+    grant = verify(restored.headers["authorization"].removeprefix("Bearer "))
+    assert grant.credential_id == selected
+    assert json.loads(direct.content) == json.loads(restored.content)
+    attempts = {row.transport: row for row in await chat.db.scalars(select(Attempt))}
+    assert attempts["agentgateway"].attempt_id == grant.attempt_id
+    for attempt in (attempts["direct"], attempts["agentgateway"]):
+        request = await chat.db.get_one(ExecutionRequest, attempt.request_id)
+        assert request.origin_run_id == chat.seeded.run_id
+        assert attempt.purpose == "model_routing" and attempt.outcome == "success"
 
 
 @pytest.mark.parametrize("policy", [{"mode": "off"}, {"mode": "on", "org_ids": []}])

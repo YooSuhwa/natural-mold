@@ -25,6 +25,7 @@ MODEL_ENTRY_POINTS = frozenset(
 
 REVIEWED: dict[str, str] = {
     "llm_gateway/credentials.py": "transport for an auxiliary call on rollback",
+    "services/run_model_routing.py": "guarded: the agent's llm_send check before classification",
     "llm_gateway/transports/direct.py": "transport only: the caller that built the messages "
     "keeps its own decision",
     "llm_gateway/transports/agentgateway.py": "transport only: the caller that built the "
