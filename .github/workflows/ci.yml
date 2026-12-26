@@ -64,6 +64,10 @@ jobs:
       - run: uv sync --frozen --all-extras
       - id: ruff
         run: uv run ruff check .
+      - name: Verify pinned skill grading sources
+        id: skill-grader
+        if: ${{ !cancelled() }}
+        run: uv run python -I -S -B app/skills/intake/grader_child.py verify
       - name: Model-check one-time trigger admission
         if: ${{ !cancelled() }}
         run: uv run pytest -qs tests/test_trigger_admission_model.py

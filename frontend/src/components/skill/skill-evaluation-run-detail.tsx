@@ -9,11 +9,14 @@ import { formatDisplayNumber, formatDisplayUsd } from '@/lib/utils/display-forma
 import type { JsonObject, JsonValue } from '@/lib/types/json'
 import type { SkillCaseFeedback, SkillEvaluationRun } from '@/lib/types/skill-evaluation'
 
-import { ComparisonIntervals, AnswerChecks } from './skill-evaluation-measurements'
+import { evaluationFailure, useEvaluationMessage } from './skill-evaluation-messages'
+import { SkillEvaluationReasons } from './skill-evaluation-reasons'
+import { AnswerChecks } from './skill-evaluation-measurements'
 import { SkillBenchmarkPanel } from './skill-benchmark-panel'
 import { SkillCaseFeedbackControls } from './skill-case-feedback-controls'
 
 type SkillEvaluationRunDetailProps = {
+  readonly canEdit?: boolean
   readonly currentSkillContentHash?: string | null
   readonly isLoading?: boolean
   readonly cases?: readonly JsonValue[]
@@ -57,8 +60,17 @@ function jsonRecord(value: JsonValue): JsonObject | null {
 function metricItems(run: SkillEvaluationRun, t: ReturnType<typeof useTranslations>) {
   const passRate = numberValue(run.summary, 'pass_rate')
   const triggerAccuracy = numberValue(run.summary, 'trigger_accuracy')
-  const averageDurationMs = numberValue(run.summary, 'average_duration_ms')
-  const tokenDelta = numberValue(run.summary, 'token_delta')
+  const averageDurationMs =
+    typeof run.benchmark?.with_average_duration_ms === 'number'
+      ? null
+      : numberValue(run.summary, 'average_duration_ms')
+  const tokenDelta =
+    run.benchmark?.baseline_skipped === true ||
+    typeof run.benchmark?.requested === 'number' ||
+    typeof run.benchmark?.token_pairs === 'number' ||
+    typeof run.benchmark?.without_skill_pass_rate === 'number'
+      ? null
+      : numberValue(run.summary, 'token_delta')
 
   return [
     passRate === null ? null : t('metric.passRate', { rate: normalizedRate(passRate) }),
@@ -98,6 +110,7 @@ function usageItems(run: SkillEvaluationRun, t: ReturnType<typeof useTranslation
 
 export function SkillEvaluationRunDetail({
   currentSkillContentHash,
+  canEdit,
   cases,
   isLoading = false,
   run,
@@ -105,7 +118,8 @@ export function SkillEvaluationRunDetail({
 }: SkillEvaluationRunDetailProps) {
   const t = useTranslations('skill.detailDialog.evaluation')
   const intro = useTranslations('skill.intake')
-  const feedbackEnabled = Boolean(skillId && run && run.status === 'completed')
+  const message = useEvaluationMessage()
+  const feedbackEnabled = Boolean(canEdit !== false && skillId && run && run.status === 'completed')
   const { data: caseFeedback } = useSkillEvaluationCaseFeedback(
     feedbackEnabled ? skillId : null,
     feedbackEnabled ? (run?.evaluation_set_id ?? null) : null,
@@ -131,12 +145,13 @@ export function SkillEvaluationRunDetail({
     )
   }
 
+  const failure = evaluationFailure(run)
   const metrics = metricItems(run, t)
   const usageLines = usageItems(run, t)
   const caseResults = run.case_results ?? []
 
   return (
-    <section className="rounded-lg border border-border/70 p-4">
+    <section className="min-w-0 rounded-lg border border-border/70 p-4 [overflow-wrap:anywhere]">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-sm font-semibold">{t('detailTitle')}</h3>
@@ -147,9 +162,7 @@ export function SkillEvaluationRunDetail({
         </span>
       </div>
 
-      {(
-        ['target_recall', 'false_positive_rate', 'selection_errors', 'missing_grades'] as const
-      ).map((key) => {
+      {(['target_recall', 'false_positive_rate', 'selection_errors'] as const).map((key) => {
         const value = numberValue(run.summary, key)
         return value === null ? null : (
           <p key={key} className="text-body">
@@ -162,25 +175,6 @@ export function SkillEvaluationRunDetail({
           </p>
         )
       })}
-      {typeof run.benchmark?.status === 'string' &&
-        ['improved', 'worse', 'similar', 'insufficient', 'unavailable'].includes(
-          run.benchmark.status,
-        ) && (
-          <div className="mt-3 rounded-lg border p-3 text-body">
-            <strong>{intro(run.benchmark.status)}</strong>
-            {typeof run.benchmark.lift === 'number' && (
-              <p>
-                {intro('lift', {
-                  delta: (100 * run.benchmark.lift).toFixed(1),
-                  valid: Number(run.benchmark.valid),
-                  total: Number(run.benchmark.requested),
-                })}
-              </p>
-            )}
-            <ComparisonIntervals benchmark={run.benchmark} />
-            {run.benchmark.uncertain === true && <p>{intro('uncertain')}</p>}
-          </div>
-        )}
       {metrics.length > 0 ? (
         <dl className="mt-4 grid gap-2 sm:grid-cols-2">
           {metrics.map((metric) => (
@@ -200,10 +194,10 @@ export function SkillEvaluationRunDetail({
         </div>
       ) : null}
 
-      {run.error_message ? (
-        <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
-          <h4 className="text-xs text-destructive">{t('errorTitle')}</h4>
-          <p className="mt-2 text-xs text-destructive">{run.error_message}</p>
+      {failure ? (
+        <div className="mt-4 rounded-lg border border-status-danger-text bg-status-danger-bg p-3 text-status-danger-text">
+          <h4 className="text-caption">{t('errorTitle')}</h4>
+          <p className="mt-2 text-caption">{message(failure)}</p>
         </div>
       ) : null}
 
@@ -215,14 +209,13 @@ export function SkillEvaluationRunDetail({
           <div className="mt-2 space-y-2">
             {caseResults.map((item, index) => {
               const record = jsonRecord(item)
-              const title = textValue(record?.name) ?? t('caseTitle', { number: index + 1 })
-              const original =
-                cases?.[typeof record?.case_index === 'number' ? record.case_index : index]
+              const caseIndex = typeof record?.case_index === 'number' ? record.case_index : index
+              const title = textValue(record?.name) ?? t('caseTitle', { number: caseIndex + 1 })
+              const original = cases?.[caseIndex]
               const query = jsonRecord(original ?? null)
               const input = textValue(query?.input ?? query?.prompt ?? original)
               const expected = textValue(query?.expected ?? query?.expected_output)
               const status = textValue(record?.status)
-              const feedback = textValue(record?.grader_feedback) ?? textValue(record?.feedback)
               const evidence = jsonPreview(record?.evidence)
               return (
                 <article
@@ -258,7 +251,18 @@ export function SkillEvaluationRunDetail({
                     </p>
                   )}
                   {record && <AnswerChecks result={record} />}
-                  {feedback ? <p className="mt-2 text-xs">{feedback}</p> : null}
+                  {canEdit === true &&
+                    run.status === 'completed' &&
+                    record &&
+                    run.summary?.status !== 'proposal' && (
+                      <SkillEvaluationReasons
+                        run={run}
+                        caseIndex={caseIndex}
+                        hasRepeats={
+                          Array.isArray(record.with_skill) || Array.isArray(record.without_skill)
+                        }
+                      />
+                    )}
                   {evidence ? (
                     <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">{evidence}</p>
                   ) : null}
@@ -267,8 +271,8 @@ export function SkillEvaluationRunDetail({
                       skillId={skillId}
                       evaluationSetId={run.evaluation_set_id}
                       runId={run.id}
-                      caseIndex={index}
-                      mine={feedbackByCase.get(index) ?? null}
+                      caseIndex={caseIndex}
+                      mine={feedbackByCase.get(caseIndex) ?? null}
                     />
                   ) : null}
                 </article>

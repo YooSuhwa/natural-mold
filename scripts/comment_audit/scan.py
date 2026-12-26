@@ -51,6 +51,7 @@ NAMED = {
 }
 EXTERNAL = (
     "vendor/",
+    "backend/vendor/skillevaluator-1.5.0/skillevaluator/",
     "frontend/public/vendor/",
     "frontend/e2e/fixtures/safe-content-frame/",
     "frontend/src/components/agent-prism/",

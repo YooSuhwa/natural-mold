@@ -142,7 +142,14 @@ async def _persist_payload(
     model_name: str | None,
     force: bool,
 ) -> SkillEvaluationPreparationResult:
-    evals = evals_from_payload(payload)
+    from app.skills.intake.evaluation import normalize_cases
+    from app.skills.intake.paid import validate_import_alternatives
+
+    try:
+        evals = normalize_cases(evals_from_payload(payload), slug=skill.slug)
+        await validate_import_alternatives(db, user_id, skill, evals)
+    except ValueError as exc:
+        return _failed(source_kind, str(exc))
     evals_hash_value = evals_hash(evals=evals)
     payload_hash_value = payload_hash(
         source_kind=source_kind,
@@ -150,6 +157,13 @@ async def _persist_payload(
         marketplace_item_id=marketplace_item_id,
         marketplace_version_id=marketplace_version_id,
     )
+    prepared = evals_with_preparation_metadata(
+        evals=evals, payload_hash_value=payload_hash_value, source_kind=source_kind
+    )
+    try:
+        prepared = normalize_cases(prepared, slug=skill.slug)
+    except ValueError as exc:
+        return _failed(source_kind, str(exc))
     locked_skill = await lock_skill_for_mutation(db, skill=skill)
     if not force:
         duplicate = await _has_duplicate(
@@ -183,11 +197,7 @@ async def _persist_payload(
             marketplace_version_id=marketplace_version_id,
             model_name=model_name,
         ),
-        evals=evals_with_preparation_metadata(
-            evals=evals,
-            payload_hash_value=payload_hash_value,
-            source_kind=source_kind,
-        ),
+        evals=prepared,
     )
     return SkillEvaluationPreparationResult(
         status=SkillEvaluationPreparationStatus.CREATED,

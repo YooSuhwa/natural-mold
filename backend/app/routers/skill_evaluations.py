@@ -30,25 +30,34 @@ from app.routers.skill_evaluations_support import (
 )
 from app.schemas.skill_builder import JsonValue
 from app.schemas.skill_evaluation import (
+    EstimateRequest,
+    EstimateResponse,
+    EvaluationKind,
+    EvaluationModelRole,
+    RunRequest,
+    RunResponse,
+    SkillAgentEvaluationAvailability,
+    SkillAgentEvaluationEstimateRequest,
+    SkillAgentEvaluationRunCreateRequest,
+    SkillEvaluationReason,
     SkillEvaluationRunCancelRequest,
-    SkillEvaluationRunCreateRequest,
-    SkillEvaluationRunEstimate,
-    SkillEvaluationRunResponse,
     SkillEvaluationSetCreate,
     SkillEvaluationSetResponse,
+    SkillEvaluationTrialDetail,
+    SkillEvaluationTrialSummary,
     SkillEvaluationVersionStatsResponse,
 )
 from app.schemas.skill_feedback import (
     SkillCaseFeedbackResponse,
     SkillCaseFeedbackUpsertRequest,
 )
-from app.services import skill_evaluation_service, skill_feedback_service
+from app.services import skill_evaluation_service, skill_evaluation_views, skill_feedback_service
 from app.services.skill_evaluation_worker import (
     SkillEvaluationQueueFull,
     skill_evaluation_worker,
 )
-from app.skills.intake import paid, policy
-from app.skills.intake.evaluation import validate_cases
+from app.skills.intake import agent_plan, paid, policy
+from app.skills.intake.evaluation import normalize_cases
 
 router = APIRouter(prefix="/api/skills/{skill_id}/evaluations", tags=["skill-evaluations"])
 
@@ -67,13 +76,7 @@ async def list_skill_evaluations(
     rows = await skill_evaluation_service.list_evaluation_sets(
         db, skill=skill, user_id=user.id, archived=archived
     )
-    latest_runs = await skill_evaluation_service.latest_runs_by_evaluation_set(
-        db,
-        skill=skill,
-        user_id=user.id,
-        evaluation_set_ids=[row.id for row in rows],
-    )
-    return [_evaluation_set_response(row, latest_runs.get(row.id)) for row in rows]
+    return await skill_evaluation_views.set_responses(db, context, skill, rows)
 
 
 @router.post("", response_model=SkillEvaluationSetResponse, status_code=201)
@@ -89,8 +92,8 @@ async def create_skill_evaluation(
 ) -> SkillEvaluationSetResponse:
     skill = await authorize_skill(db, authz, context, skill_id, "can_edit")
     try:
-        validate_cases(data.evals, slug=skill.slug)
-        await paid.validate_alternatives(db, context, skill, data.evals)
+        cases = normalize_cases(data.evals, slug=skill.slug)
+        await paid.validate_alternatives(db, context, skill, cases)
     except ValueError as exc:
         raise AppError("invalid_cases", "평가 항목과 대상 스킬을 확인해 주세요.", 422) from exc
     row = await skill_evaluation_service.create_evaluation_set(
@@ -99,12 +102,12 @@ async def create_skill_evaluation(
         skill=skill,
         name=data.name,
         description=data.description,
-        evals=data.evals,
+        evals=cases,
         source_kind="manual",
     )
     await db.commit()
     await db.refresh(row)
-    return SkillEvaluationSetResponse.model_validate(row)
+    return skill_evaluation_views.new_set_response(row)
 
 
 @router.get("/version-stats", response_model=list[SkillEvaluationVersionStatsResponse])
@@ -135,6 +138,27 @@ async def get_skill_evaluation_version_stats(
     ]
 
 
+@router.get("/agent-availability", response_model=SkillAgentEvaluationAvailability)
+@authz_policy(RES("skill", "can_view", param="skill_id", min_visible=SKILL_MIN_VISIBLE))
+async def get_skill_agent_evaluation_availability(
+    skill_id: uuid.UUID,
+    grader_model_id: EvaluationModelRole = "text_primary",
+    runner_model_id: EvaluationModelRole | None = None,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(get_authz),
+) -> SkillAgentEvaluationAvailability:
+    skill = await authorize_skill(db, authz, context, skill_id, "can_view")
+    return await agent_plan.availability(
+        db,
+        context,
+        skill,
+        grader_model_id=grader_model_id,
+        runner_model_id=runner_model_id,
+        authz=authz,
+    )
+
+
 @router.get("/{evaluation_set_id}", response_model=SkillEvaluationSetResponse)
 @authz_policy(RES("skill", "can_view", param="skill_id", min_visible=SKILL_MIN_VISIBLE))
 async def get_skill_evaluation(
@@ -152,27 +176,21 @@ async def get_skill_evaluation(
         user=user,
         evaluation_set_id=evaluation_set_id,
     )
-    latest_runs = await skill_evaluation_service.latest_runs_by_evaluation_set(
-        db,
-        skill=skill,
-        user_id=user.id,
-        evaluation_set_ids=[row.id],
-    )
-    return _evaluation_set_response(row, latest_runs.get(row.id))
+    return (await skill_evaluation_views.set_responses(db, context, skill, [row]))[0]
 
 
-@router.post("/{evaluation_set_id}/estimate", response_model=SkillEvaluationRunEstimate)
+@router.post("/{evaluation_set_id}/estimate", response_model=EstimateResponse)
 @authz_policy(RES("skill", "can_edit", param="skill_id", min_visible=SKILL_MIN_VISIBLE))
 async def estimate_skill_evaluation_run(
     skill_id: uuid.UUID,
     evaluation_set_id: uuid.UUID,
-    data: SkillEvaluationRunCreateRequest | None = None,
+    data: EstimateRequest = None,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
     authz: AuthzService = Depends(get_authz),
-) -> SkillEvaluationRunEstimate:
+) -> EstimateResponse:
     skill = await authorize_skill(db, authz, context, skill_id, "can_edit")
     evaluation_set = await load_evaluation_set_or_404(
         db,
@@ -180,6 +198,10 @@ async def estimate_skill_evaluation_run(
         user=user,
         evaluation_set_id=evaluation_set_id,
     )
+    if isinstance(data, SkillAgentEvaluationEstimateRequest):
+        return agent_plan.response(
+            await agent_plan.estimate(db, context, skill, evaluation_set, data)
+        )
     if data and data.version == 2:
         plan, _ = await paid.estimate(db, context, skill, evaluation_set, paid.options(data))
         return paid.response(plan, len(evaluation_set.evals))
@@ -190,16 +212,17 @@ async def estimate_skill_evaluation_run(
     )
 
 
-@router.get("/{evaluation_set_id}/runs", response_model=list[SkillEvaluationRunResponse])
+@router.get("/{evaluation_set_id}/runs", response_model=list[RunResponse])
 @authz_policy(RES("skill", "can_view", param="skill_id", min_visible=SKILL_MIN_VISIBLE))
 async def list_skill_evaluation_runs(
     skill_id: uuid.UUID,
     evaluation_set_id: uuid.UUID,
+    kind: EvaluationKind = "answer",
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
     authz: AuthzService = Depends(get_authz),
-) -> list[SkillEvaluationRunResponse]:
+) -> list[RunResponse]:
     skill = await authorize_skill(db, authz, context, skill_id, "can_view")
     evaluation_set = await load_evaluation_set_or_404(
         db,
@@ -212,13 +235,15 @@ async def list_skill_evaluation_runs(
         skill=skill,
         user_id=user.id,
         evaluation_set=evaluation_set,
+        kind=kind,
+        context=context,
     )
-    return [SkillEvaluationRunResponse.model_validate(run) for run in runs]
+    return await skill_evaluation_views.run_responses(db, context, runs)
 
 
 @router.post(
     "/{evaluation_set_id}/runs",
-    response_model=SkillEvaluationRunResponse,
+    response_model=RunResponse,
     status_code=201,
 )
 @authz_policy(RES("skill", "can_edit", param="skill_id", min_visible=SKILL_MIN_VISIBLE))
@@ -226,13 +251,13 @@ async def create_skill_evaluation_run(
     skill_id: uuid.UUID,
     evaluation_set_id: uuid.UUID,
     request: Request,
-    data: SkillEvaluationRunCreateRequest | None = None,
+    data: RunRequest = None,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
     authz: AuthzService = Depends(get_authz),
-) -> SkillEvaluationRunResponse:
+) -> RunResponse:
     skill = await authorize_skill(db, authz, context, skill_id, "can_edit")
     evaluation_set = await load_evaluation_set_or_404(
         db,
@@ -243,16 +268,43 @@ async def create_skill_evaluation_run(
     if not settings.skill_evaluation_enabled:
         raise AppError("evaluation_disabled", "현재 스킬 평가 실행이 꺼져 있습니다.", 409)
     config = None
+    kind: EvaluationKind = data.kind if data else "answer"
     if data and data.version == 2:
-        await db.refresh(evaluation_set, with_for_update=True)
-        config = await paid.consent(db, context, skill, evaluation_set, data)
-        existing = await db.scalar(
-            select(SkillEvaluationRun)
-            .filter_by(user_id=user.id, skill_id=skill.id, evaluation_set_id=evaluation_set.id)
-            .where(SkillEvaluationRun.run_config["quote"]["quote_id"].as_string() == data.quote_id)
+        if isinstance(data, SkillAgentEvaluationRunCreateRequest):
+            data.check_case_count(len(evaluation_set.evals))
+            await agent_plan.preflight(db, context, skill)
+            db.expire(skill)
+            skill = await authorize_skill(db, authz, context, skill_id, "can_edit")
+        evaluation_set = await load_evaluation_set_or_404(
+            db, skill=skill, user=user, evaluation_set_id=evaluation_set_id, for_update=True
         )
+        existing = None
+        if data.quote_id:
+            existing = await db.scalar(
+                select(SkillEvaluationRun)
+                .filter_by(
+                    user_id=user.id,
+                    skill_id=skill.id,
+                    evaluation_set_id=evaluation_set.id,
+                    kind=kind,
+                )
+                .where(
+                    SkillEvaluationRun.run_config["quote"]["quote_id"].as_string() == data.quote_id
+                )
+            )
+        queue_full = existing is None and await skill_evaluation_service.queue_is_full(
+            db, context, kind=kind, limit=skill_evaluation_worker.queue_max_size
+        )
+        if isinstance(data, SkillAgentEvaluationRunCreateRequest):
+            config = await agent_plan.consent(
+                db, context, skill, evaluation_set, data, existing=existing
+            )
+        else:
+            config = await paid.consent(db, context, skill, evaluation_set, data, existing=existing)
         if existing:
-            return SkillEvaluationRunResponse.model_validate(existing)
+            return await skill_evaluation_views.run_response(db, context, existing)
+        if queue_full:
+            raise skill_evaluation_queue_full()
     elif (await policy.current(db, context.tenant_id)).mode == "enforce":
         raise AppError("quote_required", "실행 전에 비용과 전송 범위를 확인해 주세요.", 409)
     else:
@@ -283,7 +335,7 @@ async def create_skill_evaluation_run(
             evaluation_set_id=evaluation_set.id,
         )
     try:
-        skill_evaluation_worker.reserve_slot()
+        skill_evaluation_worker.reserve_slot(kind=kind)
     except SkillEvaluationQueueFull as exc:
         raise skill_evaluation_queue_full() from exc
     reserved_slot = True
@@ -294,6 +346,7 @@ async def create_skill_evaluation_run(
             user_id=user.id,
             skill=skill,
             evaluation_set=evaluation_set,
+            kind=kind,
             run_config=config or (None if baseline_comparison else {"baseline_comparison": False}),
         )
         await record_evaluation_audit(
@@ -308,20 +361,20 @@ async def create_skill_evaluation_run(
         await db.commit()
         await db.refresh(run)
         if config is not None and skill_evaluation_worker.standby:
-            return SkillEvaluationRunResponse.model_validate(run)
+            return await skill_evaluation_views.run_response(db, context, run)
         skill_evaluation_worker.enqueue(
-            run.id, tenant_id=skill.tenant_id, user_id=user.id, reserved=True
+            run.id, tenant_id=skill.tenant_id, user_id=user.id, reserved=True, kind=kind
         )
         reserved_slot = False
-        return SkillEvaluationRunResponse.model_validate(run)
+        return await skill_evaluation_views.run_response(db, context, run)
     finally:
         if reserved_slot:
-            skill_evaluation_worker.release_slot()
+            skill_evaluation_worker.release_slot(kind=kind)
 
 
 @router.post(
     "/{evaluation_set_id}/runs/{run_id}/cancel",
-    response_model=SkillEvaluationRunResponse,
+    response_model=RunResponse,
 )
 @authz_policy(RES("skill", "can_edit", param="skill_id", min_visible=SKILL_MIN_VISIBLE))
 async def cancel_skill_evaluation_run(
@@ -335,7 +388,7 @@ async def cancel_skill_evaluation_run(
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
     authz: AuthzService = Depends(get_authz),
-) -> SkillEvaluationRunResponse:
+) -> RunResponse:
     skill = await authorize_skill(db, authz, context, skill_id, "can_edit")
     evaluation_set = await load_evaluation_set_or_404(
         db,
@@ -349,6 +402,8 @@ async def cancel_skill_evaluation_run(
         user_id=user.id,
         evaluation_set=evaluation_set,
         run_id=run_id,
+        context=context,
+        for_update=True,
     )
     if run is None:
         raise skill_evaluation_run_not_found()
@@ -365,9 +420,11 @@ async def cancel_skill_evaluation_run(
         evaluation_set_id=evaluation_set.id,
         run_id=cancelled.id,
     )
+    kind = cancelled.kind
     await db.commit()
+    skill_evaluation_worker.discard(run_id, kind=kind)
     await db.refresh(cancelled)
-    return SkillEvaluationRunResponse.model_validate(cancelled)
+    return await skill_evaluation_views.run_response(db, context, cancelled)
 
 
 @router.get(
@@ -466,6 +523,10 @@ async def delete_skill_evaluation_case_feedback(
         user=user,
         context=context,
     )
+    try:
+        skill_feedback_service.check_agent_feedback(run, user.id, case_index)
+    except skill_feedback_service.SkillFeedbackInvalid as exc:
+        raise skill_feedback_invalid(str(exc)) from exc
     await skill_feedback_service.delete_case_feedback(
         db,
         run_id=run.id,
@@ -499,46 +560,91 @@ async def _load_run_or_404(
         user_id=user.id,
         evaluation_set=evaluation_set,
         run_id=run_id,
+        context=context,
     )
     if run is None:
         raise skill_evaluation_run_not_found()
     return run
 
 
-def _evaluation_set_response(
-    row: SkillEvaluationSet,
-    latest_run: SkillEvaluationRun | None,
-) -> SkillEvaluationSetResponse:
-    response = SkillEvaluationSetResponse.model_validate(row)
-    if latest_run is None:
-        return response
-    return response.model_copy(
-        update={"latest_run": SkillEvaluationRunResponse.model_validate(latest_run)}
+@router.get(
+    "/{evaluation_set_id}/runs/{run_id}/reasons", response_model=list[SkillEvaluationReason]
+)
+@authz_policy(RES("skill", "can_edit", param="skill_id", min_visible=SKILL_MIN_VISIBLE))
+async def list_skill_evaluation_reasons(
+    skill_id: uuid.UUID,
+    evaluation_set_id: uuid.UUID,
+    run_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(get_authz),
+) -> list[SkillEvaluationReason]:
+    run = await _load_run_or_404(
+        db,
+        authz,
+        permission="can_edit",
+        skill_id=skill_id,
+        evaluation_set_id=evaluation_set_id,
+        run_id=run_id,
+        user=user,
+        context=context,
     )
+    return skill_evaluation_views.answer_reasons(run)
 
 
-async def _visible_successor(db, row):
-    """Resolve one actor's chain without loading case bodies or leaking other sets."""
-    if not (row.generation_strategy or {}).get("hidden"):
-        return str(row.id)
-    links = {
-        str(key): strategy or {}
-        for key, strategy in await db.execute(
-            select(SkillEvaluationSet.id, SkillEvaluationSet.generation_strategy).filter_by(
-                user_id=row.user_id, skill_id=row.skill_id
-            )
-        )
-    }
-    key = str(row.id)
-    while key in links:
-        current = links.pop(key)
-        if not current.get("hidden"):
-            return key
-        next_id = current.get("successor")
-        if not isinstance(next_id, str) or links.get(next_id, {}).get("previous") != key:
-            return None
-        key = next_id
-    return None
+@router.get(
+    "/{evaluation_set_id}/runs/{run_id}/trials", response_model=list[SkillEvaluationTrialSummary]
+)
+@authz_policy(RES("skill", "can_view", param="skill_id", min_visible=SKILL_MIN_VISIBLE))
+async def list_skill_evaluation_trials(
+    skill_id: uuid.UUID,
+    evaluation_set_id: uuid.UUID,
+    run_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(get_authz),
+) -> list[SkillEvaluationTrialSummary]:
+    run = await _load_run_or_404(
+        db,
+        authz,
+        permission="can_view",
+        skill_id=skill_id,
+        evaluation_set_id=evaluation_set_id,
+        run_id=run_id,
+        user=user,
+        context=context,
+    )
+    return await skill_evaluation_views.trial_summaries(db, context, run)
+
+
+@router.get(
+    "/{evaluation_set_id}/runs/{run_id}/trials/{trial_id}",
+    response_model=SkillEvaluationTrialDetail,
+)
+@authz_policy(RES("skill", "can_edit", param="skill_id", min_visible=SKILL_MIN_VISIBLE))
+async def get_skill_evaluation_trial(
+    skill_id: uuid.UUID,
+    evaluation_set_id: uuid.UUID,
+    run_id: uuid.UUID,
+    trial_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(get_authz),
+) -> SkillEvaluationTrialDetail:
+    run = await _load_run_or_404(
+        db,
+        authz,
+        permission="can_edit",
+        skill_id=skill_id,
+        evaluation_set_id=evaluation_set_id,
+        run_id=run_id,
+        user=user,
+        context=context,
+    )
+    return await skill_evaluation_views.trial_detail(db, context, run, trial_id)
 
 
 async def _editable_set(db, skill, ctx, key, version):
@@ -549,15 +655,19 @@ async def _editable_set(db, skill, ctx, key, version):
         .execution_options(populate_existing=True)
     )
     if not row:
-        raise AppError("not_found", "평가 셋을 찾을 수 없습니다.", 404)
-    if not version:
-        raise AppError("version_required", "버전을 먼저 확인하세요.", 428)
+        raise AppError("not_found", "평가 세트를 찾을 수 없습니다.", 404)
     if version != f'"{row.id}"' or (row.generation_strategy or {}).get("hidden"):
+        successors = await skill_evaluation_views.visible_successors(db, [row])
+        details = {"latest": successors[row.id]}
+        if not version:
+            raise AppError(
+                "version_required", "저장할 평가 세트의 버전을 확인해 주세요.", 428, details
+            )
         raise AppError(
             "stale_version",
-            "평가 셋이 바뀌었습니다. 최신 버전을 확인하세요.",
+            "평가 세트가 바뀌었어요. 최신 버전을 확인해 주세요.",
             412,
-            details={"latest": await _visible_successor(db, row)},
+            details,
         )
     return row
 
@@ -577,8 +687,8 @@ async def edit_set(
     skill = await authorize_skill(db, authz, context, skill_id, "can_edit")
     old = await _editable_set(db, skill, context, evaluation_set_id, if_match)
     try:
-        validate_cases(data.evals, slug=skill.slug)
-        await paid.validate_alternatives(db, context, skill, data.evals)
+        cases = normalize_cases(data.evals, slug=skill.slug)
+        await paid.validate_alternatives(db, context, skill, cases)
     except ValueError as exc:
         raise AppError("invalid_cases", "평가 항목을 확인해 주세요.", 422) from exc
     new = await skill_evaluation_service.create_evaluation_set(
@@ -587,7 +697,7 @@ async def edit_set(
         skill=skill,
         name=data.name,
         description=data.description,
-        evals=data.evals,
+        evals=cases,
         source_kind="manual",
         generation_strategy={"previous": str(old.id)},
     )
@@ -597,7 +707,7 @@ async def edit_set(
         "successor": str(new.id),
     }
     await db.commit()
-    return SkillEvaluationSetResponse.model_validate(new)
+    return skill_evaluation_views.new_set_response(new)
 
 
 @router.delete("/{evaluation_set_id}", status_code=204)

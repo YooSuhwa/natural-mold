@@ -13,6 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { PackageSkillEditor } from '@/components/skill/skill-detail-package-editor'
 import { TextSkillEditor } from '@/components/skill/skill-detail-text-editor'
 import { SkillEvaluationTab } from '@/components/skill/skill-evaluation-tab'
+import { isEvaluationAccessError } from '@/components/skill/skill-evaluation-messages'
 import { SkillHistoryTab } from '@/components/skill/skill-history-tab'
 import { ApiError, isSkillHeldError } from '@/lib/api/client'
 import { useResourceAccess } from '@/lib/authz/use-resource-access'
@@ -128,7 +129,13 @@ function SkillTabBody({
   const canEdit = access.can(skill, 'can_edit')
   const isOwner = skill.is_owner !== false
   const shell = canEdit ? renderSkillStudioTabShell : renderSkillReadOnlyTabShell
-  if (access.error) {
+  const keepEvaluationDraft =
+    !!access.error &&
+    tab === 'evaluation' &&
+    canEdit &&
+    !!access.permissionsOf(skill.id) &&
+    !isEvaluationAccessError(access.error)
+  if (access.error && !keepEvaluationDraft) {
     return (
       <div className="flex flex-1 items-center justify-center p-6">
         <PermissionsLoadError error={access.error} onRetry={() => void access.refetch()} />
@@ -140,9 +147,8 @@ function SkillTabBody({
     if (intake.isLoading || (intake.enforced && inspection.isLoading))
       return <Skeleton className="m-4 h-24" />
     if (
-      intake.isError ||
-      (intake.enforced &&
-        (inspection.isError || !['active', 'grace'].includes(inspection.data?.hold_state ?? '')))
+      (intake.isError && (!intake.data || isEvaluationAccessError(intake.error))) ||
+      (intake.enforced && !['active', 'grace'].includes(inspection.data?.hold_state ?? ''))
     ) {
       return shell({
         body: (
@@ -157,11 +163,18 @@ function SkillTabBody({
       body: (
         <SkillEvaluationTab
           canEdit={canEdit}
+          onRetryAccess={async () => {
+            const { data } = await access.refetch({ throwOnError: true })
+            return data?.get(skill.id)?.includes('can_edit') === true
+          }}
           slug={skill.slug}
           evaluationMode={
             isOwner &&
             canEdit &&
             intake.enforced &&
+            !access.error &&
+            !intake.isError &&
+            !inspection.isError &&
             intake.data?.evaluation_enabled &&
             !intake.data.stopped
               ? 'quoted'

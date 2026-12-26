@@ -7,6 +7,9 @@ export type SkillListQueryParams = {
 
 export const skillQueryKeys = {
   all: ['skills'] as const,
+  intakePolicy: (tenantId: string) => ['skill-intakes', 'policy', tenantId] as const,
+  agentPolicy: (tenantId: string, scope: string) =>
+    ['skill-intakes', 'agent-policy', tenantId, scope] as const,
   list: (params?: SkillListQueryParams) => ['skills', params ?? {}] as const,
   requirements: (id: string) => ['skills', id, 'requirements'] as const,
   detail: (skillId: string | null | undefined) => ['skills', skillId] as const,

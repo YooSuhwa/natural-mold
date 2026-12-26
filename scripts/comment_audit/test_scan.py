@@ -123,9 +123,12 @@ class CommentScanTest(unittest.TestCase):
 
     def test_selected_scope_and_exclusions(self):
         self.assertEqual(language_for(".husky/pre-commit"), "bash")
+        self.assertEqual(language_for("backend/app/skills/intake/agent_record.py"), "python")
+        self.assertEqual(language_for("backend/vendor/skillevaluator-1.5.0/own.py"), "python")
         self.assertEqual(language_for("office/tsconfig.json"), "json")
         for path in [
             "vendor/upstream.ts",
+            "backend/vendor/skillevaluator-1.5.0/skillevaluator/evidence.py",
             "frontend/src/components/agent-prism/trace.ts",
             "bun.lock",
             "frontend/e2e/fixtures/safe-content-frame/shim.html",

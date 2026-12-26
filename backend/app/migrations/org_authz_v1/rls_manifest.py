@@ -83,6 +83,8 @@ DIRECT_TENANT: Final = frozenset(
         "skill_intakes",
         "skill_inspections",
         "skill_installations",
+        "skill_evaluation_trials",
+        "skill_evaluation_cleanups",
         "execution_reservation_scopes",
         "execution_reservations",
         "access_requests",

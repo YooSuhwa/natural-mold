@@ -1,0 +1,52 @@
+{
+  "about": "합성 LiteLLM 응답. 같은 본문 ID의 응답도 호출 헤더에 따라 각각 정산한다.",
+  "provider": "openai_compatible",
+  "model": "claude-sonnet-5-5",
+  "headers": [
+    {"x-litellm-call-id": "example_a", "x-litellm-response-cost": "0.00035674"},
+    {"x-litellm-call-id": "example_b", "x-litellm-response-cost": "0.00000000"}
+  ],
+  "turns": [
+    {
+      "id": "chatcmpl-recorded",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "message": {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+              {
+                "id": "call_a",
+                "type": "function",
+                "function": {"name": "read_file", "arguments": "{\"path\":\"/inputs/a.txt\"}"}
+              },
+              {
+                "id": "call_b",
+                "type": "function",
+                "function": {"name": "read_file", "arguments": "{\"path\":\"/inputs/b.txt\"}"}
+              }
+            ]
+          }
+        }
+      ],
+      "usage": {"prompt_tokens": 81, "completion_tokens": 24}
+    },
+    {
+      "id": "chatcmpl-recorded",
+      "choices": [
+        {
+          "finish_reason": "stop",
+          "message": {
+            "role": "assistant",
+            "content": [
+              {"type": "reasoning", "text": "private reasoning"},
+              {"type": "text", "text": "두 파일을 확인했습니다."}
+            ]
+          }
+        }
+      ],
+      "usage": {"prompt_tokens": 136, "completion_tokens": 19}
+    }
+  ]
+}

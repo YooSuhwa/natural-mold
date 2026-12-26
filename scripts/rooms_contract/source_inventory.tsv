@@ -371,11 +371,13 @@ agent_runtime/runtime_subagent_normalization.py	_with_actor_summarization	isinst
 agent_runtime/saved_documents.py	enabled_for	settings.artifact_revisions and settings.document_editor_enabled and run_id and (cfg.run_path == 'chat') and (cfg.runtime_profile == 'standard') and (not trigger) and (cfg.room_execution is None) and (str(cfg.org_context.user_id) == (cfg.credential_subject_user_id or cfg.user_id)) and (cfg.runtime_policy.source != 'stored' or cfg.runtime_policy.effective.filesystem.mode == 'artifact_write')	private-only
 authz/moldy_references.py	reference_target	Conversation.source.in_(('ui', 'draft'))	private-only
 skills/execution/skill_dispatch.py	verify_decision	ApprovalRequest.source == 'chat'	approval
+skills/intake/agent_budget.py	AgentBudget.held_slot	Participant.run_source == 'skill_evaluation'	separate-queue
+skills/intake/agent_ledger.py	usage_for_run	Participant.run_source == 'skill_evaluation'	separate-queue
 agent_runtime/skill_executor.py	_create_skill_execute_tool	output_dir = None if ctx.requires_sandbox else ctx.output_dir	switch
 agent_runtime/skill_executor.py	_create_skill_execute_tool.dispatch	ctx.requires_sandbox and (not sandboxed)	switch
 agent_runtime/skill_executor_audit.py	_write_credential_audits	execution_conversation_id=ctx.thread_id	room-audit-feed
 agent_runtime/skill_executor_audit.py	_write_sandbox_denial	execution_conversation_id=ctx.thread_id	room-audit-feed
-agent_runtime/skill_executor_audit.py	_write_sandbox_run	execution_conversation_id=ctx.thread_id	room-audit-feed
+agent_runtime/skill_executor_audit.py	_write_sandbox_run	execution_conversation_id=None if evaluation else ctx.thread_id	room-audit-feed
 agent_runtime/subagents.py	_child_source	AgentRunSource.require(cfg.run_path)	mapper
 agent_runtime/subagents.py	_child_source	cfg.run_path == 'api'	mapper
 agent_runtime/subagents.py	_child_source	cfg.run_path == 'chat' and is_trigger_mode	mapper
@@ -2773,6 +2775,7 @@ services/execution_contract/chat.py	enqueue	conv.source != 'draft' or not await 
 services/execution_contract/chat.py	enqueue	conv.source != 'ui'	private-write
 services/execution_contract/effects.py	_claim_locked	isinstance(pins, ProbePins) and (actor.org_id or actor.run_source != 'search_probe' or fence is not None)	other
 services/execution_contract/effects.py	plan_effect	not actor.org_id and (actor.run_source != 'search_probe' or not actor.job_id or actor.billing_scope != 'company')	other
+services/execution_contract/evaluation_receipts.py	matches_receipt	not actor or actor.run_source != 'skill_evaluation'	separate-queue
 services/execution_contract/routes.py	route	source == 'chat'	mapper
 services/execution_contract/routes.py	route	source in {'api', 'trigger', 'workflow'}	mapper
 services/prepared_run_state.py	mark_prepared_running.mark	room_work or run.execution_contract_version	room-worker

@@ -138,6 +138,20 @@ async def list_case_feedback(
     return list(rows)
 
 
+def check_agent_feedback(run: SkillEvaluationRun, user_id: uuid.UUID, case_index: int) -> None:
+    if run.kind == "agent" and (
+        run.user_id != user_id
+        or type(case_index) is not int
+        or not any(
+            isinstance(case, dict)
+            and type(case.get("case_index")) is int
+            and case["case_index"] == case_index
+            for case in run.case_results or []
+        )
+    ):
+        raise SkillFeedbackInvalid("이 실행에서 평가한 사례를 선택해 주세요.")
+
+
 async def upsert_case_feedback(
     db: AsyncSession,
     *,
@@ -154,7 +168,8 @@ async def upsert_case_feedback(
     if run.status != "completed":
         raise SkillFeedbackInvalid("case feedback requires a completed run")
     case_count = len(run.case_results or [])
-    if case_index < 0 or case_index >= case_count:
+    check_agent_feedback(run, user_id, case_index)
+    if run.kind != "agent" and (case_index < 0 or case_index >= case_count):
         raise SkillFeedbackInvalid(f"case_index out of range (0..{case_count - 1})")
     row = (
         await db.execute(

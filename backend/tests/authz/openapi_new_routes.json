@@ -30158,6 +30158,79 @@
         ]
       }
     },
+    "/api/skills/{skill_id}/evaluations/agent-availability": {
+      "get": {
+        "operationId": "get_skill_agent_evaluation_availability_api_skills__skill_id__evaluations_agent_availability_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Skill Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "grader_model_id",
+            "required": false,
+            "schema": {
+              "default": "text_primary",
+              "enum": [
+                "text_primary",
+                "text_fallback"
+              ],
+              "title": "Grader Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "runner_model_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/EvaluationModelRole"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Runner Model Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillAgentEvaluationAvailability"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Skill Agent Evaluation Availability",
+        "tags": [
+          "skill-evaluations"
+        ]
+      }
+    },
     "/api/skills/{skill_id}/evaluations/prepare": {
       "post": {
         "operationId": "prepare_skill_evaluation_api_skills__skill_id__evaluations_prepare_post",
@@ -30479,7 +30552,10 @@
               "schema": {
                 "anyOf": [
                   {
-                    "$ref": "#/components/schemas/SkillEvaluationRunCreateRequest"
+                    "$ref": "#/components/schemas/SkillEvaluationEstimateRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SkillAgentEvaluationEstimateRequest"
                   },
                   {
                     "type": "null"
@@ -30495,7 +30571,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SkillEvaluationRunEstimate"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SkillAgentEvaluationRunEstimate"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SkillEvaluationRunEstimate"
+                    }
+                  ],
+                  "title": "Response Estimate Skill Evaluation Run Api Skills  Skill Id  Evaluations  Evaluation Set Id  Estimate Post"
                 }
               }
             },
@@ -30541,6 +30625,20 @@
               "title": "Evaluation Set Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "default": "answer",
+              "enum": [
+                "answer",
+                "agent"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -30549,7 +30647,14 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/SkillEvaluationRunResponse"
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/SkillEvaluationRunResponse"
+                      },
+                      {
+                        "$ref": "#/components/schemas/SkillAgentEvaluationRunResponse"
+                      }
+                    ]
                   },
                   "title": "Response List Skill Evaluation Runs Api Skills  Skill Id  Evaluations  Evaluation Set Id  Runs Get",
                   "type": "array"
@@ -30607,6 +30712,9 @@
                     "$ref": "#/components/schemas/SkillEvaluationRunCreateRequest"
                   },
                   {
+                    "$ref": "#/components/schemas/SkillAgentEvaluationRunCreateRequest"
+                  },
+                  {
                     "type": "null"
                   }
                 ],
@@ -30620,7 +30728,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SkillEvaluationRunResponse"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SkillEvaluationRunResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SkillAgentEvaluationRunResponse"
+                    }
+                  ],
+                  "title": "Response Create Skill Evaluation Run Api Skills  Skill Id  Evaluations  Evaluation Set Id  Runs Post"
                 }
               }
             },
@@ -30693,7 +30809,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SkillEvaluationRunResponse"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SkillEvaluationRunResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SkillAgentEvaluationRunResponse"
+                    }
+                  ],
+                  "title": "Response Cancel Skill Evaluation Run Api Skills  Skill Id  Evaluations  Evaluation Set Id  Runs  Run Id  Cancel Post"
                 }
               }
             },
@@ -30914,6 +31038,213 @@
           }
         },
         "summary": "Delete Skill Evaluation Case Feedback",
+        "tags": [
+          "skill-evaluations"
+        ]
+      }
+    },
+    "/api/skills/{skill_id}/evaluations/{evaluation_set_id}/runs/{run_id}/reasons": {
+      "get": {
+        "operationId": "list_skill_evaluation_reasons_api_skills__skill_id__evaluations__evaluation_set_id__runs__run_id__reasons_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Skill Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "evaluation_set_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Evaluation Set Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SkillEvaluationReason"
+                  },
+                  "title": "Response List Skill Evaluation Reasons Api Skills  Skill Id  Evaluations  Evaluation Set Id  Runs  Run Id  Reasons Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Skill Evaluation Reasons",
+        "tags": [
+          "skill-evaluations"
+        ]
+      }
+    },
+    "/api/skills/{skill_id}/evaluations/{evaluation_set_id}/runs/{run_id}/trials": {
+      "get": {
+        "operationId": "list_skill_evaluation_trials_api_skills__skill_id__evaluations__evaluation_set_id__runs__run_id__trials_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Skill Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "evaluation_set_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Evaluation Set Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SkillEvaluationTrialSummary"
+                  },
+                  "title": "Response List Skill Evaluation Trials Api Skills  Skill Id  Evaluations  Evaluation Set Id  Runs  Run Id  Trials Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Skill Evaluation Trials",
+        "tags": [
+          "skill-evaluations"
+        ]
+      }
+    },
+    "/api/skills/{skill_id}/evaluations/{evaluation_set_id}/runs/{run_id}/trials/{trial_id}": {
+      "get": {
+        "operationId": "get_skill_evaluation_trial_api_skills__skill_id__evaluations__evaluation_set_id__runs__run_id__trials__trial_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Skill Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "evaluation_set_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Evaluation Set Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "trial_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Trial Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillEvaluationTrialDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Skill Evaluation Trial",
         "tags": [
           "skill-evaluations"
         ]
@@ -34066,6 +34397,116 @@
           }
         },
         "summary": "Put Registration Settings",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
+    "/api/tenants/{tenant_id}/guardrails/skill-agent-evaluation": {
+      "get": {
+        "operationId": "get_skill_agent_evaluation_policy_api_tenants__tenant_id__guardrails_skill_agent_evaluation_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentPolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Skill Agent Evaluation Policy",
+        "tags": [
+          "company administration"
+        ]
+      },
+      "put": {
+        "operationId": "update_skill_agent_evaluation_policy_api_tenants__tenant_id__guardrails_skill_agent_evaluation_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillAgentPolicyUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentPolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Skill Agent Evaluation Policy",
         "tags": [
           "company administration"
         ]
@@ -44662,6 +45103,29 @@
       "title": "AgentOfficeAppearance",
       "type": "object"
     },
+    "AgentPolicy": {
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "invalid": {
+          "default": false,
+          "title": "Invalid",
+          "type": "boolean"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "revision"
+      ],
+      "title": "AgentPolicy",
+      "type": "object"
+    },
     "AgentPurgeReceiptResponse": {
       "additionalProperties": false,
       "properties": {
@@ -54593,6 +55057,20 @@
       ],
       "title": "EmergencyStopView",
       "type": "object"
+    },
+    "EvaluationArm": {
+      "enum": [
+        "with_skill",
+        "without_skill"
+      ],
+      "type": "string"
+    },
+    "EvaluationModelRole": {
+      "enum": [
+        "text_primary",
+        "text_fallback"
+      ],
+      "type": "string"
     },
     "EvidenceExcerpt": {
       "properties": {
@@ -77900,6 +78378,667 @@
       "title": "SignupChallengeResponse",
       "type": "object"
     },
+    "SkillAgentEvaluationAvailability": {
+      "properties": {
+        "available": {
+          "title": "Available",
+          "type": "boolean"
+        },
+        "grader_model_id": {
+          "$ref": "#/components/schemas/EvaluationModelRole"
+        },
+        "reason_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason Code"
+        },
+        "runner_model_id": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/EvaluationModelRole"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "available",
+        "reason_code",
+        "grader_model_id"
+      ],
+      "title": "SkillAgentEvaluationAvailability",
+      "type": "object"
+    },
+    "SkillAgentEvaluationEstimateRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline_comparison": {
+          "default": true,
+          "title": "Baseline Comparison",
+          "type": "boolean"
+        },
+        "case_indexes": {
+          "items": {
+            "type": "integer"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "title": "Case Indexes",
+          "type": "array"
+        },
+        "grader_model_id": {
+          "$ref": "#/components/schemas/EvaluationModelRole",
+          "default": "text_primary"
+        },
+        "kind": {
+          "const": "agent",
+          "title": "Kind",
+          "type": "string"
+        },
+        "repeats": {
+          "default": 1,
+          "maximum": 3.0,
+          "minimum": 1.0,
+          "title": "Repeats",
+          "type": "integer"
+        },
+        "runner_model_id": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/EvaluationModelRole"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "version": {
+          "const": 2,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "version",
+        "case_indexes"
+      ],
+      "title": "SkillAgentEvaluationEstimateRequest",
+      "type": "object"
+    },
+    "SkillAgentEvaluationRunCreateRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline_comparison": {
+          "default": true,
+          "title": "Baseline Comparison",
+          "type": "boolean"
+        },
+        "budget_usd": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,12}|(?=[\\d.]{1,21}0*$)\\d{0,12}\\.\\d{0,8}0*$)",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Budget Usd"
+        },
+        "case_indexes": {
+          "items": {
+            "type": "integer"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "title": "Case Indexes",
+          "type": "array"
+        },
+        "command_consent": {
+          "default": false,
+          "title": "Command Consent",
+          "type": "boolean"
+        },
+        "expires_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires At"
+        },
+        "external_consent": {
+          "default": false,
+          "title": "External Consent",
+          "type": "boolean"
+        },
+        "grader_model_id": {
+          "$ref": "#/components/schemas/EvaluationModelRole",
+          "default": "text_primary"
+        },
+        "kind": {
+          "const": "agent",
+          "title": "Kind",
+          "type": "string"
+        },
+        "paid_consent": {
+          "default": false,
+          "title": "Paid Consent",
+          "type": "boolean"
+        },
+        "quote_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Quote Id"
+        },
+        "repeats": {
+          "default": 1,
+          "maximum": 3.0,
+          "minimum": 1.0,
+          "title": "Repeats",
+          "type": "integer"
+        },
+        "runner_model_id": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/EvaluationModelRole"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "version": {
+          "const": 2,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "version",
+        "case_indexes"
+      ],
+      "title": "SkillAgentEvaluationRunCreateRequest",
+      "type": "object"
+    },
+    "SkillAgentEvaluationRunEstimate": {
+      "properties": {
+        "call_timeout_seconds": {
+          "minimum": 1.0,
+          "title": "Call Timeout Seconds",
+          "type": "integer"
+        },
+        "case_count": {
+          "minimum": 0.0,
+          "title": "Case Count",
+          "type": "integer"
+        },
+        "case_indexes": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Case Indexes",
+          "type": "array"
+        },
+        "estimated_cost_usd": {
+          "minimum": 0.0,
+          "title": "Estimated Cost Usd",
+          "type": "number"
+        },
+        "estimated_seconds": {
+          "minimum": 0.0,
+          "title": "Estimated Seconds",
+          "type": "integer"
+        },
+        "estimated_tokens_in": {
+          "default": 0,
+          "minimum": 0.0,
+          "title": "Estimated Tokens In",
+          "type": "integer"
+        },
+        "estimated_tokens_out": {
+          "default": 0,
+          "minimum": 0.0,
+          "title": "Estimated Tokens Out",
+          "type": "integer"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "kind": {
+          "const": "agent",
+          "default": "agent",
+          "title": "Kind",
+          "type": "string"
+        },
+        "max_model_calls": {
+          "maximum": 360.0,
+          "minimum": 1.0,
+          "title": "Max Model Calls",
+          "type": "integer"
+        },
+        "max_steps": {
+          "const": 10,
+          "default": 10,
+          "title": "Max Steps",
+          "type": "integer"
+        },
+        "max_trials": {
+          "maximum": 30.0,
+          "minimum": 1.0,
+          "title": "Max Trials",
+          "type": "integer"
+        },
+        "maximum_usd": {
+          "pattern": "^(0|[1-9][0-9]{0,11})\\.[0-9]{8}$",
+          "title": "Maximum Usd",
+          "type": "string"
+        },
+        "model_call_count": {
+          "minimum": 0.0,
+          "title": "Model Call Count",
+          "type": "integer"
+        },
+        "pricing_available": {
+          "const": true,
+          "default": true,
+          "title": "Pricing Available",
+          "type": "boolean"
+        },
+        "provider": {
+          "minLength": 1,
+          "title": "Provider",
+          "type": "string"
+        },
+        "quote_id": {
+          "minLength": 1,
+          "title": "Quote Id",
+          "type": "string"
+        },
+        "rate_version": {
+          "minLength": 1,
+          "title": "Rate Version",
+          "type": "string"
+        },
+        "requires_command_consent": {
+          "const": true,
+          "default": true,
+          "title": "Requires Command Consent",
+          "type": "boolean"
+        },
+        "revision_id": {
+          "minLength": 1,
+          "title": "Revision Id",
+          "type": "string"
+        },
+        "runner_model": {
+          "minLength": 1,
+          "title": "Runner Model",
+          "type": "string"
+        },
+        "slot_models": {
+          "$ref": "#/components/schemas/SkillAgentEvaluationSlotModels"
+        },
+        "timeout_seconds": {
+          "minimum": 1.0,
+          "title": "Timeout Seconds",
+          "type": "integer"
+        },
+        "trial_timeout_seconds": {
+          "maximum": 600.0,
+          "minimum": 1.0,
+          "title": "Trial Timeout Seconds",
+          "type": "integer"
+        },
+        "uses_baseline_comparison": {
+          "title": "Uses Baseline Comparison",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "case_count",
+        "model_call_count",
+        "estimated_seconds",
+        "timeout_seconds",
+        "estimated_cost_usd",
+        "uses_baseline_comparison",
+        "quote_id",
+        "expires_at",
+        "rate_version",
+        "revision_id",
+        "max_model_calls",
+        "maximum_usd",
+        "provider",
+        "runner_model",
+        "call_timeout_seconds",
+        "case_indexes",
+        "max_trials",
+        "trial_timeout_seconds",
+        "slot_models"
+      ],
+      "title": "SkillAgentEvaluationRunEstimate",
+      "type": "object"
+    },
+    "SkillAgentEvaluationRunResponse": {
+      "properties": {
+        "baseline_comparison": {
+          "title": "Baseline Comparison",
+          "type": "boolean"
+        },
+        "benchmark": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/app__schemas__skill_builder__JsonValue-Output"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Benchmark"
+        },
+        "cancellation_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cancellation Reason"
+        },
+        "cancellation_requested_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cancellation Requested At"
+        },
+        "case_indexes": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Case Indexes",
+          "type": "array"
+        },
+        "case_results": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/components/schemas/app__schemas__skill_builder__JsonValue-Output"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Case Results"
+        },
+        "completed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Completed At"
+        },
+        "completed_trials": {
+          "title": "Completed Trials",
+          "type": "integer"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "error_message": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error Message"
+        },
+        "evaluation_set_id": {
+          "format": "uuid",
+          "title": "Evaluation Set Id",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "const": "agent",
+          "default": "agent",
+          "title": "Kind",
+          "type": "string"
+        },
+        "max_trials": {
+          "title": "Max Trials",
+          "type": "integer"
+        },
+        "reason_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason Code"
+        },
+        "repeats": {
+          "title": "Repeats",
+          "type": "integer"
+        },
+        "runner_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Runner Model"
+        },
+        "skill_content_hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Skill Content Hash"
+        },
+        "skill_id": {
+          "format": "uuid",
+          "title": "Skill Id",
+          "type": "string"
+        },
+        "skill_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Skill Version"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Started At"
+        },
+        "status": {
+          "$ref": "#/components/schemas/SkillEvaluationRunStatus"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/app__schemas__skill_builder__JsonValue-Output"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Summary"
+        },
+        "unmeasured_trials": {
+          "title": "Unmeasured Trials",
+          "type": "integer"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        },
+        "usage": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/app__schemas__skill_builder__JsonValue-Output"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Usage"
+        }
+      },
+      "required": [
+        "id",
+        "skill_id",
+        "evaluation_set_id",
+        "status",
+        "created_at",
+        "updated_at",
+        "case_indexes",
+        "repeats",
+        "baseline_comparison",
+        "max_trials",
+        "completed_trials",
+        "unmeasured_trials",
+        "reason_code"
+      ],
+      "title": "SkillAgentEvaluationRunResponse",
+      "type": "object"
+    },
+    "SkillAgentEvaluationSlotModel": {
+      "properties": {
+        "model_name": {
+          "title": "Model Name",
+          "type": "string"
+        },
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "model_name"
+      ],
+      "title": "SkillAgentEvaluationSlotModel",
+      "type": "object"
+    },
+    "SkillAgentEvaluationSlotModels": {
+      "properties": {
+        "agent": {
+          "$ref": "#/components/schemas/SkillAgentEvaluationSlotModel"
+        },
+        "grade": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SkillAgentEvaluationSlotModel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "agent"
+      ],
+      "title": "SkillAgentEvaluationSlotModels",
+      "type": "object"
+    },
+    "SkillAgentPolicyUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "SkillAgentPolicyUpdate",
+      "type": "object"
+    },
     "SkillBrief": {
       "properties": {
         "description": {
@@ -78857,6 +79996,83 @@
       "title": "SkillDraftPackage",
       "type": "object"
     },
+    "SkillEvaluationEstimateRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline_comparison": {
+          "default": true,
+          "title": "Baseline Comparison",
+          "type": "boolean"
+        },
+        "generate_cases": {
+          "default": false,
+          "title": "Generate Cases",
+          "type": "boolean"
+        },
+        "grader_model_id": {
+          "$ref": "#/components/schemas/EvaluationModelRole",
+          "default": "text_primary"
+        },
+        "kind": {
+          "const": "answer",
+          "default": "answer",
+          "title": "Kind",
+          "type": "string"
+        },
+        "repeats": {
+          "default": 1,
+          "maximum": 5.0,
+          "minimum": 1.0,
+          "title": "Repeats",
+          "type": "integer"
+        },
+        "trigger_enabled": {
+          "default": false,
+          "title": "Trigger Enabled",
+          "type": "boolean"
+        },
+        "trigger_only": {
+          "default": false,
+          "title": "Trigger Only",
+          "type": "boolean"
+        },
+        "version": {
+          "default": 1,
+          "enum": [
+            1,
+            2
+          ],
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "title": "SkillEvaluationEstimateRequest",
+      "type": "object"
+    },
+    "SkillEvaluationOutputFile": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "size_bytes": {
+          "title": "Size Bytes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "size_bytes",
+        "sha256"
+      ],
+      "title": "SkillEvaluationOutputFile",
+      "type": "object"
+    },
     "SkillEvaluationPrepareRequest": {
       "properties": {
         "allow_llm_generation": {
@@ -78931,6 +80147,33 @@
       "title": "SkillEvaluationPrepareResponse",
       "type": "object"
     },
+    "SkillEvaluationReason": {
+      "properties": {
+        "arm": {
+          "$ref": "#/components/schemas/EvaluationArm"
+        },
+        "case_index": {
+          "title": "Case Index",
+          "type": "integer"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "repeat_index": {
+          "title": "Repeat Index",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "case_index",
+        "repeat_index",
+        "arm",
+        "reason"
+      ],
+      "title": "SkillEvaluationReason",
+      "type": "object"
+    },
     "SkillEvaluationRunCancelRequest": {
       "properties": {
         "reason": {
@@ -78990,12 +80233,13 @@
           "type": "boolean"
         },
         "grader_model_id": {
-          "default": "text_primary",
-          "enum": [
-            "text_primary",
-            "text_fallback"
-          ],
-          "title": "Grader Model Id",
+          "$ref": "#/components/schemas/EvaluationModelRole",
+          "default": "text_primary"
+        },
+        "kind": {
+          "const": "answer",
+          "default": "answer",
+          "title": "Kind",
           "type": "string"
         },
         "paid_consent": {
@@ -79296,6 +80540,24 @@
           "title": "Id",
           "type": "string"
         },
+        "kind": {
+          "const": "answer",
+          "default": "answer",
+          "title": "Kind",
+          "type": "string"
+        },
+        "reasons_expire_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reasons Expire At"
+        },
         "runner_model": {
           "anyOf": [
             {
@@ -79476,6 +80738,16 @@
           "title": "Id",
           "type": "string"
         },
+        "latest_agent_run": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SkillAgentEvaluationRunResponse"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "latest_run": {
           "anyOf": [
             {
@@ -79485,6 +80757,18 @@
               "type": "null"
             }
           ]
+        },
+        "latest_visible_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Latest Visible Id"
         },
         "name": {
           "title": "Name",
@@ -79516,6 +80800,586 @@
         "updated_at"
       ],
       "title": "SkillEvaluationSetResponse",
+      "type": "object"
+    },
+    "SkillEvaluationTrialCheck": {
+      "properties": {
+        "applicable": {
+          "title": "Applicable",
+          "type": "boolean"
+        },
+        "check_index": {
+          "title": "Check Index",
+          "type": "integer"
+        },
+        "passed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Passed"
+        }
+      },
+      "required": [
+        "check_index",
+        "passed",
+        "applicable"
+      ],
+      "title": "SkillEvaluationTrialCheck",
+      "type": "object"
+    },
+    "SkillEvaluationTrialDetail": {
+      "properties": {
+        "arm": {
+          "$ref": "#/components/schemas/EvaluationArm"
+        },
+        "case_index": {
+          "title": "Case Index",
+          "type": "integer"
+        },
+        "checks": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/components/schemas/SkillEvaluationTrialCheck"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Checks"
+        },
+        "command_count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Command Count"
+        },
+        "completed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Completed At"
+        },
+        "cost_usd": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cost Usd"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "duration_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Duration Ms"
+        },
+        "files": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/components/schemas/SkillEvaluationOutputFile"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Files"
+        },
+        "goal_met": {
+          "anyOf": [
+            {
+              "enum": [
+                0,
+                1
+              ],
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Goal Met"
+        },
+        "grade": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/app__schemas__skill_builder__JsonValue-Output"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Grade"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "model_calls": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model Calls"
+        },
+        "passed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Passed"
+        },
+        "reason_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason Code"
+        },
+        "record": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/app__schemas__skill_builder__JsonValue-Output"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Record"
+        },
+        "record_status": {
+          "default": "unavailable",
+          "enum": [
+            "available",
+            "unavailable",
+            "expired"
+          ],
+          "title": "Record Status",
+          "type": "string"
+        },
+        "repeat_index": {
+          "title": "Repeat Index",
+          "type": "integer"
+        },
+        "run_id": {
+          "format": "uuid",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "scores": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SkillEvaluationTrialScores"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "enum": [
+            "running",
+            "completed",
+            "failed",
+            "unmeasured"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "tokens_in": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tokens In"
+        },
+        "tokens_out": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tokens Out"
+        }
+      },
+      "required": [
+        "id",
+        "run_id",
+        "case_index",
+        "repeat_index",
+        "arm",
+        "status",
+        "reason_code",
+        "passed",
+        "scores",
+        "checks",
+        "tokens_in",
+        "tokens_out",
+        "cost_usd",
+        "model_calls",
+        "command_count",
+        "duration_ms",
+        "created_at",
+        "completed_at",
+        "record",
+        "files",
+        "grade"
+      ],
+      "title": "SkillEvaluationTrialDetail",
+      "type": "object"
+    },
+    "SkillEvaluationTrialScores": {
+      "properties": {
+        "activation": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Activation"
+        },
+        "error_recovery": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error Recovery"
+        },
+        "script_execution": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Script Execution"
+        },
+        "security": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Security"
+        },
+        "skill_efficiency": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Skill Efficiency"
+        },
+        "skill_execution": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Skill Execution"
+        },
+        "workflow_order": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Workflow Order"
+        }
+      },
+      "title": "SkillEvaluationTrialScores",
+      "type": "object"
+    },
+    "SkillEvaluationTrialSummary": {
+      "properties": {
+        "arm": {
+          "$ref": "#/components/schemas/EvaluationArm"
+        },
+        "case_index": {
+          "title": "Case Index",
+          "type": "integer"
+        },
+        "checks": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/components/schemas/SkillEvaluationTrialCheck"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Checks"
+        },
+        "command_count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Command Count"
+        },
+        "completed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Completed At"
+        },
+        "cost_usd": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cost Usd"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "duration_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Duration Ms"
+        },
+        "goal_met": {
+          "anyOf": [
+            {
+              "enum": [
+                0,
+                1
+              ],
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Goal Met"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "model_calls": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model Calls"
+        },
+        "passed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Passed"
+        },
+        "reason_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason Code"
+        },
+        "record_status": {
+          "default": "unavailable",
+          "enum": [
+            "available",
+            "unavailable",
+            "expired"
+          ],
+          "title": "Record Status",
+          "type": "string"
+        },
+        "repeat_index": {
+          "title": "Repeat Index",
+          "type": "integer"
+        },
+        "run_id": {
+          "format": "uuid",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "scores": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SkillEvaluationTrialScores"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "enum": [
+            "running",
+            "completed",
+            "failed",
+            "unmeasured"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "tokens_in": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tokens In"
+        },
+        "tokens_out": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tokens Out"
+        }
+      },
+      "required": [
+        "id",
+        "run_id",
+        "case_index",
+        "repeat_index",
+        "arm",
+        "status",
+        "reason_code",
+        "passed",
+        "scores",
+        "checks",
+        "tokens_in",
+        "tokens_out",
+        "cost_usd",
+        "model_calls",
+        "command_count",
+        "duration_ms",
+        "created_at",
+        "completed_at"
+      ],
+      "title": "SkillEvaluationTrialSummary",
       "type": "object"
     },
     "SkillEvaluationVersionStatsResponse": {

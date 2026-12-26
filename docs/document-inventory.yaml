@@ -24,6 +24,9 @@ documents:
   - path: .agents/skills/verify-moldy/features/moldy-main.md
     lifecycle: reference/spec
     status: reference
+  - path: .agents/skills/verify-moldy/features/skill-evaluation.md
+    lifecycle: reference/spec
+    status: reference
   - path: .agents/skills/verify-trigger-admission/SKILL.md
     lifecycle: reference/spec
     status: reference
@@ -151,6 +154,9 @@ documents:
     lifecycle: generated-evidence
     status: generated
   - path: backend/tests/fixtures/deep-research-0.1.0/SKILL.md
+    lifecycle: reference/spec
+    status: reference
+  - path: backend/vendor/skillevaluator-1.5.0/skillevaluator-1.5.0.dist-info/licenses/THIRD_PARTY_NOTICES.md
     lifecycle: reference/spec
     status: reference
   - path: docs/ARCHITECTURE.md
@@ -653,6 +659,9 @@ documents:
   - path: docs/qa/instruction-ablation/REPORT.md
     lifecycle: generated-evidence
     status: generated
+  - path: docs/qa/skill-agent-evaluation.md
+    lifecycle: reference/spec
+    status: reference
   - path: docs/refactoring-plan-2026-07.md
     lifecycle: active-plan
     status: active

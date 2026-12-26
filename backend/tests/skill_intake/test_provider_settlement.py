@@ -12,7 +12,8 @@ from app.services import system_credential_resolver as resolver
 from app.skills.intake import evaluation_gateway as gateway
 from app.skills.intake import paid
 from app.skills.intake.evaluation import CRITERIA
-from tests.skill_intake.gateway_worker import check_worker
+from tests.skill_intake.gateway_worker import check_worker, register_gateway
+from tests.skill_intake.test_evaluation import ANSWERS, _install_for_evaluation, assert_paid_answer
 
 
 @pytest.mark.parametrize(
@@ -44,7 +45,13 @@ async def test_evaluation_sdk_has_one_send_and_pinned_endpoint(monkeypatch, prov
 
 
 def response(
-    *, call="unique", fee="0.00016214999999999998", incoming=7, outgoing=2, text: str | None = "3"
+    *,
+    call="unique",
+    fee="0.00016214999999999998",
+    incoming=7,
+    outgoing=2,
+    text: object = "3",
+    finish="stop",
 ):
     return httpx.Response(
         200,
@@ -52,7 +59,7 @@ def response(
         json={
             "id": "same-body",
             "usage": {"prompt_tokens": incoming, "completion_tokens": outgoing},
-            "choices": [{"finish_reason": "stop", "message": {"content": text}}],
+            "choices": [{"finish_reason": finish, "message": {"content": text}}],
         },
     )
 
@@ -188,3 +195,66 @@ async def test_worker_receipts(client, db, tmp_path, monkeypatch, scenario):
         "queued_cancel": 0,
         "same_call": 2,
     }.get(scenario, 1)
+
+
+@pytest.mark.parametrize("model", ["claude-sonnet-5-5", "claude-sonnet-4-6"])
+@pytest.mark.parametrize(("content", "metadata", "answer"), ANSWERS)
+async def test_gateway_settles_blocks_and_empty_answers(
+    client, db, tmp_path, monkeypatch, content, metadata, answer, model
+):
+    from sqlalchemy import update
+
+    from app.models.model import Model
+    from app.models.system_llm_setting import SystemLlmSetting
+
+    origin = "https://gateway.invalid"
+    monkeypatch.setattr(settings, "skill_evaluation_litellm_origin", origin)
+    monkeypatch.setattr(settings, "skill_evaluation_litellm_call_max_usd", Decimal("0.00330"))
+    skill = await _install_for_evaluation(db, client, tmp_path, monkeypatch)
+    await register_gateway(db, origin, "synthetic")
+    for table in (SystemLlmSetting, Model):
+        await db.execute(
+            update(table).where(table.model_name == "gpt-4o-mini").values(model_name=model)
+        )
+    await db.commit()
+    sent = []
+
+    def reply(request):
+        body = json.loads(request.content)
+        if model == "claude-sonnet-5-5":
+            assert "temperature" not in body
+        else:
+            assert body["temperature"] == 0
+        assert body["model"] == model
+        sent.append([(m["role"], m["content"]) for m in body["messages"]])
+        if len(sent) == 1:
+            return response(
+                call="answer",
+                incoming=10,
+                text=content,
+                finish=metadata.get("finish_reason", "stop"),
+            )
+        grade = json.dumps({"criteria": dict.fromkeys(CRITERIA, True), "goal_met": 1})
+        return response(call="grade", incoming=10, text=[{"type": "text", "text": grade}])
+
+    monkeypatch.setattr(
+        gateway,
+        "outbound_http_client",
+        lambda **_: httpx.AsyncClient(transport=httpx.MockTransport(reply)),
+    )
+    await assert_paid_answer(client, db, skill, monkeypatch, sent, answer, Decimal("0.00016215"))
+
+
+@pytest.mark.parametrize("count", [None, 0, 2])
+def test_missing_or_ambiguous_choices_preserve_the_charge_only(count):
+    raw = response()
+    body = raw.json()
+    if count is None:
+        del body["choices"]
+    else:
+        body["choices"] *= count
+    receipt = gateway.read_receipt(httpx.Response(200, headers=raw.headers, json=body))
+    assert receipt.content is None
+    assert receipt.call_id == "unique"
+    assert receipt.usage_metadata == {"input_tokens": 7, "output_tokens": 2}
+    assert receipt.charged == Decimal("0.00016215")

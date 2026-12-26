@@ -160,6 +160,32 @@ describe('SkillVersionPassRatePanel', () => {
 })
 
 describe('SkillUsageSummaryCard', () => {
+  it('labels the scope and distinguishes no activity from unknown pricing', () => {
+    mockUsage.mockReturnValue({
+      data: {
+        skill_id: 'skill-1',
+        days: 30,
+        tokens_in: 0,
+        tokens_out: 0,
+        cost_usd: 0,
+        priced_event_count: 0,
+        unpriced_token_event_count: 0,
+        evaluation_run_count: 0,
+        chat_execution_count: 0,
+        daily: [],
+      },
+      isLoading: false,
+    })
+    render(<SkillUsageSummaryCard skillId="skill-1" />)
+    const card = screen.getByTestId('skill-usage-summary-card')
+    expect(card).toHaveTextContent('답변 평가와 채팅 사용량')
+    expect(card).toHaveTextContent(
+      '실제 실행 평가의 사용량과 비용은 각 실행 결과에서 확인할 수 있어요.',
+    )
+    expect(card).toHaveTextContent('집계된 비용 없음')
+    expect(card).not.toHaveTextContent('단가 미설정')
+  })
+
   it('shows totals and marks unknown cost honestly', () => {
     mockUsage.mockReturnValue({
       data: {

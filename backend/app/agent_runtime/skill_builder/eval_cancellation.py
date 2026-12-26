@@ -20,7 +20,7 @@ class EvalCancellationCheckpoint:
     case_index: int | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(eq=False, slots=True)
 class EvalRunCancelled(RuntimeError):
     checkpoint: EvalCancellationCheckpoint
 

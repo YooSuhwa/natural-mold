@@ -44,6 +44,14 @@ def frontend_check(name: str, script: str, changed: str | None = None) -> Check:
 ESLINT = frontend_check("eslint", "lint")
 CHECKS = (
     Check(
+        "skill-grader",
+        r"^backend/(vendor/skillevaluator-1\.5\.0/|app/skills/intake/"
+        r"(agent_record|agent_evidence|grader_child|grader_process|rule_grader)\.py)",
+        "backend",
+        f"{UV} python -I -S -B app/skills/intake/grader_child.py verify",
+        "backend/vendor/skillevaluator-1.5.0 파일을 고정 배포본에서 다시 가져오세요",
+    ),
+    Check(
         "ruff",
         r"^backend/.*\.(pyi?|toml)$",
         "backend",

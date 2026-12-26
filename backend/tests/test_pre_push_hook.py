@@ -118,6 +118,11 @@ def clone(tmp_path: Path) -> Clone:
         pytest.param({"backend/app/sample.py": "answer = 2\n"}, APP | {SAMPLE_TEST}, id="module"),
         pytest.param({"backend/app/sample.py": None}, APP | {SAMPLE_TEST}, id="deleted module"),
         pytest.param(
+            {"backend/vendor/skillevaluator-1.5.0/SHA256SUMS": "changed\n"},
+            EVERY_FILE | {"skill-grader"},
+            id="pinned skill grader",
+        ),
+        pytest.param(
             {"backend/tests/test_sample.py": "answer = 2\n"}, PYTHON | {SAMPLE_TEST}, id="test"
         ),
         pytest.param({"backend/tests/test_sample.py": None}, PYTHON, id="deleted test"),

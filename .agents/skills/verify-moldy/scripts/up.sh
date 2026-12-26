@@ -41,7 +41,14 @@ print(*(s.getsockname()[1] for s in sockets))
 ')
 PG_DB=moldy
 RUNNER=("$PYTHON")
-if [[ "${VERIFY_SKILL_REPLAY:-0}" == 1 ]]; then
+if [[ "${VERIFY_SKILL_EVALUATION:-0}" == 1 ]]; then
+  [[ "${VERIFY_SKILL_REPLAY:-0}" != 1 && "${COMPOSE_PROJECT_NAME:-}" =~ ^moldy-sandbox-test-[a-f0-9]{16}$ &&
+      "${SKILL_SANDBOX_IMAGE:-}" =~ ^sha256:[a-f0-9]{64}$ &&
+      "${SKILL_SANDBOX_DOMAIN:-}" =~ ^127\.0\.0\.1:[0-9]+$ && -n "${SKILL_SANDBOX_API_KEY:-}" ]] ||
+    { echo "Use scripts/skill-evaluation.sh with its own OpenSandbox." >&2; exit 1; }
+  PG_DB=moldy_skill_evaluation
+  RUNNER+=(-m tests.skill_intake.evaluation_replay)
+elif [[ "${VERIFY_SKILL_REPLAY:-0}" == 1 ]]; then
   BACKEND_PORT="${VERIFY_BACKEND_PORT:-$BACKEND_PORT}"
   FRONTEND_PORT="${VERIFY_FRONTEND_PORT:-$FRONTEND_PORT}"
   PG_DB=moldy_abcd_b
@@ -78,9 +85,15 @@ state_set "$RUN_DIR" USER_PASSWORD "$USER_PASSWORD"
 state_set "$RUN_DIR" USER_NAME "$USER_NAME"
 state_set "$RUN_DIR" FIXTURE_LOCALE "$FIXTURE_LOCALE"
 state_set "$RUN_DIR" GIT_REV "$(git -C "$VERIFY_REPO" rev-parse --short HEAD)"
-SKILL_SANDBOX_IMAGE="$(local_image skill-sandbox/e2e-image.id)"
+SKILL_INSPECTOR_IMAGE="$(local_image skill-inspector/local-image.id)"
+if [[ "$PG_DB" == moldy_skill_evaluation ]]; then
+  [[ -n "$SKILL_INSPECTOR_IMAGE" ]] ||
+    { echo "Prepare the skill inspector first. See docs/e2e-coverage.md#images" >&2; exit 1; }
+else
+  SKILL_SANDBOX_IMAGE="$(local_image skill-sandbox/e2e-image.id)"
+fi
 state_set "$RUN_DIR" SKILL_SANDBOX_IMAGE "$SKILL_SANDBOX_IMAGE"
-state_set "$RUN_DIR" SKILL_INSPECTOR_IMAGE "$(local_image skill-inspector/local-image.id)"
+state_set "$RUN_DIR" SKILL_INSPECTOR_IMAGE "$SKILL_INSPECTOR_IMAGE"
 
 echo "[1/4] postgres cluster $PG_DATA :$PG_PORT"
 PWFILE="$RUN_DIR/.pwfile"
@@ -109,12 +122,23 @@ BACKEND_ENV=(
   E2E_SCRIPTED_MODEL_ENABLED=true E2E_SEED_USER_ENABLED=true E2E_TEST_HELPERS_ENABLED=true
   "E2E_FIXTURE_LOCALE=$FIXTURE_LOCALE"
   "E2E_USER_EMAIL=$USER_EMAIL" "E2E_USER_PASSWORD=$USER_PASSWORD" "E2E_USER_NAME=$USER_NAME"
-  RATE_LIMIT_ENABLED=false SKILL_EVALUATION_ENABLED=false
+  RATE_LIMIT_ENABLED=false
   CHECKPOINTER_POOL_MIN_SIZE=1 CHECKPOINTER_POOL_MAX_SIZE=4
   "SKILL_NODE_MODULES_DIR=$VERIFY_REPO/backend/skill-node/node_modules"
   "CORS_ALLOWED_ORIGINS=$APP_URL" "ACCOUNT_PUBLIC_ORIGIN=$APP_URL" COOKIE_SECURE=true
   "MOLDY_TEST_RUN_ROOT=$WORK" "PYTHONPATH=$VERIFY_REPO/backend"
 )
+
+if [[ "$PG_DB" == moldy_skill_evaluation ]]; then
+  BACKEND_ENV+=(
+    SKILL_SANDBOX_ENABLED=true SKILL_SANDBOX_USE_SERVER_PROXY=true
+    "SKILL_INSPECTOR_IMAGE=$SKILL_INSPECTOR_IMAGE"
+    "SKILL_SANDBOX_DOMAIN=$SKILL_SANDBOX_DOMAIN" "SKILL_SANDBOX_API_KEY=$SKILL_SANDBOX_API_KEY"
+    GOAL_SANDBOX_WARM_POOL_ENABLED=false
+  )
+else
+  BACKEND_ENV+=(SKILL_EVALUATION_ENABLED=false)
+fi
 
 if [[ "$PG_DB" == moldy_abcd_b ]]; then
   BACKEND_ENV+=(
@@ -145,6 +169,9 @@ start_service() {
 start_service BACKEND "$WORK/backend" "${BACKEND_ENV[@]}" "${RUNNER[@]}" -m uvicorn \
   app.main:app --host 127.0.0.1 --port "$BACKEND_PORT"
 wait_until 120 "backend /api/health" curl -fsS "http://127.0.0.1:$BACKEND_PORT/api/health"
+if [[ "$PG_DB" == moldy_skill_evaluation ]]; then
+  (cd "$WORK/backend" && "${BACKEND_ENV[@]}" "${RUNNER[@]}" seed) >"$RUN_DIR/logs/evaluation.log" 2>&1
+fi
 RUN_TYPES="$(cd "$WORK/backend" && "${BACKEND_ENV[@]}" "$PYTHON" -c 'from app.conversation_runs.site import RUN_JOBS; print(",".join(RUN_JOBS))')"
 if [[ "$PG_DB" == moldy_abcd_b ]]; then
   declare -p BACKEND_ENV RUNNER RUN_TYPES >"$WORK/replay.env"

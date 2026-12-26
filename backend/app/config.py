@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Final, Literal
 from uuid import UUID
 
-from pydantic import AliasChoices, Field, PrivateAttr, SecretStr, model_validator
+from pydantic import AliasChoices, Field, PrivateAttr, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.authz.config import AuthzSettings
@@ -195,7 +195,12 @@ class Settings(AuthzSettings):
     skill_evaluation_litellm_call_max_usd: Decimal | None = Field(
         default=None, gt=0, max_digits=12, decimal_places=8
     )
+    skill_agent_evaluation_litellm_call_max_usd: Decimal | None = Field(
+        default=None, gt=0, max_digits=12, decimal_places=8
+    )
     skill_evaluation_max_concurrent: int = 1
+    skill_agent_evaluation_max_concurrent: int = Field(default=1, ge=1)
+    skill_agent_evaluation_run_timeout_seconds: int = Field(default=3600, ge=1, le=3600)
     skill_evaluation_queue_max_size: int = 20
     skill_evaluation_run_timeout_seconds: int = 180
     skill_evaluation_run_timeout_max_seconds: int = 1800
@@ -393,8 +398,19 @@ class Settings(AuthzSettings):
 
     _compose_pin: str = PrivateAttr(default="")
 
+    @field_validator(
+        "skill_evaluation_litellm_origin",
+        "skill_evaluation_litellm_call_max_usd",
+        "skill_agent_evaluation_litellm_call_max_usd",
+        mode="before",
+    )
+    @classmethod
+    def _optional_evaluation_gateway(cls, value: object) -> object:
+        return None if value == "" else value
+
     @model_validator(mode="after")
     def _pin_personal_image(self) -> "Settings":
+        self._skill_sandbox_key_configured = bool(self.skill_sandbox_api_key.strip())
         if self.skill_sandbox_image == "moldy-skill-sandbox:local" and self._local_profile():
             try:
                 pin = _COMPOSE_IMAGE.read_text(encoding="ascii").strip()
@@ -406,6 +422,12 @@ class Settings(AuthzSettings):
                     self.goal_sandbox_enabled = True
         return self
 
+    _skill_sandbox_key_configured: bool = PrivateAttr(default=False)
+
+    @property
+    def skill_sandbox_key_configured(self) -> bool:
+        return self._skill_sandbox_key_configured
+
     def _local_profile(self) -> bool:
         return (
             self.app_env == "dev"
@@ -414,7 +436,7 @@ class Settings(AuthzSettings):
             and self.skill_sandbox_enabled
             and self.skill_sandbox_use_server_proxy
             and self.skill_sandbox_domain == "opensandbox:8090"
-            and bool(self.skill_sandbox_api_key)
+            and self.skill_sandbox_key_configured
             and self.goal_sandbox_evidence_path is None
         )
 

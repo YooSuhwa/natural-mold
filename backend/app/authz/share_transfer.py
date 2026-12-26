@@ -141,6 +141,10 @@ async def transfer_row(
         return TransferResult(result, LifecycleChange())
     await _check_name_free(db, row, body.new_owner_id)
     await check_transferable(db, row, previous, exiting=exiting)
+    if isinstance(row, Skill):
+        from app.authz.skill_evaluation_transfer import retire_evaluations
+
+        await retire_evaluations(db, ctx, row)
     grants = service or GrantService(authz=authz)
     outbox: list[UUID] = []
     for held in await share_grants(db, ctx, kind, row.id):

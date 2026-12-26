@@ -47,6 +47,14 @@ PROTECTED_ROUTES = frozenset(
         ("GET", "/api/shares/{share_token}/messages"),
         ("GET", "/api/skill-builder/{session_id}/files/content"),
         ("GET", "/api/skills/{skill_id}/content"),
+        (
+            "GET",
+            "/api/skills/{skill_id}/evaluations/{evaluation_set_id}/runs/{run_id}/reasons",
+        ),
+        (
+            "GET",
+            "/api/skills/{skill_id}/evaluations/{evaluation_set_id}/runs/{run_id}/trials/{trial_id}",
+        ),
         ("GET", "/api/skills/{skill_id}/export"),
         ("GET", "/api/skills/{skill_id}/files/{file_path:path}"),
         ("GET", "/api/skills/{skill_id}/revisions/{revision_id}/files/content"),

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import logging
 
-from app.database import SessionTenant, async_session, tenant_session
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import SessionTenant, async_session, tenant_session, tenant_session_from
 from app.marketplace.skill_runtime import (
     ResolvedCredential,
     SkillRuntimeDescriptor,
@@ -73,13 +75,22 @@ async def record_sandbox_run(
     outcome: str,
     reason_code: str | None,
     details: dict[str, object],
+    audit_db: AsyncSession | None = None,
 ) -> None:
     """One ``skill_security.sandbox_run`` per sandboxed call (plan v2 §15.3, §27)."""
     try:
         await _write_sandbox_run(
-            ctx, descriptor, outcome=outcome, reason_code=reason_code, details=details
+            ctx,
+            descriptor,
+            outcome=outcome,
+            reason_code=reason_code,
+            details=details,
+            audit_db=audit_db,
         )
     except Exception:
+        if ctx.audit_kind == "skill_evaluation.agent":
+            logger.warning("evaluation sandbox audit unavailable skill_id=%s", descriptor.id)
+            return
         logger.warning(
             "skill sandbox run audit write failed skill=%s thread=%s",
             descriptor.slug,
@@ -95,17 +106,24 @@ async def _write_sandbox_run(
     outcome: str,
     reason_code: str | None,
     details: dict[str, object],
+    audit_db: AsyncSession | None = None,
 ) -> None:
     from app.services import audit_service
 
     metadata: dict[str, object] = {
         "kind": ctx.audit_kind,
         "skill_id": str(descriptor.id),
-        "skill_slug": descriptor.slug,
-        "thread_id": ctx.thread_id,
         **details,
     }
-    async with tenant_session(_scope(ctx), maker=async_session) as db:
+    evaluation = ctx.audit_kind == "skill_evaluation.agent"
+    if not evaluation:
+        metadata.update(skill_slug=descriptor.slug, thread_id=ctx.thread_id)
+    session = (
+        tenant_session_from(audit_db, _scope(ctx))
+        if evaluation and audit_db is not None
+        else tenant_session(_scope(ctx), maker=async_session)
+    )
+    async with session as db:
         await audit_service.record_event(
             db,
             actor_type="user" if ctx.user_id is not None else "system",
@@ -118,7 +136,7 @@ async def _write_sandbox_run(
             outcome=outcome,
             reason_code=reason_code,
             run_id=ctx.run_id,
-            execution_conversation_id=ctx.thread_id,
+            execution_conversation_id=None if evaluation else ctx.thread_id,
             metadata=metadata,
         )
         await db.commit()

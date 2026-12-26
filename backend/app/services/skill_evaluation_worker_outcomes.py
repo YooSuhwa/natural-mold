@@ -48,6 +48,20 @@ async def mark_timeout_failed(
     await db.flush()
 
 
+async def mark_agent_start_failed(db: AsyncSession, run: SkillEvaluationRun) -> None:
+    reason = "evaluation_changed"
+    if await mark_failed(db, run, reason):
+        run.summary = {"reason_code": reason}
+        await record_run_audit(
+            db,
+            run,
+            "skill_evaluation.run_fail",
+            outcome="failure",
+            metadata={"reason_code": reason},
+        )
+        await db.flush()
+
+
 async def mark_execution_error_failed(
     db: AsyncSession,
     run: SkillEvaluationRun,

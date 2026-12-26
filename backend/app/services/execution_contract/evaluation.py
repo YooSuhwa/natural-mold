@@ -28,6 +28,8 @@ from app.services.skill_evaluation_worker_types import (
     SkillEvaluationAuthzUnavailable,
     SkillEvaluationExecutionError,
 )
+from app.skills.intake.agent_budget import AgentBudget
+from app.skills.intake.evaluation_trials import kind_matches
 from app.tenancy.limit_usage import company_timezone, load_tenant
 
 from .budget import Quote, reserve
@@ -63,6 +65,8 @@ async def _authorize(
                     SkillEvaluationRun.id,
                     SkillEvaluationRun.user_id,
                     SkillEvaluationRun.skill_id,
+                    SkillEvaluationRun.kind,
+                    SkillEvaluationRun.evaluation_set_id,
                     SkillEvaluationRun.status,
                     SkillEvaluationRun.started_at,
                     SkillEvaluationRun.cancellation_requested_at,
@@ -103,7 +107,8 @@ async def _authorize(
         raise ContractError("denied")
     run, skill, cases = row
     if (
-        run.status not in {"running", "grading"}
+        not kind_matches(run)
+        or run.status not in {"running", "grading"}
         or run.cancellation_requested_at
         or not run.started_at
         or not run.skill_content_hash
@@ -125,11 +130,24 @@ async def _authorize(
     )
 
 
-async def bind_evaluation(db: AsyncSession, ctx: OrgContext, job_id: UUID) -> Participant:
+async def bind_evaluation(
+    db: AsyncSession,
+    ctx: OrgContext,
+    job_id: UUID,
+    *,
+    agent: AgentBudget | None = None,
+    initial: bool = False,
+) -> Participant:
     """Bind only the persisted creator and authorized skill. Recheck for every new claim."""
     scope = Scope(ctx.tenant_id, ctx.org_id)
     scope.require_active()
     run, inputs = await _authorize(db, ctx, job_id)
+    if run.kind == "agent":
+        if agent is None:
+            raise ContractError("unreserved")
+        await agent.verify_run(db, ctx, run)
+    elif agent is not None:
+        raise ContractError("stale")
     origin = Origin(scope, "skill_evaluation", ctx.user_id, run.skill_id, str(job_id))
     key = origin.key()
     fields = scope.columns()
@@ -140,6 +158,8 @@ async def bind_evaluation(db: AsyncSession, ctx: OrgContext, job_id: UUID) -> Pa
         .execution_options(populate_existing=True)
     )
     if request:
+        if initial:
+            raise ContractError("stale")
         verify_input(request.digest_key_version, request.input_digest, inputs)
         if request.state != "running" or utc(request.deadline) <= datetime.now(UTC):
             raise ContractError("stale")
@@ -153,6 +173,8 @@ async def bind_evaluation(db: AsyncSession, ctx: OrgContext, job_id: UUID) -> Pa
                 )
             )
         ).one()
+    if agent is not None and not initial:
+        raise ContractError("unreserved")
     tenant = await load_tenant(db, ctx.tenant_id)
     if not tenant or tenant.status != "active" or not run.started_at:
         raise ContractError("denied")
@@ -197,15 +219,25 @@ async def bind_evaluation(db: AsyncSession, ctx: OrgContext, job_id: UUID) -> Pa
 
 
 async def claim_evaluation(
-    db: AsyncSession, ctx: OrgContext, job_id: UUID, intent: Intent, quote: Quote
+    db: AsyncSession,
+    ctx: OrgContext,
+    job_id: UUID,
+    intent: Intent,
+    quote: Quote,
+    *,
+    agent: AgentBudget | None = None,
 ) -> Claim:
     """Metered evaluations only. This grant does not permit installing or executing a skill."""
     if intent.kind != "paid" or quote.billing != "member":
         raise ContractError("unsupported")
-    actor = await bind_evaluation(db, ctx, job_id)
-    effect = await plan_effect(db, actor, intent)
-    if effect.state == "planned":
-        await reserve(db, effect, quote)
+    if agent is not None:
+        actor = await bind_evaluation(db, ctx, job_id, agent=agent)
+        effect = await agent.lock_slot(db, actor, intent, quote)
+    else:
+        actor = await bind_evaluation(db, ctx, job_id)
+        effect = await plan_effect(db, actor, intent)
+        if effect.state == "planned":
+            await reserve(db, effect, quote)
     return await _claim_locked(
         db, actor, effect.effect_id, None, intent.plan, Pins(ctx), None, True
     )

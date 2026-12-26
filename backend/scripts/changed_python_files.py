@@ -138,6 +138,8 @@ def _regular_contained_python(repo: Path, relative: str) -> Path | None:
     pure = PurePosixPath(relative)
     if pure.suffix not in PYTHON_SUFFIXES or pure.parts[0] in SEPARATE_PROJECTS:
         return None
+    if pure.is_relative_to("backend/vendor/skillevaluator-1.5.0/skillevaluator"):
+        return None
     current = repo
     for part in pure.parts:
         current = current / part
