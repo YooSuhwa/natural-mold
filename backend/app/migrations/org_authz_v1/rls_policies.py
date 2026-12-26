@@ -192,7 +192,36 @@ def _independent_job_policy(quote: Quote, name: str) -> TablePolicy:
     return TablePolicy(name, *_scoped(bound, bound))
 
 
+def _evaluation_policy(quote: Quote, name: str) -> TablePolicy:
+    row = quote(name)
+    org = "nullif(current_setting('app.org_id', true), '')::uuid"
+    owner = (
+        "nullif(current_setting('app.scope', true), '') IS NULL "
+        f"AND {row}.tenant_id = {TENANT} AND {row}.org_id = {org} AND {row}.user_id = {USER}"
+    )
+    if name == "skill_evaluation_cleanups":
+        parent = (
+            f"EXISTS (SELECT 1 FROM {quote('skill_evaluation_trials')} AS t "  # noqa: S608
+            f"WHERE t.id = {row}.trial_id AND t.run_id = {row}.run_id "
+            f"AND t.tenant_id = {row}.tenant_id AND t.org_id = {row}.org_id "
+            f"AND t.user_id = {row}.user_id)"
+        )
+    else:
+        parent = (
+            f"EXISTS (SELECT 1 FROM {quote('skill_evaluation_runs')} AS r "  # noqa: S608
+            f"JOIN {quote('skill_evaluation_sets')} AS es ON es.id = r.evaluation_set_id "
+            "AND es.skill_id = r.skill_id AND es.user_id = r.user_id "
+            f"JOIN {quote('skills')} AS s ON s.id = r.skill_id AND s.user_id = r.user_id "
+            f"WHERE r.id = {row}.run_id AND r.kind = 'agent' AND r.user_id = {row}.user_id "
+            f"AND s.tenant_id = {row}.tenant_id AND s.org_id = {row}.org_id AND NOT s.is_system)"
+        )
+    predicate = f"{owner} AND {parent}"
+    return TablePolicy(name, predicate, predicate)
+
+
 def _table_policy(quote: Quote, name: str) -> TablePolicy:
+    if name in {"skill_evaluation_trials", "skill_evaluation_cleanups"}:
+        return _evaluation_policy(quote, name)
     if name in {"conversation_goals", "goal_attempts", "goal_transition_intents"}:
         return _goal_policy(quote, name)
     if name == "independent_chat_jobs":
