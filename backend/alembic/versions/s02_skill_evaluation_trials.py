@@ -161,8 +161,14 @@ def _install_guards() -> None:
         CREATE FUNCTION skill_eval_transfer_guard() RETURNS trigger
         LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog AS $$
         BEGIN
-          IF ROW(OLD.user_id, OLD.org_id, OLD.tenant_id, OLD.is_system) IS DISTINCT FROM
-             ROW(NEW.user_id, NEW.org_id, NEW.tenant_id, NEW.is_system)
+          IF ROW(OLD.tenant_id, OLD.org_id) IS DISTINCT FROM ROW(NEW.tenant_id, NEW.org_id)
+             AND EXISTS (
+               SELECT 1 FROM public.skill_evaluation_runs AS r
+               WHERE r.skill_id = OLD.id AND r.kind = 'agent'
+             ) THEN
+            RAISE EXCEPTION 'private evaluation scope cannot be moved' USING ERRCODE = '23514';
+          END IF;
+          IF ROW(OLD.user_id, OLD.is_system) IS DISTINCT FROM ROW(NEW.user_id, NEW.is_system)
              AND EXISTS (
                SELECT 1 FROM public.skill_evaluation_runs AS r
                WHERE r.skill_id = OLD.id AND r.user_id = OLD.user_id AND r.kind = 'agent'
