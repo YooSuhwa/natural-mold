@@ -122,7 +122,6 @@ async def cleanup_run(db: AsyncSession, ctx: OrgContext, run_id: UUID) -> bool:
                 await run_sync(cleanup_workspace, run_id, trial_id)
                 deleted = True
             elif resource_type == "sandbox":
-                # An unacknowledged create can still arrive until its maximum lifetime ends.
                 waiting = sandbox_id is None and utc_now_naive() < created + _PENDING_CREATE_WINDOW
                 deleted = await cleanup_evaluation_sandbox(
                     run_id, trial_id, key, sandbox_id, require_match=waiting

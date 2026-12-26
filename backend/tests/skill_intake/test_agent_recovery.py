@@ -11,9 +11,15 @@ from app.models.execution_contract import Attempt, ExecutionRequest
 from app.models.skill_builder_session import utc_now_naive
 from app.models.skill_evaluation import SkillEvaluationRun as Run
 from app.models.skill_evaluation import SkillEvaluationTrial as Trial
+from app.services.execution_contract.evaluation import finish_evaluation
+from app.services.execution_contract.identity import digest
+from app.services.execution_contract.settlement import Evidence, reconcile
 from app.services.skill_evaluation_worker_types import SkillEvaluationExecutionError
 from app.skills.intake.agent_recovery import cancel_running, interrupt_running, recover_agents
 from tests.conftest import TestSession
+from tests.execution_contract.test_agent_budget import FIRST, GRADE, SECOND
+from tests.execution_contract.test_agent_budget import scenario as scenario
+from tests.execution_contract.test_agent_receipts import charge, hold_for, spend
 from tests.skill_intake.test_agent_resources import running as running
 
 pytest_plugins = ["tests.execution_contract.test_evaluation"]
@@ -100,3 +106,68 @@ async def test_recovery_closes_only_unfinished_trials_and_never_requeues(db, run
         assert original.tokens_in == 10 and original.cost_usd == 0
         assert not await saved.scalar(select(Attempt))
         assert not await saved.scalar(select(ExecutionRequest))
+
+
+@pytest.mark.parametrize("stop", ["interrupt", "cancel", "settled", "unknown"])
+async def test_repair_uses_only_real_receipts_and_never_resends(db, scenario, stop):
+    context = scenario.context
+    run = await db.get_one(Run, context.run_id)
+    quote = {
+        **scenario.plan,
+        "model": "synthetic",
+        "runner_version": "moldy-agent-1",
+        "prompt": "independent-5",
+    }
+    del quote["quote_id"]
+    quote["quote_id"] = digest(quote)
+    run.run_config = {**context.config, "quote": quote}
+    await db.commit()
+    context.config["quote"] = quote
+    await scenario.reserve(db)
+    first = await scenario.claim(db)
+    await db.commit()
+    line = charge(scenario, first.attempt_id)
+    await reconcile(db, first.attempt_id, Evidence("charged", FIRST), (line,))
+    await db.commit()
+    if stop == "unknown":
+        await scenario.claim(db, SECOND)
+        await db.commit()
+    if stop in {"cancel", "settled"}:
+        run.status = "cancelled"
+        run.completed_at = run.cancellation_requested_at = utc_now_naive()
+        if stop == "cancel":
+            assert await cancel_running(db, run) == 1
+            assert (run.usage or {}).get("exact_cost_usd") == "0.00006000"
+        else:
+            await finish_evaluation(db, context.organization, run.id)
+        await db.commit()
+    assert await recover_agents(TestSession) == 1
+    assert await recover_agents(TestSession) == 0
+    async with TestSession() as saved:
+        terminal = await saved.get_one(Run, context.run_id)
+        cancelled = stop in {"cancel", "settled"}
+        assert terminal.status == ("cancelled" if cancelled else "failed")
+        assert terminal.started_at == scenario.start.replace(tzinfo=None)
+        assert terminal.run_config == context.config
+        trial = (await saved.scalars(select(Trial).where(Trial.run_id == context.run_id))).one()
+        assert trial.status == "unmeasured" and trial.passed is None
+        assert trial.reason_code == ("cancelled" if cancelled else "evaluation_interrupted")
+        usage = terminal.usage or {}
+        assert usage["known_cost_usd"] == 0.00006
+        assert (terminal.summary or {}).get("pass_rate") is None
+        assert (await hold_for(saved, scenario, GRADE)).state == "released"
+        assert (await hold_for(saved, scenario, FIRST)).state == "settled"
+        assert (await spend(saved)).total_cost_usd == line.amount
+        if stop == "unknown":
+            assert (await hold_for(saved, scenario, SECOND)).state == "unknown"
+            assert trial.model_calls == 2
+            assert trial.cost_usd is None and trial.tokens_in is None and trial.tokens_out is None
+            assert usage["cost_usd"] is None and usage["measurement_state"] == "partial"
+            assert usage["known_tokens_in"] == 10
+        else:
+            assert (await hold_for(saved, scenario, SECOND)).state == "released"
+            assert trial.model_calls == 1 and trial.tokens_in == 10 and trial.tokens_out == 2
+            assert trial.cost_usd == Decimal("0.00006000")
+            assert usage["exact_cost_usd"] == "0.00006000"
+            assert usage["measurement_state"] == "complete"
+            assert (await saved.scalars(select(Attempt.attempt_id))).one() == first.attempt_id

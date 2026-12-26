@@ -31,8 +31,11 @@ from app.services.skill_evaluation_worker_leader import claim_recovery, own_eval
 from app.services.skill_evaluation_worker_state import record_run_audit
 from app.services.skill_evaluation_worker_types import SkillEvaluationExecutionError
 
+from .agent_budget import usage_for_run
+from .agent_reasons import AGENT_REASONS
 from .agent_resources import cleanup_run
-from .evaluation_trials import cleanup_query, owned_runs, trial_scope
+from .agent_summary import build_recovered_result, usage_for_trial
+from .evaluation_trials import cleanup_query, owned_runs, trial_query, trial_scope
 
 SessionFactory = Callable[[], AsyncSession] | None
 _PAGE_SIZE = 100
@@ -74,27 +77,84 @@ async def cancel_running(db: AsyncSession, run: Run) -> int:
 
 
 async def interrupt_running(db: AsyncSession, ctx: OrgContext, run_id: UUID, reason: str) -> int:
-    parent = (
-        await db.execute(
-            select(Run.id, Run.completed_at)
-            .where(Run.id == run_id, Run.kind == "agent", Run.id.in_(owned_runs(ctx)))
-            .with_for_update()
-        )
-    ).one_or_none()
-    if not parent:
+    run = await db.scalar(
+        select(Run)
+        .options(load_only(Run.id, Run.user_id, Run.completed_at, Run.status, Run.run_config))
+        .where(Run.id == run_id, Run.kind == "agent", Run.id.in_(owned_runs(ctx)))
+        .with_for_update()
+    )
+    if run is None:
         raise SkillEvaluationExecutionError("evaluation_changed")
+    reason = reason if reason in AGENT_REASONS else "evaluation_interrupted"
+    if run.status == "cancelled":
+        reason = "cancelled"
+    closed = await _close_running(db, ctx, run, reason)
+    await _restore_metrics(db, ctx, run, reason, summarize=run.status == "cancelled")
+    return closed
+
+
+async def _close_running(db: AsyncSession, ctx: OrgContext, run: Run, reason: str) -> int:
     closed = await db.scalars(
         update(Trial)
-        .where(trial_scope(ctx, run_id), Trial.status == "running")
+        .where(trial_scope(ctx, run.id), Trial.status == "running")
         .values(
             status="unmeasured",
             passed=None,
             reason_code=reason,
-            completed_at=parent.completed_at or utc_now_naive(),
+            completed_at=run.completed_at or utc_now_naive(),
         )
         .returning(Trial.id)
     )
     return len(closed.all())
+
+
+async def _restore_metrics(
+    db: AsyncSession, ctx: OrgContext, run: Run, reason: str, *, summarize: bool
+) -> None:
+    query = trial_query(ctx, run.id).options(
+        load_only(
+            Trial.id,
+            Trial.run_id,
+            Trial.tenant_id,
+            Trial.org_id,
+            Trial.user_id,
+            Trial.case_index,
+            Trial.repeat_index,
+            Trial.arm,
+            Trial.status,
+            Trial.reason_code,
+            Trial.passed,
+            Trial.duration_ms,
+            Trial.model_calls,
+            Trial.tokens_in,
+            Trial.tokens_out,
+            Trial.cost_usd,
+        )
+    )
+    trials = list(await db.scalars(query))
+    if not trials:
+        return
+    events = await usage_for_run(db, ctx, run.id)
+    for trial in trials:
+        if trial.status != "unmeasured" or trial.reason_code != reason:
+            continue
+        calls, incoming, outgoing, cost = usage_for_trial(trial, events)
+        if calls is None or calls < (trial.model_calls or 0):
+            continue
+        trial.model_calls = calls
+        if trial.tokens_in is None:
+            trial.tokens_in = incoming
+        if trial.tokens_out is None:
+            trial.tokens_out = outgoing
+        if trial.cost_usd is None:
+            trial.cost_usd = cost
+    if summarize:
+        result = build_recovered_result(run, trials, reason_code=reason, ctx=ctx, events=events)
+        run.summary = result.summary
+        run.benchmark = result.benchmark
+        run.case_results = list(result.case_results)
+        run.usage = result.usage
+    await db.flush()
 
 
 def _unsettled(ctx: OrgContext):
@@ -161,6 +221,7 @@ async def _recover_one(db: AsyncSession, ctx: OrgContext, run_id: UUID) -> bool:
                 Run.completed_at,
                 Run.cancellation_requested_at,
                 Run.summary,
+                Run.run_config,
                 Run.skill_id,
                 Run.evaluation_set_id,
             )
@@ -182,7 +243,7 @@ async def _recover_one(db: AsyncSession, ctx: OrgContext, run_id: UUID) -> bool:
     if interrupted:
         run.status = "cancelled" if cancelled else "failed"
         run.completed_at = utc_now_naive()
-        run.summary = {**(run.summary or {}), "reason_code": reason}
+        run.summary = {"reason_code": reason}
         if not cancelled:
             run.error_message = reason
             await record_run_audit(
@@ -192,11 +253,14 @@ async def _recover_one(db: AsyncSession, ctx: OrgContext, run_id: UUID) -> bool:
                 outcome="failure",
                 metadata={"reason_code": reason},
             )
-    closed = await interrupt_running(db, ctx, run_id, reason)
+    closed = await _close_running(db, ctx, run, reason)
     open_request = await db.scalar(_unsettled(ctx).where(Participant.job_id == run_id))
+    cleanup = run.cleanup_pending or await db.scalar(select(cleanup_query(ctx, run_id).exists()))
     if open_request:
         await finish_evaluation(db, ctx, run_id)
-    cleanup = run.cleanup_pending or await db.scalar(select(cleanup_query(ctx, run_id).exists()))
+        await db.refresh(run, ("run_config",))
+    if interrupted or closed or open_request:
+        await _restore_metrics(db, ctx, run, reason, summarize=interrupted or cancelled)
     await db.commit()
     changed = interrupted or bool(closed) or bool(open_request)
     if cleanup:
