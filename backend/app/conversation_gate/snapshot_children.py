@@ -14,6 +14,8 @@ from app.agent_runtime.ag_ui_v1_activities import public_activity_message_id
 from app.agent_runtime.ag_ui_v1_activity_payloads import canonical_uuid, public_usage
 from app.agent_runtime.ag_ui_v1_issuance import public_tool_result_id
 from app.agent_runtime.protocol_redaction import redact_protocol_data
+from app.agent_runtime.write_failure import WRITE_NOTICE, saved_write_failure, write_metadata
+from app.conversation_gate.approval_ids import ApprovalIssuance
 from app.conversation_gate.ingress import inspect_text
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.publication_children import CHILD_ID, TOOL_CALL_ID
@@ -161,6 +163,7 @@ async def project_snapshot_children(
     identifiers: CheckIdentifiers,
     unfinished_run_ids: Collection[str],
     root_message_id: Callable[[str], Awaitable[None]] | None = None,
+    approved_resumes: Mapping[str, ApprovalIssuance] | None = None,
     authorized_children: Collection[tuple[str, str]] = (),
     sealed_messages: Mapping[tuple[str, str], str] | None = None,
 ) -> SnapshotChildren:
@@ -253,7 +256,17 @@ async def project_snapshot_children(
             message.id, link, child.parent_message_id, child.parent_tool_call_id
         )
 
-    await _add_result_and_usage(snapshot, result, links, issuers, children, policy, sealed_messages)
+    await _add_result_and_usage(
+        snapshot,
+        result,
+        links,
+        issuers,
+        children,
+        policy,
+        sealed_messages,
+        approved_resumes,
+        identifiers,
+    )
     return result
 
 
@@ -265,6 +278,8 @@ async def _add_result_and_usage(
     children: dict[str, SnapshotSubagent],
     policy: GatePolicy,
     sealed_messages: Mapping[tuple[str, str], str] | None,
+    approved_resumes: Mapping[str, ApprovalIssuance] | None,
+    identifiers: CheckIdentifiers,
 ) -> None:
     for message in snapshot.messages:
         if not isinstance(message, (ToolMessage, ActivityMessage)):
@@ -286,12 +301,32 @@ async def _add_result_and_usage(
             continue
         if isinstance(message, ToolMessage):
             call = message.tool_call_id
+            parent_call = link.parent_tool_call_id
             issuer = issuers.get((link.physical_run_id, link.run_id, owner, call))
+            outcome = None
+            if policy.surface == "web_chat" and owner is None:
+                outcome = saved_write_failure(
+                    {"content": message.content, "metadata": message.metadata}
+                )
+            if (
+                outcome
+                and issuer is None
+                and approved_resumes
+                and (proof := approved_resumes.get(call))
+                and proof.resumed_run == (link.physical_run_id, link.run_id)
+                and proof.tool_name != DELEGATION_TOOL
+            ):
+                issuer = issuers.get((proof.decision.physical_run_id, proof.run_id, None, call))
+                if issuer and parent_call is None:
+                    parent_call = call
+                await identifiers(link.physical_run_id, runtime=True, server=True)
+                if link.run_id != link.physical_run_id:
+                    await identifiers(link.run_id)
             if not (
                 issuer
                 and message.id == public_tool_result_id(call)
                 and link.parent_message_id == issuer[0]
-                and link.parent_tool_call_id == call
+                and parent_call == call
                 and issuer[0] in (result.messages if owner else result.root_calls)
             ):
                 continue
@@ -317,8 +352,16 @@ async def _add_result_and_usage(
                     ),
                     direction="egress",
                 )
+            metadata = None
+            if outcome and issuer[1] != DELEGATION_TOOL:
+                content = WRITE_NOTICE
+                metadata = write_metadata(outcome)
             result.messages[message.id] = ToolMessage(
-                id=message.id, subagent_run_id=owner, tool_call_id=call, content=content
+                id=message.id,
+                subagent_run_id=owner,
+                tool_call_id=call,
+                content=content,
+                metadata=metadata,
             )
             result.links[message.id] = _link(message.id, link, issuer[0], call)
         elif owner and message.activity_type == "moldy.usage":

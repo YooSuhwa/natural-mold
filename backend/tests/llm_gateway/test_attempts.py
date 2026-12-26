@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from app.agent_runtime.lease_dispatch_permit import DispatchDeniedError
 from app.agent_runtime.run_error_codes import run_error_code
+from app.agent_runtime.runtime.model_refusal import RefusalRetry
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError
 from app.llm_gateway.attempts import LONGEST_WAIT
 from app.llm_gateway.contracts import BudgetExceeded, LLMErrorKind
@@ -273,6 +274,69 @@ async def test_a_question_too_long_goes_only_to_a_longer_model(
     assert wire.hosts == ["openai.example.test", "anthropic.example.test"]
 
 
+@pytest.mark.parametrize(
+    "intervening_error",
+    [401, (400, {"code": "content_filter", "message": "filtered"})],
+    ids=["auth", "permitted-refusal-resend"],
+)
+async def test_context_overflow_excludes_short_models_for_this_request_only(
+    monkeypatch: pytest.MonkeyPatch, intervening_error: Any
+) -> None:
+    wire = Provider(LONG, intervening_error, "읽었습니다", 401, 401, "다음 답변").install(
+        monkeypatch
+    )
+    primary = model("openai", params={"context_window": 8_000})
+    large = model("openai", params={"context_window": 200_000})
+    short = model("google", params={"context_window": 8_000})
+    medium = model("anthropic", params={"context_window": 16_000})
+    large.metadata = {"moldy_model_provider": "openai"}
+    short.metadata = {"moldy_model_provider": "google"}
+    medium.metadata = {"moldy_model_provider": "anthropic"}
+    fallback = RouteFallbackMiddleware([large, short, medium])
+    fallback.retry = RefusalRetry("allowed_providers", frozenset({"google", "anthropic"}))
+    fallback.single_send_model = lambda candidate: candidate
+    agent = create_agent(primary, checkpointer=InMemorySaver(), middleware=[fallback])
+
+    first = await agent.ainvoke(
+        ASK, config={"configurable": {"thread_id": "long"}}, durability="sync"
+    )
+    assert first["messages"][-1].text == "읽었습니다"
+    assert "google.example.test" not in wire.hosts
+    assert wire.hosts[-1] == "anthropic.example.test"
+
+    second = await agent.ainvoke(
+        ASK, config={"configurable": {"thread_id": "short"}}, durability="sync"
+    )
+    assert second["messages"][-1].text == "다음 답변"
+    assert wire.hosts[-1] == "google.example.test"
+
+
+async def test_context_overflow_on_a_backup_raises_the_minimum_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    larger_overflow = (
+        400,
+        {"code": "context_length_exceeded", "message": "maximum context length is 16384"},
+    )
+    wire = Provider(LONG, larger_overflow, 401, "보내지 않아야 합니다").install(monkeypatch)
+    fallback = RouteFallbackMiddleware(
+        [
+            model("openai", params={"context_window": 16_000}),
+            model("openai", params={"context_window": 200_000}),
+            model("google", params={"context_window": 12_000}),
+        ]
+    )
+    agent = create_agent(
+        model("openai", params={"context_window": 8_000}),
+        checkpointer=InMemorySaver(),
+        middleware=[fallback],
+    )
+
+    with pytest.raises(openai.AuthenticationError):
+        await agent.ainvoke(ASK, config={"configurable": {"thread_id": "long"}}, durability="sync")
+    assert "google.example.test" not in wire.hosts
+
+
 async def test_tools_and_structured_output_go_through_the_same_rules(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -310,6 +374,47 @@ async def test_prompt_cache_marks_stay_and_leave_with_the_provider(
     assert wire.hosts == ["anthropic.example.test"] * 3 + ["openai.example.test"]
     assert "cache_control" not in str(openai_)
     assert openai_["tools"][0]["type"] == "function"
+
+
+@pytest.mark.parametrize(
+    ("status", "after", "expected_waits", "last_host"),
+    [
+        (503, None, [1.0, 2.0], "openai.example.test"),
+        (429, "7", [7.0, 7.0], "openai.example.test"),
+        (429, "30", [30.0, 30.0], "openai.example.test"),
+        (429, "30.01", [], "anthropic.example.test"),
+        (429, "Thu, 01 Jan 2099 00:00:00 GMT", [], "anthropic.example.test"),
+        (429, "Thu, 01 Jan 1970 00:00:00 GMT", [1.0, 2.0], "openai.example.test"),
+        (429, "not-a-delay", [1.0, 2.0], "openai.example.test"),
+    ],
+)
+async def test_retry_after_includes_thirty_seconds_but_longer_delays_switch_immediately(
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+    after: str | None,
+    expected_waits: list[float],
+    last_host: str,
+) -> None:
+    from app.llm_gateway.middleware import invoke_with_fallback
+
+    waits: list[float] = []
+
+    async def wait(delay: float) -> None:
+        waits.append(delay)
+
+    headers = {"retry-after": after} if after else {}
+    script = [status, status, "복구"] if expected_waits else [status, "복구"]
+    wire = Provider(*script, headers=headers).install(monkeypatch)
+
+    async def ask(candidate: Any) -> str:
+        return (await candidate.ainvoke("재고")).text
+
+    answer = await invoke_with_fallback(
+        model("openai", sleep=wait), [model("anthropic", sleep=wait)], ask
+    )
+    assert answer == "복구"
+    assert waits == expected_waits
+    assert wire.hosts[0] == "openai.example.test" and wire.hosts[-1] == last_host
 
 
 @pytest.mark.parametrize(

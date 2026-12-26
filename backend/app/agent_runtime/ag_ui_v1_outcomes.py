@@ -238,6 +238,15 @@ def run_terminal_event(
             "provider_timeout": "The model provider timed out.",
             "provider_disconnected": "The connection to the model provider was lost.",
             "provider_failed": "The model provider could not process the request.",
+            "provider_temporarily_unavailable": (
+                "The model is temporarily unavailable. Please try again later."
+            ),
+            "provider_rate_limited": "Too many requests to the model. Please try again later.",
+            "provider_access_denied": "You do not have permission to use this model.",
+            "provider_invalid_request": "The model does not support this request format.",
+            "provider_insufficient_balance": "The model provider account has insufficient credit.",
+            "provider_model_retired": "The selected model is no longer available.",
+            "provider_context_exceeded": "The request exceeds the model context window.",
             "external_service_timeout": "An external service timed out.",
             "external_service_disconnected": "The connection to an external service was lost.",
             "external_service_failed": "An external service returned an error.",

@@ -16,6 +16,7 @@ from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_policy import ResolvedRuntimePolicy
 from app.authz.org_context import OrgContext
 from app.authz.runtime_access_planner import RuntimeAccessPlan
+from app.llm_gateway.capabilities import catalog_details
 from app.models.agent import Agent
 
 
@@ -34,6 +35,7 @@ class TriggerConfigSource:
     access_plan: RuntimeAccessPlan | None = None
     llm_credential_scope: str | None = None
     approval_policy: str = "blocked"
+    resolved_model_credential_id: str | None = None
 
 
 def build_trigger_agent_config(source: TriggerConfigSource) -> AgentConfig:
@@ -61,6 +63,8 @@ def build_trigger_agent_config(source: TriggerConfigSource) -> AgentConfig:
         context_window=model.context_window,
         user_id=str(agent.user_id),
         model_id=str(model.id),
+        model_catalog=catalog_details(model),
+        resolved_model_credential_id=source.resolved_model_credential_id,
         cost_per_input_token=float(model.cost_per_input_token)
         if model.cost_per_input_token is not None
         else None,

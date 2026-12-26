@@ -225,6 +225,28 @@ export function attachmentSearchEnvironment(project, arguments_) {
   return undefined
 }
 
+export const GATEWAY_MODEL_SPECS = Object.freeze([
+  'e2e/gateway-models-routes.spec.ts',
+  'e2e/gateway-models-lifecycle.spec.ts',
+  'e2e/gateway-models-lease-write.spec.ts',
+  'e2e/gateway-usage.spec.ts',
+  'e2e/gateway-usage-private.spec.ts',
+  'e2e/gateway-usage-builder.spec.ts',
+  'e2e/gateway-usage-room.spec.ts',
+])
+
+export function gatewayModelBackendEnvironment(project, arguments_) {
+  const specs = arguments_.filter((argument) => argument.startsWith('e2e/'))
+  if (!specs.some((spec) => GATEWAY_MODEL_SPECS.includes(spec))) return undefined
+  if (project !== 'scripted-full' || !specs.every((spec) => GATEWAY_MODEL_SPECS.includes(spec))) {
+    throw new Error('Run gateway model fixtures separately in scripted-full.')
+  }
+  return {
+    CREDENTIAL_HTTP_ALLOWED_HOSTS: '127.0.0.1',
+    OUTBOUND_PRIVATE_ALLOWED_HOSTS: '127.0.0.1',
+  }
+}
+
 export const INDEPENDENT_JOB_SPEC = 'e2e/independent-chat-jobs.spec.ts'
 
 export function independentJobBackendEnvironment(project, arguments_) {

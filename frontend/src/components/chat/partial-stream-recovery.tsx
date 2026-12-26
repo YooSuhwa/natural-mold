@@ -1,11 +1,18 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import { useAui, useAuiState } from '@assistant-ui/react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import type { PartialModelOutput } from '@/lib/chat/partial-model-output'
 
-export function PartialStreamRecovery({ output }: { readonly output: PartialModelOutput }) {
+export function PartialStreamRecovery({
+  output,
+  retry,
+}: {
+  readonly output: PartialModelOutput
+  readonly retry?: ReactNode
+}) {
   const t = useTranslations('chat.message.partialStream')
   const aui = useAui()
   const draftUnavailable = useAuiState(
@@ -40,15 +47,19 @@ export function PartialStreamRecovery({ output }: { readonly output: PartialMode
         </ul>
       )}
       {output.truncated && <p className="text-muted-foreground">{t('truncated')}</p>}
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={draftUnavailable}
-        onClick={prepareDraft}
-      >
-        {t('continue')}
-      </Button>
+      {retry && !draftUnavailable && <p className="text-muted-foreground">{t('retryHint')}</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={draftUnavailable}
+          onClick={prepareDraft}
+        >
+          {t('continue')}
+        </Button>
+        {!draftUnavailable && retry}
+      </div>
     </div>
   )
 }

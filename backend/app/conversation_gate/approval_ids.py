@@ -17,6 +17,7 @@ class ApprovalIssuance:
     run_id: str
     tool_name: str
     decision: AgUiApprovalDecision
+    resumed_run: tuple[str, str] | None = None
 
 
 def bound_approvals(

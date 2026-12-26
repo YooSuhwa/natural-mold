@@ -49,6 +49,13 @@ CALL_LIMIT_ERRORS = (
 PROVIDER_TIMEOUT = "provider_timeout"
 PROVIDER_DISCONNECTED = "provider_disconnected"
 PROVIDER_FAILED = "provider_failed"
+PROVIDER_TEMPORARILY_UNAVAILABLE = "provider_temporarily_unavailable"
+PROVIDER_RATE_LIMITED = "provider_rate_limited"
+PROVIDER_ACCESS_DENIED = "provider_access_denied"
+PROVIDER_INVALID_REQUEST = "provider_invalid_request"
+PROVIDER_INSUFFICIENT_BALANCE = "provider_insufficient_balance"
+PROVIDER_MODEL_RETIRED = "provider_model_retired"
+PROVIDER_CONTEXT_EXCEEDED = "provider_context_exceeded"
 SERVICE_TIMEOUT = "external_service_timeout"
 SERVICE_DISCONNECTED = "external_service_disconnected"
 SERVICE_FAILED = "external_service_failed"
@@ -59,6 +66,13 @@ CONNECTION_RUN_CODES = frozenset(
         PROVIDER_TIMEOUT,
         PROVIDER_DISCONNECTED,
         PROVIDER_FAILED,
+        PROVIDER_TEMPORARILY_UNAVAILABLE,
+        PROVIDER_RATE_LIMITED,
+        PROVIDER_ACCESS_DENIED,
+        PROVIDER_INVALID_REQUEST,
+        PROVIDER_INSUFFICIENT_BALANCE,
+        PROVIDER_MODEL_RETIRED,
+        PROVIDER_CONTEXT_EXCEEDED,
         SERVICE_TIMEOUT,
         SERVICE_DISCONNECTED,
         SERVICE_FAILED,
@@ -148,7 +162,17 @@ def _chain(error: BaseException | None) -> list[BaseException]:
 def model_login_required(error: BaseException | None) -> bool:
     from openai import APIStatusError
 
+    from app.llm_authz.contract import REASON, VERDICT, Refusal
+
     for item in _chain(error):
+        if _MODEL_SDK_MODULE.match(type(item).__module__):
+            headers = getattr(getattr(item, "response", None), "headers", None)
+            if (
+                headers
+                and headers.get(VERDICT) == "denied"
+                and headers.get(REASON) == Refusal.CREDENTIAL
+            ):
+                return True
         if _code(item) == "llm_credential_required" or (
             (
                 isinstance(item, APIStatusError)
@@ -196,8 +220,11 @@ def connection_error_code(error: BaseException | None) -> str | None:
     import httpx2
     import openai
     from langchain_anthropic import StreamChunkTimeoutError as AnthropicStreamTimeout
+    from langchain_core.exceptions import ContextOverflowError
     from langchain_openai import StreamChunkTimeoutError as OpenAIStreamTimeout
 
+    from app.llm_gateway.contracts import Failure, LLMErrorKind
+    from app.llm_gateway.errors import RedactedSendError, classify
     from app.outbound.destination import OutboundBlockedError, OutboundResolveError
 
     causes: list[BaseException] = []
@@ -222,8 +249,33 @@ def connection_error_code(error: BaseException | None) -> str | None:
             return PROVIDER_TIMEOUT
         if isinstance(item, (openai.APIConnectionError, anthropic.APIConnectionError)):
             return PROVIDER_DISCONNECTED
-        if _MODEL_SDK_MODULE.match(type(item).__module__):
-            return PROVIDER_FAILED
+        if isinstance(item, ContextOverflowError):
+            return PROVIDER_CONTEXT_EXCEEDED
+        if _MODEL_SDK_MODULE.match(type(item).__module__) or (
+            isinstance(item, RedactedSendError) and item.failure is not None
+        ):
+            if getattr(getattr(item, "request", None), "method", None) == "GET":
+                return PROVIDER_FAILED
+            verified = getattr(item, "_moldy_stream_failure", None)
+            failure = verified if isinstance(verified, Failure) else classify(item)
+            if failure.kind is LLMErrorKind.BAD_REQUEST and failure.status in (400, 413, 422):
+                return PROVIDER_INVALID_REQUEST
+            if failure.kind is LLMErrorKind.AUTH and (
+                failure.status == 401 or model_login_required(item)
+            ):
+                return "llm_credential_required"
+            return {
+                LLMErrorKind.SERVER: PROVIDER_TEMPORARILY_UNAVAILABLE,
+                LLMErrorKind.GATEWAY: PROVIDER_TEMPORARILY_UNAVAILABLE,
+                LLMErrorKind.RATE_LIMIT: PROVIDER_RATE_LIMITED,
+                LLMErrorKind.AUTH: PROVIDER_ACCESS_DENIED,
+                LLMErrorKind.DENIED: PROVIDER_ACCESS_DENIED,
+                LLMErrorKind.TIMEOUT: PROVIDER_TIMEOUT,
+                LLMErrorKind.CONNECT: PROVIDER_DISCONNECTED,
+                LLMErrorKind.QUOTA: PROVIDER_INSUFFICIENT_BALANCE,
+                LLMErrorKind.MODEL_GONE: PROVIDER_MODEL_RETIRED,
+                LLMErrorKind.CONTEXT: PROVIDER_CONTEXT_EXCEEDED,
+            }.get(failure.kind, PROVIDER_FAILED)
         if isinstance(item, (httpx.TransportError, httpx2.TransportError)):
             late = isinstance(item, (httpx.TimeoutException, httpx2.TimeoutException))
             if _raised_in_model_sdk(item):
@@ -279,16 +331,15 @@ def run_error_code(error: BaseException | None, default: str) -> str:
             return CALL_LIMIT_REACHED
     from openai import APIStatusError
 
+    from app.llm_gateway.errors import provider_budget_exceeded
+
     if model_login_required(error):
         return "llm_credential_required"
     for item in _chain(error):
-        if isinstance(item, APIStatusError):
-            if item.status_code == 504:
-                return PROVIDER_TIMEOUT
-            if item.status_code in (400, 403, 429) and isinstance(item.body, Mapping):
-                detail = item.body.get("error", item.body)
-                if isinstance(detail, Mapping) and detail.get("type") == "budget_exceeded":
-                    return "provider_budget_exceeded"
+        if isinstance(item, APIStatusError) and item.status_code == 504:
+            return PROVIDER_TIMEOUT
+    if error is not None and provider_budget_exceeded(error):
+        return "provider_budget_exceeded"
     for item in _chain(error):
         if isinstance(item, MainInputLimitMissing):
             return "moldy_input_limit_missing"

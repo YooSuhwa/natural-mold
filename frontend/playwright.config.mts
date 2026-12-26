@@ -22,8 +22,10 @@ import {
   sanitizePlaywrightEnvironment,
 } from './scripts/e2e-lane-contract.mjs'
 import {
+  GATEWAY_MODEL_SPECS,
   INDEPENDENT_JOB_SPEC,
   attachmentSearchEnvironment,
+  gatewayModelBackendEnvironment,
   independentJobBackendEnvironment,
 } from './scripts/e2e-lane-runtime.mjs'
 
@@ -56,6 +58,7 @@ const documentEditorEnv = e2eLane === 'scripted' && e2eProject === 'scripted-ful
   : undefined
 const timeLimitMinutes = Number(process.env.E2E_TIME_LIMIT_MINUTES ?? '0')
 const args = process.argv.slice(2)
+const gatewayModelEnv = gatewayModelBackendEnvironment(e2eProject, args)
 const independentJobEnv = independentJobBackendEnvironment(e2eProject, args)
 const sandboxImage = process.env.SKILL_SANDBOX_IMAGE
 const sandboxEnv: Record<string,string> = e2eLane === 'scripted' && process.env.MOLDY_TEST_RUN_ROOT &&
@@ -63,7 +66,7 @@ const sandboxEnv: Record<string,string> = e2eLane === 'scripted' && process.env.
   ? { SKILL_SANDBOX_IMAGE: sandboxImage }
   : {}
 const sessionEnv = { ACCESS_TOKEN_EXPIRE_MINUTES: '240', CSRF_TOKEN_EXPIRE_MINUTES: '240' }
-const backendEnv = { ...sessionEnv, ...sandboxEnv, ...independentJobEnv, ...attachmentSearchEnvironment(e2eProject, args), ...documentEditorEnv }
+const backendEnv = { ...sessionEnv, ...sandboxEnv, ...gatewayModelEnv, ...independentJobEnv, ...attachmentSearchEnvironment(e2eProject, args), ...documentEditorEnv }
 const workerEnvironment = sanitizePlaywrightEnvironment(e2eLane, process.env, e2eProject)
 for (const name of Object.keys(process.env)) delete process.env[name]
 Object.assign(process.env, workerEnvironment)
@@ -188,6 +191,7 @@ const scriptedFullIgnore = [
         '**/chat-goal-steer-notice.spec.ts',
       ]),
   ...(process.env.E2E_ORG_AUTHZ === '1' ? [] : ['**/a11y/org-authz-axe.spec.ts']),
+  ...(gatewayModelEnv ? [] : GATEWAY_MODEL_SPECS.map((spec) => `**/${path.posix.basename(spec)}`)),
   ...(independentJobEnv ? [] : [`**/${path.posix.basename(INDEPENDENT_JOB_SPEC)}`]),
   '**/deep-research-upgrade-fallback.spec.ts',
   ...LIVE_E2E_SPEC_GLOBS,

@@ -35,6 +35,7 @@ from app.agent_runtime.runtime.direct_stream_retry import (
     configured_attempts,
     direct_stream_retry_for,
 )
+from app.agent_runtime.runtime.gateway_chat import chat_enabled, limits_for
 from app.agent_runtime.runtime.goal_run import GoalRunMiddleware, readable_goal_tool_configs
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
 from app.agent_runtime.runtime.model_refusal import (
@@ -54,10 +55,13 @@ from app.agent_runtime.tool_manifest import build_tool_manifest_prompt, pinned_t
 from app.agent_runtime.tools.memory import build_memory_search_tool
 from app.cancel_deferred import finish_then_cancel
 from app.config import settings
+from app.guardrails.events import parse_uuid
 from app.guardrails.legacy import covered_by_guardrails
 from app.guardrails.refusal_audit import record_refusal_resend
 from app.guardrails.run import effective_rules
 from app.guardrails.tool_risk import skills_on
+from app.llm_gateway.lifetime import bind_model_run
+from app.llm_gateway.middleware import RouteFallbackMiddleware
 from app.tools.risk import unattended_interrupt_policy
 
 logger = logging.getLogger(__name__)
@@ -164,6 +168,9 @@ async def prepare_runtime_components_impl(
         system_prompt += "\n\n" + bindings.artifact_file_instruction_prompt(cfg.thread_id)
     if include_ask_user and not is_trigger_mode and not cfg.room_text_only:
         system_prompt += "\n\n" + bindings.interactive_tool_instruction_prompt()
+    bind_model_run(parse_uuid(cfg.conversation_run_id or run_id))
+    if cfg.staged_models is not None:
+        cfg.staged_models.claim()
     model_candidates = bindings.build_model_candidates(cfg)
     room_guard = RoomCallGuard.for_config(cfg)
     if room_guard:
@@ -311,13 +318,14 @@ async def prepare_runtime_components_impl(
     configured_middleware_types = {
         str(config.get("type")) for config in (cfg.middleware_configs or []) if config.get("type")
     }
-    guarded_retry = direct_stream_retry_for(cfg)
+    gateway = chat_enabled(cfg)
+    guarded_retry = not gateway and direct_stream_retry_for(cfg)
     rules = effective_rules(cfg)
     filtered_middleware = [
         config
         for config in (cfg.middleware_configs or [])
         if config.get("type") not in bindings.deepagent_builtin_types
-        and not (guarded_retry and config.get("type") == "model_retry")
+        and not ((gateway or guarded_retry) and config.get("type") == "model_retry")
         and not covered_by_guardrails(config, rules)
     ]
     if room_guard is not None:
@@ -326,24 +334,34 @@ async def prepare_runtime_components_impl(
         room_models = await room_auxiliary_models(filtered_middleware, cfg, room_guard)
     else:
         room_models = None
+    route_options: dict[str, Any] = {}
+    if room_models is not None:
+        route_options["room_models"] = room_models
+    if chat_enabled(cfg, "middleware"):
+        route_options["cfg"] = cfg
     resolved_middleware = bindings.with_moderation_clients(
         bindings.resolve_middleware_model_params(
             filtered_middleware,
             cfg.provider_api_keys or {},
             base_urls={cfg.provider: cfg.base_url},
-            **({"room_models": room_models} if room_models is not None else {}),
+            **route_options,
         ),
         cfg,
         **({"room_models": room_models} if room_models is not None else {}),
     )
-    middleware = (
-        []
-        if guarded_retry
-        else bindings.build_default_reliability_middleware(
+    if gateway:
+        middleware = bindings.build_default_reliability_middleware(
+            model_candidates,
+            configured_types=configured_middleware_types,
+            gateway_limits=limits_for(cfg),
+        )
+    elif guarded_retry:
+        middleware = []
+    else:
+        middleware = bindings.build_default_reliability_middleware(
             model_candidates,
             configured_types=configured_middleware_types,
         )
-    )
     middleware += bindings.build_middleware_instances(resolved_middleware)
     middleware += bindings.get_provider_middleware(cfg.provider)
     if guarded_retry:
@@ -372,7 +390,14 @@ async def prepare_runtime_components_impl(
                     )
                     for entry in cfg.model_fallback_chain or ()
                 )
-            elif isinstance(item, (DirectStreamRetryMiddleware, RefusalAwareFallbackMiddleware)):
+            elif isinstance(
+                item,
+                (
+                    DirectStreamRetryMiddleware,
+                    RefusalAwareFallbackMiddleware,
+                    RouteFallbackMiddleware,
+                ),
+            ):
                 if isinstance(item, DirectStreamRetryMiddleware):
                     item.refusal_retry = retry
                 else:

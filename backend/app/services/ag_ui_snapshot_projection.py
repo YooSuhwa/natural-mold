@@ -5,6 +5,8 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from uuid import UUID
 
+from app.agent_runtime.write_failure import saved_write_failure, write_metadata
+
 type Row = dict[str, object]
 type Frame = Mapping[str, object]
 
@@ -177,9 +179,12 @@ class AgUiRunSnapshot:
                 call for (_, key), group in self._calls.items() if key == cid for call in group
             ]
         issuer = calls[0].parent if len(calls) == 1 else None
+        row: Row = {"id": mid, "toolCallId": cid, "role": "tool", "content": content}
+        if outcome := saved_write_failure(frame):
+            row["metadata"] = write_metadata(outcome)
         self._put(
             mid,
-            {"id": mid, "toolCallId": cid, "role": "tool", "content": content},
+            row,
             owner,
             ordinal,
             parent=issuer,

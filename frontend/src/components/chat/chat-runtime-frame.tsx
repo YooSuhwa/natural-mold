@@ -14,7 +14,7 @@ import {
 import { ALL_DATA_UI } from '@/lib/chat/data-ui'
 import { MoldyChatView } from './moldy-chat-view'
 import type { ChatPresetName } from './chat-presets'
-import type { PartialModelOutput } from '@/lib/chat/partial-model-output'
+import { canRetryPartialOutput, type PartialModelOutput } from '@/lib/chat/partial-model-output'
 import { ServerMessageQueueProvider } from '@/lib/chat/message-queue/server-message-queue-context'
 import type {
   ConversationRunInput,
@@ -103,11 +103,12 @@ export function RuntimeFrame({
   const operation = queueSnapshot?.lastOperation
   const queueAcceptanceKey =
     operation?.kind === 'queued' || operation?.kind === 'applied' ? operation.inputId : null
-  const retryLastFailedInput = useFailedInputRetryAction(
+  const retryAction = useFailedInputRetryAction(
     queueSnapshot?.items ?? [],
-    partialOutput === undefined ? failedRunId : undefined,
+    partialOutput === undefined || canRetryPartialOutput(partialOutput) ? failedRunId : undefined,
     retryFailedInput,
   )
+  const retryLastFailedInput = partialOutput === undefined ? retryAction : undefined
   const {
     chatPreset = 'conversation',
     retryLastFailedRunId: _retryLastFailedRunId,
@@ -140,9 +141,7 @@ export function RuntimeFrame({
       }}
       wrapThread={(thread) => {
         const content = (
-          <FailedMessageRetryProvider
-            value={{ failedRunId, partialOutput, retryAction: retryLastFailedInput }}
-          >
+          <FailedMessageRetryProvider value={{ failedRunId, partialOutput, retryAction }}>
             {thread}
           </FailedMessageRetryProvider>
         )

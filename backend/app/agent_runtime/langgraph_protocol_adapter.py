@@ -10,6 +10,7 @@ from app.agent_runtime.filesystem_permissions import FILESYSTEM_PERMISSION_DENIE
 from app.agent_runtime.langgraph_reasoning_redaction import redact_private_reasoning
 from app.agent_runtime.langgraph_tool_event_synthesis import synthesize_tool_events_from_values
 from app.agent_runtime.protocol_events import StoredProtocolEvent, stored_protocol_event
+from app.agent_runtime.write_failure import normalized_tool_error
 
 __all__ = [
     "adapt_stream_mode_chunk",
@@ -141,6 +142,8 @@ def extract_subagent_discovery(event: StoredProtocolEvent) -> dict[str, Any] | N
 
 
 def _normalize_protocol_data(method: str, data: Any) -> Any:
+    if method == "tools":
+        return normalized_tool_error(_serialize_value(data))
     if method == "messages" and _is_payload_metadata_tuple(data):
         payload, metadata = data
         serialized_payload = _serialize_value(payload)

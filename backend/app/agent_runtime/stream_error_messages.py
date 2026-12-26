@@ -40,6 +40,27 @@ _CONNECTION_MESSAGES: Final = {
     "provider_timeout": "모델 서버가 제때 응답하지 않았습니다. 잠시 후 다시 시도해 주세요.",
     "provider_disconnected": "모델 서버와의 연결이 끊겼습니다. 잠시 후 다시 시도해 주세요.",
     "provider_failed": _DEFAULT_MODEL_ERROR_MESSAGE,
+    "provider_temporarily_unavailable": (
+        "일시적인 장애로 모델을 사용할 수 없습니다. 잠시 뒤 다시 시도해 주세요."
+    ),
+    "provider_rate_limited": ("모델에 보낸 요청이 너무 많습니다. 잠시 뒤 다시 시도해 주세요."),
+    "provider_access_denied": ("이 모델을 사용할 권한이 없습니다. 모델 접근 권한을 확인해 주세요."),
+    "provider_invalid_request": (
+        "모델이 요청 형식을 지원하지 않습니다. 요청 내용과 모델 설정을 확인해 주세요."
+    ),
+    "llm_credential_required": "모델의 API 키를 사용할 수 없습니다. 키를 다시 연결해 주세요.",
+    "provider_budget_exceeded": (
+        "모델 제공사의 사용 한도에 도달했습니다. 관리자에게 한도를 확인해 주세요."
+    ),
+    "provider_insufficient_balance": (
+        "모델 제공사 계정의 잔액이 부족합니다. 결제 설정을 확인해 주세요."
+    ),
+    "provider_model_retired": (
+        "선택한 모델을 더 이상 사용할 수 없습니다. 다른 모델을 선택해 주세요."
+    ),
+    "provider_context_exceeded": (
+        "모델이 한 번에 읽을 수 있는 분량을 넘었습니다. 요청을 나누거나 새 대화를 시작해 주세요."
+    ),
     "external_service_timeout": (
         "외부 서비스가 제때 응답하지 않았습니다. 잠시 후 다시 시도해 주세요."
     ),
@@ -137,13 +158,13 @@ def _from_provider(error: BaseException, raw: str) -> bool:
 
 
 def public_stream_error_message(error: Exception) -> str:
-    from app.agent_runtime.run_error_codes import connection_error_code
+    from app.agent_runtime.run_error_codes import run_error_code
 
     text = public_error_text(error)
     if text is not None:
         return text
-    if (code := connection_error_code(error)) is not None:
-        return _CONNECTION_MESSAGES[code]
+    if message := _CONNECTION_MESSAGES.get(run_error_code(error, "")):
+        return message
     if _from_provider(error, str(error)):
         return _DEFAULT_MODEL_ERROR_MESSAGE
     return _DEFAULT_ERROR_MESSAGE

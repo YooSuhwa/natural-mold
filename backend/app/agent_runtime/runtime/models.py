@@ -16,6 +16,7 @@ from langchain_core.language_models import BaseChatModel
 from app.agent_runtime.fallback_credentials import same_route
 from app.agent_runtime.model_client_cache import moderation_clients
 from app.agent_runtime.runtime.direct_stream_retry import direct_stream_retry_for
+from app.agent_runtime.runtime.gateway_chat import build_candidate, chat_enabled
 from app.agent_runtime.runtime_config import AgentConfig
 from app.exceptions import AppError
 
@@ -97,6 +98,7 @@ def _resolve_middleware_model_params(
     *,
     base_urls: dict[str, str | None] | None = None,
     room_models: RoomAuxiliaryModels | None = None,
+    cfg: AgentConfig | None = None,
 ) -> list[dict[str, Any]]:
     """미들웨어 config의 model 문자열을 BaseChatModel 객체로 사전 해석.
 
@@ -127,13 +129,22 @@ def _resolve_middleware_model_params(
                     route["base_url"] = base_url
                 if room_models is not None:
                     route["_moldy_single_send"] = True
-                model = create_chat_model(
-                    prov,
-                    mname,
-                    api_key=api_key,
-                    allow_env_fallback=False,
-                    **route,
-                )
+                if cfg is not None and chat_enabled(cfg, "middleware"):
+                    model = build_candidate(
+                        cfg,
+                        {"provider": prov, "model_name": mname, **route},
+                        api_key,
+                        primary=(prov, mname) == (cfg.provider, cfg.model_name),
+                        purpose="middleware",
+                    )
+                else:
+                    model = create_chat_model(
+                        prov,
+                        mname,
+                        api_key=api_key,
+                        allow_env_fallback=False,
+                        **route,
+                    )
                 params[field_name] = model if room_models is None else room_models.bind(val, model)
         resolved.append({**config, "params": params})
     return resolved
@@ -256,13 +267,15 @@ def _build_model_candidates(cfg: AgentConfig) -> list[BaseChatModel]:
 
     for idx, entry in enumerate(chain):
         try:
-            model = create_chat_model(
-                entry["provider"],
-                entry["model_name"],
-                _candidate_key(cfg, entry),
-                entry.get("base_url"),
-                **params,
-            )
+            key = _candidate_key(cfg, entry)
+            if chat_enabled(cfg):
+                if not key:
+                    raise MiddlewareModelCredentialRequiredError(entry["provider"])
+                model = build_candidate(cfg, entry, key, primary=idx == 0, params=params)
+            else:
+                model = create_chat_model(
+                    entry["provider"], entry["model_name"], key, entry.get("base_url"), **params
+                )
             if isinstance(model, BaseChatModel):
                 model = model.model_copy(
                     update={"metadata": {**(model.metadata or {}), PROVIDER_TAG: entry["provider"]}}
@@ -304,10 +317,17 @@ def single_send_candidate(cfg: AgentConfig, candidate: BaseChatModel) -> BaseCha
         raise ValueError("Unknown refusal retry model")
     entry = _model_chain(cfg)[index]
     params = {**_model_constructor_params(cfg), "_moldy_single_send": True}
+    key = _candidate_key(cfg, entry)
+    if chat_enabled(cfg, "chat_refusal_retry"):
+        if not key:
+            raise MiddlewareModelCredentialRequiredError(entry["provider"])
+        return build_candidate(
+            cfg, entry, key, primary=index == 0, purpose="chat_refusal_retry", params=params
+        )
     model = create_chat_model(
         entry["provider"],
         entry["model_name"],
-        _candidate_key(cfg, entry),
+        key,
         entry.get("base_url"),
         **params,
     )

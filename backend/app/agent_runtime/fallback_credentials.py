@@ -16,6 +16,7 @@ from app.agent_runtime.credential_resolution import (
 )
 from app.authz.company_catalog import model_scope
 from app.credentials.service import PROVIDER_TO_DEFINITION_KEY
+from app.llm_gateway.capabilities import catalog_details
 from app.models.agent import Agent
 from app.models.credential import Credential
 from app.models.model import Model
@@ -58,6 +59,8 @@ async def bind_fallback_credentials(
         ):
             bound.append({**entry, "api_key": None})
             continue
+        if record_credential_ids:
+            entry = {**entry, "catalog": catalog_details(target)}
         if not target.default_credential_id and same_route(
             agent.model.provider, agent.model.base_url, entry
         ):

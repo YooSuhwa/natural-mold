@@ -227,6 +227,12 @@ async def _views(
                 row.target_type in {"usage_limit", "approval_request", "workflow_run"}
                 and not goal_approval
             )
+            if row.target_type == "credential_quota":
+                from app.credentials.balance_notices import visible as can_view_balance
+
+                own = await can_view_balance(db, ctx, row)
+                if not own:
+                    payload = {}
             if row.kind == "skill.inspection":
                 from app.authz.registration import decider_scope
 

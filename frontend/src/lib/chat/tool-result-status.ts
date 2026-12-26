@@ -1,5 +1,18 @@
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 
+export type WriteFailure = 'disconnected' | 'timeout' | 'unconfirmed'
+
+export function writeFailure(metadata: unknown): WriteFailure | undefined {
+  if (!metadata || typeof metadata !== 'object' || !('moldy' in metadata)) return
+  const detail = metadata.moldy
+  if (!detail || typeof detail !== 'object' || !('isError' in detail) || detail.isError !== true)
+    return
+  if (!('writeFailure' in detail)) return
+  const outcome = detail.writeFailure
+  if (outcome === 'disconnected' || outcome === 'timeout' || outcome === 'unconfirmed')
+    return outcome
+}
+
 export function toolCallFailed({
   isError,
   providerMetadata,

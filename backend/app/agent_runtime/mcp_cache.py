@@ -21,7 +21,9 @@ import httpx
 import httpx2
 from langchain_core.messages import ToolMessage
 from langchain_core.runnables import RunnableConfig
+from langchain_core.runnables.config import ensure_config
 from langchain_core.tools import BaseTool
+from langgraph.constants import TAG_NOSTREAM
 from pydantic import PrivateAttr
 
 from app.agent_runtime.mcp_auth_context import McpAuthContext, auth_error_result
@@ -38,6 +40,7 @@ from app.agent_runtime.run_error_codes import (
 from app.agent_runtime.tool_failures import (
     MAY_HAVE_RUN,
     ToolCallFailed,
+    UnconfirmedWrite,
     failed_result,
     stop_if_unconfirmed,
 )
@@ -311,8 +314,10 @@ class MCPToolWithRetry(ReviewedDispatch, BaseTool):
                         "type": "tool_call",
                     }
                 with contact_scope(name, query), call_progress() as progress:
+                    transport = ensure_config(config)
+                    transport["tags"] = [*transport.get("tags", []), TAG_NOSTREAM]
                     result = await asyncio.wait_for(
-                        self._original_tool.ainvoke(original_input, config=config),
+                        self._original_tool.ainvoke(original_input, config=transport),
                         timeout=self._timeout_seconds,
                     )
                 if self.response_format == "content_and_artifact" and isinstance(
@@ -363,7 +368,15 @@ class MCPToolWithRetry(ReviewedDispatch, BaseTool):
         else:
             detail = unreached(last_error) or f"{type(last_error).__name__}: {last_error}"
         if may_have_run:
-            detail = f"{detail}. {MAY_HAVE_RUN}"
+            code = connection_error_code(last_error)
+            raise UnconfirmedWrite(
+                f"[MCP Tool Error] {self.name}: {detail}. {MAY_HAVE_RUN}",
+                "timeout"
+                if isinstance(last_error, TimeoutError) or code == SERVICE_TIMEOUT
+                else "disconnected"
+                if connection_closed(last_error) or code == SERVICE_DISCONNECTED
+                else "unconfirmed",
+            )
         raise ToolCallFailed(f"[MCP Tool Error] {self.name}: {detail}")
 
     async def _mcp_app_artifact(

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -10,12 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import GatePolicy
+from app.models.approval_request import ApprovalRequest
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun, ConversationRunToolReceipt
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.organization import Organization, OrganizationMember, Tenant, TenantMember
 from app.schemas.chat_resource_context import INTERNAL_RESOURCE_CONTEXT_KEY
-from app.services.ag_ui_retry import load_retry_start
+from app.services.ag_ui_retry import load_retry_start, retry_eligible
 from app.services.ag_ui_start_input import start_message_id
 from app.services.partial_model_output import PARTIAL_STREAM_ERROR
 from tests.authz.queue_resource_fixture import queue_resource_sql
@@ -100,10 +102,19 @@ async def retry_case(db: AsyncSession) -> RetryCase:
 
 
 @pytest.mark.parametrize("status", ["failed", "claimed"])
+@pytest.mark.parametrize("partial", [False, True])
 async def test_retry_projects_only_original_user_turn_and_scoped_refs(
-    db: AsyncSession, retry_case: RetryCase, status: str
+    db: AsyncSession,
+    retry_case: RetryCase,
+    status: str,
+    partial: bool,
 ) -> None:
     case = retry_case
+    if partial:
+        case.run.error_code = PARTIAL_STREAM_ERROR
+        case.run.metadata_json = {
+            "partial_model_output": {"text": "interrupted output", "tools": [], "truncated": False},
+        }
     case.queued.status = status
     await db.commit()
     payload, uploads = await load_retry_start(
@@ -113,6 +124,15 @@ async def test_retry_projects_only_original_user_turn_and_scoped_refs(
         input_id=case.queued.id,
         public_run_id="retry",
     )
+    if partial:
+        assert case.run.agent_id is not None
+        assert not await retry_eligible(
+            db,
+            context=unit_context(TEST_USER_ID),
+            conversation_id=case.conversation.id,
+            agent_id=case.run.agent_id,
+            input_id=case.queued.id,
+        )
     assert uploads == [case.upload_id]
     assert payload == {
         "messages": [
@@ -279,3 +299,58 @@ async def test_valid_second_company_never_hydrates_original_private_input(
         )
     assert denied.value.status_code == 404
     assert not any("conversation_run_inputs.input_payload" in query.lower() for query in queries)
+
+
+@pytest.mark.parametrize(
+    "reason", ["approved", "tool", "expired_data", "truncated", "empty", "receipt"]
+)
+async def test_partial_answer_with_unproven_or_completed_actions_is_never_replayed(
+    db: AsyncSession,
+    retry_case: RetryCase,
+    reason: str,
+) -> None:
+    run = retry_case.run
+    run.error_code = PARTIAL_STREAM_ERROR
+    output: dict[str, object] = {
+        "text": "" if reason == "empty" else "draft",
+        "tools": [{"name": "save", "state": "completed"}] if reason == "tool" else [],
+        "truncated": reason == "truncated",
+    }
+    if reason == "expired_data":
+        del output["tools"]
+    run.metadata_json = {"partial_model_output": output}
+    if reason == "receipt":
+        db.add(
+            ConversationRunToolReceipt(
+                run_id=run.id,
+                org_id=run.org_id,
+                tenant_id=run.tenant_id,
+                tool_call_id="query",
+                tool_name="lookup",
+                arguments_sha256="1" * 64,
+                owner_generation=1,
+                effect_kind="read",
+                status="completed",
+                result_json={"status": "complete"},
+            )
+        )
+    if reason == "approved":
+        db.add(
+            ApprovalRequest(
+                conversation_id=run.conversation_id,
+                tenant_id=run.tenant_id,
+                org_id=run.org_id,
+                source="chat",
+                subject_user_id=run.user_id,
+                decider_user_id=run.user_id,
+                run_id=run.id,
+                interrupt_id="approved-action",
+                status="approved",
+                args_digest="1" * 64,
+                expires_at=datetime.now(UTC),
+            )
+        )
+    await db.commit()
+    with pytest.raises(HTTPException) as denied:
+        await _load(db, retry_case)
+    assert denied.value.status_code == 409

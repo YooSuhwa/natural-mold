@@ -337,7 +337,14 @@ it.each([
   ['output_truncated', /모델의 출력 한도에 걸려 답변을 끝내지 못했어요/],
   ['call_limit_reached', /에이전트 설정에서 한도를 늘리거나/],
   ['provider_disconnected', /모델 서버와의 연결이 끊겼어요/],
+  ['provider_temporarily_unavailable', /일시적인 장애.*잠시 뒤 다시 시도/],
+  ['provider_rate_limited', /요청이 너무 많.*잠시 뒤 다시 시도/],
+  ['provider_access_denied', /모델을 사용할 권한/],
+  ['provider_invalid_request', /요청 형식/],
   ['provider_failed', /모델이 요청을 처리하지 못했어요/],
+  ['provider_insufficient_balance', /모델 제공사 계정의 잔액이 부족해요/],
+  ['provider_model_retired', /선택한 모델을 더 이상 사용할 수 없어요/],
+  ['provider_context_exceeded', /모델이 한 번에 읽을 수 있는 분량을 넘었어요/],
   ['external_service_failed', /외부 서비스가 요청을 처리하지 못했어요/],
   ['external_address_blocked', /허용되지 않은 주소여서 요청을 보내지 않았어요/],
   ['CONVERSATION_GATE_DETECTOR_UNAVAILABLE', /개인정보 보호 검사를 완료하지 못했어요/],
@@ -348,11 +355,12 @@ it.each([
   const failedRun = '2ec90d68-a572-4fc9-afb6-e683652a0f17'
   const protectedFailure = code.startsWith('CONVERSATION_GATE_')
   const limitFailure = code.startsWith('moldy_input_limit_')
+  const temporary = ['provider_temporarily_unavailable', 'provider_rate_limited'].includes(code)
   let selectedRun = failedRun
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const response = await fetchFixture(input, init)
     const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
-    if ((protectedFailure || limitFailure) && url.pathname.endsWith('/run-inputs'))
+    if ((protectedFailure || limitFailure || temporary) && url.pathname.endsWith('/run-inputs'))
       return Response.json(
         queueList([
           queuedInput({ conversation_id: threadId, run_id: failedRun, status: 'claimed' }),
@@ -375,7 +383,7 @@ it.each([
   const failureMessages = await screen.findAllByText(notice)
   expect(failureMessages[0]).toBeVisible()
   if (limitFailure) expect(screen.queryByText(/요청을 처리하지 못했어요/)).not.toBeInTheDocument()
-  if (limitFailure || code === 'CONVERSATION_GATE_DETECTOR_UNAVAILABLE')
+  if (temporary || limitFailure || code === 'CONVERSATION_GATE_DETECTOR_UNAVAILABLE')
     expect(await screen.findByRole('button', { name: '다시 시도' })).toBeEnabled()
   if (code === 'CONVERSATION_GATE_POLICY_BLOCKED')
     expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull()

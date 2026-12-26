@@ -21,11 +21,17 @@ from langchain_core.exceptions import ModelRefusalError
 from langchain_core.messages import AIMessage
 from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.outputs import ChatGeneration, ChatResult
+from langgraph.errors import NodeCancelledError
 
 from app.agent_runtime.gateway_cost import capture_gateway_cost
 from app.agent_runtime.lease_bound_model import LeaseSendGuard, _aclose
 from app.agent_runtime.runtime.model_refusal import refusal_in_message
-from app.agent_runtime.stream_retry_policy import PartialModelStreamError
+from app.agent_runtime.stream_retry_authority import current_model_attempt
+from app.agent_runtime.stream_retry_policy import (
+    PartialModelStreamError,
+    record_stream_attempt,
+    stop_delegation_retry,
+)
 
 from .attempts import Limits, wait_before_retry
 from .contracts import (
@@ -42,7 +48,8 @@ from .contracts import (
     Ticket,
     Usage,
 )
-from .errors import AgentGatewayUnavailable, classify, oversized_body
+from .errors import AgentGatewayUnavailable, classify, oversized_body, provider_budget_exceeded
+from .stream_frames import StreamEndpoint, StreamRetry
 from .tracing import CallSpans
 
 logger = logging.getLogger(__name__)
@@ -137,6 +144,7 @@ class GatewayGuard(LeaseSendGuard):
     ledger: Ledger = field(default_factory=NullLedger)
     limits: Limits = Limits()
     issue_token: IssueToken | None = None
+    current_run: Callable[[], UUID | None] | None = None
 
     @classmethod
     def of(cls, spec: CallSpec, route: Route, ledger: Ledger, **options: Any) -> GatewayGuard:
@@ -159,15 +167,19 @@ class GatewayGuard(LeaseSendGuard):
         most = min(self.route.max_output_tokens or RESERVED_OUTPUT_TOKENS, RESERVED_OUTPUT_TOKENS)
         from app.agent_runtime.spend_callback import _event
 
-        logical = LOGICAL_CALL.get() or LogicalCall()
+        spec = self.spec
+        if self.current_run is not None and spec.run_id is None:
+            spec = replace(spec, run_id=self.current_run())
+        logical = LOGICAL_CALL.get() if spec.purpose != "middleware" else None
+        logical = logical or LogicalCall()
         return RouteCall(
             logical,
-            self.spec,
+            spec,
             self.route,
             tokens,
             asked or most,
             _event(call.run_id) if call and call.run_id else None,
-            spans=CallSpans(self.spec, self.route, logical, call.run_id if call else None),
+            spans=CallSpans(spec, self.route, logical, call.run_id if call else None),
         )
 
     async def _open(self, call: RouteCall) -> tuple[Ticket, SendPass | None]:
@@ -181,25 +193,44 @@ class GatewayGuard(LeaseSendGuard):
 
     @asynccontextmanager
     async def _admitted(
-        self, call: RouteCall, wait: float | None
+        self, call: RouteCall, wait: float | None, endpoint: StreamEndpoint | None = None
     ) -> AsyncIterator[tuple[Ticket, SendPass | None]]:
         """Wait, ask for permission again and record the send that follows."""
         permit = self._permit()
+        retry = call.logical.stream_retry
+        previous_sends = call.logical.sends
         entered = False
         try:
             if wait is not None:
                 await self.sleep(wait)
             await permit.__aenter__()
             entered = True
+            if retry is not None:
+                retry.verify(endpoint)
             admitted = await self._open(call)
+            if retry is not None:
+                retry.verify(endpoint)
+                call.logical.stream_retry = None
         except BaseException as error:
+            call.logical.stopped = True
             if entered:
                 await permit.__aexit__(None, None, None)
             failure = classify(error)
             state = "cancelled" if failure.kind is LLMErrorKind.CANCELLED else "failed"
+            if retry is not None:
+                record_stream_attempt(
+                    attempt=previous_sends,
+                    output_started=False,
+                    outcome="cancelled" if state == "cancelled" else "denied",
+                )
             await self._settled(
                 self.ledger.abandon(call, failure), call, Outcome(state, failure=failure)
             )
+            if isinstance(error, asyncio.CancelledError) and current_model_attempt() is not None:
+                task = asyncio.current_task()
+                if task is not None and not task.cancelling():
+                    stop_delegation_retry(error)
+                    raise NodeCancelledError("model") from error
             raise
         try:
             yield admitted
@@ -243,7 +274,8 @@ class GatewayGuard(LeaseSendGuard):
     async def _fail(
         self, call: RouteCall, ticket: Ticket, error: BaseException, started: float
     ) -> float | None:
-        failure = classify(error)
+        retry = call.logical.stream_retry
+        failure = retry.failure if retry is not None and retry.error is error else classify(error)
         gateway_unreachable = (
             call.route.transport == "agentgateway"
             and failure.kind is LLMErrorKind.CONNECT
@@ -267,6 +299,21 @@ class GatewayGuard(LeaseSendGuard):
         )
         if gateway_unreachable and wait is None:
             raise AgentGatewayUnavailable("Could not connect to agentgateway") from error
+        if (
+            failure.kind is LLMErrorKind.QUOTA
+            and call.route.credential_id is not None
+            and call.spec.purpose in {"chat", "chat_refusal_retry", "middleware", "trigger", "api"}
+            and not provider_budget_exceeded(error)
+        ):
+            from app.credentials.balance_notices import BalanceNotice
+
+            notice = BalanceNotice(
+                call.spec.tenant_id, call.spec.org_id, call.route.credential_id, call.route.provider
+            )
+            if call.logical is LOGICAL_CALL.get():
+                call.logical.balance_notice = notice
+            else:
+                await notice.deliver()
         if (too_large := oversized_body(error)) is not None and too_large is not error:
             raise too_large from None
         return wait
@@ -324,6 +371,7 @@ class GatewayGuard(LeaseSendGuard):
         call: ModelInput | None = None,
     ) -> AsyncIterator[T]:
         record = self._begin(call)
+        endpoint = StreamEndpoint(self.provider, self.client_base_url, current_base_url)
         wait = None
         while True:
             waiting: list[T] = []
@@ -333,7 +381,8 @@ class GatewayGuard(LeaseSendGuard):
             refused: AIMessage | None = None
             chunks = attempt()
             try:
-                async with self._admitted(record, wait) as (ticket, carried):
+                async with self._admitted(record, wait, endpoint) as (ticket, carried):
+                    origin = endpoint.origin()
                     started = monotonic()
                     chunk, broken = await self._first(chunks, carried)
             except BaseException:
@@ -345,6 +394,8 @@ class GatewayGuard(LeaseSendGuard):
                 while chunk is not _END:
                     if refused is None:
                         refused = _reported_refusal(chunk)
+                        if refused is not None:
+                            record.logical.stopped = True
                     message = cast(Any, chunk).message
                     characters += len(str(message.content or message.tool_call_chunks or ""))
                     if message.usage_metadata:
@@ -353,6 +404,7 @@ class GatewayGuard(LeaseSendGuard):
                         waiting.append(cast(T, chunk))
                     else:
                         if first_token is None:
+                            record.logical.stopped = True
                             first_token = round((monotonic() - started) * 1000)
                             for held in waiting:
                                 yield held
@@ -368,6 +420,7 @@ class GatewayGuard(LeaseSendGuard):
                         raise
                     raise ModelRefusalError(raw_message=refused) from None
                 if first_token is None:
+                    record.logical.stream_retry = StreamRetry.recognize(endpoint, origin, error)
                     wait = await self._fail(record, ticket, error, started)
                     if wait is None:
                         raise
