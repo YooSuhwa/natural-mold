@@ -10,12 +10,13 @@ from langchain.agents.middleware import HumanInTheLoopMiddleware
 from langchain_core.tools import BaseTool
 
 from app.agent_runtime.runtime.connection_guard_order import GuardedApprovalMiddleware
+from app.approvals.step_names import APPROVAL_NODE
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.room_news_fields import ROOM_NEWS_TOOL, checked_room_news_call
 from app.conversation_gate.room_question_fields import room_question_runtime_enabled
 
-NEWS_APPROVAL_NODE = "GuardedApprovalMiddleware.after_model"
+NEWS_APPROVAL_NODE = APPROVAL_NODE
 _DESCRIPTION = f"Tool execution requires approval\n\nTool: {ROOM_NEWS_TOOL}\nCall: "
 
 

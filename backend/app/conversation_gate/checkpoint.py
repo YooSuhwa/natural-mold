@@ -32,6 +32,7 @@ from langgraph.checkpoint.serde.types import ERROR, INTERRUPT, RESUME, TASKS, _D
 from langgraph.types import Overwrite
 
 from app.approvals.file_changes import ASKS, FILES, FileApprovalStep
+from app.approvals.step_names import APPROVAL_NODE, APPROVAL_NODES, HITL_SLOT
 from app.chat_recovery.fence import current_run_fence
 from app.conversation_gate.child_state import checked_child_receipt, child_namespace
 from app.conversation_gate.decisions import GateReason, GateRejected
@@ -94,9 +95,8 @@ _TODO_NODE = "TodoListMiddleware.after_model"
 _UNATTENDED_NODES = {f"{FileApprovalStep.__name__}.before_agent"}
 _TEAM_CHAT_NODES = {
     "TeamModelMiddleware.after_model",
-    "GuardedApprovalMiddleware.after_model",
-    "HumanInTheLoopMiddleware.before_model",
-    "HumanInTheLoopMiddleware.after_model",
+    *APPROVAL_NODES,
+    f"{HITL_SLOT}.before_model",
     _TODO_NODE,
 }
 
@@ -159,7 +159,7 @@ def _uuid(value: Any) -> str:
     return value
 
 
-def _approval_dispatch_paths(graph: Any, approval_nodes: set[str]) -> frozenset[str]:
+def _approval_dispatch_paths(graph: Any, approval_nodes: Collection[str]) -> frozenset[str]:
     if not approval_nodes:
         return frozenset()
     edges = {(edge.source, edge.target) for edge in graph.get_graph().edges}
@@ -342,14 +342,9 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
 
             if news_approval_checkpoint_enabled(graph, self.policy):
                 self._room_news = news
-                self._news_dispatch_paths = _approval_dispatch_paths(
-                    graph, {"GuardedApprovalMiddleware.after_model"}
-                )
+                self._news_dispatch_paths = _approval_dispatch_paths(graph, {APPROVAL_NODE})
         approval_nodes = (
-            {
-                "GuardedApprovalMiddleware.after_model",
-                "HumanInTheLoopMiddleware.after_model",
-            }.intersection(graph.nodes)
+            APPROVAL_NODES.intersection(graph.nodes)
             if clock_checkpoint_enabled(graph, self.policy)
             else set()
         )
@@ -583,12 +578,7 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         elif key == "skill_plans" and value is not None:
             _require(policy.surface == "web_chat" and self.run_id is not None)
             _require(bool(self._web_tools & {"execute_in_skill", "export_saved_pdf"}))
-            _require(
-                bool(
-                    self._nodes
-                    & {"PrepareSkills.after_model", "GuardedApprovalMiddleware.after_model"}
-                )
-            )
+            _require(bool(self._nodes & {"PrepareSkills.after_model", APPROVAL_NODE}))
             safe = await _checked_skill_refs(policy, value)
         elif (
             self._web_tools

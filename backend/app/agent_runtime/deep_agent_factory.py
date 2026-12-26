@@ -34,6 +34,8 @@ from app.agent_runtime.deep_agent_middleware_factory import (
 from app.agent_runtime.offload_storage import ScopedOffloadBackend
 from app.agent_runtime.runtime.connection_guard_order import (
     EarlierApprovalStep,
+    hold_asked_child,
+    hold_asked_step,
     keep_approval_step,
     order_connection_guard,
     protect_child_approval,
@@ -627,6 +629,13 @@ def build_agent_impl(
         compatible_middleware = keep_approval_step(
             compatible_middleware, interrupt_on, permissions, slot=EarlierApprovalStep
         )
+    compatible_middleware = hold_asked_step(
+        compatible_middleware, interrupt_on, permissions, resolved_backend
+    )
+    compatible_subagents = [
+        spec if "runnable" in spec or "graph_id" in spec else hold_asked_child(spec, interrupt_on)
+        for spec in compatible_subagents
+    ]
     if main and not (conversation_gate is not None and conversation_gate.text_only_model):
         compatible_middleware.append(MainProviderBudget())
     compatible_middleware, compatible_subagents = with_tool_result_boundary(
