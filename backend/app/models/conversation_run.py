@@ -216,6 +216,7 @@ class ConversationRunToolReceipt(RequiredOrgScope, Base):
             "outcome IS NULL OR outcome IN ('success','tool_error','refused','timeout','unknown')",
             name="ck_run_tool_receipt_outcome",
         ),
+        Index("ix_run_tool_receipts_org_created", "org_id", "created_at"),
         CheckConstraint("owner_generation > 0", name="ck_run_tool_receipt_generation"),
         CheckConstraint("length(arguments_sha256) = 64", name="ck_run_tool_receipt_digest"),
     )

@@ -254,6 +254,7 @@ class Attempt(Scoped, Base):
     lost_amount: Mapped[Decimal | None] = mapped_column(MONEY)
     token_used_at: Mapped[datetime | None] = mapped_column(TIME)
     __table_args__ = (
+        Index("ix_execution_attempts_org_started", "org_id", "started_at", "attempt_id"),
         *scoped("attempt_id"),
         Check("cost_source IN ('provider','catalog','estimate','unknown')"),
         Unique(*K, "effect_id", "attempt_id"),
