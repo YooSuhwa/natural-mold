@@ -1,52 +1,10 @@
-import { spawn } from 'node:child_process'
-import { once } from 'node:events'
-import path from 'node:path'
+import {
+  bilingualHistory,
+  offlineAfterSave,
+  oversizedDraft,
+  retryRead,
+} from './skill-evaluation-recovery.mjs'
 import { button, install, responseTo, visible } from './skill-evaluation-shared.mjs'
-
-async function holdVersion({ state, expect }, id) {
-  expect(state.PG_DB).toBe('moldy_skill_evaluation')
-  const child = spawn(
-    path.join(state.PG_BIN, 'psql'),
-    [
-      '-XqAtw',
-      '-v',
-      'ON_ERROR_STOP=1',
-      '-h',
-      '127.0.0.1',
-      '-p',
-      state.PG_PORT,
-      '-U',
-      'moldy',
-      '-d',
-      state.PG_DB,
-      '-v',
-      'target=' + id,
-      '-v',
-      'directory=' + state.PG_DATA,
-    ],
-    { env: { PGPASSFILE: path.join(state.WORK, 'pgpass') }, stdio: ['pipe', 'pipe', 'inherit'] },
-  )
-  const closed = once(child, 'close')
-  const locked = once(child.stdout, 'data', { signal: AbortSignal.timeout(30_000) })
-  child.stdin.write(`BEGIN;
-    SET LOCAL idle_in_transaction_session_timeout = '120s';
-    SELECT id FROM skill_evaluation_sets
-    WHERE current_setting('data_directory') = :'directory' AND id = :'target'::uuid
-    FOR UPDATE;
-  `)
-  const release = async () => {
-    child.stdin.end('ROLLBACK;\n')
-    expect((await closed)[0]).toBe(0)
-  }
-  try {
-    const [line] = await Promise.race([locked, closed])
-    expect(String(line).trim()).toBe(id)
-    return release
-  } catch (error) {
-    child.stdin.end()
-    throw error
-  }
-}
 
 function editor(ctx, page) {
   const { expect, t, sets } = ctx
@@ -73,38 +31,34 @@ async function saveWhileEditing(ctx, draft, id) {
   const extra = locale === 'en' ? 'Summarize sales by store.' : '매장별 매출 합계를 알려 주세요.'
   await draft.open(id)
   await draft.name.fill(submitted)
-  const release = await holdVersion(ctx, id)
   const input = (number) => page.getByRole('textbox', { name: t.input + ' ' + number, exact: true })
-  async function typeWhilePending() {
-    try {
-      await expect(page.getByText(t.caseEditor.saving, { exact: true })).toBeVisible(visible)
-      await expect(draft.saveButton).toBeDisabled()
-      await expect(button(page, t.hide)).toBeDisabled()
-      await draft.name.fill(name)
-      await input(1).fill(prompt)
-      await button(page.getByRole('group', { name: t.input + ' 8', exact: true }), t.remove).click()
-      await button(page, t.addCase).click()
-      await input(8).fill(extra)
-      await draft.name.scrollIntoViewIfNeeded()
-      await step('typing-while-saving')
-    } finally {
-      await release()
-    }
-  }
-  const [version] = await Promise.all([draft.save(id), typeWhilePending()])
+  await oversizedDraft(ctx, draft, id, input(1))
+  const revised = locale === 'en' ? 'Monthly sales · orders' : '월별 매출 정리 · 주문 내역'
+  const version = await offlineAfterSave(ctx, draft, id, async () => {
+    await expect(page.getByText(t.caseEditor.saving, { exact: true })).toBeVisible(visible)
+    await expect(draft.saveButton).toBeDisabled()
+    await expect(button(page, t.hide)).toBeDisabled()
+    await draft.name.fill(name)
+    await input(1).fill(prompt)
+    await button(page.getByRole('group', { name: t.input + ' 8', exact: true }), t.remove).click()
+    await button(page, t.addCase).click()
+    await input(8).fill(extra)
+    await draft.name.scrollIntoViewIfNeeded()
+    await step('typing-while-saving')
+  })
   expect(version).toMatchObject({ name: submitted, evals })
-  await expect(page.getByText(t.caseEditor.changedDuringSave, { exact: true })).toBeVisible(visible)
   await expect(draft.name).toHaveValue(name)
+  await retryRead(ctx, draft, version, revised)
   await expect(input(1)).toHaveValue(prompt)
   await expect(input(8)).toHaveValue(extra)
   const saved = await draft.save(version.id)
-  expect(saved.name).toBe(name)
+  expect(saved.name).toBe(revised)
   expect(saved.evals).toHaveLength(evals.length)
   expect(saved.evals[0]).toEqual({ ...evals[0], input: prompt })
   expect(saved.evals.slice(1, 7)).toEqual(evals.slice(1, 7))
   expect(saved.evals[7]).toMatchObject({ input: extra })
   expect(saved.evals[7]).not.toHaveProperty('files')
-  await expect(draft.card(saved.id)).toContainText(name, visible)
+  await expect(draft.card(saved.id)).toContainText(revised, visible)
   return saved
 }
 
@@ -178,7 +132,7 @@ async function hidden(ctx, draft, other, base) {
   await expect(draft.card(created.id)).toContainText(name, visible)
   expect(await api.get(sets + '/' + created.id)).toMatchObject({ name, evals: base.evals })
   await step('saved-from-draft')
-  return created.id
+  return created
 }
 
 export default async function editEvaluation(ctx) {
@@ -194,8 +148,16 @@ export default async function editEvaluation(ctx) {
     const other = editor(run, tab)
     const updated = await compare(run, draft, other, saved)
     const created = await hidden(run, draft, other, updated)
-    return { original: installed.setId, saved: saved.id, updated: updated.id, created }
-  } finally {
     await tab.close()
+    const historical = await bilingualHistory(run, created)
+    return {
+      original: installed.setId,
+      saved: saved.id,
+      updated: updated.id,
+      created: created.id,
+      historical,
+    }
+  } finally {
+    if (!tab.isClosed()) await tab.close()
   }
 }

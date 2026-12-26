@@ -1,5 +1,6 @@
 """Guard the isolated model boundary used by both browser journeys."""
 
+import asyncio
 import json
 import zipfile
 
@@ -79,3 +80,38 @@ async def test_wire_rejects_answer_leaks_and_missing_grader_input(work):
         assert json.loads(response.json()["choices"][0]["message"]["content"])["goal_met"] == 1
     log = (work / "model-calls.jsonl").read_text()
     assert replay.MARKER not in log and replay.KEY not in log and replay.SUCCESS not in log
+
+
+async def test_reload_gate_keeps_the_real_reply_until_the_browser_resumes(work, monkeypatch):
+    marker = work / "reload-pending"
+    marker.touch()
+    sent = asyncio.Event()
+    original = replay.record
+
+    def observe(directory, **fields):
+        original(directory, **fields)
+        sent.set()
+
+    monkeypatch.setattr(replay, "record", observe)
+    payload = {
+        "model": replay.RUNNER,
+        "tools": [{"function": {"name": "read_file"}}],
+        "messages": [{"role": "user", "content": "Summarize month 3 in report.csv."}],
+    }
+    async with replay.local_client() as client, asyncio.timeout(30):
+        response = asyncio.create_task(
+            client.post(
+                "https://api.openai.com/v1/chat/completions",
+                headers={"Authorization": "Bearer " + replay.KEY},
+                json=payload,
+            )
+        )
+        await sent.wait()
+        try:
+            assert not response.done()
+        finally:
+            marker.unlink()
+        message = (await response).json()["choices"][0]["message"]
+        function = message["tool_calls"][0]["function"]
+        assert function["name"] == "read_file"
+        assert json.loads(function["arguments"]) == {"file_path": "/inputs/sales-3.csv"}

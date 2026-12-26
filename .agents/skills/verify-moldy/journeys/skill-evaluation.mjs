@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { button, install, responseTo, visible } from './skill-evaluation-shared.mjs'
@@ -186,14 +186,31 @@ function verifyCharges(ctx, run) {
   })
 }
 
+async function reloadWhileRunning(ctx) {
+  const { page, expect, step, state } = ctx
+  const region = page.getByTestId('agent-run-detail')
+  const pending = path.join(state.WORK, 'reload-pending')
+  writeFileSync(pending, '')
+  try {
+    const id = await startAgent(ctx, true)
+    await expect(region).toHaveAttribute('data-run-id', id, visible)
+    await expect(region).toHaveAttribute('data-status', 'running', visible)
+    await region.scrollIntoViewIfNeeded()
+    await step('submitted')
+    await page.reload()
+    await expect(region).toHaveAttribute('data-run-id', id, visible)
+    await expect(region).toHaveAttribute('data-status', 'running', visible)
+    await region.scrollIntoViewIfNeeded()
+    await step('running-after-reload')
+    return id
+  } finally {
+    rmSync(pending)
+  }
+}
+
 async function results(ctx, id) {
   const { page, api, route, expect, step } = ctx
   const region = page.getByTestId('agent-run-detail')
-  await expect(region).toHaveAttribute('data-run-id', id, visible)
-  await region.scrollIntoViewIfNeeded()
-  await step('submitted')
-  await page.reload()
-  await expect(region).toHaveAttribute('data-run-id', id, visible)
   await expect(region).toHaveAttribute('data-status', /^(completed|failed|cancelled)$/, {
     timeout: 360_000,
   })
@@ -359,10 +376,31 @@ async function cancellations(ctx, completedId, comment) {
       estimate: await response.json(),
     })
     await waitForModel(ctx, 'answer')
-    await cancel(ctx, 'answer', answer)
-    expect(await byId(ctx, 'agent', agent)).toMatchObject({ status: 'running' })
-    await card.getByRole('radio', { name: t.agent.run, exact: true }).click()
-    await cancel(ctx, 'agent', agent)
+    const pending = { agent, answer }
+    const first = ctx.locale === 'en' ? 'agent' : 'answer'
+    const other = first === 'agent' ? 'answer' : 'agent'
+    const select = async (kind) => {
+      const name = kind === 'agent' ? t.agent.run : t.agent.answer
+      await card.getByRole('radio', { name, exact: true }).click()
+    }
+    const running = async (kind) => {
+      expect(await byId(ctx, kind, pending[kind])).toMatchObject({
+        id: pending[kind],
+        kind,
+        status: 'running',
+        cancellation_requested_at: null,
+      })
+    }
+    await running(first)
+    await running(other)
+    await select(first)
+    await cancel(ctx, first, pending[first])
+    await running(other)
+    await select(other)
+    await expect(page.getByTestId('cancel-run-' + pending[other])).toBeEnabled(visible)
+    await step(other + '-still-running')
+    await cancel(ctx, other, pending[other])
+    await select('agent')
     const set = await ctx.api.get(route)
     expect(set).toMatchObject({
       latest_agent_run: { id: agent, status: 'cancelled' },
@@ -386,7 +424,7 @@ async function cancellations(ctx, completedId, comment) {
     )
     await expect(page.getByTestId('case-feedback-7')).toContainText(comment, visible)
     await step('restored-history')
-    return { agent, answer }
+    return { agent, answer, cancelledFirst: first, remainedRunning: other }
   } finally {
     for (const role of ['agent', 'answer'])
       writeFileSync(path.join(state.WORK, 'release-' + role), '')
@@ -403,7 +441,7 @@ export default async function skillEvaluation(ctx) {
   }
   ctx.page.on('request', onRequest)
   const run = { ...ctx, ...installResult, openedRecords, onRequest }
-  const id = await startAgent(run, true)
+  const id = await reloadWhileRunning(run)
   const verified = await results(run, id)
   const comment = await feedback(run, id)
   const cancelled = await cancellations(run, id, comment)

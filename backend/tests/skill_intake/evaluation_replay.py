@@ -244,6 +244,12 @@ async def wire(request: httpx.Request) -> httpx.Response:
     record(work, role=role, model=model, marked=marked, blocked=blocked)
     if marked != (role == "grade"):
         raise AssertionError("Only the grading model should receive the expected answer")
+    reload_pending = work / "reload-pending"
+    if reload_pending.exists():
+        async with asyncio.timeout(120):
+            async for _ in awatch(work, recursive=False, yield_on_timeout=True):
+                if not reload_pending.exists():
+                    break
     if blocked:
         try:
             async with asyncio.timeout(120):

@@ -4,10 +4,10 @@ A skill owner imports a package, selects examples, reviews the price and provide
 
 ## Sub-features
 
-- **Execution** uses cases 3 and 8, zero-based indexes 2 and 7. Changing just the grader requires a new quote and three fresh consent checks. The resulting four trials compare the same inputs with and without the skill.
+- **Execution** uses cases 3 and 8, zero-based indexes 2 and 7. Changing just the grader requires a new quote and three fresh consent checks. The local model holds its first reply until the browser reloads and confirms the same run is still active. Four trials compare the same inputs with and without the skill.
 - **Results** include an actual CSV from the sandbox, a masked trial record, per-case feedback, model usage and the comparison based on valid pairs. One case succeeds with the skill. The second intentionally fails in both groups.
-- **Cancellation** starts an agent evaluation and an answer evaluation, waits for their separate model requests, then cancels each from the corresponding view. The first completed run and its feedback survive.
-- **Editing** covers typing, adding and removing a case during a pending save, two browser tabs editing one set, comparison with the new version and saving a draft after another tab hides the set.
+- **Cancellation** starts an agent evaluation and an answer evaluation, waits for their separate model requests, then cancels each from the corresponding view. The Korean journey cancels the answer evaluation first. The English journey cancels the agent evaluation first. In each case the other evaluation must remain active, with its cancel action available. The first completed run and its feedback survive.
+- **Editing** covers input validation, typing during a pending save, retrying a failed list refresh while continuing to edit, two tabs editing one set, comparing versions and saving a draft after another tab hides the set. The language switcher changes how the same saved set and historical failures appear after reload.
 - **Company settings** let a company admin allow or stop skill execution evaluations independently of the existing intake policy. Saving the setting grants no consent for individual runs.
 
 ## How to get to it (user POV)
@@ -40,4 +40,6 @@ The journey requires a fresh default setting. It checks the switch with keyboard
 
 - The normal verification stack has evaluations switched off. This wrapper requires its own cluster, randomized credentials, local inspector and loopback OpenSandbox service. Explicitly disabling evaluation or sandbox execution stops the wrapper.
 - Only the model HTTP transports are replaced in the isolated test processes. The grader alone receives the synthetic expected-answer marker. Recorded calls expose the model, role and flags without prompt contents. Prices and usage are synthetic.
-- The editor journey holds a row lock in the disposable PostgreSQL cluster to keep a real save pending while typing. It rolls back the lock transaction. Two expected HTTP 412 responses come from genuine stale updates. Unexpected exceptions or server errors fail the journey.
+- The editor journey holds a row lock in the disposable PostgreSQL cluster until the API reaches the save. Chromium temporarily goes offline for new requests. The save returns 201 while the next list request fails with ERR_INTERNET_DISCONNECTED. A separate short table lock delays the read-only retry so the tester can change the draft. Closing each lock connection rolls its transaction back.
+- The editor also expects a 422 for an oversized input and two 412 responses for genuine stale updates. Inspect these steps in the console log. Unexpected exceptions or server errors fail the journey.
+- Two synthetic past answer failures are added only to the new disposable set. Both English and Korean views must translate the timeout and safely display the unfamiliar value. The history and details must agree while the saved codes stay unchanged.
