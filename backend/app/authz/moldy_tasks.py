@@ -223,7 +223,7 @@ async def verify_self_root(
         policy = await current_web_ingress_policy(db, ctx.tenant_id)
         if (
             step is None
-            or step.policy_ref != policy.version
+            or step.policy_ref not in policy.accepted_versions()
             or (policy.mode != "off" and not settings.conversation_gate_web_enabled)
         ):
             raise conversation_not_found()
@@ -268,7 +268,7 @@ async def verify_research_job(db: AsyncSession, ctx: OrgContext, job: Independen
             MoldyProfile.provision_state == "ready",
             MoldyWork.operation == "task.start",
             MoldyWork.execution_mode == "delegated",
-            MoldyStep.policy_ref == policy.version,
+            MoldyStep.policy_ref.in_(policy.accepted_versions()),
             MoldyStep.independent_job_id == job.id,
             MoldyStep.original_run_id == job.parent_run_id,
             MoldyConfirmation.target_id == job.child_agent_id,

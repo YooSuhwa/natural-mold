@@ -32,23 +32,33 @@ from app.models.job import TERMINAL_STATES, Job, JobWorker
 
 RUN_JOB: Final = "conversation.run"
 LEGACY_GATED_RUN_JOB: Final = "conversation.run@v2"
-GATED_RUN_JOB: Final = "conversation.run@v3"
+PREVIOUS_GATED_RUN_JOB: Final = "conversation.run@v3"
 TEAM_RUN_JOB: Final = "conversation.run@v4"
+GATED_RUN_JOB: Final = "conversation.run@v5"
 ROOM_RUN_JOB: Final = "conversation.room.run@v1"
 LEGACY_GATED_ROOM_RUN_JOB: Final = "conversation.room.run@v2"
-GATED_ROOM_RUN_JOB: Final = "conversation.room.run@v3"
+PREVIOUS_GATED_ROOM_RUN_JOB: Final = "conversation.room.run@v3"
 ROOM_TEXT_RUN_JOB: Final = "conversation.room.run@v4"
 LEGACY_ROOM_TEXT_CONTROL_JOB: Final = "conversation.room.run@v5"
 ROOM_TEXT_CONTROL_JOB: Final = "conversation.room.run@v6"
+GATED_ROOM_RUN_JOB: Final = "conversation.room.run@v7"
 ROOM_JOBS: Final = (
     ROOM_RUN_JOB,
     LEGACY_GATED_ROOM_RUN_JOB,
-    GATED_ROOM_RUN_JOB,
+    PREVIOUS_GATED_ROOM_RUN_JOB,
     ROOM_TEXT_RUN_JOB,
     LEGACY_ROOM_TEXT_CONTROL_JOB,
     ROOM_TEXT_CONTROL_JOB,
+    GATED_ROOM_RUN_JOB,
 )
-CHAT_JOBS: Final = (RUN_JOB, LEGACY_GATED_RUN_JOB, GATED_RUN_JOB, TEAM_RUN_JOB, *ROOM_JOBS)
+PROTECTED_RUN_JOBS: Final = (
+    LEGACY_GATED_RUN_JOB,
+    PREVIOUS_GATED_RUN_JOB,
+    TEAM_RUN_JOB,
+    GATED_RUN_JOB,
+)
+_OLDER_CHAT_JOBS: Final = frozenset({RUN_JOB, LEGACY_GATED_RUN_JOB, PREVIOUS_GATED_RUN_JOB})
+CHAT_JOBS: Final = (RUN_JOB, *PROTECTED_RUN_JOBS, *ROOM_JOBS)
 TRIGGER_JOB: Final = "trigger.run"
 API_JOB: Final = "agent_api.run"
 RUN_JOBS: Final = (*CHAT_JOBS, TRIGGER_JOB, API_JOB)
@@ -131,8 +141,7 @@ async def require_gate_capable_workers(platform: Callable[[], Any]) -> None:
     except SQLAlchemyError:
         raise GateRejected(GateReason.WORKER_INCOMPATIBLE) from None
     if any(
-        GATED_RUN_JOB not in types and (RUN_JOB in types or LEGACY_GATED_RUN_JOB in types)
-        for types in fleet
+        GATED_RUN_JOB not in types and not _OLDER_CHAT_JOBS.isdisjoint(types) for types in fleet
     ):
         raise GateRejected(GateReason.WORKER_INCOMPATIBLE)
 
@@ -236,7 +245,7 @@ async def runs_held_by_workers(
     for job_type, key, resource, leased in rows:
         run_key = key if job_type in CHAT_JOBS else resource
         if run_key and (
-            job_type in (LEGACY_GATED_RUN_JOB, GATED_RUN_JOB, TEAM_RUN_JOB, *ROOM_JOBS)
+            job_type in (*PROTECTED_RUN_JOBS, *ROOM_JOBS)
             or leased
             or await run_worker_alive(platform, job_type)
         ):

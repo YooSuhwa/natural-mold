@@ -35,6 +35,7 @@ from app.schemas.conversation_gate import (
     WEB_PUBLISHED_KEY,
     ConversationGateConfig,
     ConversationGateUpdate,
+    DisplayRestriction,
     EntityAction,
     GateMode,
     OutputHold,
@@ -44,7 +45,8 @@ from app.schemas.conversation_gate import (
 from app.services.tenants.versioning import etag
 
 LEGACY_LOCAL_DETECTOR_VERSION: Final = "ko-pii-1.15.2+common-kr-v1"
-LOCAL_DETECTOR_VERSION: Final = "ko-pii-1.15.2+common-kr-v2"
+PREVIOUS_LOCAL_DETECTOR_VERSION: Final = "ko-pii-1.15.2+common-kr-v2"
+LOCAL_DETECTOR_VERSION: Final = "ko-pii-1.15.2+common-kr-v3"
 LOCAL_DETECTOR_PACKS: Final = ("common", "kr")
 _GATE_REVISION: Final = "conversation-gate-v1"
 _READ_KEY: Final = secrets.token_bytes(32)
@@ -154,6 +156,7 @@ class GatePolicy:
     minimums: tuple[CompanyMinimum, ...] = ()
     entity_actions: tuple[tuple[str, EntityAction], ...] = ()
     output_hold: OutputHold = "progressive"
+    display_restriction: DisplayRestriction = "protected"
     surface: Literal["room_text", "web_chat"] | None = field(default=None, kw_only=True)
     _read_mac: Annotated[bytes, Field(exclude=True)] = field(
         default=b"", repr=False, compare=False, kw_only=True
@@ -175,7 +178,12 @@ class GatePolicy:
 
     @property
     def project_output(self) -> bool:
-        return self.surface == "room_text" or self.mode != "off"
+        """Whether saved events, the screen and shared links carry the restricted view."""
+        if self.surface == "room_text" or self.mode == "enforce":
+            return True
+        return self.mode == "observe" and (
+            self.display_restriction == "protected" or bool(self.minimums)
+        )
 
     @property
     def config(self) -> ConversationGateConfig:
@@ -186,6 +194,7 @@ class GatePolicy:
             required_detector=self.required_detector,
             entity_actions=dict(self.entity_actions),
             output_hold=self.output_hold,
+            display_restriction=self.display_restriction,
         )
 
     async def with_config(
@@ -212,6 +221,7 @@ class GatePolicy:
             required_detector=config.required_detector,
             entity_actions=tuple(sorted(config.entity_actions.items())),
             output_hold=config.output_hold,
+            display_restriction=config.display_restriction,
         )
 
     def active_detector_packs(self) -> set[str]:
@@ -223,6 +233,7 @@ class GatePolicy:
     def supports_inspection(self, direction: Direction) -> bool:
         if self.required_detector == "common" and self.detector_version not in {
             LOCAL_DETECTOR_VERSION,
+            PREVIOUS_LOCAL_DETECTOR_VERSION,
             LEGACY_LOCAL_DETECTOR_VERSION,
         }:
             return False
@@ -257,6 +268,8 @@ class GatePolicy:
             snapshot.pop("entity_actions")
         if self.output_hold == "progressive":
             snapshot.pop("output_hold")
+        if self.display_restriction == "protected":
+            snapshot.pop("display_restriction")
         if self.surface is None:
             snapshot.pop("surface")
         return snapshot
@@ -266,6 +279,19 @@ class GatePolicy:
         snapshot = self._snapshot_fields()
         canonical = json.dumps([_GATE_REVISION, snapshot], sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode()).hexdigest()
+
+    def accepted_versions(self) -> frozenset[str]:
+        """This version and the same policy under each detector that this release replaced.
+
+        A run that waits for a person keeps its pin over an upgrade. A company change to the policy
+        still makes that run stale.
+        """
+        from app.conversation_gate.korean_detector import superseded_pins
+
+        return frozenset(
+            replace(self, detector_version=pin).version
+            for pin in (self.detector_version, *superseded_pins(self.detector_version))
+        )
 
     def to_snapshot(self) -> dict[str, JsonValue]:
         return {**self._snapshot_fields(), "version": self.version}
@@ -446,10 +472,29 @@ async def _resolve_policy(
     return await base.with_config(db, config, published=published)
 
 
+def saved_content_policy(policy: GatePolicy) -> GatePolicy:
+    """Blocking stops new content. A saved chat is read and continued with only the match hidden.
+
+    The company's own minimum rules do the same, or one old secret would end the chat for good.
+    """
+    if policy.surface == "room_text":
+        return policy
+    return replace(
+        policy,
+        action="redact",
+        entity_actions=tuple(
+            (entity, "redact" if action == "block" else action)
+            for entity, action in policy.entity_actions
+        ),
+        minimums=tuple(replace(rule, action="redact") for rule in policy.minimums),
+    )
+
+
 async def current_web_content_policy(db: AsyncSession, tenant_id: UUID) -> GatePolicy | None:
     values, updated_at, published = await _company_settings(db, tenant_id)
     if published:
-        return await _resolve_policy(db, tenant_id, values, updated_at, True)
+        policy = await _resolve_policy(db, tenant_id, values, updated_at, True)
+        return saved_content_policy(policy) if policy.project_output else None
     company = values.get(COMPANY_GUARDRAILS_KEY)
     if company is None or (
         isinstance(company, dict)

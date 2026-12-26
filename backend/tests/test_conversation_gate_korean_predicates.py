@@ -1094,7 +1094,7 @@ async def test_declared_name_survives_model_misses_and_legacy_pins(
     await db.rollback()
     policy = GatePolicy(uuid4(), "enforce", surface="web_chat", required_detector="kr_model")
     text = "이름은 김서윤입니다."
-    for version in (pin, pin.replace("/v2:", "/v1:")):
+    for version in (pin, pin.replace("/v3:", "/v2:"), pin.replace("/v3:", "/v1:")):
         current = replace(policy, detector_version=version)
         assert await inspect_text(current, text, direction=direction) == "이름은 [이름]입니다."
         minimum = CompanyMinimum(direction, ("kr_model",), ("PERSON",), "block")
@@ -1103,7 +1103,7 @@ async def test_declared_name_survives_model_misses_and_legacy_pins(
                 replace(current, mode="observe", minimums=(minimum,)), text, direction=direction
             )
         assert denied.value.reason is GateReason.POLICY_BLOCKED
-    assert [r.url.path for r in seen] == ["/healthz", "/detect"] * 4
+    assert [r.url.path for r in seen] == ["/healthz", "/detect"] * 6
 
 
 async def test_long_legacy_message_retains_declared_name_offset_and_existing_contact() -> None:

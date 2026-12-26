@@ -1,4 +1,6 @@
-from uuid import uuid4
+from dataclasses import replace
+from typing import Any, Literal
+from uuid import UUID, uuid4
 
 import pytest
 from ag_ui.core import RunAgentInput
@@ -10,8 +12,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.policy import GatePolicy
-from app.conversation_runs.site import RUN_JOB
+from app.conversation_gate.ingress import inspect_text
+from app.conversation_gate.policy import (
+    LOCAL_DETECTOR_VERSION,
+    GatePolicy,
+    current_web_ingress_policy,
+)
+from app.conversation_runs.jobs import protected_job_type
+from app.conversation_runs.site import PREVIOUS_GATED_RUN_JOB, RUN_JOB
 from app.dependencies import CurrentUser
 from app.guardrails.pinning import ADMISSION_METADATA_KEY
 from app.jobs.worker import Worker
@@ -204,3 +212,83 @@ async def test_only_the_selected_fork_ancestry_inherits_its_producers_protection
     with pytest.raises(GateRejected) as denied:
         await fork_at(other_head)
     assert denied.value.reason == GateReason.UNSUPPORTED_FIELD
+
+
+_V2_PIN: dict[str, Any] = {
+    "action": "block",
+    "configured_mode": "enforce",
+    "detector_version": "ko-pii-1.15.2+common-kr-v2",
+    "minimums": [
+        {"action": "block", "direction": "ingress", "entities": ["SECRET"], "packs": ["common"]}
+    ],
+    "mode": "enforce",
+    "prohibit_original": True,
+    "published_version": None,
+    "required_detector": "common",
+    "surface": "web_chat",
+    "template_ref": None,
+    "tenant_etag": "",
+    "tenant_id": "feedaabb-abcd-4abc-8fed-abcdefabcdef",
+    "version": "98a8fdbd36e6df71dac2e353c482522c603a5cde73042e7829920b7a180b44e6",
+}
+
+
+async def test_a_pin_from_the_release_before_is_restored_and_accepted() -> None:
+    tenant = UUID(_V2_PIN["tenant_id"])
+    pinned = GatePolicy.from_snapshot(tenant, _V2_PIN)
+    assert pinned.to_snapshot() == _V2_PIN
+    assert protected_job_type(pinned.detector_version) == PREVIOUS_GATED_RUN_JOB
+    assert await inspect_text(replace(pinned, action="redact"), "alice@example.test") == "[이메일]"
+    with pytest.raises(GateRejected):
+        await inspect_text(pinned, "alice@example.test")
+    current = replace(pinned, detector_version=LOCAL_DETECTOR_VERSION)
+    assert pinned.version != current.version and pinned.version in current.accepted_versions()
+    assert current.version not in pinned.accepted_versions()
+    for changed in (
+        replace(current, action="redact"),
+        replace(current, mode="observe"),
+        replace(current, prohibit_original=False),
+        replace(current, minimums=()),
+        replace(current, tenant_id=uuid4()),
+    ):
+        assert pinned.version not in changed.accepted_versions()
+    with pytest.raises(GateRejected) as edited:
+        GatePolicy.from_snapshot(tenant, {**_V2_PIN, "action": "redact"})
+    assert edited.value.reason == GateReason.STALE_POLICY
+
+
+@pytest.mark.parametrize("change", [None, "policy", "unknown-detector"])
+@pytest.mark.parametrize("detector", ["v1", "v2", "v3"])
+async def test_an_approval_that_waited_over_a_detector_upgrade_is_resumed(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, detector: str, change: str | None
+) -> None:
+    waiting = await _pending(db, monkeypatch, _slot(FIRST, _approval("send", to="team")))
+    tenant = await db.get_one(Tenant, waiting.context.tenant_id)
+
+    async def publish(action: Literal["block", "redact"]) -> None:
+        config = ConversationGateConfig(
+            web_mode="enforce", on_detection=action, prohibit_original=True
+        )
+        tenant.settings = {
+            **(tenant.settings or {}),
+            SETTINGS_KEY: config.model_dump(mode="json"),
+            WEB_PUBLISHED_KEY: True,
+        }
+        await db.commit()
+
+    await publish("block")
+    current = await current_web_ingress_policy(db, tenant.id)
+    version = "v9" if change == "unknown-detector" else detector
+    pinned = replace(current, detector_version=f"ko-pii-1.15.2+common-kr-{version}")
+    waiting.parent.metadata_json = {ADMISSION_METADATA_KEY: pinned.to_snapshot()}
+    await db.commit()
+    if change == "policy":
+        await publish("redact")
+    answer = _resolved(FIRST, {"type": "approve"})
+    if change is None:
+        verified = await waiting.verify(answer)
+        assert verified.parent_run.id == waiting.parent.id and verified.pending_interrupts
+        return
+    with pytest.raises(GateRejected) as denied:
+        await waiting.verify(answer)
+    assert denied.value.reason == GateReason.STALE_POLICY

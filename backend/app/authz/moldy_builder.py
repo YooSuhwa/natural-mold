@@ -49,6 +49,7 @@ async def linked_work(
         from app.conversation_gate.policy import current_web_ingress_policy
 
         await registration.admit(db, ctx, "agent")
-        if (await current_web_ingress_policy(db, ctx.tenant_id)).version != link[1].policy_ref:
+        policy = await current_web_ingress_policy(db, ctx.tenant_id)
+        if link[1].policy_ref not in policy.accepted_versions():
             raise session_not_found()
     return link[0], link[1]

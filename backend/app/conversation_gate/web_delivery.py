@@ -67,10 +67,7 @@ async def _verified(
     if retry:
         return receipt
     current = await current_web_ingress_policy(db, ctx.tenant_id)
-    if (
-        current.version != receipt.policy_version
-        or current.detector_version != receipt.detector_version
-    ):
+    if receipt.policy_version not in current.accepted_versions():
         raise GateRejected(GateReason.STALE_POLICY)
     await recheck_detector_version(db, original, historical=True)
     return receipt

@@ -114,7 +114,7 @@ ENTRIES = {
     "conversation_runs.jobs.room_job_type": (
         "dispatch",
         "verified_control_version ROOM_TEXT_CONTROL_JOB ROOM_TEXT_RUN_JOB ROOM_RUN_JOB "
-        "LEGACY_GATED_ROOM_RUN_JOB GATED_ROOM_RUN_JOB",
+        "LEGACY_GATED_ROOM_RUN_JOB PREVIOUS_GATED_ROOM_RUN_JOB GATED_ROOM_RUN_JOB",
     ),
     "conversation_runs.jobs.run_job": ("dispatch", "holding_job_lease _hold_run"),
     "conversation_runs.jobs._hold_run": (

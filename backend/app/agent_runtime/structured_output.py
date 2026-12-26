@@ -21,8 +21,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
 
 from app.agent_runtime.runtime.model_response_content import has_cut_tool_call, hit_output_limit
 from app.exceptions import ValidationError as AppValidationError
+from app.guardrails.history import is_block_notice
 
-OutputStatus = Literal["ok", "schema_invalid", "refused", "truncated", "quota_exceeded"]
+OutputStatus = Literal[
+    "ok", "schema_invalid", "refused", "truncated", "quota_exceeded", "guardrail_blocked"
+]
+GUARDRAIL_BLOCKED_MESSAGE: Final = "가드레일 정책에 걸려 실행을 멈췄습니다"
 
 MAX_DEPTH: Final = 3
 MAX_PROPERTIES: Final = 50
@@ -193,6 +197,8 @@ def structured_outcome(result: Mapping[str, Any], schema: Mapping[str, Any]) -> 
     stop = (getattr(last, "additional_kwargs", None) or {}).get("moldy_stop")
     if isinstance(stop, Mapping) and stop.get("code") == "quota_exceeded":
         return StructuredOutcome("quota_exceeded")
+    if last is not None and is_block_notice(last):
+        return StructuredOutcome("guardrail_blocked")
     raw = result.get("structured_response")
     if raw is None:
         raw = _response_tool_args(result.get("messages") or [])

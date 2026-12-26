@@ -129,7 +129,7 @@ async function retryTurn(ctx, fault, policyVersion, evidence) {
   }
   assert.ok(completed.receipts.every(r => r.digestVersion.startsWith('tenant-hmac-v1:')))
   assert.ok(completed.inputs.every(i => i.inspection === 'complete' && i.policyVersion === policyVersion))
-  assert.ok(completed.jobs.every(j => j.type === 'conversation.run@v3' && j.attempts === 1 && j.state === 'succeeded'))
+  assert.ok(completed.jobs.every(j => j.type === 'conversation.run@v5' && j.attempts === 1 && j.state === 'succeeded'))
   assert.equal(await page.evaluate(() => window.strictOriginalVisible), false)
 
   const duplicate = await request(ctx, 'POST', endpoint, retryWire, {Accept:'text/event-stream'})

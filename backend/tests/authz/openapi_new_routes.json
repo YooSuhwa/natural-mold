@@ -50123,6 +50123,15 @@
     "ConversationGateConfig": {
       "additionalProperties": false,
       "properties": {
+        "display_restriction": {
+          "default": "protected",
+          "enum": [
+            "protected",
+            "none"
+          ],
+          "title": "Display Restriction",
+          "type": "string"
+        },
         "entity_actions": {
           "additionalProperties": {
             "enum": [
@@ -50320,6 +50329,15 @@
     "ConversationGateUpdate": {
       "additionalProperties": false,
       "properties": {
+        "display_restriction": {
+          "default": "protected",
+          "enum": [
+            "protected",
+            "none"
+          ],
+          "title": "Display Restriction",
+          "type": "string"
+        },
         "entity_actions": {
           "additionalProperties": {
             "enum": [

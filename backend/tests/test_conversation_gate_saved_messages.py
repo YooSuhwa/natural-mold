@@ -34,6 +34,11 @@ EMAIL = "fixture.privacy@example.org"
         (f"lc_run--{PHONE}-0", False),
         (f"lc_run--{PHONE.replace('-4bad-', '-7bad-')}", False),
         (PHONE, True),
+        (PHONE, False),
+        (f"msg-{PHONE}", False),
+        (f"chatcmpl-{PHONE}", False),
+        ("chatcmpl-" + PHONE.replace("-", ""), False),
+        ("call_" + PHONE.replace("-", "")[:24], True),
     ],
 )
 async def test_a_random_id_of_the_server_is_not_read_as_a_phone_number(
@@ -45,8 +50,13 @@ async def test_a_random_id_of_the_server_is_not_read_as_a_phone_number(
 @pytest.mark.parametrize(
     ("value", "tool"),
     [
-        (PHONE, False),
-        (f"msg-{PHONE}", False),
+        (NAMED, False),
+        (f"msg-{NAMED}", False),
+        (f"note-{PHONE}", False),
+        ("user-01012345678", False),
+        ("chatcmpl-01012345678", False),
+        ("chatcmpl-010-1234-5678-abcdefghij", False),
+        (f"chatcmpl-{EMAIL}", False),
         (f"lc_run--{NAMED}", False),
         (NAMED, True),
         (f"lc_run--{PHONE}-010-1234-5678", False),

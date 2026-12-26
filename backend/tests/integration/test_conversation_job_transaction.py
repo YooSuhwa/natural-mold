@@ -11,6 +11,7 @@ from app.authz.org_context import OrgContext
 from app.conversation_gate.policy import (
     LEGACY_LOCAL_DETECTOR_VERSION,
     LOCAL_DETECTOR_VERSION,
+    PREVIOUS_LOCAL_DETECTOR_VERSION,
     GatePolicy,
 )
 from app.conversation_runs import jobs as run_jobs
@@ -37,6 +38,7 @@ pytestmark = pytest.mark.integration
     ("detector", "expected_job"),
     [
         (LOCAL_DETECTOR_VERSION, site.GATED_RUN_JOB),
+        (PREVIOUS_LOCAL_DETECTOR_VERSION, site.PREVIOUS_GATED_RUN_JOB),
         (LEGACY_LOCAL_DETECTOR_VERSION, site.LEGACY_GATED_RUN_JOB),
     ],
 )
