@@ -41,6 +41,8 @@ describe('SkillBenchmarkPanel paired measurements', () => {
     expect(screen.getByTestId('benchmark-measured')).toHaveTextContent('실측')
     const [withSkill, withoutSkill] = screen.getAllByTestId('skill-metric-bar')
     expect(withSkill).toHaveTextContent('스킬 사용0%')
+    expect(withSkill.querySelector('[data-usage-metric]')).toHaveStyle({ width: '0%' })
+    expect(withoutSkill.querySelector('[data-usage-metric]')).toHaveStyle({ width: '50%' })
     expect(withoutSkill).toHaveTextContent('스킬 없이50%')
     expect(screen.getByText('표본 부족')).toBeInTheDocument()
     expect(screen.getByText('유효 1/2쌍 · 채점 누락 2건')).toBeInTheDocument()
