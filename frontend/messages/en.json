@@ -7151,7 +7151,7 @@
       "contextBar": {
         "currentSkill": "Working on",
         "newDraft": "New skill draft",
-        "passRate": "Pass rate",
+        "passRate": "Answer pass rate",
         "passRateValue": "{percent}%",
         "connectedAgents": "Connected agents",
         "switchSkill": "Switch to another skill",

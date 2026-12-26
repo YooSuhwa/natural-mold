@@ -6,6 +6,7 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tansta
 import { skillEvaluationsApi } from '@/lib/api/skill-evaluations'
 import { useSession } from '@/lib/auth/session'
 import { skillQueryKeys } from '@/lib/query-keys/skills'
+import type { Skill } from '@/lib/types/skill'
 import type {
   EvaluationOptions,
   EvaluationRunRequest,
@@ -15,6 +16,7 @@ import type {
   SkillEvaluationRun,
   SkillEvaluationRunCancelRequest,
   SkillEvaluationSetCreate,
+  SkillLatestEvaluationSummary,
 } from '@/lib/types/skill-evaluation'
 import { requireQueryId } from './query-id'
 import { useActiveOrganization } from './use-organizations'
@@ -24,7 +26,9 @@ type Id = string | null | undefined
 const transient = { retry: false, gcTime: 0 } as const
 const pollInterval = 2000
 
-export function isActiveEvaluation(run: SkillEvaluationRun | null | undefined) {
+export function isActiveEvaluation(
+  run: Pick<SkillLatestEvaluationSummary, 'status'> | null | undefined,
+) {
   return run?.status === 'queued' || run?.status === 'running' || run?.status === 'grading'
 }
 
@@ -106,7 +110,8 @@ export const skillEvaluationKeys = {
 
 export function useSkillEvaluationSets(skillId: Id, archived = false) {
   const scope = useSkillEvaluationScope()
-  return useQuery({
+  const client = useQueryClient()
+  const sets = useQuery({
     ...transient,
     queryKey: skillEvaluationKeys.list(scope.key, skillId, archived),
     queryFn: ({ signal }) =>
@@ -119,6 +124,22 @@ export function useSkillEvaluationSets(skillId: Id, archived = false) {
         ? pollInterval
         : false,
   })
+  useEffect(() => {
+    if (!skillId || archived || !sets.data || sets.isError) return
+    const queryKey = skillQueryKeys.detail(skillId)
+    const summary = client.getQueryData<Skill>(queryKey)?.latest_evaluation_summary
+    if (!summary?.latest_run_id || !isActiveEvaluation(summary)) return
+    const latest = sets.data.find((item) => item.id === summary.evaluation_set_id)?.latest_run
+    if (
+      !latest ||
+      latest.kind === 'agent' ||
+      latest.id !== summary.latest_run_id ||
+      latest.status === summary.status
+    )
+      return
+    void client.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false })
+  }, [client, skillId, archived, sets.data, sets.isError])
+  return sets
 }
 
 export function useSkillEvaluationSet(skillId: Id, setId: Id) {

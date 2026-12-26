@@ -4,17 +4,23 @@ import {
   QueryClientProvider,
   notifyManager,
   defaultScheduler,
+  useQuery,
 } from '@tanstack/react-query'
 import { createElement, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { skillEvaluationsApi } from '@/lib/api/skill-evaluations'
+import { skillQueryKeys } from '@/lib/query-keys/skills'
 import type {
   SkillEvaluationKind,
   SkillEvaluationRun,
   SkillEvaluationTrial,
 } from '@/lib/types/skill-evaluation'
-import { useSkillEvaluationRuns, useSkillEvaluationTrials } from '../use-skill-evaluations'
+import {
+  useSkillEvaluationRuns,
+  useSkillEvaluationSets,
+  useSkillEvaluationTrials,
+} from '../use-skill-evaluations'
 
 vi.mock('@/lib/auth/session', () => ({ useSession: () => ({ data: { id: 'account' } }) }))
 vi.mock('../use-organizations', () => ({
@@ -161,6 +167,80 @@ describe('skill run refresh under a simulated clock', () => {
     await view.advance(60_000)
     expect(view.result.current.current.updated_at).toBe('2026-12-26T03:20:16.000Z')
     expect(skillEvaluationsApi.trials).not.toHaveBeenCalled()
+    view.unmount()
+  })
+
+  it('updates the header from server answers as a run advances, never from agent status changes', async () => {
+    vi.useFakeTimers({ now: new Date(start) })
+    notifyManager.setScheduler(queueMicrotask)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children)
+    let answer: SkillEvaluationRun['status'] = 'queued'
+    let agent: SkillEvaluationRun['status'] = 'running'
+    vi.spyOn(skillEvaluationsApi, 'listSets').mockImplementation(async () => [
+      {
+        id: 'set',
+        skill_id: 'skill',
+        name: 'Demo',
+        source_kind: 'manual',
+        expectations_schema_version: 2,
+        evals: [{ input: 'a' }],
+        created_at: start,
+        updated_at: start,
+        latest_run: run(answer, 'answer'),
+        latest_agent_run: { ...run(agent, 'agent'), id: 'separate' },
+      },
+    ])
+    const view = renderHook(
+      () => {
+        const sets = useSkillEvaluationSets('skill')
+        const detail = useQuery({
+          queryKey: skillQueryKeys.detail('skill'),
+          queryFn: async () => ({
+            latest_evaluation_summary: {
+              status: answer === 'completed' ? 'passed' : answer,
+              latest_run_id: 'run',
+              evaluation_set_id: 'set',
+            },
+            readAt: Date.now(),
+          }),
+        })
+        return {
+          agent: sets.data?.[0].latest_agent_run?.status,
+          answer: sets.data?.[0].latest_run?.status,
+          header: detail.data?.latest_evaluation_summary.status,
+          readAt: detail.data?.readAt,
+        }
+      },
+      { wrapper },
+    )
+    const advance = async (ms: number) => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms)
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+    }
+    await advance(0)
+    expect(view.result.current.header).toBe('queued')
+    const first = view.result.current.readAt
+    agent = 'completed'
+    await advance(2000)
+    expect(view.result.current.agent).toBe('completed')
+    expect(view.result.current.readAt).toBe(first)
+    answer = 'grading'
+    await advance(2000)
+    expect(view.result.current.answer).toBe('grading')
+    expect(view.result.current.header).toBe('grading')
+    answer = 'completed'
+    await advance(2000)
+    expect(view.result.current.answer).toBe('completed')
+    expect(view.result.current.header).toBe('passed')
+    const last = view.result.current.readAt
+    await advance(60_000)
+    expect(view.result.current.readAt).toBe(last)
     view.unmount()
   })
 

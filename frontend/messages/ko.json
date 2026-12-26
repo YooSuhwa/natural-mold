@@ -7151,7 +7151,7 @@
       "contextBar": {
         "currentSkill": "현재 작업 중인 스킬",
         "newDraft": "새 스킬 초안",
-        "passRate": "통과율",
+        "passRate": "답변 통과율",
         "passRateValue": "{percent}%",
         "connectedAgents": "연결 에이전트",
         "switchSkill": "다른 스킬로 전환",
