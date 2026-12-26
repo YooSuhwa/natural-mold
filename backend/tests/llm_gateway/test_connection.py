@@ -51,6 +51,39 @@ async def test_embedding_probe_is_direct_unmetered_and_does_not_retry(
     assert await db.scalar(select(Attempt)) is None
 
 
+async def test_moderation_is_recorded_and_keeps_the_required_direct_route(
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from langchain_core.messages import HumanMessage
+
+    from app import database
+    from app.agent_runtime.middleware_registry import build_middleware_instances
+    from app.agent_runtime.model_client_cache import clear_model_cache
+    from app.agent_runtime.runtime.models import _with_moderation_clients
+    from app.models.spend_event import SpendEvent
+    from tests.conftest import TEST_USER_ID, TestSession, seed_agent
+    from tests.test_middleware_catalog_fixes import MODERATION, _cfg, _moderation_wire
+
+    await seed_agent(db)
+    await db.commit()
+    monkeypatch.setattr(database, "async_session", TestSession)
+    monkeypatch.setattr(settings, "llm_gateway_transport", "agentgateway")
+    sent = _moderation_wire(monkeypatch)
+    clear_model_cache()
+    try:
+        [middleware] = build_middleware_instances(_with_moderation_clients(MODERATION, _cfg()))
+        await middleware.abefore_model({"messages": [HumanMessage("내용 확인")]}, None)
+    finally:
+        clear_model_cache()
+    [request] = sent
+    assert str(request.url) == "https://api.openai.com/v1/moderations"
+    [attempt] = (await db.scalars(select(Attempt))).all()
+    assert (attempt.purpose, attempt.transport) == ("moderation", "direct")
+    [entry] = (await db.scalars(select(SpendEvent))).all()
+    assert (entry.purpose, entry.user_id) == ("moderation", TEST_USER_ID)
+
+
 async def test_list_credential_and_health_use_nonbilling_probes_on_the_requested_provider(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
@@ -140,3 +173,69 @@ async def test_failed_probe_can_be_repeated_without_spending_or_falling_back(
     assert await db.scalar(select(Attempt)) is None
     assert await db.scalar(select(Reservation)) is None
     assert await db.scalar(select(SpendEvent)) is None
+
+
+@pytest.mark.parametrize("restore", [False, True])
+async def test_failed_moderation_releases_its_reservation_and_only_the_next_request_recovers(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, restore: bool
+) -> None:
+    import openai
+    from langchain_core.messages import HumanMessage
+
+    from app import database
+    from app.agent_runtime.middleware_registry import build_middleware_instances
+    from app.agent_runtime.model_client_cache import clear_model_cache
+    from app.agent_runtime.runtime.models import _with_moderation_clients
+    from app.models.execution_contract import Reservation
+    from app.models.spend_event import SpendEvent
+    from app.outbound import client as outbound
+    from tests.conftest import TestSession, seed_agent
+    from tests.test_middleware_catalog_fixes import MODERATION, _cfg
+
+    await seed_agent(db)
+    await db.commit()
+    monkeypatch.setattr(database, "async_session", TestSession)
+    monkeypatch.setattr(settings, "llm_gateway_transport", "agentgateway")
+    replies = iter((200, 503, 200) if restore else (503, 200))
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == "https://api.openai.com/v1/moderations"
+        return httpx.Response(
+            next(replies),
+            json={
+                "id": "checked",
+                "model": "omni-moderation-latest",
+                "results": [{"flagged": False}],
+                "usage": {"prompt_tokens": 17, "completion_tokens": 0},
+            },
+        )
+
+    wire = httpx.MockTransport(reply)
+    monkeypatch.setattr(
+        outbound, "outbound_http_client", lambda **_kw: httpx.AsyncClient(transport=wire)
+    )
+    monkeypatch.setattr(
+        outbound, "outbound_sync_http_client", lambda **_kw: httpx.Client(transport=wire)
+    )
+    clear_model_cache()
+    try:
+        if restore:
+            with monkeypatch.context() as disabled:
+                disabled.setattr(settings, "llm_gateway_callers", "image_description")
+                [legacy] = build_middleware_instances(_with_moderation_clients(MODERATION, _cfg()))
+                await legacy.abefore_model({"messages": [HumanMessage("전환 전")]}, None)
+                assert await db.scalar(select(Attempt)) is None
+                assert await db.scalar(select(SpendEvent)) is None
+        [middleware] = build_middleware_instances(_with_moderation_clients(MODERATION, _cfg()))
+        with pytest.raises(openai.InternalServerError):
+            await middleware.abefore_model({"messages": [HumanMessage("첫 질문")]}, None)
+        [failed] = (await db.scalars(select(Attempt))).all()
+        assert (failed.transport, failed.error_kind) == ("direct", "server")
+        assert await db.scalar(select(Reservation.state)) == "released"
+        assert await db.scalar(select(SpendEvent)) is None
+        await middleware.abefore_model({"messages": [HumanMessage("다음 질문")]}, None)
+    finally:
+        clear_model_cache()
+    [entry] = (await db.scalars(select(SpendEvent))).all()
+    assert (entry.purpose, entry.tokens_in, entry.tokens_out) == ("moderation", 17, 0)
+    assert await db.scalar(select(Reservation).where(Reservation.state == "dispatching")) is None

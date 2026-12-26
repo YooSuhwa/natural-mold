@@ -55,7 +55,7 @@ from tests.authz.unit_scope_fixture import (
     ensure_unit_scope,
     unit_context,
 )
-from tests.conftest import TEST_USER_ID
+from tests.conftest import TEST_USER_ID, TestSession
 from tests.feature_setting_helpers import enable_child_instructions
 
 MODERATION = [{"type": "openai_moderation", "params": {}}]
@@ -359,6 +359,7 @@ class _OpenAI(httpx.MockTransport):
 
 def _moderation_wire(monkeypatch: pytest.MonkeyPatch) -> tuple[_OpenAI, list[Any]]:
     """Build the moderation pools on one in-memory OpenAI and keep each, sync then async."""
+    monkeypatch.setattr("app.database.async_session", TestSession)
     wire = _OpenAI()
     pools: list[Any] = []
 
@@ -440,6 +441,7 @@ async def test_a_run_keeps_its_moderation_clients_through_an_llm_credential_save
     assert await run.abefore_model(STATE, None) is None
 
 
+@pytest.mark.usefixtures("unconfigured_company")
 async def test_an_evicted_moderation_pair_lasts_until_its_run_ends(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -472,6 +474,7 @@ async def test_cleared_moderation_pairs_close_once_no_run_holds_them(
 
 
 @pytest.mark.parametrize("where", ["worker thread", "other loop"])
+@pytest.mark.usefixtures("unconfigured_company")
 async def test_a_dropped_async_pool_closes_on_the_loop_it_was_made_on(
     monkeypatch: pytest.MonkeyPatch, where: str
 ) -> None:

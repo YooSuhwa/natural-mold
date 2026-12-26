@@ -391,10 +391,9 @@ async def _projected_scores(
             if not await recall_enabled(db, context.user_id):
                 return {}, "policy_changed"
             seconds = settings.memory_embedding_timeout_seconds
-            async with asyncio.timeout(seconds):
-                query_vectors = await embedder.embed(
-                    [mask_secret_spans(query.text())], seconds=seconds
-                )
+            query_vectors = await memory_embedder.search_embeddings(
+                embedder, context, [mask_secret_spans(query.text())], seconds=seconds
+            )
             if len(query_vectors) != 1:
                 return {}, "embedding_unavailable"
         if not query_vectors or not all(
@@ -456,7 +455,8 @@ async def current_serving_embedder(
     from app.services.memory_embedding_access import org_embedder_for
 
     try:
-        async with db.begin_nested():
+        postgres = db.get_bind().dialect.name == "postgresql"
+        async with db.begin_nested() if postgres else nullcontext():
             current = await org_embedder_for(
                 db,
                 context.tenant_id,
@@ -1285,8 +1285,9 @@ async def search(
             return []
         try:
             seconds = settings.memory_embedding_timeout_seconds
-            async with asyncio.timeout(seconds):
-                batch = await embedder.embed(cleaned, seconds=seconds)
+            batch = await memory_embedder.search_embeddings(
+                embedder, context, cleaned, seconds=seconds
+            )
             if len(batch) == len(cleaned) and all(
                 memory_embedder.valid_vector(vector, embedder.dimensions) for vector in batch
             ):

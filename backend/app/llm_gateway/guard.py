@@ -15,6 +15,7 @@ from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from time import monotonic
 from typing import Any, NamedTuple, cast
+from uuid import UUID
 
 from langchain_core.exceptions import ModelRefusalError
 from langchain_core.messages import AIMessage
@@ -48,6 +49,15 @@ logger = logging.getLogger(__name__)
 LOGICAL_CALL: ContextVar[LogicalCall | None] = ContextVar("llm_logical_call", default=None)
 RESERVED_OUTPUT_TOKENS = 8192
 _END = object()
+_SEARCH_SETTLEMENTS: set[asyncio.Task[None]] = set()
+
+
+async def drain_search_settlements() -> None:
+    """Wait for accepted search charges when this event loop is shutting down."""
+    loop = asyncio.get_running_loop()
+    pending = [task for task in _SEARCH_SETTLEMENTS if task.get_loop() is loop]
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
 
 
 class SendPass(NamedTuple):
@@ -197,7 +207,14 @@ class GatewayGuard(LeaseSendGuard):
             await permit.__aexit__(None, None, None)
 
     async def _close(self, call: RouteCall, ticket: Ticket, outcome: Outcome) -> None:
-        await self._settled(self.ledger.close(call, ticket, outcome), call, outcome)
+        if self.spec.purpose != "memory_search":
+            await self._settled(self.ledger.close(call, ticket, outcome), call, outcome)
+            return
+        task = asyncio.create_task(
+            self._settled(self.ledger.close(call, ticket, outcome), call, outcome)
+        )
+        _SEARCH_SETTLEMENTS.add(task)
+        task.add_done_callback(_SEARCH_SETTLEMENTS.discard)
 
     async def _settled(
         self, work: Coroutine[Any, Any, Decimal | None], call: RouteCall, outcome: Outcome
@@ -261,10 +278,16 @@ class GatewayGuard(LeaseSendGuard):
         call: ModelInput | None = None,
         measure: Callable[[T], Usage | None] = _result_usage,
         input_tokens: int | None = None,
+        run_event_id: UUID | None = None,
     ) -> T:
         record = self._begin(call)
         if input_tokens is not None:
-            record.input_tokens, record.output_tokens = input_tokens, 0
+            record.input_tokens, record.output_tokens = (
+                input_tokens,
+                self.spec.max_output_tokens or 0,
+            )
+        if run_event_id is not None:
+            record.run_event_id = run_event_id
         wait = None
         while True:
             async with self._admitted(record, wait) as (ticket, carried):
@@ -418,5 +441,6 @@ __all__ = [
     "LOGICAL_CALL",
     "SEND_PASS",
     "GatewayGuard",
+    "drain_search_settlements",
     "usage_of",
 ]

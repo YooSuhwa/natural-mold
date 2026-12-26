@@ -148,8 +148,8 @@ async def _compare(
                 _log("policy_changed", trial_id)
                 return
             await db.rollback()
-            vectors = await current.embed(
-                [query.text()], seconds=settings.memory_embedding_timeout_seconds
+            vectors = await memory_embedder.search_embeddings(
+                current, context, [query.text()], seconds=settings.memory_embedding_timeout_seconds
             )
             now = datetime.now(UTC).replace(tzinfo=None)
             ranked = await memory_recall.rank(

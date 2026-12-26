@@ -50,6 +50,7 @@ async def shutdown_runtime_resources() -> list[BaseException]:
     from app.authz.runtime import close_authz_runtime
     from app.database import shutdown_database
     from app.jobs import wake
+    from app.llm_gateway.guard import drain_search_settlements
     from app.scheduler import release_scheduler_leader, stop_scheduler
     from app.services.conversation_run_worker import get_run_task_registry
     from app.services.room_progress_dispatcher import stop_room_progress
@@ -79,6 +80,7 @@ async def shutdown_runtime_resources() -> list[BaseException]:
             ("room_progress", stop_room_progress),
             ("brokers", close_brokers),
             ("scheduler", close_scheduler),
+            ("memory_search", drain_search_settlements),
             ("spend_queue", spend_queue.stop),
             ("wake", wake.close),
             ("tool_http_client", close_tool_http_client),

@@ -155,22 +155,30 @@ def _with_moderation_clients(
     if not any(config.get("type") == "openai_moderation" for config in configs):
         return configs
     from app.agent_runtime.model_provider_registry import _OPENAI_FAMILY_BASE_URLS
+    from app.agent_runtime.room_auxiliary_models import moderation_model_name
+    from app.llm_gateway.credentials import gateway_enabled
+    from app.llm_gateway.moderation import Moderation
 
     api_key = _moderation_api_key(cfg)
-    client, async_client = moderation_clients(
-        api_key, cfg.base_url or _OPENAI_FAMILY_BASE_URLS["openai"]
-    )
+    base_url = cfg.base_url or _OPENAI_FAMILY_BASE_URLS["openai"]
+    client, async_client = moderation_clients(api_key, base_url)
     resolved = []
     for config in configs:
         if config.get("type") == "openai_moderation":
             params = dict(config.get("params", {}))
+            name = moderation_model_name(params)
             if room_models is None:
                 active_clients = (client, async_client)
+                if gateway_enabled("moderation"):
+                    config = {
+                        **config,
+                        "_moderation": Moderation.for_agent(
+                            cfg, model_name=name, base_url=base_url
+                        ),
+                    }
             else:
-                from app.agent_runtime.room_auxiliary_models import moderation_model_name
                 from app.agent_runtime.room_moderation import room_moderation_clients
 
-                name = moderation_model_name(params)
                 model_id, route = room_models.routes[f"openai:{name}"]
                 active_clients = room_moderation_clients(
                     client,
@@ -179,6 +187,11 @@ def _with_moderation_clients(
                     model_id=model_id,
                     route=route,
                     model_name=name,
+                    meter=Moderation.for_agent(
+                        cfg, model_name=name, base_url=base_url, model_id=model_id
+                    )
+                    if gateway_enabled("moderation")
+                    else None,
                 )
             params.update(client=active_clients[0], async_client=active_clients[1])
             config = {**config, "params": params}

@@ -127,7 +127,12 @@ async def org_embedder_for(
             return None
         if api_key or (key_url and compatible):
             embedder = memory_vectors.bind_embedder(
-                tenant, model, api_key=api_key, key_base_url=key_url, org_id=org_id
+                tenant,
+                model,
+                api_key=api_key,
+                key_base_url=key_url,
+                org_id=org_id,
+                credential_id=credential.id,
             )
             if embedder is not None and allows_model_destination(
                 credential, embedder.base_url, key_url, sends_key=bool(api_key)

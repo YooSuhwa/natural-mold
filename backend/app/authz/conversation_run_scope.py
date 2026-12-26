@@ -30,6 +30,17 @@ from app.models.spend_event import SpendEvent
 from app.models.token_usage import TokenUsage
 
 
+def settled_image_charge_predicate(ctx: OrgContext, receipt_id: UUID) -> ColumnElement[bool]:
+    return and_(
+        SpendEvent.tenant_id == ctx.tenant_id,
+        SpendEvent.org_id == ctx.org_id,
+        SpendEvent.user_id == ctx.user_id,
+        SpendEvent.event_id == receipt_id,
+        SpendEvent.settled_at.is_not(None),
+        SpendEvent.purpose == "image_description",
+    )
+
+
 def settled_chat_charge_predicate(conversation: Conversation) -> ColumnElement[bool]:
     """Only the owner's agent calls in this conversation, excluding auxiliary charges."""
     return and_(

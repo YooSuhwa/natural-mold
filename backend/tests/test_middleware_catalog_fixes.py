@@ -39,7 +39,7 @@ from app.agent_runtime.runtime.models import (
 from app.agent_runtime.runtime_config import AgentConfig
 from app.outbound import client as outbound
 from tests.authz.unit_scope_fixture import unit_context
-from tests.conftest import TEST_USER_ID
+from tests.conftest import TEST_USER_ID, TestSession
 
 MODERATION = [{"type": "openai_moderation", "params": {}}]
 
@@ -96,9 +96,11 @@ def test_no_provider_gets_moderation_added() -> None:
     assert get_provider_middleware("openai") == []
 
 
+@pytest.mark.usefixtures("unconfigured_company")
 def test_moderation_runs_on_the_agent_key_and_route_without_env(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr("app.database.async_session", TestSession)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.setenv("OPENAI_BASE_URL", "https://env-route.invalid/v1")
     seen = _moderation_wire(monkeypatch)

@@ -2,8 +2,15 @@ import pytest
 from sqlalchemy import select
 
 from app.config import settings
+from app.llm_gateway.guard import drain_search_settlements
 from app.models.conversation_run import ConversationRun
-from app.models.execution_contract import Effect, ExecutionRequest, Participant, Reservation
+from app.models.execution_contract import (
+    Attempt,
+    Effect,
+    ExecutionRequest,
+    Participant,
+    Reservation,
+)
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.test_conversations_router import completed_local_run as completed_local_run
 from tests.test_conversations_router import scripted_chat as scripted_chat
@@ -18,12 +25,31 @@ async def test_agui_trial(client, db, monkeypatch, tmp_path, completed_local_run
     monkeypatch.setattr(settings, "execution_contract_mode", mode)
     monkeypatch.setattr(settings, "execution_contract_trials", {TEST_TENANT_ID: [TEST_ORG_ID]})
     await exercise(client, db, monkeypatch, tmp_path, completed_local_run)
+    await drain_search_settlements()
     runs = (await db.scalars(select(ConversationRun))).all()
     assert len(runs) == 1 and runs[0].status == "completed"
-    requests = (await db.scalars(select(ExecutionRequest))).all()
-    actors = (await db.scalars(select(Participant))).all()
-    assert not (await db.scalars(select(Reservation))).all()
-    assert not (await db.scalars(select(Effect))).all()
+    search = (await db.scalars(select(Attempt).where(Attempt.purpose == "memory_search"))).one()
+    assert (search.outcome, search.http_status) == ("failed", 503)
+    request = await db.get_one(ExecutionRequest, search.request_id)
+    assert request.state == "failed" and request.root_run_id is None
+    assert request.source_kind == "llm_call"
+    actor = await db.get_one(Participant, search.participant_id)
+    assert actor.request_id == request.request_id
+    hold = (await db.scalars(select(Reservation))).one()
+    effect = (await db.scalars(select(Effect))).one()
+    assert hold.effect_id == effect.effect_id == search.effect_id
+    assert effect.state == "canceled" and hold.state == "released"
+
+    requests = (
+        await db.scalars(
+            select(ExecutionRequest).where(ExecutionRequest.request_id != search.request_id)
+        )
+    ).all()
+    actors = (
+        await db.scalars(
+            select(Participant).where(Participant.participant_id != search.participant_id)
+        )
+    ).all()
     if mode == "enforce":
         assert runs[0].execution_contract_version == 1
         assert len(requests) == len(actors) == 1

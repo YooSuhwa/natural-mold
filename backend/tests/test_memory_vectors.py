@@ -225,6 +225,34 @@ async def test_another_companys_model_cannot_be_chosen_or_resolved(db: AsyncSess
 
 
 @pytest.mark.asyncio
+async def test_an_explicit_embedding_key_cannot_fall_back_to_anonymous_access(
+    db: AsyncSession,
+) -> None:
+    from tests.authz.e07_support import credential
+
+    await seed_agent(db)
+    tenant = await _tenant(db)
+    key = await credential(db, tenant_id=tenant.id)
+    model = await model_service.create_model(
+        db, data=_embedding(provider="openai", base_url="https://embeddings.example.test/v1")
+    )
+    model.default_credential_id = key.id
+    tenant.settings = {"memory": {"embedding_model_id": str(model.id)}}
+    key.allowed_hosts = ["other.example.test"]
+    await db.commit()
+    assert await memory_vectors.embedder_for(db, tenant) is None
+
+    key.allowed_hosts = ["embeddings.example.test"]
+    key.status = "disabled"
+    await db.commit()
+    assert await memory_vectors.embedder_for(db, tenant) is None
+    key.status = "active"
+    await db.commit()
+    resolved = await memory_vectors.embedder_for(db, tenant)
+    assert resolved and resolved.credential_id == key.id and resolved.base_url == model.base_url
+
+
+@pytest.mark.asyncio
 async def test_the_embedder_uses_the_model_and_its_providers_platform_key(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -256,6 +284,7 @@ async def test_the_embedder_uses_the_model_and_its_providers_platform_key(
         4,
     )
     assert embedder.base_url == "http://litellm.test/v1" and embedder.api_key == "k-test"
+    assert embedder.credential_id == resolved_id
     find.assert_awaited_once()
     resolved = await memory_embedder.resolve_embedder(TEST_TENANT_ID)
     assert resolved is not None and resolved.dimensions == 512
@@ -293,7 +322,7 @@ async def test_discovery_lists_one_kind(
 
     monkeypatch.setitem(model_discovery._DISPATCH, "openai_compatible", (fake, "openai_compatible"))
     monkeypatch.setattr(model_discovery, "open_values", AsyncMock(return_value={}))
-    credential: Any = SimpleNamespace(definition_key="openai_compatible")
+    credential: Any = SimpleNamespace(definition_key="openai_compatible", tenant_id=TEST_TENANT_ID)
     result = await model_discovery.discover_from_credential(db, credential, kind=kind)
     assert [m.model_name for m in result] == names
     credential.definition_key = "anthropic"

@@ -79,6 +79,9 @@ class ImageDescriptionTarget:
     input_rate: Decimal
     output_rate: Decimal
     api_key: str | None = field(repr=False)
+    run_id: UUID | None
+    agent_id: UUID | None
+    credential_id: UUID
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +91,7 @@ class ImageDescriptionResult:
     output_tokens: int
     estimated_cost_usd: Decimal
     credential_scope: CredentialScope
+    gateway_booked: bool
 
 
 async def _require_use(context: OrgContext, resource: str) -> None:
@@ -234,7 +238,7 @@ async def _credential_subject(
     run_id: UUID | None,
     conversation_id: UUID,
     require_running: bool,
-) -> UUID:
+) -> tuple[UUID, UUID | None]:
     if run_id is None:
         agent = await db.scalar(
             select(Agent)
@@ -250,7 +254,7 @@ async def _credential_subject(
         if agent is None:
             raise ImageDescriptionDenied("access_denied")
         await require_shared_run_agent(agent, context)
-        return attribute_run("chat", context, agent).credential_subject_user_id
+        return attribute_run("chat", context, agent).credential_subject_user_id, agent.id
     run = await db.scalar(
         select(ConversationRun)
         .where(
@@ -268,7 +272,7 @@ async def _credential_subject(
         run.status != "running" or not run.is_active or run.cancel_requested_at
     ):
         raise ImageDescriptionDenied("access_denied")
-    return run.credential_subject_user_id
+    return run.credential_subject_user_id, run.agent_id
 
 
 async def _resolve_target(
@@ -280,7 +284,9 @@ async def _resolve_target(
     require_running: bool,
 ) -> ImageDescriptionTarget:
     org, tenant, policy = await load_image_description_policy(db, context)
-    subject_id = await _credential_subject(db, context, run_id, conversation_id, require_running)
+    subject_id, agent_id = await _credential_subject(
+        db, context, run_id, conversation_id, require_running
+    )
     attachment = await db.scalar(
         select(MessageAttachment)
         .where(
@@ -308,6 +314,9 @@ async def _resolve_target(
         route.input_rate,
         route.output_rate,
         key,
+        run_id,
+        agent_id,
+        route.credential.id,
     )
 
 
@@ -401,34 +410,84 @@ async def load_image_description_route(
 
 
 async def describe_image(
-    target: ImageDescriptionTarget, *, image: bytes, mime_type: str, question: str
+    target: ImageDescriptionTarget,
+    *,
+    image: bytes,
+    mime_type: str,
+    question: str,
+    receipt_id: UUID | None = None,
 ) -> ImageDescriptionResult:
     """Send a validated raster and this turn's question once; no chat history or file names."""
+    from app.llm_gateway.adapters import metered_guard, send_once
+    from app.llm_gateway.contracts import BudgetExceeded, CallSpec, Route, Usage
+    from app.llm_gateway.credentials import gateway_enabled
+
     if target.api_key is None or mime_type not in _IMAGE_TYPES:
         raise ImageDescriptionDenied("access_denied")
     if not (0 < len(image) <= target.max_input_bytes) or (
         not question.strip() or len(question) > 2000
     ):
         raise ImageDescriptionDenied("size_limit")
-    try:
-        description, incoming, outgoing = await send_image_description(
+    spec = CallSpec(
+        "image_description",
+        target.attachment.tenant_id,
+        target.attachment.org_id,
+        target.attachment.user_id,
+        target.agent_id,
+        target.run_id,
+        max_output_tokens=target.policy.max_output_tokens,
+    )
+    route = Route(
+        target.policy.provider,
+        target.model_name,
+        target.api_key,
+        base_url=target.policy.base_url,
+        model_id=target.model_id,
+        credential_id=target.credential_id,
+        input_price=target.input_rate,
+        output_price=target.output_rate,
+    )
+    guard = metered_guard(spec, route) if gateway_enabled(spec.purpose) else None
+    active = guard.route if guard else route
+
+    async def attempt() -> tuple[str, int, int]:
+        result = await send_image_description(
             endpoint=target.policy.base_url + "/chat/completions",
-            api_key=target.api_key,
+            api_key=active.api_key,
             model_name=target.model_name,
             image=image,
             mime_type=mime_type,
             question=question,
             max_output_tokens=target.policy.max_output_tokens,
             timeout_seconds=target.policy.timeout_seconds,
+            via_gateway=active.transport == "agentgateway",
         )
+        if result[1] > target.context_window:
+            raise ImageDescriptionWireError("provider_failed")
+        return result
+
+    try:
+        if guard is None:
+            description, incoming, outgoing = await attempt()
+        else:
+            description, incoming, outgoing = await send_once(
+                guard,
+                attempt,
+                measure=lambda reply: Usage(reply[1], reply[2]),
+                input_tokens=target.context_window,
+                event_id=receipt_id,
+            )
     except ImageDescriptionWireError as exc:
         raise ImageDescriptionDenied(exc.code) from None
-    if incoming > target.context_window:
-        raise ImageDescriptionDenied("provider_failed")
+    except BudgetExceeded:
+        raise ImageDescriptionDenied("budget_limit") from None
+    except Exception:
+        raise ImageDescriptionDenied("provider_failed") from None
     return ImageDescriptionResult(
         description,
         incoming,
         outgoing,
         incoming * target.input_rate + outgoing * target.output_rate,
         target.credential_scope,
+        guard is not None,
     )
