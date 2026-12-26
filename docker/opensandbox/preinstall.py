@@ -67,7 +67,8 @@ for anchor, replacement in (
         + """                            break
                         except HTTPException as exc:
                             if attempt + 1 >= MAX_PORT_PUBLISH_ATTEMPTS or not can_rebind_sidecar(
-                                self, sandbox_id, request.metadata, exc
+                                self, sandbox_id, request.metadata, exc,
+                                SandboxErrorCodes.CONTAINER_START_FAILED,
                             ):
                                 raise
                             conflicts.callback(release_port_bindings, reserved_port_bindings)

@@ -1,14 +1,16 @@
 import logging
 import unittest
 from datetime import UTC, datetime
+from importlib import import_module
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from docker.errors import APIError, DockerException
 from fastapi import HTTPException
-from opensandbox_server.services.docker import docker_service as runtime
-from opensandbox_server.services.docker import port_allocator as ports
 from requests import Response
+
+runtime = import_module("opensandbox_server.services.docker.docker_service")
+ports = import_module("opensandbox_server.services.docker.port_allocator")
 
 
 def failure(message="bind: address already in use", *, stage="start", status=500):
@@ -174,7 +176,13 @@ class EvaluationPorts(unittest.TestCase):
             self.assertRaises(HTTPException) as error,
         ):
             self.provision()
-        self.assertIn("allocate host ports", error.exception.detail["message"])
+        self.assertEqual(
+            error.exception.detail,
+            {
+                "code": runtime.SandboxErrorCodes.CONTAINER_START_FAILED,
+                "message": "Failed to allocate host ports for sandbox container.",
+            },
+        )
         self.assertFalse(self.workloads)
 
     def test_unrelated_consumer_keeps_original_behavior(self):
