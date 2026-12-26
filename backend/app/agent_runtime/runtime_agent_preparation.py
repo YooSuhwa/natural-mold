@@ -62,6 +62,7 @@ from app.conversation_gate.model_middleware import chat_model_build
 from app.database import tenant_session
 from app.guardrails.events import RunScope, parse_uuid
 from app.guardrails.run import effective_rules, guard_for
+from app.llm_gateway.system_chat import graph_model
 from app.tenancy.checkpoint_audit import checkpoint_tenant
 
 logger = logging.getLogger("app.agent_runtime.runtime_component_builder")
@@ -290,6 +291,11 @@ async def _prepare_agent(
         if isinstance(cfg, BuilderGraphConfig):
             from app.agent_runtime.builder_v3.graph import compile_graph
 
+            configurable.update(
+                moldy_org_id=str(cfg.org_context.org_id),
+                moldy_user_id=str(cfg.org_context.user_id),
+                moldy_agent_id=cfg.agent_id,
+            )
             return compile_graph(_fenced_saver()), [], {"configurable": configurable}
 
         if isinstance(cfg, WorkflowEditGraphConfig):
@@ -310,9 +316,11 @@ async def _prepare_agent(
                 is None
             ):
                 raise conversation_not_found()
-            model = create_chat_model(
-                cfg.provider, cfg.model_name, api_key=cfg.api_key, base_url=cfg.base_url
-            )
+            model = graph_model(cfg, "assistant", run_id)
+            if model is None:
+                model = create_chat_model(
+                    cfg.provider, cfg.model_name, api_key=cfg.api_key, base_url=cfg.base_url
+                )
             assistant = cfg.compile_graph(
                 db,
                 cfg.target_agent_id,

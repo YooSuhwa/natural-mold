@@ -175,6 +175,7 @@ async def test_with_the_flag_a_too_short_answer_is_retried_with_the_procedure_ra
     """4-3: the minimum length follows the shorter prompt, so the retry after an answer
     under it asks for the procedure request's own 1500~4000 characters, never the old
     2000~5000 of the request with the tool section."""
+    monkeypatch.setattr(settings, "llm_gateway_callers", "")
     short = "# 뉴스 봇\n\n## Role\n요약\n\n## Workflow\n1. 검색\n\n## Constraints\n- 출처"
     long = short + "\n" + "가" * 1200
     answers = iter([short, long])

@@ -66,6 +66,9 @@ async def test_settings_assistant_streams_through_its_bound_thread(
     (cfg,) = scripted_chat
     assert isinstance(cfg, AssistantGraphConfig)
     assert cfg.target_agent_id == agent_id and cfg.thread_id == cid
+    assert cfg.system_model_route is not None
+    assert cfg.system_model_route.model_name == "assistant-fixture"
+    assert "test-api-key" in cfg.secret_values
     assert cfg.agent_id == binding.json()["runtime_agent_id"] and cfg.agent_id != str(agent_id)
 
 

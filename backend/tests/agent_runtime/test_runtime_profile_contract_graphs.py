@@ -49,6 +49,7 @@ def _compiled_shape(graph: Any) -> dict[str, JSONValue]:
 async def _assistant_manifest(monkeypatch: pytest.MonkeyPatch) -> dict[str, JSONValue]:
     from app.agent_runtime.assistant import assistant_agent
 
+    monkeypatch.setattr(assistant_agent.settings, "llm_gateway_callers", "")
     model = FakeListChatModel(responses=["assistant-response"])
     monkeypatch.setattr(
         assistant_agent,

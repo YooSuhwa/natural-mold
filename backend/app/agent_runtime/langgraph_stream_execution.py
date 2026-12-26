@@ -40,6 +40,7 @@ from app.chat_recovery.fence import current_run_fence
 from app.conversation_gate.egress import execution_output_policy
 from app.conversation_gate.room_resume import verify_room_graph_command
 from app.guardrails.checkpoint_input import protect_checkpoint_input
+from app.llm_gateway.lifetime import model_lifetime
 from app.observability.langfuse import LangfuseTraceRecord
 
 _USE_PREPPED_LC_MESSAGES: Any = object()
@@ -62,26 +63,27 @@ async def _run_langgraph_agent_stream(
     run_metrics: RunMetricsAccumulator | None = None,
 ) -> AsyncGenerator[str, None]:
     effective_run_id = run_id or str(_uuid.uuid4())
-    secret_token = langgraph_attr("set_run_secrets")(cfg.secret_values)
-    try:
-        async for chunk in langgraph_attr("_stream_langgraph_with_secrets")(
-            cfg,
-            messages_history=messages_history,
-            stream_input=stream_input,
-            trace_sink=trace_sink,
-            msg_id_sink=msg_id_sink,
-            error_sink=error_sink,
-            broker=broker,
-            persist_callback=persist_callback,
-            run_id=effective_run_id,
-            artifact_recorder=artifact_recorder,
-            moldy_source=moldy_source,
-            langfuse_sink=langfuse_sink,
-            run_metrics=run_metrics,
-        ):
-            yield chunk
-    finally:
-        langgraph_attr("reset_run_secrets")(secret_token)
+    async with model_lifetime():
+        secret_token = langgraph_attr("set_run_secrets")(cfg.secret_values)
+        try:
+            async for chunk in langgraph_attr("_stream_langgraph_with_secrets")(
+                cfg,
+                messages_history=messages_history,
+                stream_input=stream_input,
+                trace_sink=trace_sink,
+                msg_id_sink=msg_id_sink,
+                error_sink=error_sink,
+                broker=broker,
+                persist_callback=persist_callback,
+                run_id=effective_run_id,
+                artifact_recorder=artifact_recorder,
+                moldy_source=moldy_source,
+                langfuse_sink=langfuse_sink,
+                run_metrics=run_metrics,
+            ):
+                yield chunk
+        finally:
+            langgraph_attr("reset_run_secrets")(secret_token)
 
 
 async def _stream_langgraph_with_secrets(

@@ -19,6 +19,7 @@ from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 from app.agent_runtime.run_secrets import collect_cfg_secret_values
 from app.authz.org_context import OrgContext
 from app.dependencies import CurrentUser
+from app.llm_gateway.lifetime import model_lifetime
 from app.models.conversation import Conversation
 from app.routers.conversation_agent_protocol_contracts import (
     HistoryRequest,
@@ -106,6 +107,7 @@ async def load_thread_history_response(
     )
 
 
+@model_lifetime()
 async def update_thread_state_response(
     db: AsyncSession,
     *,

@@ -56,13 +56,14 @@ async def test_build_assistant_agent():
 
 
 @pytest.mark.asyncio
-async def test_build_assistant_agent_requires_approval_for_write_tools_only():
+async def test_build_assistant_agent_requires_approval_for_write_tools_only(monkeypatch):
     """Assistant DB-mutating tools must go through Deep Agents HITL approval."""
     import uuid
     from unittest.mock import AsyncMock
 
     import app.agent_runtime.assistant.assistant_agent as mod
 
+    monkeypatch.setattr(mod.settings, "llm_gateway_callers", "")
     read_tool = MagicMock()
     read_tool.name = "get_agent_config"
     write_tool = MagicMock()

@@ -120,7 +120,7 @@ async def resume_agent_stream(
     """인터럽트 재개 스트리밍 (HiTL resume)."""
     from langgraph.types import Command
 
-    async for chunk in _run_agent_stream(
+    stream = _run_agent_stream(
         cfg,
         messages_history=[],
         stream_input=Command(resume=resume_value),
@@ -134,5 +134,7 @@ async def resume_agent_stream(
         artifact_recorder=artifact_recorder,
         moldy_source=moldy_source,
         langfuse_sink=langfuse_sink,
-    ):
-        yield chunk
+    )
+    async with aclosing(stream):
+        async for chunk in stream:
+            yield chunk

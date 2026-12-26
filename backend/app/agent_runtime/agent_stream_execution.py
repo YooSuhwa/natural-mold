@@ -30,6 +30,7 @@ from app.agent_runtime.stream_dispatch_guard import guard_stream_config
 from app.agent_runtime.streaming import StreamErrorRecord
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.guardrails.checkpoint_input import protect_checkpoint_input
+from app.llm_gateway.lifetime import model_lifetime
 from app.observability.langfuse import LangfuseTraceRecord
 
 
@@ -62,34 +63,35 @@ async def _run_agent_stream(
     """
 
     effective_run_id = run_id or str(_uuid.uuid4())
-    secret_token = stream_attr("set_run_secrets")(cfg.secret_values)
-    try:
-        agent, lc_messages, config = await stream_attr("_prepare_agent")(
-            cfg,
-            messages_history=messages_history,
-            is_trigger_mode=False,
-            run_id=effective_run_id,
-        )
-        async for chunk in stream_attr("_stream_with_secrets")(
-            cfg,
-            agent=agent,
-            lc_messages=lc_messages,
-            config=config,
-            stream_input=stream_input,
-            hook_metadata_extra=hook_metadata_extra,
-            trace_sink=trace_sink,
-            msg_id_sink=msg_id_sink,
-            error_sink=error_sink,
-            broker=broker,
-            persist_callback=persist_callback,
-            run_id=effective_run_id,
-            artifact_recorder=artifact_recorder,
-            moldy_source=moldy_source,
-            langfuse_sink=langfuse_sink,
-        ):
-            yield chunk
-    finally:
-        stream_attr("reset_run_secrets")(secret_token)
+    async with model_lifetime():
+        secret_token = stream_attr("set_run_secrets")(cfg.secret_values)
+        try:
+            agent, lc_messages, config = await stream_attr("_prepare_agent")(
+                cfg,
+                messages_history=messages_history,
+                is_trigger_mode=False,
+                run_id=effective_run_id,
+            )
+            async for chunk in stream_attr("_stream_with_secrets")(
+                cfg,
+                agent=agent,
+                lc_messages=lc_messages,
+                config=config,
+                stream_input=stream_input,
+                hook_metadata_extra=hook_metadata_extra,
+                trace_sink=trace_sink,
+                msg_id_sink=msg_id_sink,
+                error_sink=error_sink,
+                broker=broker,
+                persist_callback=persist_callback,
+                run_id=effective_run_id,
+                artifact_recorder=artifact_recorder,
+                moldy_source=moldy_source,
+                langfuse_sink=langfuse_sink,
+            ):
+                yield chunk
+        finally:
+            stream_attr("reset_run_secrets")(secret_token)
 
 
 async def _stream_with_secrets(
