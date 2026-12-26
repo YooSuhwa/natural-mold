@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.execution_access import utc
 from app.authz.execution_mode import bind_org
 from app.authz.org_context import OrgContext
+from app.authz.skill_binding_scope import private_skill_child_predicate
 from app.exceptions import AppError
 from app.models.execution_contract import (
     Allocation,
@@ -139,14 +140,20 @@ class AgentBudget:
     ) -> tuple[Effect, Reservation]:
         ctx = self.organization
         query = (
-            select(Effect, Reservation)
+            select(Effect, Reservation, SkillEvaluationRun.started_at)
+            .select_from(Effect)
             .join(Reservation, Reservation.effect_id == Effect.effect_id)
             .join(
                 Participant,
                 (Participant.request_id == Effect.request_id)
                 & (Participant.path_id == Effect.path_id),
             )
+            .join(SkillEvaluationRun, SkillEvaluationRun.id == Participant.job_id)
             .where(
+                SkillEvaluationRun.kind == "agent",
+                SkillEvaluationRun.status == "running",
+                SkillEvaluationRun.cancellation_requested_at.is_(None),
+                private_skill_child_predicate(SkillEvaluationRun, ctx),
                 Participant.job_id == self.context.run_id,
                 Participant.run_source == "skill_evaluation",
                 Participant.tenant_id == ctx.tenant_id,
@@ -169,7 +176,6 @@ class AgentBudget:
                 Reservation.billing_kind == quote.billing,
                 Reservation.rate_version == quote.rate_version,
                 Reservation.max_amount == quote.maximum,
-                Reservation.expires_at == quote.expires,
                 Reservation.actual_amount.is_(None),
                 Reservation.state == ("dispatching" if granted else "reserved"),
             )
@@ -182,7 +188,12 @@ class AgentBudget:
         row = (await db.execute(query)).one_or_none()
         if not row:
             raise ContractError("unreserved")
-        return row[0], row[1]
+        effect, hold, started = row
+        if not started or utc(started) != utc(self.started_at):
+            raise agent_schedule.changed()
+        if not hold.expires_at or utc(hold.expires_at) != quote.expires:
+            raise ContractError("unreserved")
+        return effect, hold
 
     async def lock_slot(
         self,

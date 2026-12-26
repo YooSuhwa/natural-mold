@@ -212,3 +212,10 @@ async def test_only_an_operator_with_a_reason_and_proof_may_release_an_unknown(d
     assert hold.reconciliation_ref == f"case-24/{proof.operator}/confirmed_no_send"
     assert await usage_for_run(db, scenario.context.organization, scenario.context.run_id) == []
     assert await db.scalar(select(SpendEvent)) is None
+    recovered = await usage_for_run(
+        db, scenario.context.organization, scenario.context.run_id, include_unsent=True
+    )
+    (unsent,) = recovered
+    assert unsent["slot"] == FIRST and unsent["attempt_id"] == str(grant.attempt_id)
+    assert unsent["unsent"] is True and unsent["cost_usd"] is None
+    assert unsent["tokens_in"] is None and unsent["tokens_out"] is None

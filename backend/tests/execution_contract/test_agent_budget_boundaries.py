@@ -140,3 +140,89 @@ async def test_only_selected_goal_cases_receive_grading_holds(db, scenario, incl
     assert {s for s in slots if s.startswith("grade/")} == (
         {"grade/1/0/with_skill/0", "grade/1/0/with_skill/1"} if include_goal else set()
     )
+
+
+@pytest.mark.parametrize("changed", [None, "rate", "case", "access", "source"])
+async def test_a_signed_agent_plan_rechecks_all_conditions_after_sixteen_minutes(
+    db, client, monkeypatch, tmp_path, changed
+):
+    from sqlalchemy import update
+
+    from app.exceptions import AppError
+    from app.hooks.base import ModelCharge
+    from app.models.model import Model
+    from app.models.skill import Skill
+    from app.models.skill_evaluation import SkillEvaluationSet
+    from app.services.execution_contract import budget
+    from app.services.execution_contract.settlement import Evidence, Line, reconcile
+    from app.skills.intake import agent_budget, agent_plan
+    from app.skills.intake.evaluation_trials import add_trial
+    from tests.skill_intake.agent_plan_fixture import START, running
+    from tests.skill_intake.agent_plan_fixture import scenario as installation
+
+    ctx, skill, cases = await installation(db, client, monkeypatch, tmp_path)
+    run, context = await running(db, ctx, skill, cases, case_indexes=[2], baseline_comparison=False)
+    stamp = START
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return stamp.astimezone(tz)
+
+    monkeypatch.setattr(agent_plan, "now", lambda: stamp)
+    monkeypatch.setattr(agent_budget, "now", lambda: stamp)
+    monkeypatch.setattr(budget, "datetime", Clock)
+    monkeypatch.setattr(evaluation, "datetime", Clock)
+    await agent_budget.reserve_run(db, context, started_at=START)
+    assert not db.in_transaction()
+    assert await add_trial(db, ctx, run.id, case_index=2, repeat_index=0, arm="with_skill")
+    await db.commit()
+    stamp = START + timedelta(minutes=16)
+    if changed:
+        if changed == "rate":
+            statement = (
+                update(Model)
+                .where(Model.model_name == context.config["quote"]["model"])
+                .values(cost_per_input_token=Decimal("0.000001"))
+            )
+        elif changed == "case":
+            statement = (
+                update(SkillEvaluationSet)
+                .where(SkillEvaluationSet.id == cases.id)
+                .values(evals=[{"input": "수정된 사례"}, *context.evals[1:]])
+            )
+        elif changed == "access":
+            statement = (
+                update(OrganizationMember)
+                .where(
+                    OrganizationMember.org_id == ctx.org_id,
+                    OrganizationMember.user_id == ctx.user_id,
+                )
+                .values(status="suspended")
+            )
+        else:
+            statement = (
+                update(Skill).where(Skill.id == skill.id).values(content_hash=digest("edited"))
+            )
+        await db.execute(statement.execution_options(synchronize_session=False))
+        await db.commit()
+        with pytest.raises(AppError) as refused:
+            await agent_plan.revalidate(db, context, initial=False)
+        assert refused.value.code == "evaluation_changed"
+        assert await db.scalar(select(Attempt)) is None
+        return
+    await agent_plan.revalidate(db, context, initial=False)
+    slot = "agent/2/0/with_skill/0"
+    grant = await agent_budget.claim_slot(db, context, slot, started_at=START)
+    await db.commit()
+    assert grant.send
+    await agent_plan.revalidate(db, context, initial=False)
+    await agent_budget.verify_grant(db, context, slot, grant, started_at=START)
+    await db.commit()
+    event_id = uuid5(grant.attempt_id, "model")
+    line = Line.measured(ModelCharge(event_id, 3, 9, 0.000144, None, stamp.date()))
+    charged = await reconcile(db, grant.attempt_id, Evidence("charged", slot), (line,))
+    await db.commit()
+    assert charged.actual == Decimal("0.00014400")
+    (event,) = await agent_budget.usage_for_run(db, ctx, context.run_id)
+    assert event["event_id"] == str(event_id) and event["cost_usd"] == "0.00014400"
