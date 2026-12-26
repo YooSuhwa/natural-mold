@@ -1,10 +1,13 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import {
   AlertTriangleIcon,
   CheckCircle2Icon,
   ChevronDownIcon,
+  DownloadIcon,
   ClockIcon,
   RefreshCwIcon,
   SearchIcon,
@@ -18,6 +21,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/u
 import { ErrorState } from '@/components/shared/error-state'
 import { cn } from '@/lib/utils'
 import { useAuditEvents } from '@/lib/hooks/use-audit-events'
+import { downloadApiFile } from '@/lib/hooks/use-api-object-url'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 import type { AuditEvent, AuditScope } from '@/lib/types/audit'
 
@@ -127,6 +131,31 @@ function OutcomeBadge({ outcome }: { outcome: string }) {
   )
 }
 
+function AgentRegisterDownload({ tenantId }: { tenantId: string }) {
+  const t = useTranslations('appSettings.audit')
+  const download = useMutation({
+    mutationFn: () =>
+      downloadApiFile(
+        `/api/tenants/${encodeURIComponent(tenantId)}/agent-register`,
+        'agent-register.csv',
+      ),
+    onError: () => toast.error(t('agentRegisterFailed')),
+  })
+
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={download.isPending}
+      onClick={() => download.mutate()}
+    >
+      <DownloadIcon aria-hidden className="size-4" />
+      {t('downloadAgentRegister')}
+    </Button>
+  )
+}
+
 export function AuditEventsContent({ scope, admin = false }: AuditEventsContentProps) {
   const t = useTranslations('appSettings.audit')
   const locale = useLocale()
@@ -173,6 +202,9 @@ export function AuditEventsContent({ scope, admin = false }: AuditEventsContentP
               {admin ? t('adminDescription') : t('description')}
             </p>
           </div>
+        )}
+        {company && !query.isError && (
+          <AgentRegisterDownload key={scope.tenantId} tenantId={scope.tenantId} />
         )}
         <Button variant="outline" size="sm" className="sm:ms-auto" onClick={() => query.refetch()}>
           <RefreshCwIcon className="size-4" />

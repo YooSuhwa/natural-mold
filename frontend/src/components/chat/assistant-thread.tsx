@@ -19,6 +19,7 @@ import {
 } from '@assistant-ui/react'
 import { ArrowDownIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
+import { AiAnswerNotice } from './ai-answer-notice'
 import { useOriginalMessage } from './use-original-message'
 import { ChatSearchOverlay } from '@/components/chat/chat-search-overlay'
 import { Button } from '@/components/ui/button'
@@ -393,6 +394,7 @@ export function AssistantThread({
                   />
                 </ComposerColumn>
               )))}
+          <AiAnswerNotice />
         </ThreadPrimitive.Root>
       </ThreadScope>
     </AssistantThreadDynamicContext.Provider>

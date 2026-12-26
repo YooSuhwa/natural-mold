@@ -28,6 +28,7 @@ const projects = '참여 중인 프로젝트를 보여 줘'
 afterEach(() => {
   active.org = 'first'
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
 })
 
 it('inserts allowed suggestions without sending, overwriting or exposing any labels', async () => {
@@ -48,6 +49,7 @@ it('inserts allowed suggestions without sending, overwriting or exposing any lab
 })
 
 it('keeps the new-user composer usable if starter discovery fails', async () => {
+  vi.stubEnv('NEXT_PUBLIC_MOLDY_SUPPORT_URL', 'mailto:help@example.test')
   const api = vi.spyOn(client, 'apiFetch').mockImplementation(async (url) => {
     if (url === path) throw new Error('no reply')
     return home
@@ -58,6 +60,11 @@ it('keeps the new-user composer usable if starter discovery fails', async () => 
   await waitFor(() => expect(api.mock.calls.some(([url]) => url === path)).toBe(true))
   await user.type(box, '내 초안')
   expect(box).toHaveValue('내 초안')
+  expect(screen.getByText(/AI가 답변을 작성합니다/)).toBeVisible()
+  expect(screen.getByRole('link', { name: '문의하기' })).toHaveAttribute(
+    'href',
+    'mailto:help@example.test',
+  )
   expect(screen.queryByRole('button', { name: prompt })).toBeNull()
 })
 
@@ -86,4 +93,15 @@ it('ignores a late result after switching organizations', async () => {
   expect(screen.queryByRole('button', { name: approval })).toBeNull()
   expect(screen.getByRole('button', { name: projects })).toBeEnabled()
   expect(requests).toBe(2)
+})
+
+it('shows the AI disclosure before a new user sends their first message', async () => {
+  vi.stubEnv('NEXT_PUBLIC_MOLDY_SUPPORT_URL', '')
+  vi.spyOn(client, 'apiFetch').mockImplementation(async (url) =>
+    url === path ? { recent: false, projects: false, pending: false } : home,
+  )
+  render(<MoldyHome />)
+  await screen.findByRole('textbox')
+  expect(screen.getByText(/AI가 답변을 작성합니다/)).toBeVisible()
+  expect(screen.queryByRole('link', { name: '문의하기' })).not.toBeInTheDocument()
 })

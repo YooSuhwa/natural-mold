@@ -599,6 +599,7 @@ services:
         # Changing the URL or MOLDY_BACKEND_PORT needs `up -d --build`.
         NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:${MOLDY_BACKEND_PORT:-8001}}
         NEXT_PUBLIC_MOLDY_LOGIN_3D: ${NEXT_PUBLIC_MOLDY_LOGIN_3D:-true}
+        NEXT_PUBLIC_MOLDY_SUPPORT_URL: ${NEXT_PUBLIC_MOLDY_SUPPORT_URL:-}
     environment:
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:${MOLDY_BACKEND_PORT:-8001}}
     healthcheck:

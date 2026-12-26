@@ -92,6 +92,7 @@ test('일반 구성원은 회사 감사 기록 대신 자신의 활동 기록을
   const { page, userId, csrf } = member
   await page.goto('/settings/company/audit')
   await expect(page.getByText(t.companyDenied)).toBeVisible()
+  await expect(page.getByRole('button', { name: t.downloadAgentRegister })).toHaveCount(0)
   const tenant = API_BASE + '/api/tenants/' + reports.org.tenant_id
   expect((await page.request.get(tenant + '/audit-events?view=summary')).status()).toBe(403)
   const ownAgent = await createMemberAgent(member, reports.modelId)

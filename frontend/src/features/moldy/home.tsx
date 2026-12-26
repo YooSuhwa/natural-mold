@@ -40,6 +40,7 @@ import { ConversationDetailRail } from '@/components/chat/side-chat/side-chat-pa
 import { ChatWorkCommandConversationContext } from '@/components/chat/conversation-context'
 import type { ConversationHistoryStatus } from '@/components/chat/moldy-chat-options'
 import { conversationAccessDenied } from '@/lib/chat-runs/conversation-access'
+import { AiAnswerNotice } from '@/components/chat/ai-answer-notice'
 import { MoldyChat } from '@/components/chat/moldy-chat'
 import { ApiErrorState } from '@/components/shared/api-error-state'
 import { Button } from '@/components/ui/button'
@@ -1051,6 +1052,7 @@ function FirstMessage({
             </Button>
           </div>
         </div>
+        <AiAnswerNotice />
         {readOnly && hasFiles && (
           <p role="status" className="text-body">
             {accessText('readFile')}

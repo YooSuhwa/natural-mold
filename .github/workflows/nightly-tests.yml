@@ -13,6 +13,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  guardrail-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
+      - name: Check each synthetic detection and each ordinary question
+        timeout-minutes: 10
+        working-directory: backend
+        run: >-
+          uv run pytest -q
+          tests/test_guardrail_detectors.py::test_detects_the_exact_span
+          tests/test_guardrail_detectors.py::test_look_alikes_pass
+          tests/test_guardrail_input.py::test_pinned_input_detection_count
+          tests/test_guardrail_input.py::test_attack_phrases_are_found
+          tests/test_guardrail_input.py::test_ordinary_questions_are_not_flagged
+
   backend:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest

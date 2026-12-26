@@ -49,9 +49,11 @@ AFTER_FAILURE = r"(?:always|!cancelled)\(\)(?: && steps\.[\w-]+\.outcome != 'ski
 WATCH = "ci-watch.yml"
 NIGHTLY = "nightly-e2e.yml"
 SLOW_TESTS = "nightly-tests.yml"
+SECURITY = "security.yml"
 MORE_PERMISSIONS = {
     WATCH: {"contents": "read", "actions": "read", "checks": "read", "issues": "write"},
     NIGHTLY: {"contents": "read", "actions": "read"},
+    SECURITY: {"contents": "read", "pull-requests": "read"},
 }
 MAY_WRITE = {
     "ci.yml:coverage-ratchet": {"contents": "write", "issues": "write", "pull-requests": "read"}
@@ -155,7 +157,10 @@ LEFT_OUT_BY_THE_SHARDS = {
     ("scripted-smoke", ""): {"e2e/account-mail.spec.ts"},
 }
 DAILY_SPECS = {
-    ("scripted-full", "E2E_PROTECTED_HTTPS"): {"e2e/protected-files.spec.ts"},
+    ("scripted-full", "E2E_PROTECTED_HTTPS"): {
+        "e2e/protected-files.spec.ts",
+        "e2e/gateway-controls-new-company.spec.ts",
+    },
     ("scripted-protected-webkit", "E2E_PROTECTED_HTTPS"): {"e2e/protected-files.spec.ts"},
     ("scripted-full", "E2E_CHAT_GOAL_NOTIFICATIONS"): {
         "e2e/chat-goal-approval-notification.spec.ts",
@@ -347,7 +352,10 @@ def checks_are_never_softened(workflows: Workflows) -> list[str]:
 
 
 def every_job_decides_a_required_check(workflows: Workflows) -> list[str]:
-    jobs = workflows["ci.yml"]["jobs"]
+    ci, security = workflows["ci.yml"]["jobs"], workflows.get(SECURITY, {}).get("jobs", {})
+    if duplicates := ci.keys() & security.keys():
+        return [f"required check names must be unique: {sorted(duplicates)}"]
+    jobs = ci | security
     required = _required_checks()
     reported = {job.get("name", job_id) for job_id, job in jobs.items()}
     problems = [f"no job reports the required check {name}" for name in required - reported]
@@ -377,6 +385,48 @@ def every_job_decides_a_required_check(workflows: Workflows) -> list[str]:
         f"{job_id} now decides a required check: remove it from OUTSIDE_REQUIRED_CHECKS"
         for job_id in sorted(OUTSIDE_REQUIRED_CHECKS - loose)
     ]
+    return problems
+
+
+def required_security_checks(workflows: Workflows) -> list[str]:
+    security = workflows.get(SECURITY)
+    if not security or security["on"] != workflows["ci.yml"]["on"]:
+        return ["security.yml must run on the same pull requests and main commits as CI"]
+    required = _required_checks()
+    problems = []
+    jobs = workflows["ci.yml"]["jobs"] | security["jobs"]
+    coverage = jobs.get("codeql-language", {}).get("strategy", {}).get("matrix", {})
+    if not {"python", "javascript-typescript", "actions"} <= set(coverage.get("language", [])):
+        problems.append("CodeQL must include Python, JS/TS and Actions")
+    for name in ("codeql", "dependency-review", "secret-hygiene"):
+        if name not in required:
+            problems.append(f"{name} must be required by .github/rulesets/required-ci.json")
+    for job, action in (
+        ("dependency-review", "actions/dependency-review-action"),
+        ("codeql-language", "github/codeql-action/init"),
+        ("codeql-language", "github/codeql-action/analyze"),
+        ("secret-hygiene", "gitleaks/gitleaks-action"),
+    ):
+        configured = jobs.get(job, {})
+        steps = [
+            step
+            for step in configured.get("steps", [])
+            if re.fullmatch(rf"{re.escape(action)}@[a-f0-9]{{40}}", step.get("uses", ""))
+            and "if" not in step
+        ]
+        if "if" in configured or not steps:
+            problems.append(f"{job} must always run a pinned {action}")
+            continue
+        step = steps[0]
+        if job == "dependency-review" and step.get("with", {}).get("fail-on-severity") not in {
+            "low",
+            "moderate",
+        }:
+            problems.append("dependency-review must fail at moderate severity or lower")
+        if job == "secret-hygiene":
+            for key in ("COMMENTS", "UPLOAD_ARTIFACT", "SUMMARY"):
+                if step.get("env", {}).get(f"GITLEAKS_ENABLE_{key}") != "false":
+                    problems.append(f"secret-hygiene must keep {key} disabled")
     return problems
 
 
@@ -633,6 +683,16 @@ def nightly_tests_run_slowed_and_shuffled(workflows: Workflows) -> list[str]:
     problems = []
     if set(nightly["on"]) != {"schedule", "workflow_dispatch"}:
         problems.append("the slow tests must run every night and on request only")
+    detector = nightly["jobs"].get("guardrail-regression", {})
+    checks = [
+        step
+        for step in detector.get("steps", [])
+        if "test_guardrail_input.py::test_pinned_input_detection_count" in step.get("run", "")
+    ]
+    if not checks or any(
+        "if" in block or block.get("continue-on-error") for block in [detector, *checks]
+    ):
+        problems.append("the nightly detector baseline must run and fail on fewer detections")
     missing = {(slow, folder) for slow in ("delays", "pauses") for folder in SLOWED_FOLDERS}
     shuffled = False
     for job in nightly["jobs"].values():
@@ -804,6 +864,25 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "one result not read": lambda w: _edit(_step(w, READS_UNIT), rf"{READS_UNIT}.*", ""),
         "skipped job accepted": lambda w: _edit(_step(w, READS_UNIT), "= success", "!= failure"),
     },
+    required_security_checks: {
+        "main only": lambda w: w[SECURITY]["on"].pop("pull_request"),
+        "dependency review skipped": lambda w: _step(w, r"dependency-review-action@").update(
+            MAIN_ONLY
+        ),
+        "high severity only": lambda w: _step(w, r"dependency-review-action@")["with"].update(
+            {"fail-on-severity": "high"}
+        ),
+        "missing language": lambda w: w[SECURITY]["jobs"]["codeql-language"]["strategy"]["matrix"][
+            "language"
+        ].remove("python"),
+        "exposed report": lambda w: _step(w, r"gitleaks-action@")["env"].pop(
+            "GITLEAKS_ENABLE_UPLOAD_ARTIFACT"
+        ),
+        "missing CodeQL": lambda w: _remove(w, r"codeql-action/init@", r"codeql-action/analyze@"),
+        "unpinned secret hygiene": lambda w: _step(w, r"gitleaks-action@").update(
+            uses="gitleaks/gitleaks-action@main"
+        ),
+    },
     every_commit_on_main_is_tested: {
         "waiting run replaced": lambda w: w["ci.yml"]["concurrency"].update(
             group="ci-${{ github.ref }}"
@@ -907,6 +986,11 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "research search left out": lambda w: _remove(w, RESEARCH_E2E, RESEARCH_E2E),
         "research search once a day": lambda w: _job(w, RESEARCH_E2E).update({"if": ONCE_A_DAY}),
         "row without specs": lambda w: [row.pop("specs", None) for row in _nightly_rows(w)],
+        "new company checks left out": lambda w: [
+            row["specs"].remove("e2e/gateway-controls-new-company.spec.ts")
+            for row in _nightly_rows(w)
+            if "e2e/gateway-controls-new-company.spec.ts" in row.get("specs", [])
+        ],
         "WebKit removed": lambda w: [
             row.update(project="scripted-full") for row in _nightly_rows(w)
         ],
@@ -939,6 +1023,10 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
     },
     nightly_tests_run_slowed_and_shuffled: {
         "on pull requests": lambda w: w[SLOW_TESTS]["on"].update(pull_request=None),
+        "missing detector baseline": lambda w: w[SLOW_TESTS]["jobs"].pop("guardrail-regression"),
+        "ignored detection loss": lambda w: _step(w, "test_pinned_input_detection_count").update(
+            {"continue-on-error": True}
+        ),
         "no pauses": lambda w: [row.update(slow="delays") for row in _slowed_rows(w)],
         "one folder less": lambda w: [
             row.update(tests=row["tests"].replace("tests/rooms", "")) for row in _slowed_rows(w)

@@ -4167,6 +4167,8 @@
       "expired": "Expired"
     },
     "page": {
+      "aiAnswerNotice": "AI generates answers. Please verify important details.",
+      "aiAnswerSupport": "Contact support",
       "historyUnavailable": "This chat is unavailable.",
       "historyReadPaused": "We’re checking whether it’s safe to display this chat. It will reopen automatically once the check succeeds.",
       "loadOlderHistory": "Load older messages",
@@ -8621,29 +8623,29 @@
   },
   "sharedConversation": {
     "brand": "Moldy",
-    "headerCta": "Header CTA",
-    "eyebrow": "Eyebrow",
-    "history": "History",
-    "empty": "No items yet.",
+    "headerCta": "Create your own agent →",
+    "eyebrow": "Shared conversation",
+    "history": "Conversation history",
+    "empty": "No messages in this conversation yet.",
     "titleFallback": "Untitled conversation",
     "readingTime": {
-      "underOneMinute": "Under One Minute",
+      "underOneMinute": "Less than a minute to read",
       "minutes": "About {minutes} min read"
     },
     "footer": {
-      "title": "Footer",
+      "title": "Create your own AI agent",
       "description": "Build and share no-code agents with tools and skills in Moldy.",
-      "cta": "CTA",
-      "messageCount": "{count} messages",
-      "madeWith": "Made With"
+      "cta": "Get started with Moldy →",
+      "messageCount": "{count, plural, one {# message} other {# messages}}",
+      "madeWith": "Shared with Moldy"
     },
     "error": {
       "unavailable": "Could not load the shared conversation",
       "tryLater": "Check your connection and try again.",
       "retry": "Try again",
-      "title": "Error",
+      "title": "Shared conversation not found",
       "description": "The link may have expired or sharing may have been disabled. Ask the author for a new link.",
-      "home": "Home"
+      "home": "Back to home"
     }
   },
   "appSettings": {
@@ -9774,6 +9776,8 @@
       "title": "My Activity Log",
       "description": "Review changes, executions, failures, and denials tied to your account.",
       "adminTitle": "All Activity",
+      "downloadAgentRegister": "Download agent register (CSV)",
+      "agentRegisterFailed": "Could not download the agent register. Please try again.",
       "companyTitle": "Company audit log",
       "companyDescription": "Review activity and policy changes across this company.",
       "companyDenied": "Only company administrators and auditors can view the company audit log.",

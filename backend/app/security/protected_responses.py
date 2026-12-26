@@ -58,6 +58,7 @@ PROTECTED_ROUTES = frozenset(
         ("GET", "/api/skills/{skill_id}/export"),
         ("GET", "/api/skills/{skill_id}/files/{file_path:path}"),
         ("GET", "/api/skills/{skill_id}/revisions/{revision_id}/files/content"),
+        ("GET", "/api/tenants/{tenant_id}/agent-register"),
         ("GET", "/api/uploads/{upload_id}"),
         ("GET", "/api/uploads/{upload_id}/metadata"),
         ("GET", "/api/uploads/{upload_id}/content"),
