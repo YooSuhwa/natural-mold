@@ -14,6 +14,9 @@ export function useEvaluationAlertFocus(message: string | null | undefined) {
       activeElement.matches(':disabled, [aria-disabled="true"]')
     ) {
       notice.focus()
+      if (notice.ownerDocument.activeElement === notice) {
+        notice.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      }
     }
   }, [message])
   return alert

@@ -6812,6 +6812,7 @@
           "answer": "Answer evaluation",
           "run": "Run the skill",
           "choose": "Evaluation method",
+          "nextSettings": "Settings for the next evaluation",
           "answerHint": "Check whether the response matches your expectations.",
           "runHint": "Check commands, output files and the answer in a sandbox.",
           "recommended": "This skill has an approved script. We recommend running the skill.",

@@ -75,8 +75,19 @@ describe.each(['ko', 'en'] as const)('%s evaluation set save errors', (locale) =
       } else {
         expect(document.body).toHaveFocus()
       }
-      await act(async () => pending.resolve(reject(422, 'VALIDATION_ERROR')))
-      const message = await screen.findByRole('alert')
+      const scroll = vi.spyOn(HTMLParagraphElement.prototype, 'scrollIntoView')
+      try {
+        await act(async () => pending.resolve(reject(422, 'VALIDATION_ERROR')))
+        const notice = await screen.findByRole('alert')
+        if (action === 'typing') expect(scroll.mock.contexts).not.toContain(notice)
+        else {
+          expect(scroll.mock.contexts).toContain(notice)
+          expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ block: 'nearest' }))
+        }
+      } finally {
+        scroll.mockRestore()
+      }
+      const message = screen.getByRole('alert')
       expect(message).toHaveTextContent(action === 'hide' ? editor.hideFailed : editor.caseTooLarge)
       if (action === 'typing') {
         expect(next).toHaveValue('world-more')

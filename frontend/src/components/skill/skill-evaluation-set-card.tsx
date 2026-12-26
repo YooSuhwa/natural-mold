@@ -374,6 +374,9 @@ export function SkillEvaluationSetCard({
       )}
       {quoted && !target && (
         <fieldset disabled={busy || editing} className="grid min-w-0 gap-3">
+          {(set.latest_run || set.latest_agent_run || selectedRun) && (
+            <legend className="mb-2 font-semibold">{a('nextSettings')}</legend>
+          )}
           {isAgent ? (
             <>
               <AgentCaseChoices

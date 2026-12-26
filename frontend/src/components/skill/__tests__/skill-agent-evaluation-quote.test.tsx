@@ -18,6 +18,7 @@ import {
   prepare,
   quote,
   runs,
+  withRuns,
 } from './agent-evaluation-fixtures'
 
 vi.mock('../skill-feedback-card', () => ({ SkillFeedbackCard: () => null }))
@@ -32,6 +33,35 @@ const endpoint = base + '/set/estimate'
 
 describe('evaluation setup and consent', () => {
   beforeEach(prepare)
+
+  it.each(['ko', 'en'] as const)(
+    'labels the next settings independently of the reopened %s run',
+    async (locale) => {
+      const t = locale === 'ko' ? messages : english
+      const previous = agentRun({ id: 'chosen', created_at: '2026-01-01T00:00:00Z' })
+      withRuns([agentRun({ id: 'recent' }), previous])
+      const first = openTab({ locale })
+      await first.user.click(await screen.findByTestId('evaluation-history-chosen'))
+      await first.user.click(item(0))
+      await first.user.selectOptions(screen.getByTestId('agent-grader-model'), 'text_fallback')
+      await first.user.selectOptions(screen.getByTestId('agent-repeats'), '3')
+      expect(item(0)).not.toBeChecked()
+      first.unmount()
+
+      openTab({ locale })
+      const selected = await screen.findByTestId('evaluation-history-chosen')
+      expect(selected).toHaveAttribute('aria-pressed', 'true')
+      const settings = await screen.findByRole('group', { name: t.agent.nextSettings })
+      expect(settings).toHaveTextContent(t.agent.nextSettings)
+      for (const index of [0, 1, 2])
+        expect(within(settings).getByTestId('agent-case-' + index)).toBeChecked()
+      expect(within(settings).getByTestId('agent-case-7')).not.toBeChecked()
+      expect(within(settings).getByTestId('agent-repeats')).toHaveValue('1')
+      expect(within(settings).getByTestId('agent-grader-model')).toHaveValue('text_primary')
+      expect(screen.getByTestId('agent-run-detail')).toHaveAttribute('data-run-id', 'chosen')
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    },
+  )
 
   it('defaults to three cases and one repeat, keeps original indexes and gates all three consents', async () => {
     const first = quote({
@@ -77,6 +107,7 @@ describe('evaluation setup and consent', () => {
     )
     const { user, chooseAgent } = openTab()
     await chooseAgent()
+    expect(screen.queryByText(messages.agent.nextSettings)).not.toBeInTheDocument()
     expect(item(0)).toBeChecked()
     expect(item(1)).toBeChecked()
     expect(item(2)).toBeChecked()
