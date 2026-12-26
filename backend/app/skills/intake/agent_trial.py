@@ -4,6 +4,7 @@ import asyncio
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
+from time import monotonic_ns
 from uuid import UUID
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -71,6 +72,7 @@ class _Trial:
     workspace: TrialWorkspace | None = None
     caller: AgentCaller | None = None
     command_count: int = 0
+    work_ended_ns: int | None = None
 
     def expired(self) -> str | None:
         seconds = min(self.context.config["quote"]["timeout"], 3600)
@@ -167,6 +169,7 @@ class _Trial:
             skill_name=descriptor.name,
             description=descriptor.description,
         )
+        self.work_ended_ns = monotonic_ns()
         reason = response.reason_code
         self.check_time()
         if reason in _STOP:
@@ -198,7 +201,7 @@ class _Trial:
         return result
 
     async def evaluate(self, case: dict) -> TrialOutcome:
-        start = asyncio.get_running_loop().time()
+        start = monotonic_ns()
         try:
             async with asyncio.timeout_at(self.deadline):
                 values = await self.run(case)
@@ -216,6 +219,7 @@ class _Trial:
             )
             values = _incomplete(reason)
         finally:
+            end = self.work_ended_ns if self.work_ended_ns is not None else monotonic_ns()
             cleaned = await finish_then_cancel(self.close())
         if values["reason_code"] not in _STOP:
             if expired := self.expired():
@@ -232,7 +236,7 @@ class _Trial:
         values.update({name: metrics[name] for name in _MEASUREMENTS})
         values.update(
             command_count=self.command_count,
-            duration_ms=int((asyncio.get_running_loop().time() - start) * 1000),
+            duration_ms=(end - start) // 1_000_000,
         )
         stop = reason if reason in _STOP else None
         if not cleaned and stop is None:
