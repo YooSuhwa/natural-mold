@@ -34,6 +34,7 @@ export interface McpServer {
   health_polled_at: string | null
   health_message: string | null
   approval_default?: ToolApprovalToolV1 | null
+  call_timeout_seconds?: number | null
   registration_state?: RegistrationState
   created_at: string
   updated_at: string
@@ -103,6 +104,7 @@ export interface McpServerUpdateRequest {
   env_vars?: Record<string, unknown>
   headers?: Record<string, unknown>
   credential_id?: string | null
+  call_timeout_seconds?: number | null
   status?: McpStatus
 }
 
@@ -196,6 +198,7 @@ export interface McpImportEntry {
   headers?: Record<string, string>
   credential_id?: string | null
   description?: string | null
+  call_timeout_seconds?: number | null
 }
 
 export interface McpImportRequest {

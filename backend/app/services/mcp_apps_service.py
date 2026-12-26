@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.agent_runtime.run_secrets import collect_secret_values, collect_url_userinfo
+from app.config import settings
 from app.credentials import connection_requirements as requirements
 from app.credentials.run_resolution import USABLE_STATUSES
 from app.mcp.apps import (
@@ -151,6 +152,7 @@ async def call_bound_tool(
         headers=auth.headers,
         tool_name=tool.name,
         arguments=arguments,
+        request_timeout=float(context.server.call_timeout_seconds or settings.mcp_call_timeout),
     )
     if not raw.get("success"):
         raise McpAppsError("mcp_app_tool_failed", "MCP App tool call failed", 502)

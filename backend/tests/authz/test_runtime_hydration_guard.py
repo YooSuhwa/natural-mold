@@ -58,7 +58,7 @@ def _seams() -> dict[str, Callable[[], Awaitable[Any] | Any]]:
         ),
         "_build_mcp_tools": lambda: executor._build_mcp_tools([{"name": "x"}]),
         "load_selected_mcp_tools_strict": lambda: mcp_strict_loader.load_selected_mcp_tools_strict(
-            [], discover=_never, call_timeout_seconds=1.0
+            [], discover=_never
         ),
         "_load_memory_context": lambda: memory_context._load_memory_context(cfg),
         "get_checkpointer": checkpointer.get_checkpointer,

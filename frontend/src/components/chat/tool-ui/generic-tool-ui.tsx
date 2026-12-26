@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 import {
   isMainConversationTool,
   mainToolNotStarted,
+  mcpToolFailure,
   privateDraftTool,
   privateDraftSaved,
   toolResultFailed,
@@ -196,8 +197,15 @@ export function ToolFallbackPanel({
   const hasArgs = args && Object.keys(args).length > 0
   const hasResult = result !== undefined && result !== null
   const sourceError = webPageReadFailure(toolName, result)
+  const mcpError = mcpToolFailure(result)
   const errorLabel = !sourceError
-    ? t('skillExecution.failed')
+    ? mcpError === 'timeout'
+      ? t('serverTimeout')
+      : mcpError === 'unreachable'
+        ? t('serverUnreachable')
+        : mcpError === 'disconnected'
+          ? t('serverDisconnected')
+          : t('skillExecution.failed')
     : sourceError.code === '404'
       ? t('pageNotFound')
       : sourceError.code

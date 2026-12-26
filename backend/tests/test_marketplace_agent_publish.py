@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.identity import AGENT_IDENTITY_FIXED
+from app.config import settings
 from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.audit_event import AuditEvent
@@ -58,6 +59,7 @@ async def _make_agent_with_dependencies(
     include_skill: bool = True,
     fallback_model: Model | None = None,
     mcp_headers: dict | None = None,
+    call_timeout_seconds: int | None = None,
 ) -> tuple[Agent, Model]:
     model = Model(
         id=uuid.uuid4(),
@@ -103,6 +105,7 @@ async def _make_agent_with_dependencies(
         url="https://mcp.example.test/mcp",
         headers=mcp_headers or {},
         env_vars={},
+        call_timeout_seconds=call_timeout_seconds,
         status="connected",
         org_id=TEST_ORG_ID,
         tenant_id=TEST_TENANT_ID,
@@ -193,6 +196,7 @@ async def test_publish_agent_creates_portable_agent_spec(
     assert payload["capabilities"]["skills"] == []
     assert payload["capabilities"]["mcp_tools"][0]["name"] == "search_docs"
     assert payload["capabilities"]["mcp_tools"][0]["server"]["transport"] == "streamable_http"
+    assert "call_timeout_seconds" not in payload["capabilities"]["mcp_tools"][0]["server"]
 
     raw_payload = json.dumps(payload, sort_keys=True)
     assert str(agent.id) not in raw_payload
@@ -213,6 +217,31 @@ async def test_publish_agent_creates_portable_agent_spec(
         await db.execute(select(AuditEvent).where(AuditEvent.action == "marketplace.publish"))
     ).scalar_one()
     assert audit_row.target_id == body["id"]
+
+
+@pytest.mark.asyncio
+async def test_publish_agent_carries_the_call_limit_of_its_servers(
+    client: AsyncClient,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "tool_installation_v2", False)
+    await _ensure_test_user(db)
+    agent, _model = await _make_agent_with_dependencies(
+        db, include_skill=False, call_timeout_seconds=90
+    )
+    await db.commit()
+
+    response = await client.post(
+        f"/api/marketplace/items/from-agent/{agent.id}",
+        json={"visibility": "public", "name": "Research Agent Blueprint"},
+    )
+
+    assert response.status_code == 201, response.text
+    version = await db.get(MarketplaceVersion, uuid.UUID(response.json()["latest_version"]["id"]))
+    assert version is not None
+    server = version.payload["capabilities"]["mcp_tools"][0]["server"]
+    assert server["call_timeout_seconds"] == 90
 
 
 @pytest.mark.asyncio

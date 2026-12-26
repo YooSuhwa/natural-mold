@@ -156,7 +156,6 @@ class MaterializerSeams:
     mcp_total_timeout: float = field(
         default_factory=lambda: settings.prepared_mcp_discovery_total_timeout_seconds
     )
-    mcp_call_timeout: float = 10.0
     lease_checkpointer: Callable[..., Awaitable[tuple[Any, CheckpointSeed]]] = (
         default_lease_checkpointer
     )

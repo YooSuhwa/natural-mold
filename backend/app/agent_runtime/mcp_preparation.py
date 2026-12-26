@@ -7,7 +7,7 @@ timeout, cancellation or transient-session cleanup error aborts with a typed
 ``mcp_preparation_failed`` (no stub tools). Transient discovery sessions are
 closed before this returns. The retained tools keep only their connection
 config: each later call opens a fresh session under a dispatch permit and is
-bounded by ``call_timeout`` (independent of the discovery budget). No
+bounded by its server's call limit (independent of the discovery budget). No
 discovery may happen after the marker.
 """
 
@@ -22,16 +22,16 @@ from app.agent_runtime.mcp_strict_loader import (
     load_selected_mcp_tools_strict,
 )
 from app.agent_runtime.prepared_mcp_resources import PreparedMcpResources, freeze_tool
+from app.agent_runtime.run_error_codes import SERVICE_TIMEOUT
 
 PREPARATION_FAILED = "mcp_preparation_failed"
 
 
 class McpPreparationError(RuntimeError):
-    code = PREPARATION_FAILED
-
     def __init__(self, reason: str) -> None:
         super().__init__(f"{PREPARATION_FAILED}:{reason}")
         self.reason = reason
+        self.code = SERVICE_TIMEOUT if reason == "timeout" else PREPARATION_FAILED
 
 
 async def prepare_mcp_tools(
@@ -39,7 +39,6 @@ async def prepare_mcp_tools(
     *,
     per_server_timeout: float,
     total_timeout: float,
-    call_timeout: float | None = None,
     discover: DiscoverTools = default_discover,
 ) -> PreparedMcpResources:
     if not mcp_configs:
@@ -57,7 +56,6 @@ async def prepare_mcp_tools(
             loaded = await load_selected_mcp_tools_strict(
                 mcp_configs,
                 discover=bounded,
-                call_timeout_seconds=call_timeout or per_server_timeout,
             )
         tools = tuple(freeze_tool(item) for item in loaded)
     except TimeoutError as error:

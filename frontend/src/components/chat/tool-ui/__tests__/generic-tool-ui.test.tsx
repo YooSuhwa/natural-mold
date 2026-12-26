@@ -226,3 +226,29 @@ it.each([
     )
   },
 )
+
+it.each([
+  ['[MCP Tool Error] report: no answer within 60 seconds', '응답 시간 초과'],
+  [
+    '[MCP Tool Error] report: no answer from the server. This tool is temporarily unavailable.',
+    '응답 시간 초과',
+  ],
+  ['[MCP Tool Error] report: the connection to the server failed', '연결할 수 없음'],
+  [
+    '[MCP Tool Error] report: the connection to the server was lost before it answered',
+    '응답 전에 연결이 끊김',
+  ],
+  ['[MCP Tool Error] report: sold out: no answer within the day', '실행 실패'],
+  ['[MCP Tool Error] report: no answer from the warehouse yet', '실행 실패'],
+  ['no answer within 60 seconds', '완료'],
+])('tells a slow MCP server from one it could not connect to (%s)', (result, label) => {
+  render(
+    <GenericToolFallback
+      toolName="report"
+      args={{}}
+      result={result}
+      status={{ type: 'complete' }}
+    />,
+  )
+  expect(screen.getByText(label)).toBeInTheDocument()
+})

@@ -139,6 +139,7 @@ class ServerDraft:
     env_vars: JsonObject
     headers: JsonObject
     credential_id: UUID | None
+    call_timeout_seconds: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

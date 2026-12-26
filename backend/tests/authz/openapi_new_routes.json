@@ -60721,6 +60721,17 @@
           "title": "Args",
           "type": "array"
         },
+        "call_timeout_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Call Timeout Seconds"
+        },
         "command": {
           "anyOf": [
             {
@@ -60807,6 +60818,19 @@
           "items": {},
           "title": "Args",
           "type": "array"
+        },
+        "call_timeout_seconds": {
+          "anyOf": [
+            {
+              "maximum": 300.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Call Timeout Seconds"
         },
         "command": {
           "anyOf": [
@@ -61220,6 +61244,19 @@
           "title": "Args",
           "type": "array"
         },
+        "call_timeout_seconds": {
+          "anyOf": [
+            {
+              "maximum": 300.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Call Timeout Seconds"
+        },
         "command": {
           "anyOf": [
             {
@@ -61345,6 +61382,17 @@
           "items": {},
           "title": "Args",
           "type": "array"
+        },
+        "call_timeout_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Call Timeout Seconds"
         },
         "command": {
           "anyOf": [
@@ -61576,6 +61624,17 @@
           "title": "Args",
           "type": "array"
         },
+        "call_timeout_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Call Timeout Seconds"
+        },
         "command": {
           "anyOf": [
             {
@@ -61794,6 +61853,19 @@
             }
           ],
           "title": "Args"
+        },
+        "call_timeout_seconds": {
+          "anyOf": [
+            {
+              "maximum": 300.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Call Timeout Seconds"
         },
         "command": {
           "anyOf": [

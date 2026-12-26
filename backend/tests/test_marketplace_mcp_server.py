@@ -74,6 +74,7 @@ def test_build_mcp_server_payload_strips_runtime_and_credential_fields() -> None
     assert "credential_id" not in payload
     assert "status" not in payload
     assert "last_tool_count" not in payload
+    assert "call_timeout_seconds" not in payload
 
 
 def test_build_mcp_server_payload_rejects_secret_header_value() -> None:
@@ -291,7 +292,7 @@ async def test_install_mcp_marketplace_item_creates_mcp_server_needing_setup(
         ),
         unit_context(TEST_USER_ID),
     )
-    source = _server(credential_id=credential.id)
+    source = _server(credential_id=credential.id, call_timeout_seconds=90)
     db.add(source)
     await db.commit()
 
@@ -318,6 +319,7 @@ async def test_install_mcp_marketplace_item_creates_mcp_server_needing_setup(
     assert installed is not None
     assert installed.user_id == TEST_USER_ID
     assert installed.name == "Atlassian MCP"
+    assert installed.call_timeout_seconds == 90
     assert installed.credential_id is None
     assert installed.headers == {"Authorization": "=Bearer {{ $credentials.access_token }}"}
 
@@ -808,9 +810,12 @@ async def test_publish_mcp_version_rejects_non_mcp_marketplace_item(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("published", "kept"), [(90, 90), (None, 120)])
 async def test_update_mcp_installation_overwrites_installed_server(
     client: AsyncClient,
     db: AsyncSession,
+    published: int | None,
+    kept: int,
 ) -> None:
     await _ensure_test_user(db)
     source = _server(
@@ -839,6 +844,9 @@ async def test_update_mcp_installation_overwrites_installed_server(
 
     source.name = "Docs MCP Updated"
     source.url = "https://mcp.example.test/v2"
+    source.call_timeout_seconds = published
+    mine = await db.get_one(McpServer, installed_server_id)
+    mine.call_timeout_seconds = 120
     await db.commit()
     publish_update_response = await client.post(
         f"/api/marketplace/items/{item_id}/versions/from-mcp/{source.id}",
@@ -852,10 +860,11 @@ async def test_update_mcp_installation_overwrites_installed_server(
     )
 
     assert update_response.status_code == 200, update_response.text
-    installed = await db.get(McpServer, installed_server_id)
-    assert installed is not None
+    installed = await db.get_one(McpServer, installed_server_id)
+    await db.refresh(installed)
     assert installed.name == "Docs MCP Updated"
     assert installed.url == "https://mcp.example.test/v2"
+    assert installed.call_timeout_seconds == kept
 
 
 @pytest.mark.asyncio

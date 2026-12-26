@@ -1124,6 +1124,7 @@ async def test_create_agent_from_blueprint_does_not_reuse_mcp_name_collision(
                     "args": [],
                     "env_vars": {},
                     "headers": {},
+                    "call_timeout_seconds": 90,
                 },
             }
         ],
@@ -1155,6 +1156,7 @@ async def test_create_agent_from_blueprint_does_not_reuse_mcp_name_collision(
     assert server is not None
     assert server.id != existing.id
     assert server.url == "https://mcp.example.test/mcp"
+    assert server.call_timeout_seconds == 90
 
 
 @pytest.mark.asyncio

@@ -105,6 +105,7 @@ def _server_to_response(server: McpServer, readable: bool = True) -> McpServerRe
         health_polled_at=getattr(server, "health_polled_at", None),
         health_message=getattr(server, "health_message", None),
         approval_default=server.approval_default,
+        call_timeout_seconds=server.call_timeout_seconds,
         registration_state=cast("RegistrationState", effective_state(server)),
         created_at=server.created_at,
         updated_at=server.updated_at,
@@ -439,6 +440,7 @@ async def export_servers(
             headers=dict(row.headers or {}) if readable else masked(row.headers),
             credential_id=row.credential_id,
             description=row.description,
+            call_timeout_seconds=row.call_timeout_seconds,
         )
     return McpExportResponse(mcpServers=out)
 

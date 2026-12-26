@@ -183,8 +183,10 @@ class HttpxBridge(httpx2.AsyncBaseTransport):
             raise
         except httpx.TimeoutException as exc:
             raise httpx2.ReadTimeout(str(exc), request=request) from exc
-        except httpx.TransportError as exc:
+        except httpx.ConnectError as exc:
             raise httpx2.ConnectError(str(exc), request=request) from exc
+        except httpx.TransportError as exc:
+            raise httpx2.ReadError(str(exc), request=request) from exc
         if response.status_code in (401, 403):
             self._exchange.refusals.append(
                 _Refusal(

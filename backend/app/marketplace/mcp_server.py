@@ -155,6 +155,8 @@ def build_mcp_server_payload(
             "support_level": "manual_only" if is_stdio else "one_click",
         },
     }
+    if server.call_timeout_seconds is not None:
+        payload["call_timeout_seconds"] = server.call_timeout_seconds
     _raise_if_payload_has_secrets(payload)
     return payload
 

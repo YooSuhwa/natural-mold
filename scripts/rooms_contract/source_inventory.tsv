@@ -1853,13 +1853,13 @@ services/independent_job_source.py	require_source_task	run.run_source == 'CHAT'	
 services/independent_job_source.py	require_source_task	scope = (run.conversation_id == origin.conversation_id, run.user_id == origin.user_id, run.org_id == origin.org_id, run.tenant_id == origin.tenant_id, run.agent_id == origin.agent_id, run.run_source == 'CHAT')	independent
 services/independent_jobs.py	persist_authorized_job	source='chat'	independent
 services/independent_jobs.py	persist_authorized_job	source='independent_job'	independent
+services/mcp_apps_service.py	call_bound_tool	call_mcp_tool_once(transport=context.server.transport, url=context.server.url, headers=auth.headers, tool_name=tool.name, arguments=arguments, request_timeout=float(context.server.call_timeout_seconds or settings.mcp_call_timeout))	switch
 services/independent_jobs.py	accept_independent_job	not parent.agent_id or parent.source not in {'ui', 'draft'} or parent.side_chat_parent_id	independent
 services/independent_jobs.py	accept_independent_job	parent.source == 'independent_job'	independent
 services/independent_jobs.py	accept_independent_job	run.agent_id != parent.agent_id or run.run_source != 'CHAT'	independent
 services/independent_jobs.py	accept_independent_job	source=AgentRunSource.CHAT	independent
 services/independent_jobs.py	list_independent_jobs	run.status in {'running', 'completed', 'interrupted'} and run.run_source == 'CHAT'	independent
 services/independent_jobs.py	list_independent_jobs	run_id and result.enabled and (conversation.source in {'ui', 'draft'}) and (not conversation.side_chat_parent_id)	independent
-services/mcp_apps_service.py	call_bound_tool	call_mcp_tool_once(transport=context.server.transport, url=context.server.url, headers=auth.headers, tool_name=tool.name, arguments=arguments)	switch
 services/mcp_apps_service.py	read_widget_result	tool_meta is None or tool_meta['ui'].get('resourceUri') != binding.resource_uri or redact_protocol_data('resources/read', binding.resource_uri, secret_values=secrets) != binding.resource_uri	other
 services/memory_consolidation.py	gather	Conversation.source != ROOM_SOURCE	no-personal
 services/memory_policy.py	decide_record_write	run_path != 'chat'	no-personal

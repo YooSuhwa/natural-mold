@@ -17,6 +17,7 @@ import { DeleteConfirmInline } from '@/components/shared/delete-confirm-inline'
 import { CredentialPicker } from '@/components/credential/credential-picker'
 import { CredentialModeControl } from '@/components/readiness/credential-mode-control'
 import { useCredentialTypes } from '@/lib/hooks/use-credentials'
+import { McpCallTimeoutField } from './mcp-call-timeout-field'
 import { McpHealthSection } from './mcp-health-section'
 import { McpToolTable } from './mcp-tool-table'
 import { ApprovalDefaultControl } from '@/features/tool-approval/components/approval-default-control'
@@ -155,6 +156,16 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
     }
   }
 
+  async function handleCallTimeoutChange(next: number | null) {
+    if (!server) return
+    try {
+      await update.mutateAsync({ id: server.id, data: { call_timeout_seconds: next } })
+      toast.success(t('toast.callTimeoutSaved'))
+    } catch (e) {
+      toast.error(errorMessage(e, t('toast.updateFailed')))
+    }
+  }
+
   return (
     <DialogShell open={open} onOpenChange={onOpenChange} size="lg" height="tall">
       {error && serverId ? (
@@ -272,6 +283,15 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
                 noneLabel={ta('none')}
                 value={server.approval_default}
                 onChange={(value) => handleApprovalDefault(undefined, value)}
+              />
+            ) : null}
+
+            {canEdit ? (
+              <McpCallTimeoutField
+                id={`call-timeout-${server.id}`}
+                value={server.call_timeout_seconds ?? null}
+                pending={update.isPending}
+                onSave={handleCallTimeoutChange}
               />
             ) : null}
 

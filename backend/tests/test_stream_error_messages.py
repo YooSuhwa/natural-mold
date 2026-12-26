@@ -16,6 +16,7 @@ from langchain_openai import StreamChunkTimeoutError
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.agent_runtime.ag_ui_v1_outcomes import PendingInterrupts, run_terminal_event
+from app.agent_runtime.mcp_preparation import McpPreparationError
 from app.agent_runtime.run_error_codes import (
     CALL_LIMIT_ERRORS,
     protected_stream_error,
@@ -252,6 +253,20 @@ def test_a_model_address_that_is_not_allowed_is_named_as_the_reason() -> None:
     failure.__cause__ = OutboundBlockedError("host 'internal.example.test' is not allowed")
     assert public_stream_error_message(failure) == ADDRESS_BLOCKED
     assert run_error_code(failure, "run_failed") == "external_address_blocked"
+
+
+@pytest.mark.parametrize(
+    ("reason", "code"),
+    [("timeout", CODES[SERVICE_TIMEOUT]), ("missing_tool", "mcp_preparation_failed")],
+)
+def test_only_a_silent_mcp_server_is_a_service_that_was_too_slow(reason: str, code: str) -> None:
+    error = PreparedStartError()
+    error.__cause__ = McpPreparationError(reason)
+    assert run_error_code(error, "run_failed") == code
+
+
+def test_a_timeout_that_names_no_service_keeps_the_code_of_its_step() -> None:
+    assert run_error_code(TimeoutError(), "run_failed") == "run_failed"
 
 
 def test_an_error_raised_while_handling_a_cut_connection_is_not_a_cut_connection() -> None:

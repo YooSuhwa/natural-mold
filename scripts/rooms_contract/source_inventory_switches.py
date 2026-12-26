@@ -596,7 +596,8 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
     },
     ("services/mcp_apps_service.py", "call_bound_tool"): {
         "call_mcp_tool_once(transport=context.server.transport, url=context.server.url, "
-        "headers=auth.headers, tool_name=tool.name, arguments=arguments)": (
+        "headers=auth.headers, tool_name=tool.name, arguments=arguments, "
+        "request_timeout=float(context.server.call_timeout_seconds or settings.mcp_call_timeout))": (
             "Never execute a room member's widget call with the original requester's MCP "
             "credentials."
         ),

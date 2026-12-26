@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime import mcp_app_projection
 from app.agent_runtime.langgraph_protocol_adapter import adapt_stream_mode_chunk
 from app.agent_runtime.mcp_app_projection import attach_verified_mcp_apps
+from app.config import settings
 from app.dependencies import CurrentUser
 from app.mcp.apps import normalize_tool_ui_meta, tool_allows_visibility
 from app.mcp.domain import McpAppRuntimeContext
@@ -287,6 +288,12 @@ async def test_call_bound_sibling_requires_current_same_server_agent_link(
     )
 
     assert captured["tool_name"] == "refresh_weather"
+    assert captured["request_timeout"] == settings.mcp_call_timeout
+    context.server.call_timeout_seconds = 90
+    await mcp_apps_service.call_bound_tool(
+        db, context, tool_name="refresh_weather", arguments={"city": "Seoul"}
+    )
+    assert captured["request_timeout"] == 90
     assert result["structuredContent"] == {"ok": True, "echo": "<redacted>"}
     assert result["_meta"] == {"viewUUID": "view-2"}
     assert "authorization" not in str(result).lower()

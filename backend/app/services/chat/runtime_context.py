@@ -314,6 +314,7 @@ async def build_tools_config(
                 "mcp_server_url": server.url,
                 "mcp_server_id": str(server.id),
                 "mcp_server_name": server.name,
+                "mcp_call_timeout_seconds": server.call_timeout_seconds,
                 "mcp_tool_id": str(mcp_tool.id),
                 "mcp_tool_name": mcp_tool.name,
                 "mcp_approved_definition": review.approved_definition(mcp_tool),

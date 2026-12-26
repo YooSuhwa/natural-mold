@@ -4649,6 +4649,9 @@
       "notStartedDetail": "The tool did not run because its input was invalid.",
       "pageReadError": "Could not read the source",
       "pageReadErrorStatus": "Could not read the source ({code})",
+      "serverTimeout": "Timed out",
+      "serverUnreachable": "Could not connect",
+      "serverDisconnected": "Connection lost before an answer",
       "calling": "Calling",
       "completed": "Done",
       "parameters": "Parameters",
@@ -5587,6 +5590,7 @@
         "timeout": "The server didn't answer in time. Check the server and try again.",
         "deleted": "Deleted",
         "deleteFailed": "Operation failed.",
+        "callTimeoutSaved": "Response limit saved",
         "credentialUpdated": "Credential Updated",
         "updateFailed": "Operation failed.",
         "healthCheckFailed": "Operation failed."
@@ -5597,6 +5601,13 @@
       "refreshTools": "Refresh Tools",
       "endpoint": "Endpoint",
       "credential": "Credentials",
+      "callTimeout": {
+        "label": "Tool response limit (seconds)",
+        "default": "Default",
+        "help": "How long to wait for a tool on this server to answer. Choose 1 to {max} seconds, or leave it empty to use the default.",
+        "invalid": "Enter a whole number from 1 to {max}.",
+        "save": "Save response limit"
+      },
       "importedTools": "{count} imported tools",
       "delete": "Delete",
       "serverEntity": "Server Entity",
