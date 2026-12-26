@@ -94,6 +94,24 @@ async def test_each_sandbox_hook_only_releases_its_reserved_resource(db, running
     assert not await db.scalar(select(Run.cleanup_pending).where(Run.id == run_id))
 
 
+async def test_workspace_release_does_not_hide_its_outstanding_sandbox(db, running):
+    ctx, run_id, trial_id, sibling = running
+    hooks = resources.sandbox_hooks(db, ctx, run_id, trial_id, _authorize)
+    assert await resources.reserve_workspace(db, ctx, run_id, trial_id)
+    assert await resources.reserve_workspace(db, ctx, run_id, sibling)
+    key = uuid4()
+    assert await hooks.reserve(key)
+    assert await resources.release_workspace(db, ctx, run_id, sibling)
+    assert not await resources.release_workspace(db, ctx, run_id, trial_id)
+    assert not db.in_transaction()
+    async with TestSession() as observer:
+        pending = (await observer.scalars(cleanup_query(ctx, run_id))).one()
+        assert pending.resource_type == "sandbox" and pending.resource_key == key
+        assert (await observer.get_one(Run, run_id)).cleanup_pending
+    assert await hooks.release(key)
+    assert not await db.scalar(select(Run.cleanup_pending).where(Run.id == run_id))
+
+
 async def test_uncertain_create_is_retained_until_deadline_or_observed_absence(
     db, running, monkeypatch
 ):

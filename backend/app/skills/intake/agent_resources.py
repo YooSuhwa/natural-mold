@@ -3,6 +3,7 @@ from datetime import timedelta
 from uuid import UUID
 
 from anyio.to_thread import run_sync
+from sqlalchemy import Select, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +12,7 @@ from app.agent_runtime.skill_sandbox import EvaluationSandboxHooks, cleanup_eval
 from app.authz.org_context import OrgContext
 from app.exceptions import AppError
 from app.models.skill_builder_session import utc_now_naive
+from app.models.skill_evaluation import SkillEvaluationCleanup as Cleanup
 from app.models.skill_evaluation import SkillEvaluationRun as Run
 
 from .agent_workspace import cleanup_workspace
@@ -25,11 +27,14 @@ from .evaluation_trials import (
 _PENDING_CREATE_WINDOW = timedelta(seconds=_MAX_SKILL_TIMEOUT_SECONDS + 120)
 
 
-async def _publish(db: AsyncSession, operation: Awaitable[bool]) -> bool:
+async def _publish(
+    db: AsyncSession, operation: Awaitable[bool], *, remaining: Select[tuple[bool]] | None = None
+) -> bool:
     try:
         if await operation:
+            pending = remaining is not None and await db.scalar(remaining)
             await db.commit()
-            return True
+            return not pending
     except SQLAlchemyError:
         await db.rollback()
         return False
@@ -51,7 +56,10 @@ async def reserve_workspace(
 async def release_workspace(
     db: AsyncSession, ctx: OrgContext, run_id: UUID, trial_id: UUID
 ) -> bool:
-    return await _publish(db, release_resource(db, ctx, run_id, trial_id))
+    resources = cleanup_query(ctx, run_id).where(Cleanup.trial_id == trial_id)
+    return await _publish(
+        db, release_resource(db, ctx, run_id, trial_id), remaining=select(resources.exists())
+    )
 
 
 def sandbox_hooks(
