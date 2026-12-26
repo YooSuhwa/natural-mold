@@ -356,10 +356,10 @@ def _client(transport: ClientTransport, request_timeout: float | None) -> Client
     return Client(transport, timeout=request_timeout, init_timeout=request_timeout)
 
 
-def _end_now(limit: asyncio.Timeout) -> None:
-    """End the session's body, unless it has ended already."""
+def _set_end(limit: asyncio.Timeout, when: float | None) -> None:
+    """End the session's body at ``when``, unless it has ended already."""
     with contextlib.suppress(RuntimeError):
-        limit.reschedule(0)
+        limit.reschedule(when)
 
 
 @asynccontextmanager
@@ -376,9 +376,12 @@ async def session(
     try:
         async with asyncio.timeout(None) as limit:
             if exchange is not None:
-                exchange.stop = lambda: _end_now(limit)
+                exchange.stop = lambda: _set_end(limit, 0)
             async with _client(transport, request_timeout) as client:
                 yield client
+                if exchange is not None:
+                    exchange.stop = None
+                _set_end(limit, None)
     except Exception as exc:
         if exchange is not None and exchange.refusals:
             raise _status_error(exchange.refusals[0]) from exc

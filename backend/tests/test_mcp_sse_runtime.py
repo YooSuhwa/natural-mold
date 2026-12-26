@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 import pytest
@@ -173,3 +175,28 @@ async def test_a_local_server_that_also_has_an_address_is_reached_as_before(
         tool = await _lease(await _run_config(db, linked["agent_id"]))
         assert "done" in str(await tool.ainvoke({}))
     assert calls == ["report"]
+
+
+@pytest.mark.parametrize("closing", [False, True])
+async def test_a_refusal_after_the_answer_does_not_undo_it(
+    monkeypatch: pytest.MonkeyPatch, closing: bool
+) -> None:
+    transport = sdk.http_transport("sse", "http://127.0.0.1:1/sse")
+    exchange = sdk._EXCHANGES[transport]  # noqa: SLF001
+
+    def refuse() -> None:
+        if exchange.stop is not None:
+            exchange.stop()
+
+    @asynccontextmanager
+    async def connected(*_args: Any) -> AsyncIterator[str]:
+        yield "client"
+        if closing:
+            refuse()
+        for _ in range(5):
+            await asyncio.sleep(0)
+
+    monkeypatch.setattr(sdk, "_client", connected)
+    async with sdk.session(transport):
+        if not closing:
+            refuse()
