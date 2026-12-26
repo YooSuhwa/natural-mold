@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Clock3 } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 
@@ -190,12 +190,30 @@ export function SkillEvaluationEstimateDialog({
   const heading = useRef<HTMLHeadingElement>(null)
   const dismissed = useRef(false)
   const consentStatus = useId()
+  const alertId = useId()
+  const alert = useRef<HTMLParagraphElement>(null)
   const isAgent = !!agentOptions
   const noGrade = !!estimate.slot_models && !estimate.slot_models.grade
   const missingQuote =
     quoted && (!estimate.quote_id || !estimate.expires_at || !estimate.maximum_usd)
+  const problem = expired
+    ? a('failures.quote_expired')
+    : error || (missingQuote ? intro('quoteError') : null)
   const blocked = !!error || isPending || isEstimating || expired || !!missingQuote
   const canConfirm = !blocked && (!quoted || (paid && external && (!isAgent || command)))
+
+  useLayoutEffect(() => {
+    const notice = alert.current
+    if (!open || !problem || !notice) return
+    const { activeElement, body } = notice.ownerDocument
+    if (
+      !activeElement ||
+      activeElement === body ||
+      activeElement.matches(':disabled, [aria-disabled="true"]')
+    ) {
+      notice.focus()
+    }
+  }, [open, problem])
 
   function confirm() {
     if (!canConfirm) return
@@ -220,7 +238,7 @@ export function SkillEvaluationEstimateDialog({
       }}
     >
       <AlertDialogContent
-        initialFocus={isAgent ? heading : undefined}
+        initialFocus={problem ? alert : isAgent ? heading : undefined}
         finalFocus={
           opener
             ? () => {
@@ -341,9 +359,15 @@ export function SkillEvaluationEstimateDialog({
               )}
             </fieldset>
           )}
-          {(expired || error || missingQuote) && (
-            <p role="alert" className="text-status-danger-text">
-              {expired ? a('failures.quote_expired') : (error ?? intro('quoteError'))}
+          {problem && (
+            <p
+              ref={alert}
+              id={alertId}
+              tabIndex={-1}
+              role="alert"
+              className="rounded-sm text-status-danger-text focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+            >
+              {problem}
             </p>
           )}
         </div>
@@ -354,7 +378,7 @@ export function SkillEvaluationEstimateDialog({
           <AlertDialogAction
             className="min-h-11 transition-colors"
             onClick={confirm}
-            aria-describedby={isAgent && !blocked ? consentStatus : undefined}
+            aria-describedby={problem ? alertId : isAgent && !blocked ? consentStatus : undefined}
             disabled={!canConfirm}
           >
             {isPending
