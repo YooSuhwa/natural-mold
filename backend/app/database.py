@@ -112,6 +112,14 @@ def tenant_session(
     return _remember_org(_scoped(session, None if ctx is None else _tenant_values(ctx)), ctx)
 
 
+def tenant_session_from(source: AsyncSession, ctx: TenantScoped) -> ShieldedAsyncSession:
+    """Run owner-scoped maintenance against the same database used for discovery."""
+    bind = source.bind
+    if bind is None:
+        raise SessionScopeError("maintenance needs a bound database")
+    return tenant_session(ctx, maker=lambda: ShieldedAsyncSession(bind, expire_on_commit=False))
+
+
 @overload
 def platform_session(reason: str) -> ShieldedAsyncSession: ...
 @overload

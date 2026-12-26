@@ -223,7 +223,7 @@ async def test_expire_owner_payloads_atomically_at_utc_boundary_and_keep_evidenc
 
     async def sweep(at):
         async with platform_session("scheduler.retention_gc", maker=sessions) as db:
-            await expire_evaluation_payloads(db, at, session_factory=sessions)
+            await expire_evaluation_payloads(db, at)
             await db.commit()
 
     await sweep(previous)

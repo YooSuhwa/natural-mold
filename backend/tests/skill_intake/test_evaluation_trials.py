@@ -1,4 +1,5 @@
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -62,6 +63,31 @@ async def test_legacy_answer_cancellation_closes_execution_contract(db, job):
     await db.commit()
     assert (await db.get_one(ExecutionRequest, actor.request_id)).state == "canceled"
     assert (await db.get_one(Run, run.id)).status == "cancelled"
+
+
+async def test_retention_reuses_the_callers_database_for_owner_sessions(db, job, monkeypatch):
+    from app import database
+    from app.skills.intake import workflow
+
+    def forbidden():
+        raise AssertionError("retention must not open the default database")
+
+    monkeypatch.setattr(database, "async_session", forbidden)
+    _, run = job
+    run.run_config = {"v": 2, "quote": {"prompt": "independent-5", "candidates": ["private"]}}
+    run.status = "completed"
+    run.summary = {"status": "proposal"}
+    run.case_results = [{"input": "private"}]
+    run.completed_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=31)
+    await db.commit()
+    await workflow.purge(db)
+    await db.refresh(run)
+    assert run.case_results is None
+    assert run.run_config == {
+        "v": 2,
+        "quote": {"prompt": "independent-5"},
+        "payload_expired": True,
+    }
 
 
 async def test_application_enforces_the_original_scope_and_parent_chain_without_rls(db, job):

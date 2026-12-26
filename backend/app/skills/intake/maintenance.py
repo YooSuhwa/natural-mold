@@ -258,9 +258,9 @@ async def erase_run_payload(db, ctx, run):
         setattr(run, name, value)
 
 
-async def expire_evaluation_payloads(db, cutoff, *, session_factory=None):
+async def expire_evaluation_payloads(db, cutoff):
     from app.authz.skill_binding_scope import skill_child_parent
-    from app.database import async_session, tenant_session
+    from app.database import tenant_session_from
     from app.models.skill_evaluation import SkillEvaluationRun as Run
     from app.models.skill_evaluation import SkillEvaluationSet as EvaluationSet
 
@@ -308,7 +308,7 @@ async def expire_evaluation_payloads(db, cutoff, *, session_factory=None):
         return
     await db.commit()
     for ctx, ids in groups.items():
-        async with tenant_session(ctx, maker=session_factory or async_session) as scoped:
+        async with tenant_session_from(db, ctx) as scoped:
             query = (
                 select(Run)
                 .where(due, ~legacy, Run.id.in_(ids), Run.id.in_(owned_runs(ctx)))
