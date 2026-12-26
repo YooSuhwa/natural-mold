@@ -10711,6 +10711,9 @@
     "errors": {
       "approval_stale": "This request was already handled or no longer waits",
       "approval_expired": "This request has expired",
+      "approval_busy": "The run is continuing with your earlier decision. Try again in a moment",
+      "approval_check_unavailable": "We could not verify this approval request. Try sending your decision again in a moment.",
+      "REDACTED_EDIT_REQUIRES_REPLACEMENT": "We could not restore a hidden value. Enter the value again in the original task.",
       "approval_in_chat": "This conversation is waiting for more than one answer. Open it and answer them together",
       "agent_emergency_stopped": "The agent is emergency-stopped, so the run cannot continue",
       "invalidArgs": "The edited arguments are not a valid JSON object",

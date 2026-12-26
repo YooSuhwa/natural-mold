@@ -63,12 +63,31 @@ async def _recover_request(
         [service.PendingInterrupt(interrupt_id, match["payload"], match["namespace"])],
         origin=service.RunOrigin(agent_name=name),
         secret_values=None,
+        carry=run.source == "resume",
+        siblings=(
+            service.PendingInterrupt(item["interrupt_id"], item["payload"], item["namespace"])
+            for item in pending
+            if item["interrupt_id"] != interrupt_id
+        ),
     )
-    if not rows:
+    if rows:
+        [row] = rows
+        row.expires_at = min(service.aware(row.expires_at), expires_at)
+        return row
+    existing = await db.scalar(
+        select(ApprovalRequest)
+        .where(
+            ApprovalRequest.run_id == run.id,
+            ApprovalRequest.interrupt_id == interrupt_id,
+            ApprovalRequest.status == "pending",
+            ApprovalRequest.args_digest == service.args_digest(match["payload"]),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if existing is None:
         raise ApprovalNotReady
-    [row] = rows
-    row.expires_at = min(service.aware(row.expires_at), expires_at)
-    return row
+    return existing
 
 
 async def publish_goal_approval(

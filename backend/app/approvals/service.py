@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
-from sqlalchemy import ColumnElement, and_, func, or_, select, update
+from sqlalchemy import ColumnElement, Select, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import lazyload, load_only
 
@@ -229,6 +229,80 @@ async def _inherited(
     return rows[0] if rows else None
 
 
+async def _tool_source(
+    db: AsyncSession, run: ConversationRun, room_context: RoomExecutionContext | None
+) -> str:
+    path = await origin_run_path(db, run)
+    if path not in _TOOL_SOURCES:
+        raise unsupported_run_source()
+    if path == "chat":
+        source = await chat_approval_source(db, run, room_context=room_context)
+    else:
+        if room_context is not None or await db.scalar(
+            select(Conversation.id).where(
+                Conversation.id == run.conversation_id, Conversation.source == ROOM_SOURCE
+            )
+        ):
+            raise unsupported_run_source()
+        source = path
+    return source
+
+
+def matches_interrupt(row: ApprovalRequest, interrupt: PendingInterrupt) -> bool:
+    return (
+        row.interrupt_id == interrupt.interrupt_id
+        and approval_actions(interrupt.payload) is not None
+        and args_digest(interrupt.payload) == row.args_digest
+        and (not interrupt.namespace or tuple(interrupt.namespace) == tuple(row.namespace or ()))
+    )
+
+
+async def carry_pending(
+    db: AsyncSession,
+    run: ConversationRun,
+    interrupts: Iterable[PendingInterrupt],
+    *,
+    source: str | None = None,
+) -> list[ApprovalRequest]:
+    """Rebind only the direct parent's still-waiting approvals under the conversation lock."""
+    if run.parent_run_id is None or run.source != "resume" or run.status != "interrupted":
+        return []
+    pending = {item.interrupt_id: item for item in interrupts}
+    if not pending:
+        return []
+    if source is None:
+        source = await _tool_source(db, run, None)
+    recorded = select(ApprovalRequest.interrupt_id).where(ApprovalRequest.run_id == run.id)
+    rows = await db.scalars(
+        select(ApprovalRequest)
+        .where(
+            ApprovalRequest.run_id == run.parent_run_id,
+            ApprovalRequest.conversation_id == run.conversation_id,
+            ApprovalRequest.tenant_id == run.tenant_id,
+            ApprovalRequest.org_id == run.org_id,
+            ApprovalRequest.subject_user_id == run.user_id,
+            ApprovalRequest.decider_user_id == run.user_id,
+            ApprovalRequest.source == source,
+            ApprovalRequest.kind == "tool",
+            ApprovalRequest.room_assignment_id.is_(None),
+            ApprovalRequest.status == "pending",
+            ApprovalRequest.interrupt_id.in_(pending.keys()),
+            ApprovalRequest.interrupt_id.not_in(recorded),
+        )
+        .order_by(ApprovalRequest.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    moved = []
+    for row in rows:
+        if matches_interrupt(row, pending[row.interrupt_id]):
+            row.run_id = run.id
+            moved.append(row)
+    if moved:
+        await db.flush()
+    return moved
+
+
 async def record_pending(
     db: AsyncSession,
     run: ConversationRun,
@@ -237,6 +311,8 @@ async def record_pending(
     origin: RunOrigin,
     secret_values: Iterable[str] | None = (),
     room_context: RoomExecutionContext | None = None,
+    carry: bool = False,
+    siblings: Iterable[PendingInterrupt] = (),
 ) -> list[ApprovalRequest]:
     """One pending row per approval interrupt of ``run`` (idempotent per interrupt)."""
     if run.tenant_id is None:
@@ -269,19 +345,7 @@ async def record_pending(
         return []
     run = locked_run
     secrets = list(secret_values) if secret_values is not None else None
-    path = await origin_run_path(db, run)
-    if path not in _TOOL_SOURCES:
-        raise unsupported_run_source()
-    if path == "chat":
-        source = await chat_approval_source(db, run, room_context=room_context)
-    else:
-        if room_context is not None or await db.scalar(
-            select(Conversation.id).where(
-                Conversation.id == run.conversation_id, Conversation.source == ROOM_SOURCE
-            )
-        ):
-            raise unsupported_run_source()
-        source = path
+    source = await _tool_source(db, run, room_context)
     if origin.source is not None and origin.source != source:
         raise unsupported_run_source()
     assignment_id = room_context.assignment_id if room_context is not None else None
@@ -300,6 +364,9 @@ async def record_pending(
     workflow_step_run_id = origin.workflow_step_run_id or (
         parent.workflow_step_run_id if parent else None
     )
+    if carry and room_context is None and run.parent_run_id is not None:
+        interrupts = tuple(interrupts)
+        await carry_pending(db, run, (*interrupts, *siblings), source=source)
     created: list[ApprovalRequest] = []
     for interrupt in interrupts:
         if approval_actions(interrupt.payload) is None:
@@ -527,17 +594,17 @@ async def claim_business(
     return row
 
 
-async def due_for_expiry(db: AsyncSession, *, limit: int = 100) -> list[ApprovalRequest]:
-    return list(
-        (
-            await db.execute(
-                select(ApprovalRequest)
-                .where(ApprovalRequest.status == "pending", ApprovalRequest.expires_at <= now())
-                .order_by(ApprovalRequest.expires_at)
-                .limit(limit)
-            )
-        ).scalars()
+async def due_for_expiry(
+    db: AsyncSession,
+    *,
+    limit: int = 100,
+    after: tuple[datetime, uuid.UUID] | None = None,
+    through: datetime | None = None,
+) -> list[ApprovalRequest]:
+    query = select(ApprovalRequest).where(
+        ApprovalRequest.status == "pending", ApprovalRequest.expires_at <= (through or now())
     )
+    return await _due_page(db, query, limit, after)
 
 
 async def due_for_notice(
@@ -554,6 +621,15 @@ async def due_for_notice(
         <= stamp + timedelta(minutes=settings.approval_expiring_notice_minutes),
         ApprovalRequest.expiring_notified_at.is_(None),
     )
+    return await _due_page(db, query, limit, after)
+
+
+async def _due_page(
+    db: AsyncSession,
+    query: Select[tuple[ApprovalRequest]],
+    limit: int,
+    after: tuple[datetime, uuid.UUID] | None,
+) -> list[ApprovalRequest]:
     if after is not None:
         deadline, ident = after
         query = query.where(

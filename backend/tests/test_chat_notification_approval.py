@@ -282,3 +282,80 @@ async def test_deferred_checkpoint_recovers_without_private_arguments(
     await _drain(db)
     assert list(await db.scalars(select(ApprovalRequest.id))) == [request.id]
     assert list(await db.scalars(select(Notification.id))) == [notice.id]
+
+
+@pytest.mark.parametrize("remaining", [1, 2])
+async def test_goal_notification_recovers_unrecorded_resume_and_all_waiting_siblings(
+    db: AsyncSession,
+    waiting_goal: tuple[ConversationGoal, ConversationRun],
+    monkeypatch: pytest.MonkeyPatch,
+    remaining: int,
+) -> None:
+    goal, parent = waiting_goal
+    slots = [
+        service.PendingInterrupt(str(index), _payload(), (f"child:{index}",))
+        for index in range(remaining)
+    ]
+    first, *pending = await service.record_pending(
+        db,
+        parent,
+        [service.PendingInterrupt(INTERRUPT, _payload()), *slots],
+        origin=service.RunOrigin("Test agent"),
+        secret_values=[PRIVATE_DETAIL],
+    )
+    deadline = service.now() + timedelta(minutes=2)
+    for row in pending:
+        row.expires_at = deadline
+    resumed = ConversationRun(
+        user_id=parent.user_id,
+        tenant_id=parent.tenant_id,
+        org_id=parent.org_id,
+        conversation_id=parent.conversation_id,
+        agent_id=parent.agent_id,
+        source="resume",
+        parent_run_id=parent.id,
+        run_source="CHAT",
+        status="interrupted",
+        interrupt_id=slots[0].interrupt_id,
+        completed_at=utc_now_naive() - timedelta(minutes=1),
+    )
+    db.add(resumed)
+    await db.flush()
+    await service.claim(
+        db,
+        service.Claim(
+            parent.id, {first.interrupt_id: ["approve"]}, "inbox", parent.user_id, resumed.id
+        ),
+    )
+    await _wait_for_approval(db, goal, resumed)
+    checkpoint = [
+        {
+            "interrupt_id": slot.interrupt_id,
+            "payload": slot.payload,
+            "namespace": list(slot.namespace),
+        }
+        for slot in slots
+    ]
+    checkpoint.append({"interrupt_id": "unrecorded", "payload": _payload(), "namespace": []})
+    monkeypatch.setattr(
+        "app.services.chat_notification_approval.interrupt_payloads_from_checkpointer",
+        AsyncMock(return_value=checkpoint),
+    )
+    await _drain(db)
+    await _drain(db)
+
+    waiting = list(
+        await db.scalars(
+            select(ApprovalRequest)
+            .where(ApprovalRequest.status == "pending")
+            .execution_options(populate_existing=True)
+        )
+    )
+    assert {(r.id, r.run_id, service.aware(r.expires_at)) for r in waiting} == {
+        (row.id, resumed.id, deadline) for row in pending
+    }
+    [notice] = list(await db.scalars(select(Notification)))
+    [receipt] = list(await db.scalars(select(ChatNotificationOutbox)))
+    assert notice.target_id == receipt.approval_request_id == pending[0].id
+    assert notice.kind == "approval.requested" and receipt.status == "delivered"
+    assert PRIVATE_DETAIL not in json.dumps(notice.payload)

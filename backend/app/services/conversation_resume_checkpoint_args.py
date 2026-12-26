@@ -21,6 +21,7 @@ from app.services.conversation_resume_redaction import (
 from app.services.conversation_resume_redaction import (
     action_requests as _action_requests,
 )
+from app.services.conversation_resume_redaction import contains_redaction
 from app.services.conversation_resume_redaction import (
     restore_redacted_response as _restore_redacted_response,
 )
@@ -36,29 +37,18 @@ async def restore_redacted_resume_payload(
     db: AsyncSession,
     context: OrgContext,
 ) -> Any:
-    if not _resume_contains_edit(resume.input_payload):
+    if not resume.submitted:
         return resume.input_payload
-
+    responses = {item.interrupt_id: item.response for item in resume.submitted}
+    if not _resume_contains_edit(resume.input_payload):
+        return responses
     raw_actions = await _raw_pending_actions_by_interrupt(
         conversation, pending_interrupts, db=db, context=context
     )
-    restored_by_interrupt: dict[str, Any] = {}
-    for submitted in resume.submitted:
-        restored_by_interrupt[submitted.interrupt_id] = _restore_redacted_response(
-            submitted.response,
-            raw_actions.get(submitted.interrupt_id, []),
-        )
-
-    if isinstance(resume.input_payload, Mapping) and any(
-        submitted.interrupt_id in resume.input_payload for submitted in resume.submitted
-    ):
-        return {
-            str(interrupt_id): restored_by_interrupt.get(str(interrupt_id), response)
-            for interrupt_id, response in resume.input_payload.items()
-        }
-    if resume.submitted:
-        return restored_by_interrupt.get(resume.submitted[0].interrupt_id, resume.input_payload)
-    return resume.input_payload
+    return {
+        interrupt_id: _restore_redacted_response(response, raw_actions.get(interrupt_id, []))
+        for interrupt_id, response in responses.items()
+    }
 
 
 def _resume_contains_edit(value: Any) -> bool:
@@ -147,7 +137,7 @@ async def _asking_tool_calls(
         raw["name"] != visible["name"] for raw, visible in zip(actions, shown, strict=True)
     ):
         return shown
-    if not _contains_redaction(actions):
+    if not contains_redaction(actions):
         return actions
 
     messages = await checkpoint_messages(saver, saved)
@@ -155,14 +145,6 @@ async def _asking_tool_calls(
     if message is None:
         return actions
     return _unique_match(value["action_requests"], message.tool_calls) or actions
-
-
-def _contains_redaction(value: Any) -> bool:
-    if isinstance(value, Mapping):
-        return any(_contains_redaction(item) for item in value.values())
-    if isinstance(value, list):
-        return any(_contains_redaction(item) for item in value)
-    return value == REDACTED_PLACEHOLDER
 
 
 def _unique_match(

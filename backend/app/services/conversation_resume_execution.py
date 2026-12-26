@@ -224,7 +224,11 @@ async def resume_conversation(
                 store_private_command=handed,
                 input_preview=None,
                 parent_run_id=parent_run.id,
-                interrupt_id=run_interrupt_id,
+                interrupt_id=(
+                    parent_run.interrupt_id
+                    if pending_interrupts and parent_run.interrupt_id
+                    else run_interrupt_id
+                ),
                 run_metadata={
                     "protocol": "langgraph_v3",
                     "command_id": request_id,

@@ -28,6 +28,7 @@ from fastapi import Request
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.langgraph_pending_inputs import PendingInputStateUnavailable
 from app.approvals import registrations, service
 from app.approvals.independent_visibility import independent_job_approval_is_current
 from app.approvals.recording import INBOX_LINK
@@ -42,6 +43,8 @@ from app.models.approval_request import ApprovalRequest
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.user import User
+from app.services import conversation_run_service
+from app.services.conversation_resume_redaction import contains_redaction
 from app.services.conversation_run_steers import resuming_without_decision, review_held_steers
 
 logger = logging.getLogger(__name__)
@@ -63,15 +66,51 @@ async def _waiting(
     db: AsyncSession, conversation: Conversation, context: OrgContext, row: ApprovalRequest
 ) -> dict[str, Any]:
     """What the request's run still waits for, by interrupt ID."""
-    from app.services.conversation_pending_interrupts import load_pending_interrupt_tasks
+    from app.services.conversation_pending_interrupts import (
+        _checkpoint_interrupts,
+        load_pending_interrupt_tasks,
+    )
 
     tasks = await load_pending_interrupt_tasks(
-        db, conversation, user_id=context.user_id, context=context
+        db, conversation, user_id=context.user_id, context=context, raise_on_unavailable=True
     )
-    for task in tasks:
-        if task["id"] == str(row.run_id):
-            return {interrupt["id"]: interrupt["value"] for interrupt in task["interrupts"]}
-    return {}
+    if not tasks:
+        return {}
+    task = tasks[0]
+    waiting = {interrupt["id"]: interrupt["value"] for interrupt in task["interrupts"]}
+    value = waiting.get(row.interrupt_id)
+    if value is None:
+        return waiting if task["id"] == str(row.run_id) else {}
+
+    current = None
+    if task["id"] != str(row.run_id):
+        current = await conversation_run_service.get_run_for_user(
+            db, conversation_id=conversation.id, run_id=uuid.UUID(task["id"]), context=context
+        )
+        if current is None or current.source != "resume" or current.parent_run_id != row.run_id:
+            return {}
+    elif service.args_digest(value) == row.args_digest:
+        return waiting
+
+    pending = [
+        service.PendingInterrupt(item["id"], item["value"], item["ns"])
+        for item in await _checkpoint_interrupts(
+            conversation,
+            db,
+            context,
+            raise_on_unavailable=current is not None
+            or contains_redaction(value.get("action_requests")),
+        )
+    ]
+    match = next((item for item in pending if service.matches_interrupt(row, item)), None)
+    if match is None:
+        return waiting if current is None else {}
+    if current is not None:
+        moved = await service.carry_pending(db, current, pending)
+        if row not in moved:
+            return {}
+    waiting[row.interrupt_id] = match.payload
+    return waiting
 
 
 async def close(db: AsyncSession, row: ApprovalRequest, reason: str) -> None:
@@ -180,8 +219,22 @@ async def _respond(
     from app.services.conversation_resume_validation import ResumeRefused
 
     await chat_service.require_executable_conversation(db, conversation.id, context)
-    waiting = await _waiting(db, conversation, context, row)
+    await db.refresh(row)
+    if row.status != "pending":
+        raise InboxError("approval_stale", f"the approval request is already {row.status}")
+    try:
+        waiting = await _waiting(db, conversation, context, row)
+    except PendingInputStateUnavailable:
+        raise InboxError(
+            "approval_check_unavailable",
+            "지금은 승인 요청을 확인할 수 없어요. 잠시 뒤 결정을 다시 보내 주세요.",
+            503,
+        ) from None
     value = waiting.get(row.interrupt_id)
+    if value is None and await conversation_run_service.get_active_run(
+        db, conversation_id=conversation.id, context=context
+    ):
+        raise InboxError("approval_busy", "the run is continuing with an earlier decision")
     if value is None or service.args_digest(value) != row.args_digest:
         if channel == "inbox":
             await close(db, row, "no_longer_pending" if value is None else "arguments_changed")
@@ -370,10 +423,15 @@ class _Due:
     expires_at: datetime
 
 
-async def _due(kind: str, *, after: tuple[datetime, uuid.UUID] | None = None) -> list[_Due]:
+async def _due(
+    kind: str,
+    *,
+    after: tuple[datetime, uuid.UUID] | None = None,
+    through: datetime | None = None,
+) -> list[_Due]:
     async with platform_session("scheduler.approval_expiry", maker=async_session) as db:
         rows = await (
-            service.due_for_expiry(db)
+            service.due_for_expiry(db, after=after, through=through)
             if kind == "expiry"
             else service.due_for_notice(db, after=after)
         )
@@ -435,26 +493,26 @@ async def _expire_room(db: AsyncSession, row: ApprovalRequest, context: OrgConte
     await db.commit()
 
 
-async def _expire_one(due: _Due) -> None:
+async def _expire_one(due: _Due) -> bool:
     if due.org_id is None:
-        return
+        return False
     context = OrgContext(org_id=due.org_id, tenant_id=due.tenant_id, user_id=due.subject_user_id)
     async with tenant_session(context, maker=async_session) as db:
         row = await db.get(ApprovalRequest, due.id)
         if row is None or row.status != "pending":
-            return
+            return False
         if row.source == "room":
             await _expire_room(db, row, context)
-            return
+            return True
         if not await independent_job_approval_is_current(db, row, context):
             await close(db, row, "independent_job_unavailable")
-            return
+            return True
         if row.kind == "business":
             from app.workflows import approvals as workflow_approvals
 
             await workflow_approvals.expire(db, row)
             await db.commit()
-            return
+            return True
         if row.kind == "skill_intake_review":
             from app.models.skill_intake import SkillIntake
             from app.skills.intake.notices import status
@@ -477,11 +535,11 @@ async def _expire_one(due: _Due) -> None:
                 .values(status="expired")
             )
             await db.commit()
-            return
+            return True
         if row.kind == "registration":
             await registrations.expire(db, row)
             await db.commit()
-            return
+            return True
         user = await _subject(db, due.subject_user_id)
         conversation: Conversation | None = None
         if user is not None:
@@ -508,8 +566,10 @@ async def _expire_one(due: _Due) -> None:
                         channel="expiry",
                     )
         except (InboxError, AppError) as exc:
-            logger.info("expired approval %s not resumed: %s", due.id, exc)
             await db.rollback()
+            if isinstance(exc, InboxError) and exc.code == "approval_busy":
+                return False
+            logger.info("expired approval %s not resumed: %s", due.id, exc)
         await db.refresh(row)
         if row.status == "pending" and row.run_id is not None:
             await service.claim(
@@ -522,7 +582,7 @@ async def _expire_one(due: _Due) -> None:
                 ),
             )
         if row.status != "expired":
-            return
+            return True
         await review_held_steers(db, row.run_id, row.interrupt_id)
         await notify(
             db,
@@ -535,17 +595,22 @@ async def _expire_one(due: _Due) -> None:
             link=INBOX_LINK,
         )
         await db.commit()
+        return True
 
 
 async def expire_due() -> int:
-    """End every request past its expiry; returns how many were handled."""
+    """End requests due when the sweep began, deferring active conversations."""
     handled = 0
-    for due in await _due("expiry"):
-        try:
-            await _expire_one(due)
-            handled += 1
-        except Exception:
-            logger.exception("approval expiry failed approval_id=%s", due.id)
+    through = service.now()
+    after = None
+    while batch := await _due("expiry", after=after, through=through):
+        for due in batch:
+            try:
+                if await _expire_one(due):
+                    handled += 1
+            except Exception:
+                logger.exception("approval expiry failed approval_id=%s", due.id)
+        after = (batch[-1].expires_at, batch[-1].id)
     return handled
 
 

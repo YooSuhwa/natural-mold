@@ -138,7 +138,7 @@ async def test_an_inbox_decision_is_recorded_here_and_resumed_by_the_worker(
     await _work(worker)
 
     [answer] = seen["resume"]
-    assert answer["decisions"][1]["edited_action"]["args"]["key"] == "raw-secret"
+    assert answer[row.interrupt_id]["decisions"][1]["edited_action"]["args"]["key"] == "raw-secret"
     assert (await _run(resumed.id)).status == "completed"
 
 

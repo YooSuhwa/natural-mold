@@ -402,6 +402,7 @@ agent_runtime/tools/memory.py	build_memory_tools.apply_memory_request	is_trigger
 agent_runtime/tools/memory.py	build_memory_tools.apply_memory_request	run_path=path	no-personal
 agent_runtime/trigger_agent_config.py	build_trigger_agent_config	run_path='trigger'	origin
 approvals/inbox.py	_expire_one	row.source == 'room'	approval
+approvals/inbox.py	_waiting	current is None or current.source != 'resume' or current.parent_run_id != row.run_id	approval
 approvals/inbox.py	decide	row.source == 'room'	approval
 approvals/inbox.py	notify_expiring	row.source == 'room'	approval
 approvals/independent_visibility.py	chat_approval_source	binding.id is None and binding.source in PRIVATE_CHAT_SOURCES | {'ui', 'draft', 'side_chat'}	approval
@@ -519,23 +520,27 @@ approvals/room_waits.py	load_room_resume	room_context_for_approval(db, row.id, s
 approvals/service.py	<module>	_TOOL_SOURCES: Final = frozenset(APPROVAL_SOURCES).difference(('registration', 'skill_intake'))	mapper
 approvals/service.py	_audit	row.room_assignment_id is None and row.source != ROOM_SOURCE	room-audit
 approvals/service.py	_inherited	(row.source, row.conversation_id, row.org_id, row.tenant_id, row.subject_user_id, row.room_assignment_id) != (source, run.conversation_id, run.org_id, run.tenant_id, run.user_id, room_assignment_id)	approval
+approvals/service.py	_tool_source	Conversation.source == ROOM_SOURCE	approval
+approvals/service.py	_tool_source	path == 'chat'	mapper
+approvals/service.py	_tool_source	path not in _TOOL_SOURCES	mapper
+approvals/service.py	_tool_source	room_context is not None or await db.scalar(select(Conversation.id).where(Conversation.id == run.conversation_id, Conversation.source == ROOM_SOURCE))	approval
+approvals/service.py	_tool_source	room_context=room_context	approval
+approvals/service.py	carry_pending	ApprovalRequest.source == source	approval
+approvals/service.py	carry_pending	run.parent_run_id is None or run.source != 'resume' or run.status != 'interrupted'	approval
+approvals/service.py	carry_pending	source is None	approval
 approvals/service.py	claim	row.source == 'chat' and row.org_id	approval-plan
-approvals/service.py	record_pending	Conversation.source == ROOM_SOURCE	approval
 approvals/service.py	record_pending	ConversationRun.conversation_id == room_context.conversation_id	approval
 approvals/service.py	record_pending	await recorded_approval_displays(db, run) if secrets is None and room_context is None else {}	approval
+approvals/service.py	record_pending	carry and room_context is None and (run.parent_run_id is not None)	approval
 approvals/service.py	record_pending	origin.source is not None and origin.source != source	mapper
-approvals/service.py	record_pending	path == 'chat'	mapper
-approvals/service.py	record_pending	path not in _TOOL_SOURCES	mapper
 approvals/service.py	record_pending	room_context is None and run.execution_contract_version and ((run.metadata_json or {}).get('skill_policy_mode') == 'enforce')	approval-plan
 approvals/service.py	record_pending	room_context is not None	approval
 approvals/service.py	record_pending	room_context is not None	approval
 approvals/service.py	record_pending	room_context is not None	approval
 approvals/service.py	record_pending	room_context is not None	approval
 approvals/service.py	record_pending	room_context is not None	approval
-approvals/service.py	record_pending	room_context is not None or await db.scalar(select(Conversation.id).where(Conversation.id == run.conversation_id, Conversation.source == ROOM_SOURCE))	approval
 approvals/service.py	record_pending	room_context.assignment_id if room_context is not None else None	approval
 approvals/service.py	record_pending	room_context.user_id if room_context is not None else run.on_behalf_of_user_id or run.user_id	approval
-approvals/service.py	record_pending	room_context=room_context	approval
 approvals/service.py	record_pending	secrets is None and room_context is None	approval
 approvals/tool_modes.py	<module>	PATHS: Final[tuple[Path, ...]] = ('chat', 'trigger', 'workflow', 'api')	approval-plan
 approvals/tool_modes.py	<module>	Path = Literal['chat', 'trigger', 'workflow', 'api']	approval-plan
@@ -1624,6 +1629,7 @@ services/chat_notification_access.py	accessible_work_targets	Conversation.source
 services/chat_notification_access.py	personal_work_notice_scope	Conversation.source != ROOM_SOURCE	notification
 services/chat_notification_access.py	personal_work_notice_scope	parent.source != ROOM_SOURCE	notification
 services/chat_notification_access.py	resolve_work_destination	Conversation.source != ROOM_SOURCE	notification
+services/chat_notification_approval.py	_recover_request	run.source == 'resume'	notification
 services/chat_notification_approval.py	publish_goal_approval	Conversation.source.not_in((INDEPENDENT_JOB_SOURCE, ROOM_SOURCE))	notification
 services/chat_notification_approval.py	publish_goal_approval	request is None or request.kind != 'tool' or request.source != 'chat' or (request.room_assignment_id is not None) or (request.status != 'pending') or (service.aware(request.expires_at) <= service.now()) or (request.tenant_id != ref.tenant_id) or (request.org_id != ref.org_id) or (request.conversation_id != ref.conversation_id) or (request.subject_user_id != ref.user_id) or (request.decider_user_id != ref.user_id)	notification
 services/chat_notification_outbox.py	_enqueue	source == ROOM_SOURCE	notification

@@ -12,6 +12,8 @@ from sqlalchemy import select
 from starlette.requests import Request
 
 from app.agent_runtime import checkpointer
+from app.agent_runtime.langgraph_pending_inputs import pending_input_requested_events
+from app.agent_runtime.protocol_persistence import persistable_protocol_event
 from app.approvals import inbox, service
 from app.conversation_gate.policy import current_web_ingress_policy
 from app.guardrails.pinning import ADMISSION_METADATA_KEY
@@ -20,7 +22,7 @@ from app.models.conversation_run import ConversationRun
 from app.models.organization import Tenant
 from app.models.user import User
 from app.schemas.conversation_gate import SETTINGS_KEY, WEB_PUBLISHED_KEY, ConversationGateConfig
-from app.services import conversation_run_queue_worker
+from app.services import conversation_run_queue_worker, trace_storage
 from tests.conftest import TestSession, override_get_current_user
 from tests.test_ag_ui_pending_checkpoint import PausedChat, ask, question
 from tests.test_ag_ui_pending_checkpoint import chat as chat
@@ -69,13 +71,31 @@ async def _protect(chat: PausedChat, **config: Any) -> None:
     await chat.db.commit()
 
 
-async def _ask(chat: PausedChat, **nodes: dict[str, Any]) -> ApprovalRequest:
+async def _ask(
+    chat: PausedChat, *, persist: bool = False, **nodes: dict[str, Any]
+) -> ApprovalRequest:
     """Stop the protected turn on ``nodes``; the approval among them is recorded."""
     policy = await current_web_ingress_policy(chat.db, chat.context.tenant_id)
     assert policy.mode == "enforce" and policy.surface == "web_chat"
     chat.run.metadata_json = {ADMISSION_METADATA_KEY: policy.to_snapshot()}
     graph = chat.graph(**{name: ask(payload) for name, payload in nodes.items()})
     paused = await graph.ainvoke({"answers": []}, chat.config(), durability="sync")
+    if persist:
+        events = await pending_input_requested_events(
+            graph,
+            dict(chat.config()),
+            run_id=str(chat.run.id),
+            thread_id=str(chat.conversation.id),
+            emitted=[],
+        )
+        persisted = [persistable_protocol_event(event) for event in events]
+        assert "<redacted>" in str(persisted)
+        await trace_storage.append_events(
+            chat.db,
+            conversation_id=chat.conversation.id,
+            assistant_msg_id=str(chat.run.id),
+            events_chunk=persisted,
+        )
     slots = [slot for slot in paused["__interrupt__"] if "action_requests" in slot.value]
     await chat.set_reported_interrupt(slots[0].id)
     [row] = await service.record_pending(
@@ -214,6 +234,27 @@ async def test_a_question_waiting_with_the_approval_is_answered_in_the_chat(
     assert (result.status_code, result.json()["error"]["code"]) == (409, "approval_in_chat")
     await _still_pending(chat, row)
     started.assert_not_awaited()
+
+
+@pytest.mark.parametrize("with_question", [True, False])
+async def test_masked_event_keeps_all_protected_prompts_together(
+    chat: PausedChat, client: AsyncClient, started: AsyncMock, with_question: bool
+) -> None:
+    await _protect(chat)
+    extra = {"extra": question("언제 보낼까요?")} if with_question else {}
+    row = await _ask(chat, persist=True, review=_payload(token="private-value"), **extra)
+
+    result = await _decide(client, row, APPROVE)
+
+    assert "private-value" not in result.text
+    if with_question:
+        assert (result.status_code, result.json()["error"]["code"]) == (409, "approval_in_chat")
+        await _still_pending(chat, row)
+        started.assert_not_awaited()
+    else:
+        assert result.status_code == 200, result.text
+        [child] = await _children(chat)
+        assert _delivered(started, child)["type"] == "approve"
 
 
 async def test_a_newer_run_does_not_receive_the_reviewed_decision(

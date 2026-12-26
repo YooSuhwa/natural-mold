@@ -143,7 +143,7 @@ async def _edit(
         context=unit_context(conversation.user_id),
         conversation=conversation,
         resume=ResumePayload(
-            {selected: response}, selected, (SubmittedInterruptResponse(selected, (), response),)
+            response, selected, (SubmittedInterruptResponse(selected, (), response),)
         ),
         pending_interrupts=pending,
     )

@@ -459,3 +459,57 @@ async def test_the_worker_hook_records_from_the_checkpoint_and_notifies_unattend
     )
     assert [n.target_id for n in notes] == [row.id]
     assert notes[0].user_id == row.decider_user_id and notes[0].link == "/approvals"
+
+
+async def test_only_matching_parent_requests_follow_a_resume(db: AsyncSession) -> None:
+    parent = await _interrupted_run(db, await seed_conversation(db))
+    slots = {
+        name: service.PendingInterrupt(name, _payload(), ("original",))
+        for name in ("kept", "legacy", "namespace", "args", "source", "decider", "done")
+    }
+    original = {row.interrupt_id: row for row in await _record(db, parent, *slots.values())}
+    other = User(email="other-approver@example.test", name="Other")
+    db.add(other)
+    await db.flush()
+    original["source"].source = "chat"
+    original["decider"].decider_user_id = other.id
+    original["done"].status = "canceled"
+    stamp = service.now()
+    original["kept"].expiring_notified_at = stamp
+    child = ConversationRun(
+        user_id=parent.user_id,
+        tenant_id=parent.tenant_id,
+        org_id=parent.org_id,
+        conversation_id=parent.conversation_id,
+        agent_id=parent.agent_id,
+        source="resume",
+        parent_run_id=parent.id,
+        run_source=parent.run_source,
+        status="interrupted",
+        interrupt_id="kept",
+    )
+    db.add(child)
+    await db.flush()
+    slots.update(
+        namespace=service.PendingInterrupt("namespace", _payload(), ("different",)),
+        args=service.PendingInterrupt("args", _payload(body="updated"), ("original",)),
+        legacy=service.PendingInterrupt("legacy", _payload()),
+        missing=service.PendingInterrupt("missing", _payload()),
+    )
+    created = await service.record_pending(
+        db,
+        child,
+        [slots.pop("kept")],
+        origin=service.RunOrigin("Mail agent"),
+        carry=True,
+        siblings=slots.values(),
+    )
+    await db.commit()
+    assert not created
+    rows = list(await db.scalars(select(ApprovalRequest).execution_options(populate_existing=True)))
+    assert {r.id: r.run_id for r in rows} == {
+        row.id: child.id if name in {"kept", "legacy"} else parent.id
+        for name, row in original.items()
+    }
+    notice = original["kept"].expiring_notified_at
+    assert notice is not None and service.aware(notice) == stamp

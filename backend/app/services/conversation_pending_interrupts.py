@@ -40,7 +40,11 @@ def _pending_interrupts_for_events(events: list[StoredProtocolEvent]) -> list[Th
 
 
 async def _checkpoint_interrupts(
-    conversation: Conversation, db: AsyncSession, context: OrgContext
+    conversation: Conversation,
+    db: AsyncSession,
+    context: OrgContext,
+    *,
+    raise_on_unavailable: bool = False,
 ) -> list[ThreadInterrupt]:
     config = {"configurable": {"thread_id": str(conversation.id)}}
     saver = await conversation_checkpointer(
@@ -48,12 +52,19 @@ async def _checkpoint_interrupts(
     )
     return [
         {"id": p["interrupt_id"], "value": p["payload"], "ns": p["namespace"]}
-        for p in await interrupt_payloads_from_checkpointer(config, saver)
+        for p in await interrupt_payloads_from_checkpointer(
+            config, saver, raise_on_unavailable=raise_on_unavailable
+        )
     ]
 
 
 async def load_run_interrupts(
-    db: AsyncSession, conversation: Conversation, context: OrgContext, run_id: uuid.UUID
+    db: AsyncSession,
+    conversation: Conversation,
+    context: OrgContext,
+    run_id: uuid.UUID,
+    *,
+    raise_on_unavailable: bool = False,
 ) -> list[ThreadInterrupt]:
     """The interrupts ``run_id`` stopped on: from its stored events, else the checkpoint."""
     events = [
@@ -62,7 +73,7 @@ async def load_run_interrupts(
         if event["run_id"] == str(run_id)
     ]
     return _pending_interrupts_for_events(events) or await _checkpoint_interrupts(
-        conversation, db, context
+        conversation, db, context, raise_on_unavailable=raise_on_unavailable
     )
 
 
@@ -72,6 +83,7 @@ async def load_pending_interrupt_tasks(
     *,
     user_id: uuid.UUID,
     context: OrgContext,
+    raise_on_unavailable: bool = False,
 ) -> list[ThreadTask]:
     readable_run_ids = await conversation_run_service.readable_conversation_run_ids(
         db, conversation, context
@@ -85,7 +97,9 @@ async def load_pending_interrupt_tasks(
     if run is None or "team_reply_wait" in (run.metadata_json or {}):
         return []
 
-    interrupts = await load_run_interrupts(db, conversation, context, run.id)
+    interrupts = await load_run_interrupts(
+        db, conversation, context, run.id, raise_on_unavailable=raise_on_unavailable
+    )
     if not interrupts:
         return []
     task: ThreadTask = {"id": str(run.id), "name": "interrupted", "interrupts": interrupts}

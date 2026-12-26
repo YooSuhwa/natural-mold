@@ -213,6 +213,37 @@ async def test_mixed_expired_abandonment_and_live_approval_are_claimed_once(
     assert expired.decision_no == live.decision_no == 1
 
 
+async def test_two_current_approvals_answered_together_cannot_be_claimed_again(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waiting = await _pending(
+        db,
+        monkeypatch,
+        _slot(FIRST, _approval("send_note", text="first")),
+        _slot(SECOND, _approval("send_note", text="second"), CHILD_NAMESPACE),
+    )
+    verified = await waiting.verify(
+        _resolved(SECOND, {"type": "approve"}), _resolved(FIRST, {"type": "approve"})
+    )
+    assert {entry.interrupt_id: entry.namespace for entry in verified.resume.submitted} == {
+        FIRST: (),
+        SECOND: tuple(CHILD_NAMESPACE),
+    }
+    child = await waiting.child()
+    await waiting.claim(verified, child)
+    await db.commit()
+    resumed_id = child.id
+    with pytest.raises(AppError) as replay:
+        await waiting.claim(verified, child)
+    assert replay.value.status == 409
+    await db.rollback()
+    for ident in (FIRST, SECOND):
+        row = waiting.rows[ident]
+        await db.refresh(row)
+        assert (row.status, row.channel, row.decision_no) == ("approved", "chat", 1)
+        assert row.resumed_run_id == resumed_id
+
+
 @pytest.mark.parametrize("ids", [(FIRST,), (FIRST, FIRST), (SECOND, "stale-slot")])
 async def test_parallel_resume_requires_each_current_sibling_exactly_once(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch, ids: tuple[str, ...]

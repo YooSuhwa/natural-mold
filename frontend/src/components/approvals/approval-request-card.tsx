@@ -246,6 +246,9 @@ function RequestFields({
           'approval_stale',
           'approval_expired',
           'approval_in_chat',
+          'approval_busy',
+          'approval_check_unavailable',
+          'REDACTED_EDIT_REQUIRES_REPLACEMENT',
           'agent_emergency_stopped',
         ]
         const gate = conversationGateFailure(code)

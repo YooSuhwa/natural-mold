@@ -13,6 +13,14 @@ class RedactedResumeArgsUnavailable(RuntimeError):
     pass
 
 
+def contains_redaction(value: Any) -> bool:
+    if isinstance(value, Mapping):
+        return any(contains_redaction(item) for item in value.values())
+    if isinstance(value, list):
+        return any(contains_redaction(item) for item in value)
+    return value == REDACTED_PLACEHOLDER
+
+
 def action_requests(value: Any) -> list[dict[str, Any]]:
     if not isinstance(value, Mapping):
         return []

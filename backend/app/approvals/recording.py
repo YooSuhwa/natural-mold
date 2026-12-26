@@ -117,6 +117,7 @@ async def record_independent_approvals(
         db,
         run,
         interrupts,
+        carry=True,
         origin=service.RunOrigin(agent_name=name, source="subagent"),
         secret_values=secret_values,
     )
@@ -250,6 +251,7 @@ async def _record_requests(
         db,
         run,
         interrupts,
+        carry=True,
         origin=replace(base, agent_name=name),
         secret_values=secret_values or (),
     )
