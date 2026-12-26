@@ -78,6 +78,7 @@ class ExecutionRequest(Scoped, Base):
     digest_key_version: Mapped[str]
     config_digest: Mapped[str]
     origin_request_id: Mapped[UUID | None]
+    origin_run_id: Mapped[UUID | None]
     root_run_id: Mapped[UUID | None]
     accepted_at: Mapped[datetime] = mapped_column(TIME, server_default=func.now())
     deadline: Mapped[datetime] = mapped_column(TIME)

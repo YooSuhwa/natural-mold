@@ -13,6 +13,7 @@ from app.config import settings
 from app.conversation_gate.room_text import require_room_control_workers
 from app.database import async_session, platform_session
 from app.exceptions import AppError, RoomBudgetExceeded
+from app.llm_gateway.credentials import gateway_enabled
 from app.models.model import Model
 from app.models.room_work import RoomAssignment, RoomRequest
 from app.services.room_router_usage import reserve_room_router_call, settle_room_router_call
@@ -21,6 +22,7 @@ from app.services.room_routing_model import (
     MAX_CANDIDATES,
     MAX_REQUEST_CHARS,
     ModelResult,
+    RouterBilling,
     ask_router,
     routing_profile,
 )
@@ -229,11 +231,16 @@ async def route_request(
     if not reserved:
         return
     start = time.monotonic()
+    gateway = gateway_enabled("room_router")
     try:
-        if collaboration:
-            result = await ask_router(system, text, candidates, tasks, collaboration=True)
-        else:
-            result = await ask_router(system, text, candidates, tasks)
+        result = await ask_router(
+            system,
+            text,
+            candidates,
+            tasks,
+            billing=RouterBilling(actor, catalog, call_id, gateway),
+            collaboration=collaboration,
+        )
     except Exception:
         result = fallback
     elapsed = round((time.monotonic() - start) * 1000)
@@ -245,6 +252,7 @@ async def route_request(
         call_id=call_id,
         prompt_tokens=result.prompt_tokens,
         completion_tokens=result.completion_tokens,
+        gateway_booked=gateway,
     )
     await db.commit()
     room = await lock_room_command(db, actor, room_id)

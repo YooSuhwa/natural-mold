@@ -166,7 +166,12 @@ async def test_router_receipt_settles_after_the_requester_is_erased() -> None:
                 for expected in (True, False):
                     assert (
                         await settle_room_router_call(
-                            db, context=work.actor, prompt_tokens=3, completion_tokens=4, **call
+                            db,
+                            context=work.actor,
+                            prompt_tokens=3,
+                            completion_tokens=4,
+                            gateway_booked=False,
+                            **call,
                         )
                         is expected
                     )

@@ -14,7 +14,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chat_recovery.identity import recovery_runtime_digest
-from app.llm_gateway.contracts import CallSpec
+from app.llm_gateway.contracts import CallSpec, RouteCall, Ticket
 from app.llm_gateway.routing import (
     SETTING,
     Choice,
@@ -243,7 +243,8 @@ async def test_the_classifier_is_asked_without_a_database_session(chat: Chat) ->
     asked: list[str] = []
 
     async def classify(_: Any, policy: RoutingPolicy, text: str, spec: CallSpec) -> Choice:
-        assert spec.run_id == chat.seeded.run_id
+        assert spec.run_id is None
+        assert spec.origin_run_id == chat.seeded.run_id
         asked.append(text)
         return Choice("light", "classifier")
 
@@ -255,12 +256,20 @@ async def test_the_classifier_call_goes_through_the_gateway(
     chat: Chat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await chat.policy(mode="on", classifier_model_id=chat.light)
-    wire, notes = Provider("light").install(monkeypatch), Notes()
+    selected = uuid.uuid4()
 
-    async def key(*_: Any, **__: Any) -> tuple[str, None]:
-        return "sk-company", None
+    class ClassifierLedger(Notes):
+        async def open(self, call: RouteCall) -> Ticket:
+            assert call.route.credential_id == selected
+            assert call.spec.run_id is None and call.spec.origin_run_id == chat.seeded.run_id
+            return await super().open(call)
 
-    monkeypatch.setattr("app.services.run_model_routing.open_model_key", key)
+    wire, notes = Provider("light").install(monkeypatch), ClassifierLedger()
+
+    async def key(*_: Any, **__: Any) -> tuple[str, None, uuid.UUID]:
+        return "sk-company", None, selected
+
+    monkeypatch.setattr("app.services.run_model_routing.open_model_credential", key)
     await chat.db.execute(
         update(Model).where(Model.id == chat.light).values(base_url=URLS["anthropic"])
     )

@@ -297,12 +297,15 @@ async def _run_job(job: JobContext) -> dict[str, Any]:
             return {"outcome": "skipped", "reason": "usage_limit"}
         if await proposal_axes(db, context, trigger.agent_id) is None:
             return {"outcome": "skipped", "reason": "memory_disabled"}
-        call = await memory_consolidation.system_model_call(context)
+        call = await memory_consolidation.system_model_call(
+            context, agent_id=trigger.agent_id, origin_run_id=run.conversation_run_id
+        )
         job.check_canceled()
         outcome = await propose(db, trigger, run, model_call=call)
-        await memory_consolidation.book_job_usage(
-            db, context, getattr(call, "model_name", "system"), outcome
-        )
+        if not getattr(call, "gateway_booked", False):
+            await memory_consolidation.book_job_usage(
+                db, context, getattr(call, "model_name", "system"), outcome
+            )
     return {"outcome": outcome.outcome, "proposed": outcome.proposed, "dropped": outcome.dropped}
 
 

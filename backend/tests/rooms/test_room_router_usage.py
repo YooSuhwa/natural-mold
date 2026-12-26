@@ -71,7 +71,12 @@ async def test_preassignment_obligation_can_settle_after_unmeasured_response_onc
         db, context=work.actor, model=model, credential_scope="tenant", **call
     )
     assert await settle_room_router_call(
-        db, context=work.actor, prompt_tokens=None, completion_tokens=None, **call
+        db,
+        context=work.actor,
+        prompt_tokens=None,
+        completion_tokens=None,
+        gateway_booked=False,
+        **call,
     )
     await db.commit()
     assert await room_spend(db, room_id=root.room_id) == RoomSpend(Decimal(0), 1, 0, 0)
@@ -93,14 +98,29 @@ async def test_preassignment_obligation_can_settle_after_unmeasured_response_onc
         )
     assert blocked.value.reason == "unmeasured_spend"
     assert not await settle_room_router_call(
-        db, context=unit_context(OTHER_USER_ID), prompt_tokens=300, completion_tokens=10, **call
+        db,
+        context=unit_context(OTHER_USER_ID),
+        prompt_tokens=300,
+        completion_tokens=10,
+        gateway_booked=False,
+        **call,
     )
     assert await settle_room_router_call(
-        db, context=work.actor, prompt_tokens=300, completion_tokens=10, **call
+        db,
+        context=work.actor,
+        prompt_tokens=300,
+        completion_tokens=10,
+        gateway_booked=False,
+        **call,
     )
     await db.commit()
     assert not await settle_room_router_call(
-        db, context=work.actor, prompt_tokens=300, completion_tokens=10, **call
+        db,
+        context=work.actor,
+        prompt_tokens=300,
+        completion_tokens=10,
+        gateway_booked=False,
+        **call,
     )
     assert await room_spend(db, room_id=root.room_id) == RoomSpend(Decimal("1"), 0, 0, 310)
     row = await db.get_one(TokenUsage, call["call_id"])
@@ -110,3 +130,85 @@ async def test_preassignment_obligation_can_settle_after_unmeasured_response_onc
     assert await db.scalar(select(func.count()).select_from(RoomRouterCall)) == 1
     spend = (await db.scalars(select(DailySpendUser))).one()
     assert spend.total_cost_usd == row.estimated_cost and spend.request_count == 1
+
+
+@pytest.mark.parametrize("priced", [True, False])
+async def test_gateway_posting_counts_toward_room_budget_for_requester_only(
+    db, monkeypatch, priced
+):
+    from app.models.execution_contract import Attempt, Reservation
+    from app.models.spend_event import SpendEvent
+    from app.schemas.room_authors import RoomRosterEntry
+    from app.services.room_routing_model import RouterBilling, ask_router
+    from app.services.system_credential_resolver import ResolvedSystemModel
+    from tests.conftest import TestSession
+    from tests.llm_gateway.fakes import MODELS, URLS, Provider
+
+    monkeypatch.setattr("app.database.async_session", TestSession)
+    wire = Provider(
+        '{"kind":"no_action","candidate_id":null,"task_id":null,"confidence":"high"}'
+    ).install(monkeypatch)
+    work = await make_direct_work(db, agent_count=0)
+    root = RoomRequest(
+        room_id=work.room.id,
+        org_id=work.actor.org_id,
+        tenant_id=work.actor.tenant_id,
+        requester_user_id=work.actor.user_id,
+        member_period_id=work.period.id,
+        message_id=work.message.id,
+    )
+    model = Model(
+        model_name=MODELS["openai"],
+        display_name="Router",
+        provider="openai",
+        base_url=URLS["openai"],
+        cost_per_input_token=Decimal("0.003") if priced else None,
+        cost_per_output_token=Decimal("0.01") if priced else None,
+    )
+    db.add_all([root, model])
+    await db.flush()
+    call_id = uuid4()
+    call = {"room_id": root.room_id, "request_id": root.id, "call_id": call_id}
+    assert await reserve_room_router_call(
+        db, context=work.actor, model=model, credential_scope=None, **call
+    )
+    await db.commit()
+    candidates = [
+        RoomRosterEntry(
+            kind="agent", id=uuid4(), display_name=name, can_request=True, can_mention=True
+        )
+        for name in ("리서치", "검토")
+    ]
+    result = await ask_router(
+        ResolvedSystemModel("openai", model.model_name, "fixture", model.base_url),
+        "안녕하세요",
+        candidates,
+        {},
+        billing=RouterBilling(work.actor, model, call_id, True),
+    )
+    assert result.kind == "no_action"
+    assert await settle_room_router_call(
+        db,
+        context=work.actor,
+        gateway_booked=True,
+        prompt_tokens=result.prompt_tokens,
+        completion_tokens=result.completion_tokens,
+        **call,
+    )
+    await db.commit()
+    assert len(wire.sent) == 1
+    assert (await db.scalars(select(Attempt))).one().request_id == call_id
+    assert (await db.scalars(select(Reservation))).one().state == "settled"
+    [event] = (await db.scalars(select(SpendEvent))).all()
+    assert event.purpose == "room_router" and event.user_id == work.actor.user_id
+    assert (await db.scalars(select(DailySpendUser))).one().request_count == 1
+    assert await db.scalar(select(TokenUsage.id)) is None
+    expected = RoomSpend(Decimal("0.07") if priced else Decimal(0), int(not priced), 0, 14)
+    assert await room_spend(db, room_id=root.room_id) == expected
+    assert (
+        await room_spend(db, room_id=root.room_id, request_id=root.id, viewer=work.actor)
+        == expected
+    )
+    hidden = RoomSpend(Decimal(0), 0, 0, 0)
+    assert await room_spend(db, room_id=root.room_id, request_id=uuid4()) == hidden
+    assert await room_spend(db, room_id=root.room_id, viewer=unit_context(OTHER_USER_ID)) == hidden

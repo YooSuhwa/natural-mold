@@ -552,9 +552,13 @@ async def test_the_system_model_adapters_tell_that_an_answer_was_cut(
         "app.services.system_credential_resolver.resolve_system_model",
         AsyncMock(return_value=resolved),
     )
+    from types import SimpleNamespace
+
     monkeypatch.setattr(
-        "app.agent_runtime.model_factory.create_chat_model",
-        lambda *_, **__: _RecordingModel(responses=[cut]),
+        "app.llm_gateway.transports.chat_model",
+        lambda *_, **__: SimpleNamespace(
+            model=_RecordingModel(responses=[cut]), aclose=AsyncMock()
+        ),
     )
     call, _ = await adapter(unit_context(TEST_USER_ID))
     reply = await call([HumanMessage("정리해 주세요.")], *schema)

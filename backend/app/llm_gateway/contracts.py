@@ -57,6 +57,7 @@ class CallSpec:
     run_id: UUID | None = None
     team_reservation_id: UUID | None = None
     max_output_tokens: int | None = None
+    origin_run_id: UUID | None = None
 
     @property
     def source_kind(self) -> str:

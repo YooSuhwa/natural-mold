@@ -114,6 +114,7 @@ async def evaluate(model: ResolvedSystemModel) -> dict:
                 case.text,
                 list(case.candidates),
                 {prior: (research.id, "지난달 환불 통계 표")} if case.task else {},
+                billing=None,
             )
             kind, agent, task = result.kind, result.candidate, result.task
             tokens = (

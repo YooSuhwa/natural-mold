@@ -31,7 +31,8 @@ async def evaluate(model: ResolvedSystemModel) -> dict:
         (
             Case(
                 "final_only",
-                "조사 담당자가 근거를 조사하고 작성 담당자가 그 결과로 초안을 쓴 뒤 검토 담당자가 검토한 최종본 하나만 줘.",
+                "조사 담당자가 근거를 조사하고 작성 담당자가 그 결과로 "
+                "초안을 쓴 뒤 검토 담당자가 검토한 최종본 하나만 줘.",
                 ("assign",),
                 candidates=roster,
             ),
@@ -42,7 +43,8 @@ async def evaluate(model: ResolvedSystemModel) -> dict:
         (
             Case(
                 "lead_gather",
-                "조사 담당자는 근거를 조사하고 작성 담당자는 별도로 초안을 써 줘. 팀장이 두 결과를 하나로 취합해 줘.",
+                "조사 담당자는 근거를 조사하고 작성 담당자는 별도로 초안을 써 줘. "
+                "팀장이 두 결과를 하나로 취합해 줘.",
                 ("assign",),
                 candidates=roster,
             ),
@@ -82,7 +84,7 @@ async def evaluate(model: ResolvedSystemModel) -> dict:
         try:
             tasks = {case.task: (case.agent, "지난 초안")} if case.task and case.agent else {}
             result = await ask_router(
-                model, case.text, list(case.candidates), tasks, collaboration=True
+                model, case.text, list(case.candidates), tasks, billing=None, collaboration=True
             )
         except (TimeoutError, ValueError):
             pass

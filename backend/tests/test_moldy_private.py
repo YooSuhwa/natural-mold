@@ -127,7 +127,9 @@ async def test_private_model_has_no_chat_store_or_diagnostics(
                 usage_metadata={"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
             )
 
-    monkeypatch.setattr(runner, "create_chat_model", lambda *args, **kwargs: PrivateReply())
+    monkeypatch.setattr(
+        "app.agent_runtime.model_factory.create_chat_model", lambda *args, **kwargs: PrivateReply()
+    )
 
     async def inspect(policy, text, *, direction="ingress"):
         if outcome == "blocked" and direction == "ingress":
@@ -290,3 +292,52 @@ async def test_private_ciphertext_is_bound_to_the_authorized_session(db, login, 
         private.seal(row, payload)
     assert row.encrypted == original
     await db.rollback()
+
+
+async def test_private_gateway_only_retains_usage_and_charges_once(
+    db, configured, login, monkeypatch
+):
+    from decimal import Decimal
+    from unittest.mock import AsyncMock
+
+    from app.models.daily_spend_user import DailySpendUser
+    from app.models.execution_contract import Attempt, ExecutionRequest, Reservation
+    from app.models.model import Model
+    from app.models.spend_event import SpendEvent
+    from app.models.token_usage import TokenUsage
+    from app.schemas.moldy_private import PrivateTurn
+    from app.services import moldy_private_turn as runner
+    from tests.conftest import TestSession
+    from tests.llm_gateway.fakes import MODELS, URLS, Provider
+
+    monkeypatch.setattr("app.database.async_session", TestSession)
+    monkeypatch.setattr(runner, "resolve_llm_api_key_for_agent", AsyncMock(return_value="fixture"))
+    wire = Provider("비공개 답변").install(monkeypatch)
+    model = await db.get_one(Model, configured)
+    model.model_name = MODELS["openai"]
+    model.provider = "openai"
+    model.base_url = URLS["openai"]
+    model.cost_per_input_token = Decimal("0.003")
+    model.cost_per_output_token = Decimal("0.01")
+    await db.commit()
+    ctx = unit_context(TEST_USER_ID)
+    authz = legacy_service()
+    opened = await private.start(db, ctx, login, configured, authz)
+    data = PrivateTurn(request_id=uuid4(), revision=0, text=SecretStr("비공개 입력"))
+    args = (db, ctx, authz, login, opened.session_id, SecretStr(opened.lease), data)
+    response = await runner.send(*args)
+    assert response.messages[-1].text == "비공개 답변"
+    assert await runner.send(*args) == response
+    assert len(wire.sent) == 1
+    [event] = (await db.scalars(select(SpendEvent))).all()
+    [attempt] = (await db.scalars(select(Attempt))).all()
+    [request] = (await db.scalars(select(ExecutionRequest))).all()
+    assert event.purpose == attempt.purpose == "private_chat"
+    assert (event.tokens_in, event.tokens_out, event.cost_usd) == (10, 4, Decimal("0.07"))
+    assert event.user_id == ctx.user_id
+    assert (await db.scalars(select(DailySpendUser))).one().request_count == 1
+    assert (await db.scalars(select(Reservation))).one().state == "settled"
+    assert request.conversation_id is None and request.origin_run_id is None
+    assert await db.scalar(select(Conversation.id)) is None
+    assert await db.scalar(select(TokenUsage.id)) is None
+    assert await db.scalar(select(PrivateTextSlot.id)) is None

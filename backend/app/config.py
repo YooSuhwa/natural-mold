@@ -11,7 +11,7 @@ from pydantic import AliasChoices, Field, PrivateAttr, SecretStr, model_validato
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.authz.config import AuthzSettings
-from app.chat_gateway_origin import HttpOrigin, StreamRetryProvider
+from app.chat_gateway_origin import HttpOrigin, StreamRetryProvider, gateway_origin
 
 _COMPOSE_IMAGE = Path("/run/moldy-sandbox/image-id")
 _BUNDLED_EVIDENCE = Path("/etc/moldy/workspace/approved.json")
@@ -278,6 +278,10 @@ class Settings(AuthzSettings):
     mcp_gateway_enabled: bool = False
 
     llm_gateway_transport: Literal["direct", "agentgateway"] = "direct"
+    llm_gateway_callers: str = (
+        "followup,private_chat,room_router,memory,workflow_node,workflow_edit,model_routing"
+    )
+    llm_gateway_reserve: Literal["observe", "enforce"] = "observe"
     llm_agentgateway_url: str = ""
     llm_authz_token_secret: str = ""
     llm_authz_gateway_secret: str = ""
@@ -399,6 +403,15 @@ class Settings(AuthzSettings):
     cors_allowed_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     _compose_pin: str = PrivateAttr(default="")
+
+    @model_validator(mode="after")
+    def _require_gateway(self) -> "Settings":
+        if self.llm_gateway_transport == "agentgateway":
+            if not gateway_origin(self.llm_agentgateway_url, origin_only=True):
+                raise ValueError("LLM_AGENTGATEWAY_URL에는 게이트웨이의 HTTP(S) 주소가 필요합니다.")
+            if len(self.llm_authz_token_secret.strip().encode()) < 32:
+                raise ValueError("LLM_AUTHZ_TOKEN_SECRET을 32바이트 이상으로 설정하세요.")
+        return self
 
     @model_validator(mode="after")
     def _pin_personal_image(self) -> "Settings":

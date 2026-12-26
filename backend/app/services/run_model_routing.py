@@ -16,9 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.company_catalog import company_tier, model_scope, stored_policy
 from app.guardrails.policy import resolve
 from app.guardrails.run import guard_for
-from app.llm_gateway.contracts import CallSpec, Ledger, Route
-from app.llm_gateway.guard import GatewayGuard
-from app.llm_gateway.ledger import PostgresLedger
+from app.llm_gateway.contracts import CallSpec, Ledger
+from app.llm_gateway.credentials import auxiliary_chat, gateway_enabled, model_route
 from app.llm_gateway.routing import (
     Choice,
     RoutingPolicy,
@@ -28,7 +27,6 @@ from app.llm_gateway.routing import (
     by_rule,
     stored_routing,
 )
-from app.llm_gateway.transports import direct
 from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -38,7 +36,7 @@ from app.models.model import Model
 from app.models.organization import Organization, Tenant
 from app.models.tool import AgentToolLink
 from app.services.conversation_run_queue_payload import input_preview
-from app.services.system_credential_resolver import open_model_key
+from app.services.system_credential_resolver import open_model_credential
 
 logger = logging.getLogger(__name__)
 ORDER: dict[str, int] = {"light": 0, "standard": 1, "strong": 2}
@@ -64,7 +62,7 @@ async def ask_classifier(
         agent = await db.get_one(Agent, spec.agent_id)
         if model is None:
             return Choice("standard", "classifier_unavailable")
-        key, address = await open_model_key(
+        key, address, credential_id = await open_model_credential(
             db,
             credential_id=model.default_credential_id,
             provider=model.provider,
@@ -80,20 +78,15 @@ async def ask_classifier(
         if checked.blocked:
             return Choice("standard", "classifier_blocked")
         text = checked.text
-    route = Route(
-        model.provider,
-        model.model_name,
-        key,
-        model.base_url or address,
-        model.id,
-        model.cost_per_input_token,
-        model.cost_per_output_token,
-        model.cost_per_cache_read_token,
-        model.cost_per_cache_write_token,
-        CLASSIFIER_TOKENS,
-    )
-    ready = GatewayGuard.of(spec, route, ledger or PostgresLedger())
-    return await by_model(direct.chat_model(ready, max_tokens=CLASSIFIER_TOKENS).model, text)
+    route = model_route(model, key, credential_id=credential_id, base_url=model.base_url or address)
+    async with auxiliary_chat(
+        spec,
+        route,
+        enabled=gateway_enabled(spec.purpose),
+        ledger=ledger,
+        max_tokens=CLASSIFIER_TOKENS,
+    ) as classifier:
+        return await by_model(classifier, text)
 
 
 async def usable_model(
@@ -193,7 +186,15 @@ async def _decide(sessions: Sessions, input_id: UUID, classify: Classifier) -> N
         policy, successor = stored_routing(tenant.settings), _successor(own)
         run_id, tenant_id, org_id = queued.run_id, tenant.id, cast(UUID, agent.org_id)
         signals = await _signals(db, queued)
-        spec = CallSpec("model_routing", tenant_id, org_id, queued.user_id, agent.id, run_id)
+        spec = CallSpec(
+            "model_routing",
+            tenant_id,
+            org_id,
+            queued.user_id,
+            agent.id,
+            origin_run_id=run_id,
+            max_output_tokens=CLASSIFIER_TOKENS,
+        )
         routes = policy.applies_to(org_id)
         choice = by_rule(signals, policy) if routes else Choice("standard", "routing_off")
     if choice is None:

@@ -12,10 +12,17 @@ from app.agent_runtime.lease_model_factory import (
 )
 from app.llm_authz.contract import TOKEN_HEADERS, UPSTREAM, VERDICT, official
 
+from ..errors import BodyTooLarge
 from ..guard import SEND_PASS, GatewayGuard
 
 PREFIXES = {"anthropic": "/anthropic", "google": "/google"}
 OPENAI_PREFIX = "/openai/v1"
+MAX_BODY_BYTES = 64 * 1024 * 1024
+
+
+def check_body_size(body: bytes) -> None:
+    if len(body) > MAX_BODY_BYTES:
+        raise BodyTooLarge()
 
 
 class MissingAttemptToken(RuntimeError):
@@ -43,6 +50,7 @@ def chat_model(guard: GatewayGuard, gateway_url: str, **params: Any) -> LeaseOwn
     name, prefix = TOKEN_HEADERS[route.provider]
 
     async def carry_token(request: Any) -> None:
+        check_body_size(await request.aread())
         carried = SEND_PASS.get()
         if carried is None:
             raise MissingAttemptToken(MissingAttemptToken.code)
