@@ -7,12 +7,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from deepagents.middleware.summarization import SummarizationState
-from langchain.agents.middleware import AgentMiddleware, ModelRefusalMiddleware
+from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.types import ModelRequest
 from langchain_core.exceptions import ContextOverflowError
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.messages.utils import count_tokens_approximately
 
+from app.agent_runtime.runtime.tool_result_boundary import ToolResultBoundary
 from app.guardrails.history import current_inputs
 
 
@@ -296,11 +297,7 @@ def recheck(request: ModelRequest) -> None:
         raise MainInputLimitExceeded("입력이나 첨부 범위를 좁혀 다시 요청해 주세요.")
 
 
-class MainProviderBudget(ModelRefusalMiddleware):
-    @property
-    def name(self) -> str:
-        return "ModelRefusalMiddleware"
-
+class MainProviderBudget(ToolResultBoundary):
     def wrap_model_call(self, request: Any, handler: Any) -> Any:
         raise RuntimeError("asynchronous_main_only")
 

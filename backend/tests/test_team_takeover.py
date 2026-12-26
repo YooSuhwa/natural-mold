@@ -8,6 +8,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from sqlalchemy import select
 
 from app.agent_runtime import checkpointer, prepared_run_inputs
+from app.agent_runtime.e2e_scripted_model import plain_tool_results
 from app.agent_runtime.runtime_hydration_guard import post_marker_execution
 from app.chat_recovery.fence import fence_for_run, run_fence_scope
 from app.models.conversation_run import ConversationRun, utc_now_naive
@@ -473,6 +474,7 @@ async def test_worker_admits_split_with_real_child_config(
 
 def install_model(monkeypatch, calls, dynamic, seed, state, milestones=None):
     def step(self, messages, *args, **kwargs):
+        messages = plain_tool_results(messages)
         last = messages[-1]
         tools = [m for m in messages if isinstance(m, ToolMessage)]
         if state in {"answer", "user"} and split.child_scope.get() and not tools:

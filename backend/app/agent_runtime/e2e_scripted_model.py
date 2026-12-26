@@ -784,6 +784,24 @@ def _is_rejected_tool_message(message: ToolMessage) -> bool:
     return "rejected the tool call" in content or "was not executed" in content
 
 
+def plain_tool_results(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
+    """The messages as the tools answered: scripts match on and repeat the bare result."""
+    from app.agent_runtime.runtime.tool_result_boundary import marks
+
+    plain: list[BaseMessage] = []
+    for message in messages:
+        if isinstance(message, ToolMessage):
+            opening, closing = marks(message.tool_call_id)
+            content = message.content
+            if isinstance(content, str):
+                content = content.removeprefix(f"{opening}\n").removesuffix(f"\n{closing}")
+            elif content and content[0] == {"type": "text", "text": opening}:
+                content = content[1:-1]
+            message = message.model_copy(update={"content": content})
+        plain.append(message)
+    return plain
+
+
 def _message_text(message: BaseMessage) -> str:
     content = message.content
     if isinstance(content, str):
@@ -1081,7 +1099,7 @@ class E2EScriptedChatModel(BaseChatModel):
     ) -> ChatResult:
         from app.chat_recovery.fence import current_run_fence
 
-        result = self._script(messages, stop, run_manager, **kwargs)
+        result = self._script(plain_tool_results(messages), stop, run_manager, **kwargs)
         fence = current_run_fence()
         if fence:
             for generation in result.generations:

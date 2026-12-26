@@ -34,6 +34,7 @@ from tests.test_moldy_access_run import CTX
 from tests.test_moldy_access_run import queue as queue
 from tests.test_moldy_access_runtime import synthetic
 from tests.test_moldy_sessions import configured as configured
+from tests.test_tool_result_boundary import marked
 
 pytestmark = pytest.mark.usefixtures("concurrent_sqlite_sessions")
 TEXT = "동네 책방에서 다음 주 수요일에 만나요."
@@ -317,7 +318,9 @@ async def test_graph_applies_access_before_human_approval(
         assert len(model.seen) == 2
         saved_id = await db.scalar(select(PrivateDraft.id))
         assert saved_id and str(saved_id) not in repr(model.seen)
-        assert model.seen[-1][-1].content == '{"saved":true}'
+        saved = model.seen[-1][-1]
+        assert isinstance(saved, ToolMessage)
+        assert saved.content == marked('{"saved":true}', saved.tool_call_id)
         assert output["messages"][-1].content == "완료"
     else:
         [pending] = output["__interrupt__"]

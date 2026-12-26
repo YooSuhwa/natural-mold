@@ -34,6 +34,7 @@ from tests.authz import prepared_materialization_testkit as kit
 from tests.conftest import TestSession
 from tests.feature_setting_helpers import company_default_on
 from tests.test_executor import _cfg
+from tests.test_tool_result_boundary import marked
 
 
 @pytest.mark.parametrize(
@@ -202,7 +203,7 @@ async def test_prepared_child_isolated_and_next_root_call_receives_steers_once(
         for i, m in enumerate(resumed)
         if isinstance(m, ToolMessage) and m.tool_call_id == "research"
     )
-    assert resumed[tool_idx].content == "retained tool result"
+    assert resumed[tool_idx].content == marked("retained tool result", "research")
     assert [m.content for m in resumed[tool_idx + 1 :]] == instructions
     async with TestSession() as tx:
         records = await list_steers(tx, **chat)

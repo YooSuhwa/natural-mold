@@ -6,6 +6,7 @@ import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
+from app.agent_runtime.e2e_scripted_model import plain_tool_results
 from app.agent_runtime.run_error_codes import protected_stream_error, run_error_code
 from app.agent_runtime.runtime_hydration_guard import post_marker_execution
 from app.chat_recovery.fence import fence_for_run, run_fence_scope
@@ -78,6 +79,7 @@ async def test_split_returns_once(
     generate = kit.GuardedScriptedModel._generate
 
     def step(self, messages, *args, **kwargs):
+        messages = plain_tool_results(messages)
         last = messages[-1]
         observed.append(str(last.content))
         if dynamic and str(last.content) == "시장 조사":
@@ -357,6 +359,7 @@ async def required_roundtrip(
     monkeypatch.setattr(kit.GuardedScriptedModel, "bind_tools", bind)
 
     def step(self, messages, *args, **kwargs):
+        messages = plain_tool_results(messages)
         last = messages[-1]
         child = child_scope.get()
         content = str(last.content)
@@ -578,6 +581,7 @@ async def mixed_peers(db, tmp_path, monkeypatch, *, late=False):
         return await original(self, messages, *args, **kwargs)
 
     def step(self, messages, *args, **kwargs):
+        messages = plain_tool_results(messages)
         item = child_scope.get()
         content = str(messages[-1].content)
         tools = [m for m in messages if isinstance(m, ToolMessage)]
@@ -745,6 +749,7 @@ async def run_team(db, monkeypatch, seed, prepare, step, while_child_thinks):
         return await original(self, messages, *args, **kwargs)
 
     def answer(self, messages, *args, **kwargs):
+        messages = plain_tool_results(messages)
         out = step(child_scope.get(), messages[-1])
         return ChatResult(generations=[ChatGeneration(message=out)])
 
@@ -922,6 +927,7 @@ async def handoff(db, tmp_path, monkeypatch, dynamic, boundary, *, reader=None, 
     calls = []
 
     def step(self, messages, *args, **kwargs):
+        messages = plain_tool_results(messages)
         last = messages[-1]
         if split.child_scope.get():
             calls.append("child")
@@ -1340,7 +1346,8 @@ async def test_listener_loses_permission_before_first_model(
                 TeamPolicy(revision=1, team_parent=True, team_peer=False),
             )
             await db.commit()
-            task_id = json.loads(str(messages[-1].content))["task_id"]
+            [*_, started] = plain_tool_results(messages)
+            task_id = json.loads(str(started.content))["task_id"]
             return ChatResult(
                 generations=[
                     ChatGeneration(message=call("wait_team_task", "wait", task_id=task_id))
@@ -1392,6 +1399,7 @@ def peer_model(seed, registered, seen, *, rejected_peer=False, intermediate=Fals
     from app.team.split import TEMP, child_scope
 
     def step(self, messages, *args, **kwargs):
+        messages = plain_tool_results(messages)
         item = child_scope.get()
         content = str(messages[-1].content)
         tools = [m for m in messages if isinstance(m, ToolMessage)]

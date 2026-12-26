@@ -28,7 +28,7 @@ from deepagents.profiles.harness.harness_profiles import (
     HarnessProfile,
 )
 from deepagents.profiles.provider.provider_profiles import apply_provider_profile
-from langchain.agents.middleware import AgentMiddleware, ModelRefusalMiddleware
+from langchain.agents.middleware import AgentMiddleware
 from langchain.chat_models import init_chat_model
 
 from app.agent_runtime.deep_agent_factory import actor_backend_impl
@@ -52,6 +52,7 @@ from app.agent_runtime.deepagents_private import (
 from app.agent_runtime.offload_storage import GENERAL_PURPOSE_ACTOR
 from app.agent_runtime.prepared_subagent_catalog import ACTOR_ID_KEY, PreparedChild
 from app.agent_runtime.private_chat_summarization import private_chat_summarizer
+from app.agent_runtime.runtime.tool_result_boundary import ToolResultBoundary
 
 type _Middleware = AgentMiddleware[Any, Any, Any]
 
@@ -140,7 +141,7 @@ def prepared_child_spec(
     if child_skills is not None:
         stack.append(SkillsMiddleware(backend=child_backend, sources=child_skills))
     append_prompt_caching_middleware(stack)
-    stack.append(ModelRefusalMiddleware())
+    stack.append(ToolResultBoundary())
     if general:
         slots = {m.name for m in stack}
         custom = [m for m in declared_middleware if m.name in slots]

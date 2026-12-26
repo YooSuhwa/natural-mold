@@ -4,6 +4,7 @@ import pytest
 from langchain_core.messages import AIMessage
 from sqlalchemy import select
 
+from app.agent_runtime.e2e_scripted_model import plain_tool_results
 from app.agent_runtime.runtime_hydration_guard import post_marker_execution
 from app.async_tasks import service, slots
 from app.chat_recovery.fence import fence_for_run, run_fence_scope
@@ -135,6 +136,7 @@ async def exercise_slot(
     seen = []
 
     async def step(self, messages, *args, **kwargs):
+        messages = plain_tool_results(messages)
         seen.append(str(messages[-1].content))
         result = await generate(self, messages, *args, **kwargs)
         last = messages[-1]

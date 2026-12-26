@@ -18,6 +18,20 @@ from app.conversation_gate.web_content import checked_json
 from app.guardrails.history import BLOCKED_ARGS, BLOCKED_RESULT, PLACEHOLDER
 from app.schemas.conversation_graph_input import CHECKPOINT_TOOL_BLOCK_MARKER
 
+_PERSON_DECISION = "moldy_person_decision"
+
+
+def is_person_decision(message: ToolMessage) -> bool:
+    """Whether LangChain's approval step wrote this in place of a result: a person's choice.
+
+    Only that step sets ``lc_source`` on a tool message: a tool or an MCP server returns content.
+    A protected chat keeps its own field instead, since the screen leaves out ``lc_source``.
+    """
+    fields = message.additional_kwargs
+    return (
+        fields.get("lc_source") == "hitl_interrupt_decision" or fields.get(_PERSON_DECISION) is True
+    )
+
 
 def tool_history_text(message: BaseMessage) -> str:
     if (
@@ -91,7 +105,12 @@ async def safe_tool_activity(
             else await checked_message_text(policy, message_text(message), direction=direction)
         )
         return ToolMessage(
-            id=ident, tool_call_id=call_id, name=name, content=text, status=message.status
+            id=ident,
+            tool_call_id=call_id,
+            name=name,
+            content=text,
+            status=message.status,
+            additional_kwargs={_PERSON_DECISION: True} if is_person_decision(message) else {},
         )
     if type(message) is AIMessage and message.tool_calls:
         if message.invalid_tool_calls or len(message.tool_calls) > 256:

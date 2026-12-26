@@ -50,6 +50,7 @@ from tests.authz.test_prepared_runtime_installed_compiler import (
 )
 from tests.feature_setting_helpers import enable_child_instructions
 from tests.sqlite_test_engine import TestSession
+from tests.test_tool_result_boundary import marked
 
 type SessionScope = Callable[[OrgContext], AbstractAsyncContextManager[AsyncSession]]
 
@@ -141,7 +142,9 @@ def assert_sibling_histories(child_model: ResearchModel) -> None:
         first, last = child_model._history[source]
         assert all(FOLLOWUP not in message.text for message in first)
         assert sum(FOLLOWUP in message.text for message in last) == expected_count
-        assert [m.text for m in last if isinstance(m, ToolMessage)] == [f"evidence {source}"]
+        assert [m.text for m in last if isinstance(m, ToolMessage)] == [
+            marked(f"evidence {source}", f"lookup-{source}")
+        ]
 
 
 def child_graph(

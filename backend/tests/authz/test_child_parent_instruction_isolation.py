@@ -50,6 +50,7 @@ from tests.authz.test_prepared_runtime_installed_compiler import (
     catalog_for,
     tool_messages,
 )
+from tests.test_tool_result_boundary import marked
 
 pytestmark = pytest.mark.usefixtures("steering_enabled")
 
@@ -196,8 +197,8 @@ async def test_concurrent_parent_and_child_followups_have_distinct_delivery_proo
         m.id for m in parent_final if isinstance(m, HumanMessage) and m.text == PARENT_TEXT
     ] == [steer.steer_message_id(parent.id)]
     assert {m.text for m in parent_final if isinstance(m, ToolMessage)} == {
-        "report alpha",
-        "report beta",
+        marked("report alpha", "delegate-alpha"),
+        marked("report beta", "delegate-beta"),
     }
     for source in ("alpha", "beta"):
         before, after = child._history[source]
@@ -207,7 +208,9 @@ async def test_concurrent_parent_and_child_followups_have_distinct_delivery_proo
         assert seen == (
             [child_instruction_message_id(accepted.instructions[0].id)] if source == "alpha" else []
         )
-        assert [m.text for m in after if isinstance(m, ToolMessage)] == [f"evidence {source}"]
+        assert [m.text for m in after if isinstance(m, ToolMessage)] == [
+            marked(f"evidence {source}", f"lookup-{source}")
+        ]
     assert tool_messages(result) == {
         "delegate-alpha": "report alpha",
         "delegate-beta": "report beta",
