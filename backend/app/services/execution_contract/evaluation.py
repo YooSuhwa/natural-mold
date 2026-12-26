@@ -230,10 +230,11 @@ async def claim_evaluation(
     """Metered evaluations only. This grant does not permit installing or executing a skill."""
     if intent.kind != "paid" or quote.billing != "member":
         raise ContractError("unsupported")
-    actor = await bind_evaluation(db, ctx, job_id, agent=agent)
     if agent is not None:
+        actor = await bind_evaluation(db, ctx, job_id, agent=agent)
         effect = await agent.lock_slot(db, actor, intent, quote)
     else:
+        actor = await bind_evaluation(db, ctx, job_id)
         effect = await plan_effect(db, actor, intent)
         if effect.state == "planned":
             await reserve(db, effect, quote)

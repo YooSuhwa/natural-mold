@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.execution_access import utc
+from app.authz.execution_mode import bind_org
 from app.authz.org_context import OrgContext
 from app.exceptions import AppError
 from app.models.execution_contract import (
@@ -127,6 +128,62 @@ class AgentBudget:
             ),
         )
 
+    async def held_slot(
+        self,
+        db: AsyncSession,
+        intent: Intent,
+        quote: Quote,
+        *,
+        actor: Participant | None = None,
+        granted: bool = False,
+    ) -> tuple[Effect, Reservation]:
+        ctx = self.organization
+        query = (
+            select(Effect, Reservation)
+            .join(Reservation, Reservation.effect_id == Effect.effect_id)
+            .join(
+                Participant,
+                (Participant.request_id == Effect.request_id)
+                & (Participant.path_id == Effect.path_id),
+            )
+            .where(
+                Participant.job_id == self.context.run_id,
+                Participant.run_source == "skill_evaluation",
+                Participant.tenant_id == ctx.tenant_id,
+                Participant.org_id == ctx.org_id,
+                Participant.caller_user_id == ctx.user_id,
+                Effect.tenant_id == ctx.tenant_id,
+                Effect.org_id == ctx.org_id,
+                Effect.slot_key == intent.slot,
+                Effect.effect_kind == intent.kind,
+                Effect.item_key == intent.item,
+                Effect.call_id == intent.call_id,
+                Effect.idempotency_class == intent.idempotency,
+                Effect.args_digest == intent.arguments,
+                Effect.plan_digest == intent.plan,
+                Effect.state == ("dispatching" if granted else "planned"),
+                Reservation.tenant_id == ctx.tenant_id,
+                Reservation.org_id == ctx.org_id,
+                Reservation.quote_id == quote.quote_id,
+                Reservation.provider == quote.provider,
+                Reservation.billing_kind == quote.billing,
+                Reservation.rate_version == quote.rate_version,
+                Reservation.max_amount == quote.maximum,
+                Reservation.expires_at == quote.expires,
+                Reservation.actual_amount.is_(None),
+                Reservation.state == ("dispatching" if granted else "reserved"),
+            )
+            .execution_options(populate_existing=True)
+        )
+        if actor is not None:
+            query = query.where(Participant.participant_id == actor.participant_id).with_for_update(
+                of=(Effect, Reservation)
+            )
+        row = (await db.execute(query)).one_or_none()
+        if not row:
+            raise ContractError("unreserved")
+        return row[0], row[1]
+
     async def lock_slot(
         self,
         db: AsyncSession,
@@ -152,45 +209,9 @@ class AgentBudget:
         )
         if not trial:
             raise ContractError("stale")
-        row = (
-            await db.execute(
-                select(Effect, Reservation)
-                .join(Reservation, Reservation.effect_id == Effect.effect_id)
-                .where(
-                    Effect.tenant_id == actor.tenant_id,
-                    Effect.org_id == actor.org_id,
-                    Effect.request_id == actor.request_id,
-                    Effect.path_id == actor.path_id,
-                    Effect.slot_key == intent.slot,
-                    Effect.effect_kind == intent.kind,
-                    Effect.item_key == intent.item,
-                    Effect.call_id == intent.call_id,
-                    Effect.idempotency_class == intent.idempotency,
-                    Effect.args_digest == intent.arguments,
-                    Effect.plan_digest == intent.plan,
-                    Reservation.tenant_id == actor.tenant_id,
-                    Reservation.org_id == actor.org_id,
-                    Reservation.quote_id == quote.quote_id,
-                    Reservation.provider == quote.provider,
-                    Reservation.billing_kind == quote.billing,
-                    Reservation.rate_version == quote.rate_version,
-                    Reservation.max_amount == quote.maximum,
-                    Reservation.actual_amount.is_(None),
-                )
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-        ).one_or_none()
-        if not row:
-            raise ContractError("unreserved")
-        effect, hold = row
-        if (
-            not hold.expires_at
-            or utc(hold.expires_at) != quote.expires
-            or (effect.state, hold.state)
-            != (("planned", "reserved") if grant is None else ("dispatching", "dispatching"))
-        ):
-            raise ContractError("unreserved")
+        effect, hold = await self.held_slot(
+            db, intent, quote, actor=actor, granted=grant is not None
+        )
         if grant is not None:
             await _verify_attempt(db, actor, effect, grant)
         await _verify_funding(db, actor, hold)
@@ -293,6 +314,9 @@ async def claim_slot(
     budget = AgentBudget(context, started_at)
     budget.check_time()
     intent, quote = budget.allocation(slot)
+    ctx = budget.organization
+    await bind_org(db, ctx.tenant_id, ctx.org_id)
+    await budget.held_slot(db, intent, quote)
     grant = await claim_evaluation(
         db, budget.organization, context.run_id, intent, quote, agent=budget
     )
