@@ -5,14 +5,12 @@ from __future__ import annotations
 import asyncio
 
 from deepagents.backends import BackendProtocol
-from deepagents.middleware.summarization import (
-    SummarizationMiddleware,
-    compute_summarization_defaults,
-)
+from deepagents.middleware.summarization import SummarizationMiddleware
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AnyMessage
 
 from app.agent_runtime.deepagents_private import _extract_data_url
+from app.agent_runtime.summarization_defaults import compute_summarization_defaults
 
 
 class PolicyAwareSummarizer(SummarizationMiddleware):
@@ -55,12 +53,22 @@ class NoArchiveSummarizer(PolicyAwareSummarizer):
         return await asyncio.to_thread(self._offload_inline_media, backend, messages)
 
     def _offload_to_backend(
-        self, backend: BackendProtocol, messages: list[AnyMessage], session_id: str
+        self,
+        backend: BackendProtocol,
+        messages: list[AnyMessage],
+        session_id: str,
+        *,
+        create: bool = False,
     ) -> str:
         return ""
 
     async def _aoffload_to_backend(
-        self, backend: BackendProtocol, messages: list[AnyMessage], session_id: str
+        self,
+        backend: BackendProtocol,
+        messages: list[AnyMessage],
+        session_id: str,
+        *,
+        create: bool = False,
     ) -> str:
         return ""
 

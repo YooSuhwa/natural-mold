@@ -22,7 +22,6 @@ from typing import Any
 from deepagents.middleware.filesystem import FilesystemMiddleware
 from deepagents.middleware.patch_tool_calls import PatchToolCallsMiddleware
 from deepagents.middleware.skills import SkillsMiddleware
-from deepagents.middleware.summarization import create_summarization_middleware
 from deepagents.profiles.harness.harness_profiles import (
     GeneralPurposeSubagentProfile,
     HarnessProfile,
@@ -53,6 +52,7 @@ from app.agent_runtime.offload_storage import GENERAL_PURPOSE_ACTOR
 from app.agent_runtime.prepared_subagent_catalog import ACTOR_ID_KEY, PreparedChild
 from app.agent_runtime.private_chat_summarization import private_chat_summarizer
 from app.agent_runtime.runtime.tool_result_boundary import ToolResultBoundary
+from app.agent_runtime.summarization_defaults import create_summarization_middleware
 
 type _Middleware = AgentMiddleware[Any, Any, Any]
 
@@ -77,7 +77,9 @@ def _apply_profile_middleware(
     stack = _apply_custom_middleware(stack, custom, core_names=core_names)
     stack = _apply_excluded_middleware(stack, profile, **matched)
     if verify:
-        _verify_excluded_middleware_coverage(profile, classes, names, **required)
+        _verify_excluded_middleware_coverage(
+            profile.excluded_middleware, classes, names, **required
+        )
     if profile.excluded_tools:
         stack.append(_ToolExclusionMiddleware(excluded=profile.excluded_tools))
     return stack

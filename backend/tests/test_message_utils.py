@@ -361,7 +361,9 @@ def test_rest_messages_retain_checkpoint_identity_for_runtime_actions() -> None:
 
 def test_rest_messages_without_checkpoint_ids_keep_a_stable_runtime_identity() -> None:
     conversation_id = uuid.uuid4()
-    responses = langchain_messages_to_response([AIMessage(content="Answer")], conversation_id)
+    responses = langchain_messages_to_response(
+        [AIMessage(content="Answer", id=None)], conversation_id
+    )
     assert responses[0].id == uuid.uuid5(conversation_id, "0")
     assert responses[0].model_dump().get("runtime_message_id") == "synthetic-0"
 

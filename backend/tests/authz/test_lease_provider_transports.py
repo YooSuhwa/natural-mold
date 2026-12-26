@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, cast
 
 import google.genai as genai_pkg
@@ -184,6 +185,29 @@ async def test_google_cleanup_closes_each_owned_side_once(wire: Wire) -> None:
     await model.aclose()
     assert counts == {"sync": 1, "async": 1, "sdk_aio": 0}
     assert injected.is_closed
+
+
+async def test_google_model_keeps_one_owner_for_its_clients(wire: Wire) -> None:
+    owned = build("google", guard_for(wire))
+    model = cast(LeaseGoogleChatModel, owned.model)
+    assert model.client is not None
+    assert model.async_client is model.client.aio
+    assert owned._cleanup._loop is asyncio.get_running_loop()
+    assert model._lease_cleanup is owned._cleanup
+    assert "_client_cleanup" not in (model.__pydantic_private__ or {})
+    await model.aclose()
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{}, {"use_interactions_api": True}, {"background": True}, {"model": "deep-research-pro"}],
+)
+def test_google_never_leaves_the_lease_transport_for_the_interactions_api(
+    wire: Wire, monkeypatch: pytest.MonkeyPatch, kwargs: dict[str, Any]
+) -> None:
+    monkeypatch.setenv("LANGCHAIN_GOOGLE_USE_INTERACTIONS_API", "true")
+    model = cast(LeaseGoogleChatModel, build("google", guard_for(wire)).model)
+    assert model._use_interactions_api(kwargs) is False
 
 
 @pytest.mark.asyncio

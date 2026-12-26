@@ -178,7 +178,7 @@ async def compare(first: Path, second: Path) -> None:
     if versions != {
         "ag-ui-protocol": "1.0.0",
         "ag-ui-langgraph": "0.0.48",
-        "langgraph": "1.2.24",
+        "langgraph": "1.3.6",
     }:
         raise ValueError(f"unexpected reference environment: {versions}")
     reference = await reference_signature()

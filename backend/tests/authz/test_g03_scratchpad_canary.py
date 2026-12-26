@@ -23,7 +23,7 @@ class _State(TypedDict):
 
 
 def test_pinned_langgraph_exposes_the_scratchpad_key() -> None:
-    assert importlib.metadata.version("langgraph").startswith("1.2.")
+    assert importlib.metadata.version("langgraph").startswith("1.3.")
     assert connection_guard_resume.CONFIG_KEY_SCRATCHPAD is not None
 
 

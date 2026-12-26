@@ -6,7 +6,7 @@
 |------|----------------------|
 | Backend | FastAPI app factory in `backend/app/main.py` and async SQLAlchemy services |
 | Frontend | Next.js 16.2.2 + React 19.2.4 App Router, `next-intl`, TanStack Query, Jotai |
-| Runtime | LangChain 1.x + LangGraph 1.2.24 + `deepagents>=0.7.43,<0.8` (lock: 0.7.43) |
+| Runtime | LangChain 1.x + LangGraph 1.3.6 (`<1.4`) + `deepagents>=0.7.56,<0.8` (lock: 0.7.56) |
 | Database | PostgreSQL 16, Alembic head `i100_agent_office_appearance` |
 | Auth | ADR-016 JWT HS256, HttpOnly cookies, CSRF double-submit, refresh rotation, `super_user` |
 | Credentials | Cipher V2 and system/user credential separation |

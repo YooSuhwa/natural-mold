@@ -284,7 +284,7 @@ docker compose up -d --build
 |---|---|
 | 프론트엔드 | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
 | 백엔드 | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
-| 에이전트 런타임 | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.43 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
+| 에이전트 런타임 | LangChain 1.x, LangGraph 1.3.6, `deepagents` 0.7.56 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
 | 데이터 | PostgreSQL 16, Alembic head `i100_agent_office_appearance` |
 | 권한 | 소유자 판정(legacy) 또는 OpenFGA(shadow / enforce), 선택적 PostgreSQL 행 단위 보안(RLS) |
 | 라이선스 | MIT |

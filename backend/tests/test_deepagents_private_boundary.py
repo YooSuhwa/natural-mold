@@ -79,7 +79,7 @@ SIGNATURES: dict[str, list[str]] = {
     "_rewrite_data_url_blocks": ["messages", "path_map"],
     "_validate_excluded_middleware_config": ["profile", "required_classes", "required_names"],
     "_verify_excluded_middleware_coverage": [
-        "profile",
+        "excluded",
         "matched_classes",
         "matched_names",
         "required_classes",
@@ -123,7 +123,7 @@ def test_the_task_tool_still_shows_the_graphs_it_runs() -> None:
 
     found = deepagents_private.compiled_subagents(graph)
 
-    assert sorted(child.name for child in found) == ["general-purpose", "helper"]
+    assert {child.name for child in found} == {"general-purpose", "helper"}
     assert all("model" in child.nodes for child in found)
     assert deepagents_private.compiled_subagents(found[0]) == []
 
