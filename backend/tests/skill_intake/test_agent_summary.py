@@ -10,6 +10,7 @@ import pytest
 from app.marketplace.skill_runtime import SkillToolContext
 from app.models.skill_evaluation import SkillEvaluationRun, SkillEvaluationSet
 from app.services.skill_evaluation_worker_types import SkillEvaluationContext
+from app.skills.intake import agent_summary
 from app.skills.intake.agent_summary import build_recovered_result, build_result
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
@@ -233,7 +234,7 @@ def test_interruption_keeps_earlier_verdicts_and_only_known_charges(tmp_path, re
     trials, events, _ = _fixture(context)
     rows = trials[:2]
     rows[1].status, rows[1].passed, rows[1].reason_code = "unmeasured", None, reason
-    unknown = None if reason == "provider_unknown" else 0
+    unknown = None if reason == "run_timeout" else 0
     incoming = [
         *events[:4],
         {
@@ -397,3 +398,33 @@ def test_truncated_plan_preserves_both_arms_without_claiming_complete_pairs(tmp_
         "pass_rate": 0,
     }
     assert stopped.benchmark["valid"] == 0 and "lift" not in stopped.benchmark
+
+
+def test_recovery_preserves_verified_calls_when_one_charge_is_unknown(tmp_path):
+    context = _context(tmp_path)
+    trials, events, _ = _fixture(context)
+    run = SkillEvaluationRun(id=context.run_id, user_id=TEST_USER_ID, run_config=context.config)
+    for event in events:
+        event.pop("tokens_measured")
+    events[5].update(cost_usd=None, tokens_in=None, tokens_out=None)
+    events.append({**events[0], "slot": "agent/2/0/with_skill/10"})
+    first, second = trials[:2]
+    for row in (first, second):
+        row.model_calls = row.tokens_in = row.tokens_out = row.cost_usd = None
+    assert agent_summary.usage_for_trial(first, events) == (4, 17000, 1200, Decimal("0.06900000"))
+    assert agent_summary.usage_for_trial(second, events) == (2, None, None, None)
+    recovered = build_recovered_result(
+        run,
+        [first, second],
+        reason_code="evaluation_interrupted",
+        ctx=unit_context(TEST_USER_ID),
+        events=events,
+    )
+    assert recovered.usage and recovered.usage["model_calls"] == 6
+    assert recovered.usage["cost_usd"] is None
+    assert recovered.usage["known_cost_usd"] == float(
+        sum(Decimal(e["cost_usd"]) for e in events[:5])
+    )
+    assert recovered.usage["known_tokens_in"] == sum(e["tokens_in"] for e in events[:5])
+    assert recovered.usage["known_tokens_out"] == sum(e["tokens_out"] for e in events[:5])
+    assert PRIVATE not in str(recovered)

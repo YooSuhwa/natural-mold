@@ -7,6 +7,7 @@ from decimal import Decimal, InvalidOperation
 from statistics import fmean
 from uuid import UUID
 
+from app.agent_runtime.skill_evaluation_tools import MAX_STEPS
 from app.authz.org_context import OrgContext
 from app.exceptions import AppError
 from app.models.skill_evaluation import SkillEvaluationRun
@@ -155,6 +156,24 @@ def _usage(
     return result
 
 
+def usage_for_trial(
+    trial: Trial, events: Sequence[dict]
+) -> tuple[int | None, int | None, int | None, Decimal | None]:
+    key = trial.case_index, trial.repeat_index, trial.arm
+    slots = {
+        f"{purpose}/{trial.case_index}/{trial.repeat_index}/{trial.arm}/{n}"
+        for purpose, limit in (("agent", MAX_STEPS), ("grade", 2))
+        for n in range(limit)
+    }
+    usage = _usage({key: trial}, events, slots) or {}
+    return (
+        _number(usage.get("model_calls")),
+        _number(usage.get("tokens_in")),
+        _number(usage.get("tokens_out")),
+        _amount(usage.get("exact_cost_usd")),
+    )
+
+
 def _usable(quote: dict) -> bool:
     options = quote.get("options")
     if not isinstance(options, dict) or not {"repeats", "baseline_comparison"} <= options.keys():
@@ -179,7 +198,7 @@ def _usable(quote: dict) -> bool:
         and isinstance(trials, list)
         and 1 <= len(trials) <= len(indexes) * request.repeats * 2
         and isinstance(slots, list)
-        and len(slots) <= len(trials) * 12
+        and len(slots) <= len(trials) * (MAX_STEPS + 2)
         and all(isinstance(slot, str) and len(slot) <= 64 for slot in slots)
     ):
         return False
@@ -243,9 +262,10 @@ def build_recovered_result(
     *,
     reason_code: str,
     ctx: OrgContext | None = None,
+    events: Sequence[dict] = (),
 ) -> SkillEvaluationResult:
     plan = _summary_plan(run.run_config, reason_code)
-    return _aggregate(plan, run.id, run.user_id, ctx, trials, [], reason_code)
+    return _aggregate(plan, run.id, run.user_id, ctx, trials, events, reason_code)
 
 
 def _aggregate(
