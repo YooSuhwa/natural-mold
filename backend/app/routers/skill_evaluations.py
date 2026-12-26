@@ -279,6 +279,7 @@ async def create_skill_evaluation_run(
             db,
             user=user,
             request=request,
+            tenant_id=context.tenant_id,
             skill_id=skill.id,
             evaluation_set_id=evaluation_set.id,
         )

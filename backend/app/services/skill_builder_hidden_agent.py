@@ -61,7 +61,7 @@ async def get_or_create_skill_builder_agent(
     if existing is not None:
         return existing, False
 
-    resolved = await resolve_system_model(db, "text_primary")
+    resolved = await resolve_system_model(db, "text_primary", tenant_id=context.tenant_id)
     agent = Agent(
         id=agent_id,
         user_id=context.user_id,
