@@ -1,10 +1,12 @@
 import Markdown from 'react-markdown'
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
 import '@testing-library/jest-dom/vitest'
 
 import { CHAT_FINAL_REMARK_PLUGINS } from '../markdown-final-plugins'
 import { CHAT_STREAMING_REMARK_PLUGINS } from '../markdown-streaming-plugins'
+
+afterEach(cleanup)
 
 const TABLE_MARKDOWN = `| 시간대 | 장소 | 활동 |
 |--------|------|------|

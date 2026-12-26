@@ -47,4 +47,4 @@ artifacts.
 |---|---|---|---|
 | `psycopg`, `psycopg-pool`, `psycopg-binary` | LangGraph Postgres checkpointer / backend runtime | LGPL-3.0-only | Required for current Postgres checkpointer path. Keep license notices when distributing backend bundles or containers. |
 | `certifi` | outbound TLS verification via backend HTTP clients | MPL-2.0 | Directly imported in backend TLS setup and also pulled transitively by HTTP clients. |
-| `orjson` | backend SSE serialization hot path | MPL-2.0 and Apache-2.0/MIT components | Direct backend dependency; can be replaced by stdlib JSON if this license note is undesirable. |
+| [`meteorjson`](https://github.com/trailofbits/meteorjson) | Backend event streams and checkpoint data | MPL-2.0 AND (Apache-2.0 OR MIT) | Direct dependency. The distribution includes the license texts for the project and its upstream components. |

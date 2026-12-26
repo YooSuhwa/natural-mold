@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import anyio
-import orjson
+import meteorjson
 from starlette.requests import ClientDisconnect
 from starlette.responses import StreamingResponse
 from starlette.types import Message, Receive, Scope, Send
@@ -28,7 +28,7 @@ Frame = dict[str, object]
 
 
 def encode_frame(frame: Frame) -> bytes:
-    return b"data: " + orjson.dumps(frame) + b"\n\n"
+    return b"data: " + meteorjson.dumps(frame) + b"\n\n"
 
 
 @dataclass(frozen=True, slots=True)

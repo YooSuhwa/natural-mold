@@ -5,10 +5,7 @@ from __future__ import annotations
 from typing import assert_never
 
 from deepagents.backends import BackendProtocol
-from deepagents.middleware.summarization import (
-    SummarizationMiddleware,
-    compute_summarization_defaults,
-)
+from deepagents.middleware.summarization import SummarizationMiddleware
 from langchain_core.language_models import BaseChatModel
 
 from app.agent_runtime.archive_summarization import (
@@ -21,6 +18,7 @@ from app.agent_runtime.runtime_policy import (
     SummarizationAutoPolicyV1,
     SummarizationPresetPolicyV1,
 )
+from app.agent_runtime.summarization_defaults import compute_summarization_defaults
 
 
 class RuntimeSummarizationPolicyError(Exception):
@@ -78,6 +76,7 @@ def create_stored_summarization_middleware(
                     "max_length": 2000,
                     "truncation_text": "...(truncated)",
                 },
+                reuse_agent_prompt=False,
             )
         case unreachable:
             assert_never(unreachable)

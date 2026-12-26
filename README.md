@@ -328,7 +328,7 @@ upgrade.
 |---|---|
 | Frontend | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
 | Backend | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
-| Agent runtime | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.43 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
+| Agent runtime | LangChain 1.x, LangGraph 1.3.6, `deepagents` 0.7.56 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
 | Data | PostgreSQL 16, Alembic head `i100_agent_office_appearance` |
 | Authorization | Owner checks (legacy) or OpenFGA (shadow / enforce), optional PostgreSQL row-level security |
 | License | MIT |

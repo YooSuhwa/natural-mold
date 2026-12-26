@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 import anyio
-import orjson
+import meteorjson
 from anyio.lowlevel import checkpoint_if_cancelled
 from fastapi import HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -351,7 +351,9 @@ class _Reader:
 
 
 def _sse(frame: CommittedFrame) -> bytes:
-    return b"id: " + frame.id.encode("ascii") + b"\ndata: " + orjson.dumps(frame.event) + b"\n\n"
+    return (
+        b"id: " + frame.id.encode("ascii") + b"\ndata: " + meteorjson.dumps(frame.event) + b"\n\n"
+    )
 
 
 def _end_read(code: str) -> bytes:
@@ -361,7 +363,7 @@ def _end_read(code: str) -> bytes:
         "message": "Reload the authorized chat snapshot.",
         "metadata": {"moldy": {"readInterrupted": True}},
     }
-    return b"data: " + orjson.dumps(payload) + b"\n\n"
+    return b"data: " + meteorjson.dumps(payload) + b"\n\n"
 
 
 def _headers(target: ReadTarget) -> dict[str, str]:

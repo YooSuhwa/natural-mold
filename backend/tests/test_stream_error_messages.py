@@ -9,6 +9,7 @@ import pytest
 from ag_ui.core import RunErrorEvent
 from langchain.agents import create_agent
 from langchain.agents.middleware import ModelCallLimitMiddleware, ToolCallLimitMiddleware
+from langchain_anthropic import StreamChunkTimeoutError as AnthropicStreamTimeout
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.tools import tool
@@ -141,6 +142,7 @@ _CUT = "peer closed connection without sending complete message body (incomplete
         (openai.APITimeoutError(request=_REQUEST), MODEL_TIMEOUT),
         (anthropic.APITimeoutError(request=_ANTHROPIC_REQUEST), MODEL_TIMEOUT),
         (StreamChunkTimeoutError(60), MODEL_TIMEOUT),
+        (AnthropicStreamTimeout(60), MODEL_TIMEOUT),
     ],
     ids=lambda value: (
         type(value).__module__.split(".")[0] + "." + type(value).__name__

@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import anyio
-import orjson
+import meteorjson
 import pytest
 from fastapi import Request
 from fastapi.responses import StreamingResponse
@@ -193,7 +193,7 @@ async def _events(response: StreamingResponse) -> AsyncIterator[dict[str, Any]]:
         block = chunk.encode() if isinstance(chunk, str) else bytes(chunk)
         for line in block.splitlines():
             if line.startswith(b"data: "):
-                yield orjson.loads(line.removeprefix(b"data: "))
+                yield meteorjson.loads(line.removeprefix(b"data: "))
 
 
 async def _through(reader: AsyncIterator[dict[str, Any]], text: str) -> list[dict[str, Any]]:
@@ -276,7 +276,7 @@ async def test_new_child_and_file_continue_live_after_identical_prefix(
     assert started["parentMessageId"] == issuer["parentMessageId"]
     [card] = [e for e in all_events if e.get("activityType") == "moldy.file_event"]
     assert card["content"]["version_id"] == str(turn.version_id)
-    assert b"private caption" not in orjson.dumps(all_events)
+    assert b"private caption" not in meteorjson.dumps(all_events)
 
 
 async def test_late_grant_delivers_newly_visible_tail_once(
@@ -314,7 +314,7 @@ async def test_new_grant_changes_already_read_prefix_and_requires_fresh_snapshot
     remaining = [event async for event in stream]
     assert remaining[-1]["type"] == "RUN_ERROR"
     assert remaining[-1]["code"] == "AG_UI_SNAPSHOT_REQUIRED"
-    assert str(turn.file_id).encode() not in orjson.dumps(remaining)
+    assert str(turn.file_id).encode() not in meteorjson.dumps(remaining)
 
     cold = await turn.attach()
     recovered = [event async for event in cold]
@@ -349,7 +349,7 @@ async def test_revoked_scope_stops_before_next_committed_batch(
     remaining = [event async for event in stream]
     assert remaining[-1]["type"] == "RUN_ERROR"
     assert remaining[-1]["code"] == "AG_UI_SNAPSHOT_REQUIRED"
-    body = orjson.dumps(remaining)
+    body = meteorjson.dumps(remaining)
     assert b"child answer" not in body and b"unsent" not in body
     assert str(turn.file_id).encode() not in body
 
@@ -376,7 +376,7 @@ async def test_reader_revalidates_before_delivering_prefetched_file(
     after_revocation = [event async for event in stream]
     assert after_revocation[-1]["type"] == "RUN_ERROR"
     assert after_revocation[-1]["code"] == "AG_UI_SNAPSHOT_REQUIRED"
-    assert str(turn.file_id).encode() not in orjson.dumps(after_revocation)
+    assert str(turn.file_id).encode() not in meteorjson.dumps(after_revocation)
 
 
 @pytest.mark.parametrize("wrapped", [True, False])

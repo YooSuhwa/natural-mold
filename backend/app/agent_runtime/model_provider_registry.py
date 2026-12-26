@@ -110,16 +110,13 @@ _IDLE_TIMEOUT_SECONDS = 600.0
 def idle_timeout_options(provider: str) -> dict[str, float]:
     """How long a model server may send nothing; it never limits an answer that is arriving.
 
-    LangChain turns off the OpenAI and Anthropic SDKs' own ten minutes and ends an OpenAI
-    stream after two minutes without a chunk, which a model that thinks can need. Google's SDK
-    reads the option as a limit on the whole answer, so its models get none.
+    LangChain turns off the OpenAI and Anthropic SDKs' own ten minutes and ends a stream after
+    two minutes without a chunk, which a model that thinks can need. Google's SDK reads the
+    option as a limit on the whole answer, so its models get none.
     """
     if provider == "google":
         return {}
-    idle = {"timeout": _IDLE_TIMEOUT_SECONDS}
-    if provider != "anthropic":
-        idle["stream_chunk_timeout"] = _IDLE_TIMEOUT_SECONDS
-    return idle
+    return {"timeout": _IDLE_TIMEOUT_SECONDS, "stream_chunk_timeout": _IDLE_TIMEOUT_SECONDS}
 
 
 _OPENAI_FAMILY_BASE_URLS: dict[str, str] = {

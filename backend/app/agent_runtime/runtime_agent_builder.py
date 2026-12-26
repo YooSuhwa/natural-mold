@@ -10,7 +10,6 @@ from functools import partial
 from typing import Any, assert_never
 
 from deepagents.middleware.filesystem import FilesystemMiddleware, FilesystemPermission
-from deepagents.middleware.summarization import compute_summarization_defaults
 from langchain_core.language_models import BaseChatModel
 from langchain_core.tools import BaseTool
 
@@ -47,6 +46,7 @@ from app.agent_runtime.runtime_subagent_normalization import _SUMMARIZATION_MIDD
 from app.agent_runtime.runtime_summarization_policy import (
     create_stored_summarization_middleware,
 )
+from app.agent_runtime.summarization_defaults import compute_summarization_defaults
 from app.approvals.unattended import UnattendedMode
 from app.guardrails.middleware import Guard
 from app.guardrails.tool_risk import ToolRiskPolicy

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable, Coroutine
+from typing import Any
 
 import anyio
 import pytest
@@ -21,7 +22,7 @@ from tests.integration.test_conversation_run_delete_races import (
 from tests.integration.test_conversation_run_delete_races import graph as graph
 from tests.integration.test_conversation_run_delete_races import pg_factory as pg_factory
 
-type Request = Callable[[AsyncSession, SeededGraph], Awaitable[None]]
+type Request = Callable[[AsyncSession, SeededGraph], Coroutine[Any, Any, None]]
 
 
 async def _narrow_policy(db: AsyncSession, graph: SeededGraph) -> None:

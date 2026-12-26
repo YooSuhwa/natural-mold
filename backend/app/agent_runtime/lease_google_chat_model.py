@@ -24,6 +24,7 @@ before delegating to the installed builder.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, Self
 
 from google.genai import Client
@@ -43,6 +44,7 @@ from app.agent_runtime.lease_google_transport import (
     GOOGLE_ADAPTER_MAX_RETRIES,
     GOOGLE_CANONICAL_BASE_URL,
     GOOGLE_SDK_ATTEMPTS,
+    GoogleOwnedCleanup,
     ProviderTransportDescriptor,
     take_pending_google_transport,
     verify_and_freeze_google_transport,
@@ -69,6 +71,7 @@ class LeaseGoogleChatModel(LeaseBoundChatModelMixin, ChatGoogleGenerativeAI):
 
     _lease_guard: LeaseSendGuard | None = PrivateAttr(default=None)
     _lease_transport: ProviderTransportDescriptor | None = PrivateAttr(default=None)
+    _lease_cleanup: GoogleOwnedCleanup = PrivateAttr()
 
     @model_validator(mode="before")
     @classmethod
@@ -113,7 +116,7 @@ class LeaseGoogleChatModel(LeaseBoundChatModelMixin, ChatGoogleGenerativeAI):
         )
         self.client = Client(api_key=api_key, http_options=http_options)
         bundle.cleanup.sdk_client = self.client
-        self._client_cleanup = bundle.cleanup  # type: ignore[assignment]
+        self._lease_cleanup = bundle.cleanup
         self._lease_transport = verify_and_freeze_google_transport(
             self.client, bundle, headers=headers
         )
@@ -127,6 +130,22 @@ class LeaseGoogleChatModel(LeaseBoundChatModelMixin, ChatGoogleGenerativeAI):
         if getattr(self, "_use_vertexai", True) or self.credentials is not None:
             raise LeaseProviderTransportError("google auth path cannot retain the owned client")
         reject_transport_overrides({"model_kwargs": self.model_kwargs}, where="google construction")
+
+    @property
+    def async_client(self) -> Any:
+        """The SDK's async side. LangChain's own property would add a second owner that
+        closes these clients again and forgets which event loop used them."""
+        if self.client is None:
+            raise LeaseProviderTransportError("google client is not built")
+        self._lease_cleanup.register_async_loop()
+        return self.client.aio
+
+    async def aclose(self) -> None:
+        await self._lease_cleanup.aclose()
+
+    def _use_interactions_api(self, kwargs: Mapping[str, Any]) -> bool:
+        """The Interactions API opens HTTP clients of its own, outside the lease's transport."""
+        return False
 
     def _build_request_config(self, *args: Any, **kwargs: Any) -> Any:
         """Reject per-request transport/retry overrides before the installed builder."""

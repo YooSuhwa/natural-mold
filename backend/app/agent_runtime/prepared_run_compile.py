@@ -23,7 +23,6 @@ from typing import TYPE_CHECKING, Any
 
 from deepagents import create_deep_agent
 from deepagents.middleware.subagents import SubAgentMiddleware
-from deepagents.middleware.summarization import create_summarization_middleware
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.runnables import RunnableLambda
 
@@ -45,6 +44,7 @@ from app.agent_runtime.prepared_task_middleware import (
 from app.agent_runtime.prepared_task_tool_handler import PreparedStateProjector
 from app.agent_runtime.private_chat_summarization import private_chat_summarizer
 from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
+from app.agent_runtime.summarization_defaults import create_summarization_middleware
 from app.conversation_gate.model_middleware import chat_model_build, irreversible_guard
 from app.guardrails.middleware import Guard, guard_stack, refusal_copy_stack
 from app.guardrails.tool_risk import ToolRiskPolicy, apply_to_agent

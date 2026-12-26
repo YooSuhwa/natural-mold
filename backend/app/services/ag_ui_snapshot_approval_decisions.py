@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-import orjson
+import meteorjson
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.ag_ui_v1 import public_subagent_id
@@ -81,7 +81,7 @@ def _visible_issuers(
             if not encoded and approval_arguments and link.subagent_run_id is None:
                 encoded = approval_arguments.get(physical, {}).get(call_id, encoded)
             try:
-                arguments = orjson.loads(encoded)
+                arguments = meteorjson.loads(encoded)
             except (ValueError, RecursionError):
                 continue
             if isinstance(arguments, dict):

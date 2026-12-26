@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-import orjson
+import meteorjson
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -157,7 +157,7 @@ async def test_cross_page_historical_text_is_checked_before_prefix_and_cursor(
         assert all(frame.matches(parse_cursor(frame.id, target.scope)) for frame in frames)
         events = [(f.id, f.event) for f in frames]
         for fragment in (local.encode(), b"example.org"):
-            assert fragment not in orjson.dumps(events)
+            assert fragment not in meteorjson.dumps(events)
         return projection.prefix_digest.hexdigest(), events
 
     assert await replay("synthetic.alice") == await replay("synthetic.betty")
@@ -227,7 +227,7 @@ async def test_stamped_pinned_blocks_remain_progressive_and_preserve_measured_us
     (terminal_usage,) = last.frames[-1].event["usage"]
     assert terminal_usage["totalTokens"] == 11 and terminal_usage["provider"] == "provider"
     assert "model" not in terminal_usage
-    assert b"synthetic-private" not in orjson.dumps(frames)
+    assert b"synthetic-private" not in meteorjson.dumps(frames)
 
 
 async def test_unknown_terminal_code_and_unfinished_historical_text_stay_private() -> None:
@@ -240,7 +240,7 @@ async def test_unknown_terminal_code_and_unfinished_historical_text_stay_private
     target.run.error_code = "private-failure@example.test"
     batch = await _fold(projection, target, _row(2, {"event": "failed"}, method="lifecycle"))
     assert batch.terminal and batch.frames[-1].event["type"] == "RUN_ERROR"
-    assert b"private" not in orjson.dumps([frame.event for frame in batch.frames])
+    assert b"private" not in meteorjson.dumps([frame.event for frame in batch.frames])
 
 
 async def test_blocking_policy_exposes_no_detected_message_or_developer_error() -> None:
@@ -413,7 +413,7 @@ async def test_strict_replay_scopes_text_and_usage_to_each_authorized_child() ->
     outcomes = CurrentReadInterrupts(child_terminal_statuses={first: "completed", second: "failed"})
     last = await projection.fold(target, page, outcomes)
     frames = [frame.event for frame in first_batch.frames + last.frames]
-    body = orjson.dumps(frames)
+    body = meteorjson.dumps(frames)
     for value in ("sensitive-", "example.org", "unreviewed-child", "Unbound", public_names[hidden]):
         assert value.encode() not in body
     assert last.terminal and frames[-1]["type"] == "RUN_FINISHED"
@@ -512,7 +512,7 @@ async def test_persisted_delegation_replays_checked_tool_and_child_links_without
 
     frames = [event async for event in await turn.attach()]
     assert frames[-1]["type"] == "RUN_FINISHED"
-    assert b"private-" not in orjson.dumps(frames)
+    assert b"private-" not in meteorjson.dumps(frames)
     assert not any(e["type"] == "TOOL_CALL_ARGS" for e in frames)
     call_id = public_tool_call_id(str(child_case.run_id), None, "issuer", CALL)
     child_id = public_subagent_id(str(turn.conversation_id), CHILD)

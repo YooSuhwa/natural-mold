@@ -9,7 +9,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Protocol, cast
 
-import orjson
+import meteorjson
 from langgraph.errors import GraphInterrupt
 from langgraph.types import Command
 
@@ -65,7 +65,7 @@ class StreamErrorRecord:
 
 
 def format_sse(event: str, data: dict[str, Any], *, event_id: str | None = None) -> str:
-    payload = orjson.dumps(data).decode()
+    payload = meteorjson.dumps(data).decode()
     if event_id:
         return f"event: {event}\nid: {event_id}\ndata: {payload}\n\n"
     return f"event: {event}\ndata: {payload}\n\n"

@@ -193,7 +193,8 @@ def connection_error_code(error: BaseException | None) -> str | None:
     import httpx
     import httpx2
     import openai
-    from langchain_openai import StreamChunkTimeoutError
+    from langchain_anthropic import StreamChunkTimeoutError as AnthropicStreamTimeout
+    from langchain_openai import StreamChunkTimeoutError as OpenAIStreamTimeout
 
     from app.outbound.destination import OutboundBlockedError, OutboundResolveError
 
@@ -208,7 +209,13 @@ def connection_error_code(error: BaseException | None) -> str | None:
             return ADDRESS_BLOCKED
     for item in causes:
         if isinstance(
-            item, (openai.APITimeoutError, anthropic.APITimeoutError, StreamChunkTimeoutError)
+            item,
+            (
+                openai.APITimeoutError,
+                anthropic.APITimeoutError,
+                OpenAIStreamTimeout,
+                AnthropicStreamTimeout,
+            ),
         ):
             return PROVIDER_TIMEOUT
         if isinstance(item, (openai.APIConnectionError, anthropic.APIConnectionError)):

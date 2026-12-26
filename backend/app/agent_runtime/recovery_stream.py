@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-import orjson
+import meteorjson
 
 from app.agent_runtime import event_names
 from app.agent_runtime.chat_steer_model_delivery import steer_message_id
@@ -188,7 +188,7 @@ def _usage_key(data: Mapping[str, Any]) -> UsageKey:
 
 def state_fingerprint(data: Any) -> bytes:
     """Compare checkpoint replay by compacted state, independent of envelope ids."""
-    return hashlib.sha256(orjson.dumps(data, option=orjson.OPT_SORT_KEYS)).digest()
+    return hashlib.sha256(meteorjson.dumps(data, option=meteorjson.OPT_SORT_KEYS)).digest()
 
 
 def _verified_steer_message(
