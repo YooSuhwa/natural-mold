@@ -567,3 +567,121 @@ async def test_korean_reference_cases():
             ]
     with pytest.raises(ValueError, match="invalid_criteria"):
         grade(json.dumps({"goal_met": 0, "criteria": dict.fromkeys(CRITERIA, 0)}))
+
+
+ANSWERS = [
+    pytest.param("  3\n", {}, "  3\n", id="text"),
+    pytest.param(
+        [
+            "  ",
+            {"type": "thinking", "thinking": "private"},
+            {"type": "text", "text": "3"},
+            {"type": "tool_use", "text": "never"},
+            "\n",
+        ],
+        {},
+        "  3\n",
+        id="blocks",
+    ),
+    pytest.param([{"type": "reasoning", "text": "private"}], {}, None, id="reasoning"),
+    pytest.param([{"type": "tool_use", "name": "tool"}], {}, None, id="tool-only"),
+    pytest.param(" ", {}, None, id="whitespace"),
+    pytest.param("", {}, None, id="empty"),
+    pytest.param(None, {}, None, id="missing"),
+    pytest.param(3, {}, None, id="number"),
+    pytest.param({"type": "text", "text": "private"}, {}, None, id="object"),
+    pytest.param("partial", {"finish_reason": "length"}, None, id="length"),
+]
+
+
+@pytest.mark.parametrize(
+    ("content", "metadata", "answer"),
+    [
+        *ANSWERS,
+        pytest.param("partial", {"stop_reason": "max_tokens"}, None, id="max-tokens"),
+        pytest.param(
+            "partial",
+            {"incomplete_details": {"reason": "max_output_tokens"}},
+            None,
+            id="incomplete",
+        ),
+    ],
+)
+async def test_paid_answer_settles_before_text_validation(
+    client, db, tmp_path, monkeypatch, content, metadata, answer
+):
+    skill = await _install_for_evaluation(db, client, tmp_path, monkeypatch)
+    await db.commit()
+    sent = []
+
+    class Local:
+        async def ainvoke(self, messages):
+            sent.append(messages)
+            if len(sent) == 1:
+                return SimpleNamespace(
+                    content=content,
+                    response_metadata=metadata,
+                    usage_metadata={"input_tokens": 10, "output_tokens": 2},
+                )
+            return SimpleNamespace(
+                content=json.dumps({"criteria": dict.fromkeys(CRITERIA, True), "goal_met": 1}),
+                usage_metadata={"input_tokens": 10, "output_tokens": 2},
+            )
+
+    async def provider(*args):
+        return Local()
+
+    monkeypatch.setattr(paid, "provider", provider)
+    await assert_paid_answer(client, db, skill, monkeypatch, sent, answer, Decimal("0.000014"))
+
+
+async def assert_paid_answer(client, db, skill, monkeypatch, sent, answer, charge):
+    from uuid import uuid5
+
+    from app.models.spend_event import SpendEvent
+
+    path = f"/api/skills/{skill.id}/evaluations"
+    created = await client.post(
+        path, json={"name": "본문 확인", "evals": [{"input": "1 + 2?", "expected": "3"}]}
+    )
+    assert created.status_code == 201, created.text
+    path += "/" + created.json()["id"]
+    options = {"version": 2, "trigger_enabled": False, "baseline_comparison": False}
+    estimate = await client.post(path + "/estimate", json=options)
+    assert estimate.status_code == 200, estimate.text
+    quote = estimate.json()
+    worker = SkillEvaluationWorker()
+    monkeypatch.setattr("app.routers.skill_evaluations.skill_evaluation_worker", worker)
+    queued = await client.post(
+        path + "/runs",
+        json={
+            **options,
+            "quote_id": quote["quote_id"],
+            "expires_at": quote["expires_at"],
+            "budget_usd": quote["maximum_usd"],
+            "paid_consent": True,
+            "external_consent": True,
+        },
+    )
+    assert queued.status_code == 201, queued.text
+    run = await worker.run_once(db, UUID(queued.json()["id"]))
+    await db.commit()
+    assert run is not None
+    if answer is None:
+        assert run.status == "failed"
+        assert len(sent) == 1
+    else:
+        assert run.status == "completed", run.error_message
+        assert len(sent) == 2
+        assert json.loads(sent[1][1][1])["answer"] == answer
+    assert "private" not in str(run.case_results)
+    attempts = list(await db.scalars(select(Attempt)))
+    links = list(await db.scalars(select(ChargeLink)))
+    spends = list(await db.scalars(select(SpendEvent)))
+    assert len(attempts) == len(links) == len(spends) == len(sent)
+    for attempt in attempts:
+        (link,) = [line for line in links if line.attempt_id == attempt.attempt_id]
+        assert link.event_id == uuid5(attempt.attempt_id, "model")
+        (event,) = [row for row in spends if row.event_id == link.event_id]
+        assert event.settled_at and event.cost_usd == link.amount == charge
+        assert (event.tokens_in, event.tokens_out) == (10, 2)

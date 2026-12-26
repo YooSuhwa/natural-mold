@@ -7,6 +7,7 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import uuid5
 
+from app.agent_runtime.runtime.model_response_content import hit_output_limit
 from app.authz.execution_mode import bind_org
 from app.config import settings
 from app.hooks.base import ModelCharge
@@ -118,6 +119,7 @@ class PaidCaller:
             or outgoing > paid.OUTPUT_LIMIT
         ):
             raise held()
-        if not isinstance(response.content, str):
+        text = evaluation_gateway.answer_text(response.content)
+        if text is None or hit_output_limit(response):
             raise held()
-        return response.content
+        return text

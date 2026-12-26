@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 from decimal import Decimal
-from uuid import uuid4
+from uuid import uuid4, uuid5
 
 import pytest
 from sqlalchemy import select
@@ -83,13 +83,14 @@ async def test_evaluation_checks_scope_cancellation_and_revocation(
     assert not await db.scalar(select(Attempt))
 
 
-async def test_failure_quarantines_unknown_send_and_accepts_late_charge(db, job):
+@pytest.mark.parametrize("status", ["failed", "cancelled", "completed"])
+async def test_failure_quarantines_unknown_send_and_accepts_late_charge(db, job, status):
     from app.models.execution_contract import Effect, Reservation
 
     ctx, run = job
     claim = await claim_evaluation(db, ctx, run.id, intent(), Quote(Decimal(5), "v1", "test"))
     await db.commit()
-    run.status = "failed"
+    run.status = status
     await db.commit()
     await finish_evaluation(db, ctx, run.id)
     await db.commit()
@@ -97,9 +98,21 @@ async def test_failure_quarantines_unknown_send_and_accepts_late_charge(db, job)
     assert attempt.outcome == "unknown" and attempt.ended_at
     assert await db.scalar(select(Effect.state)) == "unknown"
     assert await db.scalar(select(Reservation.state)) == "unknown"
-    line = Line.measured(ModelCharge(uuid4(), 2, 1, 2, None, datetime.now(UTC).date()))
-    posted = await reconcile(db, claim.attempt_id, Evidence("charged", "late"), (line,))
-    assert posted.actual == 2
+    from app.models.execution_contract import ChargeLink
+    from app.models.spend_event import SpendEvent
+
+    event_id = uuid5(claim.attempt_id, "model")
+    line = Line.measured(ModelCharge(event_id, 2, 1, 2, None, datetime.now(UTC).date()))
+    for _ in range(2):
+        posted = await reconcile(db, claim.attempt_id, Evidence("charged", "late"), (line,))
+        assert posted.actual == 2
+        await db.commit()
+    (link,) = list(await db.scalars(select(ChargeLink)))
+    (event,) = list(await db.scalars(select(SpendEvent)))
+    assert link.attempt_id == claim.attempt_id
+    assert link.event_id == event.event_id == event_id
+    assert event.settled_at and link.amount == event.cost_usd == 2
+    assert await db.scalar(select(Reservation.state)) == "settled"
 
 
 async def test_account_disabled_after_access_planning_cannot_send(db, job, monkeypatch):

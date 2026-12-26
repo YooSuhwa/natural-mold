@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 
 import httpx
 
+from app.agent_runtime.message_utils import content_to_text
 from app.agent_runtime.model_factory import supports_sampling
 from app.chat_gateway_origin import gateway_origin
 from app.config import settings
@@ -43,6 +44,13 @@ class Receipt:
         return digest([url, self.call_id])
 
 
+def answer_text(content: object) -> str | None:
+    if not isinstance(content, str | list):
+        return None
+    text = content_to_text(content)
+    return text if text.strip() else None
+
+
 def read_receipt(response: httpx.Response) -> Receipt:
     call_id = response.headers.get("x-litellm-call-id", "")
     try:
@@ -76,9 +84,9 @@ def read_receipt(response: httpx.Response) -> Receipt:
     if isinstance(choices, list) and len(choices) == 1 and isinstance(choices[0], dict):
         message = choices[0].get("message")
         if isinstance(message, dict) and choices[0].get("finish_reason") == "stop":
-            text = message.get("content")
+            text = answer_text(message.get("content"))
     return Receipt(
-        text if isinstance(text, str) else None,
+        text,
         {"input_tokens": incoming, "output_tokens": outgoing},
         call_id,
         cost,
