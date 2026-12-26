@@ -409,7 +409,7 @@ async def _resolve_skill_builder_agent_context(
         raise conversation_not_found()
 
     try:
-        resolved = await resolve_system_model(db, "text_primary")
+        resolved = await resolve_system_model(db, "text_primary", tenant_id=context.tenant_id)
     except SystemModelNotConfiguredError as exc:
         raise system_llm_not_configured() from exc
 

@@ -48,9 +48,10 @@ async def require_system_llm(
     *,
     user: CurrentUser,
     request: Request,
+    tenant_id: uuid.UUID,
 ) -> None:
     try:
-        await resolve_system_model(db, "text_primary")
+        await resolve_system_model(db, "text_primary", tenant_id=tenant_id)
     except SystemModelNotConfiguredError as exc:
         await record_builder_audit(
             db,

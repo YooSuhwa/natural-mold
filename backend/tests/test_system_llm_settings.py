@@ -154,7 +154,7 @@ async def test_put_user_credential_rejected(client: AsyncClient, db: AsyncSessio
 
 async def test_resolve_raises_when_unconfigured(db: AsyncSession) -> None:
     with pytest.raises(SystemModelNotConfiguredError) as exc:
-        await resolve_system_model(db, "text_primary")
+        await resolve_system_model(db, "text_primary", tenant_id=None)
     assert exc.value.role == "text_primary"
 
 
@@ -173,7 +173,7 @@ async def test_resolve_returns_model_with_base_url(db: AsyncSession) -> None:
     )
     await db.commit()
 
-    resolved = await resolve_system_model(db, "text_primary")
+    resolved = await resolve_system_model(db, "text_primary", tenant_id=None)
     assert resolved.provider == "openrouter"
     assert resolved.model_name == "anthropic/claude-sonnet-4.6"
     assert resolved.api_key == "sk-or"
@@ -187,7 +187,7 @@ async def test_resolve_raises_when_model_name_missing(db: AsyncSession) -> None:
     db.add(SystemLlmSetting(role="image", credential_id=cred_id, model_name=None))
     await db.commit()
     with pytest.raises(SystemModelNotConfiguredError):
-        await resolve_system_model(db, "image")
+        await resolve_system_model(db, "image", tenant_id=None)
 
 
 async def test_assistant_ag_ui_surfaces_unconfigured(

@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
+from uuid import UUID
 
 from langchain_core.language_models import BaseChatModel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,9 +21,9 @@ class SkillBuilderChatModel:
 
 
 async def build_skill_builder_chat_model(
-    db: AsyncSession, *, single_send: bool = False
+    db: AsyncSession, *, tenant_id: UUID | None, single_send: bool = False
 ) -> SkillBuilderChatModel:
-    resolved = await resolve_system_model(db, "text_primary")
+    resolved = await resolve_system_model(db, "text_primary", tenant_id=tenant_id)
     return SkillBuilderChatModel(
         model=create_chat_model(
             resolved.provider,
@@ -40,7 +41,3 @@ async def build_skill_builder_chat_model(
             resolved.tenant_credential,
         ),
     )
-
-
-async def build_skill_builder_model(db: AsyncSession) -> BaseChatModel:
-    return (await build_skill_builder_chat_model(db)).model
