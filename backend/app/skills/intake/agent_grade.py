@@ -26,14 +26,14 @@ if TYPE_CHECKING:
 
 def grading_instructions() -> str:
     return (
-        paid.grading_prompt(PROMPT_VERSION)
-        + "\nJudge the requested outcome. The files field lists actual output file names. "
-        "Check required names against that list. Only the answer can show file contents. "
-        "Execution is assessed separately. Do not infer which tools ran or require "
-        "execution logs unless the task explicitly asks for them in the answer. "
-        "Compare the answer to the expected result item by item, checking values, types, "
-        "counts, order and formatting as required by the task. "
-        "For a failed criterion, identify the specific mismatch or omission in the reason."
+        "Judge the requested outcome. The files field lists actual output file names. "
+        "Check requested files against this list. You see the final answer, including "
+        "all content inside inline code and fenced code blocks. Compare the answer "
+        "item by item against the expected result, checking values, types, counts, "
+        "order and required formatting. Execution is assessed separately. "
+        "Require execution logs or a process explanation only if explicitly requested "
+        "in the final answer. Identify any specific mismatch or omission in the reason.\n"
+        + paid.grading_prompt(PROMPT_VERSION)
     )
 
 

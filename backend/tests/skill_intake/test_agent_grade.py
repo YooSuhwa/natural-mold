@@ -59,6 +59,7 @@ async def test_grading_uses_only_task_goal_final_answer_and_output_names(arm):
     assert grading_prompt("independent-5") in system.content
     assert "output file names" in system.content and "execution logs" in system.content
     assert "values, types" in system.content and "order" in system.content
+    assert "fenced code blocks" in system.content
     assert "unseen" not in str(turn) and arm not in str(turn)
     assert isinstance(data.content, str)
     assert json.loads(data.content) == {
