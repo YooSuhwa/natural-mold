@@ -6,7 +6,7 @@ import { skillBuilderApi } from '@/lib/api/skill-builder'
 import { skillEvaluationsApi } from '@/lib/api/skill-evaluations'
 import { skillRevisionsApi } from '@/lib/api/skill-revisions'
 import { useConfirmSkillBuilderSession } from '../use-skill-builder'
-import { useCreateSkillEvaluationRun } from '../use-skill-evaluations'
+import { skillEvaluationKeys, useCreateSkillEvaluationRun } from '../use-skill-evaluations'
 import { useRollbackSkillRevision } from '../use-skill-revisions'
 
 vi.mock('@/lib/api/skill-builder', () => ({
@@ -15,6 +15,13 @@ vi.mock('@/lib/api/skill-builder', () => ({
 
 vi.mock('@/lib/api/skill-evaluations', () => ({
   skillEvaluationsApi: { createRun: vi.fn() },
+}))
+
+vi.mock('@/lib/auth/session', () => ({ useSession: () => ({ data: { id: 'user-1' } }) }))
+vi.mock('@/lib/hooks/use-organizations', () => ({
+  useActiveOrganization: () => ({
+    activeOrganization: { id: 'org-1', tenant_id: 'tenant-1' },
+  }),
 }))
 
 vi.mock('@/lib/api/skill-revisions', () => ({
@@ -81,6 +88,16 @@ describe('skill builder hooks', () => {
   it('evaluation rerun invalidates installed-skill evaluation and detail caches', async () => {
     const queryClient = createTestQueryClient()
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
+    const scope = ['tenant-1', 'org-1', 'user-1', false] as const
+    const answers = skillEvaluationKeys.runs(scope, 'skill-1', 'set-1', 'answer')
+    const executions = skillEvaluationKeys.runs(scope, 'skill-1', 'set-1', 'agent')
+    const other = skillEvaluationKeys.runs(
+      ['tenant-1', 'org-1', 'user-2', false],
+      'skill-1',
+      'set-1',
+      'answer',
+    )
+    for (const key of [answers, executions, other]) queryClient.setQueryData(key, [])
     vi.mocked(skillEvaluationsApi.createRun).mockResolvedValue({
       id: 'run-1',
       skill_id: 'skill-1',
@@ -101,7 +118,7 @@ describe('skill builder hooks', () => {
       updated_at: '2026-06-15T00:00:00.000Z',
     })
 
-    const { result } = renderHook(() => useCreateSkillEvaluationRun('skill-1', 'set-1'), {
+    const { result, unmount } = renderHook(() => useCreateSkillEvaluationRun('skill-1', 'set-1'), {
       wrapper: createWrapper(queryClient),
     })
 
@@ -109,14 +126,27 @@ describe('skill builder hooks', () => {
       await result.current.mutateAsync(true)
     })
 
-    expect(skillEvaluationsApi.createRun).toHaveBeenCalledWith('skill-1', 'set-1', true)
-    await waitFor(() => {
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['skills', 'skill-1', 'evaluations'] })
-    })
+    expect(skillEvaluationsApi.createRun).toHaveBeenCalledWith(
+      'skill-1',
+      'set-1',
+      true,
+      expect.any(AbortSignal),
+    )
+    const signal = vi.mocked(skillEvaluationsApi.createRun).mock.calls[0][3]
+    expect(signal?.aborted).toBe(false)
+    expect(queryClient.getQueryData(answers)).toMatchObject([{ id: 'run-1', status: 'queued' }])
+    for (const key of [executions, other]) {
+      expect(queryClient.getQueryData(key)).toEqual([])
+      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false)
+    }
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: answers, exact: true })
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: skillEvaluationKeys.lists('skill-1') })
     expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: ['skills', 'skill-1', 'evaluations', 'set-1', 'runs'],
+      queryKey: skillEvaluationKeys.versionStats('skill-1'),
     })
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['skills', 'skill-1'] })
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['skills', 'skill-1'], exact: true })
+    unmount()
+    expect(signal?.aborted).toBe(true)
   })
 
   it('rollback invalidates skill content, evaluation, and revision caches', async () => {
