@@ -13,7 +13,17 @@ from app.models.execution_contract import Continuation
 from app.models.team import Message, Task, Team
 from app.models.tool_connection_wait import ACTIVE, ToolConnectionWait
 from app.services.execution_contract.identity import ContractError, digest
-from app.team.access import Bound, clock, deny, lock_team, owner, pair, resolve, screen
+from app.team.access import (
+    Bound,
+    clock,
+    deny,
+    lock_team,
+    owner,
+    pair,
+    resolve,
+    screen,
+    screen_message,
+)
 from app.team.contract import action, deadline, new_reference, validate_text
 
 
@@ -202,7 +212,7 @@ async def record(
     ):
         raise deny()
     await check_context(db, sender.pins.context, team, sender=sender.task.id)
-    safe, outgoing, incoming = await screen(db, sender, target, text)
+    safe, outgoing, incoming, proof = await screen_message(db, sender, target, text)
     validate_text(kind, safe, required)
     fingerprint = digest(
         [str(sender.task.id), str(target.task.id), kind, required, str(q.id if q else None), text]
@@ -297,6 +307,9 @@ async def record(
     )
     db.add(row)
     await db.flush()
+    from app.conversation_gate.observations import record_input
+
+    await record_input(db, proof)
     return row
 
 

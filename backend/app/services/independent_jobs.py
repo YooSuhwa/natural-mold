@@ -188,11 +188,14 @@ async def persist_authorized_job(
     from app.conversation_gate.policy import GateScope, Sender, current_web_ingress_policy
 
     sender: Sender = "agent" if started_by else "user"
-    checked, _ = await admit_input(
+    checked, proof = await admit_input(
         await current_web_ingress_policy(db, context.tenant_id),
         GateScope.from_context(context, parent.id, "input", "independent_job", sender=sender),
         {"instruction": data.instruction},
     )
+    from app.conversation_gate.observations import record_input
+
+    await record_input(db, proof)
     instruction = checked["instruction"]
     child = await chat_service.create_conversation(
         db,

@@ -9718,6 +9718,109 @@
         ]
       }
     },
+    "/api/conversations/{conversation_id}/gate-feedback": {
+      "get": {
+        "operationId": "list_gate_reviews_api_conversations__conversation_id__gate_feedback_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GateReviewItems"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Gate Reviews",
+        "tags": [
+          "conversation-gate"
+        ]
+      },
+      "post": {
+        "operationId": "submit_gate_feedback_api_conversations__conversation_id__gate_feedback_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GateFeedbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit Gate Feedback",
+        "tags": [
+          "conversation-gate"
+        ]
+      }
+    },
     "/api/conversations/{conversation_id}/goal": {
       "get": {
         "operationId": "read_conversation_goal_api_conversations__conversation_id__goal_get",
@@ -34383,6 +34486,49 @@
         ]
       }
     },
+    "/api/tenants/{tenant_id}/conversation-gate/summary": {
+      "get": {
+        "operationId": "get_gate_summary_api_tenants__tenant_id__conversation_gate_summary_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GateObservationSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Gate Summary",
+        "tags": [
+          "conversation-gate"
+        ]
+      }
+    },
     "/api/tenants/{tenant_id}/credentials": {
       "get": {
         "operationId": "get_company_credentials_api_tenants__tenant_id__credentials_get",
@@ -57881,6 +58027,200 @@
         "arguments"
       ],
       "title": "FunctionCall",
+      "type": "object"
+    },
+    "GateFeedbackRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "audit_event_id": {
+          "format": "uuid",
+          "title": "Audit Event Id",
+          "type": "string"
+        },
+        "correct": {
+          "title": "Correct",
+          "type": "boolean"
+        },
+        "entity": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Entity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "audit_event_id",
+        "entity",
+        "correct"
+      ],
+      "title": "GateFeedbackRequest",
+      "type": "object"
+    },
+    "GateObservationDay": {
+      "properties": {
+        "confirmed_count": {
+          "default": 0,
+          "title": "Confirmed Count",
+          "type": "integer"
+        },
+        "date": {
+          "format": "date",
+          "title": "Date",
+          "type": "string"
+        },
+        "entity": {
+          "title": "Entity",
+          "type": "string"
+        },
+        "false_positive_rate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "False Positive Rate"
+        },
+        "incorrect_count": {
+          "default": 0,
+          "title": "Incorrect Count",
+          "type": "integer"
+        },
+        "inputs": {
+          "default": 0,
+          "title": "Inputs",
+          "type": "integer"
+        },
+        "outputs": {
+          "default": 0,
+          "title": "Outputs",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "date",
+        "entity"
+      ],
+      "title": "GateObservationDay",
+      "type": "object"
+    },
+    "GateObservationSummary": {
+      "properties": {
+        "can_enforce": {
+          "title": "Can Enforce",
+          "type": "boolean"
+        },
+        "confirmed_count": {
+          "title": "Confirmed Count",
+          "type": "integer"
+        },
+        "days": {
+          "title": "Days",
+          "type": "integer"
+        },
+        "false_positive_rate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "False Positive Rate"
+        },
+        "incorrect_count": {
+          "title": "Incorrect Count",
+          "type": "integer"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/GateObservationDay"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "review_required": {
+          "title": "Review Required",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "days",
+        "items",
+        "confirmed_count",
+        "incorrect_count",
+        "false_positive_rate",
+        "can_enforce",
+        "review_required"
+      ],
+      "title": "GateObservationSummary",
+      "type": "object"
+    },
+    "GateReviewItem": {
+      "properties": {
+        "audit_event_id": {
+          "format": "uuid",
+          "title": "Audit Event Id",
+          "type": "string"
+        },
+        "correct": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Correct"
+        },
+        "count": {
+          "title": "Count",
+          "type": "integer"
+        },
+        "entity": {
+          "title": "Entity",
+          "type": "string"
+        },
+        "message_id": {
+          "format": "uuid",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "updated_at",
+        "audit_event_id",
+        "message_id",
+        "entity",
+        "count",
+        "correct"
+      ],
+      "title": "GateReviewItem",
+      "type": "object"
+    },
+    "GateReviewItems": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/GateReviewItem"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "GateReviewItems",
       "type": "object"
     },
     "GitHub": {

@@ -230,7 +230,8 @@ def inbox_gate_value(post: InboxPost) -> tuple[GateScope, dict[str, JsonValue]]:
         path = "web_ingress"
         body["change_binding"] = post.change_binding
     agent_sent = isinstance(post, AgentInput) or (
-        isinstance(post, StartedInput) and post.sender is not None
+        isinstance(post, StartedInput)
+        and (post.sender is not None or post.source == "team_message")
     )
     scope = GateScope.from_context(
         post.context, target, "inbox", source, path=path, sender="agent" if agent_sent else "user"
@@ -341,6 +342,10 @@ async def post_to_inbox(
     receipt = await _record_post(db, post, verified, checked_change)
     if receipt.created and receipt.input is not None:
         pin_admission_guardrails(receipt.input, verified)
+    if receipt.created and isinstance(post, AgentInput):
+        from app.conversation_gate.observations import record_input
+
+        await record_input(db, verified)
     return receipt
 
 

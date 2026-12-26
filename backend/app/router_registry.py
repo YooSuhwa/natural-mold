@@ -28,6 +28,7 @@ def include_app_routers(app: FastAPI) -> None:
         auth_sso,
         builder,
         connections,
+        conversation_gate_feedback,
         conversations,
         credential_bindings,
         credentials,
@@ -220,6 +221,7 @@ def include_app_routers(app: FastAPI) -> None:
     app.include_router(system_llm_settings.router)
     app.include_router(guardrail_model_settings.router)
     app.include_router(tenant_guardrails.router)
+    app.include_router(conversation_gate_feedback.router)
     app.include_router(agent_guardrails.router)
     app.include_router(jobs.router)
     app.include_router(sandbox_admin.router)

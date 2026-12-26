@@ -175,7 +175,8 @@ class Settings(AuthzSettings):
     guardrail_pii_model_url: str = ""
     guardrail_pii_model_api_key: str = ""
     guardrail_pii_model_timeout_seconds: float = 15.0
-    guardrail_default_template: str = ""
+    guardrail_default_template: str = "kr-minimum"
+    conversation_gate_new_company_mode: Literal["off", "observe", "enforce"] = "observe"
     conversation_gate_ag_ui_max_bytes: int | None = Field(default=None, ge=1)
     conversation_gate_web_enabled: bool = True
     conversation_gate_web_default_enabled: bool = False

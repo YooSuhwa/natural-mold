@@ -65,6 +65,7 @@ class Setting:
 CHAT_EXECUTION_CONTRACT: Final = "chat.execution_contract"
 MOLDY_MAIN: Final = "chat.moldy_main"
 CHAT_STEER: Final = "chat.steer"
+CHAT_GATE_REVIEW: Final = "chat.gate_review"
 PROJECTS_ROOMS: Final = "projects.rooms"
 ROOM_OFFICE: Final = "projects.rooms.office"
 ROOM_PROFILE_PHOTOS: Final = "projects.rooms.profile_photos"
@@ -327,6 +328,11 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             layers=("user",),
             defaults={"personal": "all", "company": "all"},
             choices=("all", "needs_me", "off"),
+        ),
+        Setting(
+            CHAT_GATE_REVIEW,
+            layers=("user",),
+            defaults={"personal": False, "company": False},
         ),
         Setting(
             CHAT_RUNNING_ENTER,

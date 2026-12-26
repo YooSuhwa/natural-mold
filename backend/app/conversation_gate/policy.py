@@ -324,6 +324,20 @@ def _attest_read(policy: GatePolicy) -> GatePolicy:
     return replace(policy, _read_mac=hmac.digest(_READ_KEY, policy.version.encode(), "sha256"))
 
 
+def new_company_gate_settings() -> dict[str, JsonValue]:
+    """Only new workspaces opt in. Existing preferences and unpublished drafts stay intact."""
+    mode = settings.conversation_gate_new_company_mode
+    config = ConversationGateConfig(
+        web_mode=mode,
+        display_restriction="protected" if mode == "enforce" else "none",
+        entity_actions={"PERSON": "observe", "ADDRESS": "observe"} if mode == "enforce" else {},
+    )
+    return {
+        SETTINGS_KEY: config.model_dump(mode="json"),
+        WEB_PUBLISHED_KEY: mode != "off" and product_path_integrated("web_ingress"),
+    }
+
+
 def web_publication(values: Mapping[str, object]) -> bool:
     """Resolve the same policy during initial inspection and under the receipt lock."""
     from app.conversation_gate.decisions import GateReason, GateRejected

@@ -17,7 +17,7 @@ from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof
 from app.chat_recovery.fence import RunFence, lock_run_fence
 from app.config import settings
-from app.conversation_gate.ingress import admit_input, inspect_text
+from app.conversation_gate.ingress import Admitted, admit_input, inspect_text
 from app.conversation_gate.policy import GateScope, current_web_ingress_policy
 from app.models.agent import Agent
 from app.models.conversation import Conversation
@@ -462,14 +462,21 @@ def pair(source: Bound, target: Bound, *, answer: bool = False) -> None:
 
 
 async def screen(db: AsyncSession, source: Bound, target: Bound, body: str) -> tuple[str, str, str]:
+    text, outgoing, incoming, _ = await screen_message(db, source, target, body)
+    return text, outgoing, incoming
+
+
+async def screen_message(
+    db: AsyncSession, source: Bound, target: Bound, body: str
+) -> tuple[str, str, str, Admitted]:
     outgoing = await current_web_ingress_policy(db, source.task.tenant_id)
     safe = await inspect_text(outgoing, body, direction="egress")
     incoming = await current_web_ingress_policy(db, target.task.tenant_id)
-    checked, _ = await admit_input(
+    checked, proof = await admit_input(
         incoming,
         GateScope.from_context(
             target.pins.context, target.run.conversation_id, "input", "team", sender="agent"
         ),
         {"text": safe},
     )
-    return checked["text"], outgoing.version, incoming.version
+    return checked["text"], outgoing.version, incoming.version, proof

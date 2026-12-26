@@ -590,6 +590,7 @@ authz/conversation_scope.py	readable_conversation	isinstance(context, RoomExecut
 authz/conversation_scope.py	readable_conversation	recheck_room_execution(db, context)	room-proof
 authz/conversation_scope.py	readable_conversation	recheck_room_execution_locked(db, context)	room-proof
 authz/conversation_scope.py	resolve_conversation_actor	Conversation.source != ROOM_SOURCE	private-read
+authz/gate_feedback_scope.py	own_input	and_(own_event(context), AuditEvent.actor_type == 'user', AuditEvent.owner_user_id == context.user_id, AuditEvent.target_owner_user_id == context.user_id, AuditEvent.target_type == 'conversation', AuditEvent.target_id == str(conversation_id), ConversationRunInput.conversation_id == conversation_id, ConversationRunInput.user_id == context.user_id, ConversationRunInput.source == 'chat', ConversationRunInput.sender_conversation_id.is_(None))	private-read
 authz/goal_approval_notifications.py	accessible_goal_approvals	Conversation.source != ROOM_SOURCE	notification
 authz/goal_approval_notifications.py	accessible_goal_approvals	request.source == 'chat'	notification
 authz/independent_job_authority.py	_admitted_targets	source=AgentRunSource.CHAT	independent
@@ -1143,6 +1144,7 @@ conversation_gate/native_fields.py	_project	method == 'input.requested' and poli
 conversation_gate/native_fields.py	_project	policy.surface == 'room_text'	privacy
 conversation_gate/native_fields.py	_state_message	policy.surface == 'room_text'	privacy
 conversation_gate/native_stream.py	NativeMessageGate._plain_message	self.policy.surface == 'room_text' and tools and isinstance(finished, Mapping) and limit_in_metadata(finished)	privacy
+conversation_gate/observations.py	unattended_output	cfg.run_path not in UNATTENDED_PATHS or cfg.runtime_profile != 'standard'	privacy
 conversation_gate/policy.py	GatePolicy.project_output	self.surface == 'room_text' or self.mode == 'enforce'	privacy
 conversation_gate/policy.py	GatePolicy.text_only_model	self.surface == 'room_text' or self.mode == 'enforce' or (self.mode == 'observe' and bool(self.minimums))	privacy
 conversation_gate/room_approval_checkpoint.py	room_clock_policy_allows	policy is not None and policy.surface == 'room_text' and (policy.mode in ('off', 'observe')) and (not policy.minimums) and (not policy.prohibit_original) and (policy.required_detector == 'common')	approval

@@ -2,6 +2,7 @@ import { render, screen, userEvent, waitFor } from '../../test-utils'
 import { AppearanceSettingsContent } from '@/app/settings/_components/appearance-settings-content'
 import {
   CHAT_CONVERSATION_MESSAGES_RECEIVE,
+  CHAT_GATE_REVIEW,
   CHAT_PAST_CONVERSATIONS,
   CHAT_RUNNING_ENTER,
   CHAT_STEER,
@@ -52,6 +53,27 @@ describe('채팅 입력 설정', () => {
     vi.clearAllMocks()
     api.mine.mockResolvedValue(mine('queue'))
     api.patchMine.mockResolvedValue(mine('steer'))
+  })
+
+  it('opts in to reviewing detections in personal messages only by request', async () => {
+    const preference = {
+      key: CHAT_GATE_REVIEW,
+      value: false,
+      source: 'default',
+      blocked_by: null,
+      reason: null,
+      choices: [false, true],
+      editable: true,
+    }
+    api.mine.mockResolvedValue({ settings: [preference] })
+    api.patchMine.mockResolvedValue({ settings: [{ ...preference, source: 'user', value: true }] })
+    render(<AppearanceSettingsContent />)
+    const control = await screen.findByRole('switch', { name: '검토에 참여하기' })
+    await waitFor(() => expect(control).not.toHaveAttribute('aria-disabled', 'true'))
+    expect(control).not.toBeChecked()
+    await userEvent.click(control)
+    expect(api.patchMine).toHaveBeenCalledWith({ [CHAT_GATE_REVIEW]: true }, expect.anything())
+    await waitFor(() => expect(control).toBeChecked())
   })
 
   it('saves what Enter does while the agent is working', async () => {

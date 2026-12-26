@@ -59,6 +59,7 @@ from app.agent_runtime.tool_factory import create_builtin_tool
 from app.config import settings
 from app.conversation_gate.checkpoint import ProtectedCheckpointSaver, protect_checkpointer
 from app.conversation_gate.model_middleware import chat_model_build
+from app.conversation_gate.observations import unattended_output
 from app.database import tenant_session
 from app.guardrails.events import RunScope, parse_uuid
 from app.guardrails.run import effective_rules, guard_for
@@ -382,6 +383,7 @@ async def _prepare_agent(
     saved, interruption = tools_for(cfg, run_id, is_trigger_mode, components.interrupt_on)
     attachments.extend(saved)
     middleware = root_input_stack(
+        answer_observation=unattended_output(cfg, run_id),
         room_instructions=RoomInstructionMiddleware.for_config(cfg),
         delegated_dispatch=delegated,
         configured=components.middleware or (),

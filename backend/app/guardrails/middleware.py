@@ -59,7 +59,7 @@ from app.guardrails.actions import (
 from app.guardrails.approval import approval_entities
 from app.guardrails.checkpoint_input import checkpoint_refusal
 from app.guardrails.checkpoint_tool_calls import pending_call_refusal, protect_tool_calls
-from app.guardrails.detectors import Finding, mask_secret_spans
+from app.guardrails.detectors import Finding, argument_findings, mask_secret_spans
 from app.guardrails.events import EventLog, RunScope, trace
 from app.guardrails.history import (
     BLOCKED_ARGS,
@@ -161,7 +161,12 @@ class Guard:
             self._key = hash_key(self.tenant_id)
         return self._key
 
-    async def _findings(self, texts: Sequence[str], stage: Stage) -> list[list[Finding]]:
+    async def _findings(
+        self,
+        texts: Sequence[str],
+        stage: Stage,
+        tool_paths: Sequence[tuple[object, ...]] | None = None,
+    ) -> list[list[Finding]]:
         """Detection per text; a text already seen this run is not detected again."""
         packs = self.rules.packs_for(stage)
         digests = [hashlib.sha256(f"{stage}\x00{t}".encode()).hexdigest() for t in texts]
@@ -172,7 +177,13 @@ class Guard:
                 self._cache[digests[i]] = found
                 while len(self._cache) > _CACHE_SIZE:
                     self._cache.popitem(last=False)
-        return [self._cache.get(d, []) for d in digests]
+        findings = [self._cache.get(d, []) for d in digests]
+        if stage == "tool_args" and tool_paths is not None:
+            return [
+                argument_findings(path, text, found)
+                for path, text, found in zip(tool_paths, texts, findings, strict=True)
+            ]
+        return findings
 
     async def check(
         self,
@@ -181,15 +192,16 @@ class Guard:
         *,
         record: bool = True,
         message_ids: Sequence[str | None] | None = None,
+        tool_paths: Sequence[tuple[object, ...]] | None = None,
     ) -> list[Applied]:
         """``record=False`` for display copies (the stream) of something already recorded."""
         if any(r.action == "pseudonymize" and stage in r.stages for r in self.rules.rules):
             await self.pseudonyms.load()
         if not record:
-            return self._apply(texts, stage, await self._findings(texts, stage))
+            return self._apply(texts, stage, await self._findings(texts, stage, tool_paths))
         run_id = self.scope.run_id if self.scope is not None else None
         with trace(run_id, stage, self.rules.template) as summary:
-            results = self._apply(texts, stage, await self._findings(texts, stage))
+            results = self._apply(texts, stage, await self._findings(texts, stage, tool_paths))
             summary["decisions"] = sum(len(r.decisions) for r in results)
             summary["blocked"] = any(r.blocked for r in results)
         if self._log is not None:
@@ -245,7 +257,9 @@ class Guard:
         restored = [await self.restore(text, for_tools=True) for _, text in entries]
         if restored == [text for _, text in entries]:
             return args
-        results = await self.check(restored, "tool_args", record=False)
+        results = await self.check(
+            restored, "tool_args", record=False, tool_paths=[path for path, _ in entries]
+        )
         if any(result.blocked for result in results):
             return args
         return _with_tool_values(args, entries, results)
@@ -512,7 +526,10 @@ class GuardrailMiddleware(AgentMiddleware):
         arg_leaves = leaves(call.get("args"))
         restored = [await self.guard.restore(text, for_tools=True) for _, text in arg_leaves]
         results = await self.guard.check(
-            restored, "tool_args", message_ids=[call.get("id")] * len(restored)
+            restored,
+            "tool_args",
+            message_ids=[call.get("id")] * len(restored),
+            tool_paths=[path for path, _ in arg_leaves],
         )
         decisions = tuple(d for r in results for d in r.decisions)
         if any(d.action == "block" for d in decisions):

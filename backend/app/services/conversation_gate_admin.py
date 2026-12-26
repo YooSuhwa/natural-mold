@@ -20,6 +20,7 @@ from app.conversation_runs.site import (
     require_gate_capable_workers,
     require_room_control_capable_workers,
 )
+from app.exceptions import AppError
 from app.schemas.conversation_gate import (
     SETTINGS_KEY,
     WEB_PUBLISHED_KEY,
@@ -29,6 +30,7 @@ from app.schemas.conversation_gate import (
     PathStatus,
 )
 from app.services import audit_service
+from app.services import conversation_gate_feedback as reviews
 from app.services.conversation_run_queue_worker import _session_factory as queue_sessions
 from app.services.tenants.versioning import bump_timestamp, require_current_version
 from app.tenancy.admin_context import (
@@ -94,6 +96,24 @@ async def update(
         changes = changes.with_existing_options(tenant.settings.get(SETTINGS_KEY))
     except ValidationError:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
+    pending = reviews.review_required(tenant)
+    if pending and changes.web_mode == "enforce":
+        if not (await reviews.summary(db, tenant)).can_enforce:
+            raise AppError(
+                "gate_review_required",
+                "최근 2주간 확인 200건 이상, 틀림 2% 이하일 때 강제로 전환할 수 있습니다.",
+                409,
+            )
+        if not changes.prohibit_original:
+            changes = changes.model_copy(
+                update={
+                    "entity_actions": {
+                        "PERSON": "observe",
+                        "ADDRESS": "observe",
+                        **changes.entity_actions,
+                    }
+                }
+            )
     publish = changes.web_mode != "off" and product_path_integrated("web_ingress")
     if publish:
         await require_gate_capable_workers(queue_sessions())
@@ -101,8 +121,13 @@ async def update(
             await require_room_control_capable_workers(queue_sessions())
     elif changes.web_mode != "off" and tenant.settings.get(WEB_PUBLISHED_KEY):
         raise GateRejected(GateReason.ROLLOUT_PAUSED)
+    values = dict(tenant.settings)
+    if pending and changes.web_mode != "enforce":
+        values[reviews.PENDING] = True
+    elif changes.web_mode == "enforce":
+        values.pop(reviews.PENDING, None)
     tenant.settings = {
-        **tenant.settings,
+        **values,
         SETTINGS_KEY: changes.model_dump(mode="json", exclude_defaults=True),
         WEB_PUBLISHED_KEY: publish,
     }

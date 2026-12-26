@@ -29,7 +29,7 @@ CALLERS = {
         "services/conversation_run_steer_rollover:queue_at_end",
         "services/agent_execution_acceptance:admit_chat_execution",
         "services/independent_jobs:persist_authorized_job",
-        "team/access:screen",
+        "team/access:screen_message",
         "workflows/agent_step:prepare",
         "workflows/runner:start_run",
     },

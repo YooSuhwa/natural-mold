@@ -238,6 +238,7 @@ def _patch_conversation_run_worker_session(monkeypatch):
         lambda reason: platform_session(reason, maker=TestSession),
     )
     from app.agent_runtime import chat_steer_middleware
+    from app.conversation_gate import observations as gate_observations
     from app.database import tenant_session
     from app.guardrails import events as guardrail_events
     from app.guardrails import pseudonyms as guardrail_pseudonyms
@@ -248,6 +249,7 @@ def _patch_conversation_run_worker_session(monkeypatch):
     for module in (
         registry,
         guardrail_events,
+        gate_observations,
         guardrail_pseudonyms,
         jobs_router,
         mcp_decisions,

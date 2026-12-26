@@ -7,6 +7,9 @@ import type {
   ConversationGatePreferences,
   ConversationGatePreview,
   ConversationGateSettings,
+  GateReviewBody,
+  GateReviewItem,
+  GateSummary,
   GuardrailPolicy,
   GuardrailPolicyUpdate,
   GuardrailTemplate,
@@ -29,6 +32,18 @@ const templatePath = (tenantId: string, id: string, rest = '') =>
   base(tenantId, `/templates/${encodeURIComponent(id)}${rest}`)
 
 export const guardrailsApi = {
+  getGateSummary: (tenantId: string) =>
+    apiFetch<GateSummary>(tenantPath(tenantId, '/conversation-gate/summary')),
+  getGateReviews: (conversationId: string) =>
+    apiFetch<{ items: GateReviewItem[] }>(
+      `/api/conversations/${encodeURIComponent(conversationId)}/gate-feedback`,
+    ),
+  submitGateReview: (conversationId: string, data: GateReviewBody, version: string) =>
+    apiFetch<void>(`/api/conversations/${encodeURIComponent(conversationId)}/gate-feedback`, {
+      headers: tenantVersionHeader(version),
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
   getConversationGate: (tenantId: string) =>
     apiFetch<ConversationGateSettings>(base(tenantId, '/conversation-gate')),
   previewConversationGate: (tenantId: string, draft: ConversationGatePreferences) =>

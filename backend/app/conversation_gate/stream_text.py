@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 
 from ko_pii.context.particles import strip_trailing_particle
@@ -90,6 +91,20 @@ def _project_text(text: str, secrets: tuple[str, ...]) -> str:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
 
 
+def _matches_projection(masked: str, projected: str) -> bool:
+    """The protocol compacts JSON only when it replaces a field, even for an already masked copy."""
+    if masked == projected:
+        return True
+    if not _POSSIBLE_JSON.match(masked):
+        return False
+    try:
+        return (
+            json.dumps(json.loads(masked), ensure_ascii=False, separators=(",", ":")) == projected
+        )
+    except (ValueError, TypeError, RecursionError):
+        return False
+
+
 async def checked_message_text(
     policy: GatePolicy,
     raw: str,
@@ -110,7 +125,9 @@ async def checked_message_text(
             protected_first = _project_text(
                 _PII_PLACEHOLDER.sub(REDACTED_SENSITIVE_FIELD, safe), secrets
             )
-            if protected_first != _PII_PLACEHOLDER.sub(REDACTED_SENSITIVE_FIELD, display):
+            if not _matches_projection(
+                protected_first, _PII_PLACEHOLDER.sub(REDACTED_SENSITIVE_FIELD, display)
+            ):
                 raise GateRejected(GateReason.POLICY_BLOCKED)
         safe = display
     return safe

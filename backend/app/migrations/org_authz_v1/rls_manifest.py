@@ -121,6 +121,7 @@ DIRECT_TENANT: Final = frozenset(
         "goal_sandboxes",
         "group_members",
         "groups",
+        "gate_feedback",
         "guardrail_events",
         "guardrail_pseudonyms",
         "guardrail_template_versions",

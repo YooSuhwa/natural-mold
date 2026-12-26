@@ -15,6 +15,7 @@ type Middleware = AgentMiddleware[Any, Any, Any]
 class _InputSlots(TypedDict):
     delegated_dispatch: NotRequired[Sequence[Middleware]]
     configured: NotRequired[Sequence[Middleware]]
+    answer_observation: NotRequired[Sequence[Middleware]]
     omitted_media: NotRequired[Sequence[Middleware]]
     prepared_goal: NotRequired[Sequence[Middleware]]
     room_instructions: NotRequired[Sequence[Middleware]]
@@ -30,6 +31,7 @@ def root_input_stack(**slots: Unpack[_InputSlots]) -> list[Middleware]:
     return [
         *slots.get("delegated_dispatch", ()),
         *slots.get("configured", ()),
+        *slots.get("answer_observation", ()),
         *slots.get("omitted_media", ()),
         *slots.get("prepared_goal", ()),
         *slots.get("room_instructions", ()),

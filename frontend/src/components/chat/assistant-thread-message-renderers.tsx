@@ -2,6 +2,7 @@
 import { useMoldyAgUiActivities } from '@/lib/ag-ui/activity-context'
 import { useMainBinding } from '@/lib/ag-ui/main-conversation'
 import { useChatConversationId } from './conversation-context'
+import { MessageGateReview } from '@/features/guardrails/components/gate-review'
 import { ModelReconnect } from '@/components/model/model-reconnect'
 
 import { Suspense, useContext } from 'react'
@@ -197,6 +198,9 @@ function VisibleUserMessage() {
         </div>
         {!isSteer && !readOnlyConversation && <UserReferenceLabels />}
         <UserMessageAttachments />
+        {!isSteer && !readOnlyConversation && (
+          <MessageGateReview messageId={messageId} wireId={wireId} />
+        )}
         {metaRow}
       </div>
       <UserAvatar user={user} size="sm" />

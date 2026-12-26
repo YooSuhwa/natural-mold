@@ -21,6 +21,7 @@ from app.authz.membership_projection import OrgSubject
 from app.authz.membership_sync import apply_membership_outbox, queue_created
 from app.authz.resource_lifecycle import LifecycleChange, apply_lifecycle
 from app.authz.service import AuthzService
+from app.conversation_gate.policy import new_company_gate_settings
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
 from app.models.organization import Organization, Tenant
@@ -87,7 +88,7 @@ async def create_platform_tenant(
             "concurrent_run_limit": serialized["concurrent_run_limit"],
             "allow_system_models": serialized["allow_system_models"],
         },
-        settings={},
+        settings=new_company_gate_settings(),
         secrets_namespace=tenant_secrets_namespace(tenant_id),
         data_keys={},
         created_at=now,

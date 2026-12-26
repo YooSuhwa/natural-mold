@@ -60,6 +60,13 @@ _SECRET_PATTERNS = tuple(
 )
 _AWS_KEY = re.compile(r"(?<![A-Za-z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])", re.ASCII)
 _SECRET_PATTERNS += (_AWS_KEY,)
+_SECRET_KEY = re.compile(r"password|passwd|비밀번호|패스워드|api[ _-]?(?:key|키)", re.IGNORECASE)
+_ASSIGNMENT = re.compile(
+    rf"(?<![\w?&#])(?:{_SECRET_KEY.pattern})"
+    r"""["']?[ \t]*[:=][ \t]*"""
+    r"""(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"',;]+))""",
+    re.IGNORECASE,
+)
 _COMMON_LABELS = frozenset({"EMAIL", "CARD", "IP"})
 _RRN_PATTERN = re.compile(r"(?<!\d)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])-?[1-4]\d{6}(?!\d)")
 
@@ -649,19 +656,44 @@ def _ko_pii(text: str, pack: str, results: Sequence[DetectionResult]) -> list[Fi
     ]
 
 
+def secret_field(key: object) -> bool:
+    return isinstance(key, str) and _SECRET_KEY.fullmatch(key) is not None
+
+
+def argument_findings(path: tuple[object, ...], text: str, found: list[Finding]) -> list[Finding]:
+    """Field names belong to one call, not the cache of detections for the text itself."""
+    if text and any(secret_field(key) for key in path):
+        return [*found, Finding("SECRET", 0, len(text), 1.0, "common")]
+    return found
+
+
+def _assigned_secrets(text: str) -> Iterable[tuple[int, int]]:
+    """Keep the field label and quotes intact when masking an explicitly assigned value."""
+    for match in _ASSIGNMENT.finditer(text):
+        if match.lastindex is None:
+            continue
+        value = match.group(match.lastindex)
+        if value in {"[비밀값]", "<redacted>"} or not value.strip("*• "):
+            continue
+        yield match.span(match.lastindex)
+
+
 def mask_secret_spans(text: str) -> str:
     """Mask secret signatures in persisted event bodies, including before policy decisions."""
     for pattern in _SECRET_PATTERNS:
         text = pattern.sub("[비밀값]", text)
-    return text
+    parts: list[str] = []
+    cursor = 0
+    for start, end in _assigned_secrets(text):
+        parts.extend((text[cursor:start], "[비밀값]"))
+        cursor = end
+    return "".join((*parts, text[cursor:])) if parts else text
 
 
 def _secrets(text: str) -> list[Finding]:
-    return [
-        Finding("SECRET", m.start(), m.end(), 1.0, "common")
-        for pattern in _SECRET_PATTERNS
-        for m in pattern.finditer(text)
-    ]
+    spans = dict.fromkeys(m.span() for pattern in _SECRET_PATTERNS for m in pattern.finditer(text))
+    spans.update(dict.fromkeys(_assigned_secrets(text)))
+    return [Finding("SECRET", start, end, 1.0, "common") for start, end in spans]
 
 
 class CommonPack:

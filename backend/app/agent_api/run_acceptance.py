@@ -19,6 +19,7 @@ from app.authz.scoping import private_scoped
 from app.conversation_gate.ingress import admit_input
 from app.conversation_gate.policy import GateScope, current_web_ingress_policy
 from app.exceptions import AppError, ConflictError, NotFoundError, ValidationError
+from app.guardrails.checkpoint_input import require_unattended_input
 from app.models.agent_api import AgentApiRun, AgentApiThread, AgentDeployment, utc_now_naive
 from app.models.conversation import ROOM_SOURCE, Conversation
 from app.schemas.agent_api import AgentRunRequest
@@ -102,11 +103,12 @@ async def create_run_row(
             )
         except RuntimePolicySnapshotError as exc:
             raise ConflictError(exc.code, exc.code) from None
-    checked, _ = await admit_input(
+    checked, proof = await admit_input(
         await current_web_ingress_policy(db, principal.context.tenant_id),
         GateScope.from_context(principal.context, conversation_id, "input", "agent_api"),
         {"messages": input_payload["messages"], "metadata": metadata},
     )
+    await require_unattended_input(db, principal.context.tenant_id, {deployment.agent_id}, checked)
     input_payload = {"messages": checked["messages"]}
     row = AgentApiRun(
         public_id=f"run_{uuid.uuid4().hex}",
@@ -124,6 +126,9 @@ async def create_run_row(
     )
     db.add(row)
     await db.flush()
+    from app.conversation_gate.observations import record_input
+
+    await record_input(db, proof)
     try:
         await accept_owned_execution(
             db,

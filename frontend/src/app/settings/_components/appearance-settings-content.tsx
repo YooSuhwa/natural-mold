@@ -12,6 +12,7 @@ import {
   HistoryIcon,
   KeyboardIcon,
   MessagesSquareIcon,
+  ShieldCheckIcon,
   MonitorIcon,
   MoonIcon,
   PaletteIcon,
@@ -22,6 +23,7 @@ import { toast } from 'sonner'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { isSupportedLocale, SUPPORTED_LOCALES } from '@/i18n/locales'
 import { persistLocaleCookie } from '@/i18n/client-locale'
+import { FormFieldShell } from '@/components/shared/form-field-shell'
 import { Switch } from '@/components/ui/switch'
 import {
   EffectiveSwitch,
@@ -30,6 +32,7 @@ import {
 } from '@/features/feature-settings/components/setting-block-note'
 import {
   CHAT_CONVERSATION_MESSAGES_RECEIVE,
+  CHAT_GATE_REVIEW,
   CHAT_PAST_CONVERSATIONS,
   CHAT_RUNNING_ENTER,
   CHAT_STEER,
@@ -86,6 +89,7 @@ export function AppearanceSettingsContent() {
         <WorkNoticesCard />
         <PastConversationsCard />
         <ConversationMessagesCard />
+        <GateReviewPreference />
       </div>
     </div>
   )
@@ -365,6 +369,42 @@ function PastConversationsCard() {
         </label>
         {setting ? <EffectiveSwitch state={setting} /> : null}
         {block ? <SettingBlockNote id={noteId} block={block} className="text-xs" /> : null}
+      </CardContent>
+    </Card>
+  )
+}
+
+function GateReviewPreference() {
+  const t = useTranslations('appSettings.appearance.gateReview')
+  const preference = useMySetting(CHAT_GATE_REVIEW)
+  const update = useUpdateMySettings()
+  const hint = useId()
+  const reviewId = useId()
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <ShieldCheckIcon className="size-4" aria-hidden />
+          {t('title')}
+        </CardTitle>
+        <CardDescription id={hint}>{t('description')}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <FormFieldShell id={reviewId} label={t('label')} layout="inline">
+          <Switch
+            id={reviewId}
+            aria-label={t('label')}
+            aria-describedby={hint}
+            checked={preference?.value === true}
+            disabled={!preference?.editable || update.isPending}
+            onCheckedChange={(checked) =>
+              update.mutate(
+                { [CHAT_GATE_REVIEW]: checked },
+                { onError: () => toast.error(t('failed')) },
+              )
+            }
+          />
+        </FormFieldShell>
       </CardContent>
     </Card>
   )

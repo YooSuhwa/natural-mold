@@ -57,6 +57,7 @@ from app.agent_runtime.runtime_snapshot_catalog import SnapshotCatalogBuilder
 from app.approvals.file_changes import FILE_TOOLS, file_policy
 from app.approvals.tool_modes import ToolApprovalPlan, legacy_always_from, plan_for
 from app.approvals.unattended import strip_builtin_defaults
+from app.conversation_gate.observations import unattended_output
 from app.conversation_reference.queries import ReferenceScope
 from app.guardrails.events import RunScope, parse_uuid
 from app.guardrails.run import effective_rules
@@ -534,6 +535,7 @@ def build_preparation_inputs(
     conversation_prefix = f"/conversations/{cfg.thread_id}"
     writes = _write_allowed(cfg)
     root_middleware = root_input_stack(
+        answer_observation=unattended_output(cfg, sources.run_id),
         room_instructions=RoomInstructionMiddleware.for_config(cfg),
         prepared_goal=goal_middleware,
         omitted_media=[OmittedMediaMiddleware()] if cfg.run_path == "chat" else (),

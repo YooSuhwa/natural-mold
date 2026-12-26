@@ -9,6 +9,7 @@ import type { MySetting, MySettings, SettingValue } from '@/lib/types/feature-se
 import { useTenantMutation } from './use-tenant-admin'
 
 export const CHAT_STEER = 'chat.steer'
+export const CHAT_GATE_REVIEW = 'chat.gate_review'
 export const CHAT_RUNNING_ENTER = 'chat.running_enter'
 export const CHAT_WORK_NOTIFICATIONS = 'chat.work_notifications'
 export const WORK_NOTICE_DELIVERY = 'chat.work_notifications.delivery'

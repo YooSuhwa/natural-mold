@@ -72,6 +72,8 @@ GET	/api/conversations/{conversation_id}/feedback	path.conversation_id	deny-room
 GET	/api/conversations/{conversation_id}/files	path.conversation_id	deny-room-id
 GET	/api/conversations/{conversation_id}/files/{file_path}	path.conversation_id	deny-room-id
 POST	/api/conversations/{conversation_id}/followup-suggestion	path.conversation_id	deny-room-id
+GET	/api/conversations/{conversation_id}/gate-feedback	path.conversation_id	deny-room-id
+POST	/api/conversations/{conversation_id}/gate-feedback	path.conversation_id	deny-room-id
 GET	/api/conversations/{conversation_id}/goal	path.conversation_id	deny-room-id
 PUT	/api/conversations/{conversation_id}/goal	path.conversation_id	deny-room-id
 POST	/api/conversations/{conversation_id}/goal/actions	path.conversation_id	deny-room-id

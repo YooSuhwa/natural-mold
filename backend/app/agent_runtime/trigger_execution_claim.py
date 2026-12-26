@@ -125,7 +125,7 @@ async def claim_trigger_run(
     source = "run_now" if force else "scheduled"
     try:
         policy = await current_web_ingress_policy(db, context.tenant_id)
-        checked, _ = await admit_input(
+        checked, proof = await admit_input(
             policy,
             GateScope.from_context(context, trigger.id, "input", "trigger", sender="system"),
             {"message": trigger.input_message},
@@ -151,6 +151,9 @@ async def claim_trigger_run(
     run = await trigger_service.start_trigger_run(
         db, trigger, source=source, firing_id=firing_id, admitted_message=checked["message"]
     )
+    from app.conversation_gate.observations import record_input
+
+    await record_input(db, proof, target_type="agent_trigger")
     tools = runtime.tools_config
     return TriggerClaim(
         trigger,

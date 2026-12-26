@@ -91,6 +91,7 @@ async def record_admitted_action(
     *,
     run_id: uuid.UUID | None = None,
     extra: Mapping[str, str] | None = None,
+    input_id: uuid.UUID | None = None,
 ) -> None:
     """The original headers, title and user profile are outside the protected audit contract.
 
@@ -111,7 +112,7 @@ async def record_admitted_action(
         or any(action == "observe" for _, action in admitted.policy.entity_actions)
     ):
         metadata["observed_counts"] = dict(admitted.observed_counts)
-    await audit_service.record_event(
+    event = await audit_service.record_event(
         db,
         action=action,
         actor_type="user",
@@ -127,3 +128,5 @@ async def record_admitted_action(
         request_id_override=str(uuid.uuid4()),
         metadata=metadata,
     )
+    if action == "conversation.message_send" and input_id and admitted.observed_counts:
+        event.id = input_id

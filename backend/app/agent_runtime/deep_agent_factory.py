@@ -623,6 +623,13 @@ def build_agent_impl(
                     ),
                 )
             )
+    if conversation_gate is not None:
+        from app.conversation_gate.observations import OutputObservation, observing
+
+        if observing(conversation_gate):
+            compatible_middleware.insert(
+                0, OutputObservation(conversation_gate, guard.scope if guard else None)
+            )
     from app.skills.execution.skill_approval import install
 
     compatible_middleware = install(

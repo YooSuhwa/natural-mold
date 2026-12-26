@@ -14,18 +14,21 @@ import httpx
 import httpx2
 import openai
 import pytest
+from ag_ui.core import TextMessageContentEvent
 from langchain.agents import create_agent
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.errors import NodeCancelledError
 
 from app.agent_runtime import model_provider_builders
+from app.agent_runtime.ag_ui_v1_text import PublicTextMessages, message_id
 from app.agent_runtime.runtime.model_response_content import OutputLimitError
 from app.agent_runtime.runtime_component_builder import _build_model_candidates, _prepare_agent
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.stream_retry_authority import StreamAttemptDenied
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError, delegation_retry_stopped
 from app.config import settings
+from app.guardrails.stream import BURST, LOOKBACK
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 
@@ -35,6 +38,9 @@ pytestmark = pytest.mark.filterwarnings(
 
 CONCURRENCY = "Concurrency limit exceeded for user, please retry later"
 TIMEOUT = "bad response status code 504"
+VISIBLE = "partial".ljust(BURST, "·")
+CHILD_PREFIX = "partial child result"
+HELD_TAIL = "가" * LOOKBACK
 
 
 def _chunk(**delta: Any) -> dict[str, Any]:
@@ -156,11 +162,17 @@ async def _messages(
 
 
 def _text(frames: list[dict[str, Any]]) -> list[str]:
-    return [
-        frame["delta"]["text"]
-        for frame in frames
-        if frame.get("delta", {}).get("type") == "text-delta"
-    ]
+    """Use the chat projection for both live deltas and checked block snapshots."""
+    messages = PublicTextMessages("stream-retry", ())
+    chunks = []
+    for index, frame in enumerate(frames):
+        message = messages.select(
+            None, message_id(frame), str(index), starts=frame.get("event") == "message-start"
+        )
+        for event in messages.project(frame, None, message):
+            if isinstance(event, TextMessageContentEvent):
+                chunks.append(event.delta)
+    return chunks
 
 
 @pytest.mark.parametrize("message", [CONCURRENCY, TIMEOUT])
@@ -186,6 +198,7 @@ async def test_early_sse_error_recovers_once_in_100_graph_runs(
     ("mode", "expected_error"),
     [
         ("text", openai.APIError),
+        ("held", openai.APIError),
         ("role", openai.APIError),
         ("tool", openai.APIError),
         ("tool_disconnect", (httpx.ReadError, openai.APIConnectionError)),
@@ -205,6 +218,8 @@ async def test_direct_chat_wiring_never_replays_partial_or_denied(
         if mode == "role":
             return _stream(_chunk(role="assistant"), _error(TIMEOUT))
         if mode == "text":
+            return _stream(_chunk(content=VISIBLE + HELD_TAIL), _error(TIMEOUT))
+        if mode == "held":
             return _stream(_chunk(content="partial"), _error(TIMEOUT))
         fragment = {
             "index": 0,
@@ -235,14 +250,16 @@ async def test_direct_chat_wiring_never_replays_partial_or_denied(
         async for frame in _messages(graph, history, config):
             frames.append(frame)
 
-    partial = mode in {"text", "role", "tool", "tool_disconnect"}
+    partial = mode in {"text", "held", "role", "tool", "tool_disconnect"}
     with pytest.raises(PartialModelStreamError if partial else expected_error) as caught:
         await consume()
     if partial:
         assert isinstance(caught.value.__cause__, expected_error)
     assert gateway.models == ["gpt-4o-mini"]
     if mode == "text":
-        assert _text(frames) == ["partial"]
+        assert _text(frames) == [VISIBLE]
+    elif mode == "held":
+        assert _text(frames) == []
     elif mode.startswith("tool"):
         tool_starts = [
             frame["content"]
@@ -254,7 +271,7 @@ async def test_direct_chat_wiring_never_replays_partial_or_denied(
 
 
 @pytest.mark.parametrize("cut", ["error", "disconnect", "garbled"])
-@pytest.mark.parametrize("shown", ["text", "tool", "nothing", "opening"])
+@pytest.mark.parametrize("shown", ["text", "held", "tool", "nothing", "opening"])
 async def test_a_provider_without_direct_retries_never_repeats_output_the_user_saw(
     gateway: Gateway, monkeypatch: pytest.MonkeyPatch, shown: str, cut: str
 ) -> None:
@@ -270,7 +287,8 @@ async def test_a_provider_without_direct_retries_never_repeats_output_the_user_s
         "function": {"name": "current_datetime", "arguments": "{"},
     }
     first = {
-        "text": [_chunk(content="partial")],
+        "text": [_chunk(content=VISIBLE + HELD_TAIL)],
+        "held": [_chunk(content="partial")],
         "tool": [_chunk(tool_calls=[fragment])],
         "opening": [_chunk(role="assistant", content="")],
         "nothing": [],
@@ -313,7 +331,7 @@ async def test_a_provider_without_direct_retries_never_repeats_output_the_user_s
         await consume()
     assert delegation_retry_stopped(caught.value)
     assert gateway.models == ["gpt-4o-mini"]
-    assert _text(frames) == (["partial"] if shown == "text" else [])
+    assert _text(frames) == ([VISIBLE] if shown == "text" else [])
 
 
 async def test_stop_before_retry_does_not_send_again(gateway: Gateway) -> None:
@@ -530,7 +548,7 @@ async def test_a_tool_call_cut_at_the_output_limit_never_runs(
 
 
 @pytest.mark.parametrize("parent_provider", ["openai_compatible", "openrouter"])
-@pytest.mark.parametrize("failure", ["partial", "unknown", "exhausted"])
+@pytest.mark.parametrize("failure", ["partial", "held", "unknown", "exhausted"])
 async def test_parent_tool_retry_cannot_replay_child_side_effect_after_terminal_model_failure(
     gateway: Gateway, parent_provider: str, failure: str
 ) -> None:
@@ -562,6 +580,9 @@ async def test_parent_tool_retry_cannot_replay_child_side_effect_after_terminal_
             if "tool" not in gateway.message_roles:
                 return tool_frame("record_item", {"number": 7})
             if failure == "partial":
+                padded = CHILD_PREFIX.ljust(BURST * 4, "·") + HELD_TAIL
+                return _stream(_chunk(content=padded), _error(TIMEOUT))
+            if failure == "held":
                 return _stream(_chunk(content="partial child result"), _error(TIMEOUT))
             return _stream(_error("Unsupported format" if failure == "unknown" else TIMEOUT))
         if number == 1:
@@ -595,12 +616,18 @@ async def test_parent_tool_retry_cannot_replay_child_side_effect_after_terminal_
         async for frame in _messages(graph, history, config):
             events.append(frame)
 
-    with pytest.raises(PartialModelStreamError if failure == "partial" else openai.APIError):
+    with pytest.raises(
+        PartialModelStreamError if failure in {"partial", "held"} else openai.APIError
+    ):
         await consume()
     assert effects == [7]
     child_sends = 4 if failure == "exhausted" else 2
     assert gateway.models == ["gpt-4o-mini", *(["child-effect"] * child_sends)]
-    assert _text(events).count("partial child result") == int(failure == "partial")
+    visible = "".join(_text(events))
+    if failure == "partial":
+        assert visible.rstrip("·") == CHILD_PREFIX
+    else:
+        assert visible == ""
 
 
 async def test_parent_tool_retry_cannot_repeat_the_work_of_a_child_cut_at_the_output_limit(

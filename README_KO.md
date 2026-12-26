@@ -586,6 +586,7 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 | `WEEKLY_LIMIT_WRITES_ENABLED` | `true` | 구버전과 혼용할 때는 모든 인스턴스에 `false`를 지정합니다. 저장된 주간 한도는 계속 적용되며 관리자가 해제할 수 있습니다. |
 | `CONVERSATION_GATE_WEB_ENABLED`, `CONVERSATION_GATE_ROOM_TEXT_ENABLED` | `true` | 웹과 룸의 텍스트 처리 경로를 각각 설치합니다. 미설정 회사의 룸은 자동 가림을 적용합니다. 룸 스위치를 끄면 새 글과 수정도 중단됩니다. |
 | `CONVERSATION_GATE_WEB_DEFAULT_ENABLED` | `false` | 웹 보호를 설치한 환경에서 정책과 게시 기록이 없는 회사의 일반 웹 채팅에 자동 가림을 적용합니다. |
+| `CONVERSATION_GATE_NEW_COMPANY_MODE` | `observe` | 새 회사와 개인 워크스페이스의 입력 검사를 관찰로 시작합니다. `off`와 `enforce`도 선택할 수 있습니다. 이미 저장한 설정은 유지됩니다. |
 | `MCP_READ_ONLY_TRUSTED_ORIGINS` | `[]` | 읽기 전용 속성이나 힌트를 신뢰할 MCP 출처의 JSON 목록입니다. |
 | `REGISTRATION_POLICY` | `default_org` | `default_org`, `personal_tenant`(`multi_tenant` 전용), `invite_only`, `closed`. |
 | `DEPLOYMENT_MODE` | `single_tenant` | `multi_tenant`이면 플랫폼 회사 관리가 열립니다. |
@@ -625,7 +626,7 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 | `SKILL_SANDBOX_CPU`, `SKILL_SANDBOX_MEMORY` | `1`, `512Mi` | 샌드박스 하나의 한도. |
 | `GUARDRAIL_PII_MODEL_URL` | 빈 값 (Docker 스택은 `http://pii-detector:8095`) | 설정 → 가드레일 모델의 기본 주소입니다. 규칙만 쓰는 정책은 ko-pii를 사용할 수 있습니다. 텍스트 보호 정책이 한국어 모델을 필수로 지정했다면 모델 장애 시 해당 요청을 보류합니다. |
 | `GUARDRAIL_PII_MODEL_API_KEY`, `GUARDRAIL_PII_MODEL_TIMEOUT_SECONDS` | 빈 값, `15` | 서비스가 `PII_DETECTOR_API_KEY`를 설정했을 때만 쓰는 키, 요청 시간 제한. |
-| `GUARDRAIL_DEFAULT_TEMPLATE` | 빈 값 | 회사 정책을 저장하기 전까지 적용할 기본 템플릿. `kr-default`, `kr-natural`, `kr-strict`, `common-basic`, `kr-observe`를 지원합니다. 빈 값이면 템플릿을 선택한 에이전트에만 적용하고, 모르는 이름이면 실행이 실패합니다. |
+| `GUARDRAIL_DEFAULT_TEMPLATE` | `kr-minimum` | 회사 정책을 저장하기 전의 기본 템플릿입니다. `kr-minimum`은 입력의 비밀값을 차단하고 출력의 비밀값과 카드 번호를 가립니다. `kr-default`, `kr-natural`, `kr-strict`, `common-basic`, `kr-observe`도 지원합니다. 빈 값이면 템플릿을 선택한 에이전트에만 적용하고, 알 수 없는 이름을 지정하면 실행을 중단합니다. |
 | `MOLDY_BUILD_EXTRA_CA` | 빈 값 | 루트 `.env`, Docker 전용. TLS를 검사하는 망에서 `pii-detector` 이미지 빌드가 신뢰할 CA 묶음. 이미지에 남지 않습니다. |
 
 </details>

@@ -6118,13 +6118,39 @@
     },
     "conversationGate": {
       "title": "Chat input and output protection",
-      "description": "When protection is on, standard web chats accept text only. Messages with attachments or resource references are rejected. Enforcement mode or mandatory company rules can also restrict tool calls, structured responses, and automatic summaries.",
+      "description": "Observe mode records detection counts. Enforce mode masks personal data or blocks the message. If enforcement or mandatory company rules apply, web chat only accepts text. Attachments and resource citations are unavailable.",
       "configured": "Company settings",
-      "webMode": "Web chat protection mode",
+      "webMode": "Input checks",
       "mode": {
         "off": "Off",
         "observe": "Observe",
         "enforce": "Enforce"
+      },
+      "display": {
+        "title": "Tool cards, shared links, and run history",
+        "none": "Show original content",
+        "protected": "Hide sensitive content"
+      },
+      "summary": {
+        "title": "Observations over the past {days} days",
+        "totals": "{confirmed, number} reviewed · {wrong, number} incorrect ({rate})",
+        "eligible": "Your company meets the criteria. Select Enforce and save to switch modes.",
+        "criteria": "Enforce is available after users review at least 200 detections in the last two weeks with no more than 2% marked incorrect.",
+        "details": "Detections by date and type",
+        "date": "Date",
+        "entity": "Type",
+        "inputs": "Inputs",
+        "outputs": "Responses",
+        "confirmed": "Reviewed",
+        "incorrect": "Incorrect",
+        "rate": "Incorrect rate"
+      },
+      "feedback": {
+        "detection": "{entity} detections: {count, number}",
+        "correct": "Correct",
+        "incorrect": "Incorrect",
+        "stale": "Your review changed elsewhere. Check the latest decision and try again.",
+        "failed": "Could not save your review. Try again."
       },
       "onDetection": "When personal data is detected",
       "action": {
@@ -6205,7 +6231,7 @@
         "kr_model": "Installation-local Korean model"
       },
       "prohibitOriginal": "Prohibit storage of original content",
-      "prohibitOriginalHint": "Select Enforce as the web chat protection mode to enable this option.",
+      "prohibitOriginalHint": "Select Enforce under input checks to enable this option.",
       "publish": "Apply saved settings",
       "save": "Save chat protection settings",
       "saved": "Chat protection settings saved.",
@@ -6215,7 +6241,7 @@
       "surface": {
         "web_ingress": "Standard web chat text input storage",
         "web_output": "Standard web chat text output and replay",
-        "other_web": "Other web surfaces",
+        "other_web": "Schedules, workflows, webhooks, and messages from other agents",
         "room_ingress": "Room input storage",
         "room_output": "Room output and replay for each member",
         "slack_dm": "Slack direct messages",
@@ -9655,6 +9681,12 @@
         "description": "Let the agent find and read my earlier conversations and the files made in them. Only conversations with the same agent.",
         "label": "Use past conversations",
         "failed": "Could not save the setting."
+      },
+      "gateReview": {
+        "title": "Review personal data detections",
+        "description": "You can mark detections in your own messages as correct or incorrect. Company admins see only counts and rates.",
+        "label": "Participate in reviews",
+        "failed": "Could not save your review preference. Try again."
       },
       "conversationMessages": {
         "title": "Requests from other conversations",

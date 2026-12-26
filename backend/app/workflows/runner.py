@@ -65,6 +65,7 @@ from app.workflows.definition import (
     TransformNode,
     WorkflowDefinition,
     WorkflowInput,
+    agent_uses,
 )
 from app.workflows.pins import agent_fingerprints
 from app.workflows.service import agent_issues, agent_node_issues, get_workflow, parse_definition
@@ -172,7 +173,7 @@ async def start_run(
             if parent.get("schedule_id")
             else "agent"
         )
-    accepted, _ = await admit_input(
+    accepted, proof = await admit_input(
         await current_web_ingress_policy(db, context.tenant_id),
         GateScope.from_context(
             context,
@@ -183,6 +184,15 @@ async def start_run(
         ),
         {**inputs, **{name: item["filename"] for name, item in files.items()}},
     )
+    if sender == "webhook":
+        from app.guardrails.checkpoint_input import require_unattended_input
+
+        recipients: set[uuid.UUID | None] = {
+            uuid.UUID(use.agent_id) for use in agent_uses(definition.nodes)
+        }
+        if any(isinstance(node, LlmNode) for node in definition.nodes):
+            recipients.add(None)
+        await require_unattended_input(db, context.tenant_id, recipients, accepted)
     run = WorkflowRun(
         workflow_id=workflow.id,
         version_id=version.id,
@@ -200,6 +210,9 @@ async def start_run(
     )
     db.add(run)
     await db.flush()
+    from app.conversation_gate.observations import record_input
+
+    await record_input(db, proof, target_type="workflow")
     for item in files.values():
         item["row"].message_id = f"workflow-run:{run.id}"
     job = await enqueue(

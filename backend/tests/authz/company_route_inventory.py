@@ -165,6 +165,7 @@ GUARDRAIL_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_GR}": CompanyRoute("SELF", 200, False),
     f"PUT {_GR}": CompanyRoute("GOVERNANCE", 200, True),
     f"GET {_GR}/conversation-gate": CompanyRoute("SELF", 200, False),
+    f"GET {_T}/conversation-gate/summary": CompanyRoute("SELF", 200, False),
     f"PUT {_GR}/conversation-gate": CompanyRoute("GOVERNANCE", 200, True),
     f"POST {_GR}/conversation-gate/preview": CompanyRoute("GOVERNANCE", 200, False),
     f"GET {_GR}/templates": CompanyRoute("SELF", 200, False),

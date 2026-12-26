@@ -11,6 +11,40 @@ export interface ConversationGatePreferences {
   required_detector: 'common' | 'kr_model'
   entity_actions: Record<string, ConversationGateEntityAction>
   output_hold: 'progressive' | 'complete'
+  display_restriction: 'none' | 'protected'
+}
+
+export interface GateReviewItem {
+  updated_at: string
+  audit_event_id: string
+  message_id: string
+  entity: string
+  count: number
+  correct: boolean | null
+}
+
+export interface GateReviewBody {
+  audit_event_id: string
+  entity: string
+  correct: boolean
+}
+
+export interface GateSummary {
+  days: number
+  confirmed_count: number
+  incorrect_count: number
+  false_positive_rate: number | null
+  can_enforce: boolean
+  review_required: boolean
+  items: Array<{
+    date: string
+    entity: string
+    inputs: number
+    outputs: number
+    confirmed_count: number
+    incorrect_count: number
+    false_positive_rate: number | null
+  }>
 }
 
 export type ConversationGateSurface =
