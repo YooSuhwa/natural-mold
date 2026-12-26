@@ -30158,6 +30158,79 @@
         ]
       }
     },
+    "/api/skills/{skill_id}/evaluations/agent-availability": {
+      "get": {
+        "operationId": "get_skill_agent_evaluation_availability_api_skills__skill_id__evaluations_agent_availability_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Skill Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "grader_model_id",
+            "required": false,
+            "schema": {
+              "default": "text_primary",
+              "enum": [
+                "text_primary",
+                "text_fallback"
+              ],
+              "title": "Grader Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "runner_model_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/EvaluationModelRole"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Runner Model Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillAgentEvaluationAvailability"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Skill Agent Evaluation Availability",
+        "tags": [
+          "skill-evaluations"
+        ]
+      }
+    },
     "/api/skills/{skill_id}/evaluations/prepare": {
       "post": {
         "operationId": "prepare_skill_evaluation_api_skills__skill_id__evaluations_prepare_post",
@@ -34324,6 +34397,116 @@
           }
         },
         "summary": "Put Registration Settings",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
+    "/api/tenants/{tenant_id}/guardrails/skill-agent-evaluation": {
+      "get": {
+        "operationId": "get_skill_agent_evaluation_policy_api_tenants__tenant_id__guardrails_skill_agent_evaluation_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentPolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Skill Agent Evaluation Policy",
+        "tags": [
+          "company administration"
+        ]
+      },
+      "put": {
+        "operationId": "update_skill_agent_evaluation_policy_api_tenants__tenant_id__guardrails_skill_agent_evaluation_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillAgentPolicyUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentPolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Skill Agent Evaluation Policy",
         "tags": [
           "company administration"
         ]
@@ -44918,6 +45101,29 @@
         "can_edit"
       ],
       "title": "AgentOfficeAppearance",
+      "type": "object"
+    },
+    "AgentPolicy": {
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "invalid": {
+          "default": false,
+          "title": "Invalid",
+          "type": "boolean"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "revision"
+      ],
+      "title": "AgentPolicy",
       "type": "object"
     },
     "AgentPurgeReceiptResponse": {
@@ -78172,6 +78378,45 @@
       "title": "SignupChallengeResponse",
       "type": "object"
     },
+    "SkillAgentEvaluationAvailability": {
+      "properties": {
+        "available": {
+          "title": "Available",
+          "type": "boolean"
+        },
+        "grader_model_id": {
+          "$ref": "#/components/schemas/EvaluationModelRole"
+        },
+        "reason_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason Code"
+        },
+        "runner_model_id": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/EvaluationModelRole"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "available",
+        "reason_code",
+        "grader_model_id"
+      ],
+      "title": "SkillAgentEvaluationAvailability",
+      "type": "object"
+    },
     "SkillAgentEvaluationEstimateRequest": {
       "additionalProperties": false,
       "properties": {
@@ -78778,6 +79023,20 @@
         "agent"
       ],
       "title": "SkillAgentEvaluationSlotModels",
+      "type": "object"
+    },
+    "SkillAgentPolicyUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "SkillAgentPolicyUpdate",
       "type": "object"
     },
     "SkillBrief": {

@@ -167,6 +167,8 @@ GUARDRAIL_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"POST {_GR}/templates/{{template_id}}/archive": CompanyRoute("GOVERNANCE", 200, True),
     f"GET {_GR}/templates/{{template_id}}/versions": CompanyRoute("SELF", 200, False),
     f"POST {_GR}/templates/{{template_id}}/revert": CompanyRoute("GOVERNANCE", 200, True),
+    f"GET {_GR}/skill-agent-evaluation": CompanyRoute("SELF", 200, False),
+    f"PUT {_GR}/skill-agent-evaluation": CompanyRoute("GOVERNANCE", 200, True),
     f"GET {_GR}/skill-intake": CompanyRoute("SELF", 200, False),
     f"PUT {_GR}/skill-intake": CompanyRoute("GOVERNANCE", 200, True),
     f"GET {_GR}/skill-intake/exceptions": CompanyRoute("GOVERNANCE", 200, False),
