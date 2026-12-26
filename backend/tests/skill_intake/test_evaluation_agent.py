@@ -96,6 +96,47 @@ async def _unexpected(argv):
     pytest.fail(f"실행하면 안 되는 명령을 시작했습니다. {argv}")
 
 
+async def test_matching_skill_explains_how_to_read_before_using_a_script(trial):
+    pair = trial()
+    path = "/skills/sales/SKILL.md"
+    guidance = tool_call(name="read_file", args={"file_path": path}, id="guide")
+    caller = _Caller(_batch(guidance), _ANSWER)
+    result = await _run(pair, caller, execute=_unexpected, description="표를 정리합니다.")
+    assert result.answer == _ANSWER.content
+    first, tools = caller.requests["agent/2/1/with_skill/0"]
+    system = first[0].content
+    assert f'read_file(file_path="{path}")' in system
+    assert "요청과 맞" in system and "다음" in system
+    assert _SCRIPT not in system and "Read the table." not in system
+    command = next(t["function"] for t in tools if t["function"]["name"] == "execute_in_skill")
+    assert "read_file" in command["description"] and "SKILL.md" in command["description"]
+    assert _SCRIPT not in str(tools)
+    second, _ = caller.requests["agent/2/1/with_skill/1"]
+    guide = second[-1]
+    assert guide.status == "success" and "Read the table." in guide.content
+    assert guide.content.endswith(marks("guide")[1])
+    assert not pair[1].commands
+
+
+async def test_irrelevant_skill_and_baseline_do_not_read_or_run_anything_for_the_model(trial):
+    task = "수요일 다음 날은 언제인가요?"
+    for supplied in (True, False):
+        pair = trial(supplied, user_input=task)
+        caller = _Caller(AIMessage("목요일입니다."))
+        result = await _run(pair, caller, execute=_unexpected, description="매출표 만들기")
+        assert result.answer == "목요일입니다."
+        messages, tools = next(iter(caller.requests.values()))
+        assert [m.type for m in messages] == ["system", "human"]
+        assert messages[1].content == task
+        system = messages[0].content
+        if supplied:
+            assert "관련이 없" in system and "매출표 만들기" in system
+        else:
+            for private in ("매출표 만들기", "SKILL.md", "/skills/", "execute_in_skill"):
+                assert private not in system and private not in str(tools)
+        assert not pair[1].accesses and not pair[1].commands
+
+
 async def test_trial_only_shares_its_input_and_orders_results_before_the_next_request(trial):
     workspace, record = trial()
     command_outputs = []
