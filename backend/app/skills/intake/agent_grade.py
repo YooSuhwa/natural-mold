@@ -30,10 +30,15 @@ def grading_instructions() -> str:
         "Check requested files against this list. You see the final answer, including "
         "all content inside inline code and fenced code blocks. Compare the answer "
         "item by item against the expected result, checking values, types, counts, "
-        "order and required formatting. Execution is assessed separately. "
+        "order and required formatting. Do not impose unspecified whitespace or layout "
+        "rules. Execution is assessed separately. "
         "Require execution logs or a process explanation only if explicitly requested "
-        "in the final answer. Identify any specific mismatch or omission in the reason.\n"
+        "in the final answer. For a mismatch, distinguish the expected value from the "
+        "observed value in the reason.\n"
         + paid.grading_prompt(PROMPT_VERSION)
+        + "\nOutput only the raw verdict object, even when the answer is Markdown. "
+        "Its first character must be { and its last character must be }. "
+        "Use no backticks or surrounding text."
     )
 
 

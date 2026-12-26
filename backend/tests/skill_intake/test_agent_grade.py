@@ -82,6 +82,23 @@ async def test_identical_answers_have_the_same_evidence_but_keep_each_verdict():
     assert results == [{**rejected, "criteria_rate": 1}, {**GOOD, "criteria_rate": 1}]
 
 
+async def test_fenced_answer_is_evidence_but_a_fenced_verdict_is_not_valid_json():
+    answer = '```json\n{"total": 10}\n```'
+    wrapped = replace(REPLY, message=AIMessage(f"```json\n{json.dumps(GOOD)}\n```"))
+    caller = Grader(wrapped, wrapped)
+    assert await grade_goal(caller, case=CASE, **{**ARGS, "answer": answer}) == (
+        None,
+        "grader_error",
+    )
+    for attempt in (0, 1):
+        system, data = caller.turns[f"grade/7/2/without_skill/{attempt}"]["messages"]
+        assert json.loads(data.content)["answer"] == answer
+        assert "first character must be {" in system.content
+        assert "last character must be }" in system.content
+        assert "no backticks" in system.content
+        assert "unspecified whitespace" in system.content
+
+
 @pytest.mark.parametrize(
     "override", [{"expected": None}, {"expected": " "}, {"expected_skill": None}]
 )
