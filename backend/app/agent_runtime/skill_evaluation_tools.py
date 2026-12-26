@@ -39,8 +39,7 @@ _COMMAND_TOOL = {
         "description": (
             "검사를 마친 스킬 스크립트 하나를 실행합니다. "
             "argv에 python 또는 node, scripts/로 시작하는 상대 경로, 각 인자를 순서대로 넣으세요. "
-            "명령에서 입력 폴더는 /workspace/inputs, 결과 폴더는 /workspace/outputs입니다. "
-            '예시 ["python", "scripts/report.py", "/workspace/inputs/data.csv"]'
+            "명령에서 입력 폴더는 /workspace/inputs, 결과 폴더는 /workspace/outputs입니다."
         ),
         "parameters": {
             "type": "object",

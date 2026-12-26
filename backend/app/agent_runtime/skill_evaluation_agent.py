@@ -24,14 +24,14 @@ from app.agent_runtime.skill_evaluation_tools import (
 from app.execution_digest import canonical_bytes
 from app.observability.conversation_privacy import private_text_diagnostics
 from app.skills.intake.agent_record import AgentRecord
+from app.skills.intake.evaluation_routes import LIMITS
 
 if TYPE_CHECKING:
     from app.skills.intake.agent_transport import PaidReply
     from app.skills.intake.agent_workspace import TrialWorkspace
 
 
-INPUT_LIMIT = 49152
-OUTPUT_LIMIT = 2048
+INPUT_LIMIT, OUTPUT_LIMIT = LIMITS["agent"]
 SYSTEM_LIMIT = 16384
 
 
@@ -152,6 +152,7 @@ async def run_trial(
         or record.accesses
         or record.policy_violation
         or record.invalid_results
+        or workspace.outputs
     ):
         raise ValueError("invalid_evaluation_trial")
     workspace.verify()
