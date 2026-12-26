@@ -237,9 +237,11 @@ export function useCreateSkillEvaluationSet(skillId: string) {
   })
 }
 
-function useEvaluationRequest() {
+function useEvaluationRequest(active = true) {
   const pending = useRef<AbortController | null>(null)
-  useEffect(() => () => pending.current?.abort(), [])
+  useEffect(() => {
+    if (active) return () => pending.current?.abort()
+  }, [active])
   return () => {
     pending.current?.abort()
     pending.current = new AbortController()
@@ -247,8 +249,8 @@ function useEvaluationRequest() {
   }
 }
 
-export function useEstimateSkillEvaluationRun(skillId: string, setId: string) {
-  const request = useEvaluationRequest()
+export function useEstimateSkillEvaluationRun(skillId: string, setId: string, selected = true) {
+  const request = useEvaluationRequest(selected)
   return useMutation({
     ...transient,
     mutationFn: (data: boolean | EvaluationOptions) =>

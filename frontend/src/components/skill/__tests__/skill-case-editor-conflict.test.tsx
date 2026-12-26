@@ -88,12 +88,16 @@ describe('동시 편집 시 작성한 내용을 보고 나서 최신 버전을 �
   })
 
   it('follows a second successor from the original GET, never its archived contents, and requires confirmation on every conflict', async () => {
+    const newest = { ...first, id: 'fourth', name: 'fourth', evals: [{ input: 'four' }] }
+    const result = { ...first, id: 'final', name: 'first-draft-reviewed' }
     api
       .mockRejectedValueOnce(conflict(second.id))
       .mockResolvedValueOnce([third, saved])
       .mockResolvedValueOnce({ ...first, latest_visible_id: third.id })
-      .mockRejectedValueOnce(conflict(saved.id))
-      .mockResolvedValueOnce([saved])
+      .mockRejectedValueOnce(conflict(newest.id))
+      .mockResolvedValueOnce([newest])
+      .mockResolvedValueOnce(result)
+      .mockResolvedValueOnce([result])
     const user = await start()
     await user.click(button('새 버전 저장'))
     await user.click(button('최신 버전 불러오기'))
@@ -110,6 +114,23 @@ describe('동시 편집 시 작성한 내용을 보고 나서 최신 버전을 �
     await user.click(button('최신 버전 불러오기'))
     expect(button('새 버전 저장')).toBeDisabled()
     expect(nameField()).toHaveValue('first-draft')
+    const latest = screen.getByRole('region', { name: '최신 버전' })
+    expect(within(latest).getByText('fourth')).toBeInTheDocument()
+    expect(within(latest).getByText('four')).toBeInTheDocument()
+    await user.type(nameField(), '-reviewed')
+    await user.click(button('최신 버전을 확인했어요'))
+    expect(api).not.toHaveBeenCalledWith(path + '/' + newest.id, versioned(newest.id))
+    await user.click(button('새 버전 저장'))
+    expect(api).toHaveBeenCalledWith(
+      path + '/' + newest.id,
+      expect.objectContaining({
+        method: 'PUT',
+        headers: { 'If-Match': '"fourth"' },
+        body: JSON.stringify({ name: 'first-draft-reviewed', evals: first.evals }),
+      }),
+    )
+    await waitFor(() => expect(screen.queryByRole('textbox')).not.toBeInTheDocument())
+    expect(hasUnsavedOrgDrafts()).toBe(false)
   })
 
   it('does not treat version_required as a conflict or an unrelated 409 as stale_version', async () => {

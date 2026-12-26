@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useRef, useState, type ReactNode } from 'react'
+import { useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Clock3 } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 
@@ -32,6 +32,7 @@ export type EvaluationConsent = {
 }
 
 type SkillEvaluationEstimateDialogProps = {
+  readonly opener?: RefObject<HTMLButtonElement | null>
   readonly triggerOnly?: boolean
   readonly generating?: boolean
   readonly quoted?: boolean
@@ -161,6 +162,7 @@ function QuoteDetails({
 }
 
 export function SkillEvaluationEstimateDialog({
+  opener,
   triggerOnly,
   generating,
   quoted,
@@ -186,6 +188,7 @@ export function SkillEvaluationEstimateDialog({
   const expired = useEvaluationDeadline(estimate.expires_at)
   const toggle = useId()
   const heading = useRef<HTMLHeadingElement>(null)
+  const dismissed = useRef(false)
   const consentStatus = useId()
   const isAgent = !!agentOptions
   const noGrade = !!estimate.slot_models && !estimate.slot_models.grade
@@ -211,11 +214,21 @@ export function SkillEvaluationEstimateDialog({
     <AlertDialog
       open={open}
       onOpenChange={(next) => {
-        if (!isPending) onOpenChange(next)
+        if (isPending) return
+        dismissed.current = !next
+        onOpenChange(next)
       }}
     >
       <AlertDialogContent
         initialFocus={isAgent ? heading : undefined}
+        finalFocus={
+          opener
+            ? () => {
+                const button = opener.current
+                return dismissed.current && button?.isConnected && !button.disabled ? button : false
+              }
+            : undefined
+        }
         className="max-h-dvh min-w-0 overflow-y-auto [overflow-wrap:anywhere] data-[size=default]:sm:max-w-xl"
       >
         <AlertDialogHeader>

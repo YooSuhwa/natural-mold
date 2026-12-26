@@ -157,6 +157,8 @@ export function SkillEvaluationSetCard({
   const [failure, setFailure] = useState<Error | 'quote_changed' | null>(null)
   const error = failure ? message(failure, 'quote_error') : null
   const requestId = useRef(0)
+  const estimateButton = useRef<HTMLButtonElement>(null)
+  const generateButton = useRef<HTMLButtonElement>(null)
   const quoted = evaluationMode === 'quoted' && canEdit === true
   const legacy = evaluationMode === undefined
   const isAgent = kind === 'agent'
@@ -164,7 +166,7 @@ export function SkillEvaluationSetCard({
   const current = selected ? selectedRun : active
   const target = current && isActiveEvaluation(current) ? current : null
   const runAgain = useCreateSkillEvaluationRun(skillId, set.id)
-  const estimateRun = useEstimateSkillEvaluationRun(skillId, set.id)
+  const estimateRun = useEstimateSkillEvaluationRun(skillId, set.id, selected)
   const cancelRun = useCancelSkillEvaluationRun(skillId, set.id)
   const availability = useSkillAgentAvailability(
     quoted ? skillId : null,
@@ -177,6 +179,9 @@ export function SkillEvaluationSetCard({
   useLayoutEffect(() => {
     requestId.current += 1
   }, [kind, agentAllowed])
+  useLayoutEffect(() => {
+    if (!selected) requestId.current += 1
+  }, [selected])
   const hasPositive = agent.case_indexes.some((index) => !draftCase(set.evals[index]).negative)
   const agentOptions: AgentEvaluationOptions = {
     ...agent,
@@ -194,7 +199,10 @@ export function SkillEvaluationSetCard({
       : quoted || legacy)
   const options = estimate?.options
   const reviewed = typeof options === 'object' ? options : null
-  if (reviewed?.kind === 'agent' && !agentAllowed && !runAgain.isPending) {
+  if (!selected && (estimate || failure)) {
+    setEstimate(null)
+    setFailure(null)
+  } else if (reviewed?.kind === 'agent' && !agentAllowed && !runAgain.isPending) {
     setEstimate(null)
     setFailure('quote_changed')
   }
@@ -212,6 +220,7 @@ export function SkillEvaluationSetCard({
   }
 
   function requestEstimate(next: EvaluationOptions | boolean) {
+    if (!selected) onSelect(kind)
     const id = ++requestId.current
     setFailure(null)
     setEstimate((previous) => previous && { ...previous, requestId: id, pending: true })
@@ -446,6 +455,7 @@ export function SkillEvaluationSetCard({
                 {intro('triggerOnly')}
               </label>
               <Button
+                ref={generateButton}
                 variant="outline"
                 className="h-auto min-h-11 whitespace-normal"
                 disabled={!canRequest}
@@ -513,6 +523,7 @@ export function SkillEvaluationSetCard({
             aria-label={
               isAgent ? a('estimateFor', { name: set.name }) : t('runAgainFor', { name: set.name })
             }
+            ref={estimateButton}
             data-testid={isAgent ? 'agent-estimate' : 'answer-estimate'}
             onClick={() => requestEstimate(isAgent ? agentOptions : quoted ? answer : true)}
           >
@@ -526,6 +537,7 @@ export function SkillEvaluationSetCard({
       {estimate && (
         <SkillEvaluationEstimateDialog
           key={estimate.requestId}
+          opener={proposal ? generateButton : estimateButton}
           generating={proposal}
           triggerOnly={reviewed?.kind !== 'agent' && reviewed?.trigger_only && !proposal}
           quoted={quoted}

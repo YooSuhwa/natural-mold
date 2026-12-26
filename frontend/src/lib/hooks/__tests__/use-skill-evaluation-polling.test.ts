@@ -9,7 +9,11 @@ import { createElement, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { skillEvaluationsApi } from '@/lib/api/skill-evaluations'
-import type { SkillEvaluationRun, SkillEvaluationTrial } from '@/lib/types/skill-evaluation'
+import type {
+  SkillEvaluationKind,
+  SkillEvaluationRun,
+  SkillEvaluationTrial,
+} from '@/lib/types/skill-evaluation'
 import { useSkillEvaluationRuns, useSkillEvaluationTrials } from '../use-skill-evaluations'
 
 vi.mock('@/lib/auth/session', () => ({ useSession: () => ({ data: { id: 'account' } }) }))
@@ -20,12 +24,12 @@ vi.mock('../use-organizations', () => ({
 }))
 
 const start = '2026-12-26T03:20:10.000Z'
-function run(status: SkillEvaluationRun['status']): SkillEvaluationRun {
+function run(status: SkillEvaluationRun['status'], kind: SkillEvaluationKind): SkillEvaluationRun {
   return {
     id: 'run',
     skill_id: 'skill',
     evaluation_set_id: 'set',
-    kind: 'agent',
+    kind,
     status,
     started_at: status === 'queued' ? null : start,
     created_at: start,
@@ -54,15 +58,17 @@ function row(id: string): SkillEvaluationTrial {
   }
 }
 
-function observe(initial: SkillEvaluationRun['status']) {
+function observe(initial: SkillEvaluationRun['status'], kind: SkillEvaluationKind = 'agent') {
   vi.useFakeTimers({ now: new Date(start) })
   notifyManager.setScheduler(queueMicrotask)
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(QueryClientProvider, { client }, children)
   let state = initial
-  const initialRun = run(state)
-  vi.spyOn(skillEvaluationsApi, 'listRuns').mockImplementation(async () => [run(state)])
+  const initialRun = run(state, kind)
+  vi.spyOn(skillEvaluationsApi, 'listRuns').mockImplementation(
+    async (_skill, _set, requested = 'answer') => [run(state, requested)],
+  )
   const finalReads: string[] = []
   vi.spyOn(skillEvaluationsApi, 'trials').mockImplementation(async () => {
     const id = state + '-' + new Date().toISOString()
@@ -71,7 +77,7 @@ function observe(initial: SkillEvaluationRun['status']) {
   })
   const live = renderHook(
     () => {
-      const history = useSkillEvaluationRuns('skill', 'set', 'agent')
+      const history = useSkillEvaluationRuns('skill', 'set', kind)
       const current = history.data?.[0] ?? initialRun
       const trials = useSkillEvaluationTrials(current)
       return { current, trial: trials.data?.[0]?.id }
@@ -129,6 +135,32 @@ describe('skill run refresh under a simulated clock', () => {
     expect(view.result.current.current.updated_at).toBe('2026-12-26T03:20:16.000Z')
     expect(view.result.current.trial).toBe(final)
     expect(view.finalReads).toEqual([final])
+    view.unmount()
+  })
+
+  it('refreshes answer history every two seconds through grading and stops without fetching trials', async () => {
+    const view = observe('queued', 'answer')
+    await view.advance(0)
+    for (const [from, to, timestamp] of [
+      ['queued', 'running', '2026-12-26T03:20:12.000Z'],
+      ['running', 'grading', '2026-12-26T03:20:14.000Z'],
+      ['grading', 'completed', '2026-12-26T03:20:16.000Z'],
+    ] as const) {
+      view.update(to)
+      await view.advance(1999)
+      expect(view.result.current.current.status).toBe(from)
+      await view.advance(1)
+      expect(view.result.current.current).toMatchObject({
+        kind: 'answer',
+        status: to,
+        updated_at: timestamp,
+      })
+      expect(view.result.current.trial).toBeUndefined()
+    }
+    view.rerender()
+    await view.advance(60_000)
+    expect(view.result.current.current.updated_at).toBe('2026-12-26T03:20:16.000Z')
+    expect(skillEvaluationsApi.trials).not.toHaveBeenCalled()
     view.unmount()
   })
 
