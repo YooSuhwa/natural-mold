@@ -6,6 +6,7 @@ GET /api/health | 상태 확인 | 공개 응답 필드만
 GET /api/mcp-server-types | 카탈로그 | 공개 정의만 반환
 GET /api/mcp-server-types/{key} | 카탈로그 | 공개 정의만 반환
 GET /api/middlewares | 카탈로그 | 공개 정의만 반환
+GET /api/connections/oauth/callback | 외부 연결 복귀 | 일회용 state와 회사·조직·계정·연결 버전 확인
 GET /api/oauth2-credential/callback | 자격 연결 복귀 | state 검증
 GET /api/tool-types | 카탈로그 | 공개 정의만 반환
 GET /api/tool-types/{key} | 카탈로그 | 공개 정의만 반환

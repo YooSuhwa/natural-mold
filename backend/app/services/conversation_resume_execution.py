@@ -185,7 +185,12 @@ async def resume_conversation(
     await db.commit()
     await chat_service.require_executable_conversation(db, conversation.id, context)
     restricted = bool((parent_run.metadata_json or {}).get("goal_followup_input_id"))
-    with connections_strict(await left_out_by(db, parent_run.id)):
+    from app.authz.connection_pins import pinned_profiles
+
+    with (
+        pinned_profiles(parent_run.metadata_json),
+        connections_strict(await left_out_by(db, parent_run.id)),
+    ):
         cfg = await resolve_agent_context(
             db,
             conversation.id,

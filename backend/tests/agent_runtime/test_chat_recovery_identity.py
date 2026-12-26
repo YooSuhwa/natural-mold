@@ -310,3 +310,20 @@ async def test_replacement_compares_actual_prepared_memory_and_tools_before_disp
         with pytest.raises(RecoveryPolicyChanged):
             await verify_prepared_recovery_inputs(cfg, **kwargs)
     db.commit.assert_awaited_once()
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_profiles_preserve_existing_connection_digest(version: int) -> None:
+    cfg = _config()
+    tool = {**cfg.tools_config[0], "credential_id": str(uuid.uuid4())}
+    original = recovery_runtime_digest(replace(cfg, tools_config=[tool]), version=version)
+    assert original is not None
+    upgraded = {**tool, "profile_id": str(uuid.uuid4())}
+    assert (
+        recovery_runtime_digest(replace(cfg, tools_config=[upgraded]), version=version) == original
+    )
+    replaced = {**upgraded, "credential_id": str(uuid.uuid4())}
+    assert recovery_runtime_digest(replace(cfg, tools_config=[replaced]), version=version) not in (
+        original,
+        None,
+    )

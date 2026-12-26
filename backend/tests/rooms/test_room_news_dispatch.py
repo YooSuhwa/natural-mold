@@ -135,7 +135,9 @@ async def test_only_exact_audited_call_can_send_one_news_request(
     decision: str,
     supplier_timeout: bool,
 ) -> None:
-    source = await _start_news_run(scene, client, test_app, monkeypatch, expire=False)
+    source = await _start_news_run(
+        scene, client, test_app, monkeypatch, expire=False, profile=not supplier_timeout
+    )
     tool, fence, approval_id, audit_id = await _reviewed_tool(source, client, monkeypatch, decision)
     monkeypatch.setattr("app.database.async_session", TestSession)
     seen: list[httpx.Request] = []
@@ -212,7 +214,7 @@ async def test_only_exact_audited_call_can_send_one_news_request(
     with pytest.raises(AppError):
         await invoke()
     async with TestSession() as db:
-        await credential_binding_service.bind(
+        bound = await credential_binding_service.bind(
             db,
             source.scene.actor,
             source.scene.authz,
@@ -220,6 +222,8 @@ async def test_only_exact_audited_call_can_send_one_news_request(
             resource_id=source.tool_id,
             credential_id=source.credential_id,
         )
+        assert bound.profile_id and bound.credential_id == source.credential_id
+        profile_id = bound.profile_id
         await db.commit()
     assert not seen
     received = await invoke()
@@ -237,7 +241,7 @@ async def test_only_exact_audited_call_can_send_one_news_request(
             select(ApprovalGrant).where(ApprovalGrant.approval_request_id == approval_id)
         )
         assert grant and grant.status == "consumed" and grant.consumed_run_id == child.id
-        assert grant.connection_ref == str(source.credential_id)
+        assert grant.connection_ref == str(profile_id)
         assert child.metadata_json and re.fullmatch(
             r"[a-f0-9]{64}", child.metadata_json["room_news_dispatch_digest"]
         )

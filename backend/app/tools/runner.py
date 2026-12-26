@@ -188,6 +188,7 @@ async def run_tool(
         ctx = ToolRunContext(
             parameters=validated,
             credentials=credentials,
+            credential_definition_key=resolved.definition_key if resolved else None,
             http_client=client,
             search_actor=Subject(
                 tenant_id=target.context.tenant_id,
@@ -201,6 +202,7 @@ async def run_tool(
                 {
                     **identity,
                     "credential_id": resolved.credential_id if resolved else None,
+                    "profile_id": resolved.profile_id if resolved else None,
                     CONNECTION_REVISION: resolved.connection_revision if resolved else None,
                 },
                 explicit_invocation=True,

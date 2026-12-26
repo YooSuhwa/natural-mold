@@ -30,13 +30,9 @@ async def _request(
 
     async with outbound_http_client(transport=httpx.MockTransport(record)) as client:
         context = ToolRunContext(
-            parameters={
-                "method": "GET",
-                "url": ORIGIN + path,
-                **parameters,
-                "_credential_definition_key": credential,
-            },
+            parameters={"method": "GET", "url": ORIGIN + path, **parameters},
             http_client=client,
+            credential_definition_key=credential,
             credentials=values,
         )
         assert definition.runner is not None
@@ -80,9 +76,15 @@ async def test_explicit_parameters_replace_only_matching_url_keys(as_json: bool)
     ("credential", "values", "header", "expected"),
     [
         ("http_bearer", {"token": "local-example"}, "Authorization", "Bearer local-example"),
+        (
+            "http_api_key",
+            {"header_name": "X-Branch", "api_key": "local-example"},
+            "X-Branch",
+            "local-example",
+        ),
         ("http_basic", {"username": "a", "password": "b"}, "Authorization", "Basic YTpi"),
     ],
-    ids=["bearer", "basic"],
+    ids=["bearer", "api-key", "basic"],
 )
 async def test_authentication_keeps_repeated_values_from_both_sources(
     credential: str, values: dict[str, str], header: str, expected: str

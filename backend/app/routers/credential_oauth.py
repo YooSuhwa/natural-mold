@@ -108,6 +108,7 @@ async def oauth2_callback(
             {
                 "type": "moldy.oauth.failed",
                 "credentialId": str(cancelled.credential_id),
+                **({"connectionId": str(cancelled.profile_id)} if cancelled.profile_id else {}),
                 "reason": reason,
             },
             cancelled.return_to,
@@ -128,7 +129,11 @@ async def oauth2_callback(
         org_id=result.org_id,
     )
     return _oauth_callback_html(
-        {"type": "moldy.oauth.completed", "credentialId": str(result.credential_id)},
+        {
+            "type": "moldy.oauth.completed",
+            "credentialId": str(result.credential_id),
+            **({"connectionId": str(result.profile_id)} if result.profile_id else {}),
+        },
         result.return_to,
         title="Moldy OAuth Complete",
         text="OAuth authorization completed. You can close this window.",

@@ -26,6 +26,7 @@ import {
   ResourceToolbar,
 } from '@/components/shared/resource-layout'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ConnectionManagement } from '@/features/connections/connection-management'
 import { CredentialCreateModal } from '@/components/credential/credential-create-modal'
 import { CredentialDetailDialog } from '@/components/credential/credential-detail-dialog'
 import { PersonalAccountBadge } from '@/components/credential/personal-account-badge'
@@ -190,12 +191,15 @@ export default function CredentialsPage() {
         description={t('description')}
         variant="embedded"
         action={
-          !isInitialEmpty && (
-            <Button className="pointer-coarse:min-h-11" onClick={() => setCreateOpen(true)}>
-              <Plus className="size-4" />
-              {t('new')}
-            </Button>
-          )
+          <div className="flex flex-wrap gap-2">
+            <ConnectionManagement definitions={definitions ?? []} />
+            {!isInitialEmpty && (
+              <Button className="pointer-coarse:min-h-11" onClick={() => setCreateOpen(true)}>
+                <Plus className="size-4" />
+                {t('new')}
+              </Button>
+            )}
+          </div>
         }
       >
         <ResourcePanel tabbed={!isInitialEmpty}>

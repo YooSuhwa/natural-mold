@@ -2,11 +2,14 @@
 
 from types import SimpleNamespace
 from typing import Any, cast
+from uuid import uuid4
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.connection_pins import remember_profiles
 from app.mcp.apps_binding_lifecycle import McpAppsError
+from app.models.conversation_run import ConversationRun
 from app.services import mcp_apps_service
 from app.tools.execution_scope import ToolRunOptions, ToolRunTarget
 from app.tools.registry import registry as tool_registry
@@ -53,7 +56,11 @@ def _apps_context(server: Any, tool: Any) -> Any:
     return cast(
         Any,
         SimpleNamespace(
-            server=server, origin_tool=tool, binding=binding, org_context=unit_context(CALLER)
+            server=server,
+            origin_tool=tool,
+            binding=binding,
+            org_context=unit_context(CALLER),
+            run=ConversationRun(source="chat"),
         ),
     )
 
@@ -68,3 +75,17 @@ async def test_mcp_apps_calls_need_a_per_user_connection(db: AsyncSession) -> No
     await bind(db, CALLER, "mcp_server", server.id, await secret(db, CALLER, "app-token"))
     auth = await mcp_apps_service._auth_for_context(db, _apps_context(server, tool))
     assert auth.credentials is not None and auth.credentials["token"] == "app-token"
+
+
+async def test_mcp_apps_does_not_switch_to_a_default_if_the_original_account_was_removed(
+    db: AsyncSession,
+) -> None:
+    server, tool = await add_server(db, owner=CALLER)
+    server.credential_mode, server.credential_definition_key = "per_user", "http_bearer"
+    await db.commit()
+    context = _apps_context(server, tool)
+    remember_profiles(context.run, [{"mcp_server_id": str(server.id), "profile_id": str(uuid4())}])
+    await bind(db, CALLER, "mcp_server", server.id, await secret(db, CALLER, "second-account"))
+    with pytest.raises(McpAppsError) as caught:
+        await mcp_apps_service._auth_for_context(db, context)
+    assert (caught.value.code, caught.value.status_code) == ("credential_binding_required", 409)

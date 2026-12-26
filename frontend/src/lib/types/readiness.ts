@@ -66,6 +66,8 @@ export interface CredentialModeResult {
 }
 
 export interface CredentialBinding {
+  profile_id?: string | null
+  is_default?: boolean
   id: string
   resource_type: BindableResourceType
   resource_id: string

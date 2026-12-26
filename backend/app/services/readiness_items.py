@@ -26,7 +26,8 @@ from uuid import UUID
 
 from sqlalchemy import select
 
-from app.authz.credential_binding_scope import account_bindings, binding_of
+from app.authz.connection_pins import profile_for
+from app.authz.credential_binding_scope import account_bindings, binding_of, selected_binding
 from app.authz.readiness_verdicts import LinkVerdicts
 from app.authz.registration_state import registered
 from app.credentials.run_resolution import RunCredentialResolver
@@ -119,7 +120,7 @@ class LinkAssessor:
                 select(Credential)
                 .join(Binding, Binding.credential_id == Credential.id)
                 .where(account_bindings(self.verdicts.subject.context, account))
-                .where(binding_of(kind, row.id))
+                .where(binding_of(kind, row.id), selected_binding(profile_for(kind, row.id)))
             )
             status = "missing" if credential is None else credential.status
             if status == "active" and await self.resolver.bound(row, kind) is None:

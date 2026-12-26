@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl'
 import { KeyRoundIcon, PlusIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { AccountPicker } from '@/features/connections/account-picker'
 import { CredentialCreateModal } from '@/components/credential/credential-create-modal'
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { StatusChip } from '@/components/shared/status-chip'
@@ -217,6 +218,14 @@ export function CredentialBindingDialog({
             <p role="status" className="text-sm text-muted-foreground">
               {t('oauthWaiting')}
             </p>
+          )}
+          {open && definitionKey && !awaitingOAuthId && (
+            <AccountPicker
+              target={{ ...target, definitionKey }}
+              canContinue={canContinue}
+              disabled={bind.isPending}
+              onConnected={finish}
+            />
           )}
           <section aria-labelledby={mineId} className="space-y-2">
             <h3 id={mineId} className="text-xs font-medium text-muted-foreground">

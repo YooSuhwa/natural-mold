@@ -85,7 +85,12 @@ class PausedConnection:
 
 
 async def _accept_news_run(
-    scene: DirectWork, client: AsyncClient, test_app: FastAPI, monkeypatch: pytest.MonkeyPatch
+    scene: DirectWork,
+    client: AsyncClient,
+    test_app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    profile: bool = False,
 ) -> tuple[DirectWork, UUID, UUID, UUID, UUID, UUID]:
     await _enable_steer(scene, monkeypatch)
     monkeypatch.setattr(
@@ -115,6 +120,18 @@ async def _accept_news_run(
     scene = replace(scene, authz=authz)
     monkeypatch.setitem(test_app.dependency_overrides, get_authz, lambda: authz)
     await bind_request_authz(authz)
+    if profile:
+        async with TestSession() as db:
+            linked = await credential_binding_service.bind(
+                db,
+                scene.actor,
+                scene.authz,
+                resource_type="tool",
+                resource_id=resource.id,
+                credential_id=credential_id,
+            )
+            assert linked.profile_id
+            await db.commit()
     post = await _send(
         client,
         scene,
@@ -138,9 +155,10 @@ async def _start_news_run(
     monkeypatch: pytest.MonkeyPatch,
     *,
     expire: bool,
+    profile: bool = False,
 ) -> NewsRun:
     scene, parent, input_id, assignment, tool_id, credential_id = await _accept_news_run(
-        scene, client, test_app, monkeypatch
+        scene, client, test_app, monkeypatch, profile=profile
     )
     store = InMemorySaver()
     monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: store)

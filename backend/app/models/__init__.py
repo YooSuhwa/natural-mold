@@ -27,6 +27,7 @@ from app.models.authz_reconcile_run import AuthzReconcileRun
 from app.models.builder_session import BuilderSession
 from app.models.chat_image_description import ChatImageDescription
 from app.models.chat_notification_outbox import ChatNotificationOutbox
+from app.models.connection_profile import ConnectionProfile
 from app.models.conversation import Conversation
 from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
 from app.models.conversation_child_task import ConversationChildInstruction, ConversationChildTask
@@ -271,6 +272,7 @@ __all__ = [
     "ConversationRunMetrics",
     "ConversationRunSteer",
     "ConversationRunToolReceipt",
+    "ConnectionProfile",
     "Credential",
     "CredentialAuditLog",
     "CredentialDefault",

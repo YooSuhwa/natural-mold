@@ -7,6 +7,8 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.connection_pins import profile_for
+from app.authz.credential_binding_scope import selected_binding
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scoped
 from app.marketplace.dependency_plans import Path, Review, conflict, pending
@@ -139,6 +141,11 @@ async def tool_account(
                 **evidence.scope(ctx),
                 resource_type="tool" if path.kind == "tool" else "mcp_server",
                 resource_id=resource.id,
+            )
+            .where(
+                selected_binding(
+                    profile_for("tool" if path.kind == "tool" else "mcp_server", resource.id)
+                )
             )
             .with_for_update()
         )

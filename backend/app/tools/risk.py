@@ -332,6 +332,12 @@ def trigger_blocked_tools(
 
 def risk_from_tool_config(config: dict[str, Any]) -> ToolRiskMetadata:
     definition_key = str(config.get("definition_key") or "")
+    if definition_key == "provider":
+        from app.tool_gateway.provider_catalog import registered_entry
+
+        entry = registered_entry(str(config.get("resource_key") or ""))
+        if entry and entry.info.tool_fingerprint == config.get("tool_fingerprint"):
+            return entry.tool.risk
     if definition_key == "mcp":
         return mcp_tool_risk(
             str(config.get("name") or config.get("mcp_tool_name") or "mcp"),

@@ -294,6 +294,8 @@ async def _recover(
         if owner is None or not owner.is_active:
             await _stop(db, run, "recovery_authority_revoked")
             return False
+        from app.authz.connection_pins import pinned_profiles, run_profiles
+
         user = queue_current_user(owner)
         try:
             with (
@@ -302,6 +304,7 @@ async def _recover(
                     if recovery_digest_version(run) == 2 and not room
                     else credentials_as_stored()
                 ),
+                pinned_profiles(await run_profiles(db, run)),
                 recovery_prompt_time(run.started_at),
                 basic_tools_scope(run.metadata_json),
             ):

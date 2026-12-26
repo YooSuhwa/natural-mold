@@ -123,7 +123,7 @@ class AgentGuardrailUpdate(BaseModel):
 
 
 ApprovalModeName = Literal["always", "when", "never"]
-ToolPolicyKind = Literal["mcp_server", "mcp_tool", "tool", "builtin", "skill", "agent"]
+ToolPolicyKind = Literal["mcp_server", "mcp_tool", "tool", "builtin", "skill", "agent", "provider"]
 
 
 class ToolTierUpdate(BaseModel):

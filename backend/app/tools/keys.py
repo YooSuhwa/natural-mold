@@ -16,6 +16,7 @@ tool had before any run-time rename (settings saved by name are still read throu
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,7 +33,21 @@ START_BACKGROUND_TOOL: Final = "start_async_task"
 BACKGROUND_DELEGATION_TOOLS: Final = frozenset(
     {START_BACKGROUND_TOOL, "update_async_task", "cancel_async_task"}
 )
-PREFIXES: Final = ("mcp:", "mcp_server:", "tool:", "builtin:", "skill:", "agent:")
+PREFIXES: Final = ("mcp:", "mcp_server:", "tool:", "builtin:", "skill:", "agent:", "provider:")
+
+
+def provider_key(provider: str, definition: str, tool: str) -> str:
+    key = f"provider:{provider}:{definition}:{tool}"
+    if (
+        len(key) > 120
+        or not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,39}", provider)
+        or not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,79}", definition)
+        or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", tool)
+    ):
+        raise ValueError(
+            "도구 식별자는 영문, 숫자, 밑줄, 붙임표, 점으로 전체 120자 이내로 작성하세요."
+        )
+    return key
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +73,14 @@ class ToolRef:
 
 
 def is_key(value: str) -> bool:
+    if value.startswith("provider:"):
+        parts = value.split(":")
+        if len(parts) != 4:
+            return False
+        try:
+            return value == provider_key(parts[1], parts[2], parts[3])
+        except ValueError:
+            return False
     return value.startswith(PREFIXES)
 
 
@@ -94,6 +117,17 @@ def ref_from_config(config: Mapping[str, Any], *, name: str) -> ToolRef:
     from app.tool_gateway.registry import stored_aliases, stored_name
 
     definition = str(config.get("definition_key") or "")
+    if definition == "provider":
+        key = str(config.get("resource_key") or "")
+        if not key.startswith("provider:") or not is_key(key):
+            raise ValueError("공급자 도구 식별자를 확인해 주세요.")
+        return ToolRef(
+            key,
+            str(config.get("call_name") or name),
+            source=config.get("provider_key"),
+            effective_tier=config.get("effective_tier"),
+            tool_fingerprint=config.get("tool_fingerprint"),
+        )
     previous = None
     aliases = stored_aliases(config)
     if assigned := stored_name(config):
@@ -280,6 +314,7 @@ __all__ = [
     "builtin_key",
     "default_config",
     "is_key",
+    "provider_key",
     "ref_from_config",
     "ref_of",
     "resolve",

@@ -27,6 +27,7 @@ def include_app_routers(app: FastAPI) -> None:
         auth,
         auth_sso,
         builder,
+        connections,
         conversations,
         credential_bindings,
         credentials,
@@ -91,6 +92,7 @@ def include_app_routers(app: FastAPI) -> None:
         templates,
         tenant_audit,
         tenant_catalog,
+        tenant_connection_providers,
         tenant_credentials,
         tenant_features,
         tenant_guardrails,
@@ -177,6 +179,7 @@ def include_app_routers(app: FastAPI) -> None:
     app.include_router(tenant_models.router)
     app.include_router(tenant_credentials.router)
     app.include_router(tenant_search.router)
+    app.include_router(tenant_connection_providers.router)
     app.include_router(tenant_publication_requests.router)
     app.include_router(tenant_organizations.router)
     app.include_router(tenant_organization_lifecycle.router)
@@ -200,6 +203,7 @@ def include_app_routers(app: FastAPI) -> None:
     app.include_router(notifications.router)
     app.include_router(approvals.router)
     app.include_router(emergency_stops.router)
+    app.include_router(connections.router)
     app.include_router(credential_bindings.router)
     app.include_router(credential_bindings.mode_router)
     app.include_router(templates.router)

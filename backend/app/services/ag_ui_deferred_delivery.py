@@ -216,7 +216,13 @@ async def _prepare(
         and cancels_connection(answers, (run.metadata_json or {}).get("resume_decisions"))
     )
     left_out = await resume_left_out(db, run.id) if run.source == "resume" and not cancels else None
-    with connections_strict(left_out), credentials_unrefreshed() if cancels else nullcontext():
+    from app.authz.connection_pins import pinned_profiles, run_profiles
+
+    with (
+        pinned_profiles(await run_profiles(db, run)),
+        connections_strict(left_out),
+        credentials_unrefreshed() if cancels else nullcontext(),
+    ):
         cfg = await queue_worker.resolve_agent_context(
             db,
             row.id,

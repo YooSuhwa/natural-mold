@@ -210,7 +210,7 @@ export interface ToolPolicySaved {
 export interface ToolPolicyTarget extends ToolTier {
   key: string
   name: string
-  kind: 'mcp_server' | 'mcp_tool' | 'tool' | 'builtin' | 'skill' | 'agent'
+  kind: 'mcp_server' | 'mcp_tool' | 'provider' | 'tool' | 'builtin' | 'skill' | 'agent'
   server_key?: string | null
   source?: string | null
   risk_level?: string | null

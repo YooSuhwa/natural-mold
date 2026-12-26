@@ -30,6 +30,7 @@ from app.migrations.org_authz_v1.rls_policies import (
     create_policy_sql,
     disable_sql,
     enable_sql,
+    legacy_oauth_policy,
     table_policy,
 )
 
@@ -88,7 +89,12 @@ def install_policies(connection: Connection) -> tuple[str, ...]:
     quote = connection.dialect.identifier_preparer.quote
     tables = classified_tables(connection)
     for name in tables:
-        for statement in create_policy_sql(quote, table_policy(quote, name)):
+        policy = (
+            legacy_oauth_policy(quote)
+            if name == "credential_oauth_states" and "connection_profiles" not in tables
+            else table_policy(quote, name)
+        )
+        for statement in create_policy_sql(quote, policy):
             connection.execute(sa.text(statement))
     return tables
 

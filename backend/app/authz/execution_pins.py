@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.credential_binding_scope import selected_binding
 from app.authz.org_context import OrgContext
 from app.authz.tool_definitions import DefinitionPin
 from app.models.mcp_server import McpServer
@@ -25,6 +26,7 @@ class ResourcePin:
     resource_id: UUID
     mode: str
     definition: DefinitionPin | None = None
+    profile_id: UUID | None = None
 
 
 type CredentialPin = tuple[UUID, str] | ResourcePin | DefinitionPin
@@ -68,9 +70,12 @@ def credential_pins(cfg: "AgentConfig") -> tuple[CredentialPin, ...]:
                 "mcp_server" if server else "tool",
                 UUID(str(server or tool.get("tool_id"))),
                 str(
-                    tool.get("execution_credential_mode") or tool.get("credential_mode") or "shared"
+                    tool.get("execution_credential_mode")
+                    or tool.get("credential_mode")
+                    or ("per_user" if tool.get("profile_id") else "shared")
                 ),
                 pin,
+                UUID(str(tool["profile_id"])) if tool.get("profile_id") else None,
             )
         )
     return tuple(dict.fromkeys(result))
@@ -112,6 +117,7 @@ async def binding_current(
             resource_type=pin.kind,
             resource_id=pin.resource_id,
         )
+        .where(selected_binding(pin.profile_id))
         .with_for_update()
     )
     return current == pin.credential_id

@@ -1,6 +1,8 @@
 """Authorize the registered news tool's personal connection without opening it early."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -18,8 +20,9 @@ from app.agent_runtime.runtime_policy import (
     validate_runtime_policy_snapshot,
 )
 from app.approvals.tool_modes import decide
+from app.authz.connection_pins import pinned_profiles, profile_for, run_profiles
 from app.authz.conversation_agent_checks import current_authz
-from app.authz.credential_binding_scope import binding_of, my_bindings
+from app.authz.credential_binding_scope import binding_of, my_bindings, selected_binding
 from app.authz.execution_transaction_tracker import TransactionState, current_state
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof
@@ -94,6 +97,41 @@ async def _current_context(db: AsyncSession, context: RoomExecutionContext) -> N
         raise room_not_found()
 
 
+_PROFILE_IDENTITY = object()
+
+
+async def _room_profiles(
+    db: AsyncSession, context: RoomExecutionContext
+) -> Mapping[str, Any] | None:
+    if context.run_id is None:
+        return None
+    run = await db.scalar(
+        select(ConversationRun)
+        .execution_options(populate_existing=True, identity_token=_PROFILE_IDENTITY)
+        .options(
+            load_only(
+                ConversationRun.metadata_json,
+                ConversationRun.source,
+                ConversationRun.parent_run_id,
+                ConversationRun.conversation_id,
+                ConversationRun.tenant_id,
+                ConversationRun.org_id,
+                ConversationRun.user_id,
+                raiseload=True,
+            )
+        )
+        .where(
+            ConversationRun.id == context.run_id,
+            ConversationRun.conversation_id == context.conversation_id,
+            ConversationRun.agent_id == context.agent_id,
+            private_scope_predicate(ConversationRun, context),
+        )
+    )
+    if run is None:
+        raise room_not_found()
+    return await run_profiles(db, run)
+
+
 async def _candidate(
     db: AsyncSession,
     context: RoomExecutionContext,
@@ -102,11 +140,14 @@ async def _candidate(
     credential_id: UUID | None = None,
     active: bool = False,
     locking: bool = False,
-) -> tuple[Tool, UUID] | None:
+) -> tuple[Tool, UUID, UUID | None] | None:
     """Only the exact linked tool and its requester's binding, even if it needs repair."""
+    with pinned_profiles(await _room_profiles(db, context)):
+        profile_id = profile_for("tool", tool_id)
     statement = (
         select(
             Tool,
+            Binding.profile_id,
             Credential.id,
             Credential.allowed_hosts,
             Agent.runtime_policy,
@@ -116,6 +157,7 @@ async def _candidate(
         .join(AgentToolLink, AgentToolLink.agent_id == Agent.id)
         .join(Tool, Tool.id == AgentToolLink.tool_id)
         .join(Binding, binding_of("tool", tool_id) & my_bindings(context))
+        .where(selected_binding(profile_id))
         .join(Credential, Credential.id == Binding.credential_id)
         .options(
             load_only(
@@ -169,7 +211,7 @@ async def _candidate(
     row = (await db.execute(statement)).tuples().one_or_none()
     if row is None:
         return None
-    tool, credential, hosts, current_policy, middleware = row
+    tool, profile, credential, hosts, current_policy, middleware = row
 
     if (
         tool.parameters not in (None, {})
@@ -220,7 +262,7 @@ async def _candidate(
         )
         if decision.kind != "ask":
             return None
-    return tool, credential
+    return tool, credential, profile
 
 
 def _plan_tools(plan: RuntimeAccessPlan, context: RoomExecutionContext) -> list[UUID]:
@@ -296,7 +338,7 @@ async def _require_resource(
 
 async def select_room_news(
     db: AsyncSession, plan: RuntimeAccessPlan, context: RoomExecutionContext
-) -> RoomNewsSelection | None:
+) -> tuple[RoomNewsSelection, UUID | None] | None:
     """Select from the actor's authorized links, retaining no value or credential label."""
     tools = _plan_tools(plan, context)
     if len(tools) != 1:
@@ -304,10 +346,10 @@ async def select_room_news(
     found = await _candidate(db, context, tool_id=tools[0])
     if found is None:
         return None
-    tool, credential_id = found
+    tool, credential_id, profile = found
     selection = RoomNewsSelection(tool.id, credential_id)
     await _require_resource(db, context, tool, selection, plan)
-    return selection
+    return selection, profile
 
 
 async def require_room_news_selection(
@@ -375,7 +417,7 @@ async def _locked_resource(
     )
     if found is None:
         raise room_not_found()
-    tool, _ = found
+    tool, _, _ = found
     await _require_resource(db, context, tool, selection, None)
     return tool
 
@@ -413,7 +455,8 @@ async def room_news_headers(
     resolver = RunCredentialResolver(
         db, subject_for_caller(context), current_authz(), decided=frozenset({f"tool:{tool.id}"})
     )
-    resolved = await resolver.tool(tool)
+    with pinned_profiles(await _room_profiles(db, context)):
+        resolved = await resolver.tool(tool)
     if (
         resolved is None
         or resolved.mode != "per_user"

@@ -32,6 +32,7 @@ class ResolvedMcpAuth:
     tenant_key_pending: bool = False
     credential_id: uuid.UUID | None = None
     connection_revision: str | None = None
+    profile_id: uuid.UUID | None = None
 
 
 def _definition_headers(definition_key: str, credentials: dict[str, Any]) -> dict[str, str]:

@@ -250,7 +250,7 @@ FORWARDED = {
     "agent_runtime.room_news_connection.configure_room_news": (
         "context.credential_subject_user_id != context.user_id",
         "select_room_news(db, cfg.access_plan, context)",
-        "_NewsCapability(context, policy, selection.tool_id, selection.credential_id)",
+        "_NewsCapability(context, policy, selection.tool_id, selection.credential_id, profile_id)",
         "room_policy_semantic_digest(policy)",
     ),
     "agent_runtime.room_news_connection.is_room_news_tool": (

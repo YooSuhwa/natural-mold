@@ -21,6 +21,7 @@ from app.authz.service import AuthzService
 from app.credentials import service as credential_service
 from app.credentials.creation import CredentialCreation
 from app.mcp.auth import ResolvedMcpAuth
+from app.models.connection_profile import ConnectionProfile
 from app.models.mcp_app_invocation import McpAppInvocationBinding
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
@@ -91,8 +92,9 @@ async def test_mcp_app_call_refuses_after_can_invoke_is_revoked(
     wire.assert_awaited_once()
 
 
+@pytest.mark.parametrize("with_profile", [False, True])
 async def test_mcp_app_call_refuses_after_the_connection_is_removed(
-    db: AsyncSession, mcp_app_case: McpAppCase, wire: AsyncMock
+    db: AsyncSession, mcp_app_case: McpAppCase, wire: AsyncMock, with_profile: bool
 ) -> None:
     ctx = mcp_app_case.context
     credential = await credential_service.create(
@@ -101,8 +103,20 @@ async def test_mcp_app_call_refuses_after_the_connection_is_removed(
     server = await db.scalar(select(McpServer))
     assert server is not None
     server.credential_mode, server.credential_definition_key = "per_user", "http_bearer"
+    profile = ConnectionProfile(
+        org_id=ctx.org_id,
+        tenant_id=ctx.tenant_id,
+        user_id=ctx.user_id,
+        label="news",
+        definition_key="http_bearer",
+        credential_id=credential.id,
+    )
+    if with_profile:
+        db.add(profile)
+        await db.flush()
     db.add(
         ResourceCredentialBinding(
+            profile_id=profile.id if with_profile else None,
             org_id=ctx.org_id,
             tenant_id=ctx.tenant_id,
             user_id=ctx.user_id,

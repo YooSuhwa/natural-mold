@@ -87,6 +87,8 @@ class Gateway:
         ctx = call_context(ctx)
         if reason := await execution_refusal(ctx, call, self.session):
             return Deny(reason)
+        if tool.account_kind == "provider" and not ctx.profile_id:
+            return NeedsConnection(call)
         if ctx.tenant_id:
             from app.tool_gateway.dispatch import begin_dispatch
 
@@ -116,6 +118,8 @@ class Gateway:
             return refused("definition_changed")
         if not call.call_id or not _valid_arguments(call.descriptor, call.arguments):
             return refused("invalid_arguments")
+        if call.descriptor.account_kind == "provider" and not ctx.profile_id:
+            return refused("connection_required")
         ctx = call_context(ctx)
         if reason := await execution_refusal(ctx, call, self.session):
             return refused(reason)

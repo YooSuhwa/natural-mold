@@ -8,11 +8,11 @@ import { mcpApi } from '@/lib/api/mcp'
 import { readinessApi } from '@/lib/api/readiness'
 import { readinessSummaryBatcher } from '@/lib/api/readiness-summary-batcher'
 import { toolsApi } from '@/lib/api/tools'
-import { credentialQueryKeys } from '@/lib/query-keys/credentials'
-import { credentialBindingQueryKeys, readinessQueryKeys } from '@/lib/query-keys/readiness'
+import { readinessQueryKeys } from '@/lib/query-keys/readiness'
 import { mcpServerQueryKeys } from '@/lib/query-keys/mcp-servers'
 import { toolQueryKeys } from '@/lib/query-keys/tools'
 import type { BindableResourceType, CredentialMode } from '@/lib/types/readiness'
+import { isStaleConnection, refreshConnections } from './use-connections'
 import { requiredQueryValue } from './required-query-value'
 
 const SUMMARY_STALE_MS = 60_000
@@ -39,22 +39,26 @@ export function useNotifyOwner(agentId: string) {
   return useMutation({ mutationFn: () => readinessApi.notifyOwner(agentId) })
 }
 
-export interface BindCredentialInput {
+export type BindCredentialInput = {
   resourceType: BindableResourceType
   resourceId: string
-  credentialId: string
-}
+} & ({ credentialId: string } | { profileId: string; isDefault: boolean; version: string })
 
 export function useBindCredential() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ resourceType, resourceId, credentialId }: BindCredentialInput) =>
-      credentialBindingsApi.bind(resourceType, resourceId, credentialId),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: credentialBindingQueryKeys.all })
-      await qc.invalidateQueries({ queryKey: credentialQueryKeys.all })
-      await qc.invalidateQueries({ queryKey: readinessQueryKeys.all })
-    },
+    mutationFn: (input: BindCredentialInput) =>
+      'profileId' in input
+        ? credentialBindingsApi.bindProfile(
+            input.resourceType,
+            input.resourceId,
+            input.profileId,
+            input.isDefault,
+            input.version,
+          )
+        : credentialBindingsApi.bind(input.resourceType, input.resourceId, input.credentialId),
+    onSuccess: () => refreshConnections(qc),
+    onError: (error) => (isStaleConnection(error) ? refreshConnections(qc) : undefined),
   })
 }
 

@@ -132,6 +132,12 @@ def _special(quote: Quote, name: str) -> TablePolicy:
     return TablePolicy(name, read, write)
 
 
+def legacy_oauth_policy(quote: Quote) -> TablePolicy:
+    name = "credential_oauth_states"
+    owner = parent_exists(quote, name, Parent("credentials", "credential_id"))
+    return TablePolicy(name, *_scoped(owner, owner))
+
+
 def table_policy(quote: Quote, name: str) -> TablePolicy:
     policy = _table_policy(quote, name)
     if name not in IDENTITY_DIRECTORY:

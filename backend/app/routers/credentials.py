@@ -72,6 +72,7 @@ from app.schemas.credential import (
 )
 from app.schemas.model import DiscoveredModelSchema
 from app.services import model_discovery
+from app.services.credential_binding_service import describe_credential_conflict
 from app.services.tool_connection_waits import request_checks_after_change
 
 router = APIRouter(tags=["credentials"])
@@ -330,7 +331,8 @@ async def delete_credential(
         actor_user_id=user.id,
         action="delete",
     )
-    change = await on_resource_deleted(db, cred, mode=authz.mode)
+    async with describe_credential_conflict(db, context, authz):
+        change = await on_resource_deleted(db, cred, mode=authz.mode)
     await db.delete(cred)
     await db.commit()
     await apply_lifecycle(change, authz)
@@ -432,8 +434,11 @@ async def delete_system_credential(
     user: CurrentUser = Depends(require_platform_operator),
     _csrf: None = Depends(verify_csrf),
 ) -> None:
+    from app.authz.credential_binding_scope import remove_unused_profiles
+
     cred = await _load_system(db, credential_id)
     await require_unused(db, cred)
+    await remove_unused_profiles(db, credential_id, viewer_id=user.id)
     definition_key = cred.definition_key
     await credential_service.write_audit_log(
         db,

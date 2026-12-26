@@ -29,6 +29,7 @@ def _rule(*parents: Parent, catalog_read: bool = False) -> ChildRule:
     return ChildRule(parents, catalog_read)
 
 
+LEGACY_OAUTH = _rule(Parent("credentials", "credential_id"))
 _CONVERSATION = Parent("conversations", "conversation_id")
 _MANIFEST = Parent("conversation_history_manifests", "manifest_id")
 
@@ -109,7 +110,10 @@ CHILDREN: Final = MappingProxyType(
         "conversation_run_metrics": _rule(Parent("conversation_runs", "run_id")),
         "goal_sandbox_reads": _rule(Parent("goal_sandboxes", "workspace_id")),
         "credential_audit_logs": _rule(Parent("credentials", "credential_id")),
-        "credential_oauth_states": _rule(Parent("credentials", "credential_id")),
+        "credential_oauth_states": _rule(
+            Parent("credentials", "credential_id", optional=True),
+            Parent("connection_profiles", "profile_id", optional=True),
+        ),
         "goal_attempts": _rule(
             Parent("conversation_goals", "goal_id"),
             Parent("conversation_runs", "run_id"),

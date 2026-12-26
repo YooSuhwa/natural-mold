@@ -321,6 +321,8 @@ def runtime_executor(
             run_ctx = ToolRunContext(
                 parameters=merged,
                 credentials=credentials,
+                credential_definition_key=tool_config.get("credential_definition_key")
+                or stored_params.get("_credential_definition_key"),
                 http_client=client,
                 search_actor=search_actor,
             )

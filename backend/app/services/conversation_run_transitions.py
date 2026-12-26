@@ -295,6 +295,7 @@ async def _transition_to_running(
     start: bool = True,
     require_owner_fence: bool = False,
     recovery_config: AgentConfig | None = None,
+    connection_tools: Sequence[Mapping[str, Any]] = (),
     recovery_model_attempt_limit: int | None = None,
     room_clock_id: uuid.UUID | None = None,
     room_news: tuple[uuid.UUID, uuid.UUID] | None = None,
@@ -369,6 +370,10 @@ async def _transition_to_running(
             worker_instance_id=worker_instance_id,
         )
         requirements.record_skipped(run, connection_skipped)
+        if connection_tools:
+            from app.authz.connection_pins import remember_profiles
+
+            remember_profiles(run, connection_tools)
         if (
             recovery_config is not None
             and "moldy_turn_references" not in (run.metadata_json or {})

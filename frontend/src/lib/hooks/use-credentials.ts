@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { credentialsApi, systemCredentialsApi } from '@/lib/api/credentials'
 import { mapApiErrorToUiState } from '@/lib/api/error-ui'
 import { ApiError } from '@/lib/api/errors'
+import { connectionKeys } from '@/lib/query-keys/connections'
 import { credentialQueryKeys } from '@/lib/query-keys/credentials'
 import { toolQueryKeys } from '@/lib/query-keys/tools'
 import type { CredentialCreateRequest, CredentialUpdateRequest } from '@/lib/types/credential'
@@ -81,6 +82,7 @@ export function useUpdateCredential() {
       credentialsApi.update(id, data),
     onSuccess: (_data, { id }) => {
       qc.invalidateQueries({ queryKey: credentialQueryKeys.all })
+      qc.invalidateQueries({ queryKey: connectionKeys.all })
       qc.invalidateQueries({ queryKey: credentialQueryKeys.detail(id) })
       qc.invalidateQueries({ queryKey: credentialQueryKeys.auditLogs(id) })
     },
@@ -93,6 +95,7 @@ export function useDeleteCredential() {
     mutationFn: (id: string) => credentialsApi.delete(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: credentialQueryKeys.all })
+      qc.invalidateQueries({ queryKey: connectionKeys.all })
       qc.invalidateQueries({ queryKey: toolQueryKeys.all })
     },
   })

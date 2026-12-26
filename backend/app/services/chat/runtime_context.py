@@ -211,13 +211,14 @@ async def build_tools_config(
     def execution_fields(resolved: Any) -> dict[str, str]:
         from app.authz.execution_mode import available
 
+        fields: dict[str, str] = {}
+        if profile_id := getattr(resolved, "profile_id", None):
+            fields["profile_id"] = str(profile_id)
         revision = getattr(resolved, "execution_revision", None)
         if revision and available(context.tenant_id, context.org_id):
-            return {
-                "execution_credential_revision": revision,
-                "execution_credential_mode": resolved.mode,
-            }
-        return {}
+            fields["execution_credential_revision"] = revision
+            fields["execution_credential_mode"] = resolved.mode
+        return fields
 
     def required(kind: str, target: Any, declared: bool) -> bool:
         if plan is None:
@@ -231,6 +232,14 @@ async def build_tools_config(
         resolved = await resolver.tool(tool, required=required("tool", link.tool_id, link.required))
         if resolver.skipped_resource("tool", tool.id):
             continue
+        connection = execution_fields(resolved)
+        if (
+            tool.definition_key == "http_request"
+            and resolved
+            and resolved.definition_key
+            and resolved.definition_key != (tool.parameters or {}).get("_credential_definition_key")
+        ):
+            connection["credential_definition_key"] = resolved.definition_key
         configs.append(
             {
                 **(
@@ -254,7 +263,7 @@ async def build_tools_config(
                     if resolved and resolved.connection_revision
                     else {}
                 ),
-                **execution_fields(resolved),
+                **connection,
                 **room_connection_fields(context, tool, resolved),
                 **default_config(tool.approval_default),
                 **tool_tier(tool).config(),
@@ -348,6 +357,19 @@ async def build_tools_config(
         )
 
     resolver.raise_missing(links)
+    from app.authz.room_execution_context import RoomExecutionContext
+
+    if (
+        db is not None
+        and identity is not None
+        and identity.source == AgentRunSource.CHAT
+        and not isinstance(context, RoomExecutionContext)
+        and (not resolver.read_only or resolver.preview)
+        and identity.caller_user_id == context.user_id == subject.account_user_id
+    ):
+        from app.tool_gateway.provider_catalog import provider_configs
+
+        configs.extend(await provider_configs(db, context, agent.id, conversation_id))
     if skipped is not None:
         items = resolver.skipped
         if (

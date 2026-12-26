@@ -1,4 +1,5 @@
 import { render, screen, userEvent, waitFor } from '../../test-utils'
+import { CompanyCredentialsTab } from '@/features/company-settings/components/company-credentials-tab'
 import { CompanyCatalogContent } from '@/features/company-settings/components/company-catalog-content'
 import { ApiError } from '@/lib/api/client'
 import { makeOrganization } from '../../unit/hooks/organization-fixtures'
@@ -138,6 +139,19 @@ describe('CompanyCatalogContent (S07)', () => {
       ],
       allow_system_models: true,
     })
+  })
+
+  it('shows the tools still using a company credential after a deletion conflict', async () => {
+    api.deleteCredential.mockRejectedValueOnce(
+      new ApiError(409, 'in_use', 'busy', {
+        resources: [{ resource_type: 'tool', resource_id: 'tool-example', is_default: true }],
+      }),
+    )
+    render(<CompanyCredentialsTab tenantId="tenant-1" />)
+    await userEvent.click(await screen.findByRole('button', { name: '사내 vLLM 키 삭제' }))
+    await userEvent.click(screen.getByRole('button', { name: '삭제' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('tool-example')
+    expect(screen.getByText('사내 vLLM 키')).toBeVisible()
   })
 
   it('migrates just the selected organizations to company cache settings', async () => {

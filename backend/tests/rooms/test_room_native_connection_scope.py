@@ -302,3 +302,46 @@ async def test_same_requesters_credential_in_another_company_cannot_be_used(
         )
     assert denied.value.status == 404
     await _assert_no_decryption(db, cfg, RoomNewsSelection(tool.id, credential.id))
+
+
+async def test_room_run_keeps_captured_profile_when_default_changes(db: AsyncSession) -> None:
+    from app.authz.connection_pins import remember_profiles
+
+    rows = await seed_unit_room_execution(db, identity_mode="per_user")
+    tool = await _linked_news(db, rows)
+    first = await _bind(db, rows, tool)
+    cfg = await _configuration(db, rows)
+    selected = selected_room_news(cfg.tools_config)
+    assert selected is not None
+    assert selected == RoomNewsSelection(tool.id, first.id)
+    assert cfg.room_execution is not None
+    await bind_configured_room_news(db, rows.run, cfg.room_execution, selected)
+    remember_profiles(rows.run, cfg.tools_config)
+    await db.commit()
+
+    second = await _personal_credential(db, rows.actor)
+    await _allow_resource(rows, tool, second)
+    other = await credential_binding_service.bind(
+        db,
+        rows.actor,
+        current_authz(),
+        resource_type="tool",
+        resource_id=tool.id,
+        credential_id=second.id,
+        is_default=False,
+    )
+    await credential_binding_service.bind(
+        db,
+        rows.actor,
+        current_authz(),
+        resource_type="tool",
+        resource_id=tool.id,
+        profile_id=other.profile_id,
+    )
+    await db.commit()
+    await _allow_resource(rows, tool, first)
+    await require_room_news_selection(db, cfg.room_execution, selected, active=True)
+    resumed = await _configuration(db, rows)
+    assert selected_room_news(resumed.tools_config) == selected
+    assert resumed.tools_config[0]["profile_id"] == cfg.tools_config[0]["profile_id"]
+    assert cfg.tools_config[0]["profile_id"] != str(other.profile_id)

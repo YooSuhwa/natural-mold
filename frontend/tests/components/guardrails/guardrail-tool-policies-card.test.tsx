@@ -74,6 +74,27 @@ describe('GuardrailToolPoliciesCard (회사 도구별 정책)', () => {
     expect(toolPoliciesApi.targets).not.toHaveBeenCalled()
   })
 
+  it('keeps the selected provider, service and tool together when saving a policy', async () => {
+    const key = 'provider:demo:notes:summary'
+    toolPoliciesApi.targets.mockResolvedValue([
+      ...TARGETS,
+      { key, name: '요약', source: '문서', kind: 'provider', risk_level: 'read_only' },
+    ])
+    render(<GuardrailToolPoliciesCard tenantId="tenant-1" isAdmin />)
+    await pick(key)
+    expect(editor().getByText('문서 · 요약')).toBeVisible()
+    await userEvent.selectOptions(editor().getByLabelText('기본 단계'), 'always')
+    await userEvent.click(editor().getByRole('button', { name: '저장' }))
+    await waitFor(() =>
+      expect(toolPoliciesApi.save).toHaveBeenCalledWith(
+        'tenant-1',
+        key,
+        expect.objectContaining({ default_mode: 'always' }),
+        '"v1"',
+      ),
+    )
+  })
+
   it('needs a default once the modes are limited, then previews and saves', async () => {
     render(<GuardrailToolPoliciesCard tenantId="tenant-1" isAdmin />)
 

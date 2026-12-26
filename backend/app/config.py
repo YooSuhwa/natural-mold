@@ -281,6 +281,7 @@ class Settings(AuthzSettings):
 
     mcp_runtime_url: str = ""
     mcp_runtime_token_secret: str = ""
+    connection_profiles_enabled: bool = True
     mcp_gateway_enabled: bool = False
     tool_gateway_executors: str = "mcp,http,builtin,workflow"
 

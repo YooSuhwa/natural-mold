@@ -121,6 +121,8 @@ async def seed(
             conversation_id=conversation.id,
             agent_id=agent.id,
             user_id=ctx.user_id,
+            tenant_id=ctx.tenant_id,
+            org_id=ctx.org_id,
             source="chat",
             status="queued",
             is_active=True,

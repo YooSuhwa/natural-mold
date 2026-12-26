@@ -22,7 +22,7 @@ from typing import Final
 import sqlalchemy as sa
 from sqlalchemy.engine import Connection
 
-from app.migrations.org_authz_v1.rls_children import CHILDREN
+from app.migrations.org_authz_v1.rls_children import CHILDREN, LEGACY_OAUTH
 
 ACCOUNTING_READ_TABLES: Final = frozenset(
     {"execution_reservations", "execution_reservation_scopes", "execution_charge_links"}
@@ -149,6 +149,7 @@ DIRECT_TENANT: Final = frozenset(
         "organization_members",
         "organization_role_grants",
         "organizations",
+        "connection_profiles",
         "resource_credential_bindings",
         "resource_grants",
         "research_search_usage",
@@ -318,7 +319,14 @@ def inventory_problems(names: Iterable[str], columns: Mapping[str, Iterable[str]
             problems.append(name + ".tenant_id")
     for name in sorted(present & CHILDREN.keys()):
         local = set(columns.get(name, ()))
-        for parent in CHILDREN[name].parents:
+        rule = CHILDREN[name]
+        if (
+            name == "credential_oauth_states"
+            and "connection_profiles" not in present
+            and "profile_id" not in local
+        ):
+            rule = LEGACY_OAUTH
+        for parent in rule.parents:
             if parent.local_column not in local or parent.table not in present:
                 problems.append(name + "." + parent.local_column)
     return problems

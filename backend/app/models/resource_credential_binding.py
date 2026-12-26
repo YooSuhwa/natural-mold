@@ -1,21 +1,9 @@
-"""Per-user connections for ``per_user`` tools and MCP servers (plan 6.1, 11.3; m87).
-
-Same shape as ``skill_credential_bindings``: the credential FK is RESTRICT (a live
-connection is never dropped by a raw delete; the credential and resource delete paths
-remove their connections explicitly, ``app.authz.credential_bindings``). The resource
-is polymorphic (``resource_type`` + ``resource_id``), so it has no FK.
-
-Deviation: the plan's unique key is (user_id, resource_type, resource_id); it also
-carries ``org_id`` here because a platform tool is used from every organization and a
-credential lives in exactly one, so a member of two organizations connects per org.
-"""
-
 from __future__ import annotations
 
 import uuid
 from typing import Final
 
-from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, text, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -32,12 +20,24 @@ class ResourceCredentialBinding(Identity, Timestamps, Base):
             "resource_type IN ('tool','mcp_server')",
             name="ck_resource_credential_bindings_resource_type",
         ),
-        UniqueConstraint(
+        Index(
+            "uq_resource_credential_bindings_default",
             "org_id",
             "user_id",
             "resource_type",
             "resource_id",
-            name="uq_resource_credential_bindings_user_resource",
+            unique=True,
+            postgresql_where=text("is_default"),
+            sqlite_where=text("is_default"),
+        ),
+        Index(
+            "uq_resource_credential_bindings_profile",
+            "org_id",
+            "user_id",
+            "resource_type",
+            "resource_id",
+            "profile_id",
+            unique=True,
         ),
     )
 
@@ -50,6 +50,14 @@ class ResourceCredentialBinding(Identity, Timestamps, Base):
     )
     resource_type: Mapped[str] = mapped_column(String(20), nullable=False)
     resource_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
+    profile_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "connection_profiles.id",
+            name="fk_resource_credential_bindings_profile_id",
+            ondelete="RESTRICT",
+        )
+    )
+    is_default: Mapped[bool] = mapped_column(default=True, server_default=true())
     credential_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey(
             "credentials.id",

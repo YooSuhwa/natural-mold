@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } 
 import { Loader2Icon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
+import { AccountPicker } from '@/features/connections/account-picker'
 import { CredentialBindingDialog } from '@/components/readiness/credential-binding-dialog'
 import { SharedKeyReplaceDialog } from '@/components/readiness/shared-key-replace-dialog'
 import { DialogShell } from '@/components/shared/dialog-shell'
@@ -12,6 +13,8 @@ import { Button } from '@/components/ui/button'
 import { watchWindowClosed } from '@/lib/browser/window-open'
 import {
   bindingTargetOf,
+  providerTargetOf,
+  type ProviderConnectionTarget,
   connectionCompletionStatus,
   connectionPrimaryAction,
   connectionReasonCopyKey,
@@ -277,11 +280,15 @@ export function ConnectionActions({
       )
     }
     if (action === 'binding' || action === 'apiKey') {
-      const target = bindingTargetOf(req)
+      const target = bindingTargetOf(req) ?? providerTargetOf(req)
       if (!target) return null
       return (
         <ConnectionDialogButton
+          key={doneKeyOf(req)}
           label={label}
+          retryLabel={
+            continues && target.resourceType === 'provider' ? copy.secondary('retry') : undefined
+          }
           disabled={disabled}
           emphasized={emphasized}
           canContinue={live}
@@ -587,10 +594,11 @@ function ConnectionOAuthButton({
   )
 }
 
-type BindingTarget = NonNullable<ReturnType<typeof bindingTargetOf>>
+type BindingTarget = NonNullable<ReturnType<typeof bindingTargetOf>> | ProviderConnectionTarget
 
 function ConnectionDialogButton({
   label,
+  retryLabel,
   disabled,
   emphasized,
   canContinue,
@@ -611,6 +619,7 @@ function ConnectionDialogButton({
   readonly onAttempt: () => void
   readonly onStatus: (status: ConnectionStatus) => void
   readonly onCompleted: () => void
+  readonly retryLabel?: string
   readonly target: BindingTarget
   readonly resolveDefinitionKey: () => Promise<string | null>
   readonly create: boolean
@@ -630,7 +639,7 @@ function ConnectionDialogButton({
     let next = target
     resolving.current = true
     try {
-      if (create && keyId) {
+      if (create && keyId && target.resourceType !== 'provider') {
         const shared = await sharedCredentialOf(target.resourceType, target.resourceId, agentId)
         if (!canContinue()) return
         if (!shared.known) {
@@ -643,7 +652,7 @@ function ConnectionDialogButton({
           return
         }
       }
-      if (!target.definitionKey && target.resourceId) {
+      if (target.resourceType !== 'provider' && !target.definitionKey && target.resourceId) {
         next = { ...target, definitionKey: await resolveDefinitionKey().catch(() => null) }
         if (!canContinue()) return
       }
@@ -665,7 +674,33 @@ function ConnectionDialogButton({
       >
         {label}
       </button>
-      {open ? (
+      {open && shownTarget.resourceType === 'provider' ? (
+        <DialogShell
+          open
+          onOpenChange={(next) => {
+            if (!next) {
+              setOpen(false)
+              onStatus('dialogClosed')
+            }
+          }}
+          size="sm"
+          height="auto"
+        >
+          <DialogShell.Header title={label} />
+          <DialogShell.Body>
+            <AccountPicker
+              target={shownTarget}
+              retryLabel={retryLabel}
+              disabled={disabled}
+              canContinue={canContinue}
+              onConnected={() => {
+                setOpen(false)
+                onCompleted()
+              }}
+            />
+          </DialogShell.Body>
+        </DialogShell>
+      ) : open && shownTarget.resourceType !== 'provider' ? (
         <CredentialBindingDialog
           open
           mode={create ? 'create' : 'choose'}

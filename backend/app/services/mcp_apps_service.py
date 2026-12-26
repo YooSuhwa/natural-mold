@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Final
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,7 +24,7 @@ from app.mcp.apps import (
     sanitize_result_payload,
     tool_allows_visibility,
 )
-from app.mcp.apps_binding_connection import credential_for_context
+from app.mcp.apps_binding_connection import connection_for_context, credential_for_context
 from app.mcp.apps_binding_store import require_live_agent_tree
 from app.mcp.auth import ResolvedMcpAuth, resolve_mcp_auth
 from app.mcp.invocation import call_mcp_tool_once, read_mcp_resource_once
@@ -164,6 +164,7 @@ async def call_bound_tool(
                 "mcp_transport_headers": auth.headers,
                 "credential_id": str(auth.credential_id) if auth.credential_id else None,
                 "credential_mode": context.server.credential_mode,
+                "profile_id": str(auth.profile_id) if auth.profile_id else None,
                 CONNECTION_REVISION: auth.connection_revision,
                 "mcp_call_timeout_seconds": context.server.call_timeout_seconds,
                 "mcp_approved_definition": review.runtime_definition(tool),
@@ -215,7 +216,7 @@ async def call_bound_tool(
 
 
 async def _auth_for_context(db: AsyncSession, context: AuthorizedBinding) -> ResolvedMcpAuth:
-    credential = await credential_for_context(db, context)
+    credential, profile_id = await connection_for_context(db, context)
     grant = _Grant.of(credential) if credential is not None else None
     if (
         requirements.card_enabled()
@@ -231,7 +232,7 @@ async def _auth_for_context(db: AsyncSession, context: AuthorizedBinding) -> Res
     )
     if auth.error:
         raise _auth_unavailable(context, grant, transient=auth.status == "transient")
-    return auth
+    return replace(auth, profile_id=profile_id)
 
 
 @dataclass(frozen=True, slots=True)

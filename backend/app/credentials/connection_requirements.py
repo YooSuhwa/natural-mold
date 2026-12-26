@@ -302,7 +302,7 @@ def from_guard_item(
         item_reason, "expired" if credential_id is not None and kind != "binding" else "missing"
     )
     scope = connect.get("scope")
-    return requirement(
+    result = requirement(
         reason=mapped,
         resource_type=str(item.get("resource_type") or "mcp_server"),
         resource_id=item.get("resource_id"),
@@ -318,6 +318,10 @@ def from_guard_item(
         scope=scope if isinstance(scope, str) else None,
         owner_notified=bool(connect.get("owner_notified")),
     )
+    if item.get("resource_type") == "provider" and kind == "binding":
+        result["connect"]["provider_key"] = connect.get("provider_key")
+        result["connect"]["profile_id"] = connect.get("profile_id")
+    return result
 
 
 type ConfigVisibility = bool | frozenset[tuple[str, str]]
@@ -352,6 +356,8 @@ def to_public(
             connect["owner_has_credential"] = connect.get("credential_id") is not None
     if out.get("fixable_by") != "me":
         connect["credential_id"] = None
+        connect.pop("profile_id", None)
+        connect.pop("provider_key", None)
     if out.get("fixable_by") == "owner" or out.get("reason") == "owner_repair":
         connect["credential_id"] = None
         connect["scope"] = None

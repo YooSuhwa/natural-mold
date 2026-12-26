@@ -53,7 +53,8 @@ from app.tenancy.admin_context import (
     TenantAdminTarget,
     load_tenant_admin_context,
 )
-from app.tools.keys import DELEGATION_TOOL, SKILL_TOOL, builtin_key, server_key
+from app.tool_gateway.provider_catalog import ProviderEntry, available_entry, catalog_tools
+from app.tools.keys import DELEGATION_TOOL, SKILL_TOOL, builtin_key, is_key, server_key
 from app.tools.risk import (
     ToolRiskLevel,
     execute_in_skill_risk,
@@ -92,6 +93,18 @@ def _mcp_target(tool: McpTool, server: McpServer) -> ToolPolicyTarget:
         risk_level=mcp_level(tool, server).value,
         **asdict(mcp_tier(tool, server)),
         tier_editable=not server.is_system,
+    )
+
+
+def _provider_target(entry: ProviderEntry) -> ToolPolicyTarget:
+    return ToolPolicyTarget(
+        key=entry.key,
+        name=entry.action.name,
+        kind="provider",
+        source=entry.source,
+        risk_level=entry.level.value,
+        **asdict(entry.info),
+        tier_editable=False,
     )
 
 
@@ -211,6 +224,7 @@ async def _targets(db: AsyncSession, tenant_id: uuid.UUID) -> list[ToolPolicyTar
         select(Agent).where(*_agents(tenant_id)).order_by(Agent.name, Agent.id)
     )
     result.extend(_agent_target(agent) for agent in agents)
+    result.extend(_provider_target(entry) for entry in await catalog_tools(db, tenant_id))
     return [*result, *_builtins()]
 
 
@@ -218,6 +232,15 @@ async def _target(db: AsyncSession, tenant_id: uuid.UUID, key: str) -> ToolPolic
     """The one target ``key`` names; a key of another company is not found, like a typo."""
     kind, _, raw = key.partition(":")
     missing = NotFoundError(NOT_FOUND, "no such tool")
+    if kind == "provider":
+        if not is_key(key):
+            raise ValidationError(
+                INVALID, "공급자 도구 식별자를 확인해 주세요. 전체 길이는 120자 이내여야 합니다."
+            )
+        entry = await available_entry(db, tenant_id, key)
+        if entry is None:
+            raise missing
+        return _provider_target(entry)
     if kind == "builtin":
         found = next((item for item in _builtins() if item.key == key), None)
         if found is None:

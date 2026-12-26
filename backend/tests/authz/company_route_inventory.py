@@ -91,6 +91,8 @@ E07_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"POST {_T}/models": CompanyRoute(_G, 201, False),
     f"PATCH {_T}/models/{{model_id}}": CompanyRoute(_G, 200, False),
     f"DELETE {_T}/models/{{model_id}}": CompanyRoute(_G, 204, False),
+    f"GET {_T}/connection-providers": CompanyRoute(_G, 200, False),
+    f"PUT {_T}/connection-providers/{{provider_key}}": CompanyRoute(_G, 200, False),
     f"GET {_T}/search-settings/tavily": CompanyRoute(_G, 200, False),
     f"PUT {_T}/search-settings/tavily": CompanyRoute(_G, 200, False),
     f"POST {_T}/search-settings/tavily/probe": CompanyRoute(_G, 200, False),

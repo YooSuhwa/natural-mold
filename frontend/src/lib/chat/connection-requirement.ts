@@ -15,7 +15,7 @@ export type ConnectionReason = (typeof CONNECTION_REASONS)[number]
 export const CONNECT_KINDS = ['oauth', 'binding', 'api_key', 'notify_owner', 'none'] as const
 export type ConnectKind = (typeof CONNECT_KINDS)[number]
 
-export const CONNECTION_RESOURCE_TYPES = ['mcp_server', 'tool', 'skill'] as const
+export const CONNECTION_RESOURCE_TYPES = ['mcp_server', 'tool', 'skill', 'provider'] as const
 export type ConnectionResourceType = (typeof CONNECTION_RESOURCE_TYPES)[number]
 
 export type ConnectionPhase = 'admission' | 'launch' | 'in_run'
@@ -34,6 +34,8 @@ export interface ConnectionRequirement {
   readonly fixable_by: 'me' | 'owner'
   readonly connect: {
     readonly kind: ConnectKind
+    readonly provider_key?: string | null
+    readonly profile_id?: string | null
     readonly credential_id: string | null
     readonly definition_key: string | null
     readonly scope: string | null
@@ -66,6 +68,8 @@ const requirementSchema = z
     fixable_by: z.enum(['me', 'owner']),
     connect: z.object({
       kind: z.enum(CONNECT_KINDS),
+      provider_key: optionalText,
+      profile_id: text.nullish(),
       credential_id: optionalText,
       definition_key: optionalText,
       scope: optionalText,
@@ -84,6 +88,12 @@ const requirementSchema = z
       fixable_by: req.fixable_by,
       connect: {
         kind: req.connect.kind,
+        ...(req.resource.type === 'provider' && req.fixable_by === 'me'
+          ? {
+              provider_key: req.connect.provider_key ?? null,
+              profile_id: req.connect.profile_id ?? null,
+            }
+          : {}),
         credential_id: req.fixable_by === 'me' ? (req.connect.credential_id ?? null) : null,
         definition_key: req.connect.definition_key ?? null,
         scope: req.fixable_by === 'me' ? (req.connect.scope ?? null) : null,
@@ -159,6 +169,7 @@ export function connectionRequirementKey(req: ConnectionRequirement, index: numb
     req.connect.kind,
     req.connect.credential_id ?? '',
     req.connect.scope ?? '',
+    ...(req.resource.type === 'provider' ? [req.connect.profile_id ?? ''] : []),
   ].join(':')
 }
 
@@ -246,6 +257,44 @@ export type BindableConnectionTarget = {
   readonly definitionKey: string | null
 }
 
+export interface ProviderConnectionTarget {
+  resourceType: 'provider'
+  resourceId: string
+  resourceName: string
+  providerKey: string
+  definitionKey: string
+  profileId: string | null
+}
+
+export function providerTargetOf(req: ConnectionRequirement): ProviderConnectionTarget | null {
+  const { type, id, name } = req.resource
+  const {
+    provider_key: providerKey,
+    definition_key: definitionKey,
+    profile_id: profileId,
+  } = req.connect
+  if (type !== 'provider' || !id || req.fixable_by !== 'me' || req.connect.kind !== 'binding')
+    return null
+  if (!providerKey || providerKey === 'moldy' || !definitionKey) return null
+  const [kind, provider, service, action, ...rest] = id.split(':')
+  if (
+    kind !== 'provider' ||
+    provider !== providerKey ||
+    service !== definitionKey ||
+    !action ||
+    rest.length
+  )
+    return null
+  return {
+    resourceType: type,
+    resourceId: id,
+    resourceName: name,
+    providerKey,
+    definitionKey,
+    profileId: profileId ?? null,
+  }
+}
+
 export function bindingTargetOf(req: ConnectionRequirement): BindableConnectionTarget | null {
   const { type, id, name } = req.resource
   if (!id || (type !== 'tool' && type !== 'mcp_server')) return null
@@ -278,7 +327,7 @@ export function connectionPrimaryAction(req: ConnectionRequirement): ConnectionP
       }
       return bindingTargetOf(req) ? 'binding' : 'recheck'
     case 'binding':
-      return bindingTargetOf(req) ? 'binding' : 'recheck'
+      return bindingTargetOf(req) || providerTargetOf(req) ? 'binding' : 'recheck'
     case 'api_key':
       return bindingTargetOf(req) || skillTargetOf(req) ? 'apiKey' : 'recheck'
     case 'notify_owner':
@@ -332,6 +381,7 @@ export function connectionItemState(
   if (req.reason === 'transient') return 'ignored'
   if (!req.required && options.surface !== 'inrun') return 'ignored'
   if (!req.resource.id) return options.surface === 'inrun' ? 'ignored' : 'unverifiable'
+  if (req.resource.type === 'provider') return options.completed ? 'ready' : 'unverifiable'
   if (req.reason === 'scope_upgrade' || req.resource.type === 'skill') {
     return options.completed ? 'ready' : 'unverifiable'
   }

@@ -45,6 +45,7 @@ class _NewsCapability:
     policy: GatePolicy
     tool_id: UUID
     credential_id: UUID
+    profile_id: UUID | None
 
 
 class _NewsQuery(BaseModel):
@@ -118,6 +119,7 @@ def is_room_news_config(config: Mapping[str, Any]) -> bool:
         and config.get("name") == _NAME
         and config.get("tool_id") == str(handle.tool_id)
         and config.get("credential_id") == str(handle.credential_id)
+        and config.get("profile_id") == (str(handle.profile_id) if handle.profile_id else None)
     )
 
 
@@ -137,9 +139,10 @@ async def configure_room_news(db: AsyncSession, cfg: AgentConfig) -> None:
         return
     from app.agent_runtime.room_news_access import select_room_news
 
-    selection = await select_room_news(db, cfg.access_plan, context)
-    if selection is None:
+    selected = await select_room_news(db, cfg.access_plan, context)
+    if selected is None:
         return
+    selection, profile_id = selected
     cfg.tools_config = [
         *cfg.tools_config,
         {
@@ -147,13 +150,14 @@ async def configure_room_news(db: AsyncSession, cfg: AgentConfig) -> None:
             "name": _NAME,
             "tool_id": str(selection.tool_id),
             "credential_id": str(selection.credential_id),
+            **({"profile_id": str(profile_id)} if profile_id else {}),
             "credential_mode": "per_user",
             "room_credential_mode": "per_user",
             "credential_subject_user_id": str(context.credential_subject_user_id),
             "tenant_id": str(context.tenant_id),
             "room_news_policy_digest": room_policy_semantic_digest(policy),
             "_room_news": _NewsCapability(
-                context, policy, selection.tool_id, selection.credential_id
+                context, policy, selection.tool_id, selection.credential_id, profile_id
             ),
         },
     ]
@@ -336,6 +340,7 @@ async def _news_count(capability: _NewsCapability, query: str, call_id: str) -> 
                         "conversation_id": context.conversation_id,
                         "tool_id": selection.tool_id,
                         "credential_id": selection.credential_id,
+                        "profile_id": capability.profile_id,
                     }
                 ),
                 room_news_request(selection.tool_id, call_id, query),

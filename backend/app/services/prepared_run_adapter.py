@@ -90,17 +90,20 @@ def chat_config_resolver(
             if isinstance(context, RoomExecutionContext)
             else None
         )
-        cfg = await resolve_agent_context(
-            db,
-            run.conversation_id,
-            user,
-            context=context,
-            checkpoint_id=checkpoint_id,
-            contract_chat=run.execution_contract_version == 1,
-            include_subagents=False,
-            routed_model_id=await routed_model_id(db, run.id),
-            room_text_policy=gate if gate is not None and gate.surface == "room_text" else None,
-        )
+        from app.authz.connection_pins import pinned_profiles, run_profiles
+
+        with pinned_profiles(await run_profiles(db, run)):
+            cfg = await resolve_agent_context(
+                db,
+                run.conversation_id,
+                user,
+                context=context,
+                checkpoint_id=checkpoint_id,
+                contract_chat=run.execution_contract_version == 1,
+                include_subagents=False,
+                routed_model_id=await routed_model_id(db, run.id),
+                room_text_policy=gate if gate is not None and gate.surface == "room_text" else None,
+            )
         from app.services.conversation_goal_worker import configure_goal_runtime
 
         await configure_goal_runtime(db, run, cfg)
@@ -451,6 +454,9 @@ class PreparedRunResolver:
                 ),
                 bindings=bindings,
             )
+        from app.authz.connection_pins import remember_profiles
+
+        remember_profiles(run, cfg.tools_config)
         if prepared.team_split:
             run.metadata_json = {**(run.metadata_json or {}), APPROVAL_STEP_KEY: True}
         return prepared

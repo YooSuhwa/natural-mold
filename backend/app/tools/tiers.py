@@ -210,7 +210,7 @@ def skill_tier(skill: Skill, *, verify_files: bool = True) -> TierInfo:
 def can_preapprove(key: str) -> bool:
     kind, _, item = key.partition(":")
     return bool(item) and (
-        kind in {"tool", "mcp", "skill"} or (kind == "builtin" and item not in _GROUPS)
+        kind in {"tool", "mcp", "skill", "provider"} or (kind == "builtin" and item not in _GROUPS)
     )
 
 
@@ -225,6 +225,11 @@ async def _resource(
     db: AsyncSession, tenant_id: UUID, resource_key: str
 ) -> tuple[TierInfo, ToolRef, ToolRiskLevel] | None:
     kind, _, item = resource_key.partition(":")
+    if kind == "provider":
+        from app.tool_gateway.provider_catalog import available_entry
+
+        entry = await available_entry(db, tenant_id, resource_key)
+        return (entry.info, entry.ref, entry.level) if entry else None
     if kind == "builtin":
         info = builtin_tier(item)
         level = (
@@ -306,7 +311,7 @@ def tier_for(ref: ToolRef, level: ToolRiskLevel) -> int:
         )
     if ref.key.startswith("skill:") or ref.key == f"builtin:{SKILL_TOOL}":
         return 3
-    if ref.key.startswith(("mcp:", "tool:")):
+    if ref.key.startswith(("mcp:", "tool:", "provider:")):
         return base_tier(level, ref.name)
     return _LEVELS.get(level, 3)
 

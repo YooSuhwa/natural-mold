@@ -15,6 +15,7 @@ from typing import Any
 import httpx
 
 from app.credentials.authenticate import apply_authentication
+from app.credentials.definitions.http_api_key import apply_with_dynamic_header
 from app.credentials.registry import registry as credential_registry
 from app.tools.domain import ToolDefinition, ToolRunContext
 from app.tools.parameters import FieldDef, FieldKind
@@ -49,14 +50,24 @@ async def _runner(ctx: ToolRunContext) -> dict[str, Any]:
         request_opts["json"] = json_body
 
     if ctx.credentials is not None:
-        _reject_auth_headers(headers)
-        ck = params.get("_credential_definition_key")
-        if ck:
-            cred_def = credential_registry.get(ck)
-            if cred_def is not None and cred_def.authenticate is not None:
-                request_opts = apply_authentication(
-                    cred_def.authenticate, request_opts, ctx.credentials
-                )
+        key = ctx.credential_definition_key
+        if not key or key not in definition.credential_definition_keys:
+            raise ValueError("이 HTTP 도구에 맞는 계정을 연결해 주세요.")
+        custom = (
+            str(ctx.credentials.get("header_name") or "X-API-Key")
+            if key == "http_api_key"
+            else None
+        )
+        _reject_auth_headers(headers, custom)
+        if custom is not None:
+            request_opts = apply_with_dynamic_header(
+                request_opts, {**ctx.credentials, "header_name": custom}
+            )
+        else:
+            recipe = credential_registry.require(key).authenticate
+            if recipe is None:
+                raise ValueError("연결한 계정의 인증 방식을 확인해 주세요.")
+            request_opts = apply_authentication(recipe, request_opts, ctx.credentials)
 
     response = await ctx.http_client.request(**request_opts)
     body_text = response.text or ""
@@ -80,8 +91,9 @@ _AUTH_HEADERS = frozenset(
 )
 
 
-def _reject_auth_headers(headers: dict[str, Any]) -> None:
-    supplied = sorted(k for k in headers if str(k).strip().lower() in _AUTH_HEADERS)
+def _reject_auth_headers(headers: dict[str, Any], custom: str | None) -> None:
+    reserved = _AUTH_HEADERS | {custom.strip().lower()} if custom else _AUTH_HEADERS
+    supplied = sorted(k for k in headers if str(k).strip().lower() in reserved)
     if supplied:
         raise ValueError(
             f"headers {supplied} are not allowed when a credential is attached; "

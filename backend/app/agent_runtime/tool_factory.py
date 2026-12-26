@@ -626,6 +626,10 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
 
     definition_key = tool_config.get("definition_key", "")
 
+    if definition_key == "provider":
+        from app.tool_gateway.executors.provider import build_provider_tool
+
+        return build_provider_tool(tool_config)
     if definition_key == "naver_search_news":
         from app.agent_runtime.room_news_connection import build_room_news_tool, is_room_news_config
 

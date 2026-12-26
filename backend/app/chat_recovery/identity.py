@@ -140,6 +140,7 @@ def _pinned_tool(entry: dict[str, Any], version: int) -> dict[str, Any]:
             "execution_credential_revision",
             "execution_definition",
             "execution_credential_mode",
+            "profile_id",
         )
     }
     revision = entry.get(CONNECTION_REVISION)
@@ -234,6 +235,7 @@ def child_runtime_pin(cfg: AgentConfig, spec: dict[str, Any]) -> str | None:
                                     "execution_credential_revision",
                                     "execution_definition",
                                     "execution_credential_mode",
+                                    "profile_id",
                                 )
                             }
                             for t in cfg.tools_config

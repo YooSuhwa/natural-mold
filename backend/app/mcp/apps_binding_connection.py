@@ -2,10 +2,12 @@
 
 from collections.abc import Iterable, Mapping
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.connection_pins import pinned_profiles, run_profiles
 from app.authz.private_actor import require_private_actor
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_scope_predicate
@@ -23,14 +25,22 @@ from app.models.credential import Credential
 
 
 async def credential_for_context(db: AsyncSession, context: AuthorizedBinding) -> Credential | None:
-    """Select only the credential identity and policy metadata used by this invocation."""
+    credential, _ = await connection_for_context(db, context)
+    return credential
+
+
+async def connection_for_context(
+    db: AsyncSession, context: AuthorizedBinding
+) -> tuple[Credential | None, UUID | None]:
+    """Resolve the credential and its selected profile together, before opening it."""
     server, subject = context.server, context.binding.credential_subject_user_id
     org = context.org_context
     if subject != org.user_id:
         raise McpAppsError("mcp_app_not_found", "MCP App context was not found", 404)
     if server.credential_mode == "per_user":
         resolver = RunCredentialResolver(db, subject_for_caller(org, subject))
-        bound = await resolver.bound(server, "mcp_server", metadata_only=True)
+        with pinned_profiles(await run_profiles(db, context.run)):
+            bound = await resolver.bound(server, "mcp_server", metadata_only=True)
         if bound is None:
             raise McpAppsError(
                 "credential_binding_required",
@@ -38,9 +48,9 @@ async def credential_for_context(db: AsyncSession, context: AuthorizedBinding) -
                 409,
                 connection=_own_connection(context, resolver),
             )
-        return bound
+        return bound, resolver.selected_profile("mcp_server", server.id)
     if server.credential_id is None:
-        return None
+        return None, None
 
     await require_private_actor(db, org)
     credential = await db.scalar(
@@ -66,7 +76,7 @@ async def credential_for_context(db: AsyncSession, context: AuthorizedBinding) -
             db, credential, user_id=subject, org_id=org.org_id, tenant_id=org.tenant_id
         )
     ):
-        return credential
+        return credential, None
     raise McpAppsError("mcp_app_auth_unavailable", "MCP authentication is unavailable", 404)
 
 

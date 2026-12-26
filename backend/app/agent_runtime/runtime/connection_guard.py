@@ -151,7 +151,10 @@ class ConnectionGuardMiddleware(AgentMiddleware):
                 break
             decision, attempt = ask(payload or {}, attempt, recorded)
             asked = [c for c, _, _ in mine] or [
-                c for c in pending if c["name"] in self.policy.guarded
+                c
+                for c in pending
+                if c["name"] in self.policy.guarded
+                or self.policy.resources.get(c["name"], ("", ""))[0] == "provider"
             ]
             if decision in ("retry", None):
                 problems = await self._problems(asked)
@@ -170,14 +173,18 @@ class ConnectionGuardMiddleware(AgentMiddleware):
         return update
 
     async def _problems(self, calls: Sequence[ToolCall]) -> list[Problem]:
+        problems: list[Problem] = [
+            (call, "expired" if item["connect"].get("profile_id") else "missing", item)
+            for call in calls
+            if (item := self.policy.missing_profiles.get(call["name"])) is not None
+        ]
         targets = [(c, t) for c in calls if (t := self.policy.guarded.get(c["name"])) is not None]
         if not targets:
-            return []
+            return problems
         try:
             states = await self.policy.read_states([tool for _, tool in targets])
         except Exception:
-            return []
-        problems: list[Problem] = []
+            return problems
         actor = self.policy.actor_user_id
         for call, tool in targets:
             state = states.get(tool.name)

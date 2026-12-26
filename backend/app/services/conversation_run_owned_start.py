@@ -242,6 +242,8 @@ async def prepare_owned_start(
             ),
         )
 
+    if any(t.get("profile_id") for t in cfg.tools_config):
+        transition = partial(transition, connection_tools=cfg.tools_config)
     if cfg.connection_skipped:
         transition = partial(transition, connection_skipped=cfg.connection_skipped)
     if cfg.room_controls_enabled:

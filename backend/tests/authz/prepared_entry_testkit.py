@@ -162,6 +162,9 @@ async def queued_run(harness: Harness, *, source: str = "chat") -> uuid.UUID:
             conversation_id=seeded.request.conversation_id,
             agent_id=seeded.graph.agent_id,
             user_id=seeded.graph.context.user_id,
+            tenant_id=seeded.graph.context.tenant_id,
+            org_id=seeded.graph.context.org_id,
+            parent_run_id=seeded.run_id if source == "resume" else None,
             source=source,
             status="queued",
             is_active=True,
@@ -182,6 +185,21 @@ async def run_through_worker(
     """``start_conversation_run`` + await the owned task, then reload the row."""
 
     seeded = harness.seeded
+    if extra.get("moldy_source") == "resume":
+        from app.approvals import recording
+
+        async with TestSession() as db:
+            parent = await db.get_one(ConversationRun, seeded.run_id)
+            assert parent.status == "interrupted" and parent.interrupt_id
+            requests = await recording.claim_resume(
+                db,
+                parent_run_id=parent.id,
+                responses={parent.interrupt_id: payload},
+                actor_id=parent.user_id,
+                resumed_run_id=run_id,
+            )
+            assert requests
+            await db.commit()
     await conversation_run_worker.start_conversation_run(
         run_id=run_id,
         conversation_id=seeded.request.conversation_id,

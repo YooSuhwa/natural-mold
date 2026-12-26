@@ -12,9 +12,15 @@ from uuid import UUID
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.credential_binding_scope import account_bindings, binding_of
+from app.authz.credential_binding_scope import (
+    account_bindings,
+    binding_of,
+    my_profiles,
+    selected_binding,
+)
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
+from app.models.connection_profile import ConnectionProfile
 from app.models.credential import Credential
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
@@ -65,6 +71,13 @@ class ApprovalTarget:
         }
 
     def connection_changed(self, ctx: ToolCallContext) -> bool:
+        if self.resource_key.startswith("provider:"):
+            return (
+                not ctx.profile_id
+                or self.connection_ref != ctx.profile_id
+                or not ctx.connection_revision
+                or self.connection_revision != ctx.connection_revision
+            )
         if not self.resource_key.startswith(("mcp:", "tool:")):
             return False
         if self.connection_ref != (ctx.profile_id or ctx.credential_id):
@@ -165,13 +178,34 @@ async def _connection(
         return None, None, None
     actor = OrgContext(scope.org_id, scope.tenant_id, scope.user_id)
     credential_id = resource.credential_id
+    account = None
+    label = None
     if resource.credential_mode == "per_user":
+        binding = ResourceCredentialBinding
         kind = "mcp_server" if isinstance(resource, McpServer) else "tool"
-        credential_id = await db.scalar(
-            select(ResourceCredentialBinding.credential_id).where(
-                account_bindings(actor, scope.account_id), binding_of(kind, resource.id)
+        try:
+            profile = UUID(profile_id) if profile_id is not None else None
+        except ValueError:
+            return None, None, None
+        row = (
+            await db.execute(
+                select(binding.credential_id, binding.profile_id).where(
+                    account_bindings(actor, scope.account_id),
+                    binding_of(kind, resource.id),
+                    selected_binding(profile),
+                )
             )
-        )
+        ).one_or_none()
+        if row is None:
+            return None, None, None
+        credential_id, account = row
+        if account:
+            label = await db.scalar(
+                select(ConnectionProfile.label).where(
+                    my_profiles(replace(actor, user_id=scope.account_id)),
+                    ConnectionProfile.id == account,
+                )
+            )
     if credential_id is None:
         return None, None, None
     stmt = select(Credential.name, Credential.updated_at).where(
@@ -189,7 +223,7 @@ async def _connection(
     if row is None:
         return str(credential_id), None, None
     revision = _fingerprint(f"{credential_id}:{row.updated_at.isoformat()}")
-    return profile_id or str(credential_id), revision, row.name[:80]
+    return str(account or credential_id), revision, (label or row.name)[:80]
 
 
 async def current_target(
@@ -208,6 +242,25 @@ async def current_target(
     resource = await _bound_resource(db, scope, resource_key) if info else None
     if resource is None and resource_key.startswith(("mcp:", "tool:")):
         policy = None
+    if resource_key.startswith("provider:") and policy:
+        from app.tool_gateway.provider_catalog import profile_revision, selected_provider_profile
+
+        selected = (
+            await selected_provider_profile(
+                db,
+                OrgContext(scope.org_id, scope.tenant_id, scope.user_id),
+                resource_key,
+                profile_id,
+            )
+            if scope.org_id
+            else None
+        )
+        if selected is None:
+            policy = None
+        else:
+            account = str(selected.id)
+            label = selected.label[:80]
+            revision = profile_revision(selected)
     if resource:
         if resource.credential_mode == "per_user" and not await scope.authorized_account(db):
             return ApprovalTarget(resource_key, 3), None
