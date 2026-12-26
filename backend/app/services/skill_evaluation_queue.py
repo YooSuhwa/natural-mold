@@ -38,6 +38,8 @@ class _QueueLane:
     pending: dict[uuid.UUID, SkillEvaluationQueueItem] = field(default_factory=dict)
     active: set[uuid.UUID] = field(default_factory=set)
     running: Counter[uuid.UUID | None] = field(default_factory=Counter)
+    inherited: dict[uuid.UUID, uuid.UUID | None] = field(default_factory=dict)
+    deferred: set[uuid.UUID] = field(default_factory=set)
     reserved: int = 0
     refill: bool = False
 
@@ -91,7 +93,7 @@ class SkillEvaluationQueue:
     ) -> None:
         item = SkillEvaluationQueueItem(run_id, tenant_id, user_id, kind)
         lane = self._lane(kind)
-        if run_id in lane.pending or run_id in lane.active:
+        if run_id in lane.pending or run_id in lane.active or run_id in lane.inherited:
             if reserved:
                 self.release_slot(kind=kind)
             return
@@ -110,12 +112,14 @@ class SkillEvaluationQueue:
     def pop_next(self, *, kind: str = "answer") -> SkillEvaluationQueueItem | None:
         lane = self._lane(kind)
         items = list(lane.pending.values())
-        index = fair_index([item.tenant_id for item in items], lane.running)
+        running = lane.running + Counter(lane.inherited.values())
+        index = fair_index([item.tenant_id for item in items], running)
         if index < 0:
             return None
         item = lane.pending.pop(items[index].run_id)
         lane.active.add(item.run_id)
         lane.running[item.tenant_id] += 1
+        lane.refill = True
         return item
 
     def finish(self, item: SkillEvaluationQueueItem) -> None:

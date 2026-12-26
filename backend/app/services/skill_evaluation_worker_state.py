@@ -14,9 +14,11 @@ from app.agent_runtime.skill_builder.eval_cancellation import (
     EvalCancellationCheckpoint,
     EvalRunCancelled,
 )
+from app.authz.org_context import OrgContext
 from app.authz.scoping import PrivateParent, private_parent_scoped
 from app.authz.skill_binding_scope import private_skill_child_predicate
 from app.database import bind_tenant
+from app.exceptions import AppError
 from app.models.skill import Skill
 from app.models.skill_evaluation import SkillEvaluationRun, SkillEvaluationSet
 from app.schemas.skill_builder import JsonValue
@@ -131,7 +133,6 @@ async def _build_context(
     if authorized_run is None:
         raise SkillEvaluationExecutionError("evaluation set is unavailable for this run")
     from app.authz.execution_mode import bind_org
-    from app.exceptions import AppError
     from app.skills.intake import paid
     from app.skills.intake.evaluation import strip_commands
     from app.skills.intake.evidence import verify
@@ -174,6 +175,51 @@ async def _build_context(
         cancellation=DbSkillEvaluationCancellationProbe(db=db, run_id=run.id, kind=kind),
         baseline_comparison=_baseline_comparison(authorized_run.run_config),
     )
+
+
+async def confirm_agent_start(
+    db: AsyncSession, run: SkillEvaluationRun, context: SkillEvaluationContext
+) -> bool:
+    from app.skills.intake import agent_policy, policy
+
+    ctx = context.organization
+    fixed = (
+        "runner_model",
+        "runner_version",
+        "grader_prompt_version",
+        "eval_schema_version",
+        "skill_version",
+        "skill_content_hash",
+    )
+    before = tuple(getattr(run, name) for name in fixed)
+    await db.refresh(run, ["run_config", "started_at", *fixed])
+    config = run.run_config
+    if not isinstance(config, dict):
+        raise SkillEvaluationExecutionError("evaluation_changed")
+    consents = ("paid_consent", "external_consent", "command_consent")
+    if any(config.get(key) is False for key in consents):
+        run.summary = {"reason_code": "cancelled"}
+        await mark_cancelled(db, run)
+        await record_run_audit(db, run, "skill_evaluation.run_cancel")
+        return False
+    quote = config.get("quote")
+    if (
+        not isinstance(ctx, OrgContext)
+        or run.started_at is not None
+        or before != tuple(getattr(run, name) for name in fixed)
+        or config != context.config
+        or not isinstance(quote, dict)
+        or quote.get("kind") != "agent"
+        or any(config.get(key) is not True for key in consents)
+        or quote.get("tenant") != str(ctx.tenant_id)
+        or quote.get("org") != str(ctx.org_id)
+        or quote.get("user") != str(ctx.user_id)
+        or type(quote.get("policy_revision")) is not int
+        or quote["policy_revision"] != await agent_policy.require_enabled(db, ctx)
+        or not (await policy.current(db, ctx.tenant_id)).can_evaluate(ctx.tenant_id, ctx.org_id)
+    ):
+        raise SkillEvaluationExecutionError("evaluation_changed")
+    return True
 
 
 def _baseline_comparison(run_config: dict | None) -> bool:
@@ -267,6 +313,9 @@ async def mark_failed(db: AsyncSession, run: SkillEvaluationRun, message: str) -
 async def mark_cancelled(db: AsyncSession, run: SkillEvaluationRun) -> None:
     run.status = "cancelled"
     run.completed_at = run.completed_at or _now()
+    if run.kind == "agent" and run.cancellation_requested_at is None:
+        run.cancellation_requested_at = run.completed_at
+        run.cancellation_reason = "user_requested"
     await db.flush()
 
 
