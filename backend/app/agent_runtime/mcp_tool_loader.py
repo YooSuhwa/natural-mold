@@ -23,6 +23,7 @@ from app.agent_runtime.mcp_auth_errors import McpAuthError, classify_mcp_error
 from app.agent_runtime.mcp_destination import split_blocked, transport_credentialed
 from app.agent_runtime.mcp_tool_cache import identity_cache_key
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
+from app.agent_runtime.tool_failures import NotRunTool
 from app.mcp import decisions, gateway, sdk
 from app.mcp.apps import normalize_tool_ui_meta, tool_allows_visibility
 from app.security.key_provider import get_active_key
@@ -130,17 +131,12 @@ def _create_mcp_error_stub(name: str, error: Exception) -> BaseTool:
     from app.agent_runtime.mcp_cache import unreached
 
     reason = unreached(error) or "the server's tools could not be loaded"
-
-    async def _call(**kwargs: Any) -> str:
-        return (
-            f"[MCP Tool Error] {name}: {reason}. "
-            "This tool is temporarily unavailable. Please try again later."
-        )
-
-    tool = StructuredTool.from_function(
-        coroutine=_call,
-        name=name,
-        description=f"MCP tool (currently unavailable): {name}",
+    tool = NotRunTool.saying(
+        name,
+        f"MCP tool (currently unavailable): {name}",
+        f"[MCP Tool Error] {name}: {reason}. "
+        "This tool is temporarily unavailable and the call was not sent. "
+        "Go on without it, and tell the user it could not be used.",
     )
     return attach_tool_risk(tool, mcp_tool_risk(name))
 
@@ -174,13 +170,10 @@ def _create_mcp_missing_stub(name: str, config: dict[str, Any]) -> BaseTool:
         "screen, or to remove this tool from the agent."
     )
 
-    async def _call(**kwargs: Any) -> str:
-        return f"MCP tool '{name}' was not run: {server} no longer offers it. {remedy}"
-
-    stub = StructuredTool.from_function(
-        coroutine=_call,
-        name=name,
-        description=f"MCP tool '{name}' is no longer offered by {server}. {remedy}",
+    stub = NotRunTool.saying(
+        name,
+        f"MCP tool '{name}' is no longer offered by {server}. {remedy}",
+        f"MCP tool '{name}' was not run: {server} no longer offers it. {remedy}",
     )
     approved = config.get("mcp_approved_definition")
     approved = approved if isinstance(approved, dict) else {}
@@ -575,6 +568,67 @@ def planned_mcp_tools(mcp_configs: list[dict]) -> list[BaseTool]:
     return _disambiguate(collected)
 
 
+def unavailable_tool(plan: _McpPlan, key: str, name: str, error: Exception) -> BaseTool:
+    """What a selected tool becomes when its server gave no tool list: calls fail and say why."""
+    config = plan.tool_configs[(key, name)]
+    auth_error = classify_mcp_error(error)
+    stub = (
+        _create_mcp_error_stub(name, error)
+        if auth_error is None
+        else _create_mcp_auth_stub(name, auth_error, config)
+    )
+    return attach_tool_ref(stub, ref_from_config({"definition_key": "mcp", **config}, name=name))
+
+
+async def _server_tools(plan: _McpPlan, key: str) -> list[tuple[BaseTool, _Origin]]:
+    """The selected tools of one server, or what stands in for them."""
+    from app.agent_runtime.mcp_cache import get_cached_mcp_tools
+    from app.config import settings
+
+    config = plan.servers[key]
+    server_configs = [tc for (k, _), tc in plan.tool_configs.items() if k == key]
+    label = _server_label(server_configs[0])
+    identity_key, cache_tags = identity_cache_key(
+        key, server_configs, plan.server_tool_auth.get(key, {})
+    )
+    timeout = float(settings.mcp_connection_timeout)
+    needed = plan.tool_filter[key]
+
+    async def load() -> list[BaseTool]:
+        return await asyncio.wait_for(
+            load_server_tools(config, server_inject(plan, key), timeout), timeout=timeout
+        )
+
+    collected: list[tuple[BaseTool, _Origin]] = []
+    try:
+        listed = await get_cached_mcp_tools(
+            identity_key, load, ttl_seconds=max(1.0, timeout * 30), tags=cache_tags
+        )
+        for tool in listed:
+            if tool.name not in needed:
+                continue
+            wrapped = _wrap_selected_tool(tool, key, config, plan)
+            if wrapped is not None:
+                collected.append((wrapped, _origin(plan.tool_configs[(key, tool.name)], key)))
+        for name in sorted(needed - {tool.name for tool in listed}):
+            logger.warning("MCP server %s no longer offers tool %s", label, name)
+            tool_config = plan.tool_configs[(key, name)]
+            collected.append(
+                (_create_mcp_missing_stub(name, tool_config), _origin(tool_config, key))
+            )
+    except Exception as exc:
+        auth_error = classify_mcp_error(exc)
+        if auth_error is None:
+            logger.warning("MCP tool loading failed for %s", label, exc_info=True)
+        else:
+            logger.warning("MCP tool loading for %s refused: %s", label, auth_error.kind)
+        return [
+            (unavailable_tool(plan, key, name, exc), _origin(plan.tool_configs[(key, name)], key))
+            for name in needed
+        ]
+    return collected
+
+
 async def _build_mcp_tools(mcp_configs: list[dict]) -> list[BaseTool]:
     """MCP 도구를 서버별로 불러와 감싼다 (app.mcp.sdk)."""
     assert_pre_marker("_build_mcp_tools")
@@ -591,72 +645,8 @@ async def _build_mcp_tools(mcp_configs: list[dict]) -> list[BaseTool]:
         for blocked_config, stub in blocked
     ]
 
-    from app.agent_runtime.mcp_cache import get_cached_mcp_tools
-    from app.config import settings as _settings
-
-    timeout = float(_settings.mcp_connection_timeout)
-    for key, config in plan.servers.items():
-        server_configs = [tc for (k, _), tc in plan.tool_configs.items() if k == key]
-        label = _server_label(server_configs[0])
-        identity_key, cache_tags = identity_cache_key(
-            key, server_configs, plan.server_tool_auth.get(key, {})
-        )
-        try:
-
-            async def _load_server_tools(
-                *,
-                cache_key: str = key,
-                server_config: dict[str, Any] = config,
-            ) -> list[BaseTool]:
-                return await asyncio.wait_for(
-                    load_server_tools(server_config, server_inject(plan, cache_key), timeout),
-                    timeout=timeout,
-                )
-
-            server_tools = await get_cached_mcp_tools(
-                identity_key,
-                _load_server_tools,
-                ttl_seconds=max(1.0, float(_settings.mcp_connection_timeout) * 30),
-                tags=cache_tags,
-            )
-            needed = plan.tool_filter[key]
-            server_collected: list[tuple[BaseTool, _Origin]] = []
-            for t in server_tools:
-                if t.name in needed:
-                    wrapped = _wrap_selected_tool(t, key, config, plan)
-                    if wrapped is not None:
-                        server_collected.append(
-                            (wrapped, _origin(plan.tool_configs[(key, t.name)], key))
-                        )
-            for tool_name in sorted(needed - {t.name for t in server_tools}):
-                logger.warning("MCP server %s no longer offers tool %s", label, tool_name)
-                tool_config = plan.tool_configs[(key, tool_name)]
-                server_collected.append(
-                    (_create_mcp_missing_stub(tool_name, tool_config), _origin(tool_config, key))
-                )
-            collected.extend(server_collected)
-        except Exception as exc:
-            auth_error = classify_mcp_error(exc)
-            if auth_error is None:
-                logger.warning("MCP tool loading failed for %s", label, exc_info=True)
-            else:
-                logger.warning("MCP tool loading for %s refused: %s", label, auth_error.kind)
-            for tool_name in plan.tool_filter[key]:
-                stub = (
-                    _create_mcp_error_stub(tool_name, exc)
-                    if auth_error is None
-                    else _create_mcp_auth_stub(
-                        tool_name, auth_error, plan.tool_configs[(key, tool_name)]
-                    )
-                )
-                attach_tool_ref(
-                    stub,
-                    ref_from_config(
-                        {"definition_key": "mcp", **plan.tool_configs[(key, tool_name)]},
-                        name=tool_name,
-                    ),
-                )
-                collected.append((stub, _origin(plan.tool_configs[(key, tool_name)], key)))
+    for tools in await asyncio.gather(*(_server_tools(plan, key) for key in plan.servers)):
+        collected.extend(tools)
 
     collected.extend(
         (ConnectionSubstituteTool.from_config(config), _origin(config, ""))

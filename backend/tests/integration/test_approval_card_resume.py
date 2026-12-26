@@ -119,3 +119,39 @@ async def test_an_answer_reaches_only_the_calls_its_card_showed(
 
     assert (run.status, run.error_code) == ("completed", None)
     assert seen == ran
+
+
+@pytest.mark.parametrize("path", ["contract", "lease"])
+@pytest.mark.parametrize(("before", "after"), [(None, 130), (90, 120), (90, None)])
+async def test_resume_keeps_approval_after_changing_server_timeout(
+    monkeypatch: pytest.MonkeyPatch, path: str, before: int | None, after: int | None
+) -> None:
+    from app.models.mcp_server import McpServer
+    from app.models.mcp_tool import McpTool
+
+    seen: list[str] = []
+    with mail_server(seen, SEND) as url:
+        async with open_chat(monkeypatch) as chat:
+            if path == "lease":
+                await chat.use_leases()
+            trust_read_only(monkeypatch, url)
+            await chat.add_mcp(url, SEND)
+
+            async def set_timeout(value: int | None) -> None:
+                async with chat.sessions() as db:
+                    row = await db.get_one(McpTool, chat.tools[SEND])
+                    server = await db.get_one(McpServer, row.server_id)
+                    server.call_timeout_seconds = value
+                    await db.commit()
+
+            await set_timeout(before)
+            chat.script([tool_calls((SEND, {"to": "kim"})), AIMessage("done")])
+            paused = await chat.start()
+            assert paused.status == "interrupted"
+            assert await chat.asked() == [SEND]
+            assert (chat.leases > 0) == (path == "lease")
+            await set_timeout(after)
+            chat.script([AIMessage("done")])
+            run = await chat.answer(APPROVE)
+    assert (run.status, run.error_code) == ("completed", None)
+    assert seen == [SEND]

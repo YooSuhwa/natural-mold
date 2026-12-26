@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import mcp_cache, mcp_tool_loader
 from app.agent_runtime.mcp_strict_loader import load_selected_mcp_tools_strict
+from app.agent_runtime.tool_failures import MAY_HAVE_RUN
 from app.authz.tool_definitions import DefinitionPin
 from app.config import settings
 from app.mcp import sdk
@@ -184,9 +185,9 @@ async def test_a_run_waits_as_long_as_its_server_says(
         tool = await load(await _run_config(db, linked["agent_id"]))
         return str(await tool.ainvoke({}))
 
-    assert await answer() == "[MCP Tool Error] report: no answer within 1 seconds"
+    assert await answer() == f"[MCP Tool Error] report: no answer within 1 seconds. {MAY_HAVE_RUN}"
     await _patch(client, linked["server_id"], 2)
-    assert await answer() == "[MCP Tool Error] report: no answer within 2 seconds"
+    assert await answer() == f"[MCP Tool Error] report: no answer within 2 seconds. {MAY_HAVE_RUN}"
 
 
 async def test_a_paused_run_keeps_its_tools_when_the_limit_changes(
@@ -298,6 +299,7 @@ async def test_a_call_that_ran_before_its_connection_was_lost_says_so(
     with serve(server) as (url, _log):
         answer = await _call_over_the_network(url)
     assert answer == (
-        "[MCP Tool Error] report: the connection to the server was lost before it answered"
+        "[MCP Tool Error] report: the connection to the server was lost before it answered. "
+        f"{MAY_HAVE_RUN}"
     )
     assert calls == ["report"]

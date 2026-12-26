@@ -15,8 +15,9 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from langchain_core.tools import BaseTool, StructuredTool
+from langchain_core.tools import BaseTool
 
+from app.agent_runtime.tool_failures import NotRunTool
 from app.credentials.mcp_oauth_spec import token_destination_allowed
 from app.outbound.destination import CredentialDestination, OutboundBlockedError, check_destination
 from app.tools.keys import attach_tool_ref, ref_from_config
@@ -42,11 +43,10 @@ def mcp_destination_error(config: dict[str, Any]) -> str | None:
 
 
 def _blocked_stub(name: str, reason: str) -> BaseTool:
-    async def _call(**_: Any) -> str:
-        return f"MCP tool '{name}' cannot send its credential to this server: {reason}"
-
-    tool = StructuredTool.from_function(
-        coroutine=_call, name=name, description=f"MCP tool (blocked): {name}"
+    tool = NotRunTool.saying(
+        name,
+        f"MCP tool (blocked): {name}",
+        f"MCP tool '{name}' cannot send its credential to this server: {reason}",
     )
     return attach_tool_risk(tool, mcp_tool_risk(name))
 

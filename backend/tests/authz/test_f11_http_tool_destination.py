@@ -17,7 +17,6 @@ from app.authz.runtime import legacy_service
 from app.config import settings
 from app.models.tool import AgentToolLink, Tool
 from app.outbound.client import outbound_http_client
-from app.outbound.destination import OutboundBlockedError
 from app.tools.execution_scope import ToolRunOptions, ToolRunTarget
 from app.tools.registry import registry as tool_registry
 from app.tools.runner import run_tool
@@ -27,6 +26,10 @@ from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_con
 from tests.conftest import TEST_USER_ID
 
 SECRET = "supersecret-token"
+BLOCKED = (
+    "[Tool Error] api: 허용되지 않은 주소여서 요청을 보내지 않았습니다. "
+    "도구나 연결에 설정한 주소와 허용된 주소를 확인해 주세요."
+)
 
 
 @pytest.fixture(autouse=True)
@@ -158,8 +161,7 @@ async def test_runtime_blocks_hosts_outside_allowed_hosts(
         "empty_ok": True,
     }
     wire = Wire()
-    with pytest.raises(OutboundBlockedError):
-        await _invoke(config, wire, monkeypatch)
+    assert await _invoke(config, wire, monkeypatch) == BLOCKED
     assert wire.requests == []
 
 
@@ -177,8 +179,7 @@ async def test_empty_allowed_hosts_work_only_in_the_owners_own_chat(
     unattended = {**own, "credential_destination": {**own["credential_destination"]}}
     unattended["credential_destination"]["empty_ok"] = False
     wire = Wire()
-    with pytest.raises(OutboundBlockedError, match="no allowed hosts"):
-        await _invoke(unattended, wire, monkeypatch)
+    assert await _invoke(unattended, wire, monkeypatch) == BLOCKED
     assert wire.requests == []
 
 
@@ -195,6 +196,5 @@ async def test_runtime_fails_closed_without_a_destination(
     config = await _runtime_config(db, tool, identity)
     config.pop("credential_destination")
     wire = Wire()
-    with pytest.raises(OutboundBlockedError, match="destination missing"):
-        await _invoke(config, wire, monkeypatch)
+    assert await _invoke(config, wire, monkeypatch) == BLOCKED
     assert wire.requests == []

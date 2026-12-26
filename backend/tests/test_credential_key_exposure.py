@@ -247,9 +247,8 @@ async def test_failed_agent_tool_call_logs_the_address_and_audits_only_the_statu
             }
         )
         assert tool is not None
-        with pytest.raises(httpx.HTTPStatusError) as raised:
-            await tool.ainvoke(arguments)
-    assert raised.value.response.status_code == 400
+        result = await tool.ainvoke(arguments)
+    assert result == "[Tool Error] example: HTTP 400"
 
     async with TestSession() as fresh:
         log = await fresh.scalar(
@@ -260,9 +259,8 @@ async def test_failed_agent_tool_call_logs_the_address_and_audits_only_the_statu
         )
     hook_log = next(r.getMessage() for r in caplog.records if "hook.failure" in r.getMessage())
     assert log == event == "http_400"
-    for text in (str(raised.value), hook_log):
-        assert "400 Bad Request" in text and f"'{address}'" in text
-        assert not any(secret in text for secret in (KEY, "made-up-token", "salary"))
+    assert "400 Bad Request" in hook_log and f"'{address}'" in hook_log
+    assert not any(secret in hook_log for secret in (KEY, "made-up-token", "salary"))
 
 
 _SEND = f"""

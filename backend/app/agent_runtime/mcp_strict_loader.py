@@ -1,7 +1,9 @@
 """Strict pre-marker MCP loading (parent Task 10, internal I13).
 
 Unlike the cached legacy loader this performs exactly one uncached discovery
-per selected server and never substitutes stub tools. Auth injection is
+per selected server, all servers at the same time. A server that gives no tool list
+leaves its tools unavailable, as in the legacy loader, and the run goes on; one that
+answers without a selected tool, or hides it, still fails the preparation. Auth injection is
 scoped per server (two servers exposing the same tool name never see each
 other's injected arguments), wrapped tools send each call exactly once (no
 retry re-send under a single dispatch permit), and every reason/descriptor
@@ -15,7 +17,9 @@ happens after the marker.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -28,8 +32,11 @@ from app.agent_runtime.mcp_tool_loader import (
     _plan_mcp_servers,
     _wrap_selected_tool,
     server_inject,
+    unavailable_tool,
 )
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
+
+logger = logging.getLogger(__name__)
 
 DiscoverTools = Callable[
     [str, dict[str, Any], dict[str, dict[str, Any]]], Awaitable[list[BaseTool]]
@@ -109,37 +116,51 @@ def _disambiguate(loaded: list[StrictMcpTool]) -> None:
 async def load_selected_mcp_tools_strict(
     mcp_configs: list[dict], *, discover: DiscoverTools
 ) -> list[StrictMcpTool]:
-    """Any discovery/cleanup failure or missing/hidden selected tool raises."""
+    """A missing or hidden selected tool raises; a failed discovery leaves stand-ins."""
 
     assert_pre_marker("load_selected_mcp_tools_strict")
     plan = _plan_mcp_servers(mcp_configs)
     lease_ids = _lease_server_ids(plan)
     loaded: list[StrictMcpTool] = []
-    for key, config in plan.servers.items():
+
+    async def listed(key: str) -> list[BaseTool] | Exception:
+        try:
+            return await discover(key, plan.servers[key], server_inject(plan, key))
+        except Exception as error:
+            kind = "timeout" if isinstance(error, TimeoutError) else type(error).__name__
+            logger.warning("MCP server %s gave no tool list: %s", lease_ids[key], kind)
+            return error
+
+    answers = await asyncio.gather(*(listed(key) for key in plan.servers))
+    for (key, config), server_tools in zip(plan.servers.items(), answers, strict=True):
         server_id = lease_ids[key]
         server_auth = plan.server_tool_auth.get(key, {})
         auth_keys = {name for auth in server_auth.values() for name in auth}
-        try:
-            server_tools = await discover(key, config, server_inject(plan, key))
-        except Exception as error:
-            raise McpStrictLoadError(f"discovery:{server_id}") from error
-        found = {t.name: t for t in server_tools if t.name in plan.tool_filter[key]}
-        if set(found) != plan.tool_filter[key]:
-            raise McpStrictLoadError(f"selected_tool_missing:{server_id}")
-        for name in sorted(found):
-            wrapped = _wrap_selected_tool(
-                found[name],
-                key,
-                config,
-                plan,
-                auth_keys=auth_keys,
-                max_retries=1,
-            )
-            if wrapped is None:
+        needed = plan.tool_filter[key]
+        tools: dict[str, BaseTool | None]
+        if isinstance(server_tools, Exception):
+            tools = {name: unavailable_tool(plan, key, name, server_tools) for name in needed}
+        else:
+            found = {t.name: t for t in server_tools if t.name in needed}
+            if set(found) != needed:
+                raise McpStrictLoadError(f"selected_tool_missing:{server_id}")
+            tools = {
+                name: _wrap_selected_tool(
+                    tool,
+                    key,
+                    config,
+                    plan,
+                    auth_keys=auth_keys,
+                    max_retries=1,
+                )
+                for name, tool in found.items()
+            }
+        for name, tool in sorted(tools.items()):
+            if tool is None:
                 raise McpStrictLoadError(f"selected_tool_hidden:{server_id}")
             loaded.append(
                 StrictMcpTool(
-                    tool=wrapped,
+                    tool=tool,
                     server_id=server_id,
                     mcp_tool_name=name,
                     config=plan.tool_configs[(key, name)],
