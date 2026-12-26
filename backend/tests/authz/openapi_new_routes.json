@@ -80546,6 +80546,18 @@
           "title": "Kind",
           "type": "string"
         },
+        "reasons_expire_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reasons Expire At"
+        },
         "runner_model": {
           "anyOf": [
             {
