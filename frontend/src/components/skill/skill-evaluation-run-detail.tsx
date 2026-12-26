@@ -9,6 +9,7 @@ import { formatDisplayNumber, formatDisplayUsd } from '@/lib/utils/display-forma
 import type { JsonObject, JsonValue } from '@/lib/types/json'
 import type { SkillCaseFeedback, SkillEvaluationRun } from '@/lib/types/skill-evaluation'
 
+import { evaluationFailure, useEvaluationMessage } from './skill-evaluation-messages'
 import { SkillEvaluationReasons } from './skill-evaluation-reasons'
 import { AnswerChecks } from './skill-evaluation-measurements'
 import { SkillBenchmarkPanel } from './skill-benchmark-panel'
@@ -117,6 +118,7 @@ export function SkillEvaluationRunDetail({
 }: SkillEvaluationRunDetailProps) {
   const t = useTranslations('skill.detailDialog.evaluation')
   const intro = useTranslations('skill.intake')
+  const message = useEvaluationMessage()
   const feedbackEnabled = Boolean(canEdit !== false && skillId && run && run.status === 'completed')
   const { data: caseFeedback } = useSkillEvaluationCaseFeedback(
     feedbackEnabled ? skillId : null,
@@ -143,12 +145,13 @@ export function SkillEvaluationRunDetail({
     )
   }
 
+  const failure = evaluationFailure(run)
   const metrics = metricItems(run, t)
   const usageLines = usageItems(run, t)
   const caseResults = run.case_results ?? []
 
   return (
-    <section className="rounded-lg border border-border/70 p-4">
+    <section className="min-w-0 rounded-lg border border-border/70 p-4 [overflow-wrap:anywhere]">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-sm font-semibold">{t('detailTitle')}</h3>
@@ -191,10 +194,10 @@ export function SkillEvaluationRunDetail({
         </div>
       ) : null}
 
-      {run.error_message ? (
-        <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
-          <h4 className="text-xs text-destructive">{t('errorTitle')}</h4>
-          <p className="mt-2 text-xs text-destructive">{run.error_message}</p>
+      {failure ? (
+        <div className="mt-4 rounded-lg border border-status-danger-text bg-status-danger-bg p-3 text-status-danger-text">
+          <h4 className="text-caption">{t('errorTitle')}</h4>
+          <p className="mt-2 text-caption">{message(failure)}</p>
         </div>
       ) : null}
 

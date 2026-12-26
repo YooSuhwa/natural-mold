@@ -28,7 +28,12 @@ const evaluationEstimate: SkillEvaluationRunEstimate = {
   uses_baseline_comparison: true,
 }
 
-vi.mock('@/lib/hooks/use-skill-evaluations', () => ({
+vi.mock('@/lib/hooks/use-skill-intakes', () => ({ useInspection: () => ({ data: undefined }) }))
+
+vi.mock('@/lib/hooks/use-skill-evaluations', async (original) => ({
+  ...(await original<typeof import('@/lib/hooks/use-skill-evaluations')>()),
+  useSkillEvaluationScope: () => ({ key: ['tenant', 'organization', 'user', false], ready: true }),
+  useSkillAgentAvailability: () => ({ data: undefined }),
   useSkillEvaluationSets: (...args: readonly unknown[]) => mockUseSkillEvaluationSets(...args),
   useSkillEvaluationRuns: (...args: readonly unknown[]) => mockUseSkillEvaluationRuns(...args),
   useEstimateSkillEvaluationRun: () => ({
@@ -78,6 +83,7 @@ function buildEvaluationSet(overrides: Partial<SkillEvaluationSet>): SkillEvalua
 
 describe('SkillEvaluationTab', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '')
     mockUseSkillEvaluationSets.mockReset()
     mockUseSkillEvaluationRuns.mockReset()
     mockUseSkillEvaluationRuns.mockReturnValue({ data: [], isLoading: false })

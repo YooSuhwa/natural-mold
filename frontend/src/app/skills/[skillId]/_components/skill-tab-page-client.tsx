@@ -13,6 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { PackageSkillEditor } from '@/components/skill/skill-detail-package-editor'
 import { TextSkillEditor } from '@/components/skill/skill-detail-text-editor'
 import { SkillEvaluationTab } from '@/components/skill/skill-evaluation-tab'
+import { isEvaluationAccessError } from '@/components/skill/skill-evaluation-messages'
 import { SkillHistoryTab } from '@/components/skill/skill-history-tab'
 import { ApiError, isSkillHeldError } from '@/lib/api/client'
 import { useResourceAccess } from '@/lib/authz/use-resource-access'
@@ -140,9 +141,8 @@ function SkillTabBody({
     if (intake.isLoading || (intake.enforced && inspection.isLoading))
       return <Skeleton className="m-4 h-24" />
     if (
-      intake.isError ||
-      (intake.enforced &&
-        (inspection.isError || !['active', 'grace'].includes(inspection.data?.hold_state ?? '')))
+      (intake.isError && (!intake.data || isEvaluationAccessError(intake.error))) ||
+      (intake.enforced && !['active', 'grace'].includes(inspection.data?.hold_state ?? ''))
     ) {
       return shell({
         body: (
@@ -157,11 +157,14 @@ function SkillTabBody({
       body: (
         <SkillEvaluationTab
           canEdit={canEdit}
+          onRetryAccess={() => access.refetch({ throwOnError: true })}
           slug={skill.slug}
           evaluationMode={
             isOwner &&
             canEdit &&
             intake.enforced &&
+            !intake.isError &&
+            !inspection.isError &&
             intake.data?.evaluation_enabled &&
             !intake.data.stopped
               ? 'quoted'

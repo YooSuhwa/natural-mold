@@ -4,6 +4,7 @@ import { useId, useState } from 'react'
 import { useTranslations } from 'next-intl'
 
 import { Button } from '@/components/ui/button'
+import { useEvaluationAccessCheck } from './skill-evaluation-access'
 import { useSkillEvaluationReasons } from '@/lib/hooks/use-skill-evaluations'
 import type { SkillEvaluationRun } from '@/lib/types/skill-evaluation'
 import { EVALUATION_RETENTION_MS, useEvaluationDeadline } from './use-evaluation-deadline'
@@ -44,6 +45,7 @@ export function SkillEvaluationReasons(props: ReasonProps) {
 function ReasonList({ run, caseIndex, legacy }: ReasonProps) {
   const t = useTranslations('skill.detailDialog.evaluation.gradingReasons')
   const query = useSkillEvaluationReasons(run)
+  useEvaluationAccessCheck(query.error)
   if (query.isError) return <p role="alert">{t('failure')}</p>
   if (!query.data) return <p role="status">{t('loading')}</p>
   const items = query.data.filter((item) => item.case_index === caseIndex)

@@ -35,21 +35,62 @@ export type SkillHealthSummary = {
   readonly severity: SkillHealthSeverity
 }
 
-export type EvaluationOptions = {
-  version: 2
-  baseline_comparison: boolean
-  repeats: number
-  trigger_only?: boolean
-  trigger_enabled: boolean
-  generate_cases?: boolean
-  grader_model_id: string
-  paid_consent?: boolean
-  external_consent?: boolean
-  quote_id?: string
-  expires_at?: string
-  budget_usd?: string
+export type SkillEvaluationKind = 'answer' | 'agent'
+export type SkillEvaluationModelRole = 'text_primary' | 'text_fallback'
+
+type SharedEvaluationOptions = {
+  readonly version: 2
+  readonly baseline_comparison: boolean
+  readonly repeats: number
+  readonly grader_model_id: SkillEvaluationModelRole
 }
+
+export type AnswerEvaluationOptions = SharedEvaluationOptions & {
+  readonly kind?: 'answer'
+  readonly trigger_only?: boolean
+  readonly trigger_enabled: boolean
+  readonly generate_cases?: boolean
+}
+
+export type AgentEvaluationOptions = SharedEvaluationOptions & {
+  readonly kind: 'agent'
+  readonly case_indexes: readonly number[]
+  readonly runner_model_id?: SkillEvaluationModelRole
+}
+
+export type EvaluationOptions = AnswerEvaluationOptions | AgentEvaluationOptions
+
+export type EvaluationRunRequest = {
+  readonly paid_consent: true
+  readonly external_consent: true
+  readonly quote_id: string
+  readonly expires_at: string
+  readonly budget_usd: string
+} & (AnswerEvaluationOptions | (AgentEvaluationOptions & { readonly command_consent: true }))
+
+export type SkillAgentAvailability = {
+  readonly available: boolean
+  readonly reason_code: string | null
+  readonly grader_model_id: SkillEvaluationModelRole
+  readonly runner_model_id?: SkillEvaluationModelRole | null
+}
+
+type EvaluationSlotModel = {
+  readonly provider: string
+  readonly model_name: string
+}
+
 export type SkillEvaluationRunEstimate = {
+  readonly kind?: SkillEvaluationKind
+  readonly case_indexes?: readonly number[] | null
+  readonly max_trials?: number | null
+  readonly max_steps?: number | null
+  readonly requires_command_consent?: boolean
+  readonly trial_timeout_seconds?: number | null
+  readonly slot_models?: {
+    readonly agent: EvaluationSlotModel
+    readonly grade?: EvaluationSlotModel | null
+  } | null
   readonly quote_id?: string
   readonly expires_at?: string
   readonly maximum_usd?: string
@@ -76,6 +117,7 @@ export type SkillEvaluationRunUsage = {
   readonly tokens_in?: number
   readonly tokens_out?: number
   readonly cost_usd?: number | null
+  readonly exact_cost_usd?: string | null
 }
 
 export type SkillEvaluationVersionStats = {
@@ -108,6 +150,14 @@ export type SkillCaseFeedbackUpsert = {
 }
 
 export type SkillEvaluationRun = {
+  readonly kind?: SkillEvaluationKind
+  readonly case_indexes?: readonly number[] | null
+  readonly repeats?: number | null
+  readonly baseline_comparison?: boolean | null
+  readonly max_trials?: number | null
+  readonly completed_trials?: number | null
+  readonly unmeasured_trials?: number | null
+  readonly reason_code?: string | null
   readonly id: string
   readonly skill_id: string
   readonly evaluation_set_id: string
@@ -147,6 +197,8 @@ export type SkillEvaluationSet = {
   readonly evals: readonly JsonValue[]
   readonly expectations_schema_version: number
   readonly latest_run?: SkillEvaluationRun | null
+  readonly latest_agent_run?: SkillEvaluationRun | null
+  readonly latest_visible_id?: string | null
   readonly created_at: string
   readonly updated_at: string
 }
@@ -165,4 +217,77 @@ export type SkillEvaluationSetUpdate = {
 
 export type SkillEvaluationRunCancelRequest = {
   readonly reason?: string
+}
+
+export type SkillEvaluationTrial = {
+  readonly id: string
+  readonly run_id: string
+  readonly case_index: number
+  readonly repeat_index: number
+  readonly arm: SkillEvaluationArm
+  readonly status: 'running' | 'completed' | 'failed' | 'unmeasured'
+  readonly reason_code: string | null
+  readonly passed: boolean | null
+  readonly scores?: Partial<
+    Record<
+      | 'skill_execution'
+      | 'skill_efficiency'
+      | 'security'
+      | 'activation'
+      | 'script_execution'
+      | 'workflow_order'
+      | 'error_recovery',
+      number | null
+    >
+  > | null
+  readonly checks?:
+    | readonly {
+        readonly check_index: number
+        readonly passed: boolean | null
+        readonly applicable: boolean
+      }[]
+    | null
+  readonly goal_met?: number | null
+  readonly tokens_in: number | null
+  readonly tokens_out: number | null
+  readonly cost_usd: string | null
+  readonly model_calls: number | null
+  readonly command_count: number | null
+  readonly duration_ms: number | null
+  readonly record_status: 'available' | 'unavailable' | 'expired'
+  readonly created_at: string
+  readonly completed_at?: string | null
+}
+
+export type SkillEvaluationTrialDetail = SkillEvaluationTrial & {
+  readonly grade: {
+    readonly reason?: string | null
+    readonly criteria?: Readonly<Record<string, boolean>> | null
+    readonly goal_met?: number | null
+  } | null
+  readonly files:
+    | readonly {
+        readonly name: string
+        readonly size_bytes: number
+        readonly sha256: string
+      }[]
+    | null
+  readonly record: {
+    readonly steps: readonly {
+      readonly step_id: number
+      readonly source: string
+      readonly message?: JsonValue
+      readonly tool_calls?: readonly {
+        readonly tool_call_id: string
+        readonly function_name: string
+        readonly arguments?: JsonValue
+      }[]
+      readonly observation?: {
+        readonly results?: readonly {
+          readonly source_call_id: string
+          readonly content?: JsonValue
+        }[]
+      }
+    }[]
+  } | null
 }

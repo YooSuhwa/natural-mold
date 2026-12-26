@@ -23,6 +23,7 @@ const statuses = ['improved', 'worse', 'similar', 'insufficient', 'unavailable']
 export function SkillBenchmarkPanel({ run }: { readonly run: SkillEvaluationRun }) {
   const t = useTranslations('skill.detailDialog.evaluation.abBenchmark')
   const intro = useTranslations('skill.intake')
+  const agent = useTranslations('skill.detailDialog.evaluation.agent')
   const locale = useLocale()
   const benchmark = run.benchmark
   const missing = numberOrNull(run.summary?.missing_grades)
@@ -31,7 +32,7 @@ export function SkillBenchmarkPanel({ run }: { readonly run: SkillEvaluationRun 
 
   const valid = numberOrNull(benchmark.valid)
   const total = numberOrNull(benchmark.requested)
-  const status = statuses.find((value) => value === benchmark.status)
+  const status = run.kind === 'agent' ? null : statuses.find((value) => value === benchmark.status)
   const hasPerformancePairs = [
     'duration_pairs',
     'duration_missing_pairs',
@@ -55,7 +56,10 @@ export function SkillBenchmarkPanel({ run }: { readonly run: SkillEvaluationRun 
 
   for (const arm of ['with', 'without'] as const) {
     if (skipped && arm === 'without') continue
-    const label = t(arm === 'with' ? 'withSkill' : 'withoutSkill')
+    const label =
+      run.kind === 'agent'
+        ? agent(arm === 'with' ? 'with_skill' : 'without_skill')
+        : t(arm === 'with' ? 'withSkill' : 'withoutSkill')
     const rate = arm === 'with' ? withRate : withoutRate
     if (rate !== null && valid !== 0) {
       rows.push({

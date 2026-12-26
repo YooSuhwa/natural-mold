@@ -40,10 +40,11 @@ function createWrapper(queryClient: QueryClient) {
 }
 
 describe('skill evaluation hooks', () => {
-  it('polls run history while any evaluation run is active', () => {
-    expect(skillEvaluationRunsRefetchInterval([run('queued')])).toBe(1000)
-    expect(skillEvaluationRunsRefetchInterval([run('running')])).toBe(1000)
-    expect(skillEvaluationRunsRefetchInterval([run('grading')])).toBe(1000)
+  it('polls active answer and agent histories every two seconds', () => {
+    expect(skillEvaluationRunsRefetchInterval([run('queued')])).toBe(2000)
+    expect(skillEvaluationRunsRefetchInterval([run('running')])).toBe(2000)
+    expect(skillEvaluationRunsRefetchInterval([run('grading')])).toBe(2000)
+    expect(skillEvaluationRunsRefetchInterval([{ ...run('running'), kind: 'agent' }])).toBe(2000)
   })
 
   it('stops polling when all evaluation runs are terminal', () => {
@@ -72,8 +73,7 @@ describe('skill evaluation hooks', () => {
       queryKey: skillEvaluationKeys.versionStats('skill-1'),
     })
     expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: skillEvaluationKeys.sets('skill-1'),
-      exact: true,
+      queryKey: skillEvaluationKeys.lists('skill-1'),
     })
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: skillQueryKeys.detail('skill-1'),

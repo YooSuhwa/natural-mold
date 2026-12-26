@@ -1,24 +1,34 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
+import { useQueryClient } from '@tanstack/react-query'
 
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
+  EvaluationEditContext,
+  skillEvaluationKeys,
   useInvalidateSkillMetricsOnRunCompletion,
   useSkillEvaluationRuns,
+  useSkillEvaluationScope,
   useSkillEvaluationSets,
 } from '@/lib/hooks/use-skill-evaluations'
-import type { SkillEvaluationRun, SkillEvaluationSet } from '@/lib/types/skill-evaluation'
-
-import { SkillEvaluationRunDetail } from './skill-evaluation-run-detail'
 import { useInspection } from '@/lib/hooks/use-skill-intakes'
+import type { JsonValue } from '@/lib/types/json'
+import type { SkillEvaluationKind, SkillEvaluationSet } from '@/lib/types/skill-evaluation'
+
+import { SkillAgentEvaluationDetail } from './skill-agent-evaluation-detail'
 import { CaseEditor } from './skill-case-editor'
+import { EvaluationAccess } from './skill-evaluation-access'
+import { EvaluationHistory } from './skill-evaluation-history'
+import { isEvaluationAccessError } from './skill-evaluation-messages'
+import { SkillEvaluationRunDetail } from './skill-evaluation-run-detail'
 import { SkillEvaluationSetCard } from './skill-evaluation-set-card'
 import { SkillFeedbackCard } from './skill-feedback-card'
 import { SkillUsageSummaryCard } from './skill-usage-summary-card'
 import { SkillVersionPassRatePanel } from './skill-version-pass-rate-panel'
+import { defaultEvaluationKind, useEvaluationSelection } from './use-evaluation-selection'
 
 type SkillEvaluationTabProps = {
   readonly evaluationMode?: 'quoted' | 'disabled'
@@ -27,21 +37,57 @@ type SkillEvaluationTabProps = {
   readonly currentSkillContentHash?: string | null
   readonly needsCredentialSetup?: boolean
   readonly onOpenCredentials?: () => void
+  readonly onRetryAccess?: () => Promise<unknown>
   readonly skillContentHash?: string | null
   readonly skillId: string
 }
 
-function sortRunsNewestFirst(runs: readonly SkillEvaluationRun[]): readonly SkillEvaluationRun[] {
-  return [...runs].sort((a, b) => b.created_at.localeCompare(a.created_at))
-}
-
-function firstRunForSet(set: SkillEvaluationSet | null): SkillEvaluationRun | null {
-  return set?.latest_run ?? null
+type Edit = {
+  readonly set?: SkillEvaluationSet
+  readonly proposals?: readonly JsonValue[]
+  readonly source?: { readonly kind: 'keyword' } | { readonly kind: 'run'; readonly setId: string }
 }
 
 function noop(): void {}
 
-export function SkillEvaluationTab({
+export function SkillEvaluationTab(props: SkillEvaluationTabProps) {
+  return (
+    <EvaluationEditContext.Provider value={props.canEdit === true}>
+      <ScopedEvaluation {...props} />
+    </EvaluationEditContext.Provider>
+  )
+}
+
+function ScopedEvaluation(props: SkillEvaluationTabProps) {
+  const a = useTranslations('skill.detailDialog.evaluation.agent')
+  const scope = useSkillEvaluationScope()
+  const cache = useQueryClient()
+  if (scope.isLoading) return <Skeleton className="h-32 w-full rounded-lg" />
+  if (!scope.ready)
+    return (
+      <div role="alert">
+        {a('accessLost')}
+        <Button variant="link" onClick={() => void scope.retry()}>
+          {a('reload')}
+        </Button>
+      </div>
+    )
+  const key = JSON.stringify([props.skillId, ...scope.key])
+  return (
+    <EvaluationAccess
+      key={key}
+      onRetry={props.onRetryAccess}
+      onRevoke={() => {
+        cache.removeQueries({ queryKey: skillEvaluationKeys.scoped(scope.key, props.skillId) })
+      }}
+    >
+      <EvaluationWorkspace scope={key} {...props} />
+    </EvaluationAccess>
+  )
+}
+
+function EvaluationWorkspace({
+  scope,
   evaluationMode,
   canEdit,
   slug,
@@ -50,195 +96,297 @@ export function SkillEvaluationTab({
   onOpenCredentials = noop,
   skillContentHash,
   skillId,
-}: SkillEvaluationTabProps) {
+}: SkillEvaluationTabProps & { readonly scope: string }) {
   const t = useTranslations('skill.detailDialog.evaluation')
+  const a = useTranslations('skill.detailDialog.evaluation.agent')
   const intro = useTranslations('skill.intake')
-  const [archived, showArchived] = useState(false)
-  const { data: sets, isLoading, isError } = useSkillEvaluationSets(skillId, archived)
-  const evaluationSets = useMemo(() => sets ?? [], [sets])
-  const [selectedSetId, setSelectedSetId] = useState<string | null>(null)
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
-  const selectedSet =
-    evaluationSets.find((set) => set.id === selectedSetId) ?? evaluationSets[0] ?? null
-  const runsQuery = useSkillEvaluationRuns(skillId, selectedSet?.id ?? null)
-  const runFallback = firstRunForSet(selectedSet)
-  const runs = useMemo(
-    () => sortRunsNewestFirst(runsQuery.data ?? (runFallback ? [runFallback] : [])),
-    [runFallback, runsQuery.data],
-  )
-  const selectedRun = runs.find((run) => run.id === selectedRunId) ?? runs[0] ?? runFallback
-  useInvalidateSkillMetricsOnRunCompletion(skillId, runsQuery.data)
-  const resolvedContentHash = currentSkillContentHash ?? skillContentHash ?? null
+  const { selection, select, toggle } = useEvaluationSelection(scope)
+  const archived = selection.archived && !!canEdit
+  const [edit, setEdit] = useState<Edit | null>(null)
+  const opener = useRef<HTMLElement | null>(null)
+  const defaultOpener = useRef<HTMLButtonElement>(null)
+  const sets = useSkillEvaluationSets(skillId, archived)
+  const listDenied = isEvaluationAccessError(sets.error)
+  const items = listDenied ? [] : (sets.data ?? [])
+  const selected = items.find((set) => set.id === selection.setId) ?? items[0]
+  const remembered = selection.setId === selected?.id
+  const kind = remembered && selection.kind ? selection.kind : defaultEvaluationKind(selected)
+  const runId = remembered ? selection[kind] : undefined
+  const history = useSkillEvaluationRuns(skillId, selected?.id, kind)
+  const historyDenied = isEvaluationAccessError(history.error)
+  const latest = kind === 'agent' ? selected?.latest_agent_run : selected?.latest_run
+  const runs = historyDenied
+    ? []
+    : [...(history.data ?? (latest ? [latest] : []))]
+        .filter(
+          (run) =>
+            (run.kind ?? 'answer') === kind &&
+            run.skill_id === skillId &&
+            run.evaluation_set_id === selected?.id,
+        )
+        .sort((lhs, rhs) => rhs.created_at.localeCompare(lhs.created_at))
+  const current = historyDenied
+    ? null
+    : runId
+      ? (runs.find((run) => run.id === runId) ?? (latest?.id === runId ? latest : null))
+      : (runs[0] ?? latest ?? null)
+  const sourceId = edit?.source?.kind === 'run' ? edit.source.setId : undefined
+  const sameHistory = sourceId === selected?.id && kind === 'answer'
+  const previous = useSkillEvaluationRuns(skillId, sameHistory ? undefined : sourceId, 'answer')
+  const showKeyword = !archived && !!canEdit && evaluationMode === 'quoted'
+  const inspection = useInspection(skillId, showKeyword || edit?.source?.kind === 'keyword')
+  const source =
+    edit?.source?.kind === 'keyword'
+      ? inspection
+      : sourceId
+        ? sameHistory
+          ? history
+          : previous
+        : null
+  const contentHash = currentSkillContentHash ?? skillContentHash ?? null
+  useInvalidateSkillMetricsOnRunCompletion(skillId, history.data)
+  if (edit && (listDenied || isEvaluationAccessError(source?.error))) setEdit(null)
 
-  function selectSet(setId: string): void {
-    setSelectedSetId(setId)
-    setSelectedRunId(null)
+  function start(next: Edit) {
+    if (edit || !canEdit || archived) return
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setEdit(next)
   }
 
-  if (isLoading) {
-    return <Skeleton className="h-32 w-full rounded-lg" />
+  function finish() {
+    setEdit(null)
+    requestAnimationFrame(() => {
+      const button = opener.current
+      if (button?.isConnected) button.focus()
+      else defaultOpener.current?.focus()
+    })
   }
 
-  const historyToggle = canEdit && (
-    <Button
-      variant="outline"
-      onClick={() => {
-        showArchived(!archived)
-        setSelectedRunId(null)
-        setSelectedSetId(null)
-      }}
-    >
-      {intro(archived ? 'activeSets' : 'archivedSets')}
-    </Button>
+  function choose(method: SkillEvaluationKind, id?: string) {
+    select(selected?.id, method, id)
+  }
+
+  if (sets.isLoading) return <Skeleton className="h-32 w-full rounded-lg" />
+
+  const toolbar = canEdit && (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      {!archived && (
+        <Button
+          ref={defaultOpener}
+          type="button"
+          className="min-h-11"
+          disabled={!!edit}
+          onClick={() => start({})}
+        >
+          {intro('add')}
+        </Button>
+      )}
+      <Button variant="outline" className="min-h-11" disabled={!!edit} onClick={toggle}>
+        {intro(archived ? 'activeSets' : 'archivedSets')}
+      </Button>
+    </div>
   )
-  if (isError)
+  if (listDenied || (sets.isError && !sets.data))
     return (
-      <div>
-        {historyToggle}
-        <p role="alert">{intro('failure')}</p>
+      <div role="alert">
+        {a(listDenied ? 'accessLost' : 'readFailed')}
+        <Button variant="link" onClick={() => void sets.refetch()}>
+          {a('reload')}
+        </Button>
       </div>
     )
-  if (!evaluationSets.length && archived)
+  if (archived && !items.length)
     return (
       <div>
-        {historyToggle}
+        {toolbar}
         <p>{intro('emptyArchive')}</p>
       </div>
     )
-
-  if (evaluationSets.length === 0) {
-    return (
-      <div className="space-y-4">
-        {historyToggle}
-        {!archived && canEdit && evaluationMode === 'quoted' && (
-          <KeywordPreview skillId={skillId} slug={slug} />
-        )}
-        {!archived && canEdit && <CaseEditor skillId={skillId} slug={slug} />}
-        <div className="grid gap-4 lg:grid-cols-2">
-          <SkillUsageSummaryCard skillId={skillId} />
-          <SkillFeedbackCard skillId={skillId} />
+  return (
+    <div className="min-w-0 space-y-4">
+      {toolbar}
+      {edit && canEdit && (
+        <CaseEditor
+          skillId={skillId}
+          slug={slug}
+          set={edit.set}
+          proposals={edit.proposals}
+          onClose={finish}
+          onSaved={(set) => {
+            setEdit(set ? { set } : {})
+            select(set?.id)
+          }}
+          onReload={async () => (await sets.refetch({ throwOnError: true })).data ?? []}
+        />
+      )}
+      {source?.isError && (
+        <div role="alert">
+          {a('proposalFailed')}
+          <Button variant="link" onClick={() => void source.refetch()}>
+            {a('reload')}
+          </Button>
         </div>
+      )}
+      {sets.isError && !edit && (
+        <div role="alert">
+          {a('readFailed')}
+          <Button variant="link" onClick={() => void sets.refetch()}>
+            {a('reload')}
+          </Button>
+        </div>
+      )}
+      {showKeyword && !inspection.isError && !!inspection.data?.keyword_preview?.length && (
+        <KeywordPreview items={inspection.data.keyword_preview} editing={!!edit} onReview={start} />
+      )}
+      {selected ? (
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(20rem,1fr)]">
+          <div className="min-w-0 space-y-4">
+            <div className="space-y-3">
+              {items.map((set) => {
+                const active = selected.id === set.id
+                const method = active ? kind : defaultEvaluationKind(set)
+                return archived ? (
+                  <Button
+                    key={set.id}
+                    aria-pressed={active}
+                    variant={active ? 'secondary' : 'outline'}
+                    className="min-h-11 max-w-full"
+                    onClick={() => select(set.id, method)}
+                  >
+                    <span className="truncate">
+                      {set.name} · {set.id.slice(0, 8)}
+                    </span>
+                  </Button>
+                ) : (
+                  <SkillEvaluationSetCard
+                    key={JSON.stringify([set.id, contentHash, evaluationMode, !!edit])}
+                    evaluationMode={evaluationMode}
+                    canEdit={canEdit}
+                    currentSkillContentHash={contentHash}
+                    needsCredentialSetup={needsCredentialSetup}
+                    onOpenCredentials={onOpenCredentials}
+                    onSelect={(next, id) => select(set.id, next, id)}
+                    onEdit={() => start({ set })}
+                    editing={!!edit}
+                    selected={active}
+                    selectedRun={active ? current : null}
+                    kind={method}
+                    set={set}
+                    skillId={skillId}
+                  />
+                )
+              })}
+            </div>
+            {history.isError && source !== history && (
+              <div role="alert">
+                {a(historyDenied ? 'accessLost' : 'readFailed')}
+                <Button variant="link" onClick={() => void history.refetch()}>
+                  {a('reload')}
+                </Button>
+              </div>
+            )}
+            <EvaluationHistory
+              kind={kind}
+              runs={runs}
+              selected={current?.id}
+              isLoading={history.isLoading}
+              legacy={evaluationMode === undefined}
+              onSelect={choose}
+            />
+          </div>
+          {runId && !current && !history.isLoading ? (
+            <p role="status">{a('unavailableRun')}</p>
+          ) : current?.summary?.status === 'proposal' &&
+            current.case_results &&
+            canEdit &&
+            !archived ? (
+            <div>
+              <Button
+                variant="outline"
+                className="h-auto min-h-11 max-w-full whitespace-normal"
+                disabled={!!edit || history.isError}
+                onClick={() =>
+                  start({
+                    proposals: current.case_results ?? [],
+                    source: { kind: 'run', setId: selected.id },
+                  })
+                }
+              >
+                {intro('reviewProposal')}
+              </Button>
+            </div>
+          ) : current?.kind === 'agent' ? (
+            <SkillAgentEvaluationDetail
+              key={current.id}
+              run={current}
+              cases={selected.evals}
+              canEdit={!!canEdit}
+              currentSkillContentHash={contentHash}
+            />
+          ) : (
+            <SkillEvaluationRunDetail
+              key={current?.id}
+              canEdit={canEdit}
+              currentSkillContentHash={contentHash}
+              isLoading={history.isLoading && !current}
+              cases={selected.evals}
+              run={current}
+              skillId={skillId}
+            />
+          )}
+        </div>
+      ) : (
         <div className="rounded-lg border border-dashed p-6 text-center">
           <p className="text-sm font-medium">{t('emptyTitle')}</p>
           <p className="mt-1 text-xs text-muted-foreground">{t('emptyDescription')}</p>
         </div>
-      </div>
-    )
-  }
-
-  return (
-    <div className="space-y-4">
-      {historyToggle}
-      {!archived && canEdit && evaluationMode === 'quoted' && (
-        <KeywordPreview skillId={skillId} slug={slug} />
       )}
-      {!archived && canEdit && <CaseEditor skillId={skillId} slug={slug} />}
+      {selected && <SkillVersionPassRatePanel skillId={skillId} />}
       <div className="grid gap-4 lg:grid-cols-2">
         <SkillUsageSummaryCard skillId={skillId} />
         <SkillFeedbackCard skillId={skillId} />
-      </div>
-      <SkillVersionPassRatePanel skillId={skillId} />
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(20rem,1fr)]">
-        <div className="space-y-4">
-          <div className="space-y-3">
-            {evaluationSets.map((set) =>
-              archived ? (
-                <Button
-                  key={set.id}
-                  aria-pressed={selectedSet?.id === set.id}
-                  variant={selectedSet?.id === set.id ? 'secondary' : 'outline'}
-                  className="max-w-full"
-                  onClick={() => selectSet(set.id)}
-                >
-                  <span className="truncate">
-                    {set.name} · {set.id.slice(0, 8)}
-                  </span>
-                </Button>
-              ) : (
-                <SkillEvaluationSetCard
-                  evaluationMode={evaluationMode}
-                  slug={slug}
-                  canEdit={canEdit}
-                  key={set.id}
-                  currentSkillContentHash={resolvedContentHash}
-                  needsCredentialSetup={needsCredentialSetup}
-                  onOpenCredentials={onOpenCredentials}
-                  onSelect={() => selectSet(set.id)}
-                  selected={selectedSet?.id === set.id}
-                  set={set}
-                  skillId={skillId}
-                />
-              ),
-            )}
-          </div>
-          <section className="rounded-lg border border-border/70 p-3">
-            <h3 className="text-sm font-semibold">{t('runHistoryTitle')}</h3>
-            {runsQuery.isLoading ? (
-              <Skeleton className="mt-3 h-20 w-full rounded-lg" />
-            ) : runs.length === 0 ? (
-              <p className="mt-2 text-xs text-muted-foreground">{t('noRunHistory')}</p>
-            ) : (
-              <div className="mt-3 space-y-2">
-                {runs.map((run) => (
-                  <Button
-                    key={run.id}
-                    type="button"
-                    variant={selectedRun?.id === run.id ? 'secondary' : 'outline'}
-                    size="sm"
-                    className="w-full justify-start font-mono"
-                    aria-label={t('viewRun', { id: run.id })}
-                    onClick={() => setSelectedRunId(run.id)}
-                  >
-                    {run.id}
-                  </Button>
-                ))}
-              </div>
-            )}
-          </section>
-        </div>
-        {selectedRun?.summary?.status === 'proposal' && selectedRun.case_results && canEdit ? (
-          <CaseEditor
-            key={selectedRun.id}
-            skillId={skillId}
-            slug={slug}
-            proposals={selectedRun.case_results}
-          />
-        ) : (
-          <SkillEvaluationRunDetail
-            canEdit={canEdit}
-            currentSkillContentHash={resolvedContentHash}
-            isLoading={runsQuery.isLoading}
-            cases={selectedSet?.evals}
-            run={selectedRun}
-            skillId={skillId}
-          />
-        )}
       </div>
     </div>
   )
 }
 
-function KeywordPreview({ skillId, slug }: { skillId: string; slug?: string }) {
+function KeywordPreview({
+  items,
+  editing,
+  onReview,
+}: {
+  readonly items: readonly { input: string; selected: boolean; expected_skill: string | null }[]
+  readonly editing: boolean
+  readonly onReview: (draft: Edit) => void
+}) {
   const t = useTranslations('skill.intake')
-  const items = useInspection(skillId).data?.keyword_preview
-  if (!items?.length) return null
   const correct = items.filter((item) => item.selected === !!item.expected_skill).length
   return (
     <details className="moldy-muted-panel p-3 text-body">
-      <summary className="cursor-pointer">{t('keyword', { correct, total: items.length })}</summary>
+      <summary className="min-h-11 cursor-pointer">
+        {t('keyword', { correct, total: items.length })}
+      </summary>
       <p className="mt-2">{t('keywordHelp')}</p>
       <ul>
         {items.map((item, i) => (
-          <li key={i} className="mt-1 break-words">
+          <li key={i} className="mt-1 wrap-anywhere">
             {t(item.selected ? 'chosen' : 'skipped')} · {item.input}
           </li>
         ))}
       </ul>
-      <CaseEditor
-        skillId={skillId}
-        slug={slug}
-        proposals={items.map(({ input, expected_skill }) => ({ input, expected_skill }))}
-      />
+      <Button
+        variant="outline"
+        className="min-h-11"
+        disabled={editing}
+        onClick={() =>
+          onReview({
+            source: { kind: 'keyword' },
+            proposals: items.map(({ input, expected_skill }) => ({ input, expected_skill })),
+          })
+        }
+      >
+        {t('reviewProposal')}
+      </Button>
     </details>
   )
 }

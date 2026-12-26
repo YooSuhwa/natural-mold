@@ -39,11 +39,28 @@ function completedRun(usage: SkillEvaluationRun['usage']): SkillEvaluationRun {
 }
 
 describe('SkillEvaluationRunDetail', () => {
-  it('shows failure details for failed evaluation runs', () => {
-    render(<SkillEvaluationRunDetail run={failedRun()} />)
-
-    expect(screen.getByText('실패 원인')).toBeInTheDocument()
-    expect(screen.getByText('runner failed before grading')).toBeInTheDocument()
+  it.each([
+    [
+      'skill_held',
+      '스킬 검사 결과를 확인할 수 없어 평가를 멈췄어요. 스킬의 검사 상태를 확인해 주세요.',
+    ],
+    [
+      'interrupted: process restarted',
+      '평가 작업을 처리하던 서버가 다시 시작돼 평가가 중단됐어요.',
+    ],
+    ['timeout', '제한 시간이 지나 평가를 마쳤어요. 완료된 결과를 확인해 주세요.'],
+    ['run_timeout', '제한 시간이 지나 평가를 마쳤어요. 완료된 결과를 확인해 주세요.'],
+    ['evaluation_interrupted', '평가가 중단됐어요. 다시 실행하려면 견적을 확인해 주세요.'],
+    ['provider_unknown', '모델 호출 비용을 확인하고 있어요. 이 호출을 다시 보내지 않아요.'],
+    ['runner failed before grading', '평가를 완료하지 못했어요. 평가 기록을 확인해 주세요.'],
+    ['constructor', '평가를 완료하지 못했어요. 평가 기록을 확인해 주세요.'],
+  ])('explains %s without displaying the stored exception', (value, expected) => {
+    const run = { ...failedRun(), error_message: value }
+    render(<SkillEvaluationRunDetail run={run} />)
+    expect(screen.getByText('실패 원인')).toBeVisible()
+    expect(screen.getByText(expected)).toBeVisible()
+    expect(screen.queryByText(value)).toBeNull()
+    expect(run.error_message).toBe(value)
   })
 
   it('renders measured token totals when tokens are measured', () => {
