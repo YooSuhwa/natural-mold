@@ -79,18 +79,28 @@ type IssueToken = Callable[[RouteCall, Ticket], Awaitable[str]]
 
 
 def usage_of(message: Any) -> Usage | None:
+    """Counts outside the accepted range read as unreported, so a refund cannot be posted."""
     found = getattr(message, "usage_metadata", None)
     if not found:
         return None
     details = found.get("input_token_details") or {}
     cost = found.get("moldy_cost_usd_e8")
-    return Usage(
+    counts = (
         found.get("input_tokens", 0),
         found.get("output_tokens", 0),
         details.get("cache_read") or 0,
-        details.get("cache_creation")
-        or (details.get("ephemeral_5m_input_tokens") or 0)
-        + (details.get("ephemeral_1h_input_tokens") or 0),
+        details.get("cache_creation") or 0,
+        details.get("ephemeral_5m_input_tokens") or 0,
+        details.get("ephemeral_1h_input_tokens") or 0,
+    )
+    if not all(type(count) is int and 0 <= count < 2**31 for count in counts):
+        return None
+    tokens_in, tokens_out, cache_read, created, five_minutes, one_hour = counts
+    return Usage(
+        tokens_in,
+        tokens_out,
+        cache_read,
+        created or five_minutes + one_hour,
         None if cost is None else Decimal(cost) / 10**8,
         (getattr(message, "response_metadata", None) or {}).get("model_name"),
     )
@@ -165,7 +175,7 @@ class GatewayGuard(LeaseSendGuard):
         )
         asked = options.get("max_tokens") or self.spec.max_output_tokens
         most = min(self.route.max_output_tokens or RESERVED_OUTPUT_TOKENS, RESERVED_OUTPUT_TOKENS)
-        from app.agent_runtime.spend_callback import _event
+        from .receipts import current_event
 
         spec = self.spec
         if spec.purpose in {"chat", "trigger", "api"} and resending_refused_request.get():
@@ -180,7 +190,7 @@ class GatewayGuard(LeaseSendGuard):
             self.route,
             tokens,
             asked or most,
-            _event(call.run_id) if call and call.run_id else None,
+            current_event(call.run_id) if call else None,
             spans=CallSpans(spec, self.route, logical, call.run_id if call else None),
         )
 
@@ -481,6 +491,7 @@ class GatewayGuard(LeaseSendGuard):
             max(known.tokens_out if known else 0, written),
             known.cache_read if known else 0,
             known.cache_write if known else 0,
+            provider_cost=known.provider_cost if known else None,
         )
         return Outcome(
             "cancelled" if cancelled else "failed",

@@ -3,9 +3,10 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, cast
-from uuid import UUID, uuid5
+from uuid import UUID
 
 from langchain_core.callbacks import AsyncCallbackHandler
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, GenerationChunk, LLMResult
@@ -19,12 +20,10 @@ from app.agent_runtime.protocol_usage_normalization import (
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
 from app.agent_runtime.runtime_config import AgentConfig, SpendModel
 from app.hooks.base import HookContext, ModelCharge
+from app.llm_gateway import receipts
+from app.llm_gateway.receipts import event_id as _event
 
 logger = logging.getLogger(__name__)
-
-
-def _event(run_id: UUID, index: int = 0) -> UUID:
-    return uuid5(run_id, f"moldy/spend/{index}")
 
 
 def _finished(generation: ChatGeneration) -> bool:
@@ -89,6 +88,7 @@ class SpendCallback(AsyncCallbackHandler):
     ) -> None:
         self.ctx = ctx
         self.finished: set[UUID] = set()
+        self.receipts: dict[UUID, receipts.ChatReceipt] = {}
         self.rates = cfg.stream_token_rates
         self.sink = sink
         self.metrics = metrics
@@ -110,6 +110,7 @@ class SpendCallback(AsyncCallbackHandler):
         metadata: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> None:
+        self.receipts[run_id] = receipts.start(run_id)
         meta = metadata or {}
         child = self.tasks.get(meta.get("lc_subagent_tool_call_id", "")) or self.children.get(
             meta.get("lc_agent_name", "")
@@ -161,6 +162,8 @@ class SpendCallback(AsyncCallbackHandler):
                 ):
                     generation = first
             await self._record(run_id, 0, generation, response.llm_output)
+        elif (receipt := self.receipts.get(run_id)) and receipt.gateway:
+            await self._record(run_id, 0, None, None)
         self._finish(run_id, "cancelled" if isinstance(error, asyncio.CancelledError) else "error")
 
     async def on_llm_end(self, response: LLMResult, *, run_id: UUID, **kwargs: Any) -> None:
@@ -180,6 +183,10 @@ class SpendCallback(AsyncCallbackHandler):
         self._finish(run_id, "unreported", len(response.generations))
 
     def _finish(self, run_id: UUID, state: str, count: int = 1) -> None:
+        if receipt := self.receipts.pop(run_id, None):
+            receipt.active = False
+            if receipt.gateway:
+                self.sink["_gateway_handled"] = True
         self.finished.discard(run_id)
         self.models.pop(run_id, None)
         self.delegations.pop(run_id, None)
@@ -201,6 +208,29 @@ class SpendCallback(AsyncCallbackHandler):
         if key in self.sink.get("_model_charges", {}):
             return
         child = self.models.get(run_id)
+        receipt = self.receipts.get(run_id)
+        if receipt and receipt.gateway:
+            if index or receipt.charge is None or receipt.usage is None:
+                return
+            charge = replace(
+                receipt.charge,
+                actor_agent_id=child.agent_id if child else None,
+                delegation_id=self.delegations.get(run_id),
+            )
+            self.sink.setdefault("_model_charges", {})[key] = charge
+            if self.metrics is not None:
+                self.metrics.record_charge(
+                    charge,
+                    {
+                        "prompt_tokens": charge.tokens_in,
+                        "completion_tokens": charge.tokens_out,
+                        "cache_creation_tokens": receipt.usage.cache_write,
+                        "cache_read_tokens": receipt.usage.cache_read,
+                        "assistant_msg_id": generation.message.id if generation else None,
+                        "estimated_cost": charge.cost_usd,
+                    },
+                )
+            return
         rates = (child.input_rate, child.output_rate) if child else self.rates
         usage = _reported_usage(generation, output, rates)
         if usage is None:

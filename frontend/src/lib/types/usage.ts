@@ -33,6 +33,7 @@ export interface MemberBudgetPeriod {
   source: 'member' | 'org_default'
   limit: string
   used: string
+  held?: string
   remaining: string
   starts_at: string
   resets_at: string

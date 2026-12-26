@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import transports
 from .attempts import Limits
-from .contracts import CallSpec, NullLedger, Route
+from .contracts import CallSpec, Route
 from .credentials import gateway_enabled, guard_for_call, system_catalog_model, system_route
 from .lifetime import register_model
 
@@ -31,8 +31,8 @@ async def role_route(
 
 def role_model(spec: CallSpec, route: Route) -> BaseChatModel:
     limits = Limits(1, 1) if spec.purpose == "skill_eval" else Limits()
-    guard = guard_for_call(spec, route, limits=limits, ledger=NullLedger())
-    return register_model(transports.direct.chat_model(guard))
+    guard = guard_for_call(spec, route, limits=limits)
+    return register_model(transports.chat_model(guard))
 
 
 def graph_model(cfg: AgentConfig, purpose: str, run_id: str | None) -> BaseChatModel | None:

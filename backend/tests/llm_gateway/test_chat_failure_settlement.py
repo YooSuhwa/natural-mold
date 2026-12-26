@@ -15,6 +15,8 @@ from app.llm_gateway.ledger import PostgresLedger
 from app.llm_gateway.middleware import invoke_with_fallback
 from app.models.execution_contract import Attempt, ExecutionRequest, Reservation
 from app.models.spend_event import SpendEvent
+from app.models.token_usage import TokenUsage
+from app.services.analytics.spend import receipt_price
 from tests.conftest import TestSession, make_model
 from tests.llm_gateway.fakes import MODELS, Provider, model, no_wait, route
 from tests.llm_gateway.test_attempts import LONG, QUOTA, WRONG
@@ -90,10 +92,19 @@ async def test_rejected_route_releases_its_reservation_and_keeps_the_switch_reas
     [
         (httpx.ConnectError, False),
         (503, False),
+        (403, False),
         (429, False),
         (httpx.ReadError, True),
         (httpx.ReadTimeout, True),
         (504, True),
+    ],
+)
+@pytest.mark.parametrize(
+    ("rate", "amount", "source"),
+    [
+        pytest.param(Decimal("0.003"), Decimal("0.111"), "estimate", id="paid"),
+        pytest.param(Decimal(0), Decimal(0), "estimate", id="free"),
+        pytest.param(None, None, "unknown", id="unpriced"),
     ],
 )
 async def test_only_a_possible_provider_send_charges_the_input_estimate(
@@ -101,10 +112,13 @@ async def test_only_a_possible_provider_send_charges_the_input_estimate(
     running: CallSpec,
     failure: int | type[httpx.TransportError],
     estimate: bool,
+    rate: Decimal | None,
+    amount: Decimal | None,
+    source: str,
 ) -> None:
     primary = await make_model(db, model_name=MODELS["openai"])
     await db.commit()
-    target = route(model_id=primary.id, input_price=Decimal("0.003"), output_price=Decimal("0.01"))
+    target = route(model_id=primary.id, input_price=rate, output_price=Decimal("0.01"))
     guard = GatewayGuard.of(running, target, PostgresLedger(TestSession), sleep=no_wait)
     request = httpx.Request("POST", "https://openai.example.test/v1/chat/completions")
 
@@ -119,18 +133,27 @@ async def test_only_a_possible_provider_send_charges_the_input_estimate(
     [hold] = (await db.scalars(select(Reservation))).all()
     attempts = (await db.scalars(select(Attempt))).all()
     assert attempts and all(item.ended_at and item.outcome == "failed" for item in attempts)
-    charges = (await db.scalars(select(SpendEvent))).all()
+    charges = (
+        await db.execute(
+            select(SpendEvent, receipt_price())
+            .select_from(SpendEvent)
+            .outerjoin(TokenUsage, TokenUsage.id == SpendEvent.usage_id)
+        )
+    ).all()
     if estimate:
         assert hold.state == "settled"
-        assert {row.event_id for row in charges} == {item.attempt_id for item in attempts}
-        for row in charges:
-            assert (row.tokens_in, row.tokens_out, row.cost_source) == (37, 0, "estimate")
-            assert row.cost_usd == Decimal("0.111")
-        assert hold.actual_amount == Decimal("0.111") * len(attempts)
+        assert {row.event_id for row, _ in charges} == {item.attempt_id for item in attempts}
+        booked = amount if amount is not None else Decimal(0)
+        for item in attempts:
+            assert (item.lost_amount, item.cost_source) == (booked, source)
+        for row, displayed in charges:
+            assert (row.tokens_in, row.tokens_out, row.cost_source) == (37, 0, source)
+            assert (row.cost_usd, displayed) == (booked, amount)
+        assert hold.actual_amount == booked * len(attempts)
     else:
         assert not charges
         assert hold.state == "released"
-        assert all(item.lost_amount is None for item in attempts)
+        assert all(item.lost_amount is None and item.cost_source is None for item in attempts)
 
 
 @pytest.mark.parametrize("cancelled", [False, True])

@@ -23,6 +23,8 @@ from tests.agent_runtime.test_direct_stream_retry import _config
 from tests.agent_runtime.test_direct_stream_retry import gateway as gateway
 from tests.llm_gateway.fakes import Provider, no_wait
 
+pytestmark = pytest.mark.usefixtures("unconfigured_company")
+
 
 async def components(cfg: AgentConfig, *, run_id: UUID | None = None) -> RuntimeComponents:
     return await _prepare_runtime_components(

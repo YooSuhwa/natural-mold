@@ -1,8 +1,8 @@
-"""Book completed model calls and retry unacknowledged calls at run termination.
+"""Book completed calls that did not go through the gateway ledger.
 
-The pre-call hook grants the ordinary runner a per-call writer. Prepared
-leases defer booking until their owner exits. A terminal collector retains
-its existing transaction boundary in both modes.
+For these calls, the ordinary runner gets a per-call writer. Prepared leases
+defer booking until their owner exits. Gateway calls have a separate settlement
+even if cancellation leaves only a partial summary here.
 """
 
 from __future__ import annotations
@@ -54,6 +54,8 @@ class SpendHook(CustomHook):
     async def async_post_call_hook(self, ctx: HookContext, result: HookResult) -> None:
         if ctx.kind != "agent_invoke":
             return
+        if result.gateway_handled and not result.model_charges:
+            return
         calls = result.model_charges or (
             ModelCharge(
                 uuid.uuid5(uuid.NAMESPACE_URL, f"moldy/spend/{ctx.request_id}"),
@@ -63,7 +65,7 @@ class SpendHook(CustomHook):
             ),
         )
         for call in calls:
-            if call.event_id in ctx.accepted_charges:
+            if call.gateway_booked or call.event_id in ctx.accepted_charges:
                 continue
             if not (call.tokens_in or call.tokens_out or call.cost_usd):
                 continue

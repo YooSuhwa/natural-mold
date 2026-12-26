@@ -31,6 +31,7 @@ from app.agent_runtime import prepared_run_inputs
 from app.agent_runtime.lease_bound_model import LeaseSendGuard
 from app.agent_runtime.lease_model_factory import LeaseModelSpec
 from app.authz.org_context import OrgContext
+from app.llm_gateway.contracts import ModelInput
 from app.models.organization import Organization, OrganizationMember, Tenant, TenantMember
 from tests.authz import prepared_entry_testkit as ekit
 from tests.authz import prepared_materialization_testkit as kit
@@ -66,7 +67,9 @@ class BarrierModel(ekit.RecordingModel):
                 await gate.release.wait()
             return self._generate(messages, stop=stop, **kw)
 
-        result = await self._guard.send(attempt)
+        result = await self._guard.send(
+            attempt, call=ModelInput(messages, kw, getattr(run_manager, "run_id", None))
+        )
         hook, self._after = self._after, None
         if hook is not None:
             await hook()

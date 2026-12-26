@@ -30,7 +30,7 @@ from app.tenancy.limit_usage import (
     load_tenant,
     member_limit,
     period_of,
-    spend_used,
+    spend_balance,
 )
 
 COMPANY_ONLY = ("member_limit", "concurrent_run_limit", "request_rate_limit")
@@ -88,13 +88,16 @@ async def limit_view(db: AsyncSession, target: LimitTarget) -> UsageLimitView:
     tenant, org = await rows(db, target)
     now = datetime.now(UTC)
     period = period_of(tenant.settings, now)
-    used = await spend_used(db, target.scope, target.scope_id, period, org_id=target.org_id)
+    used, held = await spend_balance(
+        db, target.tenant_id, target.scope, target.scope_id, period, org_id=target.org_id
+    )
     parent = parent_of(target, tenant, org)
     view = UsageLimitView(
         scope=target.scope,
         id=target.scope_id,
         org_id=target.org_id,
         used=used,
+        held=held,
         resets_at=period.resets_at,
         parent_limit=parent[1] if parent and target.oversight else None,
     )
@@ -141,9 +144,14 @@ async def limit_view(db: AsyncSession, target: LimitTarget) -> UsageLimitView:
         )
         week = period_of(tenant.settings, now, kind="week")
         view.weekly_resets_at = week.resets_at
-        view.weekly_used = await spend_used(db, "user", target.scope_id, week, org_id=org.id)
+        weekly_used, weekly_held = await spend_balance(
+            db, target.tenant_id, "user", target.scope_id, week, org_id=org.id
+        )
+        view.weekly_used, view.weekly_held = weekly_used, weekly_held
         if view.weekly_effective_limit is not None:
-            view.weekly_remaining = max(Decimal(0), view.weekly_effective_limit - view.weekly_used)
+            view.weekly_remaining = max(
+                Decimal(0), view.weekly_effective_limit - weekly_used - weekly_held
+            )
         if target.edit_member_limits:
             view.member_defaults = defaults
         view.effective_limit = await member_limit(db, org, target.scope_id)
@@ -154,7 +162,7 @@ async def limit_view(db: AsyncSession, target: LimitTarget) -> UsageLimitView:
     if view.effective_limit is None:
         view.effective_limit = view.monthly_spend_limit
     if view.effective_limit is not None:
-        view.remaining = max(view.effective_limit - used, Decimal(0))
+        view.remaining = max(view.effective_limit - used - held, Decimal(0))
     return view
 
 

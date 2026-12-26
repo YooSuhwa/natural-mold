@@ -21,6 +21,7 @@ export function MemberLimitDialog({ orgId, member, onClose }: MemberLimitDialogP
   const t = useTranslations('orgAdmin.members.limit')
   const save = useSaveUserLimit(orgId)
   const limit = useOrgUserLimit(orgId, member.user_id)
+  const held = usd(limit.data?.held, true)
   return (
     <DialogShell
       open
@@ -45,6 +46,11 @@ export function MemberLimitDialog({ orgId, member, onClose }: MemberLimitDialogP
                 limit: usd(limit.data.effective_limit, true) ?? t('noLimit'),
               })}
             </p>
+            {held && (
+              <p className="text-xs text-muted-foreground tabular-nums">
+                {t('held', { amount: held })}
+              </p>
+            )}
             <MemberBudgetForm
               key={member.user_id}
               view={limit.data}

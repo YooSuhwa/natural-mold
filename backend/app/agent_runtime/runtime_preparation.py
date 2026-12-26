@@ -38,6 +38,7 @@ from app.agent_runtime.runtime.direct_stream_retry import (
 from app.agent_runtime.runtime.gateway_chat import chat_enabled, limits_for
 from app.agent_runtime.runtime.goal_run import GoalRunMiddleware, readable_goal_tool_configs
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
+from app.agent_runtime.runtime.middleware_catalog import middleware_catalog
 from app.agent_runtime.runtime.model_refusal import (
     ProviderRefusalMiddleware,
     RefusalAwareFallbackMiddleware,
@@ -339,6 +340,8 @@ async def prepare_runtime_components_impl(
         route_options["room_models"] = room_models
     if chat_enabled(cfg, "middleware"):
         route_options["cfg"] = cfg
+        if catalog := await middleware_catalog(cfg, filtered_middleware):
+            route_options["catalog"] = catalog
     resolved_middleware = bindings.with_moderation_clients(
         bindings.resolve_middleware_model_params(
             filtered_middleware,

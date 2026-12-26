@@ -154,13 +154,20 @@ describe('OrgMembersContent invitations and limits (S10/S11)', () => {
 
   it('sets a member monthly limit with the organization version', async () => {
     api.getUserLimit.mockResolvedValue(
-      makeLimitView({ scope: 'user', id: 'u1', monthly_spend_limit: null, parent_limit: '100' }),
+      makeLimitView({
+        scope: 'user',
+        id: 'u1',
+        held: '0.50',
+        monthly_spend_limit: null,
+        parent_limit: '100',
+      }),
     )
     api.putUserLimit.mockResolvedValue(makeLimitView({ scope: 'user', id: 'u1' }))
     render(<OrgMembersContent />)
 
     await userEvent.click(await screen.findByRole('button', { name: '사용 한도' }))
     const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByText(/사용 중 \$0\.50/)).toBeVisible()
     await userEvent.click(await within(dialog).findByRole('checkbox', { name: '개인 월간 한도' }))
     await userEvent.type(within(dialog).getByLabelText('개인 월간 한도 금액(USD)'), '30')
     await userEvent.click(within(dialog).getByRole('button', { name: '저장' }))

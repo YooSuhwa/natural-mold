@@ -161,6 +161,7 @@ async def _run(pipe, url, dsn, seed, dynamic, boundary, tmp_path):
     from app.services import prepared_run_children
     from app.services.conversation_agent_context import resolve_agent_context
     from app.team import split, split_wait
+    from tests.authz import prepared_materialization_testkit as kit
     from tests.authz.prepared_entry_testkit import enable
     from tests.feature_setting_helpers import enable_child_instructions
     from tests.test_team_takeover import install_model, wait_for_listener
@@ -183,10 +184,10 @@ async def _run(pipe, url, dsn, seed, dynamic, boundary, tmp_path):
             patch.setattr(checkpointer, "get_checkpointer", lambda: saver)
             patch.setattr(worker, "get_checkpointer", lambda: saver)
             calls = []
+            kit.meter_scripted_team(patch)
             scripts = install_model(patch, calls, dynamic, seed, boundary)
             enable(patch, tmp_path, seed, scripts)
             from app.agent_runtime import prepared_run_inputs
-            from tests.authz import prepared_materialization_testkit as kit
 
             patch.setattr(
                 prepared_run_inputs,

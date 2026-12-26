@@ -421,9 +421,15 @@ async def test_without_the_authorization_server_nothing_is_sent(
     assert not stack.provider.seen
 
 
-async def test_a_cancelled_stream_stops_the_provider(company: Company, stack: Stack) -> None:
+async def _cancel_after_first_output(
+    company: Company,
+    stack: Stack,
+    *,
+    input_price: Decimal | None = None,
+    output_price: Decimal | None = None,
+) -> Attempt:
     stack.provider.slow = True
-    chunks = company.model().astream("재고")
+    chunks = company.model(input_price=input_price, output_price=output_price).astream("재고")
     async for chunk in chunks:
         if chunk.text:
             break
@@ -431,7 +437,21 @@ async def test_a_cancelled_stream_stops_the_provider(company: Company, stack: St
     async with asyncio.timeout(30):
         await stack.provider.cut.wait()
     [attempt] = await company.attempts()
+    return attempt
+
+
+async def test_a_cancelled_stream_stops_the_provider(company: Company, stack: Stack) -> None:
+    attempt = await _cancel_after_first_output(
+        company, stack, input_price=Decimal("0.003"), output_price=Decimal("0.01")
+    )
     assert (attempt.outcome, attempt.cost_source) == ("cancelled", "estimate")
+
+
+async def test_a_cancelled_stream_without_rates_keeps_the_cost_unknown(
+    company: Company, stack: Stack
+) -> None:
+    attempt = await _cancel_after_first_output(company, stack)
+    assert (attempt.outcome, attempt.cost_source) == ("cancelled", "unknown")
 
 
 async def test_only_agentgateway_may_ask_for_a_key(company: Company, stack: Stack) -> None:

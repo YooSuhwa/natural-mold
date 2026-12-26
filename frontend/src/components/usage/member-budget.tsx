@@ -144,6 +144,11 @@ export function MemberBudget({
                 })}{' '}
                 · {t(`source.${p.source}`)}
               </p>
+              {p.held != null && (
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  {t('held', { amount: budgetAmount(p.held, locale, t('lessThanCent')) })}
+                </p>
+              )}
               <p className="text-xs text-muted-foreground">
                 {t('resets', { when: budgetDate(p.resets_at, locale) })}
               </p>

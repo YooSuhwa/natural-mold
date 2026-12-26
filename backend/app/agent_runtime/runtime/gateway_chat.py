@@ -15,13 +15,13 @@ from app.agent_runtime.runtime.direct_stream_retry import configured_attempts
 from app.agent_runtime.runtime_config import AgentConfig
 from app.exceptions import AppError
 from app.guardrails.events import parse_uuid
+from app.llm_gateway import transports
 from app.llm_gateway.attempts import Limits
-from app.llm_gateway.contracts import CallSpec, NullLedger, Route
+from app.llm_gateway.contracts import CallSpec, Route
 from app.llm_gateway.credentials import gateway_enabled, guard_for_call
 from app.llm_gateway.gates import RoomPermit, ordinary_permit
 from app.llm_gateway.guard import GatewayGuard
 from app.llm_gateway.lifetime import lifetime_active, model_run_id, register_model
-from app.llm_gateway.transports import direct
 
 if TYPE_CHECKING:
     from app.agent_runtime.room_auxiliary_models import RoomAuxiliaryModels
@@ -82,11 +82,11 @@ def limits_for(cfg: AgentConfig) -> Limits:
 
 
 def chat_guard(spec: CallSpec, route: Route, *, limits: Limits, **options: Any) -> GatewayGuard:
-    return guard_for_call(spec, route, limits=limits, ledger=NullLedger(), **options)
+    return guard_for_call(spec, route, limits=limits, **options)
 
 
 def chat_model(guard: GatewayGuard, **params: Any) -> LeaseOwnedModel:
-    return direct.chat_model(guard, **params)
+    return transports.chat_model(guard, **params)
 
 
 def _price(value: object) -> Decimal | None:

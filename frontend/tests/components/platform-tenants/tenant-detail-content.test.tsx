@@ -25,7 +25,7 @@ describe('TenantDetailContent (S04)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     api.get.mockResolvedValue(tenant)
-    api.usage.mockResolvedValue(usageFixture)
+    api.usage.mockResolvedValue({ ...usageFixture, held: '0.00001234' })
     api.deletion.mockResolvedValue({ tenant, deletion_due_at: null })
     api.exports.mockResolvedValue({ items: [exportFixture()] })
   })
@@ -37,6 +37,7 @@ describe('TenantDetailContent (S04)', () => {
     const overview = section('개요')
     expect(within(overview).getByText('412 / 500')).toBeInTheDocument()
     expect(await within(overview).findByText('$812.50 / $1,000.00')).toBeInTheDocument()
+    expect(within(overview).getByText(/사용 중 \$0.00001234/)).toBeVisible()
     expect(within(overview).getByText('3 / 50')).toBeInTheDocument()
     expect(within(overview).getByText('5')).toBeInTheDocument()
     expect(screen.queryByText(/에이전트|대화 목록/)).not.toBeInTheDocument()

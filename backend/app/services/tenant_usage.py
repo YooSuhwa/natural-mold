@@ -27,10 +27,11 @@ from app.schemas.usage_limits import (
     TenantOrgUsage,
     TenantUsageSummary,
 )
-from app.tenancy.company_charges import company_cost
+from app.tenancy.company_charges import accounting, company_cost
 from app.tenancy.limit_balance import balance_of
 from app.tenancy.limit_usage import (
     Subject,
+    held_amount,
     load_tenant,
     period_of,
     subject_states,
@@ -123,16 +124,20 @@ async def my_usage_limit(
     month = period_of(settings, moment)
     week = period_of(settings, moment, kind="week")
     subject = Subject(context.tenant_id, context.org_id, context.user_id)
-    totals = (
-        await db.execute(
-            select(*_sums()).where(
-                billed_user_rows(context.user_id, context),
-                DailySpendUser.date >= month.start,
-                DailySpendUser.date < month.end,
+    held = held_amount(context.tenant_id, "user", context.user_id, month, org_id=context.org_id)
+    async with accounting(db):
+        totals = (
+            await db.execute(
+                select(*_sums(), held.label("held")).where(
+                    billed_user_rows(context.user_id, context),
+                    DailySpendUser.date >= month.start,
+                    DailySpendUser.date < month.end,
+                )
             )
-        )
-    ).one()
-    states = await subject_states(db, subject, tenant, month, week, member_month_cost=totals.cost)
+        ).one()
+    states = await subject_states(
+        db, subject, tenant, month, week, member_month_balance=(totals.cost, totals.held)
+    )
     budget = balance_of(states)
     monthly = balance_of(tuple(s for s in states if s.period.kind == "month"))
     personal = [
@@ -141,6 +146,7 @@ async def my_usage_limit(
             source=s.source,
             limit=s.limit,
             used=s.used,
+            held=s.held,
             remaining=s.remaining,
             starts_at=s.period.starts_at,
             resets_at=s.period.resets_at,
