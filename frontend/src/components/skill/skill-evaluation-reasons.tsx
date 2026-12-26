@@ -12,14 +12,19 @@ import { EVALUATION_RETENTION_MS, useEvaluationDeadline } from './use-evaluation
 type ReasonProps = {
   readonly run: SkillEvaluationRun
   readonly caseIndex: number
-  readonly legacy: string | null
+  readonly hasRepeats: boolean
 }
 
 export function SkillEvaluationReasons(props: ReasonProps) {
   const t = useTranslations('skill.detailDialog.evaluation.gradingReasons')
   const [open, setOpen] = useState(false)
   const id = useId()
-  const expired = useEvaluationDeadline(props.run.completed_at, EVALUATION_RETENTION_MS)
+  const { reasons_expire_at, completed_at } = props.run
+  const useCompletedAt = reasons_expire_at === undefined && props.hasRepeats
+  const expired = useEvaluationDeadline(
+    useCompletedAt ? completed_at : reasons_expire_at,
+    useCompletedAt ? EVALUATION_RETENTION_MS : 0,
+  )
 
   if (expired) return <p className="mt-2 text-caption text-muted-foreground">{t('expired')}</p>
 
@@ -42,14 +47,14 @@ export function SkillEvaluationReasons(props: ReasonProps) {
   )
 }
 
-function ReasonList({ run, caseIndex, legacy }: ReasonProps) {
+function ReasonList({ run, caseIndex }: ReasonProps) {
   const t = useTranslations('skill.detailDialog.evaluation.gradingReasons')
   const query = useSkillEvaluationReasons(run)
   useEvaluationAccessCheck(query.error)
   if (query.isError) return <p role="alert">{t('failure')}</p>
   if (!query.data) return <p role="status">{t('loading')}</p>
   const items = query.data.filter((item) => item.case_index === caseIndex)
-  if (!items.length) return <p className="mt-2 text-body">{legacy ?? t('empty')}</p>
+  if (!items.length) return <p className="mt-2 text-body">{t('empty')}</p>
   return (
     <dl className="mt-2 space-y-2 text-body">
       {items.map(({ arm, repeat_index, reason }) => (

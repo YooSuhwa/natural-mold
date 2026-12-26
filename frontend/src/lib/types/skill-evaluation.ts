@@ -151,6 +151,7 @@ export type SkillCaseFeedbackUpsert = {
 
 export type SkillEvaluationRun = {
   readonly kind?: SkillEvaluationKind
+  readonly reasons_expire_at?: string | null
   readonly case_indexes?: readonly number[] | null
   readonly repeats?: number | null
   readonly baseline_comparison?: boolean | null

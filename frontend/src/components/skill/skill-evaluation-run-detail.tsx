@@ -216,7 +216,6 @@ export function SkillEvaluationRunDetail({
               const input = textValue(query?.input ?? query?.prompt ?? original)
               const expected = textValue(query?.expected ?? query?.expected_output)
               const status = textValue(record?.status)
-              const feedback = textValue(record?.grader_feedback) ?? textValue(record?.feedback)
               const evidence = jsonPreview(record?.evidence)
               return (
                 <article
@@ -253,13 +252,17 @@ export function SkillEvaluationRunDetail({
                   )}
                   {record && <AnswerChecks result={record} />}
                   {canEdit === true &&
-                  run.status === 'completed' &&
-                  Array.isArray(record?.with_skill) &&
-                  record.with_skill.length > 0 ? (
-                    <SkillEvaluationReasons run={run} caseIndex={caseIndex} legacy={feedback} />
-                  ) : canEdit !== false && feedback ? (
-                    <p className="mt-2 text-xs">{feedback}</p>
-                  ) : null}
+                    run.status === 'completed' &&
+                    record &&
+                    run.summary?.status !== 'proposal' && (
+                      <SkillEvaluationReasons
+                        run={run}
+                        caseIndex={caseIndex}
+                        hasRepeats={
+                          Array.isArray(record.with_skill) || Array.isArray(record.without_skill)
+                        }
+                      />
+                    )}
                   {evidence ? (
                     <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">{evidence}</p>
                   ) : null}
