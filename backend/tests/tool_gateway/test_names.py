@@ -136,6 +136,7 @@ async def test_mcp_preview_and_lease_preserve_the_remote_name_for_invocation() -
             "mcp_server_url": f"https://{city}.example.test/mcp",
             "mcp_tool_id": str(uuid.uuid4()),
             "mcp_tool_name": "forecast",
+            "mcp_approved_definition": {"description": "Get", "input_schema": {"type": "object"}},
             "name": "forecast",
             "call_name": f"forecast_{city}",
         }

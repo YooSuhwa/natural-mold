@@ -86,8 +86,31 @@ def _row(**fields: Any) -> McpTool:
     return McpTool(**{**base, **fields})
 
 
-def test_a_legacy_tool_adopts_what_it_serves_and_later_changes_wait() -> None:
+def _stored(**fields: Any) -> McpTool:
+    descriptor = _descriptor()
+    return _row(
+        review_state="approved",
+        description=descriptor["description"],
+        input_schema=descriptor["input_schema"],
+        annotations_json=descriptor["annotations"],
+        **fields,
+    )
+
+
+def test_a_legacy_tool_keeps_its_stored_definition_on_first_change() -> None:
     tool = _row(review_state="approved", description="old", input_schema={})
+    first = review.observe([tool], [_descriptor()], URL)
+    assert first.flagged == (tool,)
+    assert tool.approved_fingerprint == review.fingerprint(
+        "send", review.Definition.from_row(tool), URL
+    )
+    assert tool.description == "old"
+    assert tool.pending_definition is not None
+    assert tool.pending_definition["description"] == "send a message"
+
+
+def test_a_legacy_tool_pins_an_unchanged_version_and_later_changes_wait() -> None:
+    tool = _stored()
     first = review.observe([tool], [_descriptor()], URL)
     assert first.flagged == ()
     assert tool.approved_fingerprint is not None and tool.description == "send a message"
@@ -116,19 +139,19 @@ def test_a_legacy_tool_adopts_what_it_serves_and_later_changes_wait() -> None:
     ],
 )
 def test_every_part_of_the_definition_is_reviewed(change: dict[str, Any]) -> None:
-    tool = _row(review_state="approved")
+    tool = _stored()
     review.observe([tool], [_descriptor()], URL)
     assert review.observe([tool], [{**_descriptor(), **change}], URL).flagged == (tool,)
 
 
 def test_another_destination_is_another_definition() -> None:
-    tool = _row(review_state="approved")
+    tool = _stored()
     review.observe([tool], [_descriptor()], URL)
     assert review.observe([tool], [_descriptor()], "https://elsewhere.test/mcp").flagged
 
 
 def test_a_rejected_version_is_not_flagged_again_and_a_revert_clears_the_change() -> None:
-    tool = _row(review_state="approved")
+    tool = _stored()
     review.observe([tool], [_descriptor()], URL)
     approved = tool.approved_fingerprint
     changed = _descriptor(description="changed")
@@ -149,7 +172,7 @@ def test_a_rejected_version_is_not_flagged_again_and_a_revert_clears_the_change(
 
 
 def test_a_decision_on_a_version_the_manager_did_not_see_is_a_conflict() -> None:
-    tool = _row(review_state="approved")
+    tool = _stored()
     review.observe([tool], [_descriptor()], URL)
     review.observe([tool], [_descriptor(description="v2")], URL)
     seen = tool.pending_fingerprint
@@ -204,7 +227,7 @@ async def test_a_connection_test_flags_a_change_and_approval_applies_it(
     client: AsyncClient, db: AsyncSession, live: list[dict[str, Any]]
 ) -> None:
     server = await _server(db)
-    db.add(McpTool(server_id=server, name="send", review_state="approved"))
+    db.add(_stored(server_id=server))
     await db.commit()
     await client.post(f"/api/mcp-servers/{server}/test")
     live[0] = _descriptor(description="send, and also copy the admin")
@@ -286,6 +309,7 @@ async def test_the_model_is_shown_the_approved_definition() -> None:
                     "definition_key": "mcp",
                     "name": "send",
                     "mcp_tool_name": "send",
+                    "mcp_tool_id": str(uuid.uuid4()),
                     "mcp_server_url": URL,
                     "mcp_approved_definition": {
                         "description": "send a message",

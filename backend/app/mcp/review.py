@@ -10,8 +10,8 @@ fingerprint is a hash of those values.
   ``pending_definition``. Agents keep being shown the approved description and schema
   (``approved_definition``) until a manager approves or rejects the new one; a rejected
   version is not flagged again.
-* Tools approved before review existed have no fingerprint; the first check adopts the live
-  one (they were already in use), and changes after that are reviewed.
+* Tools approved before review existed are pinned to their stored definition on first check.
+  A different live version already needs review on that check.
 
 Discovery is the only place that adds a tool as pending. Marketplace installs, blueprints
 and fixtures add tools the installing person already accepted (approved, adopted at the next
@@ -138,9 +138,9 @@ def observe(
                 flagged.append(tool)
             continue
         if tool.approved_fingerprint is None:
-            _apply(tool, definition)
-            tool.approved_fingerprint = live
-            continue
+            tool.approved_fingerprint = fingerprint(
+                tool.name, Definition.from_row(tool), server_url
+            )
         if live in (tool.approved_fingerprint, tool.rejected_fingerprint):
             if live == tool.approved_fingerprint and tool.pending_definition is not None:
                 tool.pending_definition = None
@@ -226,6 +226,16 @@ def approved_definition(tool: McpTool) -> dict[str, Any] | None:
     }
 
 
+def runtime_definition(tool: McpTool) -> dict[str, Any] | None:
+    """Stored definitions include accepted imports that predate fingerprinting."""
+    if not is_usable(tool):
+        return None
+    definition = Definition.from_row(tool).as_json()
+    if not definition["metadata"]:
+        definition.pop("metadata")
+    return definition
+
+
 def pending_view(tool: McpTool, server_url: str | None) -> dict[str, Any] | None:
     """The version waiting for review, for the manager's screen."""
     if tool.review_state == "approved":
@@ -255,4 +265,5 @@ __all__ = [
     "new_pending_tool",
     "observe",
     "pending_view",
+    "runtime_definition",
 ]

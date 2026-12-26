@@ -547,18 +547,20 @@ async def test_mcp_connect_and_list_stdio_requires_command() -> None:
     [
         ("pending", None, None),
         ("rejected", None, None),
-        ("approved", None, {"approved_definition": None}),
-        (
-            "approved",
-            "f" * 64,
-            {
-                "approved_definition": {
-                    "description": "budget",
-                    "input_schema": {"type": "object"},
-                    "annotations": {"readOnlyHint": True},
-                }
-            },
-        ),
+        *[
+            (
+                "approved",
+                accepted,
+                {
+                    "approved_definition": {
+                        "description": "budget",
+                        "input_schema": {"type": "object"},
+                        "annotations": {"readOnlyHint": True},
+                    }
+                },
+            )
+            for accepted in (None, "f" * 64)
+        ],
     ],
 )
 async def test_build_tools_config_only_runs_reviewed_mcp_tools(

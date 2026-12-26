@@ -85,7 +85,7 @@ async def test_adapter_builds_complete_inputs_from_seeded_rows_under_locks(
     server = kit.FakeMcpServer()
     lease, factory = await akit.materialize(seeded, prepare, _scripts(seeded), server)
 
-    assert locked == [True] and server.discoveries == 1
+    assert locked == [True] and server.discoveries == 0
     assert memory.calls == [("policy", True), ("policy", True), ("context", True)]
     child_path = f"root/{seeded.child_name}"
     assert set(lease.binding.participant_paths) == {"root", "root/general-purpose", child_path}

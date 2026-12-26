@@ -160,6 +160,8 @@ def _config_for(tool: BaseTool, configs: Sequence[Mapping[str, Any]]) -> Mapping
             )
             if name == tool.name and ref.key == key:
                 return config
+        elif config.get("mcp_tool_id") and ref.key == f"mcp:{config['mcp_tool_id']}":
+            return config
     auth = getattr(tool, "_auth_context", None)
     if auth is not None:
         original = getattr(getattr(tool, "_original_tool", None), "name", tool.name)

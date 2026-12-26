@@ -18,6 +18,21 @@ def gateway_approval_message(
     if "E2E_GATEWAY_" not in prompt:
         return None
     last = messages[-1]
+    lookup = re.search(r"E2E_GATEWAY_LOOKUP (north|west|south)", prompt)
+    if lookup and "naver_search_local" in tools:
+        area = lookup[1]
+        label = {"north": "북쪽", "west": "서쪽", "south": "남쪽"}[area]
+        if isinstance(last, ToolMessage):
+            if f"local-result-{area}" in last.text:
+                return AIMessage(f"{label} 조사 완료")
+            return AIMessage("조회하지 않았습니다.")
+        return AIMessage(
+            "",
+            tool_calls=[
+                _call("naver_search_local", query=f"{label} 지점", api_key=f"fixture-only-{area}")
+            ],
+        )
+
     daily = re.search(r"E2E_GATEWAY_DAILY (http_[0-9a-f]{8}) (http_[0-9a-f]{8})", prompt)
     if daily and all(name in tools for name in daily.groups()):
         if not isinstance(last, ToolMessage):

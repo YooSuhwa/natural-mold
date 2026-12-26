@@ -38,6 +38,7 @@ from app.error_codes import mcp_server_not_found
 from app.exceptions import ConflictError, NotFoundError
 from app.mcp import discovery as mcp_discovery  # noqa: F401 - patch surface (tests)
 from app.mcp import review
+from app.mcp.domain import UNSUPPORTED_STDIO
 from app.models.credential import Credential
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
@@ -183,7 +184,10 @@ async def list_all_tools(
         )
     )
     stmt = stmt.where(McpTool.review_state == "approved")
-    stmt = stmt.where(McpServer.registration_state == "approved")
+    stmt = stmt.where(
+        McpServer.registration_state == "approved",
+        McpServer.transport.in_(("sse", "streamable_http")),
+    )
     rows = [
         (tool, server_name)
         for tool, server_name in (
@@ -211,10 +215,10 @@ def validate_payload_consistency(
             status_code=422,
             detail=f"transport '{transport}' requires url",
         )
-    if transport == "stdio" and not command:
+    if transport == "stdio":
         raise HTTPException(
             status_code=422,
-            detail="stdio transport requires command",
+            detail=UNSUPPORTED_STDIO,
         )
 
 
@@ -433,11 +437,11 @@ async def import_servers(
                     )
                 )
                 continue
-            if transport == "stdio" and not entry.command:
+            if transport == "stdio":
                 result.errors.append(
                     McpImportError(
                         name=name,
-                        reason="stdio transport requires command",
+                        reason=UNSUPPORTED_STDIO,
                     )
                 )
                 continue

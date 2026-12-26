@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+import asyncio
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from jsonschema import Draft202012Validator
+from referencing import Registry
+
+from app.config import settings
+from app.tool_gateway.contracts import (
+    Allow,
+    Deny,
+    Executor,
+    ExecutorKind,
+    Invalid,
+    NeedsApproval,
+    PreparedCall,
+    PrepareDecision,
+    ToolCallContext,
+    ToolDescriptor,
+    ToolResult,
+)
+from app.tool_gateway.registry import ToolNameAmbiguous, resolve_name
+from app.tool_gateway.results import refused
+
+
+def enabled(kind: ExecutorKind) -> bool:
+    return any(name.strip() == kind for name in settings.tool_gateway_executors.split(","))
+
+
+def _valid_arguments(tool: ToolDescriptor, arguments: Mapping[str, Any]) -> bool:
+    if not isinstance(arguments, Mapping):
+        return False
+    try:
+        schema = dict(tool.input_schema)
+        validator = Draft202012Validator(schema, registry=Registry())
+        return validator.is_valid(dict(arguments))
+    except Exception:
+        return False
+
+
+@dataclass(frozen=True, slots=True)
+class Gateway:
+    executor: Executor = field(repr=False)
+    timeout_seconds: float = field(kw_only=True)
+    account: Any = field(default=None, repr=False, kw_only=True)
+
+    def __post_init__(self) -> None:
+        if self.timeout_seconds <= 0 or not math.isfinite(self.timeout_seconds):
+            raise ValueError("invalid_tool_timeout")
+
+    def on_auth_rejection(self, handler: Any) -> None:
+        if setter := getattr(self.executor, "on_auth_rejection", None):
+            setter(handler)
+
+    async def list_for_agent(self, ctx: ToolCallContext) -> Sequence[ToolDescriptor]:
+        return tuple(
+            tool
+            for tool in await self.executor.describe(ctx)
+            if tool.executor == self.executor.kind
+        )
+
+    async def prepare(
+        self,
+        ctx: ToolCallContext,
+        call_id: str,
+        name: str,
+        arguments: Mapping[str, Any],
+    ) -> PrepareDecision:
+        try:
+            tool = resolve_name(await self.list_for_agent(ctx), name)
+        except ToolNameAmbiguous:
+            return Deny("tool_name_ambiguous")
+        if tool is None:
+            return Deny("tool_unavailable")
+        if not call_id or not _valid_arguments(tool, arguments):
+            return Invalid("invalid_arguments")
+        call = PreparedCall(tool, call_id, dict(arguments))
+        if tool.risk.requires_approval:
+            return NeedsApproval(call)
+        return Allow(call)
+
+    async def execute(self, ctx: ToolCallContext, call: PreparedCall) -> ToolResult:
+        try:
+            current = resolve_name(await self.list_for_agent(ctx), call.descriptor.call_name)
+        except ToolNameAmbiguous:
+            return refused("tool_name_ambiguous")
+        if current != call.descriptor:
+            return refused("definition_changed")
+        if not call.call_id or not _valid_arguments(call.descriptor, call.arguments):
+            return refused("invalid_arguments")
+        deadline = asyncio.get_running_loop().time() + self.timeout_seconds
+        return await self.executor.invoke(ctx, call, self.account, deadline=deadline)

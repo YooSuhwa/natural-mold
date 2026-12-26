@@ -69,7 +69,7 @@ async def _run(harness: ekit.Harness, factory: Barriers, monkeypatch: pytest.Mon
 
 def _assert_no_hydration(harness: ekit.Harness, factory: Barriers) -> None:
     assert harness.resolutions == [(False, True)]
-    assert harness.prepare_agent_calls == 0 and harness.server.discoveries == 1
+    assert harness.prepare_agent_calls == 0 and harness.server.discoveries == 0
     assert set(factory.closes().values()) == {1}
     assert get_prepared_run_registry().state(harness.seeded.run_id) is None
 

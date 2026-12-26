@@ -11,6 +11,9 @@ from langchain_core.tools import BaseTool, StructuredTool
 
 from app.agent_runtime.mcp_preparation import McpPreparationError, prepare_mcp_tools
 
+pytestmark = pytest.mark.usefixtures("legacy_mcp_discovery")
+
+
 SECRET = "Bearer mcp-secret-token"
 
 

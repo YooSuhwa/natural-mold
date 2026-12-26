@@ -32,6 +32,9 @@ def _tool(name: str) -> StructuredTool:
     return StructuredTool.from_function(coroutine=_call, name=name, description=name)
 
 
+pytestmark = pytest.mark.usefixtures("legacy_mcp_discovery")
+
+
 @pytest.fixture
 async def discoveries(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     seen: list[dict[str, Any]] = []

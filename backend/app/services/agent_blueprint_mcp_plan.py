@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.scoping import private_scope_predicate
 from app.error_codes import marketplace_invalid_package
+from app.mcp.domain import UNSUPPORTED_STDIO
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
 from app.services.agent_blueprint_graph_types import (
@@ -111,6 +112,8 @@ async def plan_mcp(db: AsyncSession, request: GraphRequest) -> McpPlan:
         if not name:
             continue
         spec = mapping(row.get("server"))
+        if spec.get("transport") == "stdio":
+            raise marketplace_invalid_package(UNSUPPORTED_STDIO)
         server_name = str(spec.get("name") or "").strip()
         if not server_name:
             raise marketplace_invalid_package(f"missing MCP server dependency: {name}")

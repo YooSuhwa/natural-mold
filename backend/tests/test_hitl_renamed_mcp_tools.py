@@ -72,6 +72,9 @@ LISTED = (DELETE, SEARCH, EDIT, EXECUTE, ASK)
 ALLOW = {"external_mutation": "allow"}
 
 
+pytestmark = pytest.mark.usefixtures("legacy_mcp_discovery")
+
+
 @pytest.fixture(autouse=True)
 def _trust_test_servers(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(app_settings, "mcp_read_only_trusted_origins", frozenset(ORIGINS))
@@ -234,7 +237,7 @@ async def _run(
     monkeypatch.setattr("app.agent_runtime.mcp_tool_loader.load_server_tools", discover)
     monkeypatch.setattr(MCPToolWithRetry, "_server_stopped", not_stopped)
     monkeypatch.setattr(MCPToolWithRetry, "_refused", nothing)
-    monkeypatch.setattr(mcp_cache.decisions, "record", nothing)
+    monkeypatch.setattr("app.mcp.decisions.record", nothing)
     monkeypatch.setattr(
         "app.agent_runtime.runtime.models.build_candidate", lambda *_, **__: model(responses=[])
     )

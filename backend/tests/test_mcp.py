@@ -561,7 +561,7 @@ async def test_import_mcp_servers_creates_and_skips(client: AsyncClient, db: Asy
     response = await client.post("/api/mcp-servers/import", json=payload)
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["created"] == 2
+    assert body["created"] == 1
     assert body["updated"] == 0
     assert body["skipped"] == 1
     assert any(e["name"] == "broken" for e in body["errors"])
@@ -572,9 +572,9 @@ async def test_import_mcp_servers_creates_and_skips(client: AsyncClient, db: Asy
         .all()
     )
     by_name = {r.name: r for r in rows}
-    assert by_name["filesystem"].transport == "stdio"
-    assert by_name["filesystem"].command == "npx"
-    assert by_name["filesystem"].env_vars == {"FOO": "bar"}
+    assert "filesystem" not in by_name
+    assert any(e["name"] == "filesystem" and "stdio" in e["reason"] for e in body["errors"])
+    assert by_name["supabase"].url == "https://supabase.example.com/mcp"
     assert by_name["dup"].url == "https://old.example.com"
 
 

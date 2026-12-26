@@ -139,12 +139,11 @@ async def test_approved_link_requires_new_turn_and_revalidates_replay(
         conversation_id=resource["conversation_id"],
     )
     assert [t["name"] for t in prepared.tools_config if "list_upcoming" in t["name"]]
-    from unittest.mock import AsyncMock
-
     from langchain_core.tools import StructuredTool
 
     from app.agent_runtime import mcp_tool_loader
     from app.agent_runtime.mcp_cache import clear_mcp_tool_cache
+    from app.mcp import sdk
 
     reads = []
 
@@ -156,7 +155,7 @@ async def test_approved_link_requires_new_turn_and_revalidates_replay(
         coroutine=upcoming, name="list_upcoming", description="대기 중인 업무"
     )
     await clear_mcp_tool_cache()
-    monkeypatch.setattr(mcp_tool_loader, "load_server_tools", AsyncMock(return_value=[tool]))
+    monkeypatch.setattr(sdk, "as_langchain_tool", lambda *_args, **_kwargs: tool)
     configs = [t for t in prepared.tools_config if "list_upcoming" in t["name"]]
     [live] = await mcp_tool_loader._build_mcp_tools(configs)
     assert await live.ainvoke({}) == "회의 2건"

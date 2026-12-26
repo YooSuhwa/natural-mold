@@ -54,8 +54,8 @@ async def test_trigger_materializes_then_dispatches_with_exact_terminal_metadata
     assert compiled and all(policy is None for policy, _tools in compiled)
     assert all(tkit.MCP_TOOL in tools and "ask_user" not in tools for _p, tools in compiled)
 
-    assert harness.at_activation == [(0, 1)]
-    assert harness.server.discoveries == 1 and harness.server.calls == 1
+    assert harness.at_activation == [(0, 0)]
+    assert harness.server.discoveries == 0 and harness.server.calls == 1
     assert [seeded.root_model, seeded.root_model] == kit.SENDS
     assert harness.legacy_invokes == [] and harness.hydrations == []
     (run,) = await tkit.trigger_runs(seeded)
@@ -170,6 +170,7 @@ async def test_archive_wins_before_trigger_activation(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_mcp_discovery")
 async def test_mcp_preparation_failure_fails_trigger_before_marker(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

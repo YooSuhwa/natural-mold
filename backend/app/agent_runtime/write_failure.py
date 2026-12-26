@@ -12,6 +12,14 @@ class WriteFailureText(str):
 
     outcome: WriteFailure
 
+    @classmethod
+    def from_error(cls, text: str, kind: WriteFailure | None) -> str:
+        if kind is None:
+            return str(text)
+        message = cls(text)
+        message.outcome = kind
+        return message
+
 
 def normalized_tool_error(data: object) -> object:
     """Discard caller-supplied classifications before recording a runtime outcome."""

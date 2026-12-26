@@ -754,7 +754,7 @@ class RunCredentialResolver:
 
     async def _mcp(self, server: McpServer, tool_names: Sequence[str]) -> McpResolution | None:
         await self.require_resource(server, "mcp_server", mcp_server_not_found())
-        if not server.url:
+        if not server.url or server.transport not in {"streamable_http", "sse"}:
             if server.credential_mode != "per_user":
                 await self._shared(server)
             return None

@@ -149,6 +149,7 @@ def install(
         seeded, server or kit.FakeMcpServer(names=(MCP_TOOL,)), kit.ScriptedFactory(scripts)
     )
     monkeypatch.setattr(settings, "prepared_run_lease_enabled", True)
+    harness.server.install(monkeypatch)
     monkeypatch.setattr(settings, "mcp_read_only_trusted_origins", frozenset({MCP_ORIGIN}))
     monkeypatch.setattr(trigger_executor, "async_session", TestSession)
 

@@ -283,6 +283,11 @@ def _listed(names: Sequence[str]) -> list[BaseTool]:
 
 async def _load(path: str, patch: pytest.MonkeyPatch, answer: Any) -> dict[str, BaseTool]:
     """The tools of a run with two servers, by name; ``answer(host)`` lists a server's tools."""
+    from app.config import settings
+
+    patch.setattr(
+        settings, "tool_gateway_executors", settings.tool_gateway_executors.replace("mcp", "")
+    )
     configs = [_config("search", "one"), _config("send", "two")]
     if path == "lease":
 

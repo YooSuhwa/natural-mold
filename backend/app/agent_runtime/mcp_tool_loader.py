@@ -5,7 +5,6 @@ import hashlib
 import hmac
 import json
 import logging
-import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -19,13 +18,18 @@ from pydantic import PrivateAttr
 from app.agent_runtime.mcp_app_runtime import mcp_app_context, record_mcp_app_binding
 from app.agent_runtime.mcp_auth_context import McpAuthContext, substitute_result
 from app.agent_runtime.mcp_auth_errors import McpAuthError, classify_mcp_error
-from app.agent_runtime.mcp_destination import split_blocked, transport_credentialed
+from app.agent_runtime.mcp_destination import split_blocked
 from app.agent_runtime.mcp_tool_cache import identity_cache_key
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
 from app.agent_runtime.tool_failures import NotRunTool
 from app.mcp import decisions, gateway, sdk
 from app.mcp.apps import normalize_tool_ui_meta, tool_allows_visibility
 from app.security.key_provider import get_active_key
+from app.tool_gateway.executors.mcp_connection import (
+    connection_for,
+    server_transport,
+    transport_headers,
+)
 from app.tool_gateway.names import qualified_mcp_name
 from app.tool_gateway.registry import model_description, stored_name
 from app.tools.keys import attach_tool_ref, ref_from_config
@@ -35,15 +39,6 @@ if TYPE_CHECKING:
     from app.guardrails.tool_risk import ToolRiskPolicy
 
 logger = logging.getLogger(__name__)
-
-
-def _auth_config_to_headers(auth_config: dict[str, str] | None) -> dict[str, str]:
-    """auth_config를 HTTP 헤더로 변환."""
-    if not auth_config:
-        return {}
-    if "headers" in auth_config:
-        return auth_config["headers"]  # type: ignore[return-value]  # legacy: dict 형태 전달 시
-    return {}
 
 
 def _url_to_server_key(url: str) -> str:
@@ -336,34 +331,6 @@ def server_inject(plan: _McpPlan, key: str) -> dict[str, dict[str, Any]]:
     return {name: dict(auth) for name, auth in plan.server_tool_auth.get(key, {}).items()}
 
 
-def _uuid_or_none(value: Any) -> uuid.UUID | None:
-    try:
-        return uuid.UUID(str(value)) if value else None
-    except ValueError:
-        return None
-
-
-def server_transport(config: dict[str, Any]) -> Any:
-    """A fresh SDK transport for one planned server (one per session).
-
-    Through the gateway (D10) the connection may call only the tools this run selected.
-    """
-    identity = config.get("identity") or {}
-    return sdk.http_transport(
-        str(config.get("transport") or "streamable_http"),
-        str(config["url"]),
-        config.get("headers") or None,
-        credentialed=bool(config.get("credentialed")),
-        scope=sdk.GatewayScope(
-            tools=tuple(sorted(config.get("tools") or ())),
-            actor_id=_uuid_or_none(identity.get("user_id")),
-            tenant_id=_uuid_or_none(identity.get("tenant_id")),
-            org_id=_uuid_or_none(identity.get("org_id")),
-            agent_id=_uuid_or_none(identity.get("agent_id")),
-        ),
-    )
-
-
 async def load_server_tools(
     config: dict[str, Any], inject: dict[str, dict[str, Any]], request_timeout: float
 ) -> list[BaseTool]:
@@ -395,17 +362,13 @@ class _McpPlan:
     auth_param_keys: set[str] = field(default_factory=set)
 
 
-def _transport_headers(tc: dict) -> dict[str, str]:
-    return tc.get("mcp_transport_headers") or _auth_config_to_headers(tc.get("auth_config"))
-
-
 def _transport(tc: dict) -> str:
     return "sse" if tc.get("mcp_server_transport") == "sse" else "streamable_http"
 
 
 def _server_key(tc: dict) -> str:
     """One connection. An SSE one is marked; the other keys stay as saved runs name them."""
-    headers = _transport_headers(tc) or {}
+    headers = transport_headers(tc)
     material = json.dumps(headers, sort_keys=True).encode()
     headers_digest = (
         hmac.digest(get_active_key().raw, b"moldy:mcp-server-headers:v1\0" + material, "sha256")
@@ -421,22 +384,11 @@ def _server_key(tc: dict) -> str:
 def _plan_mcp_servers(mcp_configs: list[dict]) -> _McpPlan:
     plan = _McpPlan()
     for tc in mcp_configs:
-        url = tc["mcp_server_url"]
-        tool_name = tc.get("mcp_tool_name", tc["name"])
-        headers = _transport_headers(tc)
+        tool_name = tc.get("mcp_tool_name") or tc["name"]
         key = _server_key(tc)
 
         if key not in plan.servers:
-            plan.servers[key] = {
-                "transport": _transport(tc),
-                "url": url,
-                "headers": headers or None,
-                "credentialed": transport_credentialed(tc),
-                "identity": {
-                    field: tc.get(field) for field in ("user_id", "tenant_id", "org_id", "agent_id")
-                },
-                "tools": [],
-            }
+            plan.servers[key] = connection_for(tc, tools=[])
             plan.tool_filter[key] = set()
 
         plan.tool_filter[key].add(tool_name)
@@ -640,6 +592,12 @@ async def _server_tools(plan: _McpPlan, key: str) -> list[tuple[BaseTool, _Origi
 async def _build_mcp_tools(mcp_configs: list[dict]) -> list[BaseTool]:
     """MCP 도구를 서버별로 불러와 감싼다 (app.mcp.sdk)."""
     assert_pre_marker("_build_mcp_tools")
+    from app.tool_gateway.gateway import enabled
+
+    if enabled("mcp"):
+        from app.tool_gateway.executors.mcp import selected_tools
+
+        return [item.tool for item in selected_tools(mcp_configs, leased=False)]
     if not mcp_configs:
         return []
 

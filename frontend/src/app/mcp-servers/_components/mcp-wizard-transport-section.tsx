@@ -11,7 +11,6 @@ type McpWizardTransportSectionProps = {
   readonly onPickRegistry: (entry: McpRegistryEntry) => void
   readonly onClearRegistry: () => void
   readonly onTransportChange: (transport: McpTransport) => void
-  readonly onAddArg: () => void
 }
 
 export function McpWizardTransportSection({
@@ -21,12 +20,11 @@ export function McpWizardTransportSection({
   onPickRegistry,
   onClearRegistry,
   onTransportChange,
-  onAddArg,
 }: McpWizardTransportSectionProps) {
   return (
     <div className="space-y-6">
       <McpWizardRegistrySection
-        entries={registry}
+        entries={registry.filter((entry) => entry.transport !== 'stdio')}
         selected={state.registryKey}
         onSelect={onPickRegistry}
         onClear={onClearRegistry}
@@ -36,7 +34,6 @@ export function McpWizardTransportSection({
         state={state}
         onChange={onChange}
         onTransportChange={onTransportChange}
-        onAddArg={onAddArg}
       />
     </div>
   )

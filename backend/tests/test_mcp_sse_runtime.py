@@ -17,9 +17,14 @@ from mcp.types import CONNECTION_CLOSED
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import mcp_cache, mcp_tool_loader
+from app.agent_runtime.mcp_preparation import prepare_mcp_tools
 from app.agent_runtime.mcp_strict_loader import default_discover, load_selected_mcp_tools_strict
 from app.agent_runtime.tool_failures import MAY_HAVE_RUN
 from app.mcp import sdk
+from app.models.mcp_server import McpServer
+from app.services.chat.runtime_context import build_tools_config, get_agent_with_tools
+from tests.authz.unit_scope_fixture import unit_context
+from tests.conftest import TEST_USER_ID
 from tests.mcp_http_fixture import refusing, refusing_sse_calls, serve
 from tests.test_agents import _create_model
 from tests.test_mcp_call_limit import _linked_config, _run_config
@@ -114,7 +119,9 @@ async def test_a_worker_drops_the_tools_it_loaded_over_the_former_transport(
     assert "done" in str(await (await _chat(config)).ainvoke({}))
 
     edited = await _chat({**config, "mcp_server_transport": "streamable_http"})
-    assert "temporarily unavailable" in str(await edited.ainvoke({}))
+    result = await edited.ainvoke({"type": "tool_call", "name": edited.name, "id": "2", "args": {}})
+    assert result.status == "error"
+    assert "도구 정보가 바뀌었습니다" in result.content
     assert calls == ["report"]
 
 
@@ -169,14 +176,45 @@ async def test_a_refused_call_is_not_waited_for(
     assert calls == []
 
 
-async def test_a_local_server_that_also_has_an_address_is_reached_as_before(
-    client: AsyncClient, db: AsyncSession, server: FastMCP, calls: list[str]
+async def test_a_legacy_stdio_server_with_an_address_is_not_used_for_chat_or_leases(
+    client: AsyncClient,
+    db: AsyncSession,
+    server: FastMCP,
+    calls: list[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    with serve(server) as (url, _log):
-        linked = await _linked_config(client, db, transport="stdio", command="x", url=url)
-        tool = await _lease(await _run_config(db, linked["agent_id"]))
-        assert "done" in str(await tool.ainvoke({}))
-    assert calls == ["report"]
+    def no_stdio(*_args: Any, **_kwargs: Any) -> None:
+        pytest.fail("A legacy stdio server must not start a local process")
+
+    monkeypatch.setattr(sdk, "stdio_transport", no_stdio)
+    with serve(server) as (url, log):
+        linked = await _linked_config(client, db, url=url)
+        config = await _run_config(db, linked["agent_id"])
+        chat = await _chat(config)
+        leased = await _lease(config)
+        legacy = await db.get_one(McpServer, uuid.UUID(linked["server_id"]))
+        legacy.transport = "stdio"
+        legacy.command = "unused"
+        await db.commit()
+        db.expire_all()
+        context = unit_context(TEST_USER_ID)
+        agent = await get_agent_with_tools(db, linked["agent_id"], context)
+        assert agent is not None
+        assert await build_tools_config(agent, context=context, db=db) == []
+
+        await db.refresh(legacy)
+        legacy_config = {**config, "mcp_server_transport": legacy.transport}
+        assert await mcp_tool_loader._build_mcp_tools([legacy_config]) == []
+        prepared = await prepare_mcp_tools([legacy_config], per_server_timeout=30, total_timeout=60)
+        assert not prepared.tools
+
+        for path, tool in (("chat", chat), ("lease", leased)):
+            call = {"type": "tool_call", "name": tool.name, "id": path, "args": {}}
+            result = await tool.ainvoke(call)
+            assert result.status == "error", path
+            assert "도구 정보가 바뀌었습니다" in result.content, path
+    assert not log.headers
+    assert calls == []
 
 
 @pytest.mark.parametrize("closing", [False, True])

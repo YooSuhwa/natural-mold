@@ -137,7 +137,7 @@ class Settings(AuthzSettings):
     tool_call_names_stored: bool = True
     mcp_read_only_trusted_origins: frozenset[HttpOrigin] = frozenset()
     tool_call_timeout: int = 30
-    mcp_health_check_interval_minutes: int = 5
+    mcp_health_check_interval_minutes: int | None = None
 
     data_root: str = "./data"
     spend_journal_replica_dir: str = ""
@@ -282,6 +282,7 @@ class Settings(AuthzSettings):
     mcp_runtime_url: str = ""
     mcp_runtime_token_secret: str = ""
     mcp_gateway_enabled: bool = False
+    tool_gateway_executors: str = "mcp"
 
     llm_route_health_enabled: bool = True
     llm_gateway_transport: Literal["direct", "agentgateway"] = "direct"

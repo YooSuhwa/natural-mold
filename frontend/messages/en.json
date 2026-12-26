@@ -5681,6 +5681,7 @@
       }
     },
     "detail": {
+      "unsupportedStdio": "stdio servers are unsupported. Register an HTTP or SSE server.",
       "toast": {
         "toolApproved": "Tool approved",
         "toolRejected": "Tool change rejected",
@@ -5837,21 +5838,12 @@
         "description": "Description",
         "transport": "Transport",
         "transportOptions": {
-          "stdio": "stdio",
           "sse": "SSE",
           "streamable_http": "Streamable HTTP"
         },
-        "command": "Command",
-        "commandPlaceholder": "npx",
-        "args": "Args",
-        "argsPlaceholder": "-y @modelcontextprotocol/server-github",
-        "add": "Add",
-        "argsHint": "Separate arguments with Enter, commas or spaces.",
-        "envVars": "Env Vars",
         "url": "URL",
         "urlPlaceholder": "https://example.com/mcp",
         "headers": "Headers",
-        "removeArg": "Remove {arg}",
         "removeRow": "Remove Row",
         "addRow": "Add Row"
       },

@@ -45,17 +45,17 @@ class ToolCallFailed(Exception):
 
     response: httpx.Response | None = None
     """The answer with an error status: an audit row keeps the status."""
+    write_failure: WriteFailure | None = None
+
+    def __str__(self) -> str:
+        return WriteFailureText.from_error(super().__str__(), self.write_failure)
 
 
 class UnconfirmedWrite(ToolCallFailed):
-    def __init__(self, message: str, outcome: WriteFailure) -> None:
+    def __init__(self, message: str, kind: WriteFailure) -> None:
         super().__init__(message)
-        self.outcome: WriteFailure = outcome
-
-    def __str__(self) -> str:
-        message = WriteFailureText(super().__str__())
-        message.outcome = self.outcome
-        return message
+        self.write_failure = kind
+        self.may_have_run = True
 
 
 def failed_result(error: ToolCallFailed, call: Any, name: str) -> ToolMessage | str:

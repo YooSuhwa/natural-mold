@@ -1,9 +1,12 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
-from typing import Any, Literal
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal, Protocol
 
+from langchain_core.runnables import RunnableConfig
+
+from app.agent_runtime.write_failure import WriteFailure
 from app.tools.risk import ToolRiskMetadata
 
 ExecutorKind = Literal["mcp", "http", "builtin", "workflow", "provider"]
@@ -23,3 +26,100 @@ class ToolDescriptor:
     destination_fingerprint: str
     risk: ToolRiskMetadata
     account_kind: Literal["none", "shared", "per_user", "provider"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ToolCallContext:
+    tenant_id: str | None = None
+    org_id: str | None = None
+    user_id: str | None = None
+    agent_id: str | None = None
+    run_id: str | None = None
+    conversation_id: str | None = None
+    profile_id: str | None = None
+    config: RunnableConfig | None = field(default=None, repr=False, compare=False)
+
+    @classmethod
+    def from_config(cls, config: Mapping[str, Any]) -> ToolCallContext:
+        def identity(key: str) -> str | None:
+            return str(config[key]) if config.get(key) else None
+
+        return cls(
+            tenant_id=identity("tenant_id"),
+            org_id=identity("org_id"),
+            user_id=identity("user_id"),
+            agent_id=identity("agent_id"),
+            run_id=identity("run_id"),
+            conversation_id=identity("conversation_id"),
+            profile_id=identity("profile_id"),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedCall:
+    descriptor: ToolDescriptor
+    call_id: str
+    arguments: Mapping[str, Any] = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class Allow:
+    call: PreparedCall
+
+
+@dataclass(frozen=True, slots=True)
+class NeedsApproval:
+    call: PreparedCall
+
+
+@dataclass(frozen=True, slots=True)
+class NeedsConnection:
+    call: PreparedCall
+
+
+@dataclass(frozen=True, slots=True)
+class Deny:
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class Invalid:
+    reason: str
+
+
+PrepareDecision = Allow | NeedsApproval | NeedsConnection | Deny | Invalid
+
+
+@dataclass(frozen=True, slots=True)
+class ToolResult:
+    outcome: Outcome
+    content: Any = field(repr=False)
+    artifact: Any = field(default=None, repr=False)
+    may_have_run: bool = field(default=False, kw_only=True)
+    reason: str | None = field(default=None, kw_only=True)
+    write_failure: WriteFailure | None = field(default=None, kw_only=True)
+
+
+class ToolGateway(Protocol):
+    async def list_for_agent(self, ctx: ToolCallContext) -> Sequence[ToolDescriptor]: ...
+
+    async def prepare(
+        self,
+        ctx: ToolCallContext,
+        call_id: str,
+        name: str,
+        arguments: Mapping[str, Any],
+    ) -> PrepareDecision: ...
+
+    async def execute(self, ctx: ToolCallContext, call: PreparedCall) -> ToolResult: ...
+
+
+class Executor(Protocol):
+    @property
+    def kind(self) -> ExecutorKind: ...
+
+    async def describe(self, ctx: ToolCallContext) -> Sequence[ToolDescriptor]: ...
+
+    async def invoke(
+        self, ctx: ToolCallContext, call: PreparedCall, account: Any, *, deadline: float
+    ) -> ToolResult: ...

@@ -189,7 +189,7 @@ async def create_server_from_registry(
 ) -> McpServerResponse:
     """Create a server from a curated catalog entry.
 
-    Pre-fills transport / URL / stdio command / env_var template from the
+    Pre-fills the transport and URL of a network server from the
     registry, then sticks the user-supplied name and (optional)
     ``credential_id`` on top. Unknown ``registry_key`` is a 400 — the
     catalog is the source of truth.
@@ -380,9 +380,9 @@ async def import_servers(
     """Bulk import MCP server definitions.
 
     Accepts the Claude Desktop ``{mcpServers: {<name>: {...}}}`` shape. Each
-    entry can use ``command`` / ``args`` / ``env`` (stdio, inferred when
-    ``transport`` is omitted) or ``transport`` + ``url`` + ``headers``
-    (Moldy network extension). ``credential_id`` is honoured when present
+    entry needs a network ``transport`` and ``url``, with optional ``headers``.
+    Local commands (stdio) are reported as unsupported per entry.
+    ``credential_id`` is honoured when present
     and owned by the caller.
 
     With ``overwrite=false`` (default) duplicates are skipped; with

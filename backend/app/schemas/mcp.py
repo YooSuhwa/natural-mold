@@ -12,6 +12,7 @@ from app.schemas.credential_binding import CredentialMode
 from app.schemas.timestamp import UtcDatetime
 
 Transport = Literal["stdio", "sse", "streamable_http"]
+NetworkTransport = Literal["sse", "streamable_http"]
 Status = Literal["unknown", "connected", "auth_needed", "unreachable", "timeout", "disabled"]
 CallTimeoutSeconds = Annotated[int, Field(ge=1, le=MAX_CALL_TIMEOUT_SECONDS)]
 
@@ -29,7 +30,7 @@ assert set(STATUSES) == {  # noqa: S101 — import-time consistency check
 class McpServerCreate(BaseModel):
     name: str
     description: str | None = None
-    transport: Transport
+    transport: NetworkTransport
     url: str | None = None
     command: str | None = None
     args: list[Any] = Field(default_factory=list)
@@ -44,7 +45,7 @@ class McpServerUpdate(BaseModel):
 
     name: str | None = None
     description: str | None = None
-    transport: Transport | None = None
+    transport: NetworkTransport | None = None
     url: str | None = None
     command: str | None = None
     args: list[Any] | None = None
@@ -168,7 +169,7 @@ class McpProbeRequest(BaseModel):
     the curated catalog.
     """
 
-    transport: Transport | None = None
+    transport: NetworkTransport | None = None
     url: str | None = None
     command: str | None = None
     headers: dict[str, Any] = Field(default_factory=dict)

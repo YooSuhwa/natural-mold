@@ -24,7 +24,9 @@ from app.mcp import discovery as mcp_discovery
 from app.models.mcp_server import McpServer
 
 logger = logging.getLogger("app.services.mcp_service")
-_POLLABLE = or_(McpServer.is_system.is_(True), McpServer.status != "disabled")
+_POLLABLE = McpServer.transport.in_(("sse", "streamable_http")) & or_(
+    McpServer.is_system.is_(True), McpServer.status != "disabled"
+)
 
 
 async def poll_mcp_servers_health(

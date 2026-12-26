@@ -14,6 +14,7 @@ from app.authz.notifications import Target, notify, resource_link, resource_mana
 from app.mcp import review
 from app.mcp.auth import resolve_mcp_auth
 from app.mcp.client import connect_and_list
+from app.mcp.domain import UNSUPPORTED_STDIO
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
 
@@ -22,6 +23,14 @@ REVIEW_NEEDED_KIND = "mcp_tool.review_needed"
 
 async def _probe(db: AsyncSession, server: McpServer) -> dict[str, Any]:
     credential = await require_mcp_probe_scope(db, server, server.credential_id)
+    if server.transport == "stdio":
+        return {
+            "success": False,
+            "server_info": {},
+            "tools": [],
+            "error": UNSUPPORTED_STDIO,
+            "status": "unreachable",
+        }
     auth = await resolve_mcp_auth(
         db,
         credential_id=server.credential_id,

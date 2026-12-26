@@ -29,6 +29,9 @@ from app.security import key_provider
 from app.security.cipher import CipherKey
 from app.tools.keys import ref_of
 
+pytestmark = pytest.mark.usefixtures("legacy_mcp_discovery")
+
+
 OPENAI = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 GEMINI = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_.:-]{0,63}$")
 

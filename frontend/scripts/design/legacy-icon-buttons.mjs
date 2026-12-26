@@ -1,5 +1,4 @@
 export const legacyIconButtons = [
-  ['src/app/mcp-servers/_components/mcp-wizard-manual-section.tsx', 'X', '221194c86cdba6436e8e'],
   [
     'src/app/skills/builder/[sessionId]/_components/skill-builder-rail.tsx',
     'ArrowLeftIcon',

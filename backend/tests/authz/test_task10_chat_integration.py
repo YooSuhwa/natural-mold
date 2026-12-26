@@ -364,7 +364,7 @@ async def test_native_chat_answers_without_a_silent_mcp_server(
 
     _prepared(harness, row)
     task10_lane.track(row.id, leased=True)
-    assert server.discoveries == 1 and server.open_sessions == 0
+    assert server.discoveries == 0 and server.open_sessions == 0
     assert [harness.seeded.root_model] == kit.SENDS
     archived = await finish(task10_lane.lifecycle(admin, "archive"))
     assert archived.status_code == 200

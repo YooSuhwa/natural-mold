@@ -94,7 +94,7 @@ async def test_chat_and_protocol_start_consume_the_exact_lease(
 
     _assert_prepared(harness, row, sends=1)
     assert harness.resolutions == [(False, True)]
-    assert harness.server.discoveries == 1
+    assert harness.server.discoveries == 0
     assert _human_texts() == ["hi"]
     async with TestSession() as check:
         chunks = await check.scalar(

@@ -1,18 +1,6 @@
-"""Strict pre-marker MCP loading (parent Task 10, internal I13).
+"""Bind selected MCP tools once per lease, with stable opaque IDs and per-server auth.
 
-Unlike the cached legacy loader this performs exactly one uncached discovery
-per selected server, all servers at the same time. A server that gives no tool list
-leaves its tools unavailable, as in the legacy loader, and the run goes on; one that
-answers without a selected tool, or hides it, still fails the preparation. Auth injection is
-scoped per server (two servers exposing the same tool name never see each
-other's injected arguments), wrapped tools send each call exactly once (no
-retry re-send under a single dispatch permit), and every reason/descriptor
-uses an opaque server id so URL-embedded secrets never reach errors, digests
-or model-visible tool names.
-
-Retained tools hold only their connection config: each permitted call opens a
-fresh session (``tools/call`` only, never ``list_tools``), so no discovery
-happens after the marker.
+Without the MCP executor, use bounded uncached discovery and surface unavailable tools.
 """
 
 from __future__ import annotations
@@ -115,6 +103,12 @@ async def load_selected_mcp_tools_strict(
     """A missing or hidden selected tool raises; a failed discovery leaves stand-ins."""
 
     assert_pre_marker("load_selected_mcp_tools_strict")
+    from app.tool_gateway.gateway import enabled
+
+    if enabled("mcp"):
+        from app.tool_gateway.executors.mcp import selected_tools
+
+        return selected_tools(mcp_configs, leased=True)
     plan = _plan_mcp_servers(mcp_configs)
     lease_ids = _lease_server_ids(plan)
     loaded: list[StrictMcpTool] = []

@@ -15561,7 +15561,7 @@
     },
     "/api/mcp-servers/from-registry": {
       "post": {
-        "description": "Create a server from a curated catalog entry.\n\nPre-fills transport / URL / stdio command / env_var template from the\nregistry, then sticks the user-supplied name and (optional)\n``credential_id`` on top. Unknown ``registry_key`` is a 400 — the\ncatalog is the source of truth.",
+        "description": "Create a server from a curated catalog entry.\n\nPre-fills the transport and URL of a network server from the\nregistry, then sticks the user-supplied name and (optional)\n``credential_id`` on top. Unknown ``registry_key`` is a 400 — the\ncatalog is the source of truth.",
         "operationId": "create_server_from_registry_api_mcp_servers_from_registry_post",
         "requestBody": {
           "content": {
@@ -15603,7 +15603,7 @@
     },
     "/api/mcp-servers/import": {
       "post": {
-        "description": "Bulk import MCP server definitions.\n\nAccepts the Claude Desktop ``{mcpServers: {<name>: {...}}}`` shape. Each\nentry can use ``command`` / ``args`` / ``env`` (stdio, inferred when\n``transport`` is omitted) or ``transport`` + ``url`` + ``headers``\n(Moldy network extension). ``credential_id`` is honoured when present\nand owned by the caller.\n\nWith ``overwrite=false`` (default) duplicates are skipped; with\n``overwrite=true`` an existing same-named server is updated in place\n(its tool links are preserved because the row keeps its id).",
+        "description": "Bulk import MCP server definitions.\n\nAccepts the Claude Desktop ``{mcpServers: {<name>: {...}}}`` shape. Each\nentry needs a network ``transport`` and ``url``, with optional ``headers``.\nLocal commands (stdio) are reported as unsupported per entry.\n``credential_id`` is honoured when present\nand owned by the caller.\n\nWith ``overwrite=false`` (default) duplicates are skipped; with\n``overwrite=true`` an existing same-named server is updated in place\n(its tool links are preserved because the row keeps its id).",
         "operationId": "import_servers_api_mcp_servers_import_post",
         "requestBody": {
           "content": {
@@ -61979,7 +61979,6 @@
           "anyOf": [
             {
               "enum": [
-                "stdio",
                 "sse",
                 "streamable_http"
               ],
@@ -62268,7 +62267,6 @@
         },
         "transport": {
           "enum": [
-            "stdio",
             "sse",
             "streamable_http"
           ],
@@ -62920,7 +62918,6 @@
           "anyOf": [
             {
               "enum": [
-                "stdio",
                 "sse",
                 "streamable_http"
               ],

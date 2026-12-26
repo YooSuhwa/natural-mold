@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
+from functools import partial, wraps
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
@@ -10,7 +11,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,7 +20,7 @@ from app.agent_runtime.langgraph_agent_stream_runner import resume_agent_stream_
 from app.authz.independent_job_execution import authorize_independent_job_execution
 from app.authz.org_context import OrgContext
 from app.config import settings
-from app.database import Base
+from app.database import Base, platform_session
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
 from app.models.agent_subagent import AgentSubAgentLink
@@ -27,12 +28,20 @@ from app.models.audit_event import AuditEvent
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun, ConversationRunToolReceipt, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
+from app.models.execution_contract import (
+    Attempt,
+    BudgetPeriod,
+    ChargeLink,
+    ExecutionRequest,
+    Reservation,
+)
 from app.models.independent_chat_job import IndependentChatJob
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.memory import UserMemorySettings
 from app.models.model import Model
 from app.models.organization import OrganizationMember, Tenant
+from app.models.spend_event import SpendEvent
 from app.schemas.independent_chat_job import IndependentJobCreate
 from app.services import (
     conversation_run_worker,
@@ -82,6 +91,11 @@ async def handoff(
     child.runtime_policy = {"version": 1}
     with_approval = getattr(request, "param", None) == "approval"
     if with_approval:
+        model.cost_per_input_token = Decimal("0.000001")
+        model.cost_per_output_token = Decimal("0.000004")
+        model.max_output_tokens = 100
+        tenant = await db.get_one(Tenant, child.tenant_id)
+        tenant.limits = {**tenant.limits, "monthly_spend_limit": "1"}
         service = McpServer(
             tenant_id=child.tenant_id,
             org_id=child.org_id,
@@ -121,11 +135,19 @@ async def handoff(
     akit.patch_keys(monkeypatch)
     for module in (prepared_conversation_start, prepared_conversation_executor):
         monkeypatch.setattr(module, "prepared_run_root", lambda: tmp_path / "leases")
-    call = AIMessage("", tool_calls=[{"name": "lookup", "args": {}, "id": "lookup-1"}])
+    call = AIMessage(
+        "",
+        tool_calls=[{"name": "lookup", "args": {}, "id": "lookup-1"}],
+        usage_metadata={"input_tokens": 10, "output_tokens": 4, "total_tokens": 14},
+    )
     factory = kit.ScriptedFactory(
         {model.model_name: [call if with_approval else AIMessage("result")]}
     )
     server = kit.FakeMcpServer()
+    server.install(monkeypatch)
+    monkeypatch.setattr(
+        "app.services.moldy_turns.platform_session", partial(platform_session, maker=TestSession)
+    )
     monkeypatch.setattr(
         prepared_run_inputs, "materializer_seams", lambda: kit.seams(factory, server)
     )
@@ -361,7 +383,34 @@ async def test_orphaned_materialized_child_is_never_relaunched_with_ordinary_lea
 async def test_child_approves_one_tool_after_parent_finished(
     db: AsyncSession, handoff: Handoff, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    await _decide_child_tool(db, handoff, monkeypatch, approve=True)
+
+
+@pytest.mark.parametrize("handoff", ["approval"], indirect=True)
+async def test_child_rejects_one_tool_after_parent_finished(
+    db: AsyncSession, handoff: Handoff, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _decide_child_tool(db, handoff, monkeypatch, approve=False)
+
+
+async def _decide_child_tool(
+    db: AsyncSession, handoff: Handoff, monkeypatch: pytest.MonkeyPatch, *, approve: bool
+) -> None:
     job, ctx = handoff.job, handoff.context
+    decision = {"type": "approve"} if approve else {"type": "reject", "message": "No lookup"}
+    results: list[ToolMessage] = []
+    generate = kit.GuardedScriptedModel._agenerate
+
+    @wraps(generate)
+    async def capture(
+        model: kit.GuardedScriptedModel, messages: list[Any], *args: Any, **kwargs: Any
+    ) -> Any:
+        results.extend(
+            m for m in messages if isinstance(m, ToolMessage) and m.tool_call_id == "lookup-1"
+        )
+        return await generate(model, messages, *args, **kwargs)
+
+    monkeypatch.setattr(kit.GuardedScriptedModel, "_agenerate", capture)
     monkeypatch.setattr(settings, "inbox_agent_sources_enabled", False)
     monkeypatch.setattr(
         "app.services.conversation_run_execution.record_interrupted_run_best_effort", AsyncMock()
@@ -370,7 +419,12 @@ async def test_child_approves_one_tool_after_parent_finished(
     first = await qkit.await_run(job.child_run_id)
     assert first.status == "interrupted", first.error_code
     assert handoff.server.calls == 0
-    handoff.factory.scripts = {handoff.model_name: [AIMessage("lookup result")]}
+    assert handoff.server.discoveries == 0
+    await _check_child_spend(handoff, first)
+    response = AIMessage(
+        "done", usage_metadata={"input_tokens": 12, "output_tokens": 5, "total_tokens": 17}
+    )
+    handoff.factory.scripts = {handoff.model_name: [response]}
     resume = OwnedExecutionRequest(
         job.child_conversation_id,
         job.child_agent_id,
@@ -401,15 +455,79 @@ async def test_child_approves_one_tool_after_parent_finished(
         conversation_id=job.child_conversation_id,
         cfg=cfg,
         user=user,
-        input_payload={"decisions": [{"type": "approve"}]},
+        input_payload={"decisions": [decision]},
         moldy_source="resume",
         executor_fn=resume_agent_stream_langgraph,
     )
     resumed = await qkit.await_run(accepted.run_id)
     assert resumed.status == "completed", resumed.error_code
     assert resumed.id != first.id and resumed.parent_run_id == first.id
+    assert await recover_conversation_queue() == 0
     assert len(kit.SENDS) == 2
-    assert handoff.server.calls == 1
+    assert handoff.server.discoveries == 0
+    [result] = results
+    if approve:
+        assert handoff.server.calls == 1
+        assert result.status == "success" and "mcp" in result.text
+    else:
+        assert handoff.server.calls == 0
+        assert result.status == "error" and "No lookup" in result.text
+    await _check_child_spend(handoff, first, resumed)
+
+
+async def _check_child_spend(
+    handoff: Handoff, first: ConversationRun, resumed: ConversationRun | None = None
+) -> None:
+    """The paused turn and its continuation each own just their model send."""
+    expected = {str(first.id): (10, 4, Decimal("0.000026"))}
+    if resumed:
+        expected[str(resumed.id)] = (12, 5, Decimal("0.000032"))
+    tenant_id = handoff.context.tenant_id
+    async with TestSession() as view:
+        rows = await view.execute(
+            select(ExecutionRequest.source_id, Attempt, Reservation, SpendEvent)
+            .join(Attempt, Attempt.request_id == ExecutionRequest.request_id)
+            .join(Reservation, Reservation.effect_id == Attempt.effect_id)
+            .join(ChargeLink, ChargeLink.attempt_id == Attempt.attempt_id)
+            .join(SpendEvent, SpendEvent.event_id == ChargeLink.spend_event_id)
+            .where(
+                ExecutionRequest.tenant_id == tenant_id, ExecutionRequest.source_kind == "llm_run"
+            )
+        )
+        events = set()
+        for source_id, attempt, reservation, event in rows:
+            tokens_in, tokens_out, cost = expected.pop(source_id)
+            assert attempt.outcome == "success" and attempt.purpose == "chat"
+            assert (event.user_id, event.agent_id) == (
+                handoff.context.user_id,
+                handoff.job.child_agent_id,
+            )
+            assert (event.tokens_in, event.tokens_out, event.cost_source) == (
+                tokens_in,
+                tokens_out,
+                "catalog",
+            )
+            assert reservation.state == "settled" and reservation.max_amount >= cost
+            assert reservation.actual_amount == event.cost_usd == cost
+            events.add(event.event_id)
+        assert not expected
+        assert (
+            set(
+                await view.scalars(
+                    select(SpendEvent.event_id).where(SpendEvent.tenant_id == tenant_id)
+                )
+            )
+            == events
+        )
+        [period] = (
+            await view.scalars(
+                select(BudgetPeriod).where(
+                    BudgetPeriod.tenant_id == tenant_id, BudgetPeriod.axis == "tenant"
+                )
+            )
+        ).all()
+        assert period.held == 0
+        assert period.posted == Decimal("0.000058" if resumed else "0.000026")
 
 
 @pytest.mark.parametrize("weekly", [True, False])

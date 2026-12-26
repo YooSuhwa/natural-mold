@@ -140,6 +140,7 @@ def test_a_config_without_a_company_records_nothing() -> None:
     assert decisions.DecisionContext.from_config({}, risk_level=None, gateway=False) is None
 
 
+@pytest.mark.usefixtures("legacy_mcp_discovery")
 async def test_the_default_and_the_lease_path_record_the_same_decision(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -164,6 +165,7 @@ async def test_the_default_and_the_lease_path_record_the_same_decision(
     assert default._decision_context is not None  # type: ignore[attr-defined]  # noqa: SLF001
 
 
+@pytest.mark.usefixtures("legacy_mcp_discovery")
 async def test_unverified_mcp_write_is_not_repeated_by_default_loader(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

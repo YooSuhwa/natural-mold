@@ -17,14 +17,12 @@ type McpWizardManualSectionProps = {
   readonly state: McpWizardFormState
   readonly onChange: (patch: McpWizardFormPatch) => void
   readonly onTransportChange: (transport: McpTransport) => void
-  readonly onAddArg: () => void
 }
 
 export function McpWizardManualSection({
   state,
   onChange,
   onTransportChange,
-  onAddArg,
 }: McpWizardManualSectionProps) {
   const t = useTranslations('mcp.wizard.manual')
   const isHttp = state.transport === 'sse' || state.transport === 'streamable_http'
@@ -58,7 +56,7 @@ export function McpWizardManualSection({
       <div className="space-y-1.5">
         <label>{t('transport')}</label>
         <div className="flex flex-wrap gap-2">
-          {(['stdio', 'sse', 'streamable_http'] as const).map((option) => {
+          {(['sse', 'streamable_http'] as const).map((option) => {
             const active = state.transport === option
             return (
               <button
@@ -77,71 +75,6 @@ export function McpWizardManualSection({
           })}
         </div>
       </div>
-
-      {state.transport === 'stdio' ? (
-        <div className="space-y-3">
-          <div className="space-y-1.5">
-            <label htmlFor="mcp-command">
-              {t('command')} <span className="text-destructive">*</span>
-            </label>
-            <Input
-              id="mcp-command"
-              value={state.command}
-              placeholder={t('commandPlaceholder')}
-              onChange={(event) => onChange({ command: event.target.value })}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label>{t('args')}</label>
-            <div className="flex flex-wrap gap-1.5">
-              {state.args.map((arg, index) => (
-                <span
-                  key={`${arg}-${index}`}
-                  className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 font-mono text-xs"
-                >
-                  {arg}
-                  <button
-                    type="button"
-                    aria-label={t('removeArg', { arg })}
-                    onClick={() =>
-                      onChange({ args: state.args.filter((_, itemIndex) => itemIndex !== index) })
-                    }
-                    className="text-muted-foreground hover:text-destructive"
-                  >
-                    <X className="size-3" />
-                  </button>
-                </span>
-              ))}
-            </div>
-            <div className="flex gap-2">
-              <Input
-                value={state.argDraft}
-                placeholder={t('argsPlaceholder')}
-                onChange={(event) => onChange({ argDraft: event.target.value })}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault()
-                    onAddArg()
-                  }
-                }}
-              />
-              <Button type="button" variant="outline" onClick={onAddArg}>
-                {t('add')}
-              </Button>
-            </div>
-            <p className="text-xs text-muted-foreground">{t('argsHint')}</p>
-          </div>
-
-          <KeyValueRows
-            label={t('envVars')}
-            rows={state.envVars}
-            onRowsChange={(envVars) => onChange({ envVars })}
-            keyPlaceholder="GITHUB_TOKEN"
-            valuePlaceholder="{{ $credentials.token }}"
-          />
-        </div>
-      ) : null}
 
       {isHttp ? (
         <div className="space-y-3">

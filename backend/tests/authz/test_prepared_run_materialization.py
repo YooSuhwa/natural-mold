@@ -118,7 +118,7 @@ async def test_complete_lease_activates_after_commit_with_exact_trace(
     for phase in EXPECTED_TRACE:
         assert f" {phase}_ms=" in timing
     assert " total_ms=" in timing
-    assert server.discoveries == 1 and transient == ["closed:sends=0"]
+    assert server.discoveries == 0 and transient == ["closed:sends=0"]
     row = await _run_row(queued.run_id)
     assert row.status == "running" and row.runtime_materialization_sha256 == lease.digest
     assert row.owner_token is None and row.owner_generation == 0

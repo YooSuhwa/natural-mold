@@ -106,6 +106,7 @@ async def _materialize(queued: kit.QueuedRun, inputs: Any, seams: Any) -> Any:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_mcp_discovery")
 async def test_cancel_during_mcp_discovery_rolls_back_and_closes_transient(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -125,7 +126,8 @@ async def test_cancel_during_mcp_discovery_rolls_back_and_closes_transient(
     )
     factory = kit.ScriptedFactory({"root": [AIMessage("done")]})
     task = asyncio.ensure_future(_materialize(queued, inputs, kit.seams(factory, server)))
-    await server.started.wait()
+    async with asyncio.timeout(30):
+        await server.started.wait()
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task

@@ -62,14 +62,15 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
   const errorMessage = useApiErrorMessage()
   const rows = useMemo(() => (server ? [server] : []), [server])
   const access = useResourceAccess('mcp_server', rows)
-  const canEdit = access.can(server, 'can_edit')
+  const supported = server?.transport !== 'stdio'
+  const canEdit = supported && access.can(server, 'can_edit')
   const { data: credentialTypes } = useCredentialTypes()
   const credentialTypeKeys = useMemo(
     () => (credentialTypes ?? []).map((type) => type.key),
     [credentialTypes],
   )
   const canDelete = access.can(server, 'can_delete')
-  const canManage = access.can(server, 'can_share')
+  const canManage = supported && access.can(server, 'can_share')
   const registration = useRegistrationStatus('mcp_server', serverId ?? '', canEdit)
   const administratorsReview = registration.data?.administrators_review_tools === true
 
@@ -198,7 +199,7 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
               />
             }
             title={server.name}
-            description={server.transport}
+            description={supported ? server.transport : t('unsupportedStdio')}
             actions={
               <div className="flex items-center gap-2">
                 {server.is_system ? (
@@ -251,7 +252,7 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
             <div className="space-y-1.5">
               <label className="text-xs font-medium">{t('endpoint')}</label>
               <div className="rounded-md border border-border/60 bg-muted/40 p-2 font-mono text-xs break-all">
-                {server.transport === 'stdio' ? server.command : server.url}
+                {supported ? server.url : t('unsupportedStdio')}
               </div>
             </div>
 

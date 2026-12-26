@@ -114,6 +114,18 @@ async def setup_db():
 
 
 @pytest.fixture
+def legacy_mcp_discovery(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise the explicit fallback for discovery, cache and pre-catalog fixtures."""
+    monkeypatch.setattr(
+        settings,
+        "tool_gateway_executors",
+        ",".join(
+            kind for kind in settings.tool_gateway_executors.split(",") if kind.strip() != "mcp"
+        ),
+    )
+
+
+@pytest.fixture
 def automatic_web_protection(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.config import settings
 

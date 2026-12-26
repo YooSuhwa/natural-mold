@@ -61,6 +61,7 @@ async def create_fixture_records(
             description=descriptor.get("description"),
             input_schema=descriptor.get("input_schema") or {},
             metadata_json=descriptor.get("metadata"),
+            annotations_json=descriptor.get("annotations"),
             enabled=True,
         )
         db.add(tool)

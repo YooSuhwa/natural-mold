@@ -3,6 +3,7 @@ import resourceStyle from '@/components/shared/resource-card.module.css'
 
 import { useCanPublishMarketplace } from '@/components/marketplace/use-marketplace-publish'
 import { Activity, ChevronRight, Server } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 
 import { StatusChip } from '@/components/shared/status-chip'
 import { RegistrationBadge } from '@/features/registration/components/registration-badge'
@@ -61,6 +62,8 @@ export function McpServerCard({
   myPermissions,
 }: McpServerCardProps) {
   const canPublish = useCanPublishMarketplace()
+  const t = useTranslations('mcp.detail')
+  const supported = server.transport !== 'stdio'
   const tone = getResourceTone(server.transport)
   const recencyLabel = checkedAtLabel || lastResponseLabel
 
@@ -79,14 +82,20 @@ export function McpServerCard({
       </ResourceListCard.Header>
 
       <ResourceCardTitle>{server.name}</ResourceCardTitle>
-      <ResourceCardDescription>{server.description ?? endpointLabel}</ResourceCardDescription>
-      <ResourceCardSubtext tone="mono">{endpointLabel}</ResourceCardSubtext>
+      <ResourceCardDescription>
+        {supported ? (server.description ?? endpointLabel) : t('unsupportedStdio')}
+      </ResourceCardDescription>
+      {supported ? <ResourceCardSubtext tone="mono">{endpointLabel}</ResourceCardSubtext> : null}
 
       <ResourceListCard.StatusRow>
-        <StatusChip
-          variant={server.status === 'timeout' ? 'timeout' : (healthEntry?.status ?? server.status)}
-          className={resourceStatusChipClassName}
-        />
+        {supported ? (
+          <StatusChip
+            variant={
+              server.status === 'timeout' ? 'timeout' : (healthEntry?.status ?? server.status)
+            }
+            className={resourceStatusChipClassName}
+          />
+        ) : null}
         <RegistrationBadge state={server.registration_state} />
       </ResourceListCard.StatusRow>
 
@@ -98,7 +107,7 @@ export function McpServerCard({
 
       <ResourceListCard.Footer className="justify-between">
         <div className="flex min-w-0 items-center gap-1">
-          {canEdit ? (
+          {canEdit && supported ? (
             <Button
               type="button"
               variant="ghost"
@@ -113,7 +122,7 @@ export function McpServerCard({
               {checkNowLabel}
             </Button>
           ) : null}
-          {canShare && canPublish ? (
+          {canShare && supported && canPublish ? (
             <Button
               type="button"
               variant="ghost"

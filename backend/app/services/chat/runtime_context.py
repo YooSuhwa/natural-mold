@@ -297,7 +297,7 @@ async def build_tools_config(
             required=server_required[server.id],
             tool_names=links[str(server.id)],
         )
-        if resolution is None or (resolver.preview and _app_only(mcp_tool)):
+        if resolution is None or _app_only(mcp_tool):
             continue
         configs.append(
             {
@@ -321,7 +321,7 @@ async def build_tools_config(
                 "mcp_call_timeout_seconds": server.call_timeout_seconds,
                 "mcp_tool_id": str(mcp_tool.id),
                 "mcp_tool_name": mcp_tool.name,
-                "mcp_approved_definition": review.approved_definition(mcp_tool),
+                "mcp_approved_definition": review.runtime_definition(mcp_tool),
                 "mcp_reviewed_fingerprint": mcp_tool.approved_fingerprint,
                 **default_config(mcp_tool.approval_default, server.approval_default),
                 **asks_first(agent, mcp_link_of[mcp_tool.id], server),
@@ -329,6 +329,11 @@ async def build_tools_config(
                 "mcp_transport_headers": resolution.headers,
                 "credentials": resolution.credentials,
                 **mcp_auth_fields(server, resolution.resolved, runtime_actor_user_id, identity),
+                **(
+                    {CONNECTION_REVISION: resolution.resolved.connection_revision}
+                    if resolution.resolved and resolution.resolved.connection_revision
+                    else {}
+                ),
                 **execution_fields(resolution.resolved),
                 **room_connection_fields(context, server, resolution.resolved),
                 "credential_destination": destination_config(

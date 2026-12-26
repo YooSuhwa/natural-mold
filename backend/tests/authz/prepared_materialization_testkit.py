@@ -150,6 +150,18 @@ class FakeMcpServer:
     discoveries: int = 0
     calls: int = 0
 
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from app.mcp import sdk
+
+        async def call(
+            transport: object, name: str, arguments: Any, **kwargs: Any
+        ) -> sdk.CallResult:
+            assert name in self.names
+            self.calls += 1
+            return sdk.CallResult([], {"result": "mcp"}, None, False)
+
+        monkeypatch.setattr(sdk, "call_tool", call)
+
     async def discover(self, _key: str, _config: dict, _inject: dict) -> list[BaseTool]:
         self.discoveries += 1
 
@@ -166,6 +178,8 @@ def mcp_config(name: str = "lookup") -> dict[str, Any]:
     return {
         "name": name,
         "mcp_tool_name": name,
+        "mcp_tool_id": str(uuid.uuid4()),
+        "mcp_approved_definition": {"description": name, "input_schema": {"type": "object"}},
         "mcp_server_url": "https://mcp.test/a",
         "mcp_transport_headers": {"Authorization": "Bearer mcp-secret"},
         "connection_id": "conn-1",

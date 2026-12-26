@@ -456,7 +456,7 @@ async def call_tool(
             if exc.error.code == GATEWAY_REFUSED_CODE and gateway.enabled():
                 raise GatewayRefused(exc.error.message) from None
             if exc.error.code in _NOT_RUN_CODES:
-                raise ToolAnsweredError(exc.error.message) from None
+                raise answered_error(name, exc.error.message) from None
             raise
     return CallResult(
         content=list(result.content),
@@ -486,6 +486,20 @@ def connection_closed(error: BaseException) -> bool:
 
 class ToolAnsweredError(ToolException):
     """The server ran the call and answered with an error, so its outcome is known."""
+
+
+class ToolMissingError(ToolAnsweredError):
+    """The selected tool is missing from the server's current catalog."""
+
+
+def answered_error(name: str, message: str) -> ToolAnsweredError:
+    text = message.casefold().strip()
+    if name.casefold() in text and (
+        text.startswith(("unknown tool", "no such tool", "tool not found"))
+        or (text.startswith("tool ") and text.endswith((" not found", " does not exist")))
+    ):
+        return ToolMissingError(message)
+    return ToolAnsweredError(message)
 
 
 def _content_block(content: Any) -> Any:
@@ -601,7 +615,7 @@ def as_langchain_tool(
             blocks = [create_text_block(text=text)]
         if result.is_error:
             texts = [b.get("text", "") for b in blocks if b.get("type") == "text"]
-            raise ToolAnsweredError("\n".join(texts) if texts else str(blocks))
+            raise answered_error(definition.name, "\n".join(texts) if texts else str(blocks))
         return blocks, _artifact(result)
 
     return StructuredTool(
@@ -643,6 +657,7 @@ __all__ = [
     "HttpxBridge",
     "ServerInfo",
     "ServerRefusal",
+    "answered_error",
     "ToolDefinition",
     "as_langchain_tool",
     "call_tool",

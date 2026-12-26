@@ -121,6 +121,7 @@ async def create_e2e_mcp_apps_fixture(
                 "mcp_server_id": str(records.server_id),
                 "mcp_tool_id": str(tool.id),
                 "mcp_tool_name": tool.name,
+                "mcp_approved_definition": descriptors[tool.name],
                 "mcp_transport_headers": {},
                 "conversation_id": str(conversation.id),
                 "user_id": str(user.id),

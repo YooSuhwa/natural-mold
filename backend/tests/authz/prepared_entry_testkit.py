@@ -87,6 +87,7 @@ def enable(
     SEEN.clear()
     harness = Harness(seeded, RecordingFactory(scripts), kit.FakeMcpServer())
     seams = kit.seams(harness.factory, harness.server)
+    harness.server.install(monkeypatch)
     monkeypatch.setattr(prepared_run_inputs, "materializer_seams", lambda: seams)
     root = tmp_path / "prepared-runs"
     for module in (prepared_conversation_start, prepared_conversation_executor):
