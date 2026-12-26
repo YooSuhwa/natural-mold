@@ -235,7 +235,8 @@ async def test_the_embedder_uses_the_model_and_its_providers_platform_key(
     await db.commit()
     from app.services import system_credential_resolver as resolver
 
-    find = AsyncMock(return_value=object())
+    resolved_id = uuid.uuid4()
+    find = AsyncMock(return_value=SimpleNamespace(id=resolved_id))
     monkeypatch.setattr(resolver.credential_service, "find_system_by_definition", find)
     monkeypatch.setattr(resolver, "open_values", AsyncMock(return_value={"api_key": "k-test"}))
     embedder = await memory_vectors.embedder_for(db, tenant)
@@ -246,6 +247,7 @@ async def test_the_embedder_uses_the_model_and_its_providers_platform_key(
         4,
     )
     assert embedder.base_url == "http://litellm.test/v1" and embedder.api_key == "k-test"
+    assert embedder.credential_id == resolved_id
     find.assert_awaited_once()
     resolved = await memory_embedder.resolve_embedder(TEST_TENANT_ID)
     assert resolved is not None and resolved.dimensions == 512
@@ -283,7 +285,7 @@ async def test_discovery_lists_one_kind(
 
     monkeypatch.setitem(model_discovery._DISPATCH, "openai_compatible", (fake, "openai_compatible"))
     monkeypatch.setattr(model_discovery, "open_values", AsyncMock(return_value={}))
-    credential: Any = SimpleNamespace(definition_key="openai_compatible")
+    credential: Any = SimpleNamespace(definition_key="openai_compatible", tenant_id=TEST_TENANT_ID)
     result = await model_discovery.discover_from_credential(db, credential, kind=kind)
     assert [m.model_name for m in result] == names
     credential.definition_key = "anthropic"

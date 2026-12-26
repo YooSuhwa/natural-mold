@@ -20,12 +20,15 @@ from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import Exists
 
 from app.agent_runtime import event_names
+from app.agent_runtime.ag_ui_v1_usage import model_usage_label
 from app.agent_runtime.runtime_policy import RuntimePolicySnapshotError
+from app.authz.company_catalog import model_scope
 from app.authz.conversation_run_scope import (
     RunConversationTarget,
     lock_run_conversation,
     private_run_predicate,
     resume_parent_predicate,
+    settled_chat_charge_predicate,
 )
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
@@ -34,8 +37,16 @@ from app.authz.private_actor import require_private_actor
 from app.config import settings
 from app.exceptions import ConflictError
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
-from app.models.conversation_run import RUN_ACTIVE_STATUSES, RUN_TERMINAL_STATUSES, ConversationRun
+from app.models.conversation_run import (
+    RUN_ACTIVE_STATUSES,
+    RUN_OPERATIONS,
+    RUN_TERMINAL_STATUSES,
+    ConversationRun,
+)
 from app.models.conversation_run_input import ConversationRunInput
+from app.models.model import Model
+from app.models.spend_event import SpendEvent
+from app.models.token_usage import TokenUsage
 from app.schemas.conversation_scope import ConversationPolicyTarget
 from app.services import trace_storage
 from app.services.artifact_service import finalize_artifacts_for_run
@@ -276,7 +287,41 @@ async def get_run_for_user(
     return result.scalar_one_or_none()
 
 
+async def used_chat_model(
+    db: AsyncSession, run: ConversationRun, conversation: Conversation
+) -> str | None:
+    if conversation.source != "ui" or run.source not in RUN_OPERATIONS:
+        return None
+    charged_model = (
+        select(Model.model_name)
+        .select_from(SpendEvent)
+        .join(Model, Model.id == SpendEvent.model_id)
+        .where(
+            settled_chat_charge_predicate(conversation),
+            SpendEvent.usage_id == TokenUsage.id,
+            SpendEvent.purpose.in_(("chat", "chat_refusal_retry")),
+            model_scope(conversation.tenant_id),
+        )
+        .order_by(SpendEvent.created_at.desc(), SpendEvent.event_id.desc())
+        .limit(1)
+        .correlate(TokenUsage)
+        .scalar_subquery()
+    )
+    name = await db.scalar(
+        select(func.coalesce(charged_model, TokenUsage.model_name)).where(
+            TokenUsage.run_id == run.id,
+            TokenUsage.conversation_id == conversation.id,
+            TokenUsage.tenant_id == conversation.tenant_id,
+            TokenUsage.org_id == conversation.org_id,
+            TokenUsage.caller_user_id == conversation.user_id,
+            TokenUsage.agent_id == conversation.agent_id,
+        )
+    )
+    return model_usage_label(name) if name != "unknown" else None
+
+
 __all__ = [
+    "used_chat_model",
     "ALLOWED_TRANSITIONS",
     "RUN_ACTIVE_STATUSES",
     "RUN_TERMINAL_STATUSES",

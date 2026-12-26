@@ -65,6 +65,7 @@ async def collect_conversation_secret_values(
     """
 
     from app.agent_runtime.fallback_credentials import bind_fallback_credentials
+    from app.llm_gateway.registry import registered_bindings
     from app.services.conversation_stream_service import resolve_fallback_chain
 
     conversation = await require_private_conversation(db, conversation.id, context)
@@ -99,6 +100,14 @@ async def collect_conversation_secret_values(
     model = getattr(agent, "model", None)
     if model is not None:
         collect_url_userinfo(getattr(model, "base_url", None), secrets)
+        try:
+            routes = await registered_bindings(
+                db, model, agent, AgentCredentialAccess(context, identity)
+            )
+            for binding in routes or []:
+                secrets.update(collect_secret_values(binding.key))
+        except Exception:
+            logger.debug("secret-collect model routes skipped for %s", conversation.id)
 
     try:
         fallback_chain = await resolve_fallback_chain(db, agent.model_fallback_list)

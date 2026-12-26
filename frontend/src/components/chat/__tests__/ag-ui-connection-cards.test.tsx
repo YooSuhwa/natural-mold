@@ -276,3 +276,22 @@ it('restores the skipped card under the answer after reloading history (1-A26)',
   expect(within(card).getAllByRole('listitem')).toHaveLength(2)
   expect(within(card).getByRole('button', { name: 'Notion 연결하기' })).toBeVisible()
 })
+
+it('starts a new request only on a manual retry of the selected partial text response', async () => {
+  const server = installFailedRun({
+    snapshot: {
+      ...failure,
+      errorCode: 'partial_model_stream',
+      partialOutput: { text: '저장된 일부 답변', tools: [], truncated: false },
+    },
+  })
+  openChat()
+  expect(await screen.findByText('저장된 일부 답변')).toBeVisible()
+  expect(screen.getByRole('button', { name: '이어서 작성' })).toBeEnabled()
+  const retry = await screen.findByRole('button', { name: '다시 시도' })
+  expect(server.retries).toEqual([])
+  await userEvent.click(retry)
+  await waitFor(() => expect(server.retries).toHaveLength(1))
+  expect(server.retries[0]).toMatchObject({ operation: 'retry', retryInputId: failedInputId })
+  expect(JSON.stringify(server.retries)).not.toContain('저장된 일부 답변')
+})

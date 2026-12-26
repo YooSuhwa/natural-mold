@@ -27,8 +27,12 @@ class ModelCreate(BaseModel):
     is_visible: bool = True
     cost_per_input_token: Decimal | None = None
     cost_per_output_token: Decimal | None = None
-    cost_per_cache_read_token: Decimal | None = None
-    cost_per_cache_write_token: Decimal | None = None
+    cost_per_cache_read_token: Decimal | None = Field(
+        default=None, ge=0, max_digits=12, decimal_places=8
+    )
+    cost_per_cache_write_token: Decimal | None = Field(
+        default=None, ge=0, max_digits=12, decimal_places=8
+    )
     retires_on: date | None = None
     context_window: int | None = None
     max_output_tokens: int | None = None
@@ -54,8 +58,12 @@ class ModelUpdate(BaseModel):
     is_visible: bool | None = None
     cost_per_input_token: Decimal | None = None
     cost_per_output_token: Decimal | None = None
-    cost_per_cache_read_token: Decimal | None = None
-    cost_per_cache_write_token: Decimal | None = None
+    cost_per_cache_read_token: Decimal | None = Field(
+        default=None, ge=0, max_digits=12, decimal_places=8
+    )
+    cost_per_cache_write_token: Decimal | None = Field(
+        default=None, ge=0, max_digits=12, decimal_places=8
+    )
     retires_on: date | None = None
     successor_model_id: uuid.UUID | None = None
     context_window: int | None = None
@@ -134,8 +142,12 @@ class ModelBulkItem(BaseModel):
     output_modalities: list[str] | None = None
     cost_per_input_token: Decimal | None = None
     cost_per_output_token: Decimal | None = None
-    cost_per_cache_read_token: Decimal | None = None
-    cost_per_cache_write_token: Decimal | None = None
+    cost_per_cache_read_token: Decimal | None = Field(
+        default=None, ge=0, max_digits=12, decimal_places=8
+    )
+    cost_per_cache_write_token: Decimal | None = Field(
+        default=None, ge=0, max_digits=12, decimal_places=8
+    )
     retires_on: date | None = None
 
 

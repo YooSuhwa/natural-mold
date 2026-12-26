@@ -117,3 +117,17 @@ it.each([
   const region = screen.getByRole('region', { name: '이 조직에서 남은 내 예산' })
   expect(region).toHaveTextContent(expected)
 })
+
+it('distinguishes a pending booking from the settled spend and remaining balance', () => {
+  const month = limits.periods[1]
+  browse({
+    ...limits,
+    periods: [{ ...month, held: '2.50000000', remaining: '35.00' }],
+    available_amount: '35.00',
+    available_reason: 'month',
+  })
+  const region = screen.getByRole('region', { name: '이 조직에서 남은 내 예산' })
+  expect(region).toHaveTextContent('사용 중 $2.50')
+  expect(region).toHaveTextContent('$12.50 사용')
+  expect(region).toHaveTextContent('$35.00')
+})

@@ -28,6 +28,7 @@ from app.marketplace.skill_runtime import SkillToolContext
 
 if TYPE_CHECKING:
     from app.agent_runtime.room_auxiliary_models import RoomAuxiliaryModels
+    from app.llm_gateway.attempts import Limits
 
 
 class BuildSkillBuilderTools(Protocol):
@@ -83,6 +84,7 @@ class ResolveMiddlewareModels(Protocol):
         *,
         base_urls: dict[str, str | None],
         room_models: RoomAuxiliaryModels | None = None,
+        cfg: AgentConfig | None = None,
     ) -> list[dict[str, Any]]: ...
 
 
@@ -102,6 +104,7 @@ class BuildReliabilityMiddleware(Protocol):
         model_candidates: list[BaseChatModel],
         *,
         configured_types: set[str],
+        gateway_limits: Limits | None = None,
     ) -> list[AgentMiddleware]: ...
 
 

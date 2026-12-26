@@ -57,6 +57,11 @@ export function useModelCatalogColumns({
                     {t('defaultBadge')}
                   </span>
                 )}
+                {row.original.retires_on && (
+                  <span className="moldy-status-surface moldy-status-warning ml-2 inline-flex rounded-full px-1.5 py-0.5 text-xs">
+                    {t('catalog.retirement', { date: row.original.retires_on })}
+                  </span>
+                )}
                 {!row.original.is_visible && (
                   <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground ring-1 ring-border">
                     <EyeOff className="size-3" />
@@ -93,6 +98,22 @@ export function useModelCatalogColumns({
               <span className="mr-1 font-sans text-muted-foreground">{t('outputModalities')}</span>
               {formatTokenPrice(row.original.cost_per_output_token)}
             </span>
+            {row.original.cost_per_cache_read_token != null && (
+              <span>
+                <span className="mr-1 font-sans text-muted-foreground">
+                  {t('catalog.cacheRead')}
+                </span>
+                {formatTokenPrice(row.original.cost_per_cache_read_token)}
+              </span>
+            )}
+            {row.original.cost_per_cache_write_token != null && (
+              <span>
+                <span className="mr-1 font-sans text-muted-foreground">
+                  {t('catalog.cacheWrite')}
+                </span>
+                {formatTokenPrice(row.original.cost_per_cache_write_token)}
+              </span>
+            )}
           </div>
         ),
       },

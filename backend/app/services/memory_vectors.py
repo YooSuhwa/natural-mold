@@ -29,7 +29,7 @@ from app.models.memory import MemoryEmbedding, MemoryRecord
 from app.models.model import Model
 from app.models.organization import Tenant
 from app.services import audit_service, memory_embedder, memory_index, memory_recall_policy
-from app.services.system_credential_resolver import open_model_key
+from app.services.system_credential_resolver import open_model_credential
 
 MODEL_KEY: Final = "embedding_model_id"
 GENERATION_KEY: Final = "embedding_generation"
@@ -86,6 +86,7 @@ def bind_embedder(
     *,
     api_key: str | None,
     key_base_url: str | None,
+    credential_id: uuid.UUID | None = None,
     org_id: uuid.UUID | None = None,
 ) -> memory_embedder.OpenAIShapedEmbedder | None:
     """Bind the effective credential endpoint, report and exact tenant trial selection."""
@@ -104,6 +105,10 @@ def bind_embedder(
         generation=generation(tenant.settings),
         provider=model.provider,
         registry_id=model.id,
+        tenant_id=tenant.id,
+        org_id=org_id,
+        credential_id=credential_id,
+        input_price=model.cost_per_input_token,
     )
     floor = memory_recall_policy.passing_floor(
         tenant_id=tenant.id,
@@ -137,12 +142,14 @@ async def _configured_model(
     if model is None or not _company_offers(tenant, model):
         return None
     try:
-        api_key, key_base_url = await open_model_key(
+        api_key, key_base_url, credential_id = await open_model_credential(
             db, credential_id=model.default_credential_id, provider=model.provider, tenant=tenant
         )
     except Exception:
         return None
-    return bind_embedder(tenant, model, api_key=api_key, key_base_url=key_base_url)
+    return bind_embedder(
+        tenant, model, api_key=api_key, key_base_url=key_base_url, credential_id=credential_id
+    )
 
 
 async def embedder_for(

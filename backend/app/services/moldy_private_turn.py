@@ -9,14 +9,16 @@ from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.credential_access import AgentCredentialAccess
-from app.agent_runtime.credential_resolution import resolve_llm_api_key_for_agent
+from app.agent_runtime.credential_resolution import (
+    resolve_llm_api_key_for_agent,
+    resolved_llm_credential_id,
+)
 from app.agent_runtime.gateway_cost import capture_gateway_cost
 from app.agent_runtime.identity import (
     AgentRunSource,
     make_agent_runtime_name,
     resolve_agent_run_identity,
 )
-from app.agent_runtime.model_factory import create_chat_model
 from app.agent_runtime.model_provider_registry import PROVIDER_MAP
 from app.approvals.emergency import refuse_run
 from app.authz.agent_delegations import commit_and_apply
@@ -32,7 +34,8 @@ from app.authz.service import AuthzService
 from app.conversation_gate.ingress import inspect_text
 from app.error_codes import conversation_not_found
 from app.exceptions import ConflictError
-from app.models.model import Model
+from app.llm_gateway.contracts import CallSpec, Route
+from app.llm_gateway.credentials import auxiliary_chat, gateway_enabled, model_route
 from app.models.moldy import PrivateTextSlot
 from app.observability.conversation_privacy import private_text_diagnostics
 from app.schemas.moldy_private import PrivateMessage, PrivateTurn, Snapshot
@@ -87,20 +90,14 @@ async def authorize(
     return agent
 
 
-async def invoke(model: Model, key: str | None, messages: list[BaseMessage]):
+async def invoke(spec: CallSpec, route: Route, messages: list[BaseMessage], *, enabled: bool):
     with private_text_diagnostics():
-        client = create_chat_model(
-            model.provider,
-            model.model_name,
-            api_key=key,
-            base_url=model.base_url,
-            allow_env_fallback=False,
-            _moldy_single_send=True,
-            max_tokens=2048,
-        )
-        client = client.model_copy(update={"cache": False, "callbacks": None, "verbose": False})
-        async with asyncio.timeout(90):
-            return await client.ainvoke(messages, config={"callbacks": []})
+        async with auxiliary_chat(spec, route, enabled=enabled, max_tokens=2048) as client:
+            private_client = client.model_copy(
+                update={"cache": False, "callbacks": None, "verbose": False}
+            )
+            async with asyncio.timeout(90):
+                return await private_client.ainvoke(messages, config={"callbacks": []})
 
 
 async def send(
@@ -157,6 +154,12 @@ async def send(
     model = agent.model
     if not model or (not key and model.provider != "e2e_scripted"):
         raise inactive()
+    selected = resolved_llm_credential_id()
+    route = model_route(model, key or "", credential_id=UUID(selected) if selected else None)
+    spec = CallSpec(
+        "private_chat", ctx.tenant_id, ctx.org_id, ctx.user_id, aid, max_output_tokens=2048
+    )
+    gateway = gateway_enabled(spec.purpose) and model.provider != "e2e_scripted"
     await admit_run(db, attribute_run("chat", ctx, agent), enforce=True)
     if (await policy_for(db, ctx)).version != policy.version:
         raise inactive()
@@ -179,25 +182,28 @@ async def send(
     result = None
     with capture_gateway_cost() as cost:
         try:
-            result = await invoke(model, key, messages)
+            result = await invoke(spec, route, messages, enabled=gateway)
         except Exception:
             result = None
-    usage = system_model_usage(result, model)
-    entry = SpendEntry(
-        event_id=ticket,
-        tenant_id=ctx.tenant_id,
-        user_id=ctx.user_id,
-        org_id=ctx.org_id,
-        agent_id=aid,
-        model_id=model_id,
-        date=datetime.now(UTC).date(),
-        tokens_in=usage["prompt_tokens"] if usage else 0,
-        tokens_out=usage["completion_tokens"] if usage else 0,
-        cost_usd=Decimal(
-            str(usage["estimated_cost"] if usage and usage["estimated_cost"] else cost.cost or 0)
-        ),
-    )
-    await write_daily_spend(db, [entry])
+    if not gateway:
+        usage = system_model_usage(result, model)
+        entry = SpendEntry(
+            event_id=ticket,
+            tenant_id=ctx.tenant_id,
+            user_id=ctx.user_id,
+            org_id=ctx.org_id,
+            agent_id=aid,
+            model_id=model_id,
+            date=datetime.now(UTC).date(),
+            tokens_in=usage["prompt_tokens"] if usage else 0,
+            tokens_out=usage["completion_tokens"] if usage else 0,
+            cost_usd=Decimal(
+                str(
+                    usage["estimated_cost"] if usage and usage["estimated_cost"] else cost.cost or 0
+                )
+            ),
+        )
+        await write_daily_spend(db, [entry])
     await db.execute(
         delete(PrivateTextSlot).where(
             PrivateTextSlot.id == ticket, PrivateTextSlot.tenant_id == ctx.tenant_id

@@ -45,7 +45,7 @@ def _cfg(agent_id: str = "agent-a", owner: uuid.UUID | None = None) -> AgentConf
         org_context=unit_context(CALLER),
         provider="openai",
         model_name="gpt-4o",
-        api_key=None,
+        api_key="unit-model-key",
         base_url=None,
         system_prompt="Hi",
         tools_config=[],
@@ -80,7 +80,7 @@ def test_governed_rules_drop_the_memo_file() -> None:
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 async def test_run_preparation_never_writes_the_memo(
     model: MagicMock,
     convert: MagicMock,
@@ -249,7 +249,7 @@ def test_memo_proposal_events_and_args_are_redacted() -> None:
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 async def test_legacy_memo_is_mounted_only_on_the_chat_path(
     model: MagicMock,
     convert: MagicMock,
@@ -316,7 +316,7 @@ async def test_a_run_may_propose_only_where_the_memo_is_on_and_the_company_allow
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 async def test_a_legacy_chat_run_proposes_instead_of_writing(
     model: MagicMock,
     convert: MagicMock,

@@ -19,7 +19,7 @@ from app.agent_runtime.prepared_run_registry import get_prepared_run_registry
 from app.agent_runtime.runtime_policy import LEGACY_RUNTIME_POLICY
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.organization_execution_proof import live_proof
-from app.config import _load_settings
+from app.config import _load_settings, settings
 from app.conversation_reference.tools import REFERENCE_TOOL_NAMES
 from app.feature_settings import CHAT_PAST_CONVERSATIONS
 from app.models.agent import Agent
@@ -127,6 +127,7 @@ async def test_empty_first_response_is_retried_once_through_a_fresh_send(
     def scripts(seeded: akit.Seeded) -> dict[str, list[AIMessage]]:
         return {seeded.root_model: [AIMessage(""), AIMessage("done")], seeded.child_model: []}
 
+    monkeypatch.setattr(settings, "llm_gateway_callers", "")
     active = await akit.activate(db, tmp_path, monkeypatch, scripts)
     result = await invoke_prepared(handle_for(active.lease))
     assert result["messages"][-1].content == "done"
@@ -246,6 +247,8 @@ async def test_unsupported_shapes_fail_typed_before_marker(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
     options, reason = CASES[case]
+    if case == "middleware":
+        monkeypatch.setattr(settings, "llm_gateway_callers", "")
     registry = kit.fresh_registry(monkeypatch)
     akit.patch_keys(monkeypatch, child_key=options.get("child_key", "k"))
     if options.get("fallback"):

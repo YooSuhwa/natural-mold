@@ -13,6 +13,7 @@ from app.authz.org_context import OrgContext
 from app.authz.scoping import org_scoped, private_scope_predicate
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, ConversationRun
 from app.models.conversation_run_metrics import ConversationRunMetrics
+from app.models.execution_contract import Attempt, ChargeLink
 from app.models.image_description_charge import ImageDescriptionCharge
 from app.models.room_router_call import RoomRouterCall
 from app.models.room_work import RoomRequest
@@ -90,6 +91,43 @@ async def room_spend(
         case((RoomRouterCall.status == "unmeasured", 1), else_=0),
         case((RoomRouterCall.status == "pending", 1), else_=0),
     ).where(RoomRouterCall.room_id == room_id, RoomRouterCall.status != "settled")
+    router_posted = (
+        select(
+            ChargeLink.amount * ChargeLink.direction,
+            case(
+                (
+                    ChargeLink.correction_of.is_(None),
+                    func.coalesce(Attempt.tokens_in, 0) + func.coalesce(Attempt.tokens_out, 0),
+                ),
+                else_=0,
+            ),
+            case(
+                (
+                    ((Attempt.cost_source == "unknown") | ChargeLink.charge_id.is_(None))
+                    & (RoomRouterCall.status == "settled")
+                    & ChargeLink.correction_of.is_(None),
+                    1,
+                ),
+                else_=0,
+            ),
+            literal(0),
+        )
+        .select_from(RoomRouterCall)
+        .join(
+            Attempt,
+            (Attempt.request_id == RoomRouterCall.id)
+            & (Attempt.tenant_id == RoomRouterCall.tenant_id)
+            & (Attempt.org_id == RoomRouterCall.org_id)
+            & (Attempt.purpose == "room_router"),
+        )
+        .outerjoin(
+            ChargeLink,
+            (ChargeLink.attempt_id == Attempt.attempt_id)
+            & (ChargeLink.tenant_id == RoomRouterCall.tenant_id)
+            & (ChargeLink.org_id == RoomRouterCall.org_id),
+        )
+        .where(RoomRouterCall.room_id == room_id)
+    )
     retained = select(
         RoomRequest.retained_priced_usd,
         RoomRequest.retained_tokens,
@@ -101,6 +139,7 @@ async def room_spend(
         unposted = unposted.where(physical.request_id == request_id)
         auxiliary_pending = auxiliary_pending.where(physical.request_id == request_id)
         router_open = router_open.where(RoomRouterCall.request_id == request_id)
+        router_posted = router_posted.where(RoomRouterCall.request_id == request_id)
         retained = retained.where(RoomRequest.id == request_id)
     if viewer is not None:
         private_runs = private_scope_predicate(ConversationRun, viewer)
@@ -112,11 +151,16 @@ async def room_spend(
         router_open = org_scoped(router_open, RoomRouterCall, viewer).where(
             RoomRouterCall.requester_user_id == viewer.user_id
         )
+        router_posted = org_scoped(router_posted, RoomRouterCall, viewer).where(
+            RoomRouterCall.requester_user_id == viewer.user_id
+        )
         retained = org_scoped(retained, RoomRequest, viewer).where(
             RoomRequest.requester_user_id == viewer.user_id
         )
     if conversation_id is None:
-        events = union_all(posted, unposted, auxiliary_pending, router_open, retained).subquery()
+        events = union_all(
+            posted, unposted, auxiliary_pending, router_open, router_posted, retained
+        ).subquery()
     else:
         events = union_all(
             posted.where(TokenUsage.conversation_id == conversation_id),

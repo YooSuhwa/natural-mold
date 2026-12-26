@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { healthApi } from '@/lib/api/health'
 import { healthQueryKeys } from '@/lib/query-keys/health'
+import { tenantAdminKeys } from '@/lib/query-keys/tenant-admin'
 import type { HealthSummaryEntry, HealthTargetKind, RunHealthCheckInput } from '@/lib/types/health'
 import { requiredQueryValue } from './required-query-value'
 
@@ -13,6 +14,19 @@ export function useModelHealth() {
     queryKey: healthQueryKeys.models,
     queryFn: healthApi.listModels,
     staleTime: 60_000,
+  })
+}
+
+export function useResetModelHealth(tenantId?: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ modelId, version }: { modelId: string; version: string }) =>
+      healthApi.resetModel(modelId, version),
+    onSettled: (_data, _error, { modelId }) => {
+      void qc.invalidateQueries({ queryKey: healthQueryKeys.models })
+      if (tenantId)
+        void qc.invalidateQueries({ queryKey: tenantAdminKeys.modelRoutes(tenantId, modelId) })
+    },
   })
 }
 

@@ -27,6 +27,7 @@ from app.services.execution_contract.identity import ContractError
 from app.team.access import clock, deny
 from app.team.delivery import dispatch_batch, pending
 from app.team.messages import TeamSession
+from app.team.model_budget import team_input
 from app.team.runtime import runtime_session
 from app.team.tools import TeamTool
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
@@ -517,12 +518,13 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
             incoming.append(HumanMessage(content=body, id=message_id))
             expected[message_id] = (str(mid), text_digest(body))
         runs: dict[str, UUID] = {}
-        response, matched = await observe_message_delivery(
-            request.override(messages=[*request.messages, *incoming]),
-            handler,
-            expected,
-            physical_runs=runs,
-        )
+        with team_input(fence, frozenset(items)):
+            response, matched = await observe_message_delivery(
+                request.override(messages=[*request.messages, *incoming]),
+                handler,
+                expected,
+                physical_runs=runs,
+            )
         output = next(iter(matched)) if len(matched) == 1 else None
         physical = runs.get(output) if output else None
         delivered = {UUID(i) for i in matched[output]} if output and physical else set()

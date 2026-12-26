@@ -4,7 +4,7 @@ import asyncio
 import logging
 from decimal import Decimal
 from pathlib import Path
-from uuid import uuid4, uuid5
+from uuid import UUID, uuid4, uuid5
 
 import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk
@@ -22,8 +22,8 @@ from tests.test_spend_recovery import charge, totals, writer
 USAGE = {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}
 
 
-async def _callback(monkeypatch: pytest.MonkeyPatch) -> SpendCallback:
-    user = uuid4()
+async def _callback(monkeypatch: pytest.MonkeyPatch, user: UUID | None = None) -> SpendCallback:
+    user = user or uuid4()
     cfg = AgentConfig(
         "openai_compatible",
         "priced",
@@ -511,3 +511,63 @@ async def test_litellm_stream_cost_is_not_dropped_or_added_twice(rate, expected)
         "answer", {"usage_metadata": {"input_tokens": 7484, "output_tokens": 13}}
     )
     assert metrics.finalize("completed").estimated_cost == expected
+
+
+async def test_shared_gateway_callbacks_keep_the_booked_price_without_legacy_spend(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.hooks.base import ModelCharge
+    from app.llm_gateway.contracts import Usage
+    from app.llm_gateway.receipts import current_event, for_event
+
+    user = uuid4()
+    first, second = await _callback(monkeypatch, user), await _callback(monkeypatch, user)
+    run = uuid4()
+    for callback in (first, second):
+        await callback.on_chat_model_start({}, [[]], run_id=run)
+    event = uuid5(run, "moldy/spend/0")
+    receipt = for_event(event)
+    assert receipt and current_event(None) == event
+    receipt.gateway = True
+    receipt.usage = Usage(3, 2, cache_read=1)
+    receipt.charge = ModelCharge(event, 3, 2, 0.07, gateway_booked=True)
+    for callback in (first, second):
+        await callback.on_llm_error(asyncio.CancelledError(), run_id=run)
+        assert callback.metrics
+        snapshot = callback.metrics.snapshot()
+        assert snapshot.estimated_cost == 0.07
+        assert snapshot.cache_read_tokens == 1
+        assert snapshot.model_charges == (receipt.charge,)
+    assert current_event(None) is None
+    await writer().recover()
+    assert await totals() == {}
+
+
+async def test_a_cancelled_gateway_call_is_not_rebilled_from_the_stream_summary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.agent_runtime.agent_stream_hooks import _hook_result_from_usage
+    from app.llm_gateway.receipts import event_id, for_event
+
+    callback = await _callback(monkeypatch)
+    assert callback.ctx
+    run = uuid4()
+    await callback.on_chat_model_start({}, [[]], run_id=run)
+    receipt = for_event(event_id(run))
+    assert receipt
+    receipt.gateway = True
+    callback.sink.update(prompt_tokens=7, completion_tokens=2, estimated_cost=0.45)
+    await callback.on_llm_error(asyncio.CancelledError(), run_id=run)
+    await spend_hook.SpendHook().async_post_call_hook(
+        callback.ctx, _hook_result_from_usage(0, callback.sink)
+    )
+    await writer().recover()
+    assert await totals() == {}
+
+    legacy = uuid4()
+    await callback.on_chat_model_start({}, [[]], run_id=legacy)
+    await callback.on_llm_end(
+        LLMResult(generations=[], llm_output={"token_usage": USAGE}), run_id=legacy
+    )
+    await writer().recover()
+    assert list((await totals()).values()) == [(1, 3, 2, Decimal("0.25"))]

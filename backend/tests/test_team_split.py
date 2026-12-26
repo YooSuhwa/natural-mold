@@ -1,6 +1,7 @@
 import json
 from contextlib import nullcontext
 from decimal import Decimal
+from functools import wraps
 
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
@@ -26,6 +27,7 @@ def call(tool, key, **args):
 
 
 async def prepare_team(db, tmp_path, monkeypatch, *, mcp=False, defaults=None):
+    kit.meter_scripted_team(monkeypatch)
     registry = kit.fresh_registry(monkeypatch)
     adapter.patch_keys(monkeypatch)
     if not defaults:
@@ -346,15 +348,14 @@ async def required_roundtrip(
     completed = []
     role = "temporary-researcher" if dynamic else seed.child_name
     seen = []
-    choices = {}
-    offered = {}
     waits = []
     original_bind = kit.GuardedScriptedModel.bind_tools
 
     def bind(self, tools, **kwargs):
-        choices[id(self)] = kwargs.get("tool_choice")
-        offered[id(self)] = {tool.name for tool in tools}
-        return original_bind(self, tools, **kwargs)
+        return original_bind(self, tools, **kwargs).bind(
+            tool_choice=kwargs.get("tool_choice"),
+            offered_tools={tool.name for tool in tools},
+        )
 
     monkeypatch.setattr(kit.GuardedScriptedModel, "bind_tools", bind)
 
@@ -427,12 +428,12 @@ async def required_roundtrip(
                 call("reply_team_message", "answer", question_id=qid.group(1), text="서울 조사")
             )
         if tools[-1].name == "request_user_decision":
-            assert choices[id(self)] == "wait_team_task"
+            assert kwargs["tool_choice"] == "wait_team_task"
             instruction = json.loads(str(tools[-1].content))
             assert instruction["task_id"] == key
             assert instruction["next_tool"] == "wait_team_task"
             system = str(messages[0].content)
-            waits.append((offered[id(self)], key in system, system))
+            waits.append((kwargs["offered_tools"], key in system, system))
             if len(waits) <= len(instead):
                 if instead[len(waits) - 1] == "other tool":
                     return respond(call("list_teammates", "looked-around"))
@@ -443,7 +444,7 @@ async def required_roundtrip(
             return respond(AIMessage("stopped"))
         assert "error" not in content, seen
         if "지역 확인 완료" in content:
-            assert choices[id(self)] is None
+            assert kwargs["tool_choice"] is None
             return respond(AIMessage("done"))
         assert len(tools) < 5, seen
         return respond(call("wait_team_task", f"get-{len(tools)}", task_id=key))
@@ -455,6 +456,7 @@ async def required_roundtrip(
         **({"escalate": "request_user_decision"} if decision else {"answer": "reply_team_message"}),
     }
 
+    @wraps(original)
     async def apply_decision(self, messages, *args, **kwargs):
         from app.services.independent_job_runs import split_count
         from app.team.history import Choice, decide
@@ -531,6 +533,12 @@ async def required_roundtrip(
         rows = (await db.scalars(select(Message).order_by(Message.sequence))).all()
         assert [r.kind for r in rows] == ["question", "decision" if decision else "reply"]
         assert all(r.state == "consumed" and r.read_at and r.consuming_checkpoint for r in rows)
+        from app.models.spend_event import SpendEvent
+
+        assert rows[0].model_event_id != rows[1].model_event_id
+        for row in rows:
+            receipt = await db.get_one(SpendEvent, (fence.tenant.tenant_id, row.model_event_id))
+            assert (receipt.tokens_in, receipt.tokens_out) == (3, 2)
         assert rows[0].sender_id == rows[1].recipient_id
         assert rows[0].consuming_checkpoint != rows[1].consuming_checkpoint
         if lookup:
@@ -574,6 +582,7 @@ async def mixed_peers(db, tmp_path, monkeypatch, *, late=False):
     gate = asyncio.Event()
     original = kit.GuardedScriptedModel._agenerate
 
+    @wraps(original)
     async def before(self, messages, *args, **kwargs):
         item = child_scope.get()
         if item and item.tool_call_id == "first":
@@ -743,6 +752,7 @@ async def run_team(db, monkeypatch, seed, prepare, step, while_child_thinks):
 
     original = kit.GuardedScriptedModel._agenerate
 
+    @wraps(original)
     async def generate(self, messages, *args, **kwargs):
         if child := child_scope.get():
             await asyncio.create_task(while_child_thinks(child.tool_call_id), context=user_context)
@@ -1317,6 +1327,7 @@ async def test_listener_loses_permission_before_first_model(
     observed = []
     original = kit.GuardedScriptedModel._agenerate
 
+    @wraps(original)
     async def observe(self, messages, *args, **kwargs):
         if child_scope.get():
             observed.append("unexpected model")

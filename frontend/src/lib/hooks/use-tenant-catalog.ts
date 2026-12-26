@@ -7,10 +7,12 @@ import { tenantAdminKeys } from '@/lib/query-keys/tenant-admin'
 import type {
   CompanySearchChoice,
   CatalogOverride,
+  RoutingSettings,
   TenantCredentialCreate,
   TenantCredentialUpdate,
   TenantLlmSettingUpdate,
   TenantModelCreate,
+  TenantModelRouteInput,
   TenantModelUpdate,
 } from '@/lib/types/tenant-admin'
 import { useTenantMutation } from './use-tenant-admin'
@@ -37,6 +39,21 @@ export function useTenantModels(tenantId: string) {
     queryFn: () => tenantCatalogApi.listModels(tenantId),
     retry: false,
   })
+}
+
+export function useTenantModelRoutes(tenantId: string, modelId: string) {
+  const query = useQuery({
+    queryKey: tenantAdminKeys.modelRoutes(tenantId, modelId),
+    queryFn: () => tenantCatalogApi.modelRoutes(tenantId, modelId),
+    refetchInterval: 30_000,
+    retry: false,
+  })
+  const save = useTenantMutation(
+    tenantId,
+    ({ items, version }: { items: TenantModelRouteInput[]; version: string }) =>
+      tenantCatalogApi.replaceModelRoutes(tenantId, modelId, items, version),
+  )
+  return { query, save }
 }
 
 export function useSavePromptCache(tenantId: string) {
@@ -97,6 +114,25 @@ export function useTenantCredentialMutations(tenantId: string) {
       tenantCatalogApi.deleteCredential(tenantId, id),
     ),
   }
+}
+
+export function useTenantModelRouting(tenantId: string) {
+  const policy = useQuery({
+    queryKey: tenantAdminKeys.routing(tenantId),
+    queryFn: () => tenantCatalogApi.getModelRouting(tenantId),
+    retry: false,
+  })
+  const summary = useQuery({
+    queryKey: tenantAdminKeys.routingSummary(tenantId),
+    queryFn: () => tenantCatalogApi.getModelRoutingSummary(tenantId),
+    retry: false,
+  })
+  const save = useTenantMutation(
+    tenantId,
+    ({ data, version }: { data: RoutingSettings | { mode: 'off' }; version: string }) =>
+      tenantCatalogApi.putModelRouting(tenantId, data, version),
+  )
+  return { policy, summary, save }
 }
 
 export function useUpdateTenantCatalogPolicy(tenantId: string) {

@@ -55,7 +55,7 @@ from tests.authz.unit_scope_fixture import (
     ensure_unit_scope,
     unit_context,
 )
-from tests.conftest import TEST_USER_ID
+from tests.conftest import TEST_USER_ID, TestSession
 from tests.feature_setting_helpers import enable_child_instructions
 
 MODERATION = [{"type": "openai_moderation", "params": {}}]
@@ -241,11 +241,18 @@ def _agent(*, user_id: uuid.UUID, name: str, model: Model) -> Agent:
     return agent
 
 
+@pytest.mark.parametrize("catalog", ["missing", "matched", "other_endpoint", "unassigned"])
 async def test_a_child_agent_middleware_model_runs_on_the_child_route(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, catalog: str
 ) -> None:
-    from app.agent_runtime.subagents import build_subagents_config
+    from decimal import Decimal
 
+    from sqlalchemy import select
+
+    from app.agent_runtime.subagents import build_subagents_config
+    from app.models.execution_contract import Attempt, Reservation
+
+    monkeypatch.setattr("app.database.async_session", TestSession)
     enable_child_instructions(monkeypatch, False)
     owner_id = uuid.uuid4()
     await ensure_unit_scope(
@@ -277,6 +284,21 @@ async def test_a_child_agent_middleware_model_runs_on_the_child_route(
         )
     ]
     db.add_all([parent_model, child_model, parent, child])
+    selector = Model(
+        id=uuid.uuid4(),
+        provider=child_model.provider,
+        model_name="pick",
+        display_name="Select tools",
+        tenant_id=TEST_TENANT_ID if catalog == "unassigned" else None,
+        base_url="https://other.example/v1"
+        if catalog == "other_endpoint"
+        else child_model.base_url,
+        cost_per_input_token=Decimal("0.000001"),
+        cost_per_output_token=Decimal("0.000004"),
+        max_output_tokens=1000,
+    )
+    if catalog != "missing":
+        db.add(selector)
     await db.commit()
     identity = resolve_agent_run_identity(
         agent_id=parent.id,
@@ -333,6 +355,18 @@ async def test_a_child_agent_middleware_model_runs_on_the_child_route(
         "https://child-gateway.example/v1/chat/completions",
         "child-key",
     )
+    async with TestSession() as check:
+        attempt = (await check.scalars(select(Attempt).filter_by(purpose="middleware"))).one()
+        hold = (
+            await check.scalars(select(Reservation).filter_by(effect_id=attempt.effect_id))
+        ).one()
+        if catalog == "matched":
+            assert attempt.model_id == selector.id
+            assert Decimal("0.004") <= hold.max_amount < Decimal("0.005")
+        else:
+            assert attempt.model_id is None
+            assert hold.max_amount == 0
+        assert hold.state == "released"
 
 
 def _moderation(cfg: AgentConfig) -> tuple[Any, Any]:
@@ -359,6 +393,7 @@ class _OpenAI(httpx.MockTransport):
 
 def _moderation_wire(monkeypatch: pytest.MonkeyPatch) -> tuple[_OpenAI, list[Any]]:
     """Build the moderation pools on one in-memory OpenAI and keep each, sync then async."""
+    monkeypatch.setattr("app.database.async_session", TestSession)
     wire = _OpenAI()
     pools: list[Any] = []
 
@@ -440,6 +475,7 @@ async def test_a_run_keeps_its_moderation_clients_through_an_llm_credential_save
     assert await run.abefore_model(STATE, None) is None
 
 
+@pytest.mark.usefixtures("unconfigured_company")
 async def test_an_evicted_moderation_pair_lasts_until_its_run_ends(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -472,6 +508,7 @@ async def test_cleared_moderation_pairs_close_once_no_run_holds_them(
 
 
 @pytest.mark.parametrize("where", ["worker thread", "other loop"])
+@pytest.mark.usefixtures("unconfigured_company")
 async def test_a_dropped_async_pool_closes_on_the_loop_it_was_made_on(
     monkeypatch: pytest.MonkeyPatch, where: str
 ) -> None:

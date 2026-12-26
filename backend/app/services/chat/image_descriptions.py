@@ -275,7 +275,7 @@ class DescriptionRun:
                     if await UsageLimits.blocking(db, subject) is not None:
                         raise ImageDescriptionDenied("budget_limit")
                 answer = await describe_image(
-                    allowed, image=image, mime_type=mime, question=question
+                    allowed, image=image, mime_type=mime, question=question, receipt_id=receipt_id
                 )
             except (ImageDescriptionDenied, InvalidDescriptionInput) as exc:
                 failure = description_unavailable(exc.code)
@@ -295,6 +295,7 @@ class DescriptionRun:
                     run_id=self.run_id,
                     receipt_id=receipt_id,
                     settlement_token=claim.settlement_token,
+                    gateway_booked=answer.gateway_booked,
                     input_tokens=answer.input_tokens,
                     output_tokens=answer.output_tokens,
                 )

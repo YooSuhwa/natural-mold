@@ -14,6 +14,8 @@ export interface ModelRankings {
 }
 
 export interface Model {
+  version?: string
+  successor_model_id?: string | null
   id: string
   provider: string
   model_name: string
@@ -25,6 +27,9 @@ export interface Model {
   is_visible: boolean
   cost_per_input_token: number | null
   cost_per_output_token: number | null
+  cost_per_cache_read_token?: number | null
+  cost_per_cache_write_token?: number | null
+  retires_on?: string | null
   context_window: number | null
   max_output_tokens: number | null
   input_modalities: string[] | null
@@ -51,6 +56,9 @@ export interface DiscoveredModel {
   max_output_tokens: number | null
   cost_per_input_token: number | null
   cost_per_output_token: number | null
+  cost_per_cache_read_token?: number | null
+  cost_per_cache_write_token?: number | null
+  retires_on?: string | null
   input_modalities: string[] | null
   output_modalities: string[] | null
   supports_vision: boolean | null
@@ -81,6 +89,9 @@ export interface ModelCreate {
   base_url?: string | null
   cost_per_input_token?: number | null
   cost_per_output_token?: number | null
+  cost_per_cache_read_token?: number | null
+  cost_per_cache_write_token?: number | null
+  retires_on?: string | null
   context_window?: number | null
   max_output_tokens?: number | null
   input_modalities?: string[] | null
@@ -95,12 +106,16 @@ export interface ModelCreate {
 }
 
 export interface ModelUpdate {
+  successor_model_id?: string | null
   display_name?: string
   kind?: ModelKind
   embedding_dimensions?: number | null
   base_url?: string | null
   cost_per_input_token?: number | null
   cost_per_output_token?: number | null
+  cost_per_cache_read_token?: number | null
+  cost_per_cache_write_token?: number | null
+  retires_on?: string | null
   context_window?: number | null
   max_output_tokens?: number | null
   input_modalities?: string[] | null

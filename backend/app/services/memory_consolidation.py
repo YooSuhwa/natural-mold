@@ -186,6 +186,11 @@ async def _schedule(db: AsyncSession, context: OrgContext, record: MemoryRecord)
                 "user_id": str(context.user_id),
                 "org_id": str(context.org_id),
                 "agent_id": str(agent_id) if agent_id else None,
+                **(
+                    {"origin_run_id": record.source_run_id}
+                    if _is_uuid(record.source_run_id)
+                    else {}
+                ),
             },
             idempotency_key=(
                 f"consolidate:{context.user_id}:{agent_id or '-'}:{last.id if last else 'first'}"
@@ -843,26 +848,42 @@ async def _notify_stopped(
     )
 
 
-async def system_model_call(context: OrgContext) -> ModelCall:
+async def system_model_call(
+    context: OrgContext,
+    *,
+    agent_id: uuid.UUID | None = None,
+    origin_run_id: uuid.UUID | None = None,
+) -> ModelCall:
     """The system ``text_primary`` model, booked as job usage of the person (5.6)."""
     from langchain_core.messages import HumanMessage, SystemMessage
 
-    from app.agent_runtime.model_factory import create_chat_model
     from app.database import async_session, platform_session
+    from app.llm_gateway.contracts import CallSpec
+    from app.llm_gateway.credentials import (
+        auxiliary_chat,
+        gateway_enabled,
+        system_catalog_model,
+        system_route,
+    )
     from app.services.system_credential_resolver import resolve_system_model
 
     async with platform_session("system_llm.resolve", maker=async_session) as db:
         resolved = await resolve_system_model(db, "text_primary", tenant_id=context.tenant_id)
-    model = create_chat_model(
-        resolved.provider,
-        resolved.model_name,
-        resolved.api_key,
-        resolved.base_url,
-        allow_env_fallback=False,
+        enabled = gateway_enabled("memory")
+        catalog = await system_catalog_model(db, context.tenant_id, resolved) if enabled else None
+        route = system_route(resolved, catalog)
+    spec = CallSpec(
+        "memory",
+        context.tenant_id,
+        context.org_id,
+        context.user_id,
+        agent_id,
+        origin_run_id=origin_run_id,
     )
 
     async def call(system: str, user: str) -> tuple[str, int, int]:
-        reply = await model.ainvoke([SystemMessage(content=system), HumanMessage(content=user)])
+        async with auxiliary_chat(spec, route, enabled=enabled) as model:
+            reply = await model.ainvoke([SystemMessage(content=system), HumanMessage(content=user)])
         usage = getattr(reply, "usage_metadata", None) or {}
         content = reply.content if isinstance(reply.content, str) else json.dumps(reply.content)
         return (
@@ -872,6 +893,7 @@ async def system_model_call(context: OrgContext) -> ModelCall:
         )
 
     call.model_name = resolved.model_name
+    call.gateway_booked = enabled
     return call
 
 
@@ -967,10 +989,16 @@ async def _run_job(job: JobContext) -> dict[str, Any]:
             return {"outcome": "skipped", "reason": "usage_limit"}
         if await enabled_axes(db, context, agent_id) is None:
             return {"outcome": "skipped", "reason": "memory_disabled"}
-        call = await system_model_call(context)
+        origin = payload.get("origin_run_id")
+        call = await system_model_call(
+            context,
+            agent_id=agent_id,
+            origin_run_id=uuid.UUID(str(origin)) if _is_uuid(origin) else None,
+        )
         job.check_canceled()
         outcome = await run_consolidation(db, context, agent_id=agent_id, model_call=call)
-        await book_job_usage(db, context, getattr(call, "model_name", "system"), outcome)
+        if not getattr(call, "gateway_booked", False):
+            await book_job_usage(db, context, getattr(call, "model_name", "system"), outcome)
     return {
         "outcome": outcome.outcome,
         "proposed": outcome.proposed,

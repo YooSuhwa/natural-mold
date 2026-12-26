@@ -14,7 +14,17 @@ export interface HealthCheckEntry {
   name?: string | null
 }
 
+export interface ModelLiveState {
+  live_state: 'closed' | 'open' | 'half_open'
+  open_until: string | null
+  last_error_kind: string | null
+}
+
 export type HealthSummaryEntry = Omit<HealthCheckEntry, 'id' | 'status' | 'checked_at'> & {
+  live_state?: ModelLiveState['live_state']
+  open_until?: string | null
+  last_error_kind?: string | null
+  health_version?: string | null
   status: HealthStatus | null
   checked_at: string | null
 }

@@ -755,6 +755,7 @@
         "title": "Usage limits",
         "description": "View monthly organization usage and set default limits for members.",
         "usage": "Used this month {used} / limit {limit}",
+        "held": "Reserved {amount} · Adjusted to actual cost when the run ends.",
         "noLimit": "none",
         "resets": "Resets on {date}.",
         "memberDefault": "Default monthly limit per member (USD)",
@@ -856,6 +857,7 @@
         "title": "Usage limits for {name}",
         "description": "Set the weekly and monthly limits for this membership.",
         "usage": "Used this month {used} / applied limit {limit}",
+        "held": "Reserved {amount} · Adjusted to actual cost when the run ends.",
         "noLimit": "none",
         "label": "Monthly limit (USD)",
         "hint": "Leave empty to use the organization default.",
@@ -1431,6 +1433,35 @@
         "empty": "No models.",
         "name": "Model",
         "source": "Source",
+        "routes": {
+          "manageFor": "Manage routes for {name}",
+          "manage": "Routes",
+          "title": "Routes for {name}",
+          "description": "Routes with lower numbers are tried first. Keys from the same provider account may share a rate limit. Choose different accounts or endpoints when possible.",
+          "reset": "Clear exclusion",
+          "resetDone": "Routes are available again.",
+          "checking": "Testing recovery",
+          "paused": "Temporarily excluded",
+          "retryAt": "Retry after {time}",
+          "empty": "With no registered routes this model uses its default connection.",
+          "disabled": "This model is unavailable because all its routes are disabled.",
+          "credential": "Company key",
+          "unknown": "Select an active key",
+          "priority": "Priority",
+          "address": "Model server URL",
+          "optional": "Use default URL",
+          "enabled": "Enabled",
+          "remove": "Remove",
+          "add": "Add route",
+          "missing": "Register an active company key for this provider first.",
+          "duplicate": "Use each key and URL combination only once.",
+          "stale": "Settings have changed. Reload them before editing.",
+          "reload": "Reload",
+          "cancel": "Cancel",
+          "save": "Save",
+          "saved": "Model routes saved.",
+          "inUse": "Remove this key from the routes for these models first. {models}"
+        },
         "keyColumn": "Key",
         "orgs": "Allowed organizations",
         "actions": "Actions",
@@ -1562,6 +1593,62 @@
         "probeError": "Could not confirm the result. Check search availability and pricing.",
         "save": "Save search settings",
         "saved": "Search settings saved."
+      },
+      "routing": {
+        "title": "Automatic model selection",
+        "description": "Choose a model for each new chat request based on the question and conversation.",
+        "mode": "Selection mode",
+        "modes": {
+          "off": "Off",
+          "observe": "Observe",
+          "on": "On"
+        },
+        "hint": {
+          "off": "The configured agent model answers.",
+          "observe": "Record the selection and keep answering with the agent model.",
+          "on": "The agent model answers if the selected model is unavailable."
+        },
+        "roles": {
+          "light_model_id": "Light model",
+          "heavy_model_id": "Advanced model",
+          "classifier_model_id": "Classifier"
+        },
+        "useAgent": "Use agent model",
+        "noClassifier": "No classifier",
+        "unavailable": "Unavailable model",
+        "organizations": "Apply to",
+        "all": "All organizations",
+        "chooseOrg": "Choose at least one organization.",
+        "noModels": "No chat model is available to every selected organization.",
+        "selectionHint": "Select a light or advanced model. An optional classifier can incur costs even in observe mode.",
+        "rollout": "Observe at least 1,000 runs over two weeks and compare 400 answers. Start with one organization after reviewing the results.",
+        "save": "Save selection settings",
+        "saved": "Model selection settings saved.",
+        "summary": "Selections in the last 14 days · {count, number}",
+        "tier": {
+          "light": "Light",
+          "standard": "Agent",
+          "strong": "Advanced"
+        },
+        "reason": {
+          "no_text": "No text",
+          "long_text": "Long question",
+          "same_conversation": "Same as before",
+          "attachment": "Attachment",
+          "hard_words": "Complex task",
+          "short_text": "Short question",
+          "classifier": "Classifier decision",
+          "classifier_failed": "Classifier failed",
+          "classifier_unavailable": "Classifier unavailable",
+          "classifier_blocked": "Classifier blocked",
+          "undecided": "Default model",
+          "other": "Other"
+        },
+        "runs": "{count, number}",
+        "additionalCost": "Estimated additional cost {cost} ({count, number} priced runs)",
+        "savedCost": "Estimated savings {cost} ({count, number} priced runs)",
+        "noEstimate": "No priced runs for a savings estimate.",
+        "classifierCost": "Classifier cost {cost}"
       }
     },
     "catalog": {
@@ -1992,10 +2079,17 @@
         "end_at_reached": "The schedule's end time has passed, so it didn't run.",
         "organization_archived": "The organization was archived, so the run stopped.",
         "forbidden": "You don't have permission to run this, so it stopped.",
-        "llm_credential_required": "The model's key can't be used. Check the model connection and run it again.",
+        "llm_credential_required": "The model's key can't be used. Reconnect the key and run it again.",
         "provider_timeout": "The model took too long to respond. Run it again in a moment.",
         "provider_disconnected": "The connection to the model server was lost. Run it again in a moment.",
         "provider_failed": "The model couldn't process the request. Check the model settings, API key, and usage limits, then run it again.",
+        "provider_temporarily_unavailable": "The model is temporarily unavailable. Run it again later.",
+        "provider_rate_limited": "The model received too many requests. Run it again later.",
+        "provider_access_denied": "You do not have permission to use this model. Check your model access.",
+        "provider_invalid_request": "The model does not support this request format. Check the request and model settings.",
+        "provider_insufficient_balance": "The model provider account has insufficient credit. Check the billing settings.",
+        "provider_model_retired": "The selected model is no longer available. Choose another model in the agent settings.",
+        "provider_context_exceeded": "This request exceeds the model's context window. Split the request or start a new conversation.",
         "external_service_timeout": "An external service took too long to respond. Run it again in a moment.",
         "external_service_disconnected": "The connection to an external service was lost. Check the connection settings and run it again in a moment.",
         "external_service_failed": "An external service couldn't process the request. Check the tool settings and the connected account's permissions, then run it again.",
@@ -4126,6 +4220,13 @@
         "call_limit_reached": "The run stopped because the agent reached a call limit in its settings. Raise the limit in the agent settings, or split the request and send it again.",
         "provider_disconnected": "The connection to the model server was lost. Try again in a moment.",
         "provider_failed": "The model couldn't process the request. Check the model settings, API key, and usage limits, then try again.",
+        "provider_temporarily_unavailable": "The model is temporarily unavailable. Please try again later.",
+        "provider_rate_limited": "The model received too many requests. Please try again later.",
+        "provider_access_denied": "You do not have permission to use this model. Check your model access.",
+        "provider_invalid_request": "The model does not support this request format. Check the request and model settings.",
+        "provider_insufficient_balance": "The model provider account has insufficient credit. Check the billing settings.",
+        "provider_model_retired": "The selected model is no longer available. Choose another model in the agent settings.",
+        "provider_context_exceeded": "This request exceeds the model's context window. Split the request or start a new conversation.",
         "external_service_timeout": "An external service took too long to respond. Try again in a moment.",
         "external_service_disconnected": "The connection to an external service was lost. Check the connection settings and try again in a moment.",
         "external_service_failed": "An external service couldn't process the request. Check the tool settings and the connected account's permissions, then try again.",
@@ -4350,6 +4451,7 @@
       "unpinSummary": "Unpin conversation summary",
       "retry": "Retry",
       "partialStream": {
+        "retryHint": "Retry sends your original question as a new request.",
         "record": "Saved before the interruption",
         "tool": "{name} · {state}",
         "started": "Call started, outcome unconfirmed",
@@ -4877,7 +4979,8 @@
       "observedWait": "Waiting for {duration}",
       "modelResponse": "Model response",
       "activityElapsed": "At {value}",
-      "sinceActivity": "Last activity started {duration} ago."
+      "sinceActivity": "Last activity started {duration} ago.",
+      "modelUsed": "Model used · {name}"
     },
     "compaction": {
       "summary": "Part of the conversation before this point was summarized for future replies.",
@@ -7908,7 +8011,10 @@
       "toast": {
         "noCredential": "Add a credential for a language model first.",
         "healthCheckFailed": "Operation failed."
-      }
+      },
+      "cacheRead": "Cache read",
+      "cacheWrite": "Cache write",
+      "retirement": "Retires {date}"
     },
     "relativeTime": {
       "secondsAgo": "{count} seconds ago",
@@ -8045,7 +8151,8 @@
         "deleteInUse": "Switch all agents using this model to another model before deleting it.",
         "kindInUse": "Agents use this model, so its kind cannot change. Move those agents to another model first.",
         "noCredential": "Add a credential for a language model first.",
-        "healthCheckFailed": "Operation failed."
+        "healthCheckFailed": "Operation failed.",
+        "stale": "Another administrator changed this model. Reopen it to review the latest settings."
       },
       "tabs": {
         "info": "Info",
@@ -8065,7 +8172,14 @@
         "vision": "Vision",
         "functionCalling": "Function Calling",
         "reasoning": "Reasoning",
-        "setDefault": "Set Default"
+        "setDefault": "Set Default",
+        "cacheRead": "Cache read ($/1M tokens)",
+        "cacheWrite": "Cache write ($/1M tokens)",
+        "retirement": "Retirement date",
+        "successor": "Replacement model",
+        "noSuccessor": "None",
+        "unavailable": "Choose another model",
+        "retirementHint": "New chats use the replacement from the retirement date. Update the model for API and scheduled runs manually."
       },
       "usage": "Used by {count} agents in this company",
       "delete": "Delete",
@@ -8077,7 +8191,8 @@
         "latestProbe": "Latest Probe",
         "empty": "No items yet.",
         "checkNow": "Check Now"
-      }
+      },
+      "migrationTargets": "Agents to update in the current organization"
     },
     "testDialog": {
       "title": "Test {name}",
@@ -8322,6 +8437,7 @@
         "spend": "This month's spend / limit",
         "usageUnavailable": "Unavailable",
         "usageLoading": "Loading…",
+        "heldAndReset": "Reserved {amount} · Resets {date}",
         "resetsAt": "Resets {date}",
         "activeRuns": "Active runs / concurrent limit"
       },
@@ -9755,6 +9871,7 @@
       "binding": "Limited by {reason}",
       "remaining": "{amount} remaining",
       "usedOf": "{used} used / {limit} limit",
+      "held": "Reserved {amount} · Adjusted to actual cost when the run ends.",
       "resets": "Resets {when}",
       "exhausted": "Exhausted: {reasons}",
       "separator": ", ",
@@ -9913,6 +10030,7 @@
       "grantReceivedNoActor": "{target} was shared with you ({level})",
       "grantReceivedHidden": "Something was shared with you, but you can't open it right now",
       "triggerBlocked": "The {trigger} schedule stopped ({reason})",
+      "credentialBalance": "The model provider account linked to {target} has insufficient credit. Check its billing settings.",
       "ownerNeeded": "Someone asked you to reconnect {target}",
       "delegationBroken": "A connection of {target} broke ({reason})",
       "ownershipNew": "You are now the owner of {target}",

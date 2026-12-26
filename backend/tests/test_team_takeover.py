@@ -1,6 +1,7 @@
 import asyncio
 import json
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
@@ -12,6 +13,8 @@ from app.agent_runtime.e2e_scripted_model import plain_tool_results
 from app.agent_runtime.runtime_hydration_guard import post_marker_execution
 from app.chat_recovery.fence import fence_for_run, run_fence_scope
 from app.models.conversation_run import ConversationRun, utc_now_naive
+from app.models.execution_contract import ChargeLink, Reservation
+from app.models.spend_event import SpendEvent
 from app.models.team import Split, SplitAttempt
 from app.services import conversation_run_worker as worker
 from app.services.conversation_run_prepared_recovery import terminalize_orphaned_prepared_runs
@@ -403,6 +406,18 @@ async def _restart(
         assert (
             delivered[1].read_at and delivered[1].consuming_generation == current.owner_generation
         )
+        event = await db.get_one(SpendEvent, (ctx.tenant_id, delivered[1].model_event_id))
+        price = Decimal("0.00001") if state == "user" else Decimal("0.01" if dynamic else "0.02")
+        assert (event.tokens_in, event.tokens_out, event.cost_usd) == (3, 2, price * 5)
+        billed = (
+            await db.scalars(
+                select(Reservation)
+                .join(ChargeLink, ChargeLink.reservation_id == Reservation.reservation_id)
+                .where(ChargeLink.tenant_id == ctx.tenant_id, ChargeLink.event_id == event.event_id)
+            )
+        ).one()
+        assert billed.quote_kind == "fixed" and billed.state == "settled"
+        assert billed.actual_amount == event.cost_usd
     attempts = (
         await db.scalars(
             select(SplitAttempt)

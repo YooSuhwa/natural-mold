@@ -57,6 +57,10 @@ describe('CompanyCatalogContent (S07)', () => {
           id: 'm-2',
           source: 'company',
           display_name: '사내 Qwen',
+          version: '"test-1"',
+          cost_per_cache_read_token: 0,
+          cost_per_cache_write_token: 0.000002,
+          retires_on: '2080-05-01',
           default_credential_id: 'c-1',
           allowed_org_ids: ['org-2'],
         }),
@@ -75,6 +79,20 @@ describe('CompanyCatalogContent (S07)', () => {
         updated_at: '2026-10-01T00:00:00Z',
       },
     ])
+    api.getModelRouting.mockResolvedValue({
+      mode: 'off',
+      organizations: [],
+      models: [],
+      org_ids: null,
+      updated_at: VERSION,
+    })
+    api.getModelRoutingSummary.mockResolvedValue({
+      runs: 0,
+      by_tier: [],
+      priced_runs: 0,
+      saved_usd: 0,
+      classifier_usd: 0,
+    })
     api.getCatalogPolicy.mockResolvedValue({
       items: [
         {
@@ -196,6 +214,34 @@ describe('CompanyCatalogContent (S07)', () => {
       credential_id: null,
       model_name: null,
     })
+  })
+
+  it('edits a company chat model with the same pricing and replacement controls', async () => {
+    orgApiMock.tenantsApi.overview.mockResolvedValue(makeOverview('admin'))
+    api.updateModel.mockResolvedValue(model())
+    render(<CompanyCatalogContent />)
+    await userEvent.click(await screen.findByRole('button', { name: '사내 Qwen 수정' }))
+    expect(screen.getByLabelText(/캐시 읽기/)).toHaveValue(0)
+    const write = screen.getByLabelText(/캐시 쓰기/)
+    expect(write).toHaveValue(2)
+    await userEvent.clear(write)
+    await userEvent.type(write, '0.8')
+    expect(screen.getByLabelText('종료일')).toHaveValue('2080-05-01')
+    await userEvent.selectOptions(screen.getByLabelText('대체 모델'), 'm-1')
+    await userEvent.click(screen.getByRole('button', { name: '저장' }))
+    await waitFor(() =>
+      expect(api.updateModel).toHaveBeenCalledWith(
+        'tenant-1',
+        'm-2',
+        expect.objectContaining({
+          cost_per_cache_read_token: 0,
+          cost_per_cache_write_token: 0.0000008,
+          retires_on: '2080-05-01',
+          successor_model_id: 'm-1',
+          version: '"test-1"',
+        }),
+      ),
+    )
   })
 
   it('registers a company embedding model with its dimensions (Q14)', async () => {

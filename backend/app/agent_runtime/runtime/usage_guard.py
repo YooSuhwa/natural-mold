@@ -10,9 +10,9 @@ company, organization, the billed caller (``org_context.user_id``) and the root 
 tier) — and installs the guard whenever any tier has a limit. Before every model call it
 re-reads the limits in its own company session; at 100% it answers with the stop message
 and ends the graph (the step that already ran is kept; in a subagent the parent receives
-the stop as the tool result and stops at its own next model call). A failed check, at
-preparation or per call, is logged and lets the run through: the start gate already
-admitted it.
+the stop as the tool result and stops at its own next model call). A failed read here is logged.
+Gateway calls still require a committed reservation before every send. This early stop
+uses posted spend only, so it cannot reject a team step for its own pending hold.
 """
 
 from __future__ import annotations

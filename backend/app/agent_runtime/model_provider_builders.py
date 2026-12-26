@@ -156,15 +156,7 @@ def create_chat_model(
             kwargs[param] = extra[param]
 
     _apply_sampling_support(provider, model_name, kwargs)
-    if (
-        provider == "openai_compatible"
-        and model_name == "claude-opus-5-5"
-        and extra.get("reasoning_effort") == "high"
-    ):
-        kwargs["extra_body"] = {
-            "thinking": {"type": "adaptive"},
-            "output_config": {"effort": "high"},
-        }
+    _apply_reasoning_support(provider, model_name, kwargs, extra.get("reasoning_effort"))
     _apply_gpt5_quirks(
         provider, model_name, kwargs, completion_token_default=_GPT5_DEFAULT_COMPLETION_TOKENS
     )
@@ -226,6 +218,7 @@ def create_chat_model_for_test(
     *,
     api_key: str | None,
     base_url: str | None = None,
+    single_send: bool = False,
 ) -> BaseChatModel:
     """Build a deterministic, low-cost LangChain chat model for the test surface.
 
@@ -247,6 +240,8 @@ def create_chat_model_for_test(
         "max_tokens": TEST_COMPLETION_TOKEN_CAP,
         "temperature": 0,
     }
+    if single_send:
+        kwargs["max_retries"] = 1 if provider == "google" else 0
     if api_key:
         kwargs["api_key"] = api_key
     if base_url:
@@ -260,6 +255,16 @@ def create_chat_model_for_test(
     _apply_openai_ssl_clients(cls, kwargs)
 
     return cls(**kwargs)
+
+
+def _apply_reasoning_support(
+    provider: str, model_name: str, kwargs: dict[str, Any], effort: object
+) -> None:
+    if provider == "openai_compatible" and model_name == "claude-opus-5-5" and effort == "high":
+        kwargs["extra_body"] = {
+            "thinking": {"type": "adaptive"},
+            "output_config": {"effort": "high"},
+        }
 
 
 def _apply_sampling_support(provider: str, model_name: str, kwargs: dict[str, Any]) -> None:

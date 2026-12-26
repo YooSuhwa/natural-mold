@@ -49,3 +49,5 @@ async def test_measured_spend_belongs_to_this_tenant_org_member_and_agent(db):
         .where(ConversationRun.id == run.id)
     )
     assert (await db.scalars(match)).all() == [expected]
+    recorded = select(SpendEvent.event_id).where(spend_matches_run(run))
+    assert (await db.scalars(recorded)).all() == [expected]

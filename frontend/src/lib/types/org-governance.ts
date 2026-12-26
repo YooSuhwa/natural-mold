@@ -50,6 +50,8 @@ export interface UsageLimitView {
   weekly_spend_limit?: string | null
   weekly_effective_limit?: string | null
   weekly_used?: string | null
+  weekly_held?: string | null
+  held?: string
   weekly_remaining?: string | null
   weekly_resets_at?: string | null
   default_member_weekly_limit?: string | null

@@ -86,6 +86,10 @@ async def test_authorized_model_records_measured_usage_and_actual_cost(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from app import database
+    from tests.conftest import TestSession
+
+    monkeypatch.setattr(database, "async_session", TestSession)
     key = "private-fixture-key"
     open_key = AsyncMock(return_value={"api_key": key})
     send = AsyncMock(return_value=("Blue bar", 20, 3))
@@ -391,3 +395,65 @@ async def test_policy_disabled_then_restored_invalidates_queued_pin(
     assert fresh.policy_fingerprint != original.policy_fingerprint
     assert fresh.policy_fingerprint == (await case.resolve(db)).policy_fingerprint
     open_key.assert_not_awaited()
+
+
+@pytest.mark.parametrize("status", [200, 503])
+async def test_official_image_uses_its_authorized_attempt_and_no_direct_fallback(
+    case: Case,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+) -> None:
+    import httpx
+    from sqlalchemy import select
+
+    from app import database
+    from app.config import settings
+    from app.llm_authz.tokens import verify
+    from app.llm_gateway import adapters
+    from app.models.execution_contract import Attempt, Reservation
+    from app.models.spend_event import SpendEvent
+    from tests.conftest import TestSession
+    from tests.test_image_description_wire import completion
+
+    monkeypatch.setattr(database, "async_session", TestSession)
+    monkeypatch.setattr(settings, "llm_gateway_transport", "agentgateway")
+    monkeypatch.setattr(settings, "llm_agentgateway_url", "http://gateway.test")
+    monkeypatch.setattr(settings, "llm_authz_token_secret", "fixture" * 8)
+    monkeypatch.setattr(
+        provider, "open_values", AsyncMock(return_value={"api_key": "synthetic-key"})
+    )
+    sent: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(status, json=completion("파란 막대", 20, 3))
+
+    monkeypatch.setattr(
+        adapters,
+        "outbound_http_client",
+        lambda **_kw: httpx.AsyncClient(transport=httpx.MockTransport(respond)),
+    )
+    target = await case.resolve(db, dispatch=True)
+    call = provider.describe_image(
+        target, image=b"fixture", mime_type="image/png", question="무슨 색인가요?"
+    )
+    if status == 200:
+        result = await call
+        assert result.description == "파란 막대"
+        [entry] = (await db.scalars(select(SpendEvent))).all()
+        assert (entry.purpose, entry.cost_usd) == ("image_description", Decimal("0.00026"))
+    else:
+        with pytest.raises(provider.ImageDescriptionDenied) as failed:
+            await call
+        assert failed.value.code == "provider_failed"
+        assert await db.scalar(select(SpendEvent)) is None
+    [request] = sent
+    assert str(request.url) == "http://gateway.test/openai/v1/chat/completions"
+    grant = verify(request.headers["authorization"].removeprefix("Bearer "))
+    [attempt] = (await db.scalars(select(Attempt))).all()
+    assert (attempt.attempt_id, attempt.transport) == (grant.attempt_id, "agentgateway")
+    assert (grant.org_id, grant.credential_id) == (case.org.id, case.credential.id)
+    if status == 503:
+        assert (attempt.http_status, attempt.error_kind) == (503, "gateway")
+    assert await db.scalar(select(Reservation).where(Reservation.state == "dispatching")) is None

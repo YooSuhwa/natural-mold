@@ -331,7 +331,8 @@ async def test_the_job_books_job_usage_without_a_conversation(
     call = _reply()
     call.model_name = "gpt-test"
 
-    async def fake_model(context):
+    async def fake_model(context, *, agent_id, origin_run_id):
+        assert agent_id is None and origin_run_id is None
         return call
 
     flushed: list = []

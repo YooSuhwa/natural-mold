@@ -91,7 +91,7 @@ agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	lock_room_dispatch_o
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	prepared_room_actor_policy(lease, kind=kind, descriptor_id=descriptor_id)	switch
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	recheck_locked_clock(db, room, policy.tools)	room-actor
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	recheck_locked_news(db, room, policy.tools)	room-actor
-agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	recheck_room_execution(db, room, before_model=kind in {'provider', 'summary'}, before_tool=kind not in {'provider', 'summary'}, model_id=policy.model_id)	room-actor
+agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	recheck_room_execution(db, room, before_model=kind in {'provider', 'summary'}, before_tool=kind not in {'provider', 'summary'}, model_id=prepared_room_model_id(policy, descriptor_id))	room-actor
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	room is not None	room-actor
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	room is not None and kind == 'provider'	room-runtime
 agent_runtime/lease_snapshot_backend.py	LeaseSnapshotBackend.__init__	room_context is None	room-sandbox
@@ -134,6 +134,7 @@ agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	room_contex
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	room_question_runtime_enabled(cfg.conversation_gate)	room-question
 agent_runtime/prepared_run_materializer.py	materialize_prepared_lease	room=binding.room_context	room-cost
 agent_runtime/prepared_run_materializer.py	materialize_prepared_lease	room_context=binding.room_context	room-sandbox
+agent_runtime/prepared_run_participants.py	build_lease_models	binding.room_context is not None and spec.gateway.route.model_id is not None	room-runtime
 agent_runtime/prepared_run_transaction.py	_binding	context if isinstance(context, RoomExecutionContext) else None	room-proof
 agent_runtime/prepared_run_transaction.py	_binding	room != (context if isinstance(context, RoomExecutionContext) else None)	room-proof
 agent_runtime/prepared_run_transaction.py	_binding	room is not None and ((room.tenant_id, room.org_id, room.user_id) != (context.tenant_id, context.org_id, context.user_id) or room.agent_id != conversation.agent_id or room.conversation_id != conversation.conversation_id or (room.run_id != target.run_id) or (inputs.thread_id != str(room.conversation_id)))	room-proof
@@ -303,6 +304,9 @@ agent_runtime/room_text_surface.py	configure_room_text	room_clock_configs(cfg.ac
 agent_runtime/runtime/connection_guard.py	_pinned.pin	run.source == 'resume' and run.parent_run_id is not None	room-lineage
 agent_runtime/runtime/connection_guard_policy.py	build_connection_guard_policy	cfg.room_execution is None	credential
 agent_runtime/runtime/direct_stream_retry.py	direct_stream_retry_for	cfg.run_path not in {'chat', 'subagent'}	retry
+agent_runtime/runtime/gateway_chat.py	build_candidate	cfg.room_execution is not None	credential
+agent_runtime/runtime/gateway_chat.py	chat_enabled	cfg.runtime_profile == 'standard' and cfg.provider != 'e2e_scripted' and (cfg.room_execution is None or gateway_enabled('chat_lease')) and (lifetime_active() or cfg.staged_models is not None) and gateway_enabled(purpose or purpose_for(cfg))	credential
+agent_runtime/runtime/gateway_chat.py	purpose_for	cfg.run_path in {'trigger', 'api'}	room-runtime
 agent_runtime/runtime/memory_context.py	_user_memory_context_in	allowed_scopes_for(cfg.run_path, policy.allowed_scopes)	switch
 agent_runtime/runtime/memory_context.py	_user_memory_context_in	cfg.memory_recall_block = None	switch
 agent_runtime/runtime/memory_context.py	_user_memory_context_in	cfg.memory_search_scopes = None	switch
@@ -1362,6 +1366,7 @@ jobs/worker.py	Worker._run.watch_deadline	claim.type in CHAT_JOBS	capable-worker
 jobs/worker.py	serve	name in CHAT_JOBS	capable-worker
 jobs/worker.py	serve	settings.personal_docker and settings.goal_sandbox_warm_pool_enabled and any((name in CHAT_JOBS for name in worker.types))	capable-worker
 llm_authz/decision.py	_use_attempt	Participant.run_source == ExecutionRequest.source_kind	mapper
+llm_gateway/moderation.py	Moderation.for_agent	cfg.room_execution.run_id if cfg.room_execution else None	room-runtime
 marketplace/install_usage.py	claim_generation.settle	TokenUsage.run_source == 'INSTALL_PENDING'	other
 marketplace/skill_runtime.py	build_skill_runtime_context	cfg.room_execution is not None	credential
 marketplace/skill_runtime.py	build_skill_runtime_context	cid and actor == cfg.org_context.user_id and (cfg.room_execution is None)	private-write
@@ -1485,7 +1490,7 @@ services/ag_ui_reference_labels.py	_sources	Conversation.source == 'ui'	private-
 services/ag_ui_reference_labels.py	restore_labels	queued.source == 'chat'	private-only
 services/ag_ui_reference_labels.py	restore_labels	run.source == 'chat' and (run.metadata_json or {}).get(NAME) and ((run.metadata_json or {}).get('queue_input_id') == str(key)) and (link := links.get(str(key))) and (link.physical_run_id == str(run.id))	private-only
 services/ag_ui_retry.py	_eligible_retry_input	ConversationRunInput.source == 'chat'	private-write
-services/ag_ui_retry.py	_eligible_retry_input	status != 'failed' or active or source != 'chat' or (attribution not in (None, 'CHAT')) or (error in _REVIEW_REQUIRED) or partial or (await blocking_receipt_code(db, run_id) == 'recovery_effect_unconfirmed')	private-write
+services/ag_ui_retry.py	_eligible_retry_input	status != 'failed' or active or source != 'chat' or (attribution not in (None, 'CHAT')) or (error in _REVIEW_REQUIRED) or (partial is not None and error != PARTIAL_STREAM_ERROR) or (await blocking_receipt_code(db, run_id) == 'recovery_effect_unconfirmed')	private-write
 services/ag_ui_retry.py	load_retry_start	conversation.source == INDEPENDENT_JOB_SOURCE	private-write
 services/ag_ui_retry.py	load_retry_start	conversation.source == WORKFLOW_EDIT_SOURCE	private-write
 services/ag_ui_snapshot.py	_resume_chain	other.source == 'resume' and other.parent_run_id == current.id and (other.conversation_id == current.conversation_id) and (other.agent_id == current.agent_id) and (other.status not in RUN_ACTIVE_STATUSES) and (other not in chain)	private-read
@@ -1805,6 +1810,7 @@ services/conversation_run_recovery.py	_recover	selected_room_news(cfg.tools_conf
 services/conversation_run_recovery.py	_require_room_recovery_admission	not isinstance(context, RoomExecutionContext) or context.run_id != run.id or context.input_id is None	room-recovery
 services/conversation_run_service.py	_resume_exists	resume.source == 'resume'	room-worker
 services/conversation_run_service.py	readable_conversation_run_ids	conversation.source != INDEPENDENT_JOB_SOURCE	private-read
+services/conversation_run_service.py	used_chat_model	conversation.source != 'ui' or run.source not in RUN_OPERATIONS	private-read
 services/conversation_run_state.py	transition_run	Conversation.source == 'ui'	notification
 services/conversation_run_state.py	transition_run	status == 'completed' and run.run_source == 'CHAT' and (run.source in {'chat', 'start', 'resume'}) and run.org_id and run.tenant_id	notification
 services/conversation_run_steer_events.py	RunSteerReceiptFeed.for_chat	source not in {'chat', 'start', 'resume', 'edit', 'regenerate', 'recovery'}	room-steer
@@ -2654,6 +2660,7 @@ services/skill_builder_service.py	attach_chat_runtime	Conversation.source != ROO
 services/skill_evaluation_worker_tenants.py	_open_evaluations	Participant.run_source == 'skill_evaluation'	separate-queue
 services/team_takeover.py	takeover	not run or run.status != 'running' or run.execution_contract_version != 1 or (run.source != 'chat') or (run.run_source != 'CHAT') or run.cancel_requested_at or (not locked_orphan_lease_missing(run, observed_owner=row.worker_instance_id, worker_instance_id=worker, stale_before=stale_before))	no-child
 services/team_takeover.py	takeover	source=AgentRunSource.CHAT	no-child
+services/tenants/model_routing.py	routing_summary	Conversation.source == 'ui'	private-only
 services/tool_connection_wait_cleanup.py	_target_gone	Conversation.source.in_(('draft', 'ui'))	web
 services/tool_connection_wait_cleanup.py	_target_gone	ConversationRun.source == 'resume'	web
 services/tool_connection_wait_cleanup.py	_target_gone	ConversationRunInput.source == 'chat'	web
@@ -2776,6 +2783,7 @@ services/agent_execution_acceptance.py	_accept_execution	request.source == 'chat
 services/conversation_run_owned_start.py	prepare_owned_start	not cfg.room_execution and (not cfg.independent_job)	room-worker
 services/conversation_run_queue_persistence.py	persist_direct_input	persisted.execution_request_id and run.source != 'resume'	separate-queue
 services/execution_contract/admission.py	validate_origin	Scope(ctx.tenant_id, ctx.org_id) != origin.scope or origin.caller != ctx.user_id or (not proof.covers_conversation(origin.target)) or ctx.room_execution	private-write
+services/execution_contract/budget.py	_archived_model	binding.independent_job or binding.room_context is not None	room-cost
 services/execution_contract/chat.py	bind_chat	not conv or conv.source != 'ui'	private-write
 services/execution_contract/chat.py	bind_chat	run.run_source != 'CHAT'	private-write
 services/execution_contract/chat.py	bind_chat	run.source == 'resume'	private-write

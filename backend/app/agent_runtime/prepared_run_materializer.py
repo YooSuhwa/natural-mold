@@ -60,6 +60,7 @@ from app.agent_runtime.prepared_run_participants import (
     child_policy,
     lease_digest,
     mcp_interrupt_on,
+    model_middleware,
     model_specs,
     with_models,
 )
@@ -179,7 +180,12 @@ async def materialize_prepared_lease(
         system_prompt = inputs.system_prompt
         if tool_manifest:
             system_prompt += "\n\n" + tool_manifest
-        root_model = models[ROOT_PATH].model
+        root_model = models[ROOT_PATH][0]
+        reliability = model_middleware(specs, models)
+        if ROOT_PATH in reliability:
+            inputs = replace(
+                inputs, custom_middleware=(*inputs.custom_middleware, *reliability[ROOT_PATH])
+            )
         catalog = build_prepared_child_catalog(
             with_models(inputs.subagents, ROOT_PATH, models),
             model=root_model,
@@ -208,6 +214,7 @@ async def materialize_prepared_lease(
         child_common = {
             **common,
             "parent_middleware": inputs.custom_middleware,
+            "model_middleware": reliability,
             "conversation_gate": inputs.conversation_gate,
         }
         guarding = inputs.guardrails

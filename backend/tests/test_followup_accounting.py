@@ -25,6 +25,7 @@ pytestmark = pytest.mark.asyncio
 @pytest.fixture
 async def followup(db: AsyncSession, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(settings, "e2e_scripted_model_enabled", False)
+    monkeypatch.setattr(settings, "llm_gateway_callers", "")
     await ensure_unit_scope(db, await override_get_current_user())
     conversation = await _seed_conversation(db)
     run = ConversationRun(
@@ -246,3 +247,45 @@ async def test_identical_text_on_next_turn_is_a_new_call(db: AsyncSession, follo
     assert await followup.send()
     assert len((await db.scalars(select(SpendEvent))).all()) == 2
     assert (await db.scalars(select(DailySpendUser))).one().request_count == 2
+
+
+@pytest.mark.parametrize("header", [None, "0.00018075"])
+async def test_gateway_settles_the_followup_once_and_keeps_its_origin(
+    db: AsyncSession, followup, monkeypatch: pytest.MonkeyPatch, header: str | None
+):
+    from app.models.execution_contract import Attempt, ExecutionRequest, Reservation
+    from tests.conftest import TestSession
+    from tests.llm_gateway.fakes import URLS, Provider
+
+    monkeypatch.setattr("app.database.async_session", TestSession)
+    monkeypatch.setattr(settings, "llm_gateway_callers", "followup")
+    provider = Provider("정리해줘", headers={"x-litellm-response-cost": header} if header else {})
+    wire = provider.install(monkeypatch)
+    followup.model.base_url = URLS["openai"]
+    followup.resolver.return_value = ResolvedSystemModel(
+        followup.model.provider, followup.model.model_name, "fixture", followup.model.base_url
+    )
+    if header:
+        followup.model.cost_per_input_token = followup.model.cost_per_output_token = Decimal(0)
+    await db.commit()
+    assert await followup.send() == "정리해줘"
+    assert await followup.send() is None
+    assert len(wire.sent) == 1
+    [event] = (await db.scalars(select(SpendEvent))).all()
+    [request] = (await db.scalars(select(ExecutionRequest))).all()
+    [attempt] = (await db.scalars(select(Attempt))).all()
+    [reservation] = (await db.scalars(select(Reservation))).all()
+    assert request.source_kind == "llm_call" and request.origin_run_id == followup.run.id
+    assert request.conversation_id is None and request.state == "succeeded"
+    assert event.cost_usd == Decimal(header or "0.00018")
+    assert (event.tokens_in, event.tokens_out, event.user_id) == (10, 4, TEST_USER_ID)
+    assert (event.org_id, event.tenant_id) == (followup.run.org_id, followup.run.tenant_id)
+    assert event.model_id == followup.model.id and event.agent_id == followup.run.agent_id
+    assert event.cost_source == ("provider" if header else "catalog")
+    assert event.purpose == attempt.purpose == "followup"
+    assert reservation.state == "settled" and reservation.actual_amount == event.cost_usd
+    assert await db.scalar(select(TokenUsage)) is None
+    [daily] = (await db.scalars(select(DailySpendUser))).all()
+    assert daily.request_count == 1 and daily.total_cost_usd == event.cost_usd
+    await db.refresh(followup.run)
+    assert followup.run.metadata_json["followup_suggestion"] == "settled"

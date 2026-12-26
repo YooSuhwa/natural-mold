@@ -30,6 +30,8 @@ from app.authz.assistant_scope import WRITE
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.error_codes import agent_not_found
+from app.llm_gateway.contracts import CallSpec
+from app.llm_gateway.system_chat import role_model, role_route
 from app.services.system_credential_resolver import resolve_system_model
 
 logger = logging.getLogger(__name__)
@@ -107,12 +109,17 @@ async def build_assistant_agent(
     if await get_agent_with_eager_load(db, agent_id, context, permission=WRITE) is None:
         raise agent_not_found()
     resolved = await resolve_system_model(db, "text_primary", tenant_id=context.tenant_id)
-    model: BaseChatModel = create_chat_model(
-        resolved.provider,
-        resolved.model_name,
-        api_key=resolved.api_key,
-        base_url=resolved.base_url,
-    )
+    route = await role_route(db, context.tenant_id, resolved, "assistant")
+    if route is not None:
+        spec = CallSpec("assistant", context.tenant_id, context.org_id, context.user_id, agent_id)
+        model = role_model(spec, route)
+    else:
+        model = create_chat_model(
+            resolved.provider,
+            resolved.model_name,
+            api_key=resolved.api_key,
+            base_url=resolved.base_url,
+        )
 
     checkpointer = await assistant_checkpointer(
         db, thread_id, agent_id, context, saver=get_checkpointer

@@ -11,19 +11,27 @@ import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from time import monotonic
 from typing import Any, NamedTuple, cast
+from uuid import UUID
 
 from langchain_core.exceptions import ModelRefusalError
 from langchain_core.messages import AIMessage
 from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.outputs import ChatGeneration, ChatResult
+from langgraph.errors import NodeCancelledError
 
+from app.agent_runtime.gateway_cost import capture_gateway_cost
 from app.agent_runtime.lease_bound_model import LeaseSendGuard, _aclose
-from app.agent_runtime.runtime.model_refusal import refusal_in_message
-from app.agent_runtime.stream_retry_policy import PartialModelStreamError
+from app.agent_runtime.runtime.model_refusal import refusal_in_message, resending_refused_request
+from app.agent_runtime.stream_retry_authority import current_model_attempt
+from app.agent_runtime.stream_retry_policy import (
+    PartialModelStreamError,
+    record_stream_attempt,
+    stop_delegation_retry,
+)
 
 from .attempts import Limits, wait_before_retry
 from .contracts import (
@@ -40,13 +48,24 @@ from .contracts import (
     Ticket,
     Usage,
 )
-from .errors import AgentGatewayUnavailable, classify
+from .errors import AgentGatewayUnavailable, classify, oversized_body, provider_budget_exceeded
+from .health import RouteHealth, Selection
+from .stream_frames import StreamEndpoint, StreamRetry
 from .tracing import CallSpans
 
 logger = logging.getLogger(__name__)
 LOGICAL_CALL: ContextVar[LogicalCall | None] = ContextVar("llm_logical_call", default=None)
 RESERVED_OUTPUT_TOKENS = 8192
 _END = object()
+_SEARCH_SETTLEMENTS: set[asyncio.Task[None]] = set()
+
+
+async def drain_search_settlements() -> None:
+    """Wait for accepted search charges when this event loop is shutting down."""
+    loop = asyncio.get_running_loop()
+    pending = [task for task in _SEARCH_SETTLEMENTS if task.get_loop() is loop]
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
 
 
 class SendPass(NamedTuple):
@@ -126,6 +145,9 @@ class GatewayGuard(LeaseSendGuard):
     ledger: Ledger = field(default_factory=NullLedger)
     limits: Limits = Limits()
     issue_token: IssueToken | None = None
+    current_run: Callable[[], UUID | None] | None = None
+    health: RouteHealth | None = None
+    preselected: Selection | None = None
 
     @classmethod
     def of(cls, spec: CallSpec, route: Route, ledger: Ledger, **options: Any) -> GatewayGuard:
@@ -135,7 +157,7 @@ class GatewayGuard(LeaseSendGuard):
             none, "llm", frozenset({"llm"}), none, spec=spec, route=route, ledger=ledger, **options
         )
 
-    def _begin(self, call: ModelInput | None) -> RouteCall:
+    async def _begin(self, call: ModelInput | None) -> RouteCall:
         options = call.options if call else {}
         tokens = (
             count_tokens_approximately(
@@ -146,17 +168,25 @@ class GatewayGuard(LeaseSendGuard):
         )
         asked = options.get("max_tokens") or self.spec.max_output_tokens
         most = min(self.route.max_output_tokens or RESERVED_OUTPUT_TOKENS, RESERVED_OUTPUT_TOKENS)
-        from app.agent_runtime.spend_callback import _event
+        from .receipts import current_event
 
-        logical = LOGICAL_CALL.get() or LogicalCall()
+        spec = self.spec
+        if spec.purpose in {"chat", "trigger", "api"} and resending_refused_request.get():
+            spec = replace(spec, purpose="chat_refusal_retry")
+        if self.current_run is not None and spec.run_id is None:
+            spec = replace(spec, run_id=self.current_run())
+        logical = LOGICAL_CALL.get() if spec.purpose != "middleware" else None
+        logical = logical or LogicalCall()
         return RouteCall(
             logical,
-            self.spec,
+            spec,
             self.route,
             tokens,
             asked or most,
-            _event(call.run_id) if call and call.run_id else None,
-            spans=CallSpans(self.spec, self.route, logical, call.run_id if call else None),
+            current_event(call.run_id) if call else None,
+            health_selection=self.preselected
+            or (await self.health.for_send(self.route) if self.health else None),
+            spans=CallSpans(spec, self.route, logical, call.run_id if call else None),
         )
 
     async def _open(self, call: RouteCall) -> tuple[Ticket, SendPass | None]:
@@ -170,33 +200,74 @@ class GatewayGuard(LeaseSendGuard):
 
     @asynccontextmanager
     async def _admitted(
-        self, call: RouteCall, wait: float | None
+        self, call: RouteCall, wait: float | None, endpoint: StreamEndpoint | None = None
     ) -> AsyncIterator[tuple[Ticket, SendPass | None]]:
         """Wait, ask for permission again and record the send that follows."""
         permit = self._permit()
+        retry = call.logical.stream_retry
+        previous_sends = call.logical.sends
         entered = False
         try:
             if wait is not None:
                 await self.sleep(wait)
             await permit.__aenter__()
             entered = True
+            if call.route.registration_id:
+                from .registry import require_current
+
+                await require_current(call.spec, call.route)
+            if retry is not None:
+                retry.verify(endpoint)
             admitted = await self._open(call)
+            if retry is not None:
+                retry.verify(endpoint)
+                call.logical.stream_retry = None
         except BaseException as error:
+            call.logical.stopped = True
             if entered:
                 await permit.__aexit__(None, None, None)
             failure = classify(error)
             state = "cancelled" if failure.kind is LLMErrorKind.CANCELLED else "failed"
+            if retry is not None:
+                record_stream_attempt(
+                    attempt=previous_sends,
+                    output_started=False,
+                    outcome="cancelled" if state == "cancelled" else "denied",
+                )
             await self._settled(
                 self.ledger.abandon(call, failure), call, Outcome(state, failure=failure)
             )
+            if isinstance(error, asyncio.CancelledError) and current_model_attempt() is not None:
+                task = asyncio.current_task()
+                if task is not None and not task.cancelling():
+                    stop_delegation_retry(error)
+                    raise NodeCancelledError("model") from error
             raise
         try:
             yield admitted
         finally:
             await permit.__aexit__(None, None, None)
 
+    async def _record_health(self, call: RouteCall, failure: Failure | None) -> bool:
+        if self.health is None or call.health_selection is None:
+            return False
+        try:
+            return await self.health.record(call.route, failure, probe=call.health_selection)
+        except Exception:
+            logger.warning("Could not record model health for %s", call.route.model_id)
+            return False
+
     async def _close(self, call: RouteCall, ticket: Ticket, outcome: Outcome) -> None:
-        await self._settled(self.ledger.close(call, ticket, outcome), call, outcome)
+        if self.spec.purpose != "memory_search":
+            await self._settled(self.ledger.close(call, ticket, outcome), call, outcome)
+        else:
+            task = asyncio.create_task(
+                self._settled(self.ledger.close(call, ticket, outcome), call, outcome)
+            )
+            _SEARCH_SETTLEMENTS.add(task)
+            task.add_done_callback(_SEARCH_SETTLEMENTS.discard)
+        if outcome.state == "success" and call.health_selection and call.health_selection.once:
+            await self._record_health(call, None)
 
     async def _settled(
         self, work: Coroutine[Any, Any, Decimal | None], call: RouteCall, outcome: Outcome
@@ -225,7 +296,8 @@ class GatewayGuard(LeaseSendGuard):
     async def _fail(
         self, call: RouteCall, ticket: Ticket, error: BaseException, started: float
     ) -> float | None:
-        failure = classify(error)
+        retry = call.logical.stream_retry
+        failure = retry.failure if retry is not None and retry.error is error else classify(error)
         gateway_unreachable = (
             call.route.transport == "agentgateway"
             and failure.kind is LLMErrorKind.CONNECT
@@ -233,15 +305,27 @@ class GatewayGuard(LeaseSendGuard):
         )
         if gateway_unreachable:
             failure = Failure(LLMErrorKind.GATEWAY)
-        wait = wait_before_retry(
-            failure,
-            route_sends=call.sends,
-            total_sends=call.logical.sends,
-            limits=self.limits,
+        latency = round((monotonic() - started) * 1000)
+        try:
+            excluded = await self._record_health(call, failure)
+        except asyncio.CancelledError:
+            await self._close(
+                call, ticket, Outcome("cancelled", failure=failure, latency_ms=latency)
+            )
+            raise
+        once = call.health_selection and call.health_selection.once
+        wait = (
+            None
+            if excluded or once
+            else wait_before_retry(
+                failure,
+                route_sends=call.sends,
+                total_sends=call.logical.sends,
+                limits=Limits(1, 1) if call.spec.purpose == "chat_refusal_retry" else self.limits,
+            )
         )
         cancelled = failure.kind is LLMErrorKind.CANCELLED
         state = "cancelled" if cancelled else "failed"
-        latency = round((monotonic() - started) * 1000)
         await self._close(
             call,
             ticket,
@@ -249,6 +333,23 @@ class GatewayGuard(LeaseSendGuard):
         )
         if gateway_unreachable and wait is None:
             raise AgentGatewayUnavailable("Could not connect to agentgateway") from error
+        if (
+            failure.kind is LLMErrorKind.QUOTA
+            and call.route.credential_id is not None
+            and call.spec.purpose in {"chat", "chat_refusal_retry", "middleware", "trigger", "api"}
+            and not provider_budget_exceeded(error)
+        ):
+            from app.credentials.balance_notices import BalanceNotice
+
+            notice = BalanceNotice(
+                call.spec.tenant_id, call.spec.org_id, call.route.credential_id, call.route.provider
+            )
+            if call.logical is LOGICAL_CALL.get():
+                call.logical.balance_notice = notice
+            else:
+                await notice.deliver()
+        if (too_large := oversized_body(error)) is not None and too_large is not error:
+            raise too_large from None
         return wait
 
     async def send[T](
@@ -258,17 +359,24 @@ class GatewayGuard(LeaseSendGuard):
         call: ModelInput | None = None,
         measure: Callable[[T], Usage | None] = _result_usage,
         input_tokens: int | None = None,
+        run_event_id: UUID | None = None,
     ) -> T:
-        record = self._begin(call)
+        record = await self._begin(call)
         if input_tokens is not None:
-            record.input_tokens, record.output_tokens = input_tokens, 0
+            record.input_tokens, record.output_tokens = (
+                input_tokens,
+                self.spec.max_output_tokens or 0,
+            )
+        if run_event_id is not None:
+            record.run_event_id = run_event_id
         wait = None
         while True:
             async with self._admitted(record, wait) as (ticket, carried):
                 started = monotonic()
                 previous = SEND_PASS.set(carried)
                 try:
-                    result = await attempt()
+                    with capture_gateway_cost() as receipt:
+                        result = await attempt()
                 except (Exception, asyncio.CancelledError) as error:
                     wait = await self._fail(record, ticket, error, started)
                     if wait is None:
@@ -278,7 +386,12 @@ class GatewayGuard(LeaseSendGuard):
                         outcome = _refusal(started)
                     else:
                         latency = round((monotonic() - started) * 1000)
-                        outcome = Outcome("success", measure(result), latency_ms=latency)
+                        usage = measure(result)
+                        if receipt.cost is not None and (
+                            usage is None or usage.provider_cost is None
+                        ):
+                            usage = replace(usage or Usage(), provider_cost=receipt.cost)
+                        outcome = Outcome("success", usage, latency_ms=latency)
                     await self._close(record, ticket, outcome)
                     return result
                 finally:
@@ -291,7 +404,8 @@ class GatewayGuard(LeaseSendGuard):
         current_base_url: Callable[[], object] | None = None,
         call: ModelInput | None = None,
     ) -> AsyncIterator[T]:
-        record = self._begin(call)
+        record = await self._begin(call)
+        endpoint = StreamEndpoint(self.provider, self.client_base_url, current_base_url)
         wait = None
         while True:
             waiting: list[T] = []
@@ -301,7 +415,8 @@ class GatewayGuard(LeaseSendGuard):
             refused: AIMessage | None = None
             chunks = attempt()
             try:
-                async with self._admitted(record, wait) as (ticket, carried):
+                async with self._admitted(record, wait, endpoint) as (ticket, carried):
+                    origin = endpoint.origin()
                     started = monotonic()
                     chunk, broken = await self._first(chunks, carried)
             except BaseException:
@@ -313,6 +428,8 @@ class GatewayGuard(LeaseSendGuard):
                 while chunk is not _END:
                     if refused is None:
                         refused = _reported_refusal(chunk)
+                        if refused is not None:
+                            record.logical.stopped = True
                     message = cast(Any, chunk).message
                     characters += len(str(message.content or message.tool_call_chunks or ""))
                     if message.usage_metadata:
@@ -321,6 +438,7 @@ class GatewayGuard(LeaseSendGuard):
                         waiting.append(cast(T, chunk))
                     else:
                         if first_token is None:
+                            record.logical.stopped = True
                             first_token = round((monotonic() - started) * 1000)
                             for held in waiting:
                                 yield held
@@ -329,23 +447,24 @@ class GatewayGuard(LeaseSendGuard):
                 for held in waiting if first_token is None else ():
                     yield held
             except (Exception, asyncio.CancelledError, GeneratorExit) as error:
-                kind = classify(error).kind
-                if refused is not None or kind is LLMErrorKind.REFUSAL:
-                    await self._close(record, ticket, _refusal(started, first_token))
-                    if kind in (LLMErrorKind.CANCELLED, LLMErrorKind.REFUSAL):
+                failure = classify(error)
+                if refused is not None or failure.kind is LLMErrorKind.REFUSAL:
+                    outcome = _refusal(started, first_token)
+                    await self._close(record, ticket, outcome)
+                    await self._record_health(record, outcome.failure)
+                    if failure.kind in (LLMErrorKind.CANCELLED, LLMErrorKind.REFUSAL):
                         raise
                     raise ModelRefusalError(raw_message=refused) from None
                 if first_token is None:
+                    record.logical.stream_retry = StreamRetry.recognize(endpoint, origin, error)
                     wait = await self._fail(record, ticket, error, started)
                     if wait is None:
                         raise
                 else:
-                    await self._close(
-                        record,
-                        ticket,
-                        self._cut(record, error, merged, characters, first_token, started),
-                    )
-                    if kind is LLMErrorKind.CANCELLED:
+                    outcome = self._cut(record, error, merged, characters, first_token, started)
+                    await self._close(record, ticket, outcome)
+                    await self._record_health(record, failure)
+                    if failure.kind is LLMErrorKind.CANCELLED:
                         raise
                     raise PartialModelStreamError() from error
             else:
@@ -409,5 +528,6 @@ __all__ = [
     "LOGICAL_CALL",
     "SEND_PASS",
     "GatewayGuard",
+    "drain_search_settlements",
     "usage_of",
 ]

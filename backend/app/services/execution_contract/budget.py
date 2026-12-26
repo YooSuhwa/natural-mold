@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -16,6 +16,7 @@ from app.models.execution_contract import (
     BudgetPeriod,
     ChargeLink,
     Effect,
+    ExecutionRequest,
     Participant,
     Reservation,
 )
@@ -26,6 +27,9 @@ from app.tenancy.company_charges import accounting, company_sum
 
 from .identity import ContractError, Scope
 from .periods import AXES, drop_holds, guard, open_periods, subject_key
+
+if TYPE_CHECKING:
+    from app.agent_runtime.runtime_config import PreparedRunLease
 
 ZERO = Decimal(0)
 
@@ -79,7 +83,43 @@ def _limit(value: object) -> Decimal | None:
     return cap
 
 
-async def _windows(db: AsyncSession, row: Effect, quote: Quote, now: datetime) -> list[Window]:
+async def _archived_model(
+    db: AsyncSession, row: Effect, actor: Participant, lease: "PreparedRunLease | None"
+) -> bool:
+    """Only the model call of the exact live lease can finish after archiving."""
+    from app.authz.org_context import OrgContext
+    from app.authz.organization_execution_gateway import acquire_execution_proof
+
+    if lease is None or row.effect_kind != "model":
+        return False
+    binding = lease.binding
+    if binding.independent_job or binding.room_context is not None:
+        return False
+    if (row.tenant_id, row.org_id, actor.caller_user_id, actor.actor_agent_id) != (
+        binding.tenant_id,
+        binding.org_id,
+        binding.user_id,
+        binding.agent_id,
+    ):
+        return False
+    request = await db.get(ExecutionRequest, row.request_id)
+    if not request or (request.source_kind, request.source_id) != ("llm_run", str(binding.run_id)):
+        return False
+    context = OrgContext(
+        org_id=binding.org_id, tenant_id=binding.tenant_id, user_id=binding.user_id
+    )
+    proof = await acquire_execution_proof(db, context, lease=lease)
+    return proof.archived_bypass
+
+
+async def _windows(
+    db: AsyncSession,
+    row: Effect,
+    quote: Quote,
+    now: datetime,
+    *,
+    model_lease: "PreparedRunLease | None" = None,
+) -> list[Window]:
     tenant = await limits.load_tenant(db, row.tenant_id)
     if not tenant or tenant.status != "active":
         raise ContractError("denied")
@@ -108,7 +148,11 @@ async def _windows(db: AsyncSession, row: Effect, quote: Quote, now: datetime) -
     member = await db.get(
         OrganizationMember, (row.org_id, actor.caller_user_id), populate_existing=True
     )
-    if not org or org.status != "active" or not member or member.status != "active":
+    if not org or org.tenant_id != row.tenant_id or not member or member.status != "active":
+        raise ContractError("denied")
+    if org.status != "active" and not (
+        org.status == "archived" and await _archived_model(db, row, actor, model_lease)
+    ):
         raise ContractError("denied")
     result.append(Window("org", org.id, month.starts_at, org.monthly_spend_limit, month))
     for period, cap, key in (
@@ -157,8 +201,11 @@ async def _lock(db: AsyncSession, row: Effect, window: Window) -> BudgetPeriod:
 async def _used(
     db: AsyncSession, row: Effect, window: Window, period: BudgetPeriod, exclude: UUID
 ) -> Decimal:
+    remaining = Allocation.allocated - Allocation.released
+    if window.period:
+        remaining = remaining - Allocation.drawn
     outstanding = (
-        select(func.coalesce(func.sum(Allocation.allocated - Allocation.released), 0))
+        select(func.coalesce(func.sum(remaining), 0))
         .join(Reservation, Reservation.reservation_id == Allocation.reservation_id)
         .where(
             Allocation.period_id == period.period_id,

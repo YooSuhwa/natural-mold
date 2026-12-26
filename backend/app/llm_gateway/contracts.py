@@ -13,6 +13,10 @@ from app.execution_digest import digest
 Sent = Literal["no", "maybe"]
 
 if TYPE_CHECKING:
+    from app.credentials.balance_notices import BalanceNotice
+
+    from .health import Selection
+    from .stream_frames import StreamRetry
     from .tracing import CallSpans
 
 
@@ -57,6 +61,7 @@ class CallSpec:
     run_id: UUID | None = None
     team_reservation_id: UUID | None = None
     max_output_tokens: int | None = None
+    origin_run_id: UUID | None = None
 
     @property
     def source_kind(self) -> str:
@@ -84,6 +89,9 @@ class Route:
     max_output_tokens: int | None = None
     transport: Literal["direct", "agentgateway"] = "direct"
     credential_id: UUID | None = None
+    registration_id: UUID | None = None
+    registration_version: int | None = None
+    credential_version: str | None = None
 
     @property
     def key(self) -> str:
@@ -118,6 +126,9 @@ class LogicalCall:
     call_id: UUID = field(default_factory=uuid4)
     sends: int = 0
     opened: bool = False
+    stopped: bool = False
+    stream_retry: StreamRetry | None = field(default=None, repr=False)
+    balance_notice: BalanceNotice | None = field(default=None, repr=False)
 
 
 @dataclass(slots=True)
@@ -142,6 +153,7 @@ class RouteCall:
     reservation_id: UUID | None = None
     sends: int = 0
     spans: CallSpans | None = None
+    health_selection: Selection | None = None
 
 
 @dataclass(frozen=True, slots=True)

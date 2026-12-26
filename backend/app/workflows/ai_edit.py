@@ -23,6 +23,7 @@ import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
@@ -530,29 +531,44 @@ def tool_spec() -> dict[str, Any]:
 
 
 async def system_edit_model(
-    context: OrgContext, *, resolved: ResolvedSystemModel | None = None
+    context: OrgContext,
+    *,
+    resolved: ResolvedSystemModel | None = None,
+    run_id: UUID | None = None,
+    agent_id: UUID | None = None,
 ) -> tuple[EditModel, str]:
     """The system ``text_primary`` model forced to call ``WorkflowEdit``."""
     from langgraph.constants import TAG_NOSTREAM
 
-    from app.agent_runtime.model_factory import create_chat_model
     from app.database import async_session, platform_session
+    from app.llm_gateway.contracts import CallSpec
+    from app.llm_gateway.credentials import (
+        auxiliary_chat,
+        gateway_enabled,
+        system_catalog_model,
+        system_route,
+    )
     from app.services.system_credential_resolver import resolve_system_model
 
-    if resolved is None:
-        async with platform_session("system_llm.resolve", maker=async_session) as db:
+    async with platform_session("system_llm.resolve", maker=async_session) as db:
+        if resolved is None:
             resolved = await resolve_system_model(db, "text_primary", tenant_id=context.tenant_id)
-    chat = create_chat_model(
-        resolved.provider,
-        resolved.model_name,
-        resolved.api_key,
-        resolved.base_url,
-        allow_env_fallback=False,
+        enabled = gateway_enabled("workflow_edit")
+        catalog = await system_catalog_model(db, context.tenant_id, resolved) if enabled else None
+        route = system_route(resolved, catalog)
+    spec = CallSpec(
+        "workflow_edit",
+        context.tenant_id,
+        context.org_id,
+        context.user_id,
+        agent_id,
+        run_id,
     )
-    bound = chat.bind_tools([tool_spec()], tool_choice=TOOL_NAME)
 
     async def call(messages: list[Any]) -> ModelTurn:
-        reply = await bound.ainvoke(messages, config={"tags": [TAG_NOSTREAM]}, stream=False)
+        async with auxiliary_chat(spec, route, enabled=enabled) as chat:
+            bound = chat.bind_tools([tool_spec()], tool_choice=TOOL_NAME)
+            reply = await bound.ainvoke(messages, config={"tags": [TAG_NOSTREAM]}, stream=False)
         usage = getattr(reply, "usage_metadata", None) or {}
         calls = [item for item in (reply.tool_calls or []) if item.get("name") == TOOL_NAME]
         first = calls[0] if calls else None
@@ -564,6 +580,7 @@ async def system_edit_model(
             tokens_out=int(usage.get("output_tokens") or 0),
         )
 
+    call.gateway_booked = enabled
     return call, resolved.model_name
 
 
@@ -628,7 +645,7 @@ async def assist(
         model=model,
         agent_check=lambda proposed: service.agent_issues(db, context, proposed),
     )
-    if book_usage:
+    if book_usage and not getattr(model, "gateway_booked", False):
         await memory_consolidation.book_job_usage(
             db,
             context,

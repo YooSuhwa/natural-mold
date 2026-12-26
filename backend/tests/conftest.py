@@ -212,7 +212,13 @@ def _patch_conversation_run_worker_session(monkeypatch):
     monkeypatch.setattr("app.services.tool_connection_wait_open.async_session", TestSession)
     from app.database import platform_session
     from app.guardrails import model_settings
+    from app.llm_gateway import health, registry
 
+    monkeypatch.setattr(
+        health,
+        "platform_session",
+        lambda reason, *, maker=None: platform_session(reason, maker=maker or TestSession),
+    )
     monkeypatch.setattr(
         model_settings,
         "platform_session",
@@ -227,6 +233,7 @@ def _patch_conversation_run_worker_session(monkeypatch):
     from app.services import conversation_run_steer_events
 
     for module in (
+        registry,
         guardrail_events,
         guardrail_pseudonyms,
         jobs_router,

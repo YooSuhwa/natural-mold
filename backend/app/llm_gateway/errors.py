@@ -16,7 +16,8 @@ from app.agent_runtime.lease_bound_model import LeaseProviderTransportError
 from app.agent_runtime.lease_dispatch_permit import DispatchDeniedError
 from app.agent_runtime.lease_provider_retry_policy import _status_code
 from app.agent_runtime.runtime.model_refusal import classify_refusal
-from app.agent_runtime.stream_retry_policy import PartialModelStreamError
+from app.agent_runtime.stream_retry_authority import StreamAttemptDenied
+from app.agent_runtime.stream_retry_policy import PartialModelStreamError, room_dispatch_denied
 from app.llm_authz.contract import REASON, VERDICT, Refusal
 
 from .contracts import BudgetExceeded, Failure, LLMErrorKind
@@ -59,12 +60,43 @@ class AgentGatewayUnavailable(RuntimeError):
     """The worker could not connect to the shared gateway before sending anything."""
 
 
+class RedactedSendError(Exception):
+    """Keep billing and transport status when the caller must discard the source error."""
+
+    def __init__(self, code: str, failure: Failure | None = None) -> None:
+        super().__init__(code)
+        self.failure = failure
+
+
+class BodyTooLarge(LeaseProviderTransportError):
+    def __init__(self) -> None:
+        super().__init__("모델 요청 본문이 64MiB를 넘었습니다.", code="llm_body_too_large")
+
+
 def _chain(error: BaseException | None) -> Iterator[BaseException]:
     for _ in range(8):
         if error is None:
             return
         yield error
         error = error.__cause__ or error.__context__
+
+
+def provider_budget_exceeded(error: BaseException) -> bool:
+    for item in _chain(error):
+        if (
+            isinstance(item, openai.APIStatusError)
+            and item.status_code in (400, 403, 429)
+            and isinstance(item.body, Mapping)
+        ):
+            detail = item.body.get("error", item.body)
+            if isinstance(detail, Mapping) and detail.get("type") == "budget_exceeded":
+                return True
+    return False
+
+
+def oversized_body(error: BaseException) -> BodyTooLarge | None:
+    """The SDKs wrap local HTTP request-hook failures as connection errors."""
+    return next((item for item in _chain(error) if isinstance(item, BodyTooLarge)), None)
 
 
 def _headers(error: BaseException) -> Mapping[str, str]:
@@ -114,14 +146,24 @@ def classify(error: BaseException) -> Failure:
             return Failure(K.CANCELLED, "maybe")
         if isinstance(item, AgentGatewayUnavailable):
             return Failure(K.GATEWAY)
+        if isinstance(item, RedactedSendError) and item.failure is not None:
+            return item.failure
         if isinstance(item, BudgetExceeded):
             return Failure(K.BUDGET)
-        if isinstance(item, (DispatchDeniedError, LeaseProviderTransportError)):
+        if isinstance(
+            item, (DispatchDeniedError, LeaseProviderTransportError, StreamAttemptDenied)
+        ) or (isinstance(item, Exception) and room_dispatch_denied(item)):
             return Failure(K.DENIED)
         if isinstance(item, PartialModelStreamError):
             return Failure(K.PARTIAL, "maybe")
     if classify_refusal(error) is not None:
         return Failure(K.REFUSAL)
+    if any(
+        isinstance(item, openai.APIError)
+        and not isinstance(item, (openai.APIStatusError, openai.APIConnectionError))
+        for item in chain
+    ):
+        return Failure(K.BAD_REQUEST, "maybe")
     for item in chain:
         status = _status_code(item)
         if status is not None and 400 <= status < 600:
@@ -141,6 +183,6 @@ def classify(error: BaseException) -> Failure:
         return Failure(K.TIMEOUT, "maybe")
     if any(isinstance(item, _BROKEN) for item in chain):
         return Failure(K.CONNECT, "maybe")
-    if any(isinstance(item, (openai.APIError, anthropic.APIError)) for item in chain):
+    if any(isinstance(item, anthropic.APIError) for item in chain):
         return Failure(K.SERVER, "maybe")
     return Failure(K.BAD_REQUEST)

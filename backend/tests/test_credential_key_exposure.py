@@ -163,11 +163,10 @@ async def test_failed_model_discovery_does_not_show_the_key(
         sent.append(request)
         return httpx.Response(400, json={"error": {}})
 
-    real = httpx.AsyncClient
     monkeypatch.setattr(
-        model_discovery.httpx,
-        "AsyncClient",
-        lambda **kwargs: real(**kwargs, transport=httpx.MockTransport(refuse)),
+        model_discovery,
+        "outbound_http_client",
+        lambda **kwargs: outbound_http_client(**kwargs, transport=httpx.MockTransport(refuse)),
     )
     answer = await client.post(f"/api/credentials/{row.id}/discover-models")
     assert answer.status_code == 502

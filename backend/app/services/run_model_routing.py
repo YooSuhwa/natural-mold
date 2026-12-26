@@ -6,19 +6,25 @@ import logging
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any, cast
 from uuid import UUID
 
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages.utils import count_tokens_approximately
 from pydantic import ValidationError
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.company_catalog import company_tier, model_scope, stored_policy
+from app.authz.conversation_run_scope import run_parent_conversation_scope
+from app.authz.org_context import OrgContext
+from app.authz.scoping import private_scope_predicate
 from app.guardrails.policy import resolve
 from app.guardrails.run import guard_for
-from app.llm_gateway.contracts import CallSpec, Ledger, Route
-from app.llm_gateway.guard import GatewayGuard
-from app.llm_gateway.ledger import PostgresLedger
+from app.llm_gateway.capabilities import requires_vision, supports_request
+from app.llm_gateway.contracts import CallSpec, Ledger
+from app.llm_gateway.credentials import auxiliary_chat, gateway_enabled, model_route
 from app.llm_gateway.routing import (
     Choice,
     RoutingPolicy,
@@ -28,20 +34,23 @@ from app.llm_gateway.routing import (
     by_rule,
     stored_routing,
 )
-from app.llm_gateway.transports import direct
 from app.models.agent import Agent
+from app.models.agent_subagent import AgentSubAgentLink
+from app.models.agent_workflow import AgentWorkflowLink
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
+from app.models.conversation_run_metrics import ConversationRunMetrics
 from app.models.mcp_tool import AgentMcpToolLink
+from app.models.message_attachment import MessageAttachment
 from app.models.model import Model
 from app.models.organization import Organization, Tenant
 from app.models.tool import AgentToolLink
 from app.services.conversation_run_queue_payload import input_preview
-from app.services.system_credential_resolver import open_model_key
+from app.services.system_credential_resolver import open_model_credential
 
 logger = logging.getLogger(__name__)
-ORDER: dict[str, int] = {"light": 0, "standard": 1, "strong": 2}
+TIERS: tuple[Tier, ...] = ("light", "standard", "strong")
 Sessions = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 Classifier = Callable[[Sessions, RoutingPolicy, str, CallSpec], Awaitable[Choice]]
 CLASSIFIER_TOKENS = 16
@@ -64,7 +73,7 @@ async def ask_classifier(
         agent = await db.get_one(Agent, spec.agent_id)
         if model is None:
             return Choice("standard", "classifier_unavailable")
-        key, address = await open_model_key(
+        key, address, credential_id = await open_model_credential(
             db,
             credential_id=model.default_credential_id,
             provider=model.provider,
@@ -80,20 +89,15 @@ async def ask_classifier(
         if checked.blocked:
             return Choice("standard", "classifier_blocked")
         text = checked.text
-    route = Route(
-        model.provider,
-        model.model_name,
-        key,
-        model.base_url or address,
-        model.id,
-        model.cost_per_input_token,
-        model.cost_per_output_token,
-        model.cost_per_cache_read_token,
-        model.cost_per_cache_write_token,
-        CLASSIFIER_TOKENS,
-    )
-    ready = GatewayGuard.of(spec, route, ledger or PostgresLedger())
-    return await by_model(direct.chat_model(ready, max_tokens=CLASSIFIER_TOKENS).model, text)
+    route = model_route(model, key, credential_id=credential_id, base_url=model.base_url or address)
+    async with auxiliary_chat(
+        spec,
+        route,
+        enabled=gateway_enabled(spec.purpose),
+        ledger=ledger,
+        max_tokens=CLASSIFIER_TOKENS,
+    ) as classifier:
+        return await by_model(classifier, text)
 
 
 async def usable_model(
@@ -104,7 +108,15 @@ async def usable_model(
         select(Model).where(Model.id == model_id, model_scope(tenant_id), Model.kind == "chat")
     )
     tenant, org = await db.get(Tenant, tenant_id), await db.get(Organization, org_id)
-    if model is None or tenant is None or org is None:
+    if (
+        model is None
+        or tenant is None
+        or org is None
+        or org.tenant_id != tenant_id
+        or tenant.status != "active"
+        or org.status != "active"
+        or (model.retires_on is not None and model.retires_on <= datetime.now(UTC).date())
+    ):
         return None
     company, source = company_tier(tenant), "company" if model.tenant_id else "platform"
     offered = (
@@ -115,27 +127,105 @@ async def usable_model(
     return model if offered else None
 
 
-async def _signals(db: AsyncSession, queued: ConversationRunInput) -> Signals:
-    tools = 0
-    for link in (AgentToolLink, AgentMcpToolLink):
-        tools += (
+async def _signals(db: AsyncSession, queued: ConversationRunInput, agent: Agent) -> Signals:
+    tool_sources = (
+        AgentToolLink.agent_id,
+        AgentMcpToolLink.agent_id,
+        AgentWorkflowLink.agent_id,
+        AgentSubAgentLink.parent_agent_id,
+    )
+    scope = (
+        ConversationRun.conversation_id == queued.conversation_id,
+        ConversationRun.id != queued.run_id,
+        run_parent_conversation_scope(),
+        Conversation.tenant_id == agent.tenant_id,
+        Conversation.org_id == agent.org_id,
+    )
+    highest_tier = (
+        select(
+            func.max(
+                case(
+                    {tier: i for i, tier in enumerate(TIERS)},
+                    value=ConversationRun.model_routing["tier"].as_string(),
+                )
+            )
+        )
+        .where(*scope, ConversationRun.model_routing.is_not(None))
+        .scalar_subquery()
+    )
+    last_size = (
+        select(
+            ConversationRunMetrics.prompt_tokens
+            + func.coalesce(ConversationRunMetrics.completion_tokens, 0)
+        )
+        .join(ConversationRun, ConversationRunMetrics.run_id == ConversationRun.id)
+        .where(*scope, ConversationRunMetrics.prompt_tokens.is_not(None))
+        .order_by(ConversationRun.created_at.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    values = (
+        await db.execute(
+            select(
+                highest_tier,
+                last_size,
+                *(
+                    select(func.count()).where(column == agent.id).scalar_subquery()
+                    for column in tool_sources
+                ),
+            )
+        )
+    ).one()
+    highest, prior, *tool_counts = values
+    messages = (queued.input_payload or {}).get("messages")
+    inputs = []
+    if isinstance(messages, list):
+        for item in messages:
+            if isinstance(item, dict):
+                content = item.get("content")
+                if isinstance(content, str):
+                    inputs.append(HumanMessage(content=content))
+                elif isinstance(content, list):
+                    parts: list[str | dict] = [
+                        part for part in content if isinstance(part, str | dict)
+                    ]
+                    inputs.append(HumanMessage(content=parts))
+    needs_vision = requires_vision(inputs)
+    images = 0
+    if queued.attachment_ids:
+        images = (
             await db.scalar(
-                select(func.count()).select_from(link).where(link.agent_id == queued.agent_id)
+                select(func.count())
+                .select_from(MessageAttachment)
+                .where(
+                    MessageAttachment.id.in_([UUID(str(key)) for key in queued.attachment_ids]),
+                    private_scope_predicate(
+                        MessageAttachment,
+                        OrgContext(
+                            tenant_id=agent.tenant_id, org_id=agent.org_id, user_id=queued.user_id
+                        ),
+                    ),
+                    MessageAttachment.conversation_id == queued.conversation_id,
+                    MessageAttachment.mime_type.like("image/%"),
+                )
             )
             or 0
         )
-    earlier = await db.scalars(
-        select(ConversationRun.model_routing).where(
-            ConversationRun.conversation_id == queued.conversation_id,
-            ConversationRun.model_routing.is_not(None),
-        )
+    estimate = count_tokens_approximately(
+        [SystemMessage(content=agent.system_prompt), *inputs],
+        chars_per_token=2,
+        tokens_per_image=1600,
     )
-    tiers = [str(row["tier"]) for row in earlier if row]
+    if prior and inputs:
+        latest = count_tokens_approximately([inputs[-1]], chars_per_token=2, tokens_per_image=1600)
+        estimate = max(estimate, prior + latest)
     return Signals(
         input_preview(queued.input_payload) or "",
         len(queued.attachment_ids or ()),
-        tools,
-        cast(Tier, max(tiers, key=lambda tier: ORDER[tier])) if tiers else None,
+        sum(tool_counts),
+        TIERS[highest] if highest is not None else None,
+        needs_vision=needs_vision or images > 0,
+        input_tokens=estimate + images * 1600,
     )
 
 
@@ -145,8 +235,10 @@ async def decide_run_model(
     """A run without a decision uses the agent's own model, so a failure here stops nothing."""
     try:
         await _decide(sessions, input_id, classify)
-    except Exception:
-        logger.warning("model routing was skipped input_id=%s", input_id, exc_info=True)
+    except Exception as error:
+        logger.warning(
+            "model routing was skipped input_id=%s reason=%s", input_id, type(error).__name__
+        )
 
 
 async def _open_choice(
@@ -157,12 +249,20 @@ async def _open_choice(
         await db.execute(
             select(ConversationRunInput, Agent, Tenant, Model)
             .join(ConversationRun, ConversationRun.id == ConversationRunInput.run_id)
-            .join(Conversation, Conversation.id == ConversationRunInput.conversation_id)
+            .join(Conversation, run_parent_conversation_scope())
             .join(Agent, Agent.id == ConversationRunInput.agent_id)
             .join(Tenant, Tenant.id == Conversation.tenant_id)
-            .outerjoin(Model, Model.id == Agent.model_id)
+            .outerjoin(
+                Model,
+                (Model.id == Agent.model_id)
+                & (Model.tenant_id.is_(None) | (Model.tenant_id == Conversation.tenant_id)),
+            )
             .where(
                 ConversationRunInput.id == input_id,
+                ConversationRunInput.conversation_id == Conversation.id,
+                Agent.id == Conversation.agent_id,
+                Agent.tenant_id == Conversation.tenant_id,
+                Agent.org_id == Conversation.org_id,
                 ConversationRunInput.source == "chat",
                 Conversation.source == "ui",
                 ConversationRun.model_routing.is_(None),
@@ -190,10 +290,18 @@ async def _decide(sessions: Sessions, input_id: UUID, classify: Classifier) -> N
         if found is None:
             return
         queued, agent, tenant, own = found
-        policy, successor = stored_routing(tenant.settings), _successor(own)
+        policy = stored_routing(tenant.settings)
         run_id, tenant_id, org_id = queued.run_id, tenant.id, cast(UUID, agent.org_id)
-        signals = await _signals(db, queued)
-        spec = CallSpec("model_routing", tenant_id, org_id, queued.user_id, agent.id, run_id)
+        signals = await _signals(db, queued, agent)
+        spec = CallSpec(
+            "model_routing",
+            tenant_id,
+            org_id,
+            queued.user_id,
+            agent.id,
+            origin_run_id=run_id,
+            max_output_tokens=CLASSIFIER_TOKENS,
+        )
         routes = policy.applies_to(org_id)
         choice = by_rule(signals, policy) if routes else Choice("standard", "routing_off")
     if choice is None:
@@ -203,6 +311,20 @@ async def _decide(sessions: Sessions, input_id: UUID, classify: Classifier) -> N
             else Choice("standard", "undecided")
         )
     async with sessions() as db:
+        fresh = await _open_choice(db, input_id)
+        if fresh is None:
+            return
+        current, current_agent, tenant, own = fresh
+        if (
+            current.run_id != run_id
+            or current_agent.id != agent.id
+            or current_agent.model_id != agent.model_id
+            or current_agent.org_id != org_id
+            or tenant.id != tenant_id
+            or stored_routing(tenant.settings) != policy
+        ):
+            return
+        successor = _successor(own)
         target = policy.model_for(choice.tier)
         model = target and await usable_model(db, target, tenant_id=tenant_id, org_id=org_id)
         reason = choice.reason
@@ -219,6 +341,9 @@ async def _decide(sessions: Sessions, input_id: UUID, classify: Classifier) -> N
             "reason": reason,
             "model_id": str(model.id) if model else None,
             "policy_version": policy.version,
+            "mode": policy.mode,
+            "agent_model_id": str(own.id) if own else None,
+            "price_delta": _price_delta(own, model),
             "applied": applied,
         }
         await db.execute(
@@ -241,9 +366,39 @@ def _successor(own: Model | None) -> UUID | None:
 
 
 def _fits(own: Model | None, model: Model, signals: Signals) -> bool:
-    if own is None or (signals.tools and model.supports_function_calling is False):
-        return False
-    return not own.context_window or (model.context_window or 0) >= min(own.context_window, 128_000)
+    return own is not None and supports_request(
+        supports_vision=model.supports_vision,
+        supports_function_calling=model.supports_function_calling,
+        context_window=model.context_window,
+        needs_vision=signals.needs_vision,
+        needs_tools=signals.tools > 0,
+        input_tokens=signals.input_tokens,
+    )
+
+
+def _price_delta(own: Model | None, candidate: Model | None) -> dict[str, str] | None:
+    if not own or not candidate:
+        return None
+    original, target = own.cost_per_input_token, candidate.cost_per_input_token
+    output, new_output = own.cost_per_output_token, candidate.cost_per_output_token
+    if original is None or target is None or output is None or new_output is None:
+        return None
+
+    def rates(model: Model, plain: Decimal) -> tuple[Decimal, Decimal]:
+        read, write = model.cost_per_cache_read_token, model.cost_per_cache_write_token
+        return (
+            plain if read is None else read,
+            plain if write is None else write,
+        )
+
+    own_read, own_write = rates(own, original)
+    candidate_read, candidate_write = rates(candidate, target)
+    return {
+        "input": str(original - target),
+        "output": str(output - new_output),
+        "read": str(own_read - candidate_read),
+        "write": str(own_write - candidate_write),
+    }
 
 
 async def routed_model_id(db: AsyncSession, run_id: UUID) -> UUID | None:

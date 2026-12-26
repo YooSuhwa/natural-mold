@@ -66,18 +66,26 @@ async def system_model(context: OrgContext) -> tuple[ModelCall, str]:
     """The system ``text_primary`` model bound to a ``WorkflowOutput`` tool per call."""
     from langchain_core.tools import StructuredTool
 
-    from app.agent_runtime.model_factory import create_chat_model
     from app.database import async_session, platform_session
+    from app.llm_gateway.contracts import CallSpec
+    from app.llm_gateway.credentials import (
+        auxiliary_chat,
+        gateway_enabled,
+        system_catalog_model,
+        system_route,
+    )
     from app.services.system_credential_resolver import resolve_system_model
 
     async with platform_session("system_llm.resolve", maker=async_session) as db:
         resolved = await resolve_system_model(db, "text_primary", tenant_id=context.tenant_id)
-    chat = create_chat_model(
-        resolved.provider,
-        resolved.model_name,
-        resolved.api_key,
-        resolved.base_url,
-        allow_env_fallback=False,
+        enabled = gateway_enabled("workflow_node")
+        catalog = await system_catalog_model(db, context.tenant_id, resolved) if enabled else None
+        route = system_route(resolved, catalog)
+    spec = CallSpec(
+        "workflow_node",
+        context.tenant_id,
+        context.org_id,
+        context.user_id,
     )
 
     async def call(messages: list[Any], schema: dict[str, Any]) -> ModelReply:
@@ -87,7 +95,8 @@ async def system_model(context: OrgContext) -> tuple[ModelCall, str]:
             description="The answer in the required JSON shape.",
             args_schema=output_model(schema),
         )
-        reply = await chat.bind_tools([tool], tool_choice=OUTPUT_TOOL).ainvoke(messages)
+        async with auxiliary_chat(spec, route, enabled=enabled) as chat:
+            reply = await chat.bind_tools([tool], tool_choice=OUTPUT_TOOL).ainvoke(messages)
         usage = getattr(reply, "usage_metadata", None) or {}
         calls = [item for item in (reply.tool_calls or []) if item.get("name") == OUTPUT_TOOL]
         first = calls[0] if calls else None
@@ -99,6 +108,7 @@ async def system_model(context: OrgContext) -> tuple[ModelCall, str]:
             tokens_out=int(usage.get("output_tokens") or 0),
         )
 
+    call.gateway_booked = enabled
     return call, resolved.model_name
 
 
@@ -178,14 +188,15 @@ async def run_model_node(
     except Exception:
         logger.exception("workflow model step %s failed", node.id)
         return StepOutcome("failed", error_code="model_failed", error_message="모델 호출 실패")
-    async with session() as db:
-        await memory_consolidation.book_job_usage(
-            db,
-            context,
-            model_name,
-            memory_consolidation.Outcome("ok", tokens_in=tokens_in, tokens_out=tokens_out),
-            invoker_type="job",
-        )
+    if not getattr(call, "gateway_booked", False):
+        async with session() as db:
+            await memory_consolidation.book_job_usage(
+                db,
+                context,
+                model_name,
+                memory_consolidation.Outcome("ok", tokens_in=tokens_in, tokens_out=tokens_out),
+                invoker_type="job",
+            )
     if answer.value is None:
         return StepOutcome(
             "failed",

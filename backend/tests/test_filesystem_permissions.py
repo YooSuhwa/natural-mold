@@ -729,7 +729,7 @@ async def test_symlinks_in_an_allowed_scope_do_not_reach_denied_paths(tmp_path: 
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
 @patch("app.agent_runtime.runtime_component_builder.build_agent")
 @patch("app.agent_runtime.runtime_component_builder.convert_to_langchain_messages")
-@patch("app.agent_runtime.runtime_component_builder.create_chat_model")
+@patch("app.agent_runtime.runtime.models.build_candidate")
 async def test_prepare_agent_passes_scoped_permissions_to_deepagents(
     mock_model_factory: MagicMock,
     mock_convert: MagicMock,
@@ -774,7 +774,7 @@ async def test_prepare_agent_passes_scoped_permissions_to_deepagents(
             new_callable=AsyncMock,
         ),
     ):
-        cfg = _cfg(agent_id=str(agent.id), agent_skills=agent_skills)
+        cfg = _cfg(agent_id=str(agent.id), api_key="unit-model-key", agent_skills=agent_skills)
         async for _ in execute_agent_stream(cfg, []):
             pass
 

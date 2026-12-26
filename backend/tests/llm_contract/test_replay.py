@@ -217,7 +217,7 @@ async def test_a_rejected_request_fails_without_another_try(
 
     assert caught.value.body == EVERY[name]["response"]["error"]
     assert not _is_retryable_model_error(caught.value)
-    assert run_error_code(caught.value, "stream_error") == "provider_failed"
+    assert run_error_code(caught.value, "stream_error") == "provider_invalid_request"
 
 
 @every_path

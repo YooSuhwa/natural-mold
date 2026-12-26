@@ -11,6 +11,12 @@ const DEFAULT_HISTORY_LIMIT = 30
 export const healthApi = {
   listModels: () => apiFetch<HealthSummaryEntry[]>('/api/health/models'),
 
+  resetModel: (modelId: string, version: string) =>
+    apiFetch<void>('/api/health/models/' + encodeURIComponent(modelId) + '/reset', {
+      method: 'POST',
+      headers: { 'If-Match': JSON.stringify(version) },
+    }),
+
   listMcpServers: () => apiFetch<HealthSummaryEntry[]>('/api/health/mcp-servers'),
 
   history: (

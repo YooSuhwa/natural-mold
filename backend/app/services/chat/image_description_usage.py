@@ -13,11 +13,13 @@ from uuid import UUID
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.conversation_run_scope import settled_image_charge_predicate
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
 from app.models.conversation_run import ConversationRun
 from app.models.image_description_charge import ImageDescriptionCharge
 from app.models.model import Model
+from app.models.spend_event import SpendEvent
 from app.models.token_usage import TokenUsage
 from app.services.spend_events import link_usage
 from app.services.spend_flush import write_daily_spend
@@ -71,6 +73,7 @@ async def settle_image_description_usage(
     settlement_token: str,
     input_tokens: int,
     output_tokens: int,
+    gateway_booked: bool = False,
 ) -> bool:
     """Consume the winner's one-time capability and book provider usage in one transaction.
 
@@ -86,6 +89,12 @@ async def settle_image_description_usage(
     )
     if run is None:
         return False
+    if gateway_booked:
+        posted = await db.scalar(
+            select(SpendEvent.event_id).where(settled_image_charge_predicate(context, receipt_id))
+        )
+        if posted is None:
+            return False
     charge = await db.scalar(
         update(ImageDescriptionCharge)
         .where(
@@ -114,28 +123,29 @@ async def settle_image_description_usage(
             **await run_usage_columns(db, run),
         )
     )
-    live_model = await db.scalar(
-        select(Model.id)
-        .where(Model.id == charge.model_id)
-        .with_for_update(read=True, key_share=True)
-    )
-    await write_daily_spend(
-        db,
-        [
-            SpendEntry(
-                event_id=charge.id,
-                date=datetime.now(UTC).date(),
-                user_id=context.user_id,
-                tenant_id=context.tenant_id,
-                org_id=context.org_id,
-                agent_id=run.agent_id,
-                model_id=live_model,
-                tokens_in=input_tokens,
-                tokens_out=output_tokens,
-                cost_usd=cost,
-            )
-        ],
-    )
+    if not gateway_booked:
+        live_model = await db.scalar(
+            select(Model.id)
+            .where(Model.id == charge.model_id)
+            .with_for_update(read=True, key_share=True)
+        )
+        await write_daily_spend(
+            db,
+            [
+                SpendEntry(
+                    event_id=charge.id,
+                    date=datetime.now(UTC).date(),
+                    user_id=context.user_id,
+                    tenant_id=context.tenant_id,
+                    org_id=context.org_id,
+                    agent_id=run.agent_id,
+                    model_id=live_model,
+                    tokens_in=input_tokens,
+                    tokens_out=output_tokens,
+                    cost_usd=cost,
+                )
+            ],
+        )
     await link_usage(db, context.tenant_id, [charge.id], charge.id)
     await db.commit()
     return True

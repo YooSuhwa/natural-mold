@@ -95,6 +95,7 @@ async def settle_room_router_call(
     call_id: UUID,
     prompt_tokens: int | None,
     completion_tokens: int | None,
+    gateway_booked: bool = False,
 ) -> bool:
     """Settle an incurred call in the caller's transaction, even after membership changes."""
     measured = (
@@ -119,7 +120,7 @@ async def settle_room_router_call(
     )
     if charge is None:
         return False
-    if not measured or prompt_tokens is None or completion_tokens is None:
+    if gateway_booked or not measured or prompt_tokens is None or completion_tokens is None:
         return True
     price = None
     if (charge.input_rate is not None or charge.output_rate is not None) and (

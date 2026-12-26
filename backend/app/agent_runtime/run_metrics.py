@@ -309,8 +309,13 @@ class RunMetricsAccumulator:
             within_capacity
             and self._complete_event_capture
             and len(usage) == len(self._receipts)
-            and any(item["estimated_cost"] is None for item in usage)
-            and all(item["estimated_cost"] is not None for item in self._receipts.values())
+            and (
+                any(c.gateway_booked for c in self._charges.values())
+                or (
+                    any(item["estimated_cost"] is None for item in usage)
+                    and all(item["estimated_cost"] is not None for item in self._receipts.values())
+                )
+            )
             and sorted((item["prompt_tokens"], item["completion_tokens"]) for item in usage)
             == sorted(
                 (item["prompt_tokens"], item["completion_tokens"])

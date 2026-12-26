@@ -22,12 +22,15 @@ import time
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, Literal
+from uuid import UUID
 
 import httpx
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage
 
 from app.agent_runtime.model_factory import create_chat_model_for_test
+from app.llm_gateway.adapters import probe, probe_http
+from app.llm_gateway.credentials import gateway_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +99,8 @@ async def run_model_test(
     model_name: str,
     base_url: str | None,
     credential_data: dict[str, Any],
+    purpose: Literal["model_test", "health_check"] = "model_test",
+    tenant_id: UUID | None = None,
     cost_per_input_token: Decimal | None = None,
     cost_per_output_token: Decimal | None = None,
 ) -> ModelTestResult:
@@ -131,6 +136,7 @@ async def run_model_test(
             model_name=model_name,
             api_key=api_key,
             base_url=effective_base_url,
+            single_send=gateway_enabled(purpose),
         )
     except Exception as exc:
         logger.warning(
@@ -148,6 +154,10 @@ async def run_model_test(
 
     return await _invoke_with_timeout(
         chat_model=chat_model,
+        provider=provider,
+        model_name=model_name,
+        purpose=purpose,
+        tenant_id=tenant_id,
         raw_request=raw_request,
         curl_command=curl_command,
         cost_per_input_token=cost_per_input_token,
@@ -165,6 +175,8 @@ async def run_embedding_test(
     model_name: str,
     base_url: str | None,
     credential_data: dict[str, Any],
+    purpose: Literal["model_test", "health_check"] = "model_test",
+    tenant_id: UUID | None = None,
     dimensions: int | None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> ModelTestResult:
@@ -211,8 +223,19 @@ async def run_embedding_test(
         async with outbound_http_client(
             timeout=_TEST_TIMEOUT_SECONDS, transport=transport
         ) as client:
-            response = await client.post(raw_request["url"], json=body, headers=wire_headers)
-            response.raise_for_status()
+            response = await probe_http(
+                purpose,
+                provider,
+                client,
+                tenant_id=tenant_id,
+                model_name=model_name,
+                request={
+                    "method": "POST",
+                    "url": raw_request["url"],
+                    "json": body,
+                    "headers": wire_headers,
+                },
+            )
             reply = response.json()
     except Exception as exc:
         return ModelTestResult(
@@ -263,6 +286,10 @@ async def run_embedding_test(
 async def _invoke_with_timeout(
     *,
     chat_model: BaseChatModel,
+    provider: str,
+    model_name: str,
+    purpose: Literal["model_test", "health_check"],
+    tenant_id: UUID | None,
     raw_request: dict[str, Any],
     curl_command: str,
     cost_per_input_token: Decimal | None,
@@ -272,7 +299,14 @@ async def _invoke_with_timeout(
 
     try:
         response = await asyncio.wait_for(
-            chat_model.ainvoke([HumanMessage(content=_TEST_PROMPT)]),
+            probe(
+                purpose,
+                provider,
+                lambda: chat_model.ainvoke([HumanMessage(content=_TEST_PROMPT)]),
+                tenant_id=tenant_id,
+                model_name=model_name,
+                base_url=raw_request["url"],
+            ),
             timeout=_TEST_TIMEOUT_SECONDS,
         )
     except TimeoutError as exc:

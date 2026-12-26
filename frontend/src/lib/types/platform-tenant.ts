@@ -68,6 +68,7 @@ export interface PlatformTenantCreateResult {
 
 export interface PlatformTenantUsage {
   used: string | number
+  held?: string | number
   monthly_spend_limit: string | number | null
   resets_at: string
   member_limit: number | null

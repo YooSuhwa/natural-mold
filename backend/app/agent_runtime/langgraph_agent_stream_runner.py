@@ -12,7 +12,7 @@ import asyncio
 import time
 import uuid as _uuid
 from collections.abc import AsyncGenerator, Sequence
-from contextlib import nullcontext
+from contextlib import aclosing, nullcontext
 from typing import Any
 
 from langgraph.types import Command
@@ -59,29 +59,12 @@ async def execute_agent_stream_langgraph(
     langfuse_sink: list[LangfuseTraceRecord] | None = None,
     run_metrics: RunMetricsAccumulator | None = None,
 ) -> AsyncGenerator[str, None]:
-    if isinstance(messages_history, dict):
-        async for chunk in _run_langgraph_agent_stream(
-            cfg,
-            messages_history=[],
-            stream_input=messages_history,
-            trace_sink=trace_sink,
-            msg_id_sink=msg_id_sink,
-            error_sink=error_sink,
-            broker=broker,
-            persist_callback=persist_callback,
-            run_id=run_id,
-            artifact_recorder=artifact_recorder,
-            moldy_source=moldy_source,
-            langfuse_sink=langfuse_sink,
-            run_metrics=run_metrics,
-        ):
-            yield chunk
-        return
-
-    async for chunk in _run_langgraph_agent_stream(
+    stream = _run_langgraph_agent_stream(
         cfg,
-        messages_history=messages_history,
-        stream_input=_USE_PREPPED_LC_MESSAGES,
+        messages_history=[] if isinstance(messages_history, dict) else messages_history,
+        stream_input=messages_history
+        if isinstance(messages_history, dict)
+        else _USE_PREPPED_LC_MESSAGES,
         trace_sink=trace_sink,
         msg_id_sink=msg_id_sink,
         error_sink=error_sink,
@@ -92,8 +75,10 @@ async def execute_agent_stream_langgraph(
         moldy_source=moldy_source,
         langfuse_sink=langfuse_sink,
         run_metrics=run_metrics,
-    ):
-        yield chunk
+    )
+    async with aclosing(stream):
+        async for chunk in stream:
+            yield chunk
 
 
 async def resume_agent_stream_langgraph(
@@ -111,7 +96,7 @@ async def resume_agent_stream_langgraph(
     langfuse_sink: list[LangfuseTraceRecord] | None = None,
     run_metrics: RunMetricsAccumulator | None = None,
 ) -> AsyncGenerator[str, None]:
-    async for chunk in _run_langgraph_agent_stream(
+    stream = _run_langgraph_agent_stream(
         cfg,
         messages_history=[],
         stream_input=Command(resume=resume_value),
@@ -125,5 +110,7 @@ async def resume_agent_stream_langgraph(
         moldy_source=moldy_source,
         langfuse_sink=langfuse_sink,
         run_metrics=run_metrics,
-    ):
-        yield chunk
+    )
+    async with aclosing(stream):
+        async for chunk in stream:
+            yield chunk

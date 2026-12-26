@@ -49,6 +49,7 @@ class UsageLimitView(BaseModel):
     weekly_spend_limit: Decimal | None = None
     weekly_effective_limit: Decimal | None = None
     weekly_used: Decimal | None = None
+    weekly_held: Decimal | None = None
     weekly_remaining: Decimal | None = None
     weekly_resets_at: datetime | None = None
     default_member_weekly_limit: Decimal | None = None
@@ -56,6 +57,7 @@ class UsageLimitView(BaseModel):
     weekly_limits_writable: bool | None = Field(default=None, exclude_if=lambda v: v is None)
     effective_limit: Decimal | None = None
     used: Decimal
+    held: Decimal = Decimal(0)
     remaining: Decimal | None = None
     resets_at: datetime
     parent_limit: Decimal | None = None
@@ -102,6 +104,7 @@ class MemberPeriod(BaseModel):
     source: Literal["member", "org_default"]
     limit: Decimal
     used: Decimal
+    held: Decimal = Decimal(0)
     remaining: Decimal
     starts_at: datetime
     resets_at: datetime

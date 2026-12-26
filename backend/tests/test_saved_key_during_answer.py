@@ -73,6 +73,7 @@ class ModelServer:
 async def test_an_answer_survives_a_saved_connection(
     client: AsyncClient, db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr("app.database.async_session", TestSession)
     prepare = _prepare_agents()
     harness = await ekit.setup(
         db,

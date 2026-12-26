@@ -66,6 +66,7 @@ class ResolvedSystemModel:
     api_key: str | None
     base_url: str | None
     tenant_credential: bool = False
+    credential_id: UUID | None = None
 
 
 async def resolve_system_api_key(db: AsyncSession, provider: str) -> str | None:
@@ -155,11 +156,14 @@ async def resolve_system_model(
     api_key = payload.get("api_key") or payload.get("token")
     base_url = payload.get("base_url")
     return ResolvedSystemModel(
-        provider=cred.definition_key,
+        provider=credential_service.LLM_DEFINITION_TO_ENV_KEY.get(
+            cred.definition_key, cred.definition_key
+        ),
         model_name=setting.model_name,
         api_key=str(api_key) if api_key else None,
         base_url=str(base_url) if base_url else None,
         tenant_credential=cred.scope == "tenant",
+        credential_id=cred.id,
     )
 
 
@@ -169,22 +173,34 @@ async def open_model_key(
     """``(api_key, base_url)`` for a company's service model (memory embeddings, Q14): the
     model's own credential (``setting_credential`` limits), else the platform credential of
     its provider while the company may use platform keys; ``(None, None)`` when neither."""
+    key, base_url, _ = await open_model_credential(
+        db, credential_id=credential_id, provider=provider, tenant=tenant
+    )
+    return key, base_url
+
+
+async def open_model_credential(
+    db: AsyncSession, *, credential_id: UUID | None, provider: str, tenant: Tenant
+) -> tuple[str | None, str | None, UUID | None]:
+    """Also return the actual connection, including a provider-matched platform key."""
     if credential_id is not None:
         credential = await setting_credential(db, credential_id, tenant=tenant)
     elif allows_system_models(tenant):
-        credential = await credential_service.find_system_by_definition(db, provider)
+        definition = credential_service.PROVIDER_TO_DEFINITION_KEY.get(provider, provider)
+        credential = await credential_service.find_system_by_definition(db, definition)
     else:
         credential = None
     if credential is None:
-        return None, None
+        return None, None, None
     payload = await open_values(credential, "system")
     api_key = payload.get("api_key") or payload.get("token")
     base_url = payload.get("base_url")
-    return (str(api_key) if api_key else None, str(base_url) if base_url else None)
+    return str(api_key) if api_key else None, str(base_url) if base_url else None, credential.id
 
 
 __all__ = [
     "open_model_key",
+    "open_model_credential",
     "ResolvedSystemModel",
     "SystemModelNotConfiguredError",
     "get_setting",

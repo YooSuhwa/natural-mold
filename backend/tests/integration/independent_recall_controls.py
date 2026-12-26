@@ -4,15 +4,17 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import UUID
 
 import httpx
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import database
 from app.authz.conversation_run_scope import (
     RunConversationTarget,
     RunExecutionTarget,
@@ -22,13 +24,16 @@ from app.authz.org_context import OrgContext
 from app.config import settings
 from app.database import tenant_session
 from app.dependencies import CurrentUser
-from app.services import chat_service, memory_embedder, memory_index, memory_recall
+from app.llm_gateway.guard import drain_search_settlements
+from app.models.spend_event import SpendEvent
+from app.services import chat_service, memory_embedder, memory_embedding_access, memory_index
 from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.services.prepared_run_adapter import (
     PreparedRunRequest,
     PreparedRunResolver,
     chat_config_resolver,
 )
+from tests.conftest import make_model
 
 
 @dataclass
@@ -43,8 +48,11 @@ class RecallProbes:
         self.backfill.assert_not_called()
 
 
-def install_recall_probes(
-    monkeypatch: pytest.MonkeyPatch, sessions: Callable[[], AsyncSession]
+async def install_recall_probes(
+    monkeypatch: pytest.MonkeyPatch,
+    sessions: Callable[[], AsyncSession],
+    context: OrgContext,
+    seed_sessions: Callable[[], AsyncSession],
 ) -> RecallProbes:
     requests: list[str] = []
 
@@ -54,7 +62,13 @@ def install_recall_probes(
         if path == "/_analyze":
             return httpx.Response(200, json={"tokens": [{"token": "remote-index-token"}]})
         if path == "/embeddings":
-            return httpx.Response(200, json={"data": [{"index": 0, "embedding": [1.0, 0.0]}]})
+            return httpx.Response(
+                200,
+                json={
+                    "data": [{"index": 0, "embedding": [1.0, 0.0]}],
+                    "usage": {"prompt_tokens": 7},
+                },
+            )
         raise AssertionError(f"Unexpected HTTP request to {request.url.host}{path}")
 
     wire = httpx.MockTransport(respond)
@@ -66,13 +80,37 @@ def install_recall_probes(
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", intercepted)
     monkeypatch.setattr(settings, "opensearch_url", "https://nori.invalid")
-    model = memory_embedder.OpenAIShapedEmbedder("test-embed", 2, None, "https://vectors.invalid")
-    provider = SimpleNamespace(model=model.model, dimensions=model.dimensions, embed=model.embed)
+    async with seed_sessions() as db:
+        model = await make_model(
+            db,
+            tenant_id=context.tenant_id,
+            model_name="test-embed",
+            display_name="Test vector model",
+            kind="embedding",
+            embedding_dimensions=2,
+            base_url="https://vectors.invalid",
+            cost_per_input_token=Decimal("0.00002"),
+        )
+        await db.commit()
+    provider = memory_embedder.OpenAIShapedEmbedder(
+        model.model_name,
+        2,
+        None,
+        "https://vectors.invalid",
+        registry_id=model.id,
+        provider=model.provider,
+        recall_mode="serve",
+        recall_floor=0.5,
+        tenant_id=context.tenant_id,
+        org_id=context.org_id,
+        input_price=model.cost_per_input_token,
+    )
     lookup = AsyncMock(return_value=provider)
     backfill = AsyncMock(wraps=memory_index.enqueue_backfill)
-    monkeypatch.setitem(memory_recall.VECTOR_FLOORS, f"{model.model}@{model.dimensions}", 0.5)
+    monkeypatch.setattr(database, "async_session", sessions)
     monkeypatch.setattr(memory_embedder, "async_session", sessions)
     monkeypatch.setattr(memory_embedder, "resolve_embedder", lookup)
+    monkeypatch.setattr(memory_embedding_access, "org_embedder_for", lookup)
     monkeypatch.setattr(memory_index, "enqueue_backfill", backfill)
     return RecallProbes(requests, lookup, backfill)
 
@@ -116,3 +154,12 @@ async def verify_ordinary_preparation(
         assert set(probes.requests) == {"/_analyze", "/embeddings"}
         probes.model_lookup.assert_awaited()
         await owner.rollback()
+    await drain_search_settlements()
+    async with tenant_session(context, maker=sessions) as observer:
+        [charge] = (
+            await observer.scalars(select(SpendEvent).where(SpendEvent.purpose == "memory_search"))
+        ).all()
+        assert charge.tenant_id == context.tenant_id
+        assert charge.user_id == context.user_id
+        assert charge.tokens_in == 7
+        assert charge.cost_usd == Decimal("0.00014")

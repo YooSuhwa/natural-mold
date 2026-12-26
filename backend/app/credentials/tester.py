@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from typing import Any
+from uuid import UUID
 
 import httpx
 
@@ -74,7 +75,8 @@ def _evaluate_rules(
 class CredentialTester:
     """Execute a credential definition's connectivity test."""
 
-    def __init__(self, *, timeout: float = 15.0) -> None:
+    def __init__(self, *, timeout: float = 15.0, tenant_id: UUID | None = None) -> None:
+        self._tenant_id = tenant_id
         self._timeout = timeout
 
     async def run(
@@ -110,7 +112,15 @@ class CredentialTester:
 
         try:
             async with outbound_http_client(timeout=self._timeout, https_only=True) as client:
-                response = await client.request(**request_opts)
+                from app.llm_gateway.adapters import probe_http
+
+                response = await probe_http(
+                    "credential_test",
+                    definition.key,
+                    client,
+                    request=request_opts,
+                    tenant_id=self._tenant_id,
+                )
         except httpx.HTTPError as exc:
             return TestResult(
                 success=False,

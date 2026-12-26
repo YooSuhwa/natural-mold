@@ -11,6 +11,7 @@ import uuid
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from functools import wraps
 from typing import cast
 from unittest.mock import AsyncMock
 
@@ -982,6 +983,7 @@ async def _prepared_sibling(db, monkeypatch, tmp_path, job, model_name, parent_f
     from tests.authz.execution_gateway_testkit import GatewayGraph
     from tests.test_team_runtime import answer_in_active_graph
 
+    kit.meter_scripted_team(monkeypatch)
     registry = kit.fresh_registry(monkeypatch)
     adapter.patch_keys(monkeypatch)
     seeded = adapter.Seeded(
@@ -1001,6 +1003,7 @@ async def _prepared_sibling(db, monkeypatch, tmp_path, job, model_name, parent_f
     observed = []
     generate = kit.GuardedScriptedModel._agenerate
 
+    @wraps(generate)
     async def step(self, messages, *args, **kwargs):
         observed.append(str(messages[-1].content))
         messages = plain_tool_results(messages)
@@ -1072,6 +1075,10 @@ async def _prepared_sibling(db, monkeypatch, tmp_path, job, model_name, parent_f
         assert (
             q.model_event_id and answer.model_event_id and q.model_event_id != answer.model_event_id
         )
+        from app.models.spend_event import SpendEvent
+
+        charge = await db.get_one(SpendEvent, (OWNER.tenant_id, answer.model_event_id))
+        assert (charge.tokens_in, charge.tokens_out, charge.cost_usd) == (3, 2, Decimal("0.05"))
         receipt = (
             await db.scalars(
                 select(ConversationRunToolReceipt).filter_by(

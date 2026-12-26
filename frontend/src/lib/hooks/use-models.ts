@@ -49,8 +49,9 @@ export function useCreateModel() {
 export function useUpdateModel() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: ModelUpdate }) => modelsApi.update(id, data),
-    onSuccess: (_data, { id }) => {
+    mutationFn: ({ id, data, version }: { id: string; data: ModelUpdate; version?: string }) =>
+      modelsApi.update(id, data, version),
+    onSettled: (_data, _error, { id }) => {
       qc.invalidateQueries({ queryKey: modelQueryKeys.all })
       qc.invalidateQueries({ queryKey: modelQueryKeys.detail(id) })
     },

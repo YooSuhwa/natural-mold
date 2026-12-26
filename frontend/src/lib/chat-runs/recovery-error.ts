@@ -40,6 +40,13 @@ const recoveryErrorCodes = [
   'call_limit_reached',
   'provider_disconnected',
   'provider_failed',
+  'provider_temporarily_unavailable',
+  'provider_rate_limited',
+  'provider_access_denied',
+  'provider_invalid_request',
+  'provider_insufficient_balance',
+  'provider_model_retired',
+  'provider_context_exceeded',
   'external_service_timeout',
   'external_service_disconnected',
   'external_service_failed',
@@ -55,6 +62,11 @@ export function recoveryErrorCode(value: unknown): RecoveryErrorCode | undefined
 
 export function blocksInputRetry(code: RecoveryErrorCode | undefined): boolean {
   return (
+    code === 'provider_access_denied' ||
+    code === 'provider_invalid_request' ||
+    code === 'provider_insufficient_balance' ||
+    code === 'provider_model_retired' ||
+    code === 'provider_context_exceeded' ||
     code === 'skill_provider_unknown' ||
     code === 'skill_save_pending' ||
     code === 'gate_blocked' ||

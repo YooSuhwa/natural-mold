@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chat_recovery.identity import recovery_runtime_digest
-from app.llm_gateway.contracts import CallSpec
+from app.llm_gateway.contracts import CallSpec, RouteCall, Ticket
 from app.llm_gateway.routing import (
     SETTING,
     Choice,
@@ -75,6 +78,31 @@ async def test_the_classifier(
     assert await by_model(model("openai"), "재고 알려 줘", seconds=30) == expected
 
 
+async def test_a_late_classifier_keeps_the_agent_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    from langchain_core.language_models import BaseChatModel
+
+    from app.llm_gateway import routing
+
+    deadlines: list[float] = []
+    bound = asyncio.timeout(None)
+
+    def timeout(seconds: float) -> asyncio.Timeout:
+        deadlines.append(seconds)
+        return bound
+
+    async def late(_text: str) -> None:
+        bound.reschedule(asyncio.get_running_loop().time())
+        await asyncio.Event().wait()
+
+    classifier = Mock(spec=BaseChatModel)
+    classifier.ainvoke = AsyncMock(side_effect=late)
+    monkeypatch.setattr(routing, "asyncio", SimpleNamespace(timeout=timeout))
+    assert await by_model(classifier, "재고 알려 줘") == Choice("standard", "classifier_failed")
+    assert deadlines == [2.0]
+    assert bound.expired()
+    classifier.ainvoke.assert_awaited_once()
+
+
 class Chat:
     def __init__(self, db: AsyncSession, seeded: akit.Seeded, light: uuid.UUID) -> None:
         self.db, self.seeded, self.light = db, seeded, light
@@ -85,7 +113,7 @@ class Chat:
         tenant.settings = {**(tenant.settings or {}), SETTING: policy.model_dump(mode="json")}
         await self.db.commit()
 
-    async def ask(self, text: str, **options: Any) -> ConversationRun:
+    async def ask(self, text: str | list[dict[str, Any]], **options: Any) -> ConversationRun:
         queued = ConversationRunInput(
             conversation_id=self.seeded.request.conversation_id,
             agent_id=self.seeded.graph.agent_id,
@@ -243,7 +271,8 @@ async def test_the_classifier_is_asked_without_a_database_session(chat: Chat) ->
     asked: list[str] = []
 
     async def classify(_: Any, policy: RoutingPolicy, text: str, spec: CallSpec) -> Choice:
-        assert spec.run_id == chat.seeded.run_id
+        assert spec.run_id is None
+        assert spec.origin_run_id == chat.seeded.run_id
         asked.append(text)
         return Choice("light", "classifier")
 
@@ -255,12 +284,20 @@ async def test_the_classifier_call_goes_through_the_gateway(
     chat: Chat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await chat.policy(mode="on", classifier_model_id=chat.light)
-    wire, notes = Provider("light").install(monkeypatch), Notes()
+    selected = uuid.uuid4()
 
-    async def key(*_: Any, **__: Any) -> tuple[str, None]:
-        return "sk-company", None
+    class ClassifierLedger(Notes):
+        async def open(self, call: RouteCall) -> Ticket:
+            assert call.route.credential_id == selected
+            assert call.spec.run_id is None and call.spec.origin_run_id == chat.seeded.run_id
+            return await super().open(call)
 
-    monkeypatch.setattr("app.services.run_model_routing.open_model_key", key)
+    wire, notes = Provider("light").install(monkeypatch), ClassifierLedger()
+
+    async def key(*_: Any, **__: Any) -> tuple[str, None, uuid.UUID]:
+        return "sk-company", None, selected
+
+    monkeypatch.setattr("app.services.run_model_routing.open_model_credential", key)
     await chat.db.execute(
         update(Model).where(Model.id == chat.light).values(base_url=URLS["anthropic"])
     )
@@ -285,3 +322,204 @@ async def test_a_failure_leaves_the_agents_model(
     assert (await chat.ask("안녕")).routed_model_id is None
     async with TestSession() as db:
         assert await db.scalar(select(ConversationRun.model_routing)) is None
+
+
+@pytest.mark.parametrize(
+    ("window", "allowed"),
+    [(None, True), (256, True), (1, False)],
+)
+async def test_choice_checks_estimated_input_instead_of_original_window(
+    chat: Chat, window: int | None, allowed: bool
+) -> None:
+    await chat.db.execute(
+        update(Model)
+        .where(Model.model_name == chat.seeded.root_model)
+        .values(context_window=200_000)
+    )
+    await chat.db.execute(update(Model).where(Model.id == chat.light).values(context_window=window))
+    await chat.policy(mode="on")
+    run = await chat.ask("지난번에 정한 날짜를 알려 줘")
+    assert run.routed_model_id == (chat.light if allowed else None)
+
+
+@pytest.mark.parametrize(("vision", "allowed"), [(False, False), (None, True), (True, True)])
+async def test_long_chat_with_image_requires_a_capable_model(
+    chat: Chat, vision: bool | None, allowed: bool
+) -> None:
+    await chat.db.execute(
+        update(Model).where(Model.id == chat.light).values(supports_vision=vision)
+    )
+    await chat.policy(mode="on", strong_model_id=chat.light)
+    message = [
+        {"type": "text", "text": "그림" * 2000},
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA=="}},
+    ]
+    run = await chat.ask(message)
+    assert run.routed_model_id == (chat.light if allowed else None)
+
+
+async def test_expired_candidates_are_unavailable(chat: Chat) -> None:
+    await chat.db.execute(
+        update(Model).where(Model.id == chat.light).values(retires_on=datetime.now(UTC).date())
+    )
+    await chat.policy(mode="on")
+    assert (await chat.ask("안녕")).routed_model_id is None
+
+
+async def test_observe_savings_use_the_original_cache_prices_and_exclude_other_tenants(
+    chat: Chat,
+) -> None:
+    from decimal import Decimal
+    from uuid import uuid4
+
+    from app.models.conversation_run_metrics import ConversationRunMetrics
+    from app.models.spend_event import SpendEvent
+    from app.services.tenants.model_routing import routing_summary
+
+    await chat.db.execute(
+        update(Model)
+        .where(Model.model_name == chat.seeded.root_model)
+        .values(
+            cost_per_input_token=Decimal(".01"),
+            cost_per_output_token=Decimal(".03"),
+            cost_per_cache_read_token=Decimal(".002"),
+            cost_per_cache_write_token=Decimal(".012"),
+        )
+    )
+    await chat.db.execute(
+        update(Model)
+        .where(Model.id == chat.light)
+        .values(
+            cost_per_input_token=Decimal(".005"),
+            cost_per_output_token=Decimal(".02"),
+            cost_per_cache_read_token=0,
+            cost_per_cache_write_token=Decimal(".01"),
+        )
+    )
+    await chat.policy(mode="observe")
+    run = await chat.ask("안녕")
+    assert run.routed_model_id is None
+    tenant_id = chat.seeded.graph.context.tenant_id
+    chat.db.add(
+        ConversationRunMetrics(
+            run_id=run.id,
+            usage_complete=True,
+            prompt_tokens=100,
+            completion_tokens=10,
+            cache_read_tokens=30,
+            cache_creation_tokens=10,
+        )
+    )
+    chat.db.add(
+        SpendEvent(
+            tenant_id=tenant_id,
+            event_id=uuid4(),
+            purpose="model_routing",
+            cost_usd=Decimal("0.001"),
+        )
+    )
+    await chat.db.execute(update(Model).values(cost_per_input_token=Decimal(".001")))
+    await chat.db.commit()
+    summary = await routing_summary(chat.db, tenant_id, 14)
+    assert summary.runs == summary.priced_runs == 1
+    assert summary.by_tier[0].tier == "light"
+    assert summary.by_tier[0].reason == "short_text"
+    assert summary.saved_usd == pytest.approx(0.48)
+    assert summary.classifier_usd == pytest.approx(0.001)
+    assert (await routing_summary(chat.db, uuid4(), 14)).runs == 0
+
+
+async def test_model_with_tools_must_support_function_calling(chat: Chat) -> None:
+    from app.models.agent_subagent import AgentSubAgentLink
+
+    chat.db.add(
+        AgentSubAgentLink(
+            parent_agent_id=chat.seeded.graph.agent_id, sub_agent_id=chat.seeded.child_agent_id
+        )
+    )
+    await chat.db.execute(
+        update(Model).where(Model.id == chat.light).values(supports_function_calling=False)
+    )
+    await chat.policy(mode="on", strong_model_id=chat.light)
+    run = await chat.ask("가" * 4000)
+    assert run.routed_model_id is None
+    assert run.model_routing and run.model_routing["reason"] == "long_text:model_unavailable"
+
+
+async def test_comparison_samples_only_current_consented_light_runs_and_sends_via_gateway(
+    chat: Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from decimal import Decimal
+    from uuid import uuid4
+
+    from app.exceptions import AppError
+    from app.models.organization import TenantRoleGrant
+    from scripts import compare_routed_answers as comparisons
+
+    db = chat.db
+    ctx = chat.seeded.graph.context
+    with pytest.raises(AppError, match="회사 관리"):
+        await comparisons.authorize(db, ctx)
+    db.add(TenantRoleGrant(tenant_id=ctx.tenant_id, user_id=ctx.user_id, role="admin"))
+    judge = Model(provider="openai", model_name="judge", display_name="Judge")
+    db.add(judge)
+    await db.flush()
+    await db.execute(
+        update(Model).values(
+            cost_per_input_token=Decimal(".000001"), cost_per_output_token=Decimal(".000002")
+        )
+    )
+    await chat.policy(mode="observe", strong_model_id=judge.id)
+    run = await chat.ask("가상 질문")
+    await db.execute(
+        update(ConversationRun)
+        .where(ConversationRun.id == run.id)
+        .values(source="chat", status="completed", is_active=False)
+    )
+    db.add(
+        ConversationRunInput(
+            conversation_id=run.conversation_id,
+            user_id=ctx.user_id,
+            agent_id=run.agent_id,
+            run_id=run.id,
+            source="chat",
+            status="claimed",
+            client_request_id=uuid4().hex,
+            input_payload={"messages": [{"role": "user", "content": "가상 질문"}]},
+            position=1,
+        )
+    )
+    await db.commit()
+    _, policy = await comparisons.authorize(db, ctx)
+    ids, observed = await comparisons.sample_runs(db, ctx, policy)
+    assert ids == [run.id] and observed.runs == 1
+    assert not (await comparisons.sample_runs(db, replace(ctx, org_id=uuid4()), policy))[0]
+    assert not (await comparisons.sample_runs(db, replace(ctx, tenant_id=uuid4()), policy))[0]
+    assert not (await comparisons.sample_runs(db, ctx, policy.model_copy(update={"version": 2})))[0]
+
+    async def fake_key(*args: Any, **kwargs: Any):
+        return "fake", URLS[kwargs["provider"]], uuid4()
+
+    ledger = Notes()
+    monkeypatch.setattr(comparisons, "open_model_credential", fake_key)
+    monkeypatch.setattr(comparisons, "PostgresLedger", lambda **_: ledger)
+    Provider("가상 답변").install(monkeypatch)
+    case = await comparisons.prepare_case(db, ctx, policy, run.id, comparisons.Budget(Decimal("2")))
+    assert (case.question, case.light, case.judge) == ("가상 질문", chat.light, judge.id)
+    assert await case.answer(case.light, comparisons.ANSWER, case.question, 100) == "가상 답변"
+    assert ledger.closed and not ledger.abandoned
+    await chat.policy(mode="off")
+    with pytest.raises(ValueError, match="기록만"):
+        await comparisons.prepare_case(db, ctx, policy, run.id, comparisons.Budget(Decimal("2")))
+
+
+async def test_turning_off_during_classification_keeps_the_agent_model(chat: Chat) -> None:
+    await chat.policy(mode="on", classifier_model_id=chat.light)
+
+    async def disable(*args: Any) -> Choice:
+        await chat.policy(mode="off", version=2)
+        return Choice("light", "classifier")
+
+    run = await chat.ask("가" * 250, classify=disable)
+    assert run.routed_model_id is None
+    assert (await chat.config()).model_name == chat.seeded.root_model

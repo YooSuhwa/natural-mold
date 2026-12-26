@@ -57,6 +57,7 @@ from app.error_codes import (
     unknown_credential_definition,
 )
 from app.exceptions import AppError
+from app.llm_gateway.registry import require_unused
 from app.models.credential import Credential
 from app.routers import credential_oauth
 from app.schemas.credential import (
@@ -321,6 +322,7 @@ async def delete_credential(
     authz: AuthzService = Depends(get_authz),
 ) -> None:
     cred = await _load_owned(db, credential_id, context, authz, "can_delete")
+    await require_unused(db, cred)
     definition_key = cred.definition_key
     await credential_service.write_audit_log(
         db,
@@ -431,6 +433,7 @@ async def delete_system_credential(
     _csrf: None = Depends(verify_csrf),
 ) -> None:
     cred = await _load_system(db, credential_id)
+    await require_unused(db, cred)
     definition_key = cred.definition_key
     await credential_service.write_audit_log(
         db,
@@ -464,7 +467,7 @@ async def test_credential(
     if definition.scopes == ("tenant",):
         raise HTTPException(403, "회사 검색 설정에서 비용을 확인한 뒤 시험해 주세요.")
     data = await open_values(cred, "probe")
-    result = await CredentialTester().run(definition, data)
+    result = await CredentialTester(tenant_id=context.tenant_id).run(definition, data)
     payload = result.to_dict()
     await credential_service.record_test(db, CredentialTestRecord(cred.id, user.id, payload), scope)
     visible = _visible_test(cred, payload, user.id)

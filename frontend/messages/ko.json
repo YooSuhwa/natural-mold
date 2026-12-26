@@ -755,6 +755,7 @@
         "title": "사용 한도",
         "description": "조직의 월간 사용량을 확인하고 구성원에게 적용할 기본 한도를 설정합니다.",
         "usage": "이번 달 사용 {used} / 한도 {limit}",
+        "held": "사용 중 {amount} · 실행이 끝나면 실제 비용으로 정산해요.",
         "noLimit": "없음",
         "resets": "{date}에 초기화돼요.",
         "memberDefault": "구성원 기본 월 한도(USD)",
@@ -856,6 +857,7 @@
         "title": "{name} 님의 사용 한도",
         "description": "이 조직에서 적용할 주간·월간 한도를 설정합니다.",
         "usage": "이번 달 사용 {used} / 적용 한도 {limit}",
+        "held": "사용 중 {amount} · 실행이 끝나면 실제 비용으로 정산해요.",
         "noLimit": "없음",
         "label": "월 한도(USD)",
         "hint": "비우면 조직 기본값을 따릅니다.",
@@ -1431,6 +1433,35 @@
         "empty": "모델이 없습니다.",
         "name": "모델",
         "source": "제공",
+        "routes": {
+          "manageFor": "{name} 경로 관리",
+          "manage": "경로",
+          "title": "{name} 경로 관리",
+          "description": "숫자가 작은 경로부터 사용합니다. 같은 공급자 계정에서 발급한 키는 사용 한도를 공유할 수 있습니다. 가능하면 서로 다른 계정이나 주소를 선택하세요.",
+          "reset": "제외 해제",
+          "resetDone": "이 모델의 경로를 다시 사용할 수 있습니다.",
+          "checking": "연결 복구 확인 중",
+          "paused": "일시 제외",
+          "retryAt": "{time}부터 다시 시도",
+          "empty": "등록한 경로가 없어 모델의 기본 연결을 사용합니다.",
+          "disabled": "모든 경로가 꺼져 있어 이 모델을 사용할 수 없습니다.",
+          "credential": "회사 키",
+          "unknown": "활성 키 선택",
+          "priority": "우선순위",
+          "address": "모델 서버 주소",
+          "optional": "기본 주소 사용",
+          "enabled": "사용",
+          "remove": "삭제",
+          "add": "경로 추가",
+          "missing": "이 공급자의 활성 회사 키를 먼저 등록하세요.",
+          "duplicate": "같은 키와 주소로 경로를 두 번 등록할 수 없습니다.",
+          "stale": "다른 변경 사항이 있습니다. 최신 설정을 다시 불러와 주세요.",
+          "reload": "다시 불러오기",
+          "cancel": "취소",
+          "save": "저장",
+          "saved": "모델 경로를 저장했습니다.",
+          "inUse": "다음 모델의 경로에서 이 키를 먼저 제거해 주세요. {models}"
+        },
         "keyColumn": "키",
         "orgs": "허용 조직",
         "actions": "작업",
@@ -1562,6 +1593,62 @@
         "probeError": "시험 결과를 확인할 수 없습니다. 검색 허용 상태와 단가를 확인해 주세요.",
         "save": "검색 설정 저장",
         "saved": "검색 설정을 저장했습니다."
+      },
+      "routing": {
+        "title": "자동 모델 선택",
+        "description": "새 채팅 요청마다 질문과 대화 맥락에 맞는 모델을 선택합니다.",
+        "mode": "자동 선택 방식",
+        "modes": {
+          "off": "사용 안 함",
+          "observe": "기록만",
+          "on": "사용 중"
+        },
+        "hint": {
+          "off": "에이전트에 설정된 모델로 답합니다.",
+          "observe": "선택 결과만 기록하고 에이전트 모델로 답합니다.",
+          "on": "선택한 모델을 사용할 수 없으면 에이전트 모델로 답합니다."
+        },
+        "roles": {
+          "light_model_id": "가벼운 모델",
+          "heavy_model_id": "상위 모델",
+          "classifier_model_id": "분류 모델"
+        },
+        "useAgent": "에이전트 모델 사용",
+        "noClassifier": "분류 모델 사용 안 함",
+        "unavailable": "사용할 수 없는 모델",
+        "organizations": "적용할 조직",
+        "all": "모든 조직",
+        "chooseOrg": "적용할 조직을 하나 이상 선택하세요.",
+        "noModels": "선택한 조직에서 모두 사용할 수 있는 채팅 모델이 없습니다.",
+        "selectionHint": "가벼운 모델이나 상위 모델을 하나 이상 지정하세요. 분류 모델을 지정하면 기록만 할 때도 분류에 비용이 들 수 있습니다.",
+        "rollout": "먼저 2주 동안 1,000건 이상을 기록하고 답변 400건을 비교하세요. 결과를 확인한 뒤 한 조직부터 적용하는 것을 권장합니다.",
+        "save": "자동 선택 저장",
+        "saved": "자동 모델 선택 설정을 저장했습니다.",
+        "summary": "최근 14일 선택 기록 · {count, number}건",
+        "tier": {
+          "light": "가벼운 모델",
+          "standard": "에이전트 모델",
+          "strong": "상위 모델"
+        },
+        "reason": {
+          "no_text": "텍스트 없음",
+          "long_text": "긴 질문",
+          "same_conversation": "이전 단계 유지",
+          "attachment": "첨부 파일",
+          "hard_words": "분석이나 설계 요청",
+          "short_text": "짧은 질문",
+          "classifier": "분류 모델의 판단",
+          "classifier_failed": "분류 실패",
+          "classifier_unavailable": "분류 모델 사용 불가",
+          "classifier_blocked": "분류 제한",
+          "undecided": "기본 모델 유지",
+          "other": "기타"
+        },
+        "runs": "{count, number}건",
+        "additionalCost": "예상 추가 비용 {cost} ({count, number}건 기준)",
+        "savedCost": "예상 절감액 {cost} ({count, number}건 기준)",
+        "noEstimate": "절감액을 계산할 수 있는 기록이 없습니다.",
+        "classifierCost": "분류 비용 {cost}"
       }
     },
     "catalog": {
@@ -1992,10 +2079,17 @@
         "end_at_reached": "예약 종료 시각이 지나 실행하지 않았어요.",
         "organization_archived": "조직이 보관되어 실행을 멈췄어요.",
         "forbidden": "이 작업을 실행할 권한이 없어 멈췄어요.",
-        "llm_credential_required": "모델에 연결된 키를 쓸 수 없어요. 모델 연결을 확인한 뒤 다시 실행해 주세요.",
+        "llm_credential_required": "모델에 연결된 키를 쓸 수 없어요. 키를 다시 연결한 뒤 실행해 주세요.",
         "provider_timeout": "모델 응답 시간이 초과됐어요. 잠시 뒤에 다시 실행해 주세요.",
         "provider_disconnected": "모델 서버와의 연결이 끊겼어요. 잠시 뒤에 다시 실행해 주세요.",
         "provider_failed": "모델이 요청을 처리하지 못했어요. 모델 설정, API 키, 사용량 한도를 확인한 뒤 다시 실행해 주세요.",
+        "provider_temporarily_unavailable": "일시적인 장애로 모델을 사용할 수 없어요. 잠시 뒤 다시 실행해 주세요.",
+        "provider_rate_limited": "모델에 보낸 요청이 너무 많아요. 잠시 뒤 다시 실행해 주세요.",
+        "provider_access_denied": "이 모델을 사용할 권한이 없어요. 모델 접근 권한을 확인해 주세요.",
+        "provider_invalid_request": "모델이 요청 형식을 지원하지 않아요. 요청 내용과 모델 설정을 확인해 주세요.",
+        "provider_insufficient_balance": "모델 제공사 계정의 잔액이 부족해요. 결제 설정을 확인해 주세요.",
+        "provider_model_retired": "선택한 모델을 더 이상 사용할 수 없어요. 에이전트 설정에서 다른 모델을 선택해 주세요.",
+        "provider_context_exceeded": "모델이 한 번에 읽을 수 있는 분량을 넘었어요. 요청을 나누거나 새 대화를 시작해 주세요.",
         "external_service_timeout": "외부 서비스가 제때 응답하지 않았어요. 잠시 뒤에 다시 실행해 주세요.",
         "external_service_disconnected": "외부 서비스와의 연결이 끊겼어요. 연결 설정을 확인하고 잠시 뒤에 다시 실행해 주세요.",
         "external_service_failed": "외부 서비스가 요청을 처리하지 못했어요. 도구 설정과 연결한 계정의 권한을 확인한 뒤 다시 실행해 주세요.",
@@ -4126,6 +4220,13 @@
         "call_limit_reached": "에이전트에 정해 둔 호출 한도에 도달해 실행을 멈췄어요. 에이전트 설정에서 한도를 늘리거나 요청을 나눠서 보내 주세요.",
         "provider_disconnected": "모델 서버와의 연결이 끊겼어요. 잠시 후 다시 시도해 주세요.",
         "provider_failed": "모델이 요청을 처리하지 못했어요. 모델 설정, API 키, 사용량 한도를 확인한 뒤 다시 시도해 주세요.",
+        "provider_temporarily_unavailable": "일시적인 장애로 모델을 사용할 수 없어요. 잠시 뒤 다시 시도해 주세요.",
+        "provider_rate_limited": "모델에 보낸 요청이 너무 많아요. 잠시 뒤 다시 시도해 주세요.",
+        "provider_access_denied": "이 모델을 사용할 권한이 없어요. 모델 접근 권한을 확인해 주세요.",
+        "provider_invalid_request": "모델이 요청 형식을 지원하지 않아요. 요청 내용과 모델 설정을 확인해 주세요.",
+        "provider_insufficient_balance": "모델 제공사 계정의 잔액이 부족해요. 결제 설정을 확인해 주세요.",
+        "provider_model_retired": "선택한 모델을 더 이상 사용할 수 없어요. 에이전트 설정에서 다른 모델을 선택해 주세요.",
+        "provider_context_exceeded": "모델이 한 번에 읽을 수 있는 분량을 넘었어요. 요청을 나누거나 새 대화를 시작해 주세요.",
         "external_service_timeout": "외부 서비스가 제때 응답하지 않았어요. 잠시 후 다시 시도해 주세요.",
         "external_service_disconnected": "외부 서비스와의 연결이 끊겼어요. 연결 설정을 확인하고 잠시 후 다시 시도해 주세요.",
         "external_service_failed": "외부 서비스가 요청을 처리하지 못했어요. 도구 설정과 연결한 계정의 권한을 확인한 뒤 다시 시도해 주세요.",
@@ -4350,6 +4451,7 @@
       "unpinSummary": "대화 요약 고정 해제",
       "retry": "다시 시도",
       "partialStream": {
+        "retryHint": "다시 시도하면 원래 질문을 새 요청으로 보냅니다.",
         "record": "중단 전 기록",
         "tool": "{name} · {state}",
         "started": "호출 시작, 결과 미확인",
@@ -4877,7 +4979,8 @@
       "observedWait": "대기 {duration}",
       "modelResponse": "모델 응답",
       "activityElapsed": "실행 후 {value}",
-      "sinceActivity": "마지막 활동이 시작된 지 {duration} 지났어요."
+      "sinceActivity": "마지막 활동이 시작된 지 {duration} 지났어요.",
+      "modelUsed": "사용한 모델 {name}"
     },
     "compaction": {
       "summary": "이 지점 앞의 대화 일부를 요약해 다음 답변에 참고해요.",
@@ -7908,7 +8011,10 @@
       "toast": {
         "noCredential": "사용 가능한 LLM 자격증명이 없어요. 먼저 등록해 주세요.",
         "healthCheckFailed": "상태 확인 실패"
-      }
+      },
+      "cacheRead": "캐시 읽기",
+      "cacheWrite": "캐시 쓰기",
+      "retirement": "{date} 종료"
     },
     "relativeTime": {
       "secondsAgo": "{count}초 전",
@@ -8045,7 +8151,8 @@
         "deleteInUse": "삭제할 수 없습니다. 이 모델을 사용 중인 에이전트를 먼저 다른 모델로 변경하세요.",
         "kindInUse": "이 모델을 쓰는 에이전트가 있어 종류를 바꿀 수 없습니다. 에이전트를 다른 모델로 먼저 바꾸세요.",
         "noCredential": "사용 가능한 LLM 자격증명이 없습니다. 먼저 등록해 주세요.",
-        "healthCheckFailed": "상태 확인에 실패했습니다"
+        "healthCheckFailed": "상태 확인에 실패했습니다",
+        "stale": "다른 관리자가 먼저 변경했습니다. 모델을 다시 열어 최신 설정을 확인하세요."
       },
       "tabs": {
         "info": "정보",
@@ -8065,7 +8172,14 @@
         "vision": "비전 입력",
         "functionCalling": "함수 호출",
         "reasoning": "추론",
-        "setDefault": "기본값으로 설정"
+        "setDefault": "기본값으로 설정",
+        "cacheRead": "캐시 읽기 $/1M 토큰",
+        "cacheWrite": "캐시 쓰기 $/1M 토큰",
+        "retirement": "종료일",
+        "successor": "대체 모델",
+        "noSuccessor": "지정하지 않음",
+        "unavailable": "다시 선택하세요",
+        "retirementHint": "종료일부터 새 채팅은 대체 모델로 시작합니다. API와 예약 실행에 쓰는 모델은 직접 변경하세요."
       },
       "usage": "현재 회사에서 에이전트 {count}개가 사용 중입니다.",
       "delete": "삭제",
@@ -8077,7 +8191,8 @@
         "latestProbe": "최근 프로브",
         "empty": "아직 프로브가 없습니다",
         "checkNow": "지금 확인"
-      }
+      },
+      "migrationTargets": "현재 조직에서 모델 변경이 필요한 에이전트"
     },
     "testDialog": {
       "title": "{name} 테스트",
@@ -8322,6 +8437,7 @@
         "spend": "이번 달 비용 / 한도",
         "usageUnavailable": "불러오지 못함",
         "usageLoading": "불러오는 중…",
+        "heldAndReset": "사용 중 {amount} · {date}에 초기화",
         "resetsAt": "{date}에 초기화",
         "activeRuns": "진행 중 실행 / 동시 실행 한도"
       },
@@ -9755,6 +9871,7 @@
       "binding": "{reason} 기준",
       "remaining": "{amount} 남음",
       "usedOf": "{used} 사용 / 한도 {limit}",
+      "held": "사용 중 {amount} · 실행이 끝나면 실제 비용으로 정산해요.",
       "resets": "{when} 갱신",
       "exhausted": "{reasons} 소진",
       "separator": " · ",
@@ -9913,6 +10030,7 @@
       "grantReceivedNoActor": "{target}의 {level} 권한을 공유받았어요",
       "grantReceivedHidden": "공유받은 항목이 있지만 지금은 열 수 없어요",
       "triggerBlocked": "{trigger} 예약 실행이 멈췄어요 ({reason})",
+      "credentialBalance": "{target}에 연결된 모델 제공사 계정의 잔액이 부족해요. 결제 설정을 확인해 주세요.",
       "ownerNeeded": "{target} 연결을 다시 해 달라는 요청이 있어요",
       "delegationBroken": "{target}의 연결 하나가 끊겼어요 ({reason})",
       "ownershipNew": "{target}의 소유자가 되었어요",

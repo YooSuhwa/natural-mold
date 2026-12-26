@@ -43,6 +43,22 @@ function summary(overrides: Partial<RunSummary> = {}): RunSummary {
 }
 
 describe('RunSummaryPanel', () => {
+  it('shows the model used even when the answer required no tools', () => {
+    render(
+      <RunSummaryPanel
+        summary={summary({
+          modelName: 'registered-mini',
+          activities: [],
+          rootToolCalls: 0,
+          descendantToolCalls: 0,
+          rootSubagentCalls: 0,
+          descendantSubagentCalls: 0,
+        })}
+      />,
+    )
+    expect(screen.getByText(/registered-mini/)).toBeInTheDocument()
+  })
+
   it('shows a concise run summary and expands the full ordered history', async () => {
     const user = userEvent.setup()
     render(<RunSummaryPanel summary={summary()} />)

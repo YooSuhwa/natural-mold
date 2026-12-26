@@ -1,5 +1,7 @@
 """Reconcile a team input against its existing measured model event, never the run total."""
 
+from uuid import UUID
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -8,8 +10,15 @@ from app.authz.scoping import same_private_scope
 from app.authz.team_scope import spend_matches_run
 from app.hooks.base import ModelCharge
 from app.models.conversation_run import ConversationRun
-from app.models.execution_contract import Attempt, Effect, Participant, Reservation
+from app.models.execution_contract import (
+    Attempt,
+    Effect,
+    ExecutionRequest,
+    Participant,
+    Reservation,
+)
 from app.models.model import Model
+from app.models.spend_event import SpendEvent
 from app.models.team import Delivery, Message, Task
 from app.services.execution_contract.identity import ContractError
 from app.services.execution_contract.settlement import Evidence, Line, reconcile
@@ -27,6 +36,7 @@ def _consumed(run):
             Participant.actor_agent_id,
             Effect.item_key,
             Reservation.rate_version,
+            Reservation.reservation_id,
         )
         .select_from(Attempt)
         .join(Participant, Participant.participant_id == Attempt.participant_id)
@@ -72,7 +82,6 @@ def preposted(tenant, period, start, end, exclude):
     from sqlalchemy import String, case, cast, func
 
     from app.models.execution_contract import Allocation, ChargeLink
-    from app.models.spend_event import SpendEvent
 
     run = ConversationRun
     due = Allocation.allocated - Allocation.released
@@ -99,6 +108,7 @@ def preposted(tenant, period, start, end, exclude):
             Reservation.state.in_(("dispatching", "unknown")),
             Reservation.reservation_id != exclude,
             Allocation.period_id == period,
+            Allocation.drawn == 0,
             due > 0,
             SpendEvent.settled_at.is_not(None),
             SpendEvent.cost_usd > 0,
@@ -118,17 +128,52 @@ def preposted(tenant, period, start, end, exclude):
     return select(func.coalesce(func.sum(grouped.c.amount), 0)).scalar_subquery()
 
 
+async def _estimates(
+    db: AsyncSession, run: ConversationRun, reservation_id: UUID, model_id: UUID
+) -> tuple[Line, ...]:
+    rows = await db.execute(
+        select(SpendEvent.event_id, SpendEvent.cost_usd, SpendEvent.spent_on)
+        .select_from(Effect)
+        .join(ExecutionRequest, ExecutionRequest.request_id == Effect.request_id)
+        .join(Attempt, Attempt.effect_id == Effect.effect_id)
+        .join(
+            SpendEvent,
+            (SpendEvent.tenant_id == Attempt.tenant_id)
+            & (SpendEvent.event_id == Attempt.attempt_id),
+        )
+        .where(
+            Effect.tenant_id == run.tenant_id,
+            Effect.org_id == run.org_id,
+            Effect.effect_kind == "model",
+            Effect.item_key == f"team/{reservation_id}",
+            Effect.state == "completed",
+            ExecutionRequest.source_kind == "llm_run",
+            ExecutionRequest.source_id == str(run.id),
+            ExecutionRequest.caller_user_id == run.user_id,
+            Attempt.model_id == model_id,
+            Attempt.lost_amount > 0,
+            spend_matches_run(run),
+            SpendEvent.model_id == model_id,
+            SpendEvent.settled_at.is_not(None),
+            SpendEvent.cost_source == "estimate",
+            SpendEvent.cost_usd == Attempt.lost_amount,
+        )
+    )
+    return tuple(Line(event, amount, day) for event, amount, day in rows if amount and day)
+
+
 async def settle_reply(
     db: AsyncSession, run: ConversationRun, calls: tuple[ModelCharge, ...]
 ) -> None:
     rows = await db.execute(_consumed(run).where(Delivery.generation == run.owner_generation))
-    for attempt, event, mode, delegation, actor, item, version in rows:
+    for attempt, event, mode, delegation, actor, item, version, reservation_id in rows:
         matches = [call for call in calls if call.event_id == event]
         if len(matches) != 1:
             continue
         call = matches[0]
         if (
-            not actor
+            (call.gateway_booked and call.team_reservation_id != reservation_id)
+            or not actor
             or actor != (call.actor_agent_id or run.agent_id)
             or call.delegation_id != (delegation if mode in ("delegated", "dynamic") else None)
             or item != str(call.delegation_id or "single")
@@ -145,6 +190,9 @@ async def settle_reply(
         ):
             continue
         try:
-            await reconcile(db, attempt, Evidence("charged", str(event)), (Line.measured(call),))
+            lines = (Line.measured(call),)
+            if call.gateway_booked:
+                lines += await _estimates(db, run, reservation_id, call.model_id)
+            await reconcile(db, attempt, Evidence("charged", str(event)), lines)
         except ContractError:
             continue

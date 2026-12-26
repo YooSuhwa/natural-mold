@@ -13,15 +13,17 @@ from __future__ import annotations
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz import audit_actions
 from app.authz.company_catalog import model_scope
+from app.authz.error_codes import authorization_error
 from app.authz.model_access import load_model_target
 from app.authz.org_context import OrgContext
-from app.authz.policies import CANDIDATES, RES, authz_policy
+from app.authz.policies import CANDIDATES, GOVERNANCE, RES, authz_policy
 from app.authz.resource_gate import (
     CREDENTIAL,
     gate_list,
@@ -37,13 +39,19 @@ from app.dependencies import CurrentUser, get_current_user, get_db, get_org_cont
 from app.error_codes import (
     credential_not_found,
 )
+from app.llm_gateway.health import RouteHealth
+from app.llm_gateway.registry import catalog_targets, routes_for
 from app.models.credential import Credential
 from app.models.health_check_history import HealthCheckHistory
 from app.models.model import Model
+from app.schemas.model_routes import LiveState
 from app.schemas.timestamp import UtcDatetime
+from app.services import audit_service, mcp_service
 from app.services import health_check as health_check_service
-from app.services import mcp_service
 from app.services.credential_resolver import resolve_credential_for_model
+from app.services.tenants.catalog_common import require_catalog_manager
+from app.services.tenants.model_routes import live_status
+from app.tenancy.admin_context import TenantAdminTarget, load_tenant_admin_context
 
 router = APIRouter(prefix="/api/health", tags=["health"])
 
@@ -139,11 +147,15 @@ def _summary_from(
     )
 
 
-@router.get("/models", response_model=list[HealthSummaryEntry])
+class ModelHealthSummaryEntry(HealthSummaryEntry, LiveState):
+    health_version: str | None = None
+
+
+@router.get("/models", response_model=list[ModelHealthSummaryEntry])
 @authz_policy(CANDIDATES("llm_model", "can_use"))
 async def list_model_health(
     db: AsyncSession = Depends(get_db),
-    _: CurrentUser = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
     context: OrgContext | None = Depends(org_context_when_consulted),
     authz: AuthzService = Depends(get_authz),
 ):
@@ -156,7 +168,68 @@ async def list_model_health(
     if context is not None:
         models = await gate_list(authz, context, "llm_model", "can_use", models, lambda m: m.id)
     latest = await _latest_for(db, "model", [m.id for m in models])
-    return [_summary_from("model", m.id, m.display_name, latest.get(m.id)) for m in models]
+    registered = await routes_for(db, company, [model.id for model in models]) if company else {}
+    targets = await catalog_targets(
+        db, models, registered, org_id=context.org_id if context else None
+    )
+    snapshots = await RouteHealth().grouped(targets)
+    return [
+        ModelHealthSummaryEntry(
+            **_summary_from(
+                "model", model.id, model.display_name, latest.get(model.id)
+            ).model_dump(),
+            **live_status(snapshots[model.id][0]).model_dump(),
+            health_version=snapshots[model.id][1]
+            if user.is_super_user and model.tenant_id is None
+            else None,
+        )
+        for model in models
+    ]
+
+
+@router.post("/models/{model_id}/reset", status_code=204)
+@authz_policy(GOVERNANCE)
+async def reset_model_health(
+    model_id: uuid.UUID,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+    if_match: str | None = Header(default=None, alias="If-Match"),
+) -> Response:
+    model = await db.scalar(
+        select(Model).where(Model.id == model_id, model_scope(context.tenant_id))
+    )
+    if model is None:
+        raise authorization_error("not_found")
+    registered = {}
+    if model.tenant_id is None:
+        if not user.is_super_user:
+            raise authorization_error("permission_required")
+    else:
+        admin = await load_tenant_admin_context(db, user, TenantAdminTarget(context.tenant_id))
+        require_catalog_manager(admin)
+        registered = await routes_for(db, context.tenant_id, [model.id])
+    targets = (await catalog_targets(db, [model], registered))[model_id]
+    async with RouteHealth().resetting(targets, if_match) as store:
+        await audit_service.record_event(
+            store,
+            actor_type="user",
+            actor_user_id=user.id,
+            actor_email_snapshot=user.email,
+            owner_user_id=user.id,
+            target_type="model",
+            target_id=model.id,
+            target_name_snapshot=model.display_name,
+            action=audit_actions.TENANT_CATALOG_UPDATE,
+            outcome="success",
+            request=request,
+            tenant_id=model.tenant_id,
+            company_only=model.tenant_id is not None,
+            metadata={"change": "model_health_reset"},
+        )
+    return Response(status_code=204)
 
 
 @router.get("/mcp-servers", response_model=list[HealthSummaryEntry])

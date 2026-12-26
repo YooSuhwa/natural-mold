@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl'
 import { Eye, Lightbulb, Wrench } from 'lucide-react'
 
+import { ModelRouteState, ResetModelHealth } from '@/components/model/model-route-state'
 import { StatusChip } from '@/components/shared/status-chip'
 import type { Model } from '@/lib/types/model'
 import type { HealthSummaryEntry } from '@/lib/types/health'
@@ -14,12 +15,20 @@ export function HealthCell({
   entry: HealthSummaryEntry | undefined
   format: (iso: string) => string
 }) {
-  if (!entry?.status) {
+  if (!entry) {
     return <StatusChip variant="unknown" />
   }
   return (
     <div className="flex flex-col items-start gap-0.5">
-      <StatusChip variant={entry.status} />
+      <StatusChip variant={entry.status ?? 'unknown'} />
+      {entry.live_state && entry.live_state !== 'closed' ? (
+        <>
+          <ModelRouteState state={entry} />
+          {entry.health_version ? (
+            <ResetModelHealth modelId={entry.target_id} version={entry.health_version} />
+          ) : null}
+        </>
+      ) : null}
       {entry.checked_at && (
         <span className="text-xs text-muted-foreground">{format(entry.checked_at)}</span>
       )}

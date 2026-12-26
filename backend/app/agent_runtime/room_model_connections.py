@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -32,8 +33,10 @@ from app.chat_recovery.identity import recovery_digest
 from app.credentials.company_use import designated_to, is_company_credential
 from app.credentials.service import PROVIDER_TO_DEFINITION_KEY
 from app.error_codes import agent_not_found
+from app.llm_gateway.registry import routes_for, target_usable
 from app.models.agent import Agent
 from app.models.credential import Credential
+from app.models.llm_route import LlmRoute
 from app.models.model import Model
 from app.models.organization import Organization, Tenant
 from app.outbound.hosts import host_allowed, host_of
@@ -45,8 +48,30 @@ def _uuid(value: str | None) -> UUID | None:
     return UUID(value) if value else None
 
 
-def _route(tenant_id: UUID, base_url: str | None) -> str:
+def _route(tenant_id: UUID, base_url: str | None, catalog: Mapping[str, Any] | None = None) -> str:
+    if catalog and catalog.get("registered_route_id"):
+        return recovery_digest(
+            tenant_id,
+            "room-model-route",
+            [
+                base_url,
+                catalog["registered_route_id"],
+                catalog["registered_route_version"],
+            ],
+        )
     return recovery_digest(tenant_id, "room-model-route", base_url)
+
+
+def _registration(
+    tenant_id: UUID, rows: list[LlmRoute], pin: RoomModelConnection
+) -> LlmRoute | None:
+    for row in rows:
+        if not row.enabled or row.credential_id != pin.credential_id:
+            continue
+        details = {"registered_route_id": str(row.id), "registered_route_version": row.row_version}
+        if _route(tenant_id, row.base_url, details) == pin.route_digest:
+            return row
+    return None
 
 
 def room_model_connections(cfg: AgentConfig) -> tuple[RoomModelConnection, ...]:
@@ -58,7 +83,7 @@ def room_model_connections(cfg: AgentConfig) -> tuple[RoomModelConnection, ...]:
         _uuid(cfg.resolved_model_credential_id),
         cfg.provider,
         cfg.model_name,
-        _route(tenant, cfg.base_url),
+        _route(tenant, cfg.base_url, cfg.model_catalog),
         cfg.resolved_model_credential_version,
         _uuid(cfg.model_default_credential_id),
         _uuid(cfg.llm_credential_id),
@@ -66,22 +91,30 @@ def room_model_connections(cfg: AgentConfig) -> tuple[RoomModelConnection, ...]:
     pins = [primary]
     for entry in cfg.model_fallback_chain or ():
         inherited = "api_key" not in entry and same_route(cfg.provider, cfg.base_url, entry)
-        if not inherited and not entry.get("api_key"):
+        if not inherited and not entry.get("api_key") and not entry.get("resolved_credential_id"):
             continue
         if not entry.get("model_id") or (not inherited and not entry.get("resolved_credential_id")):
             raise agent_not_found()
         credential = primary.credential_id if inherited else UUID(entry["resolved_credential_id"])
+        catalog = entry.get("catalog") or {}
+        model_default = (
+            _uuid(catalog.get("model_default_credential_id"))
+            if catalog.get("registered_route_id")
+            else None
+            if inherited
+            else credential
+        )
         pins.append(
             RoomModelConnection(
                 UUID(str(entry["model_id"])),
                 credential,
                 entry["provider"],
                 entry["model_name"],
-                _route(tenant, entry.get("base_url")),
+                _route(tenant, entry.get("base_url"), catalog),
                 primary.credential_version
                 if inherited
                 else entry.get("resolved_credential_version"),
-                None if inherited else credential,
+                model_default,
                 inherited=inherited,
             )
         )
@@ -210,13 +243,23 @@ async def recheck_model_connections(
             .execution_options(populate_existing=True, identity_token=_POLICY_PROJECTION)
         )
     }
+    registered = await routes_for(db, access.context.tenant_id, models)
     for i, pin in enumerate(connections):
         model = models[pin.model_id]
+        rows = registered.get(model.id, [])
+        row = _registration(access.context.tenant_id, rows, pin)
+        same_primary = row is not None and model.id == primary.model_id
         if (
-            (i and str(model.id) not in (agent.model_fallback_list or []))
+            (i and not same_primary and str(model.id) not in (agent.model_fallback_list or []))
             or (model.provider, model.model_name, model.default_credential_id)
             != (pin.provider, pin.model_name, pin.model_default)
-            or _route(access.context.tenant_id, model.base_url) != pin.route_digest
+            or (
+                row is None
+                and (
+                    (rows and not (i == 0 and primary.agent_binding == pin.credential_id))
+                    or _route(access.context.tenant_id, model.base_url) != pin.route_digest
+                )
+            )
         ):
             raise agent_not_found()
         if pin.credential_id is None and _allows_keyless_dev_model(model):
@@ -228,7 +271,8 @@ async def recheck_model_connections(
             or cred.status != "active"
             or cred.updated_at.isoformat() != pin.credential_version
             or cred.definition_key != PROVIDER_TO_DEFINITION_KEY.get(pin.provider)
-            or (cred.allowed_hosts and not _destination_allowed(model, cred.allowed_hosts))
+            or (row is not None and not target_usable(row, cred, model))
+            or (cred.allowed_hosts and not _destination_allowed(row or model, cred.allowed_hosts))
         ):
             raise agent_not_found()
         if pin.inherited:
@@ -255,7 +299,7 @@ async def recheck_model_connections(
         raise agent_not_found()
 
 
-def _destination_allowed(model: Model, allowed_hosts: list[str]) -> bool:
+def _destination_allowed(model: Model | LlmRoute, allowed_hosts: list[str]) -> bool:
     from app.agent_runtime.model_provider_registry import _OPENAI_FAMILY_BASE_URLS
 
     default = _OPENAI_FAMILY_BASE_URLS.get(model.provider)

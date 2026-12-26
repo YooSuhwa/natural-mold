@@ -13,9 +13,13 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langsmith import tracing_context
 from pydantic import BaseModel, ConfigDict
 
+from app.llm_gateway.contracts import CallSpec, NullLedger
+from app.llm_gateway.credentials import auxiliary_chat, system_route
 from app.schemas.room_collaboration import RoomCollaborationPlan
 
 if TYPE_CHECKING:
+    from app.authz.org_context import OrgContext
+    from app.models.model import Model
     from app.schemas.room_authors import RoomRosterEntry
     from app.services.system_credential_resolver import ResolvedSystemModel
 
@@ -149,16 +153,23 @@ def routing_profile(model: ResolvedSystemModel, *, collaboration: bool = False) 
     return hashlib.sha256(json.dumps(recipe, separators=(",", ":")).encode()).hexdigest()
 
 
+@dataclass(frozen=True)
+class RouterBilling:
+    context: OrgContext
+    catalog: Model
+    call_id: UUID
+    enabled: bool
+
+
 async def ask_router(
     model: ResolvedSystemModel,
     text: str,
     candidates: list[RoomRosterEntry],
     tasks: dict[UUID, tuple[UUID, str]],
     *,
+    billing: RouterBilling | None,
     collaboration: bool = False,
 ) -> ModelResult:
-    from app.agent_runtime.model_factory import create_chat_model
-
     if len(text) > MAX_REQUEST_CHARS or not 1 < len(candidates) <= MAX_CANDIDATES:
         raise ValueError("Room router input exceeds its budget")
     payload = {
@@ -177,17 +188,26 @@ async def ask_router(
             for task, (agent, label) in tasks.items()
         ],
     }
-    chat = create_chat_model(
-        model.provider,
-        model.model_name,
-        model.api_key,
-        model.base_url,
-        allow_env_fallback=False,
-        _moldy_single_send=True,
-        max_tokens=650 if collaboration else 200,
-    )
+    maximum = 650 if collaboration else 200
+    if billing:
+        actor = billing.context
+        spec = CallSpec(
+            "room_router", actor.tenant_id, actor.org_id, actor.user_id, max_output_tokens=maximum
+        )
+    else:
+        spec = CallSpec("model_test", UUID(int=0), max_output_tokens=maximum)
     with tracing_context(enabled=False, parent=False):
-        async with asyncio.timeout(ROUTER_TIMEOUT_SECONDS):
+        async with (
+            auxiliary_chat(
+                spec,
+                system_route(model, billing.catalog if billing else None),
+                enabled=billing.enabled if billing else True,
+                ledger=None if billing else NullLedger(),
+                logical_id=billing.call_id if billing else None,
+                max_tokens=maximum,
+            ) as chat,
+            asyncio.timeout(ROUTER_TIMEOUT_SECONDS),
+        ):
             reply = await chat.ainvoke(
                 [
                     SystemMessage(content=_instruction(collaboration=collaboration)),

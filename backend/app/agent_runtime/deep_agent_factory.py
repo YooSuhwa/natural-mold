@@ -166,6 +166,8 @@ def normalize_declarative_subagents_impl(
     normalized: list[dict[str, Any]] = []
     has_general_purpose = False
     for spec in subagents or ():
+        if isinstance(spec.get("model"), str):
+            raise ValueError("child_model_requires_bound_provider")
         if spec.get("name") == general_purpose_subagent_name:
             has_general_purpose = True
 

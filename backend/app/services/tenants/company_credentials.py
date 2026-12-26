@@ -22,6 +22,7 @@ from app.credentials.allowed_hosts import default_allowed_hosts
 from app.credentials.registry import registry
 from app.credentials.service import write_audit_log
 from app.exceptions import AppError
+from app.llm_gateway.registry import require_unused
 from app.models.credential import Credential
 from app.models.organization import Tenant
 from app.schemas.tenant_catalog import (
@@ -215,6 +216,7 @@ async def delete_company_credential(
 ) -> None:
     tenant = (await lock_for_write(mutation, tenant_id)).tenant
     credential = await _company_credential(mutation.db, tenant, credential_id)
+    await require_unused(mutation.db, credential)
     _require_unused(tenant, credential)
     deleted = await on_resource_deleted(mutation.db, credential, mode=mutation.authz.mode)
     tenant.settings = with_designation(tenant.settings, CREDENTIAL_ORGS_KEY, credential.id, None)

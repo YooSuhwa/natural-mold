@@ -13569,7 +13569,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/HealthSummaryEntry"
+                    "$ref": "#/components/schemas/ModelHealthSummaryEntry"
                   },
                   "title": "Response List Model Health Api Health Models Get",
                   "type": "array"
@@ -13580,6 +13580,58 @@
           }
         },
         "summary": "List Model Health",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/api/health/models/{model_id}/reset": {
+      "post": {
+        "operationId": "reset_model_health_api_health_models__model_id__reset_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reset Model Health",
         "tags": [
           "health"
         ]
@@ -18387,6 +18439,22 @@
               "format": "uuid",
               "title": "Model Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
             }
           }
         ],
@@ -35814,6 +35882,171 @@
         ]
       }
     },
+    "/api/tenants/{tenant_id}/model-routing": {
+      "get": {
+        "operationId": "get_company_model_routing_api_tenants__tenant_id__model_routing_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelRoutingView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Company Model Routing",
+        "tags": [
+          "company administration"
+        ]
+      },
+      "put": {
+        "operationId": "put_company_model_routing_api_tenants__tenant_id__model_routing_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelRoutingUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelRoutingView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Company Model Routing",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
+    "/api/tenants/{tenant_id}/model-routing/summary": {
+      "get": {
+        "operationId": "get_company_model_routing_summary_api_tenants__tenant_id__model_routing_summary_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 14,
+              "maximum": 365,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelRoutingSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Company Model Routing Summary",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
     "/api/tenants/{tenant_id}/models": {
       "get": {
         "operationId": "get_company_models_api_tenants__tenant_id__models_get",
@@ -36044,6 +36277,22 @@
               "title": "Model Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
           }
         ],
         "requestBody": {
@@ -36079,6 +36328,136 @@
           }
         },
         "summary": "Patch Company Model",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
+    "/api/tenants/{tenant_id}/models/{model_id}/routes": {
+      "get": {
+        "operationId": "get_model_routes_api_tenants__tenant_id__models__model_id__routes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Model Routes",
+        "tags": [
+          "company administration"
+        ]
+      },
+      "put": {
+        "operationId": "put_model_routes_api_tenants__tenant_id__models__model_id__routes_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RouteUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Model Routes",
         "tags": [
           "company administration"
         ]
@@ -50878,6 +51257,17 @@
             }
           ]
         },
+        "model_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model Name"
+        },
         "parent_run_id": {
           "anyOf": [
             {
@@ -59381,6 +59771,45 @@
       "title": "LinkView",
       "type": "object"
     },
+    "LiveState": {
+      "properties": {
+        "last_error_kind": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Error Kind"
+        },
+        "live_state": {
+          "default": "closed",
+          "enum": [
+            "closed",
+            "open",
+            "half_open"
+          ],
+          "title": "Live State",
+          "type": "string"
+        },
+        "open_until": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Open Until"
+        }
+      },
+      "title": "LiveState",
+      "type": "object"
+    },
     "LoginRequest": {
       "description": "POST /api/auth/login payload.",
       "properties": {
@@ -62610,6 +63039,12 @@
     },
     "MemberPeriod": {
       "properties": {
+        "held": {
+          "default": "0",
+          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+          "title": "Held",
+          "type": "string"
+        },
         "limit": {
           "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
           "title": "Limit",
@@ -65284,10 +65719,11 @@
         "cost_per_cache_read_token": {
           "anyOf": [
             {
+              "minimum": 0.0,
               "type": "number"
             },
             {
-              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,4}|(?=[\\d.]{1,13}0*$)\\d{0,4}\\.\\d{0,8}0*$)",
               "type": "string"
             },
             {
@@ -65299,10 +65735,11 @@
         "cost_per_cache_write_token": {
           "anyOf": [
             {
+              "minimum": 0.0,
               "type": "number"
             },
             {
-              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,4}|(?=[\\d.]{1,13}0*$)\\d{0,4}\\.\\d{0,8}0*$)",
               "type": "string"
             },
             {
@@ -65506,6 +65943,130 @@
       "title": "ModelCreate",
       "type": "object"
     },
+    "ModelHealthSummaryEntry": {
+      "properties": {
+        "checked_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Checked At"
+        },
+        "error_kind": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error Kind"
+        },
+        "error_message": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error Message"
+        },
+        "health_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Health Version"
+        },
+        "last_error_kind": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Error Kind"
+        },
+        "latency_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Latency Ms"
+        },
+        "live_state": {
+          "default": "closed",
+          "enum": [
+            "closed",
+            "open",
+            "half_open"
+          ],
+          "title": "Live State",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "open_until": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Open Until"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Status"
+        },
+        "target_id": {
+          "format": "uuid",
+          "title": "Target Id",
+          "type": "string"
+        },
+        "target_kind": {
+          "title": "Target Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_kind",
+        "target_id",
+        "name"
+      ],
+      "title": "ModelHealthSummaryEntry",
+      "type": "object"
+    },
     "ModelRefusalRetry": {
       "additionalProperties": false,
       "description": "Whether a request a model provider refused may be sent once more, and where.\n\n``off``: never. ``same_provider``: one other model of the provider that refused.\n``allowed_providers``: one model of a provider named in ``providers``.",
@@ -65530,6 +66091,223 @@
         }
       },
       "title": "ModelRefusalRetry",
+      "type": "object"
+    },
+    "ModelRoutingSummary": {
+      "properties": {
+        "by_tier": {
+          "items": {
+            "$ref": "#/components/schemas/TierCount"
+          },
+          "title": "By Tier",
+          "type": "array"
+        },
+        "classifier_usd": {
+          "title": "Classifier Usd",
+          "type": "number"
+        },
+        "priced_runs": {
+          "title": "Priced Runs",
+          "type": "integer"
+        },
+        "runs": {
+          "title": "Runs",
+          "type": "integer"
+        },
+        "saved_usd": {
+          "title": "Saved Usd",
+          "type": "number"
+        }
+      },
+      "required": [
+        "runs",
+        "by_tier",
+        "priced_runs",
+        "saved_usd",
+        "classifier_usd"
+      ],
+      "title": "ModelRoutingSummary",
+      "type": "object"
+    },
+    "ModelRoutingUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "classifier_model_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Classifier Model Id"
+        },
+        "heavy_model_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Heavy Model Id"
+        },
+        "light_model_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Light Model Id"
+        },
+        "mode": {
+          "enum": [
+            "off",
+            "observe",
+            "on"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "org_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Org Ids"
+        },
+        "strong_model_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Strong Model Id"
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "title": "ModelRoutingUpdate",
+      "type": "object"
+    },
+    "ModelRoutingView": {
+      "additionalProperties": false,
+      "properties": {
+        "classifier_model_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Classifier Model Id"
+        },
+        "heavy_model_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Heavy Model Id"
+        },
+        "light_model_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Light Model Id"
+        },
+        "mode": {
+          "enum": [
+            "off",
+            "observe",
+            "on"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "models": {
+          "items": {
+            "$ref": "#/components/schemas/RoutingModel"
+          },
+          "title": "Models",
+          "type": "array"
+        },
+        "org_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Org Ids"
+        },
+        "organizations": {
+          "items": {
+            "$ref": "#/components/schemas/RoutingOrganization"
+          },
+          "title": "Organizations",
+          "type": "array"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "mode",
+        "models",
+        "organizations",
+        "updated_at",
+        "version"
+      ],
+      "title": "ModelRoutingView",
       "type": "object"
     },
     "ModelTestErrorSchema": {
@@ -65778,10 +66556,11 @@
         "cost_per_cache_read_token": {
           "anyOf": [
             {
+              "minimum": 0.0,
               "type": "number"
             },
             {
-              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,4}|(?=[\\d.]{1,13}0*$)\\d{0,4}\\.\\d{0,8}0*$)",
               "type": "string"
             },
             {
@@ -65793,10 +66572,11 @@
         "cost_per_cache_write_token": {
           "anyOf": [
             {
+              "minimum": 0.0,
               "type": "number"
             },
             {
-              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,4}|(?=[\\d.]{1,13}0*$)\\d{0,4}\\.\\d{0,8}0*$)",
               "type": "string"
             },
             {
@@ -67648,6 +68428,12 @@
           ],
           "title": "Effective Limit"
         },
+        "held": {
+          "default": "0",
+          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+          "title": "Held",
+          "type": "string"
+        },
         "id": {
           "format": "uuid",
           "title": "Id",
@@ -67787,6 +68573,18 @@
             }
           ],
           "title": "Weekly Effective Limit"
+        },
+        "weekly_held": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Weekly Held"
         },
         "weekly_limits_writable": {
           "anyOf": [
@@ -76659,6 +77457,257 @@
       "title": "RoomWorkItemPage",
       "type": "object"
     },
+    "RouteInput": {
+      "additionalProperties": false,
+      "properties": {
+        "base_url": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Base Url"
+        },
+        "credential_id": {
+          "format": "uuid",
+          "title": "Credential Id",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "model_name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Model Name",
+          "type": "string"
+        },
+        "priority": {
+          "default": 0,
+          "maximum": 2147483647.0,
+          "minimum": 0.0,
+          "title": "Priority",
+          "type": "integer"
+        },
+        "provider": {
+          "maxLength": 50,
+          "minLength": 1,
+          "title": "Provider",
+          "type": "string"
+        }
+      },
+      "required": [
+        "credential_id",
+        "provider",
+        "model_name"
+      ],
+      "title": "RouteInput",
+      "type": "object"
+    },
+    "RouteList": {
+      "properties": {
+        "health": {
+          "$ref": "#/components/schemas/LiveState"
+        },
+        "health_version": {
+          "title": "Health Version",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/RouteView"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "updated_at",
+        "health",
+        "health_version"
+      ],
+      "title": "RouteList",
+      "type": "object"
+    },
+    "RouteUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/RouteInput"
+          },
+          "maxItems": 100,
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "RouteUpdate",
+      "type": "object"
+    },
+    "RouteView": {
+      "additionalProperties": false,
+      "properties": {
+        "base_url": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Base Url"
+        },
+        "credential_id": {
+          "format": "uuid",
+          "title": "Credential Id",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "last_error_kind": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Error Kind"
+        },
+        "live_state": {
+          "default": "closed",
+          "enum": [
+            "closed",
+            "open",
+            "half_open"
+          ],
+          "title": "Live State",
+          "type": "string"
+        },
+        "model_name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Model Name",
+          "type": "string"
+        },
+        "open_until": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Open Until"
+        },
+        "priority": {
+          "default": 0,
+          "maximum": 2147483647.0,
+          "minimum": 0.0,
+          "title": "Priority",
+          "type": "integer"
+        },
+        "provider": {
+          "maxLength": 50,
+          "minLength": 1,
+          "title": "Provider",
+          "type": "string"
+        },
+        "row_version": {
+          "title": "Row Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "credential_id",
+        "provider",
+        "model_name",
+        "id",
+        "row_version"
+      ],
+      "title": "RouteView",
+      "type": "object"
+    },
+    "RoutingModel": {
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "org_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Org Ids",
+          "type": "array"
+        },
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "provider",
+        "org_ids"
+      ],
+      "title": "RoutingModel",
+      "type": "object"
+    },
+    "RoutingOrganization": {
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "RoutingOrganization",
+      "type": "object"
+    },
     "RunAgentInput": {
       "additionalProperties": true,
       "description": "A request to run an agent. Also echoed back as RUN_STARTED.input. Only\nthreadId, runId and messages are required: those are the three the SDKs\nalready agree on, and for tools and context an absent key and an empty\narray mean the same thing, so requiring them would catch nothing a\nproducer could get wrong.",
@@ -84279,10 +85328,11 @@
         "cost_per_cache_read_token": {
           "anyOf": [
             {
+              "minimum": 0.0,
               "type": "number"
             },
             {
-              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,4}|(?=[\\d.]{1,13}0*$)\\d{0,4}\\.\\d{0,8}0*$)",
               "type": "string"
             },
             {
@@ -84294,10 +85344,11 @@
         "cost_per_cache_write_token": {
           "anyOf": [
             {
+              "minimum": 0.0,
               "type": "number"
             },
             {
-              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,4}|(?=[\\d.]{1,13}0*$)\\d{0,4}\\.\\d{0,8}0*$)",
               "type": "string"
             },
             {
@@ -84570,10 +85621,11 @@
         "cost_per_cache_read_token": {
           "anyOf": [
             {
+              "minimum": 0.0,
               "type": "number"
             },
             {
-              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,4}|(?=[\\d.]{1,13}0*$)\\d{0,4}\\.\\d{0,8}0*$)",
               "type": "string"
             },
             {
@@ -84585,10 +85637,11 @@
         "cost_per_cache_write_token": {
           "anyOf": [
             {
+              "minimum": 0.0,
               "type": "number"
             },
             {
-              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,4}|(?=[\\d.]{1,13}0*$)\\d{0,4}\\.\\d{0,8}0*$)",
               "type": "string"
             },
             {
@@ -84870,6 +85923,28 @@
           "title": "Company Enabled",
           "type": "boolean"
         },
+        "cost_per_cache_read_token": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cost Per Cache Read Token"
+        },
+        "cost_per_cache_write_token": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cost Per Cache Write Token"
+        },
         "default_credential_id": {
           "anyOf": [
             {
@@ -84927,6 +86002,18 @@
           "title": "Requires Company Key",
           "type": "boolean"
         },
+        "retires_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Retires On"
+        },
         "source": {
           "enum": [
             "platform",
@@ -84934,9 +86021,30 @@
           ],
           "title": "Source",
           "type": "string"
+        },
+        "successor_model_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Successor Model Id"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
         }
       },
       "required": [
+        "version",
+        "cost_per_cache_read_token",
+        "cost_per_cache_write_token",
+        "retires_on",
+        "successor_model_id",
         "id",
         "source",
         "provider",
@@ -85807,6 +86915,36 @@
         "text"
       ],
       "title": "TextPart",
+      "type": "object"
+    },
+    "Tier": {
+      "enum": [
+        "light",
+        "standard",
+        "strong"
+      ],
+      "type": "string"
+    },
+    "TierCount": {
+      "properties": {
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "runs": {
+          "title": "Runs",
+          "type": "integer"
+        },
+        "tier": {
+          "$ref": "#/components/schemas/Tier"
+        }
+      },
+      "required": [
+        "tier",
+        "reason",
+        "runs"
+      ],
+      "title": "TierCount",
       "type": "object"
     },
     "TimezoneChoice": {
@@ -89050,6 +90188,12 @@
           ],
           "title": "Effective Limit"
         },
+        "held": {
+          "default": "0",
+          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+          "title": "Held",
+          "type": "string"
+        },
         "id": {
           "format": "uuid",
           "title": "Id",
@@ -89177,6 +90321,18 @@
             }
           ],
           "title": "Weekly Effective Limit"
+        },
+        "weekly_held": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Weekly Held"
         },
         "weekly_limits_writable": {
           "anyOf": [
