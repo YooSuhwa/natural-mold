@@ -20,6 +20,7 @@ from app.authz.skill_access import SKILL_MIN_VISIBLE
 from app.config import settings
 from app.exceptions import AppError
 from app.marketplace.skill_runtime import (
+    SkillRuntimeDescriptor,
     SkillToolContext,
     build_skill_runtime_context,
 )
@@ -30,6 +31,7 @@ from app.services.skill_evaluation_worker_types import (
     SkillEvaluationExecutionError,
 )
 from app.skills import service as skill_service
+from app.storage.paths import resolve_company_data_path
 
 EVALUATE_PERMISSION = "can_edit"
 
@@ -76,6 +78,33 @@ class SkillEvaluationAccessPlanner:
     ) -> SkillToolContext:
         """The creator's skill mount without credential bindings."""
         skill, organization = target.skill, target.organization
+        if run.kind == "agent":
+            if not skill.storage_path or run.user_id != organization.user_id:
+                raise SkillEvaluationExecutionError("skill_held")
+            source = resolve_company_data_path(skill.storage_path, organization.tenant_id)
+            workspace = Path(settings.data_root) / "skill-evaluation-runs" / str(run.id)
+            original = SkillRuntimeDescriptor(
+                id=skill.id,
+                slug=skill.slug,
+                name=skill.name,
+                description=skill.description or "",
+                original_storage_path=source,
+                runtime_storage_path=source,
+                execution_profile=skill.execution_profile,
+                revision_id=skill.current_revision_id,
+                approval_default=skill.approval_default,
+            )
+            return SkillToolContext(
+                thread_id=str(run.id),
+                run_id=str(run.id),
+                user_id=run.user_id,
+                tenant_id=organization.tenant_id,
+                runtime_root=workspace,
+                output_dir=workspace,
+                descriptors={skill.slug: original},
+                audit_kind="skill_evaluation",
+                requires_sandbox=True,
+            )
         descriptor = skill_service.to_runtime_dict(skill)
         if skill.execution_profile:
             descriptor["execution_profile"] = skill.execution_profile

@@ -1,0 +1,313 @@
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+from pathlib import PurePosixPath
+from uuid import UUID
+
+from anyio.to_thread import run_sync
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agent_runtime.skill_sandbox import HOST_WORKSPACE_SKILLS
+from app.authz.org_context import OrgContext
+from app.authz.skill_binding_scope import private_skill_child_predicate
+from app.exceptions import AppError
+from app.marketplace.document_skills import DOCUMENT_STUDIOS
+from app.marketplace.skill_runtime import SkillToolContext
+from app.models.skill import Skill
+from app.models.skill_evaluation import SkillEvaluationSet
+from app.models.skill_intake import SkillInspection, SkillIntake
+from app.services.skill_evaluation_file_adapter import normalize_evaluation_file_payload
+from app.services.skill_evaluation_preparation_payload import MAX_EMBEDDED_EVALS_JSON_BYTES
+from app.skills.package_hash import (
+    PackageHashError,
+    canonical_path,
+    compute_package_tree_hash,
+    digest_package_files,
+    register_path,
+)
+
+from . import evidence
+from .agent_workspace import Entries, TrialWorkspace, cleanup_workspace
+from .evaluation import validate_cases
+
+__all__ = [
+    "AgentMaterials",
+    "TrialWorkspace",
+    "cleanup_workspace",
+    "inspect_materials",
+    "prepare_materials",
+]
+
+FILTER_VERSION = "agent-materials-1"
+_SCRIPT_TYPES = {".py", ".js", ".mjs", ".cjs"}
+_NON_INPUT_TYPES = _SCRIPT_TYPES | {".sh", ".bat", ".cmd", ".ps1", ".exe", ".ts", ".pyw"}
+_ORIGINS = {"text", "upload", "builder", "marketplace", "existing", "attachment", "github"}
+_IMPORTED = ("builder", "package_import", "marketplace_import", "manual_prepare", "import")
+
+
+def _invalid() -> AppError:
+    return AppError("invalid_material", "평가 자료의 출처와 파일 형식, 크기를 확인해 주세요.", 422)
+
+
+@dataclass(frozen=True, slots=True)
+class AgentMaterials:
+    slug: str
+    source_hash: str
+    scripts: tuple[str, ...]
+    _skill: Entries = field(repr=False)
+    _inputs: tuple[tuple[int, Entries], ...] = field(repr=False)
+
+    def plan(self) -> dict:
+        return {
+            "filter_version": FILTER_VERSION,
+            "source_hash": self.source_hash,
+            "skill_hash": digest_package_files(self._skill),
+            "input_hashes": {str(i): digest_package_files(files) for i, files in self._inputs},
+        }
+
+    def open_trial(
+        self, *, run_id: UUID, trial_id: UUID, case_index: int, has_skill: bool
+    ) -> TrialWorkspace:
+        inputs = dict(self._inputs)
+        if type(case_index) is not int or case_index not in inputs or type(has_skill) is not bool:
+            raise _invalid()
+        return TrialWorkspace.open(
+            run_id=run_id,
+            trial_id=trial_id,
+            slug=self.slug,
+            skill=self._skill if has_skill else (),
+            inputs=inputs[case_index],
+            scripts=self.scripts if has_skill else (),
+        )
+
+
+def _unique_object(pairs: list[tuple[str, object]]) -> dict:
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise _invalid()
+    return obj
+
+
+def _paths(case) -> list[str]:
+    if not isinstance(case, dict):
+        raise _invalid()
+    metadata = case.get("metadata")
+    if metadata is None:
+        metadata = {}
+    if not isinstance(metadata, dict):
+        raise _invalid()
+    paths = case.get("files", metadata.get("files", []))
+    if not isinstance(paths, list) or paths != metadata.get("files", paths):
+        raise _invalid()
+    seen: dict[str, str] = {}
+    for path in paths:
+        if not isinstance(path, str) or register_path(seen, path) != path:
+            raise _invalid()
+    return paths
+
+
+def _embedded_paths(data: bytes) -> set[str]:
+    if len(data) > MAX_EMBEDDED_EVALS_JSON_BYTES:
+        raise _invalid()
+    raw = json.loads(data.decode("utf-8"), object_pairs_hook=_unique_object)
+    if isinstance(raw, list):
+        raw = {"evals": raw}
+    if not isinstance(raw, dict):
+        raise _invalid()
+    normalize_evaluation_file_payload(raw)
+    return {path for case in raw["evals"] for path in _paths(case)}
+
+
+def _case_inputs(paths: Iterable[str], tree: dict[str, bytes]) -> Entries:
+    inputs = []
+    size = 0
+    for name in sorted(paths):
+        path = PurePosixPath(name.casefold())
+        data = tree.get(name)
+        if (
+            data is None
+            or path.name in {"skill.md", "evals.json"}
+            or {"evals", "scripts"}.intersection(path.parts)
+            or any(part.startswith(".") for part in path.parts)
+            or path.suffix in _NON_INPUT_TYPES
+            or len(data) > 16 * 1024
+            or b"\x00" in data
+            or data.startswith(b"#!")
+        ):
+            raise _invalid()
+        size += len(data)
+        if size > 64 * 1024:
+            raise _invalid()
+        data.decode("utf-8")
+        inputs.append((name, data))
+    return tuple(inputs)
+
+
+def _eligibility(skill: Skill, report: dict) -> None:
+    profile = skill.execution_profile or {}
+    requirements = skill.credential_requirements or []
+    if (
+        skill.slug in DOCUMENT_STUDIOS
+        or skill.slug in HOST_WORKSPACE_SKILLS
+        or skill.slug in {"verified-document", "image-generation"}
+        or profile.get("requires_workspace")
+        or any(item.get("key") == "image_endpoint" for item in requirements)
+    ):
+        raise AppError("unsupported_skill", "이 스킬은 전용 실행 환경이 필요해요.", 409)
+    if any(item.get("required") is not False for item in requirements):
+        raise AppError(
+            "credential_required", "외부 계정 연결이 필요한 스킬은 평가할 수 없어요.", 409
+        )
+    if (
+        profile.get("requires_network")
+        or profile.get("network_domains")
+        or profile.get("tool_dependencies")
+        or (skill.package_metadata or {}).get("tool_dependencies")
+        or report.get("network")
+    ):
+        raise AppError("network_required", "외부 연결이 필요한 스킬은 평가할 수 없어요.", 409)
+
+
+def _prepare(
+    skill: Skill,
+    proof: evidence.Evidence,
+    source_ref: dict,
+    excluded: set[str],
+    selected: dict[int, list[str]],
+    runtime_context: SkillToolContext | None,
+) -> AgentMaterials:
+    if "/" in skill.slug or canonical_path(skill.slug) != skill.slug or skill.slug.startswith("."):
+        raise _invalid()
+    entries = evidence.files(skill)
+    source_hash = digest_package_files(entries)
+    if source_hash != proof.execution_tree_hash:
+        raise evidence.held()
+    if runtime_context is not None:
+        mounted = runtime_context.descriptors.get(skill.slug)
+        if (
+            not mounted
+            or mounted.id != skill.id
+            or mounted.credential_bindings
+            or runtime_context.user_id != skill.user_id
+            or runtime_context.tenant_id != skill.tenant_id
+            or compute_package_tree_hash(mounted.runtime_storage_path) != source_hash
+        ):
+            raise evidence.held()
+    if (
+        source_ref.get("count") != len(entries)
+        or source_ref.get("size") != sum(len(body) for _, body in entries)
+        or source_ref.get("slug") != skill.slug
+    ):
+        raise _invalid()
+    tree = dict(entries)
+    for name, body in entries:
+        path = PurePosixPath(name.casefold())
+        if path.name == "evals.json":
+            excluded.update(_embedded_paths(body))
+        if "evals" in path.parts or path.name == "evals.json":
+            excluded.add(name)
+    inputs = tuple((i, _case_inputs(paths, tree)) for i, paths in sorted(selected.items()))
+    hidden = {name.casefold() for name in excluded}
+    clean = tuple((name, body) for name, body in entries if name.casefold() not in hidden)
+    if "SKILL.md" not in dict(clean):
+        raise _invalid()
+    scripts = tuple(
+        name
+        for name, _ in clean
+        if name.startswith("scripts/")
+        and PurePosixPath(name).suffix.lower() in _SCRIPT_TYPES
+        and not any(part.startswith(".") for part in name.split("/"))
+    )
+    if not scripts:
+        raise AppError("no_script", "실행할 스크립트가 없어요. 답변 평가를 이용해 주세요.", 409)
+    return AgentMaterials(skill.slug, source_hash, scripts, clean, inputs)
+
+
+async def _load(
+    db: AsyncSession,
+    ctx: OrgContext,
+    skill: Skill,
+    cases: SkillEvaluationSet | None,
+    case_indexes: Sequence[int],
+    runtime_context: SkillToolContext | None,
+) -> AgentMaterials:
+    if skill.is_system or skill.user_id != ctx.user_id:
+        raise evidence.held()
+    proof = await evidence.verify(db, ctx, skill, required=True)
+    if not proof:
+        raise evidence.held()
+    row = await db.scalar(
+        select(SkillIntake)
+        .filter_by(**evidence.scope(ctx), id=proof.intake_id, state="committed")
+        .execution_options(populate_existing=True)
+    )
+    report = await db.scalar(
+        select(SkillInspection.report).filter_by(
+            **evidence.scope(ctx), id=proof.inspection_id, intake_id=proof.intake_id
+        )
+    )
+    if (
+        not row
+        or not isinstance(report, dict)
+        or not isinstance(row.source_ref, dict)
+        or row.source not in _ORIGINS
+        or row.source_ref.get("origin", row.source) not in _ORIGINS
+    ):
+        raise _invalid()
+    if skill.kind == "text":
+        raise AppError("no_script", "실행할 스크립트가 없어요. 답변 평가를 이용해 주세요.", 409)
+    excluded: set[str] = set()
+    selected: dict[int, list[str]] = {}
+    try:
+        _eligibility(skill, report)
+        if cases is not None:
+            if cases.skill_id != skill.id or cases.user_id != ctx.user_id:
+                raise evidence.held()
+            validate_cases(cases.evals, slug=skill.slug)
+            if (
+                not 1 <= len(case_indexes) <= 5
+                or any(type(i) is not int or not 0 <= i < len(cases.evals) for i in case_indexes)
+                or len(set(case_indexes)) != len(case_indexes)
+            ):
+                raise _invalid()
+            for i, case in enumerate(cases.evals):
+                paths = _paths(case)
+                excluded.update(paths)
+                if i in case_indexes:
+                    selected[i] = paths
+        history = await db.stream_scalars(
+            select(SkillEvaluationSet.evals).where(
+                SkillEvaluationSet.skill_id == skill.id,
+                SkillEvaluationSet.source_kind.in_(_IMPORTED),
+                private_skill_child_predicate(SkillEvaluationSet, ctx),
+            )
+        )
+        async for items in history:
+            if not isinstance(items, list):
+                raise _invalid()
+            for case in items:
+                excluded.update(_paths(case))
+        return await run_sync(
+            _prepare, skill, proof, row.source_ref, excluded, selected, runtime_context
+        )
+    except (OSError, ValueError, TypeError, AttributeError, RecursionError, PackageHashError):
+        raise _invalid() from None
+
+
+async def inspect_materials(db: AsyncSession, ctx: OrgContext, skill: Skill) -> tuple[str, ...]:
+    return (await _load(db, ctx, skill, None, (), None)).scripts
+
+
+async def prepare_materials(
+    db: AsyncSession,
+    ctx: OrgContext,
+    skill: Skill,
+    cases: SkillEvaluationSet,
+    *,
+    case_indexes: Sequence[int],
+    runtime_context: SkillToolContext | None = None,
+) -> AgentMaterials:
+    return await _load(db, ctx, skill, cases, case_indexes, runtime_context)
