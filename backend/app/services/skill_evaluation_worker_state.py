@@ -219,6 +219,13 @@ async def confirm_agent_start(
         or not (await policy.current(db, ctx.tenant_id)).can_evaluate(ctx.tenant_id, ctx.org_id)
     ):
         raise SkillEvaluationExecutionError("evaluation_changed")
+    target = await SkillEvaluationAccessPlanner().authorize(db, run)
+    if (
+        target.organization != ctx
+        or target.skill.content_hash != context.skill_content_hash
+        or target.skill.version != context.skill_version
+    ):
+        raise SkillEvaluationExecutionError("evaluation_changed")
     return True
 
 

@@ -4,9 +4,11 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select, update
 
+from app.authz.org_context import OrgContext
 from app.config import settings
 from app.models.audit_event import AuditEvent
 from app.models.organization import OrganizationMember, Tenant
+from app.models.skill import Skill
 from app.models.skill_evaluation import SkillEvaluationRun as Run
 from app.services import skill_evaluation_worker as runtime
 from app.services.skill_evaluation_worker import SkillEvaluationWorker
@@ -25,7 +27,7 @@ async def agent_run(db, client, tmp_path, monkeypatch):
     return await persist_agent(db, ctx, skill, cases)
 
 
-async def persist_agent(db, ctx, skill, cases):
+async def persist_agent(db, ctx, skill, cases, *, policy_revision=0):
     run = Run(
         user_id=ctx.user_id,
         skill_id=skill.id,
@@ -46,7 +48,7 @@ async def persist_agent(db, ctx, skill, cases):
                 "tenant": str(ctx.tenant_id),
                 "user": str(ctx.user_id),
                 "org": str(ctx.org_id),
-                "policy_revision": 0,
+                "policy_revision": policy_revision,
             },
             "pins": paid.pins(skill, cases),
         },
@@ -242,3 +244,83 @@ async def test_withdrawal_while_preparing_cancels_before_start(monkeypatch, db, 
             action="skill_evaluation.run_start", target_id=str(result.id)
         )
     )
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "membership",
+        "updated_skill",
+        "runner_model",
+        "runner_version",
+        "skill_content_hash",
+        "started_at",
+    ],
+)
+async def test_agent_start_rechecks_authority_and_pins_after_preparation(
+    db, agent_run, monkeypatch, field
+):
+    from app.models.skill_builder_session import utc_now_naive
+
+    build = runtime.build_context
+
+    async def change(session, run):
+        context = await build(session, run)
+        if field == "membership":
+            assert isinstance(context.organization, OrgContext)
+            stmt = (
+                update(OrganizationMember)
+                .filter_by(org_id=context.organization.org_id, user_id=run.user_id)
+                .values(status="removed")
+            )
+        elif field == "updated_skill":
+            stmt = update(Skill).where(Skill.id == run.skill_id).values(content_hash="changed")
+        else:
+            value = utc_now_naive() if field == "started_at" else "changed"
+            stmt = update(Run).where(Run.id == run.id).values({field: value})
+        await session.execute(stmt.execution_options(synchronize_session=False))
+        return context
+
+    monkeypatch.setattr(runtime, "build_context", change)
+    stub_agent(monkeypatch, never_execute)
+    result = await SkillEvaluationWorker().run_once(db, agent_run.id, kind="agent")
+    await db.commit()
+    assert result is not None and result.status == "failed"
+    assert result.summary and result.summary["reason_code"] == "evaluation_changed"
+    assert not await db.scalar(
+        select(AuditEvent.id).filter_by(
+            action="skill_evaluation.run_start", target_id=str(result.id)
+        )
+    )
+
+
+async def test_company_reenable_requires_fresh_consent(db, agent_run, monkeypatch):
+    from app.models.skill_evaluation import SkillEvaluationSet
+
+    ctx = unit_context(TEST_USER_ID)
+    tenant = await db.get_one(Tenant, ctx.tenant_id)
+    worker = SkillEvaluationWorker()
+    for enabled, revision in ((False, 1), (True, 2)):
+        tenant.settings = {
+            **tenant.settings,
+            "skill_agent_evaluation": {"enabled": enabled, "revision": revision},
+        }
+        await db.commit()
+
+    stub_agent(monkeypatch, never_execute)
+    old = await worker.run_once(db, agent_run.id, kind="agent")
+    await db.commit()
+    assert old is not None and old.status == "failed" and old.started_at is None
+    assert old.summary and old.summary["reason_code"] == "evaluation_changed"
+    skill = await db.get_one(Skill, agent_run.skill_id)
+    cases = await db.get_one(SkillEvaluationSet, agent_run.evaluation_set_id)
+    replacement = await persist_agent(db, ctx, skill, cases, policy_revision=2)
+
+    async def start(session, context, run):
+        assert run.id == replacement.id
+        assert context.config["quote"]["policy_revision"] == 2
+        return run
+
+    stub_agent(monkeypatch, start)
+    result = await worker.run_once(db, replacement.id, kind="agent")
+    assert result is not None and result.status == "running"
