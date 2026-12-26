@@ -13,10 +13,12 @@ from typing import Any
 
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import PrivateAttr
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import sandbox_controls
 from app.agent_runtime import skill_sandbox
 from app.agent_runtime.goal_sandbox_scope import goal_sandbox_runner_for
+from app.agent_runtime.skill_builder.eval_cancellation import EvalRunCancelled
 from app.agent_runtime.skill_execution_policy import (
     _expand_shell_vars,
     _prepare_skill_subprocess_args,
@@ -222,6 +224,8 @@ async def execute_evaluation_command(
     workspace: skill_sandbox.EvaluationWorkspace,
     hooks: skill_sandbox.EvaluationSandboxHooks,
     argv: list[str],
+    *,
+    audit_db: AsyncSession | None = None,
 ) -> dict[str, Any]:
     from app.agent_runtime.evaluation_sandbox import run_evaluation_sandbox
     from app.agent_runtime.evaluation_sandbox_policy import private_sandbox_diagnostics
@@ -278,7 +282,7 @@ async def execute_evaluation_command(
         else:
             outcome, reason = "success", None
         return result
-    except asyncio.CancelledError:
+    except (asyncio.CancelledError, EvalRunCancelled):
         outcome, reason = "failure", "cancelled"
         raise
     except AppError:
@@ -287,7 +291,12 @@ async def execute_evaluation_command(
     finally:
         if descriptor is not None and ctx.audit_kind == "skill_evaluation.agent":
             await record_sandbox_run(
-                ctx, descriptor, outcome=outcome, reason_code=reason, details=details
+                ctx,
+                descriptor,
+                outcome=outcome,
+                reason_code=reason,
+                details=details,
+                audit_db=audit_db,
             )
 
 
