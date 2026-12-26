@@ -46,15 +46,24 @@ class AgentLane:
         )
         return run_id
 
-    async def assert_no_idle_transaction(self) -> None:
+    async def assert_transactions_closed(self) -> None:
         waiting = text("""
-            SELECT pid FROM pg_stat_activity
-             WHERE datname = current_database() AND usename = current_user
-               AND state LIKE 'idle in transaction%'
+            SELECT a.pid, a.state, l.locktype, l.mode
+              FROM pg_stat_activity a
+              LEFT JOIN pg_locks l ON l.pid = a.pid AND l.granted
+               AND (l.database IS NULL OR l.database = a.datid)
+             WHERE a.datname = current_database() AND a.usename = current_user
+               AND a.pid <> pg_backend_pid()
+               AND (a.xact_start IS NOT NULL OR l.locktype IN ('tuple', 'transactionid')
+                    OR l.mode IN ('RowShareLock', 'RowExclusiveLock'))
         """)
-        async with asyncio.timeout(30), self.sessions() as db:
-            while await db.scalar(waiting):
-                await db.rollback()
+        active = []
+        try:
+            async with asyncio.timeout(30), self.sessions() as db:
+                while active := (await db.execute(waiting)).all():
+                    await db.rollback()
+        except TimeoutError:
+            pytest.fail(f"Worker retained database transactions or locks during I/O: {active}")
 
     async def cancel(self, run_id: UUID) -> None:
         response = await self.client.post(
