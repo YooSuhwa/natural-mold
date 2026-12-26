@@ -37,8 +37,16 @@ from app.services.skill_evaluation_worker_types import (
 from app.skills.package_hash import PackageHashError
 from app.skills.prompt import build_skills_prompt
 
-from . import evaluation_gateway, policy
-from .evaluation import CRITERIA, answer_performance, calls, grade, summarize, validate_cases
+from . import evaluation_gateway, evaluation_send, policy
+from .evaluation import (
+    CRITERIA,
+    answer_performance,
+    calls,
+    grade,
+    same_json,
+    summarize,
+    validate_cases,
+)
 from .evidence import held, now, utc, verify
 
 INPUT_LIMIT = 16384
@@ -197,8 +205,44 @@ def validate_materials(cases, tree):
 async def estimate(
     db, ctx, skill, cases, opts, *, expires=None, prompt=None
 ) -> tuple[dict, ModelPricing]:
-    if prompt is None:
-        prompt = PROMPT
+    base, price = await _quote(
+        db, ctx, skill, cases, opts, expires=expires, prompt=PROMPT if prompt is None else prompt
+    )
+    path = evaluation_send.new_path() if base["prompt"] == "independent-5" else None
+    return _signed_quote(ctx, base, path), price
+
+
+def _signed_quote(ctx, base, path):
+    plan = base.copy()
+    if path is not None:
+        if path not in evaluation_send.PATHS or base["prompt"] != "independent-5":
+            raise held()
+        plan["send_path"] = path
+    plan["quote_id"] = next(
+        iter(fingerprints([str(ctx.user_id), str(ctx.tenant_id), str(ctx.org_id), plan]).values())
+    )
+    return plan
+
+
+async def verify_quote(db, ctx, skill, cases, plan) -> ModelPricing:
+    base, price = await _quote(
+        db,
+        ctx,
+        skill,
+        cases,
+        plan["options"],
+        expires=datetime.fromisoformat(plan["expires"]),
+        prompt=plan["prompt"],
+    )
+    path = plan.get("send_path")
+    if not same_json(_signed_quote(ctx, base, path), plan):
+        raise held()
+    if path == "llm_gateway" and evaluation_send.gateway is None:
+        raise held()
+    return price
+
+
+async def _quote(db, ctx, skill, cases, opts, *, expires, prompt) -> tuple[dict, ModelPricing]:
     prompt_for(prompt)
     rules = await policy.current(db, ctx.tenant_id)
     if not rules.can_evaluate(ctx.tenant_id, ctx.org_id):
@@ -409,9 +453,6 @@ async def estimate(
         "cost": str(unit * maximum),
         "timeout": max(settings.skill_evaluation_run_timeout_seconds, timeout),
     }
-    plan["quote_id"] = next(
-        iter(fingerprints([str(ctx.user_id), str(ctx.tenant_id), str(ctx.org_id), plan]).values())
-    )
     return plan, price
 
 
@@ -707,12 +748,17 @@ async def consent(db, ctx, skill, cases, data):
         and data.budget_usd
     ):
         raise AppError("consent_required", "평가 비용과 외부 전송에 각각 동의해 주세요.", 409)
-    plan, _ = await estimate(db, ctx, skill, cases, options(data), expires=data.expires_at)
-    if plan["quote_id"] != data.quote_id or data.budget_usd != Decimal(plan["cost"]):
+    base, _ = await _quote(
+        db, ctx, skill, cases, options(data), expires=data.expires_at, prompt=PROMPT
+    )
+    paths = (None, *evaluation_send.PATHS) if PROMPT == "independent-5" else (None,)
+    plans = [_signed_quote(ctx, base, path) for path in paths]
+    matches = [plan for plan in plans if plan["quote_id"] == data.quote_id]
+    if len(matches) != 1 or data.budget_usd != Decimal(base["cost"]):
         raise AppError("quote_changed", "평가 견적을 다시 확인해 주세요.", 409)
     return {
         "v": 2,
-        "quote": plan,
+        "quote": matches[0],
         "budget": str(data.budget_usd),
         "paid_consent": True,
         "external_consent": True,
@@ -806,20 +852,8 @@ async def execute(db, context, run):
         current_cases = await db.get(
             SkillEvaluationSet, context.evaluation_set_id, populate_existing=True
         )
-        valid, _ = await estimate(
-            db,
-            ctx,
-            current_skill,
-            current_cases,
-            plan["options"],
-            expires=datetime.fromisoformat(plan["expires"]),
-            prompt=plan["prompt"],
-        )
-        if (
-            valid != plan
-            or not context.config.get("paid_consent")
-            or not context.config.get("external_consent")
-        ):
+        await verify_quote(db, ctx, current_skill, current_cases, plan)
+        if not context.config.get("paid_consent") or not context.config.get("external_consent"):
             raise held()
         actor = await bind_evaluation(db, ctx, context.run_id)
         holds = []

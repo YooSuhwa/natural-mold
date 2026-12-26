@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import replace
-from datetime import datetime
 from decimal import Decimal
 from time import monotonic_ns
 from uuid import uuid5
@@ -20,7 +19,7 @@ from app.services.skill_evaluation_usage import UNPRICED, LlmUsageCollector
 from app.services.skill_evaluation_worker_types import SkillEvaluationExecutionError
 from app.skills.package_hash import compute_package_tree_hash
 
-from . import evaluation_gateway, paid
+from . import evaluation_gateway, evaluation_send, paid
 from .evidence import held, now
 
 
@@ -52,19 +51,8 @@ class PaidCaller:
         await bind_org(db, ctx.tenant_id, ctx.org_id)
         skill = await db.get(Skill, context.skill_id, populate_existing=True)
         cases = await db.get(SkillEvaluationSet, context.evaluation_set_id, populate_existing=True)
-        latest, self.price = await paid.estimate(
-            db,
-            ctx,
-            skill,
-            cases,
-            plan["options"],
-            expires=datetime.fromisoformat(plan["expires"]),
-            prompt=plan["prompt"],
-        )
-        if (
-            latest != plan
-            or compute_package_tree_hash(self.mounted) != plan["skill"]["installation"][2]
-        ):
+        self.price = await paid.verify_quote(db, ctx, skill, cases, plan)
+        if compute_package_tree_hash(self.mounted) != plan["skill"]["installation"][2]:
             raise held()
         model = await paid.provider(db, plan)
         intent, quote = paid.allocation(context, slot)
@@ -72,11 +60,19 @@ class PaidCaller:
         await db.commit()
         if not grant.send:
             raise SkillEvaluationExecutionError("already_sent")
+        messages = [("system", system), ("human", body)]
         stamp = now()
         started = monotonic_ns()
         try:
             response = await asyncio.wait_for(
-                model.ainvoke([("system", system), ("human", body)]),
+                evaluation_send.dispatch(
+                    db,
+                    context,
+                    slot,
+                    grant,
+                    legacy=lambda: model.ainvoke(messages),
+                    payload=messages,
+                ),
                 plan.get("call_timeout", settings.skill_evaluation_case_timeout_seconds),
             )
             duration_ms = (monotonic_ns() - started) / 1_000_000
