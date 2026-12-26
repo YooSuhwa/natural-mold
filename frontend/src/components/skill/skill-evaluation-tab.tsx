@@ -37,7 +37,7 @@ type SkillEvaluationTabProps = {
   readonly currentSkillContentHash?: string | null
   readonly needsCredentialSetup?: boolean
   readonly onOpenCredentials?: () => void
-  readonly onRetryAccess?: () => Promise<unknown>
+  readonly onRetryAccess?: () => Promise<boolean>
   readonly skillContentHash?: string | null
   readonly skillId: string
 }
@@ -88,6 +88,7 @@ function ScopedEvaluation(props: SkillEvaluationTabProps) {
 
 function EvaluationWorkspace({
   scope,
+  onRetryAccess,
   evaluationMode,
   canEdit,
   slug,
@@ -216,6 +217,7 @@ function EvaluationWorkspace({
             setEdit(set ? { set } : {})
             select(set?.id)
           }}
+          onCheckEdit={onRetryAccess}
           onReload={async () => (await sets.refetch({ throwOnError: true })).data ?? []}
         />
       )}

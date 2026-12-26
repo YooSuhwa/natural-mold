@@ -86,7 +86,7 @@ describe('evaluation tab draft ownership', () => {
     await waitFor(() => expect(screen.queryByText(intake.caseEditor.draft)).not.toBeInTheDocument())
   })
 
-  it.each(['access', 'organization', 'list'] as const)(
+  it.each(['access', 'organization', 'tenant', 'list'] as const)(
     'erases an open draft and ignores a delayed save after %s changes',
     async (action) => {
       const sent = Promise.withResolvers<AbortSignal>()
@@ -103,6 +103,10 @@ describe('evaluation tab draft ownership', () => {
       fireEvent.change(draft(), { target: { value: 'private draft' } })
       await view.user.click(button(intake.save))
       const signal = await sent.promise
+      if (action === 'tenant')
+        act(() => {
+          view.switchTenant()
+        })
       if (action === 'organization')
         act(() => {
           view.switchOrganization()

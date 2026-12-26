@@ -129,7 +129,13 @@ function SkillTabBody({
   const canEdit = access.can(skill, 'can_edit')
   const isOwner = skill.is_owner !== false
   const shell = canEdit ? renderSkillStudioTabShell : renderSkillReadOnlyTabShell
-  if (access.error) {
+  const keepEvaluationDraft =
+    !!access.error &&
+    tab === 'evaluation' &&
+    canEdit &&
+    !!access.permissionsOf(skill.id) &&
+    !isEvaluationAccessError(access.error)
+  if (access.error && !keepEvaluationDraft) {
     return (
       <div className="flex flex-1 items-center justify-center p-6">
         <PermissionsLoadError error={access.error} onRetry={() => void access.refetch()} />
@@ -157,12 +163,16 @@ function SkillTabBody({
       body: (
         <SkillEvaluationTab
           canEdit={canEdit}
-          onRetryAccess={() => access.refetch({ throwOnError: true })}
+          onRetryAccess={async () => {
+            const { data } = await access.refetch({ throwOnError: true })
+            return data?.get(skill.id)?.includes('can_edit') === true
+          }}
           slug={skill.slug}
           evaluationMode={
             isOwner &&
             canEdit &&
             intake.enforced &&
+            !access.error &&
             !intake.isError &&
             !inspection.isError &&
             intake.data?.evaluation_enabled &&

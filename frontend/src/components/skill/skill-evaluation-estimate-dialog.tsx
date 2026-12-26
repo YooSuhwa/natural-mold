@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { Clock3 } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 
@@ -185,6 +185,7 @@ export function SkillEvaluationEstimateDialog({
   const [command, setCommand] = useState(false)
   const expired = useEvaluationDeadline(estimate.expires_at)
   const toggle = useId()
+  const heading = useRef<HTMLHeadingElement>(null)
   const consentStatus = useId()
   const isAgent = !!agentOptions
   const noGrade = !!estimate.slot_models && !estimate.slot_models.grade
@@ -213,12 +214,19 @@ export function SkillEvaluationEstimateDialog({
         if (!isPending) onOpenChange(next)
       }}
     >
-      <AlertDialogContent className="max-h-dvh min-w-0 overflow-y-auto [overflow-wrap:anywhere] data-[size=default]:sm:max-w-xl">
+      <AlertDialogContent
+        initialFocus={isAgent ? heading : undefined}
+        className="max-h-dvh min-w-0 overflow-y-auto [overflow-wrap:anywhere] data-[size=default]:sm:max-w-xl"
+      >
         <AlertDialogHeader>
           <AlertDialogMedia>
             <Clock3 aria-hidden="true" />
           </AlertDialogMedia>
-          <AlertDialogTitle>
+          <AlertDialogTitle
+            ref={heading}
+            tabIndex={isAgent ? -1 : undefined}
+            className="rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+          >
             {isAgent ? a('reviewTitle') : generating ? intro('generate') : t('estimateTitle')}
           </AlertDialogTitle>
           <AlertDialogDescription>
@@ -331,7 +339,7 @@ export function SkillEvaluationEstimateDialog({
             {t('estimateCancel')}
           </AlertDialogCancel>
           <AlertDialogAction
-            className="min-h-11"
+            className="min-h-11 transition-colors"
             onClick={confirm}
             aria-describedby={isAgent && !blocked ? consentStatus : undefined}
             disabled={!canConfirm}

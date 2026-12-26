@@ -77,7 +77,12 @@ export function SkillBenchmarkPanel({ run }: { readonly run: SkillEvaluationRun 
   }
 
   if (!skipped) {
-    if (valid !== null && total !== null && total > 0) {
+    if (
+      valid !== null &&
+      total !== null &&
+      total > 0 &&
+      (run.kind !== 'agent' || total === valid)
+    ) {
       lines.push(
         missing === null
           ? intro('pairs', { valid, total })
@@ -141,7 +146,9 @@ export function SkillBenchmarkPanel({ run }: { readonly run: SkillEvaluationRun 
           {deltas.map((item) => (
             <p key={item}>{item}</p>
           ))}
-          <p className="text-muted-foreground">{t('difference')}</p>
+          <p className="text-muted-foreground">
+            {run.kind === 'agent' ? agent('difference') : t('difference')}
+          </p>
         </div>
       )}
       {!skipped && valid !== 0 && (

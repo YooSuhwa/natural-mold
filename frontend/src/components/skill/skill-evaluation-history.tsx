@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { SkillEvaluationKind, SkillEvaluationRun } from '@/lib/types/skill-evaluation'
+import { formatDisplayDateTime } from '@/lib/utils/display-format'
 import { formatSessionTime } from '@/lib/utils/format-relative-time'
 
 import { evaluationFailure, useEvaluationMessage } from './skill-evaluation-messages'
@@ -59,7 +60,15 @@ export function EvaluationHistory({
             const label = a('historyLabel', {
               method: a(run.kind === 'agent' ? 'run' : 'answer'),
               status: t(`status.${run.status}`),
-              date: formatSessionTime(run.created_at, locale).long,
+              date:
+                run.kind === 'agent'
+                  ? a('updatedAt', {
+                      time: formatDisplayDateTime(run.updated_at, {
+                        locale,
+                        format: { dateStyle: 'medium', timeStyle: 'medium' },
+                      }),
+                    })
+                  : formatSessionTime(run.created_at, locale).long,
             })
             return (
               <li key={run.id}>

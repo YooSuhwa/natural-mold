@@ -14,7 +14,7 @@ export function EvaluationAccess({
   onRevoke,
 }: {
   readonly children: ReactNode
-  readonly onRetry?: () => Promise<unknown>
+  readonly onRetry?: () => Promise<boolean>
   readonly onRevoke: () => void
 }) {
   const t = useTranslations('skill.detailDialog.evaluation.agent')
@@ -23,8 +23,8 @@ export function EvaluationAccess({
   async function retry() {
     setRetrying(true)
     try {
-      await onRetry?.()
-      setDenied(false)
+      const allowed = await onRetry?.()
+      setDenied(allowed === false)
     } catch {
       setDenied(true)
     } finally {

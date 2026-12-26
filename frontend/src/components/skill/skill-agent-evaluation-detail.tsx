@@ -1,6 +1,6 @@
 'use client'
 
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -11,6 +11,8 @@ import {
 } from '@/lib/hooks/use-skill-evaluations'
 import type { JsonObject, JsonValue } from '@/lib/types/json'
 import type { SkillEvaluationRun, SkillEvaluationTrial } from '@/lib/types/skill-evaluation'
+
+import { formatDisplayDateTime } from '@/lib/utils/display-format'
 
 import { SkillAgentTrial } from './skill-agent-trial'
 import { SkillBenchmarkPanel } from './skill-benchmark-panel'
@@ -132,6 +134,7 @@ export function SkillAgentEvaluationDetail({
   const t = useTranslations('skill.detailDialog.evaluation')
   const a = useTranslations('skill.detailDialog.evaluation.agent')
   const message = useEvaluationMessage()
+  const locale = useLocale()
   const query = useSkillEvaluationTrials(run)
   const expired = useEvaluationDeadline(run.completed_at, EVALUATION_RETENTION_MS)
   const trials = (query.data ?? [])
@@ -198,6 +201,18 @@ export function SkillAgentEvaluationDetail({
         )}
         {!!run.unmeasured_trials && <p>{a('unmeasured', { count: run.unmeasured_trials })}</p>}
       </div>
+      <time
+        data-testid="agent-run-updated-at"
+        className="block text-caption tabular-nums text-muted-foreground"
+        dateTime={run.updated_at}
+      >
+        {a('updatedAt', {
+          time: formatDisplayDateTime(run.updated_at, {
+            locale,
+            format: { dateStyle: 'medium', timeStyle: 'medium' },
+          }),
+        })}
+      </time>
       {failure && (
         <p role="alert" className="rounded-lg bg-status-danger-bg p-3 text-status-danger-text">
           {message(failure)}

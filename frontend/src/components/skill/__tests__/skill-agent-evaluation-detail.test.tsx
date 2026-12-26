@@ -8,6 +8,7 @@ import { server } from '../../../../tests/setup'
 import { screen, waitFor, within } from '../../../../tests/test-utils'
 import {
   agentRun,
+  english,
   fail,
   messages,
   openTab,
@@ -109,6 +110,7 @@ describe('actual evaluation results', () => {
     expect(detail).toHaveTextContent('판정할 수 없는 시행 1회')
     expect(detail).toHaveTextContent('2쌍 중 1쌍만 비교할 수 있어요.')
     expect(detail).toHaveTextContent(a.sampleSmall)
+    expect(detail).toHaveTextContent(a.difference)
     expect(detail).toHaveTextContent('$0.17745000')
     expect(detail).toHaveTextContent('모델 호출 11회')
     expect(detail).toHaveTextContent('토큰 48550개')
@@ -127,6 +129,144 @@ describe('actual evaluation results', () => {
     expect(missing).not.toHaveTextContent(/0초|0회|토큰 0|목표 달성|안전 0|\\$0/)
     expect(row).toHaveTextContent(a.scores.error_recovery)
     expect(row).toHaveTextContent(a.scores.activation)
+  })
+
+  it('uses the latest server revision time including seconds for trial updates', async () => {
+    const updated = '2026-12-26T03:17:58Z'
+    withRuns([agentRun({ created_at: '2026-12-26T03:17:00Z', updated_at: updated })])
+    openTab()
+    const detail = await screen.findByTestId('agent-run-detail')
+    const time = within(detail).getByTestId('agent-run-updated-at')
+    expect(time).toHaveAttribute('datetime', updated)
+    expect(time).toHaveTextContent(/최근 업데이트.*12:17:58/)
+    expect(await screen.findByTestId('evaluation-history-run')).toHaveTextContent(
+      /최근 업데이트.*12:17:58/,
+    )
+  })
+
+  it('does not turn missing verdicts into zero scores or successful checks', async () => {
+    const missing = trial({
+      status: 'unmeasured',
+      reason_code: 'evidence_missing',
+      passed: null,
+      scores: null,
+      checks: null,
+      goal_met: null,
+      model_calls: null,
+      tokens_in: null,
+      tokens_out: null,
+      cost_usd: null,
+      duration_ms: null,
+      command_count: null,
+      record_status: 'unavailable',
+    })
+    withRuns([
+      agentRun({
+        case_indexes: [2],
+        max_trials: 1,
+        completed_trials: 1,
+        unmeasured_trials: 1,
+        summary: { passed_count: 0, failed_count: 0, pass_rate: null },
+        usage: { measured: false, tokens_measured: false },
+        benchmark: null,
+        case_results: [],
+      }),
+    ])
+    server.use(http.get(trials, () => HttpResponse.json([missing])))
+    openTab()
+    const row = await screen.findByTestId('trial-trial')
+    expect(agentDetail()).toHaveTextContent(a.noVerdict)
+    expect(row).toHaveTextContent(a.failures.evidence_missing)
+    expect(agentDetail()).toHaveTextContent(a.costPending)
+    expect(agentDetail()).toHaveTextContent(a.tokensUnavailable)
+    expect(agentDetail()).not.toHaveTextContent(/0%|0초|토큰 0|모델 호출 0|안전 0|\$0/)
+    expect(screen.queryByTestId('skill-benchmark-panel')).not.toBeInTheDocument()
+  })
+
+  it('displays exact totals including grading, a single valid pair and singular trial usage in English', async () => {
+    const results = [
+      trial({
+        id: '1',
+        model_calls: 1,
+        command_count: 1,
+        tokens_in: 7800,
+        tokens_out: 200,
+        cost_usd: '0.03892001',
+      }),
+      trial({
+        id: '2',
+        arm: 'without_skill',
+        model_calls: 3,
+        command_count: 0,
+        tokens_in: 10900,
+        tokens_out: 310,
+        cost_usd: '0.05679999',
+        passed: false,
+        goal_met: 0,
+      }),
+    ]
+    withRuns([
+      agentRun({
+        case_indexes: [2],
+        max_trials: 2,
+        completed_trials: 2,
+        unmeasured_trials: 0,
+        summary: {
+          passed_count: 1,
+          failed_count: 0,
+          pass_rate: 1,
+          without_skill: { passed_count: 0, failed_count: 1, pass_rate: 0 },
+        },
+        case_results: [{ case_index: 2, with_skill_pass_rate: 1, without_skill_pass_rate: 0 }],
+        benchmark: { requested: 1, valid: 1, with_rate: 1, without_rate: 0, lift: 1 },
+        usage: {
+          measured: true,
+          tokens_measured: true,
+          model_calls: 4,
+          tokens_in: 18700,
+          tokens_out: 510,
+          exact_cost_usd: '0.09572000',
+        },
+      }),
+    ])
+    server.use(http.get(trials, () => HttpResponse.json(results)))
+    openTab({ locale: 'en' })
+    const first = await screen.findByTestId('trial-1')
+    expect(first).toHaveTextContent('1 command · 1 model call · 8,000 tokens · Cost $0.03892001')
+    expect(screen.getByTestId('trial-2')).toHaveTextContent(
+      '0 commands · 3 model calls · 11,210 tokens · Cost $0.05679999',
+    )
+    expect(agentDetail()).toHaveTextContent('4 model calls · 19,210 tokens · Cost $0.09572000')
+    expect(agentDetail()).toHaveTextContent('1 valid pair out of 1 requested')
+    expect(agentDetail()).not.toHaveTextContent(/1 commands|1 model calls|1 valid pairs/)
+  })
+
+  it('uses the singular for one ungraded trial and English update times', async () => {
+    withRuns([
+      agentRun({
+        case_indexes: [2],
+        max_trials: 1,
+        completed_trials: 1,
+        unmeasured_trials: 1,
+        updated_at: '2026-12-26T03:17:58Z',
+        summary: { passed_count: 0, failed_count: 0, pass_rate: null },
+        benchmark: null,
+        case_results: [],
+      }),
+    ])
+    server.use(
+      http.get(trials, () =>
+        HttpResponse.json([
+          trial({ passed: null, status: 'unmeasured', reason_code: 'provider_unknown' }),
+        ]),
+      ),
+    )
+    openTab({ locale: 'en' })
+    const detail = await screen.findByTestId('agent-run-detail')
+    expect(detail).toHaveTextContent('1 of 1 trial finished')
+    expect(detail).toHaveTextContent('1 trial could not be graded')
+    expect(detail).toHaveTextContent(/Last updated.*12:17:58/)
+    expect(detail).not.toHaveTextContent('1 trials')
   })
 
   it('uses the stored case index for feedback without creating comparison bars for zero pairs', async () => {
@@ -153,6 +293,46 @@ describe('actual evaluation results', () => {
     await user.click(vote)
     await waitFor(() => expect(vote).toHaveAttribute('aria-pressed', 'true'))
     expect(stored).toEqual({ case_index: 7, verdict: 'agree', comment: null })
+  })
+
+  it('shows no comparison or baseline bars for a stored negative-only request even when comparison was requested', async () => {
+    withRuns([
+      agentRun({
+        case_indexes: [5],
+        baseline_comparison: true,
+        max_trials: 1,
+        completed_trials: 1,
+        summary: {
+          passed_count: 1,
+          failed_count: 0,
+          pass_rate: 1,
+          without_skill: { passed_count: 0, failed_count: 0, pass_rate: null },
+        },
+        benchmark: {
+          requested: 0,
+          valid: 0,
+          missing: 0,
+          negative_count: 1,
+          uses_baseline_comparison: false,
+          with_rate: null,
+          without_rate: null,
+          lift: null,
+        },
+        case_results: [{ case_index: 5, with_skill_pass_rate: 1, without_skill_pass_rate: null }],
+      }),
+    ])
+    server.use(http.get(trials, () => HttpResponse.json([trial({ case_index: 5 })])))
+    openTab()
+    await screen.findByTestId('trial-trial')
+    expect(agentDetail()).toHaveTextContent(
+      '스킬을 쓰지 않아야 하는 사례 1개는 비교에서 제외했어요.',
+    )
+    expect(agentDetail()).toHaveTextContent('사례 6')
+    expect(agentDetail()).not.toHaveTextContent(a.without_skill)
+    expect(agentDetail()).not.toHaveTextContent('0쌍')
+    expect(screen.queryByTestId('skill-benchmark-panel')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('skill-benchmark-bars')).not.toBeInTheDocument()
+    expect(agentDetail()).not.toHaveTextContent(a.sampleSmall)
   })
 
   it('separates the observed baseline, missing pairs and negative cases and limits votes to evaluated rows', async () => {
@@ -211,14 +391,14 @@ describe('actual evaluation results', () => {
     expect(agentDetail()).toHaveTextContent('python scripts/report.py')
     expect(agentDetail()).toHaveTextContent('report.csv · 20바이트')
     expect(agentDetail()).toHaveTextContent('example-digest')
-    expect(agentDetail()).toHaveTextContent(a.criterion.FORMAT_FOLLOWED)
+    expect(agentDetail()).toHaveTextContent('실패 · 형식 준수')
     await user.click(recordButton())
     expect(screen.queryByText('Requested file exists.')).not.toBeInTheDocument()
     const key = skillEvaluationKeys.trial(scope, agentRun(), 'trial')
     await waitFor(() => expect(client.getQueryData(key)).toBeUndefined())
   })
 
-  it.each(['close', 'permission', 'organization', 'account'] as const)(
+  it.each(['close', 'permission', 'organization', 'tenant', 'account'] as const)(
     'cancels in-flight detail on %s and ignores delayed data',
     async (action) => {
       const ready = Promise.withResolvers<AbortSignal>()
@@ -235,6 +415,10 @@ describe('actual evaluation results', () => {
       const signal = await ready.promise
       if (action === 'close') await view.user.click(recordButton())
       if (action === 'permission') view.change(false)
+      if (action === 'tenant')
+        act(() => {
+          view.switchTenant()
+        })
       if (action === 'organization')
         act(() => {
           view.switchOrganization()
@@ -386,6 +570,32 @@ describe('actual evaluation results', () => {
       messages.status.running,
     )
   })
+  it('keeps an active skill run and its trial progress after cancelling only the answer run', async () => {
+    const agent = agentRun({ status: 'running', completed_at: null, completed_trials: 2 })
+    const answer = [
+      agentRun({ kind: 'answer', id: 'reply', status: 'running', completed_at: null }),
+    ]
+    withRuns([agent], answer)
+    server.use(
+      http.post(runs + '/reply/cancel', () => {
+        answer[0] = { ...answer[0], status: 'cancelled', completed_at: new Date().toISOString() }
+        return HttpResponse.json(answer[0])
+      }),
+    )
+    const { user } = openTab()
+    await user.click(await screen.findByTestId('history-kind-answer'))
+    await user.click(await screen.findByTestId('cancel-run-reply'))
+    await waitFor(() =>
+      expect(screen.getByTestId('evaluation-history-reply')).toHaveTextContent(
+        messages.status.cancelled,
+      ),
+    )
+    await user.click(screen.getByTestId('history-kind-agent'))
+    expect(await screen.findByTestId('cancel-run-run')).toBeEnabled()
+    expect(agentDetail()).toHaveAttribute('data-status', 'running')
+    expect(agentDetail()).toHaveTextContent('4회 중 2회 완료')
+  })
+
   it('waits for the run to start and refreshes the final trial state at completion', async () => {
     const queue = [
       agentRun({
@@ -465,22 +675,37 @@ describe('actual evaluation results', () => {
     expect(screen.getByRole('button', { name: a.latest })).toBeInTheDocument()
   })
 
-  it.each([
-    'provider_blocked',
-    'provider_over_limit',
-    'provider_unknown',
-    'unknown_price',
-    'unknown_limit',
-  ] as const)('keeps the %s cause readable without showing its raw code', async (code) => {
-    withRuns([agentRun({ status: 'failed', reason_code: code })])
-    openTab()
-    const history = await screen.findByTestId('evaluation-history-run')
-    const expected =
-      code === 'unknown_limit' || code === 'unknown_price'
-        ? a.failures.pricing_unavailable
-        : a.failures[code]
-    expect(history).toHaveTextContent(expected)
-    expect(agentDetail()).toHaveTextContent(expected)
-    expect(document.body).not.toHaveTextContent(code)
+  describe.each(['ko', 'en'] as const)('localized %s failure messages', (locale) => {
+    it.each([
+      ['skill_held', 'skill_held'],
+      ['interrupted: process restarted', 'restarted'],
+      ['timeout', 'timeout'],
+      ['run_timeout', 'timeout'],
+      ['timeout: evaluation run exceeded 30.0s', 'timeout'],
+      ['evaluation_interrupted', 'evaluation_interrupted'],
+      ['provider_blocked', 'provider_blocked'],
+      ['provider_over_limit', 'provider_over_limit'],
+      ['provider_unknown', 'provider_unknown'],
+      ['unknown_price', 'pricing_unavailable'],
+      ['unknown_limit', 'pricing_unavailable'],
+      ['internal-unregistered: secret exception', 'unknown'],
+    ] as const)(
+      'explains %s in history, detail and trial rows without leaking raw values',
+      async (code, key) => {
+        withRuns([agentRun({ status: 'failed', error_message: code })])
+        server.use(
+          http.get(trials, () =>
+            HttpResponse.json([trial({ passed: null, status: 'unmeasured', reason_code: code })]),
+          ),
+        )
+        openTab({ locale })
+        const row = await screen.findByTestId('trial-trial')
+        const expected = (locale === 'ko' ? messages : english).agent.failures[key]
+        expect(screen.getByTestId('evaluation-history-run')).toHaveTextContent(expected)
+        expect(within(agentDetail()).getByRole('alert')).toHaveTextContent(expected)
+        expect(row).toHaveTextContent(expected)
+        expect(document.body).not.toHaveTextContent(code)
+      },
+    )
   })
 })

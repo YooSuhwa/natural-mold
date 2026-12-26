@@ -20,6 +20,7 @@ export const base = '*/api/skills/skill/evaluations'
 export const runs = base + '/set/runs'
 export const scope = ['tenant', 'org', 'user-1', true] as const
 export const messages = ko.skill.detailDialog.evaluation
+export const english = en.skill.detailDialog.evaluation
 export const intake = ko.skill.intake
 
 export const evaluationSet: SkillEvaluationSet = {
@@ -245,6 +246,10 @@ export function openTab({
     unmount: rendered.unmount,
     change: (editing: boolean, revision: string = hash) =>
       rendered.rerender(tab(editing, revision)),
+    switchTenant: () =>
+      client.setQueryData(organizationQueryKeys.mine, [
+        { id: 'org', tenant_id: 'different', is_active: true },
+      ]),
     switchOrganization: () =>
       client.setQueryData(organizationQueryKeys.mine, [
         { id: 'another', tenant_id: 'tenant', is_active: true },

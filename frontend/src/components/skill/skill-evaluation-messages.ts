@@ -49,6 +49,7 @@ const aliases = new Map([
   ['interrupted: process restarted', 'restarted'],
   ['run_timeout', 'timeout'],
   ['SKILL_EVALUATION_TIMEOUT', 'timeout'],
+  ['SKILL_EVALUATION_QUEUE_FULL', 'queue_full'],
   ['SKILL_EVALUATION_RUN_NOT_CANCELLABLE', 'not_cancellable'],
   ['SKILL_FEEDBACK_INVALID', 'invalid_feedback'],
   ['unknown_price', 'pricing_unavailable'],

@@ -10,6 +10,7 @@ import {
   base,
   scope,
   evaluationSet,
+  english,
   fail,
   intake,
   messages,
@@ -159,6 +160,20 @@ describe('evaluation setup and consent', () => {
     expect(within(dialog).queryByTestId('estimate-baseline-toggle')).not.toBeInTheDocument()
   })
 
+  it('opens at the estimate heading before focusing controls further down the page', async () => {
+    const { user, chooseAgent } = openTab()
+    await chooseAgent()
+    await waitFor(() => expect(estimate()).toBeEnabled())
+    await user.click(estimate())
+    const dialog = await screen.findByRole('alertdialog')
+    const title = within(dialog).getByRole('heading', { name: messages.agent.reviewTitle })
+    await waitFor(() => expect(title).toHaveFocus())
+    await user.tab()
+    expect(screen.getByTestId('estimate-baseline-toggle')).toHaveFocus()
+    await user.tab()
+    expect(consent('paid')).toHaveFocus()
+  })
+
   it('requires renewed consent after a comparison or grader change and discards the dialog after a revision change', async () => {
     server.use(
       http.post(endpoint, async ({ request }) => {
@@ -216,25 +231,64 @@ describe('evaluation setup and consent', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
   })
 
-  it('discards a late estimate after changing the grading model', async () => {
-    const ready = Promise.withResolvers<void>()
-    const response = Promise.withResolvers<Response>()
-    server.use(
-      http.post(endpoint, () => {
-        ready.resolve()
-        return response.promise
-      }),
-    )
-    const { user, chooseAgent } = openTab()
-    await chooseAgent()
-    await waitFor(() => expect(estimate()).toBeEnabled())
-    await user.click(estimate())
-    await ready.promise
-    await user.selectOptions(screen.getByTestId('agent-grader-model'), 'text_fallback')
-    await act(async () => response.resolve(HttpResponse.json(quote())))
-    await waitFor(() => expect(estimate()).toBeEnabled())
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-  })
+  it.each(['grader', 'runner', 'case', 'repeat', 'method', 'comparison'] as const)(
+    'ignores the late estimate when the selected %s changes and requires all three consents again',
+    async (change) => {
+      const { user, chooseAgent } = openTab()
+      await chooseAgent()
+      await waitFor(() => expect(estimate()).toBeEnabled())
+      await user.click(estimate())
+      await screen.findByRole('alertdialog')
+      for (const key of ['paid', 'external', 'command']) await user.click(consent(key))
+      expect(confirm()).toBeEnabled()
+      await user.click(role(messages.estimateCancel))
+      const ready = Promise.withResolvers<void>()
+      const response = Promise.withResolvers<Response>()
+      server.use(
+        http.post(endpoint, () => {
+          ready.resolve()
+          return response.promise
+        }),
+      )
+      await user.click(estimate())
+      await ready.promise
+      if (change === 'grader' || change === 'runner')
+        await user.selectOptions(screen.getByTestId('agent-' + change + '-model'), 'text_fallback')
+      if (change === 'case') await user.click(item(1))
+      if (change === 'repeat') await user.selectOptions(screen.getByTestId('agent-repeats'), '2')
+      if (change === 'method') {
+        await user.click(screen.getByRole('radio', { name: messages.agent.answer }))
+        await chooseAgent()
+      }
+      if (change === 'comparison')
+        await user.click(screen.getByRole('checkbox', { name: messages.agent.compare }))
+      await act(async () => response.resolve(HttpResponse.json(quote())))
+      await waitFor(() => expect(estimate()).toBeEnabled())
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+      const indexes = change === 'case' ? [0, 2] : [0, 1, 2]
+      const count = change === 'repeat' ? 2 : 1
+      const baseline = change !== 'comparison'
+      server.use(
+        http.post(endpoint, () =>
+          HttpResponse.json(
+            quote({
+              quote_id: 'revised',
+              case_indexes: indexes,
+              case_count: indexes.length,
+              max_trials: indexes.length * count * (baseline ? 2 : 1),
+              uses_baseline_comparison: baseline,
+              maximum_usd: '8.40000000',
+            }),
+          ),
+        ),
+      )
+      await user.click(estimate())
+      await screen.findByRole('alertdialog')
+      expect(screen.getByTestId('estimate-cost')).toHaveTextContent('$8.40000000')
+      for (const key of ['paid', 'external', 'command']) expect(consent(key)).not.toBeChecked()
+      expect(confirm()).toBeDisabled()
+    },
+  )
 
   it.each([
     [
@@ -283,6 +337,11 @@ describe('evaluation setup and consent', () => {
       messages.agent.failures.quote_changed,
     ],
     ['budget', () => fail(422, 'budget_exceeded'), messages.agent.failures.budget],
+    [
+      'full queue',
+      () => fail(409, 'SKILL_EVALUATION_QUEUE_FULL'),
+      messages.agent.failures.queue_full,
+    ],
     ['unknown', () => fail(422, 'internal-opaque'), messages.agent.failures.quote_error],
   ] as const)(
     'blocks consent for %s responses without leaking backend errors',
@@ -297,6 +356,87 @@ describe('evaluation setup and consent', () => {
       expect(document.body).not.toHaveTextContent('internal')
     },
   )
+
+  it('accepts a smaller selection only after a fresh quote when the budget is too low', async () => {
+    server.use(
+      http.post(endpoint, async ({ request }) => {
+        const body = await request.json()
+        if (
+          !body ||
+          typeof body !== 'object' ||
+          !('case_indexes' in body) ||
+          !Array.isArray(body.case_indexes) ||
+          body.case_indexes.length > 2
+        )
+          return fail(422, 'budget_exceeded')
+        return HttpResponse.json(
+          quote({
+            case_count: 2,
+            case_indexes: body.case_indexes,
+            max_trials: 4,
+            maximum_usd: '7.29907200',
+            quote_id: 'smaller',
+          }),
+        )
+      }),
+    )
+    const { user, chooseAgent } = openTab()
+    await chooseAgent()
+    await waitFor(() => expect(estimate()).toBeEnabled())
+    await user.click(estimate())
+    expect(await screen.findByRole('alert')).toHaveTextContent(messages.agent.failures.budget)
+    await user.click(item(1))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    await user.click(estimate())
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent('사례 1, 사례 3')
+    expect(dialog).toHaveTextContent('$7.29907200')
+    expect(dialog).not.toHaveTextContent('$11.46470400')
+    expect(confirm()).toBeDisabled()
+  })
+
+  describe.each(['ko', 'en'] as const)('%s availability guidance', (locale) => {
+    it.each([
+      ['agent_evaluation_disabled', 'agent_disabled'],
+      ['evaluation_disabled', 'evaluation_disabled'],
+      ['no_script', 'no_script'],
+      ['unsupported_skill', 'unsupported_skill'],
+      ['credential_required', 'credential_required'],
+      ['network_required', 'network_required'],
+      ['permission_required', 'permission_required'],
+      ['approval_required', 'approval_required'],
+      ['sandbox_unavailable', 'sandbox_unavailable'],
+      ['grader_unavailable', 'grader_unavailable'],
+      ['model_unavailable', 'model_unavailable'],
+      ['agent_tools_unsupported', 'agent_tools_unsupported'],
+      ['unknown_price', 'pricing_unavailable'],
+      ['unknown_limit', 'pricing_unavailable'],
+      ['unrecognized-internal-value', 'unavailable'],
+    ] as const)(
+      'connects %s to its reason and remedy without enabling a paid action',
+      async (code, key) => {
+        server.use(
+          http.get(base + '/agent-availability', () =>
+            HttpResponse.json({
+              available: false,
+              reason_code: code,
+              grader_model_id: 'text_primary',
+            }),
+          ),
+        )
+        const { user } = openTab({ locale })
+        const a = (locale === 'ko' ? messages : english).agent
+        const choice = await screen.findByRole('radio', { name: a.run })
+        await user.click(choice)
+        await waitFor(() =>
+          expect(choice).toHaveAccessibleDescription(expect.stringContaining(a.failures[key])),
+        )
+        expect(estimate()).toBeDisabled()
+        expect(role(a.checkAgain)).toBeEnabled()
+        expect(document.body).not.toHaveTextContent(code)
+      },
+    )
+  })
 
   it('drops consents when the company withdraws agent availability and requires a new quote after recovery', async () => {
     let available = true

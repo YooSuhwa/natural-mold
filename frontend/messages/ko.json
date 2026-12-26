@@ -6755,6 +6755,7 @@
             "restarted": "평가 작업을 처리하던 서버가 다시 시작돼 평가가 중단됐어요.",
             "timeout": "제한 시간이 지나 평가를 마쳤어요. 완료된 결과를 확인해 주세요.",
             "evaluation_interrupted": "평가가 중단됐어요. 다시 실행하려면 견적을 확인해 주세요.",
+            "queue_full": "평가 대기열이 가득 찼어요. 진행 중인 평가가 끝난 뒤 다시 시도해 주세요.",
             "provider_blocked": "모델 제공사가 요청을 차단해 평가를 멈췄어요. 전송할 사례와 제공사의 사용 조건을 확인해 주세요.",
             "provider_over_limit": "모델 호출 한도를 초과해 평가를 멈췄어요. 사례나 반복 횟수를 줄이고 다시 견적을 받아 주세요.",
             "feedback_error": "의견을 저장하지 못했어요. 평가 권한과 사례 번호를 확인해 주세요.",
@@ -6886,11 +6887,11 @@
           "reason": "채점 이유",
           "criteria": "목표 채점 기준",
           "criterion": {
-            "ACTION_CORRECT": "작업이 정확해요.",
-            "FACTUALLY_ACCURATE": "사실에 맞아요.",
-            "TASK_ADDRESSED": "요청에 답했어요.",
-            "ACTIONABLE": "실행에 옮길 수 있어요.",
-            "FORMAT_FOLLOWED": "요청한 형식을 지켰어요."
+            "ACTION_CORRECT": "작업의 정확성",
+            "FACTUALLY_ACCURATE": "사실 관계",
+            "TASK_ADDRESSED": "요청 반영",
+            "ACTIONABLE": "실행 가능성",
+            "FORMAT_FOLLOWED": "형식 준수"
           },
           "files": "결과 파일",
           "steps": "실행 단계",
@@ -6919,7 +6920,9 @@
           "missingPairs": "판정 누락으로 비교에서 제외한 사례 {count}쌍",
           "baselinePassed": "스킬 없이 · 통과 {passed}회 · 실패 {failed}회",
           "caseSelectPrompt": "실행할 사례를 하나 이상 골라 주세요.",
-          "reviewAccess": "평가 권한을 다시 확인하고 있어요."
+          "reviewAccess": "평가 권한을 다시 확인하고 있어요.",
+          "difference": "스킬을 쓸 수 있을 때의 통과율에서 스킬 없이 실행했을 때의 통과율을 뺀 값이에요.",
+          "updatedAt": "최근 업데이트 {time}"
         },
         "gradingReasons": {
           "show": "사례 {number} 채점 이유 보기",
@@ -7363,7 +7366,8 @@
         "details": "사례 세부 정보",
         "saving": "저장 중이에요. 계속 편집할 수 있어요.",
         "hiding": "평가 셋을 숨기는 중이에요.",
-        "continueEditing": "계속 편집"
+        "continueEditing": "계속 편집",
+        "accessFailed": "편집 권한을 확인하지 못했어요. 작성한 내용은 남겨 뒀어요."
       },
       "setChanged": "평가 셋이 변경되었거나 숨겨졌어요. 작성한 내용은 남겨 뒀어요. 최신 버전을 확인해 주세요.",
       "reloadSets": "최신 버전 불러오기",
