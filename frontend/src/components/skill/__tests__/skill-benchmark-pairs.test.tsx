@@ -57,6 +57,37 @@ describe('SkillBenchmarkPanel paired measurements', () => {
     expect(screen.getByText('응답 시간 차이 -1.5ms')).toBeInTheDocument()
   })
 
+  it('shows both performance measurements without inventing pass-rate pairs for checks-only comparisons', () => {
+    render(
+      <SkillBenchmarkPanel
+        run={{
+          ...run,
+          summary: { missing_grades: 0, token_delta: 2, duration_delta_ms: -5 },
+          benchmark: {
+            requested: 0,
+            valid: 0,
+            status: 'unavailable',
+            with_average_duration_ms: 130,
+            without_average_duration_ms: 135,
+            with_average_tokens: 10,
+            without_average_tokens: 8,
+            duration_pairs: 1,
+            duration_missing_pairs: 0,
+            token_pairs: 1,
+            token_missing_pairs: 0,
+          },
+        }}
+      />,
+    )
+    expect(screen.getByText('스킬 사용 · 평균 응답 시간 130ms')).toBeInTheDocument()
+    expect(screen.getByText('스킬 없이 · 평균 응답 시간 135ms')).toBeInTheDocument()
+    expect(screen.getByText('스킬 없이 · 평균 8토큰')).toBeInTheDocument()
+    expect(screen.getByText('토큰 비교 1쌍 · 누락 0쌍')).toBeInTheDocument()
+    expect(screen.getByText('토큰 차이 2')).toBeInTheDocument()
+    expect(screen.getByText('응답 시간 차이 -5ms')).toBeInTheDocument()
+    expect(screen.queryByText(/비교 없이 실행|0\/0|통과율 차이/)).not.toBeInTheDocument()
+  })
+
   it('hides differences when only one arm ran, even if an old delta is present', () => {
     render(
       <SkillBenchmarkPanel

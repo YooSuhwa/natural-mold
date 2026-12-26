@@ -32,7 +32,15 @@ export function SkillBenchmarkPanel({ run }: { readonly run: SkillEvaluationRun 
   const valid = numberOrNull(benchmark.valid)
   const total = numberOrNull(benchmark.requested)
   const status = statuses.find((value) => value === benchmark.status)
-  const skipped = benchmark.baseline_skipped === true || total === 0
+  const hasPerformancePairs = [
+    'duration_pairs',
+    'duration_missing_pairs',
+    'token_pairs',
+    'token_missing_pairs',
+  ].some((key) => (numberOrNull(benchmark[key]) ?? 0) > 0)
+  const skipped =
+    benchmark.baseline_skipped === true ||
+    (total === 0 && benchmark.baseline_skipped !== false && !hasPerformancePairs)
   const withRate = numberOrNull(benchmark.with_rate) ?? numberOrNull(benchmark.with_skill_pass_rate)
   const withoutRate =
     numberOrNull(benchmark.without_rate) ?? numberOrNull(benchmark.without_skill_pass_rate)
@@ -65,7 +73,7 @@ export function SkillBenchmarkPanel({ run }: { readonly run: SkillEvaluationRun 
   }
 
   if (!skipped) {
-    if (valid !== null && total !== null) {
+    if (valid !== null && total !== null && total > 0) {
       lines.push(
         missing === null
           ? intro('pairs', { valid, total })
@@ -110,7 +118,11 @@ export function SkillBenchmarkPanel({ run }: { readonly run: SkillEvaluationRun 
             {t('estimated')}
           </Badge>
         )}
-        {skipped ? <span>{t('baselineSkipped')}</span> : status && <strong>{intro(status)}</strong>}
+        {skipped ? (
+          <span>{t('baselineSkipped')}</span>
+        ) : (
+          total !== 0 && status && <strong>{intro(status)}</strong>
+        )}
       </div>
       {rows.length > 0 && <SkillMetricBarList rows={rows} testId="skill-benchmark-bars" />}
       {lines.length > 0 && (
