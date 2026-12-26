@@ -176,6 +176,7 @@ async def test_bad_inputs_are_rejected_before_a_quote(db, client, tmp_path, monk
         "not-utf8": b"\xff",
         "hidden/.private.txt": "hidden",
         "oversized": bytes(16385).replace(b"\x00", b"x"),
+        "one-byte": "x",
         **{f"part-{i}": "x" * 16384 for i in range(5)},
     }
     ctx, skill, cases = await install(db, client, monkeypatch, tmp_path, entries)
@@ -193,6 +194,7 @@ async def test_bad_inputs_are_rejected_before_a_quote(db, client, tmp_path, monk
         ["missing"],
         [INPUT, INPUT],
         [f"part-{i}" for i in range(5)],
+        [*[f"part-{i}" for i in range(4)], "one-byte"],
     ):
         cases.evals = [{"input": "test", "files": [*files]}]
         with pytest.raises(AppError) as exc:
@@ -200,6 +202,66 @@ async def test_bad_inputs_are_rejected_before_a_quote(db, client, tmp_path, monk
         assert exc.value.code == "invalid_material", files
     cases.evals = [{"input": "test", "files": [f"part-{i}" for i in range(4)]}]
     assert (await prepare_materials(db, ctx, skill, cases, case_indexes=[0])).scripts
+
+
+@pytest.mark.parametrize("source", ["embedded", "archived"])
+async def test_evaluation_inputs_cannot_be_reassigned_to_an_unrelated_case(db, installed, source):
+    ctx, skill, cases = installed
+    if source == "embedded":
+        origin = {"input": "new", "files": ["inputs/other.txt"]}
+    else:
+        origin = {"input": "old", "files": ["inputs/from-archive.txt"]}
+        db.add(
+            SkillEvaluationSet(
+                skill_id=skill.id,
+                user_id=ctx.user_id,
+                name="Archived",
+                source_kind="builder",
+                generation_strategy={"hidden": True},
+                evals=[origin],
+            )
+        )
+        await db.commit()
+    cases.evals = [{**origin, "expected": "채점 기준 수정"}]
+    assert (await prepare_materials(db, ctx, skill, cases, case_indexes=[0])).scripts
+    cases.evals = [{**origin, "input": "무관한 자료를 정리해 줘"}]
+    with pytest.raises(AppError) as exc:
+        await prepare_materials(db, ctx, skill, cases, case_indexes=[0])
+    assert exc.value.code == "invalid_material"
+
+
+async def test_shared_input_is_present_once_in_each_selected_arm(db, installed):
+    ctx, skill, cases = installed
+    cases.evals = [
+        {"input": "합계", "files": [INPUT]},
+        {"input": {"operation": "평균"}, "metadata": {"files": [INPUT]}},
+        {"input": "다른 자료", "files": ["inputs/unselected.csv"]},
+    ]
+    materials = await prepare_materials(db, ctx, skill, cases, case_indexes=[0, 1])
+    run_id = uuid4()
+    for index in (0, 1):
+        for available in (True, False):
+            workspace = materials.open_trial(
+                run_id=run_id, trial_id=uuid4(), case_index=index, has_skill=available
+            )
+            try:
+                assert workspace.inputs == {INPUT: BUNDLE[INPUT]}
+                assert INPUT not in workspace.skill
+                assert "inputs/unselected.csv" not in workspace.skill
+                workspace.verify()
+            finally:
+                workspace.close()
+
+
+@pytest.mark.parametrize(
+    "slug", ["xlsx-studio", "hwpx-studio", "pptx-studio", "verified-document", "image-generation"]
+)
+def test_exclusive_skill_environments_are_not_general_script_runners(slug):
+    from app.skills.intake.agent_materials import _eligibility
+
+    with pytest.raises(AppError) as exc:
+        _eligibility(Skill(slug=slug), {})
+    assert exc.value.code == "unsupported_skill"
 
 
 @pytest.mark.parametrize(
@@ -216,6 +278,26 @@ async def test_unknown_material_source_is_held(db, client, tmp_path, monkeypatch
     ctx, skill, cases = await install(
         db, client, monkeypatch, tmp_path, {**BUNDLE, "evals/evals.json": manifest}
     )
+    with pytest.raises(AppError) as exc:
+        await prepare_materials(db, ctx, skill, cases, case_indexes=[0])
+    assert exc.value.code == "invalid_material"
+
+
+async def test_valid_proof_cannot_substitute_for_an_understood_source(db, installed, monkeypatch):
+    from app.skills.intake import evidence
+
+    ctx, skill, cases = installed
+    proof = await evidence.verify(db, ctx, skill, required=True)
+    assert proof is not None
+    intake = await db.get(SkillIntake, proof.intake_id)
+    assert intake is not None
+    intake.source_ref = {**intake.source_ref, "origin": "unrecognized"}
+    await db.commit()
+
+    async def original_proof(*args, **kwargs):
+        return proof
+
+    monkeypatch.setattr(evidence, "verify", original_proof)
     with pytest.raises(AppError) as exc:
         await prepare_materials(db, ctx, skill, cases, case_indexes=[0])
     assert exc.value.code == "invalid_material"

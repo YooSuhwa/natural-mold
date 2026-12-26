@@ -42,7 +42,7 @@ __all__ = [
     "prepare_materials",
 ]
 
-FILTER_VERSION = "agent-materials-1"
+FILTER_VERSION = "agent-materials-2"
 _SCRIPT_TYPES = {".py", ".js", ".mjs", ".cjs"}
 _NON_INPUT_TYPES = _SCRIPT_TYPES | {".sh", ".bat", ".cmd", ".ps1", ".exe", ".ts", ".pyw"}
 _ORIGINS = {"text", "upload", "builder", "marketplace", "existing", "attachment", "github"}
@@ -110,7 +110,33 @@ def _paths(case) -> list[str]:
     return paths
 
 
-def _embedded_paths(data: bytes) -> set[str]:
+def _case_key(case: object) -> str:
+    if not isinstance(case, dict):
+        raise _invalid()
+    fields = {**(case.get("metadata") or {}), **case}
+    identifier = fields.get("id", fields.get("external_id"))
+    if type(identifier) is int or (isinstance(identifier, str) and identifier.strip()):
+        return digest(["id", identifier])
+    user_input = fields.get("input")
+    if isinstance(user_input, str):
+        user_input = user_input.strip()
+    if not isinstance(user_input, (dict, str)) or not user_input:
+        raise _invalid()
+    return digest(["input", user_input])
+
+
+def _remember_inputs(origins: dict[str, set[str]], cases: object) -> None:
+    if not isinstance(cases, list):
+        raise _invalid()
+    for case in cases:
+        paths = _paths(case)
+        if paths:
+            key = _case_key(case)
+            for path in paths:
+                origins.setdefault(path.casefold(), set()).add(key)
+
+
+def _embedded_inputs(data: bytes, origins: dict[str, set[str]]) -> None:
     if len(data) > MAX_EMBEDDED_EVALS_JSON_BYTES:
         raise _invalid()
     raw = json.loads(data.decode("utf-8"), object_pairs_hook=_unique_object)
@@ -118,8 +144,7 @@ def _embedded_paths(data: bytes) -> set[str]:
         raw = {"evals": raw}
     if not isinstance(raw, dict):
         raise _invalid()
-    normalize_evaluation_file_payload(raw)
-    return {path for case in raw["evals"] for path in _paths(case)}
+    _remember_inputs(origins, normalize_evaluation_file_payload(raw)["evals"])
 
 
 def _case_inputs(paths: Iterable[str], tree: dict[str, bytes]) -> Entries:
@@ -177,7 +202,8 @@ def _prepare(
     proof: evidence.Evidence,
     source_ref: dict,
     excluded: set[str],
-    selected: dict[int, list[str]],
+    selected: dict[int, tuple[str, list[str]]],
+    origins: dict[str, set[str]],
     runtime_context: SkillToolContext | None,
 ) -> AgentMaterials:
     if "/" in skill.slug or canonical_path(skill.slug) != skill.slug or skill.slug.startswith("."):
@@ -211,11 +237,16 @@ def _prepare(
     for name, body in entries:
         path = PurePosixPath(name.casefold())
         if path.name == "evals.json":
-            excluded.update(_embedded_paths(body))
+            _embedded_inputs(body, origins)
         if "evals" in path.parts or path.name == "evals.json":
             excluded.add(name)
-    inputs = tuple((i, _case_inputs(paths, tree)) for i, paths in sorted(selected.items()))
-    hidden = {name.casefold() for name in excluded}
+    for key, paths in selected.values():
+        for name in paths:
+            owners = origins.get(name.casefold())
+            if owners is not None and key not in owners:
+                raise _invalid()
+    inputs = tuple((i, _case_inputs(paths, tree)) for i, (_, paths) in sorted(selected.items()))
+    hidden = {name.casefold() for name in excluded} | origins.keys()
     clean = tuple((name, body) for name, body in entries if name.casefold() not in hidden)
     if "SKILL.md" not in dict(clean):
         raise _invalid()
@@ -266,7 +297,8 @@ async def _load(
     if skill.kind == "text":
         raise AppError("no_script", "실행할 스크립트가 없어요. 답변 평가를 이용해 주세요.", 409)
     excluded: set[str] = set()
-    selected: dict[int, list[str]] = {}
+    selected: dict[int, tuple[str, list[str]]] = {}
+    origins: dict[str, set[str]] = {}
     try:
         _eligibility(skill, report)
         if cases is not None:
@@ -283,7 +315,7 @@ async def _load(
                 paths = _paths(case)
                 excluded.update(paths)
                 if i in case_indexes:
-                    selected[i] = paths
+                    selected[i] = (_case_key(case), paths)
         history = await db.stream_scalars(
             select(SkillEvaluationSet.evals).where(
                 SkillEvaluationSet.skill_id == skill.id,
@@ -293,14 +325,11 @@ async def _load(
         )
         try:
             async for items in history:
-                if not isinstance(items, list):
-                    raise _invalid()
-                for case in items:
-                    excluded.update(_paths(case))
+                _remember_inputs(origins, items)
         finally:
             await history.close()
         return await run_sync(
-            _prepare, skill, proof, row.source_ref, excluded, selected, runtime_context
+            _prepare, skill, proof, row.source_ref, excluded, selected, origins, runtime_context
         )
     except (OSError, ValueError, TypeError, AttributeError, RecursionError, PackageHashError):
         raise _invalid() from None
