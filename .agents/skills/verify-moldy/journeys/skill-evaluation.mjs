@@ -383,22 +383,23 @@ async function cancellations(ctx, completedId, comment) {
       const name = kind === 'agent' ? t.agent.run : t.agent.answer
       await card.getByRole('radio', { name, exact: true }).click()
     }
-    const running = async (kind) => {
+    const activeState = { agent: 'running', answer: 'grading' }
+    const verifyActive = async (kind) => {
       expect(await byId(ctx, kind, pending[kind])).toMatchObject({
         id: pending[kind],
         kind,
-        status: 'running',
+        status: activeState[kind],
         cancellation_requested_at: null,
       })
     }
-    await running(first)
-    await running(other)
+    await verifyActive(first)
+    await verifyActive(other)
     await select(first)
     await cancel(ctx, first, pending[first])
-    await running(other)
+    await verifyActive(other)
     await select(other)
     await expect(page.getByTestId('cancel-run-' + pending[other])).toBeEnabled(visible)
-    await step(other + '-still-running')
+    await step(other + '-still-' + activeState[other])
     await cancel(ctx, other, pending[other])
     await select('agent')
     const set = await ctx.api.get(route)
@@ -424,7 +425,13 @@ async function cancellations(ctx, completedId, comment) {
     )
     await expect(page.getByTestId('case-feedback-7')).toContainText(comment, visible)
     await step('restored-history')
-    return { agent, answer, cancelledFirst: first, remainedRunning: other }
+    return {
+      agent,
+      answer,
+      cancelledFirst: first,
+      remainedActive: other,
+      status: activeState[other],
+    }
   } finally {
     for (const role of ['agent', 'answer'])
       writeFileSync(path.join(state.WORK, 'release-' + role), '')
