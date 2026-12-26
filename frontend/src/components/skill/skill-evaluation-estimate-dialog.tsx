@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Clock3 } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 
@@ -23,6 +23,7 @@ import type {
   SkillEvaluationRunEstimate,
 } from '@/lib/types/skill-evaluation'
 
+import { useEvaluationAlertFocus } from './use-evaluation-alert-focus'
 import { useEvaluationDeadline } from './use-evaluation-deadline'
 
 export type EvaluationConsent = {
@@ -191,7 +192,6 @@ export function SkillEvaluationEstimateDialog({
   const dismissed = useRef(false)
   const consentStatus = useId()
   const alertId = useId()
-  const alert = useRef<HTMLParagraphElement>(null)
   const isAgent = !!agentOptions
   const noGrade = !!estimate.slot_models && !estimate.slot_models.grade
   const missingQuote =
@@ -202,18 +202,7 @@ export function SkillEvaluationEstimateDialog({
   const blocked = !!error || isPending || isEstimating || expired || !!missingQuote
   const canConfirm = !blocked && (!quoted || (paid && external && (!isAgent || command)))
 
-  useLayoutEffect(() => {
-    const notice = alert.current
-    if (!open || !problem || !notice) return
-    const { activeElement, body } = notice.ownerDocument
-    if (
-      !activeElement ||
-      activeElement === body ||
-      activeElement.matches(':disabled, [aria-disabled="true"]')
-    ) {
-      notice.focus()
-    }
-  }, [open, problem])
+  const alert = useEvaluationAlertFocus(open ? problem : null)
 
   function confirm() {
     if (!canConfirm) return

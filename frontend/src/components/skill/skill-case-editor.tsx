@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils'
 import type { SkillEvaluationSet } from '@/lib/types/skill-evaluation'
 import { draftCase, newCase } from './skill-case-draft'
 import { CaseFields } from './skill-case-fields'
+import { useEvaluationAlertFocus } from './use-evaluation-alert-focus'
 import { useSkillCaseEditor, type EditorProps } from './use-skill-case-editor'
 
 type CaseEditorProps = Omit<EditorProps, 'onClose'> & { readonly onClose?: () => void }
@@ -142,6 +143,7 @@ function EditCases(props: EditorProps) {
   const refresh = state.kind === 'reload' ? state : null
   const creating = state.kind === 'create'
   const problem = creating || state.kind === 'editing' ? state.problem : undefined
+  const alert = useEvaluationAlertFocus(activity ? null : problem)
 
   async function requestClose() {
     if (!dirty || (await ask(t('caseEditor.discard')))) close()
@@ -191,7 +193,16 @@ function EditCases(props: EditorProps) {
           </Button>
         </div>
       )}
-      {!activity && problem && <p role="alert">{t(`caseEditor.${problem}`)}</p>}
+      {!activity && problem && (
+        <p
+          ref={alert}
+          tabIndex={-1}
+          role="alert"
+          className="rounded-sm text-status-danger-text focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+        >
+          {t(`caseEditor.${problem}`)}
+        </p>
+      )}
       {creating && !activity && <p role="status">{t('caseEditor.hidden')}</p>}
       {!activity && state.kind === 'changed' && (
         <p role="status">{t('caseEditor.changedDuringSave')}</p>

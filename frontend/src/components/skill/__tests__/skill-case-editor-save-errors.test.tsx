@@ -1,4 +1,4 @@
-import { fireEvent } from '@testing-library/react'
+import { act, fireEvent } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { NextIntlClientProvider } from 'next-intl'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -44,6 +44,53 @@ describe.each(['ko', 'en'] as const)('%s evaluation set save errors', (locale) =
     await user.click(button(t.edit))
     return user
   }
+
+  it.each(['save', 'hide', 'typing'] as const)(
+    'restores lost focus to the rejection message without interrupting edits during %s',
+    async (action) => {
+      const pending = Promise.withResolvers<Response>()
+      server.use(
+        http.put(endpoint, () => pending.promise),
+        http.delete(endpoint, () => pending.promise),
+      )
+      const user = await open()
+      const input = field(t.input + ' 1')
+      const next = field(t.expected)
+      const trigger = button(action === 'hide' ? t.hide : t.save)
+      if (action === 'hide') {
+        await user.click(trigger)
+        await user.click(
+          within(await screen.findByRole('alertdialog')).getByRole('button', { name: t.hide }),
+        )
+      } else {
+        fireEvent.change(input, { target: { value: '가'.repeat(5461) } })
+        trigger.focus()
+        await user.keyboard('{Enter}')
+      }
+      await waitFor(() => expect(trigger).toBeDisabled())
+      trigger.blur()
+      if (action === 'typing') {
+        await user.type(next, '-more')
+        expect(next).toHaveFocus()
+      } else {
+        expect(document.body).toHaveFocus()
+      }
+      await act(async () => pending.resolve(reject(422, 'VALIDATION_ERROR')))
+      const message = await screen.findByRole('alert')
+      expect(message).toHaveTextContent(action === 'hide' ? editor.hideFailed : editor.caseTooLarge)
+      if (action === 'typing') {
+        expect(next).toHaveValue('world-more')
+        expect(next).toHaveFocus()
+        await user.keyboard('!')
+        expect(next).toHaveValue('world-more!')
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      } else {
+        await waitFor(() => expect(message).toHaveFocus())
+        await user.tab()
+        expect(field(t.name)).toHaveFocus()
+      }
+    },
+  )
 
   it('keeps the oversized draft editable after a 422 and saves the correction only on request', async () => {
     const large = '가'.repeat(5461)
