@@ -6,20 +6,22 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, cast
 
-from sqlalchemy import desc, select, update
+from sqlalchemy import ColumnElement, desc, false, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
 from app.agent_runtime.skill_builder.eval_limits import MAX_SKILL_EVAL_CASES, MIN_SKILL_EVAL_CASES
+from app.authz.org_context import OrgContext
 from app.config import settings
 from app.models.skill import Skill
 from app.models.skill_evaluation import SkillEvaluationRun, SkillEvaluationSet
-from app.schemas.skill_evaluation import SkillEvaluationRunEstimate
+from app.schemas.skill_evaluation import EvaluationKind, SkillEvaluationRunEstimate
 from app.services.skill_evaluation_case_limits import (
     SkillEvaluationCaseSizeError,
     validate_evaluation_case_sizes,
 )
+from app.skills.intake.evaluation_trials import owned_runs
 
 CANCELLABLE_STATUSES = frozenset({"queued", "running", "grading"})
 
@@ -113,12 +115,25 @@ async def get_evaluation_set(
     return result.scalar_one_or_none()
 
 
+def _agent_owner(context: OrgContext | None) -> ColumnElement[bool]:
+    if context is None:
+        return false()
+    return SkillEvaluationRun.id.in_(owned_runs(context))
+
+
+def _run_kind(kind: EvaluationKind, context: OrgContext | None) -> ColumnElement[bool]:
+    condition = SkillEvaluationRun.kind == kind
+    return condition & _agent_owner(context) if kind == "agent" else condition
+
+
 async def list_runs(
     db: AsyncSession,
     *,
     skill: Skill,
     user_id: uuid.UUID,
     evaluation_set: SkillEvaluationSet,
+    kind: EvaluationKind = "answer",
+    context: OrgContext | None = None,
 ) -> list[SkillEvaluationRun]:
     result = await db.execute(
         select(SkillEvaluationRun)
@@ -126,8 +141,9 @@ async def list_runs(
             SkillEvaluationRun.skill_id == skill.id,
             SkillEvaluationRun.user_id == user_id,
             SkillEvaluationRun.evaluation_set_id == evaluation_set.id,
+            _run_kind(kind, context),
         )
-        .order_by(desc(SkillEvaluationRun.created_at))
+        .order_by(desc(SkillEvaluationRun.created_at), desc(SkillEvaluationRun.id))
     )
     return list(result.scalars().all())
 
@@ -138,22 +154,35 @@ async def latest_runs_by_evaluation_set(
     skill: Skill,
     user_id: uuid.UUID,
     evaluation_set_ids: list[uuid.UUID],
+    kind: EvaluationKind = "answer",
+    context: OrgContext | None = None,
 ) -> dict[uuid.UUID, SkillEvaluationRun]:
     if not evaluation_set_ids:
         return {}
-    result = await db.execute(
-        select(SkillEvaluationRun)
+    ordered = (
+        select(
+            SkillEvaluationRun.id,
+            func.row_number()
+            .over(
+                partition_by=SkillEvaluationRun.evaluation_set_id,
+                order_by=(desc(SkillEvaluationRun.created_at), desc(SkillEvaluationRun.id)),
+            )
+            .label("position"),
+        )
         .where(
             SkillEvaluationRun.skill_id == skill.id,
             SkillEvaluationRun.user_id == user_id,
             SkillEvaluationRun.evaluation_set_id.in_(evaluation_set_ids),
+            _run_kind(kind, context),
         )
-        .order_by(SkillEvaluationRun.evaluation_set_id, desc(SkillEvaluationRun.created_at))
+        .subquery()
     )
-    latest: dict[uuid.UUID, SkillEvaluationRun] = {}
-    for run in result.scalars():
-        latest.setdefault(run.evaluation_set_id, run)
-    return latest
+    rows = await db.scalars(
+        select(SkillEvaluationRun)
+        .join(ordered, SkillEvaluationRun.id == ordered.c.id)
+        .where(ordered.c.position == 1)
+    )
+    return {row.evaluation_set_id: row for row in rows}
 
 
 async def get_run(
@@ -163,6 +192,7 @@ async def get_run(
     user_id: uuid.UUID,
     evaluation_set: SkillEvaluationSet,
     run_id: uuid.UUID,
+    context: OrgContext | None = None,
 ) -> SkillEvaluationRun | None:
     result = await db.execute(
         select(SkillEvaluationRun).where(
@@ -170,6 +200,7 @@ async def get_run(
             SkillEvaluationRun.skill_id == skill.id,
             SkillEvaluationRun.user_id == user_id,
             SkillEvaluationRun.evaluation_set_id == evaluation_set.id,
+            or_(SkillEvaluationRun.kind == "answer", _agent_owner(context)),
         )
     )
     return result.scalar_one_or_none()
@@ -361,10 +392,12 @@ async def version_stats(
                 .where(
                     SkillEvaluationRun.skill_id == skill.id,
                     SkillEvaluationRun.user_id == user_id,
+                    SkillEvaluationRun.kind == "answer",
                     SkillEvaluationRun.status == "completed",
                 )
                 .options(
                     load_only(
+                        SkillEvaluationRun.kind,
                         SkillEvaluationRun.skill_version,
                         SkillEvaluationRun.skill_content_hash,
                         SkillEvaluationRun.summary,

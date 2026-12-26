@@ -179,6 +179,7 @@ async def test_stale_case_edit_reports_current_visible_successor(client, db, tmp
     body = {"name": "original", "evals": [{"input": "하나"}]}
     saved = (await client.post(root, json=body)).json()
     original = saved["id"]
+    assert saved["latest_visible_id"] == original
     for name in ("second", "third"):
         key = saved["id"]
         response = await client.put(
@@ -186,11 +187,26 @@ async def test_stale_case_edit_reports_current_visible_successor(client, db, tmp
         )
         assert response.status_code == 201
         saved = response.json()
+        assert saved["id"] != key
+        assert saved["latest_visible_id"] == saved["id"]
 
     async def latest():
         conflict = await client.delete(f"{root}/{original}", headers={"If-Match": f'"{original}"'})
         assert conflict.status_code == 412
-        return conflict.json()["error"]["details"]["latest"]
+        assert conflict.json()["error"]["code"] == "stale_version"
+        latest_id = conflict.json()["error"]["details"]["latest"]
+        for missing in (
+            await client.delete(f"{root}/{original}"),
+            await client.put(f"{root}/{original}", json=body),
+        ):
+            assert missing.status_code == 428
+            assert missing.json()["error"]["code"] == "version_required"
+            assert missing.json()["error"]["details"]["latest"] == latest_id
+        initial = (await client.get(f"{root}/{original}")).json()
+        archived = (await client.get(root, params={"archived": True})).json()
+        assert initial["latest_visible_id"] == latest_id
+        assert initial == next(row for row in archived if row["id"] == original)
+        return latest_id
 
     assert await latest() == saved["id"]
     assert (await client.get(f"{root}/{original}")).json()["name"] == "original"
