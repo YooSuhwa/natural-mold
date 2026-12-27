@@ -119,7 +119,11 @@ async def org_embedder_for(
     if credential is not None:
         try:
             api_key, key_url = await open_model_key(
-                db, credential_id=credential.id, provider=model.provider, tenant=tenant
+                db,
+                credential_id=credential.id,
+                provider=model.provider,
+                tenant=tenant,
+                model_base_url=model.base_url,
             )
         except SQLAlchemyError:
             raise

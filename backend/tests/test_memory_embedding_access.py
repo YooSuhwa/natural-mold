@@ -151,6 +151,42 @@ async def test_credential_designation_and_status_are_checked_before_opening(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("lock", [False, True], ids=["recall", "index"])
+async def test_organization_reuses_a_restored_embedding_key_only_at_the_registered_host(
+    db: AsyncSession, lock: bool
+) -> None:
+    from tests.authz.e07_support import credential
+
+    tenant, org, model = await selected(db, company=False)
+    model.provider = "openai"
+    key = await credential(db, tenant_id=tenant.id)
+    tenant.settings = with_designation(tenant.settings, CREDENTIAL_ORGS_KEY, key.id, [org.id])
+    model.default_credential_id = key.id
+    key.allowed_hosts = ["embeddings.example"]
+    key.status = "disabled"
+    await db.commit()
+
+    async def resolve():
+        return await access.org_embedder_for(
+            db, tenant.id, org.id, model.id, generation=1, lock=lock
+        )
+
+    assert await resolve() is None
+    key.status = "active"
+    await db.commit()
+    company = await memory_vectors.embedder_for(db, tenant)
+    assert company is not None and company.credential_id == key.id
+    restored = await resolve()
+    assert restored is not None and restored.base_url == model.base_url
+    assert restored.credential_id == key.id and restored.org_id == org.id
+
+    model.base_url = "https://other.example/v1"
+    await db.commit()
+    assert await resolve() is None
+    assert await memory_vectors.embedder_for(db, tenant) is None
+
+
+@pytest.mark.asyncio
 async def test_company_model_can_only_use_a_permitted_platform_key_at_its_own_endpoint(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -171,7 +207,11 @@ async def test_company_model_can_only_use_a_permitted_platform_key_at_its_own_en
     embedder = await access.org_embedder_for(db, tenant.id, org.id, model.id, generation=1)
     assert embedder is not None and embedder.api_key == "fixture"
     opening.assert_awaited_once_with(
-        db, credential_id=credential.id, provider=model.provider, tenant=tenant
+        db,
+        credential_id=credential.id,
+        provider=model.provider,
+        tenant=tenant,
+        model_base_url=model.base_url,
     )
     model.base_url = "https://other.example/v1"
     keyless = await access.org_embedder_for(db, tenant.id, org.id, model.id, generation=1)

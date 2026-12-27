@@ -232,13 +232,22 @@ async def resolve_system_model(
 
 
 async def open_model_key(
-    db: AsyncSession, *, credential_id: UUID | None, provider: str, tenant: Tenant
+    db: AsyncSession,
+    *,
+    credential_id: UUID | None,
+    provider: str,
+    tenant: Tenant,
+    model_base_url: str | None = None,
 ) -> tuple[str | None, str | None]:
     """``(api_key, base_url)`` for a company's service model (memory embeddings, Q14): the
     model's own credential (``setting_credential`` limits), else the platform credential of
     its provider while the company may use platform keys; ``(None, None)`` when neither."""
     key, base_url, _ = await open_model_credential(
-        db, credential_id=credential_id, provider=provider, tenant=tenant
+        db,
+        credential_id=credential_id,
+        provider=provider,
+        tenant=tenant,
+        model_base_url=model_base_url,
     )
     return key, base_url
 
