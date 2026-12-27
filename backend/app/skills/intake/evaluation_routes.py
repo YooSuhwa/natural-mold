@@ -9,6 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
+from app.agent_runtime.run_secrets import add_run_secrets
 from app.authz.company_catalog import allows_system_models, company_tier, stored_policy
 from app.authz.org_context import OrgContext
 from app.config import settings
@@ -335,7 +336,7 @@ async def resolve_slot_routes(
         routes[purpose] = sources[role].plan(purpose)
     if not availability:
         for source in sources.values():
-            await source.key(db, tenant)
+            add_run_secrets([await source.key(db, tenant)])
     return routes
 
 

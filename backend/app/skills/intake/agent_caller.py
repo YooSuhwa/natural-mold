@@ -5,17 +5,20 @@ import math
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from copy import deepcopy
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from time import monotonic_ns
 
 from langchain_core.messages import BaseMessage
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.run_secrets import get_run_secrets, reset_run_secrets, set_run_secrets
 from app.agent_runtime.skill_builder.eval_cancellation import EvalRunCancelled
 from app.authz.execution_mode import bind_org
 from app.authz.org_context import OrgContext
 from app.cancel_deferred import finish_then_cancel
 from app.exceptions import AppError
+from app.execution_digest import canonical_bytes
 from app.models.skill_evaluation import SkillEvaluationTrial as Trial
 from app.services.execution_contract.effects import Claim
 from app.services.execution_contract.identity import ContractError
@@ -28,6 +31,7 @@ from .agent_charges import charge, measurements, verified_reply
 from .agent_materials import AgentMaterials
 from .agent_transport import PaidReply, PreparationError, PreparedCall, prepare_call
 from .agent_workspace import TrialWorkspace
+from .evaluation_secrets import contains_credential
 from .evaluation_trials import trial_query
 from .evidence import now
 
@@ -108,7 +112,12 @@ class AgentCaller:
 
         self._remaining()
         context = self.context
-        materials = await agent_plan.revalidate(self.db, context, initial=False)
+        token = set_run_secrets(None)
+        try:
+            materials = await agent_plan.revalidate(self.db, context, initial=False)
+            self.secrets.update(get_run_secrets() or ())
+        finally:
+            reset_run_secrets(token)
         trial = await self.db.scalar(
             trial_query(
                 self.org,
@@ -191,6 +200,9 @@ class AgentCaller:
                         input_limit=input_limit,
                         output_limit=output_limit,
                     )
+                    if contains_credential(prepared.body, self.secrets):
+                        self._stopped = True
+                        raise PreparationError("unsafe")
                     grant = await agent_budget.claim_slot(
                         self.db, self.context, slot, started_at=self.started_at
                     )
@@ -215,6 +227,11 @@ class AgentCaller:
             except BaseException:
                 self._stopped = True
                 raise
+            message = settled.message
+            if message is not None and not settled.reason_code:
+                content = canonical_bytes([message.content, message.tool_calls])
+                if contains_credential(content, self.secrets):
+                    settled = replace(settled, message=None, reason_code="unsafe")
             self._stopped = settled.reason_code is not None
             return settled
 
