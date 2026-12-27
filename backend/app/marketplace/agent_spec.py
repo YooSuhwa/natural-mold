@@ -22,9 +22,8 @@ from app.error_codes import (
     marketplace_acl_required,
     marketplace_invalid_package,
     marketplace_invalid_visibility,
-    marketplace_manage_forbidden,
 )
-from app.marketplace.access import ItemAuthorizer, can_manage_item, manageable_item
+from app.marketplace.access import ItemAuthorizer, manageable_item
 from app.marketplace.payloads import canonical_json_bytes, canonical_json_hash
 from app.marketplace.publish_common import (
     clean_mapping as _clean_mapping,
@@ -42,6 +41,10 @@ from app.marketplace.publish_common import (
     now as _now,
 )
 from app.marketplace.publish_common import (
+    publication_item,
+    upsert_publication_link,
+)
+from app.marketplace.publish_common import (
     raise_if_agent_base_url_has_literal_secret as _raise_if_agent_base_url_has_literal_secret,
 )
 from app.marketplace.publish_common import (
@@ -49,10 +52,6 @@ from app.marketplace.publish_common import (
 )
 from app.marketplace.publish_common import (
     raise_if_payload_has_secrets as _raise_if_payload_has_secrets,
-)
-from app.marketplace.publish_common import (
-    slugify,
-    upsert_publication_link,
 )
 from app.marketplace.runtime_policy import (
     canonicalize_agent_spec_runtime_policy,
@@ -74,10 +73,6 @@ from app.models.tool import AgentToolLink, Tool
 
 if TYPE_CHECKING:
     from app.dependencies import CurrentUser
-
-
-def _slugify(value: str) -> str:
-    return slugify(value, fallback="agent")
 
 
 def _safe_key(prefix: str, value: str) -> str:
@@ -595,40 +590,9 @@ async def publish_agent(
     _reject_model_base_url_secrets(agent, fallback_models)
 
     if item is None:
-        slug = _slugify(body.name)
-        item = (
-            await db.execute(
-                select(MarketplaceItem)
-                .where(private_scope_predicate(MarketplaceItem, context))
-                .where(MarketplaceItem.resource_type == "agent")
-                .where(MarketplaceItem.slug == slug)
-                .limit(1)
-            )
-        ).scalar_one_or_none()
-        if item is None:
-            item = MarketplaceItem(
-                id=uuid.uuid4(),
-                resource_type="agent",
-                owner_user_id=context.user_id,
-                org_id=context.org_id,
-                tenant_id=context.tenant_id,
-                is_system=False,
-                is_listed=False,
-                name=body.name,
-                slug=slug,
-                description=body.description,
-                icon_id=body.icon_id,
-                visibility=body.visibility,
-                status="draft",
-                moderation_status="approved",
-                source_kind="user",
-                tags=list(body.tags) or None,
-                categories=list(body.categories) or None,
-            )
-            db.add(item)
-            await db.flush()
-        elif not can_manage_item(item, user):
-            raise marketplace_manage_forbidden()
+        item = await publication_item(
+            db, user=user, context=context, resource_type="agent", source_id=agent_id, body=body
+        )
 
     payload = build_agent_spec_payload(agent, fallback_models=fallback_models)
     from app.marketplace.publication_graph import portable_graph
@@ -691,7 +655,6 @@ async def publish_agent(
     item.updated_at = _now()
     if body.item_id is None:
         item.name = body.name
-        item.slug = _slugify(body.name)
         item.description = body.description
         item.icon_id = body.icon_id
         item.tags = list(body.tags) or None
