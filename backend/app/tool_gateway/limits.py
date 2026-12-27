@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -66,9 +68,7 @@ async def reserve_window(
     return await db.scalar(statement) is not None
 
 
-async def _limit(
-    db: AsyncSession, actor: SessionTenant, key: str, *, defer: bool
-) -> int | str | None:
+async def _limit(db: AsyncSession, actor: SessionTenant, key: str) -> int | str | None:
     stopped = select(EmergencyStop.id).where(
         EmergencyStop.tenant_id == actor.tenant_id,
         EmergencyStop.status == "active",
@@ -89,30 +89,54 @@ async def _limit(
         return None
     if actor.user_id is None or maximum <= 0:
         return tool_blocks.UNKNOWN
-    if defer:
-        return maximum
-    if not await reserve_window(db, actor.tenant_id, actor.user_id, key, maximum):
-        return "tool_rate_limited"
-    await db.commit()
-    return None
+    return maximum
+
+
+@asynccontextmanager
+async def _own_session(
+    ctx: ToolCallContext, session: AsyncSession | None
+) -> AsyncIterator[tuple[AsyncSession, SessionTenant]]:
+    """A short transaction of its own on the caller's database."""
+    actor = SessionTenant(UUID(str(ctx.tenant_id)), UUID(ctx.user_id) if ctx.user_id else None)
+    bind = session.bind if session is not None else None
+    if bind is None:
+        own = tenant_session(actor, maker=emergency.async_session)
+    else:
+        engine = bind if isinstance(bind, AsyncEngine) else bind.engine
+        own = tenant_session(actor, maker=metadata_sessions(engine))
+    async with own as db:
+        yield db, actor
 
 
 async def dispatch_limit(
     ctx: ToolCallContext, call: PreparedCall, session: AsyncSession | None = None
 ) -> int | str | None:
-    """Return a refusal or the limit to reserve with the run's approval and receipt."""
+    """Return a refusal or the limit to reserve once the call may be sent."""
     if not ctx.tenant_id:
         return None
     try:
-        actor = SessionTenant(UUID(ctx.tenant_id), UUID(ctx.user_id) if ctx.user_id else None)
-        defer = bool(ctx.run_id) and not ctx.app_invocation
-        if session is not None and session.bind is not None:
-            bind = session.bind
-            engine = bind if isinstance(bind, AsyncEngine) else bind.engine
-            async with tenant_session(actor, maker=metadata_sessions(engine)) as db:
-                return await _limit(db, actor, call.descriptor.resource_key, defer=defer)
-        async with tenant_session(actor, maker=emergency.async_session) as db:
-            return await _limit(db, actor, call.descriptor.resource_key, defer=defer)
+        async with _own_session(ctx, session) as (db, actor):
+            return await _limit(db, actor, call.descriptor.resource_key)
+    except Exception:
+        logger.warning("Tool call limit unavailable at dispatch")
+        return tool_blocks.UNKNOWN
+
+
+async def reserve_alone(
+    ctx: ToolCallContext, call: PreparedCall, limit: int | None, session: AsyncSession | None
+) -> str | None:
+    """Count a call made outside a run. A run counts with its approval and receipt."""
+    if limit is None:
+        return None
+    try:
+        async with _own_session(ctx, session) as (db, actor):
+            if actor.user_id is None:
+                return tool_blocks.UNKNOWN
+            key = call.descriptor.resource_key
+            if not await reserve_window(db, actor.tenant_id, actor.user_id, key, limit):
+                return "tool_rate_limited"
+            await db.commit()
+            return None
     except Exception:
         logger.warning("Tool call limit unavailable at dispatch")
         return tool_blocks.UNKNOWN

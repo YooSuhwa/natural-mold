@@ -26,7 +26,7 @@ from app.tool_gateway.contracts import (
     ToolDescriptor,
     ToolResult,
 )
-from app.tool_gateway.limits import dispatch_limit
+from app.tool_gateway.limits import dispatch_limit, reserve_alone
 from app.tool_gateway.registry import ToolNameAmbiguous, resolve_name
 from app.tool_gateway.results import refused
 
@@ -142,6 +142,10 @@ class Gateway:
             if preflight and (blocked := await preflight(ctx, call)):
                 return blocked
             return refused(dispatch.refusal, dispatch.answer)
+        if not ctx.run_id or ctx.app_invocation:
+            reason = await reserve_alone(ctx, call, limit, self.session)
+            if reason:
+                return refused(reason)
         pending = current_dispatch(call.call_id)
         if pending and pending.claim:
             await pending.claim()
