@@ -25,8 +25,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.credentials.authenticate import header_value
 from app.credentials.boundary import open_values
+from app.llm_gateway.adapters import probe
+from app.llm_gateway.credentials import gateway_enabled
 from app.models.credential import Credential
 from app.models.model import Model
+from app.outbound.client import outbound_http_client
 from app.services.model_filtering import (
     is_custom_openai_endpoint,
     should_include_model,
@@ -164,10 +167,22 @@ async def discover_from_credential(
 
     if kind == "embedding" and provider not in _EMBEDDING_PROVIDERS:
         return []
-    if handler is _discover_openai:
-        discovered = await _discover_openai(data, include_embeddings=kind == "embedding")
+
+    async def discover() -> list[DiscoveredModel]:
+        if handler is _discover_openai:
+            return await _discover_openai(data, include_embeddings=kind == "embedding")
+        return await handler(data)
+
+    if handler is _discover_anthropic:
+        discovered = await discover()
     else:
-        discovered = await handler(data)
+        discovered = await probe(
+            "list_models",
+            provider,
+            discover,
+            tenant_id=credential.tenant_id,
+            base_url=data.get("base_url"),
+        )
     discovered = [
         model
         for model in discovered
@@ -186,7 +201,7 @@ async def _discover_openai(
     url = f"{base_url.rstrip('/')}/models"
     headers = {"Authorization": header_value(f"Bearer {api_key}")} if api_key else {}
 
-    async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+    async with outbound_http_client(timeout=_TIMEOUT, https_only=bool(headers)) as client:
         response = await client.get(url, headers=headers)
         response.raise_for_status()
     items = response.json().get("data", []) or []
@@ -241,7 +256,7 @@ async def _discover_google(data: dict[str, Any]) -> list[DiscoveredModel]:
     url = f"{base_url.rstrip('/')}/models"
     headers = {"x-goog-api-key": header_value(api_key)} if api_key else {}
 
-    async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+    async with outbound_http_client(timeout=_TIMEOUT, https_only=bool(headers)) as client:
         response = await client.get(url, headers=headers)
         response.raise_for_status()
     items = response.json().get("models", []) or []
@@ -294,7 +309,7 @@ async def _discover_openrouter(data: dict[str, Any]) -> list[DiscoveredModel]:
     url = f"{base_url.rstrip('/')}/models"
     headers = {"Authorization": header_value(f"Bearer {api_key}")} if api_key else {}
 
-    async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+    async with outbound_http_client(timeout=_TIMEOUT, https_only=bool(headers)) as client:
         response = await client.get(url, headers=headers)
         response.raise_for_status()
     items = response.json().get("data", []) or []
@@ -368,12 +383,14 @@ async def _discover_openai_compatible(data: dict[str, Any]) -> list[DiscoveredMo
     headers = {"Authorization": header_value(f"Bearer {api_key}")} if api_key else {}
     primary_url = f"{base_url.rstrip('/')}/models"
 
-    async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+    async with outbound_http_client(timeout=_TIMEOUT, https_only=bool(headers)) as client:
         try:
             response = await client.get(primary_url, headers=headers)
             response.raise_for_status()
             items = response.json().get("data", []) or []
         except httpx.HTTPStatusError:
+            if gateway_enabled("list_models"):
+                raise
             stripped = base_url.rstrip("/").removesuffix("/v1")
             fallback_url = f"{stripped}/api/tags"
             response = await client.get(fallback_url, headers=headers)
