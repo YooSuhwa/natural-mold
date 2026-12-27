@@ -21,6 +21,10 @@
 - 종료할 때는 같은 워크트리 루트에서 `bun run dev:stop`을 실행하거나 원래 터미널에서 Ctrl+C를 누른다. 다른 워크트리와 공용 Portless 프록시는 계속 실행된다.
 - Next.js 코드를 수정하기 전에는 `frontend/node_modules/next/dist/docs/`에서 설치된 버전의 해당 가이드를 읽는다.
 
+## 셸 명령
+
+- zsh는 와일드카드와 일치하는 파일이 없으면 명령을 실행하지 않는다. 검색 옵션의 패턴과 대괄호가 든 경로는 `'--include=*.py'`, `'src/app/agents/[agentId]/page.tsx'`처럼 따옴표로 감싼다. 있는지 모르는 파일은 `ls 이름*` 대신 `rg --files -g '이름*'`나 `find 폴더 -name '이름*'`로 찾는다.
+
 ## 검사
 
 - API 경로, 모델, 마이그레이션, 문서를 고친 뒤와 PR을 올리기 전에는 저장소 루트에서 `bun run check`로 정적 검사와 목록 검사를 돌린다. 공통 코드를 크게 고쳤으면 `bun run check:full`로 백엔드 단위 테스트, 타입 검사, Vitest까지 돌린다.
