@@ -7350,6 +7350,7 @@
           "connect": "Choose a tool",
           "connectNamed": "{name}: choose a tool",
           "noMatch": "No matching tool yet. Add one, then connect it.",
+          "blocked": "Your company blocked this tool.",
           "openTools": "Add a tool",
           "openServers": "Add an MCP server",
           "add": "Add tool",
@@ -10514,7 +10515,8 @@
         "ready": "Everything is ready to use",
         "needs_connection": "Connect {count} required item(s) to start right away",
         "limited": "Some optional items will be left out of this run",
-        "blocked": "A required item can't be used, so the chat can't start"
+        "blocked": "A required item can't be used, so the chat can't start",
+        "skill_tool": "You can start the chat, but a skill without its tool can't do everything"
       },
       "required": "Required",
       "optional": "Optional",
@@ -10524,7 +10526,8 @@
         "mcp_server": "MCP server",
         "skill": "Skill",
         "sub_agent": "Sub-agent",
-        "middleware": "Middleware"
+        "middleware": "Middleware",
+        "skill_tool": "Skill missing a tool"
       },
       "search": {
         "title": "Search connections and costs",
@@ -10551,7 +10554,12 @@
         "middleware_skipped": "This middleware is left out of the run",
         "mcp_tool_missing": "The server no longer offers {tools}: refresh its tools on the MCP servers screen, or remove them from the agent",
         "model_key_mismatch": "The connected key belongs to a different provider than this model. Choose it again in the agent settings.",
-        "model_key_mismatch_owner": "The connected key belongs to a different provider than this model. The owner needs to choose it again in the agent settings."
+        "model_key_mismatch_owner": "The connected key belongs to a different provider than this model. The owner needs to choose it again in the agent settings.",
+        "skill_tool_missing": "This skill needs a tool that isn't connected: {tools}",
+        "skill_tool_unsettled": "The tool for this skill isn't settled yet: {tools}. Choose one on the skill's page",
+        "skill_tool_blocked": "Your company blocked a tool this skill needs: {tools}",
+        "skill_tool_counted": "Some of its features are left out because a tool it needs can't be used",
+        "skill_tool_added": "{name} is added. Save to let this skill use it"
       },
       "chip": {
         "ready": "Ready",
@@ -10575,12 +10583,22 @@
       "collapsed": {
         "needs_connection": "{count} required item(s) need a connection",
         "limited": "Some items will be left out of this run",
-        "blocked": "This agent can't be used right now"
+        "blocked": "This agent can't be used right now",
+        "skill_tool_missing": "{name} needs a tool that isn't connected: {tools}",
+        "skill_tool_unsettled": "The tool for {name} isn't settled yet: {tools}",
+        "skill_tool_blocked": "Your company blocked a tool {name} needs: {tools}",
+        "skill_tools": "Some skills can't use a tool they need"
       },
       "open": "View check",
       "confirm": "OK",
       "notifyNone": "Couldn't notify the owner: the owner's account couldn't be found.",
-      "openSettings": "Open settings"
+      "openSettings": "Open settings",
+      "connectTool": "Connect {name}",
+      "chooseTool": "Choose a tool to connect",
+      "addTool": "Add a tool",
+      "openSkill": "Open skill",
+      "toolConnected": "{name} is connected",
+      "toolConnectFailed": "Couldn't connect the tool. Try again shortly."
     },
     "binding": {
       "title": "Connect {name}",

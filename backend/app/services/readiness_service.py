@@ -9,7 +9,8 @@ hop: the child's own items follow its link (required only when both are).
 12.2 overall: ``blocked`` when a required item is ``no_permission``,
 ``owner_must_connect`` or ``unavailable``; ``needs_connection`` when a required item is
 ``connect_by_me`` and nothing else required is wrong; ``limited`` when only optional items
-are wrong; else ``ready``. The LLM model is always required.
+are wrong; else ``ready``. The LLM model is always required. A skill that lacks a tool it
+declares (``skill_tool``) is optional: the agent is ``limited`` and still runs.
 
 12.3 visibility (``present``, per item's own agent): a caller without that agent's
 ``agent#can_view_config`` sees the items
@@ -121,12 +122,16 @@ async def agent_items(
     items += await assess.mcp_servers()
     from app.skills.intake.evidence import usable
 
+    skills = []
     for link in agent.skill_links:
         check = assess.skill(link)
         if check.result == "ready" and not await usable(db, context, link.skill):
             check.result = "unavailable"
             check = assess.finish(check, None)
+        elif check.result == "ready":
+            skills.append(link.skill)
         items.append(check)
+    items += await assess.skill_tools(skills)
     items += assess.middlewares()
     if not root:
         return items
@@ -192,6 +197,10 @@ def _shown(item: ReadinessItem, *, full: bool) -> dict[str, Any]:
     body["action"] = item.action
     if item.missing_tools:
         body["missing_tools"] = sorted(item.missing_tools)
+    if item.blocked_tools:
+        body["blocked_tools"] = item.blocked_tools
+    if item.candidates is not None:
+        body["candidates"] = item.candidates
     return body
 
 

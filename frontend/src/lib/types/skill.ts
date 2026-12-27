@@ -93,6 +93,7 @@ export interface ToolDeclaration {
 export interface SkillDeclaredTool extends ToolDeclaration {
   required: boolean
   candidates: SkillRequirement[]
+  blocked: boolean
 }
 export interface SkillRequirements {
   revision_id: string | null
@@ -101,4 +102,5 @@ export interface SkillRequirements {
   unresolved: Record<string, string>
   affected_links: number
   declared: SkillDeclaredTool[]
+  turned_off: string[]
 }

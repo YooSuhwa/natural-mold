@@ -105,9 +105,10 @@ def _unsafe(
     skills: list[dict[str, Any]] | None = None,
 ) -> list[TriggerBlockedTool]:
     from app.approvals.tool_grants import runtime_name
+    from app.skills.catalog_bindings import reviewed
 
     blocked: list[TriggerBlockedTool] = []
-    for config in tools_config:
+    for config in map(reviewed, tools_config):
         if config_blocked(policy, config):
             continue
         risk = risk_from_tool_config(config)

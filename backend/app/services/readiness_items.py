@@ -16,12 +16,18 @@ Each link of one agent becomes ``ReadinessItem``s, checked in this order:
 
 MCP tool links are reported per server (one item per server and result; the tools a
 server no longer lists are an item apart).
+
+``skill_tool`` is a notice, not a link: a usable skill cannot do without a tool that no run
+of this agent gives it, because none is attached (``missing_tools``) or the company turned the
+attached one off (``blocked_tools``). It is never required, so the agent is ``limited`` and runs
+start.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 
 from sqlalchemy import select
@@ -30,11 +36,16 @@ from app.authz.connection_pins import profile_for
 from app.authz.credential_binding_scope import account_bindings, binding_of, selected_binding
 from app.authz.readiness_verdicts import LinkVerdicts
 from app.authz.registration_state import registered
+from app.authz.tool_definitions import DefinitionPin
 from app.credentials.run_resolution import RunCredentialResolver
 from app.mcp import review
-from app.models.agent import Agent
+from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
 from app.models.credential import Credential
 from app.models.resource_credential_binding import ResourceCredentialBinding as Binding
+from app.models.skill import Skill
+
+if TYPE_CHECKING:
+    from app.skills.catalog_bindings import Unanswered
 
 Result = Literal["ready", "no_permission", "connect_by_me", "owner_must_connect", "unavailable"]
 BLOCKING = frozenset({"no_permission", "owner_must_connect", "unavailable"})
@@ -53,6 +64,9 @@ class ReadinessItem:
     action: dict[str, str] | None = field(default=None)
     owner_credential: tuple[UUID, UUID] | None = None
     missing_tools: list[str] = field(default_factory=list)
+    blocked_tools: list[str] = field(default_factory=list)
+    gap: Unanswered | None = None
+    candidates: list[dict[str, str]] | None = None
 
 
 def _not_listed(tool: Any, server: Any) -> bool:
@@ -94,6 +108,7 @@ class LinkAssessor:
         self.caller = verdicts.subject.context.user_id
         self.db = db
         self.resolver = RunCredentialResolver(db, verdicts.subject, authz, decided=verdicts.decided)
+        self.usable: set[UUID] = set()
 
     def item(self, kind: str, required: bool, result: Result, row: Any = None) -> ReadinessItem:
         name = getattr(row, "display_name", None) or getattr(row, "name", None)
@@ -190,6 +205,8 @@ class LinkAssessor:
             item.result = "unavailable"
         else:
             item.result, info = await self.credential(tool, "tool")
+            if item.result == "ready":
+                self.usable.add(tool.id)
         return self.finish(item, info)
 
     def skill(self, link: Any) -> ReadinessItem:
@@ -269,6 +286,8 @@ class LinkAssessor:
                 if server.id not in states:
                     states[server.id] = await self.credential(server, "mcp_server")
                 result, info = states[server.id]
+                if result == "ready":
+                    self.usable.add(mcp_tool.id)
             required = self.verdicts.required_of("mcp_tool", link.mcp_tool_id, link.required)
             key = (server.id if server is not None else link.mcp_tool_id, result, missing)
             if key in grouped:
@@ -280,6 +299,63 @@ class LinkAssessor:
             if missing:
                 grouped[key].missing_tools.append(mcp_tool.name)
         return list(grouped.values())
+
+    async def skill_tools(self, skills: Iterable[Skill]) -> list[ReadinessItem]:
+        """One item per tool a usable skill cannot do without and the agent does not give it.
+
+        Judged after ``tool`` and ``mcp_servers``, on the links as a run describes them.
+        Moldy's own agent and hidden ones take no tools from the settings screen."""
+        from app.skills.catalog_bindings import unanswered_tools, without_blocked
+
+        declaring = [
+            skill for skill in skills if (skill.execution_profile or {}).get("tool_dependencies")
+        ]
+        standard = self.agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD
+        if not declaring or not standard or self.agent.is_moldy_managed:
+            return []
+        context = self.verdicts.subject.context
+        linked, unusable = self._linked_tools(context.tenant_id)
+        profile = self.agent.runtime_profile
+        usable, blocked = await without_blocked(self.db, context, profile, linked)
+        items = []
+        for skill in declaring:
+            for gap in await unanswered_tools(self.db, context, skill, usable, unusable, blocked):
+                item = self.item("skill_tool", False, "unavailable", skill)
+                tool = gap.dependency
+                names = [tool.mcp.tool if tool.mcp else tool.definition_key or ""]
+                if gap.blocked:
+                    item.blocked_tools = names
+                else:
+                    item.missing_tools, item.gap = names, gap
+                items.append(item)
+        return items
+
+    def _linked_tools(self, tenant: UUID) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """The linked tools as a run describes them: the ones it can use, then the others."""
+        from app.skills.catalog_bindings import mcp_config, tool_config
+
+        usable: list[dict[str, Any]] = []
+        unusable: list[dict[str, Any]] = []
+        for link in self.agent.tool_links:
+            if (tool := link.tool) is None:
+                continue
+            config = tool_config(tool)
+            if tool.id in self.usable:
+                pin = DefinitionPin.function(tenant, tool, link.required)
+                usable.append(config | pin.fields())
+            else:
+                unusable.append(config)
+        for link in self.agent.mcp_tool_links:
+            remote = link.mcp_tool
+            if remote is None or (server := remote.server) is None:
+                continue
+            config = mcp_config(remote, server)
+            if remote.id in self.usable:
+                pin = DefinitionPin.mcp(tenant, remote, server, link.required)
+                usable.append(config | pin.fields())
+            else:
+                unusable.append(config)
+        return usable, unusable
 
 
 __all__ = ["BLOCKING", "LinkAssessor", "ReadinessItem", "Result", "action_for"]

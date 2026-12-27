@@ -10,6 +10,7 @@ export type ReadinessKind =
   | 'tool'
   | 'mcp_server'
   | 'skill'
+  | 'skill_tool'
   | 'sub_agent'
   | 'middleware'
 
@@ -21,8 +22,21 @@ export interface ReadinessCredential {
 }
 
 export interface ReadinessAction {
-  type: 'request_access' | 'notify_owner' | 'connect' | 'oauth_start' | 'choose_model_key'
+  type:
+    | 'request_access'
+    | 'notify_owner'
+    | 'connect'
+    | 'oauth_start'
+    | 'choose_model_key'
+    | 'link_tool'
+    | 'open_skill'
   via?: string
+}
+
+export interface ReadinessToolCandidate {
+  kind: 'tool' | 'mcp'
+  id: string
+  name: string
 }
 
 export interface ReadinessItem {
@@ -39,6 +53,8 @@ export interface ReadinessItem {
     Record<'tavily' | 'searxng' | 'owner' | 'caller' | 'operator' | 'company', boolean>
   >
   missing_tools?: string[]
+  blocked_tools?: string[]
+  candidates?: ReadinessToolCandidate[]
 }
 
 export interface AgentReadiness {

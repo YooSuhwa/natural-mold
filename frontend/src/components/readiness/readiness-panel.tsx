@@ -10,11 +10,14 @@ import type { AgentReadiness } from '@/lib/types/readiness'
 
 import { CredentialBindingDialog } from './credential-binding-dialog'
 import {
+  onlySkillTools,
   pendingConnections,
   readinessItemAction,
   type ReadinessItemAction,
 } from './readiness-actions'
 import { ReadinessItemRow } from './readiness-item-row'
+import { absentTools, SkillToolRow } from './skill-tool-row'
+import { useConnectSkillTool } from './use-connect-skill-tool'
 
 type BindAction = Extract<ReadinessItemAction, { type: 'bind' }>
 type RequestAction = Extract<ReadinessItemAction, { type: 'request' }>
@@ -36,6 +39,7 @@ export function ReadinessPanel({
 }: ReadinessPanelProps) {
   const t = useTranslations('readiness.panel')
   const notify = useNotifyOwner(agentId)
+  const skillTool = useConnectSkillTool(agentId)
   const [binding, setBinding] = useState<BindAction | null>(null)
   const [request, setRequest] = useState<RequestAction | null>(null)
 
@@ -57,19 +61,37 @@ export function ReadinessPanel({
       <p className="text-sm text-muted-foreground" aria-live="polite">
         {readiness.overall === 'ready' && readiness.items.some((item) => item.search_accounts)
           ? t('search.hint')
-          : t(`summary.${readiness.overall}`, { count: pendingConnections(readiness.items) })}
+          : t(
+              onlySkillTools(readiness.items).length > 0
+                ? 'summary.skill_tool'
+                : `summary.${readiness.overall}`,
+              { count: pendingConnections(readiness.items) },
+            )}
       </p>
       <ul className="space-y-2">
-        {readiness.items.map((item, index) => (
-          <ReadinessItemRow
-            key={`${item.agent_id ?? index}:${item.kind}:${item.id ?? `count-${index}`}:${item.result}${item.missing_tools?.length ? ':missing' : ''}`}
-            item={item}
-            action={readinessItemAction(item, agentId)}
-            notified={(notify.data?.notified ?? 0) > 0}
-            notifying={notify.isPending}
-            onAction={run}
-          />
-        ))}
+        {readiness.items.map((item, index) => {
+          const key = `${item.agent_id ?? index}:${item.kind}:${item.id ?? `count-${index}`}:${item.result}:${absentTools(item).join()}`
+          return item.kind === 'skill_tool' ? (
+            <SkillToolRow
+              key={key}
+              item={item}
+              agentId={agentId}
+              pending={skillTool.pending}
+              onConnect={(tool) => {
+                if (canContinue?.() !== false) void skillTool.connect(tool)
+              }}
+            />
+          ) : (
+            <ReadinessItemRow
+              key={key}
+              item={item}
+              action={readinessItemAction(item, agentId)}
+              notified={(notify.data?.notified ?? 0) > 0}
+              notifying={notify.isPending}
+              onAction={run}
+            />
+          )
+        })}
       </ul>
       {binding ? (
         <CredentialBindingDialog

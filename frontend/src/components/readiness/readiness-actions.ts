@@ -64,6 +64,11 @@ export function readinessItemAction(
   return null
 }
 
+export function onlySkillTools(items: readonly ReadinessItem[]): readonly ReadinessItem[] {
+  const wrong = items.filter((item) => item.result !== 'ready')
+  return wrong.every((item) => item.kind === 'skill_tool') ? wrong : []
+}
+
 export function canStart(overall: ReadinessOverall): boolean {
   return overall === 'ready' || overall === 'limited'
 }

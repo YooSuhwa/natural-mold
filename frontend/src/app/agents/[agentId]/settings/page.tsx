@@ -33,6 +33,7 @@ import { useVisualControlled } from './_hooks/use-visual-controlled'
 import { useAgentSettingsDraft } from './_hooks/use-agent-settings-draft'
 import { savedSettingsVersion, UnseenChangeError } from './_lib/agent-settings-draft'
 import { HiddenLinksNotice } from '@/components/agent/hidden-links-notice'
+import { SkillToolNotice } from '@/components/agent/skill-tool-notice'
 import { useAgentAccess } from '@/components/agent/agent-access-context'
 import { personalAccountUses } from '@/components/sharing/share-error'
 import { DelegationDeclinedError } from '@/lib/sharing/delegation-confirm-request'
@@ -255,6 +256,14 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
                 </TabsTrigger>
               </TabsList>
             </div>
+            <SkillToolNotice
+              agentId={agentId}
+              selectedSkillIds={draft.selectedSkillIds}
+              selectedToolIds={draft.selectedToolIds}
+              onToggleTool={draftActions.toggleTool}
+              selectedMcpToolIds={draft.selectedMcpToolIds}
+              onToggleMcpTool={draftActions.toggleMcpTool}
+            />
             <TabsContent value="form" className="flex flex-1 min-h-0 flex-col overflow-hidden">
               <SettingsFormMode
                 agentId={agentId}

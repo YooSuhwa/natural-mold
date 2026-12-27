@@ -11,8 +11,10 @@ import { onAgentNotReady, signalMatches } from '@/lib/chat/agent-not-ready-signa
 import { useAgentReadiness } from '@/lib/hooks/use-readiness'
 import { readinessQueryKeys } from '@/lib/query-keys/readiness'
 
-import { pendingConnections } from './readiness-actions'
+import { onlySkillTools, pendingConnections } from './readiness-actions'
 import { ReadinessDialog } from './readiness-dialog'
+import { absenceOf, SkillToolFix, useAbsentToolNames } from './skill-tool-row'
+import { useConnectSkillTool } from './use-connect-skill-tool'
 
 export function AgentReadinessGate({
   agentId,
@@ -27,6 +29,8 @@ export function AgentReadinessGate({
   const qc = useQueryClient()
   const { data } = useAgentReadiness(agentId)
   const [open, setOpen] = useState(false)
+  const skillTool = useConnectSkillTool(agentId)
+  const absent = useAbsentToolNames()
 
   useEffect(
     () =>
@@ -40,14 +44,28 @@ export function AgentReadinessGate({
 
   const hasSearch = data?.items.some((item) => item.search_accounts)
   const notReady = data && data.overall !== 'ready'
+  const gaps = data ? onlySkillTools(data.items) : []
+  const gap = gaps.length === 1 && gaps[0].name ? gaps[0] : null
   return (
     <>
       {notReady ? (
         <div className="flex flex-wrap items-center gap-2 border-b border-border/60 px-4 py-2 text-sm">
           <PlugZapIcon className="size-4 text-muted-foreground" aria-hidden />
           <span className="min-w-0 flex-1">
-            {t(`collapsed.${data.overall}`, { count: pendingConnections(data.items) })}
+            {gap
+              ? t(`collapsed.${absenceOf(gap)}`, { name: gap.name ?? '', tools: absent(gap) })
+              : t(gaps.length > 0 ? 'collapsed.skill_tools' : `collapsed.${data.overall}`, {
+                  count: pendingConnections(data.items),
+                })}
           </span>
+          {gap ? (
+            <SkillToolFix
+              item={gap}
+              agentId={agentId}
+              pending={skillTool.pending}
+              onConnect={(tool) => void skillTool.connect(tool)}
+            />
+          ) : null}
           <StatusChip variant={data.overall} />
           <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
             {t('open')}

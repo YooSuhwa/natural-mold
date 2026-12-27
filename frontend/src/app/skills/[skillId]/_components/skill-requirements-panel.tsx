@@ -29,6 +29,7 @@ function Editor({
   save: ReturnType<typeof useSkillRequirements>['save']
 }) {
   const t = useTranslations('skill.studio.settings.requirements')
+  const status = useTranslations('readiness.panel.chip')
   const tools = useAttachableTools()
   const mcp = useAllMcpTools()
   const choices = [
@@ -49,7 +50,8 @@ function Editor({
     ...rows.map((r) => r.target_id),
     ...unlinked.flatMap((entry) => entry.candidates.map((row) => row.target_id)),
   ])
-  const available = choices.filter((x) => !taken.has(x.id))
+  const turnedOff = new Set(view.turned_off)
+  const available = choices.filter((x) => !taken.has(x.id) && !turnedOff.has(x.id))
   const dirty = discardUnavailable || JSON.stringify(rows) !== JSON.stringify(view.requirements)
   function update(row: SkillRequirement, patch: Partial<SkillRequirement>) {
     setRows(rows.map((r) => (r === row ? { ...r, ...patch } : r)))
@@ -89,16 +91,23 @@ function Editor({
                   {declared.get(row.logical_key)?.reason}
                 </span>
               )}
-              {view.unresolved[row.logical_key] && (
-                <span className="block text-xs text-muted-foreground">
-                  {t(
-                    view.unresolved[row.logical_key] === 'definition_changed'
-                      ? 'changed'
-                      : 'inspection',
-                  )}
-                </span>
+              {turnedOff.has(row.target_id) ? (
+                <span className="block text-xs text-muted-foreground">{t('blocked')}</span>
+              ) : (
+                view.unresolved[row.logical_key] && (
+                  <span className="block text-xs text-muted-foreground">
+                    {t(
+                      view.unresolved[row.logical_key] === 'definition_changed'
+                        ? 'changed'
+                        : 'inspection',
+                    )}
+                  </span>
+                )
               )}
             </span>
+            {turnedOff.has(row.target_id) && (
+              <StatusChip variant="limited" label={status('unavailable')} />
+            )}
             <label className="flex items-center gap-2">
               <Checkbox
                 checked={row.required}
@@ -195,6 +204,7 @@ function UnlinkedDeclaration({
   onConnect: (row: SkillRequirement) => void
 }) {
   const t = useTranslations('skill.studio.settings.requirements')
+  const status = useTranslations('readiness.panel.chip')
   const { name, reason } = describeDeclaration(entry, useTranslations('tool.catalog'))
   const names = new Map(choices.map((x) => [x.id, x.name]))
   const matches = entry.candidates.filter((row) => names.has(row.target_id))
@@ -207,11 +217,17 @@ function UnlinkedDeclaration({
           {t(entry.required ? 'required' : 'optional')}
         </span>
         {!entry.candidates.length && (
-          <span className="block text-xs text-muted-foreground">{t('noMatch')}</span>
+          <span className="block text-xs text-muted-foreground">
+            {t(entry.blocked ? 'blocked' : 'noMatch')}
+          </span>
         )}
       </span>
-      <StatusChip variant="needs_connection" />
-      {entry.candidates.length ? (
+      {entry.blocked ? (
+        <StatusChip variant="limited" label={status('unavailable')} />
+      ) : (
+        <StatusChip variant="needs_connection" />
+      )}
+      {entry.blocked ? null : entry.candidates.length ? (
         <Select
           value={null}
           disabled={disabled || !matches.length}

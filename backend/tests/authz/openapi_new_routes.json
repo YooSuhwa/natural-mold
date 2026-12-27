@@ -55814,6 +55814,10 @@
     "DeclaredTool": {
       "description": "What the package asks for, with the rows its editor may save for it.",
       "properties": {
+        "blocked": {
+          "title": "Blocked",
+          "type": "boolean"
+        },
         "candidates": {
           "items": {
             "$ref": "#/components/schemas/Requirement"
@@ -55868,7 +55872,8 @@
         "mcp",
         "required",
         "reason",
-        "candidates"
+        "candidates",
+        "blocked"
       ],
       "title": "DeclaredTool",
       "type": "object"
@@ -74331,7 +74336,9 @@
             "notify_owner",
             "connect",
             "oauth_start",
-            "choose_model_key"
+            "choose_model_key",
+            "link_tool",
+            "open_skill"
           ],
           "title": "Type",
           "type": "string"
@@ -74419,6 +74426,34 @@
           ],
           "title": "Agent Id"
         },
+        "blocked_tools": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Blocked Tools"
+        },
+        "candidates": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/components/schemas/ReadinessToolCandidate"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Candidates"
+        },
         "count": {
           "anyOf": [
             {
@@ -74458,6 +74493,7 @@
             "tool",
             "mcp_server",
             "skill",
+            "skill_tool",
             "sub_agent",
             "middleware"
           ],
@@ -74589,6 +74625,34 @@
         "agent_ids"
       ],
       "title": "ReadinessSummaryRequest",
+      "type": "object"
+    },
+    "ReadinessToolCandidate": {
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "tool",
+            "mcp"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "name"
+      ],
+      "title": "ReadinessToolCandidate",
       "type": "object"
     },
     "ReasoningMessage": {
@@ -75416,6 +75480,14 @@
           ],
           "title": "Revision Id"
         },
+        "turned_off": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Turned Off",
+          "type": "array"
+        },
         "unresolved": {
           "additionalProperties": {
             "type": "string"
@@ -75430,7 +75502,8 @@
         "revision_id",
         "affected_links",
         "unresolved",
-        "declared"
+        "declared",
+        "turned_off"
       ],
       "title": "RequirementView",
       "type": "object"

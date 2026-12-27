@@ -42,6 +42,8 @@ class DeclaredTool(BaseModel):
     required: bool
     reason: str | None
     candidates: list[Requirement]
+    blocked: bool
+    """The company turned off every tool that could answer it."""
 
 
 class RequirementView(Requirements):
@@ -50,3 +52,5 @@ class RequirementView(Requirements):
     affected_links: int
     unresolved: dict[str, str]
     declared: list[DeclaredTool]
+    turned_off: list[UUID]
+    """The chosen and matching tools the company's policy hides from every run."""

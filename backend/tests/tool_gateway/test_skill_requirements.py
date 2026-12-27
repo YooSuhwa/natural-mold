@@ -20,6 +20,7 @@ from app.exceptions import AppError
 from app.mcp import sdk
 from app.models.installation_plan import SkillToolRequirement
 from app.models.mcp_tool import AgentMcpToolLink
+from app.models.resource_policy import ResourcePolicy
 from app.models.skill import AgentSkillLink, Skill
 from app.models.skill_evaluation import SkillEvaluationRun
 from app.models.tool import AgentToolLink, Tool
@@ -315,6 +316,7 @@ async def test_the_editor_connects_a_declared_tool_under_the_name_that_runs_look
         }
         return await name_bindings(db, unit_context(TEST_USER_ID), raw, [_attached(inventory)])
 
+    assert not any(entry["blocked"] for entry in declared.values())
     [row] = declared["inventory"]["candidates"]
     stray = {**row, "logical_key": f"tool.{uuid4().hex}"}
     saved = await client.put(path, headers=version, json={"requirements": [stray]})
@@ -325,6 +327,61 @@ async def test_the_editor_connects_a_declared_tool_under_the_name_that_runs_look
     saved = await client.put(path, headers=version, json={"requirements": [row]})
     assert saved.status_code == 200, saved.text
     assert await names() == {"inventory": "inventory"}
+
+
+@pytest.mark.usefixtures("legacy_skill_policy")
+async def test_the_editor_is_told_which_declared_tools_the_company_turned_off(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(settings, "data_root", str(tmp_path))
+    created = await client.post(
+        "/api/skills", json={"name": "Stock", "description": "d", "content": _skill_md("stock")}
+    )
+    skill = await db.get_one(Skill, UUID(created.json()["id"]))
+    remote = {"origin": "https://mcp.example.test", "tool": "calendar-tool"}
+    skill.execution_profile = {
+        "tool_dependencies": [
+            {"key": "inventory", "definition_key": "http_request"},
+            {"key": "calendar_read", "mcp": remote},
+            "research_search",
+            "tavily_search",
+        ]
+    }
+    off = await add_tool(db, name="off")
+    left = await add_tool(db, name="left")
+    search = await _search_tool(db, "search")
+    server, remote_tool = await add_server(db, name="calendar")
+    tenant = unit_context(TEST_USER_ID).tenant_id
+
+    async def turn_off(*keys: str) -> None:
+        for key in keys:
+            db.add(ResourcePolicy(tenant_id=tenant, resource_key=key, enabled=False))
+        await db.commit()
+
+    await turn_off(f"tool:{off.id}", f"tool:{search.id}", f"mcp_server:{server.id}")
+    path = f"/api/skills/{skill.id}/tool-requirements"
+    response = await client.get(path)
+    view = response.json()
+    assert {
+        entry["key"]: ([row["target_id"] for row in entry["candidates"]], entry["blocked"])
+        for entry in view["declared"]
+    } == {
+        "inventory": ([str(left.id)], False),
+        "calendar_read": ([], True),
+        "research_search": ([], True),
+        "tavily_search": ([], False),
+    }
+    gone = {str(off.id), str(search.id), str(remote_tool.id)}
+    assert set(view["turned_off"]) == gone
+
+    [row] = view["declared"][0]["candidates"]
+    version = {"If-Match": response.headers["etag"]}
+    saved = await client.put(path, headers=version, json={"requirements": [row]})
+    assert saved.status_code == 200, saved.text
+    await turn_off(f"tool:{left.id}")
+    view = (await client.get(path)).json()
+    assert view["requirements"] == [row]
+    assert set(view["turned_off"]) == {*gone, str(left.id)}
 
 
 async def test_installation_never_guesses_between_two_matching_local_tools(

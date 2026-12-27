@@ -112,13 +112,15 @@ async def view(
         else:
             unresolved[row.logical_key] = "inspection_required"
         result.append(value)
+    declared, turned_off = await declared_tools(db, ctx, skill, authz, result)
     return RequirementView(
         etag=tag(skill),
         revision_id=skill.current_revision_id,
         affected_links=count or 0,
         requirements=result,
         unresolved=unresolved,
-        declared=await declared_tools(db, ctx, skill, authz),
+        declared=declared,
+        turned_off=turned_off,
     )
 
 

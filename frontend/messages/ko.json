@@ -7350,6 +7350,7 @@
           "connect": "연결할 도구 선택",
           "connectNamed": "{name}: 연결할 도구 선택",
           "noMatch": "맞는 도구가 없어요. 먼저 추가한 뒤 연결해 주세요.",
+          "blocked": "회사에서 사용을 막은 도구예요.",
           "openTools": "도구 추가하기",
           "openServers": "MCP 서버 추가하기",
           "add": "도구 추가",
@@ -10514,7 +10515,8 @@
         "ready": "모든 항목을 바로 쓸 수 있어요",
         "needs_connection": "필수 항목 {count}개를 연결하면 바로 쓸 수 있어요",
         "limited": "일부 선택 항목은 이번 실행에서 빠져요",
-        "blocked": "필수 항목을 쓸 수 없어 대화를 시작할 수 없어요"
+        "blocked": "필수 항목을 쓸 수 없어 대화를 시작할 수 없어요",
+        "skill_tool": "대화는 시작할 수 있어요. 도구가 빠진 스킬은 일부 기능을 쓰지 못해요"
       },
       "required": "필수",
       "optional": "선택",
@@ -10524,7 +10526,8 @@
         "mcp_server": "MCP 서버",
         "skill": "스킬",
         "sub_agent": "하위 에이전트",
-        "middleware": "실행 보조 기능"
+        "middleware": "실행 보조 기능",
+        "skill_tool": "도구가 빠진 스킬"
       },
       "search": {
         "title": "검색 연결과 비용",
@@ -10551,7 +10554,12 @@
         "middleware_skipped": "이 보조 기능은 실행할 때 빠져요",
         "mcp_tool_missing": "서버가 더 이상 제공하지 않는 도구예요: {tools}. MCP 서버 화면에서 도구를 새로고침하거나 에이전트에서 빼야 해요",
         "model_key_mismatch": "연결한 키가 이 모델과 다른 제공자의 키예요. 에이전트 설정에서 다시 골라야 해요.",
-        "model_key_mismatch_owner": "연결한 키가 이 모델과 다른 제공자의 키예요. 소유자가 에이전트 설정에서 다시 골라야 해요."
+        "model_key_mismatch_owner": "연결한 키가 이 모델과 다른 제공자의 키예요. 소유자가 에이전트 설정에서 다시 골라야 해요.",
+        "skill_tool_missing": "이 스킬에 필요한 도구가 연결되지 않았어요: {tools}",
+        "skill_tool_unsettled": "이 스킬이 쓸 도구가 정해지지 않았어요: {tools}. 스킬 화면에서 골라 주세요",
+        "skill_tool_blocked": "회사에서 사용을 막은 도구라 이 스킬이 쓸 수 없어요: {tools}",
+        "skill_tool_counted": "필요한 도구를 쓸 수 없어 일부 기능이 빠져요",
+        "skill_tool_added": "{name} 연결을 추가했어요. 저장하면 이 스킬이 쓸 수 있어요"
       },
       "chip": {
         "ready": "사용 가능",
@@ -10575,12 +10583,22 @@
       "collapsed": {
         "needs_connection": "필수 항목 {count}개 연결이 필요해요",
         "limited": "일부 항목이 이번 실행에서 빠져요",
-        "blocked": "지금은 이 에이전트를 쓸 수 없어요"
+        "blocked": "지금은 이 에이전트를 쓸 수 없어요",
+        "skill_tool_missing": "{name} 스킬에 필요한 도구가 연결되지 않았어요: {tools}",
+        "skill_tool_unsettled": "{name} 스킬이 쓸 도구가 정해지지 않았어요: {tools}",
+        "skill_tool_blocked": "{name} 스킬에 필요한 도구를 회사에서 막아 두었어요: {tools}",
+        "skill_tools": "필요한 도구를 쓸 수 없는 스킬이 있어요"
       },
       "open": "점검 보기",
       "confirm": "확인",
       "notifyNone": "소유자에게 알리지 못했어요. 소유자 계정을 확인할 수 없어요.",
-      "openSettings": "설정 열기"
+      "openSettings": "설정 열기",
+      "connectTool": "{name} 연결",
+      "chooseTool": "도구 골라 연결",
+      "addTool": "도구 추가하기",
+      "openSkill": "스킬 열기",
+      "toolConnected": "{name} 연결을 마쳤어요",
+      "toolConnectFailed": "도구를 연결하지 못했어요. 잠시 후 다시 시도해 주세요"
     },
     "binding": {
       "title": "{name} 연결",

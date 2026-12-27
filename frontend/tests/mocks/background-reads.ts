@@ -23,6 +23,7 @@ export function backgroundReads(base: string) {
         unresolved: {},
         affected_links: 0,
         declared: [],
+        turned_off: [],
       } satisfies SkillRequirements),
     ),
     ...[

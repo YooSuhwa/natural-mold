@@ -15,7 +15,9 @@ ReadinessResult = Literal[
     "ready", "no_permission", "connect_by_me", "owner_must_connect", "unavailable"
 ]
 ReadinessOverall = Literal["ready", "needs_connection", "limited", "blocked"]
-ReadinessKind = Literal["llm_model", "tool", "mcp_server", "skill", "sub_agent", "middleware"]
+ReadinessKind = Literal[
+    "llm_model", "tool", "mcp_server", "skill", "skill_tool", "sub_agent", "middleware"
+]
 
 
 class ReadinessCredential(BaseModel):
@@ -26,8 +28,22 @@ class ReadinessCredential(BaseModel):
 
 
 class ReadinessAction(BaseModel):
-    type: Literal["request_access", "notify_owner", "connect", "oauth_start", "choose_model_key"]
+    type: Literal[
+        "request_access",
+        "notify_owner",
+        "connect",
+        "oauth_start",
+        "choose_model_key",
+        "link_tool",
+        "open_skill",
+    ]
     via: str | None = None
+
+
+class ReadinessToolCandidate(BaseModel):
+    kind: Literal["tool", "mcp"]
+    id: uuid.UUID
+    name: str
 
 
 class ReadinessItemResponse(BaseModel):
@@ -41,6 +57,8 @@ class ReadinessItemResponse(BaseModel):
     credential: ReadinessCredential | None = None
     action: ReadinessAction | None = None
     missing_tools: list[str] | None = None
+    blocked_tools: list[str] | None = None
+    candidates: list[ReadinessToolCandidate] | None = None
     search_accounts: (
         dict[Literal["tavily", "searxng", "owner", "caller", "company", "operator"], bool] | None
     ) = None
@@ -74,4 +92,5 @@ __all__ = [
     "ReadinessItemResponse",
     "ReadinessSummary",
     "ReadinessSummaryRequest",
+    "ReadinessToolCandidate",
 ]
