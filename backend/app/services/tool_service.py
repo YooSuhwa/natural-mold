@@ -31,7 +31,7 @@ from app.authz.private_actor import (
     resolve_private_actor,
 )
 from app.authz.resource_gate import TOOL, gate_list, gate_row
-from app.authz.scoping import private_scope_predicate, resource_candidates
+from app.authz.scoping import private_scope_predicate, resource_candidates, same_private_scope
 from app.authz.service import AuthzService
 from app.credentials.validation import require_credential_use
 from app.dependencies import CurrentUser
@@ -45,6 +45,8 @@ from app.services import audit_service
 from app.tools.execution_scope import ToolRunOptions, ToolRunTarget
 from app.tools.registry import registry as tool_registry
 from app.tools.runner import ToolRunResult, run_tool
+from app.tools.tier_hold import held, keep_tier
+from app.tools.tiers import tool_tier
 
 
 async def load_owned(
@@ -79,6 +81,15 @@ async def _reload(
     if authz is None or not authz.enforces("tool"):
         return await load_owned(db, tool_id, context)
     row = await db.get(Tool, tool_id)
+    if row is None:
+        raise tool_not_found()
+    return row
+
+
+async def _hold(db: AsyncSession, tool: Tool) -> Tool:
+    """The tool held for a change, while it still belongs to whom the caller was checked for."""
+    same_owner = same_private_scope(Tool, tool)
+    row = await db.scalar(held(select(Tool).where(Tool.id == tool.id, same_owner)))
     if row is None:
         raise tool_not_found()
     return row
@@ -153,8 +164,15 @@ async def update_tool(
     context: OrgContext,
     data: ToolPatch,
     authz: AuthzService | None = None,
-) -> Tool:
+) -> int | None:
+    """Returns the tier the edit would have lowered."""
     tool = await _reload(db, tool.id, context, authz)
+    if "credential_id" in data.model_fields_set:
+        await require_credential_use(
+            db, credential_id=data.credential_id, context=context, authz=authz, allow_company=True
+        )
+    tool = await _hold(db, tool)
+    tier = tool_tier(tool)
     if (data.name is not None and data.name != tool.name) or (
         data.description is not None and data.description != tool.description
     ):
@@ -165,21 +183,19 @@ async def update_tool(
         tool.description = data.description
     if data.parameters is not None:
         tool.parameters = data.parameters
-    if data.credential_id is not None or "credential_id" in data.model_fields_set:
-        await require_credential_use(
-            db, credential_id=data.credential_id, context=context, authz=authz, allow_company=True
-        )
+    if "credential_id" in data.model_fields_set:
         tool.credential_id = data.credential_id
     if data.enabled is not None:
         tool.enabled = data.enabled
+    kept = keep_tier(tool, tier, tool_tier(tool))
     await db.flush()
-    return tool
+    return kept
 
 
 async def delete_tool(
     db: AsyncSession, *, tool: Tool, context: OrgContext, authz: AuthzService | None = None
 ) -> None:
-    tool = await _reload(db, tool.id, context, authz)
+    tool = await _hold(db, await _reload(db, tool.id, context, authz))
     await db.delete(tool)
     await db.flush()
 

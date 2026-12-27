@@ -461,22 +461,25 @@ async def _decide_tools(
     decision: review.Decision,
     actor_id: uuid.UUID,
 ) -> int:
+    from app.tools.tier_hold import decide_definition, held
+
     shown = {
         str(t.get("id")): t.get("fingerprint") for t in _card_tools(row) if t.get("fingerprint")
     }
     if not shown:
         return 0
-    tools = (await db.scalars(select(McpTool).where(McpTool.server_id == server.id))).all()
+    listed = select(McpTool).where(McpTool.server_id == server.id).order_by(McpTool.id)
+    tools = (await db.scalars(held(listed))).all()
     done = 0
     for tool in tools:
         if str(tool.id) not in shown:
             continue
         try:
-            review.decide(
+            decide_definition(
                 tool,
+                server,
                 decision,
                 reviewer_id=actor_id,
-                server_url=server.url,
                 expected_fingerprint=shown[str(tool.id)],
             )
         except review.ReviewConflict as exc:

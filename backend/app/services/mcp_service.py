@@ -52,6 +52,7 @@ from app.schemas.mcp import (
 )
 from app.services import audit_service
 from app.services.mcp_health_poll import poll_mcp_servers_health as poll_mcp_servers_health
+from app.tools.tier_hold import decide_definition, held
 
 logger = logging.getLogger(__name__)
 
@@ -632,10 +633,11 @@ async def record_import_audit(
     )
 
 
-async def server_tool(db: AsyncSession, server: McpServer, tool_id: uuid.UUID) -> McpTool:
-    tool = await db.scalar(
-        select(McpTool).where(McpTool.id == tool_id, McpTool.server_id == server.id)
-    )
+async def server_tool(
+    db: AsyncSession, server: McpServer, tool_id: uuid.UUID, *, hold: bool = False
+) -> McpTool:
+    found = select(McpTool).where(McpTool.id == tool_id, McpTool.server_id == server.id)
+    tool = await db.scalar(held(found) if hold else found)
     if tool is None:
         raise NotFoundError("MCP_TOOL_NOT_FOUND", "MCP tool not found")
     return tool
@@ -662,15 +664,11 @@ async def review_tool(
     request: Request,
 ) -> McpTool:
     """A server manager approves or rejects the version waiting for review (audited)."""
-    tool = await server_tool(db, server, tool_id)
-    before = tool.review_state
+    tool = await server_tool(db, server, tool_id, hold=True)
+    before, tier = tool.review_state, tool.risk_tier
     try:
-        applied = review.decide(
-            tool,
-            decision,
-            reviewer_id=user.id,
-            server_url=server.url,
-            expected_fingerprint=fingerprint,
+        applied = decide_definition(
+            tool, server, decision, reviewer_id=user.id, expected_fingerprint=fingerprint
         )
     except review.ReviewConflict as exc:
         await record_server_audit(
@@ -697,6 +695,7 @@ async def review_tool(
             "fingerprint": applied,
             "state_before": before,
             "state_after": tool.review_state,
+            "risk_tier_kept": tool.risk_tier if tool.risk_tier != tier else None,
         },
     )
     if decision == "approve":

@@ -23,6 +23,8 @@ from app.models.marketplace import MarketplaceVersion, SkillCredentialBinding
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.skill import Skill
+from app.tools.tier_hold import held, keep_tier
+from app.tools.tiers import mcp_tier
 
 
 async def _persist_bindings(
@@ -235,11 +237,8 @@ async def _materialize_mcp_tool_snapshot(
         valid_names.add(name)
         enabled = name in enabled_names if enabled_names is not None else True
         input_schema = row.get("input_schema") if isinstance(row.get("input_schema"), dict) else {}
-        tool = (
-            await db.execute(
-                select(McpTool).where(McpTool.server_id == server.id, McpTool.name == name).limit(1)
-            )
-        ).scalar_one_or_none()
+        found = select(McpTool).where(McpTool.server_id == server.id, McpTool.name == name)
+        tool = await db.scalar(held(found.limit(1)))
         if tool is None:
             tool = McpTool(
                 id=uuid.uuid4(),
@@ -252,8 +251,10 @@ async def _materialize_mcp_tool_snapshot(
             )
             db.add(tool)
         else:
+            tier = mcp_tier(tool, server)
             tool.description = row.get("description")
             tool.input_schema = input_schema
+            keep_tier(tool, tier, mcp_tier(tool, server))
             if not preserve_enabled:
                 tool.enabled = enabled
             tool.last_seen_at = _now()

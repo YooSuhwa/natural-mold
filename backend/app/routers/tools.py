@@ -170,7 +170,7 @@ async def update_tool(
     authz: AuthzService = Depends(get_authz),
 ) -> ToolInstanceResponse:
     tool = await tool_service.load_owned(db, tool_id, context, authz=authz, permission="can_edit")
-    await tool_service.update_tool(db, tool=tool, context=context, data=payload, authz=authz)
+    kept = await tool_service.update_tool(db, tool=tool, context=context, data=payload, authz=authz)
     if payload.credential_id is not None:
         await require_unshared_for_personal(db, context, tool)
     await db.commit()
@@ -184,6 +184,7 @@ async def update_tool(
         metadata={
             "changed_fields": sorted(payload.model_fields_set),
             "credential_changed": "credential_id" in payload.model_fields_set,
+            "risk_tier_kept": kept,
         },
     )
     await db.commit()
