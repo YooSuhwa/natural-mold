@@ -20,7 +20,7 @@ from app.skills.intake.agent_grade import grade_goal
 from app.skills.intake.agent_record import AgentRecord
 from app.skills.intake.agent_workspace import TrialWorkspace
 from app.skills.intake.rule_grader import grade_trial
-from scripts.record_skill_evaluation import RECORDED, request_sha256
+from scripts.record_skill_evaluation import RECORDED, from_responses, request_sha256
 from tests.llm_contract.skill_cases import Job
 
 _ORIGIN = "https://gateway.invalid"
@@ -59,7 +59,9 @@ class _Caller:
         recording = json.loads(path.read_bytes())
         assert recording["skill"] == job.slug and recording["scenario"] == scenario
         self.model = recording["model"]
-        self.turns = iter(recording["turns"])
+        self.expected = recording["turns"]
+        self.turns = iter(self.expected)
+        self.exchanges: list[tuple[str, bytes, httpx.Response]] = []
         self.name = path.name
         self.sent = {"agent": 0, "grade": 0}
 
@@ -78,8 +80,12 @@ class _Caller:
         headers = {
             "x-litellm-call-id": f"synthetic_{purpose}_{number}",
             "x-litellm-response-cost": _SYNTHETIC_COST,
+            "x-litellm-model-group": self.model,
+            "x-litellm-attempted-fallbacks": "0",
         }
-        return httpx.Response(200, json=turn["response"], headers=headers)
+        response = httpx.Response(200, json=turn["response"], headers=headers)
+        self.exchanges.append((purpose, request.content, response))
+        return response
 
     def client(self, **options):
         return outbound_http_client(transport=httpx.MockTransport(self.respond), **options)
@@ -176,6 +182,8 @@ async def replay(
         )
         assert reason is None and grade and grade["reason"]
         assert next(caller.turns, None) is None, f"{caller.name}에 재생하지 않은 응답이 있습니다."
+    captured = from_responses(job.slug, scenario, caller.exchanges, (_ORIGIN,))
+    assert captured["turns"] == caller.expected, f"{caller.name}의 재생 전후 녹화본이 다릅니다."
     result = await grade_trial(
         record=record,
         case=case,
