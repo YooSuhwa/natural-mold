@@ -4,7 +4,7 @@ from alembic import op
 from app.migrations.org_authz_v1.rls_policies import create_policy_sql, enable_sql, table_policy
 
 revision = "s02_skill_evaluation_trials"
-down_revision = "c448_mcp_call_timeout"
+down_revision = "t01_attempt_tokens"
 branch_labels = None
 depends_on = None
 
