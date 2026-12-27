@@ -6,6 +6,7 @@ import asyncio
 import base64
 import copy
 import re
+import traceback
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -102,6 +103,14 @@ async def test_an_http_refusal_keeps_its_status_and_challenge(status: int) -> No
     assert caught.value.response.headers["WWW-Authenticate"] == CHALLENGE
     if status == 403:
         assert error.kind == "insufficient_scope"
+
+
+async def test_the_traceback_of_a_refusal_leaves_out_the_query_of_the_address() -> None:
+    with refusing(404, "") as url:
+        address = f"{url}?key=s3cret"
+        with pytest.raises(sdk.ServerRefusal) as refused:
+            await sdk.discover(sdk.http_transport("sse", address))
+    assert "s3cret" not in "".join(traceback.format_exception(refused.value))
 
 
 async def test_only_a_refusal_of_the_first_request_shows_the_call_was_not_sent() -> None:

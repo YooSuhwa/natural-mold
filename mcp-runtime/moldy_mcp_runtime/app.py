@@ -13,6 +13,7 @@ store, so replicas need nothing shared.
 from __future__ import annotations
 
 import contextlib
+import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -78,8 +79,19 @@ async def healthz(_request: Request) -> Response:
     return JSONResponse({"status": "ok"})
 
 
+def _drop_query(record: logging.LogRecord) -> bool:
+    """Servers take keys in the query of their address, which uvicorn logs in full."""
+    if isinstance(record.args, tuple):
+        record.args = tuple(
+            arg.partition("?")[0] if isinstance(arg, str) else arg for arg in record.args
+        )
+    return True
+
+
 def create_app() -> Starlette:
     tokens.secret()
+    for name in ("uvicorn.access", "uvicorn.error"):
+        logging.getLogger(name).addFilter(_drop_query)
     diagnostics = diagnostics_server().http_app(path="/", stateless_http=True, json_response=True)
 
     @contextlib.asynccontextmanager

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any
 
@@ -11,6 +12,13 @@ from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 
 from tests.conftest import make_token
+
+WEBSOCKET = {
+    "Connection": "Upgrade",
+    "Upgrade": "websocket",
+    "Sec-WebSocket-Version": "13",
+    "Sec-WebSocket-Key": "AAAAAAAAAAAAAAAAAAAAAA==",
+}
 
 
 async def _whoami(url: str, token: str) -> dict[str, Any]:
@@ -27,6 +35,25 @@ async def test_health(runtime_url: str) -> None:
     async with httpx.AsyncClient() as http:
         response = await http.get(f"{runtime_url}/healthz")
     assert response.json() == {"status": "ok"}
+
+
+@pytest.mark.parametrize(
+    ("headers", "line"),
+    [({}, '"GET /nowhere HTTP/1.1" 404'), (WEBSOCKET, '"WebSocket /nowhere" 403')],
+)
+async def test_an_address_is_logged_without_its_query(
+    runtime_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    headers: dict[str, str],
+    line: str,
+) -> None:
+    for name in ("uvicorn.access", "uvicorn.error"):
+        monkeypatch.setattr(logging.getLogger(name), "handlers", [caplog.handler])
+        caplog.set_level(logging.INFO, name)
+    async with httpx.AsyncClient() as http:
+        await http.get(f"{runtime_url}/nowhere?key=s3cret", headers=headers)
+    assert line in caplog.text
 
 
 async def test_a_valid_token_reaches_the_tool_with_its_claims(runtime_url: str) -> None:

@@ -127,6 +127,16 @@ class _Stream(httpx2.AsyncByteStream):
         await self._response.aclose()
 
 
+class _Response(httpx2.Response):
+    def raise_for_status(self) -> httpx2.Response:
+        """The library's message holds the whole address, where servers take keys."""
+        if self.is_success:
+            return self
+        raise httpx2.HTTPStatusError(
+            f"MCP server answered HTTP {self.status_code}", request=self.request, response=self
+        )
+
+
 @dataclass(slots=True)
 class _Refusal:
     status_code: int
@@ -220,7 +230,7 @@ class HttpxBridge(httpx2.AsyncBaseTransport):
             )
         if refused and self._exchange.stop is not None:
             self._exchange.stop()
-        return httpx2.Response(
+        return _Response(
             response.status_code,
             headers=list(response.headers.multi_items()),
             stream=_Stream(response),
