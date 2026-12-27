@@ -73,26 +73,42 @@ async def wait_for_phase(child: asyncio.subprocess.Process, phase: str) -> dict:
 
 
 async def assert_live_owner(lane: AgentLane, run_id: UUID) -> None:
-    lock = text("""
-        SELECT l.pid FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
-         WHERE l.locktype = 'advisory' AND l.granted
+    leader_key = ownership._SKILL_EVALUATION_WORKER_LOCK_ID
+    run_key = ownership._run_key(run_id)
+    locks = text("""
+        SELECT (l.classid::bigint << 32) | l.objid::bigint AS lock_id,
+               l.pid, a.state, a.xact_start
+          FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+         WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
            AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
            AND a.datname = current_database() AND a.usename = current_user
-           AND l.classid::bigint = :high AND l.objid::bigint = :low AND l.objsubid = 1
-           AND a.state NOT LIKE 'idle in transaction%'
+           AND ((l.classid::bigint << 32) | l.objid::bigint) IN (:leader, :run)
     """)
-    async with lane.sessions() as db:
-        assert not await ownership.claim_recovery(db, run_id)
-        owners = []
-        for key in (ownership._SKILL_EVALUATION_WORKER_LOCK_ID, ownership._run_key(run_id)):
-            owners.append(
-                (
-                    await db.execute(
-                        lock, {"high": (key >> 32) & 0xFFFFFFFF, "low": key & 0xFFFFFFFF}
-                    )
-                ).scalar_one()
-            )
-        assert owners[0] != owners[1]
+    first = None
+    rows = []
+    try:
+        async with asyncio.timeout(30), lane.sessions() as db:
+            while True:
+                assert not await ownership.claim_recovery(db, run_id)
+                rows = (await db.execute(locks, {"leader": leader_key, "run": run_key})).all()
+                by_key = {row.lock_id: row for row in rows}
+                assert len(rows) == 2 and by_key.keys() == {leader_key, run_key}, (
+                    f"Expected leader {leader_key} and run {run_key}, observed {rows}"
+                )
+                leader, active = by_key[leader_key], by_key[run_key]
+                assert leader.pid != active.pid, rows
+                assert active.state == "idle" and active.xact_start is None, active
+                owners = (leader.pid, active.pid)
+                if first is None:
+                    first = owners
+                assert owners == first, rows
+                if leader.state == "idle":
+                    assert leader.xact_start is None, leader
+                    return
+                assert leader.state in {"active", "idle in transaction"}, leader
+                await db.rollback()
+    except TimeoutError:
+        pytest.fail(f"Leader check did not finish with both lock owners idle: {rows}")
 
 
 async def pinned_run(run_id: UUID):
