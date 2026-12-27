@@ -7830,7 +7830,7 @@
           "requires_manual_login": "Requires manual login",
           "stdio_risk": "stdio risk",
           "timeout_seconds": "Timeout",
-          "tool_dependencies": "Hosted tools",
+          "tool_dependencies": "Tools used",
           "notes": "Notes"
         },
         "boolean": {
@@ -7950,7 +7950,7 @@
         "resourceType": "Resource type:",
         "latestVersion": "Latest version:",
         "supportLevel": "Support level:",
-        "hostedTools": "Includes hosted tools:",
+        "tools": "Tools used",
         "customName": "Custom name (optional)"
       },
       "credentialHelp": "Connect credentials required by this marketplace resource. Optional items can be skipped. Missing required credentials leave the installation in <code>needs_setup</code>.",

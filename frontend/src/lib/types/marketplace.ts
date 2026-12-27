@@ -1,3 +1,5 @@
+import type { ToolDeclaration } from './skill'
+
 export type MarketplaceResourceType = 'agent' | 'mcp' | 'skill'
 
 export type MarketplaceVisibility = 'private' | 'restricted' | 'public' | 'unlisted' | 'system'
@@ -81,7 +83,7 @@ export interface ExecutionProfile {
   runners?: string[]
   requires_network?: boolean
   timeout_seconds?: number
-  tool_dependencies?: string[]
+  tool_dependencies?: (string | ToolDeclaration)[]
   notes?: string | null
   [key: string]: unknown
 }
