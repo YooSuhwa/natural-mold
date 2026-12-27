@@ -48,8 +48,8 @@ describe('SkillEvaluationRunDetail', () => {
       'interrupted: process restarted',
       '평가 작업을 처리하던 서버가 다시 시작돼 평가가 중단됐어요.',
     ],
-    ['timeout', '제한 시간이 지나 평가를 마쳤어요. 완료된 결과를 확인해 주세요.'],
-    ['run_timeout', '제한 시간이 지나 평가를 마쳤어요. 완료된 결과를 확인해 주세요.'],
+    ['timeout', '제한 시간이 지나 평가가 중단됐어요.'],
+    ['run_timeout', '제한 시간이 지나 평가가 중단됐어요.'],
     ['evaluation_interrupted', '평가가 중단됐어요. 다시 실행하려면 견적을 확인해 주세요.'],
     [
       'provider_unknown',
@@ -62,6 +62,7 @@ describe('SkillEvaluationRunDetail', () => {
     render(<SkillEvaluationRunDetail run={run} />)
     expect(screen.getByText('실패 원인')).toBeVisible()
     expect(screen.getByText(expected)).toBeVisible()
+    expect(screen.getByText('기록된 케이스 결과가 없습니다.')).toBeVisible()
     expect(screen.queryByText(value)).toBeNull()
     expect(run.error_message).toBe(value)
   })

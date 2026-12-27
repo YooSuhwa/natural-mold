@@ -6753,7 +6753,7 @@
           "failures": {
             "skill_held": "Evaluation stopped because the skill inspection could not be verified. Check the inspection status.",
             "restarted": "The evaluation stopped when its server restarted.",
-            "timeout": "The evaluation reached its time limit. Check the completed results.",
+            "timeout": "The evaluation stopped because it reached its time limit.",
             "evaluation_interrupted": "The evaluation was interrupted. Review a new estimate to run it again.",
             "queue_full": "The evaluation queue is full. Try again after a running evaluation finishes.",
             "provider_blocked": "The provider blocked the request. Check the selected cases and the provider’s usage rules.",
