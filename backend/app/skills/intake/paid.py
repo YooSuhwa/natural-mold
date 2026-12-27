@@ -25,7 +25,6 @@ from app.exceptions import AppError
 from app.models.model import Model
 from app.models.skill import Skill
 from app.models.skill_evaluation import SkillEvaluationSet
-from app.models.system_llm_setting import SystemLlmSetting
 from app.services.execution_contract.budget import Quote
 from app.services.execution_contract.effects import Intent
 from app.services.execution_contract.identity import digest, fingerprints
@@ -311,33 +310,19 @@ async def _quote(db, ctx, skill, cases, opts, *, expires, prompt) -> tuple[dict,
         raise AppError("run_too_long", "반복 횟수를 줄이거나 평가 셋을 나눠 주세요.", 422)
     timeout = maximum * per_call
     from app.models.organization import Tenant
-    from app.services.system_credential_resolver import allows_system_models, setting_credential
 
     from .evaluation import strip_commands
+    from .evaluation_routes import evaluation_role
 
     if strip_commands(cases.evals) != cases.evals:
         raise held()
-    company = await db.get(Tenant, ctx.tenant_id)
-
-    async def setting(tenant):
-        return await db.scalar(
-            select(SystemLlmSetting)
-            .filter_by(tenant_id=tenant, role=opts["grader_model_id"])
-            .execution_options(populate_existing=True)
-        )
-
-    model = await setting(ctx.tenant_id)
-    if (not model or not model.credential_id or not model.model_name) and allows_system_models(
-        company
-    ):
-        model = await setting(None)
-    if not model or not model.credential_id or not model.model_name:
+    company = await db.get(Tenant, ctx.tenant_id, populate_existing=True)
+    if not company or company.status != "active":
         raise held()
-    credential = await setting_credential(db, model.credential_id, tenant=company)
+    model, credential = await evaluation_role(db, company, opts["grader_model_id"])
     if (
-        not credential
-        or credential.status != "active"
-        or credential.definition_key not in {"openai", "anthropic", "openai_compatible"}
+        credential.definition_key not in {"openai", "anthropic", "openai_compatible"}
+        or not model.model_name
         or model.model_name.startswith(("o1", "o3", "o4", "gpt-5"))
     ):
         raise held()

@@ -113,6 +113,16 @@ async def _credential(
     return row
 
 
+async def evaluation_role(
+    db: AsyncSession, tenant: Tenant, role: str, *, availability: bool = False
+) -> tuple[SystemLlmSetting, Credential]:
+    if role not in ROLES:
+        raise _unavailable()
+    selected = await _setting(db, tenant, role)
+    credential = await _credential(db, tenant, selected, availability=availability)
+    return selected, credential
+
+
 async def _registered_model(
     db: AsyncSession,
     tenant: Tenant,
@@ -275,8 +285,7 @@ class _Connection:
 async def _connection(
     db: AsyncSession, tenant: Tenant, org: Organization, role: str, *, availability: bool
 ) -> _Connection:
-    selected = await _setting(db, tenant, role)
-    credential = await _credential(db, tenant, selected, availability=availability)
+    selected, credential = await evaluation_role(db, tenant, role, availability=availability)
     model = await _registered_model(db, tenant, org, credential, selected)
     url = model.base_url
     if model.provider == "openai_compatible" and not url:

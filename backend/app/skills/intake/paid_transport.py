@@ -82,10 +82,11 @@ class PaidCaller:
         await bind_org(db, ctx.tenant_id, ctx.org_id)
         skill = await db.get(Skill, context.skill_id, populate_existing=True)
         cases = await db.get(SkillEvaluationSet, context.evaluation_set_id, populate_existing=True)
-        self.price = await paid.verify_quote(db, ctx, skill, cases, plan)
+        await paid.verify_quote(db, ctx, skill, cases, plan)
         if compute_package_tree_hash(self.mounted) != plan["skill"]["installation"][2]:
             raise held()
         model = await paid.provider(db, plan)
+        self.price = await paid.verify_quote(db, ctx, skill, cases, plan)
         intent, quote = paid.allocation(context, slot)
         grant = await claim_evaluation(db, ctx, context.run_id, intent, quote)
         await db.commit()
