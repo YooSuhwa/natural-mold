@@ -171,12 +171,19 @@ async def test_unresolved_tool_call_and_nested_namespace_are_not_chat_fork_targe
 
 
 @pytest.mark.parametrize(
-    ("operation", "omitted"), [("edit", False), ("edit", True), ("regenerate", False)]
+    ("operation", "omitted", "blocked"),
+    [
+        ("edit", False, False),
+        ("edit", True, False),
+        ("regenerate", False, False),
+        ("regenerate", False, True),
+    ],
 )
 @pytest.mark.usefixtures("automatic_web_protection")
 async def test_committed_fork_rebuilds_just_its_branch_after_reopening_database(
     operation: str,
     omitted: bool,
+    blocked: bool,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from ag_ui.core import RunAgentInput
@@ -191,6 +198,12 @@ async def test_committed_fork_rebuilds_just_its_branch_after_reopening_database(
     from app.models.conversation_run import ConversationRun
     from app.models.conversation_run_input import ConversationRunInput
     from app.models.message_attachment import MessageAttachment
+    from app.models.organization import Tenant
+    from app.schemas.conversation_gate import (
+        SETTINGS_KEY,
+        WEB_PUBLISHED_KEY,
+        ConversationGateConfig,
+    )
     from app.security.ag_ui_delivery_envelope import DeliveryIdentity, open_delivery
     from app.services.ag_ui_commands import find_or_reserve
     from app.services.ag_ui_fork import prepare_fork_delivery
@@ -207,6 +220,17 @@ async def test_committed_fork_rebuilds_just_its_branch_after_reopening_database(
         seed = await seed_graph(db, conversations=1)
         if omitted:
             await db.execute(opt_out_of_chat_gate(seed.context.tenant_id))
+            await db.commit()
+        if blocked:
+            tenant = await db.get_one(Tenant, seed.context.tenant_id)
+            block = ConversationGateConfig(
+                web_mode="enforce", on_detection="block", prohibit_original=True
+            )
+            tenant.settings = {
+                **(tenant.settings or {}),
+                SETTINGS_KEY: block.model_dump(mode="json"),
+                WEB_PUBLISHED_KEY: True,
+            }
             await db.commit()
         ctx = seed.context
         uid = ctx.user_id
@@ -320,11 +344,13 @@ async def test_committed_fork_rebuilds_just_its_branch_after_reopening_database(
         expected = "edited turn" if operation == "edit" else "original branch"
         if not omitted:
             from app.conversation_gate.ingress import inspect_text
+            from app.conversation_gate.policy import saved_content_policy
             from app.guardrails.pinning import admission_policy_for_run
 
             policy = admission_policy_for_run(run.metadata_json, ctx.tenant_id)
             assert policy and policy.surface == "web_chat" and policy.prohibit_original
-            expected = await inspect_text(policy, expected + " " + email)
+            assert policy.action == ("block" if blocked else "redact")
+            expected = await inspect_text(saved_content_policy(policy), expected + " " + email)
             assert email not in expected and email not in repr(native)
             assert email not in (run.input_preview or "")
         assert [m.content for m in native["messages"].value] == ["" if omitted else expected]

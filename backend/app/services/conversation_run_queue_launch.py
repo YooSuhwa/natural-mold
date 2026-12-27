@@ -4,6 +4,7 @@ import logging
 import uuid
 from collections.abc import Mapping, Sequence
 from contextlib import nullcontext
+from functools import partial
 from typing import Any
 
 from fastapi import HTTPException
@@ -51,6 +52,7 @@ from app.services.connection_resume import resume_left_out, store_connection
 from app.services.conversation_run_worker import RunTaskAlreadyRegisteredError
 from app.services.room_queue_binding import room_start_deferred
 from app.services.room_work_budget import RoomBudgetExceeded
+from app.services.run_model_routing import decide_run_model, needs_choice, routed_model_id
 
 logger = logging.getLogger("app.services.conversation_run_queue_worker")
 
@@ -77,7 +79,7 @@ async def launch_claimed_input(input_id: uuid.UUID) -> ConversationRun | None:
     to launch: this process leaves it alone, also when it recovers after a restart.
     """
     with fresh_run_decision_scope():
-        return await _launch_claimed_input(input_id, leave_to_workers=True)
+        return await _launch_with_model(input_id, leave_to_workers=True)
 
 
 async def launch_claimed_input_here(
@@ -85,12 +87,36 @@ async def launch_claimed_input_here(
 ) -> ConversationRun | None:
     """Launch in this process: the worker that holds the run's job."""
     with fresh_run_decision_scope():
-        return await _launch_claimed_input(input_id, expected_run_id=expected_run_id)
+        return await _launch_with_model(input_id, expected_run_id=expected_run_id)
+
+
+class _ModelUndecided(Exception):
+    """The start is allowed, and the company wants a model chosen for this question first."""
+
+
+async def _launch_with_model(input_id: uuid.UUID, **options: Any) -> ConversationRun | None:
+    """Choose between two starts, so the question is read only after the first one was allowed.
+
+    No session is open while a model classifies the question, and the second start asks for
+    permission again.
+    """
+    try:
+        return await _launch_claimed_input(input_id, **options)
+    except _ModelUndecided:
+        scope = await facade_attr("_input_company")(input_id)
+        if scope is not None:
+            await decide_run_model(partial(facade_attr("_company_session"), scope), input_id)
+    with fresh_run_decision_scope():
+        return await _launch_claimed_input(input_id, model_decided=True, **options)
 
 
 @after_company_keys
 async def _launch_claimed_input(
-    input_id: uuid.UUID, *, leave_to_workers: bool = False, expected_run_id: uuid.UUID | None = None
+    input_id: uuid.UUID,
+    *,
+    leave_to_workers: bool = False,
+    expected_run_id: uuid.UUID | None = None,
+    model_decided: bool = False,
 ) -> ConversationRun | None:
     registry = facade_attr("get_run_task_registry")()
     cfg: AgentConfig | None = None
@@ -238,6 +264,8 @@ async def _launch_claimed_input(
                 await validate_ag_ui_queue_delivery(
                     db, context, queued, selected_checkpoint_id=selected, conversation_source=source
                 )
+            if not (model_decided or returning) and await needs_choice(db, input_id):
+                raise _ModelUndecided
             resolve_options: dict[str, Any] = {}
             if (
                 returning
@@ -247,6 +275,8 @@ async def _launch_claimed_input(
                 resolve_options["include_subagents"] = False
             if gate is not None and gate.surface == "room_text":
                 resolve_options["room_text_policy"] = gate
+            if (routed := await routed_model_id(db, run.id)) is not None:
+                resolve_options["routed_model_id"] = routed
             left_out = await resume_left_out(db, run.id) if queued.source == "resume" else None
             with connections_strict(left_out):
                 resolved: AgentConfig = await facade_attr("resolve_agent_context")(

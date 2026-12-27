@@ -16,6 +16,7 @@ from langchain_core.runnables import RunnableConfig
 
 from app.agent_runtime import mcp_auth_context, mcp_cache
 from app.agent_runtime.mcp_auth_errors import McpAuthError, classify_mcp_error
+from app.agent_runtime.tool_failures import MAY_HAVE_RUN
 from app.config import settings
 from app.tools.risk import ToolRiskLevel, get_tool_risk
 from tests.authz.f12_mock_mcp import SERVER_URL, MockMcpServer, mcp_config, status
@@ -236,8 +237,9 @@ async def test_transport_errors_keep_retry_and_text(
 
     result = await tool.ainvoke({**CALL, "name": name})
 
-    assert isinstance(result, ToolMessage) and result.status == "success"
+    assert isinstance(result, ToolMessage) and result.status == "error"
     assert str(result.content).startswith(f"[MCP Tool Error] {name}")
+    assert (MAY_HAVE_RUN in str(result.content)) == (risk == ToolRiskLevel.EXTERNAL_MUTATION)
     assert server.calls("tools/call") == attempts and marked == []
 
     down = MockMcpServer(discovery=lambda request: (_ for _ in ()).throw(httpx.ConnectError("x")))

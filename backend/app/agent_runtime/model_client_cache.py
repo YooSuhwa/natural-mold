@@ -5,12 +5,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
-import inspect
 import json
-import logging
 import weakref
 from collections import OrderedDict
-from collections.abc import Awaitable, Mapping
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from langchain_core.language_models import BaseChatModel
@@ -20,8 +18,6 @@ from app.http_ssl import get_outbound_ssl_context
 if TYPE_CHECKING:
     import httpx
     from openai import AsyncOpenAI, OpenAI
-
-logger = logging.getLogger("app.agent_runtime.model_factory")
 
 _MODEL_CACHE_MAXSIZE = 64
 _MODEL_CACHE: OrderedDict[tuple[Any, ...], BaseChatModel] = OrderedDict()
@@ -68,37 +64,6 @@ def _model_cache_key(
     )
 
 
-async def _await_close_result(result: Awaitable[Any]) -> None:
-    await result
-
-
-def _close_maybe_async(value: Any) -> None:
-    if value is None:
-        return
-    for method_name in ("close", "aclose"):
-        method = getattr(value, method_name, None)
-        if not callable(method):
-            continue
-        try:
-            result = method()
-        except Exception:
-            logger.debug("model cache client close failed", exc_info=True)
-            continue
-        if inspect.isawaitable(result):
-            try:
-                loop = asyncio.get_running_loop()
-            except RuntimeError:
-                asyncio.run(_await_close_result(result))
-            else:
-                loop.create_task(_await_close_result(result))
-        return
-
-
-def _close_cached_model(model: BaseChatModel) -> None:
-    for attr in ("http_async_client", "http_client", "async_client", "client"):
-        _close_maybe_async(getattr(model, attr, None))
-
-
 def _aclose_on(loop: asyncio.AbstractEventLoop, http: httpx.AsyncClient) -> None:
     """Close a dropped async pool on the loop its connections belong to, from any thread.
 
@@ -108,6 +73,20 @@ def _aclose_on(loop: asyncio.AbstractEventLoop, http: httpx.AsyncClient) -> None
     """
     with contextlib.suppress(RuntimeError):
         loop.call_soon_threadsafe(lambda: loop.create_task(http.aclose()))
+
+
+def close_when_unused(
+    sync_sdk: object, sync_http: httpx.Client, async_sdk: object, async_http: httpx.AsyncClient
+) -> None:
+    """Close each pool once the SDK client that uses it is collected.
+
+    A run keeps its model for the whole turn, so the caches only drop one. The SDK client is
+    watched and not the model, because ``model_copy`` shares the SDK client between models.
+    """
+    weakref.finalize(sync_sdk, sync_http.close).atexit = False
+    with contextlib.suppress(RuntimeError):
+        loop = asyncio.get_running_loop()
+        weakref.finalize(async_sdk, _aclose_on, loop, async_http).atexit = False
 
 
 def moderation_clients(api_key: str, base_url: str) -> tuple[OpenAI, AsyncOpenAI]:
@@ -133,10 +112,7 @@ def moderation_clients(api_key: str, base_url: str) -> tuple[OpenAI, AsyncOpenAI
         OpenAI(api_key=api_key, base_url=base_url, http_client=sync_http),
         AsyncOpenAI(api_key=api_key, base_url=base_url, http_client=async_http),
     )
-    weakref.finalize(clients[0], sync_http.close).atexit = False
-    with contextlib.suppress(RuntimeError):
-        loop = asyncio.get_running_loop()
-        weakref.finalize(clients[1], _aclose_on, loop, async_http).atexit = False
+    close_when_unused(clients[0], sync_http, clients[1], async_http)
     _MODERATION_CLIENTS[slot] = clients
     while len(_MODERATION_CLIENTS) > _MODEL_CACHE_MAXSIZE:
         _MODERATION_CLIENTS.popitem(last=False)
@@ -144,14 +120,12 @@ def moderation_clients(api_key: str, base_url: str) -> tuple[OpenAI, AsyncOpenAI
 
 
 def clear_model_cache() -> None:
-    """Clear cached model instances, closing their HTTP clients, and the moderation clients.
+    """Drop the cached models and moderation clients; a run may still use one of them.
 
-    A moderation pair is only dropped: a run may still hold it (``moderation_clients``).
+    Their connections close when nothing uses them any more (``close_when_unused``).
     """
 
-    while _MODEL_CACHE:
-        _, model = _MODEL_CACHE.popitem()
-        _close_cached_model(model)
+    _MODEL_CACHE.clear()
     _MODERATION_CLIENTS.clear()
 
 

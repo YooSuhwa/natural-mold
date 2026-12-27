@@ -12,6 +12,7 @@ from typing import Any
 from app.agent_runtime.ag_ui_v1_activities import public_activity_message_id
 from app.agent_runtime.ag_ui_v1_activity_payloads import canonical_uuid, public_usage
 from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.history_ids import checked_saved_id, saved_input_uuid
 from app.conversation_gate.ingress import inspect_text
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.publication_children import PublicationChildren
@@ -71,9 +72,11 @@ class RecipientPublication:
     async def _identifier(self, value: object, *, runtime: bool = False) -> str:
         if not isinstance(value, str) or not 0 < len(value) <= 200:
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-        return await inspect_text(
-            self.policy, value, identifier="runtime" if runtime else True, direction="egress"
-        )
+        if runtime:
+            return await checked_saved_id(self.policy, value, direction="egress")
+        if saved_input_uuid(self.policy, value):
+            return value
+        return await inspect_text(self.policy, value, identifier=True, direction="egress")
 
     async def publish(
         self, frame: dict[str, Any], *, checked_row: bool, discard_pending: bool

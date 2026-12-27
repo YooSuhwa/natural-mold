@@ -80,6 +80,9 @@ class DiscoveredModel:
     max_output_tokens: int | None = None
     cost_per_input_token: Decimal | None = None
     cost_per_output_token: Decimal | None = None
+    cost_per_cache_read_token: Decimal | None = None
+    cost_per_cache_write_token: Decimal | None = None
+    retires_on: str | None = None
     input_modalities: list[str] | None = None
     output_modalities: list[str] | None = None
     supports_vision: bool | None = None
@@ -103,6 +106,17 @@ class DiscoveredModel:
             "cost_per_output_token": (
                 str(self.cost_per_output_token) if self.cost_per_output_token is not None else None
             ),
+            "cost_per_cache_read_token": (
+                str(self.cost_per_cache_read_token)
+                if self.cost_per_cache_read_token is not None
+                else None
+            ),
+            "cost_per_cache_write_token": (
+                str(self.cost_per_cache_write_token)
+                if self.cost_per_cache_write_token is not None
+                else None
+            ),
+            "retires_on": self.retires_on,
             "input_modalities": self.input_modalities,
             "output_modalities": self.output_modalities,
             "supports_vision": self.supports_vision,
@@ -260,6 +274,7 @@ async def _discover_google(data: dict[str, Any]) -> list[DiscoveredModel]:
                 max_output_tokens=max_output,
                 cost_per_input_token=cost_in,
                 cost_per_output_token=cost_out,
+                **_cache_and_retirement("google_genai", model_id),
                 input_modalities=enriched.get("input_modalities"),
                 output_modalities=enriched.get("output_modalities"),
                 supports_vision=enriched.get("supports_vision"),
@@ -322,6 +337,9 @@ async def _discover_openrouter(data: dict[str, Any]) -> list[DiscoveredModel]:
                 max_output_tokens=top.get("max_completion_tokens"),
                 cost_per_input_token=cost_in,
                 cost_per_output_token=cost_out,
+                cost_per_cache_read_token=_to_decimal(pricing.get("input_cache_read")),
+                cost_per_cache_write_token=_to_decimal(pricing.get("input_cache_write")),
+                retires_on=item.get("expiration_date"),
                 input_modalities=input_mod,
                 output_modalities=output_mod,
                 supports_vision="image" in (input_mod or []) if input_mod else None,
@@ -383,6 +401,7 @@ async def _discover_openai_compatible(data: dict[str, Any]) -> list[DiscoveredMo
                 max_output_tokens=enriched.get("max_output_tokens"),
                 cost_per_input_token=cost_in,
                 cost_per_output_token=cost_out,
+                **_cache_and_retirement("openai_compatible", model_id),
                 input_modalities=enriched.get("input_modalities"),
                 output_modalities=enriched.get("output_modalities"),
                 supports_vision=enriched.get("supports_vision"),
@@ -408,6 +427,15 @@ def _to_decimal(value: Any) -> Decimal | None:
         return None
 
 
+def _cache_and_retirement(provider: str, model_id: str) -> dict[str, Any]:
+    enriched = enrich_model(f"{provider}/{model_id}")
+    return {
+        "cost_per_cache_read_token": _to_decimal(enriched.get("cost_per_cache_read_token")),
+        "cost_per_cache_write_token": _to_decimal(enriched.get("cost_per_cache_write_token")),
+        "retires_on": enriched.get("retires_on"),
+    }
+
+
 def _from_enriched(
     provider: str,
     model_id: str,
@@ -426,6 +454,7 @@ def _from_enriched(
         max_output_tokens=enriched.get("max_output_tokens"),
         cost_per_input_token=cost_in,
         cost_per_output_token=cost_out,
+        **_cache_and_retirement(provider, model_id),
         input_modalities=enriched.get("input_modalities"),
         output_modalities=enriched.get("output_modalities"),
         supports_vision=enriched.get("supports_vision"),

@@ -480,6 +480,7 @@ async def test_retry_settlement_and_refund_across_fresh_sessions(
 
         from app.models.execution_contract import Effect
         from app.services.execution_contract.budget import _lock, _used, _windows
+        from app.services.execution_contract.periods import open_periods
         from app.tenancy.company_charges import accounting
 
         effect = await db.get_one(Effect, receipt.effect_id)
@@ -488,6 +489,7 @@ async def test_retry_settlement_and_refund_across_fresh_sessions(
             windows = await _windows(db, effect, Quote(Decimal(1), "v2", "fixture"), when)
             assert {window.kind for window in windows} == {"week", "month"}
             async with accounting(db):
+                await open_periods(db, effect.tenant_id, effect.org_id, windows)
                 for window in windows:
                     current = await _lock(db, effect, window)
                     assert await _used(db, effect, window, current, uuid4()) == amount

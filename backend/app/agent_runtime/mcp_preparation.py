@@ -1,13 +1,13 @@
 """Bounded MCP preparation before the materialization marker (parent Task 10, I13).
 
 Called by prepared-run materialization while the canonical gateway locks and
-transaction are held. Exactly one uncached discovery per selected server runs
-under a per-server timeout plus one total AnyIO deadline; every failure,
-timeout, cancellation or transient-session cleanup error aborts with a typed
-``mcp_preparation_failed`` (no stub tools). Transient discovery sessions are
-closed before this returns. The retained tools keep only their connection
-config: each later call opens a fresh session under a dispatch permit and is
-bounded by its server's call limit (independent of the discovery budget). No
+transaction are held. Exactly one uncached discovery per selected server runs, all of
+them at once, each within the smaller of the per-server and the total limit. A server
+that fails or stays silent leaves its tools unavailable for the run; a selected tool that
+an answering server lacks or hides aborts with a typed ``mcp_preparation_failed``.
+Transient discovery sessions are closed before this returns. The retained tools keep only
+their connection config: each later call opens a fresh session under a dispatch permit and
+is bounded by its server's call limit (independent of the discovery budget). No
 discovery may happen after the marker.
 """
 
@@ -48,22 +48,17 @@ async def prepare_mcp_tools(
     async def bounded(key: str, config: dict, inject: dict) -> list:
         nonlocal count
         count += 1
-        with anyio.fail_after(per_server_timeout):
+        with anyio.fail_after(min(per_server_timeout, total_timeout)):
             return await discover(key, config, inject)
 
     try:
-        with anyio.fail_after(total_timeout):
-            loaded = await load_selected_mcp_tools_strict(
-                mcp_configs,
-                discover=bounded,
-            )
+        loaded = await load_selected_mcp_tools_strict(
+            mcp_configs,
+            discover=bounded,
+        )
         tools = tuple(freeze_tool(item) for item in loaded)
-    except TimeoutError as error:
-        raise McpPreparationError("timeout") from error
     except McpStrictLoadError as error:
-        cause = error.__cause__
-        reason = "timeout" if isinstance(cause, TimeoutError) else error.reason
-        raise McpPreparationError(reason) from error
+        raise McpPreparationError(error.reason) from error
     except Exception as error:
         raise McpPreparationError(f"internal:{type(error).__name__}") from error
     return PreparedMcpResources(tools=tools, discovery_count=count)

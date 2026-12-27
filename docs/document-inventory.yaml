@@ -390,6 +390,9 @@ documents:
   - path: docs/design-docs/deepagents-0.7.32-upgrade-evidence.md
     lifecycle: generated-evidence
     status: generated
+  - path: docs/design-docs/deepagents-0.7.56-upgrade-evidence.md
+    lifecycle: generated-evidence
+    status: generated
   - path: docs/design-docs/dev-plan-context-compaction-marker.md
     lifecycle: active-plan
     status: active
@@ -735,6 +738,9 @@ documents:
     status: reference
     index: references
   - path: frontend/AGENTS.md
+    lifecycle: canonical-current
+    status: current
+  - path: frontend/CLAUDE.md
     lifecycle: canonical-current
     status: current
   - path: frontend/DESIGN.md

@@ -106,7 +106,7 @@ async def build_assistant_agent(
     """
     if await get_agent_with_eager_load(db, agent_id, context, permission=WRITE) is None:
         raise agent_not_found()
-    resolved = await resolve_system_model(db, "text_primary")
+    resolved = await resolve_system_model(db, "text_primary", tenant_id=context.tenant_id)
     model: BaseChatModel = create_chat_model(
         resolved.provider,
         resolved.model_name,

@@ -38,7 +38,7 @@ from collections.abc import Awaitable, Callable
 from copy import copy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from app.agent_runtime import prepared_run_inputs
 from app.agent_runtime.identity import AgentRunSource
@@ -67,6 +67,7 @@ from app.agent_runtime.runtime_config import (
 from app.approvals.tool_modes import UNATTENDED_PATHS
 from app.authz.conversation_run_scope import RunExecutionTarget
 from app.chat_recovery.identity import recovery_runtime_digest
+from app.database import tenant_sessions
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
 from app.models.conversation_run import ConversationRun
@@ -102,6 +103,14 @@ class PreparedStartError(RuntimeError):
 
     def __init__(self) -> None:
         super().__init__(self.code)
+
+
+class LegacyFallback(Exception):
+    """The run is still untouched and may start the ordinary way."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,6 +205,7 @@ async def start_owned_run(
         raise PreparedStartError from AppError(
             "independent_job_unsupported", "독립 작업 실행 경로를 사용할 수 없습니다", status=409
         )
+    reason: str | None = "graph_or_disabled" if runner is None else None
     split = False
     if runner is not None and not required:
         from app.team.offers import split_candidate
@@ -213,6 +223,7 @@ async def start_owned_run(
             and inputs.checkpoint_recovery
             and recovery_runtime_digest(cfg) is not None
         ):
+            reason = "unattended" if cfg.run_path in UNATTENDED_PATHS else "checkpoint_recovery"
             runner = None
         elif cfg.run_path == "chat" and (
             (cfg.past_conversations and not split)
@@ -220,13 +231,16 @@ async def start_owned_run(
             or cfg.conversation_messages
             or cfg.workflow_tools
         ):
-            FALLBACKS["live_chat_tools"] += 1
+            reason = "live_chat_tools"
+            FALLBACKS[reason] += 1
             runner = None
     if runner is not None:
         try:
             start = await _start_prepared(
                 target, inputs, runner, worker_instance_id, started_at, transition, split=split
             )
+        except LegacyFallback as fallback:
+            start, reason = None, fallback.reason
         except (AppError, RoomBudgetExceeded) as error:
             if inputs.cfg.room_execution is not None:
                 raise
@@ -236,9 +250,22 @@ async def start_owned_run(
         except Exception as error:
             raise PreparedStartError from error
         if start is not None:
+            if start.binding is not None:
+                await _note_path(target, "lease")
             return start
     run, started = await transition(target, worker_instance_id=worker_instance_id)
+    if started:
+        await _note_path(target, "ordinary", reason)
     return PreparedRunStart(run, started)
+
+
+async def _note_path(
+    target: RunExecutionTarget, path: Literal["lease", "ordinary"], reason: str | None = None
+) -> None:
+    from app.services.run_llm_path import record_llm_path
+
+    sessions = tenant_sessions(target.conversation.context, maker=worker_attr("async_session"))
+    await record_llm_path(sessions, target.run_id, path, reason)
 
 
 async def _start_prepared(
@@ -250,7 +277,7 @@ async def _start_prepared(
     transition: Transition,
     *,
     split: bool = False,
-) -> PreparedRunStart | None:
+) -> PreparedRunStart:
     from app.services.agent_execution_runtime import (
         RuntimeOwnershipRequest,
         materialize_prepared_execution,
@@ -352,7 +379,7 @@ async def _start_prepared(
             raise
         FALLBACKS[error.reason] += 1
         logger.info("prepared run fallback run_id=%s reason=%s", target.run_id, error.code)
-        return None
+        raise LegacyFallback(error.reason) from error
     except PreparedRunTransactionError as error:
         if error.code != RUN_NOT_MATERIALIZABLE:
             raise

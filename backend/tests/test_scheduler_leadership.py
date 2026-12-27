@@ -136,6 +136,7 @@ async def test_scheduler_activation_reconciles_persisted_jobs_before_resume(
         "cleanup_skill_runtime_roots",
         "register_skill_catalog_job",
         "register_skill_runtime_cleanup_job",
+        "register_llm_call_settlement_job",
         "register_goal_sandbox_maintenance_job",
         "register_authz_jobs",
         "register_room_membership_recovery_job",
@@ -181,6 +182,31 @@ async def test_maintenance_job_registration_uses_leader_fenced_dispatcher(
         assert job is not None
         assert job.func is runtime.run_leader_scheduler_job
         assert job.args == (LeaderSchedulerJobId.BROKER_EVICTION,)
+    finally:
+        scheduler.shutdown(wait=False)
+
+
+@pytest.mark.asyncio
+async def test_the_leader_settles_abandoned_model_calls_every_minute(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import app.scheduler as scheduler_module
+    import app.scheduler_runtime as runtime
+    from app.llm_gateway.ledger import PostgresLedger
+
+    scheduler = AsyncIOScheduler(jobstores={"default": MemoryJobStore()})
+    scheduler.start()
+    reap = AsyncMock(return_value=1)
+    monkeypatch.setattr(scheduler_module, "get_scheduler", lambda: scheduler)
+    monkeypatch.setattr(runtime, "scheduler_leader_is_healthy", AsyncMock(return_value=True))
+    monkeypatch.setattr(PostgresLedger, "reap", reap)
+    try:
+        scheduler_module.register_llm_call_settlement_job()
+        job = scheduler.get_job(scheduler_module.LLM_CALL_SETTLEMENT_JOB_ID)
+        assert job is not None
+        assert job.trigger.interval.total_seconds() == 60
+        await job.func(*job.args)
+        reap.assert_awaited_once()
     finally:
         scheduler.shutdown(wait=False)
 

@@ -22,6 +22,7 @@ def test_five_built_in_templates_round_trip_as_data() -> None:
         "kr-natural",
         "kr-strict",
         "common-basic",
+        "kr-minimum",
         "kr-observe",
     ]
     for rules in BUILTIN_TEMPLATES.values():
@@ -69,3 +70,36 @@ async def test_common_basic_needs_no_korean_pack_and_still_guards_secrets_and_ca
 def test_new_templates_check_answers_too(name: str) -> None:
     stages = {stage for rule in BUILTIN_TEMPLATES[name].rules for stage in rule.stages}
     assert "output" in stages
+
+
+async def test_minimum_preserves_ordinary_text_and_protects_input_and_output() -> None:
+    rules = BUILTIN_TEMPLATES["kr-minimum"]
+    blocked = _model(AIMessage(content="제공되지 않는 답"))
+    await _run(blocked, f"키 {SECRET}", rules=rules)
+    assert not blocked.seen
+
+    model = _model(AIMessage(content=f"확인 {CARD} {SECRET}"))
+    agent, config, _ = await _run(model, f"주문 내역을 확인해 줘 {CARD}", rules=rules)
+    sent = _text(model.seen[0])
+    assert "주문 내역을 확인해 줘" in sent and CARD not in sent
+    reply = str((await _stored(agent, config))[-1].content)
+    assert "확인" in reply and CARD not in reply and SECRET not in reply
+
+
+def test_observation_display_is_preserved_on_resume_and_respects_mandatory_rules() -> None:
+    from dataclasses import replace
+    from uuid import uuid4
+
+    from app.conversation_gate.policy import CompanyMinimum, GatePolicy
+
+    tenant = uuid4()
+    old = GatePolicy(tenant_id=tenant, mode="observe", surface="web_chat")
+    visible = replace(old, display_restriction="none")
+    assert GatePolicy.from_snapshot(tenant, old.to_snapshot()).project_output
+    resumed = GatePolicy.from_snapshot(tenant, visible.to_snapshot())
+    assert not resumed.project_output and not resumed.text_only_model
+    assert resumed.mode == "observe" and resumed.version != old.version
+    assert replace(resumed, mode="enforce").project_output
+    assert replace(resumed, surface="room_text").project_output
+    minimum = CompanyMinimum("egress", ("common",), ("SECRET",), "block")
+    assert replace(resumed, minimums=(minimum,)).project_output

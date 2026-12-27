@@ -80,7 +80,7 @@ async def instruction(db: AsyncSession, ctx: OrgContext, run: ConversationRun) -
         raise changed()
     policy = await current_web_ingress_policy(db, ctx.tenant_id)
     original = admission_policy_for_input(row, ctx)
-    if original and original.mode != "off" and original.version != policy.version:
+    if original and original.mode != "off" and (original.version not in policy.accepted_versions()):
         raise GateRejected(GateReason.STALE_POLICY)
     if policy.mode != "off" and not settings.conversation_gate_web_enabled:
         raise GateRejected(GateReason.ROLLOUT_PAUSED)

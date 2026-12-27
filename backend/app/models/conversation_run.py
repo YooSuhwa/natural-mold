@@ -145,6 +145,12 @@ class ConversationRun(NullableOrgScope, Base):
         nullable=False,
     )
     execution_contract_version: Mapped[int | None]
+    routed_model_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("models.id", ondelete="SET NULL")
+    )
+    model_routing: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
+    llm_path: Mapped[str | None] = mapped_column(String(16))
+    llm_fallback_reason: Mapped[str | None] = mapped_column(String(160))
     metadata_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
     def captured_feature(self, key: str) -> bool | None:

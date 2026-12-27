@@ -24,8 +24,30 @@ _DERIVED_PHONE_UUID = "deadcafe-abcd-5bad-8fac-a01012345678"
 async def test_runtime_uuid_round_trips_and_client_id_remains_strict(template: str) -> None:
     identifier = template.format(_POSTAL_UUID)
     assert await ingress.inspect_text(_POLICY, identifier, identifier="runtime") == identifier
+    if template == "{}":
+        await ingress.inspect_public_run_id(_POLICY, identifier)
+        return
     with pytest.raises(GateRejected) as exc:
         await ingress.inspect_public_run_id(_POLICY, identifier)
+    assert exc.value.reason == GateReason.POLICY_BLOCKED
+
+
+@pytest.mark.parametrize(
+    "typed",
+    [
+        _PHONE_UUID,
+        _DERIVED_PHONE_UUID,
+        "01012345678",
+        "010-1234-5678",
+        "900101-1234568",
+        "4111-1111-1111-1111",
+        "fixture.privacy@example.org",
+        "chatcmpl-01012345678",
+    ],
+)
+async def test_a_client_cannot_type_private_text_into_an_id(typed: str) -> None:
+    with pytest.raises(GateRejected) as exc:
+        await ingress.inspect_public_run_id(_POLICY, typed)
     assert exc.value.reason == GateReason.POLICY_BLOCKED
 
 

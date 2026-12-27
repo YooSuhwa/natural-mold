@@ -464,7 +464,7 @@ async def test_a_failed_send_that_is_not_a_401_still_stops_the_fenced_run(
 
 @pytest.mark.parametrize("claimed", [True, False], ids=["fenced", "unfenced"])
 @pytest.mark.parametrize("change", ["runtime-flag-off", "no-guard"])
-async def test_a_401_ends_the_call_as_before_without_the_flag_or_the_guard(
+async def test_a_401_asks_nobody_to_connect_without_the_flag_or_the_guard(
     monkeypatch: pytest.MonkeyPatch, claimed: bool, change: str
 ) -> None:
     conversation_id, agent_id, fence = await _running_run()
@@ -483,14 +483,16 @@ async def test_a_401_ends_the_call_as_before_without_the_flag_or_the_guard(
         monkeypatch,
         cfg,
         first,
-        _model(_send("assistant-send", "call-1")),
+        _model(_send("assistant-send", "call-1"), AIMessage(id="done", content="Not sent.")),
         MemorySaver(),
         str(uuid.uuid4()),
     )
 
-    expected: type[BaseException] = ToolRecoveryBlocked if claimed else httpx.HTTPStatusError
-    with pytest.raises(expected):
-        await _until_card(turn)
+    await turn({"messages": [HumanMessage("Send the weekly update to the team")]})
+    result = await turn(APPROVE)
+    assert "__interrupt__" not in result
+    [refused] = [m for m in result["messages"] if isinstance(m, ToolMessage)]
+    assert (refused.status, refused.content) == ("error", f"[Tool Error] {TOOL}: HTTP 401")
     assert await _status(credential_id) == "active"
 
 

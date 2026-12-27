@@ -7,6 +7,7 @@ from typing import Any
 
 from app.agent_runtime.ag_ui_v1_issuance import public_tool_result_id
 from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.history_ids import checked_saved_id
 from app.conversation_gate.ingress import inspect_text
 from app.conversation_gate.policy import GatePolicy
 from app.tools.keys import DELEGATION_TOOL
@@ -49,7 +50,7 @@ class PublicationChildren:
             if parent is not None:
                 if not isinstance(parent, str) or not 0 < len(parent) <= 200:
                     raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-                await inspect_text(self._policy, parent, identifier="runtime", direction="egress")
+                await checked_saved_id(self._policy, parent, direction="egress")
                 event["parentMessageId"] = parent
             self._issuers[scope] = parent
             if self._policy.surface == "web_chat" and not owner:

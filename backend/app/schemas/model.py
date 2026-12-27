@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -27,6 +27,9 @@ class ModelCreate(BaseModel):
     is_visible: bool = True
     cost_per_input_token: Decimal | None = None
     cost_per_output_token: Decimal | None = None
+    cost_per_cache_read_token: Decimal | None = None
+    cost_per_cache_write_token: Decimal | None = None
+    retires_on: date | None = None
     context_window: int | None = None
     max_output_tokens: int | None = None
     input_modalities: list[str] | None = None
@@ -51,6 +54,10 @@ class ModelUpdate(BaseModel):
     is_visible: bool | None = None
     cost_per_input_token: Decimal | None = None
     cost_per_output_token: Decimal | None = None
+    cost_per_cache_read_token: Decimal | None = None
+    cost_per_cache_write_token: Decimal | None = None
+    retires_on: date | None = None
+    successor_model_id: uuid.UUID | None = None
     context_window: int | None = None
     max_output_tokens: int | None = None
     input_modalities: list[str] | None = None
@@ -74,6 +81,10 @@ class ModelResponse(BaseModel):
     is_visible: bool
     cost_per_input_token: Decimal | None
     cost_per_output_token: Decimal | None
+    cost_per_cache_read_token: Decimal | None = None
+    cost_per_cache_write_token: Decimal | None = None
+    retires_on: date | None = None
+    successor_model_id: uuid.UUID | None = None
     context_window: int | None = None
     max_output_tokens: int | None = None
     input_modalities: list[str] | None = None
@@ -104,6 +115,9 @@ class DiscoveredModelSchema(BaseModel):
     max_output_tokens: int | None = None
     cost_per_input_token: Decimal | None = None
     cost_per_output_token: Decimal | None = None
+    cost_per_cache_read_token: Decimal | None = None
+    cost_per_cache_write_token: Decimal | None = None
+    retires_on: date | None = None
     input_modalities: list[str] | None = None
     output_modalities: list[str] | None = None
     supports_vision: bool | None = None
@@ -120,6 +134,9 @@ class ModelBulkItem(BaseModel):
     output_modalities: list[str] | None = None
     cost_per_input_token: Decimal | None = None
     cost_per_output_token: Decimal | None = None
+    cost_per_cache_read_token: Decimal | None = None
+    cost_per_cache_write_token: Decimal | None = None
+    retires_on: date | None = None
 
 
 class ModelBulkCreate(BaseModel):

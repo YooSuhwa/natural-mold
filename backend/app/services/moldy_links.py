@@ -249,7 +249,7 @@ async def change_link(
         card, step, work = row
         if step.predecessor_id != origin:
             raise conversation_not_found()
-        if step.target_version != definition or step.policy_ref != policy.version:
+        if step.target_version != definition or (step.policy_ref not in policy.accepted_versions()):
             raise changed()
         if prior and data.operation != "review":
             if data.recipient and step.args_hash != digest(

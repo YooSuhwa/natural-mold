@@ -99,7 +99,7 @@ async def test_retry_of_pre_upgrade_schift_turn_checks_its_sealed_origin(
         assert row is not None and row.admission_detector_version == legacy_pin
         legacy_version = row.admission_policy_version
         current_pin = await korean_detector.pinned_detector_version(db)
-        assert current_pin == legacy_pin.replace("/v1:", "/v2:")
+        assert current_pin == legacy_pin.replace("/v1:", "/v3:")
         await db.rollback()
 
         _publish(lab, owner.context.tenant_id, "off")

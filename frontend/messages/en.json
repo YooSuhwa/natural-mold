@@ -7083,6 +7083,7 @@
       "completedTitle": "Skill saved",
       "openSkill": "Open skill",
       "startFailed": "Failed to start the builder session.",
+      "modelRequired": "To use the skill builder, a company administrator must set the primary text model under Service LLM.",
       "status": {
         "active": "Active",
         "collecting": "Collecting",

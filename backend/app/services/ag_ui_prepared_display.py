@@ -10,7 +10,7 @@ from collections.abc import Collection, Mapping
 from itertools import batched
 from uuid import UUID
 
-import orjson
+import meteorjson
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -49,7 +49,7 @@ class _PreparedDisplay(BaseModel):
 
 
 def _redaction_tag(secrets: Collection[str]) -> str:
-    values = orjson.dumps(sorted(set(secrets)))
+    values = meteorjson.dumps(sorted(set(secrets)))
     return hmac.new(
         get_keys()[0].raw, b"moldy:ag-ui:prepared-display:v1\0" + values, hashlib.sha256
     ).hexdigest()

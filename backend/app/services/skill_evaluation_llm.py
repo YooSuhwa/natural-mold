@@ -23,7 +23,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.skill_builder.agent import (
     SkillBuilderChatModel,
-    build_skill_builder_chat_model,
 )
 from app.agent_runtime.skill_builder.deterministic_eval_execution import (
     deterministic_with_skill_results,
@@ -100,7 +99,7 @@ def _coerce_case_status(row: JsonObject, status_key: str, score_key: str) -> Non
 
 @dataclass(frozen=True, slots=True)
 class LlmSkillEvaluationEvaluator:
-    model_builder: ModelBuilder = build_skill_builder_chat_model
+    model_builder: ModelBuilder | None = None
     runner_version: str = LLM_RUNNER_VERSION
     grader_prompt_version: str = LLM_GRADER_PROMPT_VERSION
 
@@ -119,7 +118,7 @@ class LlmSkillEvaluationEvaluator:
         await context.cancellation.raise_if_cancelled(
             EvalCancellationCheckpoint(EvalCancellationPhase.START)
         )
-        if self.model_builder is build_skill_builder_chat_model:
+        if self.model_builder is None:
             raise ValueError("quote_required")
         if not has_execution_cases(context.evals):
             await run_eval_runtime_policy_probe(context.runtime_context)

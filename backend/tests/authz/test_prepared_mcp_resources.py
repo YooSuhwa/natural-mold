@@ -98,19 +98,19 @@ async def test_missing_selected_tool_aborts_without_stub() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("per_server", "total"), [(0.05, 5.0), (5.0, 0.05)])
-async def test_timeout_cancel_and_cleanup_failure_roll_back(
+async def test_a_server_without_a_tool_list_leaves_its_tools_unavailable(
     per_server: float, total: float
 ) -> None:
     slow = FakeServer(("search",), delay=1.0)
-    with pytest.raises(McpPreparationError) as timeout:
-        await _prepare(slow, [_config("search")], per_server=per_server, total=total)
-    assert timeout.value.reason == "timeout"
+    silent = await _prepare(slow, [_config("search")], per_server=per_server, total=total)
     assert slow.open_sessions == 0
 
     broken = FakeServer(("search",), close_error=True)
-    with pytest.raises(McpPreparationError) as cleanup:
-        await _prepare(broken, [_config("search")])
-    assert cleanup.value.reason.startswith("discovery")
+    failed = await _prepare(broken, [_config("search")])
+    for prepared in (silent, failed):
+        [item] = prepared.tools
+        assert item.mcp_tool_name == "search"
+        assert "temporarily unavailable" in await item.tool.ainvoke({})
 
     blocked = FakeServer(("search",), delay=5.0)
     task = asyncio.create_task(_prepare(blocked, [_config("search")], per_server=10, total=10))

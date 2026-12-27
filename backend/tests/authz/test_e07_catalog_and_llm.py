@@ -91,7 +91,7 @@ async def test_company_override_wins_and_platform_is_the_fallback(
     )
     resolved = await resolve_system_model(db, "text_primary", tenant_id=TEST_TENANT_ID)
     assert (resolved.api_key, resolved.model_name) == ("sk-company", "qwen")
-    platform_slot = await resolve_system_model(db, "text_primary")
+    platform_slot = await resolve_system_model(db, "text_primary", tenant_id=None)
     assert (platform_slot.api_key, platform_slot.model_name) == ("sk-platform", "gpt-platform")
     platform_row = await get_setting(db, "text_primary")
     assert platform_row is not None and platform_row.credential_id == platform.id

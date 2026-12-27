@@ -8,7 +8,7 @@ from hashlib import sha256
 from typing import Any
 from uuid import UUID
 
-import orjson
+import meteorjson
 from sqlalchemy import String, Text, cast, func, literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
@@ -19,7 +19,7 @@ from app.models.message_event import MessageEvent, MessageEventChunk
 
 
 def redaction_digest(secrets: Collection[str]) -> bytes:
-    return sha256(orjson.dumps(sorted(secrets))).digest()
+    return sha256(meteorjson.dumps(sorted(secrets))).digest()
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,7 +86,7 @@ async def committed_source_digest(db: AsyncSession, room: UUID, run: UUID) -> by
     rows = await db.stream(query.execution_options(yield_per=32, autoflush=False))
     try:
         async for row in rows:
-            digest.update(orjson.dumps(tuple(row)))
+            digest.update(meteorjson.dumps(tuple(row)))
     finally:
         await rows.close()
     return digest.digest()

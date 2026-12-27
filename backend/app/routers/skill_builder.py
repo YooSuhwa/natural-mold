@@ -98,7 +98,7 @@ async def start_skill_builder(
     반환한다. 프론트는 이 값으로 ``/skills/builder/[sessionId]``에 진입한다.
     """
 
-    await require_system_llm(db, user=user, request=request)
+    await require_system_llm(db, user=user, request=request, tenant_id=context.tenant_id)
     source_skill_id = data.source_skill_id if data.mode is SkillBuilderMode.IMPROVE else None
     await authorize_builder_target(db, authz, context, source_skill_id)
     if source_skill_id is None:

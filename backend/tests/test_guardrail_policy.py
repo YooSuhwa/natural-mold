@@ -17,7 +17,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.guardrails import policy
-from app.guardrails.pinning import RUN_METADATA_KEY, pin_run_guardrails
+from app.guardrails.pinning import (
+    RUN_METADATA_KEY,
+    guardrails_for_takeover,
+    pin_run_guardrails,
+    run_guardrails,
+)
 from app.guardrails.templates import rules_to_json, snapshot_from_json
 from app.guardrails.tool_risk import DEFAULT_ACTIONS
 from app.models.conversation import Conversation
@@ -563,3 +568,32 @@ async def test_an_earlier_version_is_published_again_as_the_next_one(
         "before": {"version": 2},
         "after": {"version": 3, "from_version": 1},
     }
+
+
+async def test_a_new_risk_block_applies_to_the_resumed_lease_and_worker_recovery(
+    db: AsyncSession,
+) -> None:
+    agent = await _agent(db)
+    await _set_policy(mode="off", tool_risk={"external_mutation": "approval_relaxable"})
+    conversation_id, first = await _run(db, agent)
+    await _pin(first, conversation_id, agent, resume=False)
+    await _set_policy(mode="off", tool_risk={"external_mutation": "block"})
+    resumed = await _new_run(db, conversation_id, agent)
+    async with TestSession() as session:
+        approved = await pin_run_guardrails(
+            session,
+            run_id=resumed,
+            conversation_id=conversation_id,
+            context=unit_context(TEST_USER_ID),
+            agent_id=agent,
+            runtime_profile="standard",
+            resume=True,
+        )
+        row = await session.get_one(ConversationRun, resumed)
+        lease = await run_guardrails(
+            session, row, tenant_id=TEST_TENANT_ID, agent_id=agent, runtime_profile="standard"
+        )
+        recovered = await guardrails_for_takeover(session, row, tenant_id=TEST_TENANT_ID)
+    for policy_at_dispatch in (approved, lease, recovered):
+        assert policy_at_dispatch is not None and policy_at_dispatch.tool_risk is not None
+        assert policy_at_dispatch.tool_risk.action("external_mutation") == "block"

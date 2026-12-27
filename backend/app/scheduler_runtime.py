@@ -51,6 +51,7 @@ from app.scheduler import (
     register_draft_conversation_gc_job,
     register_goal_sandbox_maintenance_job,
     register_health_check_job,
+    register_llm_call_settlement_job,
     register_mcp_health_job,
     register_orphan_attachment_gc_job,
     register_private_expiry_job,
@@ -69,6 +70,7 @@ from app.scheduler import (
     retention_sweep_run,
     rotate_credentials_to_active_key,
     scheduler_leader_is_healthy,
+    settle_abandoned_llm_calls,
     skill_draft_gc_run,
     stop_scheduler,
     sweep_approvals,
@@ -132,6 +134,8 @@ async def run_leader_scheduler_job(job_id: LeaderSchedulerJobId) -> None:
             await maintain_goal_sandboxes()
         case LeaderSchedulerJobId.SKILL_CATALOG:
             await inspect_skill_catalog()
+        case LeaderSchedulerJobId.LLM_CALL_SETTLEMENT:
+            await settle_abandoned_llm_calls()
         case LeaderSchedulerJobId.SKILL_RUNTIME_CLEANUP:
             cleanup_skill_runtime_roots()
         case LeaderSchedulerJobId.BROKER_EVICTION:
@@ -277,6 +281,7 @@ def _register_leader_jobs() -> None:
     cleanup_skill_runtime_roots()
     register_skill_catalog_job()
     register_skill_runtime_cleanup_job()
+    register_llm_call_settlement_job()
     register_goal_sandbox_maintenance_job()
     register_authz_jobs()
     register_room_membership_recovery_job()

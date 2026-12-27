@@ -15,10 +15,12 @@ import logging
 import re
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
+from langgraph.config import get_config
 from langgraph.constants import TAG_NOSTREAM
 
 from app.agent_runtime.message_utils import content_to_text
@@ -26,10 +28,10 @@ from app.agent_runtime.model_factory import create_chat_model
 from app.agent_runtime.runtime.model_response_content import hit_output_limit
 from app.database import async_session, platform_session
 from app.services.system_credential_resolver import (
-    ResolvedSystemModel,
     SystemModelNotConfiguredError,
     resolve_system_model,
 )
+from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
 logger = logging.getLogger(__name__)
 
@@ -69,38 +71,32 @@ def strip_code_fences(text: str) -> str:
     return text
 
 
-_MODEL_CACHE: dict[str, tuple[ResolvedSystemModel, BaseChatModel]] = {}
+async def _system_model(role: str) -> BaseChatModel:
+    """The chat model for a system ``role`` in the company that runs this builder graph.
 
-
-async def _resolve_cached_model(role: str) -> BaseChatModel:
-    """Resolve + build (or reuse) the chat model for a system ``role``.
-
+    ``create_chat_model`` reuses the model while its settings stay the same.
     Raises ``SystemModelNotConfiguredError`` when the role is unconfigured.
     """
+    tenant_id = UUID(get_config().get("configurable", {})[CHECKPOINT_TENANT_KEY])
     async with platform_session("system_llm.resolve", maker=async_session) as db:
-        resolved = await resolve_system_model(db, role)
-    cached = _MODEL_CACHE.get(role)
-    if cached is not None and cached[0] == resolved:
-        return cached[1]
-    model = create_chat_model(
+        resolved = await resolve_system_model(db, role, tenant_id=tenant_id)
+    return create_chat_model(
         resolved.provider,
         resolved.model_name,
         api_key=resolved.api_key,
         base_url=resolved.base_url,
     )
-    _MODEL_CACHE[role] = (resolved, model)
-    return model
 
 
 async def _get_builder_model() -> BaseChatModel:
     """Builder 기본 모델 (system role ``text_primary``)."""
-    return await _resolve_cached_model("text_primary")
+    return await _system_model("text_primary")
 
 
 async def _get_fallback_model() -> BaseChatModel | None:
     """Builder 폴백 모델 (system role ``text_fallback``). 미설정 시 None."""
     try:
-        return await _resolve_cached_model("text_fallback")
+        return await _system_model("text_fallback")
     except SystemModelNotConfiguredError:
         return None
 

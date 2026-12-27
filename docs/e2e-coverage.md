@@ -196,6 +196,34 @@ Edit `backend/app/seed/e2e_examples.json` for the shared names and example promp
 Use `E2E_CAPTURE_TOUR=1` on its own for the broader Korean tour. Its scripted model
 resolves natural requests to the internal scenarios without adding markers to chat history.
 
+## Gateway checks in the browser
+
+### Chat, approvals and editing
+
+These specs run in the regular `scripted-full` shards. The guardrail and approval tests change
+company or agent policy while a conversation is in progress. They check the saved conversation
+after the change and verify which rules a new request follows. The MCP and write tests use
+local servers. A server can accept a form and then drop the connection before replying.
+The test checks the receiver, the result shown to the user and the saved tool call, even after
+the user reloads and sends a follow-up.
+
+The credential and builder tests exercise a key change during a reply and recovery after
+selecting an allowed company model. The workflow editor test compares a fresh member's input
+and output tokens with the monthly total, daily row and downloaded CSV. Prices come from a
+scripted model. No paid service is involved.
+
+```sh
+bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full \
+  --manifest .omo/evidence/project-restart-consolidated-roadmap/gateway-basics.json -- \
+  e2e/gateway-basics-guardrails.spec.ts \
+  e2e/gateway-basics-approvals.spec.ts \
+  e2e/gateway-basics-mcp.spec.ts \
+  e2e/gateway-basics-write.spec.ts \
+  e2e/gateway-basics-credentials.spec.ts \
+  e2e/gateway-basics-builder.spec.ts \
+  e2e/gateway-basics-usage.spec.ts
+```
+
 ## Team messaging live selection, 2026-12-17
 
 Run the live lane from the repository root with

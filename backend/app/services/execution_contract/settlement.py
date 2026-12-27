@@ -27,6 +27,7 @@ from app.tenancy.company_charges import accounting
 from .budget import ZERO, money, release
 from .evaluation_receipts import matches_receipt
 from .identity import ContractError, Scope, digest
+from .periods import drop_holds, guard, post_company
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +92,7 @@ async def _ledger(
             )
         )
         await db.flush()
+        await post_company(db, tenant, line.occurred_on, line.amount * direction)
         return
     if company:
         raise ContractError("conflicting_event")
@@ -290,6 +292,8 @@ async def reconcile(
         else:
             if hold.state == "released" or not charge_lines:
                 raise ContractError("missing_evidence")
+            await guard(db, hold.tenant_id)
+            await drop_holds(db, hold.reservation_id)
             async with accounting(db):
                 if (
                     attempt.run_id is None

@@ -37,7 +37,7 @@ async def run_skill_builder_trigger_eval(
     _csrf: None = Depends(verify_csrf),
 ) -> SkillBuilderSessionResponse:
     session = await get_session_or_404(db, session_id=session_id, context=context)
-    await require_system_llm(db, user=user, request=request)
+    await require_system_llm(db, user=user, request=request, tenant_id=context.tenant_id)
     try:
         draft = SkillDraftPackage.model_validate(session.draft_package)
     except ValidationError as exc:

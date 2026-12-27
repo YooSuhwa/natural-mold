@@ -59,7 +59,7 @@ def test_automatic_goal_input_is_bound_to_its_original_queue_owner_only() -> Non
     assert public_goal_input(manual, {**metadata, "queue_input_id": str(RUN)}) == manual
     steer = {**manual, "name": "moldy_steer"}
     assert public_goal_input(steer, metadata) == steer
-    assert _message(HumanMessage(name="moldy_goal_followup", content="same data")) == {
+    assert _message(HumanMessage(id=None, name="moldy_goal_followup", content="same data")) == {
         "id": str(uuid5(CHAT, "8")),
         "role": "user",
         "content": "same data",
@@ -67,7 +67,7 @@ def test_automatic_goal_input_is_bound_to_its_original_queue_owner_only() -> Non
 
 
 def test_committed_content_and_message_identity_survive_restoration() -> None:
-    saved = HumanMessage(content="ToolSelectionResponse라는 이름도 본문에 쓸 수 있어요")
+    saved = HumanMessage(id=None, content="ToolSelectionResponse라는 이름도 본문에 쓸 수 있어요")
     assert _message(saved) == {
         "id": str(uuid5(CHAT, "8")),
         "role": "user",

@@ -50587,6 +50587,15 @@
     "ConversationGateConfig": {
       "additionalProperties": false,
       "properties": {
+        "display_restriction": {
+          "default": "protected",
+          "enum": [
+            "protected",
+            "none"
+          ],
+          "title": "Display Restriction",
+          "type": "string"
+        },
         "entity_actions": {
           "additionalProperties": {
             "enum": [
@@ -50784,6 +50793,15 @@
     "ConversationGateUpdate": {
       "additionalProperties": false,
       "properties": {
+        "display_restriction": {
+          "default": "protected",
+          "enum": [
+            "protected",
+            "none"
+          ],
+          "title": "Display Restriction",
+          "type": "string"
+        },
         "entity_actions": {
           "additionalProperties": {
             "enum": [
@@ -54419,6 +54437,30 @@
           ],
           "title": "Context Window"
         },
+        "cost_per_cache_read_token": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cost Per Cache Read Token"
+        },
+        "cost_per_cache_write_token": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cost Per Cache Write Token"
+        },
         "cost_per_input_token": {
           "anyOf": [
             {
@@ -54493,6 +54535,18 @@
         "provider": {
           "title": "Provider",
           "type": "string"
+        },
+        "retires_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Retires On"
         },
         "source": {
           "enum": [
@@ -65705,6 +65759,36 @@
           ],
           "title": "Context Window"
         },
+        "cost_per_cache_read_token": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cost Per Cache Read Token"
+        },
+        "cost_per_cache_write_token": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cost Per Cache Write Token"
+        },
         "cost_per_input_token": {
           "anyOf": [
             {
@@ -65829,6 +65913,18 @@
         "provider": {
           "title": "Provider",
           "type": "string"
+        },
+        "retires_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Retires On"
         },
         "source": {
           "anyOf": [
@@ -66157,6 +66253,36 @@
           ],
           "title": "Context Window"
         },
+        "cost_per_cache_read_token": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cost Per Cache Read Token"
+        },
+        "cost_per_cache_write_token": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cost Per Cache Write Token"
+        },
         "cost_per_input_token": {
           "anyOf": [
             {
@@ -66321,6 +66447,18 @@
           ],
           "title": "Provider"
         },
+        "retires_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Retires On"
+        },
         "source": {
           "anyOf": [
             {
@@ -66336,6 +66474,18 @@
             }
           ],
           "title": "Source"
+        },
+        "successor_model_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Successor Model Id"
         },
         "supports_function_calling": {
           "anyOf": [
@@ -85990,6 +86140,36 @@
           ],
           "title": "Context Window"
         },
+        "cost_per_cache_read_token": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cost Per Cache Read Token"
+        },
+        "cost_per_cache_write_token": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cost Per Cache Write Token"
+        },
         "cost_per_input_token": {
           "anyOf": [
             {
@@ -86115,6 +86295,18 @@
           "title": "Provider",
           "type": "string"
         },
+        "retires_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Retires On"
+        },
         "source": {
           "anyOf": [
             {
@@ -86238,6 +86430,36 @@
             }
           ],
           "title": "Context Window"
+        },
+        "cost_per_cache_read_token": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cost Per Cache Read Token"
+        },
+        "cost_per_cache_write_token": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cost Per Cache Write Token"
         },
         "cost_per_input_token": {
           "anyOf": [
@@ -86403,6 +86625,18 @@
           ],
           "title": "Provider"
         },
+        "retires_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Retires On"
+        },
         "source": {
           "anyOf": [
             {
@@ -86418,6 +86652,18 @@
             }
           ],
           "title": "Source"
+        },
+        "successor_model_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Successor Model Id"
         },
         "supports_function_calling": {
           "anyOf": [

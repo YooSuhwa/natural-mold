@@ -120,6 +120,12 @@ def clone(tmp_path: Path) -> Clone:
     [
         pytest.param({"docs/guide.md": "text\n"}, EVERY_FILE, id="document"),
         pytest.param({"backend/app/sample.py": "answer = 2\n"}, APP | {SAMPLE_TEST}, id="module"),
+        pytest.param(
+            {"backend/app/marketplace/example.py": "answer = 2\n"},
+            APP
+            | {SAMPLE_TEST.replace("test_sample.py", "test_marketplace_publication_boundary.py")},
+            id="marketplace module",
+        ),
         pytest.param({"backend/app/sample.py": None}, APP | {SAMPLE_TEST}, id="deleted module"),
         pytest.param(
             {"backend/vendor/skillevaluator-1.5.0/SHA256SUMS": "changed\n"},

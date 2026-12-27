@@ -7,6 +7,7 @@ import socket
 import threading
 import uuid
 from collections.abc import Awaitable, Callable
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -18,8 +19,9 @@ from langchain_core.tools import BaseTool, StructuredTool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime import mcp_cache, mcp_tool_loader
-from app.agent_runtime.mcp_strict_loader import load_selected_mcp_tools_strict
+from app.agent_runtime import mcp_cache, mcp_tool_cache, mcp_tool_loader
+from app.agent_runtime.mcp_strict_loader import default_discover, load_selected_mcp_tools_strict
+from app.agent_runtime.tool_failures import MAY_HAVE_RUN
 from app.authz.tool_definitions import DefinitionPin
 from app.config import settings
 from app.mcp import sdk
@@ -184,9 +186,9 @@ async def test_a_run_waits_as_long_as_its_server_says(
         tool = await load(await _run_config(db, linked["agent_id"]))
         return str(await tool.ainvoke({}))
 
-    assert await answer() == "[MCP Tool Error] report: no answer within 1 seconds"
+    assert await answer() == f"[MCP Tool Error] report: no answer within 1 seconds. {MAY_HAVE_RUN}"
     await _patch(client, linked["server_id"], 2)
-    assert await answer() == "[MCP Tool Error] report: no answer within 2 seconds"
+    assert await answer() == f"[MCP Tool Error] report: no answer within 2 seconds. {MAY_HAVE_RUN}"
 
 
 async def test_a_paused_run_keeps_its_tools_when_the_limit_changes(
@@ -298,6 +300,67 @@ async def test_a_call_that_ran_before_its_connection_was_lost_says_so(
     with serve(server) as (url, _log):
         answer = await _call_over_the_network(url)
     assert answer == (
-        "[MCP Tool Error] report: the connection to the server was lost before it answered"
+        "[MCP Tool Error] report: the connection to the server was lost before it answered. "
+        f"{MAY_HAVE_RUN}"
     )
     assert calls == ["report"]
+
+
+@pytest.mark.parametrize("path", ["chat", "lease"])
+async def test_discovery_recovers_and_call_limits_follow_the_current_server(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    monkeypatch.setattr(settings, "mcp_connection_timeout", 30)
+    monkeypatch.setattr(settings, "mcp_call_timeout", 75)
+    linked = await _linked_config(client, db, call_timeout_seconds=MAX_CALL_TIMEOUT_SECONDS)
+    now = 0.0
+    monkeypatch.setattr(mcp_tool_cache, "time", SimpleNamespace(monotonic=lambda: now))
+    ready = False
+    answering = False
+
+    async def report() -> str:
+        if not answering:
+            raise TimeoutError
+        return "완료"
+
+    async def discover(_config: Any, _inject: Any, request_timeout: float) -> list[BaseTool]:
+        if not ready:
+            raise TimeoutError
+        assert request_timeout == 30
+        return [StructuredTool.from_function(coroutine=report, name="report", description="report")]
+
+    async def run() -> Any:
+        config = await _run_config(db, linked["agent_id"])
+        if path == "chat":
+            [tool] = await mcp_tool_loader._build_mcp_tools([config])
+        else:
+            [selected] = await load_selected_mcp_tools_strict([config], discover=default_discover)
+            tool = selected.tool
+        return await tool.ainvoke({"name": tool.name, "type": "tool_call", "args": {}, "id": "c"})
+
+    await mcp_cache.clear_mcp_tool_cache()
+    monkeypatch.setattr(mcp_tool_loader, "load_server_tools", discover)
+    unavailable = await run()
+    assert unavailable.status == "error" and "temporarily unavailable" in unavailable.content
+    assert MAY_HAVE_RUN not in unavailable.content
+
+    ready = True
+    if path == "chat":
+        now = mcp_tool_cache.TIMED_OUT_SECONDS - 1
+        paused = await run()
+        assert paused.status == "error" and "temporarily unavailable" in paused.content
+        now = mcp_tool_cache.TIMED_OUT_SECONDS
+    for limit, expected in (
+        (MAX_CALL_TIMEOUT_SECONDS, MAX_CALL_TIMEOUT_SECONDS),
+        (90, 90),
+        (None, 75),
+    ):
+        if limit != MAX_CALL_TIMEOUT_SECONDS:
+            await _patch(client, linked["server_id"], limit)
+        failed = await run()
+        assert failed.status == "error" and MAY_HAVE_RUN in failed.content
+        assert f"no answer within {expected} seconds" in failed.content
+
+    answering = True
+    recovered = await run()
+    assert (recovered.status, recovered.content) == ("success", "완료")

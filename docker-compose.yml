@@ -56,6 +56,8 @@ x-backend-environment: &backend-environment
   MCP_RUNTIME_URL: ${MCP_RUNTIME_URL-http://mcp-runtime:8096}
   MCP_GATEWAY_ENABLED: ${MCP_GATEWAY_ENABLED:-true}
   INSTALL_PROFILE: ${INSTALL_PROFILE:-minimal}
+  LLM_GATEWAY_TRANSPORT: ${LLM_GATEWAY_TRANSPORT:-agentgateway}
+  LLM_AGENTGATEWAY_URL: http://llm-gateway:4000
 
 x-run-environment: &run-environment
   <<: *backend-environment
@@ -136,6 +138,7 @@ services:
       - "${MOLDY_POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    networks: [default, llm_db]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U moldy"]
       interval: 5s
@@ -159,6 +162,7 @@ services:
             "STORAGE_S3_SECRET_ACCESS_KEY": lambda: secrets.token_urlsafe(32),
             # Run tokens between the backend and mcp-runtime; never JWT_SECRET.
             "MCP_RUNTIME_TOKEN_SECRET": lambda: secrets.token_urlsafe(48),
+            "LLM_AUTHZ_TOKEN_SECRET": lambda: secrets.token_urlsafe(48),
         }
         lines = open(path).read().splitlines() if os.path.exists(path) else []
         present = {line.split("=", 1)[0] for line in lines if "=" in line}
@@ -172,8 +176,15 @@ services:
                 out.writelines(f"{key}={values[key]()}\n" for key in missing)
             os.replace(path + ".tmp", path)
             print("init-secrets: generated", ", ".join(missing), "in", path)
+        path = "/run/llm-gateway/authz-secret"
+        if not os.path.exists(path):
+            with open(path + ".tmp", "w") as out:
+                out.write(secrets.token_urlsafe(48))
+            os.chmod(path + ".tmp", 0o444)
+            os.replace(path + ".tmp", path)
     volumes:
       - moldy_runtime:/run/moldy
+      - llm_gateway_secret:/run/llm-gateway
 
   skill-sandbox-image:
     build:
@@ -385,6 +396,65 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  llm-authz:
+    build: *backend-build
+    entrypoint: *backend-entrypoint
+    command:
+      - sh
+      - -c
+      - LLM_AUTHZ_GATEWAY_SECRET="$$(cat /run/llm-gateway/authz-secret)" exec uv run --no-sync python -m app.llm_authz
+    environment:
+      <<: *backend-environment
+      LLM_AUTHZ_HOST: 0.0.0.0
+    env_file:
+      - path: ./backend/.env
+        required: false
+      - path: ./backend/.env.llm
+        required: false
+    volumes:
+      - moldy_runtime:/run/moldy:ro
+      - llm_gateway_secret:/run/llm-gateway:ro
+    networks: [llm_keys, llm_db]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8097/readyz', timeout=4)
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  llm-gateway:
+    build:
+      context: ./docker/llm-gateway
+    image: moldy-llm-gateway:1.8.1
+    command: ["-f", "/etc/llm-gateway/config.yaml"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./docker/llm-gateway/config.yaml:/etc/llm-gateway/config.yaml:ro
+      - llm_gateway_secret:/run/llm-gateway:ro
+    networks: [default, llm_keys]
+    healthcheck:
+      test: ["CMD", "/busybox", "wget", "-qO-", "http://127.0.0.1:15021/healthz/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    stop_grace_period: 65s
+    depends_on:
+      llm-authz:
+        condition: service_healthy
+    restart: unless-stopped
+
   worker: &job-worker
     build: *backend-build
     entrypoint: *backend-entrypoint
@@ -401,6 +471,9 @@ services:
       - spend_journal:/var/lib/moldy-spend
       - moldy_runtime:/run/moldy:ro
     depends_on:
+      llm-gateway:
+        condition: service_healthy
+        required: false
       mcp-runtime:
         condition: service_healthy
         required: false
@@ -457,11 +530,14 @@ services:
       mcp-runtime:
         condition: service_healthy
         required: false
+      llm-gateway:
+        condition: service_healthy
+        required: false
     restart: unless-stopped
 
   run-worker:
     <<: *job-worker
-    command: ["uv", "run", "--no-sync", "python", "-m", "app.jobs.worker", "--types", "conversation.run,conversation.run@v2,conversation.run@v3,conversation.run@v4,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,trigger.run,agent_api.run"]
+    command: ["uv", "run", "--no-sync", "python", "-m", "app.jobs.worker", "--types", "conversation.run,conversation.run@v2,conversation.run@v3,conversation.run@v4,conversation.run@v5,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,conversation.room.run@v7,trigger.run,agent_api.run"]
     environment:
       <<: *run-environment
       SPEND_JOURNAL_REPLICA_DIR: /var/lib/moldy-spend/receipts
@@ -519,6 +595,12 @@ volumes:
   sandbox_identity:
   sandbox_control:
   pii_model:
+  llm_gateway_secret:
+
+networks:
+  llm_keys:
+  llm_db:
+    internal: true
 
 secrets:
   extra_ca:

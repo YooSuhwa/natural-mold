@@ -26,7 +26,7 @@ from app.agent_runtime.structured_output import (
     response_format_for,
     structured_outcome,
 )
-from app.guardrails.history import BLOCKED_SLOTS
+from app.guardrails.history import BLOCKED_INPUTS, BLOCKED_SLOTS, REFUSED_INPUTS
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
 
@@ -317,7 +317,7 @@ async def test_a_blocked_answer_is_not_asked_again_for_the_output_tool(
 ) -> None:
     blocked = AIMessage("차단했습니다.", response_metadata={BLOCKED_SLOTS: []})
     outcome, _ = await _invoke(monkeypatch, structured_cfg, blocked, _call(GOOD))
-    assert outcome.status == "schema_invalid"
+    assert outcome.status == "guardrail_blocked"
 
 
 def _cut(args: dict[str, Any], call_id: str = "c1") -> AIMessage:
@@ -374,3 +374,14 @@ def test_structured_quota_stop_has_priority_over_stale_outputs() -> None:
         structured_outcome({"messages": [AIMessage(content="Stopped")]}, SCHEMA).status
         == "schema_invalid"
     )
+
+
+@pytest.mark.parametrize("mark", [BLOCKED_INPUTS, BLOCKED_SLOTS, REFUSED_INPUTS])
+def test_a_guardrail_notice_is_not_a_schema_error(mark: str) -> None:
+    """Also when the refused answer had already been read into the schema."""
+    notice = AIMessage("가드레일 정책에 따라 보내지 않았습니다.", response_metadata={mark: []})
+    answered = {"messages": [HumanMessage("q"), notice], "structured_response": GOOD}
+    for state in ({"messages": [HumanMessage("q"), notice]}, answered):
+        assert structured_outcome(state, SCHEMA) == StructuredOutcome("guardrail_blocked")
+    later = AIMessage("표식이 없는 답")
+    assert structured_outcome({"messages": [notice, later]}, SCHEMA).status == "schema_invalid"

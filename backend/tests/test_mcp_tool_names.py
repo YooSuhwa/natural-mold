@@ -18,7 +18,7 @@ from langchain_core.tools import BaseTool, StructuredTool
 from app.agent_runtime import mcp_cache
 from app.agent_runtime.mcp_auth_errors import McpAuthError
 from app.agent_runtime.mcp_cache import MCPToolWithRetry
-from app.agent_runtime.mcp_preparation import McpPreparationError, prepare_mcp_tools
+from app.agent_runtime.mcp_preparation import prepare_mcp_tools
 from app.agent_runtime.mcp_tool_loader import (
     _build_mcp_tools,
     _plan_mcp_servers,
@@ -392,21 +392,20 @@ async def test_keys_and_lease_ids_of_a_credentialed_url_need_the_master_key(
 
     async def seen(master_key: str) -> tuple[str, str]:
         monkeypatch.setattr(key_provider, "get_keys", lambda: [CipherKey.from_hex(master_key)])
-        with pytest.raises(McpPreparationError) as error:
-            await prepare_mcp_tools(
-                [_config(url, "search", None, None)],
-                per_server_timeout=1.0,
-                total_timeout=2.0,
-                discover=unreachable,
-            )
-        return _url_to_server_key(url), error.value.reason
+        prepared = await prepare_mcp_tools(
+            [_config(url, "search", None, None)],
+            per_server_timeout=1.0,
+            total_timeout=2.0,
+            discover=unreachable,
+        )
+        return _url_to_server_key(url), prepared.tools[0].server_key
 
-    key, reason = await seen("30" * 32)
-    other_key, other_reason = await seen("31" * 32)
+    key, lease_id = await seen("30" * 32)
+    other_key, other_lease_id = await seen("31" * 32)
 
-    assert other_key != key and other_reason != reason
+    assert other_key != key and other_lease_id != lease_id
     assert key == "https://c404f72f6a7b67b4@mcp.example.test/mcp"
-    assert reason == "discovery:srv_cadee25b11d23072"
+    assert lease_id == "srv_cadee25b11d23072"
 
 
 @pytest.mark.asyncio
@@ -416,24 +415,23 @@ async def test_a_header_token_reaches_lease_ids_only_keyed(monkeypatch: pytest.M
     async def unreachable(*_args: Any) -> list[BaseTool]:
         raise ConnectionError("refused")
 
-    async def reason(master_key: str, headers: dict[str, str] | None) -> str:
+    async def lease_id(master_key: str, headers: dict[str, str] | None) -> str:
         monkeypatch.setattr(key_provider, "get_keys", lambda: [CipherKey.from_hex(master_key)])
         extra = {"mcp_transport_headers": headers} if headers else {}
-        with pytest.raises(McpPreparationError) as error:
-            await prepare_mcp_tools(
-                [_config(url, "search", None, None, **extra)],
-                per_server_timeout=1.0,
-                total_timeout=2.0,
-                discover=unreachable,
-            )
-        return error.value.reason
+        prepared = await prepare_mcp_tools(
+            [_config(url, "search", None, None, **extra)],
+            per_server_timeout=1.0,
+            total_timeout=2.0,
+            discover=unreachable,
+        )
+        return prepared.tools[0].server_key
 
     pin = {"X-Pin": "4829"}
-    first = await reason("30" * 32, pin)
-    assert await reason("30" * 32, pin) == first
-    assert await reason("30" * 32, {"X-Pin": "4830"}) != first
-    assert await reason("31" * 32, pin) != first
-    assert await reason("30" * 32, None) == await reason("31" * 32, None)
+    first = await lease_id("30" * 32, pin)
+    assert await lease_id("30" * 32, pin) == first
+    assert await lease_id("30" * 32, {"X-Pin": "4830"}) != first
+    assert await lease_id("31" * 32, pin) != first
+    assert await lease_id("30" * 32, None) == await lease_id("31" * 32, None)
 
 
 def _lease_id(material: str) -> str:
@@ -459,15 +457,16 @@ async def _lease(configs: list[dict[str, Any]], *listed: str) -> list[tuple[str,
     return sorted((item.tool_name, item.descriptor_id) for item in prepared.tools)
 
 
-async def _lease_failure(configs: list[dict[str, Any]]) -> str:
+async def _unreachable_lease(configs: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    """The same of a lease whose servers all give no tool list."""
+
     async def unreachable(*_args: Any) -> list[BaseTool]:
         raise ConnectionError("refused")
 
-    with pytest.raises(McpPreparationError) as error:
-        await prepare_mcp_tools(
-            configs, per_server_timeout=1.0, total_timeout=2.0, discover=unreachable
-        )
-    return error.value.reason
+    prepared = await prepare_mcp_tools(
+        configs, per_server_timeout=1.0, total_timeout=2.0, discover=unreachable
+    )
+    return sorted((item.tool_name, item.descriptor_id) for item in prepared.tools)
 
 
 async def test_a_server_with_an_id_keeps_its_lease_names_under_any_master_key(
@@ -486,11 +485,13 @@ async def test_a_server_with_an_id_keeps_its_lease_names_under_any_master_key(
     seen = []
     for master_keys, token in ((old, "old"), (f"{new},{old}", "old"), (new, "new")):
         _use_master_keys(monkeypatch, master_keys)
-        seen.append((await _lease(configs(token), "search"), await _lease_failure(configs(token))))
+        seen.append(
+            (await _lease(configs(token), "search"), await _unreachable_lease(configs(token)))
+        )
 
     a_lease, b_lease = (_lease_id(f"server_id\0{server_id}") for server_id in (a_id, b_id))
     named = sorted((f"{lease}_search", f"mcp:{lease}:search") for lease in (a_lease, b_lease))
-    assert seen == [(named, f"discovery:{a_lease}")] * 3
+    assert seen == [(named, named)] * 3
 
 
 async def test_one_server_over_two_connections_gets_two_lease_ids(

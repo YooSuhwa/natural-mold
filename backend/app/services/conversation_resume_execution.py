@@ -54,6 +54,7 @@ from app.services.conversation_session_consent import (
     apply_session_consent_decisions,
 )
 from app.services.conversation_stream_service import resolve_agent_context
+from app.services.run_model_routing import routed_model_id
 from app.workflows.tool_waits import adapt_resume as adapt_workflow_resume
 
 StartConversationRun = Callable[..., Awaitable[Any]]
@@ -191,6 +192,7 @@ async def resume_conversation(
             user,
             context=context,
             contract_chat=parent_run.execution_contract_version == 1,
+            routed_model_id=await routed_model_id(db, parent_run.id),
             include_subagents=not restricted,
         )
     cfg.run_path = await origin_run_path(db, parent_run)

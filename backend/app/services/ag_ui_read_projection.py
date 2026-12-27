@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-import orjson
+import meteorjson
 from ag_ui.core import BaseEvent, SubagentErrorEvent, SubagentFinishedEvent
 
 from app.agent_runtime.ag_ui_v1 import AgUiV1Projector, ProjectionChildStateUnknown
@@ -27,7 +27,10 @@ from app.services.ag_ui_read_target import ReadTarget, snapshot_required
 def _prefix_record(
     kind: CursorKind, ordinal: int, index: int, source: str, event: dict[str, Any]
 ) -> bytes:
-    return orjson.dumps((kind, ordinal, index, source, event), option=orjson.OPT_SORT_KEYS) + b"\n"
+    return (
+        meteorjson.dumps((kind, ordinal, index, source, event), option=meteorjson.OPT_SORT_KEYS)
+        + b"\n"
+    )
 
 
 @dataclass(frozen=True, slots=True)

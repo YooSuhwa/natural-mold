@@ -120,10 +120,12 @@ async def setting_credential(
 
 
 async def resolve_system_model(
-    db: AsyncSession, role: str, *, tenant_id: UUID | None = None
+    db: AsyncSession, role: str, *, tenant_id: UUID | None
 ) -> ResolvedSystemModel:
     """Resolve the operator-selected model for a system ``role``.
 
+    ``tenant_id`` is the company that the call is for. Its own setting wins, and a company that
+    may not use platform models gets no other. ``None`` reads the platform's setting.
     ADR-019 §결정3. Reads the role's ``system_llm_settings`` row, loads the
     referenced ``is_system`` credential, and decrypts it to extract api_key /
     base_url. ``provider`` is the credential's ``definition_key`` (single

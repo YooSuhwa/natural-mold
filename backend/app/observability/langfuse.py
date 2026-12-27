@@ -1,138 +1,41 @@
 from __future__ import annotations
 
 import logging
-import os
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
+from sqlalchemy import select
 
 from app.config import settings
 from app.observability.langfuse_context import LangfuseRunContext as LangfuseRunContext
 from app.observability.langfuse_context import LangfuseTraceRecord as LangfuseTraceRecord
-from app.observability.langfuse_metadata import _metadata_for_run, _tags_for_run
-from app.observability.langfuse_redaction import capture_io_enabled
+from app.observability.langfuse_metadata import _metadata_for_run, _tags_for_run, trace_attributes
 from app.observability.langfuse_redaction import redact_payload as redact_payload
 
+from .conversation_privacy import protect_chat_observability
+from .otlp import Trace, base_url, enabled, end, set_values, start, trace_id_of
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.models.conversation_run import ConversationRun
+
 logger = logging.getLogger(__name__)
-
-_CLIENT: Any | None = None
-_CLIENT_KEY: tuple[Any, ...] | None = None
-
-
-def _has_langfuse_config() -> bool:
-    return bool(
-        settings.langfuse_public_key and settings.langfuse_secret_key and _langfuse_base_url()
-    )
+OBSERVATIONS_PATH = "/api/public/v2/observations"
+MAX_PAGES = 10
+UNAVAILABLE = "Langfuse observations unavailable; showing local trace events fallback"
+EMPTY = "Langfuse trace returned no observations; showing local trace events fallback"
 
 
 def is_langfuse_enabled() -> bool:
     """Return whether trace capture should run for the current settings."""
-
-    if settings.langfuse_enabled is False:
-        return False
-    return _has_langfuse_config()
+    return enabled()
 
 
-def _has_langfuse_credentials() -> bool:
-    return bool(is_langfuse_enabled() and _has_langfuse_config())
-
-
-def _langfuse_base_url() -> str:
-    return settings.langfuse_base_url or os.getenv("LANGFUSE_HOST", "")
-
-
-def _sample_rate() -> float:
-    try:
-        return max(0.0, min(1.0, float(settings.langfuse_sample_rate)))
-    except (TypeError, ValueError):
-        return 1.0
-
-
-def _client_key() -> tuple[Any, ...]:
-    return (
-        settings.langfuse_public_key,
-        settings.langfuse_secret_key,
-        _langfuse_base_url(),
-        _sample_rate(),
-        settings.langfuse_redaction_enabled,
-        capture_io_enabled(),
-    )
-
-
-def _get_langfuse_client() -> Any:
-    """Create or reuse the Langfuse SDK client.
-
-    Kept behind a tiny adapter so SDK argument changes do not leak through
-    the runtime. The constructor shape is from the current Langfuse Python SDK
-    docs: public/secret/base_url, sample_rate, and mask.
-    """
-
-    global _CLIENT, _CLIENT_KEY
-
-    key = _client_key()
-    if _CLIENT is not None and key == _CLIENT_KEY:
-        return _CLIENT
-
-    from langfuse import Langfuse
-
-    kwargs: dict[str, Any] = {
-        "public_key": settings.langfuse_public_key,
-        "secret_key": settings.langfuse_secret_key,
-        "base_url": _langfuse_base_url(),
-        "sample_rate": _sample_rate(),
-    }
-    if settings.langfuse_redaction_enabled or not capture_io_enabled():
-        kwargs["mask"] = redact_payload
-
-    try:
-        _CLIENT = Langfuse(**kwargs)
-    except TypeError:
-        kwargs["host"] = kwargs.pop("base_url")
-        _CLIENT = Langfuse(**kwargs)
-    _CLIENT_KEY = key
-    return _CLIENT
-
-
-def _build_callback_handler(*, trace_id: str) -> Any:
-    from langfuse.langchain import CallbackHandler
-
-    return CallbackHandler(
-        public_key=settings.langfuse_public_key,
-        update_trace=True,
-        trace_context={"trace_id": trace_id},
-    )
-
-
-def _trace_id_for_run(client: Any, run_id: str) -> str:
-    creator = getattr(client, "create_trace_id", None)
-    if callable(creator):
-        return str(creator(seed=run_id))
-
-    try:
-        from langfuse import Langfuse
-
-        return Langfuse.create_trace_id(seed=run_id)
-    except Exception:
-        return run_id.replace("-", "")[:32].ljust(32, "0")
-
-
-def _trace_url_for_id(client: Any, trace_id: str) -> str | None:
-    getter = getattr(client, "get_trace_url", None)
-    if callable(getter):
-        try:
-            trace_url = getter(trace_id=trace_id)
-            return str(trace_url) if trace_url is not None else None
-        except Exception:
-            logger.debug("Langfuse get_trace_url failed", exc_info=True)
-
-    base = _langfuse_base_url().rstrip("/")
-    if not base:
-        return None
+def _trace_url(trace_id: str) -> str:
     project = settings.langfuse_project.strip().strip("/")
-    if project:
-        return f"{base}/project/{project}/traces/{trace_id}"
-    return f"{base}/traces/{trace_id}"
+    return f"{base_url()}{f'/project/{project}' if project else ''}/traces/{trace_id}"
 
 
 def build_langfuse_run_context(
@@ -141,165 +44,98 @@ def build_langfuse_run_context(
     run_id: str | None,
     source: str,
 ) -> LangfuseRunContext:
-    if not run_id or not _has_langfuse_credentials():
+    if not run_id or not enabled():
         return LangfuseRunContext(enabled=False)
-
     try:
-        client = _get_langfuse_client()
-        trace_id = _trace_id_for_run(client, run_id)
+        trace_id = trace_id_of(run_id)
         chat = source not in {"workflow", "trigger", "api"} or cfg.guardrail_rules is not None
-        if chat:
-            from app.observability.langfuse_chat import ChatModelObservations
-
-            callback = ChatModelObservations(client, trace_id)
-        else:
-            callback = _build_callback_handler(trace_id=trace_id)
-        trace = LangfuseTraceRecord(
-            provider="langfuse",
-            trace_id=trace_id,
-            trace_url=_trace_url_for_id(client, trace_id),
-        )
-        tags = _tags_for_run(cfg, source=source)
+        metadata = _metadata_for_run(cfg, run_id=run_id, source=source)
+        name = f"agent.{source}"
         return LangfuseRunContext(
             enabled=True,
-            trace=trace,
-            callback=callback,
+            trace=LangfuseTraceRecord("langfuse", trace_id, _trace_url(trace_id)),
+            spans=Trace(
+                trace_id,
+                trace_attributes(metadata, name),
+                names=not protect_chat_observability(cfg, source=source),
+            ),
             chat=chat,
-            client=client,
-            metadata=_metadata_for_run(cfg, run_id=run_id, source=source),
-            tags=tags,
-            root_name=f"agent.{source}",
+            metadata=metadata,
+            tags=_tags_for_run(cfg, source=source),
+            root_name=name,
         )
     except Exception:
         logger.warning("Langfuse tracing disabled for this run", exc_info=True)
         return LangfuseRunContext(enabled=False)
 
 
+async def waiting_since(db: AsyncSession, run: ConversationRun) -> datetime | None:
+    """When the run that ``run`` resumes stopped for a person."""
+    from app.models.conversation_run import ConversationRun
+
+    if run.parent_run_id is None or not enabled():
+        return None
+    return await db.scalar(
+        select(ConversationRun.completed_at).where(
+            ConversationRun.id == run.parent_run_id, ConversationRun.status == "interrupted"
+        )
+    )
+
+
+def record_wait(run: ConversationRun, since: datetime, until: datetime) -> None:
+    """How long the run before this one waited for a person, on the trace of the run that went on.
+
+    A span is sent once and whole, so nothing is written while the approval is still open.
+    """
+    metadata = {
+        "langfuse_user_id": str(run.user_id),
+        "langfuse_session_id": str(run.conversation_id),
+        "moldy_tenant_id": str(run.tenant_id) if run.tenant_id else None,
+        "moldy_org_id": str(run.org_id) if run.org_id else None,
+        "moldy_agent_id": str(run.agent_id) if run.agent_id else None,
+        "moldy_run_id": str(run.id),
+    }
+    trace = Trace(trace_id_of(str(run.id)), trace_attributes(metadata, "agent.resume"))
+    span = start(trace, "span", "approval.wait", at=since)
+    set_values(span, waited_run_id=run.parent_run_id)
+    end(span, until)
+
+
 async def fetch_langfuse_observations(
     trace_id: str,
 ) -> tuple[list[dict[str, Any]], str | None]:
-    """Fetch observation rows for a trace.
+    """Read a trace through the v2 API, which needs Langfuse v4 in its v4 write mode.
 
-    Returns ``([], reason)`` on every failure; callers should render the
-    internal ``message_events`` fallback rather than failing the debug UI.
+    Returns ``([], reason)`` on every failure. Callers then show the stored message events.
     """
-
-    if not _has_langfuse_credentials():
+    if not enabled():
         return [], "Langfuse disabled"
-
-    base_url = _langfuse_base_url().rstrip("/")
     now = datetime.now(UTC)
-    v2_params = {
+    params = {
         "traceId": trace_id,
         "fields": "core,basic,time,io,metadata,model,usage,trace_context",
         "fromStartTime": (now - timedelta(days=30)).isoformat(),
         "toStartTime": (now + timedelta(minutes=5)).isoformat(),
         "limit": "100",
     }
-    auth = (settings.langfuse_public_key, settings.langfuse_secret_key)
-
-    async with httpx.AsyncClient(timeout=8.0) as client:
-        rows, error = await _fetch_langfuse_rows(
-            client,
-            f"{base_url}/api/public/v2/observations",
-            auth=auth,
-            params=v2_params,
-            source="v2 observations",
-            trace_id=trace_id,
-        )
-        if rows:
-            return rows, None
-
-        legacy_rows, legacy_error = await _fetch_langfuse_rows(
-            client,
-            f"{base_url}/api/public/traces/{trace_id}",
-            auth=auth,
-            params=None,
-            source="legacy trace",
-            trace_id=trace_id,
-        )
-        if legacy_rows:
-            return legacy_rows, None
-
-        legacy_observation_rows, legacy_observation_error = await _fetch_langfuse_rows(
-            client,
-            f"{base_url}/api/public/observations",
-            auth=auth,
-            params={"traceId": trace_id, "limit": "100"},
-            source="legacy observations",
-            trace_id=trace_id,
-        )
-        if legacy_observation_rows:
-            return legacy_observation_rows, None
-
-    errors = [
-        item
-        for item in (error, legacy_error, legacy_observation_error)
-        if item and "returned no observations" not in item
-    ]
-    if errors:
-        logger.warning("Langfuse observation fetch fallbacks failed: %s", "; ".join(errors))
-        return [], "Langfuse observations unavailable; showing local trace events fallback"
-    return [], "Langfuse trace returned no observations; showing local trace events fallback"
-
-
-async def _fetch_langfuse_rows(
-    client: httpx.AsyncClient,
-    url: str,
-    *,
-    auth: tuple[str, str],
-    params: dict[str, str] | None,
-    source: str,
-    trace_id: str,
-) -> tuple[list[dict[str, Any]], str | None]:
+    rows: list[dict[str, Any]] = []
     try:
-        response = await client.get(url, params=params, auth=auth)
-    except httpx.HTTPError:
-        logger.warning("Langfuse %s fetch failed", source, exc_info=True)
-        return [], f"Langfuse {source} unavailable"
-
-    if not response.is_success:
-        logger.warning("Langfuse %s fetch failed: HTTP %s", source, response.status_code)
-        return [], f"Langfuse {source} unavailable (HTTP {response.status_code})"
-
-    try:
-        payload = response.json()
-    except ValueError:
-        logger.warning("Langfuse %s response was not JSON", source, exc_info=True)
-        return [], f"Langfuse {source} response is not JSON"
-
-    rows = _rows_from_langfuse_payload(payload, trace_id=trace_id)
-    if not rows:
-        return [], f"Langfuse {source} returned no observations"
-    return rows, None
-
-
-def _rows_from_langfuse_payload(payload: Any, *, trace_id: str) -> list[dict[str, Any]]:
-    if isinstance(payload, list):
-        rows = payload
-    elif isinstance(payload, dict):
-        data = payload.get("data")
-        if isinstance(data, dict):
-            rows = data.get("observations") or data.get("items") or data.get("rows") or []
-        else:
-            rows = (
-                data
-                or payload.get("observations")
-                or payload.get("items")
-                or payload.get("rows")
-                or []
-            )
-    else:
-        rows = []
-
-    if not isinstance(rows, list):
-        return []
-
-    normalized = []
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        if "traceId" not in row and "trace_id" not in row:
-            row = {**row, "traceId": trace_id}
-        normalized.append(row)
-    return normalized
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            for _ in range(MAX_PAGES):
+                response = await client.get(
+                    base_url() + OBSERVATIONS_PATH,
+                    params=params,
+                    auth=(settings.langfuse_public_key, settings.langfuse_secret_key),
+                )
+                response.raise_for_status()
+                page = response.json()
+                rows += [{"traceId": trace_id, **row} for row in page["data"]]
+                cursor = (page.get("meta") or {}).get("cursor")
+                if not cursor:
+                    break
+                params["cursor"] = cursor
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+        status = getattr(getattr(error, "response", None), "status_code", None)
+        logger.warning("Langfuse observations were not read: %s %s", type(error).__name__, status)
+        return [], UNAVAILABLE
+    return (rows, None) if rows else ([], EMPTY)

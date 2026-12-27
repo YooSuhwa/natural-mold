@@ -23,6 +23,10 @@ MODEL_ENTRY_POINTS = frozenset(
 )
 
 REVIEWED: dict[str, str] = {
+    "llm_gateway/transports/direct.py": "transport only: the caller that built the messages "
+    "keeps its own decision",
+    "llm_gateway/transports/agentgateway.py": "transport only: the caller that built the "
+    "messages keeps its own decision",
     "services/moldy_private_turn.py": "guarded: inspect_text on entry and reply, "
     "session-bound policy rechecked before release, text only",
     "services/room_request_routing.py": "guarded: recipient scope and Room text gate",
