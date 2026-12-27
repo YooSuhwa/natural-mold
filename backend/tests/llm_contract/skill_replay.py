@@ -163,6 +163,8 @@ async def replay(
     caller = _Caller(job, scenario, workspace)
     with monkeypatch.context() as patch:
         patch.setattr(settings, "skill_evaluation_litellm_origin", _ORIGIN)
+        patch.setattr(settings, "skill_evaluation_litellm_call_max_usd", Decimal("1.00"))
+        patch.setattr(settings, "skill_agent_evaluation_litellm_call_max_usd", None)
         patch.setattr(agent_transport, "outbound_http_client", caller.client)
         trial = await run_trial(
             caller=caller,

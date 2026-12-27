@@ -192,18 +192,22 @@ def _limits(model: Model, purpose: str) -> tuple[int, int]:
     return incoming, outgoing
 
 
-def _price(model: Model, purpose: str) -> Decimal:
-    price = ModelPricing(model.cost_per_input_token, model.cost_per_output_token)
+def call_ceiling(provider: str, purpose: str, price: ModelPricing) -> Decimal:
     if any(
-        value is None or not value.is_finite() or value <= 0
+        value is None
+        or not value.is_finite()
+        or not 0 < value < Decimal("10000")
+        or value.quantize(Decimal("1e-8")) != value
         for value in (price.cost_per_input_token, price.cost_per_output_token)
     ):
         raise _unavailable()
     cost = price.cost_for(*LIMITS[purpose])
     if cost is None or cost <= 0:
         raise _unavailable()
-    if model.provider != "openai_compatible":
+    if provider in evaluation_send.DIRECT:
         return cost
+    if provider != "openai_compatible":
+        raise _unavailable()
     ceiling = settings.skill_evaluation_litellm_call_max_usd
     if purpose == "agent" and settings.skill_agent_evaluation_litellm_call_max_usd is not None:
         ceiling = settings.skill_agent_evaluation_litellm_call_max_usd
@@ -227,7 +231,8 @@ class _Connection:
 
     def plan(self, purpose: str) -> dict:
         incoming, outgoing = _limits(self.model, purpose)
-        unit = _price(self.model, purpose)
+        pricing = ModelPricing(self.model.cost_per_input_token, self.model.cost_per_output_token)
+        unit = call_ceiling(self.model.provider, purpose, pricing)
         rate_in = format(self.model.cost_per_input_token, "f")
         rate_out = format(self.model.cost_per_output_token, "f")
         amount = format(unit, ".8f")

@@ -136,6 +136,7 @@ def _definitions(tools: Sequence[dict], *, anthropic: bool) -> list[dict]:
         parameters = function["parameters"]
         _require(parameters["type"] == "object")
         definition = {"name": name, "description": function.get("description", "")}
+        _require(isinstance(definition["description"], str))
         if anthropic:
             definitions.append({**definition, "input_schema": parameters})
         else:
@@ -146,6 +147,22 @@ def _definitions(tools: Sequence[dict], *, anthropic: bool) -> list[dict]:
                 {"type": "function", "function": {**definition, "parameters": parameters}}
             )
     return definitions
+
+
+def request_options(provider: str, model: str, output_limit: int) -> dict:
+    options: dict = {"model": model, "stream": False}
+    if provider == "openai_compatible":
+        options.update(cache={"no-cache": True}, disable_fallbacks=True, num_retries=0)
+    elif provider == "openai":
+        options["service_tier"] = "default"
+    elif provider == "anthropic":
+        options["service_tier"] = "standard_only"
+    else:
+        raise ValueError("invalid_tool_call")
+    if supports_temperature(provider, model):
+        options["temperature"] = 0
+    options["max_completion_tokens" if provider == "openai" else "max_tokens"] = output_limit
+    return options
 
 
 def request_body(
@@ -161,18 +178,14 @@ def request_body(
     _require(system.strip() and user.strip())
     anthropic = provider == "anthropic"
     turns = [{"role": "user", "content": user}, *_turns(messages[2:], anthropic=anthropic)]
-    body: dict = {"model": model, "stream": False, "messages": turns}
+    body = request_options(provider, model, output_limit)
+    body["messages"] = turns
     if anthropic:
         body["system"] = system
     else:
         turns.insert(0, {"role": "system", "content": system})
     if tools:
         body["tools"] = _definitions(tools, anthropic=anthropic)
-    if provider == "openai_compatible":
-        body.update(cache={"no-cache": True}, disable_fallbacks=True, num_retries=0)
-    if supports_temperature(provider, model):
-        body["temperature"] = 0
-    body["max_completion_tokens" if provider == "openai" else "max_tokens"] = output_limit
     return canonical_bytes(body)
 
 

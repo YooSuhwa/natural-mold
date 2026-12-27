@@ -18,7 +18,8 @@ from app.services.skill_evaluation_usage import ModelPricing
 
 from . import evaluation_gateway
 from .agent_messages import finish_reason, request_body, response_message
-from .evaluation_routes import LIMITS
+from .agent_request_limits import input_token_budget
+from .evaluation_routes import LIMITS, call_ceiling
 from .evaluation_send import DIRECT
 
 _INVALID = (ValueError, KeyError, TypeError, AttributeError, RecursionError, DecimalException)
@@ -54,13 +55,19 @@ def _endpoint(route: dict) -> str:
 
 
 def _pricing(route: dict) -> ModelPricing:
-    incoming, outgoing = (
+    return ModelPricing(
         Decimal(route["cost_per_input_token"]),
         Decimal(route["cost_per_output_token"]),
     )
-    if not (incoming.is_finite() and outgoing.is_finite() and min(incoming, outgoing) > 0):
-        raise PreparationError("evaluation_changed")
-    return ModelPricing(incoming, outgoing)
+
+
+def _check_ceiling(route: dict) -> None:
+    try:
+        required = call_ceiling(route["provider"], route["purpose"], _pricing(route))
+        if Decimal(route["unit_usd"]) != required:
+            raise ValueError
+    except (*_INVALID, AppError):
+        raise PreparationError("evaluation_changed") from None
 
 
 def _evidence(response: httpx.Response, data: dict, route: dict) -> PaidReply:
@@ -75,10 +82,26 @@ def _evidence(response: httpx.Response, data: dict, route: dict) -> PaidReply:
         )
     if provider == "anthropic":
         incoming, outgoing = usage["input_tokens"], usage["output_tokens"]
-        if usage.get("cache_read_input_tokens") or usage.get("cache_creation_input_tokens"):
+        if (
+            usage.get("cache_read_input_tokens")
+            or usage.get("cache_creation_input_tokens")
+            or any((usage.get("cache_creation") or {}).values())
+            or any((usage.get("server_tool_use") or {}).values())
+            or usage.get("service_tier") not in (None, "standard")
+        ):
             raise ValueError("provider_unknown")
     else:
         incoming, outgoing = usage["prompt_tokens"], usage["completion_tokens"]
+        details = usage.get("prompt_tokens_details") or {}
+        if (
+            details.get("cache_write_tokens")
+            or any((details.get("cache_write_tokens_details") or {}).values())
+            or details.get("audio_tokens")
+            or details.get("image_tokens")
+            or (usage.get("completion_tokens_details") or {}).get("audio_tokens")
+            or data.get("service_tier") not in (None, "default")
+        ):
+            raise ValueError("provider_unknown")
     if any(type(n) is not int or not 0 <= n <= 2147483647 for n in (incoming, outgoing)):
         raise ValueError("provider_unknown")
     return PaidReply(
@@ -152,31 +175,34 @@ def _reply(response: httpx.Response, route: dict, input_limit: int, output_limit
     return replace(reply, message=message)
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class PreparedCall:
     _route: bytes = field(repr=False)
     body: bytes = field(repr=False)
     input_limit: int
     output_limit: int
-    _sent: bool = field(repr=False, default=False, init=False)
+    _sent: asyncio.Event = field(repr=False, default_factory=asyncio.Event, init=False)
 
     @property
     def route(self) -> dict:
         return json.loads(self._route)
 
     async def send(self, *, api_key: str, timeout_seconds: float) -> PaidReply:
-        if self._sent:
+        if self._sent.is_set():
             raise PreparationError("already_sent")
-        self._sent = True
+        self._sent.set()
         if not api_key.strip() or not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
             raise PreparationError("evaluation_changed")
         route = self.route
         url = _endpoint(route)
+        _check_ceiling(route)
         headers = {"Content-Type": "application/json"}
         if route["provider"] == "anthropic":
             headers.update({"x-api-key": api_key, "anthropic-version": "2023-06-01"})
         else:
             headers["Authorization"] = "Bearer " + api_key
+            if route["provider"] == "openai_compatible":
+                headers["Cache-Control"] = "no-cache, no-store"
         started = time.monotonic_ns()
         try:
             async with (
@@ -231,20 +257,23 @@ def prepare_call(
             raise ValueError
         incoming = min(input_limit, route["input_limit"], max_input)
         outgoing = min(output_limit, route["output_limit"], max_output)
-        ceiling = Decimal(route["unit_usd"])
-        minimum = _pricing(route).cost_for(incoming, outgoing)
-        if not ceiling.is_finite() or not minimum or ceiling < minimum:
-            raise ValueError
         saved = canonical_bytes(route)
     except (*_INVALID, AppError):
         raise PreparationError("evaluation_changed") from None
+    _check_ceiling(route)
     if purpose == "grade" and (tools or len(messages) != 2):
         raise PreparationError("invalid_tool_call")
     try:
         body = request_body(route["provider"], route["model_name"], messages, tools, outgoing)
     except _INVALID:
         raise PreparationError("invalid_tool_call") from None
-    envelope = 256 + 32 * len(messages) + 64 * len(tools)
-    if len(body) + envelope > incoming:
+    if len(body) > incoming:
+        raise PreparationError("context_limit")
+    try:
+        tokens = input_token_budget(route["provider"], route["model_name"], body, outgoing)
+    except _INVALID:
+        raise PreparationError("invalid_tool_call") from None
+    reserved_bytes = len(body) + 256 + 32 * len(messages) + 64 * len(tools)
+    if max(tokens, reserved_bytes) > incoming:
         raise PreparationError("context_limit")
     return PreparedCall(saved, body, incoming, outgoing)

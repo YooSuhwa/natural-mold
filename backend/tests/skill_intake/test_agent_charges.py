@@ -86,23 +86,29 @@ def test_bad_or_conflicting_direct_evidence_stays_pending(override):
     assert evidence.outcome == "unknown" and not lines
 
 
-@pytest.mark.parametrize("invalid", [None, "", "raw-id", "a" * 63])
-def test_gateway_charges_require_a_receipt_reference(monkeypatch, invalid):
+@pytest.fixture
+def gateway_call(monkeypatch):
     monkeypatch.setattr(settings, "skill_evaluation_litellm_origin", ORIGIN)
-    call = prepared(provider="openai_compatible", base_url=f"{ORIGIN}/v1")
-    reply = verified_reply(replace(BASE, receipt_ref=invalid), call)
+    monkeypatch.setattr(
+        settings, "skill_evaluation_litellm_call_max_usd", Decimal(ROUTE["unit_usd"])
+    )
+    monkeypatch.setattr(settings, "skill_agent_evaluation_litellm_call_max_usd", None)
+    return prepared(provider="openai_compatible", base_url=f"{ORIGIN}/v1")
+
+
+@pytest.mark.parametrize("invalid", [None, "", "raw-id", "a" * 63])
+def test_gateway_charges_require_a_receipt_reference(gateway_call, invalid):
+    reply = verified_reply(replace(BASE, receipt_ref=invalid), gateway_call)
     assert reply.reason_code == "provider_unknown" and reply.cost_usd is None
     assert reply.receipt_ref is None
 
 
 @pytest.mark.parametrize("amount", ["0", "0.01000002", "0.18987654"])
-def test_gateway_actual_fee_including_zero_and_overage_is_exact(monkeypatch, amount):
-    monkeypatch.setattr(settings, "skill_evaluation_litellm_origin", ORIGIN)
+def test_gateway_actual_fee_including_zero_and_overage_is_exact(gateway_call, amount):
     url = f"{ORIGIN}/v1"
-    call = prepared(provider="openai_compatible", base_url=url)
     reference = digest([url, "synthetic-call-id"])
     fee = Decimal(amount)
-    reply = verified_reply(replace(BASE, receipt_ref=reference, cost_usd=fee), call)
+    reply = verified_reply(replace(BASE, receipt_ref=reference, cost_usd=fee), gateway_call)
     assert reply.reason_code == (
         "provider_over_limit" if fee > Decimal(ROUTE["unit_usd"]) else None
     )

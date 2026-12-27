@@ -48,6 +48,10 @@ def example(request):
 @pytest.fixture(autouse=True)
 def endpoint(monkeypatch):
     monkeypatch.setattr(settings, "skill_evaluation_litellm_origin", ORIGIN)
+    monkeypatch.setattr(settings, "skill_evaluation_litellm_call_max_usd", Decimal("0.06451200"))
+    monkeypatch.setattr(
+        settings, "skill_agent_evaluation_litellm_call_max_usd", Decimal("0.178176")
+    )
 
 
 def model_route(fixture):
@@ -143,6 +147,7 @@ async def test_replay_tool_turn_and_final_answer(monkeypatch, example):
         if route["provider"] == "openai_compatible":
             assert "temperature" not in body
             assert body["cache"]["no-cache"]
+            assert request.headers["cache-control"] == "no-cache, no-store"
             assert body["disable_fallbacks"]
             assert body["num_retries"] == 0
         else:
@@ -342,7 +347,12 @@ async def test_gateway_receipt_needs_verified_cost_and_id(monkeypatch, issue):
 
 @pytest.mark.parametrize("issue", ["empty", "tool", "cut", "normal"])
 async def test_grader_can_only_return_an_uncut_final_answer(monkeypatch, example, issue):
-    route = {**model_route(example), "purpose": "grade", "role": "text_fallback"}
+    route = {
+        **model_route(example),
+        "purpose": "grade",
+        "role": "text_fallback",
+        "unit_usd": "0.06451200",
+    }
     with pytest.raises(PreparationError, match="invalid_tool_call"):
         prepare(route)
     body = example["turns"][0 if issue == "tool" else 1]
