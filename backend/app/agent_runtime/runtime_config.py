@@ -27,6 +27,8 @@ if TYPE_CHECKING:
     from app.conversation_gate.policy import GatePolicy
     from app.guardrails.rules import RuleSet
     from app.guardrails.tool_risk import ToolRiskPolicy
+    from app.llm_gateway.contracts import Route
+    from app.llm_gateway.lifetime import StagedModels
 
 _configured_data_root = Path(settings.data_root)
 _DATA_DIR = (
@@ -96,6 +98,10 @@ class AgentConfig:
     goal_context: str | None = field(default=None, kw_only=True)
     goal_followup: bool = field(default=False, kw_only=True)
     model_params: dict[str, Any] | None = None
+    model_catalog: dict[str, Any] = field(default_factory=dict, kw_only=True, repr=False)
+    staged_models: StagedModels | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
     middleware_configs: list[dict[str, Any]] | None = None
     agent_skills: list[dict[str, Any]] | None = None
     agent_id: str | None = None
@@ -130,6 +136,7 @@ class AgentConfig:
     usage_root_agent_id: str | None = None
     execution_credentials: tuple[CredentialPin, ...] = field(default=(), init=False, repr=False)
     child_spend_models: dict[str, SpendModel] = field(default_factory=dict, kw_only=True)
+    system_model_route: Route | None = field(default=None, kw_only=True, repr=False)
     llm_credential_scope: str | None = None
     resolved_model_credential_id: str | None = field(default=None, kw_only=True)
     resolved_model_credential_version: str | None = field(default=None, kw_only=True)

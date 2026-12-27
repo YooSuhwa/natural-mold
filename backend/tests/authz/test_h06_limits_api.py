@@ -411,3 +411,61 @@ async def test_personal_workspace_admin_can_manage_own_member_budget(
             if amount is not None
         }
         assert mine["is_blocked"] == (week == "0")
+
+
+async def test_monthly_limit_separates_in_flight_reservations_from_posted_spend(
+    client: AsyncClient, test_app: FastAPI, db: AsyncSession
+) -> None:
+    from app.models.execution_contract import BudgetPeriod
+    from app.tenancy.limit_usage import period_of
+
+    await seed_world(db)
+    await grant_org_role(db, OTHER.id, "admin")
+    await set_org_limit(db, "12")
+    await set_member_limit(db, TEST_USER_ID, "10")
+    await spend(db, "4")
+    tenant = await db.get_one(Tenant, TEST_TENANT_ID)
+    month = period_of(tenant.settings)
+    week = period_of(tenant.settings, kind="week")
+    for subject, axis, period, amount in (
+        (str(TEST_ORG_ID), "org", month, "3"),
+        (f"{TEST_ORG_ID}/{TEST_USER_ID}", "user", month, "1.5"),
+        (f"{TEST_ORG_ID}/{TEST_USER_ID}", "user", week, "0.5"),
+        (f"{OTHER_ORG_ID}/{TEST_USER_ID}", "user", month, "6"),
+    ):
+        db.add(
+            BudgetPeriod(
+                tenant_id=TEST_TENANT_ID,
+                axis=axis,
+                subject_key=subject,
+                period_kind=period.kind,
+                period_start=period.starts_at,
+                period_end=period.resets_at,
+                held=Decimal(amount),
+                posted=Decimal(4),
+            )
+        )
+    await db.commit()
+
+    with acting_as(test_app, OTHER, TEST_ORG_ID):
+        org = (await client.get(f"/api/orgs/{TEST_ORG_ID}/limits")).json()
+        member = (await client.get(URL, params=_query("user", TEST_USER_ID))).json()
+    with acting_as(test_app, ME, TEST_ORG_ID):
+        mine = (await client.get("/api/me/usage-limits")).json()
+    assert (Decimal(org["used"]), Decimal(org["held"]), Decimal(org["remaining"])) == (4, 3, 5)
+    assert (Decimal(member["used"]), Decimal(member["held"])) == (4, Decimal("1.5"))
+    assert Decimal(member["remaining"]) == Decimal("4.5")
+    assert Decimal(member["weekly_held"]) == Decimal("0.5")
+    assert Decimal(mine["available_amount"]) == Decimal("4.5")
+    assert Decimal(mine["month_totals"]["cost_usd"]) == 4
+    [personal] = mine["periods"]
+    assert Decimal(personal["held"]) == Decimal("1.5")
+    assert Decimal(personal["remaining"]) == Decimal("4.5")
+    assert not mine["is_blocked"]
+
+    await set_member_limit(db, TEST_USER_ID, "5.5")
+    with acting_as(test_app, ME, TEST_ORG_ID):
+        pending = (await client.get("/api/me/usage-limits")).json()
+    assert Decimal(pending["available_amount"]) == 0
+    assert not pending["is_blocked"]
+    assert not pending["blocking_reasons"]

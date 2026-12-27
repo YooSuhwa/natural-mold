@@ -151,3 +151,77 @@ async def test_tenant_jobs_have_no_chat_or_actor(running: CallSpec) -> None:
 async def test_each_running_model_call_keeps_its_actor(running: CallSpec, purpose: str) -> None:
     grant = await _attempt(replace(running, purpose=purpose))
     assert await decision.open_key(grant, maker=TestSession) == "ok"
+
+
+@pytest.mark.parametrize(
+    ("purpose", "origin_status"),
+    [("followup", "completed"), ("model_routing", "queued"), ("memory", "completed")],
+)
+async def test_auxiliary_send_keeps_the_origin_without_requiring_an_active_run(
+    db: AsyncSession,
+    running: CallSpec,
+    monkeypatch: pytest.MonkeyPatch,
+    purpose: str,
+    origin_status: str,
+) -> None:
+    from decimal import Decimal
+    from types import ModuleType
+    from typing import Any
+    from uuid import uuid4
+
+    from sqlalchemy import select
+
+    from app import database
+    from app.agent_runtime import lease_owned_model_client
+    from app.config import settings
+    from app.llm_authz.tokens import verify
+    from app.llm_gateway.credentials import auxiliary_chat
+    from app.models.execution_contract import ExecutionRequest, Reservation
+    from app.models.spend_event import SpendEvent
+    from tests.llm_gateway.fakes import ANSWERS
+
+    origin = await db.get_one(ConversationRun, running.run_id)
+    origin.status = origin_status
+    origin.is_active = origin_status == "queued"
+    await db.commit()
+    spec = replace(running, purpose=purpose, run_id=None, origin_run_id=origin.id)
+    selected = Route(
+        "openai",
+        "gpt-4o-mini",
+        "",
+        credential_id=uuid4(),
+        input_price=Decimal("0.003"),
+        output_price=Decimal("0.01"),
+    )
+
+    def transport(lib: ModuleType) -> Any:
+        async def reply(request: Any) -> Any:
+            assert str(request.url) == "http://gateway.test/openai/v1/chat/completions"
+            grant = verify(request.headers["authorization"].removeprefix("Bearer "))
+            assert grant.credential_id == selected.credential_id
+            assert await decision.open_key(grant, maker=TestSession) == "ok"
+            return lib.Response(200, json=ANSWERS["openai"]("완료"))
+
+        return lib.MockTransport(reply)
+
+    monkeypatch.setattr(database, "async_session", TestSession)
+    monkeypatch.setattr(settings, "llm_gateway_transport", "agentgateway")
+    monkeypatch.setattr(settings, "llm_agentgateway_url", "http://gateway.test")
+    monkeypatch.setattr(settings, "llm_authz_token_secret", "fixture" * 8)
+    monkeypatch.setattr(lease_owned_model_client, "_new_async_transport", transport)
+    async with auxiliary_chat(spec, selected, enabled=True) as chat:
+        assert (await chat.ainvoke("분류해 주세요.")).text == "완료"
+
+    [attempt] = (await db.scalars(select(Attempt))).all()
+    request = await db.get_one(ExecutionRequest, attempt.request_id)
+    assert (request.origin_run_id, request.source_kind, request.state) == (
+        origin.id,
+        "llm_call",
+        "succeeded",
+    )
+    assert (attempt.run_id, attempt.transport, attempt.purpose) == (None, "agentgateway", purpose)
+    assert attempt.token_used_at is not None
+    [hold] = (await db.scalars(select(Reservation))).all()
+    [cost] = (await db.scalars(select(SpendEvent))).all()
+    assert hold.state == "settled" and hold.actual_amount == cost.cost_usd == Decimal("0.07")
+    assert (cost.user_id, cost.purpose) == (spec.user_id, purpose)

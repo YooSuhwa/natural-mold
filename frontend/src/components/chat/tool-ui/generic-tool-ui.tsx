@@ -9,6 +9,7 @@ import {
   privateDraftSaved,
   toolResultFailed,
   webPageReadFailure,
+  type WriteFailure,
 } from '@/lib/chat/tool-result-status'
 import { describeTool } from '@/lib/display/tool-labels'
 import { PanelRightOpenIcon, PlugIcon } from 'lucide-react'
@@ -29,6 +30,7 @@ import { chatRightRailAtom } from '@/lib/stores/chat-right-rail'
 import { toolCallChildLabel } from '@/lib/chat/tool-group-meta'
 
 interface ToolFallbackPanelProps {
+  failure?: WriteFailure
   toolName: string
   args: Record<string, unknown>
   result?: unknown
@@ -157,6 +159,7 @@ function ToolFallbackBody({
 }
 
 export function ToolFallbackPanel({
+  failure,
   toolName,
   args: rawArgs,
   result: rawResult,
@@ -174,13 +177,14 @@ export function ToolFallbackPanel({
         !privateDraftSaved(rawResult)
       ? 'error'
       : transportStatus
+  const notice = failure && status === 'error' && !draft ? t('writeUnconfirmed') : undefined
   const result = draft
     ? status === 'complete'
       ? t('draftSaved')
       : status === 'error'
         ? t('draftUnconfirmed')
         : undefined
-    : rawResult
+    : (notice ?? rawResult)
   const explanation =
     status === 'notStarted'
       ? t(toolName === 'moldy_propose_work' ? 'proposalNotStarted' : 'notStartedDetail')
@@ -197,7 +201,7 @@ export function ToolFallbackPanel({
   const hasArgs = args && Object.keys(args).length > 0
   const hasResult = result !== undefined && result !== null
   const sourceError = webPageReadFailure(toolName, result)
-  const mcpError = mcpToolFailure(result)
+  const mcpError = notice ? failure : mcpToolFailure(result)
   const errorLabel = !sourceError
     ? mcpError === 'timeout'
       ? t('serverTimeout')
@@ -292,6 +296,7 @@ export function ToolFallbackPanel({
               : undefined
         }
       />
+      {notice && <p className="px-3 text-sm text-status-danger">{notice}</p>}
     </div>
   )
 }
@@ -305,6 +310,7 @@ function resolveStatus(statusType: string, failed: boolean): ToolFallbackPanelPr
 }
 
 export function GenericToolFallback({
+  failure,
   toolName,
   args,
   result,
@@ -314,6 +320,7 @@ export function GenericToolFallback({
 }: Pick<ToolCallMessagePartProps, 'toolName' | 'args' | 'result'> & {
   readonly toolCallId?: string
   readonly isError?: boolean
+  readonly failure?: WriteFailure
   readonly status: { readonly type: string }
 }) {
   const statusType = useToolStatusType(status.type, result)
@@ -338,6 +345,7 @@ export function GenericToolFallback({
   }
   return (
     <ToolFallbackPanel
+      failure={failure}
       toolName={toolName}
       args={args as Record<string, unknown>}
       result={result}

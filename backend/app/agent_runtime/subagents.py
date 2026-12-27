@@ -32,6 +32,9 @@ from app.authz.runtime_access_planner import child_link_required
 from app.error_codes import agent_not_found
 from app.feature_settings import child_instructions_allowed
 from app.guardrails.tool_risk import skills_on
+from app.llm_gateway.capabilities import catalog_details
+from app.llm_gateway.credentials import gateway_enabled
+from app.llm_gateway.lifetime import StagedModels
 from app.models.agent import Agent
 from app.services import chat_service
 from app.tools.keys import agent_ref
@@ -174,10 +177,13 @@ async def build_subagents_config(
             raise ValueError(f"linked subagent {child.id} has no model bound")
 
         child_identity = derive_child_agent_run_identity(parent_identity, child)
-        child_api_key = await resolve_llm_api_key_for_agent(
+        from app.llm_gateway.registry import apply_bindings, resolve_chat_key
+
+        child_api_key, registered = await resolve_chat_key(
             db,
             child,
             AgentCredentialAccess(parent_cfg.org_context, child_identity),
+            resolve_llm_api_key_for_agent,
         )
         child_credential_id = resolved_llm_credential_id()
         child_credential_version = resolved_llm_credential_version()
@@ -192,6 +198,10 @@ async def build_subagents_config(
             parent_required=child_link_required(plan, link),
         )
         parent_cfg.add_connection_skipped(child_runtime.connection_skipped)
+        if parent_cfg.staged_models is None and (
+            gateway_enabled("chat") or gateway_enabled("middleware")
+        ):
+            parent_cfg.staged_models = StagedModels()
         child_cfg = AgentConfig(
             org_context=parent_cfg.org_context,
             provider=child.model.provider,
@@ -212,6 +222,8 @@ async def build_subagents_config(
             context_window=child.model.context_window,
             user_id=str(child.user_id),
             model_id=str(child.model.id),
+            model_catalog=catalog_details(child.model),
+            staged_models=parent_cfg.staged_models,
             llm_credential_id=(str(child.llm_credential_id) if child.llm_credential_id else None),
             agent_owner_user_id=str(child_identity.agent_owner_user_id),
             caller_user_id=(
@@ -230,6 +242,7 @@ async def build_subagents_config(
             resolved_model_credential_version=child_credential_version,
             run_path="subagent",
         )
+        apply_bindings(child_cfg, registered)
         from app.authz.execution_pins import credential_pins
 
         parent_cfg.child_spend_models[child_identity.runtime_name] = SpendModel(

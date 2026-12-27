@@ -22,6 +22,8 @@ from app.config import settings
 from app.llm_gateway.contracts import (
     BudgetExceeded,
     CallSpec,
+    Failure,
+    LLMErrorKind,
     LogicalCall,
     Outcome,
     Route,
@@ -320,9 +322,27 @@ async def test_a_cancelled_answer_is_settled(
     assert request.state == "canceled"
 
 
-async def test_the_sends_of_a_dead_process_are_settled_once(company: Company) -> None:
+async def _settle_what_other_tests_left(ledger: PostgresLedger) -> None:
+    """The reaper reads every company, so its count is exact only once the rest is settled."""
+    later = datetime.now(UTC) + LONGEST_CALL + timedelta(minutes=1)
+    while await ledger.reap(now=later):
+        pass
+
+
+@pytest.mark.parametrize(
+    ("rate", "source", "amount"),
+    [
+        pytest.param(PRICE_IN, "estimate", 100 * PRICE_IN, id="paid"),
+        pytest.param(Decimal(0), "estimate", Decimal(0), id="free"),
+        pytest.param(None, "unknown", Decimal(0), id="unpriced"),
+    ],
+)
+async def test_the_sends_of_a_dead_process_are_settled_once(
+    company: Company, rate: Decimal | None, source: str, amount: Decimal
+) -> None:
     ledger = company.ledger()
-    call = _call(company, tokens=100)
+    await _settle_what_other_tests_left(ledger)
+    call = _call(replace(company, route=replace(company.route, input_price=rate)), tokens=100)
     ticket = await ledger.open(call)
     assert await ledger.reap() == 0
 
@@ -333,12 +353,19 @@ async def test_the_sends_of_a_dead_process_are_settled_once(company: Company) ->
     assert (attempt.outcome, attempt.error_kind, attempt.cost_source) == (
         "unknown",
         "worker_lost",
-        "estimate",
+        source,
     )
-    assert hold.state == "settled"
-    assert await company.period() == (0, 100 * PRICE_IN)
-    await ledger.close(call, ticket, Outcome("success", Usage(100, 50)))
-    assert await company.period() == (0, 100 * PRICE_IN)
+    assert (hold.state, hold.actual_amount) == ("settled", amount)
+    assert await company.period() == (0, amount)
+    assert await ledger.close(call, ticket, Outcome("success", Usage(100, 50))) is None
+    assert await company.period() == (0, amount)
+    [entry] = await company.rows(SpendEvent)
+    assert (entry.event_id, entry.cost_usd, entry.cost_source) == (
+        ticket.attempt_id,
+        amount,
+        source,
+    )
+    assert (entry.tokens_in, entry.tokens_out) == (100, 0)
 
 
 async def test_an_estimate_that_was_too_low_does_not_stop_the_provider(company: Company) -> None:
@@ -357,9 +384,27 @@ async def test_an_estimate_that_was_too_low_does_not_stop_the_provider(company: 
 
 
 async def test_a_limit_holds_under_fifty_calls_at_once(company: Company) -> None:
-    ledger = company.ledger()
     one = 100 * PRICE_IN + 100 * PRICE_OUT
     await company.limit(str(one * 20))
+
+    assert await _open_fifty_at_once(company) == 20
+    assert await company.period() == (one * 20, 0)
+    assert len(await company.rows(Attempt)) == 20
+
+
+async def test_fifty_cents_admits_ten_concurrent_five_cent_calls(company: Company) -> None:
+    route = replace(company.route, input_price=Decimal("0.0001"), output_price=Decimal("0.0004"))
+    await company.limit("0.50")
+
+    assert await _open_fifty_at_once(replace(company, route=route)) == 10
+    assert await company.period() == (Decimal("0.50"), 0)
+    holds = await company.rows(Reservation)
+    assert len(holds) == 10
+    assert {hold.max_amount for hold in holds} == {Decimal("0.05")}
+
+
+async def _open_fifty_at_once(company: Company) -> int:
+    ledger = company.ledger()
     waits: list[float] = []
 
     async def open_one() -> bool:
@@ -373,12 +418,9 @@ async def test_a_limit_holds_under_fifty_calls_at_once(company: Company) -> None
         return True
 
     opened = await asyncio.gather(*(open_one() for _ in range(50)))
-
-    assert sum(opened) == 20
-    assert await company.period() == (one * 20, 0)
-    assert len(await company.rows(Attempt)) == 20
     waits.sort()
     print(f"\n[limit] p50={waits[25] * 1000:.0f}ms p95={waits[47] * 1000:.0f}ms")
+    return sum(opened)
 
 
 async def test_the_order_of_both_reservations_cannot_deadlock(company: Company) -> None:
@@ -646,3 +688,128 @@ async def _drift(company: Company) -> int:
             .group_by(BudgetPeriod.period_id)
         )
         return sum(held != total for held, total in rows)
+
+
+async def test_search_vector_is_available_under_the_recall_deadline_before_settlement(
+    company: Company,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A reader gets a vector under observe, even after exceeding a configured ceiling."""
+    from app import database
+    from app.llm_gateway.guard import drain_search_settlements
+    from app.models.organization import Tenant
+    from app.services import memory_embedder, memory_vectors
+
+    assert company.spec.org_id is not None and company.spec.user_id is not None
+    context = OrgContext(
+        tenant_id=company.spec.tenant_id, org_id=company.spec.org_id, user_id=company.spec.user_id
+    )
+    await company.limit("0.00000001")
+    async with company.owner() as db:
+        model_row = Model(
+            tenant_id=context.tenant_id,
+            provider="openai",
+            model_name="synthetic-embedding",
+            display_name="기억",
+            kind="embedding",
+            embedding_dimensions=2,
+            cost_per_input_token=PRICE_IN,
+        )
+        db.add(model_row)
+        await db.flush()
+        tenant = await db.get_one(Tenant, context.tenant_id)
+        embedder = memory_vectors.bind_embedder(
+            tenant,
+            model_row,
+            org_id=context.org_id,
+            api_key="fixture",
+            key_base_url=None,
+        )
+        await db.commit()
+    assert embedder is not None
+    monkeypatch.setattr(database, "async_session", company.app)
+    monkeypatch.setattr(settings, "llm_gateway_reserve", "enforce")
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        assert request.url == httpx.URL("https://api.openai.com/v1/embeddings")
+        return httpx.Response(
+            200, json={"data": [{"index": 0, "embedding": [3, 4]}], "usage": {"prompt_tokens": 15}}
+        )
+
+    monkeypatch.setattr(
+        memory_embedder,
+        "outbound_http_client",
+        lambda **_kwargs: httpx.AsyncClient(transport=httpx.MockTransport(reply)),
+    )
+    started = perf_counter()
+    [result] = await memory_embedder.search_embeddings(
+        embedder, context, ["기억"], seconds=settings.memory_embedding_timeout_seconds
+    )
+    elapsed = perf_counter() - started
+    await drain_search_settlements()
+    assert result.tolist() == pytest.approx([0.6, 0.8])
+    assert elapsed < settings.memory_embedding_timeout_seconds
+    cost = PRICE_IN * 15
+    [entry], [hold] = await company.rows(SpendEvent), await company.rows(Reservation)
+    assert (entry.purpose, entry.user_id, entry.tokens_in, entry.cost_usd) == (
+        "memory_search",
+        context.user_id,
+        15,
+        cost,
+    )
+    assert (hold.state, hold.actual_amount) == ("settled", cost)
+    assert await company.period() == (0, cost)
+
+
+async def test_concurrent_retries_share_the_remaining_limit_and_recover_once(
+    company: Company,
+) -> None:
+    await company.limit("0.11")
+    ledger = company.ledger()
+    route = replace(company.route, input_price=Decimal("0.01"), output_price=Decimal("0.01"))
+    calls = [_call(replace(company, route=route), tokens=3, output=2) for _ in range(2)]
+    first = await asyncio.gather(*(ledger.open(call) for call in calls))
+    timeout = Failure(LLMErrorKind.TIMEOUT, "maybe", 504)
+    for call, ticket in zip(calls, first, strict=True):
+        await ledger.close(call, ticket, Outcome("failed", failure=timeout, final=False))
+        call.sends += 1
+
+    async def retry(call: RouteCall) -> bool:
+        try:
+            await ledger.open(call)
+        except BudgetExceeded:
+            await ledger.abandon(call, Failure(LLMErrorKind.BUDGET))
+            return False
+        return True
+
+    admitted = await asyncio.gather(*(retry(call) for call in calls))
+    assert sum(admitted) == 1
+    assert await company.period() == (Decimal("0.05"), Decimal("0.06"))
+    assert await _drift(company) == 0
+    later = datetime.now(UTC) + LONGEST_CALL + timedelta(minutes=1)
+    await asyncio.gather(ledger.reap(now=later), ledger.reap(now=later))
+    assert await company.period() == (0, Decimal("0.09"))
+    events = await company.rows(SpendEvent)
+    assert sum(event.cost_usd for event in events) == Decimal("0.09")
+    assert all(
+        (event.tokens_in, event.tokens_out, event.cost_source) == (3, 0, "estimate")
+        for event in events
+    )
+
+
+async def test_reaper_skips_a_retry_while_its_response_is_being_recorded(company: Company) -> None:
+    ledger = company.ledger()
+    await _settle_what_other_tests_left(ledger)
+    call = _call(company, tokens=0, output=100)
+    first = await ledger.open(call)
+    failure = Failure(LLMErrorKind.SERVER, status=503)
+    await ledger.close(call, first, Outcome("failed", failure=failure, final=False))
+    call.sends += 1
+    retry = await ledger.open(call)
+    later = datetime.now(UTC) + LONGEST_CALL + timedelta(minutes=1)
+    async with company.owner() as writer:
+        await writer.get_one(Attempt, retry.attempt_id, with_for_update=True)
+        assert await ledger.reap(now=later) == 0
+        assert await company.period() == (100 * PRICE_OUT, 0)
+    await ledger.close(call, retry, Outcome("success", Usage(0, 5)))
+    assert await company.period() == (0, 5 * PRICE_OUT)

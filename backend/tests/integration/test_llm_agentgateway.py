@@ -421,9 +421,15 @@ async def test_without_the_authorization_server_nothing_is_sent(
     assert not stack.provider.seen
 
 
-async def test_a_cancelled_stream_stops_the_provider(company: Company, stack: Stack) -> None:
+async def _cancel_after_first_output(
+    company: Company,
+    stack: Stack,
+    *,
+    input_price: Decimal | None = None,
+    output_price: Decimal | None = None,
+) -> Attempt:
     stack.provider.slow = True
-    chunks = company.model().astream("재고")
+    chunks = company.model(input_price=input_price, output_price=output_price).astream("재고")
     async for chunk in chunks:
         if chunk.text:
             break
@@ -431,7 +437,21 @@ async def test_a_cancelled_stream_stops_the_provider(company: Company, stack: St
     async with asyncio.timeout(30):
         await stack.provider.cut.wait()
     [attempt] = await company.attempts()
+    return attempt
+
+
+async def test_a_cancelled_stream_stops_the_provider(company: Company, stack: Stack) -> None:
+    attempt = await _cancel_after_first_output(
+        company, stack, input_price=Decimal("0.003"), output_price=Decimal("0.01")
+    )
     assert (attempt.outcome, attempt.cost_source) == ("cancelled", "estimate")
+
+
+async def test_a_cancelled_stream_without_rates_keeps_the_cost_unknown(
+    company: Company, stack: Stack
+) -> None:
+    attempt = await _cancel_after_first_output(company, stack)
+    assert (attempt.outcome, attempt.cost_source) == ("cancelled", "unknown")
 
 
 async def test_only_agentgateway_may_ask_for_a_key(company: Company, stack: Stack) -> None:
@@ -472,3 +492,49 @@ async def test_a_designated_company_credential_works_with_platform_models_off(
     answer = await company.model().ainvoke("창고 재고 알려줘")
     assert "37개" in answer.text
     assert (await company.attempts())[-1].outcome == "success"
+
+
+@pytest.mark.parametrize(
+    ("purpose", "status"),
+    [("model_routing", "queued"), ("followup", "completed"), ("memory", "completed")],
+)
+async def test_auxiliary_send_links_the_original_run_without_using_it_for_authorization(
+    company: Company, stack: Stack, purpose: str, status: str
+):
+    from app.llm_gateway.credentials import auxiliary_chat
+    from app.models.execution_contract import ExecutionRequest, Reservation
+    from app.models.spend_event import SpendEvent
+
+    origin = company.spec.run_id
+    await company.change(ConversationRun, origin, status=status)
+    spec = replace(company.spec, purpose=purpose, run_id=None, origin_run_id=origin)
+    route = replace(
+        company.routes["openai"],
+        input_price=Decimal("0.003"),
+        output_price=Decimal("0.01"),
+    )
+    async with auxiliary_chat(
+        spec, route, enabled=True, ledger=PostgresLedger(company.app)
+    ) as chat:
+        assert "37개" in (await chat.ainvoke("창고 재고 알려줘")).text
+    [(_, headers)] = stack.provider.seen
+    assert headers["authorization"] == "Bearer " + company.keys["openai"]
+    [attempt] = await company.attempts()
+    assert (attempt.purpose, attempt.run_id, attempt.outcome) == (purpose, None, "success")
+    assert attempt.transport == "agentgateway" and attempt.token_used_at is not None
+    async with company.owner() as db:
+        request = await db.get_one(ExecutionRequest, attempt.request_id)
+        assert (request.origin_run_id, request.conversation_id) == (origin, None)
+        assert request.state == "succeeded"
+        [reservation] = (
+            await db.scalars(select(Reservation).where(Reservation.tenant_id == spec.tenant_id))
+        ).all()
+        assert reservation.state == "settled" and reservation.actual_amount == Decimal("0.07")
+        [event] = (
+            await db.scalars(select(SpendEvent).where(SpendEvent.tenant_id == spec.tenant_id))
+        ).all()
+        assert (event.purpose, event.cost_usd, event.user_id) == (
+            purpose,
+            Decimal("0.07"),
+            spec.user_id,
+        )

@@ -1,3 +1,4 @@
+import type { ModelLiveState } from './health'
 import type { RegistrationPolicy, TenantOverview } from './organization'
 import type { ModelKind } from './model'
 
@@ -108,7 +109,15 @@ export interface TenantInvitationCreate {
 
 export type CatalogSource = 'platform' | 'company'
 
-export interface TenantModel {
+interface TenantModelLifecycle {
+  version?: string
+  cost_per_cache_read_token?: number | null
+  cost_per_cache_write_token?: number | null
+  retires_on?: string | null
+  successor_model_id?: string | null
+}
+
+export interface TenantModel extends TenantModelLifecycle {
   id: string
   source: CatalogSource
   provider: string
@@ -137,6 +146,27 @@ export interface TenantModelList {
   allow_system_models: boolean
 }
 
+export interface TenantModelRouteInput {
+  provider: string
+  model_name: string
+  credential_id: string
+  base_url: string | null
+  enabled: boolean
+  priority: number
+}
+
+export interface TenantModelRoute extends TenantModelRouteInput, ModelLiveState {
+  id: string
+  row_version: number
+}
+
+export interface TenantModelRoutes {
+  items: TenantModelRoute[]
+  updated_at: string
+  health: ModelLiveState
+  health_version: string
+}
+
 export interface TenantModelCreate {
   provider: string
   model_name: string
@@ -148,7 +178,7 @@ export interface TenantModelCreate {
   allowed_org_ids: string[]
 }
 
-export interface TenantModelUpdate {
+export interface TenantModelUpdate extends TenantModelLifecycle {
   display_name?: string
   kind?: ModelKind
   embedding_dimensions?: number | null
@@ -191,6 +221,32 @@ export interface TenantCatalogItem {
   source: CatalogSource
   platform_available: boolean
   company_enabled: boolean
+}
+
+export type RoutingMode = 'off' | 'observe' | 'on'
+export type RoutingTier = 'light' | 'standard' | 'strong'
+
+export interface RoutingSettings {
+  mode: RoutingMode
+  light_model_id: string | null
+  heavy_model_id: string | null
+  classifier_model_id: string | null
+  org_ids: string[] | null
+}
+
+export interface ModelRoutingView extends RoutingSettings {
+  models: { id: string; name: string; provider: string; org_ids: string[] }[]
+  organizations: { id: string; name: string }[]
+  version: number
+  updated_at: string
+}
+
+export interface ModelRoutingSummary {
+  runs: number
+  priced_runs: number
+  by_tier: { tier: RoutingTier; runs: number; reason: string }[]
+  saved_usd: number
+  classifier_usd: number
 }
 
 export interface TenantCatalogPolicy {

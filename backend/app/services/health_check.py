@@ -78,14 +78,28 @@ async def check_model(
                 raw={"phase": "decrypt"},
             )
 
-    result = await model_test.run_model_test(
-        provider=model.provider,
-        model_name=model.model_name,
-        base_url=model.base_url,
-        credential_data=payload,
-        cost_per_input_token=model.cost_per_input_token,
-        cost_per_output_token=model.cost_per_output_token,
-    )
+    tenant_id = model.tenant_id or (credential.tenant_id if credential else None)
+    if model.kind == "embedding":
+        result = await model_test.run_embedding_test(
+            provider=model.provider,
+            model_name=model.model_name,
+            base_url=model.base_url,
+            credential_data=payload,
+            dimensions=model.embedding_dimensions,
+            purpose="health_check",
+            tenant_id=tenant_id,
+        )
+    else:
+        result = await model_test.run_model_test(
+            provider=model.provider,
+            model_name=model.model_name,
+            base_url=model.base_url,
+            credential_data=payload,
+            cost_per_input_token=model.cost_per_input_token,
+            cost_per_output_token=model.cost_per_output_token,
+            purpose="health_check",
+            tenant_id=tenant_id,
+        )
 
     if result.success:
         return await _record(

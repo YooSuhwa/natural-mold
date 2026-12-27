@@ -9,9 +9,14 @@ from app.agent_runtime.runtime.direct_stream_retry import (
     PartialStreamMiddleware,
     direct_stream_retry_for,
 )
+from app.agent_runtime.runtime.model_refusal import (
+    ProviderRefusalMiddleware,
+    RefusalNoticeMiddleware,
+)
 from app.agent_runtime.runtime.shared_memo import memo_governed
 from app.agent_runtime.runtime_config import AgentConfig, RuntimeComponents
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
+from app.llm_gateway.system_chat import graph_model
 
 
 async def prepare_skill_builder_components_impl(
@@ -29,7 +34,8 @@ async def prepare_skill_builder_components_impl(
     system_prompt = bindings.system_prompt_with_temporal_context(
         bindings.load_skill_builder_prompt(workspace_path)
     )
-    model_candidates = bindings.build_model_candidates(cfg)
+    managed = graph_model(cfg, "skill_builder", run_id)
+    model_candidates = [managed] if managed is not None else bindings.build_model_candidates(cfg)
     model = model_candidates[0]
 
     langchain_tools: list[BaseTool] = []
@@ -48,7 +54,10 @@ async def prepare_skill_builder_components_impl(
         )
     bindings.append_temporal_tools(langchain_tools)
 
-    if direct_stream_retry_for(cfg):
+    if managed is not None:
+        middleware = [RefusalNoticeMiddleware(), ProviderRefusalMiddleware()]
+        middleware.extend(bindings.get_provider_middleware(cfg.provider))
+    elif direct_stream_retry_for(cfg):
         middleware = bindings.get_provider_middleware(cfg.provider)
         middleware.append(DirectStreamRetryMiddleware(fallbacks=model_candidates[1:]))
     else:

@@ -17,10 +17,12 @@ def participant_matches_team() -> ColumnElement[bool]:
     )
 
 
-def spend_matches_run() -> ColumnElement[bool]:
+def spend_matches_run(
+    run: ConversationRun | type[ConversationRun] = ConversationRun,
+) -> ColumnElement[bool]:
     return and_(
-        SpendEvent.tenant_id == ConversationRun.tenant_id,
-        SpendEvent.org_id == ConversationRun.org_id,
-        SpendEvent.user_id == ConversationRun.user_id,
-        SpendEvent.agent_id == ConversationRun.agent_id,
+        SpendEvent.tenant_id == run.tenant_id,
+        SpendEvent.org_id == run.org_id,
+        SpendEvent.user_id == run.user_id,
+        SpendEvent.agent_id == run.agent_id,
     )

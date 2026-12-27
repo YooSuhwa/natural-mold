@@ -19,7 +19,7 @@ import { AgUiToolDataCards } from '@/lib/ag-ui/activity-tool-cards'
 import { math } from '@streamdown/math'
 import { buildMarkdownComponents } from '@/components/chat/markdown-components'
 import { CHAT_STREAMING_REMARK_PLUGINS } from '@/components/chat/markdown-streaming-plugins'
-import { toolCallFailed } from '@/lib/chat/tool-result-status'
+import { toolCallFailed, writeFailure, type WriteFailure } from '@/lib/chat/tool-result-status'
 import { GenericToolFallback } from '@/components/chat/tool-ui/generic-tool-ui'
 import { ToolMessageScope } from './tool-ui/tool-expansion'
 import { ToolGroupContainer } from '@/components/chat/tool-ui/tool-group-container'
@@ -88,6 +88,7 @@ function ToolCallFallback({
   args,
   result,
   isError,
+  failure,
   status,
 }: {
   readonly toolCallId: string
@@ -95,6 +96,7 @@ function ToolCallFallback({
   readonly args: Record<string, unknown>
   readonly result?: unknown
   readonly isError?: boolean
+  readonly failure?: WriteFailure
   readonly status: { readonly type: string }
 }) {
   return (
@@ -104,6 +106,7 @@ function ToolCallFallback({
       args={args}
       result={result}
       isError={isError}
+      failure={failure}
       status={status}
     />
   )
@@ -124,10 +127,12 @@ function OrderedToolCall({
   args,
   result,
   isError,
+  failure,
   status,
 }: {
   readonly toolUI: ReactNode
   readonly isError: boolean
+  readonly failure?: WriteFailure
   readonly toolCallId: string
   readonly toolName: string
   readonly args: Record<string, unknown>
@@ -161,6 +166,7 @@ function OrderedToolCall({
           args={args}
           result={result}
           isError={isError}
+          failure={failure}
           status={status}
         />
       </MoldyAgUiBoundTool>
@@ -211,6 +217,7 @@ export function renderGroupedAssistantPart({ part, children }: GroupedRenderInfo
           args={leaf.args as Record<string, unknown>}
           result={leaf.result}
           isError={toolCallFailed(leaf)}
+          failure={writeFailure(leaf.providerMetadata?.agui?.messageMetadata)}
           status={leaf.status}
         />
       )

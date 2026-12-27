@@ -1,4 +1,5 @@
 import { isInboxAuthor, isSteerAuthor } from '@/lib/chat/inbox-message'
+import { writeFailure } from '@/lib/chat/tool-result-status'
 import type { Interrupt, Message } from '@ag-ui/core'
 import { ActivitySnapshotEventSchema, InterruptSchema, MessageSchema } from '@ag-ui/core/schemas'
 import { z } from 'zod'
@@ -505,6 +506,7 @@ function publicTranscript(
       }))
       messages.push({ ...identity, role: 'assistant', content: message.content, toolCalls })
     } else if (message.role === 'user' || message.role === 'tool') {
+      const failure = message.role === 'tool' && writeFailure(message.metadata)
       const content =
         typeof message.content === 'string'
           ? message.content
@@ -525,7 +527,13 @@ function publicTranscript(
                   name: message.name,
                 }),
             }
-          : { ...identity, role: 'tool', content, toolCallId: message.toolCallId },
+          : {
+              ...identity,
+              role: 'tool',
+              content,
+              toolCallId: message.toolCallId,
+              ...(failure && { metadata: { moldy: { isError: true, writeFailure: failure } } }),
+            },
       )
     }
   }

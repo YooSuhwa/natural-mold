@@ -910,3 +910,108 @@ async def test_replayed_settlement_preserves_unknown_and_explicit_zero(db, clien
                 assert evidence["amount"] is None
             else:
                 assert Decimal(evidence["amount"]) == Decimal(str(price))
+
+
+async def _book_auxiliary_call(purpose, input_price, output_price, *, reported=None):
+    from app.llm_gateway.contracts import CallSpec, LogicalCall, Outcome, Route, RouteCall, Usage
+    from app.llm_gateway.ledger import PostgresLedger
+    from tests.conftest import TestSession
+
+    spec = CallSpec(purpose, TEST_TENANT_ID, TEST_ORG_ID, TEST_USER_ID)
+    route = Route("openai", "fixture", "", input_price=input_price, output_price=output_price)
+    call = RouteCall(LogicalCall(), spec, route, 10, 4, sends=1)
+    ledger = PostgresLedger(TestSession)
+    ticket = await ledger.open(call)
+    await ledger.close(call, ticket, Outcome("success", Usage(10, 4, provider_cost=reported)))
+
+
+@pytest.mark.parametrize(
+    ("purpose", "input_price", "output_price", "reported", "unknown"),
+    [
+        ("memory", None, Decimal("0.01"), None, True),
+        ("workflow_node", Decimal("0.003"), None, None, True),
+        ("workflow_edit", Decimal(0), Decimal(0), None, False),
+        ("memory", None, None, Decimal(0), False),
+    ],
+)
+async def test_unlinked_gateway_receipts_distinguish_missing_prices_from_free_calls(
+    client, db, purpose, input_price, output_price, reported, unknown
+):
+    await seed_agent(owner=TEST_USER_ID)
+    await grant(db, tenant=True)
+    await _book_auxiliary_call(purpose, input_price, output_price, reported=reported)
+    assert await db.scalar(select(TokenUsage.id)) is None
+    for scope in ("org", "tenant"):
+        data = (await client.get(f"{BASE}/costs?scope={scope}")).json()
+        for cost in (data["billing"], data["items"][0]):
+            assert cost["missing_count"] == int(unknown)
+            assert cost["status"] == ("partial" if unknown else "ready")
+            if unknown:
+                assert cost["amount"] is None
+            else:
+                assert Decimal(cost["amount"]) == 0
+
+
+async def test_unpriced_auxiliary_call_keeps_the_known_subtotal_and_other_org_history(client, db):
+    from app.models.organization import Organization
+
+    await seed_agent(owner=TEST_USER_ID)
+    other = Organization(tenant_id=TEST_TENANT_ID, name="Other", slug="other")
+    db.add(other)
+    await db.flush()
+    now = datetime.now(UTC)
+    db.add(
+        SpendEvent(
+            tenant_id=TEST_TENANT_ID,
+            org_id=other.id,
+            event_id=uuid4(),
+            spent_on=now.date(),
+            settled_at=now,
+            cost_usd=Decimal(0),
+        )
+    )
+    await grant(db, tenant=True)
+    await _book_auxiliary_call("workflow_edit", None, None)
+    await _book_auxiliary_call("memory", Decimal("0.003"), Decimal("0.01"))
+    data = (await client.get(f"{BASE}/costs?scope=tenant")).json()
+    by_org = {item["id"]: item for item in data["items"]}
+    for cost in (data["billing"], by_org[str(TEST_ORG_ID)]):
+        assert cost["status"] == "partial" and cost["missing_count"] == 1
+        assert Decimal(cost["amount"]) == Decimal("0.07")
+    history = (await client.get(f"{BASE}/costs?scope=org&org_id={other.id}")).json()
+    for cost in (history["billing"], by_org[str(other.id)]):
+        assert cost["status"] == "ready" and cost["missing_count"] == 0
+        assert Decimal(cost["amount"]) == 0
+
+
+async def test_linked_gateway_receipts_use_their_own_prices_when_the_run_total_is_unknown(
+    client, db
+):
+    agent = UUID(await seed_agent(owner=TEST_USER_ID))
+    run = await record(db, agent, tokens=4, cost=None)
+    usage_id = await db.scalar(select(TokenUsage.id).where(TokenUsage.run_id == run.id))
+    now = datetime.now(UTC)
+    for source in ("provider", "unknown"):
+        db.add(
+            SpendEvent(
+                event_id=uuid4(),
+                usage_id=usage_id,
+                agent_id=agent,
+                user_id=TEST_USER_ID,
+                spent_on=now.date(),
+                settled_at=now,
+                cost_source=source,
+                cost_usd=Decimal(0),
+                tokens_in=2,
+                tokens_out=0,
+                **SCOPE,
+            )
+        )
+    await grant(db, tenant=True)
+    report = (await client.get(f"{BASE}/agents/{agent}/performance?scope=self")).json()
+    settled = report["settled"]
+    assert settled["sample_count"] == 1 and settled["tokens"] == 4
+    data = (await client.get(f"{BASE}/costs?scope=tenant")).json()
+    for cost in (settled, data["billing"], data["items"][0]):
+        assert cost["status"] == "partial" and cost["missing_count"] == 1
+        assert Decimal(cost["amount"]) == 0

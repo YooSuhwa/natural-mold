@@ -13,9 +13,16 @@ from typing import TYPE_CHECKING, Any
 
 from langchain_core.language_models import BaseChatModel
 
-from app.agent_runtime.fallback_credentials import same_route
 from app.agent_runtime.model_client_cache import moderation_clients
 from app.agent_runtime.runtime.direct_stream_retry import direct_stream_retry_for
+from app.agent_runtime.runtime.gateway_chat import (
+    MiddlewareModelCredentialRequiredError,
+    _candidate_key,
+    _model_chain,
+    build_candidate,
+    chat_enabled,
+)
+from app.agent_runtime.runtime.middleware_catalog import MODEL_FIELDS as _MIDDLEWARE_MODEL_FIELDS
 from app.agent_runtime.runtime_config import AgentConfig
 from app.exceptions import AppError
 
@@ -23,21 +30,6 @@ if TYPE_CHECKING:
     from app.agent_runtime.room_auxiliary_models import RoomAuxiliaryModels
 
 logger = logging.getLogger(__name__)
-
-
-class MiddlewareModelCredentialRequiredError(AppError):
-    """Raised when middleware model config has no user-owned provider key."""
-
-    def __init__(self, provider: str) -> None:
-        super().__init__(
-            code="middleware_model_credential_required",
-            message=(
-                f"미들웨어 모델({provider})을 현재 에이전트의 모델 경로에서 사용할 수 없습니다. "
-                "미들웨어 모델을 에이전트와 같은 제공자로 지정하고 에이전트에 연결된 "
-                "자격증명을 확인해 주세요."
-            ),
-            status=422,
-        )
 
 
 class OpenAIModerationModelRequiredError(AppError):
@@ -52,9 +44,6 @@ class OpenAIModerationModelRequiredError(AppError):
             ),
             status=422,
         )
-
-
-_MIDDLEWARE_MODEL_FIELDS = frozenset({"model", "fallback_model"})
 
 
 def _require_middleware_model_key(provider: str, keys: dict[str, str | None]) -> str:
@@ -97,6 +86,8 @@ def _resolve_middleware_model_params(
     *,
     base_urls: dict[str, str | None] | None = None,
     room_models: RoomAuxiliaryModels | None = None,
+    cfg: AgentConfig | None = None,
+    catalog: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """미들웨어 config의 model 문자열을 BaseChatModel 객체로 사전 해석.
 
@@ -127,13 +118,27 @@ def _resolve_middleware_model_params(
                     route["base_url"] = base_url
                 if room_models is not None:
                     route["_moldy_single_send"] = True
-                model = create_chat_model(
-                    prov,
-                    mname,
-                    api_key=api_key,
-                    allow_env_fallback=False,
-                    **route,
-                )
+                if cfg is not None and chat_enabled(cfg, "middleware"):
+                    if (entry := (catalog or {}).get(val)) and (
+                        room_models is None or str(room_models.routes[val][0]) == entry["model_id"]
+                    ):
+                        route.update(entry)
+                    model = build_candidate(
+                        cfg,
+                        {"provider": prov, "model_name": mname, **route},
+                        api_key,
+                        primary=(prov, mname) == (cfg.provider, cfg.model_name),
+                        purpose="middleware",
+                        room_models=room_models,
+                    )
+                else:
+                    model = create_chat_model(
+                        prov,
+                        mname,
+                        api_key=api_key,
+                        allow_env_fallback=False,
+                        **route,
+                    )
                 params[field_name] = model if room_models is None else room_models.bind(val, model)
         resolved.append({**config, "params": params})
     return resolved
@@ -155,22 +160,30 @@ def _with_moderation_clients(
     if not any(config.get("type") == "openai_moderation" for config in configs):
         return configs
     from app.agent_runtime.model_provider_registry import _OPENAI_FAMILY_BASE_URLS
+    from app.agent_runtime.room_auxiliary_models import moderation_model_name
+    from app.llm_gateway.credentials import gateway_enabled
+    from app.llm_gateway.moderation import Moderation
 
     api_key = _moderation_api_key(cfg)
-    client, async_client = moderation_clients(
-        api_key, cfg.base_url or _OPENAI_FAMILY_BASE_URLS["openai"]
-    )
+    base_url = cfg.base_url or _OPENAI_FAMILY_BASE_URLS["openai"]
+    client, async_client = moderation_clients(api_key, base_url)
     resolved = []
     for config in configs:
         if config.get("type") == "openai_moderation":
             params = dict(config.get("params", {}))
+            name = moderation_model_name(params)
             if room_models is None:
                 active_clients = (client, async_client)
+                if gateway_enabled("moderation"):
+                    config = {
+                        **config,
+                        "_moderation": Moderation.for_agent(
+                            cfg, model_name=name, base_url=base_url
+                        ),
+                    }
             else:
-                from app.agent_runtime.room_auxiliary_models import moderation_model_name
                 from app.agent_runtime.room_moderation import room_moderation_clients
 
-                name = moderation_model_name(params)
                 model_id, route = room_models.routes[f"openai:{name}"]
                 active_clients = room_moderation_clients(
                     client,
@@ -179,6 +192,11 @@ def _with_moderation_clients(
                     model_id=model_id,
                     route=route,
                     model_name=name,
+                    meter=Moderation.for_agent(
+                        cfg, model_name=name, base_url=base_url, model_id=model_id
+                    )
+                    if gateway_enabled("moderation")
+                    else None,
                 )
             params.update(client=active_clients[0], async_client=active_clients[1])
             config = {**config, "params": params}
@@ -199,28 +217,7 @@ def _model_constructor_params(cfg: AgentConfig) -> dict[str, Any]:
     return params
 
 
-def _model_chain(cfg: AgentConfig) -> list[dict[str, Any]]:
-    chain: list[dict[str, Any]] = [
-        {
-            "provider": cfg.provider,
-            "model_name": cfg.model_name,
-            "base_url": cfg.base_url,
-        }
-    ]
-    chain.extend(cfg.model_fallback_chain or [])
-    return chain
-
-
 PROVIDER_TAG = "moldy_model_provider"
-
-
-def _candidate_key(cfg: AgentConfig, entry: dict[str, Any]) -> str | None:
-    if "api_key" not in entry and same_route(cfg.provider, cfg.base_url, entry):
-        return cfg.api_key
-    value = entry.get("api_key")
-    if isinstance(value, str) and value:
-        return value
-    raise MiddlewareModelCredentialRequiredError(entry["provider"])
 
 
 def _build_model_candidates(cfg: AgentConfig) -> list[BaseChatModel]:
@@ -243,13 +240,15 @@ def _build_model_candidates(cfg: AgentConfig) -> list[BaseChatModel]:
 
     for idx, entry in enumerate(chain):
         try:
-            model = create_chat_model(
-                entry["provider"],
-                entry["model_name"],
-                _candidate_key(cfg, entry),
-                entry.get("base_url"),
-                **params,
-            )
+            key = _candidate_key(cfg, entry)
+            if chat_enabled(cfg):
+                if not key:
+                    raise MiddlewareModelCredentialRequiredError(entry["provider"])
+                model = build_candidate(cfg, entry, key, primary=idx == 0, params=params)
+            else:
+                model = create_chat_model(
+                    entry["provider"], entry["model_name"], key, entry.get("base_url"), **params
+                )
             if isinstance(model, BaseChatModel):
                 model = model.model_copy(
                     update={"metadata": {**(model.metadata or {}), PROVIDER_TAG: entry["provider"]}}
@@ -291,13 +290,21 @@ def single_send_candidate(cfg: AgentConfig, candidate: BaseChatModel) -> BaseCha
         raise ValueError("Unknown refusal retry model")
     entry = _model_chain(cfg)[index]
     params = {**_model_constructor_params(cfg), "_moldy_single_send": True}
-    model = create_chat_model(
-        entry["provider"],
-        entry["model_name"],
-        _candidate_key(cfg, entry),
-        entry.get("base_url"),
-        **params,
-    )
+    key = _candidate_key(cfg, entry)
+    if chat_enabled(cfg, "chat_refusal_retry"):
+        if not key:
+            raise MiddlewareModelCredentialRequiredError(entry["provider"])
+        model = build_candidate(
+            cfg, entry, key, primary=index == 0, purpose="chat_refusal_retry", params=params
+        )
+    else:
+        model = create_chat_model(
+            entry["provider"],
+            entry["model_name"],
+            key,
+            entry.get("base_url"),
+            **params,
+        )
     if cfg.room_execution is not None:
         from app.agent_runtime.room_call_guard import RoomCallGuard, room_candidate
 

@@ -28,6 +28,7 @@ async def test_active_prepared_team(
     from app.models.model import Model
 
     monkeypatch.setattr(settings, "team_messaging_budget", Decimal("100") if budget else None)
+    kit.meter_scripted_team(monkeypatch)
     registry = kit.fresh_registry(monkeypatch)
     adapter.patch_keys(monkeypatch)
     enable_child_instructions(monkeypatch, True)

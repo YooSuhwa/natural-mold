@@ -22,6 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { lifecycleDraftFor, modelLifecycle, ModelLifecycleFields } from './model-lifecycle-fields'
 import { ModelSourceBadge } from './model-source-badge'
 import { ModelConnectionTest } from './model-connection-test'
 import {
@@ -49,11 +50,12 @@ import type { Model, ModelKind } from '@/lib/types/model'
 
 interface ModelEditDialogProps {
   model: Model | null
+  models?: readonly Model[]
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
-export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogProps) {
+export function ModelEditDialog({ model, models = [], open, onOpenChange }: ModelEditDialogProps) {
   const t = useTranslations('model')
   const te = useTranslations('model.editDialog')
   const update = useUpdateModel()
@@ -66,12 +68,13 @@ export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogPr
   const [dimensions, setDimensions] = useState(DEFAULT_DIMENSIONS_INPUT)
   const [inputPriceM, setInputPriceM] = useState<string>('')
   const [outputPriceM, setOutputPriceM] = useState<string>('')
+  const [lifecycleDraft, setLifecycleDraft] = useState(() => lifecycleDraftFor(model))
   const [contextWindow, setContextWindow] = useState<string>('')
   const [maxOutputTokens, setMaxOutputTokens] = useState<string>('')
   const [image, setImage] = useState(false)
-  const [supportsVision, setSupportsVision] = useState(false)
-  const [supportsTools, setSupportsTools] = useState(false)
-  const [supportsReasoning, setSupportsReasoning] = useState(false)
+  const [supportsVision, setSupportsVision] = useState<boolean | null>(null)
+  const [supportsTools, setSupportsTools] = useState<boolean | null>(null)
+  const [supportsReasoning, setSupportsReasoning] = useState<boolean | null>(null)
   const [isDefault, setIsDefault] = useState(false)
   const [isVisible, setIsVisible] = useState(true)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -105,12 +108,13 @@ export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogPr
     const op = tokenPriceToPerMillion(model.cost_per_output_token)
     setInputPriceM(ip === '' ? '' : String(ip))
     setOutputPriceM(op === '' ? '' : String(op))
+    setLifecycleDraft(lifecycleDraftFor(model))
     setContextWindow(model.context_window === null ? '' : String(model.context_window))
     setMaxOutputTokens(model.max_output_tokens === null ? '' : String(model.max_output_tokens))
     setImage(Boolean(model.output_modalities?.includes('image')))
-    setSupportsVision(Boolean(model.supports_vision))
-    setSupportsTools(Boolean(model.supports_function_calling))
-    setSupportsReasoning(Boolean(model.supports_reasoning))
+    setSupportsVision(model.supports_vision)
+    setSupportsTools(model.supports_function_calling)
+    setSupportsReasoning(model.supports_reasoning)
     setIsDefault(model.is_default)
     setIsVisible(model.is_visible)
     setConfirmDelete(false)
@@ -122,16 +126,20 @@ export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogPr
   if (!model) return null
 
   const isEmbedding = kind === 'embedding'
+  const lifecycle = modelLifecycle(model.id, models, kind, lifecycleDraft)
+  const valid = modelKindValid(kind, dimensions) && lifecycle.valid
 
   async function handleSave() {
-    if (!model || !modelKindValid(kind, dimensions)) return
+    if (!model || !valid) return
     try {
       await update.mutateAsync({
         id: model.id,
+        version: model.version,
         data: {
           display_name: displayName.trim() || model.display_name,
           cost_per_input_token: perMillionToTokenPrice(inputPriceM),
           cost_per_output_token: perMillionToTokenPrice(outputPriceM),
+          ...lifecycle.payload,
           context_window: contextWindow ? Number(contextWindow) : null,
           max_output_tokens: maxOutputTokens ? Number(maxOutputTokens) : null,
           ...(image !== Boolean(model.output_modalities?.includes('image'))
@@ -152,6 +160,11 @@ export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogPr
       toast.success(te('toast.updated'))
       onOpenChange(false)
     } catch (e) {
+      if (e instanceof ApiError && e.code === 'stale_version') {
+        toast.error(te('toast.stale'))
+        onOpenChange(false)
+        return
+      }
       if (e instanceof ApiError && e.status === 409 && kind !== model.kind) {
         toast.error(te('toast.kindInUse'))
         return
@@ -308,6 +321,8 @@ export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogPr
                 </div>
               </div>
 
+              <ModelLifecycleFields {...lifecycle.fields} onChange={setLifecycleDraft} />
+
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <label htmlFor="e-context" className="text-xs font-medium">
@@ -349,19 +364,19 @@ export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogPr
                 <Toggle
                   id="e-vision"
                   label={te('fields.vision')}
-                  checked={supportsVision}
+                  checked={supportsVision ?? true}
                   onChange={setSupportsVision}
                 />
                 <Toggle
                   id="e-tools"
                   label={te('fields.functionCalling')}
-                  checked={supportsTools}
+                  checked={supportsTools ?? true}
                   onChange={setSupportsTools}
                 />
                 <Toggle
                   id="e-reasoning"
                   label={te('fields.reasoning')}
-                  checked={supportsReasoning}
+                  checked={supportsReasoning ?? true}
                   onChange={setSupportsReasoning}
                 />
                 <Toggle
@@ -433,7 +448,7 @@ export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogPr
           onSubmit={handleSave}
           submitLabel={te('save')}
           pending={update.isPending}
-          disabled={!modelKindValid(kind, dimensions)}
+          disabled={!valid}
         />
       </DialogShell.Footer>
     </DialogShell>

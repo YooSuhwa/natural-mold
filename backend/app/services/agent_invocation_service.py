@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.credential_access import AgentCredentialAccess
 from app.agent_runtime.credential_resolution import (
     resolve_llm_api_key_for_agent,
+    resolved_llm_credential_id,
     resolved_llm_credential_scope,
 )
 from app.agent_runtime.fallback_credentials import bind_fallback_credentials
@@ -35,6 +36,7 @@ from app.error_codes import agent_not_found, conversation_not_found
 from app.exceptions import ConflictError, ValidationError
 from app.guardrails.policy import resolve as resolve_guardrails
 from app.guardrails.policy import resolve_tool_risk
+from app.llm_gateway.capabilities import catalog_details
 from app.models.agent import Agent
 from app.models.model import Model
 from app.services import chat_service
@@ -208,16 +210,26 @@ async def build_agent_config_for_loaded_agent(
         source=run_source,
         caller_user_id=principal.caller_user_id,
     )
-    api_key = await resolve_llm_api_key_for_agent(
-        db, agent, AgentCredentialAccess(context, identity)
+    from app.llm_gateway.registry import apply_bindings, resolve_chat_key
+
+    api_key, registered = await resolve_chat_key(
+        db,
+        agent,
+        AgentCredentialAccess(context, identity),
+        resolve_llm_api_key_for_agent,
     )
     llm_credential_scope = resolved_llm_credential_scope()
+    used_credential_id = resolved_llm_credential_id()
     runtime = await prepare_authorized_runtime(
         agent, path="api", context=context, db=db, identity=identity, conversation_id=thread_id
     )
     fallback_chain = await resolve_fallback_chain(db, agent.model_fallback_list)
     fallback_chain = await bind_fallback_credentials(
-        db, fallback_chain, agent, AgentCredentialAccess(context, identity)
+        db,
+        fallback_chain,
+        agent,
+        AgentCredentialAccess(context, identity),
+        record_credential_ids=True,
     )
     effective_prompt = _with_user_display_name_context(
         chat_service.build_effective_prompt(agent),
@@ -251,6 +263,8 @@ async def build_agent_config_for_loaded_agent(
         context_window=agent.model.context_window,
         user_id=str(agent.user_id),
         model_id=str(agent.model.id),
+        model_catalog=catalog_details(agent.model),
+        resolved_model_credential_id=used_credential_id,
         llm_credential_id=(
             str(agent.llm_credential.id) if agent.llm_credential is not None else None
         ),
@@ -263,6 +277,7 @@ async def build_agent_config_for_loaded_agent(
         agent_runtime_name=identity.runtime_name,
         run_path=source,
     )
+    apply_bindings(cfg, registered)
     cfg.guardrail_rules = await resolve_guardrails(
         db, context.tenant_id, agent.id, agent.runtime_profile
     )

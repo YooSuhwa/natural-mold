@@ -18,7 +18,7 @@ can keep provider+model collisions distinct.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -192,8 +192,8 @@ def normalize_openrouter(raw: Any) -> dict[tuple[str | None, str | None], ModelE
         output_mod = _safe_list(arch.get("output_modalities"))
 
         entry = ModelEntry(
-            provider=provider,
-            model_name=model_name,
+            provider="openrouter",
+            model_name=ident,
             display_name=item.get("name") or model_name,
             context_window=_safe_int(item.get("context_length")),
             max_output_tokens=_safe_int(top.get("max_completion_tokens")),
@@ -210,6 +210,8 @@ def normalize_openrouter(raw: Any) -> dict[tuple[str | None, str | None], ModelE
             sources=["openrouter"],
         )
         out[entry.key] = entry
+        owner = replace(entry, provider=provider, model_name=model_name, retires_on=None)
+        out[owner.key] = owner
     return out
 
 
@@ -490,6 +492,7 @@ def normalize_ai_model_list(
                     cost_per_output_token=entry.cost_per_output_token,
                     cost_per_cache_read_token=entry.cost_per_cache_read_token,
                     cost_per_cache_write_token=entry.cost_per_cache_write_token,
+                    retires_on=entry.retires_on if model_part == model_name else None,
                     input_modalities=entry.input_modalities,
                     output_modalities=entry.output_modalities,
                     rankings=rankings,

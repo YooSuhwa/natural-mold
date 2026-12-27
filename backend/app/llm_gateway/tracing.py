@@ -34,9 +34,10 @@ from .contracts import CallSpec, LogicalCall, Outcome, Route, Ticket, Usage
 def trace_of(spec: CallSpec, logical: LogicalCall) -> Trace | None:
     if spec.purpose in UNTRACED:
         return None
-    number = trace_id_of(str(spec.run_id or logical.call_id))
+    run = spec.run_id or spec.origin_run_id
+    number = trace_id_of(str(run or logical.call_id))
     current = CURRENT.get()
-    if current is not None and (spec.run_id is None or current.trace_id == number):
+    if current is not None and (run is None or current.trace_id == number):
         return current
     fields = {
         "langfuse.trace.name": f"llm.{spec.purpose}",
@@ -45,7 +46,7 @@ def trace_of(spec: CallSpec, logical: LogicalCall) -> Trace | None:
         "langfuse.trace.metadata.moldy_tenant_id": spec.tenant_id,
         "langfuse.trace.metadata.moldy_org_id": spec.org_id,
         "langfuse.trace.metadata.moldy_agent_id": spec.agent_id,
-        "langfuse.trace.metadata.moldy_run_id": spec.run_id,
+        "langfuse.trace.metadata.moldy_run_id": run,
     }
     kept = {key: str(value) for key, value in fields.items() if value is not None}
     tags = ["moldy", f"purpose:{spec.purpose}", f"tenant:{spec.tenant_id}"]

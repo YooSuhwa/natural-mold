@@ -419,8 +419,15 @@ async def test_register_catalog_update_job_skips_bootstrap_when_catalog_exists(
 
     register_catalog_update_job()
 
-    assert running_scheduler.get_job(CATALOG_UPDATE_JOB_ID) is not None
+    job = running_scheduler.get_job(CATALOG_UPDATE_JOB_ID)
+    assert job is not None
     assert running_scheduler.get_job(CATALOG_BOOTSTRAP_JOB_ID) is None
+    midnight = _fixture_datetime(2031, 1, 6, tzinfo=job.trigger.timezone)
+    previous = None
+    for hour in (0, 6, 12, 18, 24):
+        next_refresh = job.trigger.get_next_fire_time(previous, previous or midnight)
+        assert next_refresh == midnight + timedelta(hours=hour)
+        previous = next_refresh
 
 
 @pytest.mark.asyncio

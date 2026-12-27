@@ -211,6 +211,48 @@ async def test_unfinished_child_has_no_unsealed_text(
     )
 
 
+@pytest.mark.parametrize("case", ["write", "unbound", "old", "private", "unknown", "shared"])
+async def test_protected_tool_results_only_restore_a_bound_public_write_notice(
+    snapshot: AgUiSnapshot, case: str
+) -> None:
+    policy = GatePolicy(
+        tenant_id=uuid4(), mode="enforce", surface=None if case == "shared" else "web_chat"
+    )
+    notice = "요청이 처리됐을 수 있습니다. 다시 보내기 전에 결과를 확인해 주세요."
+    source = snapshot.messages[0]
+    result = snapshot.messages[3]
+    assert isinstance(source, AssistantMessage) and source.tool_calls
+    source.tool_calls[0].function.name = "submit_application"
+    assert isinstance(result, ToolMessage)
+    result.content = "private-result" if case == "private" else notice
+    if case != "old":
+        result.metadata = {
+            "moldy": {
+                "isError": True,
+                "writeFailure": "unknown" if case == "unknown" else "timeout",
+                "internal": "private-detail",
+            }
+        }
+    if case == "unbound":
+        snapshot.message_links[3].parent_message_id = "another"
+    projected = await project_snapshot_children(
+        snapshot,
+        policy,
+        identifiers=_HistoryProjection(policy, {RUN, THREAD}).identifiers,
+        unfinished_run_ids=(),
+    )
+    if case == "unbound":
+        assert result.id not in projected.messages
+        return
+    safe = projected.messages[result.id]
+    assert isinstance(safe, ToolMessage)
+    assert safe.content == (notice if case == "write" else "")
+    assert safe.metadata == (
+        {"moldy": {"isError": True, "writeFailure": "timeout"}} if case == "write" else None
+    )
+    assert "private-" not in safe.model_dump_json()
+
+
 @pytest.mark.parametrize(
     "misbinding",
     [

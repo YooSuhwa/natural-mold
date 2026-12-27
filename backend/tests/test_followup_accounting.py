@@ -25,6 +25,7 @@ pytestmark = pytest.mark.asyncio
 @pytest.fixture
 async def followup(db: AsyncSession, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(settings, "e2e_scripted_model_enabled", False)
+    monkeypatch.setattr(settings, "llm_gateway_callers", "")
     await ensure_unit_scope(db, await override_get_current_user())
     conversation = await _seed_conversation(db)
     run = ConversationRun(
@@ -246,3 +247,257 @@ async def test_identical_text_on_next_turn_is_a_new_call(db: AsyncSession, follo
     assert await followup.send()
     assert len((await db.scalars(select(SpendEvent))).all()) == 2
     assert (await db.scalars(select(DailySpendUser))).one().request_count == 2
+
+
+@pytest.mark.parametrize("header", [None, "0.00018075"])
+async def test_gateway_settles_the_followup_once_and_keeps_its_origin(
+    db: AsyncSession, followup, monkeypatch: pytest.MonkeyPatch, header: str | None
+):
+    from app.models.execution_contract import Attempt, ExecutionRequest, Reservation
+    from tests.conftest import TestSession
+    from tests.llm_gateway.fakes import URLS, Provider
+
+    monkeypatch.setattr("app.database.async_session", TestSession)
+    monkeypatch.setattr(settings, "llm_gateway_callers", "followup")
+    provider = Provider("정리해줘", headers={"x-litellm-response-cost": header} if header else {})
+    wire = provider.install(monkeypatch)
+    followup.model.base_url = URLS["openai"]
+    followup.resolver.return_value = ResolvedSystemModel(
+        followup.model.provider, followup.model.model_name, "fixture", followup.model.base_url
+    )
+    if header:
+        followup.model.cost_per_input_token = followup.model.cost_per_output_token = Decimal(0)
+    await db.commit()
+    assert await followup.send() == "정리해줘"
+    assert await followup.send() is None
+    assert len(wire.sent) == 1
+    [event] = (await db.scalars(select(SpendEvent))).all()
+    [request] = (await db.scalars(select(ExecutionRequest))).all()
+    [attempt] = (await db.scalars(select(Attempt))).all()
+    [reservation] = (await db.scalars(select(Reservation))).all()
+    assert request.source_kind == "llm_call" and request.origin_run_id == followup.run.id
+    assert request.conversation_id is None and request.state == "succeeded"
+    assert event.cost_usd == Decimal(header or "0.00018")
+    assert (event.tokens_in, event.tokens_out, event.user_id) == (10, 4, TEST_USER_ID)
+    assert (event.org_id, event.tenant_id) == (followup.run.org_id, followup.run.tenant_id)
+    assert event.model_id == followup.model.id and event.agent_id == followup.run.agent_id
+    assert event.cost_source == ("provider" if header else "catalog")
+    assert event.purpose == attempt.purpose == "followup"
+    assert reservation.state == "settled" and reservation.actual_amount == event.cost_usd
+    assert await db.scalar(select(TokenUsage)) is None
+    [daily] = (await db.scalars(select(DailySpendUser))).all()
+    assert daily.request_count == 1 and daily.total_cost_usd == event.cost_usd
+    await db.refresh(followup.run)
+    assert followup.run.metadata_json["followup_suggestion"] == "settled"
+
+
+@pytest.fixture
+async def gateway_followup(db: AsyncSession, monkeypatch: pytest.MonkeyPatch, followup):
+    from tests.conftest import TestSession
+    from tests.llm_gateway.fakes import URLS, Provider
+
+    monkeypatch.setattr("app.database.async_session", TestSession)
+    monkeypatch.setattr(settings, "llm_gateway_callers", "followup,room_router")
+    followup.model.base_url = URLS["openai"]
+    followup.resolver.return_value = ResolvedSystemModel(
+        followup.model.provider, followup.model.model_name, "fixture", followup.model.base_url
+    )
+    await db.commit()
+    followup.wire = Provider("표로 정리해줘").install(monkeypatch)
+    return followup
+
+
+@pytest.mark.parametrize("reason", ["interrupted", "budget"])
+async def test_gateway_suggestion_waits_for_a_completed_authorized_turn(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, gateway_followup, reason: str
+):
+    from app.models.execution_contract import Attempt, Reservation
+    from app.tenancy.limits import UsageLimits
+
+    case = gateway_followup
+    with monkeypatch.context() as stopped:
+        if reason == "budget":
+            stopped.setattr(UsageLimits, "check", AsyncMock(side_effect=PermissionError()))
+        else:
+            case.run.status = "interrupted"
+            await db.commit()
+        assert await case.send() is None
+        assert not case.wire.sent
+        assert await db.scalar(select(Attempt)) is None
+        assert await db.scalar(select(Reservation)) is None
+        assert await db.scalar(select(SpendEvent)) is None
+    case.run.status = "completed"
+    await db.commit()
+    assert await case.send() == "표로 정리해줘"
+    assert await case.send() is None
+    [charge] = (await db.scalars(select(SpendEvent))).all()
+    assert (charge.purpose, charge.cost_usd) == ("followup", Decimal("0.00018"))
+
+
+async def test_gateway_revocation_hides_the_returned_suggestion_but_settles_usage(
+    db: AsyncSession, gateway_followup, monkeypatch: pytest.MonkeyPatch
+):
+    import httpx
+
+    from app.agent_runtime import lease_owned_model_client
+    from app.models.execution_contract import Attempt, Reservation
+    from app.models.organization import OrganizationMember
+
+    case = gateway_followup
+
+    async def revoked(request: httpx.Request) -> httpx.Response:
+        member = await db.get_one(OrganizationMember, (case.run.org_id, TEST_USER_ID))
+        await db.delete(member)
+        await db.commit()
+        return case.wire.answer(httpx)(request)
+
+    monkeypatch.setattr(
+        lease_owned_model_client, "_new_async_transport", lambda lib: lib.MockTransport(revoked)
+    )
+    assert await case.send() is None
+    assert await case.send() is None
+    [attempt] = (await db.scalars(select(Attempt))).all()
+    [charge] = (await db.scalars(select(SpendEvent))).all()
+    [hold] = (await db.scalars(select(Reservation))).all()
+    assert attempt.outcome == "success" and hold.effect_id == attempt.effect_id
+    assert (charge.user_id, charge.tokens_in, charge.tokens_out) == (TEST_USER_ID, 10, 4)
+    assert charge.purpose == "followup" and hold.state == "settled"
+    assert charge.cost_usd == hold.actual_amount == Decimal("0.00018")
+    assert await db.scalar(select(TokenUsage)) is None
+
+
+@pytest.mark.parametrize("reason", ["timeout", "cancelled", "server"])
+async def test_gateway_incomplete_suggestion_does_not_reopen_or_charge_an_answer(
+    db: AsyncSession, gateway_followup, reason: str, monkeypatch: pytest.MonkeyPatch
+):
+    import asyncio
+
+    import httpx
+
+    from app.models.execution_contract import Attempt, Reservation
+
+    case = gateway_followup
+    case.wire.script = [
+        {"timeout": httpx.ReadTimeout, "cancelled": "도중 취소", "server": 503}[reason],
+        "다시 보내면 안 되는 응답",
+    ]
+    if reason == "cancelled":
+        from app.agent_runtime import lease_owned_model_client
+
+        dispatched = asyncio.Event()
+
+        async def pending(request: httpx.Request) -> httpx.Response:
+            reply = case.wire.answer(httpx)(request)
+            dispatched.set()
+            await asyncio.Event().wait()
+            return reply
+
+        monkeypatch.setattr(
+            lease_owned_model_client, "_new_async_transport", lambda lib: lib.MockTransport(pending)
+        )
+        async with asyncio.timeout(30):
+            task = asyncio.create_task(case.send())
+            await dispatched.wait()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+    else:
+        assert await case.send() is None
+    assert await case.send() is None
+    await db.refresh(case.run)
+    assert case.run.metadata_json["followup_suggestion"] == "unmeasured"
+    [attempt] = (await db.scalars(select(Attempt))).all()
+    [hold] = (await db.scalars(select(Reservation))).all()
+    assert attempt.error_kind == reason and attempt.purpose == "followup"
+    assert case.wire.hosts == ["openai.example.test"]
+    assert await db.scalar(select(TokenUsage)) is None
+    if reason == "server":
+        assert hold.state == "released"
+        assert await db.scalar(select(SpendEvent)) is None
+    else:
+        [charge] = (await db.scalars(select(SpendEvent))).all()
+        assert charge.event_id == attempt.attempt_id and charge.cost_source == "estimate"
+        assert charge.tokens_out == 0
+        assert charge.tokens_in is not None and charge.tokens_in > 0
+        assert hold.state == "settled"
+        assert charge.cost_usd == hold.actual_amount == charge.tokens_in * Decimal("0.00001")
+
+
+async def test_gateway_empty_suggestion_is_still_booked_only_once(
+    db: AsyncSession, gateway_followup
+):
+    case = gateway_followup
+    case.wire.script = ["", "중복 제안"]
+    assert await case.send() is None
+    assert await case.send() is None
+    [charge] = (await db.scalars(select(SpendEvent))).all()
+    assert (charge.purpose, charge.tokens_in, charge.tokens_out) == ("followup", 10, 4)
+    assert charge.cost_usd == Decimal("0.00018")
+    assert await db.scalar(select(TokenUsage)) is None
+
+
+async def test_followup_switch_uses_the_legacy_path_then_restores_on_the_next_turn(
+    db: AsyncSession, gateway_followup, monkeypatch: pytest.MonkeyPatch
+):
+    from app.llm_gateway.credentials import gateway_enabled
+    from app.models.execution_contract import Attempt, ExecutionRequest
+
+    case = gateway_followup
+    run = case.run
+    with monkeypatch.context() as disabled:
+        disabled.setattr(settings, "llm_gateway_callers", "room_router")
+        assert gateway_enabled("room_router")
+        assert await case.send() == "정리해줘"
+        assert not case.wire.sent
+        assert await db.scalar(select(Attempt)) is None
+        [old_usage] = (await db.scalars(select(TokenUsage))).all()
+        assert old_usage.auxiliary_run_id == run.id
+    assert await case.send() is None
+    next_turn = ConversationRun(
+        conversation_id=run.conversation_id,
+        agent_id=run.agent_id,
+        org_id=run.org_id,
+        tenant_id=run.tenant_id,
+        user_id=run.user_id,
+        source="regenerate",
+        run_source="CHAT",
+        invoker_type="user",
+        status="completed",
+    )
+    db.add(next_turn)
+    await db.commit()
+    assert await case.send() == "표로 정리해줘"
+    assert await case.send() is None
+    [request] = (await db.scalars(select(ExecutionRequest))).all()
+    assert request.origin_run_id == next_turn.id
+    [usage] = (await db.scalars(select(TokenUsage))).all()
+    assert usage.id == old_usage.id
+    [daily] = (await db.scalars(select(DailySpendUser))).all()
+    assert daily.request_count == 2 and daily.total_cost_usd == Decimal("0.00038")
+
+
+async def test_gateway_missing_usage_is_visible_without_reopening_the_followup(
+    db: AsyncSession, gateway_followup, monkeypatch: pytest.MonkeyPatch
+):
+    from app.models.execution_contract import Attempt, Reservation
+    from tests.llm_gateway.fakes import ANSWERS
+
+    original = ANSWERS["openai"]
+
+    def no_usage(text: str):
+        reply = original(text)
+        del reply["usage"]
+        return reply
+
+    monkeypatch.setitem(ANSWERS, "openai", no_usage)
+    case = gateway_followup
+    assert await case.send() == "표로 정리해줘"
+    assert await case.send() is None
+    await db.refresh(case.run)
+    assert case.run.metadata_json["followup_suggestion"] == "unmeasured"
+    [attempt] = (await db.scalars(select(Attempt))).all()
+    [hold] = (await db.scalars(select(Reservation))).all()
+    assert attempt.outcome == "success" and hold.state == "settled"
+    [charge] = (await db.scalars(select(SpendEvent))).all()
+    assert charge.tokens_out == 0 and charge.cost_usd == hold.actual_amount
+    assert await db.scalar(select(TokenUsage)) is None

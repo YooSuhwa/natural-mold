@@ -5,6 +5,7 @@ from uuid import UUID, uuid5
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.run_secrets import collect_cfg_secret_values
 from app.agent_runtime.runtime_config import AssistantGraphConfig
 from app.agent_runtime.runtime_policy import ResolvedRuntimePolicy
 from app.authz.agent_delegations import commit_and_apply
@@ -22,6 +23,7 @@ from app.database import platform_session
 from app.dependencies import CurrentUser
 from app.error_codes import conversation_not_found, system_llm_not_configured
 from app.exceptions import ConflictError, ValidationError
+from app.llm_gateway.system_chat import role_route
 from app.models.agent import AGENT_RUNTIME_PROFILE_ASSISTANT_EDIT, Agent
 from app.models.conversation import ASSISTANT_EDIT_SOURCE, Conversation
 from app.schemas.assistant import (
@@ -203,11 +205,12 @@ async def resolve_assistant_graph_config(
         raise system_llm_not_configured() from None
     from app.agent_runtime.assistant.assistant_agent import compile_assistant
 
-    return AssistantGraphConfig(
+    cfg = AssistantGraphConfig(
         provider=model.provider,
         model_name=model.model_name,
         api_key=model.api_key,
         base_url=model.base_url,
+        system_model_route=await role_route(db, context.tenant_id, model, "assistant"),
         system_prompt=agent.system_prompt,
         tools_config=[],
         thread_id=str(conversation.id),
@@ -224,3 +227,5 @@ async def resolve_assistant_graph_config(
         target_agent_id=target,
         compile_graph=compile_assistant,
     )
+    cfg.secret_values.update(collect_cfg_secret_values(cfg))
+    return cfg

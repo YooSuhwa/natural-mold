@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import uuid4
@@ -22,6 +23,8 @@ from app.llm_authz.contract import REASON, VERDICT, Refusal
 from app.llm_gateway.contracts import (
     BudgetExceeded,
     CallSpec,
+    Failure,
+    LLMErrorKind,
     LogicalCall,
     Outcome,
     Route,
@@ -29,17 +32,25 @@ from app.llm_gateway.contracts import (
     Ticket,
     Usage,
 )
-from app.llm_gateway.ledger import Mode, PostgresLedger
+from app.llm_gateway.guard import GatewayGuard
+from app.llm_gateway.ledger import LONGEST_CALL, Mode, PostgresLedger
 from app.llm_gateway.middleware import RouteFallbackMiddleware
 from app.models.agent import Agent
-from app.models.execution_contract import Attempt, BudgetPeriod, Reservation
+from app.models.execution_contract import (
+    Attempt,
+    BudgetPeriod,
+    ChargeLink,
+    CompanyCharge,
+    Reservation,
+)
 from app.models.model import Model
 from app.models.organization import Tenant
 from app.models.spend_event import SpendEvent
+from app.services.execution_contract.identity import ContractError
 from tests.authz.g03_support import seed_conversation
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession
-from tests.llm_gateway.fakes import Cut, Provider, frame, model, route
+from tests.llm_gateway.fakes import Cut, Provider, frame, model, no_wait, route
 from tests.llm_gateway.test_attempts import LONG, QUOTA, WRONG
 
 INPUT = Decimal("0.000001")
@@ -159,7 +170,7 @@ async def test_a_recovered_send_bills_only_input_for_an_uncertain_delivery(
     assert failed.error_kind == kind
     estimate = await db.get(SpendEvent, (spec.tenant_id, failed.attempt_id))
     if lost:
-        assert estimate and estimate.cost_source == "estimate"
+        assert estimate and estimate.cost_source == failed.cost_source == "estimate"
         assert estimate.tokens_in and estimate.tokens_out == 0
         assert estimate.cost_usd == estimate.tokens_in * INPUT == failed.lost_amount
     else:
@@ -309,3 +320,219 @@ async def test_reserving_for_output_does_not_change_the_requested_limit(
     assert hold.quote_kind == "estimate" and hold.actual_amount == 4 * OUTPUT
     assert hold.max_amount == reserved * OUTPUT
     await _budget(db, 4 * OUTPUT)
+
+
+@pytest.mark.parametrize(
+    ("status", "limit", "mode", "allowed", "total"),
+    [
+        (504, "0.05", "enforce", False, "0.03"),
+        (504, "0.07999999", "enforce", False, "0.03"),
+        (504, "0.08", "enforce", True, "0.08"),
+        (503, "0.05", "enforce", True, "0.05"),
+        (504, "0.05", "observe", True, "0.08"),
+        (504, "0.05", "off", True, "0.08"),
+    ],
+)
+async def test_an_uncertain_send_counts_against_the_next_send(
+    db: AsyncSession,
+    priced_call: tuple[CallSpec, Route],
+    status: int,
+    limit: str,
+    mode: Mode,
+    allowed: bool,
+    total: str,
+) -> None:
+    spec, selected = priced_call
+    tenant = await db.get_one(Tenant, spec.tenant_id)
+    tenant.limits = {"monthly_spend_limit": limit}
+    await db.commit()
+    primary = replace(selected, input_price=Decimal("0.01"), output_price=Decimal("0.01"))
+    guard = GatewayGuard.of(
+        replace(spec, max_output_tokens=2),
+        primary,
+        PostgresLedger(TestSession, limits=mode),
+        sleep=no_wait,
+    )
+    responses = iter([status, 200])
+    answered = False
+
+    async def send() -> Usage:
+        nonlocal answered
+        response = httpx.Response(
+            next(responses), request=httpx.Request("POST", "https://example.test")
+        )
+        response.raise_for_status()
+        answered = True
+        return Usage(3, 2)
+
+    if allowed:
+        assert await guard.send(send, input_tokens=3, measure=lambda reply: reply) == Usage(3, 2)
+    else:
+        with pytest.raises(BudgetExceeded, match="tenant"):
+            await guard.send(send, input_tokens=3, measure=lambda reply: reply)
+    assert answered == allowed
+    hold = (await db.scalars(select(Reservation))).one()
+    assert hold.state == "settled" and hold.actual_amount == Decimal(total)
+    if mode == "off":
+        assert await db.scalar(select(BudgetPeriod)) is None
+    else:
+        await _budget(db, Decimal(total))
+
+
+@pytest.mark.parametrize(("price", "source"), [(INPUT, "estimate"), (None, "unknown")])
+async def test_an_answer_without_usage_records_the_input_estimate(
+    db: AsyncSession,
+    priced_call: tuple[CallSpec, Route],
+    price: Decimal | None,
+    source: str,
+) -> None:
+    spec, primary = priced_call
+    call = RouteCall(LogicalCall(), spec, replace(primary, input_price=price), 10, 4, sends=1)
+    ledger = PostgresLedger(TestSession)
+    ticket = await ledger.open(call)
+    amount = 10 * (price or Decimal(0))
+    assert await ledger.close(call, ticket, Outcome("success")) == amount
+    attempt = await db.get_one(Attempt, ticket.attempt_id)
+    event = (await db.scalars(select(SpendEvent))).one()
+    assert attempt.cost_source == event.cost_source == source
+    assert (event.tokens_in, event.tokens_out, event.cost_usd) == (10, 0, amount)
+    await _budget(db, amount)
+
+
+@pytest.mark.parametrize(("rate", "source"), [(Decimal(0), "estimate"), (None, "unknown")])
+async def test_a_zero_input_receipt_survives_an_unsent_retry(
+    db: AsyncSession,
+    priced_call: tuple[CallSpec, Route],
+    rate: Decimal | None,
+    source: str,
+) -> None:
+    spec, primary = priced_call
+    ledger = PostgresLedger(TestSession)
+    call = RouteCall(LogicalCall(), spec, replace(primary, input_price=rate), 10, 4, sends=1)
+    first = await ledger.open(call)
+    timeout = Failure(LLMErrorKind.TIMEOUT, "maybe", 504)
+    await ledger.close(call, first, Outcome("failed", failure=timeout, final=False))
+    async with TestSession() as review:
+        entry = await review.get_one(SpendEvent, (spec.tenant_id, first.attempt_id))
+        assert (entry.tokens_in, entry.cost_usd, entry.cost_source) == (10, 0, source)
+
+    call.sends += 1
+    second = await ledger.open(call)
+    rejected = Outcome("failed", failure=Failure(LLMErrorKind.SERVER, status=503))
+    assert await ledger.close(call, second, rejected) == 0
+    assert await ledger.close(call, second, rejected) is None
+    hold = (await db.scalars(select(Reservation))).one()
+    assert (hold.state, hold.actual_amount) == ("settled", 0)
+    assert (await db.scalars(select(ChargeLink.event_id))).one() == first.attempt_id
+    assert (await db.scalars(select(SpendEvent.event_id))).one() == first.attempt_id
+    await _budget(db, Decimal(0))
+
+
+@pytest.mark.parametrize(("rate", "source"), [(INPUT, "estimate"), (Decimal(0), "unknown")])
+async def test_legacy_input_estimates_without_a_source_do_not_imply_free_usage(
+    db: AsyncSession,
+    priced_call: tuple[CallSpec, Route],
+    rate: Decimal,
+    source: str,
+) -> None:
+    spec, primary = priced_call
+    ledger = PostgresLedger(TestSession)
+    call = RouteCall(LogicalCall(), spec, replace(primary, input_price=rate), 10, 4, sends=1)
+    ticket = await ledger.open(call)
+    pending = await db.get_one(Attempt, ticket.attempt_id)
+    pending.cost_source = None
+    await db.commit()
+
+    later = datetime.now(UTC) + LONGEST_CALL + timedelta(minutes=1)
+    assert await ledger.reap(now=later) == 1
+    assert await ledger.reap(now=later) == 0
+    await db.refresh(pending)
+    event = (await db.scalars(select(SpendEvent))).one()
+    assert pending.cost_source == event.cost_source == source
+    assert (event.event_id, event.tokens_in, event.cost_usd) == (ticket.attempt_id, 10, rate * 10)
+    await _budget(db, rate * 10)
+
+
+@pytest.mark.parametrize("company", [False, True])
+async def test_a_timeout_is_posted_before_waiting_for_the_retry(
+    db: AsyncSession,
+    priced_call: tuple[CallSpec, Route],
+    company: bool,
+) -> None:
+    spec, primary = priced_call
+    if company:
+        spec = CallSpec("memory_index", spec.tenant_id)
+    ledger = PostgresLedger(TestSession)
+    call = RouteCall(LogicalCall(), spec, primary, 10, 4, sends=1)
+    first = await ledger.open(call)
+    timeout = Failure(LLMErrorKind.TIMEOUT, "maybe", 504)
+    await ledger.close(call, first, Outcome("failed", failure=timeout, final=False))
+    cost = 10 * INPUT
+    async with TestSession() as review:
+        period = (await review.scalars(select(BudgetPeriod))).one()
+        assert (period.held, period.posted) == (0, cost)
+        if company:
+            charge = (await review.scalars(select(CompanyCharge))).one()
+            assert (charge.event_id, charge.amount_usd) == (first.attempt_id, cost)
+        else:
+            entry = await review.get_one(SpendEvent, (spec.tenant_id, first.attempt_id))
+            assert (entry.cost_usd, entry.cost_source) == (cost, "estimate")
+    call.sends += 1
+    answer = await ledger.open(call)
+    assert await ledger.close(call, answer, Outcome("success", Usage(10, 4))) == cost + ANSWER
+    period = (await db.scalars(select(BudgetPeriod))).one()
+    assert (period.held, period.posted) == (0, cost + ANSWER)
+    assert (await db.scalars(select(Reservation))).one().actual_amount == cost + ANSWER
+
+
+@pytest.mark.parametrize("remove", [False, True])
+async def test_a_retry_uses_the_current_limit_and_preserves_prior_spend(
+    db: AsyncSession, priced_call: tuple[CallSpec, Route], remove: bool
+) -> None:
+    spec, route = priced_call
+    ledger = PostgresLedger(TestSession)
+
+    async def set_limit(cap: Decimal | None) -> None:
+        async with TestSession.begin() as session:
+            tenant = await session.get_one(Tenant, spec.tenant_id)
+            tenant.limits = {} if cap is None else {"monthly_spend_limit": str(cap)}
+
+    await set_limit(ANSWER if remove else None)
+    call = RouteCall(LogicalCall(), spec, route, 10, 4, sends=1)
+    first = await ledger.open(call)
+    timeout = Failure(LLMErrorKind.TIMEOUT, "maybe", 504)
+    await ledger.close(call, first, Outcome("failed", failure=timeout, final=False))
+    await set_limit(None if remove else ANSWER)
+    call.sends += 1
+    total = 10 * INPUT + ANSWER
+    if remove:
+        await ledger.close(call, await ledger.open(call), Outcome("success", Usage(10, 4)))
+        await set_limit(total)
+    else:
+        with pytest.raises(BudgetExceeded):
+            await ledger.open(call)
+        await ledger.abandon(call, Failure(LLMErrorKind.BUDGET))
+        await set_limit(total)
+        fresh = RouteCall(LogicalCall(), spec, route, 10, 4, sends=1)
+        await ledger.close(fresh, await ledger.open(fresh), Outcome("success", Usage(10, 4)))
+    with pytest.raises(BudgetExceeded):
+        await ledger.open(RouteCall(LogicalCall(), spec, route, 1, 0, sends=1))
+    await _budget(db, total)
+
+
+async def test_a_failed_settlement_cannot_turn_the_previous_send_into_an_unsent_retry(
+    db: AsyncSession, priced_call: tuple[CallSpec, Route]
+) -> None:
+    class Interrupted(PostgresLedger):
+        async def close(self, call: RouteCall, ticket: Ticket, outcome: Outcome) -> None:
+            raise OSError("정산 저장 중 연결이 끊겼습니다.")
+
+    async def send() -> None:
+        raise httpx.ReadTimeout("응답 시간 초과")
+
+    guard = GatewayGuard.of(*priced_call, Interrupted(TestSession), sleep=no_wait)
+    with pytest.raises(ContractError, match="unconfirmed"):
+        await guard.send(send, input_tokens=10, measure=lambda _: None)
+    await _budget(db, 10 * INPUT)
+    charge = (await db.scalars(select(SpendEvent))).one()
+    assert (charge.tokens_in, charge.tokens_out, charge.cost_source) == (10, 0, "estimate")

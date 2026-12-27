@@ -498,3 +498,69 @@ async def test_cancel_endpoint_returns_terminal_status_without_restarting_work(
     assert resp.json()["status"] == "completed"
     await db.refresh(run)
     assert run.status == "completed"
+
+
+async def test_run_shows_the_model_that_charged_it_not_the_current_agent_choice(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.conversation_gate import metadata
+    from app.conversation_gate.policy import GatePolicy
+    from app.models.token_usage import TokenUsage
+
+    agent, conversation = await _seed_agent_conversation(db)
+    run = await conversation_run_service.create_run(
+        db,
+        conversation_id=conversation.id,
+        agent_id=agent.id,
+        context=unit_context(agent.user_id),
+        source="chat",
+        input_preview="hello",
+    )
+    usage = TokenUsage(
+        tenant_id=conversation.tenant_id,
+        org_id=conversation.org_id,
+        caller_user_id=conversation.user_id,
+        agent_id=agent.id,
+        conversation_id=conversation.id,
+        run_id=run.id,
+        model_name="registered-mini",
+        prompt_tokens=5,
+        completion_tokens=4,
+        total_tokens=9,
+    )
+    db.add(usage)
+    await db.commit()
+    response = await client.get(f"/api/conversations/{conversation.id}/runs/{run.id}")
+    assert response.status_code == 200, response.text
+    assert response.json()["model_name"] == "registered-mini"
+    from app.models.spend_event import SpendEvent
+
+    alternate = Model(provider="openai", model_name="backup-chat", display_name="Backup")
+    db.add(alternate)
+    await db.flush()
+    db.add(
+        SpendEvent(
+            tenant_id=conversation.tenant_id,
+            org_id=conversation.org_id,
+            user_id=conversation.user_id,
+            agent_id=agent.id,
+            model_id=alternate.id,
+            usage_id=usage.id,
+            settled_at=_fixture_datetime.now(_FIXTURE_UTC),
+            purpose="chat",
+            event_id=uuid.uuid4(),
+        )
+    )
+    await db.commit()
+
+    async def enforced(*args):
+        return GatePolicy(tenant_id=conversation.tenant_id, mode="enforce")
+
+    monkeypatch.setattr(metadata, "conversation_output_policy", enforced)
+    after = await client.get(f"/api/conversations/{conversation.id}/runs/{run.id}")
+    assert after.json()["model_name"] == "backup-chat"
+    alternate.model_name = "model/.moldy-offload/id"
+    await db.commit()
+    private = await client.get(f"/api/conversations/{conversation.id}/runs/{run.id}")
+    assert private.status_code == 200
+    assert private.json()["model_name"] is None

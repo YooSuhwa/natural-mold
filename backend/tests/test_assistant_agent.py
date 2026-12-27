@@ -48,21 +48,21 @@ def test_load_system_prompt_fallback(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_build_assistant_agent():
-    """build_assistant_agent wires model/tools/prompt/checkpointer into build_agent."""
-    import app.agent_runtime.assistant.assistant_agent as mod
-
-    mod._load_system_prompt.cache_clear()
-
-
-@pytest.mark.asyncio
-async def test_build_assistant_agent_requires_approval_for_write_tools_only():
+@pytest.mark.parametrize("gateway", [True, False], ids=["default", "legacy"])
+async def test_build_assistant_agent_requires_approval_for_write_tools_only(
+    db, monkeypatch, gateway
+):
     """Assistant DB-mutating tools must go through Deep Agents HITL approval."""
     import uuid
     from unittest.mock import AsyncMock
 
     import app.agent_runtime.assistant.assistant_agent as mod
+    from app.llm_gateway.contracts import CallSpec, Route
 
+    if not gateway:
+        monkeypatch.setattr(mod.settings, "llm_gateway_callers", "")
+    context = unit_context(uuid.uuid4())
+    agent_id = uuid.uuid4()
     read_tool = MagicMock()
     read_tool.name = "get_agent_config"
     write_tool = MagicMock()
@@ -88,7 +88,8 @@ async def test_build_assistant_agent_requires_approval_for_write_tools_only():
         patch.object(mod, "_load_system_prompt", return_value="Test prompt"),
         patch.object(mod, "resolve_system_model", AsyncMock(return_value=resolved)),
         patch.object(mod, "get_agent_with_eager_load", AsyncMock(return_value=MagicMock())),
-        patch.object(mod, "create_chat_model", return_value=MagicMock()),
+        patch.object(mod, "role_model") as gateway_model,
+        patch.object(mod, "create_chat_model") as legacy_model,
         patch.object(mod, "build_read_tools", return_value=[read_tool]),
         patch.object(mod, "build_write_tools", return_value=[write_tool]),
         patch.object(mod, "build_clarify_tools", return_value=[clarify_tool]),
@@ -96,13 +97,17 @@ async def test_build_assistant_agent_requires_approval_for_write_tools_only():
         patch.object(mod, "assistant_checkpointer", _open_gate),
         patch.object(mod, "build_agent", fake_build_agent),
     ):
-        await mod.build_assistant_agent(
-            AsyncMock(),
-            uuid.uuid4(),
-            unit_context(uuid.uuid4()),
-            "thread-1",
-        )
+        await mod.build_assistant_agent(db, agent_id, context, "thread-1")
 
+    if gateway:
+        gateway_model.assert_called_with(
+            CallSpec("assistant", context.tenant_id, context.org_id, context.user_id, agent_id),
+            Route("openai", "gpt-4o", "sk-test"),
+        )
+        assert captured["model"] is gateway_model.return_value
+    else:
+        legacy_model.assert_called_with("openai", "gpt-4o", api_key="sk-test", base_url=None)
+        assert captured["model"] is legacy_model.return_value
     assert captured["interrupt_on"] == {
         "add_subagent_to_agent": {"allowed_decisions": ["approve", "edit", "reject"]}
     }
@@ -112,6 +117,17 @@ async def test_build_assistant_agent_requires_approval_for_write_tools_only():
 
     assert captured["runtime_policy"] is ASSISTANT_RUNTIME_POLICY
 
+
+@pytest.mark.asyncio
+async def test_build_assistant_agent(monkeypatch):
+    """build_assistant_agent wires model/tools/prompt/checkpointer into build_agent."""
+    import uuid
+    from unittest.mock import AsyncMock
+
+    import app.agent_runtime.assistant.assistant_agent as mod
+
+    mod._load_system_prompt.cache_clear()
+    monkeypatch.setattr(mod.settings, "llm_gateway_callers", "")
     mock_model = MagicMock()
     mock_read_tools = [MagicMock()]
     mock_write_tools = [MagicMock()]

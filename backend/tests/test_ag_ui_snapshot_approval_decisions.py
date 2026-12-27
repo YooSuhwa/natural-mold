@@ -120,6 +120,7 @@ class Transcript:
         self,
         *items: ConsumedApprovalDecision,
         revoked: bool = False,
+        sibling: ConversationRun | None = None,
         issuances: dict[str, ApprovalIssuance] | None = None,
         evidence: dict[UUID, dict[str, str]] | None = None,
         skill_results: dict[UUID, dict[str, SkillOutcome | None]] | None = None,
@@ -127,14 +128,19 @@ class Transcript:
         visibility = ChildVisibility(
             False, frozenset(), frozenset() if revoked else frozenset({NAMESPACE})
         )
+        resumes = {self.resumed.id: self.resumed}
+        public_ids = {self.parent.id: SOURCE, self.resumed.id: RESUME}
+        if sibling:
+            resumes[sibling.id] = sibling
+            public_ids[sibling.id] = "sibling"
         result = match_approval_decisions(
             items,
             thread_id=self.thread,
             merged=self.merged,
-            runs={self.parent.id: self.parent, self.resumed.id: self.resumed},
-            public_run_ids={self.parent.id: SOURCE, self.resumed.id: RESUME},
-            visibility={self.parent.id: visibility, self.resumed.id: visibility},
-            continuations={self.resumed.id: tuple(self.continuations)},
+            runs={self.parent.id: self.parent, **resumes},
+            public_run_ids=public_ids,
+            visibility=dict.fromkeys(public_ids, visibility),
+            continuations=dict.fromkeys(resumes, tuple(self.continuations)),
             interrupt_owners={self.parent.id: self.owners},
             approval_arguments=evidence,
             issuances=issuances,
@@ -422,6 +428,120 @@ def test_only_a_consistently_typed_observed_approval_can_supply_a_root_or_child_
     )
     observed.bind(replay, "thread", {})
     assert replay.approval_interrupt_owners == {"root": None, "child": child}
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "approved",
+        "edited",
+        "rejected",
+        "other_run",
+        "two_resumes",
+        "other_public_run",
+        "other_thread",
+        "other_tenant",
+        "other_user",
+        "other_org",
+        "unverified",
+        "unfinished",
+        "other_message",
+        "other_parent",
+        "other_call",
+        "old",
+        "private",
+        "shared",
+    ],
+)
+async def test_protected_write_notice_requires_the_proved_approval_and_resumed_result(
+    transcript: Transcript, case: str
+) -> None:
+    args = {"text": PRIVATE}
+    call = transcript.issuer("ask", args, name="apply", raw="original")
+    mode: Literal["approve", "edit", "reject"] = (
+        "reject" if case == "rejected" else "edit" if case == "edited" else "approve"
+    )
+    choice = transcript.ledger("approval", [("apply", args, mode)])
+    if case == "other_thread":
+        transcript.resumed.conversation_id = uuid4()
+    if case == "other_tenant":
+        transcript.resumed.tenant_id = uuid4()
+    if case == "other_user":
+        transcript.resumed.user_id = uuid4()
+    if case == "other_org":
+        transcript.resumed.org_id = uuid4()
+    proofs: dict[str, ApprovalIssuance] = {}
+    if case == "two_resumes":
+        sibling = ConversationRun(
+            id=uuid4(),
+            parent_run_id=transcript.parent.id,
+            source="resume",
+            status="completed",
+            tenant_id=transcript.parent.tenant_id,
+            org_id=transcript.parent.org_id,
+            user_id=transcript.parent.user_id,
+            conversation_id=transcript.parent.conversation_id,
+        )
+        decisions = transcript.decisions(
+            choice, replace(choice, resumed_run_id=sibling.id), sibling=sibling, issuances=proofs
+        )
+        assert proofs[call].resumed_run is None
+    else:
+        decisions = transcript.decisions(choice, issuances=proofs)
+    assert decisions
+    notice = "요청이 처리됐을 수 있습니다. 다시 보내기 전에 결과를 확인해 주세요."
+    mid = ag_ui_v1_issuance.public_tool_result_id(call)
+    row: Row = {
+        "id": "other" if case == "other_message" else mid,
+        "role": "tool",
+        "toolCallId": call,
+        "content": PRIVATE if case == "private" else notice,
+    }
+    if case != "old":
+        row["metadata"] = {"moldy": {"isError": True, "writeFailure": "timeout", "raw": PRIVATE}}
+    resumed = str(transcript.resumed.id)
+    run = str(uuid4()) if case == "other_run" else resumed
+    verified = {transcript.thread, str(transcript.parent.id)}
+    if case != "unverified":
+        verified.update({run, resumed})
+    snapshot = AgUiSnapshot.model_validate(
+        {
+            "thread_id": transcript.thread,
+            "messages": [*transcript.merged.messages, row],
+            "message_links": [
+                *transcript.merged.message_links,
+                {
+                    "message_id": row["id"],
+                    "physical_run_id": run,
+                    "run_id": "another" if case == "other_public_run" else RESUME,
+                    "parent_message_id": "other" if case == "other_parent" else "ask",
+                    "parent_tool_call_id": "other" if case == "other_call" else None,
+                },
+            ],
+            "approval_decisions": decisions,
+        }
+    )
+    assert transcript.parent.tenant_id
+    projected = await protect_snapshot(
+        snapshot,
+        GatePolicy(
+            transcript.parent.tenant_id, "enforce", surface=None if case == "shared" else "web_chat"
+        ),
+        verified_server_ids=verified,
+        unfinished_run_ids={resumed} if case == "unfinished" else (),
+        approval_issuances=proofs,
+    )
+    results = [row for row in projected.messages if row.role == "tool"]
+    if case in {"approved", "edited"}:
+        (result,) = results
+        assert result.content == notice
+        assert result.metadata == {"moldy": {"isError": True, "writeFailure": "timeout"}}
+        (link,) = [entry for entry in projected.message_links if entry.message_id == mid]
+        assert link.parent_tool_call_id == call and link.parent_message_id == "ask"
+        assert link.physical_run_id == resumed and link.run_id == RESUME
+    else:
+        assert not results
+    assert PRIVATE not in projected.model_dump_json()
 
 
 @pytest.mark.parametrize("parentless", [False, True])

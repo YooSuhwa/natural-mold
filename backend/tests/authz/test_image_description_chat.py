@@ -25,6 +25,7 @@ from app.models.chat_image_description import ChatImageDescription
 from app.models.conversation_run import ConversationRun
 from app.models.message_attachment import MessageAttachment
 from app.models.organization import Organization, OrganizationMember
+from app.models.spend_event import SpendEvent
 from app.models.token_usage import TokenUsage
 from app.services.chat import image_description_provider as provider
 from app.services.chat.attachment_inputs import prepare_attachment_inputs
@@ -141,6 +142,9 @@ async def test_render_replay_and_revocation(
     receipt = (await db.scalars(select(ChatImageDescription))).one()
     assert receipt.run_id == case.run.id
     assert (receipt.input_tokens, receipt.output_tokens) == (19, 7)
+    [charge] = (await db.scalars(select(SpendEvent))).all()
+    assert charge.event_id == charge.usage_id == receipt.id
+    assert (charge.purpose, charge.tokens_in, charge.tokens_out) == ("image_description", 19, 7)
     case.org.settings = {}
     await db.commit()
     assert (await _files(db, case)).image_description.reason == "policy_denied"

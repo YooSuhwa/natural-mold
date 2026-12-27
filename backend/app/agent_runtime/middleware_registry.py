@@ -534,6 +534,12 @@ def build_middleware_instances(middleware_configs: list[dict[str, Any]]) -> list
             )
         params = valid_middleware_params(middleware_type, params, resolved=True)
         coerced = _coerce_tuple_params(params, registry_entry.get("config_schema", {}))
+        if middleware_type == "openai_moderation":
+            from app.llm_gateway.moderation import Moderation
+
+            meter = config.get("_moderation")
+            if isinstance(meter, Moderation):
+                meter.bind(coerced)
         if middleware_type == "tool_call_limit":
             if "limit" in coerced:
                 legacy_limit = coerced.pop("limit")

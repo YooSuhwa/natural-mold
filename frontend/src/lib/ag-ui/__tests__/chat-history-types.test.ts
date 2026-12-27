@@ -21,6 +21,38 @@ const envelope = {
 }
 
 describe('public chat snapshot decoding', () => {
+  it.each([
+    [true, 'disconnected', 'disconnected'],
+    [true, 'timeout', 'timeout'],
+    [true, 'unconfirmed', 'unconfirmed'],
+    [true, 'private-detail', null],
+    ['true', 'timeout', null],
+    [false, 'disconnected', null],
+  ] as const)(
+    'keeps only checked write failure status %s / %s',
+    (isError, writeFailure, expected) => {
+      const row = {
+        id: 'result',
+        role: 'tool',
+        toolCallId: 'call',
+        content: '요청이 처리됐을 수 있습니다. 다시 보내기 전에 결과를 확인해 주세요.',
+        metadata: { moldy: { isError, writeFailure, reason: 'private-detail' } },
+      }
+      const snapshot = parseWireChatSnapshot(
+        {
+          ...envelope,
+          messages: [row],
+          messageLinks: [{ messageId: row.id, uiMessageId: null, runId, physicalRunId }],
+        },
+        threadId,
+      )
+      expect(snapshot.messages[0].metadata).toEqual(
+        expected ? { moldy: { isError: true, writeFailure: expected } } : undefined,
+      )
+      expect(JSON.stringify(snapshot.messages)).not.toContain('private-detail')
+    },
+  )
+
   it('retains the selected physical run when a cancelled run has no messages', () => {
     const selected = {
       runId: 'historical/public',

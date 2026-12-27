@@ -154,6 +154,9 @@ async def test_resolve_agent_context_builder_branch(client, db: AsyncSession) ->
     assert cfg.runtime_profile == "skill_builder"
     assert cfg.provider == "openai"
     assert cfg.model_name == "gpt-5.4"
+    assert cfg.system_model_route is not None
+    assert cfg.system_model_route.model_name == cfg.model_name
+    assert cfg.system_model_route.credential_id is not None
     assert cfg.api_key == "sk-test"
     assert cfg.skill_builder_session_id == body["id"]
     assert cfg.draft_workspace_path == f"skill-drafts/{body['id']}"

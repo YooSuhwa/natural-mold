@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.agent_runtime.gateway_cost import observe_gateway_cost
 from app.agent_runtime.lease_model_factory import (
     LeaseModelSpec,
     LeaseOwnedModel,
@@ -24,4 +25,8 @@ def chat_model(guard: GatewayGuard, **params: Any) -> LeaseOwnedModel:
         base_url=route.base_url,
         params=params,
     )
-    return create_lease_chat_model(spec, guard=guard)
+    owned = create_lease_chat_model(spec, guard=guard)
+    if route.provider == "openai_compatible":
+        client = owned._cleanup.async_client  # noqa: SLF001 - owned by this transport
+        client.event_hooks["response"].append(observe_gateway_cost)
+    return owned

@@ -342,11 +342,21 @@ async def test_the_run_learns_that_the_provider_refused_its_request() -> None:
     assert not refused
 
 
-async def test_a_run_with_fallback_models_follows_the_company_policy(tmp_path: Any) -> None:
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_a_run_with_fallback_models_follows_the_company_policy(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch, enabled: bool
+) -> None:
     from unittest.mock import AsyncMock, MagicMock, patch
 
     from app.agent_runtime.agent_stream_runner import execute_agent_stream
+    from app.config import settings
+    from app.llm_gateway.middleware import RouteFallbackMiddleware
     from tests.authz.test_f09_runtime_memo import _cfg
+    from tests.conftest import TestSession
+
+    monkeypatch.setattr("app.database.async_session", TestSession)
+    if not enabled:
+        monkeypatch.setattr(settings, "llm_gateway_callers", "")
 
     async def fake_stream(*_args: object, **_kwargs: object) -> Any:
         yield "done"
@@ -371,9 +381,14 @@ async def test_a_run_with_fallback_models_follows_the_company_policy(tmp_path: A
             pass
 
     chain = build.call_args[1]["middleware"]
-    fallback = next(item for item in chain if isinstance(item, RefusalAwareFallbackMiddleware))
+    if enabled:
+        fallback = next(item for item in chain if isinstance(item, RouteFallbackMiddleware))
+        assert fallback.fallbacks == tuple(candidates[1:])
+        assert fallback.single_send_model is not None
+    else:
+        fallback = next(item for item in chain if isinstance(item, RefusalAwareFallbackMiddleware))
+        assert fallback.models == candidates[1:]
     assert fallback.retry == RefusalRetry("same_provider")
-    assert fallback.models == candidates[1:]
 
 
 def test_real_model_candidates_carry_their_provider() -> None:

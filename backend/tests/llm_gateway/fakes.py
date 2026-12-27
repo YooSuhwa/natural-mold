@@ -131,7 +131,7 @@ class Provider:
                 return lib.Response(step, headers=self.headers, json={"error": error})
             if isinstance(step, str):
                 provider = request.url.host.split(".")[0]
-                return lib.Response(200, json=ANSWERS[provider](step))
+                return lib.Response(200, headers=self.headers, json=ANSWERS[provider](step))
             headers = {"content-type": "text/event-stream"}
             return lib.Response(
                 200, headers=headers, content=self._events(cast(list[Any], step), lib)

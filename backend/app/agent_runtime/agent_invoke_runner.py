@@ -31,6 +31,7 @@ from app.agent_runtime.structured_output import (
     StructuredOutputExhausted,
     structured_outcome,
 )
+from app.llm_gateway.lifetime import model_lifetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +42,7 @@ class StructuredInvokeResult:
     outcome: StructuredOutcome
 
 
+@model_lifetime()
 async def execute_agent_invoke(
     cfg: AgentConfig,
     messages_history: Sequence[RuntimeMessage],
@@ -86,6 +88,7 @@ async def _execute_agent_invoke_inner(
     return text
 
 
+@model_lifetime()
 async def execute_agent_invoke_structured(
     cfg: AgentConfig,
     messages_history: Sequence[RuntimeMessage],

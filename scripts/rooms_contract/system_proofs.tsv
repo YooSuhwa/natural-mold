@@ -1,5 +1,5 @@
 owner	function	arguments	result and room branch
-agent_runtime.lease_dispatch_permit.open_dispatch_permit	recheck_room_execution	db, room, before_model=kind in {'provider', 'summary'}, before_tool=kind not in {'provider', 'summary'}, model_id=policy.model_id	validate | if (room := binding.room_context) is not None
+agent_runtime.lease_dispatch_permit.open_dispatch_permit	recheck_room_execution	db, room, before_model=kind in {'provider', 'summary'}, before_tool=kind not in {'provider', 'summary'}, model_id=prepared_room_model_id(policy, descriptor_id)	validate | if (room := binding.room_context) is not None
 agent_runtime.room_call_guard.RoomCallGuard.verify	recheck_room_execution	db, self.context, before_model=before_model, before_tool=before_tool, model_id=model_id	validate
 agent_runtime.room_news_access._current_context	recheck_room_execution	db, context	validate
 agent_runtime.room_news_access._current_context	room_context_for_approval	db, context.approval_id, actor=context, stage=context.access	fresh

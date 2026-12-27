@@ -19,13 +19,27 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useOrgErrorMessage } from '@/features/organizations/lib/error-message'
+import { ApiError } from '@/lib/api/errors'
 import { useTenantCredentialMutations, useTenantCredentials } from '@/lib/hooks/use-tenant-catalog'
 import type { TenantCredential } from '@/lib/types/tenant-admin'
 import { CompanyCredentialDialog } from './company-credential-dialog'
 import { useOrgNames } from './org-multi-select'
 
+function referencedModels(error: unknown): string[] {
+  if (!(error instanceof ApiError) || error.code !== 'credential_in_use') return []
+  const routes = error.details?.routes
+  if (!Array.isArray(routes)) return []
+  const models = new Set<string>()
+  for (const row of routes) {
+    if (row && typeof row === 'object' && typeof row.model_name === 'string')
+      models.add(row.model_name)
+  }
+  return Array.from(models)
+}
+
 export function CompanyCredentialsTab({ tenantId }: { tenantId: string }) {
   const t = useTranslations('orgAdmin.companySettings.credentials')
+  const tRoutes = useTranslations('orgAdmin.companySettings.models.routes')
   const errorMessage = useOrgErrorMessage()
   const credentials = useTenantCredentials(tenantId)
   const { remove } = useTenantCredentialMutations(tenantId)
@@ -113,7 +127,12 @@ export function CompanyCredentialsTab({ tenantId }: { tenantId: string }) {
           if (!deleting) return
           remove.mutate(deleting.id, {
             onSuccess: () => toast.success(t('deleted')),
-            onError: (err) => toast.error(errorMessage(err)),
+            onError: (err) => {
+              const models = referencedModels(err)
+              toast.error(
+                models.length ? tRoutes('inUse', { models: models.join(', ') }) : errorMessage(err),
+              )
+            },
             onSettled: () => setDeleting(null),
           })
         }}

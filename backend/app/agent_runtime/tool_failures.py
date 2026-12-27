@@ -17,6 +17,7 @@ import httpx
 from langchain_core.messages import ToolMessage
 from langchain_core.tools import StructuredTool
 
+from app.agent_runtime.write_failure import WriteFailure, WriteFailureText
 from app.chat_recovery.review_dispatch import settled_failure
 from app.outbound.destination import OutboundBlockedError, OutboundResolveError
 
@@ -44,6 +45,17 @@ class ToolCallFailed(Exception):
 
     response: httpx.Response | None = None
     """The answer with an error status: an audit row keeps the status."""
+
+
+class UnconfirmedWrite(ToolCallFailed):
+    def __init__(self, message: str, outcome: WriteFailure) -> None:
+        super().__init__(message)
+        self.outcome: WriteFailure = outcome
+
+    def __str__(self) -> str:
+        message = WriteFailureText(super().__str__())
+        message.outcome = self.outcome
+        return message
 
 
 def failed_result(error: ToolCallFailed, call: Any, name: str) -> ToolMessage | str:
@@ -105,9 +117,11 @@ def _unsure(status: int, method: str) -> bool:
 def http_answer_failed(name: str, status: int, *, method: str, body: str = "") -> ToolCallFailed:
     """The service answered with an error status."""
     text = f"[Tool Error] {name}: HTTP {status}"
-    if _unsure(status, method.upper()):
+    uncertain = _unsure(status, method.upper())
+    if uncertain:
         text += f". {MAY_HAVE_RUN}"
-    failure = ToolCallFailed(f"{text}\n{body}" if body else text)
+    detail = f"{text}\n{body}" if body else text
+    failure = UnconfirmedWrite(detail, "unconfirmed") if uncertain else ToolCallFailed(detail)
     failure.response = httpx.Response(status)
     return failure
 
@@ -139,7 +153,10 @@ def http_call_failed(name: str, error: httpx.HTTPError | httpx.InvalidURL) -> To
         reason = "응답을 받기 전에 연결이 끊겼습니다."
     if sent and (method is None or method.upper() not in _READS):
         stop_if_unconfirmed()
-        reason = f"{reason} {MAY_HAVE_RUN}"
+        return UnconfirmedWrite(
+            f"[Tool Error] {name}: {reason} {MAY_HAVE_RUN}",
+            "timeout" if isinstance(error, httpx.TimeoutException) else "disconnected",
+        )
     return ToolCallFailed(f"[Tool Error] {name}: {reason}")
 
 
@@ -147,6 +164,7 @@ __all__ = [
     "MAY_HAVE_RUN",
     "NotRunTool",
     "ToolCallFailed",
+    "UnconfirmedWrite",
     "failed_result",
     "http_answer_failed",
     "http_call_failed",

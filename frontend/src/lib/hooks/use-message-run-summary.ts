@@ -167,6 +167,7 @@ export function useMessageRunSummary(
           run.metrics,
           run.error_code,
           run.refusal_retried,
+          run.model_name,
         )
       : null,
     isLoading: linksQuery.isLoading || query.isLoading,

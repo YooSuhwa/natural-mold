@@ -23,7 +23,6 @@ VERSIONS = BACKEND / "alembic" / "versions"
 RATCHET: dict[str, int] = {
     "app/observability/langfuse.py": 1,
     "app/services/model_catalog/loaders.py": 2,
-    "app/services/model_discovery.py": 4,
 }
 
 

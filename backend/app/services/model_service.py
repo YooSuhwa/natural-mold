@@ -10,9 +10,11 @@ Transaction policy: the service ``flush``es, the calling router ``commit``s.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from collections.abc import Iterable
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import NamedTuple
 
@@ -26,6 +28,7 @@ from app.agent_runtime.model_factory import supports_temperature, supports_top_p
 from app.authz.agent_access import is_owner
 from app.authz.agent_owner_settings import owner_keys, owner_only
 from app.authz.company_catalog import model_scope
+from app.authz.error_codes import authorization_error
 from app.authz.model_access import require_company_model
 from app.authz.org_context import OrgContext
 from app.authz.resource_gate import LLM_MODEL, gate_list, gate_row
@@ -128,9 +131,14 @@ async def list_models(
     return [serialize_model(model, agent_count=count) for model, count in await db.execute(counted)]
 
 
-async def get_model(db: AsyncSession, model_id: uuid.UUID) -> Model | None:
+async def get_model(
+    db: AsyncSession, model_id: uuid.UUID, *, for_update: bool = False
+) -> Model | None:
     """Platform rows only: company models are managed under /api/tenants (E-07)."""
-    result = await db.execute(select(Model).where(Model.id == model_id, model_scope(None)))
+    query = select(Model).where(Model.id == model_id, model_scope(None))
+    if for_update:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    result = await db.execute(query)
     return result.scalar_one_or_none()
 
 
@@ -154,9 +162,20 @@ async def load_model(
     return require_company_model(model, context.tenant_id)
 
 
+def model_version(model: Model, org_ids: Iterable[uuid.UUID] | None = None) -> str:
+    values: dict[str, object] = {}
+    for key in ModelUpdate.model_fields:
+        value = getattr(model, key)
+        values[key] = value.normalize() if isinstance(value, Decimal) else value
+    values["org_ids"] = sorted(org_ids) if org_ids is not None else None
+    contents = json.dumps({"id": model.id, **values}, sort_keys=True, default=str)
+    return f'"{hashlib.sha256(contents.encode()).hexdigest()}"'
+
+
 def serialize_model(model: Model, *, agent_count: int | None = None) -> dict:
     payload: dict = {
         "id": model.id,
+        "version": model_version(model),
         "provider": model.provider,
         "model_name": model.model_name,
         "display_name": model.display_name,
@@ -246,6 +265,40 @@ async def create_model(db: AsyncSession, *, data: ModelCreate) -> Model:
     return model
 
 
+def require_model_version(data: ModelUpdate, expected: str | None, current: str) -> None:
+    versioned = {
+        "cost_per_cache_read_token",
+        "cost_per_cache_write_token",
+        "retires_on",
+        "successor_model_id",
+    }
+    if (expected is not None or versioned & data.model_fields_set) and expected != current:
+        raise authorization_error("stale_version")
+
+
+async def check_successor(db: AsyncSession, model: Model, data: ModelUpdate) -> uuid.UUID | None:
+    updated = data.model_dump(exclude_unset=True)
+    successor = updated.get("successor_model_id", model.successor_model_id)
+    if successor and {"successor_model_id", "retires_on", "kind"} & updated.keys():
+        today = datetime.now(UTC).date()
+        start = max(today, updated.get("retires_on", model.retires_on) or today)
+        found = await db.scalar(
+            select(Model.id).where(
+                Model.id == successor,
+                model_scope(model.tenant_id),
+                Model.kind == "chat",
+                Model.is_visible.is_(True),
+                Model.retires_on.is_(None) | (Model.retires_on > start),
+            )
+        )
+        if found is None or successor == model.id or updated.get("kind", model.kind) != "chat":
+            raise HTTPException(
+                status_code=422, detail="종료일에 사용할 수 있는 다른 채팅 모델을 선택하세요."
+            )
+        return successor
+    return None
+
+
 async def update_model(db: AsyncSession, *, model: Model, data: ModelUpdate) -> list[str]:
     """Apply a partial update. Returns the changed field names (for audit)."""
 
@@ -264,14 +317,7 @@ async def update_model(db: AsyncSession, *, model: Model, data: ModelUpdate) -> 
     )
     if updated.get("kind", model.kind) != model.kind:
         await ensure_model_unused(db, model.id)
-    if successor := updated.get("successor_model_id"):
-        found = await db.scalar(
-            select(Model.id).where(
-                Model.id == successor, model_scope(model.tenant_id), Model.kind == "chat"
-            )
-        )
-        if found is None or successor == model.id:
-            raise HTTPException(status_code=422, detail="successor must be another chat model")
+    await check_successor(db, model, data)
     for key, value in updated.items():
         setattr(model, key, value)
 

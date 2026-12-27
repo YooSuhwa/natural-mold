@@ -1,5 +1,6 @@
+import { cleanup } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import type { TriggerRun } from '@/lib/types'
 import enMessages from '../../../../../messages/en.json'
@@ -39,6 +40,8 @@ function list(run: Partial<TriggerRun>) {
 }
 
 describe('ScheduleRunList', () => {
+  afterEach(cleanup)
+
   it('explains a failed run without raw text, a raw status or an internal id', () => {
     render(list({ error_message: 'upstream http://internal.example.test refused' }))
 
@@ -73,7 +76,14 @@ describe('ScheduleRunList', () => {
     ['approval_canceled', /승인 요청이 취소되어/, /approval request was canceled/],
     ['run_canceled', /실행이 취소되어/, /run was canceled/],
     ['provider_disconnected', /모델 서버와의 연결이/, /connection to the model server/],
+    ['provider_temporarily_unavailable', /일시적인 장애/, /temporarily unavailable/],
+    ['provider_rate_limited', /요청이 너무 많/, /too many requests/],
+    ['provider_access_denied', /모델을 사용할 권한/, /permission to use/],
+    ['provider_invalid_request', /요청 형식/, /request format/],
     ['provider_failed', /모델이 요청을 처리하지/, /model couldn't process/],
+    ['provider_insufficient_balance', /잔액이 부족해요/, /insufficient credit/],
+    ['provider_model_retired', /더 이상 사용할 수 없어요/, /no longer available/],
+    ['provider_context_exceeded', /한 번에 읽을 수 있는 분량/, /context window/],
     ['external_service_timeout', /외부 서비스가 제때/, /took too long to respond/],
     ['external_service_disconnected', /외부 서비스와의 연결이/, /connection to an external/],
     ['external_service_failed', /외부 서비스가 요청을/, /couldn't process the request/],

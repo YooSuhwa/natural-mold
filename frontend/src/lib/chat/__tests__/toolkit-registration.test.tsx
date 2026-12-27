@@ -17,6 +17,7 @@ import { ALL_TOOLKIT, BUILDER_TOOLKIT, WORKFLOW_EDITOR_TOOLKIT } from '@/lib/cha
 import { getChatPreset } from '@/components/chat/chat-presets'
 
 interface SourceMessage {
+  readonly writeFailure?: string
   readonly errorFlag?: boolean | string
   readonly id: string
   readonly toolName: string
@@ -40,7 +41,14 @@ function convertMessage(message: SourceMessage): ThreadMessageLike {
           : {
               isError: false,
               providerMetadata: {
-                agui: { messageMetadata: { moldy: { isError: message.errorFlag } } },
+                agui: {
+                  messageMetadata: {
+                    moldy: {
+                      isError: message.errorFlag,
+                      ...(message.writeFailure && { writeFailure: message.writeFailure }),
+                    },
+                  },
+                },
               },
             }),
         ...(message.args ? {} : { result: message.result ?? 'done' }),
@@ -63,7 +71,9 @@ function Harness({
   result,
   args,
   errorFlag,
+  writeFailure,
 }: {
+  readonly writeFailure?: string
   readonly errorFlag?: SourceMessage['errorFlag']
   readonly toolName: string
   readonly toolkit: Toolkit
@@ -71,7 +81,7 @@ function Harness({
   readonly result?: string
 }) {
   const runtime = useExternalStoreRuntime<SourceMessage>({
-    messages: [{ id: 'message-1', toolName, result, args, errorFlag }],
+    messages: [{ id: 'message-1', toolName, result, args, errorFlag, writeFailure }],
     isRunning: Boolean(args),
     onNew: async () => {},
     convertMessage,
@@ -90,6 +100,45 @@ function Harness({
 }
 
 describe('assistant-ui toolkit registration', () => {
+  it.each([
+    ['disconnected', '응답 전에 연결이 끊김'],
+    ['timeout', '응답 시간 초과'],
+    ['unconfirmed', '실행 실패'],
+  ] as const)('shows the check-first notice without opening the result for %s', (reason, label) => {
+    const notice = '요청이 처리됐을 수 있습니다. 다시 보내기 전에 결과를 확인해 주세요.'
+    render(
+      <Harness
+        toolName="submit_application"
+        toolkit={ALL_TOOLKIT}
+        errorFlag
+        writeFailure={reason}
+        result={notice}
+      />,
+    )
+    expect(screen.getByText(label)).toBeVisible()
+    expect(screen.getByText(notice)).toBeVisible()
+    expect(screen.queryByText('완료')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [true, undefined],
+    [true, 'private-detail'],
+    [false, 'timeout'],
+    ['true', 'timeout'],
+  ] as const)('keeps untrusted tool text out of the status for %s / %s', (flag, reason) => {
+    const notice = '요청이 처리됐을 수 있습니다. 다시 보내기 전에 결과를 확인해 주세요.'
+    render(
+      <Harness
+        toolName="submit_application"
+        toolkit={ALL_TOOLKIT}
+        errorFlag={flag}
+        writeFailure={reason}
+        result={notice}
+      />,
+    )
+    expect(screen.queryByText(notice)).not.toBeInTheDocument()
+  })
+
   it.each([
     [true, '', '실행 실패'],
     [false, '', '완료'],

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from uuid import UUID
 
-import httpx
 from sqlalchemy import and_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,14 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.catalog_fanout import company_allows
 from app.authz.company_catalog import CompanyTier, company_tier, model_scope, stored_policy
 from app.authz.org_catalog_queries import CatalogEntry
-from app.credentials.allowed_hosts import default_allowed_hosts
 from app.models.credential import Credential
 from app.models.model import Model
 from app.models.organization import Organization, Tenant
-from app.outbound.destination import CredentialDestination, OutboundBlockedError, check_destination
-from app.outbound.hosts import host_allowed
 from app.services import memory_embedder, memory_vectors
-from app.services.system_credential_resolver import open_model_key
+from app.services.system_credential_resolver import allows_model_destination, open_model_key
 
 
 async def _org_model(
@@ -98,30 +94,6 @@ async def _credential(
     return row
 
 
-def _allows_destination(
-    credential: Credential, endpoint: str, key_url: str | None, *, sends_key: bool
-) -> bool:
-    try:
-        hosts = tuple(credential.allowed_hosts or ())
-        if key_url:
-            if httpx.URL(key_url.rstrip("/")) != httpx.URL(endpoint.rstrip("/")):
-                return False
-            if not hosts:
-                hosts = (httpx.URL(key_url).host,)
-        elif not hosts:
-            hosts = tuple(default_allowed_hosts(credential.definition_key) or ())
-        if not hosts:
-            return False
-        if sends_key:
-            check_destination(endpoint, CredentialDestination(hosts, empty_ok=False))
-        else:
-            url = httpx.URL(endpoint)
-            return url.scheme in {"http", "https"} and host_allowed(url.host, hosts)
-    except (httpx.InvalidURL, OutboundBlockedError, ValueError):
-        return False
-    return True
-
-
 async def org_embedder_for(
     db: AsyncSession,
     tenant_id: UUID,
@@ -147,7 +119,11 @@ async def org_embedder_for(
     if credential is not None:
         try:
             api_key, key_url = await open_model_key(
-                db, credential_id=credential.id, provider=model.provider, tenant=tenant
+                db,
+                credential_id=credential.id,
+                provider=model.provider,
+                tenant=tenant,
+                model_base_url=model.base_url,
             )
         except SQLAlchemyError:
             raise
@@ -155,9 +131,14 @@ async def org_embedder_for(
             return None
         if api_key or (key_url and compatible):
             embedder = memory_vectors.bind_embedder(
-                tenant, model, api_key=api_key, key_base_url=key_url, org_id=org_id
+                tenant,
+                model,
+                api_key=api_key,
+                key_base_url=key_url,
+                org_id=org_id,
+                credential_id=credential.id,
             )
-            if embedder is not None and _allows_destination(
+            if embedder is not None and allows_model_destination(
                 credential, embedder.base_url, key_url, sends_key=bool(api_key)
             ):
                 return embedder

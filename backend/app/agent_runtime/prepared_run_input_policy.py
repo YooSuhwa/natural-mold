@@ -3,7 +3,7 @@
 The prepared adapter converts the legacy ``AgentConfig`` preparation into
 ``PreparationInputs``. Anything the lease cannot carry faithfully fails before
 the materialization marker with a typed ``prepared_run_unsupported:<reason>``
-instead of being dropped: non-standard runtime profiles, model fallback chains,
+instead of being dropped: non-standard runtime profiles, unbound fallback chains,
 providers without a lease-owned single-send adapter, a missing LLM key,
 configured (non-deepagents-builtin) middleware that runs, provider auto-middleware (e.g.
 OpenAI moderation performs its own unleased send), legacy-policy skills (they
@@ -22,21 +22,23 @@ run nobody watches (schedule, Agent API) with a call that needs approval; that c
 the approval inbox or answers BLOCKED (``app/approvals/unattended.py``), which the lease does
 not carry.
 
-Substitution (not degradation): the legacy default reliability middleware
-``ModelRetryMiddleware`` is not installed; lease-owned models retry inside
-``LeaseSendGuard`` with a fresh permit per attempt
-(``lease_provider_retry_policy``). ``EmptyContentRetryMiddleware`` is kept: it
-re-calls the model handler, so each retry is an ordinary permitted send.
+With chat_lease enabled, freeze all permitted candidates (including model_retry)
+in the lease. Each actual send reopens the lease authority. When disabled, only
+the original single-model lease is available.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
-from app.agent_runtime.lease_model_factory import SUPPORTED_PROVIDERS, LeaseModelSpec
+from app.agent_runtime.lease_model_factory import SUPPORTED_PROVIDERS, LeaseModelSpec, PreparedModel
 from app.agent_runtime.middleware_registry import never_runs
 from app.agent_runtime.runtime_config import AgentConfig
+from app.llm_gateway.contracts import Route
+from app.llm_gateway.credentials import gateway_enabled
+from app.llm_gateway.transports import through_agentgateway
 
 UNSUPPORTED = "prepared_run_unsupported"
 
@@ -100,18 +102,23 @@ def lease_model_spec(
     model_params: Mapping[str, Any] | None,
     context_window: int | None,
     subject: str = "",
+    route: Route | None = None,
 ) -> LeaseModelSpec:
     """Return a fresh lease model spec; never touches the shared model cache."""
 
     if provider not in SUPPORTED_PROVIDERS:
         raise unsupported(f"{subject}provider:{provider}")
-    if not api_key:
+    if api_key is None or (
+        not api_key
+        and not (route and route.credential_id is not None and through_agentgateway(route))
+    ):
         raise unsupported(f"{subject}llm_credential_missing")
     params = dict(model_params or {})
     if "recursion_limit" in params:
         raise unsupported(f"{subject}recursion_limit")
-    if "reasoning_effort" in params or (
-        provider == "openai_compatible" and model_name == "claude-opus-5-5"
+    if not gateway_enabled("chat_lease") and (
+        "reasoning_effort" in params
+        or (provider == "openai_compatible" and model_name == "claude-opus-5-5")
     ):
         from app.agent_runtime.lease_bound_model import reject_transport_overrides
 
@@ -128,6 +135,64 @@ def lease_model_spec(
     )
 
 
+def lease_model_spec_for(cfg: AgentConfig, *, subject: str = "") -> LeaseModelSpec:
+    from app.agent_runtime.runtime.gateway_chat import (
+        _candidate_key,
+        _model_chain,
+        chat_route,
+        limits_for,
+        purpose_for,
+    )
+
+    def make(entry: dict[str, Any], *, primary: bool) -> LeaseModelSpec:
+        catalog = cfg.model_catalog if primary else entry.get("catalog") or {}
+        key = _candidate_key(cfg, entry)
+        route = (
+            chat_route(cfg, entry, key or "", primary=primary)
+            if gateway_enabled("chat_lease")
+            else None
+        )
+        spec = lease_model_spec(
+            provider=entry["provider"],
+            model_name=entry["model_name"],
+            api_key=key,
+            base_url=entry.get("base_url"),
+            model_params=cfg.model_params,
+            context_window=cfg.context_window if primary else catalog.get("context_window"),
+            subject=subject,
+            route=route,
+        )
+        if route is None:
+            return spec
+        return replace(
+            spec,
+            gateway=PreparedModel(
+                route=route,
+                purpose=purpose_for(cfg),
+                limits=limits_for(cfg),
+                catalog=dict(catalog),
+                credential_version=(
+                    cfg.resolved_model_credential_version
+                    if primary or "api_key" not in entry
+                    else entry.get("resolved_credential_version")
+                ),
+            ),
+        )
+
+    primary, *fallbacks = _model_chain(cfg)
+    model = make(primary, primary=True)
+    if not fallbacks:
+        return model
+    if model.gateway is None:
+        raise unsupported(f"{subject}model_fallback")
+    backups = tuple(
+        make(entry, primary=False)
+        for entry in fallbacks
+        if "api_key" not in entry or entry.get("api_key") is not None
+    )
+    return replace(model, gateway=replace(model.gateway, fallbacks=backups))
+
+
 def configured_middleware_types(
     middleware_configs: Iterable[Mapping[str, Any]] | None,
     builtin_types: frozenset[str],
@@ -140,7 +205,9 @@ def configured_middleware_types(
     return [
         str(config.get("type"))
         for config in middleware_configs or ()
-        if config.get("type") not in builtin_types and not never_runs(str(config.get("type")))
+        if config.get("type") not in builtin_types
+        and not never_runs(str(config.get("type")))
+        and not (config.get("type") == "model_retry" and gateway_enabled("chat_lease"))
     ]
 
 
@@ -167,7 +234,10 @@ def require_lease_supported(
 
     if cfg.runtime_profile != "standard":
         raise unsupported(f"{subject}runtime_profile:{cfg.runtime_profile}")
-    if cfg.model_fallback_chain:
+    if cfg.model_fallback_chain and (
+        not gateway_enabled("chat_lease")
+        or any(not entry.get("model_id") for entry in cfg.model_fallback_chain)
+    ):
         raise unsupported(f"{subject}model_fallback")
     configured = configured_middleware_types(cfg.middleware_configs, builtin_types)
     if configured:

@@ -167,6 +167,29 @@ def _match_batch(
     ]
 
 
+def _resumed_run(
+    issuer: ConversationRun,
+    candidates: set[UUID],
+    runs: Mapping[UUID, ConversationRun],
+    public_ids: Mapping[UUID, str],
+) -> tuple[str, str] | None:
+    """Bind one consumed approval to the same person's resumed conversation."""
+    if len(candidates) != 1:
+        return None
+    (ident,) = candidates
+    resumed = runs[ident]
+    if (
+        resumed.id != ident
+        or resumed.tenant_id != issuer.tenant_id
+        or resumed.org_id != issuer.org_id
+        or resumed.user_id != issuer.user_id
+        or resumed.conversation_id != issuer.conversation_id
+        or not (public := public_ids.get(ident))
+    ):
+        return None
+    return str(ident), public
+
+
 def match_approval_decisions(
     ledger: Sequence[ConsumedApprovalDecision],
     *,
@@ -189,6 +212,7 @@ def match_approval_decisions(
     issued = _visible_issuers(merged, public_run_ids, needs, approval_arguments)
     children = {row["subagentRunId"] for row in merged.subagents}
     identified: dict[str, list[AgUiApprovalDecision]] = defaultdict(list)
+    resumes: dict[str, set[UUID]] = defaultdict(set)
     for item in ledger:
         continuation = runs.get(item.resumed_run_id)
         if (
@@ -236,6 +260,7 @@ def match_approval_decisions(
                     decision.tool_call_id
                 )
             identified[decision.tool_call_id].append(decision)
+            resumes[decision.tool_call_id].add(item.resumed_run_id)
     matched = [rows[0] for rows in identified.values() if all(row == rows[0] for row in rows)]
     if issuances is not None:
         for decision in matched:
@@ -248,6 +273,7 @@ def match_approval_decisions(
                     public_run_ids[issuer.physical],
                     issuer.name,
                     decision.model_copy(),
+                    _resumed_run(run, resumes[issuer.call_id], runs, public_run_ids),
                 )
     return matched
 

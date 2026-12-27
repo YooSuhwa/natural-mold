@@ -489,6 +489,14 @@ class _HistoryProjection:
             self.policy,
             identifiers=self.identifiers,
             root_message_id=self.root_message_id,
+            approved_resumes={
+                call: proof
+                for call, proof in self.approvals.items()
+                if proof.decision.decision in ("approve", "edit")
+                and proof.resumed_run
+                and proof.resumed_run[0] in self.verified_server_ids
+                and proof.resumed_run[0] not in unfinished
+            },
             unfinished_run_ids=unfinished,
             authorized_children=authorized_children,
             sealed_messages=sealed_messages,

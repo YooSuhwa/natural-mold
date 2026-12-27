@@ -26,9 +26,7 @@ from deepagents.profiles.harness.harness_profiles import (
     GeneralPurposeSubagentProfile,
     HarnessProfile,
 )
-from deepagents.profiles.provider.provider_profiles import apply_provider_profile
 from langchain.agents.middleware import AgentMiddleware
-from langchain.chat_models import init_chat_model
 
 from app.agent_runtime.deep_agent_factory import actor_backend_impl
 from app.agent_runtime.deepagents_private import (
@@ -115,13 +113,10 @@ def prepared_child_spec(
     general = child.origin == "general_purpose"
     actor = spec.pop(ACTOR_ID_KEY, GENERAL_PURPOSE_ACTOR if general else None)
     child_backend = backend if actor is None else actor_backend_impl(backend, actor)
-    raw_model = spec["model"]
-    model = (
-        init_chat_model(raw_model, **apply_provider_profile(raw_model))
-        if isinstance(raw_model, str)
-        else raw_model
-    )
-    profile = _harness_profile_for_model(model, raw_model if isinstance(raw_model, str) else None)
+    model = spec["model"]
+    if isinstance(model, str):
+        raise ValueError("child_model_requires_bound_provider")
+    profile = _harness_profile_for_model(model, None)
     permissions = spec.get("permissions")
     stack: list[_Middleware] = [
         FilesystemMiddleware(

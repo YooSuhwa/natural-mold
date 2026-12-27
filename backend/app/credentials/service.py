@@ -228,6 +228,7 @@ async def find_system_by_definition(db: AsyncSession, definition_key: str) -> Cr
         )
         .order_by(Credential.created_at.desc())
         .limit(1)
+        .execution_options(populate_existing=True)
     )
     return result.scalar_one_or_none()
 

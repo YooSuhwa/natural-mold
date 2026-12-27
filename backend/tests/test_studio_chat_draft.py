@@ -101,7 +101,7 @@ def test_gateway_quota_and_timeout_have_safe_public_codes():
         (429, {"error": {"type": "budget_exceeded"}}, "provider_budget_exceeded"),
         (401, {}, "llm_credential_required"),
         (504, {}, "provider_timeout"),
-        (400, {"message": "budget_exceeded"}, "provider_failed"),
+        (400, {"message": "budget_exceeded"}, "provider_invalid_request"),
     ]:
         err = openai.APIStatusError(
             "private", response=httpx.Response(status, request=req), body=body

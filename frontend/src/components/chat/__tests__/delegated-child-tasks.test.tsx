@@ -323,21 +323,37 @@ describe('managed child task controls', () => {
       next_offset: 20,
     })
     api.getChildTask.mockRejectedValue(new ApiError(503, 'temporarily_unavailable', 'Unavailable'))
-    renderTasks(reviewer.id)
-
-    const retry = await screen.findByRole(
-      'button',
-      { name: /retry|try again/i },
-      { timeout: 15000 },
+    const { queryClient } = renderTasks(reviewer.id)
+    const detail = conversationQueryKeys.childTask(
+      conversationId,
+      currentOrgScope().generation,
+      reviewer.id,
     )
+    const wait = { timeout: 15_000 }
+
+    const retry = await screen.findByRole('button', { name: /retry|try again/i }, wait)
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
-    api.getChildTask.mockResolvedValue({ ...reviewer, brief: 'Recovered task' })
+    await waitFor(
+      () =>
+        expect(queryClient.getQueryState(detail)).toMatchObject({
+          status: 'error',
+          fetchStatus: 'idle',
+        }),
+      wait,
+    )
+    api.getChildTask.mockClear().mockResolvedValue({ ...reviewer, brief: 'Recovered task' })
     await user.click(retry)
 
-    expect(await screen.findByText('Recovered task')).toBeVisible()
+    expect(api.getChildTask).toHaveBeenCalledWith(
+      conversationId,
+      reviewer.id,
+      expect.any(AbortSignal),
+    )
+    expect(await screen.findByText('Recovered task', undefined, wait)).toBeVisible()
     expect(screen.getByRole('textbox', { name: /reviewer/i })).toBeEnabled()
     expect(api.sendChildInstruction).not.toHaveBeenCalled()
     expect(api.cancelChildTask).not.toHaveBeenCalled()
+    expect(api.waitForChildTask).not.toHaveBeenCalled()
   }, 25000)
 
   it('reuses the request id after a failed send and updates only the chosen sibling', async () => {

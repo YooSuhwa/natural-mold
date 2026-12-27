@@ -31,6 +31,7 @@ SESSION_BINDERS = frozenset({"platform_scope", "bind_platform"})
 PLATFORM = frozenset({"platform_session", "platform_sessions"}) | SESSION_BINDERS
 
 PLATFORM_REASONS: dict[str, str] = {
+    "llm.route_health": "Update only hashed endpoint and key health and audit authorized resets.",
     "llm.abandoned_calls": "List overdue model calls; settle each in its company session.",
     "spend.pending_tenants": "Discover company IDs only; settle each in its tenant session.",
     "llm_authz.readiness": "Ask the database for nothing but an answer; no table is read.",

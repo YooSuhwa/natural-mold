@@ -45,9 +45,11 @@ def test_every_d04_route_declares_a_reviewed_non_legacy_policy() -> None:
         for route in app.routes
         if isinstance(route, APIRoute) and route.endpoint.__module__ in D04_MODULES
     ]
+    governance = {route.path for route in routes if policy_kind(route.endpoint) == "GOVERNANCE"}
+    assert governance == {"/api/health/models/{model_id}/reset"}
     kinds = {policy_kind(route.endpoint) for route in routes}
     assert {route.endpoint.__module__ for route in routes} == D04_MODULES
-    assert kinds == {"CATALOG", "CANDIDATES", "CAP", "RES", "SELF", "SUPER", "PUBLIC"}
+    assert kinds == {"CATALOG", "CANDIDATES", "CAP", "GOVERNANCE", "RES", "SELF", "SUPER", "PUBLIC"}
 
 
 async def test_legacy_mode_keeps_the_existing_not_found_body(client: AsyncClient, db) -> None:

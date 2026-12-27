@@ -61,11 +61,15 @@ class Charges:
 
 
 def receipt_price():
-    """The spend writer books unknown model prices as zero, but the run usage retains NULL."""
-    unknown = and_(
-        Receipt.cost_usd == 0,
+    """Use the receipt's price source, falling back to run totals for legacy receipts."""
+    legacy_unknown = and_(
+        Receipt.cost_source.is_(None),
         Usage.run_id.is_not(None),
         Usage.estimated_cost.is_(None),
+    )
+    unknown = and_(
+        Receipt.cost_usd == 0,
+        or_(Receipt.cost_source == "unknown", legacy_unknown),
     )
     return case((unknown, None), else_=Receipt.cost_usd)
 

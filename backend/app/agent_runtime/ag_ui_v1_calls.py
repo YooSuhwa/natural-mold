@@ -30,6 +30,7 @@ from app.agent_runtime.memory_event_projection import MEMORY_TOOL_NAMES
 from app.agent_runtime.message_utils import content_to_text
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 from app.agent_runtime.protocol_redaction import MEMORY_RESULT_TOOL_NAMES, REDACTED_MEMORY_FIELD
+from app.agent_runtime.write_failure import WRITE_NOTICE, native_write_failure, write_metadata
 from app.tools.keys import DELEGATION_TOOL
 
 PUBLIC_TOOL_FAILURE = "도구 실행에 실패했습니다."
@@ -539,10 +540,14 @@ class PublicToolCalls:
             value = "".join(call.output_deltas)
         if value is _ABSENT and not failed:
             return events
+        metadata = {"moldy": {"isError": True}} if failed else None
         if failed and call.name in _FILESYSTEM_TOOLS and value == FILESYSTEM_PERMISSION_DENIED:
             result = FILESYSTEM_PERMISSION_DENIED
         elif call.private_result:
             result = REDACTED_MEMORY_FIELD
+        elif outcome := native_write_failure(data):
+            result = WRITE_NOTICE
+            metadata = write_metadata(outcome)
         elif failed:
             result = PUBLIC_TOOL_FAILURE
         else:
@@ -566,7 +571,7 @@ class PublicToolCalls:
                 tool_call_id=call.public_id,
                 message_id=public_tool_result_id(call.public_id),
                 content=result,
-                metadata={"moldy": {"isError": True}} if failed else None,
+                metadata=metadata,
                 subagent_run_id=owner,
             )
         )

@@ -20,6 +20,8 @@ from app.authz.conversation_scope import load_private_conversation, resolve_conv
 from app.config import settings
 from app.guardrails.policy import resolve
 from app.guardrails.run import guard_for
+from app.llm_gateway.contracts import CallSpec
+from app.llm_gateway.credentials import auxiliary_chat, gateway_enabled, system_route
 from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.services import chat_service, followup_usage
@@ -155,33 +157,41 @@ async def generate_followup_suggestion(
 
         from langchain_core.messages import HumanMessage, SystemMessage
 
-        from app.agent_runtime.model_factory import create_chat_model
-
-        model = create_chat_model(
-            resolved.provider,
-            resolved.model_name,
-            resolved.api_key,
-            resolved.base_url,
-            allow_env_fallback=False,
-            _moldy_single_send=True,
+        spec = CallSpec(
+            "followup",
+            context.tenant_id,
+            context.org_id,
+            context.user_id,
+            run.agent_id,
+            origin_run_id=run_id,
         )
+        gateway = gateway_enabled(spec.purpose)
         if await load_private_conversation(db, conversation.id, context) is None:
             return None
         catalog = await followup_usage.system_catalog_model(db, context, resolved)
+        route = system_route(resolved, catalog)
         if not await followup_usage.claim_suggestion(db, context, conversation.id, run_id):
             return None
         result = None
         with capture_gateway_cost() as receipt:
             try:
-                result = await model.ainvoke(
-                    [
-                        SystemMessage(content=_SYSTEM_PROMPT),
-                        HumanMessage(content=f"대화 기록:\n{transcript}\n\n후속 요청 제안:"),
-                    ]
-                )
+                async with auxiliary_chat(spec, route, enabled=gateway) as model:
+                    result = await model.ainvoke(
+                        [
+                            SystemMessage(content=_SYSTEM_PROMPT),
+                            HumanMessage(content=f"대화 기록:\n{transcript}\n\n후속 요청 제안:"),
+                        ]
+                    )
             finally:
                 await followup_usage.settle_suggestion(
-                    db, context, run_id, resolved, catalog, result, receipt.cost
+                    db,
+                    context,
+                    run_id,
+                    resolved,
+                    catalog,
+                    result,
+                    receipt.cost,
+                    gateway_booked=gateway,
                 )
         if await load_private_conversation(db, conversation.id, context) is None:
             return None

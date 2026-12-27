@@ -15,7 +15,7 @@ import {
   usePlatformTenantUsage,
 } from '@/lib/hooks/use-platform-tenants'
 import type { PlatformTenant } from '@/lib/types/platform-tenant'
-import { formatDisplayDateTime } from '@/lib/utils/display-format'
+import { formatDisplayDateTime, formatDisplayUsd } from '@/lib/utils/display-format'
 import { cn } from '@/lib/utils'
 import { formatMoney, toAmount } from '../lib/messages'
 import { TenantActionsMenu } from './tenant-actions-menu'
@@ -88,6 +88,8 @@ function TenantOverview({ tenant }: { tenant: PlatformTenant }) {
   const count = (value: number | null | undefined) =>
     value === null || value === undefined ? noLimit : format.number(value)
   const data = usage.data
+  const held = toAmount(data?.held)
+  const reset = data && formatDisplayDateTime(data.resets_at, { locale })
   return (
     <SettingsSectionCard title={t('overview')} description={t('overviewHint')}>
       <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -115,8 +117,13 @@ function TenantOverview({ tenant }: { tenant: PlatformTenant }) {
                 : t('usageLoading')
             }
             hint={
-              data
-                ? t('resetsAt', { date: formatDisplayDateTime(data.resets_at, { locale }) })
+              reset
+                ? held === null
+                  ? t('resetsAt', { date: reset })
+                  : t('heldAndReset', {
+                      amount: formatDisplayUsd(held, { maximumFractionDigits: 8 }),
+                      date: reset,
+                    })
                 : undefined
             }
           />

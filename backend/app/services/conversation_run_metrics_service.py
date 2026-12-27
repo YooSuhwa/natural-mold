@@ -114,18 +114,24 @@ async def persist_run_metrics_and_usage(
                     cost_usd=Decimal(str(call.cost_usd or 0)),
                 )
                 for call in snapshot.model_charges
+                if not call.gateway_booked
             ],
         )
-        if run.execution_contract_version == 1:
+        receipts = tuple(
+            call
+            for call in snapshot.model_charges
+            if not call.gateway_booked or call.team_reservation_id is not None
+        )
+        if run.execution_contract_version == 1 and receipts:
             from app.services.execution_contract.model_receipts import link_model_receipts
 
-            await link_model_receipts(db, run, snapshot.model_charges)
+            await link_model_receipts(db, run, receipts)
         if usage is not None:
             await link_usage(
                 db, run.tenant_id, [c.event_id for c in snapshot.model_charges], usage.id
             )
-        if run.execution_contract_version == 1 and snapshot.model_charges:
+        if run.execution_contract_version == 1 and receipts:
             from app.team.accounting import settle_reply
 
-            await settle_reply(db, run, snapshot.model_charges)
+            await settle_reply(db, run, receipts)
     return metrics

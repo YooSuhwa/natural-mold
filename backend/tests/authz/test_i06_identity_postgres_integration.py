@@ -18,6 +18,8 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app import database
+from app.agent_runtime.e2e_scripted_model import E2EScriptedChatModel
+from app.agent_runtime.model_provider_registry import PROVIDER_MAP
 from app.auth.password import hash_password
 from app.authz import runtime
 from app.authz.fake import FakeAuthz
@@ -131,6 +133,7 @@ async def test_two_first_builder_sessions_share_one_private_agent(
     client.headers["X-CSRF-Token"] = login.json()["csrf_token"]
     monkeypatch.setattr(settings, "data_root", str(tmp_path))
     monkeypatch.setattr(settings, "e2e_scripted_model_enabled", True)
+    monkeypatch.setitem(PROVIDER_MAP, "e2e_scripted", E2EScriptedChatModel)
     service = AuthzService(FakeAuthz(), mode="enforce", enforce_types=frozenset({"agent"}))
     monkeypatch.setattr(runtime, "runtime_authz", lambda: service)
 

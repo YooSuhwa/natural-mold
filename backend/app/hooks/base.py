@@ -62,6 +62,8 @@ class ModelCharge:
     usage_date: date | None = None
     actor_agent_id: uuid.UUID | None = None
     delegation_id: uuid.UUID | None = None
+    gateway_booked: bool = field(default=False, kw_only=True)
+    team_reservation_id: uuid.UUID | None = field(default=None, kw_only=True)
 
 
 @dataclass
@@ -76,6 +78,7 @@ class HookResult:
     tokens_out: int | None = None
     cost_usd: float | None = None
     model_charges: tuple[ModelCharge, ...] = ()
+    gateway_handled: bool = field(default=False, kw_only=True)
 
 
 class CustomHook:

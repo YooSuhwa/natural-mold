@@ -7,6 +7,10 @@ export interface PartialModelOutput {
   readonly truncated: boolean
 }
 
+export function canRetryPartialOutput(output: PartialModelOutput | null): boolean {
+  return Boolean(output?.text.trim() && !output.truncated && output.tools.length === 0)
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

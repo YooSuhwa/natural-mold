@@ -60,6 +60,7 @@ async def probe_registered_model(
             model_name=model.model_name,
             base_url=model.base_url,
             credential_data=await open_values(cred, "probe"),
+            tenant_id=context.tenant_id,
             dimensions=model.embedding_dimensions,
         )
     else:
@@ -68,6 +69,7 @@ async def probe_registered_model(
             model_name=model.model_name,
             base_url=model.base_url,
             credential_data=await open_values(cred, "probe"),
+            tenant_id=context.tenant_id,
             cost_per_input_token=model.cost_per_input_token,
             cost_per_output_token=model.cost_per_output_token,
         )
@@ -93,6 +95,7 @@ async def probe_preview_model(
             model_name=payload.model_name,
             base_url=payload.base_url,
             credential_data=await open_values(cred, "probe"),
+            tenant_id=context.tenant_id,
             dimensions=payload.embedding_dimensions,
         )
     else:
@@ -101,6 +104,7 @@ async def probe_preview_model(
             model_name=payload.model_name,
             base_url=payload.base_url,
             credential_data=await open_values(cred, "probe"),
+            tenant_id=context.tenant_id,
         )
     metadata = {"preview": True, "provider": payload.provider, "model_name": payload.model_name}
     return ModelProbe(cred.id, result.to_dict(), metadata)

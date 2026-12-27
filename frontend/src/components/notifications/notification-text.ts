@@ -131,6 +131,8 @@ export function notificationText(item: NotificationView, t: Translate): string {
     case 'mcp_tool.review_needed':
       return t('kinds.mcpToolReviewNeeded', values)
     case 'connection.owner_needed':
+      if (item.target?.type === 'credential_quota')
+        return item.target.accessible ? t('kinds.credentialBalance', values) : t('workUnavailable')
       return t('kinds.ownerNeeded', values)
     case 'delegation.broken':
       return t('kinds.delegationBroken', values)
