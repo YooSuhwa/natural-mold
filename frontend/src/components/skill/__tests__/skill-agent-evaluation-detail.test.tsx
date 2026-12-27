@@ -771,6 +771,27 @@ describe('actual evaluation results', () => {
     expect(agentDetail()).toHaveTextContent(/inspection/i)
   })
 
+  it('keeps the chosen skill run when a language refresh replaces the current history entry', async () => {
+    const previous = agentRun({ id: 'older', created_at: '2020-01-01T00:00:00Z' })
+    withRuns([agentRun(), previous], [agentRun({ id: 'answer', kind: 'answer' })])
+    const view = openTab()
+    await view.user.click(await screen.findByTestId('history-kind-agent'))
+    await view.user.click(await screen.findByTestId('evaluation-history-older'))
+    await waitFor(() => expect(agentDetail()).toHaveAttribute('data-run-id', 'older'))
+    const url = window.location.href
+    const entries = window.history.length
+    window.history.replaceState({ route: 'updated' }, '')
+    view.changeLanguage('en')
+    await waitFor(() => expect(agentDetail()).toHaveAttribute('data-run-id', 'older'))
+    view.unmount()
+    openTab({ locale: 'en' })
+    await waitFor(() => expect(agentDetail()).toHaveAttribute('data-run-id', 'older'))
+    expect(screen.getByTestId('evaluation-history-older')).toHaveAttribute('aria-pressed', 'true')
+    expect(window.history.state.route).toBe('updated')
+    expect(window.history.length).toBe(entries)
+    expect(window.location.href).toBe(url)
+  })
+
   it('clears all expanded records when an editor loses detail access during a refresh', async () => {
     const other = trial({ id: 'other', case_index: 7 })
     let revoked = false

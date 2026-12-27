@@ -155,6 +155,52 @@ describe('evaluation archive', () => {
     expect(client.getQueryData(archived)).toBeUndefined()
   })
 
+  it('preserves the archive while checking access but forgets it on a confirmed downgrade', async () => {
+    window.history.replaceState({ route: 'unchanged' }, '')
+    server.use(
+      http.get(base, ({ request }) =>
+        HttpResponse.json(isArchive(request) ? [oldSet] : [evaluationSet]),
+      ),
+    )
+    const { user, checkingAccess, change } = openTab()
+    await user.click(await screen.findByRole('button', { name: intake.archivedSets }))
+    await screen.findByText(/보관한 세트/)
+    checkingAccess()
+    await screen.findByTestId('evaluation-set-set')
+    change(true)
+    await screen.findByText(/보관한 세트/)
+    change(false)
+    await screen.findByTestId('evaluation-set-set')
+    change(true)
+    await screen.findByRole('button', { name: intake.archivedSets })
+    expect(screen.queryByText(/보관한 세트/)).not.toBeInTheDocument()
+    expect(window.history.state.route).toBe('unchanged')
+  })
+
+  it('forgets the archived view after access is revoked and later restored', async () => {
+    window.history.replaceState({ route: 'unchanged' }, '')
+    let denied = false
+    server.use(
+      http.get(base, ({ request }) => {
+        if (denied) return fail(403)
+        return HttpResponse.json(isArchive(request) ? [oldSet] : [evaluationSet])
+      }),
+    )
+    const { client, user } = openTab()
+    await user.click(await screen.findByRole('button', { name: intake.archivedSets }))
+    await screen.findByText(/보관한 세트/)
+    denied = true
+    await act(async () => {
+      await client.refetchQueries({ queryKey: archived, type: 'active' })
+    })
+    await screen.findByText(messages.agent.accessLost)
+    denied = false
+    await user.click(screen.getByRole('button', { name: messages.agent.reload }))
+    await screen.findByTestId('evaluation-set-set')
+    expect(screen.queryByText(/보관한 세트/)).not.toBeInTheDocument()
+    expect(window.history.state.route).toBe('unchanged')
+  })
+
   it('hides cached archived sets after the active list loses access and restores only an allowed selection', async () => {
     let denied = false
     server.use(

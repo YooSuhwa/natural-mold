@@ -576,6 +576,7 @@ async function cancellations(ctx, completedId, comment) {
       visible,
     )
     await step('restored-history')
+    await verifyLanguageChange(ctx, completedId, comment)
     return {
       agent,
       answer,
@@ -587,6 +588,38 @@ async function cancellations(ctx, completedId, comment) {
     for (const role of ['agent', 'answer'])
       writeFileSync(path.join(state.WORK, 'release-' + role), '')
   }
+}
+
+async function verifyLanguageChange({ page, expect, locale, messages, step }, id, comment) {
+  const other = locale === 'ko' ? 'en' : 'ko'
+  const path = new URL('../../../../frontend/messages/' + other + '.json', import.meta.url)
+  const alternate = JSON.parse(readFileSync(path, 'utf8'))
+  async function checkSelection(language, words) {
+    await expect(page.locator('html')).toHaveAttribute('lang', language, visible)
+    await expect(page.getByTestId('agent-run-detail')).toHaveAttribute('data-run-id', id, visible)
+    await expect(page.getByTestId('evaluation-history-' + id)).toHaveAttribute(
+      'aria-pressed',
+      'true',
+      visible,
+    )
+    await expect(page.getByTestId('case-feedback-7')).toContainText(comment, visible)
+    await expect(page.getByTestId('studio-context-bar')).toContainText(
+      words.skill.evaluationSummary.status.cancelled,
+      visible,
+    )
+  }
+  async function switchLanguage(current, language, next) {
+    await button(page, current.sidebar.language.label).click()
+    await page
+      .getByRole('menuitem', { name: current.sidebar.language[language], exact: true })
+      .click()
+    await checkSelection(language, next)
+    await page.reload()
+    await checkSelection(language, next)
+  }
+  await switchLanguage(messages, other, alternate)
+  await step('translated-history')
+  await switchLanguage(alternate, locale, messages)
 }
 
 async function cancelledInList({ page, expect, step, messages }) {

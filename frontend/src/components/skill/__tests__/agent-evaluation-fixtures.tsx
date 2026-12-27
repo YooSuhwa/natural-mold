@@ -219,24 +219,26 @@ export function openTab({
 } = {}) {
   const client = createTestQueryClient()
   const user = userEvent.setup()
-  function wrap(content: ReactNode) {
+  function wrap(content: ReactNode, language: 'ko' | 'en') {
     return (
       <QueryClientProvider client={client}>
-        <NextIntlClientProvider locale={locale} messages={locale === 'en' ? en : ko}>
+        <NextIntlClientProvider locale={language} messages={language === 'en' ? en : ko}>
           {content}
         </NextIntlClientProvider>
       </QueryClientProvider>
     )
   }
-  function tab(editing: boolean, revision: string) {
+  function tab(editing: boolean, revision: string, language = locale, accessPending = false) {
     return wrap(
       <SkillEvaluationTab
         skillId="skill"
         slug="sales"
         canEdit={editing}
+        accessPending={accessPending}
         evaluationMode={mode}
         skillContentHash={revision}
       />,
+      language,
     )
   }
   const rendered = render(tab(canEdit, hash))
@@ -244,8 +246,10 @@ export function openTab({
     user,
     client,
     unmount: rendered.unmount,
+    checkingAccess: () => rendered.rerender(tab(false, hash, locale, true)),
     change: (editing: boolean, revision: string = hash) =>
       rendered.rerender(tab(editing, revision)),
+    changeLanguage: (language: 'ko' | 'en') => rendered.rerender(tab(canEdit, hash, language)),
     switchTenant: () =>
       client.setQueryData(organizationQueryKeys.mine, [
         { id: 'org', tenant_id: 'different', is_active: true },

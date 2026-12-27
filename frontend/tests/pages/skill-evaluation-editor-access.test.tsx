@@ -1,3 +1,5 @@
+import { QueryClientProvider } from '@tanstack/react-query'
+import { act } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -9,8 +11,9 @@ import {
   intake,
   prepare,
 } from '@/components/skill/__tests__/agent-evaluation-fixtures'
+import { grantQueryKeys } from '@/lib/query-keys/grants'
 import { server } from '../setup'
-import { render, screen, userEvent, waitFor } from '../test-utils'
+import { createTestQueryClient, render, screen, userEvent, waitFor } from '../test-utils'
 
 vi.mock('@/components/skill/skill-intake-panel', () => ({ InstalledInspection: () => null }))
 vi.mock('@/components/skill/skill-feedback-card', () => ({ SkillFeedbackCard: () => null }))
@@ -63,6 +66,57 @@ async function hideDuringEdit() {
 
 describe('skill evaluation page edit access', () => {
   beforeEach(prepare)
+
+  it.each([false, true])(
+    'forgets the archive when the skill disappears from a successful permissions response (cached owner %s)',
+    async (owner) => {
+      const client = createTestQueryClient()
+      const user = userEvent.setup()
+      const archive = { ...evaluationSet, id: 'old', name: '보관한 세트' }
+      let visible = true
+      server.use(
+        http.get('*/api/skills/skill', () =>
+          HttpResponse.json({
+            id: 'skill',
+            name: 'Report sample',
+            slug: 'sales',
+            user_id: owner ? 'user-1' : 'another',
+            is_owner: owner,
+            content_hash: 'hash',
+          }),
+        ),
+        http.get(permissions, () => (visible ? allowed(true) : HttpResponse.json({ items: [] }))),
+        http.get(base, ({ request }) =>
+          HttpResponse.json(
+            new URL(request.url).searchParams.get('archived') === 'true'
+              ? [archive]
+              : [evaluationSet],
+          ),
+        ),
+      )
+      render(
+        <QueryClientProvider client={client}>
+          <SkillTabPageClient skillId="skill" tab="evaluation" />
+        </QueryClientProvider>,
+      )
+      async function refresh(allowedNow: boolean) {
+        visible = allowedNow
+        await act(async () => {
+          await client.refetchQueries({ queryKey: grantQueryKeys.permissions('skill', 'skill') })
+        })
+      }
+
+      await user.click(await screen.findByRole('button', { name: intake.archivedSets }))
+      await screen.findByText(/보관한 세트/)
+      await refresh(false)
+      await screen.findByTestId('skill-read-only')
+      expect(screen.queryByText(/보관한 세트/)).not.toBeInTheDocument()
+      await refresh(true)
+      await screen.findByRole('button', { name: intake.archivedSets })
+      expect(await screen.findByTestId('evaluation-set-set')).toBeVisible()
+      expect(screen.queryByText(/보관한 세트/)).not.toBeInTheDocument()
+    },
+  )
 
   it('requires edit access again even if the skill and active list are still visible', async () => {
     const { user, reload, written } = await hideDuringEdit()

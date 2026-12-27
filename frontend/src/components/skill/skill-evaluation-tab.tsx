@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { useQueryClient } from '@tanstack/react-query'
 
@@ -34,7 +34,11 @@ import { SkillEvaluationSetCard } from './skill-evaluation-set-card'
 import { SkillFeedbackCard } from './skill-feedback-card'
 import { SkillUsageSummaryCard } from './skill-usage-summary-card'
 import { SkillVersionPassRatePanel } from './skill-version-pass-rate-panel'
-import { defaultEvaluationKind, useEvaluationSelection } from './use-evaluation-selection'
+import {
+  clearEvaluationSelection,
+  defaultEvaluationKind,
+  useEvaluationSelection,
+} from './use-evaluation-selection'
 
 function currentSnapshot(history: SkillEvaluationRun, listed?: SkillEvaluationRun | null) {
   if (
@@ -52,6 +56,7 @@ function currentSnapshot(history: SkillEvaluationRun, listed?: SkillEvaluationRu
 }
 
 type SkillEvaluationTabProps = {
+  readonly accessPending?: boolean
   readonly evaluationMode?: 'quoted' | 'disabled'
   readonly canEdit?: boolean
   readonly slug?: string
@@ -83,6 +88,12 @@ function ScopedEvaluation(props: SkillEvaluationTabProps) {
   const a = useTranslations('skill.detailDialog.evaluation.agent')
   const scope = useSkillEvaluationScope()
   const cache = useQueryClient()
+  const [tenant, organization, account] = scope.key
+  const editorKey = JSON.stringify([props.skillId, tenant, organization, account, true])
+  useLayoutEffect(() => {
+    if (scope.ready && !props.accessPending && props.canEdit === false)
+      clearEvaluationSelection(editorKey)
+  }, [editorKey, props.accessPending, props.canEdit, scope.ready])
   if (scope.isLoading) return <Skeleton className="h-32 w-full rounded-lg" />
   if (!scope.ready)
     return (
@@ -99,6 +110,7 @@ function ScopedEvaluation(props: SkillEvaluationTabProps) {
       key={key}
       onRetry={props.onRetryAccess}
       onRevoke={() => {
+        clearEvaluationSelection(key)
         cache.removeQueries({ queryKey: skillEvaluationKeys.scoped(scope.key, props.skillId) })
       }}
     >

@@ -29,6 +29,8 @@ Open the records for case 3 with the skill (`trial-record`), case 3 without it (
 
 While an answer evaluation is being graded, open the archive in a second tab. Cancel the answer evaluation in the first tab. Check that the second tab changes from grading to cancelled without a reload (`archive-grading`, `archive-cancelled`). The archive stays open. Return to the active sets and verify the cancelled run in the history.
 
+Select the earlier completed skill run. Switch languages, reload the page, then switch back and reload again. The selected history entry, run ID and feedback must survive each change without another click on the run (`restored-history`, `translated-history`). The header continues to show the latest answer evaluation as cancelled.
+
 ### Company policy
 
 Open Company settings, then Guardrails. Find Skill execution evaluations. Change the switch and save.

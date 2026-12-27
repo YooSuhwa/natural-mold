@@ -126,7 +126,9 @@ function SkillTabBody({
   const inspection = useInspection(skill.id)
   const t = useTranslations('skill.intake')
   const access = useResourceAccess('skill', [skill])
-  const canEdit = access.can(skill, 'can_edit')
+  const missingEvaluationAccess =
+    tab === 'evaluation' && access.answered && !access.permissionsOf(skill.id)
+  const canEdit = !missingEvaluationAccess && access.can(skill, 'can_edit')
   const isOwner = skill.is_owner !== false
   const shell = canEdit ? renderSkillStudioTabShell : renderSkillReadOnlyTabShell
   const keepEvaluationDraft =
@@ -162,6 +164,7 @@ function SkillTabBody({
     return shell({
       body: (
         <SkillEvaluationTab
+          accessPending={!access.answered}
           canEdit={canEdit}
           onRetryAccess={async () => {
             const { data } = await access.refetch({ throwOnError: true })

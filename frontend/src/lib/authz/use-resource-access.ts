@@ -30,7 +30,7 @@ export function useResourceAccess(
   rows: readonly AccessRow[] | null | undefined,
 ) {
   const ids = useMemo(() => (rows ?? []).map((row) => row.id), [rows])
-  const { permissionsOf, error, refetch } = useResourcePermissions(type, ids)
+  const { permissionsOf, answered, error, refetch } = useResourcePermissions(type, ids)
   const check = usePermissionCheck()
   const can = useCallback(
     (row: AccessRow | null | undefined, permission: string): boolean => {
@@ -41,5 +41,5 @@ export function useResourceAccess(
     },
     [check, permissionsOf],
   )
-  return { can, permissionsOf, error, refetch }
+  return { can, permissionsOf, answered, error, refetch }
 }

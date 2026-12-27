@@ -1,6 +1,7 @@
 'use client'
 
-import { useState } from 'react'
+import { useLocale } from 'next-intl'
+import { useLayoutEffect, useState } from 'react'
 
 import type { SkillEvaluationKind, SkillEvaluationSet } from '@/lib/types/skill-evaluation'
 
@@ -31,11 +32,31 @@ function restore(scope: string): Selection {
   }
 }
 
+function remember(selection: Selection) {
+  window.history.replaceState({ ...window.history.state, skillEvaluation: selection }, '')
+}
+
+export function clearEvaluationSelection(scope: string) {
+  const state = window.history.state
+  if (state?.skillEvaluation?.scope !== scope) return
+  const next = { ...state }
+  delete next.skillEvaluation
+  window.history.replaceState(next, '')
+}
+
 export function useEvaluationSelection(scope: string) {
+  const locale = useLocale()
+  const [address] = useState(() => (typeof window === 'undefined' ? null : window.location.href))
   const [selection, setSelection] = useState(() => restore(scope))
+  useLayoutEffect(() => {
+    if (address !== window.location.href || selection.scope !== scope) return
+    if (!selection.archived && !selection.setId) return
+    if (!window.history.state?.skillEvaluation) remember(selection)
+  }, [address, locale, scope, selection])
+
   function update(next: Selection) {
     setSelection(next)
-    window.history.replaceState({ ...window.history.state, skillEvaluation: next }, '')
+    remember(next)
   }
 
   function select(setId?: string, kind?: SkillEvaluationKind, runId?: string) {
