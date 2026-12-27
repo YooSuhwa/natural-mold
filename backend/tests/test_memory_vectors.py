@@ -233,9 +233,19 @@ async def test_the_embedder_uses_the_model_and_its_providers_platform_key(
     tenant = await _tenant(db)
     tenant.settings = {"memory": {"embedding_model_id": str(model.id), "embedding_generation": 4}}
     await db.commit()
+    from app.config import settings
     from app.services import system_credential_resolver as resolver
 
-    find = AsyncMock(return_value=object())
+    resolved_id = uuid.uuid4()
+    monkeypatch.setattr(settings, "credential_http_allowed_hosts", "litellm.test")
+    find = AsyncMock(
+        return_value=SimpleNamespace(
+            id=resolved_id,
+            status="active",
+            definition_key="openai_compatible",
+            allowed_hosts=["litellm.test"],
+        )
+    )
     monkeypatch.setattr(resolver.credential_service, "find_system_by_definition", find)
     monkeypatch.setattr(resolver, "open_values", AsyncMock(return_value={"api_key": "k-test"}))
     embedder = await memory_vectors.embedder_for(db, tenant)
