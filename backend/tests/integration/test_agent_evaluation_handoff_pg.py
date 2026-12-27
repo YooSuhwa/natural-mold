@@ -212,6 +212,30 @@ async def assert_ledger(run_id: UUID, record: dict, *, recovered=False, charged=
         assert (daily.request_count, daily.total_tokens_in, daily.total_tokens_out) == (1, 13, 7)
 
 
+async def assert_recovered_usage(lane: AgentLane, run_id: UUID, *, charged: bool) -> None:
+    history = await lane.client.get(f"{lane.path}/runs?kind=agent")
+    assert history.status_code == 200, history.text
+    run = next(entry for entry in history.json() if entry["id"] == str(run_id))
+    assert run["status"] == "failed" and run["reason_code"] == "evaluation_interrupted"
+    usage = run["usage"]
+    costs = "0.00014400" if charged else None
+    assert usage["exact_cost_usd"] == costs
+    assert usage["measured"] is charged
+    trials = f"{lane.path}/runs/{run_id}/trials"
+    listing = await lane.client.get(trials)
+    assert listing.status_code == 200, listing.text
+    (trial,) = listing.json()
+    detail = await lane.client.get(f"{trials}/{trial['id']}")
+    assert detail.status_code == 200, detail.text
+    for row in (trial, detail.json()):
+        assert row["status"] == "unmeasured" and row["passed"] is None
+        assert row["reason_code"] == "evaluation_interrupted"
+        assert row["cost_usd"] == costs
+    if charged:
+        for row in (usage, trial, detail.json()):
+            assert (row["model_calls"], row["tokens_in"], row["tokens_out"]) == (1, 13, 7)
+
+
 async def late_receipt(lane: AgentLane, record: dict):
     attempt_id = UUID(record["attempt_id"])
     call = ModelCharge(
@@ -275,7 +299,9 @@ async def test_process_replacement_does_not_resend_or_charge_twice(agent_lane, m
         await assert_ledger(run_id, record, recovered=True)
         if phase == "reply":
             assert record["usage"] == {"input_tokens": 13, "output_tokens": 7}
+            await assert_recovered_usage(lane, run_id, charged=False)
             await asyncio.gather(late_receipt(lane, record), late_receipt(lane, record))
+            await assert_recovered_usage(lane, run_id, charged=True)
             async with tenant_session(lane.ctx, maker=lane.sessions) as db:
                 (event,) = await usage_for_run(db, lane.ctx, run_id)
                 assert (event["slot"], event["attempt_id"]) == (
