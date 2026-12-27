@@ -1,7 +1,10 @@
-import { act, renderHook, waitFor } from '@testing-library/react'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { useSkillListState } from '@/app/skills/_components/use-skill-list-state'
 
-afterEach(() => window.history.replaceState(null, ''))
+afterEach(() => {
+  cleanup()
+  window.history.replaceState(null, '')
+})
 
 it.each([
   ['a different account', 'user-2', 'org-1'],

@@ -1,3 +1,4 @@
+import { cleanup } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
 import en from '../../messages/en.json'
 import ko from '../../messages/ko.json'
@@ -10,6 +11,11 @@ import { makeOrganization } from '../unit/hooks/organization-fixtures'
 const mockUseSkills = vi.fn()
 const mockCreateDialog = vi.fn()
 const mockDeleteSkill = vi.fn()
+
+afterEach(cleanup)
+afterAll(() => {
+  vi.resetModules()
+})
 
 vi.mock('@/lib/auth/session', () => ({
   useSession: () => ({ isSuccess: true, data: { id: 'user-1' } }),

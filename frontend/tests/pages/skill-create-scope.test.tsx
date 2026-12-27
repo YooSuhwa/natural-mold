@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act } from '@testing-library/react'
+import { act, cleanup } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { NextIntlClientProvider } from 'next-intl'
 
@@ -17,6 +17,11 @@ const actor = { id: 'user-1' }
 const org = makeOrganization({ capabilities_enforced: true, capabilities: ['cap_create_skill'] })
 const organizations = '*/api/me/organizations'
 const upload = { name: ko.skill.studio.list.uploadPackage }
+
+afterEach(cleanup)
+afterAll(() => {
+  vi.resetModules()
+})
 
 beforeEach(() => {
   server.use(

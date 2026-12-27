@@ -1,4 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query'
+import { cleanup } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import {
   createTestQueryClient,
@@ -15,6 +16,11 @@ import { organizationQueryKeys } from '@/lib/query-keys/organizations'
 import type { OrgCapability } from '@/lib/types/organization'
 import type { Skill } from '@/lib/types/skill'
 import { makeOrganization } from '../../unit/hooks/organization-fixtures'
+
+afterEach(cleanup)
+afterAll(() => {
+  vi.resetModules()
+})
 
 const state = vi.hoisted(() => ({
   permissions: null as string[] | null,
