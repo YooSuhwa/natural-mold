@@ -4,6 +4,7 @@ import asyncio
 import io
 import json
 import os
+import secrets
 from contextlib import ExitStack
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -165,6 +166,7 @@ async def test_live_render_and_metered_pair(db, monkeypatch, tmp_path, asks):
         "document_diagram_image": os.environ["TEST_DIAGRAM_IMAGE"],
         "document_print_image": os.environ["TEST_PRINT_IMAGE"],
         "app_env": "dev",
+        "jwt_secret": secrets.token_hex(32),
         "data_root": str(tmp_path / "data"),
         "artifact_storage_dir": str(tmp_path / "objects"),
         "skill_internal_auto": True,
@@ -390,7 +392,7 @@ async def test_live_render_and_metered_pair(db, monkeypatch, tmp_path, asks):
                         with pytest.raises(ContractError, match="approval_required"):
                             await skill_dispatch.check(db, fence, actor, plan, name, args, ctx)
                         row.decisions = ["approve"]
-                        await db.flush()
+                        await db.commit()
                         assert len(service.sent) == 1
                     request = SimpleNamespace(tool_call=call, tool=tools[name], state=state)
 
