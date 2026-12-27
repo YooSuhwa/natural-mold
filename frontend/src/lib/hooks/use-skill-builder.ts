@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
+import { ApiError } from '@/lib/api/errors'
 import { skillBuilderApi } from '@/lib/api/skill-builder'
 import { skillQueryKeys } from '@/lib/query-keys/skills'
 import { requireQueryId } from './query-id'
@@ -89,8 +90,9 @@ export function useBuilderSessionLauncher() {
         router.push(`/skills/builder/${session.id}`)
       }
       return true
-    } catch {
-      toast.error(t('startFailed'))
+    } catch (error) {
+      const needsModel = error instanceof ApiError && error.code === 'SYSTEM_LLM_NOT_CONFIGURED'
+      toast.error(t(needsModel ? 'modelRequired' : 'startFailed'))
       return false
     }
   }

@@ -11,11 +11,11 @@ client too means the SDK never builds its own default sync client, so no
 sync SDK path (count-tokens, sync generate) can reach a host the seam does not
 own.
 
-:class:`GoogleOwnedCleanup` replaces the installed ``_ClientCleanup`` for the
-lease model: it closes the SDK client, the exact injected sync client and the
-exact injected async client, each once, on the loop that used it. The SDK
-refuses to close caller-provided clients, so the installed cleanup is never
-invoked.
+:class:`GoogleOwnedCleanup` does the installed ``_ClientCleanup``'s work for the
+lease model, whose ``async_client`` and ``aclose`` use it instead: it closes
+the SDK client, the exact injected sync client and the exact injected async
+client, each once, on the loop that used it. The SDK refuses to close
+caller-provided clients, so the installed cleanup is never invoked.
 """
 
 from __future__ import annotations

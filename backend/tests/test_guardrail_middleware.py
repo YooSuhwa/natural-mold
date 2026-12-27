@@ -69,7 +69,9 @@ async def _run(
         guard=guard,
     )
     config: RunnableConfig = {"configurable": {"thread_id": str(uuid.uuid4())}}
-    await agent.ainvoke({"messages": [{"type": "human", "content": prompt}]}, config)
+    await agent.ainvoke(
+        {"messages": [{"type": "human", "content": prompt}]}, config, durability="sync"
+    )
     return agent, config, guard
 
 
@@ -131,7 +133,8 @@ def lookup(query: str) -> str:
     return f"고객 김민수, 주민번호 {RRN}, 조회어 {query}"
 
 
-async def test_tool_args_with_a_secret_are_refused_before_the_tool_runs() -> None:
+@pytest.mark.parametrize("template", ["kr-default", "kr-minimum"])
+async def test_tool_args_with_a_secret_are_refused_before_the_tool_runs(template: str) -> None:
     called: list[str] = []
 
     @tool
@@ -143,7 +146,9 @@ async def test_tool_args_with_a_secret_are_refused_before_the_tool_runs() -> Non
     call = {"name": "send", "args": {"body": f"키는 {SECRET}"}, "id": "c1", "type": "tool_call"}
     model = _model(AIMessage(content="", tool_calls=[call]), AIMessage(content="못 보냈어요"))
 
-    agent, config, _ = await _run(model, "메시지 보내줘", tools=[send])
+    agent, config, _ = await _run(
+        model, "메시지 보내줘", tools=[send], rules=BUILTIN_TEMPLATES[template]
+    )
 
     assert called == []
     result = next(m for m in await _stored(agent, config) if isinstance(m, ToolMessage))
@@ -154,7 +159,10 @@ async def test_tool_args_with_a_secret_are_refused_before_the_tool_runs() -> Non
     assert "secrets" not in str(result.content)
 
 
-async def test_blocked_tool_result_preserves_the_call_and_withholds_its_payload() -> None:
+@pytest.mark.parametrize("template", ["kr-default", "kr-minimum"])
+async def test_blocked_tool_result_preserves_the_call_and_withholds_its_payload(
+    template: str,
+) -> None:
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
@@ -170,7 +178,9 @@ async def test_blocked_tool_result_preserves_the_call_and_withholds_its_payload(
         response_metadata={"source": "fixture"},
     )
     handler = AsyncMock(return_value=result)
-    guarded = await GuardrailMiddleware(Guard(KR_DEFAULT, None)).awrap_tool_call(request, handler)
+    guarded = await GuardrailMiddleware(Guard(BUILTIN_TEMPLATES[template], None)).awrap_tool_call(
+        request, handler
+    )
 
     handler.assert_awaited_once_with(request)
     assert (guarded.id, guarded.name, guarded.tool_call_id, guarded.status) == (

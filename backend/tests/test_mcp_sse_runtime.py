@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import mcp_cache, mcp_tool_loader
 from app.agent_runtime.mcp_strict_loader import default_discover, load_selected_mcp_tools_strict
+from app.agent_runtime.tool_failures import MAY_HAVE_RUN
 from app.mcp import sdk
 from tests.mcp_http_fixture import refusing, refusing_sse_calls, serve
 from tests.test_agents import _create_model
@@ -125,7 +126,8 @@ async def test_a_call_that_ran_before_its_connection_was_lost_says_so(
         tool = await _chat(await _run_config(db, linked["agent_id"]))
         answer = await tool.ainvoke({})
     assert answer == (
-        "[MCP Tool Error] report: the connection to the server was lost before it answered"
+        "[MCP Tool Error] report: the connection to the server was lost before it answered. "
+        f"{MAY_HAVE_RUN}"
     )
     assert calls == ["report"]
 

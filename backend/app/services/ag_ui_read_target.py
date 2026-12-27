@@ -6,7 +6,7 @@ import hashlib
 import uuid
 from dataclasses import asdict, dataclass
 
-import orjson
+import meteorjson
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -94,7 +94,7 @@ def cursor_scope_for(
     widget_bindings: frozenset[tuple[str, str]] = frozenset(),
     output_policy: GatePolicy | None = None,
 ) -> CursorScope:
-    branch = orjson.dumps([start_checkpoint, conversation.active_branch_checkpoint_id])
+    branch = meteorjson.dumps([start_checkpoint, conversation.active_branch_checkpoint_id])
     grants = [
         visibility.allow_legacy_details,
         sorted(visibility.tool_call_ids),
@@ -108,7 +108,7 @@ def cursor_scope_for(
         grants.append(sorted(visibility.historical_bindings))
     if widget_bindings:
         grants.append(sorted(widget_bindings))
-    access = orjson.dumps(grants)
+    access = meteorjson.dumps(grants)
     return CursorScope(
         thread_id=str(conversation.id),
         public_run_id=public_id,

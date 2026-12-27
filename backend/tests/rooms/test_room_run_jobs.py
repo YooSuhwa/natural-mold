@@ -20,6 +20,7 @@ from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import (
     LEGACY_LOCAL_DETECTOR_VERSION,
     LOCAL_DETECTOR_VERSION,
+    PREVIOUS_LOCAL_DETECTOR_VERSION,
     GatePolicy,
     read_admission_policy,
 )
@@ -270,13 +271,19 @@ async def test_worker_suspended_during_state_read_cannot_dispatch_after_lease_ex
     ("detector", "required_detector", "expected_type"),
     [
         (LEGACY_LOCAL_DETECTOR_VERSION, "common", site.LEGACY_GATED_ROOM_RUN_JOB),
+        (PREVIOUS_LOCAL_DETECTOR_VERSION, "common", site.PREVIOUS_GATED_ROOM_RUN_JOB),
         (LOCAL_DETECTOR_VERSION, "common", site.GATED_ROOM_RUN_JOB),
         (
             "ko-pii-1.15.2+schift-v7-9d9bc145/v1:" + "a" * 64,
             "kr_model",
             site.LEGACY_GATED_ROOM_RUN_JOB,
         ),
-        ("ko-pii-1.15.2+schift-v7-9d9bc145/v2:" + "a" * 64, "kr_model", site.GATED_ROOM_RUN_JOB),
+        (
+            "ko-pii-1.15.2+schift-v7-9d9bc145/v2:" + "a" * 64,
+            "kr_model",
+            site.PREVIOUS_GATED_ROOM_RUN_JOB,
+        ),
+        ("ko-pii-1.15.2+schift-v7-9d9bc145/v3:" + "a" * 64, "kr_model", site.GATED_ROOM_RUN_JOB),
     ],
 )
 async def test_protected_room_handoff_requires_the_pinned_detector_capability(

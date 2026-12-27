@@ -316,15 +316,19 @@ async def prepare_fork_delivery(
     )
     policy = admission_policy_for_run(run.metadata_json, context.tenant_id)
     if policy is not None:
+        from app.conversation_gate.history_ids import saved_history_scope
         from app.conversation_gate.history_messages import safe_history_message
+        from app.conversation_gate.policy import saved_content_policy
 
-        history = [
-            await safe_history_message(policy, message, direction="ingress") for message in history
-        ]
+        saved = saved_content_policy(policy)
+
+        with saved_history_scope():
+            history = [
+                await safe_history_message(saved, message, direction="ingress")
+                for message in history
+            ]
         if previous_answer is not None:
-            checked_answer = await safe_history_message(
-                policy, previous_answer, direction="ingress"
-            )
+            checked_answer = await safe_history_message(saved, previous_answer, direction="ingress")
             previous_answer = checked_answer if isinstance(checked_answer, AIMessage) else None
     run.metadata_json = {
         **(run.metadata_json or {}),

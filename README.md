@@ -328,7 +328,7 @@ upgrade.
 |---|---|
 | Frontend | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
 | Backend | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
-| Agent runtime | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.43 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
+| Agent runtime | LangChain 1.x, LangGraph 1.3.6, `deepagents` 0.7.56 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
 | Data | PostgreSQL 16, Alembic head `i100_agent_office_appearance` |
 | Authorization | Owner checks (legacy) or OpenFGA (shadow / enforce), optional PostgreSQL row-level security |
 | License | MIT |
@@ -555,7 +555,7 @@ uv run uvicorn app.main:app --reload --reload-dir app --port 8001
 
 # Run worker, in another terminal from the repository root
 cd backend
-uv run python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.run@v4,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,trigger.run,agent_api.run
+uv run python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.run@v4,conversation.run@v5,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,conversation.room.run@v7,trigger.run,agent_api.run
 
 # General worker for workflows and other background jobs, in another terminal
 cd backend

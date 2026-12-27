@@ -118,6 +118,8 @@ async def _run_sandboxed(
             ctx, descriptor, outcome=outcome, reason_code=reason, details={**details, **extra}
         )
 
+    from app.observability.otlp import set_values
+
     with skill_sandbox.trace_span(ctx.run_id, {"skill_slug": descriptor.slug, **details}) as span:
         try:
             policy = sandbox_controls.override()
@@ -155,8 +157,7 @@ async def _run_sandboxed(
             await asyncio.shield(audit("failure", "cancelled"))
             raise
         result = {"sandbox_id": run.sandbox_id, "exit_code": run.returncode}
-        if span is not None:
-            span.update(output={**result, "timed_out": run.timed_out})
+        set_values(span, **result, timed_out=run.timed_out)
     if run.timed_out:
         await audit("failure", "timeout", **result)
     elif run.returncode != 0:

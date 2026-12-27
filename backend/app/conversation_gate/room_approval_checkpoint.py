@@ -12,6 +12,7 @@ from langgraph.checkpoint.serde.types import INTERRUPT, RESUME, TASKS
 from langgraph.types import Interrupt, Send
 
 from app.agent_runtime.temporal import build_temporal_context
+from app.approvals.step_names import APPROVAL_NODES
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import inspect_text, is_private_egress_identifier
 from app.conversation_gate.policy import Direction, GatePolicy
@@ -35,7 +36,6 @@ _RANGE_FIELDS = {
     "reference_weekday",
 }
 _EDIT_CHANNEL = "hitl_edited_tool_calls"
-_APPROVAL_NODES = {"GuardedApprovalMiddleware.after_model", "HumanInTheLoopMiddleware.after_model"}
 
 
 def _invalid() -> GateRejected:
@@ -58,7 +58,7 @@ def clock_checkpoint_enabled(graph: Any, policy: GatePolicy) -> bool:
         not room_clock_policy_allows(policy)
         or getattr(graph, "_moldy_room_datetime_approval", None) is not True
         or not isinstance(graph.nodes, Mapping)
-        or _APPROVAL_NODES.isdisjoint(graph.nodes)
+        or APPROVAL_NODES.isdisjoint(graph.nodes)
     ):
         return False
     from app.agent_runtime.room_clock_approval import is_room_clock_tool

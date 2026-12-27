@@ -34,7 +34,9 @@ from app.guardrails.rules import RuleSet
 from app.guardrails.templates import rules_to_json, snapshot_from_json
 from app.guardrails.tool_risk import (
     DEFAULT_ACTIONS,
+    LEVELS,
     InvalidToolRiskError,
+    RiskAction,
     ToolPolicy,
     ToolRiskPolicy,
     policy_from_actions,
@@ -228,6 +230,33 @@ def _with_off(pinned: PinnedGuardrails, off: frozenset[str]) -> PinnedGuardrails
     )
 
 
+def _with_blocked_levels(pinned: PinnedGuardrails, now: ToolRiskPolicy | None) -> PinnedGuardrails:
+    """The pinned policy with the risk levels the company blocks now (a block applies at once)."""
+    blocked: dict[str, RiskAction] = {
+        level: "block" for level in LEVELS if now and now.action(level) == "block"
+    }
+    if not blocked:
+        return pinned
+    current = pinned.tool_risk
+    return replace(
+        pinned,
+        tool_risk=ToolRiskPolicy(
+            {**(current.actions if current else DEFAULT_ACTIONS), **blocked},
+            current.always_ask if current else frozenset(),
+            dict(current.tools) if current else {},
+        ),
+    )
+
+
+async def _revoked_since(
+    db: AsyncSession, pinned: PinnedGuardrails, tenant_id: uuid.UUID
+) -> PinnedGuardrails:
+    """What the company took away since the run was pinned: tools it switched off and risk
+    levels it blocks. Everything else keeps the pinned policy."""
+    pinned = _with_off(pinned, await disabled_tools(db, tenant_id))
+    return _with_blocked_levels(pinned, await resolve_tool_risk(db, tenant_id, "standard"))
+
+
 async def _latest_pinned(
     db: AsyncSession,
     run_id: uuid.UUID,
@@ -359,7 +388,7 @@ async def pin_run_guardrails(
         await db.commit()
     pinned = _from_snapshot(record, context.tenant_id)
     if reused and runtime_profile == "standard":
-        return _with_off(pinned, await disabled_tools(db, context.tenant_id))
+        return await _revoked_since(db, pinned, context.tenant_id)
     return pinned
 
 
@@ -371,7 +400,7 @@ async def guardrails_for_takeover(
     if not isinstance(record, dict):
         return None
     pinned = _verified_run_guardrails(run, record, tenant_id)
-    return _with_off(pinned, await disabled_tools(db, tenant_id))
+    return await _revoked_since(db, pinned, tenant_id)
 
 
 def _verified_run_guardrails(
@@ -399,7 +428,10 @@ async def run_guardrails(
     """
     record = (run.metadata_json or {}).get(RUN_METADATA_KEY)
     if isinstance(record, dict):
-        return _verified_run_guardrails(run, record, tenant_id)
+        pinned = _verified_run_guardrails(run, record, tenant_id)
+        if runtime_profile != "standard":
+            return pinned
+        return await _revoked_since(db, pinned, tenant_id)
     if admission_policy_for_run(run.metadata_json, tenant_id) is not None:
         raise GateRejected(GateReason.INVALID_ADMISSION)
     return PinnedGuardrails(

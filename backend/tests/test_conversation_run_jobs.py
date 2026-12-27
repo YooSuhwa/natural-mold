@@ -148,7 +148,12 @@ async def test_the_switch_does_nothing_without_a_live_run_worker(
 
 @pytest.mark.parametrize(
     "old_types",
-    [(site.RUN_JOB,), (site.RUN_JOB, site.LEGACY_GATED_RUN_JOB), (site.LEGACY_GATED_RUN_JOB,)],
+    [
+        (site.RUN_JOB,),
+        (site.RUN_JOB, site.LEGACY_GATED_RUN_JOB),
+        (site.LEGACY_GATED_RUN_JOB,),
+        (site.RUN_JOB, site.LEGACY_GATED_RUN_JOB, site.PREVIOUS_GATED_RUN_JOB),
+    ],
 )
 async def test_gate_admission_checks_every_live_chat_worker_without_caching(
     db: AsyncSession,

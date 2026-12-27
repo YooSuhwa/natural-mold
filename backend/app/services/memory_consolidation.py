@@ -62,6 +62,7 @@ from app.services import audit_service, memory_index, memory_profile, memory_ser
 from app.services.memory_checks import claim_markers, claims_diverge
 from app.services.memory_policy import REVIEW_FLAGS, REVIEW_ORIGINS, tenant_memory_policy
 from app.services.memory_recall import estimate_tokens, provenance
+from app.services.system_model_pricing import system_model_rates
 
 logger = logging.getLogger(__name__)
 
@@ -874,6 +875,20 @@ async def system_model_call(context: OrgContext) -> ModelCall:
     return call
 
 
+async def _system_cost(
+    db: AsyncSession, context: OrgContext, model_name: str, outcome: Outcome
+) -> Decimal | None:
+    """What the call cost at the catalog price, or None when the catalog has no single price.
+
+    The company's own entry for the model wins over the platform's.
+    """
+    paid_in, paid_out = await system_model_rates(db, context.tenant_id, model_name)
+    if paid_in is None or paid_out is None:
+        logger.warning("no catalog price for the system model %s; its cost is unknown", model_name)
+        return None
+    return paid_in * outcome.tokens_in + paid_out * outcome.tokens_out
+
+
 async def book_job_usage(
     db: AsyncSession,
     context: OrgContext,
@@ -886,6 +901,7 @@ async def book_job_usage(
     person asked for it on a screen, e.g. the workflow AI editor)."""
     if outcome.tokens_in == 0 and outcome.tokens_out == 0:
         return
+    cost = await _system_cost(db, context, model_name, outcome)
     db.add(
         TokenUsage(
             org_id=context.org_id,
@@ -895,6 +911,7 @@ async def book_job_usage(
             prompt_tokens=outcome.tokens_in,
             completion_tokens=outcome.tokens_out,
             total_tokens=outcome.tokens_in + outcome.tokens_out,
+            estimated_cost=cost,
             caller_user_id=context.user_id,
             invoker_type=invoker_type,
         )
@@ -913,7 +930,7 @@ async def book_job_usage(
                 tenant_id=context.tenant_id,
                 tokens_in=outcome.tokens_in,
                 tokens_out=outcome.tokens_out,
-                cost_usd=Decimal("0"),
+                cost_usd=cost or Decimal(0),
             )
         ],
     )

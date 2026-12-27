@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.services.model_catalog.normalize import normalize_provider
 from app.services.model_catalog.rules import canonicalize_model_id
 
 
@@ -79,6 +80,10 @@ def resolve_model(
                 base["provider_model_id"] = overlay["provider_model_id"]
             break
 
+    if day := (catalog.get("retirements") or {}).get(
+        f"{normalize_provider(provider)}/{model_name}"
+    ):
+        base["retires_on"] = day
     return base
 
 

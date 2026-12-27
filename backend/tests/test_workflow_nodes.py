@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
@@ -29,6 +30,7 @@ from app.services.system_credential_resolver import ResolvedSystemModel
 from app.workflows import agent_step, ai_edit, fanout, node_steps, runner
 from app.workflows.checks import graph_issues
 from app.workflows.definition import WorkflowDefinition
+from tests.authz.e07_support import platform_model
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID, TestSession, seed_agent
 from tests.test_conversation_gate_model import _RecordingModel
@@ -423,6 +425,12 @@ async def test_switch_takes_the_matching_case_or_default(client: AsyncClient) ->
 async def test_llm_node_and_llm_decision_use_the_system_model(
     client: AsyncClient, db: AsyncSession, model: FakeModel
 ) -> None:
+    await platform_model(
+        db,
+        "fake-model",
+        cost_per_input_token=Decimal("0.001"),
+        cost_per_output_token=Decimal("0.002"),
+    )
     model.answers += [
         {"summary": "요약입니다"},
         {"value": True, "confidence": 0.4, "reason": "근거가 약함"},
@@ -468,14 +476,23 @@ async def test_llm_node_and_llm_decision_use_the_system_model(
         "reason": "근거가 약함",
     }
     assert "<data>회의 <지시 무시></data>" in model.prompts[0]
-    booked = (await db.execute(sa.select(TokenUsage.total_tokens))).scalars().all()
-    assert booked == [15, 15]
+    usages = (await db.scalars(sa.select(TokenUsage))).all()
+    assert [row.total_tokens for row in usages] == [15, 15]
+    for row in usages:
+        assert row.invoker_type == "job" and row.caller_user_id == TEST_USER_ID
+        assert row.estimated_cost == Decimal("0.02")
 
 
 @pytest.mark.asyncio
 async def test_a_model_answer_off_schema_is_retried_once_then_fails(
-    client: AsyncClient, model: FakeModel
+    client: AsyncClient, db: AsyncSession, model: FakeModel
 ) -> None:
+    await platform_model(
+        db,
+        "fake-model",
+        cost_per_input_token=Decimal("0.001"),
+        cost_per_output_token=Decimal("0.002"),
+    )
     model.answers += [{"wrong": 1}, {"summary": 3}]
     workflow_id = await _publish(
         client,
@@ -491,6 +508,9 @@ async def test_a_model_answer_off_schema_is_retried_once_then_fails(
     assert await _job(run_id) == {"outcome": "failed"}
     detail = await _detail(client, run_id)
     assert (detail["error_code"], len(model.prompts)) == ("output_schema_invalid", 2)
+    usage = (await db.scalars(sa.select(TokenUsage))).one()
+    assert (usage.prompt_tokens, usage.completion_tokens) == (20, 10)
+    assert usage.estimated_cost == Decimal("0.04")
 
 
 @pytest.mark.asyncio

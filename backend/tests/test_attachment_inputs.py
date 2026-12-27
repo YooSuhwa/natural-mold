@@ -280,6 +280,7 @@ def test_middleware_caps_pdf_text(tmp_path: Path) -> None:
         (_pdf("secret", password="pw"), "암호가 걸린 PDF"),
         (b"%PDF-1.4\nnot a pdf", "PDF를 읽지 못해"),
     ],
+    ids=["no-text", "password-protected", "invalid"],
 )
 def test_middleware_notes_pdfs_without_text(tmp_path: Path, data: bytes, reason: str) -> None:
     pdf = _file(tmp_path, "scan.pdf", "application/pdf", data)

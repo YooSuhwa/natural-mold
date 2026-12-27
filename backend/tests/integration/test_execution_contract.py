@@ -226,9 +226,12 @@ async def seed_chat(db, ctx, *, before_moldy_marker: bool = False):
     t, o, u = ctx.tenant_id, ctx.org_id, ctx.user_id
     await seed_company(db, t, o)
     db.add(User(id=u, email=f"{u}@example.test", name="caller"))
-    model = Model(provider="openai", model_name="fixture", display_name="test")
-    db.add(model)
-    await db.flush()
+    model_id = uuid4()
+    await db.execute(
+        insert(Model).values(
+            id=model_id, provider="openai", model_name="fixture", display_name="test"
+        )
+    )
     db.add(TenantMember(tenant_id=t, user_id=u))
     await db.flush()
     db.add(OrganizationMember(tenant_id=t, org_id=o, user_id=u))
@@ -241,7 +244,7 @@ async def seed_chat(db, ctx, *, before_moldy_marker: bool = False):
         "user_id": u,
         "name": "test",
         "system_prompt": "test",
-        "model_id": model.id,
+        "model_id": model_id,
     }
     if before_moldy_marker:
         await db.execute(

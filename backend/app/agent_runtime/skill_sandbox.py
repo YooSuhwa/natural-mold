@@ -115,26 +115,14 @@ def network_policy(domains: Sequence[str]) -> NetworkPolicy:
 
 @contextmanager
 def trace_span(run_id: str | None, metadata: dict[str, Any]) -> Iterator[Any]:
-    """A ``sandbox`` span on the run's Langfuse trace; nothing when tracing is off."""
-    from app.observability import langfuse
-    from app.observability.langfuse_context import without_exception_details
+    """A ``sandbox`` span on the run's trace; nothing when tracing is off."""
+    from app.observability.otlp import for_run, observe, set_values
 
-    span_cm = None
-    if run_id is not None and langfuse.is_langfuse_enabled():
-        try:
-            client = langfuse._get_langfuse_client()  # noqa: SLF001 - same package's client cache
-            span_cm = client.start_as_current_observation(
-                as_type="span",
-                name="sandbox",
-                trace_context={"trace_id": langfuse._trace_id_for_run(client, run_id)},  # noqa: SLF001
-                metadata=metadata,
-            )
-        except Exception:
-            logger.debug("sandbox trace span not started", exc_info=True)
-    if span_cm is None:
-        yield None
-        return
-    with without_exception_details(span_cm) as span:
+    trace = for_run(run_id)
+    if trace is None or not trace.names:
+        metadata = {key: value for key, value in metadata.items() if key != "skill_slug"}
+    with observe(trace, "span", "sandbox") as span:
+        set_values(span, **metadata)
         yield span
 
 

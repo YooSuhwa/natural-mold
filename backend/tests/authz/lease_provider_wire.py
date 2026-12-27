@@ -168,15 +168,29 @@ def build(case: str, guard: LeaseSendGuard, **params: Any) -> LeaseOwnedModel:
 
 @asynccontextmanager
 async def model_for(
-    leased: bool,
+    leased: bool | str,
     provider: str = "openai",
     base: str | None = None,
     model_name: str = "gpt-4o-mini",
     **params: Any,
 ) -> AsyncIterator[BaseChatModel]:
-    """Build the model of one of the two paths and close it afterwards."""
+    """Build the model of a chat, of a leased run or of the gateway, and close it afterwards."""
 
-    if leased:
+    if leased == "gateway":
+        from app.llm_gateway.contracts import NullLedger, Route
+        from app.llm_gateway.guard import GatewayGuard
+        from app.llm_gateway.transports import direct
+        from tests.llm_gateway.fakes import SPEC, no_wait
+
+        guard = GatewayGuard.of(
+            SPEC, Route(provider, model_name, "test", base), NullLedger(), sleep=no_wait
+        )
+        owned = direct.chat_model(guard, **params)
+        try:
+            yield owned.model
+        finally:
+            await owned.aclose()
+    elif leased:
         spec = LeaseModelSpec(provider, model_name, "test", base, params)
         guard = guard_for(Wire(), policy=LeaseProviderRetryPolicy())
         owned = create_lease_chat_model(spec, guard=guard)

@@ -7,7 +7,6 @@ docs/design-docs/skill-sandbox-docker.md; these lock the contract the executor k
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -355,33 +354,21 @@ async def test_a_skill_with_a_shared_workspace_is_refused_in_the_sandbox(
     assert denial.reason_code == "sandbox_unsupported"
 
 
-async def test_trace_span_attaches_to_the_run_trace(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.observability import langfuse
+def test_trace_span_attaches_to_the_run_trace(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.observability.otlp import set_values, trace_id_of
+    from tests.observability.receiver import receiving
 
-    calls: list[dict[str, Any]] = []
+    with receiving(monkeypatch) as received:
+        with skill_sandbox.trace_span("run-1", {"skill_slug": "demo", "reused": True}) as span:
+            set_values(span, exit_code=0)
+        with skill_sandbox.trace_span(None, {}):
+            pass
 
-    class Client:
-        def start_as_current_observation(self, **kwargs: Any) -> Any:
-            calls.append(kwargs)
-            return contextlib.nullcontext("span")
-
-    monkeypatch.setattr(langfuse, "is_langfuse_enabled", lambda: True)
-    monkeypatch.setattr(langfuse, "_get_langfuse_client", Client)
-    monkeypatch.setattr(langfuse, "_trace_id_for_run", lambda _client, run_id: f"t-{run_id}")
-
-    with skill_sandbox.trace_span("run-1", {"skill_slug": "demo"}) as span:
-        assert span == "span"
-    with skill_sandbox.trace_span(None, {}) as span:
-        assert span is None
-
-    assert calls == [
-        {
-            "as_type": "span",
-            "name": "sandbox",
-            "trace_context": {"trace_id": "t-run-1"},
-            "metadata": {"skill_slug": "demo"},
-        }
-    ]
+        [sent] = received.spans
+        assert (sent.name, sent["type"]) == ("sandbox", "span")
+        assert sent.trace_id == trace_id_of("run-1")
+        assert (sent["metadata.reused"], sent["metadata.exit_code"]) == (True, 0)
+        assert sent["metadata.skill_slug"] is None
 
 
 async def test_only_new_images_are_reported_as_output(fake: FakeSandbox, tmp_path: Path):

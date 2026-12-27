@@ -28,7 +28,7 @@ from app.agent_runtime.runtime.model_refusal import classify_refusal
 from app.agent_runtime.runtime.model_response_content import OutputLimitError
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError
 from app.conversation_gate.decisions import GateRejected
-from app.exceptions import RoomBudgetExceeded
+from app.exceptions import ConflictError, RoomBudgetExceeded
 from app.skills.execution.skill_errors import MESSAGES as SKILL_ERRORS
 
 PREPARED_START_FAILED = "prepared_run_start_failed"
@@ -38,6 +38,7 @@ DENIAL_RUN_ERROR_CODES: Mapping[str, str] = {
     "organization_archived": "organization_archived",
     "prepared_run_lease_missing": "prepared_run_lease_missing",
     "auth_required": "auth_required",
+    "quota_exceeded": "quota_exceeded",
 }
 CALL_LIMIT_REACHED = "call_limit_reached"
 CALL_LIMIT_ERRORS = (
@@ -109,6 +110,7 @@ _PROTECTED_RUN_CODES = (
         "tool_call_in_progress",
         "tool_receipt_conflict",
         "tool_result_unavailable",
+        "STALE_INTERRUPT",
     }
     | CONNECTION_RUN_CODES
     | ROOM_BUDGET_RUN_CODES
@@ -193,7 +195,8 @@ def connection_error_code(error: BaseException | None) -> str | None:
     import httpx
     import httpx2
     import openai
-    from langchain_openai import StreamChunkTimeoutError
+    from langchain_anthropic import StreamChunkTimeoutError as AnthropicStreamTimeout
+    from langchain_openai import StreamChunkTimeoutError as OpenAIStreamTimeout
 
     from app.outbound.destination import OutboundBlockedError, OutboundResolveError
 
@@ -208,7 +211,13 @@ def connection_error_code(error: BaseException | None) -> str | None:
             return ADDRESS_BLOCKED
     for item in causes:
         if isinstance(
-            item, (openai.APITimeoutError, anthropic.APITimeoutError, StreamChunkTimeoutError)
+            item,
+            (
+                openai.APITimeoutError,
+                anthropic.APITimeoutError,
+                OpenAIStreamTimeout,
+                AnthropicStreamTimeout,
+            ),
         ):
             return PROVIDER_TIMEOUT
         if isinstance(item, (openai.APIConnectionError, anthropic.APIConnectionError)):
@@ -237,6 +246,8 @@ def run_error_code(error: BaseException | None, default: str) -> str:
     from app.team.split_wait import TeamWaitSkippedError
 
     for item in _chain(error):
+        if isinstance(item, ConflictError) and item.code == "STALE_INTERRUPT":
+            return item.code
         if isinstance(item, RoomBudgetExceeded):
             budget_code = f"room_budget_{item.reason}"
             return budget_code if budget_code in ROOM_BUDGET_RUN_CODES else default

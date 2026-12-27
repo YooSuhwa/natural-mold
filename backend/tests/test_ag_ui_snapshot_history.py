@@ -237,7 +237,7 @@ async def test_unavailable_saver_cannot_verify_unbranched_legacy_source(
 def test_duplicate_id_and_anonymous_moves_cannot_prove_run_ownership() -> None:
     first = HumanMessage(id="dup", content="one")
     second = HumanMessage(id="dup", content="two")
-    anonymous = AIMessage(content="anonymous")
+    anonymous = AIMessage(content="anonymous", id=None)
     before = history._replace_snapshot([], [first, second, anonymous], "one", None)
     after = history._replace_snapshot(before, [anonymous, second], "two", "one")
     assert all(ref.checkpoint_id is None for ref in after)

@@ -138,8 +138,8 @@ def test_normalize_pydantic_genai_handles_dict_and_list_prices() -> None:
 
 
 def test_provider_alias_normalizes_known_variants() -> None:
-    assert normalize._normalize_provider("Azure_OpenAI") == "azure_openai"
-    assert normalize._normalize_provider("googleai") == "google_genai"
-    assert normalize._normalize_provider("x-ai") == "xai"
-    assert normalize._normalize_provider("WeirdNew") == "weirdnew"
-    assert normalize._normalize_provider(None) is None
+    assert normalize.normalize_provider("Azure_OpenAI") == "azure_openai"
+    assert normalize.normalize_provider("googleai") == "google_genai"
+    assert normalize.normalize_provider("x-ai") == "xai"
+    assert normalize.normalize_provider("WeirdNew") == "weirdnew"
+    assert normalize.normalize_provider(None) is None

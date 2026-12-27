@@ -74,11 +74,16 @@ ENTRIES = {
     ),
     "services.conversation_run_queue_launch.launch_claimed_input": (
         "dispatch",
-        "_launch_claimed_input",
+        "_launch_with_model",
     ),
     "services.conversation_run_queue_launch.launch_claimed_input_here": (
         "dispatch",
+        "_launch_with_model",
+    ),
+    "services.conversation_run_queue_launch._launch_with_model": (
+        "dispatch",
         "_launch_claimed_input",
+        "Start again from the first check after a model was chosen for the question.",
     ),
     "services.conversation_run_queue_launch._launch_claimed_input": (
         "assignment",
@@ -114,7 +119,7 @@ ENTRIES = {
     "conversation_runs.jobs.room_job_type": (
         "dispatch",
         "verified_control_version ROOM_TEXT_CONTROL_JOB ROOM_TEXT_RUN_JOB ROOM_RUN_JOB "
-        "LEGACY_GATED_ROOM_RUN_JOB GATED_ROOM_RUN_JOB",
+        "LEGACY_GATED_ROOM_RUN_JOB PREVIOUS_GATED_ROOM_RUN_JOB GATED_ROOM_RUN_JOB",
     ),
     "conversation_runs.jobs.run_job": ("dispatch", "holding_job_lease _hold_run"),
     "conversation_runs.jobs._hold_run": (

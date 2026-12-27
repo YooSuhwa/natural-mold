@@ -67,6 +67,7 @@ async def test_default_run_root_is_outside_the_data_root_and_removed(
 
     state = await apikit.rows(api)
     assert state.run.status == "completed", (state.run.error_code, state.run.error_message)
+    assert state.run.llm_path == "lease"
     root = prepared_conversation_executor.prepared_run_root()
     assert not root.resolve().is_relative_to(runtime_data_dir().resolve())
     assert not (root / str(api.execution.conversation_run_id)).exists()

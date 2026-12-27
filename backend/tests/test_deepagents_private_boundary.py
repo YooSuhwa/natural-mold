@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import inspect
+from collections import Counter
 from typing import Any
 
 import pytest
@@ -79,7 +80,7 @@ SIGNATURES: dict[str, list[str]] = {
     "_rewrite_data_url_blocks": ["messages", "path_map"],
     "_validate_excluded_middleware_config": ["profile", "required_classes", "required_names"],
     "_verify_excluded_middleware_coverage": [
-        "profile",
+        "excluded",
         "matched_classes",
         "matched_names",
         "required_classes",
@@ -123,7 +124,7 @@ def test_the_task_tool_still_shows_the_graphs_it_runs() -> None:
 
     found = deepagents_private.compiled_subagents(graph)
 
-    assert sorted(child.name for child in found) == ["general-purpose", "helper"]
+    assert Counter(child.name for child in found) == {"general-purpose": 1, "helper": 1}
     assert all("model" in child.nodes for child in found)
     assert deepagents_private.compiled_subagents(found[0]) == []
 

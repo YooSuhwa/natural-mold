@@ -284,7 +284,7 @@ docker compose up -d --build
 |---|---|
 | 프론트엔드 | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
 | 백엔드 | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
-| 에이전트 런타임 | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.43 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
+| 에이전트 런타임 | LangChain 1.x, LangGraph 1.3.6, `deepagents` 0.7.56 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
 | 데이터 | PostgreSQL 16, Alembic head `i100_agent_office_appearance` |
 | 권한 | 소유자 판정(legacy) 또는 OpenFGA(shadow / enforce), 선택적 PostgreSQL 행 단위 보안(RLS) |
 | 라이선스 | MIT |
@@ -513,7 +513,7 @@ uv run uvicorn app.main:app --reload --reload-dir app --port 8001
 
 # 런 워커, 새 터미널에서 저장소 루트 기준
 cd backend
-uv run python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.run@v4,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,trigger.run,agent_api.run
+uv run python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.run@v4,conversation.run@v5,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,conversation.room.run@v7,trigger.run,agent_api.run
 
 # 워크플로와 기타 백그라운드 작업을 처리하는 일반 워커, 다른 터미널에서
 cd backend

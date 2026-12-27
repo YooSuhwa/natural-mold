@@ -8,6 +8,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.tools import BaseTool
 
+from app.agent_runtime.message_ids import is_auto_message_id
 from app.authz.room_execution_context import RoomExecutionContext
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import inspect_text, is_private_egress_identifier
@@ -182,7 +183,8 @@ async def checked_room_tool_message(
     if message.id is not None:
         if is_private_egress_identifier(message.id):
             raise GateRejected(GateReason.POLICY_BLOCKED)
-        await inspect_text(policy, message.id, identifier="runtime", direction=direction)
+        kind = "server" if is_auto_message_id(message.id) else "runtime"
+        await inspect_text(policy, message.id, identifier=kind, direction=direction)
     if message.name == ROOM_PLAN_TOOL:
         if message.status != "success" or message.content not in (
             ROOM_PLAN_SAVED,

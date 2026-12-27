@@ -28,6 +28,7 @@ from app.services.system_credential_resolver import (
     SystemModelNotConfiguredError,
     resolve_system_model,
 )
+from app.services.system_model_pricing import system_model_rates
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 from app.workflows import service
 
@@ -111,9 +112,14 @@ async def resolve_workflow_editor(
             )
     except SystemModelNotConfiguredError:
         raise system_llm_not_configured() from None
+    input_rate, output_rate = await system_model_rates(
+        db, context.tenant_id, model.model_name, provider=model.provider
+    )
     return WorkflowEditGraphConfig(
         provider=model.provider,
         model_name=model.model_name,
+        cost_per_input_token=float(input_rate) if input_rate is not None else None,
+        cost_per_output_token=float(output_rate) if output_rate is not None else None,
         api_key=model.api_key,
         base_url=model.base_url,
         system_prompt=agent.system_prompt,

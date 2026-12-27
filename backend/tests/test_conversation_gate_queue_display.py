@@ -77,21 +77,14 @@ async def test_legacy_queue_read_and_cancel_hide_unsafe_fields(
     assert inbox.headers["cache-control"] == "no-store"
     assert inbox.json()[0]["id"] == str(queued.id)
     assert "queue.fixture" not in inbox.text and "example.com" not in inbox.text
-    if action == "block":
-        assert inbox.json()[0]["text"] is None
-    else:
-        assert inbox.json()[0]["text"].startswith("contact ")
+    assert inbox.json()[0]["text"] == "contact [이메일]"
     canceled = await client.delete(f"{url}/{queued.id}", params={"expected_revision": 1})
     assert canceled.status_code == 200, canceled.text
     for row in [listed.json()["items"][0], canceled.json()]:
         assert email not in json.dumps(row)
         assert row["id"] == row["client_request_id"] == str(queued.id)
-        if action == "block":
-            assert row["input_payload"] == {}
-        else:
-            (message,) = row["input_payload"]["messages"]
-            assert message["content"].startswith("contact ")
-            assert message.keys() == {"role", "content"}
+        (message,) = row["input_payload"]["messages"]
+        assert message == {"role": "user", "content": "contact [이메일]"}
         assert row["resource_context"] == []
     assert canceled.json()["status"] == "canceled"
     await db.refresh(queued)

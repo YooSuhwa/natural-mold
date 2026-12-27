@@ -1,4 +1,4 @@
-"""Replay what the gateway answered through the model of a chat and the one of a leased run."""
+"""Replay what the gateway answered through the model of each path to a provider."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from langchain_core.utils.json import parse_partial_json
 from app.agent_runtime.run_error_codes import run_error_code
 from app.agent_runtime.runtime.model_refusal import refusal_in_message
 from app.agent_runtime.runtime.models import _is_retryable_model_error
+from app.agent_runtime.stream_retry_policy import PartialModelStreamError
 from scripts.record_llm_contract import DONE
 from tests.authz.lease_provider_wire import model_for, one_wire_for_both_paths
 from tests.llm_contract.conftest import RECORD_AGAIN
@@ -39,7 +40,9 @@ ANSWERS = {
 STREAMS = [name for name in ANSWERS if EVERY[name]["request"]["stream"]]
 REJECTED = ["over_limit", "unknown_model"]
 BROKEN = {"dropped_connection": httpx.RemoteProtocolError, "error_in_stream": openai.APIError}
-both_paths = pytest.mark.parametrize("leased", [False, True], ids=["chat", "leased"])
+every_path = pytest.mark.parametrize(
+    "leased", [False, True, "gateway"], ids=["chat", "leased", "gateway"]
+)
 
 
 async def _stream(events: list[Any], order: list[str]) -> AsyncIterator[bytes]:
@@ -52,7 +55,7 @@ async def _stream(events: list[Any], order: list[str]) -> AsyncIterator[bytes]:
 
 
 async def ask(
-    name: str, leased: bool, monkeypatch: pytest.MonkeyPatch, order: list[str] | None = None
+    name: str, leased: bool | str, monkeypatch: pytest.MonkeyPatch, order: list[str] | None = None
 ) -> list[AIMessage]:
     """Make the product send the recorded request, and return the pieces it made of the answer.
 
@@ -127,10 +130,10 @@ def test_every_recording_is_replayed() -> None:
     assert sorted([*ANSWERS, *REJECTED, *BROKEN]) == sorted(EVERY)
 
 
-@both_paths
+@every_path
 @pytest.mark.parametrize(("name", "finish"), ANSWERS.items())
 async def test_an_answer_keeps_its_text_tokens_and_reason_to_stop(
-    name: str, finish: str, leased: bool, monkeypatch: pytest.MonkeyPatch
+    name: str, finish: str, leased: bool | str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pieces = await ask(name, leased, monkeypatch)
     text, usage = said(name)
@@ -143,10 +146,10 @@ async def test_an_answer_keeps_its_text_tokens_and_reason_to_stop(
     assert message.usage_metadata["output_tokens"] == usage["completion_tokens"] > 0
 
 
-@both_paths
+@every_path
 @pytest.mark.parametrize("name", STREAMS)
 async def test_a_stream_ends_with_its_price(
-    name: str, leased: bool, monkeypatch: pytest.MonkeyPatch
+    name: str, leased: bool | str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     message = reduce(add, await ask(name, leased, monkeypatch))
 
@@ -154,9 +157,9 @@ async def test_a_stream_ends_with_its_price(
     assert message.usage_metadata["moldy_cost_usd_e8"] == round(price * 10**8) > 0
 
 
-@both_paths
+@every_path
 async def test_a_stream_arrives_piece_by_piece(
-    leased: bool, monkeypatch: pytest.MonkeyPatch
+    leased: bool | str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     order: list[str] = []
     await ask("stream", leased, monkeypatch, order)
@@ -165,10 +168,10 @@ async def test_a_stream_arrives_piece_by_piece(
     assert "sent" in order[order.index("arrived") :], "답이 모두 끝난 뒤에야 첫 글자가 왔습니다"
 
 
-@both_paths
+@every_path
 @pytest.mark.parametrize(("name", "calls"), [("one_tool_call", 1), ("two_tool_calls", 2)])
 async def test_tool_calls_arrive_whole_and_apart(
-    name: str, calls: int, leased: bool, monkeypatch: pytest.MonkeyPatch
+    name: str, calls: int, leased: bool | str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     message = reduce(add, await ask(name, leased, monkeypatch))
 
@@ -180,10 +183,10 @@ async def test_tool_calls_arrive_whole_and_apart(
     assert not message.invalid_tool_calls
 
 
-@both_paths
+@every_path
 @pytest.mark.parametrize("name", ["cut_tool_call", "cut_tool_call_stream"])
 async def test_only_the_reason_to_stop_tells_that_a_tool_call_was_cut(
-    name: str, leased: bool, monkeypatch: pytest.MonkeyPatch
+    name: str, leased: bool | str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     message = reduce(add, await ask(name, leased, monkeypatch))
 
@@ -195,17 +198,19 @@ async def test_only_the_reason_to_stop_tells_that_a_tool_call_was_cut(
     assert message.response_metadata["finish_reason"] == "length"
 
 
-@both_paths
-async def test_a_forced_tool_is_ignored(leased: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+@every_path
+async def test_a_forced_tool_is_ignored(
+    leased: bool | str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     message = reduce(add, await ask("ignored_settings", leased, monkeypatch))
 
     assert message.text and not message.tool_calls
 
 
-@both_paths
+@every_path
 @pytest.mark.parametrize("name", REJECTED)
 async def test_a_rejected_request_fails_without_another_try(
-    name: str, leased: bool, monkeypatch: pytest.MonkeyPatch
+    name: str, leased: bool | str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with pytest.raises(openai.BadRequestError) as caught:
         await ask(name, leased, monkeypatch)
@@ -215,18 +220,18 @@ async def test_a_rejected_request_fails_without_another_try(
     assert run_error_code(caught.value, "stream_error") == "provider_failed"
 
 
-@both_paths
+@every_path
 @pytest.mark.parametrize(("name", "error"), BROKEN.items())
 async def test_a_broken_stream_never_passes_for_an_answer(
-    name: str, error: type[Exception], leased: bool, monkeypatch: pytest.MonkeyPatch
+    name: str, error: type[Exception], leased: bool | str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    with pytest.raises(error):
+    with pytest.raises(PartialModelStreamError if leased == "gateway" else error):
         await ask(name, leased, monkeypatch)
 
 
-@both_paths
+@every_path
 async def test_a_refusal_is_told_from_an_answer(
-    leased: bool, monkeypatch: pytest.MonkeyPatch
+    leased: bool | str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     refused = refusal_in_message(reduce(add, await ask("refusal", leased, monkeypatch)))
 

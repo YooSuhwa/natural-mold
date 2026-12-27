@@ -4,11 +4,11 @@ import hashlib
 from collections.abc import Mapping, Sequence
 from typing import Any, Final, NotRequired, TypedDict
 
-import orjson
+import meteorjson
 
 MAX_MESSAGE_EVENT_ID_LENGTH: Final = 80
-MIN_ORJSON_INTEGER: Final = -(2**63)
-MAX_ORJSON_INTEGER: Final = 2**64 - 1
+MIN_WIRE_INTEGER: Final = -(2**63)
+MAX_WIRE_INTEGER: Final = 2**64 - 1
 
 
 class StoredProtocolEvent(TypedDict):
@@ -219,17 +219,17 @@ def to_protocol_wire_event(event: StoredProtocolEvent) -> ProtocolWireEvent:
 
 def format_protocol_sse(event: StoredProtocolEvent, *, cursor: str | None = None) -> str:
     event_cursor = cursor or protocol_event_cursor(event)
-    payload = orjson.dumps(_orjson_safe(to_protocol_wire_event(event))).decode()
+    payload = meteorjson.dumps(_wire_safe(to_protocol_wire_event(event))).decode()
     return f"id: {event_cursor}\nevent: message\ndata: {payload}\n\n"
 
 
-def _orjson_safe(value: Any) -> Any:
+def _wire_safe(value: Any) -> Any:
     if isinstance(value, int) and not isinstance(value, bool):
-        return value if MIN_ORJSON_INTEGER <= value <= MAX_ORJSON_INTEGER else str(value)
+        return value if MIN_WIRE_INTEGER <= value <= MAX_WIRE_INTEGER else str(value)
     if isinstance(value, Mapping):
-        return {str(key): _orjson_safe(item) for key, item in value.items()}
+        return {str(key): _wire_safe(item) for key, item in value.items()}
     if isinstance(value, Sequence) and not isinstance(value, str | bytes | bytearray):
-        return [_orjson_safe(item) for item in value]
+        return [_wire_safe(item) for item in value]
     return value
 
 

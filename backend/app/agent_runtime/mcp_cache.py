@@ -3,8 +3,9 @@
 MCP 401/403 responses are typed (``McpAuthError``, F-12): they are never retried
 and come back as an error ToolMessage with an ``mcp_auth_error`` artifact (see
 ``mcp_auth_context``). An error that the server answered and a timeout are not
-retried either. A fenced call has a single dispatch receipt. Its outcome cannot be
-inferred from a transport failure, unless the tool only reads.
+retried either. Every failure is an error result (``tool_failures``). A write that was sent and
+got no answer may have run: the result says so, and a fenced call, which has a single dispatch
+receipt, stops the chat.
 """
 
 from __future__ import annotations
@@ -34,12 +35,25 @@ from app.agent_runtime.run_error_codes import (
     SERVICE_TIMEOUT,
     connection_error_code,
 )
+from app.agent_runtime.tool_failures import (
+    MAY_HAVE_RUN,
+    ToolCallFailed,
+    failed_result,
+    stop_if_unconfirmed,
+)
 from app.chat_recovery.review_dispatch import ReviewedDispatch, before_transport
 from app.mcp import decisions
 from app.mcp.apps import sanitize_result_meta, sanitize_result_payload
 from app.mcp.decisions import DecisionContext
 from app.mcp.domain import McpAppRuntimeContext
-from app.mcp.sdk import RESULT_ENVELOPE, GatewayRefused, ToolAnsweredError, connection_closed
+from app.mcp.sdk import (
+    RESULT_ENVELOPE,
+    CallProgress,
+    GatewayRefused,
+    ToolAnsweredError,
+    call_progress,
+    connection_closed,
+)
 from app.schemas.mcp_apps import McpAppArtifact
 
 logger = logging.getLogger(__name__)
@@ -159,6 +173,8 @@ class MCPToolWithRetry(ReviewedDispatch, BaseTool):
                 name=self.name,
                 status="error",
             )
+        except ToolCallFailed as error:
+            return failed_result(error, input, self.name)
         finally:
             _ACTIVE_RUN_ID.reset(run_token)
             _ACTIVE_TOOL_CALL_ID.reset(call_token)
@@ -199,7 +215,12 @@ class MCPToolWithRetry(ReviewedDispatch, BaseTool):
         last_error: BaseException | None = None
         payload = kwargs if kwargs else (args[0] if args and isinstance(args[0], dict) else {})
 
-        async def decided(outcome: decisions.Outcome, reason: str | None, attempts: int) -> None:
+        async def decided(
+            outcome: decisions.Outcome,
+            reason: str | None,
+            attempts: int,
+            may_have_run: bool = False,
+        ) -> None:
             await decisions.record(
                 self._decision_context,
                 outcome=outcome,
@@ -207,17 +228,20 @@ class MCPToolWithRetry(ReviewedDispatch, BaseTool):
                 arguments=payload,
                 attempts=attempts,
                 run_id=_ACTIVE_RUN_ID.get(),
+                may_have_run=may_have_run,
             )
 
         if await self._server_stopped():
             await decided("denied", "emergency_stop", 0)
-            message = f"[MCP Tool Error] {self.name}: this MCP server is emergency-stopped"
-            return (message, None) if self.response_format == "content_and_artifact" else message
+            raise ToolCallFailed(
+                f"[MCP Tool Error] {self.name}: this MCP server is emergency-stopped"
+            )
         refusal = await self._refused()
         if refusal is not None:
             await decided("denied", refusal, 0)
-            message = f"[MCP Tool Error] {self.name}: this tool is not available to you now"
-            return (message, None) if self.response_format == "content_and_artifact" else message
+            raise ToolCallFailed(
+                f"[MCP Tool Error] {self.name}: this tool is not available to you now"
+            )
         from app.conversation_gate.private_inputs import (
             authorize_arguments,
             contact_query,
@@ -261,24 +285,19 @@ class MCPToolWithRetry(ReviewedDispatch, BaseTool):
                     message = "Contact search cancelled."
             if not query:
                 await decided("denied", "contact_not_confirmed", 0)
-                return (
-                    (message, None) if self.response_format == "content_and_artifact" else message
-                )
+                raise ToolCallFailed(message)
         from app.chat_recovery.fence import current_run_fence
 
-        fenced = current_run_fence() is not None
-        attempts = 1 if query or fenced else self._max_retries
+        attempts = 1 if query or current_run_fence() is not None else self._max_retries
+        progress = CallProgress()
         for attempt in range(attempts):
             if self._decision_context and self._decision_context.moldy_connection is not None:
                 from app.authz.moldy_links import permits_dispatch
 
                 if not await permits_dispatch(self._decision_context):
                     await decided("denied", "link_revoked", attempt)
-                    message = f"[MCP Tool Error] {self.name}: this tool is not available to you now"
-                    return (
-                        (message, None)
-                        if self.response_format == "content_and_artifact"
-                        else message
+                    raise ToolCallFailed(
+                        f"[MCP Tool Error] {self.name}: this tool is not available to you now"
                     )
             if attempt == 0:
                 await before_transport()
@@ -291,7 +310,7 @@ class MCPToolWithRetry(ReviewedDispatch, BaseTool):
                         "id": "mcp-retry-internal",
                         "type": "tool_call",
                     }
-                with contact_scope(name, query):
+                with contact_scope(name, query), call_progress() as progress:
                     result = await asyncio.wait_for(
                         self._original_tool.ainvoke(original_input, config=config),
                         timeout=self._timeout_seconds,
@@ -317,10 +336,7 @@ class MCPToolWithRetry(ReviewedDispatch, BaseTool):
                 return result
             except GatewayRefused as refused:
                 await decided("denied", "mcp_gateway_refused", attempt + 1)
-                message = f"[MCP Tool Error] {self.name}: {refused}"
-                return (
-                    (message, None) if self.response_format == "content_and_artifact" else message
-                )
+                raise ToolCallFailed(f"[MCP Tool Error] {self.name}: {refused}") from None
             except Exception as exc:
                 auth_error = classify_mcp_error(exc)
                 if auth_error is not None:
@@ -334,19 +350,21 @@ class MCPToolWithRetry(ReviewedDispatch, BaseTool):
                 if attempt + 1 < attempts and self._retry_delay > 0:
                     await asyncio.sleep(self._retry_delay)
         assert last_error is not None  # noqa: S101 — retry-loop invariant (type narrowing)
-        await decided("failure", f"mcp_error:{type(last_error).__name__}", attempts)
-        if fenced and not self._read_only and not isinstance(last_error, ToolAnsweredError):
-            from app.chat_recovery.receipts import ToolRecoveryBlocked
-
-            raise ToolRecoveryBlocked("recovery_effect_unconfirmed") from None
+        may_have_run = not (
+            self._read_only or progress.never_sent or isinstance(last_error, ToolAnsweredError)
+        )
+        await decided("failure", f"mcp_error:{type(last_error).__name__}", attempts, may_have_run)
+        if may_have_run:
+            stop_if_unconfirmed()
         if isinstance(last_error, ToolAnsweredError):
             detail = str(last_error)
         elif isinstance(last_error, TimeoutError):
             detail = f"no answer within {self._timeout_seconds:g} seconds"
         else:
             detail = unreached(last_error) or f"{type(last_error).__name__}: {last_error}"
-        message = f"[MCP Tool Error] {self.name}: {detail}"
-        return (message, None) if self.response_format == "content_and_artifact" else message
+        if may_have_run:
+            detail = f"{detail}. {MAY_HAVE_RUN}"
+        raise ToolCallFailed(f"[MCP Tool Error] {self.name}: {detail}")
 
     async def _mcp_app_artifact(
         self,

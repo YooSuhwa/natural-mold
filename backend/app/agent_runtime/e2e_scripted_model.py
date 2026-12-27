@@ -1140,6 +1140,19 @@ class E2EScriptedChatModel(BaseChatModel):
         if skill_eval_response is not None:
             return ChatResult(generations=[ChatGeneration(message=skill_eval_response)])
         human_text = self._latest_human_text(messages)
+        if settings.app_env == "dev" and settings.e2e_scripted_model_enabled:
+            write = re.fullmatch(r"E2E_GATEWAY_WRITE (gateway_write_[0-9a-f]{8})", human_text)
+            if write and write[1] in self._bound_tool_names:
+                if isinstance(messages[-1], ToolMessage):
+                    reply = AIMessage(content="E2E scripted tool result received.")
+                else:
+                    reply = AIMessage(
+                        content="",
+                        tool_calls=[
+                            {"name": write[1], "id": f"call_{uuid.uuid4().hex}", "args": {}}
+                        ],
+                    )
+                return ChatResult(generations=[ChatGeneration(message=reply)])
         if "E2E_ROOM_HANDOFF_STABLE" in human_text or "Unchanged reference." in human_text:
             return ChatResult(
                 generations=[ChatGeneration(message=AIMessage(content="Unchanged reference."))]

@@ -98,7 +98,7 @@ async def eligible(
         if not await readable_job_conversations(db, ctx, job_ids=[job.id], propagate_outage=True):
             return None
         policy = await current_web_ingress_policy(db, ctx.tenant_id)
-        if policy.version != step.policy_ref or (
+        if step.policy_ref not in policy.accepted_versions() or (
             policy.mode != "off" and not settings.conversation_gate_web_enabled
         ):
             return None

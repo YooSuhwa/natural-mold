@@ -51,7 +51,7 @@ from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import anyio
 
@@ -74,7 +74,7 @@ from app.agent_runtime.stream_error_messages import PublicRunError
 from app.agent_runtime.streaming import StreamErrorRecord
 from app.authz.agent_api_access import fresh_decision_scope, require_can_deploy
 from app.authz.conversation_run_scope import lock_executable_run
-from app.database import tenant_session
+from app.database import tenant_session, tenant_sessions
 from app.exceptions import AppError, NotFoundError
 from app.services import agent_execution_runtime as owned
 from app.services import prepared_conversation_executor
@@ -94,6 +94,7 @@ from app.services.prepared_lease_cleanup import (
 from app.services.prepared_run_adapter import MemoryReads, PreparedRunRequest, PreparedRunResolver
 from app.services.prepared_run_decisions import predecided_run
 from app.services.prepared_run_state import fail_prepared_run
+from app.services.run_llm_path import record_llm_path
 
 if TYPE_CHECKING:
     from app.agent_api.run_execution import ApiOwnedExecution
@@ -156,6 +157,13 @@ async def _fail_unmaterialized(request: owned.RuntimeOwnershipRequest, code: str
         await db.commit()
 
 
+async def _note_path(
+    request: ApiOwnedExecution, path: Literal["lease", "ordinary"], reason: str | None = None
+) -> None:
+    sessions = tenant_sessions(request.context, maker=owned.async_session)
+    await record_llm_path(sessions, request.conversation_run_id, path, reason)
+
+
 def _run_root_base() -> Path:
     """Run roots live outside the runtime data root (the lease backend forbids sharing)."""
 
@@ -211,6 +219,7 @@ async def materialize_api_run(request: ApiOwnedExecution, scope: ApiScope) -> Pr
                 request.conversation_run_id,
                 exc.code,
             )
+            await _note_path(request, "ordinary", exc.reason)
             return None
         code = getattr(exc, "code", None)
         with anyio.CancelScope(shield=True):
@@ -226,6 +235,7 @@ async def materialize_api_run(request: ApiOwnedExecution, scope: ApiScope) -> Pr
         await abandon_activated_lease(execution_target(ownership), lease.digest)
         await remove_run_root(_run_root_base() / str(ownership.run_id))
         raise PreparedApiRunError(METADATA_MISSING)
+    await _note_path(request, "lease")
     return PreparedApiRun(handle_for(lease), cfg)
 
 

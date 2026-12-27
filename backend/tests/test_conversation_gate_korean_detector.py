@@ -116,16 +116,19 @@ async def test_legacy_assisted_pin_keeps_its_local_rules_and_sidecar_origin(
     legacy_pin = f"ko-pii-1.15.2+schift-v7-9d9bc145/v1:{digest}"
     new_pin = await korean_detector.pinned_detector_version(db)
     await db.rollback()
-    assert new_pin == f"ko-pii-1.15.2+schift-v7-9d9bc145/v2:{digest}"
+    previous_pin = f"ko-pii-1.15.2+schift-v7-9d9bc145/v2:{digest}"
+    assert new_pin == f"ko-pii-1.15.2+schift-v7-9d9bc145/v3:{digest}"
+    assert korean_detector.uses_contextual_name_rules(previous_pin)
     assert not korean_detector.uses_contextual_name_rules(legacy_pin)
     assert korean_detector.uses_contextual_name_rules(new_pin)
     assert await korean_detector.required_detector_ready(legacy_pin)
     assert await korean_detector.required_detector_ready(new_pin)
-    assert [r.url.path for r in seen] == ["/healthz", "/detect", "/healthz", "/detect"]
+    assert await korean_detector.required_detector_ready(previous_pin)
+    assert [r.url.path for r in seen] == ["/healthz", "/detect"] * 3
 
     seen.clear()
     monkeypatch.setattr(settings, "guardrail_pii_model_url", "http://127.0.0.1:8102")
-    for pin in (legacy_pin, new_pin):
+    for pin in (legacy_pin, previous_pin, new_pin):
         with pytest.raises(GateRejected) as rejected:
             await korean_detector.required_findings(TEXT, pin)
         assert rejected.value.reason is GateReason.DETECTOR_UNAVAILABLE

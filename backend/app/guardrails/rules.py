@@ -173,6 +173,17 @@ BUILTIN_TEMPLATES: dict[str, RuleSet] = {
             Rule("contacts", ("common",), _SEND_OUT, "mask", frozenset({"EMAIL", "IP"})),
         ),
     ),
+    "kr-minimum": RuleSet(
+        "kr-minimum",
+        1,
+        (
+            Rule("jailbreak", ("jailbreak",), _INPUT, "warn"),
+            Rule("tool-injection", ("tool_injection",), frozenset({"tool_result"}), "warn"),
+            Rule("secrets", ("common",), _IN, "block", frozenset({"SECRET"})),
+            Rule("secrets-output", ("common",), _OUT, "redact", frozenset({"SECRET"})),
+            Rule("cards", ("common",), _ALL, "redact", frozenset({"CARD"})),
+        ),
+    ),
     "kr-observe": RuleSet(
         "kr-observe",
         3,

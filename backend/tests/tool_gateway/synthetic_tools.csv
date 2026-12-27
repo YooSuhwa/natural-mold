@@ -1,0 +1,401 @@
+server,name,description,search_text
+mail,change_language,set interface language,전자우편에서 사용 언어를 변경합니다.
+museum,filter_date,filter records by date range,박물관에서 기간에 맞는 기록만 남깁니다.
+course,cancel_request,cancel pending service request,강의실에서 접수 대기 중인 신청을 취소합니다.
+meetings,contact_staff,request support from staff,회의에서 담당자에게 도움을 요청합니다.
+sports,view_statistics,summarize monthly usage statistics,스포츠에서 월별 사용 통계를 요약합니다.
+support,update_alerts,manage notification subscription,고객센터에서 알림 수신 설정을 수정합니다.
+mail,share_link,copy saved item link,전자우편에서 저장한 항목의 공유 링크를 복사합니다.
+library,change_language,set interface language,도서관에서 사용 언어를 변경합니다.
+cinema,check_subtitles,find subtitled screenings,영화관에서 자막 상영 회차를 찾습니다.
+music,save_favorite,bookmark a frequently used item,음악에서 자주 이용하는 항목을 즐겨찾기에 넣습니다.
+recipe,convert_units,convert kitchen measurement units,요리에서 계량 단위를 바꿉니다.
+garden,contact_staff,request support from staff,정원에서 담당자에게 도움을 요청합니다.
+library,export_history,download past activity report,도서관에서 과거 이용 내역을 내려받습니다.
+mail,list_unread,filter inbox for unread messages,전자우편에서 읽지 않은 메일을 모아 봅니다.
+course,change_language,set interface language,강의실에서 사용 언어를 변경합니다.
+music,list_locations,browse all service locations,음악에서 서비스를 이용할 수 있는 곳을 나열합니다.
+accounting,view_statistics,summarize monthly usage statistics,가계부에서 월별 사용 통계를 요약합니다.
+library,list_overdue,show late books and fines,도서관에서 연체 도서와 벌금을 조회합니다.
+mail,contact_staff,request support from staff,전자우편에서 담당자에게 도움을 요청합니다.
+mail,cancel_request,cancel pending service request,전자우편에서 접수 대기 중인 신청을 취소합니다.
+accounting,send_feedback,post feedback about service,가계부에서 개선 의견을 보냅니다.
+mail,update_alerts,manage notification subscription,전자우편에서 알림 수신 설정을 수정합니다.
+garden,list_locations,browse all service locations,정원에서 서비스를 이용할 수 있는 곳을 나열합니다.
+parcel,share_link,copy saved item link,택배에서 저장한 항목의 공유 링크를 복사합니다.
+course,submit_homework,upload completed assignment,강의실에서 완성한 과제를 제출합니다.
+mail,send_feedback,post feedback about service,전자우편에서 개선 의견을 보냅니다.
+museum,cancel_request,cancel pending service request,박물관에서 접수 대기 중인 신청을 취소합니다.
+music,play_history,list recently played tracks,음악에서 최근 재생한 곡을 조회합니다.
+weather,heat_alert,extreme heat warning status,기상에서 폭염 특보를 확인합니다.
+sports,change_language,set interface language,스포츠에서 사용 언어를 변경합니다.
+weather,export_history,download past activity report,기상에서 과거 이용 내역을 내려받습니다.
+recipe,substitute,find alternative ingredient,요리에서 대체 재료를 추천합니다.
+calendar,view_statistics,summarize monthly usage statistics,달력에서 월별 사용 통계를 요약합니다.
+calendar,create_event,schedule a new event,달력에서 새 일정을 등록합니다.
+course,enroll,join a course,강의실에서 수강 신청을 합니다.
+calendar,move_event,change start time of an appointment,달력에서 약속 시간을 변경합니다.
+library,read_notice,read maintenance announcement,도서관에서 정기 점검 공지를 확인합니다.
+sports,list_locations,browse all service locations,스포츠에서 서비스를 이용할 수 있는 곳을 나열합니다.
+library,cancel_request,cancel pending service request,도서관에서 접수 대기 중인 신청을 취소합니다.
+lodging,list_locations,browse all service locations,숙소에서 서비스를 이용할 수 있는 곳을 나열합니다.
+accounting,cancel_request,cancel pending service request,가계부에서 접수 대기 중인 신청을 취소합니다.
+meetings,record_minutes,save written minutes,회의에서 회의록을 저장합니다.
+recipe,shopping_list,build grocery checklist,요리에서 장보기 목록을 작성합니다.
+mail,save_draft,save message without sending,전자우편에서 메일 초안을 저장합니다.
+inventory,find_bin,locate storage shelf and bin,창고에서 보관 선반 위치를 찾습니다.
+music,update_alerts,manage notification subscription,음악에서 알림 수신 설정을 수정합니다.
+lodging,change_language,set interface language,숙소에서 사용 언어를 변경합니다.
+inventory,warn_low,configure low stock alert threshold,창고에서 재고 부족 경고 기준을 지정합니다.
+rail,view_statistics,summarize monthly usage statistics,철도에서 월별 사용 통계를 요약합니다.
+course,take_quiz,start a practice quiz,강의실에서 연습 문제 풀이를 시작합니다.
+weather,share_link,copy saved item link,기상에서 저장한 항목의 공유 링크를 복사합니다.
+inventory,transfer_stock,move goods between storage sites,창고에서 창고 간 재고를 이동합니다.
+inventory,view_statistics,summarize monthly usage statistics,창고에서 월별 사용 통계를 요약합니다.
+mail,forward_message,forward message to another recipient,전자우편에서 다른 사람에게 메일을 전달합니다.
+garden,filter_date,filter records by date range,정원에서 기간에 맞는 기록만 남깁니다.
+recipe,read_notice,read maintenance announcement,요리에서 정기 점검 공지를 확인합니다.
+cinema,read_notice,read maintenance announcement,영화관에서 정기 점검 공지를 확인합니다.
+garden,seed_dates,look up planting season,정원에서 씨앗을 심기 좋은 시기를 찾습니다.
+code,create_branch,start a development branch,코드저장소에서 개발 브랜치를 만듭니다.
+support,change_language,set interface language,고객센터에서 사용 언어를 변경합니다.
+support,reopen_case,restore previously resolved case,고객센터에서 종료한 문의를 다시 엽니다.
+code,search_symbols,locate function definitions by name,코드저장소에서 이름으로 함수 정의를 찾습니다.
+parcel,track_package,look up current delivery location,택배에서 운송장으로 배송 위치를 조회합니다.
+course,issue_certificate,generate course completion certificate,강의실에서 수료증을 발급합니다.
+library,find_branches,nearby library branches and locations,도서관에서 가까운 분관 위치를 찾습니다.
+meetings,export_history,download past activity report,회의에서 과거 이용 내역을 내려받습니다.
+accounting,update_alerts,manage notification subscription,가계부에서 알림 수신 설정을 수정합니다.
+calendar,cancel_request,cancel pending service request,달력에서 접수 대기 중인 신청을 취소합니다.
+lodging,breakfast_menu,show included morning meal options,숙소에서 조식 메뉴를 조회합니다.
+sports,find_stadium,show venue transport map,스포츠에서 경기장 교통 지도를 엽니다.
+library,find_books,search catalog by book title and author,도서관에서 책 제목이나 작가로 도서를 검색합니다.
+lodging,find_rooms,search available rooms by date,숙소에서 날짜에 맞는 빈 객실을 찾습니다.
+mail,filter_date,filter records by date range,전자우편에서 기간에 맞는 기록만 남깁니다.
+inventory,print_label,generate a barcode label,창고에서 바코드 라벨을 출력합니다.
+code,remove_favorite,unbookmark a saved item,코드저장소에서 즐겨찾기 항목을 제거합니다.
+weather,air_quality,fine dust pollution index,기상에서 미세먼지 수치를 확인합니다.
+support,send_survey,deliver a satisfaction survey,고객센터에서 상담 만족도 설문을 전송합니다.
+inventory,read_notice,read maintenance announcement,창고에서 정기 점검 공지를 확인합니다.
+inventory,share_link,copy saved item link,창고에서 저장한 항목의 공유 링크를 복사합니다.
+recipe,filter_allergens,exclude recipes containing allergens,요리에서 알레르기 유발 식재료를 제외합니다.
+parcel,request_return,start a return shipment,택배에서 반품 배송을 접수합니다.
+garden,harvest_log,record harvested produce weight,정원에서 수확한 작물 무게를 저장합니다.
+course,export_history,download past activity report,강의실에서 과거 이용 내역을 내려받습니다.
+sports,compare_players,compare performance statistics,스포츠에서 선수 두 명의 기록을 비교합니다.
+cinema,get_rating,read age classification,영화관에서 관람 연령 등급을 확인합니다.
+accounting,read_notice,read maintenance announcement,가계부에서 정기 점검 공지를 확인합니다.
+calendar,save_favorite,bookmark a frequently used item,달력에서 자주 이용하는 항목을 즐겨찾기에 넣습니다.
+cinema,change_language,set interface language,영화관에서 사용 언어를 변경합니다.
+calendar,decline_invite,reject an event invitation,달력에서 초대받은 일정을 거절합니다.
+garden,remove_favorite,unbookmark a saved item,정원에서 즐겨찾기 항목을 제거합니다.
+music,find_artist,search musician profiles,음악에서 음악가 정보를 검색합니다.
+code,read_notice,read maintenance announcement,코드저장소에서 정기 점검 공지를 확인합니다.
+recipe,update_alerts,manage notification subscription,요리에서 알림 수신 설정을 수정합니다.
+rail,search_trips,find departures between stations,철도에서 역 사이 열차 시각표를 검색합니다.
+meetings,filter_date,filter records by date range,회의에서 기간에 맞는 기록만 남깁니다.
+course,share_link,copy saved item link,강의실에서 저장한 항목의 공유 링크를 복사합니다.
+support,filter_date,filter records by date range,고객센터에서 기간에 맞는 기록만 남깁니다.
+mail,read_notice,read maintenance announcement,전자우편에서 정기 점검 공지를 확인합니다.
+inventory,send_feedback,post feedback about service,창고에서 개선 의견을 보냅니다.
+sports,remove_favorite,unbookmark a saved item,스포츠에서 즐겨찾기 항목을 제거합니다.
+accounting,change_language,set interface language,가계부에서 사용 언어를 변경합니다.
+calendar,contact_staff,request support from staff,달력에서 담당자에게 도움을 요청합니다.
+accounting,list_locations,browse all service locations,가계부에서 서비스를 이용할 수 있는 곳을 나열합니다.
+meetings,assign_action,allocate follow up task to attendee,회의에서 참석자에게 후속 업무를 배정합니다.
+meetings,mute_all,silence participant microphones,회의에서 모든 참가자의 마이크를 끕니다.
+accounting,export_history,download past activity report,가계부에서 과거 이용 내역을 내려받습니다.
+parcel,report_damage,submit damage report,택배에서 파손 신고를 등록합니다.
+code,filter_date,filter records by date range,코드저장소에서 기간에 맞는 기록만 남깁니다.
+music,change_language,set interface language,음악에서 사용 언어를 변경합니다.
+parcel,change_address,update delivery destination,택배에서 받는 곳의 주소를 변경합니다.
+meetings,send_summary,distribute meeting recap,회의에서 회의 요약을 전달합니다.
+recipe,list_locations,browse all service locations,요리에서 서비스를 이용할 수 있는 곳을 나열합니다.
+support,cancel_request,cancel pending service request,고객센터에서 접수 대기 중인 신청을 취소합니다.
+rail,buy_pass,purchase a commuter pass,철도에서 정기권을 구매합니다.
+support,merge_duplicate,combine repeated inquiries,고객센터에서 중복 문의를 하나로 합칩니다.
+inventory,adjust_count,reconcile physical count differences,창고에서 실사 수량과 장부 차이를 조정합니다.
+music,filter_date,filter records by date range,음악에서 기간에 맞는 기록만 남깁니다.
+code,list_locations,browse all service locations,코드저장소에서 서비스를 이용할 수 있는 곳을 나열합니다.
+music,share_link,copy saved item link,음악에서 저장한 항목의 공유 링크를 복사합니다.
+rail,read_notice,read maintenance announcement,철도에서 정기 점검 공지를 확인합니다.
+accounting,compare_months,compare spending across two months,가계부에서 두 달의 소비를 비교합니다.
+rail,export_history,download past activity report,철도에서 과거 이용 내역을 내려받습니다.
+weather,view_statistics,summarize monthly usage statistics,기상에서 월별 사용 통계를 요약합니다.
+sports,cancel_request,cancel pending service request,스포츠에서 접수 대기 중인 신청을 취소합니다.
+lodging,reserve_room,make a hotel booking,숙소에서 숙소 객실을 예약합니다.
+rail,filter_date,filter records by date range,철도에서 기간에 맞는 기록만 남깁니다.
+weather,list_locations,browse all service locations,기상에서 서비스를 이용할 수 있는 곳을 나열합니다.
+code,share_link,copy saved item link,코드저장소에서 저장한 항목의 공유 링크를 복사합니다.
+accounting,categorize,change transaction category,가계부에서 거래의 분류 항목을 수정합니다.
+library,reserve_seat,book a reading room seat,도서관에서 열람실 좌석을 신청합니다.
+library,list_locations,browse all service locations,도서관에서 서비스를 이용할 수 있는 곳을 나열합니다.
+meetings,send_feedback,post feedback about service,회의에서 개선 의견을 보냅니다.
+mail,download_file,download an email attachment,전자우편에서 메일 첨부 파일을 내려받습니다.
+parcel,view_statistics,summarize monthly usage statistics,택배에서 월별 사용 통계를 요약합니다.
+museum,list_exhibits,browse current exhibitions,박물관에서 진행 중인 전시를 안내합니다.
+support,list_locations,browse all service locations,고객센터에서 서비스를 이용할 수 있는 곳을 나열합니다.
+meetings,cancel_request,cancel pending service request,회의에서 접수 대기 중인 신청을 취소합니다.
+recipe,cancel_request,cancel pending service request,요리에서 접수 대기 중인 신청을 취소합니다.
+parcel,proof_delivery,retrieve handover confirmation,택배에서 인수 확인 증빙을 받습니다.
+lodging,send_feedback,post feedback about service,숙소에서 개선 의견을 보냅니다.
+museum,update_alerts,manage notification subscription,박물관에서 알림 수신 설정을 수정합니다.
+calendar,repeat_event,enable recurring appointments,달력에서 일정을 반복하도록 지정합니다.
+weather,contact_staff,request support from staff,기상에서 담당자에게 도움을 요청합니다.
+lodging,filter_date,filter records by date range,숙소에서 기간에 맞는 기록만 남깁니다.
+course,view_grades,check scores by semester,강의실에서 학기별 성적을 조회합니다.
+support,assign_agent,select responsible service agent,고객센터에서 상담 담당자를 배정합니다.
+accounting,set_budget,set monthly spending limit,가계부에서 월간 지출 한도를 정합니다.
+cinema,apply_coupon,redeem discount voucher,영화관에서 관람 할인권을 적용합니다.
+lodging,late_checkout,request extended departure time,숙소에서 늦은 퇴실을 신청합니다.
+library,remove_favorite,unbookmark a saved item,도서관에서 즐겨찾기 항목을 제거합니다.
+course,filter_date,filter records by date range,강의실에서 기간에 맞는 기록만 남깁니다.
+rail,refund_ticket,cancel ticket for refund,철도에서 승차권을 취소하고 환불합니다.
+music,append_track,add one song to a list,음악에서 목록에 한 곡을 추가합니다.
+code,view_statistics,summarize monthly usage statistics,코드저장소에서 월별 사용 통계를 요약합니다.
+mail,remove_favorite,unbookmark a saved item,전자우편에서 즐겨찾기 항목을 제거합니다.
+museum,book_tour,reserve a guided tour,박물관에서 해설사 관람을 예약합니다.
+garden,identify_plant,recognize a species from leaf photo,정원에서 잎 사진으로 식물 종류를 확인합니다.
+museum,send_feedback,post feedback about service,박물관에서 개선 의견을 보냅니다.
+museum,change_language,set interface language,박물관에서 사용 언어를 변경합니다.
+garden,pest_guide,show insect prevention instructions,정원에서 해충 예방법을 안내합니다.
+recipe,export_history,download past activity report,요리에서 과거 이용 내역을 내려받습니다.
+sports,export_history,download past activity report,스포츠에서 과거 이용 내역을 내려받습니다.
+parcel,send_feedback,post feedback about service,택배에서 개선 의견을 보냅니다.
+garden,water_plan,schedule plant watering intervals,정원에서 식물 물주기 일정을 정합니다.
+sports,next_fixture,look up next match schedule,스포츠에서 다음 경기 일정을 확인합니다.
+support,read_notice,read maintenance announcement,고객센터에서 정기 점검 공지를 확인합니다.
+accounting,show_balance,display current account balance,가계부에서 현재 계좌 잔액을 조회합니다.
+parcel,book_pickup,schedule a courier collection at home,택배에서 방문 수거를 신청합니다.
+rail,contact_staff,request support from staff,철도에서 담당자에게 도움을 요청합니다.
+cinema,view_trailer,open official preview,영화관에서 영화 예고편을 엽니다.
+support,measure_wait,average response waiting time,고객센터에서 평균 답변 대기 시간을 집계합니다.
+course,list_locations,browse all service locations,강의실에서 서비스를 이용할 수 있는 곳을 나열합니다.
+garden,change_language,set interface language,정원에서 사용 언어를 변경합니다.
+cinema,save_favorite,bookmark a frequently used item,영화관에서 자주 이용하는 항목을 즐겨찾기에 넣습니다.
+weather,remove_favorite,unbookmark a saved item,기상에서 즐겨찾기 항목을 제거합니다.
+weather,radar_map,radar image of moving clouds,기상에서 구름 이동 레이더 지도를 봅니다.
+course,replay_video,watch recorded lecture again,강의실에서 녹화 강의를 다시 봅니다.
+library,renew_loan,extend a borrowed book due date,도서관에서 대출 기간을 연장합니다.
+parcel,estimate_fee,calculate shipping price by weight,택배에서 무게에 따른 배송비를 계산합니다.
+meetings,view_statistics,summarize monthly usage statistics,회의에서 월별 사용 통계를 요약합니다.
+calendar,export_history,download past activity report,달력에서 과거 이용 내역을 내려받습니다.
+accounting,remove_favorite,unbookmark a saved item,가계부에서 즐겨찾기 항목을 제거합니다.
+museum,save_favorite,bookmark a frequently used item,박물관에서 자주 이용하는 항목을 즐겨찾기에 넣습니다.
+parcel,update_alerts,manage notification subscription,택배에서 알림 수신 설정을 수정합니다.
+recipe,set_timer,start a cooking countdown,요리에서 조리 타이머를 시작합니다.
+lodging,save_favorite,bookmark a frequently used item,숙소에서 자주 이용하는 항목을 즐겨찾기에 넣습니다.
+library,share_link,copy saved item link,도서관에서 저장한 항목의 공유 링크를 복사합니다.
+calendar,invite_guests,add meeting attendees,달력에서 일정에 참석자를 초대합니다.
+lodging,change_dates,modify stay dates,숙소에서 숙박 날짜를 바꿉니다.
+parcel,save_favorite,bookmark a frequently used item,택배에서 자주 이용하는 항목을 즐겨찾기에 넣습니다.
+weather,week_forecast,seven day temperature forecast,기상에서 한 주의 예상 기온을 조회합니다.
+support,send_feedback,post feedback about service,고객센터에서 개선 의견을 보냅니다.
+music,remove_favorite,unbookmark a saved item,음악에서 즐겨찾기 항목을 제거합니다.
+rail,list_locations,browse all service locations,철도에서 서비스를 이용할 수 있는 곳을 나열합니다.
+mail,schedule_send,defer delivery until a specified time,전자우편에서 메일 예약 발송을 설정합니다.
+library,view_statistics,summarize monthly usage statistics,도서관에서 월별 사용 통계를 요약합니다.
+meetings,book_room,reserve an empty conference room,회의에서 비어 있는 회의실을 예약합니다.
+sports,share_link,copy saved item link,스포츠에서 저장한 항목의 공유 링크를 복사합니다.
+sports,list_lineup,get starting players,스포츠에서 선발 선수 명단을 조회합니다.
+accounting,list_recurring,find repeating monthly charges,가계부에서 매달 나가는 고정비를 찾습니다.
+weather,change_language,set interface language,기상에서 사용 언어를 변경합니다.
+garden,light_needs,estimate daily sunlight requirements,정원에서 햇빛이 필요한 시간을 조회합니다.
+museum,contact_staff,request support from staff,박물관에서 담당자에게 도움을 요청합니다.
+parcel,export_history,download past activity report,택배에서 과거 이용 내역을 내려받습니다.
+lodging,contact_staff,request support from staff,숙소에서 담당자에게 도움을 요청합니다.
+support,view_statistics,summarize monthly usage statistics,고객센터에서 월별 사용 통계를 요약합니다.
+library,update_alerts,manage notification subscription,도서관에서 알림 수신 설정을 수정합니다.
+support,remove_favorite,unbookmark a saved item,고객센터에서 즐겨찾기 항목을 제거합니다.
+meetings,list_locations,browse all service locations,회의에서 서비스를 이용할 수 있는 곳을 나열합니다.
+parcel,cancel_request,cancel pending service request,택배에서 접수 대기 중인 신청을 취소합니다.
+support,export_history,download past activity report,고객센터에서 과거 이용 내역을 내려받습니다.
+inventory,save_favorite,bookmark a frequently used item,창고에서 자주 이용하는 항목을 즐겨찾기에 넣습니다.
+parcel,remove_favorite,unbookmark a saved item,택배에서 즐겨찾기 항목을 제거합니다.
+recipe,change_language,set interface language,요리에서 사용 언어를 변경합니다.
+garden,update_alerts,manage notification subscription,정원에서 알림 수신 설정을 수정합니다.
+code,run_tests,start automated test suite,코드저장소에서 자동 테스트를 실행합니다.
+cinema,cancel_request,cancel pending service request,영화관에서 접수 대기 중인 신청을 취소합니다.
+weather,sun_times,sunrise and sunset times,기상에서 일출과 일몰 시각을 확인합니다.
+code,diff_commits,compare changes between revisions,코드저장소에서 두 커밋의 차이를 확인합니다.
+meetings,update_alerts,manage notification subscription,회의에서 알림 수신 설정을 수정합니다.
+music,share_playlist,publish a listening list link,음악에서 재생 목록 공유 링크를 발급합니다.
+code,cancel_request,cancel pending service request,코드저장소에서 접수 대기 중인 신청을 취소합니다.
+code,request_review,ask a contributor for review,코드저장소에서 기여자에게 코드 검토를 요청합니다.
+course,read_notice,read maintenance announcement,강의실에서 정기 점검 공지를 확인합니다.
+rail,share_link,copy saved item link,철도에서 저장한 항목의 공유 링크를 복사합니다.
+calendar,change_language,set interface language,달력에서 사용 언어를 변경합니다.
+museum,share_link,copy saved item link,박물관에서 저장한 항목의 공유 링크를 복사합니다.
+garden,send_feedback,post feedback about service,정원에서 개선 의견을 보냅니다.
+weather,hourly_rain,hourly precipitation probability,기상에서 시간별 강수 확률을 조회합니다.
+accounting,scan_receipt,extract totals from a receipt image,가계부에서 영수증 사진에서 금액을 읽습니다.
+music,read_notice,read maintenance announcement,음악에서 정기 점검 공지를 확인합니다.
+lodging,share_link,copy saved item link,숙소에서 저장한 항목의 공유 링크를 복사합니다.
+garden,share_link,copy saved item link,정원에서 저장한 항목의 공유 링크를 복사합니다.
+inventory,cancel_request,cancel pending service request,창고에서 접수 대기 중인 신청을 취소합니다.
+course,update_alerts,manage notification subscription,강의실에서 알림 수신 설정을 수정합니다.
+cinema,share_link,copy saved item link,영화관에서 저장한 항목의 공유 링크를 복사합니다.
+lodging,request_towels,order extra bath towels,숙소에서 추가 수건을 요청합니다.
+cinema,show_times,list screening schedule,영화관에서 영화 상영 시간을 조회합니다.
+meetings,share_link,copy saved item link,회의에서 저장한 항목의 공유 링크를 복사합니다.
+library,place_hold,reserve a checked out copy,도서관에서 대출 중인 책을 예약합니다.
+inventory,list_locations,browse all service locations,창고에서 서비스를 이용할 수 있는 곳을 나열합니다.
+recipe,calculate_calories,estimate energy per serving,요리에서 한 끼의 열량을 계산합니다.
+museum,get_hours,check museum opening hours,박물관에서 개관 시간과 휴관일을 확인합니다.
+parcel,read_notice,read maintenance announcement,택배에서 정기 점검 공지를 확인합니다.
+garden,cancel_request,cancel pending service request,정원에서 접수 대기 중인 신청을 취소합니다.
+rail,remove_favorite,unbookmark a saved item,철도에서 즐겨찾기 항목을 제거합니다.
+calendar,update_alerts,manage notification subscription,달력에서 알림 수신 설정을 수정합니다.
+museum,list_locations,browse all service locations,박물관에서 서비스를 이용할 수 있는 곳을 나열합니다.
+rail,change_seat,choose a different train seat,철도에서 열차 좌석을 교체합니다.
+museum,locate_art,find gallery location of an artwork,박물관에서 작품이 있는 전시실을 찾습니다.
+lodging,update_alerts,manage notification subscription,숙소에서 알림 수신 설정을 수정합니다.
+calendar,share_link,copy saved item link,달력에서 저장한 항목의 공유 링크를 복사합니다.
+sports,filter_date,filter records by date range,스포츠에서 기간에 맞는 기록만 남깁니다.
+parcel,filter_date,filter records by date range,택배에서 기간에 맞는 기록만 남깁니다.
+music,cancel_request,cancel pending service request,음악에서 접수 대기 중인 신청을 취소합니다.
+course,ask_tutor,post a question to instructor,강의실에서 강사에게 질문을 남깁니다.
+inventory,receive_goods,record incoming goods,창고에서 입고 내역을 등록합니다.
+museum,read_biography,artist profile and biography,박물관에서 작가의 약력을 조회합니다.
+accounting,record_expense,log a new spending transaction,가계부에서 지출 내역을 입력합니다.
+lodging,view_statistics,summarize monthly usage statistics,숙소에서 월별 사용 통계를 요약합니다.
+code,list_releases,browse published version history,코드저장소에서 출시된 버전 목록을 출력합니다.
+parcel,print_waybill,generate printable shipping label,택배에서 운송장을 출력합니다.
+inventory,contact_staff,request support from staff,창고에서 담당자에게 도움을 요청합니다.
+inventory,change_language,set interface language,창고에서 사용 언어를 변경합니다.
+library,issue_card,create a reader membership card,도서관에서 회원증을 발급합니다.
+museum,remove_favorite,unbookmark a saved item,박물관에서 즐겨찾기 항목을 제거합니다.
+lodging,read_notice,read maintenance announcement,숙소에서 정기 점검 공지를 확인합니다.
+museum,read_notice,read maintenance announcement,박물관에서 정기 점검 공지를 확인합니다.
+cinema,update_alerts,manage notification subscription,영화관에서 알림 수신 설정을 수정합니다.
+museum,export_history,download past activity report,박물관에서 과거 이용 내역을 내려받습니다.
+cinema,remove_favorite,unbookmark a saved item,영화관에서 즐겨찾기 항목을 제거합니다.
+recipe,send_feedback,post feedback about service,요리에서 개선 의견을 보냅니다.
+support,share_link,copy saved item link,고객센터에서 저장한 항목의 공유 링크를 복사합니다.
+accounting,filter_date,filter records by date range,가계부에서 기간에 맞는 기록만 남깁니다.
+accounting,contact_staff,request support from staff,가계부에서 담당자에게 도움을 요청합니다.
+inventory,check_stock,show remaining stock by product,창고에서 상품의 남은 수량을 확인합니다.
+rail,track_delay,check live train delay,철도에서 실시간 열차 지연을 확인합니다.
+rail,get_platform,look up boarding platform,철도에서 열차 탑승 승강장을 조회합니다.
+library,filter_date,filter records by date range,도서관에서 기간에 맞는 기록만 남깁니다.
+recipe,scale_portions,resize quantities by serving count,요리에서 인분에 맞게 재료 양을 변환합니다.
+meetings,remove_favorite,unbookmark a saved item,회의에서 즐겨찾기 항목을 제거합니다.
+accounting,share_link,copy saved item link,가계부에서 저장한 항목의 공유 링크를 복사합니다.
+music,sort_album,sort albums by release date,음악에서 앨범을 발매일 순으로 정렬합니다.
+garden,check_soil,read soil moisture sensor,정원에서 토양 수분 측정값을 읽습니다.
+music,export_history,download past activity report,음악에서 과거 이용 내역을 내려받습니다.
+course,contact_staff,request support from staff,강의실에서 담당자에게 도움을 요청합니다.
+sports,book_ticket,reserve a seat in the stands,스포츠에서 관람석을 예매합니다.
+lodging,remove_favorite,unbookmark a saved item,숙소에서 즐겨찾기 항목을 제거합니다.
+calendar,send_feedback,post feedback about service,달력에서 개선 의견을 보냅니다.
+parcel,list_locations,browse all service locations,택배에서 서비스를 이용할 수 있는 곳을 나열합니다.
+calendar,list_locations,browse all service locations,달력에서 서비스를 이용할 수 있는 곳을 나열합니다.
+sports,read_notice,read maintenance announcement,스포츠에서 정기 점검 공지를 확인합니다.
+rail,reserve_bike,book a space for a bicycle,철도에서 자전거 거치 공간을 예약합니다.
+museum,rent_audio,borrow a multilingual audio guide,박물관에서 오디오 안내 기기를 대여합니다.
+mail,mark_spam,move unwanted mail to junk,전자우편에서 스팸 편지함으로 이동합니다.
+garden,read_notice,read maintenance announcement,정원에서 정기 점검 공지를 확인합니다.
+rail,update_alerts,manage notification subscription,철도에서 알림 수신 설정을 수정합니다.
+museum,buy_ticket,purchase museum admission tickets,박물관에서 입장권을 구매합니다.
+parcel,contact_staff,request support from staff,택배에서 담당자에게 도움을 요청합니다.
+sports,update_alerts,manage notification subscription,스포츠에서 알림 수신 설정을 수정합니다.
+weather,filter_date,filter records by date range,기상에서 기간에 맞는 기록만 남깁니다.
+recipe,view_statistics,summarize monthly usage statistics,요리에서 월별 사용 통계를 요약합니다.
+lodging,export_history,download past activity report,숙소에서 과거 이용 내역을 내려받습니다.
+garden,view_statistics,summarize monthly usage statistics,정원에서 월별 사용 통계를 요약합니다.
+cinema,filter_date,filter records by date range,영화관에서 기간에 맞는 기록만 남깁니다.
+calendar,find_free,compare availability for an empty slot,달력에서 빈 시간을 찾습니다.
+support,save_favorite,bookmark a frequently used item,고객센터에서 자주 이용하는 항목을 즐겨찾기에 넣습니다.
+course,send_feedback,post feedback about service,강의실에서 개선 의견을 보냅니다.
+museum,view_statistics,summarize monthly usage statistics,박물관에서 월별 사용 통계를 요약합니다.
+code,change_language,set interface language,코드저장소에서 사용 언어를 변경합니다.
+inventory,filter_date,filter records by date range,창고에서 기간에 맞는 기록만 남깁니다.
+sports,save_favorite,bookmark a frequently used item,스포츠에서 자주 이용하는 항목을 즐겨찾기에 넣습니다.
+inventory,remove_favorite,unbookmark a saved item,창고에서 즐겨찾기 항목을 제거합니다.
+rail,change_language,set interface language,철도에서 사용 언어를 변경합니다.
+mail,unsubscribe_list,remove address from newsletter list,전자우편에서 소식지 구독을 해지합니다.
+mail,list_locations,browse all service locations,전자우편에서 서비스를 이용할 수 있는 곳을 나열합니다.
+accounting,save_favorite,bookmark a frequently used item,가계부에서 자주 이용하는 항목을 즐겨찾기에 넣습니다.
+recipe,filter_date,filter records by date range,요리에서 기간에 맞는 기록만 남깁니다.
+rail,send_feedback,post feedback about service,철도에서 개선 의견을 보냅니다.
+code,export_history,download past activity report,코드저장소에서 과거 이용 내역을 내려받습니다.
+lodging,get_receipt,download paid stay invoice,숙소에서 숙박 결제 영수증을 받습니다.
+recipe,find_dish,match dishes to ingredients on hand,요리에서 보유 재료로 만들 요리를 찾습니다.
+cinema,view_statistics,summarize monthly usage statistics,영화관에서 월별 사용 통계를 요약합니다.
+garden,export_history,download past activity report,정원에서 과거 이용 내역을 내려받습니다.
+sports,contact_staff,request support from staff,스포츠에서 담당자에게 도움을 요청합니다.
+music,send_feedback,post feedback about service,음악에서 개선 의견을 보냅니다.
+recipe,contact_staff,request support from staff,요리에서 담당자에게 도움을 요청합니다.
+music,view_statistics,summarize monthly usage statistics,음악에서 월별 사용 통계를 요약합니다.
+code,read_file,fetch file contents at path,코드저장소에서 경로에 있는 파일 내용을 읽습니다.
+cinema,cancel_booking,cancel a cinema reservation,영화관에서 관람 예매를 취소합니다.
+sports,match_score,check live game score,스포츠에서 진행 중인 경기 점수를 봅니다.
+meetings,share_screen,enable screen presentation,회의에서 화면 공유를 시작합니다.
+recipe,save_favorite,bookmark a frequently used item,요리에서 자주 이용하는 항목을 즐겨찾기에 넣습니다.
+calendar,remove_favorite,unbookmark a saved item,달력에서 즐겨찾기 항목을 제거합니다.
+code,save_favorite,bookmark a frequently used item,코드저장소에서 자주 이용하는 항목을 즐겨찾기에 넣습니다.
+library,contact_staff,request support from staff,도서관에서 담당자에게 도움을 요청합니다.
+course,download_notes,get lecture notes,강의실에서 수업 자료를 내려받습니다.
+mail,export_history,download past activity report,전자우편에서 과거 이용 내역을 내려받습니다.
+cinema,list_locations,browse all service locations,영화관에서 서비스를 이용할 수 있는 곳을 나열합니다.
+lodging,verify_parking,confirm guest parking availability,숙소에서 투숙객 주차 가능 여부를 확인합니다.
+rail,save_favorite,bookmark a frequently used item,철도에서 자주 이용하는 항목을 즐겨찾기에 넣습니다.
+meetings,read_notice,read maintenance announcement,회의에서 정기 점검 공지를 확인합니다.
+meetings,save_favorite,bookmark a frequently used item,회의에서 자주 이용하는 항목을 즐겨찾기에 넣습니다.
+mail,send_message,deliver a new email,전자우편에서 새 메일을 발송합니다.
+sports,season_table,rank teams by season points,스포츠에서 시즌 순위를 표시합니다.
+calendar,import_ics,load events from an ICS file,달력에서 외부 일정 파일을 가져옵니다.
+mail,save_favorite,bookmark a frequently used item,전자우편에서 자주 이용하는 항목을 즐겨찾기에 넣습니다.
+weather,read_notice,read maintenance announcement,기상에서 정기 점검 공지를 확인합니다.
+calendar,read_notice,read maintenance announcement,달력에서 정기 점검 공지를 확인합니다.
+meetings,start_vote,open a live poll,회의에서 참석자 투표를 시작합니다.
+lodging,cancel_request,cancel pending service request,숙소에서 접수 대기 중인 신청을 취소합니다.
+cinema,contact_staff,request support from staff,영화관에서 담당자에게 도움을 요청합니다.
+library,send_feedback,post feedback about service,도서관에서 개선 의견을 보냅니다.
+code,update_alerts,manage notification subscription,코드저장소에서 알림 수신 설정을 수정합니다.
+accounting,record_income,register a new income payment,가계부에서 수입을 기록합니다.
+music,show_genres,display popular genre statistics,음악에서 장르별 인기도를 확인합니다.
+support,open_ticket,create a support case,고객센터에서 문의 접수 건을 생성합니다.
+sports,send_feedback,post feedback about service,스포츠에서 개선 의견을 보냅니다.
+rail,estimate_fare,calculate travel fare,철도에서 승차 요금을 계산합니다.
+calendar,set_reminder,configure alerts before an event,달력에서 일정 전 알림을 설정합니다.
+garden,save_favorite,bookmark a frequently used item,정원에서 자주 이용하는 항목을 즐겨찾기에 넣습니다.
+code,contact_staff,request support from staff,코드저장소에서 담당자에게 도움을 요청합니다.
+course,remove_favorite,unbookmark a saved item,강의실에서 즐겨찾기 항목을 제거합니다.
+weather,send_feedback,post feedback about service,기상에서 개선 의견을 보냅니다.
+weather,snow_depth,new snow accumulation,기상에서 새로 쌓인 눈의 양을 확인합니다.
+cinema,export_history,download past activity report,영화관에서 과거 이용 내역을 내려받습니다.
+parcel,change_language,set interface language,택배에서 사용 언어를 변경합니다.
+weather,wind_report,current wind speed and direction,기상에서 현재 풍속과 풍향을 알려 줍니다.
+calendar,filter_date,filter records by date range,달력에서 기간에 맞는 기록만 남깁니다.
+meetings,change_language,set interface language,회의에서 사용 언어를 변경합니다.
+support,close_case,mark inquiry resolved,고객센터에서 해결한 문의를 종료합니다.
+support,escalate_priority,raise ticket urgency,고객센터에서 문의 처리 우선순위를 높입니다.
+music,new_playlist,create a named playlist,음악에서 재생 목록을 새로 만듭니다.
+weather,save_favorite,bookmark a frequently used item,기상에서 자주 이용하는 항목을 즐겨찾기에 넣습니다.
+music,remove_duplicates,remove repeated tracks,음악에서 중복 곡을 제거합니다.
+recipe,remove_favorite,unbookmark a saved item,요리에서 즐겨찾기 항목을 제거합니다.
+guide,show_help,Read service instructions,서비스 이용 방법을 안내합니다.
+rail,cancel_request,cancel pending service request,철도에서 접수 대기 중인 신청을 취소합니다.
+library,return_book,record a borrowed item return,도서관에서 빌린 도서를 반납 처리합니다.
+recipe,share_link,copy saved item link,요리에서 저장한 항목의 공유 링크를 복사합니다.
+sports,team_news,read team announcements,스포츠에서 구단 소식을 확인합니다.
+museum,check_access,wheelchair accessibility and elevators,박물관에서 휠체어 이동과 승강기 정보를 확인합니다.
+cinema,send_feedback,post feedback about service,영화관에서 개선 의견을 보냅니다.
+code,create_issue,open bug report,코드저장소에서 문제 추적 항목을 등록합니다.
+inventory,export_history,download past activity report,창고에서 과거 이용 내역을 내려받습니다.
+music,contact_staff,request support from staff,음악에서 담당자에게 도움을 요청합니다.
+garden,track_growth,record plant height changes,정원에서 식물의 키 변화를 기록합니다.
+inventory,update_alerts,manage notification subscription,창고에서 알림 수신 설정을 수정합니다.
+meetings,list_agenda,show discussion topics,회의에서 회의 안건을 조회합니다.
+cinema,find_theaters,locate nearby movie theaters,영화관에서 근처 영화관을 찾습니다.
+code,send_feedback,post feedback about service,코드저장소에서 개선 의견을 보냅니다.
+weather,update_alerts,manage notification subscription,기상에서 알림 수신 설정을 수정합니다.
+weather,cancel_request,cancel pending service request,기상에서 접수 대기 중인 신청을 취소합니다.
+support,contact_staff,request support from staff,고객센터에서 담당자에게 도움을 요청합니다.
+mail,view_statistics,summarize monthly usage statistics,전자우편에서 월별 사용 통계를 요약합니다.
+course,view_statistics,summarize monthly usage statistics,강의실에서 월별 사용 통계를 요약합니다.
+inventory,check_expiry,list products nearing expiration,창고에서 유통기한이 임박한 제품을 찾습니다.
+cinema,book_seats,reserve adjacent movie seats,영화관에서 붙어 있는 영화 좌석을 예매합니다.
+course,save_favorite,bookmark a frequently used item,강의실에서 자주 이용하는 항목을 즐겨찾기에 넣습니다.
+library,save_favorite,bookmark a frequently used item,도서관에서 자주 이용하는 항목을 즐겨찾기에 넣습니다.

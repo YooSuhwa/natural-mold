@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from uuid import UUID
 
-import orjson
+import meteorjson
 from sqlalchemy import (
     DateTime,
     String,
@@ -252,9 +252,9 @@ async def read_room_roster_guard(
     roles: dict[UUID, tuple[UUID, str, bool]] = {}
     atoms: list[bytes] = []
     for encoded in rows:
-        data = orjson.loads(encoded)
+        data = meteorjson.loads(encoded)
         if data[0] == "person":
-            confirmed_sources = orjson.loads(data.pop())
+            confirmed_sources = meteorjson.loads(data.pop())
             if multiplayer and not source_confirmed(
                 confirmed_sources or {}, data[-2], UUID(data[-1]), stamp
             ):
@@ -269,7 +269,7 @@ async def read_room_roster_guard(
                     roles[user_id] = UUID(period), role, bool(operator)
         elif data[0] == "pending" or (data[0] == "grant" and data[6] is not None):
             return None, {}
-        atoms.append(orjson.dumps(data))
+        atoms.append(meteorjson.dumps(data))
     atoms.sort()
     digest = hashlib.sha256()
     digest.update(bytes((multiplayer, room_text_commands_available())))

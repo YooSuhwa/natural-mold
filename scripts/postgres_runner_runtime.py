@@ -323,6 +323,7 @@ def alembic_migration_roundtrip(
 def _pytest_env(run_root: Path) -> dict[str, str]:
     """Pass on only what the tests need. Without CI, pytest shortens failure messages."""
     allowed = {"PATH", "TMPDIR", "LANG", "LC_ALL", "TZ", "HOME", "USER", "LOGNAME", "CI"}
+    allowed.add("AGENTGATEWAY_BIN")
     env = {key: value for key, value in os.environ.items() if key in allowed}
     env.update(
         {

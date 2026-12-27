@@ -77,6 +77,21 @@ async def verified_retained_question_ids(
     )
 
 
+async def answers_saved_question(db: AsyncSession, run: ConversationRun) -> bool:
+    """Whether this turn repeats a question that the chat had saved, also after an approval."""
+    seen: set[UUID] = set()
+    while run.source == "resume" and run.parent_run_id and run.id not in seen:
+        seen.add(run.id)
+        parent = await db.get(ConversationRun, run.parent_run_id)
+        if parent is None or (parent.conversation_id, parent.tenant_id) != (
+            run.conversation_id,
+            run.tenant_id,
+        ):
+            return False
+        run = parent
+    return run.source == "regenerate"
+
+
 async def is_receipted_input(
     db: AsyncSession, context: OrgContext, conversation_id: UUID, value: UUID
 ) -> bool:

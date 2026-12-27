@@ -391,9 +391,7 @@ async def restore(
     await expect_redaction()
     assert not await db.scalar(select(MoldySummary.id).where(MoldySummary.status == "ready"))
     await config(db, "block")
-    for res in (await history(), await http.get(snapshot)):
-        assert res.json()["error"]["code"] == "CONVERSATION_GATE_POLICY_BLOCKED"
-        hidden(res, 422)
+    await expect_redaction()
     await config(db, "off")
     assert EMAIL in (await history()).text
     await _require_email_guard(db, "redact")

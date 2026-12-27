@@ -47,8 +47,13 @@ def _seed(db: Session, tenant: UUID) -> Handoffs:
     db.connection().execute(
         sa.insert(User).values(id=user_id, name="Tester", email=f"{user_id.hex}@job.test")
     )
-    model = Model(provider="openai", model_name="test", display_name="Test")
-    db.add_all([org, model])
+    model_id = uuid4()
+    db.connection().execute(
+        sa.insert(Model).values(
+            id=model_id, provider="openai", model_name="test", display_name="Test"
+        )
+    )
+    db.add(org)
     db.flush()
     scope = {"tenant_id": tenant, "org_id": org.id, "user_id": user_id}
 
@@ -60,7 +65,7 @@ def _seed(db: Session, tenant: UUID) -> Handoffs:
                 id=agent_id,
                 name=name,
                 runtime_name=make_agent_runtime_name(agent_id),
-                model_id=model.id,
+                model_id=model_id,
                 system_prompt="Test",
                 **scope,
             )
