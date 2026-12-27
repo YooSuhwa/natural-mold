@@ -245,6 +245,26 @@ async def test_gateway_settles_blocks_and_empty_answers(
     await assert_paid_answer(client, db, skill, monkeypatch, sent, answer, Decimal("0.00016215"))
 
 
+@pytest.mark.parametrize("kind", ["refusal", "tool_use", "tool_call", "function_call"])
+def test_interruption_blocks_override_apparently_complete_text(kind):
+    content = [{"type": "text", "text": "partial"}, {"type": kind, "id": "pending"}]
+    assert gateway.answer_text(content) is None
+    receipt = gateway.read_receipt(response(text=content))
+    assert receipt.content is None
+    assert receipt.charged == Decimal("0.00016215")
+
+
+@pytest.mark.parametrize("field", ["refusal", "tool_calls", "invalid_tool_calls", "function_call"])
+def test_interrupted_gateway_reply_preserves_the_exact_charge_but_not_the_grade(field):
+    raw = response(text='{"goal_met":')
+    body = raw.json()
+    body["choices"][0]["message"][field] = "declined" if field == "refusal" else [{"id": "call"}]
+    receipt = gateway.read_receipt(httpx.Response(200, headers=raw.headers, json=body))
+    assert receipt.content is None
+    assert receipt.call_id == "unique"
+    assert receipt.charged == Decimal("0.00016215")
+
+
 @pytest.mark.parametrize("count", [None, 0, 2])
 def test_missing_or_ambiguous_choices_preserve_the_charge_only(count):
     raw = response()

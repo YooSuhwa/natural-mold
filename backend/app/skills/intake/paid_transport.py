@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from time import monotonic_ns
 from uuid import uuid5
@@ -23,6 +23,34 @@ from . import evaluation_gateway, evaluation_send, paid
 from .evidence import held, now
 
 
+@dataclass(frozen=True, slots=True)
+class PaidAnswer:
+    text: str
+    finished: bool
+
+
+def _final_answer(response) -> PaidAnswer:
+    text = evaluation_gateway.answer_text(response.content)
+    if text is None:
+        raise held()
+    if isinstance(response, evaluation_gateway.Receipt):
+        return PaidAnswer(text, True)
+    metadata = getattr(response, "response_metadata", None) or {}
+    additional = getattr(response, "additional_kwargs", None) or {}
+    if (
+        not isinstance(metadata, dict)
+        or not isinstance(additional, dict)
+        or not evaluation_gateway.is_final_message(metadata)
+        or not evaluation_gateway.is_final_message(additional)
+        or getattr(response, "tool_calls", None)
+        or getattr(response, "invalid_tool_calls", None)
+        or hit_output_limit(response)
+    ):
+        raise held()
+    finished = any(metadata.get(k) for k in ("finish_reason", "stop_reason", "status"))
+    return PaidAnswer(text, finished)
+
+
 class PaidCaller:
     def __init__(self, db, context, mounted):
         self.db = db
@@ -34,6 +62,9 @@ class PaidCaller:
         self._lock = asyncio.Lock()
 
     async def request(self, slot, system, payload):
+        return (await self.request_answer(slot, system, payload)).text
+
+    async def request_answer(self, slot, system, payload) -> PaidAnswer:
         async with self._lock:
             return await self._send(slot, system, payload)
 
@@ -119,7 +150,4 @@ class PaidCaller:
             or outgoing > paid.OUTPUT_LIMIT
         ):
             raise held()
-        text = evaluation_gateway.answer_text(response.content)
-        if text is None or hit_output_limit(response):
-            raise held()
-        return text
+        return _final_answer(response)

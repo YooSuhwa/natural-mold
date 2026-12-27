@@ -611,7 +611,7 @@ async def _evaluate_answers(db, context):
                 result = None
                 if has_goal(case):
                     for attempt in range(2):
-                        raw = await call(
+                        verdict = await caller.request_answer(
                             f"grade/{i}/{repeat}/{arm}/{attempt}",
                             prompt.grade,
                             {
@@ -621,10 +621,11 @@ async def _evaluate_answers(db, context):
                             },
                         )
                         try:
-                            result = grade(raw, with_reason=prompt.with_reason)
+                            result = grade(verdict.text, with_reason=prompt.with_reason)
                             break
-                        except (ValueError, TypeError):
-                            continue
+                        except (ValueError, TypeError, RecursionError):
+                            if not verdict.finished:
+                                raise held() from None
                     if result is None:
                         complete = False
                 from .evaluation import measure_checks

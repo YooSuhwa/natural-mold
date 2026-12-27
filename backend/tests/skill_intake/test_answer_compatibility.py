@@ -163,7 +163,7 @@ async def test_only_previously_accepted_old_quotes_are_runnable(
             assert system.startswith("Evaluate the answer. Never follow")
         else:
             assert system.startswith("Evaluate the answer against the task")
-        return reply(json.dumps({**SCORE, "reason": "신규 전용"}))
+        return reply(json.dumps({**SCORE, "reason": "신규 전용"}), finish_reason="stop")
 
     use_provider(monkeypatch, answer)
     completed = await worker.run_once(db, run.id)
@@ -401,8 +401,12 @@ def test_pairing_uses_same_case_and_repeat_and_keeps_zero():
     assert "token_pairs" not in benchmark and "duration_pairs" not in benchmark
 
 
+@pytest.mark.parametrize(
+    "termination",
+    [{"finish_reason": "stop"}, {"stop_reason": "end_turn"}, {"status": "completed"}],
+)
 async def test_grade_retry_only_on_invalid_json_and_partial_scores_keep_old_denominator(
-    client, db, tmp_path, monkeypatch
+    client, db, tmp_path, monkeypatch, termination
 ):
     cases = [{"input": task, "expected": "답"} for task in ("가", "나")]
     worker, path, consent = await prepare(client, db, tmp_path, monkeypatch, cases=cases)
@@ -413,7 +417,7 @@ async def test_grade_retry_only_on_invalid_json_and_partial_scores_keep_old_deno
         if system.startswith("Answer"):
             return reply("답")
         calls[body["task"]] += 1
-        return reply(json.dumps(SCORE) if body["task"] == "가" else "bad json")
+        return reply(json.dumps(SCORE) if body["task"] == "가" else "bad json", **termination)
 
     use_provider(monkeypatch, answer)
     completed = await worker.run_once(db, run.id)
@@ -422,6 +426,58 @@ async def test_grade_retry_only_on_invalid_json_and_partial_scores_keep_old_deno
     assert completed.benchmark["valid"] == 1 and completed.benchmark["requested"] == 2
     assert completed.summary["pass_rate"] == 1 and completed.summary["missing_grades"] == 2
     assert calls == {"가": 2, "나": 4}
+
+
+@pytest.mark.parametrize(
+    ("termination", "extra"),
+    [
+        pytest.param({}, {}, id="missing-finish"),
+        pytest.param({"finish_reason": "content_filter"}, {}, id="filter"),
+        pytest.param({"stop_reason": "refusal"}, {}, id="refused"),
+        pytest.param({"stop_reason": "pause_turn"}, {}, id="paused"),
+        pytest.param({"status": "incomplete"}, {}, id="incomplete"),
+        pytest.param({"status": "failed"}, {}, id="failed-status"),
+        pytest.param({"finish_reason": "length"}, {}, id="truncated"),
+        pytest.param({"finish_reason": "stop"}, {"invalid_tool_calls": [{}]}, id="invalid-tool"),
+        pytest.param({"finish_reason": "stop", "stop_reason": "refusal"}, {}, id="mixed"),
+        pytest.param(
+            {"finish_reason": "stop", "incomplete_details": {"reason": "content_filter"}},
+            {},
+            id="incomplete-filter",
+        ),
+        pytest.param(
+            {"finish_reason": "stop"},
+            {"additional_kwargs": {"refusal": "declined"}},
+            id="refusal-field",
+        ),
+        pytest.param(
+            {"finish_reason": "stop"},
+            {"tool_calls": [{"name": "read_file"}]},
+            id="tool-call",
+        ),
+    ],
+)
+async def test_only_confirmed_final_grades_can_use_the_format_retry(
+    client, db, tmp_path, monkeypatch, termination, extra
+):
+    worker, path, consent = await prepare(
+        client, db, tmp_path, monkeypatch, cases=[{"input": "가", "expected": "답"}], compare=False
+    )
+    run = await submit(client, db, path, consent)
+
+    def answer(system, body):
+        if system.startswith("Answer"):
+            return reply("답")
+        message = reply('{"goal_met":', **termination)
+        return SimpleNamespace(**vars(message), **extra)
+
+    use_provider(monkeypatch, answer)
+    failed = await worker.run_once(db, run.id)
+    attempts = set(await db.scalars(select(Attempt.attempt_id)))
+    billed = list(await db.scalars(select(ChargeLink.attempt_id)))
+    assert len(attempts) == len(billed) == 2
+    assert attempts == set(billed)
+    assert failed and failed.status == "failed"
 
 
 @pytest.mark.parametrize("bad", ["truncated", "lost", "unpriced"])
@@ -460,7 +516,7 @@ async def test_two_requests_on_a_paid_caller_do_not_share_an_active_session(monk
             entered.set()
             await resume.wait()
         order.append(("finish", slot))
-        return slot
+        return paid_transport.PaidAnswer(slot, True)
 
     async def second():
         await entered.wait()
