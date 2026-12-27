@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Final
 
-from sqlalchemy import func, select, update
+from sqlalchemy import Select, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.approvals.waiters import abandon_best_effort
@@ -509,6 +509,20 @@ async def refuse_run(db: AsyncSession, *, tenant_id: uuid.UUID | None, agent_id:
         raise stopped_error()
 
 
+def active_tool_stop(tenant_id: uuid.UUID, *keys: str) -> Select[tuple[uuid.UUID]]:
+    stopped = [uuid.uuid5(uuid.NAMESPACE_URL, key) for key in keys]
+    return (
+        select(EmergencyStop.id)
+        .where(
+            EmergencyStop.tenant_id == tenant_id,
+            EmergencyStop.status == "active",
+            EmergencyStop.scope_type == "tool",
+            EmergencyStop.scope_id.in_(stopped),
+        )
+        .limit(1)
+    )
+
+
 async def server_stopped(tenant_id: uuid.UUID, server_id: uuid.UUID) -> bool:
     """A stopped MCP server takes no call (checked in its own session, per call)."""
     async with tenant_session(SessionTenant(tenant_id), maker=async_session) as db:
@@ -528,6 +542,7 @@ __all__ = [
     "EmergencyStop",
     "STOPPED_CODE",
     "StopError",
+    "active_tool_stop",
     "refuse_run",
     "release",
     "server_stopped",

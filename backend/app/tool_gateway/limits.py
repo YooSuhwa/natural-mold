@@ -6,7 +6,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from uuid import NAMESPACE_URL, UUID, uuid5
+from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects import postgresql, sqlite
@@ -15,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from app.approvals import emergency
 from app.authz import tool_blocks
 from app.database import SessionTenant, metadata_sessions, tenant_session
-from app.models.emergency_stop import EmergencyStop
 from app.models.resource_policy import ResourcePolicy, ToolCallWindow
 from app.tool_gateway.contracts import PreparedCall, ToolCallContext
 
@@ -69,22 +68,13 @@ async def reserve_window(
 
 
 async def _limit(db: AsyncSession, actor: SessionTenant, key: str) -> int | str | None:
-    stopped = select(EmergencyStop.id).where(
-        EmergencyStop.tenant_id == actor.tenant_id,
-        EmergencyStop.status == "active",
-        EmergencyStop.scope_type == "tool",
-        EmergencyStop.scope_id == uuid5(NAMESPACE_URL, key),
+    maximum = await db.scalar(
+        select(ResourcePolicy.max_calls_per_minute).where(
+            ResourcePolicy.tenant_id == actor.tenant_id,
+            ResourcePolicy.org_id.is_(None),
+            ResourcePolicy.resource_key == key,
+        )
     )
-    configured = select(ResourcePolicy.max_calls_per_minute).where(
-        ResourcePolicy.tenant_id == actor.tenant_id,
-        ResourcePolicy.org_id.is_(None),
-        ResourcePolicy.resource_key == key,
-    )
-    blocked, maximum = (
-        await db.execute(select(stopped.exists(), configured.scalar_subquery()))
-    ).one()
-    if blocked:
-        return tool_blocks.STOPPED
     if maximum is None:
         return None
     if actor.user_id is None or maximum <= 0:

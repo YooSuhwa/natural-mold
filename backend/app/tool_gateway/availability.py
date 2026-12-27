@@ -131,6 +131,10 @@ async def _check(
         if key.startswith("tool:")
         else (ctx.tool_id if descriptor.executor == "builtin" else None)
     )
+    if await db.scalar(
+        emergency.active_tool_stop(tenant_id, key, *([f"tool:{bound}"] if bound else []))
+    ):
+        return tool_blocks.STOPPED
     if bound and descriptor.executor in ("http", "builtin"):
         tool_id = UUID(bound)
         tool = await db.get(Tool, tool_id, populate_existing=True)

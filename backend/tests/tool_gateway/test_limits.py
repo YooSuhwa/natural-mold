@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.tools.registry import registry
 from tests.authz.d04_support import add_server, seed_scope
 from tests.authz.e09_support import MEMBER, TENANT, acting_as, actions, make_admin
@@ -79,9 +80,15 @@ async def test_a_limit_alone_is_audited_and_clearable(
     assert removed["after"] is None
 
 
+@pytest.mark.parametrize("executors", ["mcp,http,builtin,workflow", "mcp,builtin,workflow"])
 async def test_tool_stop_blocks_dispatch_until_admin_release(
-    client: AsyncClient, db: AsyncSession, test_app: FastAPI, monkeypatch: pytest.MonkeyPatch
+    client: AsyncClient,
+    db: AsyncSession,
+    test_app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    executors: str,
 ) -> None:
+    monkeypatch.setattr(settings, "tool_gateway_executors", executors)
     tool, _ = await _registered(db)
     key = f"tool:{tool.id}"
     sent: list[str] = []
