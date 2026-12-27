@@ -233,6 +233,7 @@ def create_app() -> FastAPI:
             "X-Room-Filename",
             "X-Room-File-Id",
             "X-Expected-Version",
+            "X-Moldy-Private-Tab",
             "X-Moldy-Private-Inputs",
             "X-Moldy-Connection-Wait",
         ],

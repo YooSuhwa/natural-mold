@@ -30,6 +30,7 @@ async def test_a_cross_origin_write_with_the_frontend_headers_is_allowed(
 
 
 _AG_UI_RUNS = "/api/conversations/00000000-0000-0000-0000-000000000001/ag-ui/runs"
+_PRIVATE_RUNS = "/api/moldy/private/sessions/00000000-0000-0000-0000-000000000001/runs"
 
 
 @pytest.mark.parametrize(
@@ -43,9 +44,10 @@ _AG_UI_RUNS = "/api/conversations/00000000-0000-0000-0000-000000000001/ag-ui/run
             {"content-type", "x-csrf-token", "x-moldy-private-inputs", "x-moldy-connection-wait"},
         ),
         (f"{_AG_UI_RUNS}/client-id/stream", "GET", {"last-event-id"}),
+        (_PRIVATE_RUNS, "POST", {"content-type", "x-csrf-token", "x-moldy-private-tab"}),
     ],
 )
-async def test_ag_ui_cross_origin_submit_and_reconnect_preflight(
+async def test_chat_cross_origin_submit_and_reconnect_preflight(
     client: AsyncClient, path: str, method: str, request_headers: set[str]
 ) -> None:
     origin = settings.cors_origins_list[0]
