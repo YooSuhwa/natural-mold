@@ -111,6 +111,7 @@ async def matches_receipt(
                 SkillEvaluationRun.kind,
                 quote["quote_id"].as_string(),
                 quote["slot_routes"][purpose],
+                quote["direct_rates"],
             ).where(
                 SkillEvaluationRun.id == actor.job_id,
                 private_skill_child_predicate(SkillEvaluationRun, ctx),
@@ -119,9 +120,13 @@ async def matches_receipt(
     ).one_or_none()
     if not result:
         raise ContractError("scope_mismatch")
-    kind, plan_id, route = result
+    kind, plan_id, route, direct_rates = result
     if kind != "agent":
-        return True
+        if direct_rates is None:
+            return all(line.tokens_cached is None for line in lines)
+        if not isinstance(direct_rates, dict) or direct_rates.get("provider") != "openai":
+            return False
+        route = direct_rates
     if len(lines) != 1:
         return False
     line = lines[0]
@@ -129,7 +134,7 @@ async def matches_receipt(
         return True
     return (
         isinstance(route, dict)
-        and route.get("purpose") == purpose
+        and (kind != "agent" or route.get("purpose") == purpose)
         and hold.provider == route.get("provider")
         and hold.rate_version == route.get("price_version")
         and hold.quote_id == uuid5(actor.job_id, effect.slot_key)

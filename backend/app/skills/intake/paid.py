@@ -342,7 +342,11 @@ async def _quote(db, ctx, skill, cases, opts, *, expires, prompt) -> tuple[dict,
         gateway = evaluation_gateway.endpoint(resolved.base_url)
     prices = (
         await db.execute(
-            select(Model.cost_per_input_token, Model.cost_per_output_token)
+            select(
+                Model.cost_per_input_token,
+                Model.cost_per_output_token,
+                Model.cost_per_cache_read_token,
+            )
             .where(
                 Model.tenant_id.is_(None),
                 Model.provider == credential.definition_key,
@@ -351,10 +355,13 @@ async def _quote(db, ctx, skill, cases, opts, *, expires, prompt) -> tuple[dict,
             .limit(2)
         )
     ).all()
-    if len(prices) != 1 or any(value is None or value <= 0 for value in prices[0]):
+    if len(prices) != 1 or any(value is None or value <= 0 for value in prices[0][:2]):
         raise AppError("pricing_unavailable", "모델 단가를 확인할 수 없습니다.", 409)
-    price = ModelPricing(*prices[0])
-    unit = price.cost_for(INPUT_LIMIT, OUTPUT_LIMIT)
+    incoming, outgoing, cache_rate = prices[0]
+    if credential.definition_key != "openai":
+        cache_rate = None
+    price = ModelPricing(incoming, outgoing, cache_rate)
+    unit = price.maximum(INPUT_LIMIT, OUTPUT_LIMIT)
     if unit is None or unit <= 0:
         raise AppError("pricing_unavailable", "모델 단가를 확인할 수 없습니다.", 409)
     if gateway:
@@ -414,6 +421,7 @@ async def _quote(db, ctx, skill, cases, opts, *, expires, prompt) -> tuple[dict,
             credential.connection_revision,
             model.updated_at.isoformat(),
             *([gateway, str(unit), "litellm-receipt-v1"] if gateway else []),
+            *([format(cache_rate, "f")] if cache_rate is not None else []),
         ]
     )
     plan = {
@@ -437,6 +445,14 @@ async def _quote(db, ctx, skill, cases, opts, *, expires, prompt) -> tuple[dict,
         "cost": str(unit * maximum),
         "timeout": max(settings.skill_evaluation_run_timeout_seconds, timeout),
     }
+    if cache_rate is not None:
+        plan["direct_rates"] = {
+            "provider": credential.definition_key,
+            "price_version": rates,
+            "cost_per_input_token": str(incoming),
+            "cost_per_output_token": str(outgoing),
+            "cost_per_cache_read_token": format(cache_rate, "f"),
+        }
     return plan, price
 
 
@@ -834,7 +850,10 @@ def slots(cases, opts):
 
 def allocation(context, slot):
     plan = context.config["quote"]
-    intent = Intent(slot, slot, "paid", digest([plan["quote_id"], slot]), plan["quote_id"], "none")
+    arguments = [plan["quote_id"], slot]
+    if "direct_rates" in plan:
+        arguments.append(plan["direct_rates"])
+    intent = Intent(slot, slot, "paid", digest(arguments), plan["quote_id"], "none")
     quote = Quote(
         Decimal(plan["unit"]),
         plan["rates"],

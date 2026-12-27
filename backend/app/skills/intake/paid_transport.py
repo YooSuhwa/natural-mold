@@ -7,9 +7,11 @@ from decimal import Decimal
 from time import monotonic_ns
 from uuid import uuid5
 
+from app.agent_runtime.run_secrets import get_run_secrets
 from app.agent_runtime.runtime.model_response_content import hit_output_limit
 from app.authz.execution_mode import bind_org
 from app.config import settings
+from app.execution_digest import canonical_bytes
 from app.hooks.base import ModelCharge
 from app.models.skill import Skill
 from app.models.skill_evaluation import SkillEvaluationSet
@@ -20,6 +22,7 @@ from app.services.skill_evaluation_worker_types import SkillEvaluationExecutionE
 from app.skills.package_hash import compute_package_tree_hash
 
 from . import evaluation_gateway, evaluation_send, paid
+from .evaluation_secrets import contains_credential
 from .evidence import held, now
 
 
@@ -86,6 +89,8 @@ class PaidCaller:
         if compute_package_tree_hash(self.mounted) != plan["skill"]["installation"][2]:
             raise held()
         model = await paid.provider(db, plan)
+        if contains_credential(canonical_bytes([system, body]), get_run_secrets()):
+            raise held()
         self.price = await paid.verify_quote(db, ctx, skill, cases, plan)
         intent, quote = paid.allocation(context, slot)
         grant = await claim_evaluation(db, ctx, context.run_id, intent, quote)
@@ -108,7 +113,7 @@ class PaidCaller:
                 plan.get("call_timeout", settings.skill_evaluation_case_timeout_seconds),
             )
             duration_ms = (monotonic_ns() - started) / 1_000_000
-            if plan.get("gateway") and not isinstance(response, evaluation_gateway.Receipt):
+            if bool(plan.get("gateway")) != isinstance(response, evaluation_gateway.Receipt):
                 raise held()
         except (Exception, asyncio.CancelledError):
             await bind_org(db, ctx.tenant_id, ctx.org_id)
@@ -120,8 +125,19 @@ class PaidCaller:
         before = len(usage.measurements)
         incoming, outgoing = usage.add_response(response, pricing=self.price, billed_usd=billed)
         amount = None
+        cached = None
         if len(usage.measurements) > before:
-            amount = billed if billed is not None else self.price.cost_for(incoming, outgoing)
+            if receipt:
+                amount = billed
+            elif self.price.cost_per_cache_read_token is not None:
+                details = response.usage_metadata.get("input_token_details")
+                if isinstance(details, dict) and not details.get("cache_creation"):
+                    cached = details.get("cache_read")
+                    amount = self.price.cost_for(incoming, outgoing, tokens_cached=cached)
+                    if amount is not None:
+                        usage.billed_costs[before] = amount
+            else:
+                amount = self.price.cost_for(incoming, outgoing)
         await bind_org(db, ctx.tenant_id, ctx.org_id)
         event_id = uuid5(grant.attempt_id, "model")
         if amount is None:
@@ -132,7 +148,13 @@ class PaidCaller:
             )
             if receipt:
                 line = replace(line, amount=amount, source=receipt.reference(plan["gateway"]))
-            await reconcile(db, grant.attempt_id, Evidence("charged", line.source or slot), (line,))
+            elif cached is not None:
+                line = replace(line, amount=amount, tokens_cached=cached)
+            settled = await reconcile(
+                db, grant.attempt_id, Evidence("charged", line.source or slot), (line,)
+            )
+            if settled.effect_state == "conflict":
+                amount = None
         await db.commit()
         await asyncio.sleep(0)
         event = {
