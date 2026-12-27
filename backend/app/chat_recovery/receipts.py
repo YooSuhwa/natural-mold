@@ -90,6 +90,12 @@ def approved_call(approval: ApprovedCall) -> Iterator[None]:
         _approved.reset(token)
 
 
+def is_approved_call(call_id: str) -> bool:
+    """Whether the call being made already used the approval a person gave it."""
+    approved = _approved.get()
+    return approved is not None and approved.call_id == call_id
+
+
 @dataclass(slots=True)
 class DispatchDetails:
     call: ToolDispatch

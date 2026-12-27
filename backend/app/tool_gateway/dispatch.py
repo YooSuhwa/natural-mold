@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.approvals import emergency
 from app.approvals.service import digest
+from app.approvals.unattended import blocked_text
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import require_private_actor
 from app.chat_recovery.fence import current_run_fence, lock_run_fence, open_run_session
@@ -24,6 +25,7 @@ from app.tool_gateway.approval_receipt import ApprovalReceipt
 from app.tool_gateway.approvals import Authorization, authorize, reask
 from app.tool_gateway.availability import prove_archived_dispatch
 from app.tool_gateway.contracts import PreparedCall, ToolCallContext, ToolResult
+from app.tool_gateway.run_approval import nobody_answers
 from app.tools.risk import ToolRiskLevel
 from app.tools.tiers import current_approval
 
@@ -82,6 +84,7 @@ class Dispatch:
     refusal: str | None = None
     storage_id: str | None = None
     detached: bool = False
+    answer: str | None = None
 
 
 async def _reserve(
@@ -155,13 +158,22 @@ async def _without_run(db: AsyncSession, ctx: ToolCallContext, call: PreparedCal
 
         subject = Subject(tenant_id, UUID(ctx.org_id), UUID(ctx.user_id)).with_account(ctx)
         target, policy = await current_target(
-            db, subject, call.descriptor.resource_key, call.arguments, profile_id=ctx.profile_id
+            db,
+            subject,
+            call.descriptor.resource_key,
+            call.arguments,
+            profile_id=ctx.profile_id,
+            call_id=call.call_id,
         )
         if target.connection_changed(ctx):
             return Dispatch(refusal="connection_required")
     else:
         policy = await current_approval(
-            db, tenant_id, call.descriptor.resource_key, arguments=call.arguments
+            db,
+            tenant_id,
+            call.descriptor.resource_key,
+            arguments=call.arguments,
+            call_id=call.call_id,
         )
     if policy is None or policy.blocked:
         return Dispatch(refusal="tool_blocked")
@@ -210,6 +222,8 @@ async def begin_dispatch(
     except Exception:
         logger.warning("tool authorization unavailable at dispatch")
         return Dispatch(refusal="availability_unknown")
+    if nobody_answers():
+        return Dispatch(refusal=decision.reask, answer=blocked_text(call.descriptor.call_name))
     if ctx.config is not None:
         reask(call, decision)
     return Dispatch(refusal=decision.reask)

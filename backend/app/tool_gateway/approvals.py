@@ -143,6 +143,7 @@ async def authorize(
         profile_id=ctx.profile_id,
         definition=tool.definition_fingerprint or None,
         destination=tool.destination_fingerprint or None,
+        call_id=call.call_id,
     )
     if policy is None or policy.blocked:
         return Authorization(target, refusal="tool_blocked")
@@ -150,6 +151,8 @@ async def authorize(
         return Authorization(target, refusal="scheduled_approval_required")
     grant = await grant_for_call(db, run, call.call_id)
     if grant is None:
+        if policy.unscheduled:
+            return Authorization(target, refusal="scheduled_approval_required")
         if target.connection_changed(ctx):
             return Authorization(target, reask="account_changed")
         if policy.requires_approval and settings.approval_grants_enforced:

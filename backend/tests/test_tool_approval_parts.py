@@ -740,7 +740,12 @@ async def test_the_agents_table_lists_its_skills_and_child_agents(
         "skill",
         "code_execution",
     )
-    assert {cell["layer"] for cell in parts[skill_key]["cells"]} == {"tier3_required"}
+    assert {cell["path"]: (cell["kind"], cell["layer"]) for cell in parts[skill_key]["cells"]} == {
+        "chat": ("ask", "tier3_required"),
+        "trigger": ("refused", "tier3_unscheduled"),
+        "workflow": ("ask", "tier3_required"),
+        "api": ("ask", "tier3_required"),
+    }
     assert parts[skill_key]["locked"] is True
     assert (parts[child_key]["name"], parts[child_key]["kind"], parts[child_key]["level"]) == (
         "Researcher",
@@ -771,7 +776,10 @@ async def test_the_agents_table_lists_its_skills_and_child_agents(
     await db.commit()
     view = (await client.get(f"/api/agents/{agent.id}/tool-approval")).json()
     parts = {part["key"]: part for part in view["parts"]}
-    assert {cell["layer"] for cell in parts[skill_key]["cells"]} == {"tier3_required"}
+    assert {cell["layer"] for cell in parts[skill_key]["cells"]} == {
+        "tier3_required",
+        "tier3_unscheduled",
+    }
     assert {(cell["kind"], cell["layer"]) for cell in parts[child_key]["cells"]} == {
         ("ask", "company_tool_default")
     }

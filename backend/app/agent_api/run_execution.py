@@ -16,11 +16,11 @@ from app.agent_api.access import (
 )
 from app.agent_api.dependencies import ApiKeyPrincipal
 from app.agent_api.service import utc_now_naive
+from app.agent_api.sse_adapter import until_finished
 from app.agent_runtime.message_utils import RuntimeMessage
 from app.agent_runtime.run_error_codes import inherited_envelope_code
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_policy import RuntimePolicySnapshotError
-from app.agent_runtime.stream_error_messages import PublicRunError
 from app.agent_runtime.streaming import StreamErrorRecord
 from app.approvals import recording
 from app.approvals.api_runs import ApiAwaitingApproval
@@ -168,9 +168,8 @@ async def stream_owned_run(request: ApiOwnedExecution) -> AsyncGenerator[str, No
         connection_skipped=tuple(request.config.connection_skipped),
     )
 
-    async def operation() -> AsyncGenerator[str, None]:
+    def operation() -> AsyncGenerator[str, None]:
         errors: list[StreamErrorRecord] = []
-        saw_error_event = False
         stream = _runtime_attr("execute_agent_stream")(
             request.config,
             request.messages,
@@ -178,16 +177,7 @@ async def stream_owned_run(request: ApiOwnedExecution) -> AsyncGenerator[str, No
             moldy_source="api",
             error_sink=errors,
         )
-        async with aclosing(stream):
-            async for chunk in stream:
-                if chunk.lstrip().startswith("event: error"):
-                    saw_error_event = True
-                    continue
-                yield chunk
-        if errors:
-            raise PublicRunError(errors[0].message) from errors[0].error
-        if saw_error_event:
-            raise RuntimeError("Agent run failed")
+        return until_finished(stream, errors)
 
     owned_stream = stream_owned_execution(ownership, operation)
     try:

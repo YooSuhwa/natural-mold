@@ -3082,7 +3082,7 @@
         "approvalPolicy": "Tools that need approval",
         "approvalPolicyInbox": "Wait in the approval inbox",
         "approvalPolicyBlocked": "Skip them without running",
-        "approvalPolicyHint": "While a run waits in the inbox, this schedule's next firings are skipped. Check the deadline for each request in Approvals."
+        "approvalPolicyHint": "While a run waits in the inbox, this schedule's next firings are skipped. Check the deadline for each request in Approvals. High-risk tools (tier 3), such as payments, sending outside the company, deleting or running code, are skipped without a request unless an administrator allowed them in advance."
       },
       "placeholders": {
         "name": "Name",
@@ -11522,7 +11522,8 @@
       "ask": "Ask",
       "auto": "Auto",
       "when": "Conditional",
-      "hidden": "Blocked"
+      "hidden": "Blocked",
+      "refused": "Refused"
     },
     "ruleAskWhen": "Ask when argument",
     "ruleArg": "Argument name",

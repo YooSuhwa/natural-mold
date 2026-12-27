@@ -238,6 +238,7 @@ async def _run(
     monkeypatch.setattr(MCPToolWithRetry, "_server_stopped", not_stopped)
     monkeypatch.setattr(MCPToolWithRetry, "_refused", nothing)
     monkeypatch.setattr("app.mcp.decisions.record", nothing)
+    monkeypatch.setattr("app.tool_gateway.native_approval.review_native", nothing)
     monkeypatch.setattr(
         "app.agent_runtime.runtime.models.build_candidate", lambda *_, **__: model(responses=[])
     )

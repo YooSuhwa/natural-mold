@@ -135,16 +135,10 @@ class ProtectedApprovalMiddleware(HumanInTheLoopMiddleware):
             gate.review_guarded_call = self.review_guarded
 
     async def review_guarded(self, request: Any, handler: Any) -> Any:
-        from app.chat_recovery.receipts import ApprovedCall, approved_call
-        from app.tool_gateway.native_approval import review_native
+        from app.tool_gateway.native_approval import reviewed
 
         if request.tool_call["name"] in self.interrupt_on or asked_cards():
-            decision = await review_native(request)
-            if isinstance(decision, ApprovedCall):
-                with approved_call(decision):
-                    return await handler(request)
-            if decision is not None:
-                return decision
+            return await reviewed(request, handler)
         return await handler(request)
 
     async def awrap_tool_call(self, request: Any, handler: Any) -> Any:

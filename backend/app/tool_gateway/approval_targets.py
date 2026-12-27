@@ -235,8 +235,11 @@ async def current_target(
     profile_id: str | None = None,
     definition: str | None = None,
     destination: str | None = None,
+    call_id: str | None = None,
 ) -> tuple[ApprovalTarget, TierApproval | None]:
-    policy = await current_approval(db, scope.tenant_id, resource_key, arguments=arguments)
+    policy = await current_approval(
+        db, scope.tenant_id, resource_key, arguments=arguments, call_id=call_id
+    )
     info = policy.info if policy else None
     revision = account = label = address = None
     resource = await _bound_resource(db, scope, resource_key) if info else None

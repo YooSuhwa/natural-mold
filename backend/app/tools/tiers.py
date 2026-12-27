@@ -87,6 +87,7 @@ class TierApproval:
     preapproved: bool
     requires_approval: bool
     blocked: bool
+    unscheduled: bool = False
 
 
 def _hash(*values: object) -> str:
@@ -346,11 +347,16 @@ async def current_approval(
     resource_key: str,
     *,
     arguments: Mapping[str, Any] | None = None,
+    call_id: str | None = None,
 ) -> TierApproval | None:
-    """Recheck both the actual resource and company rules at the dispatch boundary."""
+    """Recheck both the actual resource and company rules at the dispatch boundary.
+
+    A call made by an agent (``call_id``) keeps the rules of its run; any other call has only
+    the company's."""
     from app.approvals.tool_modes import decide
     from app.guardrails.policy import tool_risk_from_settings
     from app.models.organization import Tenant
+    from app.tool_gateway.run_approval import run_approval
 
     found = await _resource(db, tenant_id, resource_key)
     if found is None:
@@ -364,7 +370,10 @@ async def current_approval(
     policy = await tool_risk_from_settings(
         db, tenant_id, settings, resource_key=(ref.key, ref.server) if ref.server else ref.key
     )
-    decision = decide(ref, level, "chat", settings=None, company=policy)
+    run = run_approval(call_id)
+    decision = (run.decide(ref, level, policy) if run else None) or decide(
+        ref, level, "chat", settings=None, company=policy
+    )
     result = decision.for_arguments(arguments) if arguments is not None else decision.kind
     own = policy.tools.get(ref.key) if policy else None
     preapproved = bool(
@@ -373,4 +382,10 @@ async def current_approval(
         and can_preapprove(ref.key)
         and info.allows(own.preapproved_fingerprint)
     )
-    return TierApproval(info, preapproved, result != "auto", result == "hidden")
+    return TierApproval(
+        info,
+        preapproved,
+        requires_approval=result != "auto",
+        blocked=result == "hidden",
+        unscheduled=decision.layer == "tier3_unscheduled",
+    )

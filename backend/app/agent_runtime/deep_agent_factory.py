@@ -544,6 +544,16 @@ def build_agent_impl(
                 middleware=list(compatible_middleware),
                 subagents=compatible_subagents,
             )
+        if tool_approval is not None:
+            from app.approvals.schedule_tiers import refuse_unscheduled
+
+            interrupt_on, compatible_middleware, compatible_subagents = refuse_unscheduled(
+                tool_approval,
+                tools=tools,
+                interrupt_on=interrupt_on,
+                middleware=list(compatible_middleware),
+                subagents=compatible_subagents,
+            )
     if main and unattended is None:
         from app.agent_runtime.moldy_draft_tool import apply_access
 
@@ -677,6 +687,27 @@ def build_agent_impl(
     compatible_middleware, compatible_subagents = with_tool_result_boundary(
         compatible_middleware, compatible_subagents
     )
+    if prepared_task_middleware is None:
+        from app.tool_gateway.run_approval import with_run_approval
+
+        compatible_middleware = with_run_approval(
+            list(compatible_middleware), tools, tool_approval, unattended
+        )
+        compatible_subagents = [
+            spec
+            if "runnable" in spec or "graph_id" in spec
+            else {
+                **spec,
+                "middleware": with_run_approval(
+                    list(spec.get("middleware") or []),
+                    spec.get("tools") or [],
+                    tool_approval,
+                    unattended,
+                    root=False,
+                ),
+            }
+            for spec in compatible_subagents
+        ]
     compatible_middleware = [*compatible_middleware, InterruptedCalls()]
     extra: dict[str, Any] = {} if response_format is None else {"response_format": response_format}
     graph = bindings.create_deep_agent(

@@ -141,7 +141,7 @@ class Gateway:
             preflight = getattr(self.executor, "preflight_refusal", None)
             if preflight and (blocked := await preflight(ctx, call)):
                 return blocked
-            return refused(dispatch.refusal)
+            return refused(dispatch.refusal, dispatch.answer)
         pending = current_dispatch(call.call_id)
         if pending and pending.claim:
             await pending.claim()

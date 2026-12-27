@@ -3082,7 +3082,7 @@
         "approvalPolicy": "승인이 필요한 도구",
         "approvalPolicyInbox": "승인함에서 기다리기",
         "approvalPolicyBlocked": "실행하지 않고 넘어가기",
-        "approvalPolicyHint": "승인함에서 기다리면 결정할 때까지 이 예약의 다음 실행은 건너뛰어요. 승인함에서 요청별 기한을 확인하세요."
+        "approvalPolicyHint": "승인함에서 기다리면 결정할 때까지 이 예약의 다음 실행은 건너뛰어요. 승인함에서 요청별 기한을 확인하세요. 결제, 외부 발송, 삭제, 코드 실행처럼 위험이 큰 도구(3등급)는 관리자가 미리 허용하지 않으면 승인함에 올리지 않고 넘어가요."
       },
       "placeholders": {
         "name": "예: 매일 아침 뉴스 요약",
@@ -11522,7 +11522,8 @@
       "ask": "묻기",
       "auto": "자동",
       "when": "조건부",
-      "hidden": "차단"
+      "hidden": "차단",
+      "refused": "거절"
     },
     "ruleAskWhen": "다음일 때 묻기: 인자",
     "ruleArg": "인자 이름",
