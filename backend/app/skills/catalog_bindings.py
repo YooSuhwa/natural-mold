@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.approvals.tool_grants import runtime_name
 from app.authz.org_context import OrgContext
 from app.authz.registration_state import registered
+from app.authz.service import AuthzService
 from app.chat_gateway_origin import gateway_origin
 from app.exceptions import AppError
 from app.mcp import review
@@ -20,11 +21,37 @@ from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
 from app.models.skill import Skill
 from app.models.tool import Tool
-from app.schemas.tool_requirements import Requirement
-from app.services import skill_requirements
-from app.skills.moldy_metadata import ToolDependency, tool_dependencies
+from app.schemas.tool_requirements import DeclaredTool, Requirement
+from app.services import mcp_service, skill_requirements, tool_service
+from app.skills.moldy_metadata import McpDependency, ToolDependency, tool_dependencies
 from app.tools.risk import ToolRiskLevel, risk_from_tool_config
 from app.tools.tiers import mcp_level
+
+
+def _requirement(dep: ToolDependency, target_id: UUID, level: ToolRiskLevel) -> Requirement:
+    return Requirement(
+        logical_key=dep.key,
+        target_id=target_id,
+        kind="mcp" if dep.mcp else "tool",
+        required=dep.required,
+        exposure="skill",
+        operations=["read"]
+        if level == ToolRiskLevel.READ_ONLY
+        else ["read", "write", "send", "delete"],
+    )
+
+
+def _tool_level(dep: ToolDependency) -> ToolRiskLevel:
+    return risk_from_tool_config({"definition_key": dep.definition_key}).risk_level
+
+
+def _serves(spec: McpDependency, tool: McpTool, server: McpServer) -> bool:
+    return (
+        tool.name == spec.tool
+        and review.is_usable(tool)
+        and tool.pending_definition is None
+        and gateway_origin(server.url) == spec.origin
+    )
 
 
 async def _candidate(
@@ -46,43 +73,28 @@ async def _candidate(
         matches = [
             (row, server)
             for row, server in tools
-            if registered(server)
-            and review.is_usable(row)
-            and row.pending_definition is None
-            and gateway_origin(server.url) == spec.origin
+            if registered(server) and _serves(spec, row, server)
         ]
         if len(matches) != 1:
             return None
         remote, server = matches[0]
-        kind, key, level = "mcp", remote.id, mcp_level(remote, server)
-    else:
-        found = list(
-            await db.scalars(
-                select(Tool)
-                .where(
-                    Tool.tenant_id == ctx.tenant_id,
-                    Tool.org_id == ctx.org_id,
-                    Tool.definition_key == dependency.definition_key,
-                    Tool.enabled.is_(True),
-                    Tool.registration_state == "approved",
-                )
-                .limit(2)
+        return _requirement(dependency, remote.id, mcp_level(remote, server))
+    found = list(
+        await db.scalars(
+            select(Tool)
+            .where(
+                Tool.tenant_id == ctx.tenant_id,
+                Tool.org_id == ctx.org_id,
+                Tool.definition_key == dependency.definition_key,
+                Tool.enabled.is_(True),
+                Tool.registration_state == "approved",
             )
+            .limit(2)
         )
-        if len(found) != 1:
-            return None
-        kind, key = "tool", found[0].id
-        level = risk_from_tool_config({"definition_key": dependency.definition_key}).risk_level
-    return Requirement(
-        logical_key=dependency.key,
-        target_id=key,
-        kind=kind,
-        required=dependency.required,
-        exposure="skill",
-        operations=["read"]
-        if level == ToolRiskLevel.READ_ONLY
-        else ["read", "write", "send", "delete"],
     )
+    if len(found) != 1:
+        return None
+    return _requirement(dependency, found[0].id, _tool_level(dependency))
 
 
 async def _permitted_version(db: AsyncSession, ctx: OrgContext, value: Requirement) -> str | None:
@@ -134,40 +146,68 @@ def _matches(dep: ToolDependency, cfg: dict[str, Any]) -> bool:
 async def name_bindings(
     db: AsyncSession, ctx: OrgContext, skill: dict[str, Any], configs: list[dict[str, Any]]
 ) -> dict[str, str]:
-    """Describe only links the active run already owns, under their one registered name."""
+    """Describe only links the active run already owns, under their one registered name.
+
+    A search tool is declared by its type alone, so the only one of that type in the run
+    answers it however many the organization has. A tool saved for the skill keeps the
+    definition it was saved with. The run's pin proves that its caller may use the tool.
+    """
     profile = skill.get("execution_profile") or {}
     dependencies = tool_dependencies(profile)
-    if not dependencies or not configs or not skill.get("revision_id"):
+    if not dependencies or not configs:
         return {}
+    revision = skill.get("revision_id")
     bound = {
         row.logical_key: (Requirement.model_validate(row), row.definition_digest)
-        for row in await skill_requirements.rows(db, UUID(str(skill["revision_id"])))
+        for row in await skill_requirements.rows(db, UUID(str(revision)) if revision else None)
         if row.tenant_id == ctx.tenant_id and row.org_id == ctx.org_id
     }
     legacy = {item for item in profile["tool_dependencies"] if isinstance(item, str)}
     names = {}
     for dep in dependencies:
-        if dep.key in bound:
-            target, digest = bound[dep.key]
-        elif dep.key in legacy:
-            found = await _candidate(db, ctx, dep)
-            if not found or not (current := await _permitted_version(db, ctx, found)):
-                continue
-            target, digest = found, current
-        else:
-            continue
-        if (target.kind == "mcp") != (dep.mcp is not None):
-            continue
         id_field = "mcp_tool_id" if dep.mcp else "tool_id"
-        for cfg in configs:
-            if str(cfg.get(id_field)) != str(target.target_id) or not _matches(dep, cfg):
-                continue
-            pin = cfg.get("execution_definition")
-            if pin:
-                if tuple(pin[:3]) != (target.kind, str(target.target_id), digest):
-                    continue
-            elif await _permitted_version(db, ctx, target) != digest:
-                continue
+        owned = {str(c[id_field]): c for c in configs if c.get(id_field) and _matches(dep, c)}
+        target, digest = bound.get(dep.key, (None, None))
+        by_type = dep.key in legacy and (target is None or str(target.target_id) not in owned)
+        if by_type and len(owned) == 1:
+            target = _requirement(dep, UUID(next(iter(owned))), _tool_level(dep))
+        if target is None or (target.kind == "mcp") != (dep.mcp is not None):
+            continue
+        cfg = owned.get(str(target.target_id))
+        if cfg is None:
+            continue
+        pin = cfg.get("execution_definition")
+        current = pin[2] if pin else await _permitted_version(db, ctx, target)
+        if current is not None and (by_type or current == digest):
             names[dep.key] = runtime_name(cfg)
-            break
     return names
+
+
+async def declared_tools(
+    db: AsyncSession, ctx: OrgContext, skill: Skill, authz: AuthzService
+) -> list[DeclaredTool]:
+    """Every declaration with the rows its editor may save for it, as installation writes them."""
+    try:
+        dependencies = tool_dependencies(skill.execution_profile or {})
+    except ValueError:
+        return []
+    remote = (
+        await mcp_service.list_all_tools(db, ctx, authz=authz)
+        if any(dep.mcp for dep in dependencies)
+        else []
+    )
+    declared = []
+    for dep in dependencies:
+        if dep.mcp:
+            rows = [
+                _requirement(dep, tool.id, mcp_level(tool, tool.server))
+                for tool, _ in remote
+                if _serves(dep.mcp, tool, tool.server)
+            ]
+        else:
+            tools = await tool_service.list_tools(
+                db, ctx, definition_key=dep.definition_key, enabled=True, authz=authz
+            )
+            rows = [_requirement(dep, t.id, _tool_level(dep)) for t in tools if registered(t)]
+        declared.append(DeclaredTool(**dep.model_dump(), candidates=rows))
+    return declared

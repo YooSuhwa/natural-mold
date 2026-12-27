@@ -83,10 +83,22 @@ export interface SkillRequirement {
   exposure: 'skill'
   operations: ('read' | 'write' | 'delete' | 'send')[]
 }
+export interface ToolDeclaration {
+  key: string
+  definition_key?: string | null
+  mcp?: { origin: string; tool: string } | null
+  required?: boolean
+  reason?: string | null
+}
+export interface SkillDeclaredTool extends ToolDeclaration {
+  required: boolean
+  candidates: SkillRequirement[]
+}
 export interface SkillRequirements {
   revision_id: string | null
   etag: string
   requirements: SkillRequirement[]
   unresolved: Record<string, string>
   affected_links: number
+  declared: SkillDeclaredTool[]
 }

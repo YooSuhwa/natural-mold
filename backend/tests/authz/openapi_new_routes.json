@@ -55793,6 +55793,86 @@
       "title": "DebugTraceSummary",
       "type": "object"
     },
+    "DeclaredMcpTool": {
+      "properties": {
+        "origin": {
+          "title": "Origin",
+          "type": "string"
+        },
+        "tool": {
+          "title": "Tool",
+          "type": "string"
+        }
+      },
+      "required": [
+        "origin",
+        "tool"
+      ],
+      "title": "DeclaredMcpTool",
+      "type": "object"
+    },
+    "DeclaredTool": {
+      "description": "What the package asks for, with the rows its editor may save for it.",
+      "properties": {
+        "candidates": {
+          "items": {
+            "$ref": "#/components/schemas/Requirement"
+          },
+          "title": "Candidates",
+          "type": "array"
+        },
+        "definition_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Definition Key"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "mcp": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DeclaredMcpTool"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "required": {
+          "title": "Required",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "key",
+        "definition_key",
+        "mcp",
+        "required",
+        "reason",
+        "candidates"
+      ],
+      "title": "DeclaredTool",
+      "type": "object"
+    },
     "DelegatedAccount": {
       "description": "An account an agent lends to whoever runs it (D17; ``delegation_accounts``).",
       "properties": {
@@ -75305,6 +75385,13 @@
           "title": "Affected Links",
           "type": "integer"
         },
+        "declared": {
+          "items": {
+            "$ref": "#/components/schemas/DeclaredTool"
+          },
+          "title": "Declared",
+          "type": "array"
+        },
         "etag": {
           "title": "Etag",
           "type": "string"
@@ -75342,7 +75429,8 @@
         "etag",
         "revision_id",
         "affected_links",
-        "unresolved"
+        "unresolved",
+        "declared"
       ],
       "title": "RequirementView",
       "type": "object"

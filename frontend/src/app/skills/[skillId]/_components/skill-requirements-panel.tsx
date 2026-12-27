@@ -1,16 +1,19 @@
 'use client'
 import { useState } from 'react'
+import Link from 'next/link'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 import { ApiErrorState } from '@/components/shared/api-error-state'
+import { StatusChip } from '@/components/shared/status-chip'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Select, SelectTrigger, SelectContent, SelectItem } from '@/components/ui/select'
+import { describeDeclaration } from '@/lib/display/tool-labels'
 import { useAttachableTools } from '@/lib/hooks/use-attachable-tools'
 import { useAllMcpTools } from '@/lib/hooks/use-mcp-servers'
 import { useSkillRequirements } from '@/lib/hooks/use-skills'
-import type { SkillRequirement, SkillRequirements } from '@/lib/types/skill'
+import type { SkillDeclaredTool, SkillRequirement, SkillRequirements } from '@/lib/types/skill'
 
 export function SkillRequirementsPanel({ id }: { id: string }) {
   const { query, save } = useSkillRequirements(id)
@@ -36,11 +39,24 @@ function Editor({
   ]
   const [rows, setRows] = useState(view.requirements)
   const [discardUnavailable, setDiscardUnavailable] = useState(false)
-  const missing = Object.values(view.unresolved).includes('unavailable')
-  const available = choices.filter((x) => !rows.some((r) => r.target_id === x.id))
+  const linked = new Set(rows.map((r) => r.logical_key))
+  const missing = Object.entries(view.unresolved).some(
+    ([key, state]) => state === 'unavailable' && !linked.has(key),
+  )
+  const declared = new Map(view.declared.map((entry) => [entry.key, entry]))
+  const unlinked = view.declared.filter((entry) => !linked.has(entry.key))
+  const taken = new Set([
+    ...rows.map((r) => r.target_id),
+    ...unlinked.flatMap((entry) => entry.candidates.map((row) => row.target_id)),
+  ])
+  const available = choices.filter((x) => !taken.has(x.id))
   const dirty = discardUnavailable || JSON.stringify(rows) !== JSON.stringify(view.requirements)
   function update(row: SkillRequirement, patch: Partial<SkillRequirement>) {
     setRows(rows.map((r) => (r === row ? { ...r, ...patch } : r)))
+  }
+  function connect(row: SkillRequirement) {
+    const others = rows.filter((r) => r.target_id !== row.target_id || declared.has(r.logical_key))
+    setRows([...others, row])
   }
   return (
     <div className="space-y-3">
@@ -55,10 +71,24 @@ function Editor({
         </p>
       )}
       <ul className="divide-y divide-border">
+        {unlinked.map((entry) => (
+          <UnlinkedDeclaration
+            key={entry.key}
+            entry={entry}
+            choices={choices}
+            disabled={save.isPending}
+            onConnect={connect}
+          />
+        ))}
         {rows.map((row) => (
           <li key={row.logical_key} className="flex flex-wrap items-center gap-3 py-2 text-sm">
             <span className="min-w-0 flex-1 break-all">
               {choices.find((x) => x.id === row.target_id)?.name ?? row.logical_key}
+              {declared.get(row.logical_key)?.reason && (
+                <span className="block text-xs break-words text-muted-foreground">
+                  {declared.get(row.logical_key)?.reason}
+                </span>
+              )}
               {view.unresolved[row.logical_key] && (
                 <span className="block text-xs text-muted-foreground">
                   {t(
@@ -151,5 +181,63 @@ function Editor({
         </Button>
       </div>
     </div>
+  )
+}
+function UnlinkedDeclaration({
+  entry,
+  choices,
+  disabled,
+  onConnect,
+}: {
+  entry: SkillDeclaredTool
+  choices: readonly { id: string; name: string }[]
+  disabled: boolean
+  onConnect: (row: SkillRequirement) => void
+}) {
+  const t = useTranslations('skill.studio.settings.requirements')
+  const { name, reason } = describeDeclaration(entry, useTranslations('tool.catalog'))
+  const names = new Map(choices.map((x) => [x.id, x.name]))
+  const matches = entry.candidates.filter((row) => names.has(row.target_id))
+  return (
+    <li className="flex flex-wrap items-center gap-3 py-2 text-sm">
+      <span className="min-w-0 flex-1 break-words">
+        {name}
+        <span className="block text-xs text-muted-foreground">
+          {reason ? reason + ' · ' : ''}
+          {t(entry.required ? 'required' : 'optional')}
+        </span>
+        {!entry.candidates.length && (
+          <span className="block text-xs text-muted-foreground">{t('noMatch')}</span>
+        )}
+      </span>
+      <StatusChip variant="needs_connection" />
+      {entry.candidates.length ? (
+        <Select
+          value={null}
+          disabled={disabled || !matches.length}
+          onValueChange={(id) => {
+            const row = matches.find((x) => x.target_id === id)
+            if (row) onConnect(row)
+          }}
+        >
+          <SelectTrigger aria-label={t('connectNamed', { name })}>{t('connect')}</SelectTrigger>
+          <SelectContent>
+            {matches.map((row) => (
+              <SelectItem key={row.target_id} value={row.target_id}>
+                {names.get(row.target_id)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : (
+        <Button
+          size="sm"
+          variant="outline"
+          render={<Link href={entry.mcp ? '/mcp-servers' : '/tools'} />}
+        >
+          {t(entry.mcp ? 'openServers' : 'openTools')}
+        </Button>
+      )}
+    </li>
   )
 }

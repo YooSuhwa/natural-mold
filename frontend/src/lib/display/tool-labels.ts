@@ -1,4 +1,5 @@
 import { redactSensitiveText } from '@/lib/chat/sensitive-display'
+import type { ToolDeclaration } from '@/lib/types/skill'
 
 type Catalog = (key: string) => string
 
@@ -78,6 +79,17 @@ export function permissionToolName(name: string, t: Catalog): string {
 export function describeTool(name: string | undefined, t: Catalog) {
   const key = actionKey(name)
   return { display_name: t(`builtins.${key}.name`), description: t(`builtins.${key}.description`) }
+}
+
+export function describeDeclaration(entry: string | ToolDeclaration, t: Catalog) {
+  const tool: ToolDeclaration =
+    typeof entry === 'string' ? { key: entry, definition_key: entry } : entry
+  const type = tool.mcp?.tool ?? tool.definition_key ?? tool.key
+  const label = permissionToolName(type, t)
+  const byType = type === tool.key
+  const described =
+    byType && actionKey(type) !== 'unknown' ? describeTool(type, t).description : null
+  return { name: byType ? label : `${tool.key} (${label})`, reason: tool.reason || described }
 }
 
 export function toolResultTitle(payload: { toolName: string; args?: unknown }, t: Catalog) {

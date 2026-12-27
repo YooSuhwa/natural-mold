@@ -11,6 +11,7 @@ from app.authz.attach_rules import require_attachable
 from app.authz.error_codes import authorization_error
 from app.authz.org_context import OrgContext
 from app.authz.registration_state import registered
+from app.authz.service import AuthzService
 from app.authz.tool_blocks import blocked_tool_ids
 from app.authz.tool_definitions import DefinitionPin
 from app.exceptions import AppError
@@ -79,7 +80,11 @@ def tag(skill: Skill) -> str:
     return '"' + str(skill.current_revision_id or skill.updated_at.isoformat()) + '"'
 
 
-async def view(db: AsyncSession, skill: Skill, ctx: OrgContext) -> RequirementView:
+async def view(
+    db: AsyncSession, skill: Skill, ctx: OrgContext, authz: AuthzService
+) -> RequirementView:
+    from app.skills.catalog_bindings import declared_tools
+
     count = await db.scalar(
         select(func.count())
         .select_from(AgentSkillLink)
@@ -113,6 +118,7 @@ async def view(db: AsyncSession, skill: Skill, ctx: OrgContext) -> RequirementVi
         affected_links=count or 0,
         requirements=result,
         unresolved=unresolved,
+        declared=await declared_tools(db, ctx, skill, authz),
     )
 
 

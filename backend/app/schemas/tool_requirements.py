@@ -28,8 +28,25 @@ class Requirements(BaseModel):
         return self
 
 
+class DeclaredMcpTool(BaseModel):
+    origin: str
+    tool: str
+
+
+class DeclaredTool(BaseModel):
+    """What the package asks for, with the rows its editor may save for it."""
+
+    key: str
+    definition_key: str | None
+    mcp: DeclaredMcpTool | None
+    required: bool
+    reason: str | None
+    candidates: list[Requirement]
+
+
 class RequirementView(Requirements):
     etag: str
     revision_id: UUID | None
     affected_links: int
     unresolved: dict[str, str]
+    declared: list[DeclaredTool]
