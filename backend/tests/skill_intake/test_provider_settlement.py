@@ -265,6 +265,12 @@ def test_interrupted_gateway_reply_preserves_the_exact_charge_but_not_the_grade(
     assert receipt.charged == Decimal("0.00016215")
 
 
+def test_gateway_requires_chat_completion_stop_even_for_anthropic_models():
+    receipt = gateway.read_receipt(response(text="partial", finish="end_turn"))
+    assert receipt.content is None
+    assert receipt.charged == Decimal("0.00016215")
+
+
 @pytest.mark.parametrize("count", [None, 0, 2])
 def test_missing_or_ambiguous_choices_preserve_the_charge_only(count):
     raw = response()

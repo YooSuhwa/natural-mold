@@ -436,6 +436,17 @@ async def test_grade_retry_only_on_invalid_json_and_partial_scores_keep_old_deno
         pytest.param({"stop_reason": "refusal"}, {}, id="refused"),
         pytest.param({"stop_reason": "pause_turn"}, {}, id="paused"),
         pytest.param({"status": "incomplete"}, {}, id="incomplete"),
+        pytest.param({"finish_reason": "stop", "finish_state": "suspended"}, {}, id="suspended"),
+        pytest.param({"finish_reason": "stop", "normalized_finish_reason": "length"}, {}, id="cut"),
+        pytest.param(
+            {
+                "finish_reason": "end_turn",
+                "stop_reason": "end_turn",
+                "model_provider": "openai",
+            },
+            {},
+            id="unexpected-native-finish",
+        ),
         pytest.param({"status": "failed"}, {}, id="failed-status"),
         pytest.param({"finish_reason": "length"}, {}, id="truncated"),
         pytest.param({"finish_reason": "stop"}, {"invalid_tool_calls": [{}]}, id="invalid-tool"),

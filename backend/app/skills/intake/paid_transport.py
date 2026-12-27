@@ -40,7 +40,7 @@ def _final_answer(response) -> PaidAnswer:
     if (
         not isinstance(metadata, dict)
         or not isinstance(additional, dict)
-        or not evaluation_gateway.is_final_message(metadata)
+        or not evaluation_gateway.is_final_message(metadata, direct_sdk=True)
         or not evaluation_gateway.is_final_message(additional)
         or getattr(response, "tool_calls", None)
         or getattr(response, "invalid_tool_calls", None)

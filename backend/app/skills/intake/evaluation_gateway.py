@@ -44,7 +44,13 @@ class Receipt:
         return digest([url, self.call_id])
 
 
-def is_final_message(message: dict) -> bool:
+def is_final_message(message: dict, *, direct_sdk: bool = False) -> bool:
+    reason = message.get("finish_reason")
+    end_turn = (
+        direct_sdk
+        and message.get("model_provider") == "anthropic"
+        and message.get("stop_reason") == reason == "end_turn"
+    )
     return (
         not any(
             message.get(k)
@@ -57,7 +63,9 @@ def is_final_message(message: dict) -> bool:
             )
         )
         and message.get("status") in (None, "completed")
-        and message.get("finish_reason") in (None, "stop")
+        and (reason in (None, "stop") or end_turn)
+        and message.get("normalized_finish_reason") in (None, "stop")
+        and message.get("finish_state") in (None, "complete")
         and message.get("stop_reason") in (None, "end_turn")
     )
 
