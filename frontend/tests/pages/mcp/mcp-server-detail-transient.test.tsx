@@ -240,3 +240,68 @@ describe('MCP server detail when the user turned the credential off', () => {
     )
   })
 })
+
+describe('MCP server detail when the gateway did not connect to the server', () => {
+  const SAID = 'the connection to the server failed because its address is on a private network'
+  const PRIVATE =
+    '내부망 주소를 쓰는 서버라 연결하지 않았어요. 사내 서버라면 운영자에게 이 서버의 호스트를 허용해 달라고 요청해 주세요.'
+
+  beforeEach(() => {
+    state.error = null
+    state.server = makeServer()
+    state.permissions = MANAGER
+    state.test.mockReset()
+    state.discover.mockReset()
+    vi.mocked(toast.error).mockReset()
+  })
+
+  it.each([
+    ['테스트', 'test'],
+    ['도구 새로고침', 'discover'],
+  ] as const)('%s says that the address is private and whom to ask', async (label, action) => {
+    state[action].mockResolvedValue({ ...failed, error: SAID, auth_status: 'private_address' })
+    render(<McpServerDetailDialog serverId="mcp-1" open onOpenChange={vi.fn()} />)
+
+    await userEvent.click(await screen.findByRole('button', { name: label }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(PRIVATE))
+    expect(toast.error).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['unknown_address', '서버 주소를 찾지 못했어요. 주소에 오타가 없는지 확인해 주세요.'],
+    [
+      'redirected',
+      '이 주소는 다른 주소로 이동해서 연결하지 않았어요. 이동한 뒤의 최종 주소를 입력해 주세요.',
+    ],
+    ['server_unreachable', '서버에 연결하지 못했어요. 주소와 서버 상태를 확인해 주세요.'],
+    [
+      'gateway_refused',
+      'MCP 런타임이 연결을 거절했어요. 문제가 계속되면 운영자에게 문의해 주세요.',
+    ],
+  ])('explains %s', async (reason, sentence) => {
+    state.test.mockResolvedValue({ ...failed, error: SAID, auth_status: reason })
+    render(<McpServerDetailDialog serverId="mcp-1" open onOpenChange={vi.fn()} />)
+
+    await userEvent.click(await screen.findByRole('button', { name: '테스트' }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(sentence))
+  })
+
+  it('shows no Korean in the English dialog', async () => {
+    state.test.mockResolvedValue({ ...failed, error: SAID, auth_status: 'private_address' })
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <McpServerDetailDialog serverId="mcp-1" open onOpenChange={vi.fn()} />
+      </NextIntlClientProvider>,
+    )
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Test' }))
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        'This server is at a private network address, so Moldy did not connect to it. If it is a company server, ask the operator to allow its host.',
+      ),
+    )
+  })
+})

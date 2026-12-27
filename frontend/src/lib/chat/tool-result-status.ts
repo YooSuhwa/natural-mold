@@ -58,12 +58,15 @@ export function webPageReadFailure(toolName: string, result: unknown) {
 export function mcpToolFailure(result: unknown) {
   if (typeof result !== 'string' || !result.startsWith('[MCP Tool Error] ')) return null
   const reason =
-    /^\[MCP Tool Error\] [^\s:]+: (?:(no answer (?:within [\d.]+ seconds|from the server))|the connection to the server (failed|was lost before it answered))(?:\. |$)/.exec(
+    /^\[MCP Tool Error\] [^\s:]+: (?:(no answer (?:within [\d.]+ seconds|from the server))|the connection to the server (failed|was lost before it answered)(?: because (its address is on a private network|its address was not found|it redirects to another address|the MCP gateway refused it))?)(?:\. |$)/.exec(
       result,
     )
   if (!reason) return 'other' as const
   if (reason[1]) return 'timeout' as const
-  return reason[2] === 'failed' ? ('unreachable' as const) : ('disconnected' as const)
+  if (reason[2] !== 'failed') return 'disconnected' as const
+  return reason[3] === 'its address is on a private network'
+    ? ('blocked' as const)
+    : ('unreachable' as const)
 }
 
 export const privateDraftTool = 'moldy_save_private_draft'

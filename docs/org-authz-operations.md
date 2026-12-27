@@ -166,7 +166,7 @@ RLS 활성화, 앱·마이그레이션 DB 역할 분리, `REASSIGN OWNED` 처리
 | `VAULT_CA_CERT` | 빈 값 | OpenBao·Vault 사설 CA |
 | `INTERNAL_PLAINTEXT_HOSTS` | 빈 값 | 운영 기동 점검에서 평문을 허용할 내부 호스트(7절) |
 | `CREDENTIAL_HTTP_ALLOWED_HOSTS` | 빈 값 | 자격 증명을 http로 보내도 되는 내부 호스트 |
-| `OUTBOUND_PRIVATE_ALLOWED_HOSTS` | 빈 값 | SSRF 사설 IP 차단 예외 호스트 |
+| `OUTBOUND_PRIVATE_ALLOWED_HOSTS` | 빈 값 | SSRF 사설 IP 차단 예외 호스트. MCP 중계에도 적용한다. `APP_ENV=dev`에서 비우면 로컬 호스트를 허용한다 |
 | `CREDENTIAL_EMPTY_HOSTS_POLICY` | `warn` | 허용 호스트가 빈 자격 증명 처리(`warn` / `enforce`, D18·Q14) |
 
 ### 3.4 실행·보존·회사 데이터 작업

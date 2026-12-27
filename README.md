@@ -489,9 +489,11 @@ health checks and OAuth metadata all go through the `mcp-runtime` relay. The rel
 run call only the tools it selected and holds the server's credentials sealed in
 short-lived tokens. Newly discovered tools wait for a server manager's approval on the
 server detail before agents can use them. A changed definition pauses calls until review.
-The relay accepts only public destinations. Existing private and loopback registrations
-remain stored but are unavailable through the relay. An explicit `MCP_GATEWAY_ENABLED=false`
-keeps the existing direct connection path.
+The relay connects only to public addresses. An MCP server at a private address, such as one
+on the company network, needs its host in the operator's `OUTBOUND_PRIVATE_ALLOWED_HOSTS`.
+When that is empty under `APP_ENV=dev`, `localhost`, `127.0.0.1` and `host.docker.internal` are
+allowed. A server that is not allowed stays registered, and its connection test says why it was
+not reached. An explicit `MCP_GATEWAY_ENABLED=false` keeps the existing direct connection path.
 
 `MCP_READ_ONLY_TRUSTED_ORIGINS` is an empty list by default. To let MCP tool
 annotations and name or description hints affect read-only classification, an

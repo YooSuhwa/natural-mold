@@ -8,6 +8,7 @@ import { useProbeMcpServer } from '@/lib/hooks/use-mcp-servers'
 import type { McpProbeRequest, McpProbeTool } from '@/lib/types/mcp'
 
 import type { McpProbeState, McpWizardTab } from './mcp-wizard-form-state'
+import { useConnectionFailureText } from './use-connection-failure-text'
 
 type UseMcpWizardProbeControllerOptions = {
   readonly tab: McpWizardTab
@@ -29,6 +30,7 @@ export function useMcpWizardProbeController({
   probePayload,
 }: UseMcpWizardProbeControllerOptions): McpWizardProbeController {
   const t = useTranslations('mcp.wizard')
+  const connectionFailure = useConnectionFailureText()
   const probe = useProbeMcpServer()
   const [discoveredTools, setDiscoveredTools] = useState<McpProbeTool[]>([])
   const [probeState, setProbeState] = useState<McpProbeState>({ kind: 'idle' })
@@ -75,7 +77,7 @@ export function useMcpWizardProbeController({
               ? t('toast.probeUnusable')
               : result.status === 'timeout'
                 ? t('toast.probeTimeout')
-                : (result.error ?? t('toast.probeFailed'))
+                : (connectionFailure(result.status) ?? result.error ?? t('toast.probeFailed'))
         lastSuccessfulProbeKeyRef.current = null
         lastFailedProbeKeyRef.current = currentProbeKey
         setDiscoveredTools([])
@@ -105,7 +107,7 @@ export function useMcpWizardProbeController({
         inFlightProbeKeyRef.current = null
       }
     }
-  }, [basicsValid, probe, probeKey, probePayload, t])
+  }, [basicsValid, connectionFailure, probe, probeKey, probePayload, t])
 
   useEffect(() => {
     latestProbeKeyRef.current = probeKey

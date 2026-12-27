@@ -445,7 +445,10 @@ STORAGE_BACKEND=s3 docker compose --profile s3 up -d   # 번들 SeaweedFS 사용
 API와 워커에만 임시 인증 정보를 전달합니다. 외부 MCP 서버의 도구 호출, MCP Apps, 도구 탐색,
 연결 테스트, 상태 점검과 OAuth 메타데이터 조회가 `mcp-runtime`을 거칩니다. 새 도구는 서버 관리자가
 검토해야 에이전트에서 쓸 수 있고, 정의가 바뀌면 다시 검토할 때까지 실행을 보류합니다.
-중계는 공인 주소만 허용합니다. 기존에 등록한 로컬 및 사설 주소는 저장된 상태로 남지만 중계로 연결할 수 없습니다.
+중계는 공인 주소에만 연결합니다. 사내 서버처럼 사설 주소에 있는 MCP 서버는 운영자가
+`OUTBOUND_PRIVATE_ALLOWED_HOSTS`에 호스트를 넣어야 연결됩니다. `APP_ENV=dev`에서 이 값을 비워 두면
+`localhost`, `127.0.0.1`, `host.docker.internal`을 허용합니다. 허용하지 않은 서버의 등록 정보는 그대로 남고,
+연결 테스트에서 연결하지 않은 이유를 보여 줍니다.
 중계를 명시적으로 끄면(`MCP_GATEWAY_ENABLED=false`) 기존 직접 연결 경로를 사용합니다.
 
 `MCP_READ_ONLY_TRUSTED_ORIGINS`는 기본으로 비어 있습니다. MCP 도구가 선언한 읽기 전용 속성이나

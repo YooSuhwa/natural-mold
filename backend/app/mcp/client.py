@@ -83,6 +83,9 @@ async def connect_and_list(
 ) -> dict[str, Any]:
     """Probe an MCP server and return ``{success, server_info, tools, error}``.
 
+    A failure the screens explain also has ``status``: ``timeout``, or why the gateway's relay
+    did not connect (``gateway.Refusal``).
+
     Supports ``stdio`` (local subprocess) and ``sse`` / ``streamable_http``
     (network) transports. ``stdio`` requires ``command``; the network
     transports require ``url``. Hook dispatch fires only when ``user_id`` and ``tenant_id`` are
@@ -171,12 +174,15 @@ async def connect_and_list(
     except Exception as exc:
         if hook_ctx is not None:
             await hooks.run_failure(hook_ctx, exc)
-        return {
+        failed: dict[str, Any] = {
             "success": False,
             "server_info": {},
             "tools": [],
             "error": str(exc),
         }
+        if isinstance(exc, (sdk.RelayRefused, sdk.RelayUnreached)):
+            failed["status"] = exc.reason
+        return failed
 
     if hook_ctx is not None:
         await hooks.run_post(

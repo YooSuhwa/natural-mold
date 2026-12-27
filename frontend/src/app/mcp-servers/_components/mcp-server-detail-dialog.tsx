@@ -18,6 +18,7 @@ import { CredentialPicker } from '@/components/credential/credential-picker'
 import { CredentialModeControl } from '@/components/readiness/credential-mode-control'
 import { useCredentialTypes } from '@/lib/hooks/use-credentials'
 import { McpCallTimeoutField } from './mcp-call-timeout-field'
+import { useConnectionFailureText } from './use-connection-failure-text'
 import { McpHealthSection } from './mcp-health-section'
 import { McpToolTable } from './mcp-tool-table'
 import { ApprovalDefaultControl } from '@/features/tool-approval/components/approval-default-control'
@@ -60,6 +61,7 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
   const ta = useTranslations('toolApproval.default')
   const [confirming, setConfirming] = useState(false)
   const errorMessage = useApiErrorMessage()
+  const connectionFailure = useConnectionFailureText()
   const rows = useMemo(() => (server ? [server] : []), [server])
   const access = useResourceAccess('mcp_server', rows)
   const supported = server?.transport !== 'stdio'
@@ -81,7 +83,7 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
     if (result.auth_status === 'transient') return t('toast.authTransient')
     if (result.auth_status === 'unusable') return t('toast.authUnusable')
     if (result.auth_status === 'timeout') return t('toast.timeout')
-    return result.error ?? fallback
+    return connectionFailure(result.auth_status) ?? result.error ?? fallback
   }
 
   async function handleTest() {

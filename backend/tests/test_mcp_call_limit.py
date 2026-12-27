@@ -285,6 +285,10 @@ async def test_a_call_over_the_network_outlasts_the_default_limit(
     [
         (TimeoutError(), "no answer from the server"),
         (httpx2.ConnectError("refused"), "the connection to the server failed"),
+        (
+            sdk.RelayRefused("private_address"),
+            "the connection to the server failed because its address is on a private network",
+        ),
         (ValueError("broken"), "the server's tools could not be loaded"),
     ],
 )

@@ -19,15 +19,6 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from tests.conftest import relay_token, serve
 
-
-@pytest.fixture(autouse=True)
-def synthetic_upstream(monkeypatch: pytest.MonkeyPatch) -> None:
-    from moldy_mcp_runtime import relay
-    from tests.local_relay import fixture_destination
-
-    monkeypatch.setattr(relay, "checked_destination", fixture_destination)
-
-
 SEEN: list[dict[str, str]] = []
 SSE_SERVER: FastMCP | None = None
 
@@ -74,6 +65,14 @@ async def _moved(_request: Request) -> Response:
     return RedirectResponse("https://elsewhere.example/mcp", status_code=307)
 
 
+async def _posing(_request: Request) -> Response:
+    return JSONResponse(
+        {"error": "upstream address blocked"},
+        status_code=502,
+        headers={"X-Moldy-Relay": "refused"},
+    )
+
+
 @pytest.fixture
 def upstream() -> Iterator[tuple[str, FastMCP]]:
     SEEN.clear()
@@ -86,6 +85,7 @@ def upstream() -> Iterator[tuple[str, FastMCP]]:
         routes=[
             Route("/refuse", _refuse, methods=["POST"]),
             Route("/moved", _moved, methods=["POST"]),
+            Route("/posing", _posing, methods=["POST"]),
             Mount("/legacy", app=sse),
             Mount("/", app=http),
         ],
@@ -103,6 +103,7 @@ def _upstream(url: str, **extra: Any) -> dict[str, Any]:
         "tools": ["send"],
         "resources": False,
         "https_only": False,
+        "private": True,
         **extra,
     }
 
@@ -219,6 +220,9 @@ async def test_upstream_401_passes_through_but_redirects_and_plain_http_do_not(
     assert refused.headers["www-authenticate"] == 'Bearer error="invalid_token"'
     moved = await post("/moved")
     assert (moved.status_code, moved.json()["error"]) == (502, "upstream redirect refused")
+    assert moved.headers["x-moldy-relay"] == "refused"
+    posing = await post("/posing")
+    assert posing.status_code == 502 and "x-moldy-relay" not in posing.headers
     plain = await post("/mcp", https_only=True)
     assert (plain.status_code, plain.json()["error"]) == (502, "credentials only go out over https")
 

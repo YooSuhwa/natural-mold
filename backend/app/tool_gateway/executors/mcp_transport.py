@@ -53,6 +53,7 @@ from app.mcp.sdk import (
     RESULT_ENVELOPE,
     CallProgress,
     GatewayRefused,
+    RelayRefused,
     ServerRefusal,
     ToolAnsweredError,
     ToolMissingError,
@@ -103,6 +104,8 @@ def unreached(error: BaseException) -> str | None:
     A connection lost later is named apart, because the server may have run the call. The
     chat screen reads these words (``mcpToolFailure`` in ``tool-result-status.ts``).
     """
+    if isinstance(error, RelayRefused):
+        return str(error)
     code = connection_error_code(error)
     if isinstance(error, TimeoutError) or code == SERVICE_TIMEOUT:
         return "no answer from the server"

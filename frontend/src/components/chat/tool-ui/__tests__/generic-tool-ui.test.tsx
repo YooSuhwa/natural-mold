@@ -238,6 +238,27 @@ it.each([
     '[MCP Tool Error] report: the connection to the server was lost before it answered',
     '응답 전에 연결이 끊김',
   ],
+  [
+    '[MCP Tool Error] report: the connection to the server failed because its address is on a private network',
+    '내부망 주소라 연결할 수 없음',
+  ],
+  [
+    '[MCP Tool Error] report: the connection to the server failed because its address is on a private network. This tool is temporarily unavailable.',
+    '내부망 주소라 연결할 수 없음',
+  ],
+  [
+    '[MCP Tool Error] report: the connection to the server failed because it redirects to another address',
+    '연결할 수 없음',
+  ],
+  [
+    '[MCP Tool Error] report: the connection to the server failed because the MCP gateway refused it',
+    '연결할 수 없음',
+  ],
+  [
+    '[MCP Tool Error] report: the connection to the server failed because its address was not found. This tool is temporarily unavailable and the call was not sent.',
+    '연결할 수 없음',
+  ],
+  ['[MCP Tool Error] report: the connection to the server failed because of a typo', '실행 실패'],
   ['[MCP Tool Error] report: sold out: no answer within the day', '실행 실패'],
   ['[MCP Tool Error] report: no answer from the warehouse yet', '실행 실패'],
   ['no answer within 60 seconds', '완료'],

@@ -104,6 +104,22 @@ class GatewayRefused(Exception):
     """The gateway refused this call for this run: re-sending it changes nothing."""
 
 
+class RelayRefused(GatewayRefused):
+    """The relay will not connect to the server, so the call was not sent."""
+
+    def __init__(self, reason: gateway.Refusal) -> None:
+        super().__init__(gateway.REFUSALS[reason])
+        self.reason = reason
+
+
+class RelayUnreached(httpx2.ConnectError):
+    """The relay could not reach the server: ``ConnectError``, as on a direct connection."""
+
+    def __init__(self, reason: gateway.Refusal) -> None:
+        super().__init__(gateway.REFUSALS[reason])
+        self.reason = reason
+
+
 @dataclass(frozen=True, slots=True)
 class CallResult:
     content: list[Any]
@@ -153,11 +169,15 @@ class _Exchange:
     ``sse``: a refused message (POST) counts as a refusal with any status and ends the
     session through ``stop``. The SDK only logs it and would wait for an answer that the
     stream never brings.
+
+    ``relay_refusal``: set when the gateway's relay answered the last request itself.
     """
 
     sent: int = 0
     refusals: list[_Refusal] = field(default_factory=list)
     sse: bool = False
+    relayed: bool = False
+    relay_refusal: gateway.Refusal | None = None
     stop: Callable[[], None] | None = None
 
 
@@ -199,6 +219,7 @@ class HttpxBridge(httpx2.AsyncBaseTransport):
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         first = self._exchange.sent == 0
         self._exchange.sent += 1
+        self._exchange.relay_refusal = None
         body = await request.aread()
         outgoing = self._inner.build_request(
             request.method,
@@ -208,6 +229,8 @@ class HttpxBridge(httpx2.AsyncBaseTransport):
         )
         try:
             response = await self._inner.send(outgoing, stream=True)
+            if self._exchange.relayed:
+                self._exchange.relay_refusal = await gateway.refusal(response)
         except OutboundBlockedError:
             raise
         except httpx.TimeoutException as exc:
@@ -337,7 +360,7 @@ def _http_transport(
     credentialed: bool,
     auth: httpx2.Auth | None = None,
 ) -> ClientTransport:
-    exchange = _Exchange(sse=transport == "sse")
+    exchange = _Exchange(sse=transport == "sse", relayed=isinstance(auth, _RelayAuth))
     factory = http_client_factory(credentialed=credentialed, exchange=exchange)
     built: ClientTransport
     if transport == "sse":
@@ -366,6 +389,10 @@ def _status_error(refusal: _Refusal) -> ServerRefusal:
         response=response,
         first_request=refusal.first,
     )
+
+
+def _relay_error(reason: gateway.Refusal) -> RelayRefused | RelayUnreached:
+    return RelayUnreached(reason) if reason in gateway.UNREACHED else RelayRefused(reason)
 
 
 def stdio_transport(command: str, args: list[str], env: dict[str, str] | None) -> ClientTransport:
@@ -398,21 +425,28 @@ async def session(
     """An initialized client for one exchange.
 
     An HTTP refusal for a tool call, an SSE message or authentication is raised as
-    ``ServerRefusal`` with its status and any ``WWW-Authenticate`` challenge.
+    ``ServerRefusal`` with its status and any ``WWW-Authenticate`` challenge. A connection
+    that the gateway's relay did not make is raised as ``RelayRefused`` or ``RelayUnreached``.
+    Its later refusals are not: a call that it passed on and then lost may have run.
     """
     exchange = _EXCHANGES.get(transport)
+    connected = False
     try:
         async with asyncio.timeout(None) as limit:
             if exchange is not None:
                 exchange.sent = 0
                 exchange.refusals.clear()
+                exchange.relay_refusal = None
                 exchange.stop = lambda: _set_end(limit, 0)
             async with _client(transport, request_timeout) as client:
+                connected = True
                 yield client
                 if exchange is not None:
                     exchange.stop = None
                 _set_end(limit, None)
     except Exception as exc:
+        if exchange is not None and exchange.relay_refusal is not None and not connected:
+            raise _relay_error(exchange.relay_refusal) from exc
         if exchange is not None and exchange.refusals:
             raise _status_error(exchange.refusals[0]) from exc
         if isinstance(exc, httpx2.HTTPStatusError):
@@ -725,6 +759,8 @@ __all__ = [
     "GatewayScope",
     "GatewayUnavailable",
     "HttpxBridge",
+    "RelayRefused",
+    "RelayUnreached",
     "ServerInfo",
     "ServerRefusal",
     "answered_error",

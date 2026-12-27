@@ -4764,6 +4764,7 @@
       "pageReadErrorStatus": "Could not read the source ({code})",
       "serverTimeout": "Timed out",
       "serverUnreachable": "Could not connect",
+      "serverBlocked": "Could not connect: private network address",
       "serverDisconnected": "Connection lost before an answer",
       "writeUnconfirmed": "The service may have processed your request. Check the result before sending it again.",
       "calling": "Calling",
@@ -5730,6 +5731,13 @@
       "serverEntity": "Server Entity",
       "health": "Health",
       "checkNow": "Check Now"
+    },
+    "connectionFailure": {
+      "private_address": "This server is at a private network address, so Moldy did not connect to it. If it is a company server, ask the operator to allow its host.",
+      "unknown_address": "Couldn't find the server's address. Check it for typos.",
+      "redirected": "This address redirects to another one, so Moldy did not connect to it. Enter the address it ends up at.",
+      "server_unreachable": "Couldn't connect to the server. Check its address and that it is running.",
+      "gateway_refused": "The MCP runtime refused the connection. If this keeps happening, contact the operator."
     },
     "toolTable": {
       "empty": "No items yet.",
