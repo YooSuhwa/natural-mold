@@ -11,7 +11,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
@@ -47,9 +47,11 @@ from app.services import (
     conversation_gate_preview,
     guardrails_admin,
     registration_admin,
+    skill_agent_policy_admin,
     tool_policies_admin,
 )
 from app.services.tenants.versioning import bump_timestamp, etag, parse_version, utc_timestamp
+from app.skills.intake import agent_policy
 from app.skills.intake.policy import ExceptionRule, PolicyView
 from app.skills.intake.policy import Policy as IntakePolicy
 from app.tenancy.admin_context import (
@@ -339,6 +341,42 @@ async def put_registration_settings(
     return JSONResponse(
         content=result.model_dump(mode="json"), headers={"ETag": etag(result.updated_at)}
     )
+
+
+class SkillAgentPolicyUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    enabled: bool
+
+
+@router.get("/skill-agent-evaluation", response_model=agent_policy.AgentPolicy)
+@authz_policy(SELF)
+async def get_skill_agent_evaluation_policy(
+    response: Response,
+    context: TenantAdminContext = Depends(company_context),
+) -> agent_policy.AgentPolicy:
+    response.headers["ETag"] = etag(context.tenant.updated_at)
+    response.headers["Cache-Control"] = "private, no-store"
+    return agent_policy.read(context.tenant.settings)
+
+
+@router.put("/skill-agent-evaluation", response_model=agent_policy.AgentPolicy)
+@authz_policy(GOVERNANCE)
+async def update_skill_agent_evaluation_policy(
+    payload: SkillAgentPolicyUpdate,
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    _csrf: None = Depends(verify_csrf),
+    context: TenantAdminContext = Depends(company_context),
+    if_match: str | None = Header(default=None, alias="If-Match"),
+) -> agent_policy.AgentPolicy:
+    result, updated_at = await skill_agent_policy_admin.update(
+        _mutation(db, request, user, if_match), context, payload.enabled
+    )
+    response.headers["ETag"] = etag(updated_at)
+    response.headers["Cache-Control"] = "private, no-store"
+    return result
 
 
 class IntakeState(BaseModel):

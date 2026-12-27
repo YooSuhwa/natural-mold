@@ -41,7 +41,21 @@ def validate_evaluation_case_sizes(evals: Sequence[JsonValue]) -> None:
 
 
 def _validate_case_fields(case_index: int, case: dict[str, JsonValue]) -> None:
-    for field_name in ("input", "expected"):
+    metadata = case.get("metadata")
+    for source in (case, metadata):
+        if isinstance(source, dict):
+            _validate_fields(case_index, source)
+
+
+def _validate_fields(case_index: int, case: dict[str, JsonValue]) -> None:
+    for field_name in (
+        "input",
+        "expected",
+        "prompt",
+        "question",
+        "expected_output",
+        "ground_truth",
+    ):
         if field_name not in case:
             continue
         _raise_if_too_large(

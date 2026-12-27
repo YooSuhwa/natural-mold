@@ -49,7 +49,9 @@ const activeEvaluationSet = {
   source_kind: 'generated',
   evals: [{ input: '서울 날씨 요약', expected: '간결한 한국어 요약' }],
   expectations_schema_version: 1,
+  latest_agent_run: null,
   latest_run: {
+    kind: 'answer',
     id: 'run-active',
     skill_id: 'skill-visual',
     evaluation_set_id: 'set-active',
@@ -78,7 +80,9 @@ const completedEvaluationSet = {
   source_kind: 'generated',
   evals: [{ input: '부산 날씨 요약', expected: '간결한 한국어 요약' }],
   expectations_schema_version: 1,
+  latest_agent_run: null,
   latest_run: {
+    kind: 'answer',
     id: 'run-complete',
     skill_id: 'skill-visual',
     evaluation_set_id: 'set-complete',
@@ -131,6 +135,47 @@ const credentialRequiredSkill = {
   ],
 }
 
+function evaluationRead(
+  url: URL,
+  skillId: string,
+  sets: { id: string; latest_run: { id: string } }[],
+) {
+  const base = '/api/skills/' + skillId
+  const path = url.pathname
+  if (path === base + '/feedback') {
+    return { skill_id: skillId, up_count: 0, down_count: 0, mine: null }
+  }
+  if (path === base + '/usage') {
+    return {
+      skill_id: skillId,
+      days: 30,
+      tokens_in: 0,
+      tokens_out: 0,
+      cost_usd: 0,
+      priced_event_count: 0,
+      unpriced_token_event_count: 0,
+      evaluation_run_count: 0,
+      chat_execution_count: 0,
+      daily: [],
+    }
+  }
+  if (path === base + '/evaluations/version-stats') return []
+  if (path === base + '/evaluations/agent-availability') {
+    return {
+      available: false,
+      reason_code: skillId === skill.id ? 'no_script' : 'credential_required',
+      grader_model_id: url.searchParams.get('grader_model_id'),
+    }
+  }
+  for (const set of sets) {
+    const runs = base + '/evaluations/' + set.id + '/runs'
+    if (path === runs) {
+      return url.searchParams.get('kind') === 'agent' ? [] : [set.latest_run]
+    }
+    if (path === runs + '/' + set.latest_run.id + '/case-feedback') return []
+  }
+}
+
 test.describe('Skill evaluation actions', () => {
   test.beforeEach(async ({ page }) => {
     await page.route('**/api/skill-intakes/capabilities', (route) =>
@@ -162,8 +207,30 @@ test.describe('Skill evaluation actions', () => {
       if (method === 'GET' && pathName === '/api/skills/skill-visual') {
         return route.fulfill({ json: skill })
       }
-      if (method === 'GET' && pathName === '/api/skills/skill-visual/evaluations') {
-        return route.fulfill({ json: [activeEvaluationSet, completedEvaluationSet] })
+      if (method === 'GET') {
+        const sets = [
+          cancelRequested
+            ? {
+                ...activeEvaluationSet,
+                latest_run: { ...activeEvaluationSet.latest_run, status: 'cancelled' },
+              }
+            : activeEvaluationSet,
+          rerunRequested
+            ? {
+                ...completedEvaluationSet,
+                latest_run: {
+                  ...completedEvaluationSet.latest_run,
+                  id: 'run-rerun',
+                  status: 'queued',
+                  completed_at: null,
+                },
+              }
+            : completedEvaluationSet,
+        ]
+        if (pathName === '/api/skills/skill-visual/evaluations')
+          return route.fulfill({ json: sets })
+        const json = evaluationRead(url, skill.id, sets)
+        if (json) return route.fulfill({ json })
       }
       if (
         method === 'POST' &&
@@ -210,6 +277,7 @@ test.describe('Skill evaluation actions', () => {
         method === 'POST' &&
         pathName === '/api/skills/skill-visual/evaluations/set-active/runs/run-active/cancel'
       ) {
+        expect(route.request().postDataJSON()).toEqual({ reason: 'user_requested' })
         cancelRequested = true
         return route.fulfill({
           json: {
@@ -240,6 +308,13 @@ test.describe('Skill evaluation actions', () => {
       fullPage: false,
     })
 
+    const card = page.getByTestId('evaluation-set-set-complete')
+    await card.getByRole('radio', { name: '실제 실행 평가' }).check()
+    await expect(card.getByTestId('agent-estimate')).toBeDisabled()
+    await expect(card.getByRole('status').filter({ hasText: '스크립트가 없어요' })).toContainText(
+      '답변 평가',
+    )
+    await card.getByRole('radio', { name: '답변 평가', exact: true }).check()
     await page.getByRole('button', { name: '회귀 평가 평가 다시 실행' }).click()
     await expect(page.getByRole('alertdialog', { name: '평가 실행 확인' })).toBeVisible()
     await page.screenshot({
@@ -249,6 +324,9 @@ test.describe('Skill evaluation actions', () => {
     const dialog = page.getByRole('alertdialog', { name: '평가 실행 확인' })
     const run = dialog.getByRole('button', { name: '평가 실행', exact: true })
     await expect(run).toBeDisabled()
+    await expect(dialog.getByTestId('consent-command')).toHaveCount(0)
+    await expect(dialog.getByRole('checkbox', { name: /평가 비용/ })).not.toBeChecked()
+    await expect(dialog.getByRole('checkbox', { name: /보내는 데 동의/ })).not.toBeChecked()
     await dialog.getByRole('checkbox', { name: /평가 비용/ }).click()
     await expect(run).toBeDisabled()
     await dialog.getByRole('checkbox', { name: /보내는 데 동의/ }).click()
@@ -283,8 +361,12 @@ test.describe('Skill evaluation actions', () => {
       if (method === 'GET' && pathName === '/api/skills/skill-needs-credentials') {
         return route.fulfill({ json: credentialRequiredSkill })
       }
-      if (method === 'GET' && pathName === '/api/skills/skill-needs-credentials/evaluations') {
-        return route.fulfill({ json: [completedEvaluationSet] })
+      if (method === 'GET') {
+        const sets = [{ ...completedEvaluationSet, skill_id: credentialRequiredSkill.id }]
+        if (pathName === '/api/skills/skill-needs-credentials/evaluations')
+          return route.fulfill({ json: sets })
+        const json = evaluationRead(url, credentialRequiredSkill.id, sets)
+        if (json) return route.fulfill({ json })
       }
       if (
         method === 'POST' &&

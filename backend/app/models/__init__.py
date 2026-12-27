@@ -162,8 +162,10 @@ from app.models.skill import AgentSkillLink, Skill
 from app.models.skill_builder_session import SkillBuilderSession
 from app.models.skill_evaluation import (
     SkillEvaluationCaseFeedback,
+    SkillEvaluationCleanup,
     SkillEvaluationRun,
     SkillEvaluationSet,
+    SkillEvaluationTrial,
 )
 from app.models.skill_execution import SkillPlan
 from app.models.skill_feedback import SkillFeedback
@@ -365,8 +367,10 @@ __all__ = [
     "SkillBuilderSession",
     "SkillCredentialBinding",
     "SkillEvaluationCaseFeedback",
+    "SkillEvaluationCleanup",
     "SkillEvaluationRun",
     "SkillEvaluationSet",
+    "SkillEvaluationTrial",
     "SkillIntake",
     "SkillInspection",
     "SkillInstallation",

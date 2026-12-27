@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from tests.llm_contract.recordings import RECORDED
+from tests.llm_contract.recordings import RECORDED, SKILL_RECORDED
 from tests.quarantine import today
 
 LONGEST = timedelta(days=60)
@@ -41,19 +41,26 @@ def _no_network() -> Iterator[None]:
         yield
 
 
-def old_recordings(on: date) -> list[str]:
+def old_recordings(on: date, trials: dict[str, dict[str, Any]] | None = None) -> list[str]:
     return [
         name
-        for name, recording in RECORDED.items()
+        for name, recording in (RECORDED if trials is None else trials).items()
         if date.fromisoformat(recording["recorded_on"]) + LONGEST < on
     ]
 
 
 def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
     """Of the CI jobs only one turns the warning into an annotation."""
-    if old := old_recordings(today()):
-        prefix = "::warning::" if os.environ.get("GITHUB_JOB") == "guards" else ""
+    on = today()
+    prefix = "::warning::" if os.environ.get("GITHUB_JOB") == "guards" else ""
+    if old := old_recordings(on):
         terminalreporter.write_line(
             f"{prefix}모델 응답 녹화본 {len(old)}건이 {LONGEST.days}일을 넘었습니다"
             f"({', '.join(old)}). 다시 녹화하세요: {RECORD_AGAIN}"
+        )
+    if trials := old_recordings(on, SKILL_RECORDED):
+        terminalreporter.write_line(
+            f"{prefix}스킬 평가 녹화본 {len(trials)}건이 {LONGEST.days}일을 넘었습니다"
+            f"({', '.join(trials)}). 비용과 동의를 확인한 뒤 docs/e2e-coverage.md의 "
+            "스킬 평가 절차에 따라 가상 과제를 다시 녹화하세요."
         )

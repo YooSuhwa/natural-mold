@@ -5,7 +5,6 @@ from collections.abc import Mapping
 from app.agent_runtime.skill_builder.eval_limits import MAX_SKILL_EVAL_CASES
 from app.schemas.skill_builder import JsonValue
 from app.services.skill_evaluation_case_limits import (
-    SkillEvaluationCaseSizeError,
     validate_evaluation_case_sizes,
 )
 
@@ -17,18 +16,20 @@ class SkillEvaluationFileAdapterError(ValueError):
 
 
 def normalize_evaluation_file_payload(payload: Mapping[str, JsonValue]) -> JsonObject:
-    from app.skills.intake.evaluation import strip_commands, validate_cases
+    from app.skills.intake.evaluation import normalize_cases
 
-    evals = _eval_cases(strip_commands(payload.get("evals")))
+    evals = _eval_cases(payload.get("evals"))
     try:
-        validate_cases(evals)
-    except ValueError as exc:
-        raise SkillEvaluationFileAdapterError(str(exc)) from exc
-    normalized_evals = [_normalize_case(case, index=index) for index, case in enumerate(evals)]
-    try:
+        cases = normalize_cases(evals)
+        normalized_evals = [
+            _file_case(case, original) for case, original in zip(cases, evals, strict=True)
+        ]
         validate_evaluation_case_sizes(normalized_evals)
-    except SkillEvaluationCaseSizeError as exc:
-        raise SkillEvaluationFileAdapterError(str(exc)) from exc
+    except ValueError as exc:
+        message = (
+            "eval case must include input or prompt" if str(exc) == "invalid_input" else str(exc)
+        )
+        raise SkillEvaluationFileAdapterError(message) from exc
     normalized_evals_json: list[JsonValue] = list(normalized_evals)
     return {
         "schema_version": _schema_version(payload.get("schema_version")),
@@ -53,61 +54,30 @@ def _eval_cases(value: JsonValue | None) -> list[JsonObject]:
     return cases
 
 
-def _normalize_case(case: JsonObject, *, index: int) -> JsonObject:
-    from app.skills.intake.evaluation import EXTENDED
+def _file_case(case: JsonObject, original: JsonObject) -> JsonObject:
+    from app.skills.intake.evaluation import EXTENDED, strip_commands
 
-    if "input" in case:
-        result = _moldy_case(case)
-    elif "prompt" in case or "question" in case:
-        result = _claude_case({**case, "prompt": case.get("prompt", case.get("question"))})
+    nested = case.pop("metadata", None)
+    metadata: JsonObject = dict(nested) if isinstance(nested, dict) else {}
+    result: JsonObject = {"input": case.pop("input"), "tags": case.pop("tags", [])}
+    if "expected" in case:
+        result["expected"] = case.pop("expected")
+    metadata.update(case)
+    if EXTENDED.intersection(metadata):
+        metadata.setdefault("source_schema", "skill_evaluator")
+        metadata.setdefault("original_fields", sorted(strip_commands(original)))
+    elif "input" in original:
+        metadata.setdefault("source_schema", "moldy")
     else:
-        raise SkillEvaluationFileAdapterError(f"eval case {index} must include input or prompt")
-    result["expected"] = case.get("expected", case.get("expected_output", case.get("ground_truth")))
-    metadata = _metadata(result.get("metadata"))
-    if "files" in case:
-        metadata["files"] = case["files"]
-    if "id" in case and "input" in case:
-        metadata["id"] = case["id"]
-    if EXTENDED.intersection(case) or EXTENDED.intersection(metadata):
-        metadata.update({k: case[k] for k in EXTENDED | {"files", "id"} if k in case})
-        metadata["source_schema"] = "skill_evaluator"
-        original: list[JsonValue] = []
-        original.extend(sorted(case))
-        metadata["original_fields"] = original
+        metadata.setdefault("source_schema", "claude_skill_creator")
+        if "id" in metadata:
+            metadata["external_id"] = metadata.pop("id")
+        if metadata.get("expectations") is not None and not isinstance(
+            metadata["expectations"], list
+        ):
+            raise SkillEvaluationFileAdapterError("files and expectations must be lists")
     result["metadata"] = metadata
     return result
-
-
-def _moldy_case(case: JsonObject) -> JsonObject:
-    metadata = _metadata(case.get("metadata"))
-    metadata.pop("execute_in_skill", None)
-    metadata.setdefault("source_schema", "moldy")
-    return {
-        "input": case["input"],
-        "expected": case.get("expected"),
-        "tags": _tags(case.get("tags")),
-        "metadata": metadata,
-    }
-
-
-def _claude_case(case: JsonObject) -> JsonObject:
-    metadata = _metadata(case.get("metadata"))
-    metadata["source_schema"] = "claude_skill_creator"
-    external_id = case.get("id")
-    if isinstance(external_id, str) and external_id:
-        metadata["external_id"] = external_id
-    files = _list_or_none(case.get("files"))
-    if files is not None:
-        metadata["files"] = files
-    expectations = _list_or_none(case.get("expectations"))
-    if expectations is not None:
-        metadata["expectations"] = expectations
-    return {
-        "input": case["prompt"],
-        "expected": case.get("expected_output"),
-        "tags": _tags(case.get("tags")),
-        "metadata": metadata,
-    }
 
 
 def _schema_version(value: JsonValue | None) -> int:
@@ -133,27 +103,3 @@ def _optional_str(value: JsonValue | None) -> str | None:
         stripped = value.strip()
         return stripped or None
     return None
-
-
-def _metadata(value: JsonValue | None) -> JsonObject:
-    if isinstance(value, dict):
-        return dict(value)
-    if value is None:
-        return {}
-    raise SkillEvaluationFileAdapterError("metadata must be a JSON object")
-
-
-def _tags(value: JsonValue | None) -> list[JsonValue]:
-    if value is None:
-        return []
-    if not isinstance(value, list):
-        raise SkillEvaluationFileAdapterError("tags must be a list")
-    return [item for item in value if isinstance(item, str)]
-
-
-def _list_or_none(value: JsonValue | None) -> list[JsonValue] | None:
-    if value is None:
-        return None
-    if not isinstance(value, list):
-        raise SkillEvaluationFileAdapterError("files and expectations must be lists")
-    return value

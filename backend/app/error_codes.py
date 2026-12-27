@@ -83,6 +83,10 @@ def skill_evaluation_run_not_found() -> NotFoundError:
     return NotFoundError("SKILL_EVALUATION_RUN_NOT_FOUND", "스킬 평가 실행을 찾을 수 없습니다")
 
 
+def skill_evaluation_trial_not_found() -> NotFoundError:
+    return NotFoundError("SKILL_EVALUATION_TRIAL_NOT_FOUND", "스킬 평가 시행을 찾을 수 없습니다")
+
+
 def marketplace_item_not_found() -> NotFoundError:
     """Spec §10.7 — emitted for both "doesn't exist" and "forbidden" so
     catalog enumeration via 404 vs 403 is blocked (rules/security.md).

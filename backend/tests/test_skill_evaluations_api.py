@@ -32,10 +32,11 @@ class RecordingEvaluationWorker:
         self.enqueued_scopes: list[tuple[uuid.UUID | None, uuid.UUID]] = []
         self.reserved_slots = 0
 
-    def reserve_slot(self) -> None:
+    def reserve_slot(self, *, kind: str) -> None:
+        assert kind == "answer"
         self.reserved_slots += 1
 
-    def release_slot(self) -> None:
+    def release_slot(self, *, kind: str) -> None:
         self.reserved_slots -= 1
 
     def enqueue(
@@ -45,11 +46,17 @@ class RecordingEvaluationWorker:
         tenant_id: uuid.UUID | None,
         user_id: uuid.UUID,
         reserved: bool = False,
+        kind: str,
     ) -> None:
+        assert kind == "answer"
         if reserved:
-            self.release_slot()
+            self.release_slot(kind=kind)
         self.enqueued_run_ids.append(run_id)
         self.enqueued_scopes.append((tenant_id, user_id))
+
+    def discard(self, run_id: uuid.UUID, *, kind: str) -> None:
+        assert kind == "answer"
+        self.enqueued_run_ids.remove(run_id)
 
 
 @pytest.fixture(autouse=True)
@@ -200,10 +207,11 @@ async def test_create_run_returns_queue_full_when_worker_rejects(
     await _configure_system_llm(db)
 
     class FullEvaluationWorker:
-        def reserve_slot(self) -> None:
+        def reserve_slot(self, *, kind: str) -> None:
+            assert kind == "answer"
             raise skill_evaluations_router.SkillEvaluationQueueFull("full")
 
-        def release_slot(self) -> None:
+        def release_slot(self, *, kind: str) -> None:
             raise AssertionError("release_slot should not be called without a reservation")
 
         def enqueue(
@@ -213,6 +221,7 @@ async def test_create_run_returns_queue_full_when_worker_rejects(
             tenant_id: uuid.UUID | None,
             user_id: uuid.UUID,
             reserved: bool = False,
+            kind: str,
         ) -> None:
             raise AssertionError("enqueue should not be called when reservation fails")
 

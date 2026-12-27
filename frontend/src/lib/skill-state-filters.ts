@@ -42,6 +42,15 @@ export function skillMatchesKind(skill: Skill, kind: SkillKindFilter): boolean {
   return kind === ALL_SKILL_FILTER || skill.kind === kind
 }
 
+export function visibleSkillHealth(skill: Skill) {
+  if (
+    skill.health?.state === 'evaluation_failed' &&
+    skill.latest_evaluation_summary?.status === 'cancelled'
+  )
+    return null
+  return skill.health
+}
+
 export function skillMatchesStateFilter(skill: Skill, state: SkillStateFilter): boolean {
   switch (state) {
     case 'all':
@@ -54,7 +63,7 @@ export function skillMatchesStateFilter(skill: Skill, state: SkillStateFilter): 
       )
     case 'evaluation_failed':
       return (
-        skill.health?.state === 'evaluation_failed' ||
+        visibleSkillHealth(skill)?.state === 'evaluation_failed' ||
         skill.latest_evaluation_summary?.status === 'failed'
       )
     case 'published':

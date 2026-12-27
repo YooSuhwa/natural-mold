@@ -39,11 +39,51 @@ function completedRun(usage: SkillEvaluationRun['usage']): SkillEvaluationRun {
 }
 
 describe('SkillEvaluationRunDetail', () => {
-  it('shows failure details for failed evaluation runs', () => {
-    render(<SkillEvaluationRunDetail run={failedRun()} />)
+  it.each([
+    [
+      'skill_held',
+      '스킬 검사 결과를 확인할 수 없어 평가를 멈췄어요. 스킬의 검사 상태를 확인해 주세요.',
+    ],
+    [
+      'interrupted: process restarted',
+      '평가 작업을 처리하던 서버가 다시 시작돼 평가가 중단됐어요.',
+    ],
+    ['timeout', '제한 시간이 지나 평가가 중단됐어요.'],
+    ['run_timeout', '제한 시간이 지나 평가가 중단됐어요.'],
+    ['evaluation_interrupted', '평가가 중단됐어요. 다시 실행하려면 견적을 확인해 주세요.'],
+    [
+      'provider_unknown',
+      '이 기록에서는 모델 호출 비용을 확인할 수 없어요. 같은 요청을 다시 보내지 않았어요.',
+    ],
+    ['runner failed before grading', '평가를 완료하지 못했어요. 평가 기록을 확인해 주세요.'],
+    ['provider_unknown: private exception', '평가를 완료하지 못했어요. 평가 기록을 확인해 주세요.'],
+    ['constructor', '평가를 완료하지 못했어요. 평가 기록을 확인해 주세요.'],
+  ])('explains %s without displaying the stored exception', (value, expected) => {
+    const run = { ...failedRun(), error_message: value }
+    render(<SkillEvaluationRunDetail run={run} />)
+    expect(screen.getByText('실패 원인')).toBeVisible()
+    expect(screen.getByText(expected)).toBeVisible()
+    expect(screen.getByText('기록된 케이스 결과가 없습니다.')).toBeVisible()
+    expect(screen.queryByText(value)).toBeNull()
+    expect(run.error_message).toBe(value)
+  })
 
-    expect(screen.getByText('실패 원인')).toBeInTheDocument()
-    expect(screen.getByText('runner failed before grading')).toBeInTheDocument()
+  it.each([
+    [{ model_calls: 1, cost_usd: 0 }, '$0.00'],
+    [{ model_calls: 1, measurement_state: 'partial', exact_cost_usd: '0.00001234' }, '$0.00001234'],
+    [{ model_calls: 0, measurement_state: 'not_called' }, null],
+  ] as const)('does not imply pending charges for %j', (usage, amount) => {
+    const run = {
+      ...failedRun(),
+      summary: { reason_code: 'provider_unknown' },
+      usage: { ...usage, measured: true, tokens_measured: false },
+    }
+    render(<SkillEvaluationRunDetail run={run} />)
+    expect(screen.getByText(/같은 요청을 다시 보내지 않았어요/)).toBeVisible()
+    expect(document.body).not.toHaveTextContent(/비용 확인 중|비용을 확인하고|단가 미설정/)
+    expect(document.body).not.toHaveTextContent('runner failed before grading')
+    if (amount) expect(screen.getByTestId('run-usage-line')).toHaveTextContent(amount)
+    else expect(document.body).not.toHaveTextContent('$0')
   })
 
   it('renders measured token totals when tokens are measured', () => {

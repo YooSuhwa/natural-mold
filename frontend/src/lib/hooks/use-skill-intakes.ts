@@ -83,10 +83,10 @@ type Options = {
 export function useIntakeOptions() {
   const session = useSession()
   const org = useActiveOrganization()
-  const scope = [session.data?.id, org.activeOrganization?.id]
+  const scope = [session.data?.id, org.activeOrganization?.id, org.activeOrganization?.tenant_id]
   const query = useQuery({
     queryKey: intakeKeys.capabilities(scope),
-    queryFn: () => apiFetch<Options>(root + '/capabilities'),
+    queryFn: ({ signal }) => apiFetch<Options>(root + '/capabilities', { signal }),
     retry: false,
     staleTime: 10000,
   })
@@ -179,13 +179,14 @@ export function useIntakes(requestId?: string) {
       : rows
   return { ...query, data, options, pinned }
 }
-export function useInspection(skillId: string) {
+export function useInspection(skillId: string, enabled = true) {
   const options = useIntakeOptions()
   return useQuery({
     queryKey: intakeKeys.installed(options.scope, skillId),
-    enabled: options.enforced,
+    enabled: enabled && options.enforced,
     retry: false,
-    queryFn: () =>
+    gcTime: 0,
+    queryFn: ({ signal }) =>
       apiFetch<{
         hold_state: string
         grace_until?: string
@@ -195,7 +196,7 @@ export function useInspection(skillId: string) {
         intake_id: string | null
         owner_check?: OwnerCheck | null
         quality?: { grade: string; score: number } | null
-      }>(`/api/skills/${skillId}/inspection`),
+      }>(`/api/skills/${skillId}/inspection`, { signal }),
     refetchInterval: (query) =>
       query.state.data?.hold_state === 'pending' && query.state.data.intake_id ? 3000 : false,
   })

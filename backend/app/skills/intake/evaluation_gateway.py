@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 
 import httpx
 
+from app.agent_runtime.message_utils import content_to_text
 from app.agent_runtime.model_factory import supports_sampling
 from app.chat_gateway_origin import gateway_origin
 from app.config import settings
@@ -43,6 +44,53 @@ class Receipt:
         return digest([url, self.call_id])
 
 
+def is_final_message(message: dict, *, direct_sdk: bool = False) -> bool:
+    reason = message.get("finish_reason")
+    end_turn = (
+        direct_sdk
+        and message.get("model_provider") == "anthropic"
+        and message.get("stop_reason") == reason == "end_turn"
+    )
+    return (
+        not any(
+            message.get(k)
+            for k in (
+                "refusal",
+                "tool_calls",
+                "invalid_tool_calls",
+                "function_call",
+                "incomplete_details",
+            )
+        )
+        and message.get("status") in (None, "completed")
+        and (reason in (None, "stop") or end_turn)
+        and message.get("normalized_finish_reason") in (None, "stop")
+        and message.get("finish_state") in (None, "complete")
+        and message.get("stop_reason") in (None, "end_turn")
+    )
+
+
+def answer_text(content: object) -> str | None:
+    if not isinstance(content, str | list):
+        return None
+    if isinstance(content, list) and any(
+        isinstance(block, dict)
+        and (
+            block.get("type") == "refusal"
+            or (
+                block.get("type") in ("tool_use", "tool_call", "function_call")
+                and any(
+                    key in block for key in ("name", "id", "input", "args", "arguments", "function")
+                )
+            )
+        )
+        for block in content
+    ):
+        return None
+    text = content_to_text(content)
+    return text if text.strip() else None
+
+
 def read_receipt(response: httpx.Response) -> Receipt:
     call_id = response.headers.get("x-litellm-call-id", "")
     try:
@@ -75,10 +123,16 @@ def read_receipt(response: httpx.Response) -> Receipt:
     text = None
     if isinstance(choices, list) and len(choices) == 1 and isinstance(choices[0], dict):
         message = choices[0].get("message")
-        if isinstance(message, dict) and choices[0].get("finish_reason") == "stop":
-            text = message.get("content")
+        if (
+            isinstance(message, dict)
+            and is_final_message(body)
+            and is_final_message(choices[0])
+            and is_final_message(message)
+            and choices[0].get("finish_reason") == "stop"
+        ):
+            text = answer_text(message.get("content"))
     return Receipt(
-        text if isinstance(text, str) else None,
+        text,
         {"input_tokens": incoming, "output_tokens": outgoing},
         call_id,
         cost,

@@ -15,5 +15,6 @@ def _read(kind: str) -> dict[str, dict[str, Any]]:
 
 
 RECORDED = _read("recorded")
+SKILL_RECORDED = _read("recorded/skill_evaluation")
 HANDWRITTEN = _read("handwritten")
 EVERY = RECORDED | HANDWRITTEN

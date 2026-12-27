@@ -17,6 +17,18 @@ This notice is not legal advice. For dependency-level details, inspect
 |---|---|---|---|
 | AgentPrism UI components | `frontend/src/components/agent-prism/` | Evil Martians AgentPrism UI components | MIT |
 | Pretendard variable font | `frontend/src/app/fonts/PretendardVariable.woff2` | Pretendard by Kil Hyung-jin (`orioncactus/pretendard`) | SIL Open Font License 1.1 |
+| SkillEvaluator 1.5.0 rule engine | `backend/vendor/skillevaluator-1.5.0/` | NVIDIA | Apache-2.0 |
+
+### SkillEvaluator
+
+Moldy bundles a subset of the unmodified SkillEvaluator 1.5.0 wheel.
+Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+
+- [Distribution](https://pypi.org/project/skillevaluator/1.5.0/#files)
+- [Checksums](backend/vendor/skillevaluator-1.5.0/SHA256SUMS)
+- [LICENSE](backend/vendor/skillevaluator-1.5.0/skillevaluator-1.5.0.dist-info/licenses/LICENSE)
+- [NOTICE](backend/vendor/skillevaluator-1.5.0/skillevaluator-1.5.0.dist-info/licenses/NOTICE)
+- [Third-party notices](backend/vendor/skillevaluator-1.5.0/skillevaluator-1.5.0.dist-info/licenses/THIRD_PARTY_NOTICES.md)
 
 ### AgentPrism
 

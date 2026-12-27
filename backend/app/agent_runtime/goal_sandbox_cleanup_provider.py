@@ -1,52 +1,28 @@
 """Control-plane operations on one provider sandbox tagged at creation by Moldy."""
 
-import asyncio
 from collections.abc import AsyncIterator
 from contextlib import aclosing, asynccontextmanager
 from datetime import timedelta
 from uuid import UUID
 
 from opensandbox import Sandbox, SandboxManager
-from opensandbox.exceptions import SandboxApiException
-from opensandbox.models.sandboxes import SandboxFilter, SandboxInfo
+from opensandbox.models.sandboxes import SandboxInfo
 
 from app.agent_runtime import skill_sandbox
 from app.agent_runtime.goal_sandbox_provider import goal_workspace_metadata, valid_output_name
-
-
-class WorkspaceIdentityError(RuntimeError):
-    """The provider returned an unrelated or ambiguous workspace."""
-
-
-async def _get(manager: SandboxManager, provider_id: str) -> SandboxInfo | None:
-    try:
-        return await manager.get_sandbox_info(provider_id)
-    except SandboxApiException as exc:
-        if exc.status_code != 404:
-            raise
-        return None
+from app.agent_runtime.sandbox_lifecycle import (
+    WorkspaceIdentityError as WorkspaceIdentityError,
+)
+from app.agent_runtime.sandbox_lifecycle import (
+    delete_owned_sandbox,
+    owned_sandbox,
+)
 
 
 async def _owned(
     manager: SandboxManager, workspace_id: UUID, provider_id: str | None
 ) -> SandboxInfo | None:
-    metadata = goal_workspace_metadata(workspace_id)
-    if provider_id:
-        info = await _get(manager, provider_id)
-        if info is None:
-            return None
-        if info.id != provider_id:
-            raise WorkspaceIdentityError("Provider returned another sandbox.")
-    else:
-        page = await manager.list_sandbox_infos(SandboxFilter(metadata=metadata, page_size=2))
-        if not page.sandbox_infos and page.pagination.total_items == 0:
-            return None
-        if len(page.sandbox_infos) != 1 or page.pagination.total_items != 1:
-            raise WorkspaceIdentityError("Provider workspace discovery was ambiguous.")
-        info = page.sandbox_infos[0]
-    if any((info.metadata or {}).get(key) != value for key, value in metadata.items()):
-        raise WorkspaceIdentityError("Provider returned a workspace owned by another scope.")
-    return info
+    return await owned_sandbox(manager, goal_workspace_metadata(workspace_id), provider_id)
 
 
 @asynccontextmanager
@@ -85,21 +61,13 @@ async def delete(
     workspace_id: UUID, provider_id: str | None, *, require_match: bool = False
 ) -> bool:
     async with _manager() as manager:
-        info = await _owned(manager, workspace_id, provider_id)
-        if info is None:
-            return not require_match
-        try:
-            await manager.kill_sandbox(info.id)
-        except SandboxApiException as exc:
-            if exc.status_code != 404:
-                raise
-        if not require_match:
-            return await _owned(manager, workspace_id, info.id) is None
-        for _ in range(10):
-            if await _owned(manager, workspace_id, info.id) is None:
-                return True
-            await asyncio.sleep(0.5)
-        return False
+        return await delete_owned_sandbox(
+            manager,
+            goal_workspace_metadata(workspace_id),
+            provider_id,
+            require_match=require_match,
+            wait=require_match,
+        )
 
 
 async def read_completed_outputs(

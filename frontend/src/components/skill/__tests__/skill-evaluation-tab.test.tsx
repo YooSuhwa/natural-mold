@@ -28,7 +28,12 @@ const evaluationEstimate: SkillEvaluationRunEstimate = {
   uses_baseline_comparison: true,
 }
 
-vi.mock('@/lib/hooks/use-skill-evaluations', () => ({
+vi.mock('@/lib/hooks/use-skill-intakes', () => ({ useInspection: () => ({ data: undefined }) }))
+
+vi.mock('@/lib/hooks/use-skill-evaluations', async (original) => ({
+  ...(await original<typeof import('@/lib/hooks/use-skill-evaluations')>()),
+  useSkillEvaluationScope: () => ({ key: ['tenant', 'organization', 'user', false], ready: true }),
+  useSkillAgentAvailability: () => ({ data: undefined }),
   useSkillEvaluationSets: (...args: readonly unknown[]) => mockUseSkillEvaluationSets(...args),
   useSkillEvaluationRuns: (...args: readonly unknown[]) => mockUseSkillEvaluationRuns(...args),
   useEstimateSkillEvaluationRun: () => ({
@@ -45,6 +50,16 @@ vi.mock('@/lib/hooks/use-skill-evaluations', () => ({
   }),
   useSkillEvaluationVersionStats: () => ({ data: [], isLoading: false }),
   useSkillEvaluationCaseFeedback: () => ({ data: [], isLoading: false }),
+  useSkillEvaluationReasons: () => ({
+    data: [
+      {
+        case_index: 0,
+        repeat_index: 0,
+        arm: 'with_skill',
+        reason: '담당자와 마감일을 찾았습니다.',
+      },
+    ],
+  }),
   useUpsertSkillCaseFeedback: () => ({ mutate: vi.fn(), isPending: false }),
   useDeleteSkillCaseFeedback: () => ({ mutate: vi.fn(), isPending: false }),
   useInvalidateSkillMetricsOnRunCompletion: () => {},
@@ -78,6 +93,7 @@ function buildEvaluationSet(overrides: Partial<SkillEvaluationSet>): SkillEvalua
 
 describe('SkillEvaluationTab', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '')
     mockUseSkillEvaluationSets.mockReset()
     mockUseSkillEvaluationRuns.mockReset()
     mockUseSkillEvaluationRuns.mockReturnValue({ data: [], isLoading: false })
@@ -337,7 +353,6 @@ describe('SkillEvaluationTab', () => {
         {
           name: '회의록 케이스',
           status: 'passed',
-          grader_feedback: '담당자와 마감일을 찾았습니다.',
           evidence: '액션 아이템 표',
         },
       ],
@@ -367,7 +382,7 @@ describe('SkillEvaluationTab', () => {
       isLoading: false,
     })
 
-    render(<SkillEvaluationTab skillId="skill-1" skillContentHash="hash-current" />)
+    render(<SkillEvaluationTab skillId="skill-1" skillContentHash="hash-current" canEdit />)
 
     expect(screen.getAllByText('재평가 필요')).toHaveLength(2)
     expect(screen.getByText('실행 이력')).toBeInTheDocument()
@@ -376,6 +391,8 @@ describe('SkillEvaluationTab', () => {
     expect(screen.getByText('트리거 정확도 50%')).toBeInTheDocument()
     expect(screen.getByText('평균 1.3초')).toBeInTheDocument()
     expect(screen.getByText('토큰 -18')).toBeInTheDocument()
+    expect(screen.queryByText('담당자와 마감일을 찾았습니다.')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '사례 1 채점 이유 보기' }))
     expect(screen.getByText('담당자와 마감일을 찾았습니다.')).toBeInTheDocument()
     expect(screen.getByText('액션 아이템 표')).toBeInTheDocument()
 

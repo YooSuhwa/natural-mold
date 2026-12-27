@@ -49,17 +49,21 @@ const SPECS: Record<OriginKind, Spec> = {
 
 interface OriginBadgeProps {
   summary?: ResourceOriginSummary | null
+  preferLocalizedKind?: boolean
   className?: string
 }
 
-export function OriginBadge({ summary, className }: OriginBadgeProps) {
+export function OriginBadge({ summary, preferLocalizedKind, className }: OriginBadgeProps) {
   const t = useTranslations('marketplace.badges')
   if (!summary) return null
-  const spec = SPECS[summary.kind] ?? SPECS.created_by_me
+  const known = Object.hasOwn(SPECS, summary.kind)
+  const spec = known ? SPECS[summary.kind] : SPECS.created_by_me
   const label =
     summary.kind === 'shared_with_me' && summary.source_name
       ? t('origin.sharedBy', { name: summary.source_name })
-      : summary.label || t(spec.labelKey)
+      : preferLocalizedKind && known
+        ? t(spec.labelKey)
+        : summary.label || t(spec.labelKey)
   const Icon = spec.icon
   return (
     <Badge className={cn('gap-1', spec.className, className)}>

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 from sqlalchemy import ColumnElement, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,7 +30,9 @@ from app.services.skill_evaluation_worker_state import (
 
 logger = logging.getLogger(__name__)
 
-INTERRUPTED = SkillEvaluationRun.status.in_(("running", "grading"))
+INTERRUPTED = (SkillEvaluationRun.kind == "answer") & SkillEvaluationRun.status.in_(
+    ("running", "grading")
+)
 
 
 def company_session(
@@ -50,14 +52,33 @@ def company_filter(tenant_id: uuid.UUID | None) -> ColumnElement[bool]:
     return SkillEvaluationRun.skill_id.in_(select(Skill.id).where(owner))
 
 
-async def queued_evaluations(limit: int, factory):
+def _pending_session(factory) -> AsyncSession:
+    return platform_session("skill_evaluation.pending", maker=factory or async_session)
+
+
+async def running_evaluations(factory):
+    async with _pending_session(factory) as db:
+        return (
+            await db.execute(
+                select(SkillEvaluationRun.id, SkillEvaluationRun.kind, Skill.tenant_id)
+                .join(Skill, skill_child_parent(SkillEvaluationRun))
+                .where(SkillEvaluationRun.status.in_(("running", "grading")))
+            )
+        ).all()
+
+
+async def queued_evaluations(
+    limit: int, factory, *, kind: str = "answer", exclude: Collection[uuid.UUID] = ()
+):
     """Only persisted v2 queue identities. The worker reauthorizes before loading inputs."""
-    async with platform_session("skill_evaluation.pending", maker=factory or async_session) as db:
+    async with _pending_session(factory) as db:
         return (
             await db.execute(
                 select(SkillEvaluationRun.id, Skill.tenant_id, SkillEvaluationRun.user_id)
                 .join(Skill, skill_child_parent(SkillEvaluationRun))
                 .where(
+                    SkillEvaluationRun.kind == kind,
+                    SkillEvaluationRun.id.not_in(exclude),
                     SkillEvaluationRun.status == "queued",
                     Skill.tenant_id.is_not(None),
                     SkillEvaluationRun.cancellation_requested_at.is_(None),
@@ -125,6 +146,7 @@ async def _drain_paid(db, factory, tenant_id, cancelled):
             select(SkillEvaluationRun.id, Skill.org_id, SkillEvaluationRun.user_id)
             .join(Skill, skill_child_parent(SkillEvaluationRun))
             .where(
+                SkillEvaluationRun.kind == "answer",
                 INTERRUPTED | SkillEvaluationRun.id.in_(cancelled),
                 Skill.tenant_id == tenant_id,
                 Skill.org_id.is_not(None),
@@ -144,6 +166,7 @@ async def _drain_paid(db, factory, tenant_id, cancelled):
                 .join(Skill, skill_child_parent(SkillEvaluationRun))
                 .where(
                     SkillEvaluationRun.id == job,
+                    SkillEvaluationRun.kind == "answer",
                     private_scope_predicate(Skill, ctx),
                 )
                 .with_for_update(of=SkillEvaluationRun)
@@ -176,11 +199,15 @@ async def reconcile_interrupted_by_company(
         "skill_evaluation.reconcile", maker=session_factory or async_session
     ) as db:
         companies = set(await interrupted_run_companies(db))
+        agent = await db.scalar(
+            select(SkillEvaluationRun.id).where(SkillEvaluationRun.kind == "agent").limit(1)
+        )
         cancelled: dict[uuid.UUID, list[uuid.UUID]] = {}
         for tenant, job in await db.execute(
             select(Skill.tenant_id, SkillEvaluationRun.id)
             .join(SkillEvaluationRun, SkillEvaluationRun.skill_id == Skill.id)
             .where(
+                SkillEvaluationRun.kind == "answer",
                 SkillEvaluationRun.status == "cancelled",
                 SkillEvaluationRun.id.in_(_open_evaluations()),
             )
@@ -204,4 +231,8 @@ async def reconcile_interrupted_by_company(
             logger.warning(
                 "interrupted run reconcile failed tenant_id=%s", tenant_id, exc_info=True
             )
+    if agent is not None:
+        from app.skills.intake import agent_recovery
+
+        count += await agent_recovery.recover_agents(session_factory)
     return count

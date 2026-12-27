@@ -564,6 +564,46 @@
     "rooms": "Keep CHAT as execution provenance for readiness. Room membership, agent use, assignment and privacy gates are separate checks."
   },
   {
+    "file": "frontend/src/lib/api/skill-evaluations.ts",
+    "expression": "const runPath = (skillId: string, setId: string, runId: string) =>",
+    "rooms": "Constructs the URL of a private skill evaluation under its set and skill. This path carries no room or conversation source."
+  },
+  {
+    "file": "frontend/src/lib/api/skill-evaluations.ts",
+    "expression": "apiFetch<SkillEvaluationRun>(runPath(skillId, evaluationSetId, runId) + '/cancel', {",
+    "rooms": "Cancels one skill evaluation after the server checks its owner and current state. Room assignments and runs remain separate."
+  },
+  {
+    "file": "frontend/src/lib/api/skill-evaluations.ts",
+    "expression": "apiFetch<SkillEvaluationReason[]>(runPath(skillId, setId, runId) + '/reasons', {",
+    "rooms": "Reads answer grading reasons for an authorized skill editor. Room access conveys no right to read them."
+  },
+  {
+    "file": "frontend/src/lib/api/skill-evaluations.ts",
+    "expression": "apiFetch<SkillEvaluationTrial[]>(runPath(skillId, setId, runId) + '/trials', { signal }),",
+    "rooms": "Reads scoped trial evidence for one private skill evaluation. The server checks the run owner and skill access independently of rooms."
+  },
+  {
+    "file": "frontend/src/lib/api/skill-evaluations.ts",
+    "expression": "apiFetch<SkillEvaluationTrialDetail>(runPath(skillId, setId, runId) + '/trials/' + trialId, {",
+    "rooms": "Reads scoped trial evidence for one private skill evaluation. The server checks the run owner and skill access independently of rooms."
+  },
+  {
+    "file": "frontend/src/lib/api/skill-evaluations.ts",
+    "expression": "apiFetch<SkillCaseFeedback[]>(runPath(skillId, evaluationSetId, runId) + '/case-feedback', {",
+    "rooms": "Addresses feedback by private skill evaluation and original case index. Only the run owner can manage it."
+  },
+  {
+    "file": "frontend/src/lib/api/skill-evaluations.ts",
+    "expression": "apiFetch<SkillCaseFeedback>(runPath(skillId, evaluationSetId, runId) + '/case-feedback', {",
+    "rooms": "Addresses feedback by private skill evaluation and original case index. Only the run owner can manage it."
+  },
+  {
+    "file": "frontend/src/lib/api/skill-evaluations.ts",
+    "expression": "apiFetch<void>(runPath(skillId, evaluationSetId, runId) + '/case-feedback/' + caseIndex, {",
+    "rooms": "Addresses feedback by private skill evaluation and original case index. Only the run owner can manage it."
+  },
+  {
     "file": "frontend/src/lib/chat/commands/failed-input-retry.ts",
     "expression": "candidate.source === 'chat' &&",
     "rooms": "The failed-input shortcut is restricted to ordinary chat queue inputs. Room commands must verify the current assignment before retry."

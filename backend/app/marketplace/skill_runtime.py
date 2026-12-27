@@ -55,6 +55,7 @@ logger = logging.getLogger(__name__)
 type SkillExecutionAuditKind = Literal[
     "execute_in_skill",
     "skill_evaluation",
+    "skill_evaluation.agent",
     "skill_builder.draft_test",
 ]
 
@@ -147,6 +148,7 @@ class SkillToolContext:
     )
     document_script: Path | None = field(default=None, kw_only=True)
     recheck: Callable[[], Awaitable[None]] | None = field(default=None, kw_only=True)
+    evaluation_observer: Callable[[dict[str, Any]], None] | None = field(default=None, kw_only=True)
     requires_sandbox: bool = field(default=False, kw_only=True)
     tenant_id: uuid.UUID = field(kw_only=True)
 

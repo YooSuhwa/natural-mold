@@ -36,7 +36,7 @@ class SkillFeedbackSummaryResponse(BaseModel):
 class SkillCaseFeedbackUpsertRequest(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    case_index: int = Field(..., ge=0)
+    case_index: int = Field(..., ge=0, strict=True)
     verdict: Literal["agree", "disagree"]
     comment: str | None = Field(default=None, max_length=2000)
 

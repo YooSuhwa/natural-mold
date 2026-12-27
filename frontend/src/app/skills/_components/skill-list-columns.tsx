@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import type { ColumnDef } from '@tanstack/react-table'
 import type { useTranslations } from 'next-intl'
 
-import { skillListStatus } from '@/lib/skill-state-filters'
+import { skillListStatus, visibleSkillHealth } from '@/lib/skill-state-filters'
 import { StatusChip } from '@/components/shared/status-chip'
 import { SkillName } from './skill-row-actions'
 import { OriginBadge } from '@/components/marketplace/badges/origin-badge'
@@ -70,9 +70,9 @@ export function buildSkillColumns({
                 label={t('stateFilter.' + status)}
               />
             ) : (
-              <SkillHealthBadge health={row.original.health} />
+              <SkillHealthBadge health={visibleSkillHealth(row.original)} />
             )}
-            <OriginBadge summary={row.original.origin_summary} />
+            <OriginBadge summary={row.original.origin_summary} preferLocalizedKind />
           </div>
         )
       },

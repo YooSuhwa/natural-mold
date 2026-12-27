@@ -11,6 +11,7 @@ import {
 import { useGuardrailPolicy } from '@/lib/hooks/use-guardrails'
 import { ConversationGateCard } from './conversation-gate-card'
 import { GuardrailPolicyForm } from './guardrail-policy-form'
+import { SkillAgentEvaluationPolicy } from './skill-agent-evaluation-policy'
 import { SkillIntakePolicy } from './skill-intake-policy'
 import { GuardrailRegistrationCard } from './guardrail-registration-card'
 import { GuardrailToolPoliciesCard } from './guardrail-tool-policies-card'
@@ -49,6 +50,7 @@ function GuardrailsBody({ scope }: { scope: CompanyScope }) {
       />
       <GuardrailToolPoliciesCard tenantId={scope.tenantId} isAdmin={scope.isAdmin} />
       <SkillIntakePolicy tenantId={scope.tenantId} isAdmin={scope.isAdmin} />
+      <SkillAgentEvaluationPolicy tenantId={scope.tenantId} isAdmin={scope.isAdmin} />
       <GuardrailRegistrationCard tenantId={scope.tenantId} isAdmin={scope.isAdmin} />
       {scope.isAdmin ? (
         <GuardrailTemplatesCard tenantId={scope.tenantId} choices={policy.data.templates} />

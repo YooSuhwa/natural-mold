@@ -25,18 +25,51 @@ from app.schemas.skill_builder import JsonValue
 class ModelPricing:
     cost_per_input_token: Decimal | None
     cost_per_output_token: Decimal | None
+    cost_per_cache_read_token: Decimal | None = None
 
     @property
     def available(self) -> bool:
         return self.cost_per_input_token is not None and self.cost_per_output_token is not None
 
-    def cost_for(self, tokens_in: int, tokens_out: int) -> Decimal | None:
-        if not self.available:
+    @classmethod
+    def from_route(cls, route: dict) -> ModelPricing:
+        cache_read = route.get("cost_per_cache_read_token")
+        return cls(
+            Decimal(route["cost_per_input_token"]),
+            Decimal(route["cost_per_output_token"]),
+            None if cache_read is None else Decimal(cache_read),
+        )
+
+    def maximum(self, tokens_in: int, tokens_out: int) -> Decimal | None:
+        cached = self.cost_per_cache_read_token
+        if cached is not None and (
+            not cached.is_finite()
+            or not 0 <= cached < Decimal("10000")
+            or cached.quantize(Decimal("1e-8")) != cached
+        ):
             return None
-        assert self.cost_per_input_token is not None  # noqa: S101 — narrowed by available
-        assert self.cost_per_output_token is not None  # noqa: S101
+        high = (
+            cached is not None
+            and self.cost_per_input_token is not None
+            and cached > self.cost_per_input_token
+        )
+        return self.cost_for(tokens_in, tokens_out, tokens_cached=tokens_in if high else 0)
+
+    def cost_for(
+        self, tokens_in: int, tokens_out: int, *, tokens_cached: int | None = None
+    ) -> Decimal | None:
+        ordinary = self.cost_per_input_token
+        output = self.cost_per_output_token
+        cached = self.cost_per_cache_read_token
+        if ordinary is None or output is None:
+            return None
+        if tokens_cached is None and cached is None:
+            tokens_cached = 0
+        if type(tokens_cached) is not int or not 0 <= tokens_cached <= tokens_in:
+            return None
+        read = ordinary if cached is None else cached
         return (
-            self.cost_per_input_token * tokens_in + self.cost_per_output_token * tokens_out
+            ordinary * (tokens_in - tokens_cached) + read * tokens_cached + output * tokens_out
         ).quantize(Decimal("0.00000001"))
 
 

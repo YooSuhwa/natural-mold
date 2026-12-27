@@ -7,16 +7,19 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 import anyio
+from fastapi import HTTPException
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.skill_builder.eval_cancellation import EvalRunCancelled
 from app.config import settings
-from app.database import async_session
+from app.database import SessionScopeError, async_session
 from app.database_errors import CONNECTION_ERRORS
+from app.exceptions import AppError
 from app.models.skill_evaluation import SkillEvaluationRun
 from app.services.skill_evaluation_llm import LlmSkillEvaluationEvaluator
 from app.services.skill_evaluation_queue import (
+    KINDS,
     SkillEvaluationQueue,
     SkillEvaluationQueueFull,
     SkillEvaluationQueueItem,
@@ -32,6 +35,7 @@ from app.services.skill_evaluation_worker_leader import (
 )
 from app.services.skill_evaluation_worker_outcomes import (
     cancel_if_requested,
+    mark_agent_start_failed,
     mark_execution_error_failed,
     mark_timeout_failed,
     record_completed_audit,
@@ -39,6 +43,7 @@ from app.services.skill_evaluation_worker_outcomes import (
 from app.services.skill_evaluation_worker_state import (
     build_context,
     claim_queued,
+    confirm_agent_start,
     load_run,
     mark_cancelled,
     mark_completed,
@@ -51,6 +56,7 @@ from app.services.skill_evaluation_worker_tenants import (
     mark_interrupted_runs,
     queued_evaluations,
     reconcile_interrupted_by_company,
+    running_evaluations,
 )
 from app.services.skill_evaluation_worker_types import (
     SkillEvaluationEvaluator,
@@ -74,10 +80,14 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
     evaluator: SkillEvaluationEvaluator = field(default_factory=LlmSkillEvaluationEvaluator)
     queue_max_size: int = field(default_factory=lambda: settings.skill_evaluation_queue_max_size)
     max_concurrent: int = field(default_factory=lambda: settings.skill_evaluation_max_concurrent)
+    agent_max_concurrent: int = field(
+        default_factory=lambda: settings.skill_agent_evaluation_max_concurrent
+    )
     _session_factory: SkillEvaluationSessionFactory | None = field(default=None, init=False)
     _task: asyncio.Task[None] | None = field(default=None, init=False)
     _active_tasks: set[asyncio.Task[None]] = field(default_factory=set, init=False)
-    _semaphore: asyncio.Semaphore | None = field(default=None, init=False)
+    _semaphores: dict[str, asyncio.Semaphore] = field(default_factory=dict, init=False)
+    _turn: int = field(default=0, init=False)
     _stopping: asyncio.Event | None = field(default=None, init=False)
     standby: bool = field(default=False, init=False)
     _holds_leader_lock: bool = field(default=False, init=False)
@@ -103,7 +113,7 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
                 await self.reconcile_stale_runs(self._session_factory)
             self._stopping = asyncio.Event()
             self._wake = asyncio.Event()
-            self._semaphore = asyncio.Semaphore(max(1, self.max_concurrent))
+            self._semaphores = {kind: asyncio.Semaphore(self._limit(kind)) for kind in KINDS}
             self._task = asyncio.create_task(
                 self._serve(self._stopping, reconcile_stale), name="skill-evaluation-worker"
             )
@@ -129,7 +139,7 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
         finally:
             await self._drain()
             self._task = None
-            self._semaphore = None
+            self._semaphores.clear()
             self._stopping = None
             self._wake = None
 
@@ -156,15 +166,19 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
         """8.9: list companies with interrupted runs, then fail them per company."""
         return await reconcile_interrupted_by_company(session_factory or self._session_factory)
 
-    async def run_once(self, db: AsyncSession, run_id: uuid.UUID) -> SkillEvaluationRun | None:
+    async def run_once(
+        self, db: AsyncSession, run_id: uuid.UUID, *, kind: str = "answer"
+    ) -> SkillEvaluationRun | None:
         async with own_evaluation(db, run_id) as acquired:
             if not acquired:
                 return None
-            return await self._run_owned(db, run_id)
+            return await self._run_owned(db, run_id, kind=kind)
 
-    async def _run_owned(self, db: AsyncSession, run_id: uuid.UUID) -> SkillEvaluationRun | None:
+    async def _run_owned(
+        self, db: AsyncSession, run_id: uuid.UUID, *, kind: str = "answer"
+    ) -> SkillEvaluationRun | None:
         run = await load_run(db, run_id)
-        if run is None:
+        if run is None or run.kind != kind or kind not in KINDS:
             return None
         if run.status == "cancelled":
             return run
@@ -173,14 +187,33 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
 
         try:
             context = await build_context(db, run)
-        except SkillEvaluationExecutionError as exc:
-            if await claim_queued(db, run):
-                await mark_execution_error_failed(db, run, exc)
+            if not await claim_queued(db, run):
+                return None
+            if kind == "agent" and not await confirm_agent_start(db, run, context):
+                return run
+        except (
+            SkillEvaluationExecutionError,
+            AppError,
+            HTTPException,
+            SessionScopeError,
+            ValueError,
+        ) as exc:
+            if kind == "agent":
+                if await claim_queued(db, run):
+                    await mark_agent_start_failed(db, run)
+            elif isinstance(exc, SkillEvaluationExecutionError):
+                if await claim_queued(db, run):
+                    await mark_execution_error_failed(db, run, exc)
+            else:
+                raise
             return run
-        if not await claim_queued(db, run):
-            return None
         await mark_running(db, run)
         await record_run_audit(db, run, "skill_evaluation.run_start")
+        if kind == "agent":
+            from app.skills.intake import agent_run
+
+            await db.commit()
+            return await agent_run.execute(db, context, run)
         await mark_grading(db, run)
         await db.commit()
         await asyncio.sleep(0)
@@ -238,7 +271,7 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
         target already exists, and CancelledError here can't unwind the run.
         """
 
-        if run.status != "completed":
+        if run.kind != "answer" or run.status != "completed":
             return
         usage = run.usage
         if not isinstance(usage, dict):
@@ -255,14 +288,48 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
     async def mark_interrupted_runs(self, db: AsyncSession) -> int:
         return await mark_interrupted_runs(db)
 
-    async def _refill(self) -> None:
-        room = self.queue_max_size - len(self._queue) - self._reserved_slots
+    def _limit(self, kind: str) -> int:
+        return max(1, self.max_concurrent if kind == "answer" else self.agent_max_concurrent)
+
+    def _available(self, kind: str) -> bool:
+        lane = self._lane(kind)
+        return len(lane.active) + len(lane.inherited) < self._limit(kind)
+
+    def _ready_kind(self) -> str | None:
+        for kind in KINDS[self._turn :] + KINDS[: self._turn]:
+            if self._lane(kind).pending and self._available(kind):
+                return kind
+        return None
+
+    async def _refill(self, *, kind: str = "answer") -> None:
+        room = self._room(kind)
         if room <= 0:
             return
-        for job, tenant, user in await queued_evaluations(room, self._session_factory):
-            if len(self._queue) + self._reserved_slots >= self.queue_max_size:
+        lane = self._lane(kind)
+        known = lane.pending.keys() | lane.active | lane.deferred | lane.inherited.keys()
+        for job, tenant, user in await queued_evaluations(
+            room, self._session_factory, kind=kind, exclude=known
+        ):
+            if self._room(kind) <= 0:
                 break
-            self.enqueue(job, tenant_id=tenant, user_id=user)
+            self.enqueue(job, tenant_id=tenant, user_id=user, kind=kind)
+
+    async def _refresh(self, *, periodic: bool) -> None:
+        if periodic:
+            inherited = await running_evaluations(self._session_factory)
+            for lane in self._lanes.values():
+                lane.deferred.clear()
+                lane.inherited.clear()
+            for job, kind, company in inherited:
+                lane = self._lane(kind)
+                if job not in lane.active:
+                    lane.inherited[job] = company
+                    lane.pending.pop(job, None)
+        for kind, lane in self._lanes.items():
+            if periodic or lane.refill:
+                lane.refill = False
+                if self._available(kind) and (periodic or not lane.pending):
+                    await self._refill(kind=kind)
 
     async def _step_down(self) -> None:
         self.standby = True
@@ -281,7 +348,13 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
         self.finish(item)
         self._active_tasks.discard(task)
         if not task.cancelled() and (error := task.exception()) is not None:
-            logger.error("Evaluation worker failed run_id=%s", item.run_id, exc_info=error)
+            self._lane(item.kind).deferred.add(item.run_id)
+            logger.error(
+                "Evaluation worker failed run_id=%s kind=%s",
+                item.run_id,
+                item.kind,
+                exc_info=error if item.kind == "answer" else None,
+            )
 
     async def _loop(self, stopping: asyncio.Event, reconcile_stale: bool) -> None:
         loop = asyncio.get_running_loop()
@@ -292,7 +365,10 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
                 await self._campaign(stopping)
                 next_scan = next_recovery = 0.0
                 continue
-            if self._holds_leader_lock and loop.time() >= next_scan:
+            periodic = loop.time() >= next_scan
+            if self._holds_leader_lock and (
+                periodic or any(lane.refill for lane in self._lanes.values())
+            ):
                 if not await still_leader():
                     await self._step_down()
                     continue
@@ -304,37 +380,36 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
                     ):
                         await self.reconcile_stale_runs(self._session_factory)
                         next_recovery = loop.time() + _RECOVERY_SECONDS
-                    if len(self._active_tasks) < max(1, self.max_concurrent):
-                        await self._refill()
+                    await self._refresh(periodic=periodic)
                 except CONNECTION_ERRORS:
                     logger.exception("Could not refresh the evaluation queue")
                     await self._step_down()
                     continue
-                next_scan = loop.time() + _POLL_SECONDS
-                if stopping.is_set():
-                    break
-            timeout = max(0, next_scan - loop.time()) if self._holds_leader_lock else None
-            if len(self._active_tasks) >= max(1, self.max_concurrent):
-                await asyncio.wait(
-                    self._active_tasks, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
-                )
-                continue
-            if self._queue and self._holds_leader_lock and not await still_leader():
-                await self._step_down()
-                continue
+                if periodic:
+                    next_scan = loop.time() + _POLL_SECONDS
             if stopping.is_set():
                 break
-            item = self.pop_next()
-            if item is None:
+            kind = self._ready_kind()
+            if kind is None:
                 wake = self._wake
                 if wake is None:
                     return
+                timeout = max(0, next_scan - loop.time()) if self._holds_leader_lock else None
                 try:
                     await asyncio.wait_for(wake.wait(), timeout)
                 except TimeoutError:
                     continue
                 wake.clear()
                 continue
+            if self._holds_leader_lock and not await still_leader():
+                await self._step_down()
+                continue
+            if stopping.is_set():
+                break
+            item = self.pop_next(kind=kind)
+            if item is None:
+                continue
+            self._turn = (KINDS.index(kind) + 1) % len(KINDS)
             task = asyncio.create_task(self._execute_run(item))
             task.add_done_callback(lambda done, popped=item: self._finished(popped, done))
             self._active_tasks.add(task)
@@ -342,7 +417,7 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
             await asyncio.gather(*self._active_tasks, return_exceptions=True)
 
     async def _execute_run(self, item: SkillEvaluationQueueItem) -> None:
-        semaphore = self._semaphore
+        semaphore = self._semaphores.get(item.kind)
         if semaphore is not None:
             async with semaphore:
                 await self._execute_run_with_session(item)
@@ -355,13 +430,21 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
         run: SkillEvaluationRun | None = None
         async with company_session(item.tenant_id, item.user_id, maker=self._session_factory) as db:
             try:
-                run = await self.run_once(db, run_id)
+                if item.kind == "agent":
+                    run = await self.run_once(db, run_id, kind="agent")
+                else:
+                    run = await self.run_once(db, run_id)
             except SkillEvaluationExecutionError as exc:
                 await db.rollback()
-                logger.warning("skill evaluation run skipped run_id=%s error=%s", run_id, exc)
+                self._lane(item.kind).deferred.add(run_id)
+                logger.warning(
+                    "skill evaluation run skipped run_id=%s error=%s", run_id, exc.reason_code
+                )
                 return
             await db.commit()
-        if run is not None:
+        if run is None:
+            self._lane(item.kind).deferred.add(run_id)
+        else:
             await self._record_usage_ledger_after_commit(run, item.tenant_id)
 
 

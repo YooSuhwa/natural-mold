@@ -14,6 +14,7 @@ resolves the name); ``NO_PROXY`` hosts go direct and are pinned.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -111,8 +112,26 @@ def outbound_sync_http_client(*, timeout: float | httpx.Timeout = DEFAULT_TIMEOU
     )
 
 
+def local_docker_image_available(image: str) -> bool:
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,127}@sha256:[a-f0-9]{64}", image):
+        return False
+    transport = httpx.HTTPTransport(
+        uds="/var/run/docker.sock", trust_env=False, verify=get_outbound_ssl_context()
+    )
+    url = f"http://localhost/images/{image}/json"
+    try:
+        with (
+            httpx.Client(transport=transport, trust_env=False, timeout=5.0) as client,
+            client.stream("GET", url) as response,
+        ):
+            return response.status_code == 200
+    except httpx.HTTPError:
+        return False
+
+
 __all__ = [
     "DEFAULT_TIMEOUT",
+    "local_docker_image_available",
     "outbound_http_client",
     "outbound_sync_http_client",
 ]

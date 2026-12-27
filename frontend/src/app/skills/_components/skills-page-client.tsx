@@ -43,11 +43,13 @@ export function SkillsPageClient() {
   const organizationId = organization.isSuccess
     ? (organization.activeOrganization?.id ?? null)
     : null
+  const scopeError = session.isError ? session : organization.isError ? organization : null
   return (
     <SkillList
       key={userId && organizationId ? JSON.stringify([userId, organizationId]) : null}
       userId={userId}
       organizationId={organizationId}
+      scopeError={scopeError}
     />
   )
 }
@@ -55,9 +57,11 @@ export function SkillsPageClient() {
 function SkillList({
   userId,
   organizationId,
+  scopeError,
 }: {
   userId: string | null
   organizationId: string | null
+  scopeError: { error: unknown; refetch: () => Promise<unknown> } | null
 }) {
   const t = useTranslations('skill')
   const router = useRouter()
@@ -92,7 +96,9 @@ function SkillList({
 
   const data = useMemo(() => skills ?? [], [skills])
   const access = useResourceAccess('skill', data)
-  const canCreate = useCapability('cap_create_skill')
+  const permissions = scopeError ?? access
+  const scopeReady = !!userId && !!organizationId
+  const canCreate = useCapability('cap_create_skill') && scopeReady
 
   const filteredSkills = useMemo(() => {
     return [
@@ -136,6 +142,8 @@ function SkillList({
   const isInitialEmpty =
     !isError && !isLoading && !!skills && !data.length && !filtered && !input.trim()
 
+  if (createOpen && !canCreate) setCreateOpen(false)
+
   return (
     <ResourcePage
       pilot="skills"
@@ -158,8 +166,8 @@ function SkillList({
         ) : undefined
       }
     >
-      <PermissionsLoadError error={access.error} onRetry={() => void access.refetch()} />
-      <SkillIntakes />
+      <PermissionsLoadError error={permissions.error} onRetry={() => void permissions.refetch()} />
+      {scopeReady && <SkillIntakes />}
       <ResourcePanel>
         {isInitialEmpty ? (
           <ResourcePanel.Body>

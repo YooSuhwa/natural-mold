@@ -108,6 +108,9 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("services/authorized_runtime.py", "build_tools_config"): "the boundary",
     ("services/authorized_runtime.py", "build_agent_skills"): "the boundary",
     ("agent_runtime/assistant/assistant_agent.py", "build_agent"): "11.7 Assistant",
+    ("agent_runtime/skill_evaluation_agent.py", "build_agent"): (
+        "F-13 private evaluation, metered turns and isolated command approval"
+    ),
     ("routers/e2e_mcp_apps_helpers.py", "_build_mcp_tools"): "E2E fixed path",
     ("services/chat/secrets.py", "build_tools_config"): "read-only response masking",
     ("services/chat/trigger_blocked_tools.py", "build_tools_config"): "trigger probe (plan)",

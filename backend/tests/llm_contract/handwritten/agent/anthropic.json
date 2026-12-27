@@ -1,0 +1,25 @@
+{
+  "about": "합성 Anthropic 응답. 여러 도구의 결과를 한 사용자 메시지에 담아 돌려준다.",
+  "provider": "anthropic",
+  "model": "claude-sonnet-4-6",
+  "turns": [
+    {
+      "role": "assistant",
+      "stop_reason": "tool_use",
+      "content": [
+        {"id": "call_a", "type": "tool_use", "name": "read_file", "input": {"path": "/inputs/a.txt"}},
+        {"id": "call_b", "type": "tool_use", "name": "read_file", "input": {"path": "/inputs/b.txt"}}
+      ],
+      "usage": {"input_tokens": 81, "output_tokens": 24}
+    },
+    {
+      "role": "assistant",
+      "stop_reason": "end_turn",
+      "content": [
+        {"type": "thinking", "thinking": "private reasoning"},
+        {"type": "text", "text": "두 파일을 확인했습니다."}
+      ],
+      "usage": {"input_tokens": 136, "output_tokens": 19}
+    }
+  ]
+}

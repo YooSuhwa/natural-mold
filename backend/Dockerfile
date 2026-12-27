@@ -20,7 +20,7 @@ FROM node:26.15.1-slim AS node-runtime
 FROM python:3.12-slim
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libatomic1 \
+    && apt-get install -y --no-install-recommends libatomic1 libseccomp2 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -36,6 +36,7 @@ ENV SKILL_NODE_MODULES_DIR=/app/backend/skill-node/node_modules
 
 COPY backend/pyproject.toml backend/uv.lock ./
 COPY backend/README.md ./README.md
+COPY backend/vendor/skillevaluator-1.5.0/ vendor/skillevaluator-1.5.0/
 RUN uv sync --frozen --no-dev
 
 COPY backend/app/ app/

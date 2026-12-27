@@ -26,7 +26,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
-RUN node --version
+RUN node --version && python --version
+LABEL dev.moldy.skill.engines="python,node"
 COPY --from=skill-node /app/node_modules /app/node_modules
 COPY --from=skill-node /app/backend/skill-node /app/backend/skill-node
 

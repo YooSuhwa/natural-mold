@@ -109,6 +109,18 @@ for image in (execd, config["egress"]["image"]):
         print(f"opensandbox: pulling {image}", flush=True)
         client.images.pull(image)
 
+os.environ.pop("MOLDY_EVALUATION_IMAGE", None)
+os.environ.pop("MOLDY_EVALUATION_ENGINES", None)
+if (
+    skill_image
+    and config["egress"]["mode"] == "dns+nft"
+    and config["storage"]["allowed_host_paths"] == []
+    and config["docker"]["no_new_privileges"]
+):
+    engines = client.images.get(skill_image).labels.get("dev.moldy.skill.engines", "")
+    os.environ["MOLDY_EVALUATION_IMAGE"] = sha256(skill_image.encode()).hexdigest()
+    os.environ["MOLDY_EVALUATION_ENGINES"] = engines
+
 CONFIG.write_text(template.replace("@PUBLISH_HOST@", publish_host).replace("@HOST_IP@", host_ip))
 os.environ["SANDBOX_CONFIG_PATH"] = str(CONFIG)
 print(f"opensandbox: sandbox ports on {publish_host}, reached at {host_ip}", flush=True)

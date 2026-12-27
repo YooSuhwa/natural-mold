@@ -67,7 +67,25 @@ docker build --iidfile docker/skill-sandbox/e2e-image.id -f docker/skill-sandbox
 
 On ARM64, use `bash docker/skill-inspector/install.sh <wheel-directory>` with the wheels listed in `docker/skill-inspector/SHA256SUMS` for the first step. The sandbox build is the same. `scripts/run-research-search-e2e.sh` needs the first image only. Missing inspection evidence blocks installation. The runner supplies the sandbox ID only to isolated scripted processes.
 
-The closed-chat goal case approves the initial write and edit through the inbox, checks each resumed run, and downloads the verified file version. The separate filesystem suite checks denied access outside the conversation. Skill evaluation controls use mocked quotes and require both cost and external processing consent. The scripted directory lookup never sends private input externally.
+The closed-chat goal case approves the initial write and edit through the inbox, checks each resumed run, and downloads the verified file version. The separate filesystem suite checks denied access outside the conversation. The `skill-evaluation-actions` spec uses mocked quotes and checks cost and external processing consent. The scripted directory lookup never sends private input externally.
+
+## Skill evaluation with OpenSandbox
+
+After preparing the [inspector image](#images), run both browser journeys from
+the repository root. The wrapper builds a separate sandbox per run and starts
+a private PostgreSQL cluster, API, workers and Next.js app. Only model responses
+are simulated. The synthetic model prices exercise the real quote and consent
+checks, including separate command consent. No provider account is required.
+
+```bash
+bash .agents/skills/verify-moldy/scripts/skill-evaluation.sh
+E2E_FIXTURE_LOCALE=en bash .agents/skills/verify-moldy/scripts/skill-evaluation.sh
+```
+
+The [evaluation recipe](../.agents/skills/verify-moldy/features/skill-evaluation.md)
+covers running just the execution or editor journey and locating the evidence.
+The [skill evaluation guide](qa/skill-agent-evaluation.md) maps the seven sets
+of changes to regression tests, including worker interruption and settlement.
 
 ## How to run (owned throwaway stack)
 
@@ -322,6 +340,55 @@ which it does not know. The push hook runs it and the replay when a recording ch
 
 Response headers are not saved. The price of an answer that is not streamed comes in a
 header, so the replay does not cover it.
+
+### Skill evaluation recordings
+
+`recorded/skill_evaluation/` contains real, non-streamed model replies for three
+[invented tasks](../backend/tests/llm_contract/skill_cases.py). Each task has one trial
+without a skill, one with the correct skill and one with a deliberately faulty script.
+`wrong` means the script ran successfully but produced incorrect data. The recorder
+keeps the grader's original response even when its explanation is inaccurate.
+See [the cost and case review](qa/skill-agent-evaluation.md#실모델-응답을-녹화하고-다시-실행한-결과).
+
+Run both forms of replay from `backend`. Neither calls a model or needs a provider key.
+The second command uses Docker for an isolated OpenSandbox server.
+
+```bash
+uv run --frozen --extra dev pytest -q tests/llm_contract
+bash ../scripts/with-test-sandbox.sh uv run --frozen --extra dev pytest -q -rs tests/external/test_recorded_skills_in_sandbox.py
+```
+
+The first replay blocks network access, uses a simulated command and checks the
+selected tools, files, final answer, goal grade and rule results. The second executes
+the same Python and Node scripts in the sandbox and checks the audit trail and cleanup.
+Both substitute only recorded replies for model traffic. HTTP receipt and routing
+headers are synthetic. A digest of each request binds the reply to the instructions,
+tools, previous results and grading input. CI replays every turn and checks that
+passing the exchanges back through the recorder reproduces those turns.
+
+The generic chat recorder above does not refresh these trials. A separate 60-day
+warning asks for review. To renew them after an intentional protocol change,
+use the normal evaluation worker with isolated test data, an approved model, a fresh
+quote and explicit consent. Keep the three [task definitions](../backend/tests/llm_contract/skill_cases.py)
+and use `jobs("wrong")` for the faulty scripts. For each completed trial, collect
+`(purpose, prepared_call.body, buffered_response)` in order at the
+[transport](../backend/app/skills/intake/agent_transport.py) boundary in the isolated
+measurement process. Use the response passed to `_reply`. Keep the tuples in memory.
+The following step is offline. `hidden` contains the private values to exclude,
+including the gateway key and host.
+
+```python
+from scripts.record_skill_evaluation import from_responses, save
+
+recording = from_responses(job.slug, scenario, exchanges, hidden)
+path = save(recording, hidden, folder=review_directory)
+```
+
+Review the staged file outside the repository before replacing its counterpart.
+Check every answer and tool argument against the synthetic inputs. Reconcile usage
+and cost with the trial ledger separately. Never publish the original requests,
+headers or credentials. Rerun both replays. A changed digest requires investigation,
+even if the score is unchanged.
 
 ## Member spending limits, 2026-12-04
 

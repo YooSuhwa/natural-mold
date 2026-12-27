@@ -244,38 +244,77 @@ async def inventory_revisions(platform, *, refresh=False):
     return count
 
 
-async def expire_evaluation_payloads(db, cutoff):
-    """Forget transient v2 model inputs and proposals, preserving saved sets and costs."""
-    from app.models.skill_evaluation import SkillEvaluationRun as Run
+async def erase_run_payload(db, ctx, run):
+    from .evaluation_trials import expired_results, retained_payload, trial_query
 
-    query = (
+    if run.kind == "agent":
+        for trial in await db.scalars(
+            trial_query(ctx, run.id).with_for_update().execution_options(populate_existing=True)
+        ):
+            trial.record = trial.files = trial.grade = None
+            trial.scores = retained_payload(trial.scores)
+            trial.checks = retained_payload(trial.checks)
+    for name, value in expired_results(run).items():
+        setattr(run, name, value)
+
+
+async def expire_evaluation_payloads(db, cutoff):
+    from app.authz.skill_binding_scope import skill_child_parent
+    from app.database import tenant_session_from
+    from app.models.skill_evaluation import SkillEvaluationRun as Run
+    from app.models.skill_evaluation import SkillEvaluationSet as EvaluationSet
+
+    from .evaluation_trials import RETENTION, TERMINAL, owned_runs, utc_naive
+
+    due = and_(
+        Run.status.in_(TERMINAL),
+        Run.completed_at <= utc_naive(cutoff) - RETENTION,
+        or_(Run.kind == "agent", Run.run_config["v"].as_integer() == 2),
+        Run.run_config["payload_expired"].as_boolean().is_distinct_from(True),
+    )
+    legacy = and_(
+        Run.kind == "answer",
+        Run.grader_prompt_version != "independent-5",
+        Run.run_config["quote"]["prompt"].as_string().is_distinct_from("independent-5"),
+    )
+    for run in await db.scalars(
         select(Run)
-        .where(
-            Run.status.in_(("completed", "failed", "cancelled")),
-            Run.completed_at <= (cutoff - timedelta(days=30)).replace(tzinfo=None),
-            Run.run_config["v"].as_integer() == 2,
-            Run.run_config["payload_expired"].as_boolean().is_(None),
-        )
+        .where(due, legacy)
         .order_by(Run.completed_at, Run.id)
         .limit(100)
         .with_for_update(skip_locked=True)
         .execution_options(populate_existing=True)
+    ):
+        await erase_run_payload(db, None, run)
+    targets = await db.execute(
+        select(Run.id, Skill.org_id, Skill.tenant_id, Run.user_id)
+        .join(Skill, skill_child_parent(Run))
+        .join(EvaluationSet, EvaluationSet.id == Run.evaluation_set_id)
+        .where(
+            due,
+            ~legacy,
+            Skill.is_system.is_(False),
+            Skill.org_id.is_not(None),
+            Skill.tenant_id.is_not(None),
+            skill_child_parent(EvaluationSet),
+        )
+        .order_by(Run.completed_at, Run.id)
+        .limit(100)
     )
-    for run in await db.scalars(query):
-        config = run.run_config or {}
-        quote = config.get("quote")
-        if not isinstance(quote, dict):
-            continue
-        run.run_config = {
-            **config,
-            "quote": {k: v for k, v in quote.items() if k != "candidates"},
-            "payload_expired": True,
-        }
-        if (run.summary or {}).get("status") == "proposal":
-            run.case_results = None
-        elif run.case_results:
-            run.case_results = [
-                {k: v for k, v in result.items() if k != "selections"}
-                for result in run.case_results
-                if isinstance(result, dict)
-            ]
+    groups = {}
+    for run_id, org_id, tenant_id, user_id in targets:
+        groups.setdefault(OrgContext(org_id, tenant_id, user_id), []).append(run_id)
+    if not groups:
+        return
+    await db.commit()
+    for ctx, ids in groups.items():
+        async with tenant_session_from(db, ctx) as scoped:
+            query = (
+                select(Run)
+                .where(due, ~legacy, Run.id.in_(ids), Run.id.in_(owned_runs(ctx)))
+                .order_by(Run.id)
+                .with_for_update(skip_locked=True)
+            )
+            for run in await scoped.scalars(query):
+                await erase_run_payload(scoped, ctx, run)
+            await scoped.commit()

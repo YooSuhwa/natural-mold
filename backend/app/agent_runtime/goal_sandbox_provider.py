@@ -190,6 +190,12 @@ async def prepare_workspace(
         return
     if status != "upload":
         raise SkillSandboxError("goal workspace skill package is unavailable.")
+    await stage_readonly(sandbox, staging, files)
+    await sandbox.files.move_files([MoveEntry(source=staging, destination=package)])
+    await sandbox.files.write_file(ready, b"ready", mode=444, owner="root", group="root")
+
+
+async def stage_readonly(sandbox: Sandbox, staging: str, files: list[tuple[str, bytes]]) -> None:
     entries = []
     directories = {staging}
     for name, content in files:
@@ -200,28 +206,40 @@ async def prepare_workspace(
             WriteEntry(path=f"{staging}/{path}", data=content, mode=555, owner="root", group="root")
         )
         directories.update(f"{staging}/{parent}" for parent in path.parents if parent.name)
-    await sandbox.files.write_files(entries)
+    if entries:
+        await sandbox.files.write_files(entries)
     await sandbox.files.set_permissions(
         [
             SetPermissionEntry(path=d, mode=555, owner="root", group="root")
             for d in sorted(directories)
         ]
     )
-    await sandbox.files.move_files([MoveEntry(source=staging, destination=package)])
-    await sandbox.files.write_file(ready, b"ready", mode=444, owner="root", group="root")
 
 
 _SNAPSHOT = """
 import hashlib, json, os, shutil, stat, sys
-source, target, per_file, total_limit = sys.argv[1:]
+source, target, per_file, total_limit, file_limit, depth = sys.argv[1:]
 shutil.rmtree(target, ignore_errors=True)
 os.mkdir(target, 0o700)
 result = {}
 total = 0
-d = os.open(source, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-try:
+directory = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+def snapshot(d, prefix, remaining):
+    global total
     for entry in os.scandir(d):
+        name = prefix + entry.name
         if not entry.is_file(follow_symlinks=False):
+            if not int(depth):
+                continue
+            if remaining == 0 or not entry.is_dir(follow_symlinks=False):
+                raise ValueError('invalid output')
+            subdir = os.open(entry.name, directory, dir_fd=d)
+            try:
+                if os.fstat(subdir).st_uid != 1000:
+                    raise ValueError('unowned directory')
+                snapshot(subdir, name + '/', remaining - 1)
+            finally:
+                os.close(subdir)
             continue
         fd = os.open(entry.name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=d)
         with os.fdopen(fd, 'rb') as stream:
@@ -232,19 +250,25 @@ try:
                 raise ValueError('output size')
             digest = hashlib.sha256()
             size = 0
-            with open(os.path.join(target, entry.name), 'xb') as out:
+            export = str(len(result)) if int(depth) else entry.name
+            with open(os.path.join(target, export), 'xb') as out:
                 while chunk := stream.read(65536):
                     size += len(chunk)
                     if size > info.st_size:
                         raise ValueError('changed output')
                     out.write(chunk)
                     digest.update(chunk)
-            if size != info.st_size:
+            after = os.fstat(stream.fileno())
+            if (size != info.st_size or after.st_size != size or after.st_nlink != 1
+                    or after.st_mtime_ns != info.st_mtime_ns):
                 raise ValueError('changed output')
             total += size
-            result[entry.name] = [size, digest.hexdigest()]
-            if len(result) > 1024:
+            result[name] = [size, digest.hexdigest()]
+            if len(result) > int(file_limit):
                 raise ValueError('too many outputs')
+d = os.open(source, directory)
+try:
+    snapshot(d, '', int(depth))
 finally:
     os.close(d)
 print(json.dumps(result, ensure_ascii=True))
@@ -252,8 +276,11 @@ print(json.dumps(result, ensure_ascii=True))
 
 
 async def collect_outputs(
-    sandbox: Sandbox, *, inputs: dict[str, bytes] | None = None
+    sandbox: Sandbox, *, inputs: dict[str, bytes] | None = None, evaluation: bool = False
 ) -> dict[str, bytes]:
+    per_file = min(1 << 20, MAX_OUTPUT_FILE_BYTES) if evaluation else MAX_OUTPUT_FILE_BYTES
+    total_limit = min(4 << 20, MAX_OUTPUT_TOTAL_BYTES) if evaluation else MAX_OUTPUT_TOTAL_BYTES
+    file_limit = 16 if evaluation else 1024
     command = shlex.join(
         [
             "python",
@@ -262,8 +289,10 @@ async def collect_outputs(
             _CHECK_IDLE + _SNAPSHOT,
             OUTPUT_DIR,
             _EXPORT,
-            str(MAX_OUTPUT_FILE_BYTES),
-            str(MAX_OUTPUT_TOTAL_BYTES),
+            str(per_file),
+            str(total_limit),
+            str(file_limit),
+            "3" if evaluation else "0",
         ]
     )
     result = await _checked(sandbox, command)
@@ -271,21 +300,35 @@ async def collect_outputs(
         entries = json.loads(result)
     except (ValueError, TypeError) as exc:
         raise SkillSandboxError("goal workspace output manifest is invalid.") from exc
-    if not isinstance(entries, dict) or len(entries) > 1024:
+    if not isinstance(entries, dict) or len(entries) > file_limit:
         raise SkillSandboxError("goal workspace output manifest is invalid.")
     files: dict[str, bytes] = {}
     size_total = 0
-    for name, expected in entries.items():
+    seen: dict[str, str] = {}
+    for index, (name, expected) in enumerate(entries.items()):
+        if evaluation:
+            from app.skills.package_hash import PackageHashError, register_path
+
+            try:
+                if (
+                    register_path(seen, name) != name
+                    or name.count("/") > 3
+                    or not all(valid_output_name(part) for part in name.split("/"))
+                ):
+                    raise SkillSandboxError("sandbox_error")
+                name.encode()
+            except (PackageHashError, UnicodeError):
+                raise SkillSandboxError("sandbox_error") from None
         if (
-            not valid_output_name(name)
+            (not evaluation and not valid_output_name(name))
             or not isinstance(expected, list)
             or len(expected) != 2
-            or not isinstance(expected[0], int)
-            or not 0 <= expected[0] <= MAX_OUTPUT_FILE_BYTES
+            or type(expected[0]) is not int
+            or not 0 <= expected[0] <= per_file
         ):
             raise SkillSandboxError("goal workspace output manifest is invalid.")
         size_total += expected[0]
-        if size_total > MAX_OUTPUT_TOTAL_BYTES:
+        if size_total > total_limit:
             raise SkillSandboxError("goal workspace output limit exceeded.")
         if (
             inputs
@@ -294,7 +337,8 @@ async def collect_outputs(
             and hashlib.sha256(inputs[name]).hexdigest() == expected[1]
         ):
             continue
-        content = await sandbox.files.read_bytes(f"{_EXPORT}/{name}")
+        export = str(index) if evaluation else name
+        content = await sandbox.files.read_bytes(f"{_EXPORT}/{export}")
         if len(content) != expected[0] or hashlib.sha256(content).hexdigest() != expected[1]:
             raise SkillSandboxError("goal workspace output changed during collection.")
         files[name] = content

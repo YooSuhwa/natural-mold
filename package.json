@@ -50,9 +50,9 @@
     "minimatch@3>brace-expansion": "1.1.22",
     "pptxgenjs>image-size": "2.3.0",
     "proxy-addr": "2.0.8",
-    "rehype-raw>hast-util-raw": "9.2.0",
-    "semver@>=6 <6.3.2": "6.3.2",
-    "semver@>=7 <7.8.6": "7.8.6",
+    "rehype-raw>hast-util-raw": "9.2.2",
+    "semver@>=6.0.0 <6.3.2": "6.3.2",
+    "semver@>=7.0.0 <7.8.6": "7.8.6",
     "source-map-js@<1.2.2": "1.2.4",
     "streamdown>mermaid": "11.17.2",
     "zod@>=4 <4.6.6": "4.6.7"

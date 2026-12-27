@@ -222,6 +222,18 @@ def test_collector_rejects_final_symlink(checker: Path, git_repo: tuple[Path, st
     assert str(outside) not in result.stdout + result.stderr
 
 
+def test_only_the_pinned_grader_package_uses_the_upstream_source_format(tmp_path: Path):
+    package = "backend/vendor/skillevaluator-1.5.0"
+    _write(tmp_path, f"{package}/skillevaluator/evidence.py")
+    owned = _write(tmp_path, f"{package}/wrapper.py")
+    grader = _write(tmp_path, "backend/app/skills/intake/grader_child.py")
+    assert _regular_contained_python(tmp_path, f"{package}/skillevaluator/evidence.py") is None
+    assert _regular_contained_python(tmp_path, f"{package}/wrapper.py") == owned
+    assert (
+        _regular_contained_python(tmp_path, "backend/app/skills/intake/grader_child.py") == grader
+    )
+
+
 def test_collector_rejects_symlink_component(git_repo: tuple[Path, str]) -> None:
     repo, _ = git_repo
     outside = repo.parent / "outside"

@@ -20,8 +20,10 @@ from app.services.skill_builder_errors import (
     SkillBuilderValidationError,
 )
 from app.services.skill_builder_evaluations import (
+    BuilderEvaluationPayload,
     extract_builder_evaluation_payload,
     persist_builder_evaluation_records,
+    validate_builder_evaluation_target,
 )
 from app.services.skill_builder_mutation_scope import (
     SkillBuilderMutationTarget,
@@ -138,6 +140,7 @@ async def confirm_builder_session(
                 session=session,
                 draft=draft,
                 context=context,
+                evaluation_payload=evaluation_payload,
                 zip_from_workspace=zip_from_workspace,
             )
         case SkillBuilderMode.IMPROVE:
@@ -146,6 +149,7 @@ async def confirm_builder_session(
                 session=session,
                 draft=draft,
                 context=context,
+                evaluation_payload=evaluation_payload,
                 zip_from_workspace=zip_from_workspace,
             )
         case unreachable:
@@ -164,12 +168,37 @@ async def confirm_builder_session(
     return skill
 
 
+async def _validated_slug(
+    db: AsyncSession,
+    *,
+    session: SkillBuilderSession,
+    draft: SkillDraftPackage,
+    context: OrgContext,
+    payload: BuilderEvaluationPayload | None,
+    source: Skill | None = None,
+) -> str:
+    slug = await unique_skill_slug(
+        db, context=context, requested=draft.slug, exclude_skill_id=source.id if source else None
+    )
+    try:
+        await validate_builder_evaluation_target(
+            db, context=context, slug=slug, payload=payload, source=source
+        )
+    except SkillBuilderValidationError as exc:
+        session.validation_result = exc.result
+        session.status = SkillBuilderStatus.REVIEW.value
+        await db.flush()
+        raise
+    return slug
+
+
 async def _confirm_create(
     db: AsyncSession,
     *,
     session: SkillBuilderSession,
     draft: SkillDraftPackage,
     context: OrgContext,
+    evaluation_payload: BuilderEvaluationPayload | None,
     zip_from_workspace: bool,
 ) -> Skill:
     user_id = context.user_id
@@ -179,7 +208,9 @@ async def _confirm_create(
         draft=draft,
         provided=session.changelog_draft,
     )
-    slug = await unique_skill_slug(db, context=context, requested=draft.slug)
+    slug = await _validated_slug(
+        db, session=session, context=context, draft=draft, payload=evaluation_payload
+    )
     zip_bytes = await run_sync(
         partial(_draft_zip_bytes, session, draft, slug=slug, zip_from_workspace=zip_from_workspace)
     )
@@ -211,6 +242,7 @@ async def _confirm_improve(
     session: SkillBuilderSession,
     draft: SkillDraftPackage,
     context: OrgContext,
+    evaluation_payload: BuilderEvaluationPayload | None,
     zip_from_workspace: bool,
 ) -> Skill:
     user_id = context.user_id
@@ -225,6 +257,9 @@ async def _confirm_improve(
             current_content_hash=skill.content_hash,
         )
 
+    slug = await _validated_slug(
+        db, session=session, context=context, draft=draft, payload=evaluation_payload, source=skill
+    )
     revision_parent = await skill_revision_mutations.prepare_mutation_parent(
         db,
         skill=skill,
@@ -235,12 +270,6 @@ async def _confirm_improve(
         base_snapshot=session.base_snapshot,
         draft=draft,
         provided=session.changelog_draft,
-    )
-    slug = await unique_skill_slug(
-        db,
-        context=context,
-        requested=draft.slug,
-        exclude_skill_id=skill.id,
     )
     zip_bytes = await run_sync(
         partial(_draft_zip_bytes, session, draft, slug=slug, zip_from_workspace=zip_from_workspace)

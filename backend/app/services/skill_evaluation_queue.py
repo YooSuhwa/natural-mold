@@ -1,18 +1,14 @@
-"""Company-keyed in-memory queue of skill evaluation runs (plan 8.8 queue items, H-07).
-
-Every queue item names its company explicitly: ``tenant_id`` is the evaluated skill's
-company, ``None`` only for a system skill (platform scope). The worker opens one session
-per item for that company and the run's requester, so no execution mixes companies.
-"""
-
 from __future__ import annotations
 
 import asyncio
 import uuid
-from collections import Counter, deque
+from collections import Counter
 from dataclasses import dataclass, field
+from typing import Final
 
 from app.tenancy.fair_share import fair_index
+
+KINDS: Final = ("answer", "agent")
 
 
 class SkillEvaluationQueueFull(RuntimeError):
@@ -24,8 +20,13 @@ class SkillEvaluationQueueItem:
     run_id: uuid.UUID
     tenant_id: uuid.UUID | None
     user_id: uuid.UUID
+    kind: str = "answer"
 
     def __post_init__(self) -> None:
+        if self.kind not in KINDS:
+            raise ValueError("invalid evaluation kind")
+        if self.kind == "agent" and self.tenant_id is None:
+            raise ValueError("agent evaluations require a tenant_id")
         if self.tenant_id is not None and not isinstance(self.tenant_id, uuid.UUID):
             raise TypeError("skill evaluation queue items require a tenant_id (or None)")
         if not isinstance(self.user_id, uuid.UUID):
@@ -33,21 +34,53 @@ class SkillEvaluationQueueItem:
 
 
 @dataclass(slots=True)
+class _QueueLane:
+    pending: dict[uuid.UUID, SkillEvaluationQueueItem] = field(default_factory=dict)
+    active: set[uuid.UUID] = field(default_factory=set)
+    running: Counter[uuid.UUID | None] = field(default_factory=Counter)
+    inherited: dict[uuid.UUID, uuid.UUID | None] = field(default_factory=dict)
+    deferred: set[uuid.UUID] = field(default_factory=set)
+    reserved: int = 0
+    refill: bool = False
+
+
+@dataclass(slots=True)
 class SkillEvaluationQueue:
     queue_max_size: int = 100
-    _queue: deque[SkillEvaluationQueueItem] = field(default_factory=deque, init=False)
-    _queued_ids: set[uuid.UUID] = field(default_factory=set, init=False)
-    _reserved_slots: int = field(default=0, init=False)
+    _lanes: dict[str, _QueueLane] = field(
+        default_factory=lambda: {kind: _QueueLane() for kind in KINDS}, init=False
+    )
     _wake: asyncio.Event | None = field(default=None, init=False)
-    _running: Counter[uuid.UUID | None] = field(default_factory=Counter, init=False)
 
-    def reserve_slot(self) -> None:
-        if len(self._queue) + self._reserved_slots >= self.queue_max_size:
+    @property
+    def _running(self) -> Counter[uuid.UUID | None]:
+        return self._lanes["answer"].running
+
+    def _lane(self, kind: str) -> _QueueLane:
+        if kind not in self._lanes:
+            raise ValueError("invalid evaluation kind")
+        return self._lanes[kind]
+
+    def _room(self, kind: str) -> int:
+        lane = self._lane(kind)
+        return self.queue_max_size - len(lane.pending) - lane.reserved
+
+    def _notify(self, lane: _QueueLane, *, refill: bool) -> None:
+        if refill:
+            lane.refill = True
+        if self._wake is not None:
+            self._wake.set()
+
+    def reserve_slot(self, *, kind: str = "answer") -> None:
+        if self._room(kind) <= 0:
             raise SkillEvaluationQueueFull("skill evaluation queue is full")
-        self._reserved_slots += 1
+        self._lane(kind).reserved += 1
 
-    def release_slot(self) -> None:
-        self._reserved_slots = max(self._reserved_slots - 1, 0)
+    def release_slot(self, *, kind: str = "answer") -> None:
+        lane = self._lane(kind)
+        if lane.reserved:
+            lane.reserved -= 1
+            self._notify(lane, refill=True)
 
     def enqueue(
         self,
@@ -56,34 +89,45 @@ class SkillEvaluationQueue:
         tenant_id: uuid.UUID | None,
         user_id: uuid.UUID,
         reserved: bool = False,
+        kind: str = "answer",
     ) -> None:
-        item = SkillEvaluationQueueItem(run_id, tenant_id, user_id)
-        if run_id in self._queued_ids:
+        item = SkillEvaluationQueueItem(run_id, tenant_id, user_id, kind)
+        lane = self._lane(kind)
+        if run_id in lane.pending or run_id in lane.active or run_id in lane.inherited:
             if reserved:
-                self.release_slot()
+                self.release_slot(kind=kind)
             return
-        if not reserved and len(self._queue) + self._reserved_slots >= self.queue_max_size:
+        if reserved and lane.reserved:
+            lane.reserved -= 1
+        elif self._room(kind) <= 0:
             raise SkillEvaluationQueueFull("skill evaluation queue is full")
-        if reserved:
-            self.release_slot()
-        self._queue.append(item)
-        self._queued_ids.add(run_id)
-        if self._wake is not None:
-            self._wake.set()
+        lane.pending[run_id] = item
+        self._notify(lane, refill=False)
 
-    def pop_next(self) -> SkillEvaluationQueueItem | None:
-        """H-06 fair share: the oldest item of the company running the fewest right now."""
-        index = fair_index([queued.tenant_id for queued in self._queue], self._running)
+    def discard(self, run_id: uuid.UUID, *, kind: str = "answer") -> None:
+        lane = self._lane(kind)
+        lane.pending.pop(run_id, None)
+        self._notify(lane, refill=True)
+
+    def pop_next(self, *, kind: str = "answer") -> SkillEvaluationQueueItem | None:
+        lane = self._lane(kind)
+        items = list(lane.pending.values())
+        running = lane.running + Counter(lane.inherited.values())
+        index = fair_index([item.tenant_id for item in items], running)
         if index < 0:
             return None
-        item = self._queue[index]
-        del self._queue[index]
-        self._queued_ids.discard(item.run_id)
-        self._running[item.tenant_id] += 1
+        item = lane.pending.pop(items[index].run_id)
+        lane.active.add(item.run_id)
+        lane.running[item.tenant_id] += 1
+        lane.refill = True
         return item
 
     def finish(self, item: SkillEvaluationQueueItem) -> None:
-        """A popped item stopped running (frees its company's fair-share count)."""
-        self._running[item.tenant_id] -= 1
-        if self._running[item.tenant_id] <= 0:
-            del self._running[item.tenant_id]
+        lane = self._lane(item.kind)
+        if item.run_id not in lane.active:
+            return
+        lane.active.remove(item.run_id)
+        lane.running[item.tenant_id] -= 1
+        if not lane.running[item.tenant_id]:
+            del lane.running[item.tenant_id]
+        self._notify(lane, refill=True)

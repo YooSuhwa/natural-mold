@@ -85,6 +85,10 @@ def profile_hash(skill: Skill | Candidate) -> str:
     )
 
 
+def invalid_material() -> AppError:
+    return AppError("invalid_material", "평가 자료의 출처와 파일 형식, 크기를 확인해 주세요.", 422)
+
+
 def held() -> AppError:
     return AppError("skill_held", "스킬 검사 결과가 유효하지 않습니다. 다시 검사해 주세요.", 409)
 
@@ -227,6 +231,7 @@ async def verify(
     *,
     required: bool = False,
     publish: bool = False,
+    evaluation_inputs: frozenset[str] = frozenset(),
 ) -> Evidence | None:
     from app.authz.execution_mode import bind_org
 
@@ -330,7 +335,11 @@ async def verify(
         if not matches_revision(rev, entries):
             raise held()
         actual = digest_package_files(entries)
-    except (OSError, ValueError, PackageHashError):
+    except PackageHashError as exc:
+        if any(path == exc.path or path.startswith(exc.path + "/") for path in evaluation_inputs):
+            raise invalid_material() from None
+        raise held() from None
+    except (OSError, ValueError):
         raise held() from None
     if actual != item.content_hash:
         raise held()

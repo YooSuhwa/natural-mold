@@ -31,10 +31,11 @@ class RecordingEvaluationWorker:
     def __init__(self) -> None:
         self.reserved = False
 
-    def reserve_slot(self) -> None:
+    def reserve_slot(self, *, kind: str) -> None:
+        assert kind == "answer"
         self.reserved = True
 
-    def release_slot(self) -> None:
+    def release_slot(self, *, kind: str) -> None:
         self.reserved = False
 
     def enqueue(
@@ -44,9 +45,14 @@ class RecordingEvaluationWorker:
         tenant_id: uuid.UUID | None,
         user_id: uuid.UUID,
         reserved: bool = False,
+        kind: str,
     ) -> None:
+        assert kind == "answer"
         if reserved:
-            self.release_slot()
+            self.release_slot(kind=kind)
+
+    def discard(self, run_id: uuid.UUID, *, kind: str) -> None:
+        assert kind == "answer"
 
 
 @pytest.fixture(autouse=True)

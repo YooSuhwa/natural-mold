@@ -42,6 +42,7 @@ docs/
 *.md
 !README.md
 !backend/README.md
+!backend/vendor/skillevaluator-1.5.0/skillevaluator-1.5.0.dist-info/licenses/THIRD_PARTY_NOTICES.md
 .env
 .env.*
 *.log

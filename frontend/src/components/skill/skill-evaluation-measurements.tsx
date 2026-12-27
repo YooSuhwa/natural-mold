@@ -17,12 +17,6 @@ export function ComparisonIntervals({ benchmark }: { readonly benchmark: JsonObj
     : []
   return (
     <>
-      {typeof benchmark.lift !== 'number' &&
-        typeof benchmark.valid === 'number' &&
-        typeof benchmark.requested === 'number' &&
-        benchmark.requested > 0 && (
-          <p>{t('pairs', { valid: benchmark.valid, total: benchmark.requested })}</p>
-        )}
       {lift && <p>{t('liftInterval', { low: lift[0], high: lift[1] })}</p>}
       {withSkill && withoutSkill && (
         <p>

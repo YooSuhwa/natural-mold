@@ -274,6 +274,12 @@ async def test_canceled_worker_drains_active_work_before_releasing_leadership(
     monkeypatch.setattr(
         "app.services.skill_evaluation_worker.still_leader", AsyncMock(return_value=True)
     )
+    monkeypatch.setattr(
+        "app.services.skill_evaluation_worker.running_evaluations", AsyncMock(return_value=[])
+    )
+    monkeypatch.setattr(
+        "app.services.skill_evaluation_worker.queued_evaluations", AsyncMock(return_value=[])
+    )
     worker = SkillEvaluationWorker()
     drained = asyncio.Event()
     active_started = asyncio.Event()

@@ -155,6 +155,7 @@ async def _latest_runs_by_skill(
         select(SkillEvaluationRun)
         .where(
             private_skill_child_predicate(SkillEvaluationRun, context),
+            SkillEvaluationRun.kind == "answer",
             SkillEvaluationRun.skill_id.in_(skill_ids),
         )
         .order_by(SkillEvaluationRun.skill_id, desc(SkillEvaluationRun.created_at))

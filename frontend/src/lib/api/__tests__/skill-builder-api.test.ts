@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { apiFetch } from '@/lib/api/client'
+import { apiFetch, apiFetchText } from '@/lib/api/client'
 import { skillBuilderApi } from '../skill-builder'
 import { skillEvaluationsApi } from '../skill-evaluations'
 import { skillRevisionsApi } from '../skill-revisions'
 
 vi.mock('@/lib/api/client', () => ({
   apiFetch: vi.fn(),
+  apiFetchText: vi.fn(),
 }))
 
 describe('skill builder APIs', () => {
@@ -43,10 +44,11 @@ describe('skill builder APIs', () => {
       evals: [{ prompt: '회의록에서 할 일을 찾아줘' }],
     }
 
+    vi.mocked(apiFetchText).mockResolvedValueOnce(JSON.stringify({ ...request, id: 'set-1' }))
     await skillEvaluationsApi.createSet('skill-1', request)
     await skillEvaluationsApi.createRun('skill-1', 'set-1', true)
 
-    expect(apiFetch).toHaveBeenCalledWith('/api/skills/skill-1/evaluations', {
+    expect(apiFetchText).toHaveBeenCalledWith('/api/skills/skill-1/evaluations', {
       method: 'POST',
       body: JSON.stringify(request),
     })
@@ -54,6 +56,25 @@ describe('skill builder APIs', () => {
       method: 'POST',
       body: JSON.stringify({ baseline_comparison: true }),
     })
+  })
+
+  it('copies saved case numbers without changing the type of run statistics', async () => {
+    const cases = '[{"input":"Totals","id":9007199254740993,"expected":1.0}]'
+    const saved = '{"id":"set-1","evals":' + cases + ',"latest_run":{"summary":{"pass_rate":1.0}}}'
+    vi.mocked(apiFetchText)
+      .mockResolvedValueOnce(saved)
+      .mockResolvedValueOnce(saved.replace('set-1', 'set-2'))
+    const source = await skillEvaluationsApi.getSet('skill-1', 'set-1')
+    expect(source.latest_run?.summary?.pass_rate).toBe(1)
+    const copy = await skillEvaluationsApi.createSet('skill-1', {
+      name: 'Copy',
+      evals: source.evals,
+    })
+    expect(apiFetchText).toHaveBeenCalledWith('/api/skills/skill-1/evaluations', {
+      method: 'POST',
+      body: '{"name":"Copy","evals":' + cases + '}',
+    })
+    expect(copy.evals).toStrictEqual(source.evals)
   })
 
   it('threads the baseline_comparison flag into estimate and run bodies', async () => {
