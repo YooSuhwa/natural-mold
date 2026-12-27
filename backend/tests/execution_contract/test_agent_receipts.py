@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app.hooks.base import ModelCharge
 from app.models.daily_spend_user import DailySpendUser
-from app.models.execution_contract import Attempt, ChargeLink, Reservation
+from app.models.execution_contract import Attempt, BudgetPeriod, ChargeLink, Reservation
 from app.models.skill_evaluation import SkillEvaluationRun
 from app.models.spend_event import SpendEvent
 from app.services.execution_contract.evaluation import finish_evaluation
@@ -145,6 +145,14 @@ async def test_gateway_receipt_conflicts_preserve_original_event_and_amount(db, 
 
 @pytest.mark.parametrize("mutation", ["event", "amount", "unmeasured", "reference", "multiple"])
 async def test_unconfirmed_receipts_never_create_a_charge(db, scenario, mutation):
+    async def balances():
+        periods = await db.execute(
+            select(BudgetPeriod.held, BudgetPeriod.posted).where(
+                BudgetPeriod.tenant_id == scenario.context.organization.tenant_id
+            )
+        )
+        return set(periods.tuples())
+
     await scenario.reserve(db)
     grant = await scenario.claim(db)
     await db.commit()
@@ -163,6 +171,15 @@ async def test_unconfirmed_receipts_never_create_a_charge(db, scenario, mutation
     assert (await hold_for(db, scenario, FIRST)).actual_amount is None
     assert await db.scalar(select(SpendEvent)) is None
     assert await db.scalar(select(ChargeLink)) is None
+    quoted = Decimal(scenario.plan["cost"])
+    assert await balances() == {(quoted, 0)}
+
+    confirmed = charge(scenario, grant.attempt_id)
+    remaining = quoted - Decimal(scenario.plan["slot_routes"]["agent"]["unit_usd"])
+    for _ in range(2):
+        await reconcile(db, grant.attempt_id, Evidence("charged", FIRST), (confirmed,))
+        await db.commit()
+        assert await balances() == {(remaining, confirmed.amount)}
 
 
 async def test_proven_zero_gateway_fee_is_distinct_from_unknown_or_reused_receipt(db, scenario):

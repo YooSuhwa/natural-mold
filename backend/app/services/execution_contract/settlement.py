@@ -293,7 +293,6 @@ async def reconcile(
             if hold.state == "released" or not charge_lines:
                 raise ContractError("missing_evidence")
             await guard(db, hold.tenant_id)
-            await drop_holds(db, hold.reservation_id)
             async with accounting(db):
                 if (
                     attempt.run_id is None
@@ -308,6 +307,7 @@ async def reconcile(
                     attempt.ended_at = attempt.ended_at or datetime.now(UTC)
                     await db.flush()
                     return Settlement("conflict", hold.state, hold.actual_amount)
+                await drop_holds(db, hold.reservation_id)
                 for line in sorted(charge_lines, key=lambda item: item.event_id.bytes):
                     await _post(db, attempt, hold, evidence, line)
                 total = await db.scalar(
