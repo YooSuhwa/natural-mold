@@ -29,6 +29,7 @@ from app.schemas.skill_evaluation import (
     SkillEvaluationTrialSummary,
 )
 from app.services.skill_evaluation_service import latest_runs_by_evaluation_set
+from app.skills.intake.agent_ledger import history_usage, trial_usage
 from app.skills.intake.agent_reasons import AGENT_REASONS
 from app.skills.intake.evaluation_trials import (
     RETENTION,
@@ -145,6 +146,7 @@ class _Progress:
     completed: int = 0
     unmeasured: int = 0
     latest: datetime | None = None
+    usage: dict | None = None
 
 
 async def _progress(
@@ -164,8 +166,9 @@ async def _progress(
         .where(Trial.run_id.in_(ids), trial_scope(context, None))
         .group_by(Trial.run_id)
     )
+    usage = await history_usage(db, context, runs)
     return {
-        key: _Progress(completed, unmeasured, max(created, ended or created))
+        key: _Progress(completed, unmeasured, max(created, ended or created), usage.get(key))
         for key, completed, unmeasured, created, ended in rows
     }
 
@@ -194,6 +197,8 @@ def _result_fields(run: Run) -> dict[str, Any]:
 
 def _agent_view(run: Run, progress: _Progress) -> SkillAgentEvaluationRunResponse:
     fields = _result_fields(run)
+    if progress.usage is not None:
+        fields["usage"] = _public_metrics(progress.usage)
     config = run.run_config or {}
     quote = config.get("quote")
     quote = quote if isinstance(quote, dict) else {}
@@ -316,15 +321,23 @@ async def set_responses(
     ]
 
 
-def _trial_view(trial: Trial, *, expired: bool, has_record: bool) -> SkillEvaluationTrialSummary:
+def _trial_view(
+    trial: Trial, usage: dict | None, *, expired: bool, has_record: bool
+) -> SkillEvaluationTrialSummary:
     goal = (trial.scores or {}).get("goal_met")
-    return SkillEvaluationTrialSummary.model_validate(trial).model_copy(
-        update={
-            "reason_code": _code(trial.reason_code),
-            "goal_met": goal if type(goal) is int and goal in (0, 1) else None,
-            "record_status": "expired" if expired else "available" if has_record else "unavailable",
-        }
-    )
+    updates = {
+        "reason_code": _code(trial.reason_code),
+        "goal_met": goal if type(goal) is int and goal in (0, 1) else None,
+        "record_status": "expired" if expired else "available" if has_record else "unavailable",
+    }
+    if usage is not None:
+        updates.update(
+            model_calls=usage["model_calls"],
+            tokens_in=usage["tokens_in"],
+            tokens_out=usage["tokens_out"],
+            cost_usd=usage["exact_cost_usd"],
+        )
+    return SkillEvaluationTrialSummary.model_validate(trial).model_copy(update=updates)
 
 
 def _trials(context: OrgContext, run: Run):
@@ -345,10 +358,12 @@ async def trial_summaries(
     db: AsyncSession, context: OrgContext, run: Run
 ) -> list[SkillEvaluationTrialSummary]:
     query = _without_payload(_trials(context, run)).add_columns(Trial.record.is_not(None))
-    rows = await db.execute(query.order_by(Trial.created_at, Trial.id).limit(30))
+    rows = (await db.execute(query.order_by(Trial.created_at, Trial.id).limit(30))).all()
+    usage = await trial_usage(db, context, run, [trial for trial, _ in rows])
     expired = payload_expired(run)
     return [
-        _trial_view(trial, expired=expired, has_record=has_record) for trial, has_record in rows
+        _trial_view(trial, usage.get(trial.id), expired=expired, has_record=has_record)
+        for trial, has_record in rows
     ]
 
 
@@ -362,8 +377,11 @@ async def trial_detail(
     row = await db.scalar(query)
     if not row:
         raise skill_evaluation_trial_not_found()
+    usage = await trial_usage(db, context, run, [row])
     expired = expired or payload_expired(run)
-    summary = _trial_view(row, expired=expired, has_record=not expired and row.record is not None)
+    summary = _trial_view(
+        row, usage.get(row.id), expired=expired, has_record=not expired and row.record is not None
+    )
     return SkillEvaluationTrialDetail.model_validate(
         {
             **summary.model_dump(),

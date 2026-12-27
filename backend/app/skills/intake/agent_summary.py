@@ -94,7 +94,11 @@ class _Usage:
 
 
 def _usage(
-    rows: dict[TrialKey, Trial], events: Sequence[dict], slots: set[str]
+    rows: dict[TrialKey, Trial],
+    events: Sequence[dict],
+    slots: set[str],
+    *,
+    retain_tokens: bool = False,
 ) -> JsonObject | None:
     if not rows:
         return None
@@ -115,15 +119,30 @@ def _usage(
         if usage != previous:
             calls[key][slot] = _Usage(1, None, None, None)
 
-    values = []
+    values: list[_Usage] = []
+    token_values: list[_Usage] = []
     for key, row in rows.items():
         observed = calls.get(key)
-        if observed and len(observed) >= (row.model_calls or 0):
-            values.extend(observed.values())
+        if not observed or len(observed) < (row.model_calls or 0):
+            saved = _Usage.saved(row)
+            values.append(saved)
+            token_values.append(saved)
+            continue
+        values.extend(observed.values())
+        if (
+            retain_tokens
+            and row.tokens_in is not None
+            and row.tokens_out is not None
+            and row.model_calls == sum(v.calls or 0 for v in observed.values())
+            and any(v.incoming is None or v.outgoing is None for v in observed.values())
+        ):
+            token_values.append(_Usage.saved(row))
         else:
-            values.append(_Usage.saved(row))
+            token_values.extend(observed.values())
     complete = all(v.calls is not None for v in values)
-    tokens = complete and all(v.incoming is not None and v.outgoing is not None for v in values)
+    tokens = complete and all(
+        v.incoming is not None and v.outgoing is not None for v in token_values
+    )
     priced = complete and all(v.cost is not None for v in values)
     known_cost = sum((v.cost for v in values if v.cost is not None), Decimal(0))
     count = sum(v.calls or 0 for v in values)
@@ -131,7 +150,8 @@ def _usage(
     if not tokens or not priced:
         state = (
             "partial"
-            if any(v.cost is not None or v.incoming is not None for v in values)
+            if any(v.cost is not None for v in values)
+            or any(v.incoming is not None for v in token_values)
             else "unknown"
         )
     result: JsonObject = {
@@ -139,8 +159,8 @@ def _usage(
         "tokens_measured": tokens,
         "measurement_state": state,
         "model_calls": count if complete else None,
-        "tokens_in": sum(v.incoming or 0 for v in values) if tokens else None,
-        "tokens_out": sum(v.outgoing or 0 for v in values) if tokens else None,
+        "tokens_in": sum(v.incoming or 0 for v in token_values) if tokens else None,
+        "tokens_out": sum(v.outgoing or 0 for v in token_values) if tokens else None,
         "known_cost_usd": float(known_cost) if any(v.cost is not None for v in values) else None,
         "cost_usd": float(known_cost) if priced else None,
         "exact_cost_usd": format(known_cost, ".8f") if priced else None,
@@ -150,24 +170,29 @@ def _usage(
         result["known_model_calls"] = count
     if not tokens:
         for field, amounts in (
-            ("known_tokens_in", [v.incoming for v in values]),
-            ("known_tokens_out", [v.outgoing for v in values]),
+            ("known_tokens_in", [v.incoming for v in token_values]),
+            ("known_tokens_out", [v.outgoing for v in token_values]),
         ):
             if any(amount is not None for amount in amounts):
                 result[field] = sum(amount or 0 for amount in amounts)
     return result
 
 
-def usage_for_trial(
-    trial: Trial, events: Sequence[dict]
-) -> tuple[int | None, int | None, int | None, Decimal | None]:
-    key = trial.case_index, trial.repeat_index, trial.arm
+def usage_for_trials(trials: Sequence[Trial], events: Sequence[dict]) -> JsonObject:
+    rows = {(trial.case_index, trial.repeat_index, trial.arm): trial for trial in trials}
     slots = {
-        f"{purpose}/{trial.case_index}/{trial.repeat_index}/{trial.arm}/{n}"
+        f"{purpose}/{case}/{repeat}/{arm}/{n}"
+        for case, repeat, arm in rows
         for purpose, limit in (("agent", MAX_STEPS), ("grade", 2))
         for n in range(limit)
     }
-    usage = _usage({key: trial}, events, slots) or {}
+    return _usage(rows, events, slots, retain_tokens=True) or {}
+
+
+def usage_for_trial(
+    trial: Trial, events: Sequence[dict]
+) -> tuple[int | None, int | None, int | None, Decimal | None]:
+    usage = usage_for_trials([trial], events)
     return (
         _number(usage.get("model_calls")),
         _number(usage.get("tokens_in")),
