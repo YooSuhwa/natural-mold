@@ -113,16 +113,6 @@ async def _credential(
     return row
 
 
-async def evaluation_role(
-    db: AsyncSession, tenant: Tenant, role: str, *, availability: bool = False
-) -> tuple[SystemLlmSetting, Credential]:
-    if role not in ROLES:
-        raise _unavailable()
-    selected = await _setting(db, tenant, role)
-    credential = await _credential(db, tenant, selected, availability=availability)
-    return selected, credential
-
-
 async def _registered_model(
     db: AsyncSession,
     tenant: Tenant,
@@ -285,7 +275,10 @@ class _Connection:
 async def _connection(
     db: AsyncSession, tenant: Tenant, org: Organization, role: str, *, availability: bool
 ) -> _Connection:
-    selected, credential = await evaluation_role(db, tenant, role, availability=availability)
+    if role not in ROLES:
+        raise _unavailable()
+    selected = await _setting(db, tenant, role)
+    credential = await _credential(db, tenant, selected, availability=availability)
     model = await _registered_model(db, tenant, org, credential, selected)
     url = model.base_url
     if model.provider == "openai_compatible" and not url:
@@ -297,6 +290,14 @@ async def _connection(
     except OutboundBlockedError:
         raise _unavailable() from None
     return _Connection(selected, credential, model, endpoint)
+
+
+async def resolve_answer_role(
+    db: AsyncSession, ctx: OrgContext, role: str
+) -> tuple[SystemLlmSetting, Credential]:
+    tenant, org = await _scope(db, ctx)
+    connection = await _connection(db, tenant, org, role, availability=False)
+    return connection.setting, connection.credential
 
 
 async def resolve_slot_routes(

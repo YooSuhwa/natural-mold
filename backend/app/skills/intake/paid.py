@@ -309,17 +309,12 @@ async def _quote(db, ctx, skill, cases, opts, *, expires, prompt) -> tuple[dict,
     ):
         raise AppError("run_too_long", "반복 횟수를 줄이거나 평가 셋을 나눠 주세요.", 422)
     timeout = maximum * per_call
-    from app.models.organization import Tenant
-
     from .evaluation import strip_commands
-    from .evaluation_routes import evaluation_role
+    from .evaluation_routes import resolve_answer_role
 
     if strip_commands(cases.evals) != cases.evals:
         raise held()
-    company = await db.get(Tenant, ctx.tenant_id, populate_existing=True)
-    if not company or company.status != "active":
-        raise held()
-    model, credential = await evaluation_role(db, company, opts["grader_model_id"])
+    model, credential = await resolve_answer_role(db, ctx, opts["grader_model_id"])
     if (
         credential.definition_key not in {"openai", "anthropic", "openai_compatible"}
         or not model.model_name
