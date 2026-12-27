@@ -276,9 +276,9 @@ def test_middleware_caps_pdf_text(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("data", "reason"),
     [
-        (_pdf("", ""), "추출할 텍스트가 없습니다"),
-        (_pdf("secret", password="pw"), "암호가 걸린 PDF"),
-        (b"%PDF-1.4\nnot a pdf", "PDF를 읽지 못해"),
+        pytest.param(_pdf("", ""), "추출할 텍스트가 없습니다", id="blank-pages"),
+        pytest.param(_pdf("secret", password="pw"), "암호가 걸린 PDF", id="password-protected"),
+        pytest.param(b"%PDF-1.4\nnot a pdf", "PDF를 읽지 못해", id="malformed"),
     ],
 )
 def test_middleware_notes_pdfs_without_text(tmp_path: Path, data: bytes, reason: str) -> None:
