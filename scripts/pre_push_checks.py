@@ -180,10 +180,25 @@ def pushed_files(remote: str) -> tuple[str, set[str]]:
 def related_tests(files: Iterable[str]) -> list[str]:
     """Return the changed backend tests and the tests of a changed module or model recording."""
     unit, integration = Path("backend/tests"), Path("backend/tests/integration")
+    contracts = unit / "llm_contract"
+    shared = {
+        Path("backend/scripts/record_llm_contract.py"),
+        contracts / "recordings.py",
+        contracts / "conftest.py",
+    }
+    skills = {
+        Path("backend/scripts/record_skill_evaluation.py"),
+        contracts / "skill_cases.py",
+        contracts / "skill_replay.py",
+    }
     tests, names = set(), set()
     for path in map(Path, files):
-        if path.is_relative_to(unit / "llm_contract") and path.suffix == ".json":
+        recording = path.is_relative_to(contracts) and path.suffix == ".json"
+        skill = path.is_relative_to(contracts / "recorded/skill_evaluation")
+        if path in shared or (recording and not skill):
             names |= {"test_recordings.py", "test_replay.py"}
+        if path in shared or path in skills or (recording and skill):
+            names |= {"test_skill_recordings.py", "test_skill_replay.py"}
         if path.suffix != ".py" or path.is_relative_to(integration):
             continue
         if path.is_relative_to(unit):

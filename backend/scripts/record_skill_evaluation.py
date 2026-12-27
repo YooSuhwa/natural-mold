@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterable
 from contextlib import suppress
 from copy import deepcopy
 from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import httpx
+
 from app.agent_runtime.runtime.tool_result_boundary import marks
 from app.execution_digest import digest
+from app.skills.intake.agent_transport import _rerouted
 from scripts import record_llm_contract as contract
 from tests.llm_contract.skill_cases import JOBS
 
@@ -108,7 +112,11 @@ def problems(recording: dict, hidden: tuple[str, ...] = ()) -> list[str]:
             return [f"{index}번째 응답에 주소나 비공개 값이 있습니다."]
         if turn["shapes"] != [contract.shape(response)]:
             return [f"{index}번째 응답과 저장한 형식이 일치하지 않습니다."]
-    if turns[0]["purpose"] != "agent" or turns[-1]["purpose"] != "grade":
+    if (
+        len(turns) < 2
+        or turns[-1]["purpose"] != "grade"
+        or any(turn["purpose"] != "agent" for turn in turns[:-1])
+    ):
         return ["작업에서 시작해 채점까지 마친 시행만 저장하세요."]
     return []
 
@@ -122,6 +130,8 @@ def _omit_defaults(fields: dict, **expected: object) -> None:
 def _answer(raw: dict) -> dict:
     """Drop only the unused, empty LiteLLM fields seen on these non-streamed replies."""
     answer = contract.read(json.dumps(raw, ensure_ascii=False, allow_nan=False))
+    answer.pop("system_fingerprint", None)
+    answer.pop("service_tier", None)
     for choice in answer["choices"]:
         _omit_defaults(choice, logprobs=None)
         _omit_defaults(choice["message"], annotations=[], refusal=None)
@@ -134,6 +144,37 @@ def _answer(raw: dict) -> dict:
         rejected_prediction_tokens=0,
     )
     return answer
+
+
+def from_responses(
+    skill: str,
+    scenario: str,
+    replies: Iterable[tuple[str, bytes, httpx.Response]],
+    hidden: tuple[str, ...],
+) -> dict:
+    """Use the request body and buffered responses of a single approved trial, in order."""
+    route = {"provider": "openai_compatible", "model_name": MODEL}
+    turns = []
+    for purpose, body, reply in replies:
+        request = json.loads(body)
+        if (
+            request.get("cache") != {"no-cache": True}
+            or request.get("disable_fallbacks") is not True
+            or request.get("num_retries") != 0
+            or reply.headers.get("x-litellm-model-group") != MODEL
+            or reply.headers.get("x-litellm-attempted-fallbacks") != "0"
+            or _rerouted(reply.headers, route)
+        ):
+            raise ValueError("요청한 모델에서 새로 받은 응답인지 확인할 수 없습니다.")
+        turns.append(
+            {
+                "purpose": purpose,
+                "status": reply.status_code,
+                "request": request,
+                "response": reply.json(),
+            }
+        )
+    return recording_of(skill, scenario, turns, hidden)
 
 
 def recording_of(

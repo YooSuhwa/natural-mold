@@ -33,6 +33,8 @@ SAMPLE_TEST = "uv run --locked --extra dev pytest -q tests/test_sample.py"
 RECORDING_TESTS = SAMPLE_TEST.replace(
     "test_sample.py", "llm_contract/test_recordings.py tests/llm_contract/test_replay.py"
 )
+SKILL_TESTS = "tests/llm_contract/test_skill_recordings.py tests/llm_contract/test_skill_replay.py"
+SKILL_COMMAND = SAMPLE_TEST.replace("tests/test_sample.py", SKILL_TESTS)
 
 
 @dataclass(frozen=True)
@@ -103,6 +105,8 @@ def clone(tmp_path: Path) -> Clone:
             "backend/tests/test_sample.py": "answer = 1\n",
             "backend/tests/llm_contract/test_recordings.py": "answer = 1\n",
             "backend/tests/llm_contract/test_replay.py": "answer = 1\n",
+            "backend/tests/llm_contract/test_skill_recordings.py": "answer = 1\n",
+            "backend/tests/llm_contract/test_skill_replay.py": "answer = 1\n",
             "frontend/src/example.ts": "answer = 1\n",
         }
     )
@@ -130,6 +134,31 @@ def clone(tmp_path: Path) -> Clone:
             {"backend/tests/llm_contract/recorded/stream.json": "{}\n"},
             EVERY_FILE | {RECORDING_TESTS},
             id="recorded answer",
+        ),
+        pytest.param(
+            {"backend/tests/llm_contract/recorded/skill_evaluation/example.json": "{}\n"},
+            EVERY_FILE | {SKILL_COMMAND},
+            id="skill recording",
+        ),
+        pytest.param(
+            {"backend/scripts/record_skill_evaluation.py": "answer = 2\n"},
+            PYTHON | {"runtime-dependencies", SKILL_COMMAND},
+            id="skill recorder",
+        ),
+        pytest.param(
+            {"backend/tests/llm_contract/skill_cases.py": "answer = 2\n"},
+            PYTHON | {SKILL_COMMAND},
+            id="skill examples",
+        ),
+        pytest.param(
+            {"backend/tests/llm_contract/skill_replay.py": "answer = 2\n"},
+            PYTHON | {SKILL_COMMAND},
+            id="skill replay",
+        ),
+        pytest.param(
+            {"backend/scripts/record_llm_contract.py": "answer = 2\n"},
+            PYTHON | {"runtime-dependencies", f"{RECORDING_TESTS} {SKILL_TESTS}"},
+            id="shared skill and chat recorder",
         ),
         pytest.param(
             {"frontend/src/example.ts": "answer = 2\n"},

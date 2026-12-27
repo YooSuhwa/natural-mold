@@ -4,14 +4,43 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
+from datetime import date, timedelta
 from pathlib import Path
+from unittest.mock import create_autospec
 
+import httpx
 import pytest
 
 from app.agent_runtime.runtime.tool_result_boundary import marks
 from scripts import record_skill_evaluation as recorder
+from tests.llm_contract import conftest, recordings
+from tests.llm_contract.skill_cases import JOBS
 
 PRIVATE = "invented_private_value"
+
+
+def test_all_measured_scenarios_are_present_and_expire_independently_of_chat() -> None:
+    trials = recordings.SKILL_RECORDED
+    for job in JOBS:
+        for variant in ("without_skill", "with_skill", "wrong"):
+            name = f"{job.slug}-{variant}"
+            assert name in trials, f"실측 녹화본이 없습니다. {name}"
+            recorded = date.fromisoformat(trials[name]["recorded_on"])
+            assert name not in conftest.old_recordings(recorded + timedelta(days=60), trials)
+            assert name in conftest.old_recordings(recorded + timedelta(days=61), trials)
+
+
+def test_only_old_skill_recordings_report_the_skill_renewal_process(monkeypatch) -> None:
+    monkeypatch.setattr(conftest, "today", lambda: date(2027, 4, 7))
+    monkeypatch.setattr(conftest, "RECORDED", {"chat": {"recorded_on": "2027-04-01"}})
+    monkeypatch.setattr(conftest, "SKILL_RECORDED", {"sales": {"recorded_on": "2026-12-26"}})
+    monkeypatch.setenv("GITHUB_JOB", "guards")
+    reporter = create_autospec(pytest.TerminalReporter, instance=True)
+    conftest.pytest_terminal_summary(reporter)
+    [warning] = reporter.write_line.call_args_list
+    [line] = warning.args
+    assert "::warning::" in line and "sales" in line and "동의" in line
+    assert "docs/e2e-coverage.md" in line and conftest.RECORD_AGAIN not in line
 
 
 @pytest.mark.parametrize("path", sorted(recorder.RECORDED.glob("*.json")), ids=lambda p: p.stem)
@@ -63,6 +92,55 @@ def _turn(purpose: str, content: str) -> dict:
 
 def _record(turns: list[dict]) -> dict:
     return recorder.recording_of("sales-rollup", "with_skill", turns, (PRIVATE,))
+
+
+def test_rejects_a_second_grade_or_work_after_grading() -> None:
+    start = [_turn("agent", "summary.csv"), _turn("grade", '{"goal_met":1}')]
+    for tail in (start, start[1:]):
+        with pytest.raises(ValueError, match="채점"):
+            _record(start + tail)
+
+
+def _exchange(purpose: str, **headers: str) -> tuple[str, bytes, httpx.Response]:
+    turn = _turn(purpose, "orders.csv" if purpose == "agent" else '{"goal_met":1}')
+    body = turn["request"] | {
+        "cache": {"no-cache": True},
+        "disable_fallbacks": True,
+        "num_retries": 0,
+    }
+    response = turn["response"] | {"service_tier": PRIVATE, "system_fingerprint": PRIVATE}
+    metadata = {
+        "x-litellm-attempted-fallbacks": "0",
+        "x-litellm-model-group": recorder.MODEL,
+        "x-litellm-call-id": PRIVATE,
+    }
+    return (
+        purpose,
+        json.dumps(body).encode(),
+        httpx.Response(200, json=response, headers=metadata | headers),
+    )
+
+
+def test_prepare_from_captured_responses_without_persisting_metadata() -> None:
+    captured = [_exchange("agent"), _exchange("grade")]
+    trial = recorder.from_responses("sales-rollup", "without_skill", captured, (PRIVATE,))
+    assert PRIVATE not in json.dumps(trial)
+    for turn, (purpose, request, _) in zip(trial["turns"], captured, strict=True):
+        assert turn["purpose"] == purpose
+        assert turn["request_sha256"] == recorder.request_sha256(json.loads(request))
+        assert turn["response"]["choices"][0]["message"]["content"] == (
+            "orders.csv" if purpose == "agent" else '{"goal_met":1}'
+        )
+
+
+@pytest.mark.parametrize(
+    "header", ["cache-key", "cache-hit", "attempted-fallbacks", "attempted-retries", "model-group"]
+)
+def test_uncertain_provenance_is_not_saved_as_a_direct_reply(header: str) -> None:
+    supplied = "true" if header == "cache-hit" else "1"
+    replies = [_exchange("agent", **{f"x-litellm-{header}": supplied}), _exchange("grade")]
+    with pytest.raises(ValueError, match="모델"):
+        recorder.from_responses("sales-rollup", "without_skill", replies, (PRIVATE,))
 
 
 def test_two_tool_calls_keep_distinct_public_ids_and_only_the_answers_are_saved(
