@@ -66,6 +66,10 @@ function providerLabel(provider?: string | null) {
   return provider ?? '—'
 }
 
+function formatEstimateUsd(amount: number) {
+  return formatDisplayUsd(amount, { maximumFractionDigits: 8 })
+}
+
 function QuoteDetails({
   estimate,
   options,
@@ -84,6 +88,12 @@ function QuoteDetails({
     model_name: estimate.runner_model,
   }
   const grader = estimate.slot_models ? estimate.slot_models.grade : runner
+  const maximum = quoted ? estimate.maximum_usd : null
+  const estimated = estimate.pricing_available
+    ? formatEstimateUsd(estimate.estimated_cost_usd)
+    : null
+  const showEstimate =
+    !maximum || (!options && estimated !== null && estimated !== formatEstimateUsd(Number(maximum)))
   return (
     <dl className="grid min-w-0 gap-2 rounded-lg border bg-muted/30 p-3 text-body">
       {options ? (
@@ -137,15 +147,16 @@ function QuoteDetails({
           {t('estimateSeconds', { count: estimate.call_timeout_seconds })}
         </Item>
       )}
-      <Item label={quoted ? a('maxCost') : t('estimateCost')}>
-        <span data-testid="estimate-cost">
-          {quoted && estimate.maximum_usd
-            ? '$' + estimate.maximum_usd
-            : estimate.pricing_available
-              ? formatDisplayUsd(estimate.estimated_cost_usd)
-              : t('estimateCostUnpriced')}
-        </span>
-      </Item>
+      {showEstimate && (
+        <Item label={t('estimateCost')}>
+          <span data-testid="estimate-cost">{estimated ?? t('estimateCostUnpriced')}</span>
+        </Item>
+      )}
+      {maximum && (
+        <Item label={a('maxCost')}>
+          <span data-testid={showEstimate ? undefined : 'estimate-cost'}>{'$' + maximum}</span>
+        </Item>
+      )}
       {quoted && (
         <div className="grid gap-1 border-t pt-2 text-caption">
           <dt>{intro('revision', { id: estimate.revision_id ?? '—' })}</dt>

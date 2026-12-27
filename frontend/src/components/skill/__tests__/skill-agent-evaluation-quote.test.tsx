@@ -30,6 +30,7 @@ const item = (index: number) => screen.getByTestId('agent-case-' + index)
 const estimate = () => screen.getByTestId('agent-estimate')
 const confirm = () => role(messages.estimateConfirm)
 const endpoint = base + '/set/estimate'
+const answer = { kind: 'answer', requires_command_consent: false, slot_models: null } as const
 
 describe('evaluation setup and consent', () => {
   beforeEach(prepare)
@@ -146,6 +147,8 @@ describe('evaluation setup and consent', () => {
     expect(dialog).toHaveTextContent('OpenAI · example-grader')
     expect(dialog).toHaveTextContent('revision')
     expect(dialog).toHaveTextContent('$7.29907200')
+    expect(within(dialog).queryByText(messages.estimateCost)).not.toBeInTheDocument()
+    expect(within(dialog).getByTestId('estimate-cost')).toHaveTextContent('$7.29907200')
     expect(dialog).toHaveTextContent('동의 0/3')
     for (const type of ['paid', 'external', 'command']) {
       expect(consent(type)).not.toBeChecked()
@@ -617,11 +620,71 @@ describe('evaluation setup and consent', () => {
     })
   })
 
+  it.each([
+    ['matching amount', 0.04, true, '0.04000000', null],
+    ['same amount at eight decimals', 0.0400000001, true, '0.04', null],
+    ['unavailable pricing', 0.0042, undefined, '0.04', null],
+    ['zero estimate', 0, true, '0.04', '$0.00'],
+    ['small estimate', 0.00000001, true, '0.04000000', '$0.00000001'],
+  ] as const)(
+    'preserves the exact answer ceiling and consent for %s',
+    async (_, amount, priced, maximum, expected) => {
+      const data = quote({
+        ...answer,
+        estimated_cost_usd: amount,
+        pricing_available: priced,
+        maximum_usd: maximum,
+      })
+      server.use(http.post(endpoint, () => HttpResponse.json(data)))
+      const { user } = openTab()
+      await user.click(await screen.findByTestId('answer-estimate'))
+      const dialog = within(await screen.findByRole('alertdialog'))
+      expect(dialog.getByText(messages.agent.maxCost).nextElementSibling?.textContent).toBe(
+        '$' + maximum,
+      )
+      expect(consent('paid')).toHaveAccessibleName(expect.stringContaining(maximum + ' USD'))
+      expect(dialog.getByTestId('estimate-cost').textContent).toBe(expected ?? '$' + maximum)
+      if (expected) {
+        expect(dialog.getByText(messages.estimateCost).nextElementSibling?.textContent).toBe(
+          expected,
+        )
+      } else {
+        expect(dialog.queryByText(messages.estimateCost)).not.toBeInTheDocument()
+      }
+    },
+  )
+
+  it('blocks an answer quote with a known estimate but no ceiling', async () => {
+    server.use(
+      http.post(endpoint, () => HttpResponse.json(quote({ ...answer, maximum_usd: null }))),
+    )
+    const { user } = openTab()
+    await user.click(await screen.findByTestId('answer-estimate'))
+    const dialog = within(await screen.findByRole('alertdialog'))
+    expect(dialog.getByRole('alert')).toHaveTextContent(intake.quoteError)
+    expect(dialog.queryByTestId('consent-paid')).not.toBeInTheDocument()
+    expect(confirm()).toBeDisabled()
+  })
+
   it('requires only the answer consents for quoted answer evaluations', async () => {
-    const data = quote({ kind: 'answer', requires_command_consent: false, slot_models: null })
+    const data = quote({ ...answer, estimated_cost_usd: 0.0231, maximum_usd: '0.04' })
+    const cheaper = {
+      ...data,
+      quote_id: 'no-baseline',
+      estimated_cost_usd: 0.0154,
+      uses_baseline_comparison: false,
+    }
     let body: unknown
     server.use(
-      http.post(endpoint, () => HttpResponse.json(data)),
+      http.post(endpoint, async ({ request }) => {
+        const options = await request.json()
+        const baselineOff =
+          options &&
+          typeof options === 'object' &&
+          'baseline_comparison' in options &&
+          options.baseline_comparison === false
+        return HttpResponse.json(baselineOff ? cheaper : data)
+      }),
       http.post(runs, async ({ request }) => {
         body = await request.json()
         return HttpResponse.json(
@@ -639,6 +702,15 @@ describe('evaluation setup and consent', () => {
     const { user } = openTab()
     await user.click(await screen.findByTestId('answer-estimate'))
     await screen.findByRole('alertdialog')
+    expect(screen.getByTestId('estimate-cost').textContent).toBe('$0.0231')
+    expect(screen.getByText(messages.agent.maxCost).nextElementSibling?.textContent).toBe('$0.04')
+    expect(consent('paid')).toHaveAccessibleName(expect.stringContaining('0.04 USD'))
+    await user.click(consent('paid'))
+    await user.click(screen.getByTestId('estimate-baseline-toggle'))
+    await waitFor(() => expect(screen.getByTestId('estimate-cost').textContent).toBe('$0.0154'))
+    expect(screen.getByText(messages.agent.maxCost).nextElementSibling?.textContent).toBe('$0.04')
+    expect(consent('paid')).toHaveAccessibleName(expect.stringContaining('0.04 USD'))
+    expect(consent('paid')).not.toBeChecked()
     expect(screen.queryByTestId('consent-command')).not.toBeInTheDocument()
     expect(confirm()).toBeDisabled()
     await user.click(consent('paid'))
@@ -650,8 +722,9 @@ describe('evaluation setup and consent', () => {
         version: 2,
         paid_consent: true,
         external_consent: true,
-        quote_id: data.quote_id,
-        budget_usd: data.maximum_usd,
+        quote_id: cheaper.quote_id,
+        baseline_comparison: false,
+        budget_usd: cheaper.maximum_usd,
       }),
     )
     expect(body).not.toHaveProperty('command_consent')
