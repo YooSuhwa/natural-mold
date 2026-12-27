@@ -260,6 +260,9 @@ async def revalidate(
     try:
         with db.no_autoflush:
             materials = await _revalidate(db, context, initial=initial)
+            if materials is not None and not initial:
+                await agent_readiness.probe(db, materials.scripts, run_grader=True)
+                materials = await _revalidate(db, context, initial=False)
         if materials is None:
             raise EvalRunCancelled(EvalCancellationCheckpoint(EvalCancellationPhase.START))
         return materials
