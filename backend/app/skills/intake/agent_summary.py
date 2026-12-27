@@ -98,7 +98,7 @@ def _usage(
     events: Sequence[dict],
     slots: set[str],
     *,
-    retain_tokens: bool = False,
+    retain_measured: bool = False,
 ) -> JsonObject | None:
     if not rows:
         return None
@@ -128,12 +128,21 @@ def _usage(
             values.append(saved)
             token_values.append(saved)
             continue
-        values.extend(observed.values())
+        same_calls = retain_measured and row.model_calls == sum(
+            v.calls or 0 for v in observed.values()
+        )
         if (
-            retain_tokens
+            same_calls
+            and row.cost_usd is not None
+            and any(v.cost is None for v in observed.values())
+        ):
+            values.append(_Usage.saved(row))
+        else:
+            values.extend(observed.values())
+        if (
+            same_calls
             and row.tokens_in is not None
             and row.tokens_out is not None
-            and row.model_calls == sum(v.calls or 0 for v in observed.values())
             and any(v.incoming is None or v.outgoing is None for v in observed.values())
         ):
             token_values.append(_Usage.saved(row))
@@ -186,7 +195,7 @@ def usage_for_trials(trials: Sequence[Trial], events: Sequence[dict]) -> JsonObj
         for purpose, limit in (("agent", MAX_STEPS), ("grade", 2))
         for n in range(limit)
     }
-    return _usage(rows, events, slots, retain_tokens=True) or {}
+    return _usage(rows, events, slots, retain_measured=True) or {}
 
 
 def usage_for_trial(

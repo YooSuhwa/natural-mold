@@ -28,7 +28,12 @@ async def usage_for_run(
 
 
 async def _events(
-    db: AsyncSession, ctx: OrgContext, ids: Collection[UUID], *, include_unsent: bool
+    db: AsyncSession,
+    ctx: OrgContext,
+    ids: Collection[UUID],
+    *,
+    include_unsent: bool,
+    measured_runs: Collection[UUID] = (),
 ) -> dict[UUID, list[dict]]:
     if not ids:
         return {}
@@ -38,6 +43,23 @@ async def _events(
             (Reservation.state == "released")
             & Reservation.reconciliation_ref.is_not(None)
             & (Effect.state == "canceled")
+        )
+    if measured_runs:
+        adjusted = (
+            select(Participant.participant_id)
+            .join(Attempt, Attempt.participant_id == Participant.participant_id)
+            .join(ChargeLink, ChargeLink.attempt_id == Attempt.attempt_id)
+            .where(
+                Participant.job_id.in_(measured_runs),
+                Participant.caller_user_id == ctx.user_id,
+                ChargeLink.tenant_id == ctx.tenant_id,
+                ChargeLink.org_id == ctx.org_id,
+                ChargeLink.state == "posted",
+                ChargeLink.direction == -1,
+            )
+        )
+        counted &= SkillEvaluationRun.id.not_in(measured_runs) | Participant.participant_id.in_(
+            adjusted
         )
     rows = await db.execute(
         select(
@@ -124,29 +146,31 @@ def _finished(run: SkillEvaluationRun) -> bool:
 async def trial_usage(
     db: AsyncSession, ctx: OrgContext, run: SkillEvaluationRun, trials: Collection[Trial]
 ) -> dict[UUID, JsonObject]:
-    pending = [
-        trial
-        for trial in trials
-        if None in (trial.model_calls, trial.tokens_in, trial.tokens_out, trial.cost_usd)
-    ]
-    if not pending or not _finished(run):
+    if not trials or not _finished(run):
         return {}
-    events = await _events(db, ctx, [run.id], include_unsent=True)
+    measured = all(
+        None not in (trial.model_calls, trial.tokens_in, trial.tokens_out, trial.cost_usd)
+        for trial in trials
+    )
+    events = await _events(
+        db, ctx, [run.id], include_unsent=True, measured_runs=[run.id] if measured else ()
+    )
     if not events:
         return {}
-    return {trial.id: usage_for_trials([trial], events[run.id]) for trial in pending}
+    return {trial.id: usage_for_trials([trial], events[run.id]) for trial in trials}
 
 
 async def history_usage(
     db: AsyncSession, ctx: OrgContext, runs: Collection[SkillEvaluationRun]
 ) -> dict[UUID, JsonObject]:
-    pending = [
-        run.id
-        for run in runs
-        if _finished(run)
-        and (run.usage or {}).get("measurement_state") not in ("complete", "not_called")
-    ]
-    events = await _events(db, ctx, pending, include_unsent=True)
+    states = {run.id: (run.usage or {}).get("measurement_state") for run in runs if _finished(run)}
+    events = await _events(
+        db,
+        ctx,
+        [key for key, state in states.items() if state != "not_called"],
+        include_unsent=True,
+        measured_runs=[key for key, state in states.items() if state == "complete"],
+    )
     if not events:
         return {}
     trials = await db.scalars(

@@ -7,18 +7,21 @@ import pytest
 from sqlalchemy import select
 
 from app.auth.cookies import ACTIVE_ORG_COOKIE
+from app.models.execution_contract import ChargeLink
 from app.models.skill_evaluation import SkillEvaluationRun as Run
 from app.models.skill_evaluation import SkillEvaluationSet as EvaluationSet
 from app.models.skill_evaluation import SkillEvaluationTrial as Trial
 from app.models.spend_event import SpendEvent
 from app.services import spend_events
 from app.services.execution_contract import settlement
-from app.services.execution_contract.identity import digest
-from app.services.execution_contract.settlement import Evidence, reconcile
+from app.services.execution_contract.identity import ContractError, digest
+from app.services.execution_contract.settlement import Evidence, Line, reconcile
 from app.services.spend_flush import write_daily_spend
+from app.skills.intake import agent_schedule
 from app.skills.intake.agent_ledger import history_usage, usage_for_run
 from app.skills.intake.agent_lifecycle import AgentJob
 from app.skills.intake.agent_recovery import recover_agents
+from app.skills.intake.maintenance import erase_run_payload
 from tests.authz.test_f13_skill_evaluation import _enforce
 from tests.conftest import TestSession, make_user
 from tests.execution_contract.test_agent_budget import FIRST, GRADE, SECOND
@@ -29,8 +32,7 @@ from tests.execution_contract.test_evaluation import job as job
 pytest_plugins = ["tests.authz.test_f13_skill_evaluation"]
 
 
-@pytest.fixture
-async def pending(db, scenario, monkeypatch):
+async def _start(db, scenario, monkeypatch, *, repeats=1):
     context = scenario.context
     run = await db.get_one(Run, context.run_id)
     actor, skill = f"user:{run.user_id}", f"skill:{run.skill_id}"
@@ -44,37 +46,56 @@ async def pending(db, scenario, monkeypatch):
     run.runner_version = "moldy-agent-1"
     run.grader_prompt_version = "independent-5"
     run.eval_schema_version = 2
+    options = {**scenario.plan["options"], "repeats": repeats}
+    schedule = agent_schedule.build(context.evals, options)
     plan = {
         **scenario.plan,
+        "options": options,
+        "trials": schedule.trials,
+        "slots": schedule.slots,
+        "maximum": len(schedule.slots),
+        "calls": schedule.calls,
+        "cost": str(Decimal(scenario.plan["cost"]) * repeats),
         "model": run.runner_model,
         "runner_version": run.runner_version,
         "prompt": run.grader_prompt_version,
-        "max_trials": 1,
+        "max_trials": repeats,
     }
     del plan["quote_id"]
     plan["quote_id"] = digest(plan)
-    run.run_config = {**context.config, "quote": plan}
+    run.run_config = {**context.config, "quote": plan, "budget": plan["cost"]}
     await db.commit()
-    context.config["quote"] = plan
+    context.config.update(quote=plan, budget=plan["cost"])
     await scenario.reserve(db)
     first = await scenario.claim(db)
     await db.commit()
     line = charge(scenario, first.attempt_id)
     await reconcile(db, first.attempt_id, Evidence("charged", FIRST), (line,))
     await db.commit()
+    return first.attempt_id
+
+
+@pytest.fixture
+async def pending(db, scenario, monkeypatch):
+    await _start(db, scenario, monkeypatch)
     second = await scenario.claim(db, SECOND)
     await db.commit()
     return second.attempt_id
 
 
-async def _finish(db, scenario, status, *, measured=False):
+def _job(scenario):
     ctx = scenario.context
-    job = AgentJob(
+    return AgentJob(
         ctx,
         ctx.organization,
         scenario.start.replace(tzinfo=None),
         asyncio.get_running_loop().time() + 3600,
     )
+
+
+async def _finish(db, scenario, status, *, measured=False):
+    ctx = scenario.context
+    job = _job(scenario)
     if status == "completed":
         trial = (await db.scalars(select(Trial).where(Trial.run_id == ctx.run_id))).one()
         events = await usage_for_run(db, job.owner, job.id)
@@ -107,6 +128,118 @@ async def _read(client, path):
     response = await client.get(path)
     assert response.status_code == 200, response.text
     return response.json()
+
+
+async def _charged_run(db, scenario, monkeypatch, *, mixed):
+    first = await _start(db, scenario, monkeypatch, repeats=2 if mixed else 1)
+    job = _job(scenario)
+    trial = (await db.scalars(select(Trial).where(Trial.run_id == job.id))).one()
+    await job.save_trial(
+        db,
+        trial.id,
+        {
+            "status": "completed",
+            "passed": True,
+            "model_calls": 1,
+            "tokens_in": 10,
+            "tokens_out": 2,
+            "cost_usd": Decimal("0.00006000"),
+        },
+    )
+    if mixed:
+        other = await job.begin_trial(db, {"case_index": 1, "repeat_index": 1, "arm": "with_skill"})
+        await scenario.claim(db, "agent/1/1/with_skill/0")
+        await db.commit()
+        await job.save_trial(
+            db,
+            other.id,
+            {
+                "status": "unmeasured",
+                "passed": None,
+                "model_calls": 1,
+                "reason_code": "provider_unknown",
+            },
+        )
+    await job.complete(db, await usage_for_run(db, job.owner, job.id))
+    return (await db.scalars(select(ChargeLink).filter_by(attempt_id=first))).one()
+
+
+@pytest.mark.parametrize("mixed", [False, True], ids=["complete", "partial"])
+async def test_refunds_update_history_and_the_same_measured_trial(
+    db, scenario, monkeypatch, raw_client, mixed
+):
+    original = await _charged_run(db, scenario, monkeypatch, mixed=mixed)
+    ctx = scenario.context
+    path = f"/api/skills/{ctx.skill_id}/evaluations/{ctx.evaluation_set_id}"
+    history = f"{path}/runs?kind=agent"
+    trials = f"{path}/runs/{ctx.run_id}/trials"
+    (before,) = await _read(raw_client, history)
+    assert before["usage"]["known_cost_usd"] == 0.00006
+    assert before["usage"]["measurement_state"] == ("partial" if mixed else "complete")
+    proof = Evidence("charged", "adjustment", uuid4(), "refund")
+    for amount, net in (("0.00002000", "0.00004000"), ("0.00004000", "0.00000000")):
+        if not Decimal(net):
+            saved = await db.get_one(Run, ctx.run_id, populate_existing=True)
+            await erase_run_payload(db, ctx.organization, saved)
+            await db.commit()
+        refund = Line(
+            uuid4(), Decimal(amount), original.occurred_on, correction_of=original.charge_id
+        )
+        with pytest.raises(ContractError, match="missing_evidence"):
+            await reconcile(db, original.attempt_id, Evidence("charged", "adjustment"), (refund,))
+        for _ in range(2):
+            result = await reconcile(db, original.attempt_id, proof, (refund,))
+            await db.commit()
+            assert result.actual == Decimal(net)
+        daily = await spend(db)
+        assert daily.total_cost_usd == Decimal(net)
+        assert (daily.request_count, daily.total_tokens_in, daily.total_tokens_out) == (1, 10, 2)
+        (run,) = await _read(raw_client, history)
+        usage = run["usage"]
+        assert usage["known_cost_usd"] == float(net)
+        assert usage["exact_cost_usd"] == (None if mixed else net)
+        assert usage["measurement_state"] == before["usage"]["measurement_state"]
+        assert usage["model_calls"] == (2 if mixed else 1)
+        assert usage["known_tokens_in" if mixed else "tokens_in"] == 10
+        assert usage["known_tokens_out" if mixed else "tokens_out"] == 2
+        assert (await _read(raw_client, path))["latest_agent_run"] == run
+        sets = await _read(raw_client, path.rsplit("/", 1)[0])
+        assert sets[0]["latest_agent_run"] == run
+        summaries = await _read(raw_client, trials)
+        summary = next(row for row in summaries if row["repeat_index"] == 0)
+        detail = await _read(raw_client, f"{trials}/{summary['id']}")
+        for row in (summary, detail):
+            assert row["cost_usd"] == net
+            assert (row["model_calls"], row["tokens_in"], row["tokens_out"]) == (1, 10, 2)
+            if not Decimal(net):
+                assert row["record_status"] == "expired"
+        if mixed:
+            other = next(row for row in summaries if row["repeat_index"] == 1)
+            assert other["cost_usd"] is None and other["tokens_in"] is None
+
+
+async def test_measured_trial_keeps_its_snapshot_when_the_charge_loses_its_owner(
+    db, scenario, monkeypatch, raw_client
+):
+    original = await _charged_run(db, scenario, monkeypatch, mixed=True)
+    ctx = scenario.context
+    refund = Line(
+        uuid4(), Decimal("0.00002000"), original.occurred_on, correction_of=original.charge_id
+    )
+    proof = Evidence("charged", "adjustment", uuid4(), "refund")
+    await reconcile(db, original.attempt_id, proof, (refund,))
+    receipt = await db.get_one(SpendEvent, (ctx.organization.tenant_id, original.event_id))
+    assert receipt.payload is None
+    receipt.user_id = None
+    await db.commit()
+    path = f"/api/skills/{ctx.skill_id}/evaluations/{ctx.evaluation_set_id}/runs"
+    (run,) = await _read(raw_client, f"{path}?kind=agent")
+    assert run["usage"]["measurement_state"] == "partial"
+    assert run["usage"]["known_cost_usd"] == 0.00006
+    assert run["usage"]["known_tokens_in"] == 10
+    trials = await _read(raw_client, f"{path}/{ctx.run_id}/trials")
+    trial = next(row for row in trials if row["repeat_index"] == 0)
+    assert trial["tokens_in"] == 10 and trial["cost_usd"] == "0.00006000"
 
 
 @pytest.mark.parametrize("status", ["completed", "failed", "cancelled"])
@@ -185,8 +318,6 @@ async def test_partial_history_only_counts_confirmed_work_and_grading(
 async def test_expired_archived_run_only_shows_verified_usage_in_original_scope(
     db, scenario, pending, raw_client, private_scopes, monkeypatch
 ):
-    from app.skills.intake.maintenance import erase_run_payload
-
     path = await _finish(db, scenario, "cancelled")
     ctx = scenario.context
     saved = await db.get_one(EvaluationSet, ctx.evaluation_set_id)
