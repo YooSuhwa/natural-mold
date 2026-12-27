@@ -1,0 +1,180 @@
+"""What a caller hands over and what each send reports back."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from decimal import Decimal
+from enum import StrEnum
+from typing import Any, Literal, Protocol
+from uuid import UUID, uuid4
+
+from app.execution_digest import digest
+
+Sent = Literal["no", "maybe"]
+
+
+class LLMErrorKind(StrEnum):
+    CONNECT = "connect"
+    SERVER = "server"
+    TIMEOUT = "timeout"
+    RATE_LIMIT = "rate_limit"
+    QUOTA = "quota"
+    AUTH = "auth"
+    MODEL_GONE = "model_gone"
+    CONTEXT = "context"
+    BAD_REQUEST = "bad_request"
+    REFUSAL = "refusal"
+    PARTIAL = "partial"
+    BUDGET = "budget"
+    DENIED = "denied"
+    CANCELLED = "cancelled"
+
+
+@dataclass(frozen=True, slots=True)
+class Failure:
+    """``sent`` is ``maybe`` when the provider may have worked on, and charged, the request."""
+
+    kind: LLMErrorKind
+    sent: Sent = "no"
+    status: int | None = None
+    retry_after: float | None = None
+    request_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CallSpec:
+    """Who asked for the answer, and what for. A call without a person is billed to the company."""
+
+    purpose: str
+    tenant_id: UUID
+    org_id: UUID | None = None
+    user_id: UUID | None = None
+    agent_id: UUID | None = None
+    run_id: UUID | None = None
+    team_reservation_id: UUID | None = None
+    max_output_tokens: int | None = None
+
+    @property
+    def source_kind(self) -> str:
+        if self.user_id is None or self.org_id is None:
+            return self.purpose if self.purpose in SYSTEM_PURPOSES else "llm_system"
+        return "llm_run" if self.run_id else "llm_call"
+
+
+SYSTEM_PURPOSES = frozenset({"memory_index", "health_check", "llm_system"})
+
+
+@dataclass(frozen=True, slots=True)
+class Route:
+    """One model at one address with one key. Prices are per token, in US dollars."""
+
+    provider: str
+    model_name: str
+    api_key: str = field(repr=False)
+    base_url: str | None = None
+    model_id: UUID | None = None
+    input_price: Decimal | None = None
+    output_price: Decimal | None = None
+    cache_read_price: Decimal | None = None
+    cache_write_price: Decimal | None = None
+    max_output_tokens: int | None = None
+    transport: Literal["direct", "agentgateway"] = "direct"
+
+    @property
+    def key(self) -> str:
+        return digest([self.provider, self.model_name, self.base_url, digest(self.api_key)])
+
+    @property
+    def rate_version(self) -> str:
+        prices = (
+            self.input_price,
+            self.output_price,
+            self.cache_read_price,
+            self.cache_write_price,
+        )
+        return digest([self.provider, self.model_name, *map(str, prices)])
+
+
+@dataclass(frozen=True, slots=True)
+class Usage:
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cache_read: int = 0
+    cache_write: int = 0
+    provider_cost: Decimal | None = None
+    response_model: str | None = None
+
+
+@dataclass(slots=True)
+class LogicalCall:
+    """One question of the caller. Its sends share one budget, also across routes."""
+
+    call_id: UUID = field(default_factory=uuid4)
+    sends: int = 0
+    opened: bool = False
+
+
+@dataclass(slots=True)
+class Ticket:
+    """The record of one send, written before the send."""
+
+    attempt_id: UUID
+    input_estimate: Decimal
+
+
+@dataclass(slots=True)
+class RouteCall:
+    """The sends of one logical call on one route: one effect and one reservation."""
+
+    logical: LogicalCall
+    spec: CallSpec
+    route: Route
+    input_tokens: int
+    output_tokens: int
+    run_event_id: UUID | None = None
+    effect_id: UUID | None = None
+    reservation_id: UUID | None = None
+    sends: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class Outcome:
+    state: Literal["success", "failed", "cancelled"]
+    usage: Usage | None = None
+    failure: Failure | None = None
+    final: bool = True
+    estimated: bool = False
+    first_token_ms: int | None = None
+    latency_ms: int | None = None
+
+
+class Ledger(Protocol):
+    async def open(self, call: RouteCall) -> Ticket: ...
+
+    async def close(self, call: RouteCall, ticket: Ticket, outcome: Outcome) -> None: ...
+
+    async def abandon(self, call: RouteCall, failure: Failure) -> None:
+        """No further send follows on this route: settle what its sends may have cost."""
+        ...
+
+
+class NullLedger:
+    async def open(self, call: RouteCall) -> Ticket:
+        return Ticket(uuid4(), Decimal(0))
+
+    async def close(self, call: RouteCall, ticket: Ticket, outcome: Outcome) -> None:
+        return None
+
+    async def abandon(self, call: RouteCall, failure: Failure) -> None:
+        return None
+
+
+class BudgetExceeded(Exception):
+    code = "quota_exceeded"
+
+
+@dataclass(frozen=True, slots=True)
+class ModelInput:
+    messages: Any
+    options: dict[str, Any]
+    run_id: UUID | None = None
