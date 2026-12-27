@@ -26,7 +26,7 @@ import { parseTimestamp } from '@/lib/utils/format-relative-time'
 
 import { SkillAgentEvaluationDetail } from './skill-agent-evaluation-detail'
 import { CaseEditor } from './skill-case-editor'
-import { EvaluationAccess } from './skill-evaluation-access'
+import { EvaluationAccess, useEvaluationAccessCheck } from './skill-evaluation-access'
 import { EvaluationHistory } from './skill-evaluation-history'
 import { isEvaluationAccessError } from './skill-evaluation-messages'
 import { SkillEvaluationRunDetail } from './skill-evaluation-run-detail'
@@ -127,7 +127,11 @@ function EvaluationWorkspace({
   const [edit, setEdit] = useState<Edit | null>(null)
   const opener = useRef<HTMLElement | null>(null)
   const defaultOpener = useRef<HTMLButtonElement>(null)
-  const sets = useSkillEvaluationSets(skillId, archived)
+  const activeSets = useSkillEvaluationSets(skillId)
+  const showArchive = archived && !!activeSets.data && !isEvaluationAccessError(activeSets.error)
+  const archivedSets = useSkillEvaluationSets(showArchive ? skillId : null, true)
+  const sets = showArchive ? archivedSets : activeSets
+  useEvaluationAccessCheck(sets.error)
   const listDenied = isEvaluationAccessError(sets.error)
   const items = listDenied ? [] : (sets.data ?? [])
   const selected = items.find((set) => set.id === selection.setId) ?? items[0]
@@ -172,10 +176,13 @@ function EvaluationWorkspace({
           : previous
         : null
   const contentHash = currentSkillContentHash ?? skillContentHash ?? null
+  const trackedSets = showArchive
+    ? [...(activeSets.data ?? []), ...(archivedSets.data ?? [])]
+    : activeSets.data
   useInvalidateSkillMetricsOnRunCompletion(
-    skillId,
-    historyDenied || listDenied ? undefined : history.data,
-    listDenied ? undefined : sets.data,
+    listDenied ? null : skillId,
+    kind === 'answer' ? runs : undefined,
+    listDenied ? undefined : trackedSets,
   )
   if (edit && (listDenied || isEvaluationAccessError(source?.error))) setEdit(null)
 
@@ -195,6 +202,13 @@ function EvaluationWorkspace({
   }
 
   function choose(method: SkillEvaluationKind, id?: string) {
+    if (method === 'agent' && kind === method && id && id !== current?.id) {
+      const target = runs.find((run) => run.id === id)
+      const state = target?.usage?.measurement_state
+      if (target && !isActiveEvaluation(target) && (state === 'unknown' || state === 'partial')) {
+        void history.refetch({ cancelRefetch: false })
+      }
+    }
     select(selected?.id, method, id)
   }
 
@@ -298,7 +312,7 @@ function EvaluationWorkspace({
                     currentSkillContentHash={contentHash}
                     needsCredentialSetup={needsCredentialSetup}
                     onOpenCredentials={onOpenCredentials}
-                    onSelect={(next, id) => select(set.id, next, id)}
+                    onSelect={active ? choose : (next, id) => select(set.id, next, id)}
                     onEdit={() => start({ set })}
                     editing={!!edit}
                     selected={active}

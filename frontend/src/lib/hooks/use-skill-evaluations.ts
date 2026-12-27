@@ -16,6 +16,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 
+import { isTemporaryError } from '@/lib/api/client'
 import { skillEvaluationsApi } from '@/lib/api/skill-evaluations'
 import { useSession } from '@/lib/auth/session'
 import { skillQueryKeys } from '@/lib/query-keys/skills'
@@ -63,6 +64,7 @@ export function useSkillEvaluationScope() {
   const canEdit = useContext(EvaluationEditContext)
   return {
     key: [tenant, organization, account, canEdit] as const,
+    canEdit,
     ready: !!tenant && !!organization && !!account && !user.isError && !org.isError,
     isLoading: user.isLoading || org.isLoading,
     retry: () => Promise.all([user.refetch(), org.refetch()]),
@@ -174,42 +176,20 @@ function refreshAnswerSummary(client: QueryClient, run: SkillEvaluationRun) {
 
 export function useSkillEvaluationSets(skillId: Id, archived = false) {
   const scope = useSkillEvaluationScope()
-  const client = useQueryClient()
-  const summary = useAnswerSummary(client, skillId)
-  const refreshed = useRef<SkillEvaluationRun | undefined>(undefined)
-  const sets = useQuery({
+  return useQuery({
     ...transient,
     queryKey: skillEvaluationKeys.list(scope.key, skillId, archived),
     queryFn: ({ signal }) =>
       skillEvaluationsApi.listSets(requireQueryId(skillId, 'skillId'), archived, signal),
-    enabled: scope.ready && !!skillId,
+    enabled: scope.ready && !!skillId && (!archived || scope.canEdit),
     refetchInterval: ({ state }) =>
+      (!state.error || isTemporaryError(state.error)) &&
       state.data?.some(
         (set) => isActiveEvaluation(set.latest_run) || isActiveEvaluation(set.latest_agent_run),
       )
         ? pollInterval
         : false,
   })
-  useEffect(() => {
-    if (!skillId || archived || !sets.data || sets.isError) return
-    if (!summary?.latest_run_id || !isActiveEvaluation(summary)) return
-    const latest = sets.data.find((item) => item.id === summary.evaluation_set_id)?.latest_run
-    if (
-      !latest ||
-      latest.kind === 'agent' ||
-      latest.skill_id !== skillId ||
-      latest.evaluation_set_id !== summary.evaluation_set_id ||
-      latest.id !== summary.latest_run_id ||
-      latest.status === summary.status ||
-      latest.status === 'queued' ||
-      (latest.status === 'running' && summary.status === 'grading') ||
-      refreshed.current === latest
-    )
-      return
-    refreshed.current = latest
-    refreshAnswerSummary(client, latest)
-  }, [client, skillId, archived, sets.data, sets.isError, summary])
-  return sets
 }
 
 export function useSkillEvaluationSet(skillId: Id, setId: Id) {
@@ -244,7 +224,14 @@ export function useSkillEvaluationRuns(
         signal,
       ),
     enabled: scope.ready && !!skillId && !!setId,
-    refetchInterval: ({ state }) => skillEvaluationRunsRefetchInterval(state.data),
+    ...(kind === 'agent' && {
+      staleTime: 0,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+    }),
+    refetchInterval: ({ state }) =>
+      (!state.error || isTemporaryError(state.error)) &&
+      skillEvaluationRunsRefetchInterval(state.data),
   })
 }
 
@@ -403,38 +390,73 @@ export function useInvalidateSkillMetricsOnRunCompletion(
   sets?: readonly Pick<SkillEvaluationSet, 'skill_id' | 'id' | 'latest_run'>[],
 ): void {
   const qc = useQueryClient()
-  const previous = useRef<readonly SkillEvaluationRun[]>([])
+  const summary = useAnswerSummary(qc, skillId)
+  const observed = useRef(new Map<string, 'active' | 'finished'>())
+  const refreshed = useRef<string | null>(null)
   useEffect(() => {
-    const listed = sets?.map((item) =>
-      item.skill_id === skillId && item.latest_run?.evaluation_set_id === item.id
-        ? item.latest_run
-        : null,
-    )
-    const current = new Map<string, SkillEvaluationRun>()
-    for (const run of [...(runs ?? []), ...(listed ?? [])]) {
-      if (!run || run.kind === 'agent' || run.skill_id !== skillId) continue
-      const seen = current.get(run.id)
-      if (!seen || isActiveEvaluation(seen)) current.set(run.id, run)
+    if (!skillId) {
+      observed.current.clear()
+      refreshed.current = null
+      return
     }
-    const answers = [...current.values()]
-    const ended = answers.find(
-      (run) =>
-        !isActiveEvaluation(run) &&
-        previous.current.some(
-          (active) =>
-            active.skill_id === skillId &&
-            active.id === run.id &&
-            active.evaluation_set_id === run.evaluation_set_id,
-        ),
-    )
-    previous.current = answers.filter(isActiveEvaluation)
-    if (!ended || !skillId) return
-    refreshAnswerSummary(qc, ended)
-    void qc.invalidateQueries({ queryKey: skillEvaluationKeys.lists(skillId) })
+    const keyOf = (run: SkillEvaluationRun) =>
+      JSON.stringify([skillId, run.evaluation_set_id, run.id])
+    const listed = new Map<string, SkillEvaluationRun>()
+    for (const item of sets ?? []) {
+      const run = item.latest_run
+      if (
+        item.skill_id === skillId &&
+        run?.skill_id === skillId &&
+        run.evaluation_set_id === item.id &&
+        run.kind !== 'agent'
+      ) {
+        listed.set(keyOf(run), run)
+      }
+    }
+    const current = new Map(listed)
+    for (const run of runs ?? []) {
+      if (run.kind === 'agent' || run.skill_id !== skillId) continue
+      const key = keyOf(run)
+      const seen = current.get(key)
+      if (!seen || isActiveEvaluation(seen)) current.set(key, run)
+    }
+    let refreshList = false
+    let ended: SkillEvaluationRun | undefined
+    let advanced: SkillEvaluationRun | undefined
+    if (!isActiveEvaluation(summary)) refreshed.current = null
+    for (const [key, run] of current) {
+      const previous = observed.current.get(key)
+      const matchesHeader =
+        isActiveEvaluation(summary) &&
+        summary?.latest_run_id === run.id &&
+        summary.evaluation_set_id === run.evaluation_set_id
+      if (isActiveEvaluation(run)) {
+        if (previous === 'finished') continue
+        observed.current.set(key, 'active')
+      } else if (previous === 'active' || (!previous && matchesHeader)) {
+        observed.current.set(key, 'finished')
+        refreshList ||= !listed.has(key) || isActiveEvaluation(listed.get(key))
+        ended ??= run
+      }
+      if (
+        matchesHeader &&
+        run.status !== summary.status &&
+        run.status !== 'queued' &&
+        !(run.status === 'running' && summary.status === 'grading') &&
+        refreshed.current !== key + run.status
+      ) {
+        refreshed.current = key + run.status
+        advanced = run
+      }
+    }
+    const refresh = advanced ?? ended
+    if (refresh) refreshAnswerSummary(qc, refresh)
+    if (!ended) return
+    if (refreshList) void qc.invalidateQueries({ queryKey: skillEvaluationKeys.lists(skillId) })
     void qc.invalidateQueries({ queryKey: skillEvaluationKeys.versionStats(skillId) })
     void qc.invalidateQueries({ queryKey: skillQueryKeys.feedback(skillId) })
     void qc.invalidateQueries({ queryKey: skillQueryKeys.usageRoot(skillId) })
-  }, [qc, skillId, runs, sets])
+  }, [qc, skillId, runs, sets, summary])
 }
 
 export function useSkillEvaluationVersionStats(skillId: Id) {

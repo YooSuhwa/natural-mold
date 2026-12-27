@@ -19,6 +19,7 @@ import type {
 } from '@/lib/types/skill-evaluation'
 import {
   useCancelSkillEvaluationRun,
+  useInvalidateSkillMetricsOnRunCompletion,
   useSkillEvaluationRuns,
   useSkillEvaluationSets,
   useSkillEvaluationTrials,
@@ -197,6 +198,7 @@ describe('skill run refresh under a simulated clock', () => {
     const view = renderHook(
       () => {
         const sets = useSkillEvaluationSets('skill')
+        useInvalidateSkillMetricsOnRunCompletion('skill', undefined, sets.data)
         const detail = useQuery({
           queryKey: skillQueryKeys.detail('skill'),
           queryFn: async () => ({
@@ -286,6 +288,7 @@ describe('skill run refresh under a simulated clock', () => {
       const view = renderHook(
         () => {
           const sets = useSkillEvaluationSets('skill')
+          useInvalidateSkillMetricsOnRunCompletion('skill', undefined, sets.data)
           const current = useQuery({ queryKey: key, queryFn: () => response })
           return {
             listed: sets.data?.[0].latest_run?.status,

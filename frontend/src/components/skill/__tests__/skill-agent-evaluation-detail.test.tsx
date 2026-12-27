@@ -301,6 +301,96 @@ describe('actual evaluation results', () => {
     expect(detail).not.toHaveTextContent(/모델 호출 0회|토큰 0개|비용 \$0\.00000000/)
   })
 
+  it.each([
+    [
+      'ko',
+      'cached history',
+      '모델 호출 3회 · 토큰 1210개 · 비용 $0.12345000',
+      '평가 당시 모델 호출 결과를 확인할 수 없어',
+    ],
+    [
+      'en',
+      'another run',
+      '3 model calls · 1,210 tokens · Cost $0.12345000',
+      'We could not confirm the result of the model call during evaluation',
+    ],
+  ] as const)(
+    'shows a late receipt in %s after reopening a run from %s',
+    async (locale, from, total, reason) => {
+      const t = locale === 'ko' ? messages : english
+      const pending = agentRun({
+        status: 'failed',
+        reason_code: 'provider_unknown',
+        usage: { measurement_state: 'unknown', measured: false, tokens_measured: false },
+        unmeasured_trials: 1,
+        max_trials: 1,
+        completed_trials: 1,
+        case_indexes: [2],
+        case_results: [],
+        summary: null,
+        benchmark: null,
+      })
+      const agent = [pending, agentRun({ id: 'prior', created_at: '2020-01-01T00:00:00Z' })]
+      withRuns(agent)
+      server.use(
+        http.get(trials, () =>
+          HttpResponse.json([
+            trial({
+              status: 'unmeasured',
+              passed: null,
+              reason_code: 'provider_unknown',
+              cost_usd: null,
+              tokens_in: null,
+              tokens_out: null,
+              model_calls: null,
+              goal_met: null,
+              scores: null,
+            }),
+          ]),
+        ),
+      )
+      const { client, user } = openTab({ locale })
+      const key = skillEvaluationKeys.runs(scope, 'skill', 'set', 'agent')
+      client.setQueryDefaults(key, { staleTime: 30_000 })
+      await screen.findByTestId('evaluation-history-run')
+      expect(agentDetail()).toHaveTextContent(t.agent.costPending)
+      if (from === 'cached history') {
+        await user.click(screen.getByTestId('history-kind-answer'))
+        await screen.findByText(t.noRunHistory)
+        await waitFor(() => expect(client.getQueryData(key)).toBeUndefined())
+        client.setQueryData(key, [...agent])
+      } else {
+        await user.click(screen.getByTestId('evaluation-history-prior'))
+        expect(agentDetail()).toHaveAttribute('data-run-id', 'prior')
+      }
+      agent[0] = {
+        ...pending,
+        usage: {
+          measured: true,
+          tokens_measured: true,
+          measurement_state: 'complete',
+          model_calls: 3,
+          tokens_in: 900,
+          tokens_out: 310,
+          exact_cost_usd: '0.12345000',
+        },
+      }
+      await user.click(
+        screen.getByTestId(
+          from === 'cached history' ? 'history-kind-agent' : 'evaluation-history-run',
+        ),
+      )
+      await waitFor(() => expect(agentDetail()).toHaveTextContent(total))
+      expect(agentDetail()).not.toHaveTextContent(t.agent.costPending)
+      expect(agentDetail()).toHaveAttribute('data-status', 'failed')
+      expect(agentDetail()).toHaveTextContent(reason)
+      expect(screen.getByTestId('evaluation-history-run')).toHaveTextContent(reason)
+      expect(await screen.findByTestId('trial-trial')).toHaveTextContent(
+        t.agent.trialStatus.unmeasured,
+      )
+    },
+  )
+
   it('uses the stored case index for feedback without creating comparison bars for zero pairs', async () => {
     withRuns([
       agentRun({

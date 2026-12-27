@@ -110,10 +110,70 @@ describe('skill evaluation hooks', () => {
     view.rerender({ runs: next, listed: run('running') })
     expect(client.getQueryState(usage)?.isInvalidated).toBe(false)
     expect(client.getQueryState(stats)?.isInvalidated).toBe(false)
-    view.rerender({ runs: next, listed: { ...run('completed'), id: 'run-running' } })
+    const list = skillEvaluationKeys.list(['tenant', 'org', 'account', true], 'skill-1', false)
+    const completed = { ...run('completed'), id: 'run-running' }
+    client.setQueryData(list, [{ id: 'set-1', skill_id: 'skill-1', latest_run: completed }])
+    view.rerender({ runs: next, listed: completed })
+    expect(client.getQueryState(list)?.isInvalidated).toBe(false)
     expect(client.getQueryState(usage)?.isInvalidated).toBe(true)
     expect(client.getQueryState(stats)?.isInvalidated).toBe(true)
     view.unmount()
+  })
+
+  it('reconciles the matching header when multiple answers finish at once', () => {
+    const client = new QueryClient()
+    const detail = skillQueryKeys.detail('skill-1')
+    const first = run('grading')
+    const second = { ...first, id: 'second', evaluation_set_id: 'set-2' }
+    client.setQueryData(detail, {
+      id: 'skill-1',
+      content_hash: 'hash-1',
+      health: { state: 'evaluation_running' },
+      latest_evaluation_summary: {
+        latest_run_id: second.id,
+        evaluation_set_id: 'set-2',
+        status: 'grading',
+      },
+    })
+    const view = renderHook(
+      ({ runs }) => useInvalidateSkillMetricsOnRunCompletion('skill-1', runs),
+      { initialProps: { runs: [first, second] }, wrapper: createWrapper(client) },
+    )
+    view.rerender({
+      runs: [
+        { ...first, status: 'completed' },
+        { ...second, status: 'failed' },
+      ],
+    })
+    expect(client.getQueryData(detail)).toMatchObject({
+      health: null,
+      latest_evaluation_summary: { latest_run_id: second.id, status: 'failed' },
+    })
+  })
+
+  it('does not invalidate fresh metrics a second time when a slow list catches up after switching histories', () => {
+    const client = new QueryClient()
+    const usage = skillQueryKeys.usageRoot('skill-1')
+    const active = run('grading')
+    const completed = { ...active, status: 'completed' as const }
+    const initialProps: { runs: SkillEvaluationRun[] | undefined; latest: SkillEvaluationRun } = {
+      runs: [active],
+      latest: active,
+    }
+    const view = renderHook(
+      ({ runs, latest }) =>
+        useInvalidateSkillMetricsOnRunCompletion('skill-1', runs, [
+          { id: 'set-1', skill_id: 'skill-1', latest_run: latest },
+        ]),
+      { initialProps, wrapper: createWrapper(client) },
+    )
+    client.setQueryData(usage, { fresh: false })
+    view.rerender({ runs: [completed], latest: active })
+    expect(client.getQueryState(usage)?.isInvalidated).toBe(true)
+    client.setQueryData(usage, { fresh: true })
+    view.rerender({ runs: undefined, latest: active })
+    view.rerender({ runs: undefined, latest: completed })
+    expect(client.getQueryState(usage)?.isInvalidated).toBe(false)
   })
 
   it.each([

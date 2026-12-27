@@ -6759,7 +6759,7 @@
             "provider_blocked": "The provider blocked the request. Check the selected cases and the provider’s usage rules.",
             "provider_over_limit": "The evaluation exceeded the model call limit. Select fewer cases or repeats and request a new estimate.",
             "feedback_error": "Could not save your feedback. Check your permissions and the case number.",
-            "provider_unknown": "The cost of a model call is being verified. This call will not be sent again.",
+            "provider_unknown": "We could not confirm the result of the model call during evaluation, so we did not send the request again.",
             "unknown": "The evaluation could not finish. Check the run history.",
             "invalid_case_indexes": "Choose one to five cases.",
             "invalid_agent_options": "Check the cases and repeat count for the skill run.",

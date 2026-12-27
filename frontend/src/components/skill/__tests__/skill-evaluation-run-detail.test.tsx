@@ -51,7 +51,10 @@ describe('SkillEvaluationRunDetail', () => {
     ['timeout', '제한 시간이 지나 평가를 마쳤어요. 완료된 결과를 확인해 주세요.'],
     ['run_timeout', '제한 시간이 지나 평가를 마쳤어요. 완료된 결과를 확인해 주세요.'],
     ['evaluation_interrupted', '평가가 중단됐어요. 다시 실행하려면 견적을 확인해 주세요.'],
-    ['provider_unknown', '모델 호출 비용을 확인하고 있어요. 이 호출을 다시 보내지 않아요.'],
+    [
+      'provider_unknown',
+      '평가 당시 모델 호출 결과를 확인할 수 없어 같은 요청을 다시 보내지 않았어요.',
+    ],
     ['runner failed before grading', '평가를 완료하지 못했어요. 평가 기록을 확인해 주세요.'],
     ['constructor', '평가를 완료하지 못했어요. 평가 기록을 확인해 주세요.'],
   ])('explains %s without displaying the stored exception', (value, expected) => {
