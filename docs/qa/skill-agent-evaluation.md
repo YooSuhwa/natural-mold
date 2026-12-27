@@ -44,7 +44,8 @@ bun run check:full
   cd backend
   uv run --frozen alembic heads
   uv run --frozen python -I -S -B app/skills/intake/grader_child.py verify
-  bash ../scripts/with-test-sandbox.sh uv run --frozen --extra dev python -m pytest -q tests/skill_intake/agent_replay_checks.py tests/external/test_live_evaluation_sandbox.py
+  uv run --frozen --extra dev pytest -q tests/llm_contract tests/test_pre_push_hook.py
+  bash ../scripts/with-test-sandbox.sh uv run --frozen --extra dev python -m pytest -q -rs tests/skill_intake/agent_replay_checks.py tests/external/test_live_evaluation_sandbox.py tests/external/test_recorded_skills_in_sandbox.py
 )
 bash scripts/run-isolated-postgres-tests.sh paths \
   tests/integration/test_agent_admission_pg.py \
@@ -167,3 +168,40 @@ Sonnet은 제공군 3/3, 미제공군 3/3이었다. 세 과제 모두 제공군�
 | GPT 최종 1차 | 0.00088020 | 0.00636585 |
 
 첫 측정부터 재현·수정·대조를 포함한 73건, 128회 시행에서 작업 모델 405회, 목표 채점 115회를 정산했다. 영수증·지출·장부·시행별 합계가 **0.65032695달러**로 일치했고 미정산 예약은 없었다. 합성 요금은 제외했다.
+
+<a id="recorded-trials"></a>
+
+## 실모델 응답을 녹화하고 다시 실행한 결과
+
+이전 실측 기록에는 도구 동작과 판정이 남았지만 모든 응답 본문이 남아 있지는 않았다. [세 과제와 고장 난 스크립트](../../backend/tests/llm_contract/skill_cases.py)를 그대로 사용해 격리된 DB에서 6건을 추가로 실행했다. 일반 요청 3건은 스킬 제공 여부를 바꿔 가며 두 번씩 시행했고, 오답 요청 3건에는 각각 잘못된 스크립트를 제공했다. 실행과 목표 채점은 실측용으로 등록한 `gpt-4o-mini`가 맡았다.
+
+[공개용 녹화본](../../backend/tests/llm_contract/recorded/skill_evaluation)에는 UTC 기준 2026년 12월 26일에 받은 작업 응답 33개와 채점 응답 9개가 있다. 아래 시간은 목표 채점을 제외한 작업 시간이고 비용에는 채점도 포함한다.
+
+| 과제 | 스킬 조건 | 작업 단계 | 시간(초) | 판정 | 비용(USD) |
+| --- | --- | ---: | ---: | --- | ---: |
+| 매출 합계 | 미제공 | 3 | 7.047 | 통과 | 0.00122895 |
+| 매출 합계 | 제공 | 4 | 20.167 | 통과 | 0.00210495 |
+| 매출 합계 | 합계마다 100 더함 | 4 | 20.250 | 불합격 | 0.00211815 |
+| 메모 정리 | 미제공 | 3 | 6.130 | 통과 | 0.00123060 |
+| 메모 정리 | 제공 | 4 | 19.509 | 통과 | 0.00210270 |
+| 메모 정리 | 순서를 뒤집음 | 4 | 20.321 | 불합격 | 0.00213030 |
+| TSV 변환 | 미제공 | 3 | 6.498 | 통과 | 0.00123570 |
+| TSV 변환 | 제공 | 4 | 16.823 | 통과 | 0.00210780 |
+| TSV 변환 | 수량을 문자열로 저장 | 4 | 20.117 | 불합격 | 0.00211830 |
+
+제공한 여섯 시행 모두 안내를 읽고 지정된 명령을 한 번 실행한 후 산출물을 다시 읽었다. 오답 세 건도 명령은 정상 종료했고 파일이 생겼지만 목표 점수는 모두 0점이었다. 매출표에서 실제 합계는 970과 700, 기대값은 870과 600이었다. 메모는 처음 나온 순서대로 유리컵, 종이컵, 나무 접시여야 했지만 결과는 역순이었다. TSV 변환의 채점 설명은 기대한 정수와 실제 문자열을 거꾸로 서술했다. 녹화본에는 원문을 보존하고 재생 시험에서 결과 파일의 수량 자료형까지 별도로 확인한다. 이 표본으로 스킬의 일반적인 성능 차이를 판단할 수는 없다.
+
+추가 정산액은 작업 0.01266465달러와 채점 0.00371280달러를 합친 **0.01637745달러**다. 첫 측정부터 총 79건을 실행해 137회 시행했고, 작업 438회와 채점 124회의 누적 정산액은 **0.66670440달러**다. 미정산 예약은 없었다. 게이트웨이가 반환한 비용과 앱 장부를 대조한 금액이며 공급자 청구서는 확인하지 않았다.
+
+## 녹화와 화면 증거 검수표
+
+| 항목 | 구현과 확인 방법 | 통과 기준 |
+| --- | --- | --- |
+| 실제 응답과 합성 자료 구분 | [녹화 모듈](../../backend/scripts/record_skill_evaluation.py) · [공개 자료 검사](../../backend/tests/llm_contract/test_skill_recordings.py) | 각 과제의 미제공·제공·오답이 모두 있다. 원본 요청, 헤더와 실제 식별자를 저장하지 않는다. 수동으로 쓴 응답은 `handwritten`에 둔다. |
+| 재생과 회귀 | [작업과 채점](../../backend/tests/llm_contract/skill_replay.py) · [네트워크 차단](../../backend/tests/llm_contract/conftest.py) · [재생 시험](../../backend/tests/llm_contract/test_skill_replay.py) | 요청 지문, 안내 열람, 도구 순서, 산출물, 최종 답변, 목표 및 규칙 채점, 다시 정제한 응답이 일치한다. 명령 출력과 과금 헤더는 대역이다. 외부 모델을 호출하지 않는다. |
+| 격리 실행 | [실제 명령 재생](../../backend/tests/external/test_recorded_skills_in_sandbox.py) · [CI](../../.github/workflows/ci.yml) | 같은 녹화본으로 Python과 Node 명령을 격리 실행한다. 미제공군은 명령을 실행하지 않는다. 감사 기록과 샌드박스 삭제를 확인한다. |
+| 실측 갱신 | [녹화 절차](../e2e-coverage.md#skill-evaluation-recordings) · [푸시 전 검사](../../scripts/pre_push_checks.py) | 스킬 녹화본이나 처리 코드를 바꾸면 관련 시험을 실행한다. 60일을 넘기면 별도 안내를 표시한다. CI는 자동으로 유료 호출을 하지 않는다. |
+| 앱의 기본 경로와 실패 | [실행 여정](../../.agents/skills/verify-moldy/journeys/skill-evaluation.mjs) · [편집 여정](../../.agents/skills/verify-moldy/journeys/skill-evaluation-edit.mjs) | 한국어와 영어로 설치, 사례 설정, 실행·채점 모델 변경, 견적, 동의, 실행, 결과, 미제공군과 실패 상세, 취소 및 이력 복구를 확인한다. |
+| Capture 영상과 화면 | [PR #720 본문](https://github.com/YooSuhwa/natural-mold/pull/720) | 실제 앱에서 가상 자료로 위 과정을 보여 준다. 견적과 동의 3개, 격리 실행 기록, 진행 상태, 비교 결과, 실패 사유와 두 번째 실행의 취소를 확인한다. 게시 후 본문의 영상 재생과 이미지 로딩을 확인한다. |
+
+화면 검증은 로컬 모델 대역을 사용한다. 예시에서는 3월과 8월을 각각 스킬을 쓸 수 있는 조건과 없는 조건으로 실행한다. 3월 제공군만 `report.csv`에 합계 180을 쓴다. 통과율은 50%와 0%이며 비교할 수 있는 두 쌍으로는 결론을 내릴 수 없다는 안내가 표시된다. 화면에 보이는 모의 견적과 비용은 실측 정산에 포함하지 않는다.

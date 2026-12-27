@@ -313,6 +313,55 @@ which it does not know. The push hook runs it and the replay when a recording ch
 Response headers are not saved. The price of an answer that is not streamed comes in a
 header, so the replay does not cover it.
 
+### Skill evaluation recordings
+
+`recorded/skill_evaluation/` contains real, non-streamed model replies for three
+[invented tasks](../backend/tests/llm_contract/skill_cases.py). Each task has one trial
+without a skill, one with the correct skill and one with a deliberately faulty script.
+`wrong` means the script ran successfully but produced incorrect data. The recorder
+keeps the grader's original response even when its explanation is inaccurate.
+See [the cost and case review](qa/skill-agent-evaluation.md#recorded-trials).
+
+Run both forms of replay from `backend`. Neither calls a model or needs a provider key.
+The second command uses Docker for an isolated OpenSandbox server.
+
+```bash
+uv run --frozen --extra dev pytest -q tests/llm_contract
+bash ../scripts/with-test-sandbox.sh uv run --frozen --extra dev pytest -q -rs tests/external/test_recorded_skills_in_sandbox.py
+```
+
+The first replay blocks network access, uses a simulated command and checks the
+selected tools, files, final answer, goal grade and rule results. The second executes
+the same Python and Node scripts in the sandbox and checks the audit trail and cleanup.
+Both substitute only recorded replies for model traffic. HTTP receipt and routing
+headers are synthetic. A digest of each request binds the reply to the instructions,
+tools, previous results and grading input. CI replays every turn and checks that
+passing the exchanges back through the recorder reproduces those turns.
+
+The generic chat recorder above does not refresh these trials. A separate 60-day
+warning asks for review. To renew them after an intentional protocol change,
+use the normal evaluation worker with isolated test data, an approved model, a fresh
+quote and explicit consent. Keep the three [task definitions](../backend/tests/llm_contract/skill_cases.py)
+and use `jobs("wrong")` for the faulty scripts. For each completed trial, collect
+`(purpose, prepared_call.body, buffered_response)` in order at the
+[transport](../backend/app/skills/intake/agent_transport.py) boundary in the isolated
+measurement process. Use the response passed to `_reply`. Keep the tuples in memory.
+The following step is offline. `hidden` contains the private values to exclude,
+including the gateway key and host.
+
+```python
+from scripts.record_skill_evaluation import from_responses, save
+
+recording = from_responses(job.slug, scenario, exchanges, hidden)
+path = save(recording, hidden, folder=review_directory)
+```
+
+Review the staged file outside the repository before replacing its counterpart.
+Check every answer and tool argument against the synthetic inputs. Reconcile usage
+and cost with the trial ledger separately. Never publish the original requests,
+headers or credentials. Rerun both replays. A changed digest requires investigation,
+even if the score is unchanged.
+
 ## Member spending limits, 2026-12-04
 
 The personal usage page now reports the current organization's billing month. Its cost,
