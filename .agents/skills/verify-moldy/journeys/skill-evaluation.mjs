@@ -461,6 +461,39 @@ async function cancel(ctx, kind, id) {
   await step(kind + '-cancelled')
 }
 
+async function cancelWithArchive(ctx, kind, id) {
+  if (kind !== 'answer') return cancel(ctx, kind, id)
+  const { context, expect, messages, page, step } = ctx
+  const archive = await context.newPage()
+  const problems = []
+  archive.on('pageerror', () => problems.push('page error'))
+  archive.on('response', (res) => {
+    if (res.status() >= 500) problems.push(res.status())
+  })
+  try {
+    await archive.goto(page.url(), { timeout: 120_000 })
+    const { intake, evaluationSummary } = messages.skill
+    const bar = archive.getByTestId('studio-context-bar')
+    const history = archive.getByTestId('evaluation-history-' + id)
+    const empty = archive.getByText(intake.emptyArchive, { exact: true })
+    const { t } = evaluation(ctx)
+    await expect(history).toContainText(t.status.grading, visible)
+    await button(archive, intake.archivedSets).click()
+    await expect(empty).toBeVisible(visible)
+    await expect(bar).toContainText(evaluationSummary.status.grading, visible)
+    await step('archive-grading', '', archive.locator('body'))
+    await cancel(ctx, kind, id)
+    await expect(bar).toContainText(evaluationSummary.status.cancelled, visible)
+    await expect(empty).toBeVisible(visible)
+    await step('archive-cancelled', '', archive.locator('body'))
+    await button(archive, intake.activeSets).click()
+    await expect(history).toContainText(t.status.cancelled, visible)
+    expect(problems).toEqual([])
+  } finally {
+    await archive.close()
+  }
+}
+
 async function cancellations(ctx, completedId, comment) {
   const { page, expect, step, route, state } = ctx
   const { card, t } = evaluation(ctx)
@@ -502,7 +535,7 @@ async function cancellations(ctx, completedId, comment) {
     await verifyActive(first)
     await verifyActive(other)
     await select(first)
-    await cancel(ctx, first, pending[first])
+    await cancelWithArchive(ctx, first, pending[first])
     await verifyActive(other)
     await select(other)
     await expect(page.getByTestId('cancel-run-' + pending[other])).toBeEnabled(visible)
@@ -511,7 +544,7 @@ async function cancellations(ctx, completedId, comment) {
       visible,
     )
     await step(other + '-still-' + activeState[other])
-    await cancel(ctx, other, pending[other])
+    await cancelWithArchive(ctx, other, pending[other])
     await select('agent')
     const set = await ctx.api.get(route)
     expect(set).toMatchObject({

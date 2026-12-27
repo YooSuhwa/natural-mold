@@ -27,6 +27,8 @@ The wrapper starts a disposable OpenSandbox service, then starts and checks the 
 
 Open the records for case 3 with the skill (`trial-record`), case 3 without it (`without-skill-record`) and case 8 with it (`failed-record`). Compare the two failures with their API details. Both have zero commands, no output files and a missing-file reason. The script check is inapplicable without the skill and fails when the skill is available.
 
+While an answer evaluation is being graded, open the archive in a second tab. Cancel the answer evaluation in the first tab. Check that the second tab changes from grading to cancelled without a reload (`archive-grading`, `archive-cancelled`). The archive stays open. Return to the active sets and verify the cancelled run in the history.
+
 ### Company policy
 
 Open Company settings, then Guardrails. Find Skill execution evaluations. Change the switch and save.
