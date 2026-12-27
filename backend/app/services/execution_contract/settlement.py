@@ -48,6 +48,7 @@ class Line:
     correction_of: UUID | None = None
     model: ModelCharge | None = None
     account: str = "default"
+    tokens_cached: int | None = None
 
     def source_key(self, provider: str) -> str:
         return digest([provider, self.account, self.source or str(self.event_id), self.line_key])
@@ -307,6 +308,14 @@ async def reconcile(
                     attempt.ended_at = attempt.ended_at or datetime.now(UTC)
                     await db.flush()
                     return Settlement("conflict", hold.state, hold.actual_amount)
+                if (
+                    attempt.run_id is None
+                    and effect.effect_kind == "paid"
+                    and len(charge_lines) == 1
+                    and charge_lines[0].tokens_cached is not None
+                    and not charge_lines[0].correction_of
+                ):
+                    attempt.tokens_cached = charge_lines[0].tokens_cached
                 await drop_holds(db, hold.reservation_id)
                 for line in sorted(charge_lines, key=lambda item: item.event_id.bytes):
                     await _post(db, attempt, hold, evidence, line)

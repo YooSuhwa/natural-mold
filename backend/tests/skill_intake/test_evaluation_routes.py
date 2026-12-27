@@ -465,3 +465,29 @@ async def test_litellm_respects_enforced_credential_host_policy(db, ctx, monkeyp
     await db.commit()
     routes = await resolve_slot_routes(db, ctx)
     assert routes["agent"]["base_url"] == ORIGIN + "/v1"
+
+
+async def test_direct_cache_price_pins_both_roles_and_reserves_the_highest_input_rate(db, ctx):
+    model, _, _ = await register(db)
+    older = await resolve_slot_routes(db, ctx)
+    assert "cost_per_cache_read_token" not in older["agent"]
+    model.cost_per_cache_read_token = Decimal("0.00000010")
+    await db.commit()
+    lower = await resolve_slot_routes(db, ctx)
+    for name in ("agent", "grade"):
+        assert lower[name]["cost_per_cache_read_token"] == "0.00000010"
+        assert lower[name]["price_version"] != older[name]["price_version"]
+        assert lower[name]["unit_usd"] == older[name]["unit_usd"]
+    model.cost_per_cache_read_token = Decimal("0.00000400")
+    await db.commit()
+    for slot in (AGENT, GRADE):
+        with pytest.raises(AppError, match="평가 조건"):
+            await resolve_slot_provider(db, ctx, quote(ctx, lower), slot)
+    higher = await resolve_slot_routes(db, ctx)
+    assert higher["agent"]["unit_usd"] == "0.22732800"
+    assert higher["grade"]["unit_usd"] == "0.08089600"
+    model.cost_per_cache_read_token = Decimal("-0.00000001")
+    await db.commit()
+    with pytest.raises(AppError) as error:
+        await resolve_slot_routes(db, ctx)
+    assert error.value.code == "pricing_unavailable"

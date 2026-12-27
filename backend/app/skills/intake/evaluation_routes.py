@@ -201,7 +201,9 @@ def call_ceiling(provider: str, purpose: str, price: ModelPricing) -> Decimal:
         for value in (price.cost_per_input_token, price.cost_per_output_token)
     ):
         raise _unavailable()
-    cost = price.cost_for(*LIMITS[purpose])
+    if provider != "openai" and price.cost_per_cache_read_token is not None:
+        raise _unavailable()
+    cost = price.maximum(*LIMITS[purpose])
     if cost is None or cost <= 0:
         raise _unavailable()
     if provider in evaluation_send.DIRECT:
@@ -231,11 +233,19 @@ class _Connection:
 
     def plan(self, purpose: str) -> dict:
         incoming, outgoing = _limits(self.model, purpose)
-        pricing = ModelPricing(self.model.cost_per_input_token, self.model.cost_per_output_token)
+        read = self.model.cost_per_cache_read_token if self.model.provider == "openai" else None
+        pricing = ModelPricing(
+            self.model.cost_per_input_token, self.model.cost_per_output_token, read
+        )
         unit = call_ceiling(self.model.provider, purpose, pricing)
         rate_in = format(self.model.cost_per_input_token, "f")
         rate_out = format(self.model.cost_per_output_token, "f")
         amount = format(unit, ".8f")
+        rates = [str(self.model.id), rate_in, rate_out, amount, purpose]
+        cache = {}
+        if read is not None:
+            cache["cost_per_cache_read_token"] = format(read, "f")
+            rates.append(cache["cost_per_cache_read_token"])
         return {
             "purpose": purpose,
             "role": self.setting.role,
@@ -247,7 +257,8 @@ class _Connection:
             "connection_revision": self.credential.connection_revision,
             "setting_id": str(self.setting.id),
             "setting_revision": self.setting.updated_at.isoformat(),
-            "price_version": digest([str(self.model.id), rate_in, rate_out, amount, purpose]),
+            "price_version": digest(rates),
+            **cache,
             "cost_per_input_token": rate_in,
             "cost_per_output_token": rate_out,
             "unit_usd": amount,

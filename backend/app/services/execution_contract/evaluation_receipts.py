@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-from decimal import Decimal
 from typing import TYPE_CHECKING
 from uuid import uuid5
 
@@ -36,17 +35,18 @@ def _matches_amount(line: Line, evidence: Evidence, route: dict, slot: str) -> b
         return False
     if route["provider"] == "openai_compatible":
         return (
-            line.source is not None
+            line.tokens_cached is None
+            and line.source is not None
             and evidence.reference == line.source
             and re.fullmatch("[0-9a-f]{64}", line.source) is not None
         )
-    price = ModelPricing(
-        Decimal(route["cost_per_input_token"]), Decimal(route["cost_per_output_token"])
-    )
+    price = ModelPricing.from_route(route)
     return (
         line.source is None
         and evidence.reference == slot
-        and price.cost_for(call.tokens_in, call.tokens_out) == line.amount
+        and (line.tokens_cached is None or route["provider"] == "openai")
+        and price.cost_for(call.tokens_in, call.tokens_out, tokens_cached=line.tokens_cached)
+        == line.amount
     )
 
 
@@ -85,6 +85,7 @@ async def _matches_original(
         and original.occurred_on == line.occurred_on
         and original.amount == line.amount
         and (incoming, outgoing) == (line.model.tokens_in, line.model.tokens_out)
+        and attempt.tokens_cached == line.tokens_cached
     )
 
 
@@ -99,7 +100,7 @@ async def matches_receipt(
     actor = await db.get(Participant, attempt.participant_id)
     if not actor or actor.run_source != "skill_evaluation":
         return True
-    if not actor.org_id or not actor.job_id:
+    if not actor.org_id or not actor.job_id or not actor.caller_user_id:
         raise ContractError("scope_mismatch")
     ctx = OrgContext(actor.org_id, actor.tenant_id, actor.caller_user_id)
     purpose = effect.slot_key.partition("/")[0]

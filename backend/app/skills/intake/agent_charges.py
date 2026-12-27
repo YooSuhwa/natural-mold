@@ -50,15 +50,19 @@ def verified_reply(reply: PaidReply, prepared: PreparedCall, *, elapsed_ms: int 
     try:
         money(amount)
         if route["provider"] == "openai_compatible":
-            if not isinstance(reply.receipt_ref, str) or not re.fullmatch(
-                r"[0-9a-f]{64}", reply.receipt_ref
+            if (
+                reply.tokens_cached is not None
+                or not isinstance(reply.receipt_ref, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", reply.receipt_ref)
             ):
                 return unknown
         else:
-            price = ModelPricing(
-                Decimal(route["cost_per_input_token"]), Decimal(route["cost_per_output_token"])
-            )
-            if reply.receipt_ref is not None or price.cost_for(incoming, outgoing) != amount:
+            price = ModelPricing.from_route(route)
+            if (
+                reply.receipt_ref is not None
+                or (reply.tokens_cached is not None and route["provider"] != "openai")
+                or price.cost_for(incoming, outgoing, tokens_cached=reply.tokens_cached) != amount
+            ):
                 return unknown
     except (ContractError, DecimalException):
         return unknown
@@ -93,7 +97,14 @@ def charge(
     if amount is None:
         return event, Evidence("unknown", slot), ()
     model = ModelCharge(event_id, incoming, outgoing, float(amount), None, stamp.date())
-    line = Line(event_id, amount, stamp.date(), source=reply.receipt_ref, model=model)
+    line = Line(
+        event_id,
+        amount,
+        stamp.date(),
+        source=reply.receipt_ref,
+        model=model,
+        tokens_cached=reply.tokens_cached,
+    )
     return event, Evidence("charged", reply.receipt_ref or slot), (line,)
 
 

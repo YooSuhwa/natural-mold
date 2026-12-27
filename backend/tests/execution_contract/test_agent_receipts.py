@@ -4,6 +4,7 @@ from uuid import uuid4, uuid5
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.hooks.base import ModelCharge
 from app.models.daily_spend_user import DailySpendUser
@@ -236,3 +237,36 @@ async def test_only_an_operator_with_a_reason_and_proof_may_release_an_unknown(d
     assert unsent["slot"] == FIRST and unsent["attempt_id"] == str(grant.attempt_id)
     assert unsent["unsent"] is True and unsent["cost_usd"] is None
     assert unsent["tokens_in"] is None and unsent["tokens_out"] is None
+
+
+@pytest.mark.parametrize(
+    ("read_rate", "expected"), [("0.00000100", "0.00004400"), ("0.00000300", "0.00006000")]
+)
+async def test_late_cache_receipt_must_preserve_the_original_count_even_at_equal_prices(
+    db, scenario, read_rate, expected
+):
+    run = await db.get_one(SkillEvaluationRun, scenario.context.run_id)
+    scenario.plan["slot_routes"]["agent"]["cost_per_cache_read_token"] = read_rate
+    run.run_config = scenario.context.config
+    flag_modified(run, "run_config")
+    await db.commit()
+    await scenario.reserve(db)
+    grant = await scenario.claim(db)
+    await db.commit()
+    evidence = Evidence("charged", FIRST)
+    raw = charge(scenario, grant.attempt_id, total=expected)
+    for bad in (raw, replace(raw, tokens_cached=11)):
+        rejected = await reconcile(db, grant.attempt_id, evidence, (bad,))
+        assert rejected.effect_state == "conflict"
+        assert await db.scalar(select(ChargeLink)) is None
+        await db.commit()
+    good = replace(raw, tokens_cached=8)
+    for _ in range(2):
+        confirmed = await reconcile(db, grant.attempt_id, evidence, (good,))
+        assert confirmed.actual == Decimal(expected)
+        await db.commit()
+    assert (await spend(db)).total_cost_usd == Decimal(expected)
+    changed = await reconcile(db, grant.attempt_id, evidence, (replace(good, tokens_cached=7),))
+    assert changed.effect_state == "conflict"
+    assert (await db.get_one(Attempt, grant.attempt_id, populate_existing=True)).tokens_cached == 8
+    assert (await spend(db)).total_cost_usd == Decimal(expected)

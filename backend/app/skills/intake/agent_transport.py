@@ -41,6 +41,7 @@ class PaidReply:
     receipt_ref: str | None = None
     reason_code: str | None = None
     finish_reason: str | None = field(repr=False, default=None)
+    tokens_cached: int | None = None
 
 
 def _endpoint(route: dict) -> str:
@@ -54,16 +55,9 @@ def _endpoint(route: dict) -> str:
     return url + ("/v1/messages" if provider == "anthropic" else "/chat/completions")
 
 
-def _pricing(route: dict) -> ModelPricing:
-    return ModelPricing(
-        Decimal(route["cost_per_input_token"]),
-        Decimal(route["cost_per_output_token"]),
-    )
-
-
 def _check_ceiling(route: dict) -> None:
     try:
-        required = call_ceiling(route["provider"], route["purpose"], _pricing(route))
+        required = call_ceiling(route["provider"], route["purpose"], ModelPricing.from_route(route))
         if Decimal(route["unit_usd"]) != required:
             raise ValueError
     except (*_INVALID, AppError):
@@ -80,6 +74,7 @@ def _evidence(response: httpx.Response, data: dict, route: dict) -> PaidReply:
             cost_usd=receipt.charged,
             receipt_ref=receipt.reference(route["base_url"]),
         )
+    tokens_cached = None
     if provider == "anthropic":
         incoming, outgoing = usage["input_tokens"], usage["output_tokens"]
         if (
@@ -92,7 +87,14 @@ def _evidence(response: httpx.Response, data: dict, route: dict) -> PaidReply:
             raise ValueError("provider_unknown")
     else:
         incoming, outgoing = usage["prompt_tokens"], usage["completion_tokens"]
-        details = usage.get("prompt_tokens_details") or {}
+        details = usage.get("prompt_tokens_details")
+        if details is None:
+            details = {}
+        if not isinstance(details, dict):
+            raise ValueError("provider_unknown")
+        tokens_cached = details.get("cached_tokens")
+        if "cached_tokens" in details and type(tokens_cached) is not int:
+            raise ValueError("provider_unknown")
         if (
             details.get("cache_write_tokens")
             or any((details.get("cache_write_tokens_details") or {}).values())
@@ -106,7 +108,10 @@ def _evidence(response: httpx.Response, data: dict, route: dict) -> PaidReply:
         raise ValueError("provider_unknown")
     return PaidReply(
         usage_metadata={"input_tokens": incoming, "output_tokens": outgoing},
-        cost_usd=_pricing(route).cost_for(incoming, outgoing),
+        cost_usd=ModelPricing.from_route(route).cost_for(
+            incoming, outgoing, tokens_cached=tokens_cached
+        ),
+        tokens_cached=tokens_cached,
     )
 
 
