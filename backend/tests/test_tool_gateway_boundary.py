@@ -13,6 +13,16 @@ _EXTERNAL = {
     "scrape_web_page",
     "_find_or_start",
 }
+_MCP_CALLS = {"call_tool", "call_tool_mcp", "as_langchain_tool", "call_mcp_tool_once"}
+_MCP_ALLOWED = {
+    ("agent_runtime/mcp_tool_loader.py", "load_server_tools", "as_langchain_tool"): (
+        "rollback: only when TOOL_GATEWAY_EXECUTORS leaves out mcp"
+    ),
+    ("services/mcp_apps_service.py", "", "call_mcp_tool_once"): "import for call_bound_tool",
+    ("services/mcp_apps_service.py", "call_bound_tool", "call_mcp_tool_once"): (
+        "given to the gateway to send with, called directly in the same rollback"
+    ),
+}
 
 
 def _direct_calls(source: str) -> list[int]:
@@ -98,3 +108,46 @@ def test_external_tool_dispatch_goes_through_the_gateway() -> None:
         and (lines := _direct_calls(source))
     }
     assert not direct, f"외부 도구 호출을 app/tool_gateway/executors/로 옮기세요. {direct}"
+
+
+def _mcp_uses(source: str) -> set[tuple[str, str]]:
+    """Every use or import of a direct MCP call, with the top-level function that holds it."""
+    return {
+        (getattr(part, "name", ""), name)
+        for part in ast.parse(source).body
+        for node in ast.walk(part)
+        for name in (
+            getattr(node, "attr", ""),
+            getattr(node, "id", ""),
+            node.name if isinstance(node, ast.alias) else "",
+        )
+        if name in _MCP_CALLS
+    }
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "sdk.call_tool(transport, name, {})",
+        "send = partial(sdk.call_tool, transport)",
+        "client.call_tool_mcp(name, {})",
+        "sdk.as_langchain_tool(definition, connect).ainvoke({})",
+        "from app.mcp.sdk import call_tool as send",
+        "from app.mcp.invocation import call_mcp_tool_once",
+    ],
+)
+def test_a_direct_mcp_call_is_identified(body: str) -> None:
+    assert _mcp_uses(body)
+
+
+def test_mcp_tools_are_called_through_the_gateway() -> None:
+    uses = {
+        (path, *use)
+        for path, source in app_sources_with(_MCP_CALLS)
+        if not path.startswith(("tool_gateway/executors/", "mcp/", "mcp_runtime/"))
+        for use in _mcp_uses(source)
+    }
+    assert uses == set(_MCP_ALLOWED), (
+        "MCP 도구 호출을 app/tool_gateway/executors/로 옮기세요. "
+        "없앤 호출이면 _MCP_ALLOWED에서도 지우세요."
+    )
