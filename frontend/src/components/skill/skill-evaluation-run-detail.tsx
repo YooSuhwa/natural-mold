@@ -14,7 +14,11 @@ import type {
   SkillEvaluationRun,
 } from '@/lib/types/skill-evaluation'
 
-import { evaluationFailure, useEvaluationMessage } from './skill-evaluation-messages'
+import {
+  evaluationCostState,
+  evaluationFailure,
+  useEvaluationFailure,
+} from './skill-evaluation-messages'
 import { SkillEvaluationReasons } from './skill-evaluation-reasons'
 import { AnswerChecks } from './skill-evaluation-measurements'
 import { SkillBenchmarkPanel } from './skill-benchmark-panel'
@@ -104,15 +108,25 @@ function usageItems(run: SkillEvaluationRun, t: ReturnType<typeof useTranslation
   if (!usage?.measured) return []
   const tokens = (usage.tokens_in ?? 0) + (usage.tokens_out ?? 0)
   const tokensUnknown = usage.tokens_measured === false
-  return [
-    t('usageLine.modelCalls', { count: usage.model_calls ?? 0 }),
+  const lines = [
+    usage.model_calls != null && t('usageLine.modelCalls', { count: usage.model_calls }),
     tokensUnknown
       ? t('usageLine.tokensUnknown')
       : t('usageLine.tokens', { count: formatDisplayNumber(tokens) }),
-    typeof usage.cost_usd === 'number'
-      ? t('usageLine.cost', { value: formatDisplayUsd(usage.cost_usd) })
-      : t('usageLine.costUnknown'),
-  ]
+  ].filter(Boolean)
+  const amount = usage.exact_cost_usd ?? usage.cost_usd
+  if (amount != null) {
+    lines.push(
+      t('usageLine.cost', {
+        value: formatDisplayUsd(Number(amount), { maximumFractionDigits: 8 }),
+      }),
+    )
+  } else if (evaluationFailure(run) === 'provider_unknown') {
+    if (evaluationCostState(run) === 'pending') lines.push(t('agent.costPending'))
+  } else {
+    lines.push(t('usageLine.costUnknown'))
+  }
+  return lines
 }
 
 export function SkillEvaluationRunDetail({
@@ -125,7 +139,7 @@ export function SkillEvaluationRunDetail({
 }: SkillEvaluationRunDetailProps) {
   const t = useTranslations('skill.detailDialog.evaluation')
   const intro = useTranslations('skill.intake')
-  const message = useEvaluationMessage()
+  const failure = useEvaluationFailure()
   const feedbackEnabled = Boolean(canEdit !== false && skillId && run && run.status === 'completed')
   const { data: caseFeedback } = useSkillEvaluationCaseFeedback(
     feedbackEnabled ? skillId : null,
@@ -152,7 +166,7 @@ export function SkillEvaluationRunDetail({
     )
   }
 
-  const failure = evaluationFailure(run)
+  const cause = failure(run)
   const metrics = metricItems(run, t)
   const usageLines = usageItems(run, t)
   const caseResults = run.case_results ?? []
@@ -201,10 +215,10 @@ export function SkillEvaluationRunDetail({
         </div>
       ) : null}
 
-      {failure ? (
+      {cause ? (
         <div className="mt-4 rounded-lg border border-status-danger-text bg-status-danger-bg p-3 text-status-danger-text">
           <h4 className="text-caption">{t('errorTitle')}</h4>
-          <p className="mt-2 text-caption">{message(failure)}</p>
+          <p className="mt-2 text-caption break-keep">{cause}</p>
         </div>
       ) : null}
 

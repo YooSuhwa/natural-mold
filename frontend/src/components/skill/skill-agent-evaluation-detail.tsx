@@ -23,9 +23,9 @@ import { SkillBenchmarkPanel } from './skill-benchmark-panel'
 import { draftCase } from './skill-case-draft'
 import { SkillCaseFeedbackControls } from './skill-case-feedback-controls'
 import {
-  evaluationFailure,
+  evaluationCostState,
   isEvaluationAccessError,
-  useEvaluationMessage,
+  useEvaluationFailure,
 } from './skill-evaluation-messages'
 import { EVALUATION_RETENTION_MS, useEvaluationDeadline } from './use-evaluation-deadline'
 
@@ -49,7 +49,7 @@ function TrialUsage({ run }: { readonly run: SkillEvaluationRun }) {
       ? t('tokens', { count: incoming + outgoing })
       : usage.tokens_measured === false && t('tokensUnavailable'),
     knownCost != null && t('cost', { value: String(knownCost) }),
-    cost == null && t('costPending'),
+    evaluationCostState(run) === 'pending' && t('costPending'),
   ].filter(Boolean)
   return (
     <div className="space-y-1 rounded-lg bg-muted/40 p-3 text-caption">
@@ -141,14 +141,14 @@ export function SkillAgentEvaluationDetail({
 }) {
   const t = useTranslations('skill.detailDialog.evaluation')
   const a = useTranslations('skill.detailDialog.evaluation.agent')
-  const message = useEvaluationMessage()
+  const failure = useEvaluationFailure()
   const locale = useLocale()
   const query = useSkillEvaluationTrials(run)
   const expired = useEvaluationDeadline(run.completed_at, EVALUATION_RETENTION_MS)
   const trials = (query.data ?? [])
     .filter((trial) => trial.run_id === run.id)
     .sort((lhs, rhs) => trialPriority(lhs) - trialPriority(rhs))
-  const failure = evaluationFailure(run)
+  const cause = failure(run)
   const denied = isEvaluationAccessError(query.error)
   const valid = run.benchmark?.valid
   const total = run.benchmark?.requested
@@ -221,13 +221,16 @@ export function SkillAgentEvaluationDetail({
           }),
         })}
       </time>
-      {failure && (
-        <p role="alert" className="rounded-lg bg-status-danger-bg p-3 text-status-danger-text">
-          {message(failure)}
+      {cause && (
+        <p
+          role="alert"
+          className="rounded-lg bg-status-danger-bg p-3 break-keep text-status-danger-text"
+        >
+          {cause}
         </p>
       )}
       {warnings.length > 0 && (
-        <ul className="space-y-1 rounded-lg bg-status-danger-bg p-3 text-caption text-status-danger-text">
+        <ul className="space-y-1 rounded-lg bg-status-danger-bg p-3 text-caption break-keep text-status-danger-text">
           {warnings.map((trial) => (
             <li key={trial.id}>
               {a('trial', {
@@ -237,7 +240,7 @@ export function SkillAgentEvaluationDetail({
               })}{' '}
               ·{' '}
               {trial.reason_code
-                ? message(trial.reason_code)
+                ? failure(run, trial)
                 : a(trial.passed === false ? 'trialStatus.failed' : 'trialStatus.unmeasured')}
             </li>
           ))}

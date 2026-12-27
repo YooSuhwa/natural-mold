@@ -30,6 +30,10 @@ const feedback = runs + '/run/case-feedback'
 const a = messages.agent
 const recordButton = () => screen.getByTestId('trial-record-trial')
 const agentDetail = () => screen.getByTestId('agent-run-detail')
+const pendingCall = {
+  ko: '모델 호출 비용을 확인하고 있어요. 같은 요청을 다시 보내지 않았어요.',
+  en: 'We are checking the cost of this model call. We did not send the request again.',
+}
 const example = {
   ...trial(),
   record: {
@@ -297,6 +301,8 @@ describe('actual evaluation results', () => {
     expect(detail).toHaveTextContent('채점 포함 · 확인된 사용량')
     expect(detail).toHaveTextContent('모델 호출 2회 · 토큰 1350개 · 비용 $0.00001234')
     expect(detail).toHaveTextContent(a.costPending)
+    expect(await screen.findByTestId('evaluation-history-run')).toHaveTextContent(pendingCall.ko)
+    expect(within(detail).getByRole('alert')).toHaveTextContent(pendingCall.ko)
     expect(detail).not.toHaveTextContent(a.usage)
     expect(detail).not.toHaveTextContent(/모델 호출 0회|토큰 0개|비용 \$0\.00000000/)
   })
@@ -352,7 +358,11 @@ describe('actual evaluation results', () => {
       const { client, user } = openTab({ locale })
       const key = skillEvaluationKeys.runs(scope, 'skill', 'set', 'agent')
       client.setQueryDefaults(key, { staleTime: 30_000 })
-      await screen.findByTestId('evaluation-history-run')
+      expect(await screen.findByTestId('evaluation-history-run')).toHaveTextContent(
+        pendingCall[locale],
+      )
+      expect(within(agentDetail()).getByRole('alert')).toHaveTextContent(pendingCall[locale])
+      expect(await screen.findByTestId('trial-trial')).toHaveTextContent(pendingCall[locale])
       expect(agentDetail()).toHaveTextContent(t.agent.costPending)
       if (from === 'cached history') {
         await user.click(screen.getByTestId('history-kind-answer'))
@@ -382,6 +392,7 @@ describe('actual evaluation results', () => {
       )
       await waitFor(() => expect(agentDetail()).toHaveTextContent(total))
       expect(agentDetail()).not.toHaveTextContent(t.agent.costPending)
+      expect(document.body).not.toHaveTextContent(pendingCall[locale])
       expect(agentDetail()).toHaveAttribute('data-status', 'failed')
       expect(agentDetail()).toHaveTextContent(reason)
       expect(screen.getByTestId('evaluation-history-run')).toHaveTextContent(reason)
@@ -1036,6 +1047,82 @@ describe('actual evaluation results', () => {
   })
 
   describe.each(['ko', 'en'] as const)('localized %s failure messages', (locale) => {
+    it('explains pending answer costs in history and detail without implying missing pricing', async () => {
+      const t = locale === 'ko' ? messages : english
+      const answer = agentRun({
+        kind: 'answer',
+        status: 'failed',
+        error_message: 'provider_unknown',
+        usage: {
+          measured: true,
+          measurement_state: 'unknown',
+          model_calls: 1,
+          tokens_measured: false,
+          cost_usd: null,
+          known_cost_usd: 0,
+        },
+      })
+      withRuns([], [answer])
+      openTab({ locale })
+      expect(await screen.findByTestId('evaluation-history-run')).toHaveTextContent(
+        pendingCall[locale],
+      )
+      expect(screen.getByText(pendingCall[locale], { selector: 'p' })).toBeVisible()
+      const usage = screen.getByTestId('run-usage-line')
+      if (locale === 'en') expect(within(usage).getByText(/^1 model call · /)).toBeVisible()
+      expect(usage).toHaveTextContent(t.agent.costPending)
+      expect(usage).not.toHaveTextContent(t.usageLine.costUnknown)
+      expect(usage).not.toHaveTextContent('$0')
+      expect(document.body).not.toHaveTextContent('provider_unknown')
+    })
+
+    it('keeps confirmed and outstanding trial costs separate within a partial run', async () => {
+      const t = locale === 'ko' ? messages : english
+      const unknown = trial({
+        status: 'unmeasured',
+        passed: null,
+        reason_code: 'provider_unknown',
+        cost_usd: null,
+      })
+      withRuns([agentRun({ usage: { measurement_state: 'partial', known_cost_usd: 0 } })])
+      server.use(
+        http.get(trials, () =>
+          HttpResponse.json([
+            unknown,
+            { ...unknown, id: 'free', case_index: 7, cost_usd: '0.00000000' },
+          ]),
+        ),
+      )
+      openTab({ locale })
+      expect(await screen.findByTestId('trial-trial')).toHaveTextContent(pendingCall[locale])
+      const free = screen.getByTestId('trial-free')
+      expect(free).toHaveTextContent(t.agent.failures.provider_unknown)
+      expect(free).toHaveTextContent('$0.00000000')
+      expect(free).not.toHaveTextContent(pendingCall[locale])
+    })
+
+    it('does not claim a charge is pending when the older run has no usage record', async () => {
+      withRuns(
+        [],
+        [
+          agentRun({
+            kind: 'answer',
+            status: 'failed',
+            error_message: 'provider_unknown',
+            usage: null,
+          }),
+        ],
+      )
+      openTab({ locale })
+      const reason =
+        locale === 'ko'
+          ? '이 기록에서는 모델 호출 비용을 확인할 수 없어요. 같은 요청을 다시 보내지 않았어요.'
+          : 'This record does not show the cost of the model call. We did not send the request again.'
+      expect(await screen.findByTestId('evaluation-history-run')).toHaveTextContent(reason)
+      expect(screen.getByText(reason, { selector: 'p' })).toBeVisible()
+      expect(document.body).not.toHaveTextContent(pendingCall[locale])
+    })
+
     it.each([
       ['skill_held', 'skill_held'],
       ['interrupted: process restarted', 'restarted'],

@@ -1,6 +1,6 @@
 import { useTranslations } from 'next-intl'
 import { ApiError } from '@/lib/api/client'
-import type { SkillEvaluationRun } from '@/lib/types/skill-evaluation'
+import type { SkillEvaluationRun, SkillEvaluationTrial } from '@/lib/types/skill-evaluation'
 
 const messages = new Set([
   'skill_held',
@@ -94,4 +94,32 @@ export function evaluationFailure(run: SkillEvaluationRun) {
     : run.status === 'failed'
       ? 'unknown'
       : null
+}
+
+export function evaluationCostState(run: SkillEvaluationRun, trial?: SkillEvaluationTrial) {
+  const usage = run.usage
+  if (trial?.cost_usd != null || usage?.exact_cost_usd != null || usage?.cost_usd != null)
+    return 'confirmed'
+  if (
+    trial?.model_calls === 0 ||
+    usage?.model_calls === 0 ||
+    usage?.measurement_state === 'not_called'
+  )
+    return 'not_called'
+  if ((!usage && !trial) || usage?.measurement_state === 'complete') return 'unavailable'
+  return 'pending'
+}
+
+export function useEvaluationFailure() {
+  const message = useEvaluationMessage()
+  const t = useTranslations('skill.detailDialog.evaluation.agent.failures')
+  return (run: SkillEvaluationRun, trial?: SkillEvaluationTrial) => {
+    const code = trial ? trial.reason_code : evaluationFailure(run)
+    if (code === 'provider_unknown') {
+      const cost = evaluationCostState(run, trial)
+      if (cost === 'pending') return t('providerCostPending')
+      if (cost === 'unavailable') return t('providerCostUnavailable')
+    }
+    return code ? message(code) : null
+  }
 }

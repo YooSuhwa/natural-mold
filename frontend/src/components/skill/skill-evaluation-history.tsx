@@ -8,7 +8,7 @@ import type { SkillEvaluationKind, SkillEvaluationRun } from '@/lib/types/skill-
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 import { formatSessionTime } from '@/lib/utils/format-relative-time'
 
-import { evaluationFailure, useEvaluationMessage } from './skill-evaluation-messages'
+import { useEvaluationFailure } from './skill-evaluation-messages'
 
 export function EvaluationHistory({
   kind,
@@ -27,7 +27,7 @@ export function EvaluationHistory({
 }) {
   const t = useTranslations('skill.detailDialog.evaluation')
   const a = useTranslations('skill.detailDialog.evaluation.agent')
-  const message = useEvaluationMessage()
+  const failure = useEvaluationFailure()
   const locale = useLocale()
   return (
     <section className="min-w-0 space-y-3 rounded-lg border border-border/70 p-3">
@@ -56,7 +56,7 @@ export function EvaluationHistory({
       ) : (
         <ul className="space-y-2">
           {runs.map((run) => {
-            const cause = evaluationFailure(run)
+            const cause = failure(run)
             const label = a('historyLabel', {
               method: a(run.kind === 'agent' ? 'run' : 'answer'),
               status: t(`status.${run.status}`),
@@ -86,7 +86,7 @@ export function EvaluationHistory({
                     {run.id.slice(0, 8)}
                   </span>
                   {cause && (
-                    <span className="text-caption text-status-danger-text">{message(cause)}</span>
+                    <span className="text-caption break-keep text-status-danger-text">{cause}</span>
                   )}
                 </Button>
               </li>

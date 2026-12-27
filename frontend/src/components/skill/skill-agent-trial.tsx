@@ -10,7 +10,7 @@ import { useSkillEvaluationTrialDetail } from '@/lib/hooks/use-skill-evaluations
 import type { JsonValue } from '@/lib/types/json'
 import type { SkillEvaluationRun, SkillEvaluationTrial } from '@/lib/types/skill-evaluation'
 
-import { isEvaluationAccessError, useEvaluationMessage } from './skill-evaluation-messages'
+import { isEvaluationAccessError, useEvaluationFailure } from './skill-evaluation-messages'
 
 const scoreNames = [
   'security',
@@ -188,7 +188,7 @@ export function SkillAgentTrial({
   readonly expired: boolean
 }) {
   const t = useTranslations('skill.detailDialog.evaluation.agent')
-  const message = useEvaluationMessage()
+  const failure = useEvaluationFailure()
   const [open, setOpen] = useState(false)
   const detailsId = useId()
   const status =
@@ -225,7 +225,9 @@ export function SkillAgentTrial({
           {t(`trialStatus.${status}`)}
         </Badge>
       </div>
-      {trial.reason_code && <p className="text-status-danger-text">{message(trial.reason_code)}</p>}
+      {trial.reason_code && (
+        <p className="break-keep text-status-danger-text">{failure(run, trial)}</p>
+      )}
       <TrialChecks trial={trial} />
       {usage.length > 0 && <p className="text-muted-foreground">{usage.join(' · ')}</p>}
       {canEdit &&
