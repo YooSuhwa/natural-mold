@@ -23,31 +23,41 @@ function isUse(value: unknown): value is ReportedUse {
   )
 }
 
-export function resourceUses(error: unknown) {
-  const resources =
-    error instanceof ApiError && error.status === 409 ? error.details?.resources : null
-  if (!Array.isArray(resources)) return []
+interface Conflict {
+  resources: ReportedUse[]
+  otherMembers: number
+}
+
+export function connectionConflict(error: unknown): Conflict | null {
+  const details = error instanceof ApiError && error.status === 409 ? error.details : null
   const uses = new Map<string, ReportedUse>()
-  for (const item of resources) {
+  for (const item of Array.isArray(details?.resources) ? details.resources : []) {
     if (!isUse(item)) continue
     const key = item.resource_type + ':' + item.resource_id
     if (!uses.get(key)?.resource_name) uses.set(key, item)
   }
-  return [...uses.values()]
+  const members = details?.other_member_count
+  const otherMembers = typeof members === 'number' ? members : 0
+  return uses.size || otherMembers ? { resources: [...uses.values()], otherMembers } : null
 }
 
-export function ConnectionUseNotice({ resources }: { resources: ReportedUse[] }) {
+export function ConnectionUseNotice({ resources, otherMembers }: Conflict) {
   const t = useTranslations('connections.profiles')
   return (
     <div role="alert" className="space-y-1 text-sm text-destructive">
-      <p>{t('inUse')}</p>
-      <ul className="list-inside list-disc">
-        {resources.map((item) => (
-          <li key={item.resource_type + item.resource_id} className="break-all">
-            {t(item.resource_type)} · {item.resource_name || item.resource_id}
-          </li>
-        ))}
-      </ul>
+      {resources.length > 0 && (
+        <>
+          <p>{t('inUse')}</p>
+          <ul className="list-inside list-disc">
+            {resources.map((item) => (
+              <li key={item.resource_type + item.resource_id} className="break-all">
+                {t(item.resource_type)} · {item.resource_name || item.resource_id}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {otherMembers > 0 && <p>{t('otherMembers', { count: otherMembers })}</p>}
     </div>
   )
 }

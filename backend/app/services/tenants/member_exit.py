@@ -154,6 +154,7 @@ async def record_org_exit(command: TenantMemberExitRequest, plan: MemberExitPlan
             "status": "removed",
             "authz_epoch": plan.context.organization.authz_epoch,
             "source": "tenant_member_exit",
+            **plan.removed,
         },
     )
 

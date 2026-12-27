@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input'
 import { isStaleConnection, useConnectionChanges } from '@/lib/hooks/use-connections'
 import { useBindCredential } from '@/lib/hooks/use-readiness'
 import type { Connection, ConnectionUpdate, ConnectionUse } from '@/lib/types/connections'
-import { ConnectionUseNotice, resourceUses } from './connection-use-notice'
+import { ConnectionUseNotice, connectionConflict } from './connection-use-notice'
 
 interface Props {
   profile: Connection
@@ -30,7 +30,7 @@ export function AccountRow({ profile, available, resources, onReconnect }: Props
   const { id, label, status, account_hint: hint, used_by: uses } = profile
   const local = profile.provider_key === 'moldy'
   const pending = remove.isPending || update.isPending || unbind.isPending || bind.isPending
-  const conflict = resourceUses(remove.error)
+  const conflict = connectionConflict(remove.error)
   const canUse = available && status === 'active'
 
   const linked = new Set(uses.map((use) => use.resource_type + use.resource_id))
@@ -102,11 +102,14 @@ export function AccountRow({ profile, available, resources, onReconnect }: Props
         id,
         version: confirmationVersion,
       })
-      if (local) toast.success(t('disconnected'))
-      else if (outcome === true) toast.success(t('revoked'))
-      else toast.warning(t(outcome === false ? 'revokeFailed' : 'unsupported'))
+      if (outcome === true) toast.success(t(local ? 'disconnected' : 'revoked'))
+      else if (status === 'pending') toast.success(t('disconnected'))
+      else {
+        const left = outcome === false ? 'revokeFailed' : 'unsupported'
+        toast.warning(t(local ? 'credentialLeft' : left), { duration: 10000 })
+      }
     } catch (error) {
-      if (!resourceUses(error).length) failure(error)
+      if (!connectionConflict(error)) failure(error)
     } finally {
       setDisconnect(null)
     }
@@ -287,7 +290,7 @@ export function AccountRow({ profile, available, resources, onReconnect }: Props
           </div>
         </div>
       )}
-      {conflict.length > 0 && <ConnectionUseNotice resources={conflict} />}
+      {conflict && <ConnectionUseNotice {...conflict} />}
     </li>
   )
 }

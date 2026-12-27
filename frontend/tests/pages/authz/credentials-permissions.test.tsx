@@ -115,6 +115,21 @@ describe('credential detail by permission (plan 13.9 자격 증명)', () => {
     expect(screen.getByText('스킬 · activity-planning')).toBeVisible()
   })
 
+  it('다른 구성원이 쓰는 키는 인원 수와 할 일을 안내한다', async () => {
+    const conflict = { resources: [], other_member_count: 2 }
+    vi.spyOn(credentialsApi, 'delete').mockRejectedValueOnce(
+      new ApiError(409, 'credential_in_use', 'busy', conflict),
+    )
+    const user = userEvent.setup()
+    renderDialog(makeCredential())
+    await user.click(screen.getByRole('button', { name: '삭제' }))
+    await user.click(screen.getByRole('button', { name: '삭제 확인' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('다른 구성원 2명이 사용 중입니다.')
+    expect(alert).toHaveTextContent('사용 권한을 해제하거나')
+    expect(alert).not.toHaveTextContent('아래 항목')
+  })
+
   it('manager of a shared credential: the same actions', async () => {
     renderDialog(makeCredential({ user_id: 'user-other' }), managed)
     expect(await screen.findByRole('button', share)).toBeInTheDocument()

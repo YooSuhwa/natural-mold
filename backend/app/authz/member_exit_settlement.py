@@ -11,7 +11,8 @@ locks, under the organization row lock taken by ``members_write_context``:
      the audit reason, no manager grant is kept for the leaver. Dependents owned by the
      leaver do not block — the exit stops them in the same transaction.
    * ``delete`` is offered for credentials only (personal accounts cannot be transferred,
-     10.4), refused while a skill credential binding holds it (RESTRICT FK); agents
+     10.4), refused while the leaver's skill credential binding holds it (RESTRICT FK)
+     or another member still uses it (409 ``credential_in_use``: transfer it); agents
      are archived beforehand through the agent archive route and stay with their owner
      in the trash; skills, tools and MCP servers use their delete routes.
 2. Every active grant naming the leaver in this organization is revoked through
@@ -32,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 
 from app.authz.access_requests import cancel_member_requests
+from app.authz.credential_usage import require_credential_unused
 from app.authz.error_codes import authorization_error
 from app.authz.grant_validation import invalid
 from app.authz.grants import GrantService
@@ -59,12 +61,17 @@ class ExitSettlementResult:
     outbox_ids: list[UUID] = field(default_factory=list)
 
 
-async def credential_delete_blockers(db: AsyncSession, credential_id: UUID) -> dict[str, list[str]]:
-    """Skill credential bindings hold the credential by ``ON DELETE RESTRICT``: checked
+async def credential_delete_blockers(
+    db: AsyncSession, credential: Credential
+) -> dict[str, list[str]]:
+    """The owner's skill bindings hold the credential by ``ON DELETE RESTRICT``: checked
     before the delete (409 ``transfer_blocked``) instead of surfacing an IntegrityError."""
     bindings = await db.scalars(
         select(SkillCredentialBinding.id)
-        .where(SkillCredentialBinding.credential_id == credential_id)
+        .where(
+            SkillCredentialBinding.credential_id == credential.id,
+            SkillCredentialBinding.user_id == credential.user_id,
+        )
         .order_by(SkillCredentialBinding.id)
     )
     ids = [str(value) for value in bindings]
@@ -137,8 +144,11 @@ class MemberExitSettlement:
     async def _delete(self, ctx: OrgContext, row: ShareRow) -> None:
         if not isinstance(row, Credential):
             raise invalid("delete_unsupported")
-        if blocking := await credential_delete_blockers(self.db, row.id):
+        if blocking := await credential_delete_blockers(self.db, row):
             raise authorization_error("transfer_blocked", blocking)
+        await require_credential_unused(
+            self.db, row, self.authz, viewer_id=ctx.user_id, leaving=self.user_id
+        )
         await credential_service.write_audit_log(
             self.db,
             credential_id=row.id,

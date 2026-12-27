@@ -10,6 +10,7 @@ const REMOVAL_CODES = [
   'last_admin',
   'resource_transfer_required',
   'transfer_blocked',
+  'credential_in_use',
   'conflict',
 ] as const
 

@@ -145,12 +145,15 @@ describe('CompanyCatalogContent (S07)', () => {
     api.deleteCredential.mockRejectedValueOnce(
       new ApiError(409, 'in_use', 'busy', {
         resources: [{ resource_type: 'tool', resource_id: 'tool-example', is_default: true }],
+        other_member_count: 3,
       }),
     )
     render(<CompanyCredentialsTab tenantId="tenant-1" />)
     await userEvent.click(await screen.findByRole('button', { name: '사내 vLLM 키 삭제' }))
     await userEvent.click(screen.getByRole('button', { name: '삭제' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('tool-example')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('tool-example')
+    expect(alert).toHaveTextContent('다른 구성원 3명이 사용 중입니다.')
     expect(screen.getByText('사내 vLLM 키')).toBeVisible()
   })
 

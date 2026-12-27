@@ -1,19 +1,18 @@
 """Ownership and cleanup of per-user connections (``resource_credential_bindings``; F-04).
 
-A connection belongs to one caller in one organization. A resource deletion disconnects
-its accounts. A credential deletion requires all of its accounts to be disconnected.
+A connection belongs to one caller in one organization. It is removed with its resource
+or credential, and when its caller leaves the organization.
 """
 
-from dataclasses import dataclass
+from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import case, delete, select
+from sqlalchemy import CursorResult, case, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.authz.connection_pins import resource_profiles
 from app.authz.org_context import OrgContext
-from app.exceptions import AppError
 from app.models.connection_profile import ConnectionProfile
 from app.models.credential import Credential
 from app.models.marketplace import SkillCredentialBinding
@@ -87,104 +86,50 @@ def binding_of(resource_type: str, resource_id: UUID) -> ColumnElement[bool]:
     return (Binding.resource_type == resource_type) & (Binding.resource_id == resource_id)
 
 
-@dataclass(frozen=True, slots=True)
-class CredentialUse:
-    resource_type: str
-    resource_id: UUID
-    is_default: bool
-    binding_scope: tuple[UUID, UUID] | None = None
-
-    def detail(self, name: str | None = None) -> dict[str, object]:
-        return {
-            "resource_type": self.resource_type,
-            "resource_id": str(self.resource_id),
-            "is_default": self.is_default,
-            **({"resource_name": name} if name else {}),
-        }
-
-
-class CredentialInUse(AppError):
-    def __init__(self, viewer_id: UUID | None, uses: list[CredentialUse]) -> None:
-        self.viewer_id = viewer_id
-        self.uses = uses
-        super().__init__(
-            "credential_in_use",
-            "이 자격 증명을 사용하는 도구의 연결을 먼저 해제해 주세요.",
-            status=409,
-            details={"resources": [use.detail() for use in uses]},
-        )
-
-
-async def require_credential_unused(
-    db: AsyncSession, credential_id: UUID, *, viewer_id: UUID | None = None
-) -> None:
-    await db.scalar(select(Credential.id).filter_by(id=credential_id).with_for_update())
-    uses: list[CredentialUse] = []
-    blocked = False
-    rows = await db.execute(
-        select(
-            Binding.user_id,
-            Binding.org_id,
-            Binding.tenant_id,
-            Binding.resource_type,
-            Binding.resource_id,
-            Binding.is_default,
-        ).where(Binding.credential_id == credential_id)
+async def drop_member_connections(db: AsyncSession, member: OrgContext) -> dict[str, int]:
+    """Locks the credentials first, in the order a credential edit takes them. Returns how
+    many it deleted, for the audit record of the exit."""
+    linked = select(ConnectionProfile.credential_id).where(my_profiles(member))
+    await db.scalars(
+        select(Credential.id)
+        .where(Credential.id.in_(linked))
+        .order_by(Credential.id)
+        .with_for_update()
     )
-    for user, org_id, tenant_id, kind, key, default in rows:
-        blocked = True
-        if user == viewer_id:
-            uses.append(CredentialUse(kind, key, default, (org_id, tenant_id)))
-    for kind, resource, target in (
-        ("tool", Tool, Tool.id),
-        ("mcp_server", McpServer, McpServer.id),
-        ("skill", SkillCredentialBinding, SkillCredentialBinding.skill_id),
-    ):
-        attached = await db.execute(
-            select(resource.user_id, target).where(resource.credential_id == credential_id)
-        )
-        for user, key in attached:
-            blocked = True
-            if user == viewer_id:
-                uses.append(CredentialUse(kind, key, True))
-    if blocked:
-        raise CredentialInUse(viewer_id, uses)
-
-
-async def remove_unused_profiles(
-    db: AsyncSession, credential_id: UUID, *, viewer_id: UUID | None = None
-) -> None:
-    await require_credential_unused(db, credential_id, viewer_id=viewer_id)
-    await db.execute(
-        delete(ConnectionProfile).where(ConnectionProfile.credential_id == credential_id)
-    )
+    connections = await db.execute(delete(Binding).where(my_bindings(member)))
+    accounts = await db.execute(delete(ConnectionProfile).where(my_profiles(member)))
+    return {
+        "connections_removed": cast("CursorResult[Any]", connections).rowcount,
+        "accounts_removed": cast("CursorResult[Any]", accounts).rowcount,
+    }
 
 
 async def drop_bindings_for(db: AsyncSession, row: object) -> None:
-    """Drop resource bindings or require an unused credential."""
+    """Every caller's connection to a deleted row; a credential in use is refused beforehand."""
     match row:
         case Tool():
-            clause = binding_of("tool", row.id)
+            gone = [delete(Binding).where(binding_of("tool", row.id))]
         case McpServer():
-            clause = binding_of("mcp_server", row.id)
+            gone = [delete(Binding).where(binding_of("mcp_server", row.id))]
         case Credential():
-            await remove_unused_profiles(db, row.id, viewer_id=row.user_id)
-            return
+            gone = [
+                delete(model).where(model.credential_id == row.id)
+                for model in (Binding, SkillCredentialBinding, ConnectionProfile)
+            ]
         case _:
             return
-    await db.execute(delete(Binding).where(clause).execution_options(synchronize_session=False))
+    for statement in gone:
+        await db.execute(statement.execution_options(synchronize_session=False))
 
 
 __all__ = [
-    "CredentialInUse",
     "selected_binding",
     "selected_resources",
     "available_profile",
-    "require_credential_unused",
-    "remove_unused_profiles",
     "account_bindings",
     "binding_of",
     "drop_bindings_for",
+    "drop_member_connections",
     "my_bindings",
     "my_profiles",
 ]

@@ -48,7 +48,7 @@ async def _owned_entry(db: AsyncSession, kind: str, row: ShareRow, user_id: UUID
         if error.code != "transfer_blocked":
             raise
         blocked = dict(error.details or {})
-    if isinstance(row, Credential) and (bindings := await credential_delete_blockers(db, row.id)):
+    if isinstance(row, Credential) and (bindings := await credential_delete_blockers(db, row)):
         blocked = {**(blocked or {}), **bindings}
     return OwnedResource(
         resource_type=kind,

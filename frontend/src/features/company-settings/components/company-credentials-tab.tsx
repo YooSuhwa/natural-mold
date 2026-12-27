@@ -18,7 +18,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { ConnectionUseNotice, resourceUses } from '@/features/connections/connection-use-notice'
+import {
+  ConnectionUseNotice,
+  connectionConflict,
+} from '@/features/connections/connection-use-notice'
 import { useOrgErrorMessage } from '@/features/organizations/lib/error-message'
 import { ApiError } from '@/lib/api/errors'
 import { useTenantCredentialMutations, useTenantCredentials } from '@/lib/hooks/use-tenant-catalog'
@@ -45,7 +48,7 @@ export function CompanyCredentialsTab({ tenantId }: { tenantId: string }) {
   const credentials = useTenantCredentials(tenantId)
   const { remove } = useTenantCredentialMutations(tenantId)
   const orgNames = useOrgNames(tenantId)
-  const uses = resourceUses(remove.error)
+  const conflict = connectionConflict(remove.error)
   const [editing, setEditing] = useState<TenantCredential | 'new' | null>(null)
   const [deleting, setDeleting] = useState<TenantCredential | null>(null)
 
@@ -122,7 +125,7 @@ export function CompanyCredentialsTab({ tenantId }: { tenantId: string }) {
           onClose={() => setEditing(null)}
         />
       ) : null}
-      {uses.length > 0 && <ConnectionUseNotice resources={uses} />}
+      {conflict && <ConnectionUseNotice {...conflict} />}
       <DeleteConfirmDialog
         open={deleting !== null}
         onOpenChange={(open) => (open ? undefined : setDeleting(null))}
@@ -134,7 +137,7 @@ export function CompanyCredentialsTab({ tenantId }: { tenantId: string }) {
           remove.mutate(deleting.id, {
             onSuccess: () => toast.success(t('deleted')),
             onError: (err) => {
-              if (resourceUses(err).length) return
+              if (connectionConflict(err)) return
               const models = referencedModels(err)
               toast.error(
                 models.length ? tRoutes('inUse', { models: models.join(', ') }) : errorMessage(err),

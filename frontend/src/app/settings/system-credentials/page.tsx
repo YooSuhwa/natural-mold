@@ -13,7 +13,10 @@ import { DomainIcon } from '@/components/shared/icon'
 import { EmptyState } from '@/components/shared/empty-state'
 import { StatusChip } from '@/components/shared/status-chip'
 import { CredentialCreateModal } from '@/components/credential/credential-create-modal'
-import { ConnectionUseNotice, resourceUses } from '@/features/connections/connection-use-notice'
+import {
+  ConnectionUseNotice,
+  connectionConflict,
+} from '@/features/connections/connection-use-notice'
 import { useSession } from '@/lib/auth/session'
 import {
   useCredentialTypes,
@@ -55,7 +58,7 @@ function SystemCredentialsPageInner() {
   const { ask, dialog } = useConfirmDialog()
   const tc = useTranslations('common')
   const deleteCred = useDeleteSystemCredential()
-  const uses = resourceUses(deleteCred.error)
+  const conflict = connectionConflict(deleteCred.error)
   const [createOpen, setCreateOpen] = useState(false)
 
   const definitionLabels = useMemo(() => {
@@ -70,7 +73,7 @@ function SystemCredentialsPageInner() {
       await deleteCred.mutateAsync(id)
       toast.success(t('toast.deleted'))
     } catch (e) {
-      if (!resourceUses(e).length)
+      if (!connectionConflict(e))
         toast.error(e instanceof Error ? e.message : t('toast.deleteFailed'))
     }
   }
@@ -139,9 +142,9 @@ function SystemCredentialsPageInner() {
               >
                 <Trash2 className="size-4" />
               </Button>
-              {deleteCred.variables === c.id && uses.length > 0 && (
+              {deleteCred.variables === c.id && conflict && (
                 <div className="basis-full">
-                  <ConnectionUseNotice resources={uses} />
+                  <ConnectionUseNotice {...conflict} />
                 </div>
               )}
             </li>

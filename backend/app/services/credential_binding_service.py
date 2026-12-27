@@ -18,7 +18,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz import audit_actions
-from app.authz.credential_binding_scope import CredentialInUse, binding_of, my_bindings, my_profiles
+from app.authz.credential_binding_scope import binding_of, my_bindings, my_profiles
+from app.authz.credential_usage import CredentialInUse
 from app.authz.error_codes import authorization_error
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import require_private_actor
@@ -85,13 +86,12 @@ async def describe_credential_conflict(
         yield
     except CredentialInUse as error:
         resources: list[dict[str, object]] = []
-        if error.viewer_id == ctx.user_id:
-            for use in error.uses:
-                name = None
-                if use.binding_scope in (None, (ctx.org_id, ctx.tenant_id)):
-                    name = await target_name(db, ctx, authz, use.resource_type, use.resource_id)
-                resources.append(use.detail(name))
-        error.details = {"resources": resources}
+        for use in error.uses:
+            name = None
+            if use.name is None and use.org_id == ctx.org_id:
+                name = await target_name(db, ctx, authz, use.resource_type, use.resource_id)
+            resources.append(use.detail(name))
+        error.details = {**(error.details or {}), "resources": resources}
         raise
 
 

@@ -224,16 +224,19 @@ describe('MemberRemovalWizard', () => {
     expect(memberExitApi.remove).not.toHaveBeenCalled()
   })
 
-  it('maps a stale version to a localized message and re-reads the preview', async () => {
+  it.each([
+    ['stale_version', /다른 사람이 먼저 변경했어요/],
+    ['credential_in_use', /새 소유자에게 이전하거나, 쓰는 사람이 연결을 해제한 뒤/],
+  ])('maps %s to a localized message and re-reads the preview', async (code, message) => {
     memberExitApi.preview.mockResolvedValue(preview({ owned: [] }))
-    memberExitApi.remove.mockRejectedValue(new ApiError(409, 'stale_version', 'stale'))
+    memberExitApi.remove.mockRejectedValue(new ApiError(409, code, 'refused'))
     renderWizard()
     const dialog = await screen.findByRole('dialog')
     await userEvent.click(await within(dialog).findByRole('button', { name: '다음' }))
     await userEvent.click(within(dialog).getByRole('button', { name: '다음' }))
     await userEvent.type(within(dialog).getByLabelText(/제거 사유/), 'policy')
     await userEvent.click(within(dialog).getByRole('button', { name: '제거' }))
-    expect(await within(dialog).findByText(/다른 사람이 먼저 변경했어요/)).toBeInTheDocument()
+    expect(await within(dialog).findByText(message)).toBeInTheDocument()
     await waitFor(() => expect(memberExitApi.preview.mock.calls.length).toBeGreaterThanOrEqual(2))
   })
 })

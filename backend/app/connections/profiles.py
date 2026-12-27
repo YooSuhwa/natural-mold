@@ -10,8 +10,9 @@ from fastapi import HTTPException
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz import audit_actions, credential_binding_scope
+from app.authz import audit_actions
 from app.authz.credential_binding_scope import my_bindings, my_profiles
+from app.authz.credential_usage import require_credential_unused
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import require_private_actor
 from app.authz.service import AuthzService
@@ -261,12 +262,11 @@ async def disconnect(
         )
     may_revoke = row.external_account_ref is not None
     if row.credential_id:
-        may_revoke = await get_for_user(db, row.credential_id, ctx) is not None
-        if may_revoke:
+        credential = await get_for_user(db, row.credential_id, ctx)
+        may_revoke = credential is not None
+        if credential is not None:
             async with describe_credential_conflict(db, ctx, authz):
-                await credential_binding_scope.require_credential_unused(
-                    db, row.credential_id, viewer_id=ctx.user_id
-                )
+                await require_credential_unused(db, credential, authz, viewer_id=ctx.user_id)
     revoked: bool | Literal["unsupported"] = "unsupported"
     if may_revoke:
         try:

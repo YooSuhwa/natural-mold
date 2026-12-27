@@ -107,6 +107,17 @@ async function manage() {
   return { user, tree }
 }
 
+async function disconnectOnly(account: Connection, outcome: boolean | 'unsupported') {
+  vi.mocked(connectionsApi.list).mockResolvedValue({
+    items: [{ ...account, used_by: [] }],
+    version,
+  })
+  vi.spyOn(connectionsApi, 'remove').mockResolvedValue({ revoked_upstream: outcome })
+  const { user } = await manage()
+  await user.click(await screen.findByRole('button', { name: account.label + ' 연결 해제' }))
+  await user.click(screen.getByRole('button', { name: '계정 연결 해제' }))
+}
+
 it('회사 계정에 영향을 주지 않고 선택한 도구의 기본 계정만 바꾼다', async () => {
   const { user } = await manage()
   expect(await screen.findByText(first.label)).toBeVisible()
@@ -161,7 +172,10 @@ it('도구 연결만 풀 때 다른 프로필의 연결과 원본 계정을 그�
 it.each([
   [true, '계정 연결을 해제하고 외부 토큰을 폐기했습니다.'],
   [false, '계정 연결은 해제했지만 외부 토큰을 폐기하지 못했습니다. 공급자에서 직접 확인해 주세요.'],
-  ['unsupported', '계정 연결을 해제했습니다. 공급자가 토큰 폐기를 지원하지 않습니다.'],
+  [
+    'unsupported',
+    '계정 연결을 해제했습니다. 외부 서비스에 허용한 권한은 남아 있으니 그 서비스의 계정 설정에서 해제해 주세요.',
+  ],
 ] as const)('외부 폐기 결과를 구분해 표시한다 (%s)', async (outcome, message) => {
   const remove = vi.spyOn(connectionsApi, 'remove').mockResolvedValue({ revoked_upstream: outcome })
   const { user } = await manage()
@@ -172,9 +186,32 @@ it.each([
   await waitFor(() => expect(screen.queryByText('외부 계정')).not.toBeInTheDocument())
   await waitFor(() => expect(remove).toHaveBeenCalledWith('third', version))
   await waitFor(() =>
-    expect(outcome === true ? toast.success : toast.warning).toHaveBeenCalledWith(message),
+    expect(vi.mocked(outcome === true ? toast.success : toast.warning).mock.lastCall?.[0]).toBe(
+      message,
+    ),
   )
 })
+
+it.each([false, 'unsupported'] as const)(
+  '몰디 계정은 해제한 뒤 남는 자격 증명과 외부 권한을 알린다 (%s)',
+  async (outcome) => {
+    await disconnectOnly(first, outcome)
+    await waitFor(() => expect(toast.warning).toHaveBeenCalled())
+    const message = vi.mocked(toast.warning).mock.lastCall?.[0]
+    expect(message).toContain('저장된 자격 증명과 외부 서비스에 허용한 권한은 남아 있습니다.')
+    expect(message).toContain('자격 증명 목록에서 삭제')
+    expect(message).toContain('외부 서비스의 계정 설정')
+  },
+)
+
+it.each([first, external])(
+  '로그인을 마치지 않은 계정은 남는 권한을 안내하지 않는다 ($provider_key)',
+  async (account) => {
+    await disconnectOnly({ ...account, status: 'pending' }, 'unsupported')
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('계정 연결을 해제했습니다.'))
+    expect(toast.warning).not.toHaveBeenCalled()
+  },
+)
 
 it('프로필이 사용 중이면 409 응답에 담긴 도구를 안내한다', async () => {
   vi.spyOn(connectionsApi, 'remove').mockRejectedValue(

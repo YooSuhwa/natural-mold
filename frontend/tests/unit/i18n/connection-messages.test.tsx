@@ -30,9 +30,9 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe.each([
-  { locale: 'ko', messages: ko },
-  { locale: 'en', messages: en },
-])('$locale connected accounts', ({ locale, messages }) => {
+  { locale: 'ko', messages: ko, others: '다른 구성원 2명이 사용 중입니다.' },
+  { locale: 'en', messages: en, others: '2 other members are using this.' },
+])('$locale connected accounts', ({ locale, messages, others }) => {
   const { profiles, providers } = messages.connections
 
   it('shows account management, usage notices and third-party controls under settings', async () => {
@@ -63,6 +63,7 @@ describe.each([
                 is_default: true,
               },
             ]}
+            otherMembers={2}
           />
           <CompanyConnectionProviders tenantId="tenant" canEdit />
         </>
@@ -72,6 +73,7 @@ describe.each([
     render(<NextIntlClientProvider {...provider.props} locale={locale} />)
     expect(await screen.findByRole('button', { name: profiles.title })).toBeVisible()
     expect(screen.getByRole('alert')).toHaveTextContent(profiles.inUse)
+    expect(screen.getByRole('alert')).toHaveTextContent(others)
     expect(screen.getByText(profiles.tool + ' · Notes')).toBeVisible()
     expect(await screen.findByText(providers.title)).toBeVisible()
     expect(
