@@ -1,4 +1,5 @@
 import { apiFetch } from './client'
+import { fetchEvaluationSet, fetchEvaluationSets, stringifyCaseJson } from './skill-case-json'
 import type {
   EvaluationOptions,
   EvaluationRunRequest,
@@ -11,7 +12,6 @@ import type {
   SkillEvaluationRun,
   SkillEvaluationRunCancelRequest,
   SkillEvaluationRunEstimate,
-  SkillEvaluationSet,
   SkillEvaluationSetCreate,
   SkillEvaluationTrial,
   SkillEvaluationTrialDetail,
@@ -28,16 +28,16 @@ function optionsBody(data: boolean | EvaluationOptions | EvaluationRunRequest) {
 
 export const skillEvaluationsApi = {
   listSets: (skillId: string, archived = false, signal?: AbortSignal) =>
-    apiFetch<SkillEvaluationSet[]>(base(skillId) + (archived ? '?archived=true' : ''), { signal }),
+    fetchEvaluationSets(base(skillId) + (archived ? '?archived=true' : ''), { signal }),
 
   createSet: (skillId: string, data: SkillEvaluationSetCreate) =>
-    apiFetch<SkillEvaluationSet>(base(skillId), {
+    fetchEvaluationSet(base(skillId), {
       method: 'POST',
-      body: JSON.stringify(data),
+      body: stringifyCaseJson(data),
     }),
 
   getSet: (skillId: string, evaluationSetId: string, signal?: AbortSignal) =>
-    apiFetch<SkillEvaluationSet>(`${base(skillId)}/${evaluationSetId}`, { signal }),
+    fetchEvaluationSet(`${base(skillId)}/${evaluationSetId}`, { signal }),
 
   agentAvailability: (
     skillId: string,

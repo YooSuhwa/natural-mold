@@ -1,4 +1,6 @@
-import type { JsonValue } from './json'
+import type { LosslessNumber } from 'lossless-json'
+
+import type { JsonPrimitive, JsonValue } from './json'
 
 export type SkillEvaluationArm = 'with_skill' | 'without_skill'
 
@@ -195,13 +197,20 @@ export type SkillLatestEvaluationSummary = {
   readonly completed_at?: string | null
 }
 
+export type SkillCaseValue =
+  | JsonPrimitive
+  | LosslessNumber
+  | SkillCaseObject
+  | readonly SkillCaseValue[]
+export type SkillCaseObject = { readonly [key: string]: SkillCaseValue }
+
 export type SkillEvaluationSet = {
   readonly id: string
   readonly skill_id: string
   readonly name: string
   readonly description?: string | null
   readonly source_kind: string
-  readonly evals: readonly JsonValue[]
+  readonly evals: readonly SkillCaseValue[]
   readonly expectations_schema_version: number
   readonly latest_run?: SkillEvaluationRun | null
   readonly latest_agent_run?: SkillEvaluationRun | null
@@ -213,13 +222,13 @@ export type SkillEvaluationSet = {
 export type SkillEvaluationSetCreate = {
   readonly name: string
   readonly description?: string | null
-  readonly evals: readonly JsonValue[]
+  readonly evals: readonly SkillCaseValue[]
 }
 
 export type SkillEvaluationSetUpdate = {
   readonly name?: string | null
   readonly description?: string | null
-  readonly evals?: readonly JsonValue[] | null
+  readonly evals?: readonly SkillCaseValue[] | null
 }
 
 export type SkillEvaluationRunCancelRequest = {

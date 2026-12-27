@@ -9,8 +9,12 @@ import {
   useSkillEvaluationCaseFeedback,
   useSkillEvaluationTrials,
 } from '@/lib/hooks/use-skill-evaluations'
-import type { JsonObject, JsonValue } from '@/lib/types/json'
-import type { SkillEvaluationRun, SkillEvaluationTrial } from '@/lib/types/skill-evaluation'
+import type { JsonObject } from '@/lib/types/json'
+import type {
+  SkillCaseValue,
+  SkillEvaluationRun,
+  SkillEvaluationTrial,
+} from '@/lib/types/skill-evaluation'
 
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 
@@ -61,7 +65,7 @@ function AgentCaseResults({
   canEdit,
 }: {
   readonly run: SkillEvaluationRun
-  readonly cases: readonly JsonValue[]
+  readonly cases: readonly SkillCaseValue[]
   readonly canEdit: boolean
 }) {
   const t = useTranslations('skill.detailDialog.evaluation.agent')
@@ -133,7 +137,7 @@ export function SkillAgentEvaluationDetail({
   readonly run: SkillEvaluationRun
   readonly canEdit: boolean
   readonly currentSkillContentHash?: string | null
-  readonly cases: readonly JsonValue[]
+  readonly cases: readonly SkillCaseValue[]
 }) {
   const t = useTranslations('skill.detailDialog.evaluation')
   const a = useTranslations('skill.detailDialog.evaluation.agent')

@@ -47,7 +47,14 @@ CASES = [
         "execute_in_skill": {"command": "ignored"},
     },
     {"prompt": "시를 써 줘", "expected_skill": None, "expected_script": None},
-    {"input": "산책을 가자", "metadata": {"expected_skill": ""}},
+    {
+        "input": "산책을 가자",
+        "metadata": {
+            "expected_skill": "",
+            "external_id": 9_007_199_254_740_993,
+            "measurements": [False, 1, 1.0, 9_007_199_254_740_995],
+        },
+    },
 ]
 
 
@@ -71,6 +78,10 @@ def assert_case_roundtrip(rows):
     assert "expected" not in second
     assert not paid.positive(third)
     assert paid.fields(third)["expected_skill"] == ""
+    assert evaluation.same_json(paid.fields(third)["external_id"], 9_007_199_254_740_993)
+    assert evaluation.same_json(
+        paid.fields(third)["measurements"], [False, 1, 1.0, 9_007_199_254_740_995]
+    )
     assert evaluation.same_json(evaluation.normalize_cases(rows), rows)
 
 

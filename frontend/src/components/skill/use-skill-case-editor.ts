@@ -1,6 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 
 import { apiFetch, ApiError } from '@/lib/api/client'
+import {
+  fetchEvaluationSet,
+  fetchEvaluationSets,
+  stringifyCaseJson,
+} from '@/lib/api/skill-case-json'
 import { useRegisterUnsavedOrgDraft } from '@/lib/org-scope/unsaved-drafts'
 import type { JsonValue } from '@/lib/types/json'
 import type { SkillEvaluationSet } from '@/lib/types/skill-evaluation'
@@ -94,7 +99,7 @@ async function getSuccessor(
     throw new Error('evaluation_revision_unavailable')
   }
 
-  const source = await apiFetch<VisibleSet>(`/api/skills/${skillId}/evaluations/${id}`, { signal })
+  const source = await fetchEvaluationSet(`/api/skills/${skillId}/evaluations/${id}`, { signal })
   if (source.id === id && source.skill_id === skillId) {
     const successor = active(source.latest_visible_id)
     if (successor) return successor
@@ -174,7 +179,7 @@ export function useSkillCaseEditor({
     setActivity('loading')
     setState({ kind: 'reload', request, failed: false })
     try {
-      const sets = await (onReload ? onReload() : apiFetch<SkillEvaluationSet[]>(path, { signal }))
+      const sets = await (onReload ? onReload() : fetchEvaluationSets(path, { signal }))
       if (signal.aborted) return
       if (request.kind === 'revision') {
         const latest = await getSuccessor(skillId, request, sets, signal)
@@ -208,25 +213,30 @@ export function useSkillCaseEditor({
       if (state.kind === 'create' && !(await checkCreateAccess(signal))) return
       const hide = action === 'hide'
       setActivity(hide ? 'hiding' : 'saving')
-      const result = await apiFetch<SkillEvaluationSet>(target ? path + '/' + target : path, {
-        method: hide ? 'DELETE' : target ? 'PUT' : 'POST',
-        headers: target ? { 'If-Match': '"' + target + '"' } : undefined,
-        body: hide
-          ? undefined
-          : JSON.stringify({
-              name: draft.name,
-              evals: draft.rows.map((row) => row.source),
-              description: base?.description,
-            }),
-        signal,
-      })
+      const url = target ? path + '/' + target : path
+      const headers = target ? { 'If-Match': '"' + target + '"' } : undefined
+      let result: SkillEvaluationSet | undefined
+      if (hide) {
+        await apiFetch<void>(url, { method: 'DELETE', headers, signal })
+      } else {
+        result = await fetchEvaluationSet(url, {
+          method: target ? 'PUT' : 'POST',
+          headers,
+          body: stringifyCaseJson({
+            name: draft.name,
+            evals: draft.rows.map((row) => row.source),
+            description: base?.description,
+          }),
+          signal,
+        })
+      }
       if (signal.aborted) return
       if (!hide && (!result?.id || result.skill_id !== skillId || result.id === target)) {
         throw new Error('evaluation_revision_unavailable')
       }
-      setBase(hide ? undefined : result)
+      setBase(result)
       setSavedRevision(draft.revision)
-      onSaved?.(hide ? null : result)
+      onSaved?.(result ?? null)
       await refresh({ kind: hide ? 'hidden' : 'saved', revision: draft.revision }, signal)
     } catch (error) {
       if (signal.aborted) return

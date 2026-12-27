@@ -1,25 +1,31 @@
 'use client'
 
 import { useMemo } from 'react'
+import { isLosslessNumber } from 'lossless-json'
 import { useTranslations } from 'next-intl'
 
 import { Skeleton } from '@/components/ui/skeleton'
 import { useSkillEvaluationCaseFeedback } from '@/lib/hooks/use-skill-evaluations'
 import { formatDisplayNumber, formatDisplayUsd } from '@/lib/utils/display-format'
 import type { JsonObject, JsonValue } from '@/lib/types/json'
-import type { SkillCaseFeedback, SkillEvaluationRun } from '@/lib/types/skill-evaluation'
+import type {
+  SkillCaseFeedback,
+  SkillCaseValue,
+  SkillEvaluationRun,
+} from '@/lib/types/skill-evaluation'
 
 import { evaluationFailure, useEvaluationMessage } from './skill-evaluation-messages'
 import { SkillEvaluationReasons } from './skill-evaluation-reasons'
 import { AnswerChecks } from './skill-evaluation-measurements'
 import { SkillBenchmarkPanel } from './skill-benchmark-panel'
+import { isCaseRecord } from './skill-case-draft'
 import { SkillCaseFeedbackControls } from './skill-case-feedback-controls'
 
 type SkillEvaluationRunDetailProps = {
   readonly canEdit?: boolean
   readonly currentSkillContentHash?: string | null
   readonly isLoading?: boolean
-  readonly cases?: readonly JsonValue[]
+  readonly cases?: readonly SkillCaseValue[]
   readonly run: SkillEvaluationRun | null
   readonly skillId?: string | null
 }
@@ -39,7 +45,8 @@ function numberValue(record: Readonly<Record<string, JsonValue>> | null | undefi
   return typeof value === 'number' ? value : null
 }
 
-function textValue(value: JsonValue | undefined): string | null {
+function textValue(value: SkillCaseValue | undefined): string | null {
+  if (isLosslessNumber(value)) return value.toString()
   if (typeof value === 'string' && value.trim().length > 0) return value
   if (typeof value === 'number' || typeof value === 'boolean') return String(value)
   return null
@@ -212,7 +219,7 @@ export function SkillEvaluationRunDetail({
               const caseIndex = typeof record?.case_index === 'number' ? record.case_index : index
               const title = textValue(record?.name) ?? t('caseTitle', { number: caseIndex + 1 })
               const original = cases?.[caseIndex]
-              const query = jsonRecord(original ?? null)
+              const query = isCaseRecord(original) ? original : null
               const input = textValue(query?.input ?? query?.prompt ?? original)
               const expected = textValue(query?.expected ?? query?.expected_output)
               const status = textValue(record?.status)

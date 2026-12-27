@@ -1,4 +1,7 @@
-import type { JsonObject, JsonValue } from '@/lib/types/json'
+import { isLosslessNumber } from 'lossless-json'
+
+import { parseCaseJson, stringifyCaseJson } from '@/lib/api/skill-case-json'
+import type { SkillCaseObject, SkillCaseValue } from '@/lib/types/skill-evaluation'
 
 const fields = {
   input: ['input', 'prompt', 'question'],
@@ -16,26 +19,32 @@ type EditableValue = {
 }
 
 export type DraftCase = {
-  readonly source: JsonObject
+  readonly source: SkillCaseObject
   readonly input: EditableValue
   readonly expected: EditableValue
   readonly negative: boolean
 }
 
-function isRecord(value: JsonValue | undefined): value is JsonObject {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
+export function isCaseRecord(value: SkillCaseValue | undefined): value is SkillCaseObject {
+  return (
+    value !== null && typeof value === 'object' && !Array.isArray(value) && !isLosslessNumber(value)
+  )
 }
 
-function read(source: JsonObject, key: Field): JsonValue | undefined {
-  const nested = isRecord(source.metadata) ? source.metadata : {}
+function read(source: SkillCaseObject, key: Field): SkillCaseValue | undefined {
+  const nested = isCaseRecord(source.metadata) ? source.metadata : {}
   for (const row of [source, nested]) {
     for (const alias of fields[key]) if (Object.hasOwn(row, alias)) return row[alias]
   }
 }
 
-function replace(source: JsonObject, key: Field, value: JsonValue | undefined): JsonObject {
+function replace(
+  source: SkillCaseObject,
+  key: Field,
+  value: SkillCaseValue | undefined,
+): SkillCaseObject {
   const next = { ...source }
-  const nested = isRecord(source.metadata) ? { ...source.metadata } : null
+  const nested = isCaseRecord(source.metadata) ? { ...source.metadata } : null
   for (const alias of fields[key]) {
     delete next[alias]
     if (nested) delete nested[alias]
@@ -45,14 +54,14 @@ function replace(source: JsonObject, key: Field, value: JsonValue | undefined): 
   return next
 }
 
-function editable(value: JsonValue | undefined): EditableValue {
+function editable(value: SkillCaseValue | undefined): EditableValue {
   const structured = value != null && typeof value !== 'string'
-  const text = structured ? JSON.stringify(value, null, 2) : (value ?? '')
+  const text = structured ? stringifyCaseJson(value, 2) : (value ?? '')
   return { text, structured, invalid: false }
 }
 
-export function draftCase(value: JsonValue): DraftCase {
-  const source = isRecord(value) ? value : { input: String(value) }
+export function draftCase(value: SkillCaseValue): DraftCase {
+  const source = isCaseRecord(value) ? value : { input: String(value) }
   const target = read(source, 'expected_skill')
   return {
     source,
@@ -66,18 +75,22 @@ export function newCase(slug?: string) {
   return draftCase(slug ? { input: '', expected_skill: slug } : { input: '' })
 }
 
+function caseType(value: SkillCaseValue | undefined) {
+  if (isLosslessNumber(value)) return 'number'
+  return Array.isArray(value) ? 'array' : typeof value
+}
+
 export function editCaseText(row: DraftCase, key: 'input' | 'expected', text: string): DraftCase {
   const field = { ...row[key], text, invalid: false }
   const original = read(row.source, key)
-  let value: JsonValue = text
+  let value: SkillCaseValue = text
   if (field.structured) {
     try {
-      value = JSON.parse(text)
+      value = parseCaseJson(text)
       field.invalid =
         value === null ||
-        typeof value !== typeof original ||
-        Array.isArray(value) !== Array.isArray(original) ||
-        (key === 'input' && (!isRecord(value) || !Object.keys(value).length))
+        caseType(value) !== caseType(original) ||
+        (key === 'input' && (!isCaseRecord(value) || !Object.keys(value).length))
     } catch {
       field.invalid = true
     }
@@ -103,14 +116,14 @@ export function readyToSave(row: DraftCase): boolean {
 
 export function hasOversizedCase(rows: readonly DraftCase[]) {
   const encoder = new TextEncoder()
-  const bytes = (value: JsonValue | undefined) =>
-    value === undefined ? 0 : encoder.encode(JSON.stringify(value)).byteLength
-  const hasOversizedField = (source: JsonObject) =>
+  const bytes = (value: SkillCaseValue | undefined) =>
+    value === undefined ? 0 : encoder.encode(stringifyCaseJson(value)).byteLength
+  const hasOversizedField = (source: SkillCaseObject) =>
     limitedFields.some((key) => bytes(source[key]) > 16_384)
   return rows.some(
     ({ source }) =>
       bytes(source) > 32_768 ||
       hasOversizedField(source) ||
-      (isRecord(source.metadata) && hasOversizedField(source.metadata)),
+      (isCaseRecord(source.metadata) && hasOversizedField(source.metadata)),
   )
 }

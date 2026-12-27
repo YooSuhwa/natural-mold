@@ -2,13 +2,13 @@ import { fireEvent } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { render, screen, userEvent, waitFor } from '../../../../tests/test-utils'
-import { apiFetch } from '@/lib/api/client'
+import { apiFetchText } from '@/lib/api/client'
 import type { JsonObject } from '@/lib/types/json'
 import { CaseEditor } from '../skill-case-editor'
 
 vi.mock('@/lib/api/client', async (original) => ({
   ...(await original<typeof import('@/lib/api/client')>()),
-  apiFetch: vi.fn(),
+  apiFetchText: vi.fn(),
 }))
 
 const original = {
@@ -25,7 +25,9 @@ const original = {
 async function edit(cases: readonly JsonObject[], slug?: string) {
   const user = userEvent.setup()
   const saved = { ...original, id: 'new', evals: cases }
-  vi.mocked(apiFetch).mockResolvedValueOnce(saved).mockResolvedValueOnce([saved])
+  vi.mocked(apiFetchText)
+    .mockResolvedValueOnce(JSON.stringify(saved))
+    .mockResolvedValueOnce(JSON.stringify([saved]))
   render(<CaseEditor skillId="skill" slug={slug} set={{ ...original, evals: cases }} />)
   await user.click(screen.getByRole('button', { name: '평가 세트 수정' }))
   return user
@@ -34,7 +36,7 @@ async function edit(cases: readonly JsonObject[], slug?: string) {
 async function request(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: '새 버전 저장' }))
   await waitFor(() =>
-    expect(apiFetch).toHaveBeenCalledWith(
+    expect(apiFetchText).toHaveBeenCalledWith(
       '/api/skills/skill/evaluations/old',
       expect.objectContaining({
         method: 'PUT',
@@ -42,13 +44,13 @@ async function request(user: ReturnType<typeof userEvent.setup>) {
       }),
     ),
   )
-  const body = vi.mocked(apiFetch).mock.calls[0][1]?.body
+  const body = vi.mocked(apiFetchText).mock.calls[0][1]?.body
   if (typeof body !== 'string') throw new Error('Expected a JSON body when saving a set.')
   return JSON.parse(body)
 }
 
 beforeEach(() => {
-  vi.mocked(apiFetch).mockReset()
+  vi.mocked(apiFetchText).mockReset()
 })
 
 describe('CaseEditor data round trip', () => {
@@ -109,7 +111,7 @@ describe('CaseEditor data round trip', () => {
     fireEvent.change(input, { target: { value: '{"year":' } })
     expect(input).toHaveAttribute('aria-invalid', 'true')
     expect(screen.getByRole('button', { name: '새 버전 저장' })).toBeDisabled()
-    expect(apiFetch).not.toHaveBeenCalled()
+    expect(apiFetchText).not.toHaveBeenCalled()
     fireEvent.change(input, { target: { value: '{"year": 2026}' } })
     fireEvent.change(expected, { target: { value: '[true,0,null]' } })
     expect(await request(user)).toMatchObject({

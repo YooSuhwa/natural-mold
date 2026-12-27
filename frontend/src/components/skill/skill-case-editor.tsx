@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl'
 import { useConfirmDialog } from '@/components/shared/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { stringifyCaseJson } from '@/lib/api/skill-case-json'
 import { escapeWithin } from '@/lib/display/escape-within'
 import { cn } from '@/lib/utils'
 import type { SkillEvaluationSet } from '@/lib/types/skill-evaluation'
@@ -89,9 +90,7 @@ function LatestVersion({
             {row.negative && <p>{t('negative')}</p>}
             <details>
               <summary className="min-h-11 cursor-pointer">{t('caseEditor.details')}</summary>
-              <pre className="text-caption whitespace-pre-wrap">
-                {JSON.stringify(value, null, 2)}
-              </pre>
+              <pre className="text-caption whitespace-pre-wrap">{stringifyCaseJson(value, 2)}</pre>
             </details>
           </div>
         )

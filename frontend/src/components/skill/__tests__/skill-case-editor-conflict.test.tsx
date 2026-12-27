@@ -4,13 +4,16 @@ import { NextIntlClientProvider } from 'next-intl'
 
 import en from '../../../../messages/en.json'
 import { render, screen, userEvent, waitFor, within } from '../../../../tests/test-utils'
-import { apiFetch, ApiError } from '@/lib/api/client'
+import { ApiError } from '@/lib/api/client'
 import { hasUnsavedOrgDrafts } from '@/lib/org-scope/unsaved-drafts'
 import { CaseEditor } from '../skill-case-editor'
 
+const api = vi.hoisted(() => vi.fn<typeof import('@/lib/api/client').apiFetch>())
+
 vi.mock('@/lib/api/client', async (original) => ({
   ...(await original<typeof import('@/lib/api/client')>()),
-  apiFetch: vi.fn(),
+  apiFetch: api,
+  apiFetchText: async (...args: Parameters<typeof api>) => JSON.stringify(await api(...args)),
 }))
 
 const path = '/api/skills/skill/evaluations'
@@ -30,7 +33,6 @@ const saved = { ...first, id: 'saved' }
 const later = new ApiError(503, 'server_busy', 'internal reason')
 const conflict = (latest: string | null) =>
   new ApiError(412, 'stale_version', 'changed', { latest })
-const api = vi.mocked(apiFetch)
 const button = (name: string) => screen.getByRole('button', { name })
 const nameField = () => screen.getByRole('textbox', { name: '평가 세트 이름' })
 
