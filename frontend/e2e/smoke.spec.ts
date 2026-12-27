@@ -1,3 +1,4 @@
+import type { APIRequestContext } from '@playwright/test'
 import en from '../messages/en.json'
 import { checkDesignSurface } from './helpers/design-baseline'
 import { designPages } from './helpers/design-routes'
@@ -14,6 +15,21 @@ async function getEntityId(responseBody: unknown, resource: string): Promise<str
     throw new Error(`E2E ${resource} response did not include an id`)
   }
   return responseBody.id
+}
+
+async function removeSmokeAgent(request: APIRequestContext, agentId: string) {
+  if (!agentId) return
+  const headers = await loginApi(request).catch(() => {
+    throw new Error('임시 에이전트 삭제를 위한 재로그인에 실패했습니다.')
+  })
+  const response = await request
+    .delete(`${API_BASE}/api/agents/${agentId}`, {
+      headers: { ...headers, Connection: 'close' },
+    })
+    .catch(() => {
+      throw new Error('임시 에이전트 삭제 요청의 응답을 받지 못했습니다.')
+    })
+  expect(response.ok(), `임시 에이전트 삭제 실패 (HTTP ${response.status()})`).toBeTruthy()
 }
 
 test.beforeEach(async ({ page }) => {
@@ -168,10 +184,9 @@ test.describe('Smoke Test - Dynamic Pages', () => {
 
   let agentId: string
   let conversationId: string
-  let csrfHeaders: Record<string, string>
 
   test.beforeAll(async ({ request }) => {
-    csrfHeaders = await loginApi(request)
+    const csrfHeaders = await loginApi(request)
 
     const modelId = await scriptedModelId(request)
 
@@ -187,7 +202,7 @@ test.describe('Smoke Test - Dynamic Pages', () => {
     agentId = await getEntityId(await agentRes.json(), 'agent')
 
     const convRes = await request.post(`${API_BASE}/api/agents/${agentId}/conversations`, {
-      headers: csrfHeaders,
+      headers: { ...csrfHeaders, Connection: 'close' },
       data: {},
     })
     expect(convRes.ok()).toBeTruthy()
@@ -195,13 +210,7 @@ test.describe('Smoke Test - Dynamic Pages', () => {
   })
 
   test.afterAll(async ({ request }) => {
-    if (agentId) {
-      const cleanupHeaders = await loginApi(request)
-      const deleteRes = await request.delete(`${API_BASE}/api/agents/${agentId}`, {
-        headers: cleanupHeaders,
-      })
-      expect(deleteRes.ok(), `DELETE agent ${agentId} → ${deleteRes.status()}`).toBeTruthy()
-    }
+    await removeSmokeAgent(request, agentId)
   })
 
   test('/agents/[id]/conversations/[cid] - chat page loads', async ({ page, errors }) => {
@@ -259,10 +268,9 @@ test.describe('Smoke Test - Chat Navigator', () => {
 
   let agentId: string
   let conversationId: string
-  let csrfHeaders: Record<string, string>
 
   test.beforeAll(async ({ request }) => {
-    csrfHeaders = await loginApi(request)
+    const csrfHeaders = await loginApi(request)
 
     const modelId = await scriptedModelId(request)
     const agentRes = await request.post(`${API_BASE}/api/agents`, {
@@ -277,7 +285,7 @@ test.describe('Smoke Test - Chat Navigator', () => {
     agentId = await getEntityId(await agentRes.json(), 'agent')
 
     const convRes = await request.post(`${API_BASE}/api/agents/${agentId}/conversations`, {
-      headers: csrfHeaders,
+      headers: { ...csrfHeaders, Connection: 'close' },
       data: { title: 'Navigator smoke session' },
     })
     expect(convRes.ok()).toBeTruthy()
@@ -285,13 +293,7 @@ test.describe('Smoke Test - Chat Navigator', () => {
   })
 
   test.afterAll(async ({ request }) => {
-    if (agentId) {
-      const cleanupHeaders = await loginApi(request)
-      const deleteRes = await request.delete(`${API_BASE}/api/agents/${agentId}`, {
-        headers: cleanupHeaders,
-      })
-      expect(deleteRes.ok(), `DELETE agent ${agentId} → ${deleteRes.status()}`).toBeTruthy()
-    }
+    await removeSmokeAgent(request, agentId)
   })
 
   test('sidebar renders the agent group with a session row and row menu', async ({
@@ -342,8 +344,11 @@ test.describe('Smoke Test - Chat Navigator', () => {
     await page
       .getByRole('textbox', { name: '에이전트 또는 대화 검색' })
       .fill('Navigator smoke session')
-    await expect(page.getByText('검색 결과')).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByText('Navigator smoke session').first()).toBeVisible()
+    await expect(page.getByText('검색 결과', { exact: true })).toBeVisible({ timeout: 15_000 })
+    const href = `/agents/${agentId}/conversations/${conversationId}`
+    const result = page.locator(`[data-chat-session-href="${href}"]`)
+    await expect(result.getByText('Navigator smoke session', { exact: true })).toBeVisible()
+    await expect(result.getByRole('link')).toHaveAttribute('href', href)
     await expect(page.getByText('검색 결과가 없습니다')).toHaveCount(0)
 
     expect(errors.console).toEqual([])
@@ -355,14 +360,13 @@ test.describe('Smoke Test - Dialogs', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
 
   let agentId: string
-  let csrfHeaders: Record<string, string>
 
   test.beforeAll(async ({ request }) => {
-    csrfHeaders = await loginApi(request)
+    const csrfHeaders = await loginApi(request)
 
     const modelId = await scriptedModelId(request)
     const agentRes = await request.post(`${API_BASE}/api/agents`, {
-      headers: csrfHeaders,
+      headers: { ...csrfHeaders, Connection: 'close' },
       data: {
         name: '일정 관리 도우미',
         system_prompt: 'Test agent for dialog smoke tests.',
@@ -374,13 +378,7 @@ test.describe('Smoke Test - Dialogs', () => {
   })
 
   test.afterAll(async ({ request }) => {
-    if (agentId) {
-      const cleanupHeaders = await loginApi(request)
-      const deleteRes = await request.delete(`${API_BASE}/api/agents/${agentId}`, {
-        headers: cleanupHeaders,
-      })
-      expect(deleteRes.ok(), `DELETE agent ${agentId} → ${deleteRes.status()}`).toBeTruthy()
-    }
+    await removeSmokeAgent(request, agentId)
   })
 
   test('models page - "모델 추가" dialog opens', async ({ page, errors }) => {
