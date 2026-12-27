@@ -320,7 +320,7 @@ header, so the replay does not cover it.
 without a skill, one with the correct skill and one with a deliberately faulty script.
 `wrong` means the script ran successfully but produced incorrect data. The recorder
 keeps the grader's original response even when its explanation is inaccurate.
-See [the cost and case review](qa/skill-agent-evaluation.md#recorded-trials).
+See [the cost and case review](qa/skill-agent-evaluation.md#실모델-응답을-녹화하고-다시-실행한-결과).
 
 Run both forms of replay from `backend`. Neither calls a model or needs a provider key.
 The second command uses Docker for an isolated OpenSandbox server.
