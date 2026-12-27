@@ -110,7 +110,7 @@ def build_tool_manifest_prompt(
     lines: dict[str, str] = {}
     substituted = False
     for tool in allowed:
-        if catalog and tool.name in catalog.names:
+        if catalog and tool.name in catalog.unpinned:
             continue
         if tool.name in lines:
             continue

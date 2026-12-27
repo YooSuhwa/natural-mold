@@ -13,10 +13,12 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from functools import lru_cache
 from typing import Any
 
-from langchain.agents.middleware import AgentMiddleware
+from langchain.agents.middleware import AgentMiddleware, ModelRequest
 from langchain.agents.middleware.tool_search import SearchHit, ToolSearchMiddleware
 from langchain_core.messages import HumanMessage
 from langchain_core.tools import BaseTool
+
+from app.tool_gateway.catalog import ToolCatalog
 
 type Catalog = Callable[[Mapping[str, Any], Any], Awaitable[Sequence[BaseTool]]]
 
@@ -41,7 +43,9 @@ def _document(tool: BaseTool) -> str:
     known = tool.metadata or {}
     server = str(known.get("server_name") or "")
     korean = str(known.get(SEARCH_TEXT) or "")
-    return f"{server} {tool.name} {tool.description} {' '.join(tool.args)} {korean}"
+    schema = tool.args_schema
+    fields = (schema.get("properties") or ()) if isinstance(schema, dict) else tool.args
+    return f"{server} {tool.name} {tool.description} {' '.join(fields)} {korean}"
 
 
 class _Index:
@@ -110,11 +114,21 @@ class FoundToolMiddleware(AgentMiddleware):
         return await handler(request)
 
 
+class VisibleToolSearchMiddleware(ToolSearchMiddleware[Any, Any]):
+    """Keep pinned and recent tools in the model's list, still within reach of ``call_tool``."""
+
+    def prepare_request(
+        self, request: ModelRequest[Any], catalog: Mapping[str, BaseTool]
+    ) -> ModelRequest[Any]:
+        hidden = ToolCatalog(tuple(catalog.values())).hidden(request.state)
+        return super().prepare_request(request, {n: t for n, t in catalog.items() if n in hidden})
+
+
 def tool_search(catalog: Catalog, *, k: int = 5) -> list[AgentMiddleware[Any, Any, Any]]:
     """The two middlewares belong together, in this order."""
     return [
         FoundToolMiddleware(catalog),
-        ToolSearchMiddleware(
+        VisibleToolSearchMiddleware(
             retriever=KoreanToolRetriever(k),
             searchable_tools=catalog,
             loading="dispatch",

@@ -121,6 +121,12 @@ def test_an_english_query_finds_a_tool_the_question_does_not_name():
     assert _ranked("send email", "김 대리에게 알려 줘", _catalog([]))[0] == "send_mail"
 
 
+def test_a_tool_that_declares_no_arguments_is_still_found():
+    boards = _tool("list_boards", "List boards", [])
+    boards.args_schema = {"type": "object"}
+    assert _ranked("list boards", "", [boards]) == ["list_boards"]
+
+
 def test_the_exact_name_comes_first():
     assert _ranked("delete_repo", "이슈 등록", _catalog([]))[0] == "delete_repo"
 

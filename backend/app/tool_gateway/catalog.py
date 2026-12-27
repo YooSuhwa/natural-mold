@@ -31,7 +31,7 @@ def search_metadata(ref: ToolRef) -> dict[str, Any]:
 def _external(tool: BaseTool) -> bool:
     metadata = tool.metadata or {}
     key = str(metadata.get("resource_key") or ref_of(tool).key)
-    return key.startswith(("mcp:", "tool:", "provider:")) and not metadata.get("pinned")
+    return key.startswith(("mcp:", "tool:", "provider:"))
 
 
 def _recent(messages: Sequence[Any], allowed: frozenset[str]) -> set[str]:
@@ -53,15 +53,17 @@ class ToolCatalog:
 
     def __init__(self, tools: Sequence[BaseTool]) -> None:
         self.tools = tuple(tool for tool in tools if _external(tool))
-        self.names = frozenset(tool.name for tool in self.tools)
+        self.unpinned = frozenset(
+            tool.name for tool in self.tools if not (tool.metadata or {}).get("pinned")
+        )
 
     def hidden(self, state: Mapping[str, Any]) -> frozenset[str]:
         """The tools this step's model call leaves out."""
-        return self.names - _recent(state.get("messages", ()), self.names)
+        return self.unpinned - _recent(state.get("messages", ()), self.unpinned)
 
-    async def __call__(self, state: Mapping[str, Any], _runtime: Any) -> Sequence[BaseTool]:
-        hidden = self.hidden(state)
-        return [tool for tool in self.tools if tool.name in hidden]
+    async def __call__(self, _state: Mapping[str, Any], _runtime: Any) -> Sequence[BaseTool]:
+        """Pins and recent tools too: the model searches for and dispatches ones it already sees."""
+        return self.tools
 
 
 def sent_tools(request: ModelRequest[Any]) -> list[Any]:
@@ -78,7 +80,7 @@ def selected_catalog(model: Any, tools: Sequence[Any]) -> ToolCatalog | None:
         return None
     bound = [tool for tool in tools if isinstance(tool, BaseTool)]
     catalog = ToolCatalog(bound)
-    if not catalog.tools:
+    if not catalog.unpinned:
         return None
     profile = getattr(model, "profile", None) or {}
     window = profile.get("max_input_tokens") if isinstance(profile, Mapping) else None

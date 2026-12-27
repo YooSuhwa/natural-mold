@@ -26,9 +26,10 @@ from tests.tool_gateway.test_tool_search import ASK, NAME, _call, _Script
 
 PROFILE: ModelProfile = {"max_input_tokens": 128_000}
 ASKS = {NAME: {"allowed_decisions": ["approve", "reject"]}}
+TITLES = ["로그인", "로그아웃"]
 STEPS = [
     _call("tool_search", "find", query=NAME),
-    _call("call_tool", "pick", name=NAME, arguments={"title": "로그인"}),
+    *(_call("call_tool", title, name=NAME, arguments={"title": title}) for title in TITLES),
     AIMessage("완료"),
 ]
 
@@ -72,6 +73,9 @@ def _agent(
     model = _Meter(steps=STEPS, offered=[], sent=sent, profile=PROFILE)
     tools: list[Any] = _long_tools(ran)
     options["interrupt_on"] = ASKS
+    if place == "pins":
+        for pin in tools[:-1]:
+            pin.metadata = {**pin.metadata, "pinned": True}
     if place == "main":
         from app.agent_runtime.moldy_platform import tool
         from app.services.moldy_platform import read
@@ -91,11 +95,12 @@ def _config() -> Any:
 
 async def _find_approve_run(graph: Any, first: Any, config: Any, ran: list[str]) -> None:
     state = await graph.ainvoke(first, config, durability="sync")
-    [action] = state["__interrupt__"][0].value["action_requests"]
-    assert (action["name"], action["args"], ran) == (NAME, {"title": "로그인"}, [])
-    approve = Command(resume={"decisions": [{"type": "approve"}]})
-    state = await graph.ainvoke(approve, config, durability="sync")
-    assert (state["messages"][-1].text, ran) == ("완료", [NAME])
+    for times, title in enumerate(TITLES):
+        [action] = state["__interrupt__"][0].value["action_requests"]
+        assert (action["name"], action["args"], ran) == (NAME, {"title": title}, [NAME] * times)
+        approve = Command(resume={"decisions": [{"type": "approve"}]})
+        state = await graph.ainvoke(approve, config, durability="sync")
+    assert (state["messages"][-1].text, ran) == ("완료", [NAME, NAME])
 
 
 @pytest.mark.parametrize("place", ["agent", "main", "child"])
@@ -120,10 +125,17 @@ async def test_an_attached_file_reaches_an_agent_with_400_long_tools(tmp_path: P
 
 
 @pytest.mark.parametrize(
-    ("place", "error"), [("agent", ContextOverflowError), ("main", MainInputLimitExceeded)]
+    ("place", "words", "error"),
+    [
+        ("agent", 120_000, ContextOverflowError),
+        ("main", 120_000, MainInputLimitExceeded),
+        ("pins", 1, ContextOverflowError),
+    ],
 )
-async def test_a_request_too_long_to_send_still_stops(place: str, error: type[Exception]) -> None:
-    graph, sent = _agent(place, [], prompt="긴 지침 " * 120_000)
+async def test_a_request_too_long_to_send_still_stops(
+    place: str, words: int, error: type[Exception]
+) -> None:
+    graph, sent = _agent(place, [], prompt="긴 지침 " * words)
     question = HumanMessage(ASK, id="q")
     with pytest.raises(error):
         await graph.ainvoke({"messages": [question]}, _config(), durability="sync")
