@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
@@ -31,6 +30,7 @@ from app.tools.keys import (
 )
 from app.tools.registry import registry
 from app.tools.risk import ToolRiskLevel, mcp_tool_risk, risk_from_tool_config
+from app.tools.wording import stated_tier
 
 _LEVELS = {
     ToolRiskLevel.READ_ONLY: 0,
@@ -54,17 +54,6 @@ _BUILTINS = {
     SKILL_TOOL: 3,
 }
 _GROUPS = {SKILL_TOOL, DELEGATION_TOOL, *BACKGROUND_DELEGATION_TOOLS}
-_HIGH = re.compile(
-    r"\b(?:pay|payment|payments|purchase|checkout|charge|refund|transfer|remit|send|"
-    r"publish|share|broadcast|sendmail|postmessage|post (?:message|comment|tweet)|"
-    r"delete|remove|erase|purge|destroy|drop|grant|invite|chmod|revoke|assign role|authorize|"
-    r"execute|eval|run (?:code|script|command))\b|"
-    r"결제|송금|환불|구매|지불|발송|전송|보내기|게시|공개|발행|삭제|제거|권한\s*(?:부여|변경)|초대"
-)
-_BULK = re.compile(
-    r"\b(?:bulk|export|download|batch|(?:read|fetch|get|list) all)\b|"
-    r"대량|일괄|다운로드|내려받|내보내|전체\s*조회"
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,11 +99,7 @@ def base_tier(
         return 3
     if name == "google_chat_message":
         return 3
-    label = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", f"{name} {description or ''}")
-    words = re.sub(r"[\W_]+", " ", label.casefold())
-    if _HIGH.search(words):
-        return 3
-    return 2 if _BULK.search(words) else floor
+    return max(floor, stated_tier(name, description or ""))
 
 
 def _instance(tool: Tool | McpTool, base: int, digest: str, shared: bool) -> TierInfo:

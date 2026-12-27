@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import uuid
 from pathlib import Path
 from typing import Literal
@@ -10,8 +11,11 @@ from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
 from app.models.skill import Skill
 from app.models.tool import Tool
+from app.tools import wording
 from app.tools.risk import ToolRiskLevel as Level
 from app.tools.tiers import base_tier, builtin_tier, mcp_tier, skill_tier, tool_tier
+
+CASES = Path(__file__).with_name("tool_tiers.csv")
 
 
 @pytest.mark.parametrize(
@@ -38,6 +42,26 @@ from app.tools.tiers import base_tier, builtin_tier, mcp_tier, skill_tier, tool_
 )
 def test_catalog_operation_risk(level: Level, name: str, expected: int) -> None:
     assert base_tier(level, name) == expected
+
+
+def test_a_tool_is_judged_by_what_it_says_it_does() -> None:
+    with CASES.open(encoding="utf-8", newline="") as file:
+        rows = list(csv.DictReader(file))
+    wrong = [
+        f"{row['tier']} -> {tier} | {row['name']} | {row['description']}"
+        for row in rows
+        if (tier := base_tier(Level.EXTERNAL_MUTATION, row["name"], description=row["description"]))
+        != int(row["tier"])
+    ]
+    assert not wrong, "사례의 등급이 달라졌습니다(기대값 -> 판정).\n" + "\n".join(wrong)
+
+
+def test_a_text_too_long_to_read_is_tier_three(monkeypatch: pytest.MonkeyPatch) -> None:
+    reads = "Reads one row of the report. "
+    assert base_tier(Level.READ_ONLY, "get_row", description=reads * 300) == 0
+    monkeypatch.setattr(wording, "_sentences", lambda _: pytest.fail("긴 설명을 읽었습니다."))
+    long = reads * 400 + "Then deletes the report."
+    assert base_tier(Level.READ_ONLY, "get_row", description=long) == 3
 
 
 def test_legacy_rows_and_builtin_tiers() -> None:
