@@ -13,7 +13,7 @@ from app.models import ConversationRunToolReceipt
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 from app.tool_gateway.approvals import authorize, grant_for_call, reask
 from app.tool_gateway.contracts import PreparedCall, ToolCallContext, ToolDescriptor
-from app.tool_gateway.dispatch import _run, _session
+from app.tool_gateway.dispatch import _run, run_session
 from app.tool_gateway.results import failure_message, refused
 from app.tools.keys import part_named, parts_of, ref_of
 from app.tools.risk import get_tool_risk
@@ -34,7 +34,7 @@ async def review_native(request: Any) -> ToolMessage | ApprovedCall | None:
     if not run_id or not tenant:
         return None
     ctx = ToolCallContext(tenant_id=str(tenant), run_id=str(run_id), config=config)
-    async with _session(UUID(str(tenant))) as db:
+    async with run_session(UUID(str(tenant))) as db:
         run = await _run(db, ctx)
         if not run:
             return failure_message(refused("availability_unknown"), call["name"], call["id"])

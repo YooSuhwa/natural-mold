@@ -452,8 +452,9 @@ async function verifyWrite(
     ).toEqual(issued)
     expect(restored.messages.filter((message) => message.role === 'tool')).toEqual(results)
     expect(resultsForStoredToolCall(await readOwnedChatMessages(request, chat), proposal)).toEqual(
-      retained,
+      lost ? [expect.stringContaining(forModel)] : retained,
     )
+    expect(fixture.modelResults).toContainEqual(expect.stringContaining(forModel))
     expect(await resumedRun()).toMatchObject(expectedRun)
     expect(await approvals(request, chat, 'pending')).toEqual([])
     expect(await approvals(request, chat, 'done')).toEqual(decided)

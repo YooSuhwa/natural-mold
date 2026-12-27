@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
-async def _session(tenant_id: UUID) -> AsyncIterator[AsyncSession]:
+async def run_session(tenant_id: UUID) -> AsyncIterator[AsyncSession]:
     fence = current_run_fence()
     async with (
         open_run_session(fence)
@@ -184,7 +184,7 @@ async def begin_dispatch(
         standalone = not ctx.run_id or ctx.app_invocation
         if standalone and session is not None:
             return await _without_run(session, ctx, call)
-        async with _session(UUID(ctx.tenant_id)) as db:
+        async with run_session(UUID(ctx.tenant_id)) as db:
             if standalone:
                 return await _without_run(db, ctx, call)
             run = await _run(db, ctx, call)
@@ -223,7 +223,7 @@ async def finish_dispatch(
     current = current_dispatch(call.call_id)
     if current:
         current.outcome = result.outcome
-    async with _session(UUID(ctx.tenant_id)) as db:
+    async with run_session(UUID(ctx.tenant_id)) as db:
         run = await _run(db, ctx, call)
         if not run:
             raise ToolRecoveryBlocked("tool_receipt_conflict")

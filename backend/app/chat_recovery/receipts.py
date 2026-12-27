@@ -11,11 +11,14 @@ from typing import Any, Final, Literal
 from uuid import UUID
 
 from langgraph.errors import GraphBubbleUp
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.agent_runtime.write_failure import UnconfirmedEffectText
+from app.authz.conversation_run_scope import same_conversation_predicate
 from app.chat_recovery.fence import RunFence, lock_run_fence, open_run_session
+from app.models.conversation_child_task import ConversationChildTask
 from app.models.conversation_run import ConversationRun, ConversationRunToolReceipt
 
 AUTH_REJECTED: Final = "auth_rejected"
@@ -309,3 +312,67 @@ async def blocking_receipt_code(
         if status in ("completed", AUTH_REJECTED) and missing_result and call_id not in confirmed:
             missing = True
     return "tool_result_unavailable" if missing else None
+
+
+CallEnding = Literal["unconfirmed", "finished"]
+
+
+async def call_endings(
+    db: AsyncSession,
+    tenant_id: UUID,
+    run_id: UUID,
+    call_ids: Collection[str],
+    *,
+    asked: Collection[str],
+) -> dict[str, CallEnding]:
+    """How calls whose answer this chat does not hold ended, for those that may have an effect.
+
+    ``unconfirmed``: a write that left and got no answer. ``finished``: a write that was
+    answered before its answer was lost. A delegated call is unconfirmed when the child wrote
+    something: what its run sent beyond the calls the chat itself ``asked`` for.
+    """
+    receipt, child, this = (
+        ConversationRunToolReceipt,
+        ConversationChildTask,
+        aliased(ConversationRun),
+    )
+    wrote = and_(
+        receipt.effect_kind != "read",
+        receipt.status != AUTH_REJECTED,
+        receipt.outcome.is_distinct_from("refused"),
+    )
+    here = (
+        select(ConversationRun.id)
+        .join(this, same_conversation_predicate(this))
+        .where(this.id == run_id, this.tenant_id == tenant_id)
+    )
+    delegated = await db.execute(
+        select(child.tool_call_id, child.current_run_id).where(
+            child.run_id.in_(here), child.tool_call_id.in_(call_ids)
+        )
+    )
+    children = dict(delegated.tuples().all())
+    own = await db.execute(
+        select(receipt.tool_call_id, receipt.status, receipt.outcome).where(
+            receipt.run_id.in_(here),
+            receipt.tool_call_id.in_(set(call_ids) - children.keys()),
+            wrote,
+        )
+    )
+    endings: dict[str, CallEnding] = {}
+    for call_id, status, outcome in own:
+        if status == "completed" and outcome in (None, "success"):
+            endings.setdefault(call_id, "finished")
+        else:
+            endings[call_id] = "unconfirmed"
+    if children:
+        sent = await db.execute(
+            select(receipt.run_id, receipt.tool_call_id).where(
+                receipt.run_id.in_(set(children.values())), wrote
+            )
+        )
+        writing = {child_run for child_run, call_id in sent if call_id not in asked}
+        for call_id, child_run in children.items():
+            if child_run in writing:
+                endings[call_id] = "unconfirmed"
+    return endings

@@ -46,7 +46,8 @@
       "retained-second",
       "SummarizationMiddleware",
       "HumanInTheLoopMiddleware",
-      "ModelRefusalMiddleware"
+      "ModelRefusalMiddleware",
+      "PatchToolCallsMiddleware"
     ],
     "permissions": [
       {

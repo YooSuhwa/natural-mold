@@ -31,6 +31,7 @@ from app.agent_runtime.deep_agent_middleware_factory import (
 from app.agent_runtime.deep_agent_middleware_factory import (
     with_moldy_deepagents_compatibility_impl as with_moldy_deepagents_compatibility_impl,
 )
+from app.agent_runtime.interrupted_calls import InterruptedCalls
 from app.agent_runtime.offload_storage import ScopedOffloadBackend
 from app.agent_runtime.runtime.connection_guard_order import (
     EarlierApprovalStep,
@@ -676,6 +677,7 @@ def build_agent_impl(
     compatible_middleware, compatible_subagents = with_tool_result_boundary(
         compatible_middleware, compatible_subagents
     )
+    compatible_middleware = [*compatible_middleware, InterruptedCalls()]
     extra: dict[str, Any] = {} if response_format is None else {"response_format": response_format}
     graph = bindings.create_deep_agent(
         **extra,
