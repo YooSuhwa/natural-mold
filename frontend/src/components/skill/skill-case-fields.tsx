@@ -4,7 +4,7 @@ import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Textarea } from '@/components/ui/textarea'
-import { editCaseText, setNegative, type DraftCase } from './skill-case-draft'
+import { editCaseText, setNegative, type DraftCase } from '@/lib/skill-case-draft'
 
 export function CaseFields({
   row,

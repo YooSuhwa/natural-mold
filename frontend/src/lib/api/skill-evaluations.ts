@@ -1,5 +1,5 @@
-import { apiFetch } from './client'
-import { fetchEvaluationSet, fetchEvaluationSets, stringifyCaseJson } from './skill-case-json'
+import { apiFetch, apiFetchText } from './client'
+import { parseCaseJson, stringifyCaseJson } from '@/lib/skill-case-json'
 import type {
   EvaluationOptions,
   EvaluationRunRequest,
@@ -12,6 +12,7 @@ import type {
   SkillEvaluationRun,
   SkillEvaluationRunCancelRequest,
   SkillEvaluationRunEstimate,
+  SkillEvaluationSet,
   SkillEvaluationSetCreate,
   SkillEvaluationTrial,
   SkillEvaluationTrialDetail,
@@ -26,14 +27,53 @@ function optionsBody(data: boolean | EvaluationOptions | EvaluationRunRequest) {
   return JSON.stringify(typeof data === 'boolean' ? { baseline_comparison: data } : data)
 }
 
+type Cases = Pick<SkillEvaluationSet, 'evals'>
+
+async function fetchEvaluationSet(path: string, options: RequestInit): Promise<SkillEvaluationSet> {
+  const text = await apiFetchText(path, options)
+  const set: SkillEvaluationSet = JSON.parse(text)
+  const { evals } = parseCaseJson(text) as Cases
+  return { ...set, evals }
+}
+
+async function fetchEvaluationSets(
+  path: string,
+  options: RequestInit,
+): Promise<SkillEvaluationSet[]> {
+  const text = await apiFetchText(path, options)
+  const sets: SkillEvaluationSet[] = JSON.parse(text)
+  const cases = parseCaseJson(text) as Cases[]
+  return sets.map((set, index) => ({ ...set, evals: cases[index].evals }))
+}
+
+function saveSet(
+  skillId: string,
+  setId: string | undefined,
+  data: SkillEvaluationSetCreate,
+  signal?: AbortSignal,
+) {
+  const path = base(skillId)
+  return fetchEvaluationSet(setId ? path + '/' + setId : path, {
+    method: setId ? 'PUT' : 'POST',
+    headers: setId ? { 'If-Match': '"' + setId + '"' } : undefined,
+    body: stringifyCaseJson(data),
+    signal,
+  })
+}
+
 export const skillEvaluationsApi = {
   listSets: (skillId: string, archived = false, signal?: AbortSignal) =>
     fetchEvaluationSets(base(skillId) + (archived ? '?archived=true' : ''), { signal }),
 
-  createSet: (skillId: string, data: SkillEvaluationSetCreate) =>
-    fetchEvaluationSet(base(skillId), {
-      method: 'POST',
-      body: stringifyCaseJson(data),
+  createSet: (skillId: string, data: SkillEvaluationSetCreate) => saveSet(skillId, undefined, data),
+
+  saveSet,
+
+  hideSet: (skillId: string, setId: string, signal: AbortSignal) =>
+    apiFetch<void>(base(skillId) + '/' + setId, {
+      method: 'DELETE',
+      headers: { 'If-Match': '"' + setId + '"' },
+      signal,
     }),
 
   getSet: (skillId: string, evaluationSetId: string, signal?: AbortSignal) =>

@@ -6,14 +6,14 @@ import { useTranslations } from 'next-intl'
 import { useConfirmDialog } from '@/components/shared/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { stringifyCaseJson } from '@/lib/api/skill-case-json'
+import { stringifyCaseJson } from '@/lib/skill-case-json'
 import { escapeWithin } from '@/lib/display/escape-within'
 import { cn } from '@/lib/utils'
 import type { SkillEvaluationSet } from '@/lib/types/skill-evaluation'
-import { draftCase, newCase } from './skill-case-draft'
+import { draftCase, newCase } from '@/lib/skill-case-draft'
 import { CaseFields } from './skill-case-fields'
 import { useEvaluationAlertFocus } from './use-evaluation-alert-focus'
-import { useSkillCaseEditor, type EditorProps } from './use-skill-case-editor'
+import { useSkillCaseEditor, type EditorProps } from '@/lib/hooks/use-skill-case-editor'
 
 type CaseEditorProps = Omit<EditorProps, 'onClose'> & { readonly onClose?: () => void }
 

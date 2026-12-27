@@ -22,7 +22,7 @@ import {
 import { SkillEvaluationReasons } from './skill-evaluation-reasons'
 import { AnswerChecks } from './skill-evaluation-measurements'
 import { SkillBenchmarkPanel } from './skill-benchmark-panel'
-import { isCaseRecord } from './skill-case-draft'
+import { isCaseRecord } from '@/lib/skill-case-draft'
 import { SkillCaseFeedbackControls } from './skill-case-feedback-controls'
 
 type SkillEvaluationRunDetailProps = {

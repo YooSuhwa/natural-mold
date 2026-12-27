@@ -1,6 +1,6 @@
 import { isLosslessNumber } from 'lossless-json'
 
-import { parseCaseJson, stringifyCaseJson } from '@/lib/api/skill-case-json'
+import { parseCaseJson, stringifyCaseJson } from '@/lib/skill-case-json'
 import type { SkillCaseObject, SkillCaseValue } from '@/lib/types/skill-evaluation'
 
 const fields = {

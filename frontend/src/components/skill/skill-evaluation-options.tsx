@@ -11,7 +11,7 @@ import type {
   SkillEvaluationModelRole,
   SkillEvaluationSet,
 } from '@/lib/types/skill-evaluation'
-import { draftCase } from './skill-case-draft'
+import { draftCase } from '@/lib/skill-case-draft'
 
 export function EvaluationMethod({
   kind,

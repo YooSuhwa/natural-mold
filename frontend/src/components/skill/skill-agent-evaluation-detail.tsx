@@ -20,7 +20,7 @@ import { formatDisplayDateTime } from '@/lib/utils/display-format'
 
 import { SkillAgentTrial } from './skill-agent-trial'
 import { SkillBenchmarkPanel } from './skill-benchmark-panel'
-import { draftCase } from './skill-case-draft'
+import { draftCase } from '@/lib/skill-case-draft'
 import { SkillCaseFeedbackControls } from './skill-case-feedback-controls'
 import {
   evaluationCostState,

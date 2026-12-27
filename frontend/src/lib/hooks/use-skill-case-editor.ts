@@ -1,11 +1,9 @@
+'use client'
+
 import { useLayoutEffect, useRef, useState } from 'react'
 
-import { apiFetch, ApiError } from '@/lib/api/client'
-import {
-  fetchEvaluationSet,
-  fetchEvaluationSets,
-  stringifyCaseJson,
-} from '@/lib/api/skill-case-json'
+import { ApiError } from '@/lib/api/client'
+import { skillEvaluationsApi } from '@/lib/api/skill-evaluations'
 import { useRegisterUnsavedOrgDraft } from '@/lib/org-scope/unsaved-drafts'
 import type { JsonValue } from '@/lib/types/json'
 import type { SkillEvaluationSet } from '@/lib/types/skill-evaluation'
@@ -15,7 +13,7 @@ import {
   newCase,
   readyToSave,
   type DraftCase,
-} from './skill-case-draft'
+} from '@/lib/skill-case-draft'
 
 export type EditorProps = {
   readonly skillId: string
@@ -99,7 +97,7 @@ async function getSuccessor(
     throw new Error('evaluation_revision_unavailable')
   }
 
-  const source = await fetchEvaluationSet(`/api/skills/${skillId}/evaluations/${id}`, { signal })
+  const source = await skillEvaluationsApi.getSet(skillId, id, signal)
   if (source.id === id && source.skill_id === skillId) {
     const successor = active(source.latest_visible_id)
     if (successor) return successor
@@ -118,7 +116,6 @@ export function useSkillCaseEditor({
   onReload,
   onCheckEdit,
 }: EditorProps) {
-  const path = `/api/skills/${skillId}/evaluations`
   const [base, setBase] = useState(set)
   const [draft, setDraft] = useState(() => ({
     name: set?.name ?? '',
@@ -179,7 +176,9 @@ export function useSkillCaseEditor({
     setActivity('loading')
     setState({ kind: 'reload', request, failed: false })
     try {
-      const sets = await (onReload ? onReload() : fetchEvaluationSets(path, { signal }))
+      const sets = await (onReload
+        ? onReload()
+        : skillEvaluationsApi.listSets(skillId, false, signal))
       if (signal.aborted) return
       if (request.kind === 'revision') {
         const latest = await getSuccessor(skillId, request, sets, signal)
@@ -213,22 +212,17 @@ export function useSkillCaseEditor({
       if (state.kind === 'create' && !(await checkCreateAccess(signal))) return
       const hide = action === 'hide'
       setActivity(hide ? 'hiding' : 'saving')
-      const url = target ? path + '/' + target : path
-      const headers = target ? { 'If-Match': '"' + target + '"' } : undefined
       let result: SkillEvaluationSet | undefined
       if (hide) {
-        await apiFetch<void>(url, { method: 'DELETE', headers, signal })
+        if (!target) return
+        await skillEvaluationsApi.hideSet(skillId, target, signal)
       } else {
-        result = await fetchEvaluationSet(url, {
-          method: target ? 'PUT' : 'POST',
-          headers,
-          body: stringifyCaseJson({
-            name: draft.name,
-            evals: draft.rows.map((row) => row.source),
-            description: base?.description,
-          }),
-          signal,
-        })
+        const data = {
+          name: draft.name,
+          evals: draft.rows.map((row) => row.source),
+          description: base?.description,
+        }
+        result = await skillEvaluationsApi.saveSet(skillId, target, data, signal)
       }
       if (signal.aborted) return
       if (!hide && (!result?.id || result.skill_id !== skillId || result.id === target)) {

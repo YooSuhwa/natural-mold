@@ -25,7 +25,7 @@ import type {
   SkillEvaluationSet,
   SkillLatestEvaluationSummary,
 } from '@/lib/types/skill-evaluation'
-import { draftCase } from './skill-case-draft'
+import { draftCase } from '@/lib/skill-case-draft'
 import {
   SkillEvaluationEstimateDialog,
   type EvaluationConsent,
