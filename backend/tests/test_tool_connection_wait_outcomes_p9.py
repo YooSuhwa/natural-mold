@@ -43,6 +43,7 @@ from tests.authz.unit_scope_fixture import (
 )
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.integration._seed import seed_conversation_with_agent
+from tests.oauth_browser import started_by
 from tests.test_tool_connection_wait_check_p9 import (
     _credential,
     _input,
@@ -482,6 +483,7 @@ async def test_the_oauth_callback_asks_for_a_check_after_its_commit(
         return {"access_token": "fresh", "refresh_token": "r", "expires_at": 9999999999.0}
 
     monkeypatch.setattr(registry.require("mcp_oauth2"), "pre_authentication", tokens)
+    started_by(client, state)
     response = await client.get(
         "/api/oauth2-credential/callback", params={"code": "c", "state": state}
     )

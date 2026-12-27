@@ -11,8 +11,9 @@ from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
 from app.connections import authorization, callbacks, profiles, service
 from app.connections.versioning import IfMatch, etag
+from app.credentials.oauth_browser import forget_browser, started_here
 from app.dependencies import get_db, get_org_context, verify_csrf
-from app.routers.credential_oauth import _oauth_callback_html
+from app.routers.credential_oauth import _oauth_callback_html, other_browser_page
 from app.schemas.connection import (
     BeginConnection,
     ConnectionActive,
@@ -31,13 +32,14 @@ router = APIRouter(prefix="/api/connections", tags=["connections"])
 
 def _mutation(
     request: Request,
+    response: Response,
     if_match: str | None = Header(None, alias="If-Match"),
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
     authz: AuthzService = Depends(get_authz),
     _csrf: None = Depends(verify_csrf),
 ) -> authorization.Flow:
-    return authorization.Flow(db, context, authz, request, IfMatch(if_match))
+    return authorization.Flow(db, context, authz, request, response, IfMatch(if_match))
 
 
 @router.get("")
@@ -81,12 +83,15 @@ async def start_connection(
 @router.get("/oauth/callback", name="connection_oauth_callback")
 @authz_policy(PUBLIC)
 async def connection_oauth_callback(
+    request: Request,
     db: AsyncSession = Depends(get_db),
     state: str = Query(min_length=1, max_length=256),
     code: str | None = Query(default=None, max_length=8192),
     iss: str | None = Query(default=None, max_length=2048),
     error: str | None = Query(default=None),
 ) -> HTMLResponse:
+    if not started_here(request, state):
+        return await other_browser_page(db, state, "connection")
     result = await callbacks.external_callback(db, state, code if error is None else None, iss)
     await db.commit()
     return _oauth_callback_html(
@@ -99,6 +104,7 @@ async def connection_oauth_callback(
         text="계정을 연결했습니다. 이 창을 닫아 주세요."
         if result.success
         else "연결하지 못했습니다. 이 창을 닫고 다시 시도해 주세요.",
+        headers=forget_browser(str(request.url_for("connection_oauth_callback")), state),
     )
 
 

@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from fastapi import Request
+from fastapi import Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +20,7 @@ from app.authz.org_context import OrgContext
 from app.authz.resource_lifecycle import LifecycleChange, apply_lifecycle, on_resource_created
 from app.authz.service import AuthzService
 from app.config import settings
+from app.credentials.oauth_browser import remember_browser
 from app.credentials.oauth_service import (
     OAUTH_STATE_TTL_SECONDS,
     gc_oauth_states,
@@ -55,6 +56,7 @@ class Flow:
     ctx: OrgContext
     authz: AuthzService
     request: Request
+    response: Response
     match: IfMatch
 
     @property
@@ -157,6 +159,7 @@ async def _start(
         {"provider_key": row.provider_key, "definition_key": row.definition_key},
     )
     if url:
+        remember_browser(flow.response, callback, state)
         return ConnectionRedirect(connection_id=row.id, authorization_url=url, state=state)
     return ConnectionForm(connection_id=row.id, fields=list(started.fields))
 

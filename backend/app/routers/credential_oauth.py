@@ -10,9 +10,9 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +21,8 @@ from app.authz.policies import PUBLIC, SELF, authz_policy
 from app.config import settings
 from app.credentials import oauth_service
 from app.credentials.mcp_oauth_spec import client_metadata_document
+from app.credentials.oauth_browser import forget_browser, remember_browser, started_here
+from app.credentials.oauth_callback_scope import live_callback_state
 from app.dependencies import get_db, get_org_context, verify_csrf
 from app.schemas.credential import OAuth2AuthStartRequest, OAuth2AuthStartResponse
 from app.services.tool_connection_waits import request_checks_after_change
@@ -35,7 +37,13 @@ def _script_json(value: Any) -> str:
 
 
 def _oauth_callback_html(
-    message: dict[str, str], target_origin: str | None, *, title: str, text: str
+    message: dict[str, str],
+    target_origin: str | None,
+    *,
+    title: str,
+    text: str,
+    status_code: int = 200,
+    headers: dict[str, str] | None = None,
 ) -> HTMLResponse:
     """Tell the window that opened this one how the sign-in ended, and close this one."""
     targets = [target_origin] if target_origin else settings.cors_origins_list
@@ -54,7 +62,31 @@ def _oauth_callback_html(
     </script>
   </body>
 </html>"""
-    return HTMLResponse(content=body)
+    return HTMLResponse(content=body, status_code=status_code, headers=headers)
+
+
+async def other_browser_page(
+    db: AsyncSession, state: str, origin: Literal["credential", "connection"]
+) -> HTMLResponse:
+    """Refuse without spending the sign-in, which its own browser can still finish."""
+    pending = await live_callback_state(
+        db, oauth_service.hash_oauth_state(state), oauth_service.utcnow_naive(), origin=origin
+    )
+    if pending is None:
+        raise HTTPException(status_code=400, detail="invalid or expired state")
+    return _oauth_callback_html(
+        {
+            "type": "moldy.oauth.failed",
+            **({"credentialId": str(pending.credential_id)} if pending.credential_id else {}),
+            **({"connectionId": str(pending.profile_id)} if pending.profile_id else {}),
+            "reason": "other_browser",
+        },
+        pending.return_to,
+        title="Moldy",
+        text="연결을 시작한 브라우저인지 확인하지 못해 계정을 연결하지 않았습니다. "
+        "이 창을 닫고 처음 시작한 브라우저에서 다시 시도해 주세요.",
+        status_code=400,
+    )
 
 
 @oauth_router.post("/auth/{credential_id}", response_model=OAuth2AuthStartResponse)
@@ -62,6 +94,7 @@ def _oauth_callback_html(
 async def oauth2_auth_start(
     credential_id: uuid.UUID,
     request: Request,
+    response: Response,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
@@ -69,15 +102,17 @@ async def oauth2_auth_start(
 ) -> OAuth2AuthStartResponse:
     """Start the OAuth2 authorize flow (orchestration in ``oauth_service``)."""
 
+    callback = str(request.url_for("oauth2_callback"))
     result = await oauth_service.start_oauth(
         db,
         context=context,
         credential_id=credential_id,
-        fallback_redirect_uri=str(request.url_for("oauth2_callback")),
+        fallback_redirect_uri=callback,
         return_to=request.headers.get("origin"),
         requested_scope=payload.scope if payload else None,
     )
     await db.commit()
+    remember_browser(response, callback, result.state)
     return OAuth2AuthStartResponse(
         authorization_url=result.authorization_url,
         state=result.state,
@@ -100,6 +135,9 @@ async def oauth2_callback(
     opener learns the provider's error code. The provider's description is never passed on.
     """
 
+    if not started_here(request, state):
+        return await other_browser_page(db, state, "credential")
+    finished = forget_browser(str(request.url_for("oauth2_callback")), state)
     if error is not None or code is None:
         cancelled = await oauth_service.cancel_authorization(db, state=state)
         await db.commit()
@@ -114,11 +152,13 @@ async def oauth2_callback(
             cancelled.return_to,
             title="Moldy",
             text="연결하지 못했습니다. 이 창을 닫고 다시 시도해 주세요.",
+            headers=finished,
         )
     try:
         result = await oauth_service.handle_callback(db, code=code, state=state, iss=iss)
-    except oauth_service.OAuthResponseRejected:
+    except oauth_service.OAuthResponseRejected as exc:
         await db.commit()
+        exc.headers = finished
         raise
     await db.commit()
     await request_checks_after_change(
@@ -137,6 +177,7 @@ async def oauth2_callback(
         result.return_to,
         title="Moldy OAuth Complete",
         text="OAuth authorization completed. You can close this window.",
+        headers=finished,
     )
 
 

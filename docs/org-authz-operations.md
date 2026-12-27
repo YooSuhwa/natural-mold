@@ -175,7 +175,7 @@ RLS 활성화, 앱·마이그레이션 DB 역할 분리, `REASSIGN OWNED` 처리
 |------|--------|------|
 | `PREPARED_RUN_LEASE_ENABLED` | `true` | 지원되는 실행은 잠금 아래 준비한 그래프를 사용한다. 원복 시 `backend/.env`에 `false`를 지정하고 `backend`, `worker`, `run-worker`를 재생성한다. 새 일반 실행은 기존 실행기로 돌아가며, 독립 작업의 필수 리스와 기존 실행의 복구는 유지된다. |
 | `PREPARED_MCP_DISCOVERY_SERVER_TIMEOUT_SECONDS` / `..._TOTAL_TIMEOUT_SECONDS` | `3.0` / `5.0` | lease 구체화 중 MCP 탐색 제한 시간 |
-| `MCP_OAUTH_CLIENT_METADATA_BASE_URL` | 빈 값 | 외부 인가 서버가 닿는 공개 URL. 설정 시 CIMD 제공(F-15). 폐쇄망은 비움 |
+| `MCP_OAUTH_CLIENT_METADATA_BASE_URL` | 빈 값 | 외부 인가 서버가 닿는 공개 URL. 설정 시 CIMD 제공(F-15). 콜백이 시작한 브라우저의 쿠키를 확인하므로 사용자가 접속하는 API 주소와 호스트가 같아야 한다. 폐쇄망은 비움 |
 | `MCP_OAUTH_CLIENT_DEPLOYMENT` | `default` | CIMD 경로의 배포 이름 |
 | `RETENTION_SWEEP_ENABLED` | `false` | 회사·조직 보존 정책 일일 삭제(E-08). 켜기 전에는 아무것도 지우지 않음 |
 | `RETENTION_SWEEP_CRON` | `20 3 * * *` | 보존 삭제 시각 |
