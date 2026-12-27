@@ -5,15 +5,17 @@ from __future__ import annotations
 import asyncio
 
 from deepagents.backends import BackendProtocol
-from deepagents.middleware.summarization import SummarizationMiddleware
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AnyMessage
 
 from app.agent_runtime.deepagents_private import _extract_data_url
-from app.agent_runtime.summarization_defaults import compute_summarization_defaults
+from app.agent_runtime.summarization_defaults import (
+    SentToolsSummarizer,
+    compute_summarization_defaults,
+)
 
 
-class PolicyAwareSummarizer(SummarizationMiddleware):
+class PolicyAwareSummarizer(SentToolsSummarizer):
     def _build_new_messages_with_path(
         self, summary: str, file_path: str | None
     ) -> list[AnyMessage]:

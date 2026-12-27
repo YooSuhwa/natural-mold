@@ -17,6 +17,7 @@ from app.agent_runtime.runtime.model_refusal import (
 )
 from app.agent_runtime.stream_retry_authority import model_attempt_scope
 from app.agent_runtime.stream_retry_policy import stop_delegation_retry
+from app.tool_gateway.catalog import sent_tools
 
 from .attempts import SWITCHABLE, Limits
 from .capabilities import requires_vision, supports_request
@@ -38,7 +39,7 @@ def _compatible(request: ModelRequest, fallbacks: Sequence[BaseChatModel]) -> li
         messages.insert(0, request.system_message)
     needs_vision = requires_vision(messages)
     tokens = count_tokens_approximately(
-        messages, tools=request.tools, chars_per_token=2, tokens_per_image=1600
+        messages, tools=sent_tools(request), chars_per_token=2, tokens_per_image=1600
     )
     compatible = []
     for model in fallbacks:

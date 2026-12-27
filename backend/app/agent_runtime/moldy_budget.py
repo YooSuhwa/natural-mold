@@ -15,6 +15,7 @@ from langchain_core.messages.utils import count_tokens_approximately
 
 from app.agent_runtime.runtime.tool_result_boundary import ToolResultBoundary
 from app.guardrails.history import current_inputs
+from app.tool_gateway.catalog import sent_tools
 
 
 class MainInputLimitMissing(ContextOverflowError):
@@ -69,7 +70,7 @@ def estimate(request: ModelRequest) -> int:
     )
     return count_tokens_approximately(
         messages,
-        tools=request.tools,
+        tools=sent_tools(request),
         chars_per_token=2,
         tokens_per_image=1600,
         extra_tokens_per_message=6,

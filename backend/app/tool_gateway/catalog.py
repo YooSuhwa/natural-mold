@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from langchain.agents.middleware.tool_search import SEARCH_TOOL_NAME
+from langchain.agents.middleware.types import ModelRequest
 from langchain_core.messages import ToolMessage
 from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.tools import BaseTool
@@ -53,9 +55,22 @@ class ToolCatalog:
         self.tools = tuple(tool for tool in tools if _external(tool))
         self.names = frozenset(tool.name for tool in self.tools)
 
+    def hidden(self, state: Mapping[str, Any]) -> frozenset[str]:
+        """The tools this step's model call leaves out."""
+        return self.names - _recent(state.get("messages", ()), self.names)
+
     async def __call__(self, state: Mapping[str, Any], _runtime: Any) -> Sequence[BaseTool]:
-        visible = _recent(state.get("messages", ()), self.names)
-        return [tool for tool in self.tools if tool.name not in visible]
+        hidden = self.hidden(state)
+        return [tool for tool in self.tools if tool.name in hidden]
+
+
+def sent_tools(request: ModelRequest[Any]) -> list[Any]:
+    """The tools the model gets, for limits checked before tool search hides the rest."""
+    if not any(getattr(tool, "name", None) == SEARCH_TOOL_NAME for tool in request.tools):
+        return request.tools
+    attached = [tool for tool in request.tools if isinstance(tool, BaseTool)]
+    hidden = ToolCatalog(attached).hidden(request.state)
+    return [tool for tool in request.tools if getattr(tool, "name", None) not in hidden]
 
 
 def selected_catalog(model: Any, tools: Sequence[Any]) -> ToolCatalog | None:

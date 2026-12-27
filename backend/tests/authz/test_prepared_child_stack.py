@@ -36,6 +36,7 @@ from app.agent_runtime.prepared_task_middleware import precompile_prepared_child
 from app.agent_runtime.prepared_task_tool_handler import PreparedStateProjector
 from app.agent_runtime.runtime.tool_result_boundary import ToolResultBoundary
 from app.agent_runtime.runtime_effective_capabilities import EffectiveCapabilityCensus
+from app.agent_runtime.summarization_defaults import SentToolsSummarizer
 from tests.authz import prepared_run_testkit as kit
 from tests.authz.test_prepared_runtime_installed_compiler import (
     Findings,
@@ -51,13 +52,14 @@ from tests.conftest import TestSession
 PERMS = [FilesystemPermission(operations=["write"], paths=["/locked/**"], mode="interrupt")]
 INTERRUPT: dict[str, Any] = {"echo": True}
 SKILLS = ["/skills/"]
+REPLACED = {
+    ToolResultBoundary: "ModelRefusalMiddleware",
+    SentToolsSummarizer: "_DeepAgentsSummarizationMiddleware",
+}
 
 
 def _shape(spec: dict[str, Any]) -> tuple[Any, ...]:
-    names = [
-        "ModelRefusalMiddleware" if isinstance(m, ToolResultBoundary) else type(m).__name__
-        for m in spec["middleware"]
-    ]
+    names = [REPLACED.get(type(m), type(m).__name__) for m in spec["middleware"]]
     tools = sorted(t.name for t in spec["tools"])
     return names, tools, sorted(spec.get("interrupt_on") or {}), spec["system_prompt"]
 

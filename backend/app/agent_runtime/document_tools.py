@@ -22,6 +22,7 @@ from app.schemas.chat_resource_context import (
 from app.schemas.document_editing import TextReplacement
 from app.storage.document_formats import OCR_FAILURES as OCR_FAILURES
 from app.storage.document_formats import PdfPages
+from app.tool_gateway.catalog import sent_tools
 
 if TYPE_CHECKING:
     from app.agent_runtime.attachment_contract import AttachmentFile, AttachmentInputs
@@ -194,7 +195,7 @@ def input_limit(window: int | None, request: Any) -> int | None:
         history.insert(0, request.system_message)
     used = count_tokens_approximately(history)
     tools = 0
-    for definition in getattr(request, "tools", []):
+    for definition in sent_tools(request) if getattr(request, "tools", None) else ():
         if isinstance(definition, BaseTool):
             from langchain_core.utils.function_calling import convert_to_openai_tool
 
