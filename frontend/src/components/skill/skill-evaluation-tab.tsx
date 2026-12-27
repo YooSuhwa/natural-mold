@@ -204,10 +204,7 @@ function EvaluationWorkspace({
   function choose(method: SkillEvaluationKind, id?: string) {
     if (method === 'agent' && kind === method && id && id !== current?.id) {
       const target = runs.find((run) => run.id === id)
-      const state = target?.usage?.measurement_state
-      if (target && !isActiveEvaluation(target) && (state === 'unknown' || state === 'partial')) {
-        void history.refetch({ cancelRefetch: false })
-      }
+      if (target && !isActiveEvaluation(target)) void history.refetch({ cancelRefetch: false })
     }
     select(selected?.id, method, id)
   }

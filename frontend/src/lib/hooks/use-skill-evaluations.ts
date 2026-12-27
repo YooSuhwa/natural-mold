@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
 } from 'react'
 import {
+  hashKey,
   matchQuery,
   type QueryClient,
   useMutation,
@@ -256,30 +257,59 @@ export function useSkillAgentAvailability(
   })
 }
 
+function useRefreshTrialsOnUsageChange(
+  queryKey: readonly unknown[],
+  run: SkillEvaluationRun,
+  enabled: boolean,
+) {
+  const client = useQueryClient()
+  const key = hashKey(queryKey)
+  const usage = enabled && !isActiveEvaluation(run) ? hashKey([run.usage]) : null
+  const previous = useRef({ key, usage })
+  useEffect(() => {
+    const last = previous.current
+    previous.current = { key, usage }
+    if (!usage || !last.usage || last.key !== key || last.usage === usage) return
+    const filter = { queryKey, exact: true, type: 'active' } as const
+    void client.cancelQueries(filter)
+    void client.refetchQueries(filter)
+  }, [client, key, usage, queryKey])
+}
+
 export function useSkillEvaluationTrials(run: SkillEvaluationRun) {
   const scope = useSkillEvaluationScope()
   const live = isActiveEvaluation(run)
-  return useQuery({
+  const queryKey = skillEvaluationKeys.trials(scope.key, run)
+  const enabled =
+    scope.ready &&
+    run.kind === 'agent' &&
+    run.status !== 'queued' &&
+    (live || !!run.started_at || !!run.completed_trials)
+  const query = useQuery({
     ...transient,
-    queryKey: skillEvaluationKeys.trials(scope.key, run),
+    queryKey,
     queryFn: ({ signal }) =>
       skillEvaluationsApi.trials(run.skill_id, run.evaluation_set_id, run.id, signal),
-    enabled:
-      scope.ready &&
-      run.kind === 'agent' &&
-      run.status !== 'queued' &&
-      (live || !!run.started_at || !!run.completed_trials),
+    enabled,
     refetchInterval: live ? pollInterval : false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: live,
   })
+  useRefreshTrialsOnUsageChange(
+    queryKey,
+    run,
+    enabled && (!query.error || isTemporaryError(query.error)),
+  )
+  return query
 }
 
 export function useSkillEvaluationTrialDetail(run: SkillEvaluationRun, trialId: string) {
   const scope = useSkillEvaluationScope()
-  return useQuery({
+  const queryKey = skillEvaluationKeys.trial(scope.key, run, trialId)
+  const enabled = scope.ready && run.kind === 'agent'
+  const query = useQuery({
     ...transient,
-    queryKey: skillEvaluationKeys.trial(scope.key, run, trialId),
+    queryKey,
     queryFn: async ({ signal }) => {
       const trial = await skillEvaluationsApi.trial(
         run.skill_id,
@@ -291,8 +321,16 @@ export function useSkillEvaluationTrialDetail(run: SkillEvaluationRun, trialId: 
       if (trial.run_id !== run.id || trial.id !== trialId) throw new Error('trial_changed')
       return trial
     },
-    enabled: scope.ready && run.kind === 'agent',
+    enabled,
   })
+  useRefreshTrialsOnUsageChange(
+    queryKey,
+    run,
+    enabled &&
+      (!query.error || isTemporaryError(query.error)) &&
+      (!query.data || query.data.record_status === 'available'),
+  )
+  return query
 }
 
 export function useSkillEvaluationReasons(run: SkillEvaluationRun) {

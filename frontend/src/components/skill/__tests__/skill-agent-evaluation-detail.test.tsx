@@ -391,6 +391,140 @@ describe('actual evaluation results', () => {
     },
   )
 
+  it('reads a corrected total when returning to a previously settled run', async () => {
+    const original = agentRun()
+    const agent = [
+      { ...original, usage: { ...original.usage, measurement_state: 'complete' as const } },
+      agentRun({ id: 'prior', created_at: '2020-01-01T00:00:00Z' }),
+    ]
+    withRuns(agent)
+    const { client, user } = openTab()
+    await screen.findByTestId('evaluation-history-run')
+    expect(agentDetail()).toHaveTextContent('$0.17745000')
+    await user.click(screen.getByTestId('evaluation-history-prior'))
+    const history = skillEvaluationKeys.runs(scope, 'skill', 'set', 'agent')
+    await waitFor(() => expect(client.getQueryState(history)?.fetchStatus).toBe('idle'))
+    agent[0] = { ...agent[0], usage: { ...agent[0].usage, exact_cost_usd: '0.12745000' } }
+    await user.click(screen.getByTestId('evaluation-history-run'))
+    await waitFor(() => expect(agentDetail()).toHaveTextContent('$0.12745000'))
+    expect(agentDetail()).not.toHaveTextContent('$0.17745000')
+  })
+
+  it.each([
+    ['loaded', 'new'],
+    ['in flight', 'new'],
+    ['loaded', 'corrected'],
+  ] as const)(
+    'syncs the selected final trial and its %s record for a %s receipt when another run keeps history live',
+    async (detail, receipt) => {
+      const corrected = receipt === 'corrected'
+      const usage = {
+        measurement_state: 'complete',
+        measured: true,
+        model_calls: 3,
+        tokens_in: 210,
+        tokens_out: 80,
+        exact_cost_usd: '0.01678000',
+      } as const
+      const earlier = agentRun({
+        created_at: '2026-12-20T00:00:00Z',
+        status: 'failed',
+        reason_code: 'provider_unknown',
+        usage: corrected
+          ? { ...usage, exact_cost_usd: '0.00733000' }
+          : { measurement_state: 'unknown', measured: false },
+      })
+      const agent = [agentRun({ id: 'active', status: 'running', completed_at: null }), earlier]
+      withRuns(agent)
+      const pending = trial({
+        status: 'unmeasured',
+        passed: null,
+        reason_code: 'provider_unknown',
+        model_calls: corrected ? 2 : null,
+        tokens_in: corrected ? 150 : null,
+        tokens_out: corrected ? 60 : null,
+        cost_usd: corrected ? '0.00400000' : null,
+      })
+      const closed = {
+        ...pending,
+        id: 'closed',
+        case_index: 7,
+        cost_usd: corrected ? '0.00333000' : null,
+      }
+      const old = Promise.withResolvers<Response>()
+      const opened = Promise.withResolvers<AbortSignal>()
+      let readClosed = false
+      server.use(
+        http.get(trials, () => HttpResponse.json([pending, closed])),
+        http.get(trials + '/closed', () => {
+          readClosed = true
+          return fail(403)
+        }),
+        http.get(record, ({ request }) => {
+          opened.resolve(request.signal)
+          return detail === 'loaded' ? HttpResponse.json({ ...example, ...pending }) : old.promise
+        }),
+      )
+      const { user, client } = openTab()
+      await user.click(await screen.findByTestId('evaluation-history-run'))
+      const row = await screen.findByTestId('trial-trial')
+      if (corrected) expect(row).toHaveTextContent('$0.00400000')
+      else expect(row).not.toHaveTextContent('$')
+      await user.click(recordButton())
+      const signal = await opened.promise
+      if (detail === 'loaded') await screen.findByText('Requested file exists.')
+      const settled = {
+        ...pending,
+        model_calls: 2,
+        tokens_in: 150,
+        tokens_out: 60,
+        cost_usd: '0.01345000',
+      }
+      agent[1] = { ...earlier, usage }
+      server.use(
+        http.get(trials, () => HttpResponse.json([settled, { ...closed, cost_usd: '0.00333000' }])),
+        http.get(record, () => HttpResponse.json({ ...example, ...settled })),
+      )
+      const history = skillEvaluationKeys.runs(scope, 'skill', 'set', 'agent')
+      const poll = () =>
+        act(async () => {
+          await client.refetchQueries({ queryKey: history, exact: true })
+        })
+      await poll()
+      await waitFor(() => expect(agentDetail()).toHaveTextContent('비용 $0.01678000'))
+      if (detail === 'in flight') {
+        await act(async () => old.resolve(HttpResponse.json({ ...example, ...pending })))
+        expect(signal.aborted).toBe(true)
+      }
+      await waitFor(() =>
+        expect(row).toHaveTextContent('모델 호출 2회 · 토큰 210개 · 비용 $0.01345000'),
+      )
+      expect(recordButton()).toHaveAttribute('aria-expanded', 'true')
+      expect(await screen.findByText('Requested file exists.')).toBeVisible()
+      const key = skillEvaluationKeys.trial(scope, earlier, 'trial')
+      await waitFor(() => expect(client.getQueryData(key)).toMatchObject(settled))
+      expect(readClosed).toBe(false)
+      server.use(
+        http.get(trials, () => fail(403)),
+        http.get(record, () => fail(403)),
+      )
+      agent[0] = { ...agent[0], status: 'grading' }
+      agent[1] = { ...agent[1], updated_at: '2026-12-28T00:00:00Z' }
+      await poll()
+      await waitFor(() =>
+        expect(screen.getByTestId('evaluation-history-active')).toHaveTextContent(
+          messages.status.grading,
+        ),
+      )
+      await waitFor(() => expect(client.isFetching({ queryKey: history })).toBe(0))
+      expect(client.getQueryState(key)?.status).toBe('success')
+      expect(agentDetail()).toHaveAttribute('data-status', 'failed')
+      expect(screen.getByTestId('trial-trial')).toHaveTextContent('$0.01345000')
+      expect(recordButton()).toHaveAttribute('aria-expanded', 'true')
+      expect(screen.getByText('Requested file exists.')).toBeVisible()
+    },
+  )
+
   it('uses the stored case index for feedback without creating comparison bars for zero pairs', async () => {
     withRuns([
       agentRun({
