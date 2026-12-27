@@ -19,7 +19,7 @@ from app.agent_runtime.stream_retry_authority import model_attempt_scope
 from app.agent_runtime.stream_retry_policy import stop_delegation_retry
 from app.tool_gateway.catalog import sent_tools
 
-from .attempts import SWITCHABLE, Limits
+from .attempts import Limits, can_switch_route
 from .capabilities import requires_vision, supports_request
 from .contracts import LLMErrorKind, LogicalCall
 from .errors import classify
@@ -119,9 +119,7 @@ async def invoke_with_fallback[T](
                 kind = failure.kind
                 if kind is LLMErrorKind.REFUSAL and on_refusal is not None:
                     return await on_refusal(candidates[index], candidates[index + 1 :], error)
-                if kind not in SWITCHABLE or (
-                    kind is LLMErrorKind.BAD_REQUEST and failure.status is None
-                ):
+                if not can_switch_route(failure):
                     raise
                 if kind is LLMErrorKind.CONTEXT:
                     window = _window(candidates[index])

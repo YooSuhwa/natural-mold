@@ -24,6 +24,12 @@ SWITCHABLE = frozenset(
 )
 
 
+def can_switch_route(failure: Failure) -> bool:
+    return failure.kind in SWITCHABLE and not (
+        failure.kind is K.BAD_REQUEST and failure.status is None
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class Limits:
     per_route: int = 3

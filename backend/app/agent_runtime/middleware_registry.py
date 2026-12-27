@@ -482,6 +482,20 @@ def _coerce_tuple_params(params: dict[str, Any], config_schema: dict[str, Any]) 
     return result
 
 
+def retryable_model_error(exc: Exception) -> bool:
+    """Preserve the caller's refusal and login checks before consulting the gateway."""
+    from app.agent_runtime.run_error_codes import model_login_required
+    from app.agent_runtime.runtime.model_refusal import resending_refused_request
+    from app.llm_gateway.attempts import Limits, wait_before_retry
+    from app.llm_gateway.errors import classify
+
+    if resending_refused_request.get() or model_login_required(exc):
+        return False
+    return (
+        wait_before_retry(classify(exc), route_sends=1, total_sends=1, limits=Limits()) is not None
+    )
+
+
 def _delegation_aware_retry(retry_on: Any) -> Callable[[Exception], bool]:
     from langchain.agents.middleware._retry import should_retry_exception
     from langgraph.errors import GraphInterrupt
@@ -562,31 +576,17 @@ def build_middleware_instances(middleware_configs: list[dict[str, Any]]) -> list
             coerced.setdefault("on_failure", _on_failure_reraise_interrupt)
 
         if middleware_type == "model_retry":
-            from app.agent_runtime.run_error_codes import model_login_required
             from app.agent_runtime.runtime.model_refusal import (
                 classify_refusal,
                 resending_refused_request,
             )
-            from app.agent_runtime.stream_retry_policy import (
-                PartialModelStreamError,
-                room_dispatch_denied,
-            )
-
-            def _retry_unless_refused(exc: Exception) -> bool:
-                return not (
-                    isinstance(exc, PartialModelStreamError)
-                    or room_dispatch_denied(exc)
-                    or model_login_required(exc)
-                    or resending_refused_request.get()
-                    or classify_refusal(exc) is not None
-                )
 
             def _on_failure_reraise_refusal(exc: Exception) -> str:
                 if resending_refused_request.get() or classify_refusal(exc) is not None:
                     raise exc
                 return f"Model call failed after retries with {type(exc).__name__}: {exc}"
 
-            coerced.setdefault("retry_on", _retry_unless_refused)
+            coerced.setdefault("retry_on", retryable_model_error)
             coerced.setdefault("on_failure", _on_failure_reraise_refusal)
 
         try:

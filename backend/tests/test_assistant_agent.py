@@ -193,7 +193,7 @@ async def test_resolve_system_api_key_falls_back_to_system_credential():
 
     import app.services.system_credential_resolver as resolver
 
-    fake_cred = MagicMock(id="cred-1", data_encrypted="blob")
+    fake_cred = MagicMock(id="cred-1", status="active", expires_on=None, data_encrypted="blob")
     with (
         patch.object(resolver, "PROVIDER_API_KEY_MAP", {}),
         patch.object(
@@ -232,18 +232,18 @@ async def test_a_prompt_cut_at_the_output_limit_never_waits_for_approval():
 
     whole = "당신은 봄 행사 안내원입니다. 개인정보는 묻지 않습니다."
     cut = answer("당신은 봄 행사 안내원입니다. 개인정보는", "length")
-    model = _RecordingModel(responses=[cut, cut, cut, answer(whole, "tool_calls")])
+    model = _RecordingModel(responses=[cut, answer(whole, "tool_calls")])
     graph = compile_assistant(
         MagicMock(), uuid4(), unit_context(TEST_USER_ID), model, InMemorySaver()
     )
     request = {"messages": [HumanMessage("프롬프트를 새로 써 주세요.")]}
     with pytest.raises(OutputLimitError):
-        await graph.ainvoke(
-            request, {"configurable": {"thread_id": "cut twice"}}, durability="sync"
-        )
+        await graph.ainvoke(request, {"configurable": {"thread_id": "cut"}}, durability="sync")
+
+    assert len(model.seen) == 1
 
     waiting = await graph.ainvoke(
-        request, {"configurable": {"thread_id": "cut once"}}, durability="sync"
+        request, {"configurable": {"thread_id": "complete"}}, durability="sync"
     )
     [interrupt] = waiting["__interrupt__"]
     [action] = interrupt.value["action_requests"]

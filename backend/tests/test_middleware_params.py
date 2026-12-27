@@ -12,6 +12,7 @@ import uuid
 
 import pytest
 from httpx import AsyncClient
+from langchain_core.exceptions import ModelRefusalError
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -144,8 +145,12 @@ def test_stored_retry_callables_cannot_replace_moldys() -> None:
     [retry] = build_middleware_instances(
         [{"type": "model_retry", "params": {"retry_on": "everything", "on_failure": "x"}}]
     )
-    assert retry.retry_on.__name__ == "_retry_unless_refused"
-    assert retry.on_failure.__name__ == "_on_failure_reraise_refusal"
+    refused = ModelRefusalError("Model declined this request")
+    assert retry.retry_on(TimeoutError("provider timed out"))
+    assert not retry.retry_on(refused)
+    with pytest.raises(ModelRefusalError) as caught:
+        retry.on_failure(refused)
+    assert caught.value is refused
 
 
 def test_a_bare_model_name_never_reaches_the_environment_key() -> None:

@@ -22,6 +22,7 @@ from app.agent_runtime.stream_retry_authority import StreamAttemptDenied
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError, room_dispatch_denied
 from app.llm_authz.contract import REASON, VERDICT, Refusal
 
+from .attempts import can_switch_route
 from .contracts import BudgetExceeded, Failure, LLMErrorKind
 
 K = LLMErrorKind
@@ -197,3 +198,9 @@ def classify(error: BaseException) -> Failure:
     if any(isinstance(item, anthropic.APIError) for item in chain):
         return Failure(K.SERVER, "maybe")
     return Failure(K.BAD_REQUEST)
+
+
+def can_fallback_on_setup(exc: BaseException) -> bool:
+    """A setup failure has no input window to compare with a larger candidate."""
+    failure = classify(exc)
+    return failure.kind is not K.CONTEXT and can_switch_route(failure)

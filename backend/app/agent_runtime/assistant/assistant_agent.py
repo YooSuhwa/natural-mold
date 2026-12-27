@@ -165,7 +165,7 @@ def compile_assistant(
         model=model,
         tools=tools,  # type: ignore[arg-type]  # StructuredTool은 BaseTool 호환 (langchain runtime 동작 OK)
         system_prompt=_system_prompt(),
-        middleware=[EmptyContentRetryMiddleware(max_retries=1)],
+        middleware=[EmptyContentRetryMiddleware(max_retries=0)],
         interrupt_on=_assistant_write_interrupt_on(write_tools),
         checkpointer=checkpointer,
         name=f"assistant_{str(agent_id)[:8]}",

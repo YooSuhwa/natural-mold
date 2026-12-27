@@ -176,7 +176,7 @@ def _cut_echo(call_id: str) -> AIMessage:
 async def test_a_tool_call_cut_at_the_output_limit_never_runs_in_a_child(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cut: str
 ) -> None:
-    answers = [_cut_echo("cut-1"), _cut_echo("cut-2"), AIMessage("done")]
+    answers = [_cut_echo("cut-1"), AIMessage("unexpected replay")]
     direct = "researcher" if cut == "checker" else cut
     scripts = {
         "root": [kit.task_call(direct, "r-task")],
@@ -207,7 +207,7 @@ async def test_a_tool_call_cut_at_the_output_limit_never_runs_in_a_child(
         await lease.runnable.ainvoke({"messages": list(lease.messages)}, dict(lease.config))
     assert kit.ECHOED == []
     assert kit.SENDS.count("root" if cut == "general-purpose" else cut) == (
-        3 if cut == "general-purpose" else 2
+        2 if cut == "general-purpose" else 1
     )
 
 

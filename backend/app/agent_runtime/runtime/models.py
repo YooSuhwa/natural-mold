@@ -240,8 +240,8 @@ def _build_model_candidates(cfg: AgentConfig) -> list[BaseChatModel]:
     caller (chat_service / trigger_executor) which has the DB session.
     """
 
-    from app.agent_runtime.model_factory import _is_fallback_recoverable
     from app.agent_runtime.runtime_component_builder import create_chat_model
+    from app.llm_gateway.errors import can_fallback_on_setup
 
     last_error: BaseException | None = None
     candidates: list[BaseChatModel] = []
@@ -269,7 +269,7 @@ def _build_model_candidates(cfg: AgentConfig) -> list[BaseChatModel]:
         except Exception as exc:
             last_error = exc
             if not candidates:
-                if idx == len(chain) - 1 or not _is_fallback_recoverable(exc):
+                if idx == len(chain) - 1 or not can_fallback_on_setup(exc):
                     raise
                 logger.info(
                     "model %s/%s failed; trying fallback (%d remaining)",
@@ -331,18 +331,7 @@ def _build_model_with_fallback(cfg: AgentConfig) -> BaseChatModel:
 
 
 def _is_retryable_model_error(exc: Exception) -> bool:
-    from app.agent_runtime.model_factory import _is_fallback_recoverable
-    from app.agent_runtime.run_error_codes import model_login_required
-    from app.agent_runtime.runtime.model_refusal import classify_refusal, resending_refused_request
-    from app.agent_runtime.stream_retry_policy import room_dispatch_denied
+    """Compatibility predicate for the public runtime facade."""
+    from app.agent_runtime.middleware_registry import retryable_model_error
 
-    if (
-        room_dispatch_denied(exc)
-        or model_login_required(exc)
-        or resending_refused_request.get()
-        or classify_refusal(exc) is not None
-    ):
-        return False
-    if _is_fallback_recoverable(exc):
-        return True
-    return isinstance(exc, ValueError) and "No generations found in stream" in str(exc)
+    return retryable_model_error(exc)

@@ -165,7 +165,7 @@ def compile_children(
         if model_middleware and path in model_middleware:
             head.extend(model_middleware[path])
         else:
-            head.append(EmptyContentRetryMiddleware(max_retries=1))
+            head.append(EmptyContentRetryMiddleware(max_retries=0))
         spec = prepared_child_spec(
             child,
             backend=backend,

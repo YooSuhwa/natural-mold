@@ -10,13 +10,17 @@ import httpx
 import pytest
 
 from app.agent_runtime import model_factory
+from app.agent_runtime.middleware_registry import build_middleware_instances
 from app.agent_runtime.model_factory import (
     _is_fallback_recoverable,
     create_chat_model_with_fallback,
 )
+from app.agent_runtime.runtime.models import _is_retryable_model_error
 from app.agent_runtime.runtime_component_builder import _build_model_with_fallback
 from app.agent_runtime.runtime_config import AgentConfig
 from app.credentials.service import encrypt_data
+from app.llm_authz.contract import REASON, VERDICT, Refusal
+from app.llm_gateway.errors import can_fallback_on_setup
 from app.models.agent import Agent
 from app.models.credential import Credential
 from app.models.credential_audit_log import CredentialAuditLog
@@ -84,16 +88,52 @@ def test_recoverable_classifier_accepts_documented_codes() -> None:
         response = httpx.Response(status, request=httpx.Request("POST", "https://example/v1/x"))
         exc = httpx.HTTPStatusError("x", request=response.request, response=response)
         assert _is_fallback_recoverable(exc), f"{status} should be recoverable"
+        assert can_fallback_on_setup(exc), f"{status} should be recoverable"
 
 
 def test_recoverable_classifier_rejects_programmer_errors() -> None:
     assert not _is_fallback_recoverable(TypeError("bad arg"))
+    assert not can_fallback_on_setup(TypeError("bad arg"))
     assert not _is_fallback_recoverable(ValueError("bad value"))
+    assert not can_fallback_on_setup(ValueError("bad value"))
 
 
 def test_recoverable_classifier_accepts_timeout_and_connection() -> None:
     assert _is_fallback_recoverable(TimeoutError("slow"))
+    assert can_fallback_on_setup(TimeoutError("slow"))
     assert _is_fallback_recoverable(ConnectionError("network"))
+    assert can_fallback_on_setup(ConnectionError("network"))
+
+
+@pytest.mark.parametrize(
+    ("reason", "may_switch"),
+    [(Refusal.CREDENTIAL, True), (Refusal.ROUTE, False), (Refusal.RUN_ENDED, False)],
+)
+def test_setup_keeps_the_gateways_decision(reason: Refusal, may_switch: bool) -> None:
+    request = httpx.Request("POST", "https://gateway.invalid/v1/messages")
+    response = httpx.Response(
+        403, headers={VERDICT: "denied", REASON: reason.value}, request=request
+    )
+    assert (
+        can_fallback_on_setup(httpx.HTTPStatusError("denied", request=request, response=response))
+        is may_switch
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "delay", "retry"),
+    [(400, "1", False), (404, "1", False), (429, "35", False), (503, "1", True)],
+)
+def test_switching_candidate_does_not_retry_the_same_request(
+    status: int, delay: str, retry: bool
+) -> None:
+    request = httpx.Request("POST", "https://provider.invalid/v1/messages")
+    response = httpx.Response(status, headers={"Retry-After": delay}, request=request)
+    error = httpx.HTTPStatusError("rejected", request=request, response=response)
+    (configured,) = build_middleware_instances([{"type": "model_retry", "params": {}}])
+    assert can_fallback_on_setup(error)
+    assert _is_retryable_model_error(error) is retry
+    assert configured.retry_on(error) is retry
 
 
 def test_executor_chain_uses_fallback_when_primary_fails() -> None:
