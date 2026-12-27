@@ -27,7 +27,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
-import re
 import shutil
 import uuid
 from datetime import UTC, datetime
@@ -41,16 +40,16 @@ from app.authz.catalog_scope import load_catalog_management_candidate
 from app.authz.catalog_version_scope import load_item_version
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
-from app.authz.scoping import private_scope_predicate, private_scoped
+from app.authz.scoping import private_scoped
 from app.error_codes import (
     marketplace_acl_required,
     marketplace_invalid_package,
     marketplace_invalid_visibility,
-    marketplace_manage_forbidden,
     marketplace_secret_detected,
     skill_not_found,
 )
-from app.marketplace.access import ItemAuthorizer, can_manage_item, manageable_item
+from app.marketplace.access import ItemAuthorizer, manageable_item
+from app.marketplace.publish_common import publication_item
 from app.marketplace.schemas import (
     MarketplaceItemACLIn,
     MarketplaceItemPatchIn,
@@ -89,12 +88,6 @@ def _version_snapshot_dir(tenant_id: uuid.UUID | None, version_id: uuid.UUID) ->
 
 def _now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
-
-
-def _slugify(value: str) -> str:
-    base = value.strip().lower().replace("_", "-").replace(" ", "-")
-    cleaned = re.sub(r"[^a-z0-9-]+", "-", base).strip("-")
-    return cleaned or "item"
 
 
 async def _snapshot_skill(
@@ -244,42 +237,9 @@ async def publish_skill(
         if item.resource_type != "skill":
             raise marketplace_invalid_package("marketplace item is not a Skill item")
     else:
-        item_slug = _slugify(body.name)
-        existing = (
-            await db.execute(
-                select(MarketplaceItem)
-                .where(private_scope_predicate(MarketplaceItem, context))
-                .where(MarketplaceItem.resource_type == "skill")
-                .where(MarketplaceItem.slug == item_slug)
-                .limit(1)
-            )
-        ).scalar_one_or_none()
-        if existing is not None:
-            if not can_manage_item(existing, user):
-                raise marketplace_manage_forbidden()
-            item = existing
-        else:
-            item = MarketplaceItem(
-                id=uuid.uuid4(),
-                resource_type="skill",
-                owner_user_id=context.user_id,
-                org_id=context.org_id,
-                tenant_id=context.tenant_id,
-                is_system=False,
-                is_listed=False,
-                name=body.name,
-                slug=item_slug,
-                description=body.description,
-                icon_id=body.icon_id,
-                visibility=body.visibility,
-                status="draft",
-                moderation_status="approved",
-                source_kind="user",
-                tags=list(body.tags) or None,
-                categories=list(body.categories) or None,
-            )
-            db.add(item)
-            await db.flush()
+        item = await publication_item(
+            db, user=user, context=context, resource_type="skill", source_id=skill_id, body=body
+        )
 
     from app.marketplace.publication_graph import portable_graph
     from app.services.execution_contract.identity import digest
@@ -363,7 +323,6 @@ async def publish_skill(
     item.updated_at = _now()
     if body.item_id is None:
         item.name = body.name
-        item.slug = _slugify(body.name)
         item.description = body.description
         item.icon_id = body.icon_id
         item.tags = list(body.tags) or None

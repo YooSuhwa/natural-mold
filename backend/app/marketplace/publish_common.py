@@ -13,12 +13,16 @@ from __future__ import annotations
 import re
 import uuid
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.error_codes import marketplace_secret_detected
+from app.authz.org_context import OrgContext
+from app.authz.scoping import private_scope_predicate
+from app.database import is_postgres
+from app.error_codes import marketplace_manage_forbidden, marketplace_secret_detected
+from app.marketplace.access import can_manage_item
 from app.marketplace.payloads import scan_payload
 from app.marketplace.secret_scan import is_suspicious_secret_value
 from app.models.marketplace import (
@@ -27,6 +31,10 @@ from app.models.marketplace import (
     MarketplacePublicationLink,
     MarketplaceVersion,
 )
+
+if TYPE_CHECKING:
+    from app.dependencies import CurrentUser
+    from app.marketplace.schemas import PublishAgentIn, PublishMcpServerIn, PublishSkillIn
 
 
 def now() -> datetime:
@@ -37,6 +45,85 @@ def slugify(value: str, *, fallback: str) -> str:
     base = value.strip().lower().replace("_", "-").replace(" ", "-")
     cleaned = re.sub(r"[^a-z0-9-]+", "-", base).strip("-")
     return cleaned or fallback
+
+
+def _available_slug(base: str, used: set[str]) -> str:
+    candidate = base[:220]
+    ordinal = 1
+    while candidate in used:
+        ordinal += 1
+        suffix = f"-{ordinal}"
+        candidate = base[: 220 - len(suffix)] + suffix
+    return candidate
+
+
+async def publication_item(
+    db: AsyncSession,
+    *,
+    user: CurrentUser,
+    context: OrgContext,
+    resource_type: Literal["agent", "mcp", "skill"],
+    source_id: uuid.UUID,
+    body: PublishAgentIn | PublishMcpServerIn | PublishSkillIn,
+) -> MarketplaceItem:
+    if is_postgres(db):
+        key = f"marketplace.publish:{context.org_id}:{context.user_id}:{resource_type}"
+        await db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": key}
+        )
+
+    scope = (
+        private_scope_predicate(MarketplaceItem, context),
+        MarketplaceItem.resource_type == resource_type,
+    )
+    link = MarketplacePublicationLink
+    source = {
+        "agent": link.source_agent_id,
+        "mcp": link.source_mcp_server_id,
+        "skill": link.source_skill_id,
+    }[resource_type]
+    item = await db.scalar(
+        select(MarketplaceItem)
+        .join(link, link.item_id == MarketplaceItem.id)
+        .where(
+            *scope,
+            MarketplaceItem.name == body.name,
+            link.user_id == context.user_id,
+            link.resource_type == resource_type,
+            source == source_id,
+        )
+        .order_by(MarketplaceItem.updated_at.desc(), MarketplaceItem.id)
+        .limit(1)
+    )
+    if item is not None:
+        if not can_manage_item(item, user):
+            raise marketplace_manage_forbidden()
+        return item
+
+    base = slugify(body.name, fallback="item" if resource_type == "skill" else resource_type)
+    used = await db.scalars(select(MarketplaceItem.slug).where(*scope))
+    item = MarketplaceItem(
+        id=uuid.uuid4(),
+        resource_type=resource_type,
+        owner_user_id=context.user_id,
+        org_id=context.org_id,
+        tenant_id=context.tenant_id,
+        is_system=False,
+        is_listed=False,
+        name=body.name,
+        slug=_available_slug(base, set(used)),
+        description=body.description,
+        icon_id=body.icon_id,
+        visibility=body.visibility,
+        status="draft",
+        moderation_status="approved",
+        source_kind="user",
+        tags=list(body.tags) or None,
+        categories=list(body.categories) or None,
+    )
+    db.add(item)
+    await db.flush()
+    return item
 
 
 CREDENTIAL_PLACEHOLDER_RE = re.compile(r"=?\{\{\s*\$credentials\.[A-Za-z_][A-Za-z0-9_]*\s*\}\}")
@@ -201,6 +288,7 @@ __all__ = [
     "create_acl",
     "next_version_number",
     "now",
+    "publication_item",
     "raise_if_agent_base_url_has_literal_secret",
     "raise_if_mcp_config_has_literal_secrets",
     "raise_if_payload_has_secrets",

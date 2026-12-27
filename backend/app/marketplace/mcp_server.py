@@ -10,15 +10,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
-from app.authz.scoping import private_scope_predicate, private_scoped
+from app.authz.scoping import private_scoped
 from app.error_codes import (
     marketplace_acl_required,
     marketplace_invalid_package,
     marketplace_invalid_visibility,
     marketplace_item_not_found,
-    marketplace_manage_forbidden,
 )
-from app.marketplace.access import ItemAuthorizer, can_manage_item, manageable_item
+from app.marketplace.access import ItemAuthorizer, manageable_item
 from app.marketplace.payloads import (
     canonical_json_bytes,
     canonical_json_hash,
@@ -39,14 +38,14 @@ from app.marketplace.publish_common import (
     now as _now,
 )
 from app.marketplace.publish_common import (
+    publication_item,
+    upsert_publication_link,
+)
+from app.marketplace.publish_common import (
     raise_if_mcp_config_has_literal_secrets as _raise_if_mcp_config_has_literal_secrets,
 )
 from app.marketplace.publish_common import (
     raise_if_payload_has_secrets as _raise_if_payload_has_secrets,
-)
-from app.marketplace.publish_common import (
-    slugify,
-    upsert_publication_link,
 )
 from app.marketplace.schemas import PublishMcpServerIn
 from app.models.credential import Credential
@@ -60,10 +59,6 @@ from app.models.mcp_tool import McpTool
 
 if TYPE_CHECKING:
     from app.dependencies import CurrentUser
-
-
-def _slugify(value: str) -> str:
-    return slugify(value, fallback="mcp")
 
 
 def _clean_tool_snapshot(tools: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
@@ -221,40 +216,9 @@ async def publish_mcp_server(
         if item.resource_type != "mcp":
             raise marketplace_invalid_package("marketplace item is not an MCP item")
     else:
-        slug = _slugify(body.name)
-        item = (
-            await db.execute(
-                select(MarketplaceItem)
-                .where(private_scope_predicate(MarketplaceItem, context))
-                .where(MarketplaceItem.resource_type == "mcp")
-                .where(MarketplaceItem.slug == slug)
-                .limit(1)
-            )
-        ).scalar_one_or_none()
-        if item is None:
-            item = MarketplaceItem(
-                id=uuid.uuid4(),
-                resource_type="mcp",
-                owner_user_id=context.user_id,
-                org_id=context.org_id,
-                tenant_id=context.tenant_id,
-                is_system=False,
-                is_listed=False,
-                name=body.name,
-                slug=slug,
-                description=body.description,
-                icon_id=body.icon_id,
-                visibility=body.visibility,
-                status="draft",
-                moderation_status="approved",
-                source_kind="user",
-                tags=list(body.tags) or None,
-                categories=list(body.categories) or None,
-            )
-            db.add(item)
-            await db.flush()
-        elif not can_manage_item(item, user):
-            raise marketplace_manage_forbidden()
+        item = await publication_item(
+            db, user=user, context=context, resource_type="mcp", source_id=server_id, body=body
+        )
 
     credential_definition_key: str | None = None
     if server.credential_id is not None:
@@ -322,7 +286,6 @@ async def publish_mcp_server(
     item.updated_at = _now()
     if body.item_id is None:
         item.name = body.name
-        item.slug = _slugify(body.name)
         item.description = body.description
         item.icon_id = body.icon_id
         item.tags = list(body.tags) or None

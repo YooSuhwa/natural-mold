@@ -52,6 +52,7 @@ tests/test_docs_consistency.py::test_actual_repository_is_consistent
 tests/test_flaky_patterns.py
 tests/test_guardrail_model_call_sites.py
 tests/test_live_script_imports.py
+tests/test_marketplace_publication_boundary.py
 tests/test_mcp_sdk_boundary.py
 tests/test_memory_write_boundary.py
 tests/test_migration_b11_company_administration.py::test_b11_follows_immutable_b08_on_the_single_head_chain

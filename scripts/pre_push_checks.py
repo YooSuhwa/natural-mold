@@ -20,6 +20,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import NamedTuple
 
+RELATED_GUARDS = {
+    "backend/app/marketplace/": "tests/test_marketplace_publication_boundary.py",
+}
 MOST_RELATED_FILES = 60
 UV = "uv run --locked --extra dev"
 PYTHON = r"\.pyi?$"
@@ -178,6 +181,9 @@ def related_tests(files: Iterable[str]) -> list[str]:
             names |= {"test_recordings.py", "test_replay.py"}
         if path.suffix != ".py" or path.is_relative_to(integration):
             continue
+        for prefix, guard in RELATED_GUARDS.items():
+            if path.is_relative_to(prefix):
+                tests.add(Path("backend") / guard)
         if path.is_relative_to(unit):
             if path.name.startswith("test_") and path.is_file():
                 tests.add(path)
