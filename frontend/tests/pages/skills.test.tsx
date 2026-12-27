@@ -5,10 +5,18 @@ import { OriginBadge } from '@/components/marketplace/badges/origin-badge'
 import { render, screen, userEvent, waitFor, within } from '../test-utils'
 import { SkillsPageClient } from '@/app/skills/_components/skills-page-client'
 import type { Skill } from '@/lib/types/skill'
+import { makeOrganization } from '../unit/hooks/organization-fixtures'
 
 const mockUseSkills = vi.fn()
 const mockCreateDialog = vi.fn()
 const mockDeleteSkill = vi.fn()
+
+vi.mock('@/lib/auth/session', () => ({
+  useSession: () => ({ isSuccess: true, data: { id: 'user-1' } }),
+}))
+vi.mock('@/lib/hooks/use-organizations', () => ({
+  useActiveOrganization: () => ({ isSuccess: true, activeOrganization: makeOrganization() }),
+}))
 
 vi.mock('@/lib/hooks/use-skills', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/hooks/use-skills')>()

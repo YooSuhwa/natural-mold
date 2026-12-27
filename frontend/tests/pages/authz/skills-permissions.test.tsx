@@ -1,12 +1,25 @@
-import { render, screen, userEvent, waitFor, within } from '../../test-utils'
+import { QueryClientProvider } from '@tanstack/react-query'
+import type { ReactElement } from 'react'
+import {
+  createTestQueryClient,
+  render as renderPage,
+  screen,
+  userEvent,
+  waitFor,
+  within,
+} from '../../test-utils'
 import { SkillsPageClient } from '@/app/skills/_components/skills-page-client'
 import { SkillBuilderIndexClient } from '@/app/skills/builder/_components/skill-builder-index-client'
+import { SESSION_QUERY_KEY } from '@/lib/auth/session'
+import { organizationQueryKeys } from '@/lib/query-keys/organizations'
+import type { OrgCapability } from '@/lib/types/organization'
 import type { Skill } from '@/lib/types/skill'
+import { makeOrganization } from '../../unit/hooks/organization-fixtures'
 
 const state = vi.hoisted(() => ({
   permissions: null as string[] | null,
   owner: true,
-  org: { enforced: false, capabilities: [] as string[] },
+  org: { enforced: false, capabilities: [] as OrgCapability[] },
 }))
 
 const skill: Skill = {
@@ -48,7 +61,6 @@ vi.mock('@/lib/hooks/use-skill-builder', () => ({
 vi.mock('@/lib/hooks/use-agents', () => ({ useAgents: () => ({ data: [] }) }))
 vi.mock('@/components/skill/skill-create-dialog', () => ({ SkillCreateDialog: () => null }))
 vi.mock('@/components/marketplace/publish-wizard', () => ({ PublishWizard: () => null }))
-vi.mock('@/lib/auth/session', () => ({ useSession: () => ({ data: { id: 'me' } }) }))
 vi.mock('@/components/sharing/resource-share-dialog', () => ({
   ResourceShareDialog: (props: { open: boolean; resourceType: string; resourceId: string }) =>
     props.open ? (
@@ -66,19 +78,19 @@ vi.mock('@/lib/api/resource-permissions', () => ({
     })),
   },
 }))
-vi.mock('@/lib/api/organizations', () => ({
-  meOrganizationsApi: {
-    list: vi.fn(async () => [
-      {
-        id: 'org-1',
-        is_active: true,
-        roles: [],
-        capabilities: state.org.capabilities,
-        capabilities_enforced: state.org.enforced,
-      },
-    ]),
-  },
-}))
+
+function render(page: ReactElement) {
+  const client = createTestQueryClient()
+  client.setQueryData(SESSION_QUERY_KEY, { id: 'me' })
+  client.setQueryData(organizationQueryKeys.mine, [
+    makeOrganization({
+      roles: [],
+      capabilities: state.org.capabilities,
+      capabilities_enforced: state.org.enforced,
+    }),
+  ])
+  return renderPage(<QueryClientProvider client={client}>{page}</QueryClientProvider>)
+}
 
 function row() {
   return within(screen.getByRole('row', { name: /주간 리포트/ }))
