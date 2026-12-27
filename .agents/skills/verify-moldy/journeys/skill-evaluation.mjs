@@ -210,6 +210,10 @@ async function reloadWhileRunning(ctx) {
     await page.reload()
     await expect(region).toHaveAttribute('data-run-id', id, visible)
     await expect(region).toHaveAttribute('data-status', 'running', visible)
+    await expect(page.getByTestId('evaluation-history-' + id)).toContainText(
+      evaluation(ctx).t.status.running,
+      visible,
+    )
     await region.scrollIntoViewIfNeeded()
     await step('running-after-reload')
     return id
@@ -433,6 +437,11 @@ async function cancel(ctx, kind, id) {
     kind === 'agent' ? t.status.running : t.status.grading,
     visible,
   )
+  if (kind === 'answer')
+    await expect(page.getByTestId('studio-context-bar')).toContainText(
+      ctx.messages.skill.evaluationSummary.status.grading,
+      visible,
+    )
   await expect(target).toBeEnabled(visible)
   await target.scrollIntoViewIfNeeded()
   await step('cancel-' + kind)
@@ -444,6 +453,11 @@ async function cancel(ctx, kind, id) {
     .toBe('cancelled')
   await expect(target).toBeHidden(visible)
   await expect(history).toContainText(t.status.cancelled, visible)
+  if (kind === 'answer')
+    await expect(page.getByTestId('studio-context-bar')).toContainText(
+      ctx.messages.skill.evaluationSummary.status.cancelled,
+      visible,
+    )
   await step(kind + '-cancelled')
 }
 
@@ -524,6 +538,10 @@ async function cancellations(ctx, completedId, comment) {
       visible,
     )
     await expect(page.getByTestId('case-feedback-7')).toContainText(comment, visible)
+    await expect(page.getByTestId('studio-context-bar')).toContainText(
+      ctx.messages.skill.evaluationSummary.status.cancelled,
+      visible,
+    )
     await step('restored-history')
     return {
       agent,

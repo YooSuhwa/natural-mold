@@ -67,7 +67,7 @@ describe('skill evaluation hooks', () => {
     )
 
     invalidateSpy.mockClear()
-    rerender({ runs: [run('completed')] })
+    rerender({ runs: [{ ...run('completed'), id: 'run-running' }] })
 
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: skillEvaluationKeys.versionStats('skill-1'),
@@ -81,5 +81,62 @@ describe('skill evaluation hooks', () => {
     })
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: skillQueryKeys.feedback('skill-1') })
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: skillQueryKeys.usageRoot('skill-1') })
+  })
+
+  it.each([
+    ['another set', [{ ...run('completed'), evaluation_set_id: 'set-2' }]],
+    ['an agent', [{ ...run('running'), kind: 'agent' }]],
+    ['a loading history', undefined],
+  ] as const)('updates metrics when the original answer ends while viewing %s', (_, next) => {
+    const client = new QueryClient()
+    const usage = skillQueryKeys.usage('skill-1', 30)
+    const stats = skillEvaluationKeys.versionStats('skill-1')
+    client.setQueryData(usage, { ready: true })
+    client.setQueryData(stats, { ready: true })
+    const initialProps: {
+      runs: readonly SkillEvaluationRun[] | undefined
+      listed: SkillEvaluationRun
+    } = {
+      runs: [run('running')],
+      listed: run('running'),
+    }
+    const view = renderHook(
+      ({ runs, listed }) =>
+        useInvalidateSkillMetricsOnRunCompletion('skill-1', runs, [
+          { id: 'set-1', skill_id: 'skill-1', latest_run: listed },
+        ]),
+      { initialProps, wrapper: createWrapper(client) },
+    )
+    view.rerender({ runs: next, listed: run('running') })
+    expect(client.getQueryState(usage)?.isInvalidated).toBe(false)
+    expect(client.getQueryState(stats)?.isInvalidated).toBe(false)
+    view.rerender({ runs: next, listed: { ...run('completed'), id: 'run-running' } })
+    expect(client.getQueryState(usage)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(stats)?.isInvalidated).toBe(true)
+    view.unmount()
+  })
+
+  it.each([
+    ['loading a different set', undefined],
+    ['opening a different answer', [run('completed')]],
+    ['switching to an agent', [{ ...run('completed'), kind: 'agent', id: 'run-running' }]],
+    [
+      'opening a different set',
+      [{ ...run('completed'), id: 'run-running', evaluation_set_id: 'other' }],
+    ],
+  ] as const)('does not treat %s as an answer completing', (_, next) => {
+    const client = new QueryClient()
+    const usage = skillQueryKeys.usageRoot('skill-1')
+    client.setQueryData(usage, { fresh: true })
+    const initialProps: { runs: readonly SkillEvaluationRun[] | undefined } = {
+      runs: [run('running')],
+    }
+    const view = renderHook(
+      ({ runs }) => useInvalidateSkillMetricsOnRunCompletion('skill-1', runs),
+      { initialProps, wrapper: createWrapper(client) },
+    )
+    view.rerender({ runs: next })
+    expect(client.getQueryState(usage)?.isInvalidated).toBe(false)
+    view.unmount()
   })
 })

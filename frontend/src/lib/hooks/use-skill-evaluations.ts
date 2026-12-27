@@ -1,7 +1,20 @@
 'use client'
 
-import { createContext, useContext, useEffect, useRef } from 'react'
-import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+} from 'react'
+import {
+  matchQuery,
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 
 import { skillEvaluationsApi } from '@/lib/api/skill-evaluations'
 import { useSession } from '@/lib/auth/session'
@@ -15,6 +28,7 @@ import type {
   SkillEvaluationModelRole,
   SkillEvaluationRun,
   SkillEvaluationRunCancelRequest,
+  SkillEvaluationSet,
   SkillEvaluationSetCreate,
   SkillLatestEvaluationSummary,
 } from '@/lib/types/skill-evaluation'
@@ -108,9 +122,61 @@ export const skillEvaluationKeys = {
   ) => [...runKey(scope, skillId, setId, kind, runId), 'case-feedback'] as const,
 }
 
+function useAnswerSummary(client: QueryClient, skillId: Id) {
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      const filter = { queryKey: skillQueryKeys.detail(skillId), exact: true }
+      return client.getQueryCache().subscribe(({ type, query }) => {
+        if ((type === 'updated' || type === 'removed') && matchQuery(filter, query)) notify()
+      })
+    },
+    [client, skillId],
+  )
+  return useSyncExternalStore(
+    subscribe,
+    () => client.getQueryData<Skill>(skillQueryKeys.detail(skillId))?.latest_evaluation_summary,
+    () => undefined,
+  )
+}
+
+function refreshAnswerSummary(client: QueryClient, run: SkillEvaluationRun) {
+  if (run.kind === 'agent') return
+  const queryKey = skillQueryKeys.detail(run.skill_id)
+  const status = run.status
+  if (status === 'cancelled' || status === 'failed') {
+    client.setQueryData<Skill>(queryKey, (skill) => {
+      const summary = skill?.latest_evaluation_summary
+      if (
+        !skill ||
+        skill.id !== run.skill_id ||
+        !summary ||
+        !isActiveEvaluation(summary) ||
+        summary.latest_run_id !== run.id ||
+        summary.evaluation_set_id !== run.evaluation_set_id ||
+        run.skill_content_hash !== skill.content_hash
+      )
+        return undefined
+      return {
+        ...skill,
+        health: skill.health?.state === 'evaluation_running' ? null : skill.health,
+        latest_evaluation_summary: {
+          ...summary,
+          status,
+          completed_at: run.completed_at ?? null,
+          pass_rate: typeof run.summary?.pass_rate === 'number' ? run.summary.pass_rate : null,
+        },
+      }
+    })
+  }
+  void client.invalidateQueries({ queryKey, exact: true })
+  void client.invalidateQueries({ queryKey: skillQueryKeys.list() })
+}
+
 export function useSkillEvaluationSets(skillId: Id, archived = false) {
   const scope = useSkillEvaluationScope()
   const client = useQueryClient()
+  const summary = useAnswerSummary(client, skillId)
+  const refreshed = useRef<SkillEvaluationRun | undefined>(undefined)
   const sets = useQuery({
     ...transient,
     queryKey: skillEvaluationKeys.list(scope.key, skillId, archived),
@@ -126,19 +192,23 @@ export function useSkillEvaluationSets(skillId: Id, archived = false) {
   })
   useEffect(() => {
     if (!skillId || archived || !sets.data || sets.isError) return
-    const queryKey = skillQueryKeys.detail(skillId)
-    const summary = client.getQueryData<Skill>(queryKey)?.latest_evaluation_summary
     if (!summary?.latest_run_id || !isActiveEvaluation(summary)) return
     const latest = sets.data.find((item) => item.id === summary.evaluation_set_id)?.latest_run
     if (
       !latest ||
       latest.kind === 'agent' ||
+      latest.skill_id !== skillId ||
+      latest.evaluation_set_id !== summary.evaluation_set_id ||
       latest.id !== summary.latest_run_id ||
-      latest.status === summary.status
+      latest.status === summary.status ||
+      latest.status === 'queued' ||
+      (latest.status === 'running' && summary.status === 'grading') ||
+      refreshed.current === latest
     )
       return
-    void client.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false })
-  }, [client, skillId, archived, sets.data, sets.isError])
+    refreshed.current = latest
+    refreshAnswerSummary(client, latest)
+  }, [client, skillId, archived, sets.data, sets.isError, summary])
   return sets
 }
 
@@ -294,7 +364,7 @@ function refreshRun(qc: QueryClient, scope: EvaluationScope, run: SkillEvaluatio
   void qc.invalidateQueries({ queryKey, exact: true })
   void qc.invalidateQueries({ queryKey: skillEvaluationKeys.lists(skillId) })
   if (run.kind !== 'agent') {
-    void qc.invalidateQueries({ queryKey: skillQueryKeys.detail(skillId), exact: true })
+    refreshAnswerSummary(qc, run)
     void qc.invalidateQueries({ queryKey: skillEvaluationKeys.versionStats(skillId) })
   }
 }
@@ -330,20 +400,41 @@ export function useCancelSkillEvaluationRun(skillId: string, setId: string) {
 export function useInvalidateSkillMetricsOnRunCompletion(
   skillId: Id,
   runs: readonly SkillEvaluationRun[] | undefined,
+  sets?: readonly Pick<SkillEvaluationSet, 'skill_id' | 'id' | 'latest_run'>[],
 ): void {
   const qc = useQueryClient()
-  const hadActiveRef = useRef(false)
-  const hasActive = !!runs?.some((run) => run.kind !== 'agent' && isActiveEvaluation(run))
+  const previous = useRef<readonly SkillEvaluationRun[]>([])
   useEffect(() => {
-    if (hadActiveRef.current && !hasActive && skillId) {
-      void qc.invalidateQueries({ queryKey: skillEvaluationKeys.lists(skillId) })
-      void qc.invalidateQueries({ queryKey: skillQueryKeys.detail(skillId), exact: true })
-      void qc.invalidateQueries({ queryKey: skillEvaluationKeys.versionStats(skillId) })
-      void qc.invalidateQueries({ queryKey: skillQueryKeys.feedback(skillId) })
-      void qc.invalidateQueries({ queryKey: skillQueryKeys.usageRoot(skillId) })
+    const listed = sets?.map((item) =>
+      item.skill_id === skillId && item.latest_run?.evaluation_set_id === item.id
+        ? item.latest_run
+        : null,
+    )
+    const current = new Map<string, SkillEvaluationRun>()
+    for (const run of [...(runs ?? []), ...(listed ?? [])]) {
+      if (!run || run.kind === 'agent' || run.skill_id !== skillId) continue
+      const seen = current.get(run.id)
+      if (!seen || isActiveEvaluation(seen)) current.set(run.id, run)
     }
-    hadActiveRef.current = hasActive
-  }, [qc, skillId, hasActive])
+    const answers = [...current.values()]
+    const ended = answers.find(
+      (run) =>
+        !isActiveEvaluation(run) &&
+        previous.current.some(
+          (active) =>
+            active.skill_id === skillId &&
+            active.id === run.id &&
+            active.evaluation_set_id === run.evaluation_set_id,
+        ),
+    )
+    previous.current = answers.filter(isActiveEvaluation)
+    if (!ended || !skillId) return
+    refreshAnswerSummary(qc, ended)
+    void qc.invalidateQueries({ queryKey: skillEvaluationKeys.lists(skillId) })
+    void qc.invalidateQueries({ queryKey: skillEvaluationKeys.versionStats(skillId) })
+    void qc.invalidateQueries({ queryKey: skillQueryKeys.feedback(skillId) })
+    void qc.invalidateQueries({ queryKey: skillQueryKeys.usageRoot(skillId) })
+  }, [qc, skillId, runs, sets])
 }
 
 export function useSkillEvaluationVersionStats(skillId: Id) {

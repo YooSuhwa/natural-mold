@@ -172,7 +172,11 @@ function EvaluationWorkspace({
           : previous
         : null
   const contentHash = currentSkillContentHash ?? skillContentHash ?? null
-  useInvalidateSkillMetricsOnRunCompletion(skillId, history.data)
+  useInvalidateSkillMetricsOnRunCompletion(
+    skillId,
+    historyDenied || listDenied ? undefined : history.data,
+    listDenied ? undefined : sets.data,
+  )
   if (edit && (listDenied || isEvaluationAccessError(source?.error))) setEdit(null)
 
   function start(next: Edit) {
