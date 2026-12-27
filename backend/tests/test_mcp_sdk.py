@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import re
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import httpx
 import httpx2
@@ -168,6 +170,26 @@ async def test_the_model_can_read_a_result_without_text(name: str, shown: str) -
     assert [block["text"] for block in message.content] == [shown]
 
 
+async def test_a_result_is_not_checked_with_the_servers_regex(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    slow = "^(a+)+$"
+    server = FastMCP("results")
+
+    @server.tool(output_schema={"type": "object", "properties": {"note": {"pattern": slow}}})
+    def note() -> ToolResult:
+        return ToolResult(content=[], structured_content={"note": "aaa!"})
+
+    search = Mock(side_effect=re.search)
+    monkeypatch.setattr(re, "search", search)
+    with serve(server) as (url, log):
+        result = await sdk.call_tool(sdk.http_transport("streamable_http", url), "note", {})
+
+    assert slow not in [call.args[0] for call in search.call_args_list]
+    assert result.structured_content == {"note": "aaa!"}
+    assert "tools/list" not in [headers["mcp-method"] for headers in log.headers]
+
+
 async def test_an_error_answer_and_a_late_answer_are_told_apart() -> None:
     """The SDK gives its own timeout the code of a gateway refusal."""
     with serve(_results_server()) as (url, _log):
@@ -206,7 +228,7 @@ async def test_only_an_answer_that_rules_out_a_run_is_reported_as_not_run(
 
     @asynccontextmanager
     async def connected(_transport: object):
-        yield SimpleNamespace(call_tool=refuse)
+        yield SimpleNamespace(call_tool_mcp=refuse)
 
     transport = sdk.http_transport("streamable_http", "http://127.0.0.1:1/mcp")
     monkeypatch.setattr(sdk, "session", connected)

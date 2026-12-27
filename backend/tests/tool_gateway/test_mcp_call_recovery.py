@@ -67,10 +67,8 @@ async def test_an_outage_distinguishes_unsent_and_unanswered_calls_until_recover
     connected = False
     answering = False
 
-    async def report(
-        name: str, arguments: dict[str, Any], *, raise_on_error: bool
-    ) -> sdk.CallResult:
-        assert (name, arguments, raise_on_error) == ("report", {}, False)
+    async def report(name: str, arguments: dict[str, Any]) -> sdk.CallResult:
+        assert (name, arguments) == ("report", {})
         if not answering:
             raise TimeoutError
         return sdk.CallResult([], {"결과": "보고서 작성 완료"}, None, False)
@@ -79,7 +77,7 @@ async def test_an_outage_distinguishes_unsent_and_unanswered_calls_until_recover
     async def session(_transport: Any) -> AsyncIterator[SimpleNamespace]:
         if not connected:
             raise httpx2.ConnectError("offline")
-        yield SimpleNamespace(call_tool=report)
+        yield SimpleNamespace(call_tool_mcp=report)
 
     monkeypatch.setattr(sdk, "session", session)
     send = AsyncMock(wraps=sdk.call_tool)

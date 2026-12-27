@@ -34,6 +34,7 @@ import httpx
 import httpx2
 from fastmcp.client import Client
 from fastmcp.client.transports import ClientTransport, SSETransport, StdioTransport
+from fastmcp.client.transports.base import TransportOptions
 from fastmcp.client.transports.http import StreamableHttpTransport
 from langchain_core.messages.content import (
     create_file_block,
@@ -41,6 +42,7 @@ from langchain_core.messages.content import (
     create_text_block,
 )
 from langchain_core.tools import BaseTool, StructuredTool, ToolException
+from mcp import ClientSession
 from mcp import types as mcp_types
 from mcp.shared.exceptions import MCPError
 from pydantic import AnyUrl
@@ -362,8 +364,15 @@ def stdio_transport(command: str, args: list[str], env: dict[str, str] | None) -
     return StdioTransport(command=command, args=args, env=env or None)
 
 
+class _Session(ClientSession):
+    async def validate_tool_result(self, name: str, result: mcp_types.CallToolResult) -> None:
+        """The SDK runs the server's own regexes over the result, which can stop the process."""
+
+
 def _client(transport: ClientTransport, request_timeout: float | None) -> Client[Any]:
-    return Client(transport, timeout=request_timeout, init_timeout=request_timeout)
+    client = Client(transport, timeout=request_timeout, init_timeout=request_timeout)
+    client._transport_options = TransportOptions(session_class=_Session)  # noqa: SLF001
+    return client
 
 
 def _set_end(limit: asyncio.Timeout, when: float | None) -> None:
@@ -461,7 +470,7 @@ async def call_tool(
     async with asyncio.timeout(request_timeout), session(transport) as client:
         progress.sent = True
         try:
-            result = await client.call_tool(name, arguments, raise_on_error=False)
+            result = await client.call_tool_mcp(name, arguments)
         except MCPError as exc:
             if exc.error.code == GATEWAY_REFUSED_CODE and gateway.enabled():
                 raise GatewayRefused(exc.error.message) from None

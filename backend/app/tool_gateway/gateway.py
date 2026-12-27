@@ -6,12 +6,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from jsonschema import Draft202012Validator
 from langgraph.errors import GraphInterrupt
-from referencing import Registry
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.tool_gateway.argument_check import arguments_fit
 from app.tool_gateway.availability import call_context, execution_refusal
 from app.tool_gateway.contracts import (
     Allow,
@@ -36,15 +35,12 @@ def enabled(kind: ExecutorKind) -> bool:
     return any(name.strip() == kind for name in settings.tool_gateway_executors.split(","))
 
 
-def _valid_arguments(tool: ToolDescriptor, arguments: Mapping[str, Any]) -> bool:
-    if not isinstance(arguments, Mapping):
-        return False
-    try:
-        schema = dict(tool.input_schema)
-        validator = Draft202012Validator(schema, registry=Registry())
-        return validator.is_valid(dict(arguments))
-    except Exception:
-        return False
+async def _valid_arguments(
+    ctx: ToolCallContext, tool: ToolDescriptor, arguments: Mapping[str, Any]
+) -> bool:
+    return isinstance(arguments, Mapping) and await arguments_fit(
+        dict(tool.input_schema), dict(arguments), ctx.user_id or ctx.tenant_id or ""
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,10 +78,10 @@ class Gateway:
             return Deny("tool_name_ambiguous")
         if tool is None:
             return Deny("tool_unavailable")
-        if not call_id or not _valid_arguments(tool, arguments):
+        ctx = call_context(ctx)
+        if not call_id or not await _valid_arguments(ctx, tool, arguments):
             return Invalid("invalid_arguments")
         call = PreparedCall(tool, call_id, dict(arguments))
-        ctx = call_context(ctx)
         if reason := await execution_refusal(ctx, call, self.session):
             return Deny(reason)
         if tool.account_kind == "provider" and not ctx.profile_id:
@@ -117,11 +113,11 @@ class Gateway:
             return refused("tool_name_ambiguous")
         if current != call.descriptor:
             return refused("definition_changed")
-        if not call.call_id or not _valid_arguments(call.descriptor, call.arguments):
+        ctx = call_context(ctx)
+        if not call.call_id or not await _valid_arguments(ctx, call.descriptor, call.arguments):
             return refused("invalid_arguments")
         if call.descriptor.account_kind == "provider" and not ctx.profile_id:
             return refused("connection_required")
-        ctx = call_context(ctx)
         if reason := await execution_refusal(ctx, call, self.session):
             return refused(reason)
         limit = await dispatch_limit(ctx, call, self.session)

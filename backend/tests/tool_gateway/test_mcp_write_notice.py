@@ -50,7 +50,7 @@ async def test_approved_mcp_write_keeps_one_public_result_and_one_audit_decision
     config = await _run_config(db, linked["agent_id"])
     received: list[str] = []
 
-    async def submit(name: str, args: dict[str, Any], *, raise_on_error: bool) -> None:
+    async def submit(name: str, args: dict[str, Any]) -> None:
         received.append(name)
         if failure == "timeout":
             raise TimeoutError
@@ -70,7 +70,7 @@ async def test_approved_mcp_write_keeps_one_public_result_and_one_audit_decision
     async def session(_transport: Any) -> AsyncIterator[SimpleNamespace]:
         if failure == "offline":
             raise httpx.ConnectError("private-detail")
-        yield SimpleNamespace(call_tool=submit)
+        yield SimpleNamespace(call_tool_mcp=submit)
 
     monkeypatch.setattr(sdk, "session", session)
     if leased:
