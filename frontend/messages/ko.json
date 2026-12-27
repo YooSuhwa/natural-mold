@@ -6837,6 +6837,7 @@
           "trialCount": "시행 횟수",
           "repeats": "사례마다 {count}회",
           "trials": "{count}회",
+          "trialLimitsLabel": "시행별 제한",
           "trialLimits": "시행마다 최대 {steps}단계 · {seconds}초",
           "maxCost": "최대 비용",
           "noGrader": "목표 채점 없음",

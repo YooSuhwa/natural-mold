@@ -48,7 +48,7 @@ describe('evaluation setup and consent', () => {
       expect(item(0)).not.toBeChecked()
       first.unmount()
 
-      openTab({ locale })
+      const { user } = openTab({ locale })
       const selected = await screen.findByTestId('evaluation-history-chosen')
       expect(selected).toHaveAttribute('aria-pressed', 'true')
       const settings = await screen.findByRole('group', { name: t.agent.nextSettings })
@@ -60,6 +60,24 @@ describe('evaluation setup and consent', () => {
       expect(within(settings).getByTestId('agent-grader-model')).toHaveValue('text_primary')
       expect(screen.getByTestId('agent-run-detail')).toHaveAttribute('data-run-id', 'chosen')
       expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+
+      await waitFor(() => expect(estimate()).toBeEnabled())
+      await user.click(estimate())
+      const dialog = within(await screen.findByRole('alertdialog'))
+      const definition = (label: string) => {
+        const term = dialog.getByText(label, { selector: 'dt' })
+        expect(dialog.getAllByRole('term')).toContain(term)
+        expect(term.nextElementSibling).toHaveRole('definition')
+        return term.nextElementSibling
+      }
+      expect(definition(t.agent.trialCount)).toHaveTextContent(
+        locale === 'ko' ? '사례마다 1회 · 6회' : '1 per case · 6',
+      )
+      expect(definition(locale === 'ko' ? '시행별 제한' : 'Limits per trial')).toHaveTextContent(
+        locale === 'ko'
+          ? '시행마다 최대 10단계 · 600초'
+          : 'Up to 10 steps and 600 seconds per trial',
+      )
     },
   )
 

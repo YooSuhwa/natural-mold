@@ -123,7 +123,7 @@ function QuoteDetails({
       </Item>
       {options && estimate.max_steps != null && estimate.trial_timeout_seconds != null && (
         <div>
-          <dt className="sr-only">{a('trialCount')}</dt>
+          <dt className="sr-only">{a('trialLimitsLabel')}</dt>
           <dd>
             {a('trialLimits', {
               steps: estimate.max_steps,

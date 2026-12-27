@@ -6837,6 +6837,7 @@
           "trialCount": "Trials",
           "repeats": "{count} per case",
           "trials": "{count}",
+          "trialLimitsLabel": "Limits per trial",
           "trialLimits": "Up to {steps, plural, one {# step} other {# steps}} and {seconds, plural, one {# second} other {# seconds}} per trial",
           "maxCost": "Maximum cost",
           "noGrader": "No model grading",
