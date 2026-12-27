@@ -459,12 +459,59 @@ test.describe('Smoke Test - Dialogs', () => {
   })
 
   test('settings page - Fix right rail renders', async ({ page, errors }) => {
-    await page.goto(`/agents/${agentId}/settings`)
-    await page.waitForLoadState('domcontentloaded')
+    const apiOrigin = new URL(API_BASE).origin
+    const history = new Map<string, number>()
+    page.on('response', (response) => {
+      const url = new URL(response.url())
+      if (
+        url.origin !== apiOrigin ||
+        response.request().method() !== 'GET' ||
+        url.searchParams.has('before') ||
+        url.searchParams.has('runId')
+      )
+        return
+      const match = /^\/api\/conversations\/([^/]+)\/ag-ui\/(?:history-page|snapshot)$/.exec(
+        url.pathname,
+      )
+      if (match && response.status() !== 409 && !history.has(match[1])) {
+        history.set(match[1], response.status())
+      }
+    })
+    const [binding] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === 'PUT' &&
+          response.url() === `${API_BASE}/api/agents/${agentId}/assistant/conversation/settings`,
+        { timeout: 30_000 },
+      ),
+      page.goto(`/agents/${agentId}/settings`),
+    ])
+    expect(binding.status(), '설정 편집용 대화를 열 수 없습니다.').toBe(200)
+    const data: unknown = await binding.json()
+    if (!isRecord(data) || typeof data.conversation_id !== 'string' || !data.conversation_id) {
+      throw new Error('설정 편집용 대화의 ID가 없습니다.')
+    }
+    const conversationId = data.conversation_id
+    const historyError = '설정 편집용 대화의 이력을 불러오지 못했습니다.'
+    await expect
+      .poll(() => history.get(conversationId), {
+        message: historyError,
+        timeout: 30_000,
+      })
+      .toBeDefined()
+    expect(history.get(conversationId), historyError).toBe(200)
 
-    await expect(page.getByRole('tab', { name: '대화로 수정하기' })).toBeVisible()
-    await expect(page.getByRole('heading', { name: '일정 관리 도우미 수정' })).toBeVisible()
-    await expect(page.getByText('예시를 누르면 채팅창에 입력돼요.', { exact: true })).toBeVisible()
+    const tab = page.getByRole('tab', { name: '대화로 수정하기', exact: true })
+    await expect(tab).toBeVisible()
+    await expect(tab).toHaveAttribute('aria-selected', 'true')
+    const panel = page.getByRole('tabpanel', { name: '대화로 수정하기', exact: true })
+    await expect(
+      panel.getByRole('heading', { level: 3, name: '일정 관리 도우미 수정', exact: true }),
+    ).toBeVisible({ timeout: 30_000 })
+    await expect(panel.getByText('예시를 누르면 채팅창에 입력돼요.', { exact: true })).toBeVisible()
+    const example = 'tavily 검색 도구 추가해줘'
+    await panel.getByRole('button', { name: `"${example}"`, exact: true }).click()
+    await expect(panel.locator('textarea[data-moldy-composer-input="true"]')).toHaveValue(example)
 
     expect(errors.console).toEqual([])
     expect(errors.network).toEqual([])
