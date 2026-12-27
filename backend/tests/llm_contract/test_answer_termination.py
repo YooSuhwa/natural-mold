@@ -79,7 +79,9 @@ async def test_only_final_sdk_answers_are_eligible_for_paid_regrading(
     try:
         sdk = await paid.provider(None, plan)
         message = await sdk.ainvoke([("system", "Grade"), ("human", "Example")])
-        assert message.usage_metadata["input_tokens"] == 8
+        usage = message.usage_metadata
+        assert usage is not None
+        assert usage["input_tokens"] == 8
         if accepted:
             result = paid_transport._final_answer(message)
             assert result.text == text and result.finished
