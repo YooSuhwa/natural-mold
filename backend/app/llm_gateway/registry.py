@@ -398,6 +398,7 @@ async def require_current(spec: CallSpec, route: Route) -> None:
                         Credential.scope,
                         Credential.allowed_hosts,
                         Credential.updated_at,
+                        Credential.expires_on,
                         raiseload=True,
                     )
                 )
@@ -424,6 +425,7 @@ async def require_current(spec: CallSpec, route: Route) -> None:
                 and spec.org_id
                 and await designated_to(db, credential, spec.org_id)
             ):
+                boundary.require_current(credential)
                 return
     raise AppError(
         code="llm_route_changed",

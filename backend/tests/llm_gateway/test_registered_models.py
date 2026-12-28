@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -19,6 +21,7 @@ from app.authz.company_catalog import CREDENTIAL_ORGS_KEY, with_designation
 from app.authz.org_context import OrgContext
 from app.llm_gateway.registry import apply_bindings, resolve_chat_key
 from app.models.agent import Agent
+from app.models.credential import Credential
 from app.models.llm_route import LlmRoute
 from app.models.model import Model
 from app.models.organization import Tenant
@@ -200,6 +203,37 @@ async def test_prepared_route_rechecks_version_before_sending(
             await main.ainvoke("hi")
         assert stale.value.code == "llm_route_changed"
         assert not wire.sent
+
+
+async def test_a_key_that_expires_during_a_run_is_not_sent(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.agent_runtime.runtime.models import _build_model_candidates
+    from app.credentials import boundary
+    from app.exceptions import AppError
+    from app.llm_gateway.lifetime import model_lifetime
+    from tests.llm_gateway.fakes import ANSWERS, Notes, Provider
+
+    notes = Notes()
+    monkeypatch.setattr("app.llm_gateway.credentials.PostgresLedger", lambda **_: notes)
+    monkeypatch.setitem(ANSWERS, "api", ANSWERS["openai"])
+    agent, access, model = await actors(db)
+    route = await add_route(db, model, "last-day", 1)
+    key = await db.get_one(Credential, route.credential_id)
+    key.expires_on = datetime.now(UTC).date() + timedelta(days=1)
+    await db.commit()
+    cfg = await configured(db, agent, access, model)
+    wire = Provider("ok").install(monkeypatch)
+    later = SimpleNamespace(now=lambda zone: datetime.now(zone) + timedelta(days=2))
+    async with model_lifetime():
+        main = _build_model_candidates(cfg)[0]
+        await main.ainvoke("hi")
+        assert len(wire.sent) == 1
+        monkeypatch.setattr(boundary, "datetime", later)
+        with pytest.raises(AppError) as refused:
+            await main.ainvoke("hi")
+    assert (refused.value.code, refused.value.status) == ("credential_expired", 403)
+    assert len(wire.sent) == 1
 
 
 async def test_room_rechecks_every_registered_key_and_route(db: AsyncSession) -> None:
