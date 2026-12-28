@@ -112,6 +112,32 @@ client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
         "DATABASE_URL=postgresql+asyncpg://user:password@localhost:5432/app",
         "mongodb://<username>:<password>@cluster0.example.net/test",
         "https://user:$TOKEN@git.example.com/team/repo.git",
+        "비밀번호: 다른 서비스에서 쓰던 것을 그대로 쓰지 마세요.",
+        "비밀번호: SHA-256으로 해시해서 저장합니다.",
+        "비밀번호: 왜 자꾸 틀렸다고 나올까요?",
+        "비밀번호: 영문과 숫자 조합",
+        "초기 비밀번호: 사번 뒤 네 자리와 생년월일입니다.",
+        "API 키: Google Cloud 콘솔에서 만듭니다.",
+        "API 키: 유효 기간이 지나면 401이 나오나요?",
+        "| password | 비밀번호: 화면에는 점으로만 보입니다. |",
+        "Password: never written to the logs.",
+        "Password: if you forget it, click the reset link.",
+        "API key: one per team, rotated every quarter.",
+        "API key: found under Settings > Developer.",
+        "API key: billing must be enabled before you can create one.",
+        "Invalid API key: please check your configuration 이라고 나오는데 원인이 뭘까요?",
+        '"password": "Please enter your password"',
+        "password: z\n    .string()\n    .min(8)",
+        "password: Annotated[str, Field(min_length=8)]",
+        'api_key = config.get("openai", "api_key")',
+        "password: process.env.NODE_ENV === 'test' ? '' : getPassword(),",
+        "'password' => Hash::make($request->password),",
+        "api_key = hashlib.sha256(raw.encode()).hexdigest()",
+        "User.create({ email, password: hashed })",
+        "password: !Ref DBPassword",
+        "password: *default_password",
+        're.search(r"password=(\\S+)", line)',
+        "https://example.com/list?key=created-at",
     ],
 )
 def test_text_about_a_credential_is_not_a_secret(text: str) -> None:
@@ -191,11 +217,42 @@ def test_text_about_a_credential_is_not_a_secret(text: str) -> None:
         ("postgresql://user:s3cretPass@localhost:5432/app", "s3cretPass"),
         ("postgresql://moldy:password@db.example.com:5432/app", ":password@"),
         ("https://user:$P4SSW0RD@git.example.com/team/repo.git", "$P4SSW0RD"),
+        ("비밀번호: moonlight 로 바꿔 두었어요", "moonlight"),
+        ("비밀번호: Moonlight 쓰시면 됩니다", "Moonlight"),
+        ("비밀번호: 봄바람 (바꾸지 마세요)", "봄바람"),
+        ("비밀번호: 봄바람이라고 적으면 됩니다", "봄바람"),
+        ("비밀번호: 8자 이상이고 지금은 abcd1234 입니다", "abcd1234"),
+        ("API 키: 운영 zq81-prod-0042, 시험 zq81-test-0043", "zq81-test-0043"),
+        ("password: moonlight for the staging server", "moonlight"),
+        ("password: moonlight, please do not share", "moonlight"),
+        ("password: correct horse battery staple", "correct horse"),
+        ("password: the quick brown fox", "the quick"),
+        ("password: stored in the vault as hunter-2-prod", "hunter-2-prod"),
+        ("password: required (hunter22)", "hunter22"),
+        ('password = b"hunter2"', "hunter2"),
+        ('password = config.get("db", "hunter22")', "hunter22"),
+        ("https://example.com/list?key=" + "zq81fictional0042", "zq81fictional0042"),
     ],
 )
 def test_the_credential_itself_is_still_a_secret(text: str, secret: str) -> None:
     assert any(f.entity == "SECRET" for f in detect(text, ["common"]))
     assert secret in text and secret not in mask_secret_spans(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "password: use moonlight for now",
+        "password: change it to moonlight",
+        "password: it is moonlight",
+        "password: was moonlight before",
+        "password: set to moonlight for now",
+        "password: the one from last time, moonlight",
+        "password: same as before (moonlight)",
+    ],
+)
+def test_a_sentence_that_tells_the_password_is_not_a_description(text: str) -> None:
+    assert any(f.entity == "SECRET" for f in detect(text, ["common"]))
 
 
 async def _default(db: AsyncSession) -> RuleSet:
