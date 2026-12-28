@@ -9,7 +9,7 @@ from sqlalchemy import select
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.exceptions import AppError
-from app.llm_authz.contract import REASON, UPSTREAM, VERDICT, Refusal
+from app.llm_authz.contract import REASON, UNAVAILABLE, UPSTREAM, VERDICT, Refusal
 from app.llm_gateway.attempts import Limits
 from app.llm_gateway.contracts import CallSpec, ReservedSend, Route
 from app.llm_gateway.errors import AgentGatewayUnavailable
@@ -190,6 +190,7 @@ def refused(reason, **headers):
 
 
 STOPPED = [(refused(reason), reason) for reason in Refusal if reason is not Refusal.TOKEN_USED]
+DOWN = {VERDICT: "unavailable"}
 
 
 @pytest.mark.parametrize(
@@ -197,6 +198,9 @@ STOPPED = [(refused(reason), reason) for reason in Refusal if reason is not Refu
     [
         *STOPPED,
         (AgentGatewayUnavailable(), "gateway_unreachable"),
+        (refused(UNAVAILABLE, **DOWN), UNAVAILABLE),
+        (refused(UNAVAILABLE, **DOWN, **{UPSTREAM: "1"}), None),
+        (refused("", **DOWN), None),
         (refused("token_used"), None),
         (refused("something_new"), None),
         (refused("run_ended", **{UPSTREAM: "1"}), None),

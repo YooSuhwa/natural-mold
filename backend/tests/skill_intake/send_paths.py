@@ -76,7 +76,11 @@ async def purposes(db: Any) -> set[str | None]:
 
 
 class LocalGateway:
-    """Ask the real authorization server for the key, then call a stand-in for the model."""
+    """Ask the real authorization server for the key, then call a stand-in for the model.
+
+    ``authz`` is None while that server is down. ``test_reserved_send_agentgateway.py`` holds the
+    answers to a failure against agentgateway itself.
+    """
 
     def __init__(
         self, monkeypatch: pytest.MonkeyPatch, model: ModelServer, maker: Any = TestSession
@@ -86,7 +90,7 @@ class LocalGateway:
         monkeypatch.setattr(settings, "llm_authz_token_secret", "t" * 32)
         monkeypatch.setattr(settings, "llm_authz_gateway_secret", "g" * 32)
         self.model = model
-        self.authz = httpx.ASGITransport(app=server.create_app(maker=maker))
+        self.authz: httpx.ASGITransport | None = httpx.ASGITransport(server.create_app(maker=maker))
         self.verdicts: list[str] = []
 
     def handler(self, lib: ModuleType = httpx) -> Callable[[Any], Coroutine[Any, Any, Any]]:
@@ -108,6 +112,8 @@ class LocalGateway:
             MODEL: json.loads(request.content)["model"],
             name: request.headers[name],
         }
+        if self.authz is None:
+            return httpx.Response(503, text="authorization failed")
         async with httpx.AsyncClient(transport=self.authz, base_url="http://authz.test") as client:
             verdict = await client.post(f"/authorize/{prefix}", headers=asked)
         self.verdicts.append(verdict.headers.get(REASON, verdict.headers[VERDICT]))
@@ -121,6 +127,8 @@ class LocalGateway:
         try:
             answer = await self.model(sent)
         except httpx.ConnectError:
-            return httpx.Response(503)
+            answer = httpx.Response(503, text="connection refused")
+        except httpx.TransportError:
+            answer = httpx.Response(503, text="upstream call failed")
         answer.headers[UPSTREAM] = "1"
         return answer

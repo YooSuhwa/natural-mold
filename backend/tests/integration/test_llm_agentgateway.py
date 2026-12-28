@@ -170,13 +170,7 @@ async def company(lab: RlsLab, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator
 async def stack(
     company: Company, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[Stack]:
-    environment = {
-        "DATABASE_URL": company.app_url,
-        "DB_RLS_ENABLED": "true",
-        "ENCRYPTION_KEYS": settings.encryption_keys,
-        "LLM_AUTHZ_TOKEN_SECRET": settings.llm_authz_token_secret,
-    }
-    async with live_stack(tmp_path, environment) as ready:
+    async with live_stack(tmp_path, company.app_url) as ready:
         monkeypatch.setattr(settings, "llm_agentgateway_url", ready.url)
         yield ready
 

@@ -15,7 +15,7 @@ import httpx
 from langchain_core.messages import BaseMessage, HumanMessage
 
 from app.config import settings
-from app.llm_authz.contract import TOKEN_HEADERS, UPSTREAM, VERDICT
+from app.llm_authz.contract import TOKEN_HEADERS, UPSTREAM
 from app.llm_authz.tokens import issue_token
 from app.outbound.client import outbound_http_client
 
@@ -145,7 +145,7 @@ async def _raw_gateway_response(
         response = await client.send(request, stream=True)
         try:
             if response.status_code >= 400 and UPSTREAM not in response.headers:
-                response.headers.setdefault(VERDICT, "unavailable")
+                await agentgateway.mark_gateway_failure(response)
                 response.raise_for_status()
             yield response
         finally:

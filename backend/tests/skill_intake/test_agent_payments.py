@@ -398,13 +398,13 @@ async def test_an_unknown_end_keeps_its_hold_and_is_never_sent_again(db, funded,
     [event] = job.caller.events
     attempt = await attempt_of(db, event)
     assert attempt.outcome == "unknown"
-    if isinstance(answer, int):
-        assert attempt.http_status == answer
+    broken = 503 if job.gateway else None
+    assert attempt.http_status == (answer if isinstance(answer, int) else broken)
     assert await spent(db, job.ctx) == job.before
 
 
 @pytest.mark.parametrize("funded", ["agentgateway"], indirect=True)
-@pytest.mark.parametrize("stopped", ["unreachable", "refused"])
+@pytest.mark.parametrize("stopped", ["unreachable", "refused", "authorizer_down"])
 async def test_a_send_that_agentgateway_stopped_gives_its_hold_back(
     db, funded, monkeypatch, stopped
 ):
@@ -419,17 +419,20 @@ async def test_a_send_that_agentgateway_stopped_gives_its_hold_back(
         await db.commit()
         return await job.gateway.handler()(request)
 
-    answer = unreachable if stopped == "unreachable" else revoked
+    async def authorizer_down(request):
+        job.gateway.authz = None
+        return await job.gateway.handler()(request)
+
+    answers = {"unreachable": unreachable, "refused": revoked, "authorizer_down": authorizer_down}
     monkeypatch.setattr(
         adapters,
         "outbound_http_client",
-        lambda **_: httpx.AsyncClient(transport=httpx.MockTransport(answer)),
+        lambda **_: httpx.AsyncClient(transport=httpx.MockTransport(answers[stopped])),
     )
     reply = await ask(job.caller)
-    assert reply.reason_code == (
-        "evaluation_interrupted" if stopped == "unreachable" else "evaluation_changed"
-    )
-    assert job.gateway.verdicts == ([] if stopped == "unreachable" else ["credential_unavailable"])
+    refused = stopped == "refused"
+    assert reply.reason_code == ("evaluation_changed" if refused else "evaluation_interrupted")
+    assert job.gateway.verdicts == (["credential_unavailable"] if refused else [])
     assert not job.requests and not job.caller.events
     assert job.caller.metrics()["model_calls"] == 0
     with pytest.raises(AppError):
@@ -440,7 +443,7 @@ async def test_a_send_that_agentgateway_stopped_gives_its_hold_back(
     assert unsent["unsent"] and unsent["cost_usd"] is None
     attempt = await attempt_of(db, unsent)
     assert attempt.outcome == "canceled" and attempt.token_used_at is None
-    assert attempt.error_kind == ("gateway" if stopped == "unreachable" else "auth")
+    assert attempt.error_kind == ("auth" if refused else "gateway")
     assert await spent(db, job.ctx) == job.before
 
 

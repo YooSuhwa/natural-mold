@@ -19,6 +19,7 @@ from app.authz.org_context import OrgContext
 from app.cancel_deferred import finish_then_cancel
 from app.exceptions import AppError
 from app.execution_digest import canonical_bytes
+from app.llm_gateway.errors import GATEWAY_OUTAGES
 from app.models.skill_evaluation import SkillEvaluationTrial as Trial
 from app.services.execution_contract.effects import Claim
 from app.services.execution_contract.identity import ContractError
@@ -265,7 +266,7 @@ class AgentCaller:
             raise
         except evaluation_send.NotSent as error:
             self._sent.discard(slot)
-            outage = error.reason == "gateway_unreachable"
+            outage = error.reason in GATEWAY_OUTAGES
             return PaidReply(
                 reason_code="evaluation_interrupted" if outage else "evaluation_changed",
                 not_sent=error.reason,

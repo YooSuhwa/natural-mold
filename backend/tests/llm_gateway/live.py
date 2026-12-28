@@ -22,6 +22,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
+from app.config import settings
+
 BACKEND = Path(__file__).resolve().parents[2]
 CONFIG = BACKEND.parent / "docker" / "llm-gateway" / "config.yaml"
 BINARY = os.environ.get("AGENTGATEWAY_BIN", "")
@@ -186,6 +188,7 @@ async def serving(app: Any) -> AsyncIterator[int]:
 class Stack:
     url: str
     provider: LiveProvider
+    gateway: asyncio.subprocess.Process
     authz: asyncio.subprocess.Process
     authz_url: str
     gateway_secret: str
@@ -230,7 +233,10 @@ def shipped_config(folder: Path, *, port: int, ready: int, authz: int, provider:
 
 
 @asynccontextmanager
-async def live_stack(folder: Path, environment: dict[str, str]) -> AsyncIterator[Stack]:
+async def live_stack(
+    folder: Path, database_url: str, *, upstream: int | None = None
+) -> AsyncIterator[Stack]:
+    """``upstream`` is the port of a provider that a test runs in place of ``LiveProvider``."""
     provider = LiveProvider()
     app = Starlette(routes=[Route("/{path:path}", provider.answer, methods=["POST"])])
     gateway_secret = secrets.token_urlsafe(48)
@@ -238,7 +244,7 @@ async def live_stack(folder: Path, environment: dict[str, str]) -> AsyncIterator
     port, ready, authz_port = free_port(), free_port(), free_port()
     async with serving(app) as provider_port:
         config = shipped_config(
-            folder, port=port, ready=ready, authz=authz_port, provider=provider_port
+            folder, port=port, ready=ready, authz=authz_port, provider=upstream or provider_port
         )
         with (folder / "authz.log").open("w") as authz_log, (folder / "agw.log").open("w") as log:
             authz = await asyncio.create_subprocess_exec(
@@ -249,8 +255,14 @@ async def live_stack(folder: Path, environment: dict[str, str]) -> AsyncIterator
                 stdout=authz_log,
                 stderr=authz_log,
                 env=os.environ
-                | environment
-                | {"LLM_AUTHZ_GATEWAY_SECRET": gateway_secret, "LLM_AUTHZ_PORT": str(authz_port)},
+                | {
+                    "DATABASE_URL": database_url,
+                    "DB_RLS_ENABLED": "true",
+                    "ENCRYPTION_KEYS": settings.encryption_keys,
+                    "LLM_AUTHZ_TOKEN_SECRET": settings.llm_authz_token_secret,
+                    "LLM_AUTHZ_GATEWAY_SECRET": gateway_secret,
+                    "LLM_AUTHZ_PORT": str(authz_port),
+                },
             )
             gateway = await asyncio.create_subprocess_exec(
                 BINARY,
@@ -268,6 +280,7 @@ async def live_stack(folder: Path, environment: dict[str, str]) -> AsyncIterator
                 yield Stack(
                     f"http://127.0.0.1:{port}",
                     provider,
+                    gateway,
                     authz,
                     f"http://127.0.0.1:{authz_port}",
                     gateway_secret,

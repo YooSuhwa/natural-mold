@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from typing import Final
 
 import anthropic
 import httpx
@@ -20,7 +21,7 @@ from app.agent_runtime.lease_provider_retry_policy import _status_code
 from app.agent_runtime.runtime.model_refusal import classify_refusal
 from app.agent_runtime.stream_retry_authority import StreamAttemptDenied
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError, room_dispatch_denied
-from app.llm_authz.contract import REASON, UPSTREAM, VERDICT, Refusal
+from app.llm_authz.contract import REASON, UNAVAILABLE, UPSTREAM, VERDICT, Refusal
 
 from .attempts import can_switch_route
 from .contracts import BudgetExceeded, Failure, LLMErrorKind
@@ -49,7 +50,8 @@ _BROKEN = (
     httpx2.TransportError,
     ConnectionError,
 )
-_REFUSED_UNSENT = frozenset(Refusal) - {Refusal.TOKEN_USED}
+GATEWAY_OUTAGES: Final = frozenset({"gateway_unreachable", UNAVAILABLE})
+_UNSENT_REASONS = frozenset(Refusal) - {Refusal.TOKEN_USED} | {UNAVAILABLE}
 _QUOTA = ("insufficient_quota", "budget_exceeded", "billing", "credit balance")
 _CONTEXT = (
     "context_length",
@@ -143,9 +145,9 @@ def unsent_reason(error: BaseException) -> str | None:
         if isinstance(item, AgentGatewayUnavailable):
             return "gateway_unreachable"
         headers = _headers(item)
-        if headers.get(VERDICT) == "denied" and UPSTREAM not in headers:
+        if VERDICT in headers and UPSTREAM not in headers:
             reason = headers.get(REASON)
-            return reason if reason in _REFUSED_UNSENT else None
+            return reason if reason in _UNSENT_REASONS else None
     return None
 
 

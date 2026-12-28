@@ -245,7 +245,7 @@ async def test_a_known_charge_is_booked_once_and_an_unknown_one_stays_held(
     assert (attempt.tokens_in, attempt.tokens_out) == (20, 10)
 
 
-@pytest.mark.parametrize("stopped", ["unreachable", "refused"])
+@pytest.mark.parametrize("stopped", ["unreachable", "refused", "authorizer_down"])
 async def test_an_answer_that_never_left_gives_its_hold_back(
     client, db, tmp_path, monkeypatch, stopped
 ):
@@ -259,8 +259,11 @@ async def test_an_answer_that_never_left_gives_its_hold_back(
         async def send(request):
             if stopped == "unreachable":
                 raise lib.ConnectError("synthetic", request=request)
-            await db.execute(update(Credential).values(status="revoked"))
-            await db.commit()
+            if stopped == "authorizer_down":
+                gateway.authz = None
+            else:
+                await db.execute(update(Credential).values(status="revoked"))
+                await db.commit()
             return await gateway.handler(lib)(request)
 
         return send
@@ -269,7 +272,7 @@ async def test_an_answer_that_never_left_gives_its_hold_back(
     send_through(monkeypatch, handler)
     failed = await run_once(worker, db, run)
     assert (failed.status, failed.error_message) == ("failed", "evaluation_interrupted")
-    assert gateway.verdicts == ([] if stopped == "unreachable" else ["credential_unavailable"])
+    assert gateway.verdicts == (["credential_unavailable"] if stopped == "refused" else [])
     attempt, hold = await only(db, Attempt), await only(db, Reservation)
     assert (attempt.outcome, attempt.token_used_at) == ("canceled", None)
     assert (hold.state, hold.actual_amount) == ("released", None)
