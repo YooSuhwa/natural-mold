@@ -698,11 +698,13 @@ def _assigned_secrets(text: str) -> Iterable[tuple[int, int]]:
     """Keep the field label and quotes intact when masking an explicitly assigned value."""
     spans = {span for match in _ASSIGNMENT.finditer(text) for span in assigned_spans(text, match)}
     spans.update(match.span(1) for match in _AWS_KEY_BELOW.finditer(text))
-    last = 0
+    merged: list[tuple[int, int]] = []
     for start, end in sorted(spans):
-        if start >= last:
-            yield start, end
-            last = end
+        if merged and start < merged[-1][1]:
+            merged[-1] = merged[-1][0], max(merged[-1][1], end)
+        else:
+            merged.append((start, end))
+    return merged
 
 
 def _harmless(match: re.Match[str]) -> bool:

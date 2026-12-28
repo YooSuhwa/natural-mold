@@ -8,6 +8,7 @@ not clearly one of those stays a secret.
 from __future__ import annotations
 
 import re
+from itertools import takewhile
 from typing import Final
 
 Span = tuple[int, int]
@@ -630,5 +631,5 @@ def assigned_spans(text: str, match: re.Match[str]) -> list[Span]:
         return [(start, end)]
     stop = text.find("\n", token.end(), token.end() + _LONGEST_NOTE)
     stop = min(len(text), token.end() + _LONGEST_NOTE) if stop < 0 else stop
-    rest = _TOKEN.finditer(text, token.end(), stop)
+    rest = takewhile(lambda found: found.start() < stop, _TOKEN.finditer(text, token.end()))
     return [token.span(), *(found.span() for found in rest if _KEY_SHAPE.fullmatch(found[0]))]

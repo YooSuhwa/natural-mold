@@ -266,6 +266,14 @@ def test_a_sentence_that_tells_the_password_is_not_a_description(text: str) -> N
     assert any(f.entity == "SECRET" for f in detect(text, ["common"]))
 
 
+@pytest.mark.parametrize("label", ["AWS_SECRET_ACCESS_KEY=", "password="])
+def test_a_key_is_hidden_whole_wherever_the_value_before_it_stops_being_read(label: str) -> None:
+    key = hashlib.shake_256(b"fictional").hexdigest(20)
+    for length in range(200, 330):
+        text = f"비밀번호: hunter2 {('설명 ' * 120)[:length]} {label}{key} 끝"
+        assert key[-10:] not in mask_secret_spans(text), length
+
+
 @pytest.mark.parametrize(
     "text",
     [
