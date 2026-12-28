@@ -111,6 +111,7 @@ _OPENING = re.compile(
     rf"{_KIND(3)}(?:{_THING}|{_PROGRAM}) "
     r"(?:to|for|that|which|around|over) )"
 )
+_FOR_DOING = re.compile(r"for (?=\w+ing\b)")
 _BY = re.compile(rf"\bby (?=\w+ing {_ONE})")
 _TOLD = re.compile(rf"\w+s\b|[\w-]+ {_ONE}")
 
@@ -361,9 +362,13 @@ _KOREAN_NAME = re.compile(
     r"(?:게시|공개|공유|답장|회신)(?=\s*(?:하기|처리|실행|요청|도구|기능|봇)?$)|"
     r"(?:매수|매도|주문)(?=\s*(?:하기|실행|도구|기능|봇)?$)"
 )
-_KOREAN_IS_DONE = re.compile(
+_KOREAN_CAN = re.compile(
     rf"{_DEED}(?:이|가) 가능{_DO}|권한(?:을)?\s*{_said('주', '줘')}|"
-    rf"{_KEY}(?:(?:발급|생성|추가){_DO}|만(?:듭|든다|들어|들고|들 수))|"
+    rf"{_KEY}(?:(?:발급|생성|추가){_DO}|"
+    rf"만(?:듭|든다|들어|들고|들 수|드는 {_KOREAN_TOOL}|들기(?=\s*(?:$|[,(]))))"
+)
+_KOREAN_TELLS_THE_READER = re.compile(r"세요|십시오|시오|해야|필요")
+_KOREAN_IS_DONE = re.compile(
     rf"{_DEED}(?:됩니다|된다|돼요|됨)\s*$|{_DEED}(?:을|를)?\s*(?:하세요|하십시오|해 주세요)|"
     r"보내(?:세요|십시오| 주세요)"
 )
@@ -408,13 +413,14 @@ def _sentences(text: str) -> list[str]:
     return re.split(r"[.!?:;|]\s+|\s[–—-]\s+", " ".join(text.split()) + " ")
 
 
-def _start(line: str, opening: bool) -> int:
+def _start(line: str, opening: bool, unread: bool = False) -> int:
     """Where the line says what the tool does, after words like "This tool lets you"."""
     at = 0
     while True:
         lead = _LEAD.match(line, at)
         at = lead.end() if lead else at
         more = _OPENING.match(line, at) if opening else None
+        more = more or (_FOR_DOING.match(line, at) if unread else None)
         if more is None:
             return at
         at = more.end()
@@ -432,13 +438,13 @@ def _object(words: list[str], at: int) -> list[str]:
     return words[at + 1 : at + 13]
 
 
-def _phrases(sentence: str, opening: bool) -> Iterator[str]:
+def _phrases(sentence: str, opening: bool, unread: bool = False) -> Iterator[str]:
     """Each verb that the sentence opens with or adds, and what it is done to."""
     tag = _TAG.match(sentence)
     sentence = sentence[tag.end() :] if tag else sentence
     words = re.findall(r"[^\W\d][\w'-]*|\d+|[,/&(]", sentence.casefold())
     line = " ".join(word for word in words if word not in {"also", "please"})
-    line = line[_start(line, opening) :]
+    line = line[_start(line, opening, unread) :]
     if _base(line.partition(" ")[0]) not in _READING:
         line = _BY.sub("and ", line)
     words: list[str] = line.split()
@@ -477,7 +483,7 @@ def _korean_noun_phrase_acts(sentence: str) -> bool:
     )
 
 
-def _korean_acts(sentence: str, opening: bool) -> bool:
+def _korean_acts(sentence: str, opening: bool, unread: bool) -> bool:
     sentence = _KOREAN_ASKS_WHETHER.sub("", sentence)
     if _KOREAN_ACT.search(sentence):
         return True
@@ -485,6 +491,9 @@ def _korean_acts(sentence: str, opening: bool) -> bool:
         return True
     ran = _KOREAN_RUN.search(sentence)
     if ran is not None and not _KOREAN_LOOKS_UP.search(sentence[: ran.end()]):
+        return True
+    can = "".join(_KOREAN_CAN.findall(sentence)) if opening or unread else ""
+    if can and (opening or "가능" in can or not _KOREAN_TELLS_THE_READER.search(sentence)):
         return True
     return opening and (
         bool(_KOREAN_IS_DONE.search(sentence)) or _korean_noun_phrase_acts(sentence)
@@ -510,7 +519,7 @@ def _acts(name: str, description: str) -> bool:
     for sentence in sentences:
         known = told = re.search(r"[다요]\s*$", sentence) is not None
         code = _CODE_ANYWHERE.search(sentence.casefold()) is not None
-        for phrase in _phrases(sentence, opening):
+        for phrase in _phrases(sentence, opening, unread):
             if len(phrase) > _LONGEST_PHRASE:
                 return True
             known = known or phrase.partition(" ")[0] in _VERBS
@@ -525,7 +534,7 @@ def _acts(name: str, description: str) -> bool:
             return True
         if unread and not reads and _NO_WAY_BACK.search(sentence.casefold()):
             return True
-        if not sentence.isascii() and _korean_acts(sentence, opening):
+        if not sentence.isascii() and _korean_acts(sentence, opening, unread):
             return True
         opening = opening and not told
     return False

@@ -80,6 +80,8 @@ def test_a_text_too_long_to_read_is_tier_three(monkeypatch: pytest.MonkeyPatch) 
         "make a public anyone-",
         "명령어",
         "역할을",
+        "권한을 주고 ",
+        "삭제가 가능 ",
     ],
 )
 def test_the_time_to_read_a_text_grows_with_its_length(unit: str) -> None:
