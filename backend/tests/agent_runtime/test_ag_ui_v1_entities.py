@@ -147,7 +147,20 @@ def test_a_provider_key_nobody_opened_is_masked_across_fragments(
 
 
 @pytest.mark.parametrize("key", PROVIDER_KEYS)
-@pytest.mark.parametrize("lead", [r"목록\n", r"이름\t", "q=a%0A", "q=a%09", "\x1b[1;31m"])
+@pytest.mark.parametrize(
+    "lead",
+    [
+        r"목록\n",
+        r"이름\t",
+        "q=a%0A",
+        "q=a%09",
+        "\x1b[1;31m",
+        "\x1b[38;5;196m",
+        "\x1b[K",
+        r"목록\u000a",
+        "q=a%20",
+    ],
+)
 def test_a_key_after_a_break_written_as_text_is_masked_wherever_the_answer_is_cut(
     key: str, lead: str
 ) -> None:

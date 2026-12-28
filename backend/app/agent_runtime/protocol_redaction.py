@@ -83,10 +83,16 @@ _VALUE_MASK_PATTERNS: Final = (
 )
 
 _KEY_CHARACTERS: Final = f"{ascii_letters}{digits}-_"
-_AFTER_WRITTEN_BREAK: Final = r"(?<=\\[nrt])|(?<=%0[AaDd])|(?<=%09)"
-_AFTER_COLOUR_CODE: Final = r"(?<=[;\[]\dm)|(?<=[;\[]\d\dm)"
+_AFTER_WRITTEN_BREAK: Final = (
+    r"(?<=\\[nrt])|(?<=\\u000[AaDd9])|(?<=\\x0[AaDd9])|(?<=%0[AaDd9])|(?<=%2[02])|(?<=%3[Dd])"
+)
+_AFTER_COLOUR_CODE: Final = (
+    r"(?<=[;\[]\dm)|(?<=[;\[]\d\dm)|(?<=[;\[]\d\d\dm)|(?<=\x1b\[[mK])|(?<=\x1b\[\dK)"
+)
 _KEY_BEGINS: Final = rf"(?:(?<![A-Za-z0-9])|{_AFTER_WRITTEN_BREAK}|{_AFTER_COLOUR_CODE})"
-_HALF_WRITTEN_BREAK_RE: Final = re.compile(r"(?:\\|%0?|[;\[]\d{0,2})\Z")
+_HALF_WRITTEN_BREAK_RE: Final = re.compile(
+    r"(?:\x1b(?:\[\d?)?|\\(?:u0{0,3}|x0?)?|%[0-3]?|[;\[]\d{0,3})\Z"
+)
 _PROVIDER_KEY_RE: Final = re.compile(
     _KEY_BEGINS + r"(?:sk-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{35,})"
 )
@@ -117,7 +123,7 @@ def shown_names(data: Mapping[Any, Any]) -> dict[str, str]:
 def unfinished_key(text: str) -> int:
     """Where text that is still arriving may have begun such a key, or its length."""
     found = _KEY_START_RE.search(text, len(text.rstrip(_KEY_CHARACTERS)))
-    found = found or _HALF_WRITTEN_BREAK_RE.search(text, max(0, len(text) - 3))
+    found = found or _HALF_WRITTEN_BREAK_RE.search(text, max(0, len(text) - 5))
     return found.start() if found else len(text)
 
 
