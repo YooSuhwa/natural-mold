@@ -91,6 +91,7 @@ client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
         "https://example.com/help?code=HTTP_ERROR",
         "https://example.com/authors?code=KR",
         "https://example.com/presets?code=KRW",
+        "https://example.com/registry?code=KR",
         "로그인(login) 뒤 https://finance.example.com/item/main?code=005930을 여세요.",
         "https://news.example.com/sk-hynix-posts-record-operating-profit-2026",
         "https://news.example.com/2026/12/sk-hynix-hbm4-mass-production.html 요약해 줘",
@@ -102,6 +103,7 @@ client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
         "AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY aws s3 ls",
         "AWS_SECRET_ACCESS_KEY=\nAWS_REGION=ap-northeast-2",
         'AWS_SECRET_ACCESS_KEY=""',
+        "AWS_SECRET_ACCESS_KEY:\n  콘솔에서 발급합니다.",
         "client(aws_secret_access_key=settings.aws_secret_access_key)",
         "export GOOGLE_APPLICATION_CREDENTIALS=/app/service-account.json",
         'GOOGLE_APPLICATION_CREDENTIALS="$HOME/.config/gcloud/key.json"',
@@ -232,6 +234,14 @@ def test_text_about_a_credential_is_not_a_secret(text: str) -> None:
         ('password = b"hunter2"', "hunter2"),
         ('password = config.get("db", "hunter22")', "hunter22"),
         ("https://example.com/list?key=" + "zq81fictional0042", "zq81fictional0042"),
+        ("https://example.com/signup?code=482913", "482913"),
+        ("https://example.com/invite?code=AB12CD", "AB12CD"),
+        ("https://example.com/otp?code=482913", "482913"),
+        ("https://example.com/본인확인?code=482913", "482913"),
+        (
+            "AWS_SECRET_ACCESS_KEY:\n  " + "wJalrXUtnFEMIK7MDENG/fictional0042abcdef",
+            "wJalrXUtnFEMIK7MDENG",
+        ),
     ],
 )
 def test_the_credential_itself_is_still_a_secret(text: str, secret: str) -> None:

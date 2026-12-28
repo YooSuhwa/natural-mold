@@ -64,7 +64,11 @@ _SECRET_PATTERNS += (_AWS_KEY,)
 _SECRET_KEY = re.compile(r"password|passwd|비밀번호|패스워드|api[ _-]?(?:key|키)", re.IGNORECASE)
 _SETTING = r"AWS_SECRET_ACCESS_KEY|GOOGLE_APPLICATION_CREDENTIALS"
 _SETTING_NAME = re.compile(rf"(?:{_SETTING})\s*[:=]")
-_NO_VALUE = re.compile(r"[ \t]*(?:\"\"|''|[,;}]|\r?\n(?![ \t]))")
+_NO_VALUE = re.compile(r"[ \t]*(?:\"\"|''|[,;}]|\r?\n)")
+_AWS_KEY_BELOW = re.compile(
+    r"AWS_SECRET_ACCESS_KEY[\"']?[ \t]*[:=][ \t]*\r?\n\s*([A-Za-z0-9/+]{40})(?![A-Za-z0-9/+])",
+    re.IGNORECASE,
+)
 _FIELD = rf"(?<![\w?&#])(?:{_SECRET_KEY.pattern}|{_SETTING})"
 _VALUE = r"""["']?[ \t]*[:=][ \t]*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"',;]"""
 _ASSIGNMENT = re.compile(rf"{_FIELD}{_VALUE}+))", re.IGNORECASE)
@@ -693,6 +697,7 @@ def open_end(text: str) -> str:
 def _assigned_secrets(text: str) -> Iterable[tuple[int, int]]:
     """Keep the field label and quotes intact when masking an explicitly assigned value."""
     spans = {span for match in _ASSIGNMENT.finditer(text) for span in assigned_spans(text, match)}
+    spans.update(match.span(1) for match in _AWS_KEY_BELOW.finditer(text))
     last = 0
     for start, end in sorted(spans):
         if start >= last:

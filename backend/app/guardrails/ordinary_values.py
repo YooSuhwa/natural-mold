@@ -216,7 +216,8 @@ _SORT_KEY: Final = re.compile(r"[a-z]{2,12}(?:[-_][a-z]{2,12}){0,2}")
 _DEVICE_CODE: Final = re.compile(r"[B-DF-HJ-NP-TV-XZ]{4}-[B-DF-HJ-NP-TV-XZ]{4}")
 _SIGN_IN: Final = re.compile(
     r"auth(?!ors?(?![a-z]))|callback|verif|confirm|(?<!p)reset|activat|log[-_]?in"
-    r"|(?<![a-z])sign[-_]?in|[?&#]state="
+    r"|(?<![a-z])sign[-_]?(?:in|up)|[?&#]state=|invit|regist(?:er|ration)|recover|passw|unlock"
+    r"|(?<![a-z])(?:otp|2fa|mfa|sso|join|pair)(?![a-z])|인증|확인"
 )
 _SAMPLE_LOGIN: Final = re.compile(r"(?i:user(?:name)?:p(?:ass(?:word|wd)?|wd?))")
 _KEY_FILE: Final = re.compile(
