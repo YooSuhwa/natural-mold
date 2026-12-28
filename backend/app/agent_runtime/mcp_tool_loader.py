@@ -213,7 +213,7 @@ class ConnectionSubstituteTool(BaseTool):
         tool = cls(
             name=stored_name(config) or str(config["mcp_tool_name"]),
             description=model_description(config, str(approved.get("description") or "")),
-            args_schema=json.loads(json.dumps(approved["input_schema"])),
+            args_schema=sdk.model_schema(approved["input_schema"]),
         )
         tool._requirement = dict(config[SUBSTITUTE_CONFIG])
         return tool
@@ -418,7 +418,7 @@ def _apply_approved_definition(tool: BaseTool, config: dict[str, Any]) -> None:
     tool.description = str(approved.get("description") or "")
     schema = approved.get("input_schema")
     if isinstance(schema, dict) and schema:
-        tool.args_schema = json.loads(json.dumps(schema))
+        tool.args_schema = sdk.model_schema(schema)
     metadata = dict(getattr(tool, "metadata", None) or {})
     for hint in [k for k in metadata if k.endswith("Hint") or k == "title"]:
         metadata.pop(hint)

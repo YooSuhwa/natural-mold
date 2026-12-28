@@ -560,6 +560,47 @@ def _artifact(result: CallResult) -> dict[str, Any] | None:
     return None
 
 
+_NAMED = {
+    "$defs",
+    "definitions",
+    "dependencies",
+    "dependentRequired",
+    "dependentSchemas",
+    "patternProperties",
+    "properties",
+}
+"""The keys below these are names that the server chose, so ``properties`` there is one too."""
+_PLAIN_VALUES = {"const", "default", "enum", "examples"}
+
+
+def model_schema(stored: Mapping[str, Any]) -> dict[str, Any]:
+    """The input schema as the model gets it.
+
+    Some servers write ``null`` for an empty list, also inside an argument. Tool search stops
+    at that, and so does a model provider. The stored definition keeps the server's own words.
+    """
+    schema: dict[str, Any] = json.loads(json.dumps(dict(stored)))
+    nodes: list[Any] = [schema]
+    while nodes:
+        node = nodes.pop()
+        if isinstance(node, list):
+            nodes.extend(node)
+        if not isinstance(node, dict):
+            continue
+        if "properties" in node and not isinstance(node["properties"], dict):
+            node["properties"] = {}
+        if "required" in node:
+            names = node["required"]
+            listed = names if isinstance(names, list) else []
+            node["required"] = [name for name in listed if isinstance(name, str)]
+        for key, value in node.items():
+            if key in _NAMED and isinstance(value, dict):
+                nodes.extend(value.values())
+            elif key not in _PLAIN_VALUES:
+                nodes.append(value)
+    return schema
+
+
 def as_langchain_tool(
     definition: ToolDefinition,
     make_transport: Callable[[], ClientTransport],
@@ -573,13 +614,13 @@ def as_langchain_tool(
     value the model sends for the same field.
     """
     hidden = set(inject or {})
-    schema = dict(definition.input_schema)
+    schema = model_schema(definition.input_schema)
     if hidden:
-        properties = dict(schema.get("properties") or {})
+        properties = dict(schema.get("properties", {}))
         for key in hidden:
             properties.pop(key, None)
         schema["properties"] = properties
-        schema["required"] = [r for r in schema.get("required") or [] if r not in hidden]
+        schema["required"] = [r for r in schema.get("required", []) if r not in hidden]
 
     async def call(**arguments: Any) -> tuple[list[Any], dict[str, Any] | None]:
         from app.conversation_gate.private_inputs import current_contact, restore, scrub
@@ -684,6 +725,7 @@ __all__ = [
     "http_client_factory",
     "http_transport",
     "jsonable",
+    "model_schema",
     "read_resource",
     "runtime_transport",
     "session",

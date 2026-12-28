@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import copy
 import re
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -15,6 +16,7 @@ import pytest
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.tools.base import ToolResult
+from jsonschema import Draft202012Validator
 from mcp.shared.exceptions import MCPError
 from mcp.types import AudioContent
 
@@ -53,6 +55,29 @@ async def test_argument_auth_is_merged_into_the_call_and_hidden_from_the_model()
     assert tool.metadata is not None and tool.metadata["readOnlyHint"] is True
     assert "read_only_hint" not in tool.metadata
     assert content and content[0]["type"] == "text"
+
+
+def test_an_empty_list_a_server_writes_as_null_inside_an_argument_is_readable() -> None:
+    """A model provider refuses the whole request over one schema it cannot read."""
+    line = {"type": "object", "properties": None, "required": None}
+    stored = {
+        "type": "object",
+        "properties": {
+            "required": {"type": "boolean", "required": True},
+            "properties": {"type": "array", "items": line},
+            "order": {"anyOf": [line, {"type": "null"}], "default": {"required": None}},
+        },
+        "$defs": {"line": line},
+        "additionalProperties": line,
+        "dependentRequired": {"properties": ["order"], "required": ["order"]},
+    }
+    before = copy.deepcopy(stored)
+    shown = sdk.model_schema(stored)
+    Draft202012Validator.check_schema(shown)
+    assert list(shown["properties"]) == ["required", "properties", "order"]
+    assert shown["properties"]["order"]["default"] == {"required": None}
+    assert shown["dependentRequired"] == stored["dependentRequired"]
+    assert stored == before
 
 
 async def test_the_model_cannot_override_injected_auth() -> None:

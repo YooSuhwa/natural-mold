@@ -9,7 +9,9 @@ import pytest
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from httpx import AsyncClient
-from langchain_core.messages import ToolMessage
+from langchain.agents import create_agent
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import scheduler
@@ -20,8 +22,10 @@ from app.mcp import review, sdk
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.tool_gateway.langchain import GatewayTool
+from app.tool_gateway.search import tool_search
 from tests.test_mcp_call_limit import _linked_config, _run_config
 from tests.tool_gateway.dispatch_policy import allow_registered_call
+from tests.tool_gateway.test_tool_search import _call, _Script
 
 
 @pytest.mark.parametrize("transport", ["streamable_http", "sse"])
@@ -198,6 +202,69 @@ async def test_only_valid_arguments_reach_the_server_in_its_source_name(
     assert result.status == "success"
     assert result.artifact == {"structured_content": {"month": 4}}
     assert names == ["report"]
+
+
+@pytest.mark.parametrize("executors", ["mcp", ""], ids=["gateway", "direct"])
+@pytest.mark.parametrize(
+    "schema",
+    [
+        {"properties": {"month": {"type": "integer"}}, "required": None},
+        {"properties": None},
+        {"properties": {"month": {"type": "integer"}}, "required": True},
+    ],
+)
+async def test_a_found_tool_whose_server_writes_null_for_an_empty_list_runs(
+    client: AsyncClient,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    schema: dict[str, Any],
+    executors: str,
+) -> None:
+    monkeypatch.setattr(settings, "tool_gateway_executors", executors)
+    linked = await _linked_config(client, db)
+    config = await _run_config(db, linked["agent_id"])
+    row = await db.get_one(McpTool, UUID(config["mcp_tool_id"]))
+    row.input_schema = {"type": "object", **schema}
+    row.approved_fingerprint = approved = review.fingerprint(
+        row.name, review.Definition.from_row(row), config["mcp_server_url"]
+    )
+    await allow_registered_call(db, row)
+    config = await _run_config(db, linked["agent_id"])
+    sent: list[Any] = []
+
+    async def discover(*_: Any, **__: Any) -> tuple[sdk.ServerInfo, list[sdk.ToolDefinition]]:
+        found = sdk.ToolDefinition("report", "report", {"type": "object", **schema})
+        return sdk.ServerInfo(), [found]
+
+    async def call(_transport: object, name: str, args: Any, **_: Any) -> sdk.CallResult:
+        sent.append((name, args))
+        return sdk.CallResult([], {"ready": True}, None, False)
+
+    monkeypatch.setattr(sdk, "discover", discover)
+    monkeypatch.setattr(sdk, "call_tool", call)
+    tools = await mcp_tool_loader._build_mcp_tools([config])  # noqa: SLF001
+
+    async def catalog(*_: Any) -> list[Any]:
+        return tools
+
+    asked = _call("call_tool", "asked", name=tools[0].name, arguments={"month": 4})
+    model = _Script(steps=[asked, AIMessage("완료")], offered=[])
+    agent = create_agent(model, [], middleware=tool_search(catalog), checkpointer=InMemorySaver())
+    state = await agent.ainvoke(
+        {"messages": [HumanMessage("4월 보고서")]},
+        {"configurable": {"thread_id": "report"}},
+        durability="sync",
+    )
+    assert sent == [("report", {"month": 4})]
+    assert state["messages"][-2].status == "success"
+    shown = tools[0].args_schema
+    assert isinstance(shown, dict) and shown.get("required", []) == []
+    assert shown["properties"] == (schema["properties"] or {})
+    saved = await db.get_one(McpTool, row.id, populate_existing=True)
+    assert (saved.input_schema, saved.approved_fingerprint) == (
+        {"type": "object", **schema},
+        approved,
+    )
 
 
 async def test_failed_missing_tool_refresh_keeps_approval_until_a_successful_health_poll(
