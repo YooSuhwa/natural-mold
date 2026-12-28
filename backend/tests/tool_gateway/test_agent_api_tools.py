@@ -10,17 +10,15 @@ import asyncio
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from httpx import AsyncClient, Request, Response
-from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_api import prepared_execution
 from app.agent_runtime import tool_factory
-from app.agent_runtime.e2e_scripted_model import E2EScriptedChatModel
 from app.agent_runtime.prepared_run_inputs import MaterializerSeams
 from app.authz.audit_actions import TOOL_DISPATCHED
 from app.config import settings
@@ -45,27 +43,20 @@ from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TestSession
 from tests.observability.receiver import receiving
 from tests.test_agent_runtime_public_api import _seed_deployed_agent_with_key
-from tests.test_asked_calls import APPROVE, ask, says
+from tests.test_asked_calls import APPROVE, ask
 from tests.test_conversations_router import completed_local_run as completed_local_run
 from tests.tool_gateway.test_names import attach_account, registered
 from tests.tool_gateway.test_preapproval_resume import local_worker as local_worker
+from tests.tool_gateway.test_schedule_approvals import StepModel, add_sub_agent
 
 pytestmark = pytest.mark.usefixtures("concurrent_sqlite_sessions", "local_worker")
 
 ASK = [{"role": "user", "content": "티켓을 만들어 주세요"}]
 SENT = ["POST https://example.test/tickets"]
 ENDPOINTS = ["/v1/runs/wait", "/v1/runs/stream", "/v1/chat/completions"]
+TICKET = ask("create_ticket", {}, "ticket")
 RUN_ID = "langfuse.trace.metadata.moldy_run_id"
 API_RUN_ID = "langfuse.trace.metadata.moldy_api_run_id"
-
-
-class TicketModel(E2EScriptedChatModel):
-    """Asks for the ticket once, then answers with what the tool said."""
-
-    def _generate(self, messages: list[BaseMessage], *_: Any, **__: Any) -> ChatResult:
-        told = [m.text for m in messages if isinstance(m, ToolMessage)]
-        answer = AIMessage(told[-1]) if told else says(ask("create_ticket", {}, "ticket"))
-        return ChatResult(generations=[ChatGeneration(message=answer)])
 
 
 @dataclass
@@ -75,6 +66,7 @@ class Api:
     agent: Agent
     deployment: AgentDeployment
     tool: Tool
+    model: StepModel
     headers: dict[str, str]
     sent: list[str] = field(default_factory=list)
 
@@ -115,7 +107,8 @@ async def api(
     db.add(AgentToolLink(agent_id=agent.id, tool_id=tool.id, call_name="create_ticket"))
     await db.commit()
     deployed = await db.get_one(AgentDeployment, deployment.id)
-    made = Api(client, db, agent, deployed, tool, {"Authorization": f"Bearer {secret}"})
+    model = StepModel(steps=[TICKET], slow_stream_delay_seconds=0)
+    made = Api(client, db, agent, deployed, tool, model, {"Authorization": f"Bearer {secret}"})
 
     async def send(method: str, url: str, **_: Any) -> Response:
         made.sent.append(f"{method} {url}")
@@ -125,10 +118,10 @@ async def api(
     for name in ("runtime_component_builder", "executor"):
         monkeypatch.setattr(
             f"app.agent_runtime.{name}._build_model_candidates",
-            lambda _cfg: [TicketModel(slow_stream_delay_seconds=0)],
+            lambda _cfg: [model],
         )
-    model: Any = TicketModel(slow_stream_delay_seconds=0)
-    leased = MaterializerSeams(model_factory=lambda _spec, _guard: FakeOwned(model))
+    owned: Any = model
+    leased = MaterializerSeams(model_factory=lambda _spec, _guard: FakeOwned(owned))
     folder = tmp_path_factory.mktemp("leases")
     seams = prepared_execution.PreparedApiSeams(leased, run_root_base=folder)
     monkeypatch.setattr(prepared_execution, "SEAMS", seams)
@@ -203,7 +196,16 @@ async def test_a_run_the_lease_does_not_take_sends_too(api: Api, how: str) -> No
     assert '"ticket": 41' in answer["output"]["answer"]
 
 
-async def test_an_approved_call_of_an_inbox_deployment_is_sent_once(api: Api) -> None:
+@pytest.mark.parametrize("by", ["agent", "sub_agent"])
+async def test_an_approved_call_of_an_inbox_deployment_is_sent_once(
+    api: Api, monkeypatch: pytest.MonkeyPatch, by: str
+) -> None:
+    if by == "sub_agent":
+        key = AsyncMock(return_value="sk-test")
+        for name in ("agent_runtime.subagents", "services.prepared_run_children"):
+            monkeypatch.setattr(f"app.{name}.resolve_llm_api_key_for_agent", key)
+        errand = await add_sub_agent(api.db, api.agent, holds_the_tool=True)
+        api.model.steps, api.model.errand = [errand], [TICKET]
     await api.company("approval")
     api.deployment.approval_policy = "inbox"
     await api.db.commit()

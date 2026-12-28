@@ -12,32 +12,40 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from httpx import AsyncClient, Request, Response
-from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import prepared_run_inputs, tool_factory, trigger_executor
 from app.agent_runtime.e2e_scripted_model import E2EScriptedChatModel
+from app.agent_runtime.identity import make_agent_runtime_name
 from app.agent_runtime.prepared_run_inputs import MaterializerSeams
 from app.approvals import inbox, service
 from app.config import settings
 from app.models import ApprovalRequest, ConversationRun, ResourcePolicy, Tool
 from app.models.agent import Agent
+from app.models.agent_subagent import AgentSubAgentLink
 from app.models.agent_trigger import AgentTrigger
 from app.models.agent_trigger_run import AgentTriggerRun
 from app.models.tool import AgentToolLink
+from app.models.user import User
 from app.services import prepared_trigger_entry
 from app.services.conversation_run_worker import get_run_task_registry
 from app.tools.tiers import current_tier
+from tests.authz.g03_support import ag_ui_resume_input
 from tests.authz.prepared_materialization_testkit import FakeOwned
-from tests.conftest import TestSession
+from tests.conftest import TEST_USER_ID, TestSession
+from tests.login_fixture import fixture_access
 from tests.test_agent_runtime_public_api import _seed_deployed_agent_with_key
 from tests.test_asked_calls import APPROVE, ask, says
 from tests.test_conversations_router import completed_local_run as completed_local_run
+from tests.test_run_commands import run_worker, work
+from tests.test_run_commands import worker_site as worker_site
 from tests.tool_gateway.test_names import attach_account, registered
 from tests.tool_gateway.test_preapproval_resume import local_worker as local_worker
 
@@ -46,18 +54,51 @@ pytestmark = pytest.mark.usefixtures("concurrent_sqlite_sessions", "local_worker
 ADDRESS = "https://example.test/tickets"
 SENT = f"DELETE {ADDRESS}"
 REJECT = {"type": "reject", "message": "지우지 마세요."}
+ERRAND = "오래된 티켓을 지워 주세요."
 
 
-class PurgeModel(E2EScriptedChatModel):
-    """Makes its calls one after another, then answers with what the tool said."""
+def purge(call_id: str = "one") -> dict[str, Any]:
+    return ask("purge", {}, call_id)
 
-    calls: list[str] = ["one"]
+
+class StepModel(E2EScriptedChatModel):
+    """Takes its steps one after another, then answers with what came back. A sub-agent takes
+    the ``errand`` steps."""
+
+    steps: list[dict[str, Any]]
+    errand: list[dict[str, Any]] = []
 
     def _generate(self, messages: list[BaseMessage], *_: Any, **__: Any) -> ChatResult:
         told = {m.tool_call_id: m.text for m in messages if isinstance(m, ToolMessage)}
-        left = [call for call in self.calls if call not in told]
-        answer = says(ask("purge", {}, left[0])) if left else AIMessage("\n".join(told.values()))
+        sent_out = any(m.text == ERRAND for m in messages if isinstance(m, HumanMessage))
+        steps = self.errand if sent_out else self.steps
+        left = [step for step in steps if step["id"] not in told]
+        answer = says(left[0]) if left else AIMessage("\n".join(told.values()) or "done")
         return ChatResult(generations=[ChatGeneration(message=answer)])
+
+
+async def add_sub_agent(db: AsyncSession, agent: Agent, *, holds_the_tool: bool) -> dict[str, Any]:
+    """The step that hands it the errand."""
+    helper_id = uuid4()
+    name = make_agent_runtime_name(helper_id)
+    helper = Agent(
+        id=helper_id,
+        user_id=agent.user_id,
+        org_id=agent.org_id,
+        tenant_id=agent.tenant_id,
+        model_id=agent.model_id,
+        name="정리 담당",
+        description="오래된 티켓을 정리합니다.",
+        system_prompt="맡은 티켓을 정리하세요.",
+        runtime_name=name,
+    )
+    db.add(helper)
+    await db.flush()
+    db.add(AgentSubAgentLink(parent_agent_id=agent.id, sub_agent_id=helper_id, position=0))
+    if holds_the_tool:
+        await db.execute(update(AgentToolLink).values(agent_id=helper_id))
+    await db.commit()
+    return ask("task", {"description": ERRAND, "subagent_type": name}, "errand")
 
 
 @dataclass
@@ -67,7 +108,7 @@ class Schedule:
     agent: Agent
     tool: Tool
     trigger: AgentTrigger
-    model: PurgeModel
+    model: StepModel
     sent: list[str] = field(default_factory=list)
     after: Callable[[], Awaitable[None]] | None = None
 
@@ -100,6 +141,29 @@ class Schedule:
         async with asyncio.timeout(60):
             await asyncio.gather(*(t for i in registry.active_run_ids() if (t := registry.get(i))))
         return await self.run()
+
+    async def answer(
+        self, where: str, decision: dict[str, Any], request: pytest.FixtureRequest
+    ) -> AgentTriggerRun:
+        """In the approval inbox (going on here or in a run worker) or on the chat's card."""
+        if where == "inbox":
+            return await self.decide(decision)
+        if where == "worker":
+            request.getfixturevalue("worker_site")
+            worker = await run_worker()
+            assert (await self.decide(decision)).status == "waiting"
+            await work(worker)
+            return await self.continued()
+        [card] = await self.waiting()
+        thread = card.conversation_id
+        assert thread is not None
+        (await self.db.get_one(User, TEST_USER_ID)).is_super_user = False
+        await self.db.commit()
+        self.client.cookies.set(settings.cookie_name_access, await fixture_access(TEST_USER_ID))
+        body = ag_ui_resume_input(thread, {"decisions": [decision]}, card.interrupt_id)
+        answered = await self.client.post(f"/api/conversations/{thread}/ag-ui/runs", json=body)
+        assert answered.status_code == 200, answered.text
+        return await self.continued()
 
     async def preapprove(self) -> None:
         key = f"tool:{self.tool.id}"
@@ -148,7 +212,7 @@ async def schedule(
     )
     db.add(trigger)
     await db.commit()
-    model = PurgeModel(slow_stream_delay_seconds=0)
+    model = StepModel(steps=[purge()], slow_stream_delay_seconds=0)
     made = Schedule(client, db, agent, tool, trigger, model)
 
     async def send(method: str, url: str, **_: Any) -> Response:
@@ -170,16 +234,15 @@ async def schedule(
     monkeypatch.setattr(trigger_executor, "async_session", TestSession)
     monkeypatch.setattr(prepared_run_inputs, "materializer_seams", lambda: leased)
     monkeypatch.setattr(prepared_trigger_entry, "prepared_run_root_base", lambda: folder)
-    monkeypatch.setattr(
-        "app.agent_runtime.credential_resolution.resolve_llm_api_key_for_agent", key
-    )
+    for name in ("credential_resolution", "subagents"):
+        monkeypatch.setattr(f"app.agent_runtime.{name}.resolve_llm_api_key_for_agent", key)
     return made
 
 
 async def test_each_call_waits_in_the_inbox_and_runs_once_it_is_approved(
     schedule: Schedule,
 ) -> None:
-    schedule.model.calls = ["one", "two"]
+    schedule.model.steps = [purge("one"), purge("two")]
     fired = await schedule.fire("inbox")
     assert (fired.status, schedule.sent) == ("waiting", [])
 
@@ -211,6 +274,33 @@ async def test_a_call_without_an_approval_is_never_sent(schedule: Schedule, answ
     assert not schedule.sent and not await schedule.waiting()
 
 
+@pytest.mark.parametrize("answer", [APPROVE, REJECT], ids=["approved", "rejected"])
+@pytest.mark.parametrize("where", ["inbox", "worker"])
+async def test_a_sub_agents_call_goes_on_after_the_answer(
+    schedule: Schedule, request: pytest.FixtureRequest, where: str, answer: dict[str, Any]
+) -> None:
+    errand = await add_sub_agent(schedule.db, schedule.agent, holds_the_tool=True)
+    schedule.model.steps, schedule.model.errand = [errand], [purge()]
+    fired = await schedule.fire("inbox")
+    assert (fired.status, schedule.sent) == ("waiting", [])
+
+    ended = await schedule.answer(where, answer, request)
+    assert (ended.status, schedule.sent) == ("success", [SENT] if answer is APPROVE else [])
+    assert not await schedule.waiting()
+
+
+@pytest.mark.parametrize("where", ["inbox", "worker", "chat"])
+async def test_a_sub_agent_can_start_after_the_answer(
+    schedule: Schedule, request: pytest.FixtureRequest, where: str
+) -> None:
+    errand = await add_sub_agent(schedule.db, schedule.agent, holds_the_tool=False)
+    schedule.model.steps = [purge(), errand]
+    await schedule.fire("inbox")
+
+    ended = await schedule.answer(where, APPROVE, request)
+    assert (ended.status, schedule.sent) == ("success", [SENT])
+
+
 async def test_an_address_changed_while_it_waited_is_asked_about_again(schedule: Schedule) -> None:
     await schedule.fire("inbox")
     async with TestSession() as db:
@@ -239,7 +329,7 @@ async def test_an_advance_permission_covers_the_calls_made_while_it_stands(
     """The run does not take a lease, which has no way to wait once the permission is gone."""
     assert settings.prepared_run_lease_enabled
     await schedule.preapprove()
-    schedule.model.calls = ["one", "two"]
+    schedule.model.steps = [purge("one"), purge("two")]
     if withdrawn:
         schedule.after = schedule.withdraw
     ended = await schedule.fire(policy)

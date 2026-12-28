@@ -1444,8 +1444,10 @@ services/ag_ui_deferred_delivery.py	_prepare	run.source == 'resume' and isinstan
 services/ag_ui_deferred_delivery.py	_prepare	leave_to_workers and await requires_task_worker(db, conversation.id, conversation.source)	private-write
 services/ag_ui_deferred_delivery.py	_prepare	run.source == 'regenerate'	private-write
 services/ag_ui_deferred_delivery.py	_prepare	run.source == 'resume'	private-write
+services/ag_ui_deferred_delivery.py	_prepare	run.source == 'resume'	private-write
 services/ag_ui_deferred_delivery.py	_prepare	run.source == 'resume' and (not cancels)	credential
 services/ag_ui_deferred_delivery.py	_prepare	run.source == 'resume' and isinstance(answers, dict) and cancels_connection(answers, (run.metadata_json or {}).get('resume_decisions'))	credential
+services/ag_ui_deferred_delivery.py	_prepare	run_path=await origin_run_path(db, run) if run.source == 'resume' else 'chat'	mapper
 services/ag_ui_deferred_delivery.py	_start_delivery	run.source == 'resume'	private-write
 services/ag_ui_deferred_delivery.py	seal_ag_ui_delivery	source == 'resume'	private-write
 services/ag_ui_deferred_delivery.py	seal_ag_ui_delivery	source not in DELIVERY_SOURCES or not checkpoint_id or (source == 'resume') != (parent_run_id is not None)	private-write
@@ -1658,6 +1660,7 @@ services/conversation_agent_context.py	async_subagent_targets	not chosen or not 
 services/conversation_agent_context.py	resolve_agent_context	agent is None or (room and agent.runtime_profile != AGENT_RUNTIME_PROFILE_STANDARD)	room-actor
 services/conversation_agent_context.py	resolve_agent_context	archive_days = 0	switch
 services/conversation_agent_context.py	resolve_agent_context	await read_run_instructions(db, context) if room else None	room-instructions
+services/conversation_agent_context.py	resolve_agent_context	cfg.run_path = run_path	room-runtime
 services/conversation_agent_context.py	resolve_agent_context	conv.source == 'ui' and runtime_policy.effective.conversation_messages and settings.inbox_agent_sources_enabled and ((await effective_setting(db, CONVERSATION_MESSAGES, context)).value is True)	private-only
 services/conversation_agent_context.py	resolve_agent_context	conv.source == 'ui' and runtime_policy.effective.past_conversations and ((await effective_setting(db, CHAT_PAST_CONVERSATIONS, context)).value is True)	private-only
 services/conversation_agent_context.py	resolve_agent_context	conv.source == AGENT_BUILDER_SOURCE or agent.runtime_profile == AGENT_RUNTIME_PROFILE_BUILDER	panel
@@ -1679,6 +1682,7 @@ services/conversation_agent_context.py	resolve_agent_context	not room and conv.s
 services/conversation_agent_context.py	resolve_agent_context	room and user.id != context.user_id	room-actor
 services/conversation_agent_context.py	resolve_agent_context	room_text_policy is not None and (not room or room_text_policy.surface != 'room_text' or room_text_policy.tenant_id != context.tenant_id)	room-instructions
 services/conversation_agent_context.py	resolve_agent_context	routed_model_id is not None and (not room)	private-only
+services/conversation_agent_context.py	resolve_agent_context	run_path='chat'	origin
 services/conversation_agent_context.py	resolve_agent_context	specs_for_agent(db, context, agent.id)	switch
 services/conversation_agent_context.py	resolve_agent_context	str(model.default_credential_id) if room and model.default_credential_id else None	credential
 services/conversation_agent_context.py	resolve_agent_context	stream_attr('with_user_display_name_context')('', user)	switch
@@ -1709,7 +1713,8 @@ services/conversation_goal_worker.py	capture_new_run	run.source != 'resume'	no-g
 services/conversation_goal_worker.py	capture_new_run	run.source in {'chat', 'start', 'resume'} and await goal_enabled(db, conversation)	no-goal
 services/conversation_goal_worker.py	capture_new_run	run.source in {'edit', 'regenerate'}	no-goal
 services/conversation_goal_worker.py	configure_goal_runtime	cfg.room_execution is not None	no-goal
-services/conversation_resume_execution.py	resume_conversation	cfg.run_path = await origin_run_path(db, parent_run)	mapper
+services/conversation_resume_execution.py	resume_conversation	cfg.run_path = origin	mapper
+services/conversation_resume_execution.py	resume_conversation	run_path=origin	mapper
 services/conversation_resume_execution.py	resume_conversation	source='chat'	room-worker
 services/conversation_run_cancellation_recovery.py	finalize_workerless_cancel_before_start	bound_input is not None and conversation.source != ROOM_SOURCE	room-recovery
 services/conversation_run_creation.py	create_run	isinstance(context, RoomExecutionContext)	room-proof
@@ -1789,6 +1794,7 @@ services/conversation_run_queue_launch.py	_launch_claimed_input	Conversation.sou
 services/conversation_run_queue_launch.py	_launch_claimed_input	_defer_room_start(exc, identity.conversation_source, expected_run_id)	separate-queue
 services/conversation_run_queue_launch.py	_launch_claimed_input	_defer_room_start(exc, identity.conversation_source, expected_run_id) or exc.code == 'authz_unavailable'	separate-queue
 services/conversation_run_queue_launch.py	_launch_claimed_input	admitted_parent is not None and source == 'resume'	separate-queue
+services/conversation_run_queue_launch.py	_launch_claimed_input	command is not None and command.source == 'resume' and (command.parent is not None) and (source != ROOM_SOURCE)	separate-queue
 services/conversation_run_queue_launch.py	_launch_claimed_input	command.source == 'resume' and run.execution_contract_version == 1 and (command.parent is not None) and (resolved.room_execution is None)	separate-queue
 services/conversation_run_queue_launch.py	_launch_claimed_input	error_code is None and queued.source == 'chat' and ('moldy_platform_read' in (run_metadata or {}))	separate-queue
 services/conversation_run_queue_launch.py	_launch_claimed_input	gate is not None and gate.surface == 'room_text'	room-proof

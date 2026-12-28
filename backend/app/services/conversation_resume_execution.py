@@ -185,6 +185,7 @@ async def resume_conversation(
     await db.commit()
     await chat_service.require_executable_conversation(db, conversation.id, context)
     restricted = bool((parent_run.metadata_json or {}).get("goal_followup_input_id"))
+    origin = await origin_run_path(db, parent_run)
     from app.authz.connection_pins import pinned_profiles
 
     with (
@@ -199,8 +200,9 @@ async def resume_conversation(
             contract_chat=parent_run.execution_contract_version == 1,
             routed_model_id=await routed_model_id(db, parent_run.id),
             include_subagents=not restricted,
+            run_path=origin,
         )
-    cfg.run_path = await origin_run_path(db, parent_run)
+    cfg.run_path = origin
     await adapt_workflow_resume(db, parent_run, cfg)
     await db.commit()
     from app.services import conversation_run_queue_worker

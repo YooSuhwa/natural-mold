@@ -43,8 +43,11 @@ EDIT = {
 }
 
 
-@pytest.fixture(autouse=True)
-def _isolated(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+pytestmark = pytest.mark.usefixtures("worker_site")
+
+
+@pytest.fixture
+def worker_site(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     saved = dict(registry._TYPES)
     site.forget_workers()
     conversation_run_worker.reset_run_task_registry_for_tests(
@@ -57,7 +60,7 @@ def _isolated(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     registry._TYPES.update(saved)
 
 
-async def _run_worker() -> Worker:
+async def run_worker() -> Worker:
     worker = Worker(worker_id="runs-1", concurrency=2, maker=TestSession, types=(RUN_JOB,))
     await worker._beat_worker()
     site.forget_workers()
@@ -112,7 +115,7 @@ async def _run(run_id: uuid.UUID | str) -> ConversationRun:
     return run
 
 
-async def _work(worker: Worker) -> None:
+async def work(worker: Worker) -> None:
     assert await worker.run_once() == 1
     await worker.drain()
 
@@ -123,7 +126,7 @@ async def test_an_inbox_decision_is_recorded_here_and_resumed_by_the_worker(
     seen = _executors(monkeypatch)
     _raw_actions(monkeypatch)
     conversation, row = await _inbox_request(db)
-    worker = await _run_worker()
+    worker = await run_worker()
 
     result = await client.post(f"/api/approvals/{row.id}/decision", json=EDIT)
 
@@ -135,7 +138,7 @@ async def test_an_inbox_decision_is_recorded_here_and_resumed_by_the_worker(
     [job] = await _jobs()
     assert job.payload["run_id"] == str(resumed.id) and seen["resume"] == []
 
-    await _work(worker)
+    await work(worker)
 
     [answer] = seen["resume"]
     assert answer[row.interrupt_id]["decisions"][1]["edited_action"]["args"]["key"] == "raw-secret"
@@ -167,11 +170,11 @@ async def test_the_worker_resumes_with_the_configuration_the_accepting_process_u
 
     monkeypatch.setattr(tool_waits, "adapt_resume", adapt)
     monkeypatch.setattr(conversation_run_queue_worker, "resolve_agent_context", resolve)
-    worker = await _run_worker()
+    worker = await run_worker()
 
     result = await client.post(f"/api/approvals/{row.id}/decision", json=EDIT)
     assert result.status_code == 200, result.text
-    await _work(worker)
+    await work(worker)
 
     [resumed] = await resume_runs(db, conversation)
     assert (resumed.status, resumed.error_code) == ("completed", None)
