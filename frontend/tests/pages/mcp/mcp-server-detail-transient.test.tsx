@@ -131,6 +131,7 @@ describe('MCP server detail when a token refresh fails only for now', () => {
       await waitFor(() =>
         expect(toast.error).toHaveBeenCalledWith(
           '잠시 연결할 수 없어요. 잠시 뒤에 다시 시도해 주세요.',
+          { duration: 10000 },
         ),
       )
       expect(toast.error).not.toHaveBeenCalledWith(STORED_TRANSIENT)
@@ -176,6 +177,7 @@ describe('MCP server detail when a token refresh fails only for now', () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
         'Couldn’t connect right now. Try again in a moment.',
+        { duration: 10000 },
       ),
     )
   })
@@ -190,7 +192,9 @@ describe('MCP server detail when a token refresh fails only for now', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: '테스트' }))
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('refresh token revoked'))
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('refresh token revoked', { duration: 10000 }),
+    )
   })
 })
 
@@ -218,6 +222,7 @@ describe('MCP server detail when the user turned the credential off', () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
         '비활성 또는 만료 상태인 자격증명이에요. 자격증명 화면에서 상태를 확인해 주세요.',
+        { duration: 10000 },
       ),
     )
     expect(toast.error).not.toHaveBeenCalledWith(STORED_UNUSABLE)
@@ -236,6 +241,7 @@ describe('MCP server detail when the user turned the credential off', () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
         'This credential is inactive or expired. Check its status on the Credentials page.',
+        { duration: 10000 },
       ),
     )
   })
@@ -264,7 +270,7 @@ describe('MCP server detail when the gateway did not connect to the server', () 
 
     await userEvent.click(await screen.findByRole('button', { name: label }))
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(PRIVATE))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(PRIVATE, { duration: 10000 }))
     expect(toast.error).toHaveBeenCalledTimes(1)
   })
 
@@ -289,7 +295,7 @@ describe('MCP server detail when the gateway did not connect to the server', () 
 
     await userEvent.click(await screen.findByRole('button', { name: '테스트' }))
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(sentence))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(sentence, { duration: 10000 }))
   })
 
   it('shows no Korean in the English dialog', async () => {
@@ -305,6 +311,7 @@ describe('MCP server detail when the gateway did not connect to the server', () 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
         'This server is at a private network address, so Moldy did not connect to it. If it is a company server, ask the operator to allow its host.',
+        { duration: 10000 },
       ),
     )
   })

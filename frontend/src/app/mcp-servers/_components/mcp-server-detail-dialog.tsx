@@ -93,7 +93,7 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
       if (result.success) {
         toast.success(t('toast.connected', { count: result.tool_count }))
       } else {
-        toast.error(failureMessage(result, t('toast.connectionFailed')))
+        toast.error(failureMessage(result, t('toast.connectionFailed')), { duration: 10000 })
       }
     } catch (e) {
       toast.error(errorMessage(e, e instanceof Error ? e.message : t('toast.testFailed')))
@@ -107,7 +107,7 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
       if (result.success) {
         toast.success(t('toast.importedTools', { count: result.tools.length }))
       } else {
-        toast.error(failureMessage(result, t('toast.discoveryFailed')))
+        toast.error(failureMessage(result, t('toast.discoveryFailed')), { duration: 10000 })
       }
     } catch (e) {
       toast.error(errorMessage(e, e instanceof Error ? e.message : t('toast.discoveryFailed')))
