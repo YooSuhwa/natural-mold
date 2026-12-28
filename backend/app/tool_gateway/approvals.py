@@ -147,12 +147,8 @@ async def authorize(
     )
     if policy is None or policy.blocked:
         return Authorization(target, refusal="tool_blocked")
-    if run.run_source == "TRIGGER" and target.risk_tier == 3 and not policy.preapproved:
-        return Authorization(target, refusal="scheduled_approval_required")
     grant = await grant_for_call(db, run, call.call_id)
     if grant is None:
-        if policy.unscheduled:
-            return Authorization(target, refusal="scheduled_approval_required")
         if target.connection_changed(ctx):
             return Authorization(target, reask="account_changed")
         if policy.requires_approval and settings.approval_grants_enforced:

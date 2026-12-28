@@ -92,15 +92,14 @@ def _scoped_runtime_backend(
 def _tool_approval_kwargs(cfg: Any) -> dict[str, Any]:
     """The run's tool approval plan, passed only when it changes anything (approval-modes-plan),
     so builders and test doubles that predate it keep their signature. An unattended run's file
-    rule reads the tools saved to always ask from it as well, and a schedule always refuses the
-    tier 3 tools nobody preapproved."""
+    rule reads the tools saved to always ask from it as well."""
     from app.approvals.tool_modes import UNATTENDED_PATHS, plan_for
 
     plan = plan_for(cfg)
     if plan is None:
         return {}
     saved = plan.path in UNATTENDED_PATHS and bool(plan.legacy_always)
-    return {"tool_approval": plan} if plan.acts or saved or plan.path == "trigger" else {}
+    return {"tool_approval": plan} if plan.acts or saved else {}
 
 
 def _own_files_kwargs(cfg: Any) -> dict[str, bool]:

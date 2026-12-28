@@ -215,11 +215,17 @@ def _refuse_unattended_approvals(
     """A run nobody watches with a call needing approval runs unleased (순번 13, 17.3).
 
     Its approvals wait for the inbox or answer BLOCKED (``app/approvals/unattended.py``),
-    which the frozen lease inputs do not carry. A lease writes to an empty folder of its own,
-    so its file tools ask for nothing unless the conversation already has files.
+    which the frozen lease inputs do not carry. A tool an administrator preapproved counts as
+    one that asks: the permission can be withdrawn while the run goes on. A lease writes to an
+    empty folder of its own, so its file tools ask for nothing unless the conversation already
+    has files.
     """
     cfg = sources.cfg
-    plan = plan_for(cfg) or ToolApprovalPlan("trigger", company=cfg.tool_risk)
+    company = cfg.tool_risk
+    if company is not None:
+        tools_policy = {k: replace(v, preapprove_tier3=False) for k, v in company.tools.items()}
+        company = replace(company, tools=tools_policy)
+    plan = plan_for(cfg) or ToolApprovalPlan("trigger", company=company)
     writes = _write_allowed(cfg)
     folder = sources.data_dir / "conversations" / str(cfg.thread_id)
     changes_files = writes and any(folder.rglob("*"))
@@ -238,8 +244,8 @@ def _refuse_unattended_approvals(
             is_trigger_mode=False,
         )
         policy: Any = unattended_interrupt_policy(attended)
-        if cfg.tool_risk is not None:
-            policy = interrupts_for(policy, tools.tools, cfg.tool_risk)
+        if company is not None:
+            policy = interrupts_for(policy, tools.tools, company)
         own = replace(plan, legacy_always=legacy_always_from(configs))
         policy, own_files = file_policy(policy or {}, own)
         if own_files and changes_files:
@@ -254,7 +260,7 @@ def _refuse_unattended_approvals(
         ref = ref_from_config({"definition_key": "mcp", **config}, name=name)
         from app.approvals.tool_modes import decide
 
-        decision = decide(ref, risk.risk_level, "trigger", settings=None, company=cfg.tool_risk)
+        decision = decide(ref, risk.risk_level, "trigger", settings=None, company=company)
         if decision.kind in {"ask", "when"}:
             raise unsupported("unattended_approval")
 

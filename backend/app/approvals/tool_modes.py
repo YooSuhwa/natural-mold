@@ -20,9 +20,7 @@ Where the company restricted a tool's modes, layers 3-7 only count while their m
 the company allows; a result outside them asks. A company policy for one tool wins over its
 level's action, in both directions.
 
-A tier 3 tool runs without asking only while an administrator preapproved exactly that tool. A
-scheduled run does not even ask about one that is not: it is refused
-(``app/approvals/schedule_tiers.py``).
+A tier 3 tool runs without asking only while an administrator preapproved exactly that tool.
 
 "Run" is only reachable where the company left the level ``allow`` or ``approval_relaxable``,
 because layer 2 decided everything else. Runs nobody watches turn an ask into a wait or a
@@ -93,7 +91,6 @@ AUTO_ALLOWED: Final = APPROVAL_AUTO_ALLOWED
 REASONS: Final[dict[str, str]] = {
     "company_block": "회사 정책: 차단",
     "tier3_required": "3등급 도구는 실행할 때마다 승인이 필요합니다.",
-    "tier3_unscheduled": "예약 실행에서는 관리자가 미리 허용한 3등급 도구만 쓸 수 있습니다.",
     "tier3_preapproved": "회사 관리자가 이 3등급 도구를 미리 허용했습니다.",
     "company_always": "회사 정책: 항상 사람이 승인",
     "company_forced": "회사 정책: 이 위험 등급은 승인 필요",
@@ -143,7 +140,6 @@ COMPANY_FIXED: Final = frozenset(
         "company_block",
         "company_always",
         "tier3_required",
-        "tier3_unscheduled",
         "tier3_preapproved",
         "company_forced",
         "company_tool_disabled",
@@ -182,13 +178,6 @@ def _preapproved(found: ToolPolicy | None, ref: ToolRef) -> bool:
     return bool(
         found and found.preapprove_tier3 and matches_preapproval(ref, found.preapproved_fingerprint)
     )
-
-
-def _unscheduled(
-    path: Path, ref: ToolRef, level: ToolRiskLevel, company: ToolRiskPolicy | None
-) -> bool:
-    found = company.tool_policy(ref) if company is not None else None
-    return path == "trigger" and tier_for(ref, level) == 3 and not _preapproved(found, ref)
 
 
 def _setting(
@@ -252,8 +241,6 @@ def decide(
     if company is not None and company.blocks(ref, level):
         switched_off = found is not None and found.enabled is False
         return Decision("hidden", "company_tool_disabled" if switched_off else "company_block")
-    if _unscheduled(path, ref, level, company):
-        return Decision("ask", "tier3_unscheduled")
     if company is not None and company.always_asks(ref):
         return Decision("ask", "company_always")
     tier = tier_for(ref, level)
@@ -362,8 +349,7 @@ def decide_part(
         company, whole, level = judged(company, whole, level)
         names.append(DELEGATION)
     if company is not None and company.always_asks(whole):
-        refused = _unscheduled(path, part, level, company)
-        return Decision("ask", "tier3_unscheduled" if refused else "company_always")
+        return Decision("ask", "company_always")
     if settings is not None:
         saved = settings.tools
         found = saved.get(part.key)
@@ -704,13 +690,7 @@ def apply(
 
 
 _CHILD_COMPANY: Final = frozenset(
-    {
-        "company_tool_locked",
-        "company_tool_default",
-        "tier3_preapproved",
-        "tier3_required",
-        "tier3_unscheduled",
-    }
+    {"company_tool_locked", "company_tool_default", "tier3_preapproved", "tier3_required"}
 )
 _CHILD_OWN: Final = frozenset({"tool_default", "server_default"})
 
@@ -777,7 +757,7 @@ class Effective:
     tool: str
     level: str
     path: Path
-    kind: Kind | Literal["refused"]
+    kind: Kind
     layer: str
     reason: str
     delivery: str
@@ -789,7 +769,7 @@ def _cell(ref: ToolRef, level: ToolRiskLevel, path: Path, decision: Decision) ->
         ref.key,
         level.value,
         path,
-        "refused" if decision.layer == "tier3_unscheduled" else decision.kind,
+        decision.kind,
         decision.layer,
         decision.reason,
         DELIVERY[path],

@@ -42,7 +42,6 @@ const KIND_TONE: Record<ToolApprovalKind, string> = {
   when: 'moldy-status-info',
   auto: 'moldy-status-success',
   hidden: 'moldy-status-danger',
-  refused: 'moldy-status-danger',
 }
 type ToolChoice = 'default' | ToolApprovalToolV1['mode']
 type Draft = { revision: number; base: ToolApprovalPolicyV1; next: ToolApprovalPolicyV1 }

@@ -314,7 +314,7 @@ async def test_the_effective_table_shows_each_path(client: AsyncClient, db: Asyn
     }
     assert cells == {
         "chat": ("ask", "tier3_required", "card"),
-        "trigger": ("refused", "tier3_unscheduled", "per_schedule"),
+        "trigger": ("ask", "tier3_required", "per_schedule"),
         "workflow": ("ask", "tier3_required", "wait"),
         "api": ("ask", "tier3_required", "per_deployment"),
     }
@@ -859,7 +859,7 @@ async def test_a_tool_editor_sets_and_clears_the_default_and_the_table_follows(
     assert set_.json()["approval_default"]["mode"] == "when"
     view = (await client.get(f"/api/agents/{agent.id}/tool-approval")).json()
     mail = next(tool for tool in view["tools"] if tool["name"] == "send_mail")
-    assert {cell["layer"] for cell in mail["cells"]} == {"tier3_required", "tier3_unscheduled"}
+    assert {cell["layer"] for cell in mail["cells"]} == {"tier3_required"}
 
     again = await client.put(url, json={"default": {"mode": "always"}})
     assert again.json()["approval_default"] == {"mode": "always"}
@@ -905,7 +905,7 @@ async def test_mcp_defaults_reach_the_agents_table_tool_before_server(
 
     monkeypatch.setattr(route, "resolve_tool_risk", relaxed)
     assert (await client.put(server_url, json={"default": {"mode": "always"}})).status_code == 200
-    assert await layers() == {"tier3_required", "tier3_unscheduled"}
+    assert await layers() == {"tier3_required"}
     from app.tools.tiers import mcp_tier
 
     tool.risk_tier = 2

@@ -379,18 +379,23 @@ async def test_what_the_agent_may_skip_does_not_reach_its_child(db: AsyncSession
     assert len(ended.cards) == (0 if who == "agent" else 1)
 
 
-@pytest.mark.parametrize("asked", ["by-tier", "always"])
+@pytest.mark.parametrize("how", [None, "agent", "path", "default", "conversation"])
 @pytest.mark.parametrize("mode", ["wait", "block"])
-async def test_a_schedule_refuses_a_tier_3_tool_nobody_preapproved(
-    db: AsyncSession, mode: Mode, asked: str
+async def test_a_schedule_treats_a_tier_3_tool_as_it_is_set_to(
+    db: AsyncSession, mode: Mode, how: str | None
 ) -> None:
-    at = await scene(db, "trigger", mode, name="purge", method="DELETE")
-    settings = {"tools": {at.key: {"mode": "always"}}} if asked == "always" else None
-    ended = await at.go(asks("purge", "c1"), settings=settings)
-    assert not ended.sent and not ended.cards and ended.text == DONE
-    refused = ended.answer("c1")
-    assert refused["status"] == "blocked" and refused["tool"] == "purge"
-    assert "관리자" in refused["reason"] and "예약" in refused["reason"]
+    """The call waits for the inbox or is skipped, whatever the agent and its tools allow."""
+    default = {"mode": "never"} if how == "default" else None
+    at = await scene(db, "trigger", mode, name="purge", method="DELETE", default=default)
+    ended = await at.go(asks("purge", "c1"), **(relaxed(how, at) if how else {}))
+    assert not ended.sent
+    if mode == "wait":
+        [card] = ended.cards
+        assert card["action_requests"][0]["name"] == "purge"
+    else:
+        assert not ended.cards and ended.text == DONE
+        skipped = ended.answer("c1")
+        assert skipped["status"] == "blocked" and skipped["tool"] == "purge"
 
 
 @pytest.mark.parametrize("mode", ["wait", "block"])
@@ -401,14 +406,11 @@ async def test_a_schedule_runs_a_preapproved_tier_3_tool(db: AsyncSession, mode:
     assert ended.sent == ["c1"] and not ended.cards and ended.text == DONE
 
 
-async def test_a_schedule_still_waits_for_lower_tiers(db: AsyncSession) -> None:
-    at = await scene(db, "trigger", "wait")
-    ended = await at.go(asks("create_ticket", "c1"))
-    assert not ended.sent and len(ended.cards) == 1
-
-
-async def test_a_child_agent_of_a_schedule_is_refused_too(db: AsyncSession) -> None:
-    at = await scene(db, "trigger", "wait", name="purge", method="DELETE")
+@pytest.mark.parametrize("mode", ["wait", "block"])
+async def test_a_child_agent_of_a_schedule_follows_the_same_setting(
+    db: AsyncSession, mode: Mode
+) -> None:
+    at = await scene(db, "trigger", mode, name="purge", method="DELETE")
     child = {
         "name": "cleaner",
         "description": "Cleans up.",
@@ -421,25 +423,31 @@ async def test_a_child_agent_of_a_schedule_is_refused_too(db: AsyncSession) -> N
     ended = await at.go(
         asks("task", "t1", description="x", subagent_type="cleaner"), tools=[], subagents=[child]
     )
-    assert not ended.sent and not ended.cards
-    assert ended.answer("t1") == "못 지웠습니다." and ended.text == DONE
+    assert not ended.sent and len(ended.cards) == (1 if mode == "wait" else 0)
+    if mode == "block":
+        assert ended.answer("t1") == "못 지웠습니다." and ended.text == DONE
 
 
 def runs_skill(slug: str, call_id: str) -> AIMessage:
     return asks("execute_in_skill", call_id, skill_directory=f"/skills/{slug}", command=call_id)
 
 
+@pytest.mark.parametrize("mode", ["wait", "block"])
 async def test_a_schedule_runs_only_the_skill_that_was_preapproved(
-    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    db: AsyncSession, mode: Mode, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    at = await scene(db, "trigger", "wait")
+    at = await scene(db, "trigger", mode)
     execute, ran, keys = await at.skills(tmp_path, monkeypatch, "report", "mailer")
     await at.preapprove(keys["report"])
     ended = await at.go(
         *(runs_skill(slug, slug) for slug in ("report", "mailer", "unknown")), tools=[execute]
     )
-    assert ran == ["/skills/report: report"] and not ended.cards and ended.text == DONE
-    assert ended.answer("report") == "ok"
+    assert ran == ["/skills/report: report"] and ended.answer("report") == "ok"
+    if mode == "wait":
+        [card] = ended.cards
+        assert card["action_requests"][0]["args"]["command"] == "mailer"
+        return
+    assert not ended.cards and ended.text == DONE
     for slug in ("mailer", "unknown"):
         assert ended.answer(slug)["status"] == "blocked"
 
@@ -454,9 +462,7 @@ async def test_a_preapproval_withdrawn_during_the_run_holds_for_the_next_skill_c
     at.http.after = at.withdraw
     ended = await at.go(runs_skill("report", "c1"), runs_skill("report", "c2"), tools=[execute])
     assert ran == ["/skills/report: c1"]
-    if path == "trigger":
-        assert not ended.cards and "예약" in ended.answer("c2") and ended.text == DONE
-    elif mode == "block":
+    if mode == "block":
         assert not ended.cards and ended.answer("c2")["status"] == "blocked"
     else:
         [card] = ended.cards
@@ -528,17 +534,27 @@ async def approve(
     return await at.ended(agent, resumed)
 
 
-async def test_a_tier_3_card_a_schedule_showed_before_can_still_be_approved(
+async def test_an_approval_lets_a_schedule_make_only_that_call(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Cards of the earlier version wait in the inbox; what the run asks for later does not."""
     at = await scene(db, "trigger", "wait", name="purge", method="DELETE")
-    with monkeypatch.context() as earlier:
-        earlier.setattr("app.approvals.schedule_tiers.schedule_refusals", lambda *_, **__: None)
-        shown = await at.agent(asks("purge", "c1"), mode="wait")
-        await shown.ainvoke({"messages": [("user", "정리해줘")]}, at.config(at.run))
-    ended = await approve(at, shown, monkeypatch)
-    assert ended.sent == ["c1"] and not ended.cards and ended.text == DONE
+    shown = await at.agent(asks("purge", "c1"), mode="wait")
+    await shown.ainvoke({"messages": [("user", "정리해줘")]}, at.config(at.run))
+    assert not at.http.sent
+    ended = await approve(at, shown, monkeypatch, asks("purge", "c2"))
+    assert ended.sent == ["c1"] and len(ended.cards) == 1
+
+
+async def test_an_approval_lets_a_schedule_run_only_that_skill_call(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    at = await scene(db, "trigger", "wait")
+    execute, ran, _ = await at.skills(tmp_path, monkeypatch, "report")
+    shown = await at.agent(runs_skill("report", "c1"), tools=[execute], mode="wait")
+    await shown.ainvoke({"messages": [("user", "실행해줘")]}, at.config(at.run))
+    assert not ran
+    ended = await approve(at, shown, monkeypatch, runs_skill("report", "c2"), tools=[execute])
+    assert ran == ["/skills/report: c1"] and len(ended.cards) == 1
 
 
 @pytest.mark.parametrize("allowed_again", [False, True])
@@ -558,27 +574,25 @@ async def test_a_skill_call_approved_after_the_preapproval_was_withdrawn_runs_on
     assert ran == ["/skills/report: c1"] and not ended.cards and ended.text == DONE
 
 
-async def test_a_schedule_continued_by_an_answer_still_refuses_tier_3(db: AsyncSession) -> None:
-    at = await scene(db, "trigger", None, name="purge", method="DELETE")
-    at.run.run_source = "CHAT"
-    await db.commit()
-    ended = await at.go(asks("purge", "c1"))
-    assert not ended.sent and not ended.cards
-    assert ended.answer("c1")["status"] == "blocked"
-
-
-async def test_a_preapproval_withdrawn_after_an_answer_is_refused_for_the_schedule(
-    db: AsyncSession,
+@pytest.mark.parametrize(("path", "mode"), [*EVERY, ("trigger", None)])
+async def test_a_preapproval_withdrawn_during_the_run_holds_for_the_next_call(
+    db: AsyncSession, path: RunPath, mode: Mode
 ) -> None:
-    at = await scene(db, "trigger", None, name="purge", method="DELETE")
-    at.run.run_source = "CHAT"
+    """The last case is a schedule that went on after an answer in the inbox."""
+    at = await scene(db, path, mode, name="purge", method="DELETE")
+    if mode is None:
+        at.run.run_source = "CHAT"
     await at.preapprove()
     at.http.after = at.withdraw
     ended = await at.go(asks("purge", "c1"), asks("purge", "c2"))
-    assert ended.sent == ["c1"] and not ended.cards and "예약" in ended.answer("c2")
+    assert ended.sent == ["c1"]
+    if mode == "block":
+        assert not ended.cards and ended.answer("c2")["status"] == "blocked"
+    else:
+        assert len(ended.cards) == 1
 
 
-async def test_the_settings_table_says_a_schedule_refuses(db: AsyncSession) -> None:
+async def test_the_settings_table_says_tier_3_asks_on_every_path(db: AsyncSession) -> None:
     at = await scene(db, "trigger", "wait", name="purge", method="DELETE")
     tier = tool_tier(at.row)
     ref = ToolRef(
@@ -590,8 +604,7 @@ async def test_the_settings_table_says_a_schedule_refuses(db: AsyncSession) -> N
         found = effective([(ref, ToolRiskLevel.EXTERNAL_MUTATION)], settings=None, company=company)
         return {cell.path: cell.kind for cell in found}
 
-    before = await cells()
-    assert before == {"chat": "ask", "trigger": "refused", "workflow": "ask", "api": "ask"}
+    assert await cells() == dict.fromkeys(("chat", "trigger", "workflow", "api"), "ask")
     await at.preapprove()
     assert set((await cells()).values()) == {"auto"}
 

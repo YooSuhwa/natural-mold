@@ -290,10 +290,15 @@ async def test_a_grant_is_consumed_only_for_the_exact_dispatch(
         ({}, "arguments_changed"),
     ],
 )
+@pytest.mark.parametrize("schedule", [False, True], ids=["chat", "schedule"])
 async def test_changed_inputs_invalidate_and_reask(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, previous: dict[str, Any], reason: str
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    schedule: bool,
+    previous: dict[str, Any],
+    reason: str,
 ) -> None:
-    ctx, call, _ = await _setup(db, previous=previous)
+    ctx, call, _ = await _setup(db, schedule=schedule, previous=previous)
     if not previous:
         call = replace(call, arguments={"count": 4})
     prompts = []
@@ -308,11 +313,13 @@ async def test_changed_inputs_invalidate_and_reask(
     assert grant and grant.status == "invalidated" and grant.invalid_reason == reason
 
 
-async def test_scheduled_high_risk_calls_require_current_preapproval(db: AsyncSession) -> None:
+async def test_a_scheduled_high_risk_call_asks_unless_it_is_preapproved_now(
+    db: AsyncSession,
+) -> None:
     ctx, call, _ = await _setup(db, ask=False, schedule=True)
     executor = Delivery()
     gateway = Gateway(executor, timeout_seconds=30)
-    assert (await gateway.execute(ctx, call)).reason == "scheduled_approval_required"
+    assert (await gateway.execute(ctx, call)).reason == "approval_required"
     policy = ResourcePolicy(
         tenant_id=UUID(str(ctx.tenant_id)),
         resource_key=call.descriptor.resource_key,
@@ -325,7 +332,7 @@ async def test_scheduled_high_risk_calls_require_current_preapproval(db: AsyncSe
     policy.preapprove_tier3 = False
     await db.commit()
     next_call = replace(call, call_id="other")
-    assert (await gateway.execute(ctx, next_call)).reason == "scheduled_approval_required"
+    assert (await gateway.execute(ctx, next_call)).reason == "approval_required"
     assert executor.sent == ["call"]
 
 

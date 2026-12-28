@@ -94,23 +94,6 @@ describe('ToolApprovalSettings', () => {
     expect(screen.getAllByText('회사 정책: 이 위험 등급은 승인 필요').length).toBeGreaterThan(0)
   })
 
-  it('says a schedule refuses a tool no administrator allowed in advance', () => {
-    const reason = '예약 실행에서는 관리자가 미리 허용한 3등급 도구만 쓸 수 있습니다.'
-    state.tools = [
-      {
-        key: 'tool:t1',
-        name: 'send_mail',
-        level: 'external_mutation',
-        locked: true,
-        grantable: false,
-        cells: [cell('chat', 'ask'), cell('trigger', 'refused', reason)],
-      },
-    ]
-    render(<ToolApprovalFields agentId="agent-1" value={null} onValueChange={vi.fn()} />)
-
-    expect(screen.getByText('예약 · 거절')).toHaveAttribute('title', reason)
-  })
-
   it('says where a file tool asks only before it changes an existing file', () => {
     state.tools = [
       {

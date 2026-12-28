@@ -11,7 +11,6 @@ from app.tool_gateway.contracts import ToolResult
 _REFUSED = {
     "approval_required": "이 도구는 실행하기 전에 사용자의 승인이 필요합니다.",
     "approval_unavailable": "이번 호출에 쓸 수 있는 승인이 없습니다. 다시 요청해 주세요.",
-    "scheduled_approval_required": "관리자가 이 도구를 미리 허용해야 예약 실행에서 쓸 수 있습니다.",
     "tool_rate_limited": "이 도구의 분당 호출 한도에 도달했습니다. 다음 분에 다시 시도해 주세요.",
     "emergency_stop": "긴급 중지 상태라서 요청을 보내지 않았습니다.",
     "tool_blocked": "이 도구를 사용할 권한이 없어 요청을 보내지 않았습니다.",

@@ -1,0 +1,251 @@
+"""A schedule and a tier 3 tool, from the firing to the answer in the approval inbox.
+
+Only the model and the tool's transport are stand-ins. The firing, its approval request, the
+decision and the run that goes on after it are the product's.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import timedelta
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from httpx import AsyncClient, Request, Response
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agent_runtime import prepared_run_inputs, tool_factory, trigger_executor
+from app.agent_runtime.e2e_scripted_model import E2EScriptedChatModel
+from app.agent_runtime.prepared_run_inputs import MaterializerSeams
+from app.approvals import inbox, service
+from app.config import settings
+from app.models import ApprovalRequest, ConversationRun, ResourcePolicy, Tool
+from app.models.agent import Agent
+from app.models.agent_trigger import AgentTrigger
+from app.models.agent_trigger_run import AgentTriggerRun
+from app.models.tool import AgentToolLink
+from app.services import prepared_trigger_entry
+from app.services.conversation_run_worker import get_run_task_registry
+from app.tools.tiers import current_tier
+from tests.authz.prepared_materialization_testkit import FakeOwned
+from tests.conftest import TestSession
+from tests.test_agent_runtime_public_api import _seed_deployed_agent_with_key
+from tests.test_asked_calls import APPROVE, ask, says
+from tests.test_conversations_router import completed_local_run as completed_local_run
+from tests.tool_gateway.test_names import registered
+from tests.tool_gateway.test_preapproval_resume import local_worker as local_worker
+
+pytestmark = pytest.mark.usefixtures("concurrent_sqlite_sessions", "local_worker")
+
+ADDRESS = "https://example.test/tickets"
+SENT = f"DELETE {ADDRESS}"
+REJECT = {"type": "reject", "message": "지우지 마세요."}
+
+
+class PurgeModel(E2EScriptedChatModel):
+    """Makes its calls one after another, then answers with what the tool said."""
+
+    calls: list[str] = ["one"]
+
+    def _generate(self, messages: list[BaseMessage], *_: Any, **__: Any) -> ChatResult:
+        told = {m.tool_call_id: m.text for m in messages if isinstance(m, ToolMessage)}
+        left = [call for call in self.calls if call not in told]
+        answer = says(ask("purge", {}, left[0])) if left else AIMessage("\n".join(told.values()))
+        return ChatResult(generations=[ChatGeneration(message=answer)])
+
+
+@dataclass
+class Schedule:
+    client: AsyncClient
+    db: AsyncSession
+    agent: Agent
+    tool: Tool
+    trigger: AgentTrigger
+    model: PurgeModel
+    sent: list[str] = field(default_factory=list)
+    after: Callable[[], Awaitable[None]] | None = None
+
+    async def fire(self, policy: str) -> AgentTriggerRun:
+        self.trigger.approval_policy = policy
+        await self.db.commit()
+        await trigger_executor.execute_trigger(str(self.trigger.id))
+        return await self.run()
+
+    async def run(self) -> AgentTriggerRun:
+        async with TestSession() as db:
+            [row] = list(await db.scalars(select(AgentTriggerRun)))
+            return row
+
+    async def waiting(self) -> list[ApprovalRequest]:
+        async with TestSession() as db:
+            rows = select(ApprovalRequest).where(ApprovalRequest.status == "pending")
+            return list(await db.scalars(rows))
+
+    async def decide(self, decision: dict[str, Any]) -> AgentTriggerRun:
+        [card] = await self.waiting()
+        assert card.source == "trigger" and card.trigger_id == self.trigger.id
+        body = {"decisions": [decision]}
+        decided = await self.client.post(f"/api/approvals/{card.id}/decision", json=body)
+        assert decided.status_code == 200, decided.text
+        return await self.continued()
+
+    async def continued(self) -> AgentTriggerRun:
+        registry = get_run_task_registry()
+        async with asyncio.timeout(60):
+            await asyncio.gather(*(t for i in registry.active_run_ids() if (t := registry.get(i))))
+        return await self.run()
+
+    async def preapprove(self) -> None:
+        key = f"tool:{self.tool.id}"
+        info = await current_tier(self.db, self.agent.tenant_id, key)
+        assert info is not None and info.effective_tier == 3
+        self.db.add(
+            ResourcePolicy(
+                tenant_id=self.agent.tenant_id,
+                resource_key=key,
+                preapprove_tier3=True,
+                preapproved_fingerprint=info.tool_fingerprint,
+            )
+        )
+        await self.db.commit()
+
+    async def withdraw(self) -> None:
+        async with TestSession() as db:
+            await db.execute(delete(ResourcePolicy))
+            await db.commit()
+
+
+@pytest.fixture
+async def schedule(
+    client: AsyncClient,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Schedule:
+    agent, *_ = await _seed_deployed_agent_with_key(db)
+    tool = registered("purge")
+    tool.parameters = {"url": ADDRESS, "method": "DELETE"}
+    db.add(tool)
+    await db.flush()
+    db.add(AgentToolLink(agent_id=agent.id, tool_id=tool.id, call_name="purge"))
+    trigger = AgentTrigger(
+        org_id=agent.org_id,
+        tenant_id=agent.tenant_id,
+        agent_id=agent.id,
+        user_id=agent.user_id,
+        trigger_type="interval",
+        schedule_config={"interval_minutes": 10},
+        input_message="지난 티켓을 정리해 주세요.",
+        status="active",
+        run_count=0,
+    )
+    db.add(trigger)
+    await db.commit()
+    model = PurgeModel(slow_stream_delay_seconds=0)
+    made = Schedule(client, db, agent, tool, trigger, model)
+
+    async def send(method: str, url: str, **_: Any) -> Response:
+        made.sent.append(f"{method} {url}")
+        if made.after is not None:
+            await made.after()
+        return Response(200, json={"deleted": 1}, request=Request(method, url))
+
+    async def key(*_: Any, **__: Any) -> str:
+        return "sk-test"
+
+    owned: Any = model
+    leased = MaterializerSeams(model_factory=lambda _spec, _guard: FakeOwned(owned))
+    folder = tmp_path_factory.mktemp("leases")
+    monkeypatch.setattr(tool_factory, "get_tool_http_client", lambda: SimpleNamespace(request=send))
+    for name in ("runtime_component_builder", "executor"):
+        builder = f"app.agent_runtime.{name}._build_model_candidates"
+        monkeypatch.setattr(builder, lambda _cfg: [model])
+    monkeypatch.setattr(trigger_executor, "async_session", TestSession)
+    monkeypatch.setattr(prepared_run_inputs, "materializer_seams", lambda: leased)
+    monkeypatch.setattr(prepared_trigger_entry, "prepared_run_root_base", lambda: folder)
+    monkeypatch.setattr(
+        "app.agent_runtime.credential_resolution.resolve_llm_api_key_for_agent", key
+    )
+    return made
+
+
+async def test_each_call_waits_in_the_inbox_and_runs_once_it_is_approved(
+    schedule: Schedule,
+) -> None:
+    schedule.model.calls = ["one", "two"]
+    fired = await schedule.fire("inbox")
+    assert (fired.status, schedule.sent) == ("waiting", [])
+
+    asked_again = await schedule.decide(APPROVE)
+    assert (asked_again.status, schedule.sent) == ("waiting", [SENT])
+
+    ended = await schedule.decide(APPROVE)
+    assert (ended.status, schedule.sent) == ("success", [SENT, SENT])
+    assert not await schedule.waiting()
+
+
+@pytest.mark.parametrize("answer", ["rejected", "nobody"])
+async def test_a_call_without_an_approval_is_never_sent(schedule: Schedule, answer: str) -> None:
+    await schedule.fire("inbox")
+    if answer == "rejected":
+        ended = await schedule.decide(REJECT)
+        assert ended.status == "success"
+    else:
+        [card] = await schedule.waiting()
+        limit = timedelta(minutes=settings.approval_ttl_minutes)
+        assert timedelta(0) < service.aware(card.expires_at) - service.now() <= limit
+        async with TestSession() as db:
+            row = await db.get_one(ApprovalRequest, card.id)
+            row.expires_at = service.now() - timedelta(minutes=1)
+            await db.commit()
+        assert await inbox.expire_due() == 1
+        ended = await schedule.continued()
+        assert (ended.status, ended.reason_code) == ("failed", "approval_expired")
+    assert not schedule.sent and not await schedule.waiting()
+
+
+async def test_an_address_changed_while_it_waited_is_asked_about_again(schedule: Schedule) -> None:
+    await schedule.fire("inbox")
+    async with TestSession() as db:
+        tool = await db.get_one(Tool, schedule.tool.id)
+        tool.parameters = {"url": f"{ADDRESS}/archive", "method": "DELETE"}
+        await db.commit()
+
+    asked_again = await schedule.decide(APPROVE)
+    assert (asked_again.status, schedule.sent) == ("waiting", [])
+    ended = await schedule.decide(APPROVE)
+    assert (ended.status, schedule.sent) == ("success", [f"{SENT}/archive"])
+
+
+async def test_a_schedule_set_to_skip_goes_on_without_the_call(schedule: Schedule) -> None:
+    ended = await schedule.fire("blocked")
+    assert (ended.status, schedule.sent) == ("success", [])
+    assert '"status": "blocked"' in str(ended.output_preview)
+    assert not await schedule.waiting()
+
+
+@pytest.mark.parametrize("withdrawn", [False, True], ids=["allowed", "withdrawn"])
+@pytest.mark.parametrize("policy", ["inbox", "blocked"])
+async def test_an_advance_permission_covers_the_calls_made_while_it_stands(
+    schedule: Schedule, policy: str, withdrawn: bool
+) -> None:
+    """The run does not take a lease, which has no way to wait once the permission is gone."""
+    assert settings.prepared_run_lease_enabled
+    await schedule.preapprove()
+    schedule.model.calls = ["one", "two"]
+    if withdrawn:
+        schedule.after = schedule.withdraw
+    ended = await schedule.fire(policy)
+    assert schedule.sent == ([SENT] if withdrawn else [SENT, SENT])
+    waits = withdrawn and policy == "inbox"
+    assert ended.status == ("waiting" if waits else "success")
+    assert len(await schedule.waiting()) == (1 if waits else 0)
+    async with TestSession() as db:
+        run = await db.scalar(select(ConversationRun))
+    assert run is not None and run.llm_path == "ordinary"

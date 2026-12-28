@@ -7,17 +7,18 @@ import { button, slow } from './helpers/gateway-approval'
 import { callNames, test } from './helpers/gateway-approval-http'
 import { allowTool, clearPolicy, raiseTier } from './helpers/gateway-approval-policy'
 
+const labels = ko.agent.schedule
 const resource = z.object({ id: z.string().uuid() })
 const firing = resource.extend({ conversation_id: z.string().uuid() })
 const waiting = z.object({ items: z.array(z.object({ conversation_id: z.string().nullable() })) })
 
-test('예약 실행은 미리 허용하지 않은 3등급 도구를 건너뛰고 허용한 뒤에는 2등급만 승인함에서 묻는다', async ({
+test('예약 실행의 3등급 도구는 승인함에서 승인한 뒤 실행하고, 넘어가기로 바꾸면 묻지 않고 건너뛴다', async ({
   page,
   request,
   resources,
   daily,
 }, testInfo) => {
-  test.setTimeout(270_000)
+  test.setTimeout(330_000)
   const url = (await companyPolicyUrl(request)) + '/tool-policies'
   const tool = daily.weather
   await raiseTier(page, tool)
@@ -35,13 +36,15 @@ test('예약 실행은 미리 허용하지 않은 3등급 도구를 건너뛰고
       input_message: names.prompt,
     }),
   )
-  const inbox = async (conversation: string) =>
-    waiting
-      .parse(await apiGetJson(request, API_BASE + '/api/approvals?status=pending'))
-      .items.filter((item) => item.conversation_id === conversation)
+  const row = page.getByRole('row').filter({ hasText: name })
+  const unfinished = page.getByText('요청한 조회를 마치지 못했습니다.', { exact: true })
+
+  async function requests(conversation: string) {
+    const body = await apiGetJson(request, API_BASE + '/api/approvals?status=pending')
+    return waiting.parse(body).items.filter((item) => item.conversation_id === conversation).length
+  }
   async function runNow() {
     await page.goto('/settings/schedules')
-    const row = page.getByRole('row').filter({ hasText: name })
     const [started] = await Promise.all([
       page.waitForResponse(
         (r) =>
@@ -51,22 +54,64 @@ test('예약 실행은 미리 허용하지 않은 3등급 도구를 건너뛰고
       ),
       button(row, ko.scheduleCenter.actions.runNow).click(slow),
     ])
-    const run = firing.parse(await apiJson(started, '예약 즉시 실행'))
-    await page.goto('/agents/' + agent.id + '/conversations/' + run.conversation_id)
-    return run.conversation_id
+    const { conversation_id: id } = firing.parse(await apiJson(started, '예약 즉시 실행'))
+    return { id, path: '/agents/' + agent.id + '/conversations/' + id }
   }
+  async function asked(run: { id: string; path: string }, toolName: string) {
+    await expect.poll(() => requests(run.id), slow).toBe(1)
+    await page.goto('/approvals')
+    const card = page
+      .getByRole('main')
+      .getByRole('listitem')
+      .filter({ has: page.locator('a[href="' + run.path + '"]') })
+    await expect(card).toContainText(toolName, slow)
+    return card
+  }
+  async function approve(card: Awaited<ReturnType<typeof asked>>, visits: string[]) {
+    await button(card, ko.approvals.decision.approve).click()
+    await button(card, ko.approvals.submit).click()
+    await expect.poll(() => daily.visits, slow).toEqual(visits)
+  }
+
   try {
-    const refused = await runNow()
-    const unfinished = page.getByText('요청한 조회를 마치지 못했습니다.', { exact: true })
-    await expect(unfinished).toBeVisible(slow)
+    const first = await runNow()
+    const card = await asked(first, tool.name)
     expect(daily.visits).toEqual([])
-    expect(await inbox(refused)).toEqual([])
-    await captureResourcePage({ page, testInfo, state: 'schedule-refused', evidence: unfinished })
+    await captureResourcePage({ page, testInfo, state: 'schedule-waiting', evidence: card })
+    await approve(card, ['/weather'])
+    await approve(await asked(first, daily.rates.name), ['/weather', '/rates'])
+    await page.goto(first.path)
+    await expect(page.getByText('날씨와 환율 조회를 마쳤습니다.', { exact: true })).toBeVisible(
+      slow,
+    )
+
+    await page.goto('/settings/schedules')
+    await button(row, ko.scheduleCenter.actions.edit).click(slow)
+    const editor = page.getByRole('dialog')
+    const skip = button(editor, labels.labels.approvalPolicyBlocked)
+    await expect(button(editor, labels.labels.approvalPolicyInbox)).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await skip.click()
+    const hint = editor.getByText(labels.labels.approvalPolicyHint)
+    await captureResourcePage({ page, testInfo, state: 'schedule-policy', evidence: hint })
+    await button(editor, labels.update).click()
+    await expect(editor).toBeHidden(slow)
+
+    const skipped = await runNow()
+    await page.goto(skipped.path)
+    await expect(unfinished).toBeVisible(slow)
+    expect(await requests(skipped.id)).toBe(0)
+    expect(daily.visits).toEqual(['/weather', '/rates'])
+    await captureResourcePage({ page, testInfo, state: 'schedule-skipped', evidence: unfinished })
 
     await allowTool(page, url, tool)
     const allowed = await runNow()
-    await expect.poll(async () => (await inbox(allowed)).length, slow).toBe(1)
-    expect(daily.visits).toEqual(['/weather'])
+    await page.goto(allowed.path)
+    await expect(unfinished).toBeVisible(slow)
+    expect(await requests(allowed.id)).toBe(0)
+    expect(daily.visits).toEqual(['/weather', '/rates', '/weather'])
   } finally {
     await clearPolicy(request, url, tool, resources)
   }

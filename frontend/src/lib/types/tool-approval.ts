@@ -1,6 +1,6 @@
 import type { ToolApprovalPath, ToolApprovalPolicyV1, ToolApprovalRule } from './runtime-policy'
 
-export type ToolApprovalKind = 'ask' | 'auto' | 'when' | 'hidden' | 'refused'
+export type ToolApprovalKind = 'ask' | 'auto' | 'when' | 'hidden'
 export type ToolApprovalDelivery = 'card' | 'wait' | 'per_schedule' | 'per_deployment'
 
 export interface ToolApprovalCell {

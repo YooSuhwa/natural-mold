@@ -342,7 +342,6 @@ agent_runtime/runtime_agent_preparation.py	_prepare_agent	include_ask_user=not i
 agent_runtime/runtime_agent_preparation.py	_prepare_agent	isinstance(components.backend, ScopedOffloadBackend) and cfg.archive_owner_user_id is not None and (cfg.run_path == 'chat') and (cfg.runtime_profile == 'standard') and (not is_trigger_mode)	archive
 agent_runtime/runtime_agent_preparation.py	_prepare_agent	room is not None and (is_trigger_mode or cfg.runtime_profile != 'standard' or cfg.run_path != 'chat' or (cfg.agent_id != str(room.agent_id)) or (cfg.thread_id != str(room.conversation_id)) or (room.run_id is None) or (run_id != str(room.run_id)))	room-runtime
 agent_runtime/runtime_agent_preparation.py	_prepare_agent	room=cfg.room_execution	room-instructions
-agent_runtime/runtime_agent_preparation.py	_tool_approval_kwargs	plan.acts or saved or plan.path == 'trigger'	approval-plan
 agent_runtime/runtime_config.py	AgentConfig	run_path: str = field(default='chat', kw_only=True)	local-origin
 agent_runtime/runtime_config.py	AgentConfig.__post_init__	room is not None and self.thread_id != str(room.conversation_id)	room-proof
 agent_runtime/runtime_config.py	AgentConfig.room_controls_enabled	self.room_text_only and room is not None and supports_room_controls(room.control_version)	room-controls
@@ -551,8 +550,6 @@ approvals/tool_modes.py	<module>	Path = Literal['chat', 'trigger', 'workflow', '
 approvals/tool_modes.py	AutoAllowedAuditMiddleware._record	execution_conversation_id=target.thread_id	room-audit-feed
 approvals/tool_modes.py	ToolApprovalPlan.acts	self.path == 'chat' and fence and (fence.contract_version == 1) and (fence.skill_policy_mode == 'enforce')	approval-plan
 approvals/tool_modes.py	ToolApprovalPlan.relaxes	has_settings or (self.path == 'chat' and bool(self.grants))	approval-plan
-approvals/tool_modes.py	_unscheduled	path == 'trigger' and tier_for(ref, level) == 3 and (not _preapproved(found, ref))	approval-plan
-approvals/tool_modes.py	decide	_unscheduled(path, ref, level, company)	approval-plan
 approvals/tool_modes.py	decide	lifts and path == 'chat' and (ref.key in grants or (name in grants and (not ambiguous)))	approval-plan
 approvals/tool_modes.py	plan_for	cfg.run_path in PATHS	approval-plan
 approvals/tool_modes.py	plan_for	grants=frozenset(cfg.tool_grants)	switch
@@ -2730,7 +2727,6 @@ tenancy/attribution.py	<module>	_SOURCES: dict[str, tuple[str, InvokerType]] = {
 tenancy/attribution.py	attribute_run	_SOURCES[source]	billing
 tenancy/attribution.py	attribute_run	source in ('chat', 'workflow')	billing
 tenancy/attribution.py	run_usage_columns	mapping.source != 'room'	billing
-tool_gateway/approvals.py	authorize	run.run_source == 'TRIGGER' and target.risk_tier == 3 and (not policy.preapproved)	envelope
 workflows/chat_tool.py	workflow_tools_for_run	not specs or cfg.run_path != 'chat'	no-workflow
 workflows/runner.py	_approval_resumes	issuer.run_source == 'CHAT'	private-read
 workflows/runner.py	_approval_resumes	resumed.run_source == 'CHAT'	private-read

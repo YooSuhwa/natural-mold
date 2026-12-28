@@ -3083,7 +3083,7 @@
         "approvalPolicy": "Tools that need approval",
         "approvalPolicyInbox": "Wait in the approval inbox",
         "approvalPolicyBlocked": "Skip them without running",
-        "approvalPolicyHint": "While a run waits in the inbox, this schedule's next firings are skipped. Check the deadline for each request in Approvals. High-risk tools (tier 3), such as payments, sending outside the company, deleting or running code, are skipped without a request unless an administrator allowed them in advance."
+        "approvalPolicyHint": "While a run waits in the inbox, this schedule's next firings are skipped. Check the deadline for each request in Approvals. High-risk tools (tier 3), such as payments, sending outside the company, deleting or running code, need approval every time they run. Tools an administrator allowed in advance run without asking."
       },
       "placeholders": {
         "name": "Name",
@@ -6290,7 +6290,7 @@
         "approval_relaxable": "Approval (agents may lift)"
       },
       "default": "Default",
-      "triggerNote": "Scheduled runs cannot request approval. A run stops if a tool can do more than read data. Blocked tools are excluded from this check.",
+      "triggerNote": "When a scheduled run needs approval for a tool, it waits in the approval inbox or skips the tool, as set for each schedule.",
       "save": "Save default actions",
       "saved": "Default actions per tool risk level saved.",
       "alwaysAsk": "Tools a person always approves",
@@ -11558,8 +11558,7 @@
       "ask": "Ask",
       "auto": "Auto",
       "when": "Conditional",
-      "hidden": "Blocked",
-      "refused": "Refused"
+      "hidden": "Blocked"
     },
     "ruleAskWhen": "Ask when argument",
     "ruleArg": "Argument name",

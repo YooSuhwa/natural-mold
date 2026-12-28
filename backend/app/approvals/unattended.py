@@ -39,15 +39,15 @@ UNANSWERED: Final = (
 )
 
 
-def blocked_text(name: str, reason: str = _NOBODY) -> str:
-    body = {"status": "blocked", "reason": reason, "tool": name, "required_approval": True}
+def blocked_text(name: str) -> str:
+    body = {"status": "blocked", "reason": _NOBODY, "tool": name, "required_approval": True}
     return json.dumps(body, ensure_ascii=False)
 
 
-def blocked_result(call: Mapping[str, Any], reason: str = _NOBODY) -> ToolMessage:
+def blocked_result(call: Mapping[str, Any]) -> ToolMessage:
     name = str(call.get("name") or "")
     return ToolMessage(
-        content=blocked_text(name, reason),
+        content=blocked_text(name),
         tool_call_id=str(call.get("id") or ""),
         name=name,
         status="error",

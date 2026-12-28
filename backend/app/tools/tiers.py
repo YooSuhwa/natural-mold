@@ -77,7 +77,6 @@ class TierApproval:
     preapproved: bool
     requires_approval: bool
     blocked: bool
-    unscheduled: bool = False
     label: str | None = None
 
 
@@ -387,6 +386,5 @@ async def current_approval(
         preapproved,
         requires_approval=result != "auto",
         blocked=result == "hidden",
-        unscheduled=decision.layer == "tier3_unscheduled",
         label=ref.label or ref.name,
     )
