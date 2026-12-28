@@ -163,11 +163,13 @@ export function SearchRender({
             : undefined
 
   const detail = typeof result === 'string' ? result : ''
-  const errorMessage = !failed
-    ? undefined
-    : managed
+  const errorMessage = failed
+    ? managed
       ? t(`failure.${searchFailure(detail, unconfirmed)}`)
       : detail
+    : missing && managed && unconfirmed
+      ? t('failure.unconfirmed')
+      : undefined
   const hasBody = !isRunning && (items.length > 0 || Boolean(answer) || Boolean(errorMessage))
   const body = hasBody ? (
     <div className="space-y-1.5">
