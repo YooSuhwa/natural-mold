@@ -290,11 +290,11 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["seed"]:
         asyncio.run(seed(root))
     elif sys.argv[1:3] in (["-m", "uvicorn"], ["-m", "app.jobs.worker"]):
-        from app.agent_runtime import model_provider_builders
-        from app.skills.intake import agent_transport
+        from app.agent_runtime import lease_owned_model_client
+        from app.llm_gateway import adapters
 
-        model_provider_builders.outbound_http_client = local_client
-        agent_transport.outbound_http_client = local_client
+        lease_owned_model_client._new_async_transport = lambda lib: lib.MockTransport(wire)
+        adapters.outbound_http_client = local_client
         sys.argv = sys.argv[2:]
         runpy.run_module(sys.argv[0], run_name="__main__")
     else:

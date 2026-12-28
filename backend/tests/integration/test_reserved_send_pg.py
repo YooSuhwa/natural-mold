@@ -14,11 +14,13 @@ from sqlalchemy import select, text
 
 from app.database import tenant_session
 from app.hooks.base import ModelCharge
+from app.llm_gateway import transports
 from app.llm_gateway.reserved import ReservedSendChanged, ReservedSendUsed
 from app.models.execution_contract import Attempt, Reservation
+from app.services import system_credential_resolver
 from app.services.execution_contract.settlement import Evidence, Line, reconcile
 from app.services.skill_evaluation_worker import SkillEvaluationWorker
-from app.skills.intake import evaluation_send, paid
+from app.skills.intake import evaluation_send
 from app.skills.intake.evaluation import CRITERIA
 from app.skills.intake.evaluation_send import LlmGateway
 from tests.authz.unit_scope_fixture import unit_context
@@ -28,6 +30,8 @@ from tests.integration.test_skill_evaluation_workers_pg import lane as lane
 from tests.skill_intake.send_paths import LocalGateway, send_through
 
 type Asked = dict[str, Any]
+
+MODEL = transports.chat_model
 
 
 @pytest.fixture
@@ -68,7 +72,12 @@ def agentgateway(lane: Lane, monkeypatch: pytest.MonkeyPatch) -> LocalGateway:
 
     gateway = LocalGateway(monkeypatch, model, maker=lane.sessions)
     send_through(monkeypatch, gateway.handler)
-    monkeypatch.setattr(paid, "provider", lambda *_: pytest.fail("the worker opened the key"))
+    monkeypatch.setattr(transports, "chat_model", MODEL)
+    monkeypatch.setattr(
+        system_credential_resolver,
+        "open_values",
+        lambda *_: pytest.fail("the worker opened the key"),
+    )
     return gateway
 
 

@@ -10,12 +10,17 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 
 from app.authz.org_context import OrgContext
 from app.config import settings
-from app.exceptions import AppError
 from app.execution_digest import digest
+from app.llm_gateway import adapters
+from app.llm_gateway.attempts import Limits
+from app.llm_gateway.contracts import CallSpec, NullLedger, ReservedSend, Route
+from app.llm_gateway.guard import GatewayGuard
 from app.outbound.client import outbound_http_client
-from app.skills.intake import agent_transport
+from app.skills.intake import evaluation_send
 from app.skills.intake.agent_transport import PreparationError, prepare_call
 from tests.llm_contract.recordings import RECORDED
+from tests.skill_intake.send_paths import unrecorded_guard
+from tests.skill_intake.test_evaluation_send import KEY, SLOT, agent_call
 
 FOLDER = Path(__file__).parent / "handwritten" / "agent"
 ORIGIN = "https://gateway.invalid"
@@ -89,7 +94,11 @@ def wire(monkeypatch, handler):
         assert options["ssrf_guard"]
         return outbound_http_client(transport=httpx.MockTransport(handler), **options)
 
-    monkeypatch.setattr(agent_transport, "outbound_http_client", factory)
+    monkeypatch.setattr(adapters, "outbound_http_client", factory)
+
+
+async def send(prepared):
+    return await prepared.send(unrecorded_guard(prepared.route))
 
 
 def headers(example, index=0):
@@ -201,7 +210,7 @@ async def test_replay_tool_turn_and_final_answer(monkeypatch, example):
     assert "파일" not in repr(prepared)
     prepared.route["model_name"] = "ignored"
     assert prepared.route == route
-    first = await prepared.send(api_key="synthetic", timeout_seconds=30)
+    first = await send(prepared)
     check_billed(first, example)
     assert first.reason_code is None
     assert first.finish_reason == ("tool_use" if anthropic else "tool_calls")
@@ -211,9 +220,9 @@ async def test_replay_tool_turn_and_final_answer(monkeypatch, example):
         assert call["name"] == result.name
         assert call["args"]["path"] == f"/inputs/{result.tool_call_id[-1]}.txt"
     with pytest.raises(PreparationError, match="already_sent"):
-        await prepared.send(api_key="synthetic", timeout_seconds=30)
+        await send(prepared)
     follow_up = prepare(route, [*REQUEST, first.message, *results()])
-    final = await follow_up.send(api_key="synthetic", timeout_seconds=30)
+    final = await send(follow_up)
     assert final.reason_code is None
     assert final.finish_reason == ("end_turn" if anthropic else "stop")
     assert final.message is not None and final.message.content and not final.message.tool_calls
@@ -289,7 +298,7 @@ async def test_bad_tool_turn_is_charged_but_never_executed(monkeypatch, example,
     else:
         body["choices"][0]["message"]["role"] = "user"
     wire(monkeypatch, lambda _: httpx.Response(200, json=body, headers=headers(example)))
-    reply = await prepare(model_route(example)).send(api_key="synthetic", timeout_seconds=30)
+    reply = await send(prepare(model_route(example)))
     check_billed(reply, example)
     assert reply.message is None
     assert reply.reason_code == "invalid_tool_call"
@@ -300,9 +309,7 @@ async def test_recorded_gateway_cut_call_is_not_a_tool(monkeypatch):
     route = model_route({"provider": "openai_compatible", "model": recorded["request"]["model"]})
     receipt = {"x-litellm-call-id": "recorded", "x-litellm-response-cost": "0.000355"}
     wire(monkeypatch, lambda _: httpx.Response(200, json=recorded["response"], headers=receipt))
-    result = await prepare(route, tools=recorded["request"]["tools"]).send(
-        api_key="synthetic", timeout_seconds=30
-    )
+    result = await send(prepare(route, tools=recorded["request"]["tools"]))
     assert result.finish_reason == "length"
     assert result.message is None and result.reason_code == "invalid_tool_call"
     assert result.cost_usd == Decimal("0.00035500")
@@ -319,7 +326,7 @@ async def test_no_cost_inferred_from_missing_or_broken_usage(monkeypatch, exampl
     else:
         body["usage"][key] = {"negative": -1, "boolean": True, "overflow": 2**32}[issue]
     wire(monkeypatch, lambda _: httpx.Response(200, headers=headers(example), json=body))
-    reply = await prepare(model_route(example)).send(api_key="synthetic", timeout_seconds=30)
+    reply = await send(prepare(model_route(example)))
     assert reply.reason_code == "provider_unknown"
     assert reply.message is None and reply.cost_usd is None and reply.receipt_ref is None
 
@@ -341,7 +348,7 @@ async def test_gateway_receipt_needs_verified_cost_and_id(monkeypatch, issue):
             "too_small": "1e-10",
         }[issue]
     wire(monkeypatch, lambda _: httpx.Response(200, headers=data, json=example["turns"][0]))
-    reply = await prepare(model_route(example)).send(api_key="synthetic", timeout_seconds=30)
+    reply = await send(prepare(model_route(example)))
     assert reply.reason_code == "provider_unknown"
     assert reply.cost_usd is None and reply.message is None
 
@@ -372,7 +379,7 @@ async def test_grader_can_only_return_an_uncut_final_answer(monkeypatch, example
         return httpx.Response(200, headers=headers(example), json=body)
 
     wire(monkeypatch, answer)
-    reply = await prepare(route, tools=[]).send(api_key="synthetic", timeout_seconds=30)
+    reply = await send(prepare(route, tools=[]))
     assert reply.cost_usd is not None
     if issue == "normal":
         assert reply.message is not None and reply.reason_code is None
@@ -387,7 +394,7 @@ async def test_overage_keeps_measured_usage_and_stops(monkeypatch, example):
         monkeypatch,
         lambda _: httpx.Response(200, json=example["turns"][0], headers=headers(example)),
     )
-    reply = await prepare(route).send(api_key="synthetic", timeout_seconds=30)
+    reply = await send(prepare(route))
     check_billed(reply, example)
     assert reply.reason_code == "provider_over_limit" and reply.message is None
 
@@ -436,18 +443,18 @@ async def test_no_second_send_for_one_permission(monkeypatch, example, mode):
 
     wire(monkeypatch, answer)
     prepared = prepare(model_route(example))
-    if mode == "cancelled":
-        with pytest.raises(asyncio.CancelledError):
-            await prepared.send(api_key="synthetic", timeout_seconds=30)
+    if mode in ("cancelled", "lost"):
+        with pytest.raises(asyncio.CancelledError if mode == "cancelled" else httpx.ReadError):
+            await send(prepared)
     else:
-        result = await prepared.send(api_key="synthetic", timeout_seconds=30)
+        result = await send(prepared)
         assert result.reason_code == (
             "provider_blocked" if mode == "blocked" else "provider_unknown"
         )
         assert result.message is None and result.cost_usd is None
     assert sent
     with pytest.raises(PreparationError, match="already_sent"):
-        await prepared.send(api_key="synthetic", timeout_seconds=30)
+        await send(prepared)
 
 
 @pytest.mark.parametrize("field", ["choices", "empty", "missing", "missing_reason", "refusal"])
@@ -473,7 +480,7 @@ async def test_unusable_payload_keeps_verified_charge(monkeypatch, example, fiel
     else:
         body["choices"] *= 2
     wire(monkeypatch, lambda _: httpx.Response(200, json=body, headers=headers(example)))
-    reply = await prepare(model_route(example)).send(api_key="synthetic", timeout_seconds=30)
+    reply = await send(prepare(model_route(example)))
     check_billed(reply, example)
     assert reply.message is None
     assert reply.reason_code == ("provider_blocked" if field == "refusal" else "invalid_tool_call")
@@ -483,7 +490,7 @@ async def test_distinguish_litellm_overcharge_from_missing_evidence(monkeypatch)
     example = json.loads((FOLDER / "litellm.json").read_text())
     values = {**headers(example), "x-litellm-response-cost": "0.17817601"}
     wire(monkeypatch, lambda _: httpx.Response(200, json=example["turns"][0], headers=values))
-    reply = await prepare(model_route(example)).send(api_key="synthetic", timeout_seconds=30)
+    reply = await send(prepare(model_route(example)))
     assert reply.reason_code == "provider_over_limit"
     assert reply.cost_usd == Decimal("0.17817601")
     assert reply.receipt_ref == digest([f"{ORIGIN}/v1", "example_a"])
@@ -498,7 +505,7 @@ async def test_opaque_id_can_reappear_in_a_different_turn(monkeypatch, example):
     returned[0].tool_call_id = first["id"]
     wire(monkeypatch, lambda _: httpx.Response(200, json=body, headers=headers(example)))
     route = model_route(example)
-    reply = await prepare(route).send(api_key="synthetic", timeout_seconds=30)
+    reply = await send(prepare(route))
     assert reply.message is not None
     assert reply.message.tool_calls[0]["id"] == first["id"]
     messages = [*REQUEST, reply.message, *returned, reply.message, *returned]
@@ -506,30 +513,14 @@ async def test_opaque_id_can_reappear_in_a_different_turn(monkeypatch, example):
     assert first["id"] in request.body.decode()
 
 
-async def test_grant_cannot_use_a_different_litellm_origin(monkeypatch):
-    example = json.loads((FOLDER / "litellm.json").read_text())
-    prepared = prepare(model_route(example))
-    monkeypatch.setattr(settings, "skill_evaluation_litellm_origin", "https://changed.invalid")
-    with pytest.raises(AppError) as failed:
-        await prepared.send(api_key="synthetic", timeout_seconds=30)
-    assert failed.value.code == "pricing_unavailable"
-
-
-@pytest.mark.parametrize("path", ["legacy", "llm_gateway"])
-async def test_paid_request_stays_on_issued_path(monkeypatch, example, db, path):
-    from app.llm_gateway.attempts import Limits
-    from app.llm_gateway.contracts import CallSpec, NullLedger, ReservedSend, Route
-    from app.llm_gateway.guard import GatewayGuard
-    from app.skills.intake import evaluation_send
-    from tests.skill_intake.test_evaluation_send import KEY, SLOT, agent_call
-
+async def test_a_paid_request_goes_out_once_on_its_reserved_attempt(monkeypatch, example, db):
     source = model_route(example)
     prepared = prepare(source)
     context, grant, _ = agent_call()
     ctx = context.organization
     assert isinstance(ctx, OrgContext)
     plan = context.config["quote"]
-    plan.update(send_path=path, slot_routes={"agent": source.copy()})
+    plan["slot_routes"] = {"agent": source.copy()}
     accepted = []
 
     class ReservedAdapter:
@@ -543,18 +534,14 @@ async def test_paid_request_stays_on_issued_path(monkeypatch, example, db, path)
             assert route == Route(
                 source["provider"],
                 source["model_name"],
-                "",
+                KEY.api_key,
                 base_url=source["base_url"],
                 model_id=KEY.model_id,
                 credential_id=KEY.credential_id,
             )
-            accepted.append("llm_gateway")
+            accepted.append(reserved)
             guard = GatewayGuard.of(spec, route, NullLedger(), limits=limits, seconds=seconds)
             return await call(guard)
-
-    async def legacy():
-        accepted.append("legacy")
-        return await prepared.send(api_key="synthetic", timeout_seconds=30)
 
     wire(
         monkeypatch,
@@ -563,18 +550,10 @@ async def test_paid_request_stays_on_issued_path(monkeypatch, example, db, path)
     monkeypatch.setattr(evaluation_send, "gateway", ReservedAdapter())
     await db.commit()
     result = await evaluation_send.dispatch(
-        db,
-        context,
-        SLOT,
-        grant,
-        seconds=30,
-        legacy=legacy,
-        call=lambda guard: prepared.send_with(guard, api_key="synthetic", timeout_seconds=30),
-        key=KEY,
-        route=prepared.route,
+        db, context, SLOT, grant, seconds=30, call=prepared.send, key=KEY, route=prepared.route
     )
     check_billed(result, example)
-    assert accepted == [path]
+    assert len(accepted) == 1
     assert result.message is not None and result.message.tool_calls
 
 
@@ -592,7 +571,7 @@ async def test_gateway_substitution_stops_tools_without_losing_the_bill(monkeypa
     example = json.loads((FOLDER / "litellm.json").read_text())
     values = {**headers(example), name: value}
     wire(monkeypatch, lambda _: httpx.Response(200, json=example["turns"][0], headers=values))
-    reply = await prepare(model_route(example)).send(api_key="synthetic", timeout_seconds=30)
+    reply = await send(prepare(model_route(example)))
     check_billed(reply, example)
     assert reply.reason_code == "provider_blocked"
     assert reply.message is None

@@ -8,42 +8,13 @@ import pytest
 
 from app.config import settings
 from app.exceptions import AppError
-from app.services import system_credential_resolver as resolver
+from app.llm_gateway import adapters
 from app.skills.intake import evaluation_gateway as gateway
-from app.skills.intake import paid
 from app.skills.intake.evaluation import CRITERIA
+from app.skills.intake.evaluation_send import CALLER
 from tests.skill_intake.gateway_worker import check_worker, register_gateway
-from tests.skill_intake.send_paths import paths_taken
-from tests.skill_intake.send_paths import send_path as send_path
+from tests.skill_intake.send_paths import purposes, unrecorded_guard
 from tests.skill_intake.test_evaluation import ANSWERS, _install_for_evaluation, assert_paid_answer
-
-
-@pytest.mark.parametrize(
-    ("provider", "url"),
-    [("openai", "https://api.openai.com/v1"), ("anthropic", "https://api.anthropic.com")],
-)
-async def test_evaluation_sdk_has_one_send_and_pinned_endpoint(monkeypatch, provider, url):
-    monkeypatch.setenv("OPENAI_BASE_URL", "https://unused.invalid/v1")
-    monkeypatch.setenv("OPENAI_API_BASE", "https://unused.invalid/v1")
-    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://unused.invalid")
-    model = "gpt-4o-mini" if provider == "openai" else "claude-test"
-
-    async def resolve(*args, **kw):
-        return resolver.ResolvedSystemModel(provider, model, "test-only", None)
-
-    monkeypatch.setattr(resolver, "resolve_system_model", resolve)
-    llm = await paid.provider(
-        None,
-        {
-            "model": model,
-            "provider": provider,
-            "options": {"grader_model_id": "text_primary"},
-            "tenant": "00000000-0000-0000-0000-000000000001",
-        },
-    )
-    sdk = getattr(llm, "root_async_client" if provider == "openai" else "_async_client")
-    assert sdk.max_retries == 0
-    assert str(sdk.base_url).rstrip("/") == url
 
 
 def response(
@@ -108,7 +79,6 @@ def test_only_exact_configured_https_origin(monkeypatch):
     ]:
         with pytest.raises(AppError):
             gateway.endpoint(url)
-    assert "private" not in repr(gateway.Gateway("url", "private", "model", 5))
 
 
 @pytest.mark.parametrize(
@@ -124,12 +94,15 @@ async def test_an_evaluation_sends_a_temperature_only_to_a_model_that_takes_it(
         return response()
 
     wire = httpx.MockTransport(answer)
-    monkeypatch.setattr(settings, "skill_evaluation_litellm_origin", "https://example.invalid")
     monkeypatch.setattr(
-        gateway, "outbound_http_client", lambda **_: httpx.AsyncClient(transport=wire)
+        adapters, "outbound_http_client", lambda **_: httpx.AsyncClient(transport=wire)
     )
-    llm = gateway.Gateway("https://example.invalid/v1", "test-only", model, 5)
-    await llm.ainvoke([("system", "rules"), ("user", "question")])
+    route = {
+        "provider": "openai_compatible",
+        "model_name": model,
+        "base_url": "https://example.invalid/v1",
+    }
+    await gateway.ask(unrecorded_guard(route), "rules", "question", 5)
 
     [body] = sent
     assert body["model"] == model
@@ -154,7 +127,7 @@ async def test_an_evaluation_sends_a_temperature_only_to_a_model_that_takes_it(
         "same_call",
     ],
 )
-async def test_worker_receipts(client, db, tmp_path, monkeypatch, scenario, send_path):
+async def test_worker_receipts(client, db, tmp_path, monkeypatch, scenario):
     origin = "https://gateway.invalid"
     monkeypatch.setattr(settings, "skill_evaluation_litellm_origin", origin)
     monkeypatch.setattr(settings, "skill_evaluation_litellm_call_max_usd", Decimal("0.00330"))
@@ -187,7 +160,7 @@ async def test_worker_receipts(client, db, tmp_path, monkeypatch, scenario, send
         )
         return httpx.AsyncClient(transport=httpx.MockTransport(reply))
 
-    monkeypatch.setattr(gateway, "outbound_http_client", client_factory)
+    monkeypatch.setattr(adapters, "outbound_http_client", client_factory)
     await check_worker(client, db, tmp_path, monkeypatch, scenario, origin, "synthetic")
     assert len(sends) == {
         "format_retry": 3,
@@ -197,16 +170,13 @@ async def test_worker_receipts(client, db, tmp_path, monkeypatch, scenario, send
         "queued_cancel": 0,
         "same_call": 2,
     }.get(scenario, 1)
-    expected = {send_path} if sends else set()
-    if scenario == "normal":
-        expected.add("llm_gateway")
-    assert await paths_taken(db) == expected
+    assert await purposes(db) == ({CALLER} if sends else set())
 
 
 @pytest.mark.parametrize("model", ["claude-sonnet-5-5", "claude-sonnet-4-6"])
 @pytest.mark.parametrize(("content", "metadata", "answer"), ANSWERS)
 async def test_gateway_settles_blocks_and_empty_answers(
-    client, db, tmp_path, monkeypatch, content, metadata, answer, model, send_path
+    client, db, tmp_path, monkeypatch, content, metadata, answer, model
 ):
     from sqlalchemy import update
 
@@ -244,12 +214,12 @@ async def test_gateway_settles_blocks_and_empty_answers(
         return response(call="grade", incoming=10, text=[{"type": "text", "text": grade}])
 
     monkeypatch.setattr(
-        gateway,
+        adapters,
         "outbound_http_client",
         lambda **_: httpx.AsyncClient(transport=httpx.MockTransport(reply)),
     )
     await assert_paid_answer(client, db, skill, monkeypatch, sent, answer, Decimal("0.00016215"))
-    assert await paths_taken(db) == {send_path}
+    assert await purposes(db) == {CALLER}
 
 
 @pytest.mark.parametrize("kind", ["refusal", "tool_use", "tool_call", "function_call"])

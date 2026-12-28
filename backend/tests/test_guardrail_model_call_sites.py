@@ -21,6 +21,7 @@ MODEL_ENTRY_POINTS = frozenset(
         "probe_http",
         "list_provider_models",
         "send_once",
+        "raw_chat",
         "embedding",
         "metered_guard",
         "chat_model",
@@ -76,6 +77,8 @@ REVIEWED: dict[str, str] = {
     "routers/skill_evaluations_support.py": "left out: skill evaluation availability check",
     "skills/intake/paid.py": "approved private evaluation with a cost reservation",
     "skills/intake/paid_transport.py": "asks the approved question on the reserved attempt",
+    "skills/intake/evaluation_gateway.py": "sends the approved question that its caller built",
+    "skills/intake/agent_transport.py": "sends the approved evaluation step on its reservation",
     "skills/intake/evaluation_send.py": "binds the approved route and its reserved attempt",
     "services/memory_consolidation.py": "left out: the person's own checked memories in, "
     "ids and actions out (plan 15, 5.6)",
@@ -110,7 +113,6 @@ _MODEL_EXCEPTIONS = {
     "seed/system_skill_packages/image-generation/scripts/generate_image.py": "Reserved skill cost",
     "guardrails/": "Guardrails own the cost and deadline",
     "conversation_gate/korean_detector.py": "The language detector uses the guardrail budget",
-    "skills/intake/paid.py": "Existing paid evaluations must finish on the quoted route",
 }
 
 _FACTORIES = {
@@ -189,14 +191,6 @@ _WIRES = {
 }
 
 
-def _paid_wire(module: str, call: Call) -> bool:
-    return (module, call.scope, call.name) == (
-        "skills/intake/evaluation_gateway.py",
-        "ainvoke",
-        "post",
-    )
-
-
 def _outside_model_gateway(module: str, source: str) -> list[int]:
     if (
         module.startswith("llm_gateway/")
@@ -218,7 +212,7 @@ def _outside_model_gateway(module: str, source: str) -> list[int]:
     return [
         call.node.lineno
         for call in calls(source)
-        if (_raw_send(call) and not _paid_wire(module, call))
+        if _raw_send(call)
         or (call.name in _WIRES and (module, call.scope) not in _WIRES[call.name])
         or (
             (call.name in _FACTORIES or call.target in _SDK_CLIENTS)
@@ -264,11 +258,6 @@ def test_model_sends_use_a_gateway_transport() -> None:
         if (lines := _outside_model_gateway(module, source))
     }
     assert not direct, f"모델 생성과 전송을 app/llm_gateway/로 옮기세요. {direct}"
-
-
-def test_each_legacy_evaluation_exception_is_limited_to_its_wire_function() -> None:
-    source = "async def unrelated():\n    await client.post('/chat/completions')"
-    assert _outside_model_gateway("skills/intake/evaluation_gateway.py", source)
 
 
 def test_local_model_file_names_do_not_request_a_provider_catalog() -> None:

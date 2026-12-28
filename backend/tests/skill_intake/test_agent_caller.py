@@ -17,6 +17,8 @@ from app.agent_runtime.skill_builder.eval_cancellation import (
     EvalRunCancelled,
 )
 from app.exceptions import AppError
+from app.llm_gateway import adapters
+from app.llm_gateway.contracts import NullLedger
 from app.models.skill_evaluation import SkillEvaluationRun
 from app.services.execution_contract.effects import Claim
 from app.services.execution_contract.identity import ContractError
@@ -84,7 +86,7 @@ async def job(db, client, tmp_path, monkeypatch):
             "call_timeout": 60,
             "options": dict(CHOICE),
             "slot_routes": routes,
-            "send_path": "legacy",
+            "send_path": evaluation_send.SEND_PATH,
             "slots": [SLOT, SECOND, GRADE, RETRY],
         },
     }
@@ -174,8 +176,9 @@ async def job(db, client, tmp_path, monkeypatch):
     monkeypatch.setattr(agent_budget, "claim_slot", permit)
     monkeypatch.setattr(agent_budget, "verify_grant", verify)
     monkeypatch.setattr(agent_caller, "reconcile", settle)
+    monkeypatch.setattr(evaluation_send, "ReservedLedger", lambda _: NullLedger())
     monkeypatch.setattr(
-        agent_transport,
+        adapters,
         "outbound_http_client",
         lambda **_: httpx.AsyncClient(transport=httpx.MockTransport(response)),
     )
@@ -274,13 +277,8 @@ async def test_only_the_current_trial_and_next_reserved_step_can_claim(job, slot
     assert not job.sent and not job.grants
 
 
-async def test_preparation_before_grant_and_unknown_gateway_cannot_fall_back(job, monkeypatch):
+async def test_an_oversized_request_is_refused_before_its_grant(job):
     assert (await request(job.caller, text="x" * 50000)).reason_code == "context_limit"
-    assert not job.grants
-    monkeypatch.setattr(evaluation_send, "gateway", None)
-    job.caller.plan["send_path"] = job.context.config["quote"]["send_path"] = "llm_gateway"
-    with pytest.raises(AppError):
-        await request(job.caller)
     assert not job.grants and not job.sent
 
 
@@ -390,9 +388,9 @@ async def test_reserved_run_uses_its_own_deadline_and_remaining_call_limit(
     observed = []
     original = agent_transport.PreparedCall.send
 
-    async def observe(self, *, api_key, timeout_seconds):
-        observed.append(timeout_seconds)
-        return await original(self, api_key=api_key, timeout_seconds=timeout_seconds)
+    async def observe(self, guard):
+        observed.append(guard.seconds)
+        return await original(self, guard)
 
     monkeypatch.setattr(agent_transport.PreparedCall, "send", observe)
     assert not (await request(job.caller)).reason_code

@@ -364,6 +364,8 @@ uv run --no-sync python -m app.skills.intake.osv "$SOURCE" "$DEST" "$COLLECTED_A
 
 비공개 채팅 반입과 평가 워커는 기본으로 켜집니다. 각각 `SKILL_INTAKE_CHAT_ENABLED=false`, `SKILL_EVALUATION_ENABLED=false`로 끌 수 있습니다. 유료 평가에는 모델과 단가 설정, 견적별 비용 승인과 외부 전송 동의가 모두 필요합니다. 설치 확인은 평가나 명령 실행을 승인하지 않습니다.
 
+기존 설치를 업그레이드할 때는 새 유료 평가의 접수를 닫고, 진행 중인 평가를 끝낸 다음 업그레이드하세요. 끝나지 않은 유료 평가가 있으면 마이그레이션이 데이터를 바꾸지 않고 멈춥니다. 단계별 명령은 [업그레이드 안내](docs/operator-setup.md#91-기존-설치-업그레이드)에 있습니다.
+
 LiteLLM으로 유료 평가를 실행하려면 서버의 `SKILL_EVALUATION_LITELLM_ORIGIN`에 신뢰하는 HTTPS 주소를 지정하고 시스템 모델의 OpenAI 호환 연결 주소를 해당 주소의 `/v1`으로 설정합니다. `SKILL_EVALUATION_LITELLM_CALL_MAX_USD`에는 게이트웨이에서 보장하는 수수료 포함 호출당 최대 금액을 입력합니다. 실제 실행 평가에서 작업 모델의 호출 한도는 `SKILL_AGENT_EVALUATION_LITELLM_CALL_MAX_USD`에 따로 지정할 수 있습니다. 생략하면 채점 모델과 같은 한도를 적용합니다. 어느 한쪽이라도 해당 모델의 토큰 상한 기준 비용보다 작으면 견적을 발급하지 않습니다. 게이트웨이는 요청마다 고유한 `x-litellm-call-id`와 USD 금액인 `x-litellm-response-cost`, 입력·출력 토큰 수를 반환해야 합니다. 증빙이 누락되면 해당 비용은 확인 대기로 남기고 자동으로 재전송하지 않습니다. 한도를 넘는 응답이 오면 실제 응답 금액을 기록하고 후속 호출을 중지합니다.
 
 다음 금액은 예시입니다. 사용하는 게이트웨이에서 보장하는 상한을 입력하세요.

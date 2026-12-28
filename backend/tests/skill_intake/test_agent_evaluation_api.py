@@ -800,6 +800,36 @@ async def test_private_evaluation_routes_recheck_each_parent_without_rls(
     assert (await client.get(f"{path}/runs/{run.id}/trials/{trial.id}")).status_code == 200
 
 
+@pytest.mark.parametrize("path", [None, "legacy"])
+async def test_finished_runs_of_the_closed_send_path_stay_readable(client, db, saved, path):
+    def config(kind):
+        quote = {"kind": kind, "options": OPTIONS, "max_trials": 4}
+        return {"v": 2, "quote": quote if path is None else {**quote, "send_path": path}}
+
+    answer = await _run(
+        db,
+        saved,
+        kind="answer",
+        run_config=config("answer"),
+        case_results=[{"grader_feedback": PRIVATE}],
+    )
+    agent = await _run(db, saved, run_config=config("agent"))
+    trial = _trial(agent)
+    db.add(trial)
+    await db.commit()
+    root = _path(saved)
+    latest = (await client.get(root)).json()
+    for run, name in ((answer, "latest_run"), (agent, "latest_agent_run")):
+        [shown] = (await client.get(f"{root}/runs?kind={run.kind}")).json()
+        assert shown == latest[name]
+        assert (shown["id"], shown["status"]) == (str(run.id), "completed")
+        assert shown["summary"] == run.summary
+    reasons = await client.get(f"{root}/runs/{answer.id}/reasons")
+    assert reasons.status_code == 200 and reasons.json()[0]["reason"] == PRIVATE
+    record = await client.get(f"{root}/runs/{agent.id}/trials/{trial.id}")
+    assert record.status_code == 200 and record.json()["grade"]["reason"] == PRIVATE
+
+
 @pytest.mark.parametrize("prompt", ["1", "independent-3", "independent-4", "independent-5"])
 async def test_only_v2_answers_have_a_reason_deadline(
     client, db, saved, prompt, monkeypatch, use_authz

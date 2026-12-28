@@ -166,10 +166,10 @@ async def check_worker(client, db, tmp_path, monkeypatch, scenario, origin, key,
         await cancel()
     observed = []
     verify_headers(monkeypatch, scenario, log)
-    original = evaluation_gateway.Gateway.ainvoke
+    original = evaluation_gateway.ask
 
-    async def observe(self, messages):
-        receipt = await original(self, messages)
+    async def observe(*args):
+        receipt = await original(*args)
         observed.append(receipt)
         if scenario == "inflight_cancel":
             await cancel()
@@ -177,7 +177,7 @@ async def check_worker(client, db, tmp_path, monkeypatch, scenario, origin, key,
             raise LostWorker()
         return receipt
 
-    monkeypatch.setattr(evaluation_gateway.Gateway, "ainvoke", observe)
+    monkeypatch.setattr(evaluation_gateway, "ask", observe)
     if scenario == "lost_worker":
         with pytest.raises(LostWorker):
             await worker.run_once(db, UUID(run_id))

@@ -66,7 +66,6 @@ async def build(
     options: dict,
     *,
     runtime_context: SkillToolContext | None = None,
-    direct: bool = False,
 ) -> tuple[dict, agent_materials.AgentMaterials]:
     pins = await agent_readiness.policy_pins(db, ctx, skill)
     if (
@@ -96,7 +95,6 @@ async def build(
         grader_model_id=options["grader_model_id"],
         runner_model_id=options.get("runner_model_id"),
         has_grades="grade" in purposes,
-        direct=direct,
     )
     runner = routes["agent"]
     cost = sum((Decimal(routes[purpose]["unit_usd"]) for purpose in purposes), Decimal(0))
@@ -148,10 +146,12 @@ async def build(
     return plan, materials
 
 
-def signed(base: dict, expires: datetime, path: str) -> dict:
-    if path not in evaluation_send.PATHS:
-        raise agent_schedule.changed()
-    plan = {**base, "expires": utc(expires).isoformat(), "send_path": path}
+def signed(base: dict, expires: datetime) -> dict:
+    plan = {
+        **base,
+        "expires": utc(expires).isoformat(),
+        "send_path": evaluation_send.SEND_PATH,
+    }
     plan["quote_id"] = next(iter(fingerprints(plan).values()))
     return plan
 

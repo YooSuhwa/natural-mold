@@ -3,23 +3,24 @@ from decimal import Decimal
 from uuid import uuid5
 
 import httpx
-import httpx2
 import pytest
 from sqlalchemy import select, update
 
-from app.agent_runtime import model_provider_builders
-from app.agent_runtime.model_factory import clear_model_cache
 from app.authz.platform_scope import PlatformScope
 from app.credentials.creation import CredentialCreation
 from app.models.credential import Credential
 from app.models.execution_contract import Attempt, ChargeLink, Reservation
 from app.models.model import Model
+from app.models.skill_evaluation import SkillEvaluationRun
 from app.models.spend_event import SpendEvent
 from app.models.system_llm_setting import SystemLlmSetting
-from app.skills.intake import evaluation_send, paid
+from app.services import system_credential_resolver
+from app.services.execution_contract.identity import fingerprints
+from app.skills.intake import paid
+from app.skills.intake.evaluation_send import CALLER
 from tests.authz.unit_scope_fixture import create_test_credential
 from tests.skill_intake import test_answer_compatibility
-from tests.skill_intake.send_paths import LocalGateway, quote_on, send_through
+from tests.skill_intake.send_paths import LocalGateway, purposes, send_through
 from tests.skill_intake.test_answer_compatibility import prepare, reply, submit, use_provider
 from tests.skill_intake.test_evaluation import _install_for_evaluation
 
@@ -30,45 +31,49 @@ async def quote(client, db, tmp_path, monkeypatch):
     )
 
 
-@pytest.mark.parametrize("issued", ["legacy", "llm_gateway", None])
-async def test_an_upgrade_affects_only_new_quotes(client, db, tmp_path, monkeypatch, issued):
+def signed_before_the_upgrade(path):
+    """Older versions named the closed path in a quote, or wrote no path at all."""
+
+    def sign(ctx, base):
+        plan = base if path is None else {**base, "send_path": path}
+        owner = [str(ctx.user_id), str(ctx.tenant_id), str(ctx.org_id)]
+        return {**plan, "quote_id": next(iter(fingerprints([*owner, plan]).values()))}
+
+    return sign
+
+
+@pytest.mark.parametrize("path", ["legacy", None])
+async def test_a_quote_for_the_closed_path_has_to_be_confirmed_again(
+    client, db, tmp_path, monkeypatch, path
+):
     with monkeypatch.context() as before:
-        quote_on(before, issued)
-        worker, path, consent = await quote(client, db, tmp_path, monkeypatch)
-    run = await submit(client, db, path, consent)
-    original = json.loads(json.dumps(run.run_config["quote"]))
-    assert original.get("send_path") == issued
-    assert ("send_path" in original) == (issued is not None)
-    assert original["quote_id"] == consent["quote_id"]
-    sent = []
-
-    def callback(system, body):
-        assert not db.in_transaction()
-        sent.append(body["task"])
-        return reply("답")
-
-    use_provider(monkeypatch, callback)
+        before.setattr(paid, "_signed", signed_before_the_upgrade(path))
+        worker, url, consent = await quote(client, db, tmp_path, monkeypatch)
+    refused = await client.post(url, json=consent)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (409, "quote_changed")
+    assert not await db.scalar(select(SkillEvaluationRun))
+    options = {name: consent[name] for name in ("version", "repeats", "trigger_enabled")}
+    options["baseline_comparison"] = consent["baseline_comparison"]
+    fresh = await client.post(url.removesuffix("/runs") + "/estimate", json=options)
+    assert fresh.status_code == 200, fresh.text
+    renewed = {name: fresh.json()[name] for name in ("quote_id", "expires_at")}
+    run = await submit(client, db, url, {**consent, **renewed})
+    use_provider(monkeypatch, lambda *_: reply("답"))
     completed = await worker.run_once(db, run.id)
     assert completed and completed.status == "completed"
-    assert completed.run_config and completed.run_config["quote"] == original
-    assert completed.summary
-    assert sent == ["질문"]
-    [charge] = await db.scalars(select(ChargeLink))
-    assert charge.amount == Decimal("0.000040")
-    assert charge.event_id == uuid5(charge.attempt_id, "model")
-    attempt = await db.get_one(Attempt, charge.attempt_id, populate_existing=True)
-    assert attempt.purpose == ("skill_eval_paid" if issued == "llm_gateway" else None)
+    assert await purposes(db) == {CALLER}
 
 
-@pytest.mark.parametrize("bad_path", ["remove", "other", "llm_gateway", None])
-async def test_path_damage_fails_before_reservation(client, db, tmp_path, monkeypatch, bad_path):
-    quote_on(monkeypatch, "legacy")
+@pytest.mark.parametrize("damage", ["remove", "other", "legacy", None])
+async def test_a_run_whose_path_changed_fails_before_its_reservation(
+    client, db, tmp_path, monkeypatch, damage
+):
     worker, path, consent = await quote(client, db, tmp_path, monkeypatch)
     run = await submit(client, db, path, consent)
     plan = dict(run.run_config["quote"])
-    assert plan.pop("send_path") == "legacy"
-    if bad_path != "remove":
-        plan["send_path"] = bad_path
+    assert plan.pop("send_path") == "llm_gateway"
+    if damage != "remove":
+        plan["send_path"] = damage
     run.run_config = {**run.run_config, "quote": plan}
     await db.commit()
     use_provider(monkeypatch, lambda *_: pytest.fail("damaged path reached the provider"))
@@ -77,18 +82,7 @@ async def test_path_damage_fails_before_reservation(client, db, tmp_path, monkey
     assert not await db.scalar(select(Attempt))
 
 
-async def test_missing_gateway_never_falls_back_after_consent(client, db, tmp_path, monkeypatch):
-    worker, path, consent = await quote(client, db, tmp_path, monkeypatch)
-    run = await submit(client, db, path, consent)
-    assert run.run_config["quote"]["send_path"] == "llm_gateway"
-    monkeypatch.setattr(evaluation_send, "gateway", None)
-    use_provider(monkeypatch, lambda *_: pytest.fail("switched to legacy after consent"))
-    failed = await worker.run_once(db, run.id)
-    assert failed and failed.status == "failed"
-    assert not await db.scalar(select(Attempt))
-
-
-PATHS = ["legacy", "llm_gateway", "agentgateway"]
+TRANSPORTS = ["direct", "agentgateway"]
 
 
 def answer(request, *, finish="stop", usage=(20, 10)):
@@ -121,33 +115,28 @@ def answer(request, *, finish="stop", usage=(20, 10)):
     return httpx.Response(200, json={"model": body["model"], **content})
 
 
-def wire(monkeypatch, path, model):
+def wire(monkeypatch, transport, model):
     """Put ``model`` where the provider is: behind agentgateway, or at the SDK's own socket."""
-    clear_model_cache()
-    if path == "agentgateway":
+    if transport == "agentgateway":
         gateway = LocalGateway(monkeypatch, model)
         send_through(monkeypatch, gateway.handler)
         return gateway
 
-    async def send(self, request, **_):
-        reply = await model(request)
-        return httpx2.Response(reply.status_code, content=reply.content, request=request)
+    def handler(lib):
+        async def send(request):
+            answered = await model(request)
+            headers, content = answered.headers.raw, answered.content
+            return lib.Response(answered.status_code, headers=headers, content=content)
 
-    monkeypatch.setattr(httpx2.AsyncClient, "send", send)
-    monkeypatch.setattr(
-        model_provider_builders,
-        "outbound_http_client",
-        lambda **_: httpx.AsyncClient(transport=httpx.MockTransport(model)),
-    )
+        return send
+
+    send_through(monkeypatch, handler)
     return None
 
 
-async def accepted(client, db, tmp_path, monkeypatch, path):
-    quote_on(monkeypatch, "legacy" if path == "legacy" else "llm_gateway")
+async def accepted(client, db, tmp_path, monkeypatch):
     worker, url, consent = await quote(client, db, tmp_path, monkeypatch)
-    run = await submit(client, db, url, consent)
-    assert run.run_config["quote"]["send_path"] == ("legacy" if path == "legacy" else "llm_gateway")
-    return worker, run
+    return worker, await submit(client, db, url, consent)
 
 
 async def run_once(worker, db, run):
@@ -161,10 +150,14 @@ async def only(db, table):
     return row
 
 
-@pytest.mark.parametrize("path", PATHS)
+@pytest.mark.parametrize("transport", TRANSPORTS)
 @pytest.mark.parametrize("name", ["gpt-4o-mini", "claude-sonnet-4-6", "claude-sonnet-5-5"])
-async def test_every_path_sends_the_same_request(client, db, tmp_path, monkeypatch, path, name):
+async def test_both_transports_send_the_same_request(
+    client, db, tmp_path, monkeypatch, transport, name
+):
     provider = "openai" if name.startswith("gpt") else "anthropic"
+    for variable in ("OPENAI_BASE_URL", "OPENAI_API_BASE", "ANTHROPIC_BASE_URL"):
+        monkeypatch.setenv(variable, "https://unused.invalid/v1")
     sent = []
 
     async def model(request):
@@ -187,10 +180,14 @@ async def test_every_path_sends_the_same_request(client, db, tmp_path, monkeypat
         return skill
 
     monkeypatch.setattr(test_answer_compatibility, "_install_for_evaluation", install)
-    gateway = wire(monkeypatch, path, model)
-    worker, run = await accepted(client, db, tmp_path, monkeypatch, path)
+    gateway = wire(monkeypatch, transport, model)
+    worker, run = await accepted(client, db, tmp_path, monkeypatch)
     if gateway:
-        monkeypatch.setattr(paid, "provider", lambda *_: pytest.fail("the worker opened the key"))
+        monkeypatch.setattr(
+            system_credential_resolver,
+            "open_values",
+            lambda *_: pytest.fail("the worker opened the key"),
+        )
     completed = await run_once(worker, db, run)
     assert completed.status == "completed", completed.error_message
     [body] = sent
@@ -207,20 +204,13 @@ async def test_every_path_sends_the_same_request(client, db, tmp_path, monkeypat
     assert body.keys() - {"temperature"} == {"model", "messages", limit} | extra
     attempt = await only(db, Attempt)
     assert gateway is None or gateway.verdicts == ["allowed"]
-    assert (
-        attempt.transport
-        == {
-            "legacy": None,
-            "llm_gateway": "direct",
-            "agentgateway": "agentgateway",
-        }[path]
-    )
+    assert attempt.transport == transport
 
 
-@pytest.mark.parametrize("path", PATHS)
+@pytest.mark.parametrize("transport", TRANSPORTS)
 @pytest.mark.parametrize("end", ["complete", "cut_off", "unmeasured", "disconnected"])
 async def test_a_known_charge_is_booked_once_and_an_unknown_one_stays_held(
-    client, db, tmp_path, monkeypatch, path, end
+    client, db, tmp_path, monkeypatch, transport, end
 ):
     sent = []
 
@@ -232,8 +222,8 @@ async def test_a_known_charge_is_booked_once_and_an_unknown_one_stays_held(
             return answer(request, usage=(None, None))
         return answer(request, finish="length" if end == "cut_off" else "stop")
 
-    wire(monkeypatch, path, model)
-    worker, run = await accepted(client, db, tmp_path, monkeypatch, path)
+    wire(monkeypatch, transport, model)
+    worker, run = await accepted(client, db, tmp_path, monkeypatch)
     finished = await run_once(worker, db, run)
     assert finished.status == ("completed" if end == "complete" else "failed")
     finished.status = "queued"
@@ -252,8 +242,7 @@ async def test_a_known_charge_is_booked_once_and_an_unknown_one_stays_held(
     assert link.event_id == spend.event_id == uuid5(attempt.attempt_id, "model")
     assert (link.amount, spend.cost_usd) == (cost, cost)
     assert (spend.purpose, attempt.lost_amount) == (attempt.purpose, None)
-    if path != "legacy":
-        assert (attempt.tokens_in, attempt.tokens_out) == (20, 10)
+    assert (attempt.tokens_in, attempt.tokens_out) == (20, 10)
 
 
 @pytest.mark.parametrize("stopped", ["unreachable", "refused"])
@@ -276,7 +265,7 @@ async def test_an_answer_that_never_left_gives_its_hold_back(
 
         return send
 
-    worker, run = await accepted(client, db, tmp_path, monkeypatch, "agentgateway")
+    worker, run = await accepted(client, db, tmp_path, monkeypatch)
     send_through(monkeypatch, handler)
     failed = await run_once(worker, db, run)
     assert (failed.status, failed.error_message) == ("failed", "evaluation_interrupted")

@@ -86,10 +86,6 @@ async def test_system_role_defers_official_chat_but_direct_jobs_open_saved_key(
     chat = await resolver.resolve_system_model(db, "text_primary", tenant_id=None)
     assert chat.credential_id == saved.id and chat.api_key == ""
     opened.assert_not_awaited()
-    direct = await resolver.resolve_system_model(
-        db, "text_primary", tenant_id=None, force_direct=True
-    )
-    assert direct.api_key == "saved-fixture"
     image = await resolver.resolve_system_model(db, "image", tenant_id=None)
     assert image.api_key == "saved-fixture"
     assert not PROVIDER_API_KEY_MAP["openai"]

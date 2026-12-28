@@ -19,7 +19,7 @@ from app.models.skill import Skill
 from app.models.skill_evaluation import SkillEvaluationRun as Run
 from app.models.skill_evaluation import SkillEvaluationSet
 from app.skills.intake import agent_plan, evaluation_send, grader_child
-from tests.skill_intake.agent_plan_fixture import START, running, scenario, submission
+from tests.skill_intake.agent_plan_fixture import START, options, running, scenario, submission
 from tests.skill_intake.test_agent_materials import SCRIPT
 
 
@@ -186,41 +186,37 @@ async def test_worker_must_read_current_conditions(db, accepted, monkeypatch, tm
             assert blocked.value.code == "evaluation_changed"
 
 
-@pytest.mark.parametrize("issued", ["legacy", "llm_gateway"])
-async def test_original_send_path_survives_cutover(db, client, monkeypatch, tmp_path, issued):
-    from tests.skill_intake.agent_plan_fixture import options
-    from tests.skill_intake.send_paths import quote_on
-
+async def test_a_quote_for_the_closed_path_has_to_be_confirmed_again(
+    db, client, monkeypatch, tmp_path
+):
     ctx, skill, cases = await scenario(db, client, monkeypatch, tmp_path)
-    monkeypatch.setattr(evaluation_send, "gateway", object())
-    quote_on(monkeypatch, issued)
-    plan = await agent_plan.estimate(db, ctx, skill, cases, options())
-    other = "llm_gateway" if issued == "legacy" else "legacy"
-    quote_on(monkeypatch, other)
-    assert (await agent_plan.estimate(db, ctx, skill, cases, options()))["quote_id"] != plan[
-        "quote_id"
-    ]
-    confirmed = await agent_plan.consent(db, ctx, skill, cases, submission(plan))
-    assert confirmed["quote"] == plan
-    quote_on(monkeypatch, issued)
+    with monkeypatch.context() as before:
+        before.setattr(evaluation_send, "SEND_PATH", "legacy")
+        old = await agent_plan.estimate(db, ctx, skill, cases, options())
+    with pytest.raises(AppError) as changed:
+        await agent_plan.consent(db, ctx, skill, cases, submission(old))
+    assert changed.value.code == "quote_changed"
+    new = await agent_plan.estimate(db, ctx, skill, cases, options())
+    assert (await agent_plan.consent(db, ctx, skill, cases, submission(new)))["quote"] == new
+
+
+@pytest.mark.parametrize("path", [None, "legacy", "invalid"])
+async def test_a_changed_send_path_stops_the_run_before_it_claims(
+    db, client, monkeypatch, tmp_path, path
+):
+    ctx, skill, cases = await scenario(db, client, monkeypatch, tmp_path)
     run, context = await running(db, ctx, skill, cases)
-    quote_on(monkeypatch, other)
     await agent_plan.revalidate(db, context, initial=True)
-    if issued == "llm_gateway":
-        monkeypatch.setattr(evaluation_send, "gateway", None)
-        with pytest.raises(AppError) as missing:
-            await agent_plan.revalidate(db, context, initial=False)
-        assert missing.value.code == "evaluation_changed"
-    for bad in (None, other, "invalid"):
-        config = deepcopy(context.config)
-        if bad is None:
-            del config["quote"]["send_path"]
-        else:
-            config["quote"]["send_path"] = bad
-        await db.execute(update(Run).where(Run.id == run.id).values(run_config=config))
-        await db.commit()
+    config = deepcopy(context.config)
+    if path is None:
+        del config["quote"]["send_path"]
+    else:
+        config["quote"]["send_path"] = path
+    await db.execute(update(Run).where(Run.id == run.id).values(run_config=config))
+    await db.commit()
+    for initial in (True, False):
         with pytest.raises(AppError) as damaged:
-            await agent_plan.revalidate(db, replace(context, config=config), initial=True)
+            await agent_plan.revalidate(db, replace(context, config=config), initial=initial)
         assert damaged.value.code == "evaluation_changed"
 
 

@@ -1,14 +1,13 @@
 import json
+from dataclasses import replace
 from decimal import Decimal
-from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
 
-from app.agent_runtime.run_secrets import add_run_secrets
 from app.models.execution_contract import Attempt, ChargeLink
 from app.models.model import Model
-from app.skills.intake import paid
+from app.skills.intake import paid_transport
 from tests.skill_intake.test_answer_compatibility import SCORE, prepare, reply, submit, use_provider
 
 
@@ -89,20 +88,20 @@ async def test_answer_does_not_send_a_known_connection_value_to_the_grader(
     worker, _, path, consent = await configure(client, db, tmp_path, monkeypatch)
     run = await submit(client, db, path, consent)
     marker = 'synthetic-connection-"example"'
+    resolve = paid_transport.resolve_answer_key
 
-    async def provider(db, plan):
-        add_run_secrets([marker])
+    async def opened(*args):
+        return replace(await resolve(*args), api_key=marker)
 
-        async def invoke(messages):
-            if marker in json.loads(messages[1][1]).get("answer", ""):
-                pytest.fail("연결 정보가 섞인 답변을 채점기로 전송했습니다.")
-            value = reply("답 " + marker, finish_reason="stop")
-            value.usage_metadata["input_token_details"] = {"cache_read": 16}
-            return value
+    def answer(system, body):
+        if marker in body.get("answer", ""):
+            pytest.fail("연결 정보가 섞인 답변을 채점기로 전송했습니다.")
+        value = reply("답 " + marker, finish_reason="stop")
+        value.usage_metadata["input_token_details"] = {"cache_read": 16}
+        return value
 
-        return SimpleNamespace(ainvoke=invoke)
-
-    monkeypatch.setattr(paid, "provider", provider)
+    monkeypatch.setattr(paid_transport, "resolve_answer_key", opened)
+    use_provider(monkeypatch, answer)
     failed = await worker.run_once(db, run.id)
     assert failed and failed.status == "failed"
     assert (await db.scalars(select(ChargeLink.amount))).one() == Decimal("0.00002800")

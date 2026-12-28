@@ -16,13 +16,12 @@ from app.agent_runtime import skill_executor_audit
 from app.authz.org_context import OrgContext
 from app.database import tenant_session
 from app.dependencies import get_db
-from app.llm_gateway import reserved
+from app.llm_gateway import adapters, reserved
 from app.models.system_llm_setting import SystemLlmSetting
 from app.services import skill_evaluation_worker as runtime
 from app.services import skill_evaluation_worker_leader as ownership
 from app.services import skill_usage_service
 from app.services.skill_evaluation_worker import SkillEvaluationWorker
-from app.skills.intake import agent_transport
 from tests.authz.i06_rls_lab import async_url, rls_lab
 from tests.conftest import TestSession
 from tests.integration.agent_evaluation_providers import local_dependencies
@@ -126,7 +125,7 @@ async def agent_lane(client, test_app, tmp_path, monkeypatch):
             monkeypatch.setattr(ownership, "_leader_connection", None)
             monkeypatch.setattr(skill_usage_service, "async_session", sessions)
             monkeypatch.setattr(skill_executor_audit, "async_session", sessions)
-            monkeypatch.setattr(agent_transport, "outbound_http_client", unexpected_send)
+            monkeypatch.setattr(adapters, "outbound_http_client", unexpected_send)
             yield lane
         finally:
             await router.stop()

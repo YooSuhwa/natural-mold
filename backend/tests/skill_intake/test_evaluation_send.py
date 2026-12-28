@@ -20,7 +20,7 @@ from app.services.skill_evaluation_worker_types import SkillEvaluationContext
 from app.skills.intake import evaluation_send
 
 SLOT = "agent/2/0/with_skill/0"
-KEY = evaluation_send.SavedKey(uuid4(), uuid4())
+KEY = evaluation_send.SavedKey(uuid4(), uuid4(), "synthetic")
 
 
 class Gateway:
@@ -32,16 +32,12 @@ class Gateway:
         return "gateway"
 
 
-async def legacy():
-    return "legacy"
-
-
 async def call(guard):
     pytest.fail("the gateway stand-in never calls a model")
 
 
 async def dispatch(db, context, slot, grant, **changes):
-    options = {"seconds": 30, "legacy": legacy, "call": call, "key": KEY, **changes}
+    options = {"seconds": 30, "call": call, "key": KEY, **changes}
     return await evaluation_send.dispatch(db, context, slot, grant, **options)
 
 
@@ -58,7 +54,7 @@ def agent_call():
         "kind": "agent",
         "tenant": str(ctx.tenant_id),
         "quote_id": "consented-quote",
-        "send_path": evaluation_send.NEW_PATH,
+        "send_path": evaluation_send.SEND_PATH,
         "slot_routes": {"agent": route.copy()},
         "slots": [SLOT],
     }
@@ -76,12 +72,11 @@ def agent_call():
     return context, Claim(uuid4(), True, None), route
 
 
-async def test_send_committed_grant_to_quoted_path_only(monkeypatch, db):
+async def test_only_a_committed_grant_is_sent(monkeypatch, db):
     gateway = Gateway()
     monkeypatch.setattr(evaluation_send, "gateway", gateway)
     context, grant, route = agent_call()
     plan = context.config["quote"]
-    assert plan["send_path"] == "llm_gateway"
 
     async def send(permission=grant):
         return await dispatch(db, context, SLOT, permission, route=route)
@@ -103,7 +98,7 @@ async def test_send_committed_grant_to_quoted_path_only(monkeypatch, db):
         "route": Route(
             "openai",
             "tool-model",
-            "",
+            "synthetic",
             base_url="https://api.openai.com/v1",
             model_id=KEY.model_id,
             credential_id=KEY.credential_id,
@@ -115,17 +110,15 @@ async def test_send_committed_grant_to_quoted_path_only(monkeypatch, db):
     }
 
 
-@pytest.mark.parametrize("path", ["legacy", "llm_gateway"])
 @pytest.mark.parametrize(
     "change",
     ["provider", "model_name", "base_url", "transport", "purpose", "slot", "tenant", "path"],
 )
-async def test_route_or_scope_change_stops_both_senders(monkeypatch, db, path, change):
+async def test_a_changed_route_or_scope_is_not_sent(monkeypatch, db, change):
     gateway = Gateway()
     monkeypatch.setattr(evaluation_send, "gateway", gateway)
     context, grant, route = agent_call()
     plan = context.config["quote"]
-    plan["send_path"] = path
     if change in route:
         route[change] = "different"
     elif change == "tenant":
@@ -140,21 +133,30 @@ async def test_route_or_scope_change_stops_both_senders(monkeypatch, db, path, c
     assert not gateway.calls
 
 
+@pytest.mark.parametrize("kind", ["agent", "answer"])
 @pytest.mark.parametrize("provider", ["openai", "anthropic", "openai_compatible"])
 async def test_route_must_respect_server_origin_even_if_both_values_match(
-    db, monkeypatch, provider
+    db, monkeypatch, provider, kind
 ):
+    gateway = Gateway()
+    monkeypatch.setattr(evaluation_send, "gateway", gateway)
     monkeypatch.setattr(settings, "skill_evaluation_litellm_origin", "https://example.invalid")
     context, grant, route = agent_call()
+    plan = context.config["quote"]
+    slot, options = SLOT, {"route": route}
     route.update(provider=provider, base_url="https://other.invalid/v1")
-    context.config["quote"]["slot_routes"]["agent"] = route
+    plan["slot_routes"]["agent"] = route
+    if kind == "answer":
+        slot, options = "answer/0/0/with_skill", {}
+        plan.update(kind=kind, provider=provider, model="answer-model", gateway=route["base_url"])
     await db.commit()
     with pytest.raises(AppError):
-        await dispatch(db, context, SLOT, grant, route=route)
+        await dispatch(db, context, slot, grant, **options)
+    assert not gateway.calls
 
 
-@pytest.mark.parametrize("path", [None, "legacy", "llm_gateway"])
-async def test_answer_transition_never_rewrites_or_redirects_an_issued_quote(db, monkeypatch, path):
+@pytest.mark.parametrize("path", ["llm_gateway", "legacy", None])
+async def test_an_answer_is_sent_only_when_its_quote_names_this_path(db, monkeypatch, path):
     gateway = Gateway()
     monkeypatch.setattr(evaluation_send, "gateway", gateway)
     context, grant, _ = agent_call()
@@ -169,26 +171,15 @@ async def test_answer_transition_never_rewrites_or_redirects_an_issued_quote(db,
         plan["send_path"] = path
     context.config["quote"] = plan.copy()
     await db.commit()
-    result = await dispatch(db, context, "answer/0/0/with_skill", grant)
-    assert context.config["quote"] == plan
-    assert result == ("gateway" if path == "llm_gateway" else "legacy")
     if path == "llm_gateway":
+        await dispatch(db, context, "answer/0/0/with_skill", grant)
         [sent] = gateway.calls
         assert sent["route"].base_url == "https://api.anthropic.com"
     else:
+        with pytest.raises(AppError):
+            await dispatch(db, context, "answer/0/0/with_skill", grant)
         assert not gateway.calls
-
-
-@pytest.mark.parametrize("missing", ["gateway", "key"])
-async def test_missing_reserved_gateway_does_not_fall_back(db, monkeypatch, missing):
-    context, grant, route = agent_call()
-    context.config["quote"]["send_path"] = "llm_gateway"
-    await db.commit()
-    gateway = Gateway()
-    monkeypatch.setattr(evaluation_send, "gateway", None if missing == "gateway" else gateway)
-    with pytest.raises(AppError):
-        await dispatch(db, context, SLOT, grant, route=route, key=None if missing == "key" else KEY)
-    assert not gateway.calls
+    assert context.config["quote"] == plan
 
 
 def refused(reason, **headers):
@@ -220,7 +211,9 @@ async def test_only_agentgateway_can_say_that_nothing_was_sent(
 ):
     class Failing(Gateway):
         async def send(self, **kwargs):
-            assert kwargs["route"].transport == transport
+            route = kwargs["route"]
+            carried = "" if transport == "agentgateway" else KEY.api_key
+            assert (route.transport, route.api_key) == (transport, carried)
             raise error
 
     monkeypatch.setattr(settings, "llm_gateway_transport", transport)

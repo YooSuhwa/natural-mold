@@ -14,12 +14,10 @@ from app.models.daily_spend_user import DailySpendUser
 from app.models.execution_contract import ChargeLink
 from app.models.spend_event import SpendEvent
 from app.services.skill_evaluation_worker import SkillEvaluationWorker
-from app.skills.intake import evaluation_gateway, paid
+from app.skills.intake import evaluation_gateway
 from tests.conftest import TestSession
 from tests.integration.test_skill_evaluation_workers_pg import lane as lane
 from tests.skill_intake.gateway_worker import register_gateway, verify_headers
-
-real_provider = paid.provider
 
 
 @pytest.fixture(autouse=True)
@@ -39,19 +37,18 @@ async def test_real_worker_race(lane, monkeypatch):
     assert origin
     async with TestSession() as db:
         await register_gateway(db, origin, os.environ["LITELLM_API_KEY"])
-    monkeypatch.setattr(paid, "provider", real_provider)
     verify_headers(monkeypatch, "postgres", os.getenv("D_RECEIPT_PATH"))
-    original = evaluation_gateway.Gateway.ainvoke
+    original = evaluation_gateway.ask
 
-    async def observe(self, messages):
-        receipt = await original(self, messages)
+    async def observe(*asked):
+        receipt = await original(*asked)
         lane.calls.append(receipt)
         if len(lane.calls) == 1:
             lane.entered.set()
             await asyncio.wait_for(lane.release.wait(), 15)
         return receipt
 
-    monkeypatch.setattr(evaluation_gateway.Gateway, "ainvoke", observe)
+    monkeypatch.setattr(evaluation_gateway, "ask", observe)
     job = await lane.queue("연습 27. 숫자 1을 영어 단어 하나로만 답해 줘.", copies=3)
     lane.release.clear()
     task = asyncio.create_task(lane.run(job))

@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import json
+from contextlib import aclosing
 
 import httpx
 import httpx2
 import pytest
 
-from app.agent_runtime.model_factory import clear_model_cache
-from app.agent_runtime.run_secrets import get_run_secrets, reset_run_secrets, set_run_secrets
 from app.exceptions import AppError
-from app.services import system_credential_resolver
+from app.llm_gateway import transports
 from app.skills.intake import paid, paid_transport
+from app.skills.intake.evaluation_send import DIRECT
+from tests.skill_intake.send_paths import unrecorded_guard
 
 
 @pytest.mark.parametrize(
@@ -30,9 +31,6 @@ from app.skills.intake import paid, paid_transport
 async def test_only_final_sdk_answers_are_eligible_for_paid_regrading(
     monkeypatch, provider, model, reason, accepted
 ):
-    async def resolve(*_, **__):
-        return system_credential_resolver.ResolvedSystemModel(provider, model, "test-only", None)
-
     transport = httpx2 if provider == "anthropic" else httpx
     text = '{"goal_met":'
 
@@ -66,28 +64,19 @@ async def test_only_final_sdk_answers_are_eligible_for_paid_regrading(
             200, request=request, json={"model": model, "id": "synthetic-answer", **body}
         )
 
-    monkeypatch.setattr(system_credential_resolver, "resolve_system_model", resolve)
     monkeypatch.setattr(transport.AsyncClient, "send", send)
-    plan = {
-        "model": model,
-        "provider": provider,
-        "options": {"grader_model_id": "text_primary"},
-        "tenant": "00000000-0000-0000-0000-000000000001",
-    }
-    previous = set_run_secrets(get_run_secrets())
-    clear_model_cache()
-    try:
-        sdk = await paid.provider(None, plan)
-        message = await sdk.ainvoke([("system", "Grade"), ("human", "Example")])
-        usage = message.usage_metadata
-        assert usage is not None
-        assert usage["input_tokens"] == 8
-        if accepted:
-            result = paid_transport._final_answer(message)
-            assert result.text == text and result.finished
-        else:
-            with pytest.raises(AppError):
-                paid_transport._final_answer(message)
-    finally:
-        clear_model_cache()
-        reset_run_secrets(previous)
+    route = {"provider": provider, "model_name": model, "base_url": DIRECT[provider]}
+    opened = transports.chat_model(
+        unrecorded_guard(route), max_tokens=paid.OUTPUT_LIMIT, temperature=0
+    )
+    async with aclosing(opened) as sdk:
+        message = await sdk.model.ainvoke([("system", "Grade"), ("human", "Example")])
+    usage = message.usage_metadata
+    assert usage is not None
+    assert usage["input_tokens"] == 8
+    if accepted:
+        result = paid_transport._final_answer(message)
+        assert result.text == text and result.finished
+    else:
+        with pytest.raises(AppError):
+            paid_transport._final_answer(message)

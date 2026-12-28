@@ -139,9 +139,6 @@ class AgentCaller:
                 or slot != f"{prefix}{step}"
                 or step >= (10 if purpose == "agent" else 2)
                 or slot not in self.plan["slots"]
-                or self.plan.get("send_path") not in evaluation_send.PATHS
-                or self.plan["send_path"] == "llm_gateway"
-                and evaluation_send.gateway is None
             ):
                 raise _changed()
         _check_workspace(self.workspace, materials, trial)
@@ -242,13 +239,13 @@ class AgentCaller:
             await agent_budget.verify_grant(
                 self.db, self.context, slot, grant, started_at=self.started_at
             )
-            route, key, saved = await evaluation_routes.resolve_slot_provider(
+            route, key = await evaluation_routes.resolve_slot_provider(
                 self.db, self.org, self.plan, slot
             )
             if prepared.route != route:
                 raise _changed()
-        if key:
-            self.secrets.add(key)
+        if key.api_key:
+            self.secrets.add(key.api_key)
         self.workspace.verify()
         timeout = self._remaining()
         started = monotonic_ns()
@@ -260,9 +257,8 @@ class AgentCaller:
                 slot,
                 grant,
                 seconds=timeout,
-                legacy=lambda: prepared.send(api_key=key, timeout_seconds=timeout),
-                call=lambda guard: prepared.send_with(guard, api_key=key, timeout_seconds=timeout),
-                key=saved,
+                call=prepared.send,
+                key=key,
                 route=route,
             )
         except EvalRunCancelled:

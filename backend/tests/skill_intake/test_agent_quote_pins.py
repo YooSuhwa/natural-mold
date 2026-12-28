@@ -13,9 +13,8 @@ from tests.skill_intake.agent_plan_fixture import running, scenario, submission
 def revised(original, field):
     base = deepcopy(original)
     expires = datetime.fromisoformat(base.pop("expires"))
-    path = base.pop("send_path")
     del base["quote_id"]
-    assert agent_quote.signed(base, expires, path) == original
+    assert agent_quote.signed(base, expires) == original
     target = base
     *parts, key = field.split(".")
     for part in parts:
@@ -27,7 +26,7 @@ def revised(original, field):
         target[key] = value - 1 if value > 1 else value + 1
     else:
         target[key] = f"{value}-updated"
-    return agent_quote.signed(base, expires, path)
+    return agent_quote.signed(base, expires)
 
 
 @pytest.mark.parametrize("changed_role", ["agent", "grade"])
@@ -39,9 +38,7 @@ async def test_changed_instructions_require_fresh_consent_before_start_or_resume
         if changed_role == "agent":
             earlier.setattr(skill_evaluation_tools, "_PROMPT", "이전에 승인한 실행 지침")
         else:
-            earlier.setattr(
-                agent_grade, "grading_instructions", lambda: paid.grading_prompt("independent-5")
-            )
+            earlier.setattr(agent_grade, "grading_instructions", lambda: paid.GRADE_PROMPT)
         _, context = await running(db, ctx, skill, cases)
         await agent_plan.revalidate(db, context, initial=True)
 

@@ -9,9 +9,10 @@ import pytest
 
 from app.agent_runtime.skill_evaluation_agent import run_trial
 from app.exceptions import AppError
+from app.llm_gateway import adapters
 from app.models.skill_builder_session import JsonValue
 from app.models.skill_evaluation import SkillEvaluationSet
-from app.skills.intake import agent_budget, agent_transport
+from app.skills.intake import agent_budget
 from app.skills.intake.agent_caller import AgentCaller
 from app.skills.intake.agent_grade import grade_goal
 from app.skills.intake.agent_record import AgentRecord
@@ -95,7 +96,7 @@ async def no_commands(argv):
 async def inspect_arm(db, context, trial, space, started_at, folder, monkeypatch):
     model = FileReader()
     monkeypatch.setattr(
-        agent_transport,
+        adapters,
         "outbound_http_client",
         lambda **_: httpx.AsyncClient(transport=httpx.MockTransport(model.respond)),
     )

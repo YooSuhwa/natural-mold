@@ -1,11 +1,12 @@
-"""The paths that a paid evaluation can take, and a stand-in for agentgateway's part of a send."""
+"""Stand-ins for the model and for agentgateway's part of a paid evaluation's send."""
 
 from __future__ import annotations
 
 import json
-from collections.abc import Awaitable, Callable, Coroutine
-from types import ModuleType
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
+from types import ModuleType, SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -24,10 +25,10 @@ from app.llm_authz.contract import (
     UPSTREAM,
     VERDICT,
 )
-from app.models.execution_contract import Attempt, Participant
-from app.models.skill_evaluation import SkillEvaluationRun
-from app.services.skill_evaluation_worker import SkillEvaluationWorker
-from app.skills.intake import evaluation_send
+from app.llm_gateway.attempts import Limits
+from app.llm_gateway.contracts import CallSpec, NullLedger, Route
+from app.llm_gateway.guard import GatewayGuard, usage_of
+from app.models.execution_contract import Attempt
 from app.skills.intake.evaluation_send import CALLER
 from tests.sqlite_test_engine import TestSession
 
@@ -36,23 +37,25 @@ GATEWAY_URL = "http://gateway.example.test"
 type ModelServer = Callable[[httpx.Request], Awaitable[httpx.Response]]
 
 
-def quote_on(monkeypatch: pytest.MonkeyPatch, path: str | None) -> None:
-    """Sign new quotes for ``path``. Versions before LLM Gateway wrote "legacy" or nothing."""
-    monkeypatch.setattr(evaluation_send, "NEW_PATH", path)
+def answering(answer: Callable[[list[tuple[str, str]]], Awaitable[Any]]) -> Callable[..., Any]:
+    """A model for ``transports.chat_model`` that answers on the guard of the reserved attempt."""
+
+    def chat_model(guard: GatewayGuard, **_: Any) -> Any:
+        async def ainvoke(messages: list[tuple[str, str]]) -> Any:
+            return await guard.send(lambda: answer(messages), measure=usage_of)
+
+        async def aclose() -> None: ...
+
+        return SimpleNamespace(model=SimpleNamespace(ainvoke=ainvoke), aclose=aclose)
+
+    return chat_model
 
 
-@pytest.fixture(params=["legacy", "llm_gateway"])
-def send_path(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> str:
-    """The first run was accepted before the upgrade or after it. Its worker is a new one."""
-    quote_on(monkeypatch, request.param)
-    run_once = SkillEvaluationWorker.run_once
-
-    async def upgraded(self: SkillEvaluationWorker, *args: Any, **kwargs: Any) -> Any:
-        quote_on(monkeypatch, "llm_gateway")
-        return await run_once(self, *args, **kwargs)
-
-    monkeypatch.setattr(SkillEvaluationWorker, "run_once", upgraded)
-    return request.param
+def unrecorded_guard(route: Mapping[str, Any], *, seconds: float = 30) -> GatewayGuard:
+    """Send a quoted route straight to its provider, without an attempt to record it on."""
+    to = Route(route["provider"], route["model_name"], "synthetic", base_url=route["base_url"])
+    spec, once = CallSpec(CALLER, uuid4()), Limits(per_route=1, total=1)
+    return GatewayGuard.of(spec, to, NullLedger(), limits=once, seconds=seconds)
 
 
 def send_through(
@@ -67,18 +70,9 @@ def send_through(
     )
 
 
-async def paths_taken(db: Any) -> set[str]:
-    """Each attempt must have left on the path that its own quote names."""
-    rows = await db.execute(
-        select(Attempt.purpose, SkillEvaluationRun.run_config["quote"]["send_path"].as_string())
-        .join(Participant, Participant.participant_id == Attempt.participant_id)
-        .join(SkillEvaluationRun, SkillEvaluationRun.id == Participant.job_id)
-    )
-    taken = set()
-    for purpose, path in rows:
-        assert purpose == (CALLER if path == "llm_gateway" else None)
-        taken.add(path)
-    return taken
+async def purposes(db: Any) -> set[str | None]:
+    """What each attempt says it was for. A send around LLM Gateway leaves nothing here."""
+    return set(await db.scalars(select(Attempt.purpose)))
 
 
 class LocalGateway:

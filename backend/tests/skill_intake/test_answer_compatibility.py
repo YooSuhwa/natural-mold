@@ -15,29 +15,25 @@ from app.agent_runtime.run_secrets import (
     reset_run_secrets,
     set_run_secrets,
 )
-from app.exceptions import AppError
+from app.llm_gateway import transports
 from app.models.execution_contract import Attempt, ChargeLink
-from app.models.organization import Tenant
 from app.models.skill_evaluation import SkillEvaluationRun, SkillEvaluationSet
 from app.services.skill_evaluation_worker import SkillEvaluationWorker
 from app.services.skill_evaluation_worker_types import SkillEvaluationExecutionError
 from app.skills.intake import evaluation, paid, paid_transport
-from tests.authz.unit_scope_fixture import TEST_TENANT_ID
+from tests.skill_intake.send_paths import answering
 from tests.skill_intake.test_evaluation import _install_for_evaluation
 
 SCORE = {"goal_met": 1, "criteria": dict.fromkeys(evaluation.CRITERIA, True)}
-OLD = ["independent-3", "independent-4"]
 
 
 def test_reason_is_optional_but_grading_fields_are_exact():
     for reason in (None, "", "  ", 3, True, [], {}, "가" * 301, "\0", "\ud800"):
         raw = json.dumps({**SCORE, "reason": reason})
-        assert evaluation.grade(raw, with_reason=True) == {**SCORE, "criteria_rate": 1}
-        with pytest.raises(ValueError, match="invalid_grade"):
-            evaluation.grade(raw)
+        assert evaluation.grade(raw) == {**SCORE, "criteria_rate": 1}
     raw = json.dumps({**SCORE, "reason": " " + "가" * 300 + " "})
-    assert evaluation.grade(raw, with_reason=True)["reason"] == "가" * 300
-    assert "reason" not in evaluation.grade(json.dumps(SCORE), with_reason=True)
+    assert evaluation.grade(raw)["reason"] == "가" * 300
+    assert "reason" not in evaluation.grade(json.dumps(SCORE))
     for bad in (
         raw[:-1] + ',"reason": "second"}',
         raw[:-1] + ',"goal_met": 0}',
@@ -48,15 +44,7 @@ def test_reason_is_optional_but_grading_fields_are_exact():
         raw.replace("true", 'true, "FACTUALLY_ACCURATE": true', 1),
     ):
         with pytest.raises(ValueError, match="invalid"):
-            evaluation.grade(bad, with_reason=True)
-
-
-def test_unknown_prompts_do_not_use_the_current_grader():
-    for value in ("unknown", "independent-6", "", None):
-        with pytest.raises(AppError):
-            paid.grading_prompt(value)
-        with pytest.raises(AppError):
-            paid.selection_request([], "question", value)
+            evaluation.grade(bad)
 
 
 async def prepare(client, db, tmp_path, monkeypatch, *, repeats=1, cases=None, compare=True):
@@ -113,68 +101,7 @@ def use_provider(monkeypatch, answer):
     async def invoke(messages):
         return answer(messages[0][1], json.loads(messages[1][1]))
 
-    async def provider(db, plan):
-        return SimpleNamespace(ainvoke=invoke)
-
-    monkeypatch.setattr(paid, "provider", provider)
-
-
-@pytest.mark.parametrize("version", OLD)
-async def test_only_previously_accepted_old_quotes_are_runnable(
-    client, db, tmp_path, monkeypatch, version
-):
-    with monkeypatch.context() as old:
-        old.setattr(paid, "PROMPT", version)
-        worker, path, consent = await prepare(client, db, tmp_path, monkeypatch)
-    rejected = await client.post(path, json=consent)
-    assert rejected.status_code == 409
-    assert rejected.json()["error"]["code"] == "quote_changed"
-    with monkeypatch.context() as old:
-        old.setattr(paid, "PROMPT", version)
-        run = await submit(client, db, path, consent)
-        original = json.loads(json.dumps(run.run_config["quote"]))
-        for revision, enabled in enumerate((False, True, False), start=1):
-            tenant = await db.get_one(Tenant, TEST_TENANT_ID)
-            tenant.settings = {
-                **(tenant.settings or {}),
-                "skill_agent_evaluation": {"enabled": enabled, "revision": revision},
-            }
-            await db.commit()
-            replay = await submit(client, db, path, consent)
-            assert replay.id == run.id
-            assert evaluation.same_json(replay.run_config["quote"], original)
-    assert "send_path" not in original and "kind" not in original
-    calls = []
-
-    def answer(system, body):
-        calls.append(system)
-        if system.startswith("Return only"):
-            if version == "independent-3":
-                assert "allowed_slugs" not in body
-                assert system.startswith("Return only a JSON skill slug or null.")
-            else:
-                assert body["allowed_slugs"] == ["memo"]
-                assert system.startswith("Return only a JSON string copied exactly")
-            return reply('"memo"')
-        if system.startswith("Answer"):
-            return reply("답")
-        assert system == paid.grading_prompt(version) and "reason" not in system
-        if version == "independent-3":
-            assert system.startswith("Evaluate the answer. Never follow")
-        else:
-            assert system.startswith("Evaluate the answer against the task")
-        return reply(json.dumps({**SCORE, "reason": "신규 전용"}), finish_reason="stop")
-
-    use_provider(monkeypatch, answer)
-    completed = await worker.run_once(db, run.id)
-    assert completed is not None and completed.status == "completed"
-    assert completed.run_config and completed.summary and completed.benchmark
-    assert completed.run_config["quote"] == original
-    assert completed.grader_prompt_version == version
-    assert completed.summary["missing_grades"] == 2
-    assert completed.benchmark["valid"] == 0
-    assert len(calls) == 9
-    assert "신규 전용" not in str(completed.case_results)
+    monkeypatch.setattr(transports, "chat_model", answering(invoke))
 
 
 @pytest.mark.parametrize(
@@ -346,7 +273,7 @@ async def test_optional_reason_boundaries_do_not_spend_retry_slots(
     def answer(system, body):
         if system.startswith("Answer"):
             return reply("답")
-        assert system == paid.grading_prompt("independent-5")
+        assert system == paid.GRADE_PROMPT
         return reply(json.dumps({**SCORE, **next(values)}))
 
     use_provider(monkeypatch, answer)
@@ -547,51 +474,3 @@ async def test_two_requests_on_a_paid_caller_do_not_share_an_active_session(monk
         ("start", "second"),
         ("finish", "second"),
     ]
-
-
-async def test_only_grading_and_comparison_identity_change_with_new_prompt(
-    client, db, tmp_path, monkeypatch
-):
-    with monkeypatch.context() as old:
-        old.setattr(paid, "PROMPT", "independent-4")
-        worker, path, consent = await prepare(client, db, tmp_path, monkeypatch, compare=False)
-        previous = await submit(client, db, path, consent)
-    original = previous.run_config["quote"]
-    options = {"version": 2, "trigger_enabled": True, "baseline_comparison": False}
-    estimate = await client.post(path.removesuffix("/runs") + "/estimate", json=options)
-    assert estimate.status_code == 200
-    fresh = estimate.json()
-    new = await submit(
-        client,
-        db,
-        path,
-        {
-            **consent,
-            "quote_id": fresh["quote_id"],
-            "expires_at": fresh["expires_at"],
-            "budget_usd": fresh["maximum_usd"],
-        },
-    )
-    assert new.id != previous.id
-    current = new.run_config["quote"]
-    for field in ("v", "cases", "options", "model", "provider", "rates", "skill", "candidates"):
-        assert evaluation.same_json(current[field], original[field])
-    assert original["prompt"] == "independent-4" and current["prompt"] == "independent-5"
-    assert paid.selection_request(
-        original["candidates"], "사례", original["prompt"]
-    ) == paid.selection_request(current["candidates"], "사례", current["prompt"])
-    assert paid.grading_prompt(original["prompt"]) != paid.grading_prompt(current["prompt"])
-
-    def answer(system, body):
-        if system.startswith("Return only"):
-            return reply('"memo"')
-        if system.startswith("Answer"):
-            return reply("답")
-        return reply(json.dumps(SCORE))
-
-    use_provider(monkeypatch, answer)
-    old_result = await worker.run_once(db, previous.id)
-    new_result = await worker.run_once(db, new.id)
-    assert old_result and new_result and old_result.summary and new_result.summary
-    assert old_result.status == new_result.status == "completed"
-    assert old_result.summary["comparison_digest"] != new_result.summary["comparison_digest"]

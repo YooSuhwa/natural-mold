@@ -1,7 +1,6 @@
-import asyncio
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-from typing import Any, Final, Protocol
+from dataclasses import dataclass, field
+from typing import Any, Final
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,8 +21,7 @@ from app.services.skill_evaluation_worker_types import SkillEvaluationContext
 from . import evaluation_gateway
 from .evidence import held
 
-PATHS = ("legacy", "llm_gateway")
-NEW_PATH = "llm_gateway"
+SEND_PATH: Final = "llm_gateway"
 CALLER = "skill_eval_paid"
 DIRECT = {"openai": "https://api.openai.com/v1", "anthropic": "https://api.anthropic.com"}
 OPERATOR: Final = uuid5(NAMESPACE_URL, "urn:moldy:llm-gateway")
@@ -33,10 +31,14 @@ type GatewayCall = Callable[[GatewayGuard], Awaitable[Any]]
 
 @dataclass(frozen=True, slots=True)
 class SavedKey:
-    """The saved key of a call by its ID, and the registered model that the send may name."""
+    """The key of a call, and the registered model that the send may name.
+
+    ``api_key`` is empty when the authorization server opens the saved key for the send.
+    """
 
     credential_id: UUID
     model_id: UUID | None = None
+    api_key: str = field(default="", repr=False)
 
 
 class NotSent(Exception):
@@ -49,19 +51,6 @@ class NotSent(Exception):
 
 def unsent(slot: str, reason: str) -> Evidence:
     return Evidence("unsent", slot, OPERATOR, reason)
-
-
-class ReservedGateway(Protocol):
-    async def send(
-        self,
-        *,
-        spec: CallSpec,
-        route: Route,
-        reserved: ReservedSend,
-        limits: Limits,
-        seconds: float,
-        call: GatewayCall,
-    ) -> Any: ...
 
 
 class LlmGateway:
@@ -92,15 +81,11 @@ class LlmGateway:
             LOGICAL_CALL.reset(outer)
 
 
-gateway: ReservedGateway | None = LlmGateway()
+gateway = LlmGateway()
 
 
-def through_agentgateway(path: str | None, provider: str, url: str | None) -> bool:
-    """The authorization server opens the key of this send, so the worker never does."""
-    return path == "llm_gateway" and gateway_address(provider, url)
-
-
-def _route(plan: dict, slot: str, actual: dict | None) -> dict[str, str]:
+def quoted_route(plan: dict, slot: str, actual: dict | None = None) -> tuple[str, str, str]:
+    """The provider, model and address that the quote names for this slot."""
     if plan.get("kind") == "agent":
         purpose = slot.partition("/")[0]
         if (
@@ -111,24 +96,19 @@ def _route(plan: dict, slot: str, actual: dict | None) -> dict[str, str]:
             or slot not in plan.get("slots", [])
         ):
             raise held()
-        provider = actual["provider"]
-        model = actual["model_name"]
-        url = actual["base_url"]
-        transport = actual["transport"]
+        provider, model, url = actual["provider"], actual["model_name"], actual["base_url"]
     elif plan.get("kind", "answer") == "answer" and actual is None:
-        provider = plan["provider"]
-        model = plan["model"]
+        provider, model = plan["provider"], plan["model"]
         url = plan.get("gateway", DIRECT.get(provider))
-        transport = "direct"
     else:
         raise held()
     if provider == "openai_compatible":
         url = evaluation_gateway.endpoint(url)
     elif provider not in DIRECT or url != DIRECT[provider]:
         raise held()
-    if not model or transport not in ("direct", "agentgateway"):
+    if not model:
         raise held()
-    return {"provider": provider, "model_name": model, "base_url": url, "transport": transport}
+    return provider, model, url
 
 
 async def dispatch(
@@ -138,41 +118,31 @@ async def dispatch(
     grant: Claim,
     *,
     seconds: float,
-    legacy: Callable[[], Awaitable[Any]] | None,
     call: GatewayCall,
-    key: SavedKey | None = None,
+    key: SavedKey,
     route: dict | None = None,
 ) -> Any:
-    """Send the claimed call once, on the path its quote names."""
+    """Send the claimed call once. A quote without this path was issued by an older version."""
     ctx = context.organization
     plan = context.config["quote"]
-    path = plan.get("send_path", "legacy")
     if (
         not grant.send
         or db.in_transaction()
         or not isinstance(ctx, OrgContext)
         or plan["tenant"] != str(ctx.tenant_id)
-        or path not in PATHS
-        or (plan.get("kind") == "agent" and "send_path" not in plan)
+        or plan.get("send_path") != SEND_PATH
     ):
         raise held()
-    pinned = _route(plan, slot, route)
-    if path == "legacy":
-        if pinned["transport"] != "direct" or legacy is None:
-            raise held()
-        async with asyncio.timeout(seconds):
-            return await legacy()
-    if gateway is None or key is None:
-        raise held()
-    through = through_agentgateway(path, pinned["provider"], pinned["base_url"])
+    provider, model, url = quoted_route(plan, slot, route)
+    through = gateway_address(provider, url)
     try:
         return await gateway.send(
             spec=CallSpec(CALLER, ctx.tenant_id, ctx.org_id, ctx.user_id),
             route=Route(
-                pinned["provider"],
-                pinned["model_name"],
-                "",
-                base_url=pinned["base_url"],
+                provider,
+                model,
+                "" if through else key.api_key,
+                base_url=url,
                 model_id=key.model_id,
                 transport="agentgateway" if through else "direct",
                 credential_id=key.credential_id,

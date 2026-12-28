@@ -196,7 +196,7 @@ async def _model_values(
 
 
 async def resolve_system_model(
-    db: AsyncSession, role: str, *, tenant_id: UUID | None, force_direct: bool = False
+    db: AsyncSession, role: str, *, tenant_id: UUID | None
 ) -> ResolvedSystemModel:
     """Resolve the operator-selected model for a system ``role``.
 
@@ -226,7 +226,7 @@ async def resolve_system_model(
     cred = await setting_credential(db, setting.credential_id, tenant=tenant)
     if cred is None:
         raise SystemModelNotConfiguredError(role)
-    values = await _model_values(cred, direct=force_direct or role == "image")
+    values = await _model_values(cred, direct=role == "image")
     if values is None:
         raise SystemModelNotConfiguredError(role)
     api_key, base_url = values
@@ -247,7 +247,6 @@ async def open_model_key(
     provider: str,
     tenant: Tenant,
     model_base_url: str | None = None,
-    direct: bool = False,
 ) -> tuple[str | None, str | None]:
     """``(api_key, base_url)`` for a company's service model (memory embeddings, Q14): the
     model's own credential (``setting_credential`` limits), else the platform credential of
@@ -258,7 +257,6 @@ async def open_model_key(
         provider=provider,
         tenant=tenant,
         model_base_url=model_base_url,
-        direct=direct,
     )
     return key, base_url
 
@@ -270,7 +268,6 @@ async def open_model_credential(
     provider: str,
     tenant: Tenant,
     model_base_url: str | None = None,
-    direct: bool = False,
 ) -> tuple[str | None, str | None, UUID | None]:
     """Also return the actual connection, including a provider-matched platform key."""
     company = await _active_company(db, tenant.id)
@@ -285,7 +282,7 @@ async def open_model_credential(
         credential = None
     if credential is None or credential.definition_key != definition:
         return None, None, None
-    values = await _model_values(credential, model_base_url=model_base_url, direct=direct)
+    values = await _model_values(credential, model_base_url=model_base_url)
     if values is None:
         return None, None, None
     return *values, credential.id

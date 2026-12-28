@@ -330,6 +330,23 @@ python -m app.migrations.org_authz_v1.rls_activation audit --file /tmp/moldy-rls
 
 ### 9.1 기존 설치 업그레이드
 
+**p01 유료 스킬 평가**
+
+이 버전부터 유료 스킬 평가는 LLM Gateway로만 모델을 호출합니다. 이전 버전에서 접수한 유료 평가가 끝나지 않았으면 `alembic upgrade head`가 데이터를 바꾸지 않고 멈춥니다. 다음 순서로 업그레이드하세요.
+
+1. 새 유료 평가의 접수를 닫습니다. 기본 Compose에서는 `docker compose stop office-gateway`로 웹 화면을 내립니다. 이미 열어 둔 화면은 API 포트(기본 8001)로 바로 접수하므로 이 포트도 방화벽이나 앞단 프록시에서 막습니다. 진행 중인 평가는 API 프로세스에서 실행되므로 API와 워커는 끄지 않습니다. `SKILL_EVALUATION_ENABLED=false`나 회사 정책으로 평가를 끄면 진행 중인 평가까지 실패하므로 이 단계에서는 쓰지 않습니다.
+2. 진행 중인 평가가 끝날 때까지 기다립니다. 다음 명령이 `0`을 출력하면 모두 끝난 상태입니다. 기다리기 어려운 평가는 접수를 닫기 전에 평가 화면에서 취소하세요.
+
+   ```bash
+   docker compose exec postgres psql -U moldy -d moldy -qAt \
+     -c "SET app.scope = 'platform'" \
+     -c "SELECT count(*) FROM skill_evaluation_runs WHERE status IN ('queued', 'running', 'grading') AND run_config->>'v' = '2'"
+   ```
+
+3. 새 버전으로 업그레이드한 뒤 웹 화면과 API 포트를 다시 엽니다. 이전 버전에서 받고 접수하지 않은 견적은 만료되므로 평가 화면에서 다시 받습니다.
+
+마이그레이션이 멈췄다면 이전 버전을 다시 시작하고 2단계부터 진행하세요. 끝난 평가의 결과와 비용 기록은 업그레이드 뒤에도 그대로 볼 수 있습니다.
+
 **i117 기능 기본값**
 
 | 기능 | 이전 개인 | 현재 개인 | 이전 및 기존 회사 | 신규 회사 |

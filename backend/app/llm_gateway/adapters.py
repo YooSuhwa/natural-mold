@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from datetime import timedelta
 from decimal import Decimal, InvalidOperation
+from time import monotonic
 from typing import Any, Literal
 from uuid import UUID
 
@@ -20,12 +22,13 @@ from app.outbound.client import outbound_http_client
 from .attempts import Limits
 from .contracts import CallSpec, NullLedger, Route, Usage
 from .credentials import guard_for_call
-from .guard import LOGICAL_CALL, SEND_PASS, GatewayGuard
+from .guard import LOGICAL_CALL, SEND_PASS, GatewayGuard, usage_of
 from .ledger import PostgresLedger
 from .transports import agentgateway, through_agentgateway
 
 type ProbePurpose = Literal["model_test", "health_check", "list_models", "credential_test"]
 _ONCE = Limits(per_route=1, total=1)
+_RAW_REPLY_BYTES = 1024 * 1024
 
 
 async def probe[T](
@@ -111,14 +114,14 @@ async def gateway_response(
     seconds: float,
 ) -> AsyncIterator[httpx.Response]:
     """A non-SDK send to the trusted local transport uses only its one-time token."""
-    async with raw_gateway_response("openai", path, seconds=seconds, json=body) as response:
+    async with _raw_gateway_response("openai", path, seconds=seconds, json=body) as response:
         response.raise_for_status()
         yield response
 
 
 @asynccontextmanager
-async def raw_gateway_response(
-    provider: Literal["openai", "anthropic"],
+async def _raw_gateway_response(
+    provider: str,
     path: str,
     *,
     seconds: float,
@@ -147,6 +150,87 @@ async def raw_gateway_response(
             yield response
         finally:
             await response.aclose()
+
+
+@asynccontextmanager
+async def _raw_direct_response(
+    route: Route, path: str, *, seconds: float, headers: Mapping[str, str], **body: Any
+) -> AsyncIterator[httpx.Response]:
+    if not route.base_url or not route.api_key.strip():
+        raise ValueError("direct_route_incomplete")
+    name, scheme = TOKEN_HEADERS.get(route.provider, TOKEN_HEADERS["openai"])
+    sent = {**headers, name: scheme + route.api_key}
+    async with (
+        outbound_http_client(
+            https_only=True,
+            ssrf_guard=True,
+            environment_proxies=False,
+            follow_redirects=False,
+            timeout=seconds,
+        ) as client,
+        client.stream("POST", route.base_url + path, headers=sent, **body) as response,
+    ):
+        yield response
+
+
+async def raw_chat[T](
+    guard: GatewayGuard,
+    path: Literal["/chat/completions", "/v1/messages"],
+    read: Callable[[httpx.Response], T],
+    *,
+    headers: Mapping[str, str] | None = None,
+    json: dict[str, Any] | None = None,
+    content: bytes | None = None,
+) -> T:
+    """Ask once without an SDK, and return what ``read`` makes of the provider's own reply.
+
+    ``read`` also gets a refused reply, because it may state a charge. The ledger still
+    records that send as failed.
+    """
+    route, seconds = guard.route, guard.seconds
+    if seconds is None:
+        raise ValueError("raw_send_without_deadline")
+    through = route.transport == "agentgateway"
+    trusted = (b"x-moldy-" if through else b"x-litellm-", b"x-request-id")
+    refused: list[T] = []
+
+    async def attempt() -> T:
+        body = {"json": json, "content": content}
+        opened = (
+            _raw_gateway_response(route.provider, path, seconds=seconds, headers=headers, **body)
+            if through
+            else _raw_direct_response(route, path, seconds=seconds, headers=headers or {}, **body)
+        )
+        started = monotonic()
+        async with opened as response:
+            payload = bytearray()
+            async for chunk in response.aiter_bytes():
+                if len(payload) + len(chunk) > _RAW_REPLY_BYTES:
+                    raise ValueError("raw_reply_too_large")
+                payload.extend(chunk)
+        reply = httpx.Response(
+            response.status_code,
+            headers=[
+                (name, value)
+                for name, value in response.headers.raw
+                if name.lower().startswith(trusted)
+            ],
+            content=bytes(payload),
+            request=response.request,
+        )
+        reply.elapsed = timedelta(seconds=monotonic() - started)
+        result = read(reply)
+        if not reply.is_success:
+            refused.append(result)
+            reply.raise_for_status()
+        return result
+
+    try:
+        return await guard.send(attempt, measure=usage_of)
+    except httpx.HTTPStatusError:
+        if not refused:
+            raise
+        return refused[0]
 
 
 def reported_usage(payload: Mapping[str, Any]) -> Usage | None:

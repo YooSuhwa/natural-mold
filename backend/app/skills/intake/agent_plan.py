@@ -30,7 +30,7 @@ from app.services.skill_evaluation_worker_types import (
     SkillEvaluationExecutionError,
 )
 
-from . import agent_quote, agent_readiness, agent_schedule, evaluation_send, paid
+from . import agent_quote, agent_readiness, agent_schedule, paid
 from .agent_materials import AgentMaterials
 from .agent_quote import response
 from .agent_readiness import availability, preflight
@@ -68,12 +68,9 @@ async def estimate(
 ) -> dict:
     data.check_case_count(len(cases.evals))
     options = agent_schedule.normalized_options(data)
-    path = evaluation_send.NEW_PATH
-    base, materials = await agent_quote.build(
-        db, ctx, skill, cases, options, direct=path == "legacy"
-    )
+    base, materials = await agent_quote.build(db, ctx, skill, cases, options)
     await agent_readiness.probe(db, materials.scripts, run_grader=True)
-    return agent_quote.signed(base, now() + paid.QUOTE_LIFETIME, path)
+    return agent_quote.signed(base, now() + paid.QUOTE_LIFETIME)
 
 
 def _config(plan: dict, consented_at: datetime) -> dict:
@@ -129,19 +126,14 @@ async def consent(
     base, _ = await agent_quote.build(
         db, ctx, skill, cases, agent_schedule.normalized_options(data)
     )
-    matches = [
-        plan
-        for path in evaluation_send.PATHS
-        if (plan := agent_quote.signed(base, expires, path))["quote_id"] == data.quote_id
-    ]
+    plan = agent_quote.signed(base, expires)
     at = now()
     if at >= expires:
         raise _expired()
     if (
         expires > at + paid.QUOTE_LIFETIME
-        or len(matches) != 1
+        or plan["quote_id"] != data.quote_id
         or Decimal(base["cost"]) != data.budget_usd
-        or (matches[0]["send_path"] == "llm_gateway" and evaluation_send.gateway is None)
     ):
         raise _quote_changed()
     if existing is not None:
@@ -155,10 +147,10 @@ async def consent(
         ):
             raise _quote_changed()
         try:
-            at = _accepted(existing.run_config, matches[0], paid.pins(skill, cases))
+            at = _accepted(existing.run_config, plan, paid.pins(skill, cases))
         except (KeyError, AppError, ValueError, TypeError):
             raise _quote_changed() from None
-    return _config(matches[0], at)
+    return _config(plan, at)
 
 
 def _check_time(plan: dict, started: datetime, *, initial: bool) -> None:
@@ -238,8 +230,6 @@ async def _revalidate(
         or not context.runtime_context.requires_sandbox
         or context.runtime_context.descriptors
         != (await planner.runtime_context(db, run, target)).descriptors
-        or plan["send_path"] == "llm_gateway"
-        and evaluation_send.gateway is None
     ):
         raise changed()
     at = _accepted(context.config, plan, paid.pins(skill, cases))
@@ -252,9 +242,8 @@ async def _revalidate(
         cases,
         plan["options"],
         runtime_context=context.runtime_context,
-        direct=plan["send_path"] == "legacy",
     )
-    verified = agent_quote.signed(base, _date(plan["expires"]), plan["send_path"])
+    verified = agent_quote.signed(base, _date(plan["expires"]))
     if not same_json(verified, plan) or not same_json(
         response(verified).model_dump(mode="json"), run.estimate
     ):

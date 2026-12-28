@@ -25,7 +25,7 @@ from app.skills.intake import evaluation_send
 from tests.authz.test_f13_skill_evaluation import _enforce
 from tests.conftest import make_user
 from tests.execution_contract.test_budget import intent
-from tests.skill_intake.send_paths import paths_taken
+from tests.skill_intake.send_paths import purposes
 
 pytest_plugins = ["tests.authz.test_f13_skill_evaluation"]
 
@@ -43,16 +43,15 @@ async def job(db, queued, private_scopes, monkeypatch):
     return private_scopes.first, queued
 
 
-@pytest.fixture(autouse=True, params=["legacy", "llm_gateway"])
-async def quoted_path(request, db, job):
-    """The run's quote names one path."""
+@pytest.fixture(autouse=True)
+async def quoted(db, job):
     ctx, run = job
     quote = {
         "provider": "openai",
         "model": "gpt-4o-mini",
         "tenant": str(ctx.tenant_id),
         "quote_id": intent().plan,
-        "send_path": request.param,
+        "send_path": evaluation_send.SEND_PATH,
     }
     run.run_config = {"quote": quote}
     await db.commit()
@@ -82,7 +81,6 @@ async def send(db, ctx, run, claim):
         intent().slot,
         claim,
         seconds=30,
-        legacy=answer,
         call=lambda guard: guard.send(answer, measure=lambda _: None),
         key=evaluation_send.SavedKey(uuid4()),
     )
@@ -101,7 +99,7 @@ async def test_evaluation_single_charge_without_a_chat(db, job, monkeypatch):
     await db.commit()
     with pytest.raises(AppError):
         await send(db, ctx, run, repeated)
-    assert await paths_taken(db) == {run.run_config["quote"]["send_path"]}
+    assert await purposes(db) == {evaluation_send.CALLER}
     actor = (await db.scalars(select(Participant))).one()
     assert actor.job_id == run.id and actor.run_id is None
     assert (await db.get(Attempt, first.attempt_id)).run_id is None

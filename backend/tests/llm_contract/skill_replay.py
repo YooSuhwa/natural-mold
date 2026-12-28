@@ -13,6 +13,7 @@ from app.agent_runtime.skill_evaluation_agent import run_trial
 from app.agent_runtime.skill_evaluation_tools import ExecuteCommand
 from app.config import settings
 from app.execution_digest import canonical_bytes
+from app.llm_gateway import adapters
 from app.outbound.client import outbound_http_client
 from app.skills.intake import agent_transport
 from app.skills.intake.agent_evidence import observe
@@ -22,6 +23,7 @@ from app.skills.intake.agent_workspace import TrialWorkspace
 from app.skills.intake.rule_grader import grade_trial
 from scripts.record_skill_evaluation import RECORDED, from_responses, request_sha256
 from tests.llm_contract.skill_cases import Job
+from tests.skill_intake.send_paths import unrecorded_guard
 
 _ORIGIN = "https://gateway.invalid"
 _SYNTHETIC_COST = "0.00000100"
@@ -113,7 +115,7 @@ class _Caller:
             input_limit=input_limit,
             output_limit=output_limit,
         )
-        response = await call.send(api_key="synthetic", timeout_seconds=30)
+        response = await call.send(unrecorded_guard(route))
         assert self.sent[purpose] == number + 1
         assert response.reason_code is None
         assert response.cost_usd == Decimal(_SYNTHETIC_COST)
@@ -165,7 +167,7 @@ async def replay(
         patch.setattr(settings, "skill_evaluation_litellm_origin", _ORIGIN)
         patch.setattr(settings, "skill_evaluation_litellm_call_max_usd", Decimal("1.00"))
         patch.setattr(settings, "skill_agent_evaluation_litellm_call_max_usd", None)
-        patch.setattr(agent_transport, "outbound_http_client", caller.client)
+        patch.setattr(adapters, "outbound_http_client", caller.client)
         trial = await run_trial(
             caller=caller,
             workspace=workspace,

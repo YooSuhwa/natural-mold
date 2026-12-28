@@ -14,6 +14,7 @@ from sqlalchemy import select
 from app.authz.fake import FakeAuthz
 from app.authz.service import AuthzService
 from app.config import settings
+from app.llm_gateway import adapters
 from app.models.execution_contract import Attempt, ChargeLink, Reservation
 from app.models.organization import OrganizationMember, Tenant, TenantMember
 from app.models.skill import Skill
@@ -23,7 +24,7 @@ from app.models.skill_evaluation import SkillEvaluationTrial as Trial
 from app.models.spend_event import SpendEvent
 from app.services.skill_evaluation_worker import SkillEvaluationWorker
 from app.services.skill_evaluation_worker_tenants import company_session
-from app.skills.intake import agent_budget, agent_plan, agent_transport, evidence
+from app.skills.intake import agent_budget, agent_plan, evidence
 from app.skills.intake.agent_caller import AgentCaller
 from tests.conftest import TestSession
 from tests.integration.agent_evaluation_lane import AgentLane
@@ -195,7 +196,7 @@ async def test_cancelling_an_inflight_model_interrupts_the_request_and_holds_the
             raise
 
     monkeypatch.setattr(
-        agent_transport,
+        adapters,
         "outbound_http_client",
         lambda **kwargs: httpx.AsyncClient(transport=httpx.MockTransport(provider)),
     )
@@ -213,7 +214,7 @@ def request_command(lane, monkeypatch):
         return model_response(command=True)
 
     monkeypatch.setattr(
-        agent_transport,
+        adapters,
         "outbound_http_client",
         lambda **kwargs: httpx.AsyncClient(transport=httpx.MockTransport(provider)),
     )

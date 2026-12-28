@@ -287,7 +287,7 @@ def calls(
     return answers + graded * arms, answers + 2 * graded * arms
 
 
-def grade(raw: str, *, with_reason: bool = False) -> dict:
+def grade(raw: str) -> dict:
     def unique_fields(entries):
         result = dict(entries)
         if len(result) != len(entries):
@@ -298,7 +298,7 @@ def grade(raw: str, *, with_reason: bool = False) -> dict:
         raise ValueError("invalid_grade")
 
     obj = json.loads(raw, object_pairs_hook=unique_fields, parse_constant=invalid_constant)
-    reason = obj.pop("reason", None) if with_reason and isinstance(obj, dict) else None
+    reason = obj.pop("reason", None) if isinstance(obj, dict) else None
     if (
         not isinstance(obj, dict)
         or set(obj) != {"criteria", "goal_met"}

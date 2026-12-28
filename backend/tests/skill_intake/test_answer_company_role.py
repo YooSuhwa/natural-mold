@@ -10,7 +10,7 @@ from app.models.model import Model
 from app.models.organization import Organization, Tenant
 from app.models.skill_evaluation import SkillEvaluationRun
 from app.models.system_llm_setting import SystemLlmSetting
-from app.skills.intake import paid
+from app.skills.intake import paid_transport
 from tests.authz.e07_support import credential, set_limit
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.skill_intake.test_answer_compatibility import (
@@ -88,14 +88,14 @@ async def test_answer_does_not_bill_platform_if_company_role_became_incomplete_a
 
     use_provider(monkeypatch, answer)
     if phase == "resolving":
-        provider = paid.provider
+        resolve = paid_transport.resolve_answer_key
 
-        async def change_during_resolution(db, plan):
-            model = await provider(db, plan)
+        async def change_during_resolution(*args):
+            key = await resolve(*args)
             await partial_override(db, missing)
-            return model
+            return key
 
-        monkeypatch.setattr(paid, "provider", change_during_resolution)
+        monkeypatch.setattr(paid_transport, "resolve_answer_key", change_during_resolution)
     failed = await worker.run_once(db, run.id)
     assert sent == []
     assert await db.scalar(select(Attempt)) is None
@@ -178,14 +178,14 @@ async def test_answer_rechecks_company_key_access_after_consent(
         await revoke()
         assert (await client.post(path, json=consent)).status_code == 409
     else:
-        provider = paid.provider
+        resolve = paid_transport.resolve_answer_key
 
-        async def revoke_during_resolution(db, plan):
-            model = await provider(db, plan)
+        async def revoke_during_resolution(*args):
+            found = await resolve(*args)
             await revoke()
-            return model
+            return found
 
-        monkeypatch.setattr(paid, "provider", revoke_during_resolution)
+        monkeypatch.setattr(paid_transport, "resolve_answer_key", revoke_during_resolution)
 
     failed = await worker.run_once(db, run.id)
     assert failed and failed.status == "failed"

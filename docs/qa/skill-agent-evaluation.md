@@ -12,7 +12,7 @@
 | 4 | [작업 그래프](../../backend/app/agent_runtime/skill_evaluation_agent.py) · [시행 자료](../../backend/app/skills/intake/agent_materials.py) | 두 군은 같은 입력을 쓴다. [자료 구분](../../backend/tests/skill_intake/test_agent_material_visibility.py)에서 작업 모델의 요청, 파일, 도구 응답, 기록을 비교하고 [격리 재생](../../backend/tests/skill_intake/agent_replay_checks.py)으로 명령과 정리를 확인한다. |
 | 5 | [견적](../../backend/app/skills/intake/agent_quote.py) · [선예약](../../backend/app/skills/intake/agent_budget.py) · [복구](../../backend/app/skills/intake/agent_recovery.py) | [접수 조건](../../backend/tests/skill_intake/test_agent_admission.py), [독립 대기열](../../backend/tests/integration/test_skill_evaluation_queue_pg.py)과 [소유권 인계](../../backend/tests/integration/test_skill_agent_recovery_pg.py)를 확인한다. |
 | 6 | [편집기](../../frontend/src/components/skill/skill-case-editor.tsx) · [견적 확인](../../frontend/src/components/skill/skill-evaluation-estimate-dialog.tsx) · [실행 결과](../../frontend/src/components/skill/skill-agent-evaluation-detail.tsx) | [동의 중 변경](../../frontend/src/components/skill/__tests__/skill-evaluation-consent-lifetime.test.tsx)과 [실제 앱의 두 여정](../../.agents/skills/verify-moldy/features/skill-evaluation.md)을 확인한다. |
-| 7 | [연결 선택](../../backend/app/skills/intake/evaluation_routes.py) · [전송](../../backend/app/skills/intake/evaluation_send.py) | [장부 대조](../../backend/tests/skill_intake/test_agent_payments.py)에서 같은 모델과 서로 다른 모델, 기존 경로와 LLM Gateway, 직접 연결과 LiteLLM, agentgateway를 구분한다. |
+| 7 | [연결 선택](../../backend/app/skills/intake/evaluation_routes.py) · [전송](../../backend/app/skills/intake/evaluation_send.py) | [장부 대조](../../backend/tests/skill_intake/test_agent_payments.py)에서 같은 모델과 서로 다른 모델, 직접 연결과 LiteLLM, agentgateway를 구분한다. |
 
 ## 견적과 결과를 읽는 기준
 
@@ -64,7 +64,7 @@ E2E_FIXTURE_LOCALE=en bash .agents/skills/verify-moldy/scripts/skill-evaluation.
 
 격리 실행기는 같은 서버 이미지로 [포트 충돌 회귀](../../docker/opensandbox/test-sidecar-ports.py)를 먼저 실행한다. 이 시험에서는 Docker의 응답을 고정한다. 실제 실행 평가의 네트워크 보조 컨테이너를 시작할 때 포트가 이미 사용 중이고 이전 컨테이너의 삭제가 확인된 경우에만 새 포트를 배정한다. 최초 시도를 포함해 최대 세 번이며 같은 생성 요청과 통신 정책을 유지한다. 정리를 확인할 수 없거나 다른 오류가 발생하면 멈춘다. 사용자 명령과 유료 호출은 반복하지 않는다.
 
-새 견적은 LLM Gateway를 거쳐 예약한 시도로 한 번만 보낸다. 업그레이드 전에 접수한 실행은 견적에 기록된 전송 방법과 역할별 모델·단가를 유지한다. agentgateway에 연결하지 못했거나 인가 서버가 거절한 호출은 보내지 않은 것으로 보고 예약을 푼다. 그 밖에 결과를 모르는 호출은 미확정으로 두고 다시 보내지 않는다.
+유료 호출은 모두 LLM Gateway를 거쳐 예약한 시도로 한 번만 보낸다. 접수한 실행은 견적에 기록한 역할별 모델과 단가를 유지한다. 이전 버전에서 접수한 평가가 끝나지 않았으면 [업그레이드](../operator-setup.md#91-기존-설치-업그레이드)가 멈춘다. agentgateway에 연결하지 못했거나 인가 서버가 거절한 호출은 보내지 않은 것으로 보고 예약을 푼다. 그 밖에 결과를 모르는 호출은 미확정으로 두고 다시 보내지 않는다.
 
 ## 합성 과제 3종의 첫 실측
 

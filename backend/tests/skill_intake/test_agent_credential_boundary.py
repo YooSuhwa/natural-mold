@@ -24,7 +24,6 @@ from tests.skill_intake.test_agent_payments import PRICE, finalize, hold, spent
 from tests.skill_intake.test_agent_payments import funded as funded
 
 
-@pytest.mark.parametrize("funded", ["direct", "gateway"], indirect=True)
 @pytest.mark.parametrize("source", ["answer", "filename", "tool_result"])
 async def test_known_runner_credential_never_leaves_in_the_next_request(db, funded, source, caplog):
     caller = funded.caller

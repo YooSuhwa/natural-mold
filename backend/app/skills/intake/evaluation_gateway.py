@@ -1,7 +1,7 @@
 """Metered, single-send LiteLLM chat evaluations on a server-pinned origin."""
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
 import httpx
@@ -11,7 +11,8 @@ from app.agent_runtime.model_factory import supports_sampling
 from app.chat_gateway_origin import gateway_origin
 from app.config import settings
 from app.exceptions import AppError
-from app.outbound.client import outbound_http_client
+from app.llm_gateway.adapters import raw_chat
+from app.llm_gateway.guard import GatewayGuard
 from app.services.execution_contract.identity import digest
 
 from .evidence import held
@@ -139,35 +140,21 @@ def read_receipt(response: httpx.Response) -> Receipt:
     )
 
 
-@dataclass(frozen=True, slots=True)
-class Gateway:
-    url: str
-    key: str = field(repr=False)
-    model: str
-    limit: int
-
-    async def ainvoke(self, messages: list[tuple[str, str]]) -> Receipt:
-        system, user = messages
-        async with outbound_http_client(
-            https_only=True,
-            ssrf_guard=True,
-            environment_proxies=False,
-            follow_redirects=False,
-            timeout=settings.skill_evaluation_case_timeout_seconds,
-        ) as client:
-            response = await client.post(
-                endpoint(self.url) + "/chat/completions",
-                headers={"Authorization": "Bearer " + self.key},
-                json={
-                    "model": self.model,
-                    **({"temperature": 0} if supports_sampling(self.model) else {}),
-                    "max_tokens": self.limit,
-                    "stream": False,
-                    "messages": [
-                        {"role": "system", "content": system[1]},
-                        {"role": "user", "content": user[1]},
-                    ],
-                },
-            )
-            response.raise_for_status()
-            return read_receipt(response)
+async def ask(guard: GatewayGuard, system: str, user: str, limit: int) -> Receipt:
+    model = guard.route.model_name
+    body = {
+        "model": model,
+        **({"temperature": 0} if supports_sampling(model) else {}),
+        "max_tokens": limit,
+        "stream": False,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+    }
+    return await raw_chat(
+        guard,
+        "/chat/completions",
+        lambda response: read_receipt(response.raise_for_status()),
+        json=body,
+    )

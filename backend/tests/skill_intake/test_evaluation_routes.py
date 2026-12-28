@@ -77,7 +77,6 @@ def quote(ctx, routes, **options):
     return {
         "kind": "agent",
         "tenant": str(ctx.tenant_id),
-        "send_path": "legacy",
         "slots": [AGENT, GRADE] if "grade" in routes else [AGENT],
         "slot_routes": routes,
         "options": {"grader_model_id": "text_primary", **options},
@@ -135,10 +134,10 @@ async def test_text_only_model_grades_but_cannot_execute(db, ctx, availability):
     assert refused.value.code == "agent_tools_unsupported"
     plan = quote(ctx, routes, **CHOICE)
     for slot, route, name in ((AGENT, agent, "runner"), (GRADE, grade, "grader")):
-        actual, key, saved = await resolve_slot_provider(db, ctx, plan, slot)
-        assert (actual, key) == (route, f"synthetic-example-{name}")
-        assert str(saved.credential_id) == route["credential_id"]
-        model = await db.get_one(Model, saved.model_id)
+        actual, key = await resolve_slot_provider(db, ctx, plan, slot)
+        assert (actual, key.api_key) == (route, f"synthetic-example-{name}")
+        assert str(key.credential_id) == route["credential_id"]
+        model = await db.get_one(Model, key.model_id)
         assert model.model_name == f"example-{name}"
     routes.update(agent=grade, grade=agent)
     for slot in (AGENT, GRADE):
@@ -153,7 +152,7 @@ async def test_no_grading_target_does_not_need_a_grading_role(db, ctx):
     routes = await resolve_slot_routes(db, ctx, **CHOICE, has_grades=False)
     assert "grade" not in routes
     plan = quote(ctx, routes, **CHOICE)
-    actual, *_ = await resolve_slot_provider(db, ctx, plan, AGENT)
+    actual, _ = await resolve_slot_provider(db, ctx, plan, AGENT)
     assert actual["role"] == "text_primary"
     with pytest.raises(AppError, match="평가 조건"):
         await resolve_slot_provider(db, ctx, plan, GRADE)
@@ -208,9 +207,9 @@ async def test_company_selection_never_borrows_another_role_or_company(db, ctx):
     await db.commit()
     routes = await resolve_slot_routes(db, ctx)
     assert routes["agent"]["credential_id"] == str(own.id)
-    _, key, saved = await resolve_slot_provider(db, ctx, quote(ctx, routes), AGENT)
-    assert key == "company-key"
-    assert (saved.credential_id, saved.model_id) == (own.id, None)
+    _, key = await resolve_slot_provider(db, ctx, quote(ctx, routes), AGENT)
+    assert key.api_key == "company-key"
+    assert (key.credential_id, key.model_id) == (own.id, None)
     company.credential_id = platform.id
     await db.commit()
     with pytest.raises(AppError):
@@ -403,7 +402,6 @@ async def test_model_endpoint_must_match_credential_before_approval(db, ctx, mon
         ("slot_routes", []),
         ("slots", AGENT),
         ("slots", [GRADE]),
-        ("send_path", "unknown"),
     ],
 )
 async def test_incomplete_or_unplanned_slot_cannot_open_a_key(db, ctx, monkeypatch, field, value):

@@ -395,6 +395,8 @@ To fetch the public PyPI and npm archives directly, run `uv run --no-sync python
 
 Private chat imports and the evaluation worker default to enabled. Use `SKILL_INTAKE_CHAT_ENABLED=false` or `SKILL_EVALUATION_ENABLED=false` to disable them. Paid evaluations require a priced model, cost approval and separate consent for external transfer. Installation grants no command execution privileges.
 
+To upgrade an existing installation, stop accepting new paid evaluations, let the running ones finish, and then upgrade. If a paid evaluation is still unfinished, the migration stops without changing any data. The [upgrade guide](docs/operator-setup.md#91-기존-설치-업그레이드) lists the commands.
+
 For paid evaluations through LiteLLM, set `SKILL_EVALUATION_LITELLM_ORIGIN` to a trusted HTTPS origin and use its `/v1` endpoint for the OpenAI-compatible system model. Set `SKILL_EVALUATION_LITELLM_CALL_MAX_USD` to the gateway’s guaranteed per-call ceiling including fees. For agent execution, you can set a separate `SKILL_AGENT_EVALUATION_LITELLM_CALL_MAX_USD`. If omitted, execution uses the same ceiling as grading. Each ceiling must cover the maximum token cost for that role. The gateway must return a unique `x-litellm-call-id` per request, `x-litellm-response-cost` in USD and input/output token counts. Missing evidence leaves the charge pending without automatic retry. A reported overage is recorded and stops subsequent calls.
 
 Use the actual limits guaranteed by your gateway. The following values are examples.
