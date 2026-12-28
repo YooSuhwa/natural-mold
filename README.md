@@ -611,6 +611,8 @@ See the [environment file](backend/.env.example) for the full configuration.
 
 Personal workspaces and new companies start with project rooms, 3D Office, mid-run instructions, goals with completion criteria, work notifications and background subagents enabled. Existing companies keep their previous settings.
 
+When you upgrade an installation that copied an older `.env.example`, check `backend/.env` for an empty `GUARDRAIL_DEFAULT_TEMPLATE=`. It turns off the default secret blocking and card number redaction until a company saves its own policy. Delete the line or set it to `kr-minimum`, then restart.
+
 <details>
 <summary>Show key environment variables and defaults</summary>
 

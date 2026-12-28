@@ -569,6 +569,8 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 
 개인과 신규 회사에서는 프로젝트 룸, 3D Office, 실행 중 보충 지시, 목표와 완료 조건, 작업 종료 알림, 백그라운드 하위 에이전트를 기본으로 사용할 수 있습니다. 기존 회사는 이전 설정을 유지합니다.
 
+예전 `.env.example`을 복사해 쓰던 설치를 업그레이드할 때는 `backend/.env`에 빈 `GUARDRAIL_DEFAULT_TEMPLATE=`이 남아 있는지 확인하세요. 남아 있으면 회사 정책을 저장하기 전까지 비밀값 차단과 카드 번호 가림이 꺼집니다. 그 줄을 지우거나 `kr-minimum`을 넣고 재시작하세요.
+
 <details>
 <summary>주요 환경 변수와 기본값 보기</summary>
 
