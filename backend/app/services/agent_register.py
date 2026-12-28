@@ -1,4 +1,5 @@
 import csv
+import re
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -58,10 +59,12 @@ _HEADER = (
     "스킬 (출처·버전)",
 )
 _BATCH = 128
+_FORMULA_START = re.compile(r"(^|;|\r\n?|\n)(?=[^\S\r\n]*[=+\-@＝＋－＠])")
 
 
 def _cell(text: str) -> str:
-    return "'" + text if text.lstrip().startswith(("=", "+", "-", "@")) else text
+    """Keep a formula from starting here or where a spreadsheet may split the text."""
+    return _FORMULA_START.sub(r"\1'", text)
 
 
 def _lines(values: Iterable[str]) -> str:

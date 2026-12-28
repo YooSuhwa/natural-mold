@@ -92,6 +92,31 @@ async def test_register_covers_all_active_company_agents_only(
     assert inactive.id not in rows
 
 
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [
+        ("=1+1", "'=1+1"),
+        ("  @SUM(1)", "'  @SUM(1)"),
+        ("\t-1+1", "'\t-1+1"),
+        ("＝1＋1", "'＝1＋1"),
+        ("재고;=1+1", "재고;'=1+1"),
+        ("재고; +1", "재고;' +1"),
+        ("재고\n=1+1", "재고\n'=1+1"),
+        ("재고-발주 1+1 도우미 a=b", "재고-발주 1+1 도우미 a=b"),
+    ],
+)
+async def test_a_name_never_opens_as_a_spreadsheet_formula(
+    db: AsyncSession, client: AsyncClient, test_app: FastAPI, name: str, shown: str
+) -> None:
+    await grant_company_role(db, ME.id, "admin")
+    agent = await add_agent(db)
+    agent.name = name
+    await db.commit()
+    with acting_as(test_app, ME, TEST_ORG_ID):
+        rows = _read(await client.get(REGISTER))
+    assert rows[agent.id]["에이전트 이름"] == shown
+
+
 async def test_register_requires_a_company_role_even_for_platform_and_org_admins(
     db: AsyncSession, client: AsyncClient, test_app: FastAPI
 ) -> None:
