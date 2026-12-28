@@ -16,6 +16,8 @@ from app.guardrails.detectors import detect
 
 PACKS = ["common", "kr"]
 
+GOOGLE_KEY = "AIza" + "b7Q_-" * 7
+TAVILY_KEY = "tvly-dev-" + "b7Qx" * 8
 MUST_DETECT = [
     ("RRN", "900101-1234567", "주민등록번호 900101-1234567로 신청했습니다"),
     ("RRN", "0303154123456", "주민번호는 0303154123456이에요"),
@@ -36,6 +38,9 @@ MUST_DETECT = [
         "토큰 ghp_abcdefghijklmnopqrstuvwxyz0123456789입니다",
     ),
     ("SECRET", "postgres://moldy:hunter2@", "postgres://moldy:hunter2@db:5432/moldy 로 접속"),
+    ("SECRET", GOOGLE_KEY, f"구글 키는 {GOOGLE_KEY}입니다"),
+    ("SECRET", GOOGLE_KEY, f"GEMINI_API_KEY={GOOGLE_KEY}"),
+    ("SECRET", TAVILY_KEY, f"검색에는 {TAVILY_KEY}를 씁니다"),
 ]
 
 MUST_PASS = [
@@ -47,6 +52,8 @@ MUST_PASS = [
     "파이썬 3.12와 Node 22를 씁니다",
     "{{$credentials.api_key}} 자리에 값을 넣으세요",
     "학번 20241234",
+    "AIzawa Hiroshi and AI-assistant-for-everyone-in-the-company",
+    "tvly-guide.pdf를 참고하세요",
 ]
 
 
