@@ -232,8 +232,17 @@ async def verify_ag_ui_resume(
     )
     private_inputs: dict[str, dict[str, str]] = {}
     if policy is not None and policy.surface == "web_chat":
-        from app.conversation_gate.private_inputs import split_answer
+        from app.conversation_gate.private_inputs import private_binding, split_answer
 
+        await refuse_private_edits(
+            db,
+            context.tenant_id,
+            [
+                (item.response, asked)
+                for item in submitted
+                if not private_binding(asked := slots[item.interrupt_id]["value"])
+            ],
+        )
         submitted = tuple(
             [
                 SubmittedInterruptResponse(

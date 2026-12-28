@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import GatePolicy, current_web_ingress_policy
 from app.guardrails.detectors import number_text
+from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_DEPTH
 
 _LABEL: Final = re.compile(r"\[[^\[\]]{1,20}\]")
 
@@ -42,7 +43,9 @@ def reviewed_arguments(payload: object) -> frozenset[int]:
     return frozenset(id(args) for args in arguments if isinstance(args, dict))
 
 
-def _texts(value: Any) -> Iterator[str]:
+def _texts(value: Any, depth: int = 0) -> Iterator[str]:
+    if depth > MAX_QUEUE_INPUT_DEPTH:
+        raise GateRejected(GateReason.LIMIT_EXCEEDED)
     if isinstance(value, str):
         yield value
     elif isinstance(value, int | float) and not isinstance(value, bool):
@@ -50,10 +53,10 @@ def _texts(value: Any) -> Iterator[str]:
     elif isinstance(value, dict):
         for name, item in value.items():
             yield str(name)
-            yield from _texts(item)
+            yield from _texts(item, depth + 1)
     elif isinstance(value, list):
         for item in value:
-            yield from _texts(item)
+            yield from _texts(item, depth + 1)
 
 
 def _hidden(text: str, safe: str) -> list[str]:

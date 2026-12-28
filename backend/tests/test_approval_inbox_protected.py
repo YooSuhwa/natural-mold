@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 from typing import Any
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
+from fastapi import Response
 from httpx import AsyncClient
 from sqlalchemy import select
 from starlette.requests import Request
@@ -22,13 +25,23 @@ from app.models.conversation_run import ConversationRun
 from app.models.organization import Tenant
 from app.models.user import User
 from app.schemas.conversation_gate import SETTINGS_KEY, WEB_PUBLISHED_KEY, ConversationGateConfig
-from app.services import conversation_run_queue_worker, trace_storage
+from app.services import conversation_run_queue_worker, conversation_run_worker, trace_storage
+from app.services.ag_ui_server_submission import resume_command
 from tests.conftest import TestSession, override_get_current_user
 from tests.test_ag_ui_pending_checkpoint import PausedChat, ask, question
 from tests.test_ag_ui_pending_checkpoint import chat as chat
 
 APPROVE = {"decisions": [{"type": "approve"}]}
 MEMO = "alice@example.test로 다시 요청해 주세요"
+EMAIL = "bora@example.org"
+CARD = 4111111111111111
+SHOWN = {"amount": 1, "to": "[이메일]", "body": "note"}
+PRIVATE = {
+    "text": {"body": f"담당자 {EMAIL}에게 전달"},
+    "masked": {"to": EMAIL},
+    "integer": {"amount": CARD},
+    "decimal": {"amount": float(CARD)},
+}
 
 
 def _payload(**args: Any) -> dict[str, Any]:
@@ -46,7 +59,8 @@ def started(chat: PausedChat, monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     monkeypatch.setattr(conversation_run_queue_worker, "async_session", TestSession)
     monkeypatch.setattr(checkpointer, "_checkpointer", chat.saver)
     start = AsyncMock()
-    monkeypatch.setattr(conversation_run_queue_worker, "start_conversation_run", start)
+    for worker in (conversation_run_queue_worker, conversation_run_worker):
+        monkeypatch.setattr(worker, "start_conversation_run", start)
     return start
 
 
@@ -61,11 +75,11 @@ def _delivered(started: AsyncMock, child: ConversationRun) -> dict[str, Any]:
     return decision
 
 
-async def _protect(chat: PausedChat, **config: Any) -> None:
+async def _protect(chat: PausedChat, mode: Any = "enforce", **config: Any) -> None:
     tenant = await chat.db.get_one(Tenant, chat.context.tenant_id)
     tenant.settings = {
         **(tenant.settings or {}),
-        SETTINGS_KEY: ConversationGateConfig(web_mode="enforce", **config).model_dump(),
+        SETTINGS_KEY: ConversationGateConfig(web_mode=mode, **config).model_dump(),
         WEB_PUBLISHED_KEY: True,
     }
     await chat.db.commit()
@@ -76,8 +90,9 @@ async def _ask(
 ) -> ApprovalRequest:
     """Stop the protected turn on ``nodes``; the approval among them is recorded."""
     policy = await current_web_ingress_policy(chat.db, chat.context.tenant_id)
-    assert policy.mode == "enforce" and policy.surface == "web_chat"
-    chat.run.metadata_json = {ADMISSION_METADATA_KEY: policy.to_snapshot()}
+    if policy.mode != "off":
+        assert policy.surface == "web_chat"
+        chat.run.metadata_json = {ADMISSION_METADATA_KEY: policy.to_snapshot()}
     graph = chat.graph(**{name: ask(payload) for name, payload in nodes.items()})
     paused = await graph.ainvoke({"answers": []}, chat.config(), durability="sync")
     if persist:
@@ -110,6 +125,32 @@ async def _ask(
 
 async def _decide(client: AsyncClient, row: ApprovalRequest, body: dict[str, Any]) -> Any:
     return await client.post(f"/api/approvals/{row.id}/decision", json=body)
+
+
+@pytest.fixture
+def answer_from(
+    chat: PausedChat, client: AsyncClient, monkeypatch: pytest.MonkeyPatch, where: str
+) -> Any:
+    monkeypatch.setattr(
+        "app.routers.conversation_ag_ui_commands.ag_ui_run_response",
+        AsyncMock(side_effect=lambda *_: Response()),
+    )
+
+    async def send(row: ApprovalRequest, decision: dict[str, Any]) -> Any:
+        decisions = {"decisions": [decision]}
+        if where == "inbox":
+            return await _decide(client, row, decisions)
+        answer = {"interruptId": row.interrupt_id, "status": "resolved", "payload": decisions}
+        return await client.post(
+            f"/api/conversations/{chat.conversation.id}/ag-ui/runs",
+            json=resume_command(chat.conversation.id, uuid4(), [answer]),
+        )
+
+    return send
+
+
+def _edit(**args: Any) -> dict[str, Any]:
+    return {"type": "edit", "edited_action": {"args": args}}
 
 
 async def _children(chat: PausedChat) -> list[ConversationRun]:
@@ -189,6 +230,99 @@ async def test_the_memo_is_refused_when_the_company_blocks_private_data(
     assert result.json()["error"]["code"] == "CONVERSATION_GATE_POLICY_BLOCKED"
     await _still_pending(chat, row)
     started.assert_not_awaited()
+
+
+@pytest.mark.parametrize("where", ["inbox", "chat"])
+@pytest.mark.parametrize("private", PRIVATE.values(), ids=PRIVATE)
+@pytest.mark.parametrize("on_detection", ["redact", "block"])
+async def test_an_edit_that_adds_private_data_is_refused_before_it_is_kept(
+    chat: PausedChat,
+    started: AsyncMock,
+    answer_from: Any,
+    private: dict[str, Any],
+    on_detection: str,
+) -> None:
+    await _protect(chat, on_detection=on_detection)
+    row = await _ask(chat, review=_payload(**SHOWN))
+
+    refused = await answer_from(row, _edit(**SHOWN | private))
+
+    assert refused.status_code == 422, refused.text
+    error = refused.json()["error"]
+    assert error["code"] == "CONVERSATION_GATE_PRIVATE_EDIT"
+    assert "개인정보를 빼고 다시 고쳐 주세요" in error["message"]
+    await _still_pending(chat, row)
+    started.assert_not_awaited()
+
+    corrected = SHOWN | {"amount": 2, "body": "short note"}
+    result = await answer_from(row, _edit(**corrected))
+
+    assert result.status_code == 200, result.text
+    [child] = await _children(chat)
+    assert _delivered(started, child)["edited_action"]["args"] == corrected
+
+
+@pytest.mark.parametrize("where", ["inbox", "chat"])
+@pytest.mark.parametrize("private", PRIVATE.values(), ids=PRIVATE)
+@pytest.mark.parametrize("mode", ["observe", "off"])
+async def test_a_company_that_does_not_enforce_takes_any_edit(
+    chat: PausedChat, started: AsyncMock, answer_from: Any, private: dict[str, Any], mode: str
+) -> None:
+    if mode != "off":
+        await _protect(chat, mode)
+    row = await _ask(chat, review=_payload(**SHOWN))
+    typed = SHOWN | private
+
+    result = await answer_from(row, _edit(**typed))
+
+    assert result.status_code == 200, result.text
+    await chat.db.refresh(row)
+    [child] = await _children(chat)
+    assert (row.status, _delivered(started, child)["edited_action"]["args"]) == ("edited", typed)
+
+
+@pytest.mark.parametrize("where", ["inbox", "chat"])
+@pytest.mark.parametrize("on_detection", ["redact", "block"])
+async def test_an_edit_keeps_what_the_card_already_showed(
+    chat: PausedChat, started: AsyncMock, answer_from: Any, on_detection: str
+) -> None:
+    await _protect(chat, on_detection=on_detection)
+    shown = {"to": EMAIL, "amount": CARD, "body": "note"}
+    row = await _ask(chat, review=_payload(**shown))
+    typed = shown | {"body": "short note"}
+
+    result = await answer_from(row, _edit(**typed))
+
+    assert result.status_code == 200, result.text
+    await chat.db.refresh(row)
+    [child] = await _children(chat)
+    assert (row.status, _delivered(started, child)["edited_action"]["args"]) == ("edited", typed)
+
+
+@pytest.mark.parametrize("where", ["inbox", "chat"])
+async def test_a_card_that_asks_for_the_recipient_takes_the_address(
+    chat: PausedChat, started: AsyncMock, answer_from: Any
+) -> None:
+    await _protect(chat)
+    name = "confirm_gmail_recipient"
+    config = {"action_name": name, "allowed_decisions": ["edit", "reject"]}
+    args = {"to": "[이메일]", "subject": "note", "body": "reviewed"}
+    row = await _ask(
+        chat,
+        review={
+            "action_requests": [{"name": name, "args": args}],
+            "review_configs": [config | {"private_binding": "g" * 64}],
+        },
+    )
+
+    result = await answer_from(row, _edit(**args | {"to": EMAIL}))
+
+    assert result.status_code == 200, result.text
+    await chat.db.refresh(row)
+    [child] = await _children(chat)
+    sent = _delivered(started, child)["edited_action"]["args"]
+    assert (row.status, sent) == ("edited", args | {"to": sent["to"]})
+    assert re.fullmatch("[g-v]{32}", sent["to"])
 
 
 async def test_a_changed_policy_refuses_the_decision(

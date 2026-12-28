@@ -14,7 +14,7 @@ import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, Final
 from uuid import UUID
 
 from email_validator import EmailNotValidError, validate_email
@@ -27,7 +27,7 @@ from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.tool_tickets import LETTERS as _LETTERS
 from app.conversation_gate.tool_tickets import MARKER, recover, source_key
-from app.conversation_gate.web_content import checked_json
+from app.conversation_gate.web_content import NO_IDS, ServerIds, checked_json
 from app.guardrails.middleware import Guard
 
 type PrivateInputs = dict[str, dict[str, str]]
@@ -138,6 +138,18 @@ def _validate(field: str, value: Any) -> str:
     return value
 
 
+_REVIEWED_EDITS: Final[ServerIds] = {
+    "decisions": {"edited_action": {"args": lambda args: isinstance(args, dict)}}
+}
+
+
+def private_binding(pending: Any) -> str | None:
+    configs = pending.get("review_configs") if isinstance(pending, dict) else None
+    if not isinstance(configs, list) or len(configs) != 1 or not isinstance(configs[0], dict):
+        return None
+    return configs[0].get("private_binding") or None
+
+
 async def split_answer(
     policy: GatePolicy,
     pending: dict[str, Any],
@@ -148,19 +160,18 @@ async def split_answer(
     conversation_id: UUID | None = None,
     tickets: str | None = None,
 ) -> dict[str, Any]:
-    safe = await checked_json(policy, response, direction="ingress")
-    configs = pending.get("review_configs")
-    if not isinstance(configs, list) or len(configs) != 1 or not isinstance(configs[0], dict):
-        return safe
-    binding = configs[0].get("private_binding")
+    binding = private_binding(pending)
+    safe = await checked_json(
+        policy, response, direction="ingress", ids=NO_IDS if binding else _REVIEWED_EDITS
+    )
     if not binding:
         return safe
+    [config] = pending["review_configs"]
     [action] = pending["action_requests"]
     [choice] = response["decisions"]
     if choice["type"] == "reject":
         return safe
     if action["name"] == "confirm_private_arguments":
-        config = configs[0]
         if (
             policy.surface != "web_chat"
             or choice["type"] != "approve"
