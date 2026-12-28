@@ -59,7 +59,7 @@ _HEADER = (
     "스킬 (출처·버전)",
 )
 _BATCH = 128
-_FORMULA_START = re.compile(r"(^|;|\r\n?|\n)(?=[^\S\r\n]*[=+\-@＝＋－＠])")
+_FORMULA_START = re.compile(r"(^|;|\r\n?|\n)(?=(?:[^\S\r\n]|\")*[=+\-@＝＋－＠])")
 
 
 def _cell(text: str) -> str:
