@@ -39,7 +39,15 @@ from tests.test_asked_calls import ask
 from tests.test_conversations_router import completed_local_run as completed_local_run
 from tests.test_workflow_runs import FakeAgent, _job, _published, _start, publish
 from tests.tool_gateway.test_preapproval_resume import local_worker as local_worker
-from tests.tool_gateway.test_schedule_approvals import QUESTION, SENT, Schedule, approve, purge
+from tests.tool_gateway.test_schedule_approvals import (
+    QUESTION,
+    SENT,
+    Schedule,
+    approve,
+    let_it_expire,
+    purge,
+    set_connection,
+)
 from tests.tool_gateway.test_schedule_approvals import schedule as schedule
 from tests.workflow_fixtures import CLASSIFY_SCHEMA
 
@@ -377,6 +385,19 @@ async def test_an_approved_step_goes_on_as_it_started(
     assert await _job(run["id"]) == {"outcome": "completed"}
     assert schedule.sent == sent
     assert schedule.model.offered[-1] == schedule.model.offered[0]
+
+
+@pytest.mark.usefixtures("local_worker")
+async def test_a_step_that_cannot_go_on_fails_when_its_card_expires(schedule: Schedule) -> None:
+    run = await _start(schedule.client, await publish(schedule.client, schedule.agent.id))
+    assert await _job(run["id"]) == {"outcome": "waiting"}
+
+    await set_connection(schedule.tool, "revoked")
+    await let_it_expire()
+    assert await _job(run["id"]) == {"outcome": "failed"}
+    detail = (await schedule.client.get(f"/api/workflow-runs/{run['id']}")).json()
+    step = detail["steps"][-1]
+    assert (step["status"], step["error_code"]) == ("failed", "approval_expired")
 
 
 @pytest.mark.asyncio

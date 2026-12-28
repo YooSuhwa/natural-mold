@@ -177,7 +177,7 @@ def _record(step: WorkflowStepRun, status: str, outcome: Any, secret_values: Ite
 
 
 async def abandon(tenant: TenantScoped, request_ids: Iterable[uuid.UUID]) -> None:
-    """A waiting step whose requests were all retired without a decision fails."""
+    """A waiting step whose requests all ended and resumed nothing fails."""
     async with tenant_session(tenant, maker=async_session) as db:
         rows = list(
             (
@@ -186,7 +186,7 @@ async def abandon(tenant: TenantScoped, request_ids: Iterable[uuid.UUID]) -> Non
                         ApprovalRequest.id.in_(list(request_ids)),
                         ApprovalRequest.kind == "tool",
                         ApprovalRequest.workflow_step_run_id.is_not(None),
-                        ApprovalRequest.status == "canceled",
+                        ApprovalRequest.status.in_(("canceled", "expired")),
                     )
                 )
             ).scalars()

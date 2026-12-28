@@ -39,6 +39,7 @@ from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.agent_trigger import AgentTrigger
 from app.models.agent_trigger_run import AgentTriggerRun
+from app.models.credential import Credential
 from app.models.organization import Tenant
 from app.models.tool import AgentToolLink
 from app.models.user import User
@@ -136,6 +137,24 @@ async def approve(client: AsyncClient) -> None:
     registry = get_run_task_registry()
     async with asyncio.timeout(60):
         await asyncio.gather(*(t for i in registry.active_run_ids() if (t := registry.get(i))))
+
+
+async def set_connection(tool: Tool, status: str) -> None:
+    """``revoked``: the account of the tool was disconnected, and its agent cannot run."""
+    async with TestSession() as db:
+        account = update(Credential).where(Credential.id == tool.credential_id)
+        await db.execute(account.values(status=status))
+        await db.commit()
+
+
+async def let_it_expire() -> None:
+    """Nobody answers the one card that waits before its deadline."""
+    async with TestSession() as db:
+        pending = select(ApprovalRequest).where(ApprovalRequest.status == "pending")
+        [card] = await db.scalars(pending)
+        card.expires_at = service.now() - timedelta(minutes=1)
+        await db.commit()
+    assert await inbox.expire_due() == 1
 
 
 @dataclass
@@ -303,14 +322,47 @@ async def test_a_call_without_an_approval_is_never_sent(schedule: Schedule, answ
         [card] = await schedule.waiting()
         limit = timedelta(minutes=settings.approval_ttl_minutes)
         assert timedelta(0) < service.aware(card.expires_at) - service.now() <= limit
-        async with TestSession() as db:
-            row = await db.get_one(ApprovalRequest, card.id)
-            row.expires_at = service.now() - timedelta(minutes=1)
-            await db.commit()
-        assert await inbox.expire_due() == 1
+        await let_it_expire()
         ended = await schedule.continued()
         assert (ended.status, ended.reason_code) == ("failed", "approval_expired")
     assert not schedule.sent and not await schedule.waiting()
+
+
+async def test_an_expired_card_keeps_the_schedule_until_its_agent_has_closed_the_turn(
+    schedule: Schedule, request: pytest.FixtureRequest
+) -> None:
+    """The next run of the schedule would otherwise start in the same chat."""
+    await schedule.fire("inbox")
+    request.getfixturevalue("worker_site")
+    worker = await run_worker()
+    await let_it_expire()
+    assert (await schedule.run()).status == "waiting"
+
+    await work(worker)
+    ended = await schedule.continued()
+    assert (ended.status, ended.reason_code) == ("failed", "approval_expired")
+
+
+async def test_a_card_that_expires_when_the_run_cannot_go_on_frees_the_schedule(
+    schedule: Schedule,
+) -> None:
+    """Without its account the run takes no answer, so nothing closes the turn."""
+    schedule.model.steps = [purge("one"), purge("two")]
+    await schedule.fire("inbox")
+    await set_connection(schedule.tool, "revoked")
+    await let_it_expire()
+    ended = await schedule.run()
+    assert (ended.status, ended.reason_code) == ("failed", "approval_expired")
+    assert ended.error_message == "approval_expired"
+
+    await set_connection(schedule.tool, "active")
+    await trigger_executor.execute_trigger(str(schedule.trigger.id))
+    await approve(schedule.client)
+    async with TestSession() as db:
+        newest = select(AgentTriggerRun).order_by(AgentTriggerRun.started_at.desc()).limit(1)
+        latest = await db.scalar(newest)
+    assert latest is not None and latest.id != ended.id
+    assert (latest.status, schedule.sent) == ("success", [SENT])
 
 
 @pytest.mark.parametrize("answer", [APPROVE, REJECT], ids=["approved", "rejected"])

@@ -50,7 +50,14 @@ from tests.test_run_commands import run_worker, work
 from tests.test_run_commands import worker_site as worker_site
 from tests.tool_gateway.test_names import attach_account, registered
 from tests.tool_gateway.test_preapproval_resume import local_worker as local_worker
-from tests.tool_gateway.test_schedule_approvals import QUESTION, StepModel, add_sub_agent, approve
+from tests.tool_gateway.test_schedule_approvals import (
+    QUESTION,
+    StepModel,
+    add_sub_agent,
+    approve,
+    let_it_expire,
+    set_connection,
+)
 
 pytestmark = pytest.mark.usefixtures("concurrent_sqlite_sessions", "local_worker")
 
@@ -221,6 +228,19 @@ async def test_an_approved_run_goes_on_as_its_caller_started_it(
     read = await api.client.get(f"/v1/runs/{asked['id']}", headers=api.headers)
     assert (read.json()["status"], api.sent) == ("succeeded", sent)
     assert api.model.offered[-1] == api.model.offered[0]
+
+
+async def test_a_run_that_cannot_go_on_fails_when_its_card_expires(api: Api) -> None:
+    await api.company("approval")
+    api.deployment.approval_policy = "inbox"
+    await api.db.commit()
+    asked = (await api.ask()).json()
+    assert asked["status"] == "waiting"
+
+    await set_connection(api.tool, "revoked")
+    await let_it_expire()
+    read = (await api.client.get(f"/v1/runs/{asked['id']}", headers=api.headers)).json()
+    assert read["status"] == "failed" and read["error"]["code"] == "APPROVAL_EXPIRED", read
 
 
 @pytest.mark.parametrize("leased", [False, True], ids=["owned", "leased"])
