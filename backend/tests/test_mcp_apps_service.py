@@ -998,3 +998,4 @@ async def test_a_widget_cannot_reuse_its_originating_chat_approval(
             db, context, tool_name="refresh_weather", arguments={}
         )
     assert failure.value.status_code == 403
+    assert "승인이 필요합니다" in failure.value.message

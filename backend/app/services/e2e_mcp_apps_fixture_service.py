@@ -13,6 +13,7 @@ from app.authz.org_context import OrgContext
 from app.models.conversation_run import ConversationRun
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
+from app.models.resource_policy import ResourcePolicy
 from app.services import conversation_run_service
 
 
@@ -72,6 +73,15 @@ async def create_fixture_records(
     links = [AgentMcpToolLink(agent_id=agent_id, mcp_tool_id=tool.id) for tool in tools]
     await assign_tool_names(db, agent_id, [], links)
     db.add_all(links)
+    db.add_all(
+        ResourcePolicy(
+            tenant_id=context.tenant_id,
+            resource_key=f"mcp:{tool.id}",
+            default_mode="never",
+            allowed_modes=["never"],
+        )
+        for tool in tools
+    )
     run = await conversation_run_service.create_run(
         db,
         conversation_id=conversation_id,

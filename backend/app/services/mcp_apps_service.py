@@ -182,7 +182,7 @@ async def call_bound_tool(
         if result.reason == "invalid_arguments":
             raise McpAppsError("mcp_app_arguments_invalid", "invalid MCP App tool arguments", 422)
         if result.outcome == "refused":
-            raise McpAppsError("mcp_app_tool_forbidden", "app tool is not linked or callable", 403)
+            raise McpAppsError("mcp_app_tool_forbidden", str(result.content), 403)
         raw = (
             result.content
             if result.outcome == "success" and isinstance(result.content, dict)
