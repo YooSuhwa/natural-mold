@@ -33,6 +33,7 @@ from app.conversation_gate.policy import (
     GateScope,
     saved_content_policy,
 )
+from app.conversation_gate.server_ids import server_ids
 from app.conversation_gate.web_names import declared_names
 from app.exceptions import AppError
 from app.guardrails.actions import apply
@@ -159,11 +160,14 @@ async def admit_input(
     if not policies.product_path_integrated("web_ingress") and policy.surface != "room_text":
         raise GateRejected(GateReason.ROLLOUT_PAUSED)
     observed: Counter[str] = Counter()
+    given = server_ids(value.get("payload")) if scope.purpose == "delivery" else frozenset()
 
     async def inspect(item: Any, depth: int = 0, *, key: str = "") -> Any:
         if depth > MAX_QUEUE_INPUT_DEPTH:
             raise GateRejected(GateReason.LIMIT_EXCEEDED)
         if isinstance(item, str):
+            if item in given:
+                return item
             if (
                 scope.purpose in {"inbox", "delivery"}
                 and key
@@ -201,7 +205,8 @@ async def admit_input(
             for key, part in item.items():
                 if not isinstance(key, str):
                     raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-                await inspect_text(policy, key, identifier="runtime")
+                if key not in given:
+                    await inspect_text(policy, key, identifier="runtime")
                 result[key] = await inspect(part, depth + 1, key=key)
             return result
         return item

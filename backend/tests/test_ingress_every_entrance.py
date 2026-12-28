@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import trigger_executor
 from app.config import settings
+from app.conversation_gate.decisions import GateRejected
 from app.conversation_gate.ingress import admit
 from app.conversation_gate.policy import current_web_ingress_policy
 from app.conversation_runs.inbox import (
@@ -360,6 +361,117 @@ async def test_private_command_reuses_only_the_same_policy_and_payload(
     assert await open_delivery(db, identity, second) == payload
     await _policy(db)
     assert CONTACT not in str(await open_delivery(db, identity, second))
+
+
+SLOT = "7f15052434b9b5df9e7769b10f4205b4"
+TASK = "6654b382-643d-0f6c-f1b7-e77452092331"
+TOOLS = f"tools:{TASK}"
+REVIEW = "HumanInTheLoopMiddleware.after_model:caed4fe2-f960-2de3-d113-4310024d07a1"
+RECORD = "59edadbf-c483-438b-977b-b352a8ed493b"
+APPROVED = {"decisions": [{"type": "approve"}]}
+COMMAND = "conversation_run_inputs.command.v1"
+CARD_ANSWER = "ag_ui_command_receipts.delivery_encrypted.v1"
+CARD = "4111111111111111"
+HIDDEN = f"abcdefab{CARD}abcdefab"
+
+
+async def _seal(db: AsyncSession, purpose: str, payload: dict[str, Any]) -> Any:
+    target, _ = await _pair()
+    await _policy(db)
+    identity = DeliveryIdentity(
+        OWNER.tenant_id,
+        OWNER.org_id,
+        OWNER.user_id,
+        target,
+        "public",
+        uuid4(),
+        "resume",
+        uuid4(),
+        "checkpoint",
+        purpose=purpose,
+    )
+    return await open_delivery(db, identity, await admit_private_delivery(db, identity, payload))
+
+
+@pytest.mark.parametrize(
+    ("purpose", "payload"),
+    [
+        (
+            COMMAND,
+            {"respond": {"interrupt_id": SLOT, "namespace": [TOOLS], "response": APPROVED}},
+        ),
+        (
+            COMMAND,
+            {
+                "respond": {
+                    "responses": [
+                        {
+                            "interrupt_id": SLOT,
+                            "namespace": [TOOLS, "1", REVIEW],
+                            "response": APPROVED,
+                        }
+                    ]
+                }
+            },
+        ),
+        (
+            COMMAND,
+            {
+                "respond": {
+                    "interrupt_id": SLOT,
+                    "namespace": [f"{TOOLS}|{REVIEW}"],
+                    "response": APPROVED,
+                }
+            },
+        ),
+        (CARD_ANSWER, {"response": {SLOT: APPROVED}, "interruptIds": [SLOT]}),
+        (COMMAND, {"team_reply_resume": {"message": RECORD, "interrupt": SLOT, "version": "1"}}),
+        ("moldy.team-reply.v1", {"interrupt": SLOT, "revision": 1}),
+        (
+            "approval_requests.room_answer.v1",
+            {"type": "room_peer_reply", "result_id": RECORD, "slot": "a" * 64},
+        ),
+    ],
+    ids=["answer", "nested", "joined", "chat card", "team", "team reply", "room reply"],
+)
+async def test_a_sealed_answer_keeps_the_ids_the_server_gave(
+    db: AsyncSession, purpose: str, payload: dict[str, Any]
+) -> None:
+    assert await _seal(db, purpose, payload) == payload
+
+
+@pytest.mark.parametrize(
+    ("purpose", "payload", "private"),
+    [
+        (COMMAND, {"respond": {"interrupt_id": "900101-1234567"}}, "900101-1234567"),
+        (
+            COMMAND,
+            {"respond": {"interrupt_id": SLOT, "namespace": [f"900101-1234567:{TASK}"]}},
+            "900101-1234567",
+        ),
+        (
+            COMMAND,
+            {"respond": {"interrupt_id": SLOT, "namespace": [f"tools{CARD}:{TASK}"]}},
+            CARD,
+        ),
+        (
+            COMMAND,
+            {"respond": {"interrupt_id": SLOT, "response": {"interrupt_id": HIDDEN}}},
+            CARD,
+        ),
+        (COMMAND, {"respond": {"interrupt_id": SLOT, "response": {HIDDEN: "네"}}}, CARD),
+        (CARD_ANSWER, {"response": {HIDDEN: APPROVED}, "interruptIds": [SLOT]}, CARD),
+    ],
+    ids=["slot", "node name", "digits in a name", "answer value", "answer key", "other slot"],
+)
+async def test_private_data_does_not_pass_as_a_server_id(
+    db: AsyncSession, purpose: str, payload: dict[str, Any], private: str
+) -> None:
+    try:
+        kept = await _seal(db, purpose, payload)
+    except GateRejected:
+        return
+    assert private not in str(kept)
 
 
 @pytest.mark.parametrize("changed", [True, False])
