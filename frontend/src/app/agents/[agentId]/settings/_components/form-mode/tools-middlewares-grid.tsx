@@ -158,6 +158,10 @@ function ToolsSkillsBox({
     onToggleMcpTool,
     onToggleSkill,
   ])
+  const repeated = useMemo(() => {
+    const names = items.map((item) => item.name)
+    return new Set(names.filter((name, at) => names.indexOf(name) !== at))
+  }, [items])
 
   const isEmpty = items.length === 0
 
@@ -165,8 +169,8 @@ function ToolsSkillsBox({
     <div className="rounded-lg border">
       <div className="flex items-center justify-between border-b px-4 py-2">
         <div className="flex min-w-0 items-center gap-2">
-          <WrenchIcon className="size-4 text-muted-foreground" />
-          <span className="text-sm font-medium">{t('title')}</span>
+          <WrenchIcon className="size-4 shrink-0 text-muted-foreground" />
+          <span className="shrink-0 text-sm font-medium">{t('title')}</span>
           {!isLoading && !isEmpty && (
             <span className="truncate text-xs text-muted-foreground">
               {t('toolsCount', { n: selectedTools.length })} ·{' '}
@@ -198,7 +202,11 @@ function ToolsSkillsBox({
                 )
               }
               name={item.name}
-              callName={item.callName ? t('callName', { name: item.callName }) : undefined}
+              callName={
+                item.callName && (item.callName !== item.name || repeated.has(item.name))
+                  ? t('callName', { name: item.callName })
+                  : undefined
+              }
               warning={item.unsupportedStdio ? mcp('unsupportedStdio') : undefined}
               note={links.sharedIds.has(item.id) ? ta('sharedLink') : undefined}
               pin={

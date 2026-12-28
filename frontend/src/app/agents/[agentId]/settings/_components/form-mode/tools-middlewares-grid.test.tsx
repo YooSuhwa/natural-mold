@@ -46,6 +46,37 @@ it('목록에서 표시 이름이 바뀌어도 에이전트에 저장한 호출 
   }
 })
 
+it('이름과 같은 호출 이름은 같은 이름의 도구가 또 있을 때만 보여 준다', () => {
+  const access = agentAccessOf({
+    tools: [{ id: 'weather', name: '오늘 날씨', call_name: 'http_1a2b3c4d' }],
+    mcp_tools: [
+      { id: 'city', name: 'lookup', server_id: 'a', call_name: 'lookup' },
+      { id: 'area', name: 'lookup', server_id: 'b', call_name: 'lookup_area' },
+      { id: 'stock', name: 'stock', server_id: 'b', call_name: 'stock' },
+    ],
+  })
+  render(
+    <AgentAccessProvider access={access}>
+      <ToolsMiddlewaresGrid
+        selectedToolIds={new Set(['weather'])}
+        onToggleTool={vi.fn()}
+        selectedMcpToolIds={new Set(['city', 'area', 'stock'])}
+        onToggleMcpTool={vi.fn()}
+        selectedSkillIds={new Set()}
+        onToggleSkill={vi.fn()}
+        selectedMiddlewareTypes={new Set()}
+        onToggleMiddleware={vi.fn()}
+      />
+    </AgentAccessProvider>,
+  )
+  expect(screen.getByText('stock')).toBeInTheDocument()
+  expect(screen.getAllByText(/^호출 이름 /).map((line) => line.textContent)).toEqual([
+    '호출 이름 http_1a2b3c4d',
+    '호출 이름 lookup',
+    '호출 이름 lookup_area',
+  ])
+})
+
 it('일반 도구와 MCP 도구를 독립적으로 고정하고 편집할 수 없으면 고정 버튼을 숨긴다', async () => {
   const user = userEvent.setup()
   const toggle = vi.fn()
