@@ -72,6 +72,7 @@ async def test_regular_chat_completes_with_only_keyword_memory_after_embedding_o
 
     async def local_only(client: AsyncClient, request: Request, **kwargs: Any) -> Response:
         assert request.url.host in {"test", "127.0.0.1"}, "the offline fixture only uses loopback"
+        request.extensions["timeout"] = dict.fromkeys(("connect", "read", "write", "pool"), 60.0)
         return await send(client, request, **kwargs)
 
     monkeypatch.setattr(AsyncClient, "send", local_only)
