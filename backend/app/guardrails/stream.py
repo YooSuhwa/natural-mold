@@ -74,7 +74,7 @@ class StreamRedactor:
         endless = len(unfinished) > LONGEST
         if endless:
             unfinished = ""
-        keep = max(LOOKBACK, len(unfinished))
+        keep = LOOKBACK + len(unfinished)
         if not endless and last_word_start(held[:-keep]) < BURST:
             self._held[key] = held
             return ""

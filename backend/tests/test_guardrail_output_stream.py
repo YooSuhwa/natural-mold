@@ -12,6 +12,7 @@ import uuid
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
+import pytest
 from langchain_core.callbacks import AsyncCallbackManagerForLLMRun, CallbackManagerForLLMRun
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
@@ -236,6 +237,28 @@ async def test_a_value_split_at_the_release_point_is_held_until_it_is_whole() ->
 
     assert RRN not in "".join(released)
     assert "[주민등록번호]" in "".join(released)
+
+
+@pytest.mark.parametrize(
+    "rest",
+    [
+        "](https://pay.example.com/cards/detail?ref=" + "ab12cd34-" * 12 + "z) ",
+        ",https://pay.example.com/receipts/" + "9f8e7d6c/" * 12 + " ",
+    ],
+)
+async def test_a_card_number_joined_to_a_long_address_is_never_streamed(rest: str) -> None:
+    from app.guardrails.middleware import _StreamGuard
+    from app.guardrails.stream import StreamRedactor
+
+    card = "4111 1111 1111 1111"
+    for start in range(200, 456, 8):
+        redactor = StreamRedactor(_StreamGuard(Guard(BUILTIN_TEMPLATES["kr-minimum"], None)))
+        answer = ("가나다 " * 120)[:start] + f" [{card}{rest}" + "끝. " * 120
+        shown = ""
+        for at in range(0, len(answer), 4):
+            shown += await redactor.feed(("r", 0, "text"), answer[at : at + 4], "output")
+        assert card not in shown, start
+        assert "[카드번호]" in shown
 
 
 async def test_moldys_protocol_ingestion_carries_only_checked_text() -> None:
