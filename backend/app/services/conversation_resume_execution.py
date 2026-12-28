@@ -19,6 +19,7 @@ from app.authz.conversation_scope import require_conversation_agent_id
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import prepare_delivery_key
 from app.chat_recovery.admitted_resume import admitted_resume
+from app.conversation_gate.reviewed_edits import refuse_private_edits
 from app.conversation_runs.commands import store_respond
 from app.conversation_runs.jobs import enqueue_stored_run
 from app.conversation_runs.site import requires_task_worker, runs_on_worker
@@ -139,6 +140,12 @@ async def resume_conversation(
     from app.services.moldy_access_run import guard_resume
 
     await guard_resume(db, context, parent_run, resume)
+    asked = {interrupt["id"]: interrupt["value"] for interrupt in pending_interrupts}
+    await refuse_private_edits(
+        db,
+        context.tenant_id,
+        [(item.response, asked.get(item.interrupt_id)) for item in resume.submitted],
+    )
     if not await resume_documents_available(
         db, context, parent_run, {item.interrupt_id: item.response for item in resume.submitted}
     ):

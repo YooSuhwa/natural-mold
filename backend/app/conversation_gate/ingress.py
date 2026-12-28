@@ -33,6 +33,7 @@ from app.conversation_gate.policy import (
     GateScope,
     saved_content_policy,
 )
+from app.conversation_gate.reviewed_edits import reviewed_arguments
 from app.conversation_gate.server_ids import server_ids
 from app.conversation_gate.web_names import declared_names
 from app.exceptions import AppError
@@ -161,6 +162,9 @@ async def admit_input(
         raise GateRejected(GateReason.ROLLOUT_PAUSED)
     observed: Counter[str] = Counter()
     given = server_ids(value.get("payload")) if scope.purpose == "delivery" else frozenset()
+    reviewed = (
+        reviewed_arguments(value.get("payload")) if scope.purpose == "delivery" else frozenset()
+    )
 
     async def inspect(item: Any, depth: int = 0, *, key: str = "") -> Any:
         if depth > MAX_QUEUE_INPUT_DEPTH:
@@ -201,6 +205,8 @@ async def admit_input(
         if isinstance(item, list):
             return [await inspect(part, depth + 1, key=key) for part in item]
         if isinstance(item, dict):
+            if id(item) in reviewed:
+                return item
             result = {}
             for key, part in item.items():
                 if not isinstance(key, str):

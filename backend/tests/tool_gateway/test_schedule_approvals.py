@@ -26,6 +26,7 @@ from app.agent_runtime.identity import make_agent_runtime_name
 from app.agent_runtime.prepared_run_inputs import MaterializerSeams
 from app.approvals import inbox, service
 from app.config import settings
+from app.database import Base
 from app.models import (
     ApprovalGrant,
     ApprovalRequest,
@@ -41,6 +42,7 @@ from app.models.agent_trigger_run import AgentTriggerRun
 from app.models.organization import Tenant
 from app.models.tool import AgentToolLink
 from app.models.user import User
+from app.schemas.conversation_gate import SETTINGS_KEY, WEB_PUBLISHED_KEY, ConversationGateConfig
 from app.services import prepared_trigger_entry
 from app.services.conversation_run_worker import get_run_task_registry
 from app.tools.domain import ToolRunContext
@@ -48,6 +50,7 @@ from app.tools.registry import registry
 from app.tools.tiers import current_tier
 from tests.authz.g03_support import ag_ui_resume_input
 from tests.authz.prepared_materialization_testkit import FakeOwned
+from tests.authz.unit_scope_fixture import TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.connections.fakes import DelegatedProvider
 from tests.connections.fakes import owners_calendar as owners_calendar
@@ -162,11 +165,23 @@ class Schedule:
             rows = select(ApprovalRequest).where(ApprovalRequest.status == "pending")
             return list(await db.scalars(rows))
 
-    async def decide(self, decision: dict[str, Any]) -> AgentTriggerRun:
+    async def reply(self, where: str, decision: dict[str, Any]) -> Response:
+        """Send the answer from the approval inbox or from the chat's card."""
         [card] = await self.waiting()
         assert card.source == "trigger" and card.trigger_id == self.trigger.id
         body = {"decisions": [decision]}
-        decided = await self.client.post(f"/api/approvals/{card.id}/decision", json=body)
+        if where == "inbox":
+            return await self.client.post(f"/api/approvals/{card.id}/decision", json=body)
+        thread = card.conversation_id
+        assert thread is not None
+        (await self.db.get_one(User, TEST_USER_ID)).is_super_user = False
+        await self.db.commit()
+        self.client.cookies.set(settings.cookie_name_access, await fixture_access(TEST_USER_ID))
+        body = ag_ui_resume_input(thread, body, card.interrupt_id)
+        return await self.client.post(f"/api/conversations/{thread}/ag-ui/runs", json=body)
+
+    async def decide(self, decision: dict[str, Any], where: str = "inbox") -> AgentTriggerRun:
+        decided = await self.reply(where, decision)
         assert decided.status_code == 200, decided.text
         return await self.continued()
 
@@ -180,23 +195,12 @@ class Schedule:
         self, where: str, decision: dict[str, Any], request: pytest.FixtureRequest
     ) -> AgentTriggerRun:
         """In the approval inbox (going on here or in a run worker) or on the chat's card."""
-        if where == "inbox":
-            return await self.decide(decision)
-        if where == "worker":
-            request.getfixturevalue("worker_site")
-            worker = await run_worker()
-            assert (await self.decide(decision)).status == "waiting"
-            await work(worker)
-            return await self.continued()
-        [card] = await self.waiting()
-        thread = card.conversation_id
-        assert thread is not None
-        (await self.db.get_one(User, TEST_USER_ID)).is_super_user = False
-        await self.db.commit()
-        self.client.cookies.set(settings.cookie_name_access, await fixture_access(TEST_USER_ID))
-        body = ag_ui_resume_input(thread, {"decisions": [decision]}, card.interrupt_id)
-        answered = await self.client.post(f"/api/conversations/{thread}/ag-ui/runs", json=body)
-        assert answered.status_code == 200, answered.text
+        if where != "worker":
+            return await self.decide(decision, where)
+        request.getfixturevalue("worker_site")
+        worker = await run_worker()
+        assert (await self.decide(decision)).status == "waiting"
+        await work(worker)
         return await self.continued()
 
     async def preapprove(self) -> None:
@@ -537,3 +541,93 @@ async def test_a_card_shown_again_keeps_the_name_masked_and_sends_once(
 
     ended = await schedule.decide(APPROVE)
     assert (ended.status, sent) == ("success", [args | place | {"title": "김민수 과장 회의"}])
+
+
+MAIL = {"to": "alice@example.org", "subject": "주간 보고", "body": "이번 주 진행 상황입니다."}
+
+
+def changed(**fields: str) -> dict[str, Any]:
+    return {"type": "edit", "edited_action": {"args": MAIL | fields}}
+
+
+async def inspect_strictly(db: AsyncSession) -> None:
+    tenant = await db.get_one(Tenant, TEST_TENANT_ID)
+    policy = ConversationGateConfig(web_mode="enforce", prohibit_original=True)
+    published = {SETTINGS_KEY: policy.model_dump(mode="json"), WEB_PUBLISHED_KEY: True}
+    tenant.settings = {**tenant.settings, **published}
+    await db.commit()
+
+
+async def stored() -> str:
+    """Every row of every table, as the database keeps it."""
+    async with TestSession() as db:
+        tables = [await db.execute(select(table)) for table in Base.metadata.sorted_tables]
+        return "\n".join(str(row) for rows in tables for row in rows)
+
+
+async def the_edit_was_the_permitted_call() -> None:
+    async with TestSession() as db:
+        [grant] = await db.scalars(select(ApprovalGrant))
+        [receipt] = await db.scalars(select(ConversationRunToolReceipt))
+    assert (grant.status, receipt.arguments_sha256) == ("consumed", grant.args_digest)
+
+
+@pytest.mark.parametrize("where", ["inbox", "worker", "chat"])
+async def test_an_edit_reaches_the_tool_as_the_reviewer_wrote_it(
+    schedule: Schedule, monkeypatch: pytest.MonkeyPatch, where: str, request: pytest.FixtureRequest
+) -> None:
+    """The recipient was on the card, so it is in the run already."""
+    sent = await use_registered(schedule, monkeypatch, "gmail_send")
+    await inspect_strictly(schedule.db)
+    schedule.model.steps = [ask("purge", MAIL, "one")]
+    assert (await schedule.fire("inbox")).status == "waiting"
+
+    ended = await schedule.answer(where, changed(subject="주간 보고 수정본"), request)
+
+    assert (ended.status, sent) == ("success", [MAIL | {"subject": "주간 보고 수정본"}])
+    await the_edit_was_the_permitted_call()
+
+
+@pytest.mark.parametrize("where", ["inbox", "chat"])
+@pytest.mark.parametrize(
+    "private",
+    [{"to": "bora@example.org"}, {"body": "담당자 이서연 010-0000-1234로 연락 주세요."}],
+    ids=["another recipient", "a contact in the text"],
+)
+async def test_an_edit_that_adds_private_data_is_refused_before_it_is_kept(
+    schedule: Schedule,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    where: str,
+    private: dict[str, str],
+) -> None:
+    sent = await use_registered(schedule, monkeypatch, "gmail_send")
+    await inspect_strictly(schedule.db)
+    schedule.model.steps = [ask("purge", MAIL, "one")]
+    assert (await schedule.fire("inbox")).status == "waiting"
+
+    with caplog.at_level("INFO"):
+        refused = await schedule.reply(where, changed(**private))
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["error"]["code"] == "CONVERSATION_GATE_PRIVATE_EDIT"
+    assert "개인정보를 빼고 다시 고쳐 주세요" in refused.json()["error"]["message"]
+    [secret] = private.values()
+    for place in (refused.text, caplog.text, await stored()):
+        assert secret not in place
+    assert ((await schedule.continued()).status, sent) == ("waiting", [])
+    assert ((await schedule.decide(APPROVE)).status, sent) == ("success", [MAIL])
+
+
+@pytest.mark.usefixtures("new_company")
+async def test_a_company_that_only_observes_takes_any_edit(
+    schedule: Schedule, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent = await use_registered(schedule, monkeypatch, "gmail_send")
+    schedule.model.steps = [ask("purge", MAIL, "one")]
+    assert (await schedule.fire("inbox")).status == "waiting"
+
+    ended = await schedule.decide(changed(to="bora@example.org"))
+
+    assert (ended.status, sent) == ("success", [MAIL | {"to": "bora@example.org"}])
+    await the_edit_was_the_permitted_call()

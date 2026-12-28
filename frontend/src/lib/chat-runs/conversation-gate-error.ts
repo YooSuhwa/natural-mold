@@ -1,5 +1,6 @@
 const notices = {
   CONVERSATION_GATE_POLICY_BLOCKED: 'gate_blocked',
+  CONVERSATION_GATE_PRIVATE_EDIT: 'gate_private_edit',
   CONVERSATION_GATE_UNSUPPORTED_FIELD: 'gate_unsupported',
   CONVERSATION_GATE_LIMIT_EXCEEDED: 'gate_limit',
   CONVERSATION_GATE_INVALID_ADMISSION: 'gate_blocked',

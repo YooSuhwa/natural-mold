@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
 class GateReason(StrEnum):
     POLICY_BLOCKED = "CONVERSATION_GATE_POLICY_BLOCKED"
+    PRIVATE_EDIT = "CONVERSATION_GATE_PRIVATE_EDIT"
     UNSUPPORTED_FIELD = "CONVERSATION_GATE_UNSUPPORTED_FIELD"
     LIMIT_EXCEEDED = "CONVERSATION_GATE_LIMIT_EXCEEDED"
     INVALID_ADMISSION = "CONVERSATION_GATE_INVALID_ADMISSION"
@@ -40,6 +41,12 @@ _RETRYABLE = frozenset(
 )
 
 
+_MESSAGES = {
+    GateReason.PRIVATE_EDIT: "고친 내용에 개인정보가 있어 승인하지 않았습니다. "
+    "개인정보를 빼고 다시 고쳐 주세요.",
+}
+
+
 class GateRejected(AppError):
     def __init__(self, reason: GateReason) -> None:
         if not isinstance(reason, GateReason):
@@ -48,9 +55,12 @@ class GateRejected(AppError):
         retryable = self.reason in _RETRYABLE
         super().__init__(
             code=self.reason.value,
-            message="보호 정책을 확인한 뒤 다시 시도해 주세요."
-            if retryable
-            else "보호 정책에 따라 처리할 수 없습니다.",
+            message=_MESSAGES.get(
+                self.reason,
+                "보호 정책을 확인한 뒤 다시 시도해 주세요."
+                if retryable
+                else "보호 정책에 따라 처리할 수 없습니다.",
+            ),
             status=503 if retryable else 422,
             details={"retryable": retryable},
         )

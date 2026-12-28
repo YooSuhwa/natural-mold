@@ -4192,6 +4192,7 @@
       "partialOutputUnavailable": "The saved response for this run is unavailable.",
       "recovery": {
         "gate_blocked": "The privacy policy prevents this message from being processed.",
+        "gate_private_edit": "Your edit contains personal information, so the request was not approved. Remove it and try again.",
         "gate_unsupported": "This message includes an item that cannot be checked for personal information. Remove it and try again.",
         "gate_limit": "This message exceeds the privacy check limit. Shorten it and try again.",
         "gate_unavailable": "The privacy check could not finish. Please try again later.",
