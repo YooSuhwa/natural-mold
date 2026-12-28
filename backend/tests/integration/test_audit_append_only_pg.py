@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from alembic import command
 from app.config import settings
+from app.migrations.org_authz_v1.rls_activation import set_rls
 from app.models.audit_event import AuditEvent
 from app.models.organization import Tenant
 from app.models.user import User
@@ -281,6 +282,42 @@ def test_the_compose_login_follows_the_rls_setting(monkeypatch: pytest.MonkeyPat
                 with sa.create_engine(app_url, poolclass=sa.NullPool).connect() as db:
                     assert bool(db.scalar(filtered)) is enabled
                     _check_app_grants(db)
+        finally:
+            quoted = admin.dialect.identifier_preparer.quote_identifier(role)
+            with admin.begin() as db:
+                db.exec_driver_sql(f"DROP OWNED BY {quoted}")
+                db.exec_driver_sql(f"DROP ROLE {quoted}")
+
+
+def test_an_upgrade_that_lost_the_rls_setting_stops(monkeypatch: pytest.MonkeyPatch) -> None:
+    role, password = "moldy_app_" + uuid4().hex[:16], uuid4().hex
+    bypass = sa.text("SELECT rolbypassrls FROM pg_roles WHERE rolname=:role")
+    with organization_lab(at_head=True) as lab:
+        admin = lab.engine
+        app_url = admin.url.set(username=role, password=password)
+        monkeypatch.setattr(settings, "database_url", async_url(app_url))
+        monkeypatch.setattr(settings, "migration_database_url", async_url(admin.url))
+        try:
+            monkeypatch.setattr(settings, "db_rls_enabled", True)
+            with admin.begin() as db:
+                ensure_app_role(db, password)
+                set_rls(db, enabled=True)
+            with admin.begin() as db:
+                ensure_app_role(db, password)
+
+            monkeypatch.setattr(settings, "db_rls_enabled", False)
+            with (
+                pytest.raises(RuntimeError, match="set DB_RLS_ENABLED=true"),
+                admin.begin() as db,
+            ):
+                ensure_app_role(db, password)
+            with admin.connect() as db:
+                assert db.scalar(bypass, {"role": role}) is False
+
+            with admin.begin() as db:
+                set_rls(db, enabled=False)
+                ensure_app_role(db, password)
+                assert db.scalar(bypass, {"role": role}) is True
         finally:
             quoted = admin.dialect.identifier_preparer.quote_identifier(role)
             with admin.begin() as db:

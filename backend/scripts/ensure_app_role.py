@@ -28,6 +28,14 @@ def _create_login(db: Connection, role: str, password: str) -> None:
 
 
 def _follow_rls_setting(db: Connection, role: str) -> None:
+    enforced = sa.text(
+        "SELECT relforcerowsecurity FROM pg_class WHERE oid = to_regclass('public.conversations')"
+    )
+    if not settings.db_rls_enabled and db.scalar(enforced):
+        raise RuntimeError(
+            "RLS is still on: set DB_RLS_ENABLED=true, or first run "
+            "`python -m app.migrations.org_authz_v1.rls_activation disable`"
+        )
     quoted = db.dialect.identifier_preparer.quote_identifier(role)
     bypass = "NOBYPASSRLS" if settings.db_rls_enabled else "BYPASSRLS"
     db.exec_driver_sql(f"ALTER ROLE {quoted} {bypass}")

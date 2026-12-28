@@ -265,7 +265,8 @@ API 주소(`NEXT_PUBLIC_API_BASE_URL`)는 빌드할 때 브라우저 번들에 �
 함께 복원합니다. `migrate`는 기존 앱 역할의 비밀번호를 자동으로 바꾸지 않습니다.
 `migrate`는 `DB_RLS_ENABLED`가 `false`(기본값)이면 `moldy_app`에 `BYPASSRLS`를 주고, `true`이면
 거둡니다. 기존 설치에서 RLS를 켤 때는 [운영 가이드](operator-setup.md#82-기존-설치-전환-순서)의 순서를
-따르세요.
+따르세요. RLS를 켠 설치에서 이 값이 빠지면 `migrate`가 멈추고 이유를 알려 줍니다. RLS를 끌 때는
+`python -m app.migrations.org_authz_v1.rls_activation disable`을 먼저 실행한 뒤 값을 바꿉니다.
 
 감사 기록은 매일 `audit_archive` 볼륨에 백업합니다. 별도 저장장치에 백업하려면 루트 `.env`의
 `MOLDY_AUDIT_ARCHIVE_VOLUME`에 해당 디렉터리의 절대 경로를 지정합니다. 저장장치는 앱이 쓸 수 있고
