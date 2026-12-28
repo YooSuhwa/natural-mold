@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.credentials import service as credential_service
 from app.credentials.creation import CredentialCreation
 from app.credentials.registry import registry
+from app.exceptions import AppError
 from app.marketplace.install.bindings import _materialize_mcp_tool_snapshot
 from app.mcp import client as mcp_client
 from app.mcp import discovery as mcp_discovery
@@ -534,22 +535,30 @@ async def test_updating_from_a_package_between_checks_keeps_the_limit(
 ) -> None:
     monkeypatch.setattr("app.mcp.limits.MOST_TEXT", 1_000)
     url, listed = await _offering(db, monkeypatch)
-    server = (await db.scalars(select(McpServer))).one()
+    server_id = (await db.scalars(select(McpServer.id))).one()
 
-    for turn in range(4):
+    async def update_with(long: int) -> None:
         package = [
-            {"name": tool.name, "description": "a" * (900 if number == turn else 1)}
+            {"name": tool.name, "description": "a" * (900 if number == long else 1)}
             for number, tool in enumerate(_tools(4))
         ]
+        server = await db.get_one(McpServer, server_id)
         await _materialize_mcp_tool_snapshot(db, server=server, payload={"tool_snapshot": package})
         await db.commit()
-        listed[:] = [_tools(4, 900)[turn]]
-        assert (await client.post(f"{url}/test")).json()["success"] is True
 
+    await update_with(0)
+    listed[:] = [_tools(4, 900)[0]]
+    assert (await client.post(f"{url}/test")).json()["success"] is True
+
+    with pytest.raises(AppError) as refused:
+        await update_with(1)
+    assert refused.value.code == "MARKETPLACE_INVALID_PACKAGE"
+    await db.rollback()
+
+    await update_with(0)
     rows = list(await db.scalars(select(McpTool).execution_options(populate_existing=True)))
-    assert [row.name for row in rows if row.pending_definition is not None] == ["tool_3"]
-    waiting = [(row.pending_definition or {}).get("description", "") for row in rows]
-    assert sum(map(len, [row.description or "" for row in rows] + waiting)) < 2_000
+    assert [row.name for row in rows if row.pending_definition is not None] == ["tool_0"]
+    assert sorted(len(row.description or "") for row in rows) == [1, 1, 1, 900]
 
 
 @pytest.mark.asyncio

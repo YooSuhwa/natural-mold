@@ -15,8 +15,8 @@ fingerprint is a hash of those values.
 
 Discovery is the only place that adds a tool as pending. Marketplace installs, blueprints
 and fixtures add tools the installing person already accepted (approved, adopted at the next
-check). Connection tests and the health poll flag changes to existing tools; they never add
-rows.
+check). A package says nothing about a tool that was checked since (``checked``). Connection
+tests and the health poll flag changes to existing tools; they never add rows.
 """
 
 from __future__ import annotations
@@ -117,8 +117,30 @@ class Observed:
     flagged: tuple[McpTool, ...]
 
 
+def checked(tool: McpTool) -> bool:
+    """Whether the stored definition was compared with the server's, or decided by a manager."""
+    return bool(tool.approved_fingerprint or tool.pending_fingerprint or tool.rejected_fingerprint)
+
+
 def _room(name: str, definition: Definition) -> Counter[str]:
     return room(name, definition.description, [definition.input_schema, definition.annotations])
+
+
+def _versions(tool: McpTool) -> tuple[Counter[str], Counter[str]]:
+    """What the version in use takes and what the waiting one does (the same without one)."""
+    using = waiting = _room(tool.name, Definition.from_row(tool))
+    if tool.pending_definition is not None:
+        waiting = _room(tool.name, _definition_from_json(tool.pending_definition))
+    return using, waiting
+
+
+def taken(tools: Iterable[McpTool]) -> Counter[str]:
+    """The room these tools take, whichever version of each a manager settles on."""
+    total: Counter[str] = Counter()
+    for tool in tools:
+        using, waiting = _versions(tool)
+        total += using | waiting
+    return total
 
 
 def check_room(tools: Iterable[McpTool], changes: Mapping[str, Definition]) -> None:
@@ -130,9 +152,7 @@ def check_room(tools: Iterable[McpTool], changes: Mapping[str, Definition]) -> N
     after: Counter[str] = Counter()
     new = dict(changes)
     for tool in tools:
-        using = waiting = _room(tool.name, Definition.from_row(tool))
-        if tool.pending_definition is not None:
-            waiting = _room(tool.name, _definition_from_json(tool.pending_definition))
+        using, waiting = _versions(tool)
         before += using | waiting
         change = new.pop(tool.name, None)
         if change is not None:
@@ -148,6 +168,9 @@ def observe(
     tools: Sequence[McpTool], descriptors: Sequence[Mapping[str, Any]], server_url: str | None
 ) -> Observed:
     """Compare live definitions with the stored ones (no new rows; see ``new_pending_tool``).
+
+    An approved definition that a package replaced in an earlier version comes back while the
+    server still lists it: the tool would otherwise wait for a review nobody is asked for.
 
     Raises ``ToolsTooLarge``, and stores no definition, when the server would then have more
     than ``app.mcp.limits`` lets it."""
@@ -169,6 +192,8 @@ def observe(
                 if tool.pending_definition is not None:
                     tool.pending_definition = None
                     tool.pending_fingerprint = None
+                if Definition.from_row(tool) != definition:
+                    _apply(tool, definition)
                 continue
         if found not in (tool.pending_fingerprint, tool.rejected_fingerprint):
             changed.append((tool, definition, found))
@@ -292,6 +317,7 @@ __all__ = [
     "ReviewConflict",
     "ReviewState",
     "approved_definition",
+    "checked",
     "decide",
     "fingerprint",
     "is_usable",
@@ -299,4 +325,5 @@ __all__ = [
     "observe",
     "pending_view",
     "runtime_definition",
+    "taken",
 ]
