@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { EmptyState } from '@/components/shared/empty-state'
 import { getDomainIconIdForResource } from '@/components/shared/icon'
+import { DeclaredTools } from '@/components/marketplace/declared-tools'
 import type { MarketplaceItem, MarketplaceVersionSummary } from '@/lib/types/marketplace'
 import { formatMediumDate } from '@/lib/utils/format-relative-time'
 
@@ -46,6 +47,7 @@ export function MarketplaceDetailCards({
   const locale = useLocale()
 
   const t = useTranslations('marketplace.detail')
+  const tools = item.execution_profile?.tool_dependencies ?? []
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <Card className="border border-border bg-card">
@@ -111,7 +113,16 @@ export function MarketplaceDetailCards({
                       ? t(`executionProfile.labels.${key}`)
                       : key}
                   </dt>
-                  <dd className="wrap-anywhere">{formatExecutionProfileValue(key, value, t)}</dd>
+                  <dd className="wrap-anywhere">
+                    {key === 'tool_dependencies' && tools.length > 0 ? (
+                      <DeclaredTools
+                        label={t('executionProfile.labels.tool_dependencies')}
+                        tools={tools}
+                      />
+                    ) : (
+                      formatExecutionProfileValue(key, value, t)
+                    )}
+                  </dd>
                 </div>
               ))}
             </dl>

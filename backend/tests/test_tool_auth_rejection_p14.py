@@ -31,7 +31,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolCa
 from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.prebuilt.tool_node import ToolCallRequest
-from langgraph.types import Command
+from langgraph.types import Command, Interrupt
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import mcp_auth_context, recovery_tool_middleware
@@ -50,6 +50,8 @@ from app.agent_runtime.runtime.connection_guard_policy import (
 )
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.tool_factory import RegistryTool
+from app.agent_runtime.tool_failures import MAY_HAVE_RUN
+from app.approvals import recording, service
 from app.chat_recovery.fence import (
     RunFence,
     claim_run_owner,
@@ -72,6 +74,7 @@ from app.credentials.run_resolution import credentials_as_stored
 from app.guardrails.pinning import pin_run_guardrails
 from app.mcp import sdk
 from app.models.agent import Agent
+from app.models.approval_grant import ApprovalGrant
 from app.models.conversation import Conversation
 from app.models.conversation_run import (
     ConversationRun,
@@ -92,6 +95,7 @@ from tests.authz.p14_mock_gmail import (
     DEFINITION,
     MAIL,
     MockGmail,
+    bind_gmail,
     gmail_credential,
     gmail_values,
     old_release_reconnect,
@@ -109,7 +113,8 @@ from tests.test_connection_guard_pin_p4 import _cfg, _prepare, _recover, _runnin
 
 TOOL_ID = "22222222-2222-2222-2222-222222222222"
 TOOL = "gmail_send"
-APPROVE = Command(resume={"decisions": [{"type": "approve"}]})
+APPROVE = {"decisions": [{"type": "approve"}]}
+REJECT = {"decisions": [{"type": "reject"}]}
 RETRY = Command(resume=respond("retry"))
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
 type Run = RunFence | uuid.UUID
@@ -165,9 +170,14 @@ async def _receipt(run: Run, call_id: str) -> ConversationRunToolReceipt | None:
         return await db.get(ConversationRunToolReceipt, (run_id, call_id), populate_existing=True)
 
 
-def _gmail_cfg(conversation_id: str, agent_id: str, credential_id: uuid.UUID, token: str) -> Any:
+async def _gmail_cfg(
+    conversation_id: str, agent_id: str, credential_id: uuid.UUID, token: str
+) -> Any:
     """A chat run's config with a Gmail tool on the requester's own credential, in the
     shape ``build_tools_config`` emits for a registry tool."""
+    async with TestSession() as db:
+        await bind_gmail(db, uuid.UUID(TOOL_ID), uuid.UUID(agent_id), credential_id)
+        revision = (await db.get_one(Credential, credential_id)).updated_at.isoformat()
     entry = {
         "tool_id": TOOL_ID,
         "definition_key": TOOL,
@@ -178,6 +188,7 @@ def _gmail_cfg(conversation_id: str, agent_id: str, credential_id: uuid.UUID, to
         "scope_user_id": str(TEST_USER_ID),
         "credentials": gmail_values(token),
         "credential_id": str(credential_id),
+        "credential_connection_revision": revision,
         "credential_destination": {"allowed_hosts": ["gmail.googleapis.com"], "empty_ok": False},
         "user_id": str(TEST_USER_ID),
         "tenant_id": str(TEST_TENANT_ID),
@@ -190,8 +201,11 @@ def _gmail_cfg(conversation_id: str, agent_id: str, credential_id: uuid.UUID, to
 class Turn:
     """One run's prepared graph on the conversation's checkpoint thread."""
 
-    def __init__(self, graph: Any, run: Run, thread: str) -> None:
-        self.graph, self.run, self.thread = graph, run, thread
+    def __init__(
+        self, run: Run, thread: str, prepare: Callable[[Run], Awaitable[Any]], graph: Any
+    ) -> None:
+        self.run, self.thread = run, thread
+        self.prepare, self.graph = prepare, graph
 
     @property
     def fence(self) -> RunFence | None:
@@ -199,9 +213,25 @@ class Turn:
 
     async def __call__(self, value: Any) -> dict[str, Any]:
         run_id = self.run.run_id if isinstance(self.run, RunFence) else self.run
-        config = {"configurable": {"thread_id": self.thread, "moldy_run_id": str(run_id)}}
+        config = {
+            "configurable": {
+                "thread_id": self.thread,
+                "moldy_run_id": str(run_id),
+                "moldy_tenant_id": str(TEST_TENANT_ID),
+            }
+        }
         with run_fence_scope(self.fence):
-            return await self.graph.ainvoke(value, config)
+            return await self.graph.ainvoke(value, config, durability="sync")
+
+    async def approve(self, approval: Interrupt) -> dict[str, Any]:
+        return await self.answer(approval, reject=False)
+
+    async def answer(self, approval: Interrupt, *, reject: bool) -> dict[str, Any]:
+        self.run = await _resume(
+            self.run, claimed=bool(self.fence), approval=approval, reject=reject
+        )
+        self.graph = await self.prepare(self.run)
+        return await self(Command(resume={approval.id: REJECT if reject else APPROVE}))
 
 
 async def _turn(
@@ -212,27 +242,42 @@ async def _turn(
     saver: MemorySaver,
     thread: str,
 ) -> Turn:
-    components = await _prepare(monkeypatch, cfg, run, model)
-    with run_fence_scope(run if isinstance(run, RunFence) else None):
-        graph = builder.build_agent(
-            model,
-            components.tools,
-            components.system_prompt,
-            middleware=components.middleware,
-            interrupt_on=components.interrupt_on,
-            checkpointer=saver,
-        )
-    return Turn(graph, run, thread)
+    async def prepare(current: Run) -> Any:
+        components = await _prepare(monkeypatch, cfg, current, model)
+        with run_fence_scope(current if isinstance(current, RunFence) else None):
+            return builder.build_agent(
+                model,
+                components.tools,
+                components.system_prompt,
+                middleware=components.middleware,
+                interrupt_on=components.interrupt_on,
+                checkpointer=saver,
+            )
+
+    return Turn(run, thread, prepare, await prepare(run))
 
 
-async def _resume(parent: Run, *, claimed: bool) -> Run:
+async def _resume(
+    parent: Run, *, claimed: bool, approval: Interrupt | None = None, reject: bool = False
+) -> Run:
     """The resume run of ``parent`` after its card was answered."""
     parent_id = parent.run_id if isinstance(parent, RunFence) else parent
     async with TestSession() as db:
         row = await db.get_one(ConversationRun, parent_id)
         row.status, row.is_active = "interrupted", False
         assert row.agent_id is not None
+        if approval:
+            row.interrupt_id = approval.id
         await db.flush()
+        if approval:
+            [request] = await service.record_pending(
+                db,
+                row,
+                [service.PendingInterrupt(approval.id, approval.value)],
+                origin=service.RunOrigin("Mail agent"),
+            )
+            assert request.status == "pending"
+        await db.commit()
         run = await create_run(
             db,
             conversation_id=row.conversation_id,
@@ -241,8 +286,18 @@ async def _resume(parent: Run, *, claimed: bool) -> Run:
             source="resume",
             input_preview=None,
             parent_run_id=row.id,
-            allow_legacy_resume=True,
+            interrupt_id=row.interrupt_id,
+            allow_legacy_resume=approval is None,
         )
+        if approval:
+            [request] = await recording.claim_resume(
+                db,
+                parent_run_id=row.id,
+                actor_id=row.user_id,
+                resumed_run_id=run.id,
+                responses={approval.id: REJECT if reject else APPROVE},
+            )
+            assert request.status == ("rejected" if reject else "approved")
         run.status = "running"
         if not claimed:
             await db.commit()
@@ -252,12 +307,15 @@ async def _resume(parent: Run, *, claimed: bool) -> Run:
     return fence
 
 
-async def _until_card(turn: Turn) -> dict[str, Any]:
+async def _until_card(turn: Turn, *, replay: bool = False) -> dict[str, Any]:
     """Ask to send, approve the send, and return the run's pending interrupt payload."""
     asked = await turn({"messages": [HumanMessage("Send the weekly update to the team")]})
     (approval,) = asked["__interrupt__"]
     assert [a["name"] for a in approval.value["action_requests"]] == [TOOL]
-    result = await turn(APPROVE)
+    if replay:
+        result = await turn(Command(resume={approval.id: APPROVE}))
+    else:
+        result = await turn.approve(approval)
     (pending,) = result["__interrupt__"]
     return pending.value
 
@@ -283,22 +341,22 @@ async def test_a_fenced_mail_send_401_asks_to_connect_and_the_resume_run_sends_o
     gmail = MockGmail(accepted="new-token")
     gmail.install(monkeypatch)
     saver, thread = MemorySaver(), str(uuid.uuid4())
-    cfg = _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
+    cfg = await _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
 
     parent = await _turn(
         monkeypatch, cfg, first, _model(_send("assistant-send", "call-1")), saver, thread
     )
     _asks_my_connection(await _until_card(parent))
-    refused = await _receipt(first, "call-1")
+    refused = await _receipt(parent.run, "call-1")
     assert refused is not None and refused.status == "auth_rejected"
     assert gmail.tokens == ["old-token"]
 
     await _connect(credential_id, "new-token")
-    resumed = await _resume(first, claimed=claimed)
+    resumed = await _resume(parent.run, claimed=claimed)
     again = _model(_send("assistant-resend", "call-2"), AIMessage(id="done", content="Sent."))
     child = await _turn(
         monkeypatch,
-        _gmail_cfg(conversation_id, agent_id, credential_id, "new-token"),
+        await _gmail_cfg(conversation_id, agent_id, credential_id, "new-token"),
         resumed,
         again,
         saver,
@@ -310,14 +368,14 @@ async def test_a_fenced_mail_send_401_asks_to_connect_and_the_resume_run_sends_o
     (notice,) = [m for m in asked["messages"] if isinstance(m, ToolMessage)]
     assert notice.tool_call_id == "call-1"
     assert notice.artifact[GUARD_ARTIFACT] == {"code": "reconnected"}
-    done = await child(APPROVE)
+    done = await child.approve(approval)
 
     assert "__interrupt__" not in done and done["messages"][-1].content == "Sent."
     assert gmail.tokens == ["old-token", "new-token"]
-    sent = await _receipt(resumed, "call-2")
-    assert (sent.status if sent is not None else None) == ("completed" if claimed else None)
-    assert await _receipt(resumed, "call-1") is None
-    refused = await _receipt(first, "call-1")
+    sent = await _receipt(child.run, "call-2")
+    assert sent is not None and sent.status == "completed" and sent.approval_grant_id
+    assert await _receipt(child.run, "call-1") is None
+    refused = await _receipt(parent.run, "call-1")
     assert refused is not None and refused.status == "auth_rejected"
 
 
@@ -333,7 +391,7 @@ async def test_the_requesters_credential_waits_for_the_connection_instead_of_a_s
     gmail = MockGmail(accepted="new-token")
     gmail.install(monkeypatch)
     saver, thread = MemorySaver(), str(uuid.uuid4())
-    stale = _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
+    stale = await _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
 
     parent = await _turn(
         monkeypatch, stale, first, _model(_send("assistant-send", "call-1")), saver, thread
@@ -341,7 +399,7 @@ async def test_the_requesters_credential_waits_for_the_connection_instead_of_a_s
     _asks_my_connection(await _until_card(parent))
     assert await _status(credential_id) == "auth_needed"
 
-    early = await _resume(first, claimed=claimed)
+    early = await _resume(parent.run, claimed=claimed)
     retry = _model(_send("assistant-resend", "call-2"), AIMessage(id="done", content="Sent."))
     asked = await (await _turn(monkeypatch, stale, early, retry, saver, thread))(RETRY)
     (pending,) = asked["__interrupt__"]
@@ -351,16 +409,48 @@ async def test_the_requesters_credential_waits_for_the_connection_instead_of_a_s
     await _connect(credential_id, "new-token")
     later = await _resume(early, claimed=claimed)
     retry = _model(_send("assistant-resend", "call-2"), AIMessage(id="done", content="Sent."))
-    fresh = _gmail_cfg(conversation_id, agent_id, credential_id, "new-token")
+    fresh = await _gmail_cfg(conversation_id, agent_id, credential_id, "new-token")
     child = await _turn(monkeypatch, fresh, later, retry, saver, thread)
     asked = await child(RETRY)
     (approval,) = asked["__interrupt__"]
     assert [a["name"] for a in approval.value["action_requests"]] == [TOOL]
-    done = await child(APPROVE)
+    done = await child.approve(approval)
 
     assert done["messages"][-1].content == "Sent."
     assert gmail.tokens == ["old-token", "new-token"]
     assert await _status(credential_id) == "active"
+
+
+async def test_a_gmail_reconnection_after_the_card_requires_a_new_approval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conversation_id, agent_id, first = await _running_run()
+    credential_id = await _credential("old-token")
+    gmail = MockGmail(accepted="new-token")
+    gmail.install(monkeypatch)
+    saver, thread = MemorySaver(), str(uuid.uuid4())
+    old = await _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
+    parent = await _turn(
+        monkeypatch, old, first, _model(_send("assistant-send", "call-1")), saver, thread
+    )
+    asked = await parent({"messages": [HumanMessage("Send the weekly update")]})
+    (approval,) = asked["__interrupt__"]
+
+    await _connect(credential_id, "new-token")
+    resumed = await _resume(first, claimed=True, approval=approval)
+    fresh = await _gmail_cfg(conversation_id, agent_id, credential_id, "new-token")
+    child = await _turn(monkeypatch, fresh, resumed, _model(AIMessage("Sent.")), saver, thread)
+    reviewed = await child(Command(resume={approval.id: APPROVE}))
+    (changed,) = reviewed["__interrupt__"]
+    assert changed.value["action_requests"][0]["approval_reason"] == "account_changed"
+    assert not gmail.tokens
+    assert await _receipt(resumed, "call-1") is None
+
+    done = await child.approve(changed)
+    assert "__interrupt__" not in done and done["messages"][-1].content == "Sent."
+    assert gmail.tokens == ["new-token"]
+    receipt = await _receipt(child.run, "call-1")
+    assert receipt and receipt.approval_grant_id and receipt.outcome == "success"
 
 
 @pytest.mark.parametrize("change", ["reconnected", "refreshed"])
@@ -378,9 +468,17 @@ async def test_a_stale_tokens_401_leaves_a_credential_another_run_refreshed_usab
             await gmail_credential(db, TEST_USER_ID, "old-token", expires_in=expires_in)
         ).id
     new_token = "refreshed-token" if change == "refreshed" else "new-token"
-    gmail = MockGmail(accepted=new_token)
+
+    async def change_before_reply() -> None:
+        if change == "refreshed":
+            _google_refreshes(monkeypatch)
+            await _refreshed_by_another_run(credential_id)
+        else:
+            await _connect(credential_id, new_token)
+
+    gmail = MockGmail(accepted=new_token, before_reply=change_before_reply)
     gmail.install(monkeypatch)
-    cfg = _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
+    cfg = await _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
     turn = await _turn(
         monkeypatch,
         cfg,
@@ -389,12 +487,6 @@ async def test_a_stale_tokens_401_leaves_a_credential_another_run_refreshed_usab
         MemorySaver(),
         str(uuid.uuid4()),
     )
-    if change == "refreshed":
-        _google_refreshes(monkeypatch)
-        await _refreshed_by_another_run(credential_id)
-    else:
-        await _connect(credential_id, new_token)
-
     _asks_my_connection(await _until_card(turn))
 
     assert gmail.tokens == ["old-token"]
@@ -412,43 +504,48 @@ async def test_the_next_generation_replays_the_refusal_without_calling_the_tool(
     credential_id = await _credential("old-token")
     gmail = MockGmail(accepted="new-token")
     gmail.install(monkeypatch)
-    cfg = _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
+    cfg = await _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
     thread = str(uuid.uuid4())
 
     lost = await _turn(
         monkeypatch, cfg, first, _model(_send("assistant-send", "call-1")), MemorySaver(), thread
     )
     _asks_my_connection(await _until_card(lost))
-    second = await _recover(first)
+    assert lost.fence is not None
+    second = await _recover(lost.fence)
     monkeypatch.setattr(settings, "tool_connection_card_enabled", later_flags)
     monkeypatch.setattr(settings, "tool_connection_runtime_enabled", later_flags)
     successor = await _turn(
         monkeypatch, cfg, second, _model(_send("assistant-send", "call-1")), MemorySaver(), thread
     )
 
-    _asks_my_connection(await _until_card(successor))
+    _asks_my_connection(await _until_card(successor, replay=True))
     assert gmail.tokens == ["old-token"]
-    receipt = await _receipt(first, "call-1")
+    receipt = await _receipt(lost.run, "call-1")
     assert receipt is not None and receipt.status == "auth_rejected"
     async with TestSession() as db:
         run = await lock_run_fence(db, second)
         assert (run.status, run.error_code) == ("running", None)
 
 
-async def test_a_failed_send_that_is_not_a_401_still_stops_the_fenced_run(
+async def test_an_unanswered_send_stops_the_fenced_run_without_reconnecting(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """3-A10: the provider may have sent the mail before failing, so the run stops."""
+    """A write without a response may have succeeded. Keep the account and block recovery."""
+
+    async def disconnect() -> None:
+        raise httpx.ReadError("response lost")
+
     conversation_id, agent_id, first = await _running_run()
     credential_id = await _credential("old-token")
-    gmail = MockGmail(accepted="new-token", refusal=500)
+    gmail = MockGmail(accepted="old-token", before_reply=disconnect)
     gmail.install(monkeypatch)
-    cfg = _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
+    cfg = await _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
     turn = await _turn(
         monkeypatch,
         cfg,
         first,
-        _model(_send("assistant-send", "call-1")),
+        _model(_send("assistant-send", "call-1"), AIMessage("No further calls.")),
         MemorySaver(),
         str(uuid.uuid4()),
     )
@@ -457,8 +554,59 @@ async def test_a_failed_send_that_is_not_a_401_still_stops_the_fenced_run(
         await _until_card(turn)
 
     assert stopped.value.code == "recovery_effect_unconfirmed"
-    receipt = await _receipt(first, "call-1")
-    assert receipt is not None and receipt.status == "started"
+    receipt = await _receipt(turn.run, "call-1")
+    assert receipt is not None and (receipt.status, receipt.outcome) == ("started", "unknown")
+    assert receipt.approval_grant_id is not None and receipt.result_json is None
+    assert gmail.tokens == ["old-token"]
+    assert await _status(credential_id) == "active"
+
+
+@pytest.mark.parametrize("retry_id", ["call-1", "call-2"])
+async def test_a_mail_server_error_does_not_authorize_another_send(
+    monkeypatch: pytest.MonkeyPatch, retry_id: str
+) -> None:
+    conversation_id, agent_id, first = await _running_run()
+    credential_id = await _credential("old-token")
+    gmail = MockGmail(accepted="new-token", refusal=500)
+    gmail.install(monkeypatch)
+    cfg = await _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
+    turn = await _turn(
+        monkeypatch,
+        cfg,
+        first,
+        _model(
+            _send("assistant-send", "call-1"),
+            _send("assistant-retry", retry_id),
+            AIMessage("No further calls."),
+        ),
+        MemorySaver(),
+        str(uuid.uuid4()),
+    )
+
+    asked = await turn({"messages": [HumanMessage("Send the weekly update to the team")]})
+    (approval,) = asked["__interrupt__"]
+    assert not gmail.tokens
+    result = await turn.approve(approval)
+    (pending,) = result["__interrupt__"]
+    assert pending.id != approval.id
+    [requested] = pending.value["action_requests"]
+    assert (requested["name"], requested["tool_call_id"]) == (TOOL, retry_id)
+    if retry_id != "call-1":
+        assert await _receipt(turn.run, retry_id) is None
+    [error] = [m for m in result["messages"] if isinstance(m, ToolMessage)]
+    assert error.status == "error" and error.tool_call_id == "call-1"
+    assert "HTTP 500" in error.content and MAY_HAVE_RUN in error.content
+    receipt = await _receipt(turn.run, "call-1")
+    assert receipt is not None and (receipt.status, receipt.outcome) == ("completed", "tool_error")
+    assert receipt.approval_grant_id is not None
+    async with TestSession() as db:
+        grant = await db.get_one(ApprovalGrant, receipt.approval_grant_id)
+        assert grant.status == "consumed" and grant.consumed_run_id == receipt.run_id
+    assert gmail.tokens == ["old-token"]
+    declined = await turn.answer(pending, reject=True)
+    assert "__interrupt__" not in declined
+    assert await _receipt(turn.run, retry_id) is None
+    assert gmail.tokens == ["old-token"]
     assert await _status(credential_id) == "active"
 
 
@@ -478,7 +626,7 @@ async def test_a_401_asks_nobody_to_connect_without_the_flag_or_the_guard(
             await db.commit()
     credential_id = await _credential("old-token")
     MockGmail(accepted="new-token").install(monkeypatch)
-    cfg = _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
+    cfg = await _gmail_cfg(conversation_id, agent_id, credential_id, "old-token")
     turn = await _turn(
         monkeypatch,
         cfg,
@@ -488,8 +636,9 @@ async def test_a_401_asks_nobody_to_connect_without_the_flag_or_the_guard(
         str(uuid.uuid4()),
     )
 
-    await turn({"messages": [HumanMessage("Send the weekly update to the team")]})
-    result = await turn(APPROVE)
+    asked = await turn({"messages": [HumanMessage("Send the weekly update to the team")]})
+    (approval,) = asked["__interrupt__"]
+    result = await turn.approve(approval)
     assert "__interrupt__" not in result
     [refused] = [m for m in result["messages"] if isinstance(m, ToolMessage)]
     assert (refused.status, refused.content) == ("error", f"[Tool Error] {TOOL}: HTTP 401")
@@ -1138,7 +1287,7 @@ async def test_a_version_2_takeover_refreshes_the_expired_token_and_sends_once(
     asked = await turn({"messages": [HumanMessage("Send the weekly update to the team")]})
     (approval,) = asked["__interrupt__"]
     assert [a["name"] for a in approval.value["action_requests"]] == [TOOL]
-    done = await turn(APPROVE)
+    done = await turn.approve(approval)
 
     assert "__interrupt__" not in done and done["messages"][-1].content == "Sent."
     assert gmail.tokens == ["refreshed-token"]

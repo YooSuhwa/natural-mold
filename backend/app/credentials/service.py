@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.candidates import candidate_predicate
+from app.authz.connection_scope import sync_local_status
 from app.authz.denials import permission_required
 from app.authz.org_context import OrgContext
 from app.authz.platform_scope import PlatformScope
@@ -477,6 +478,8 @@ async def update(db: AsyncSession, patch: CredentialPatch, context: CredentialSc
             metadata=metadata,
         )
     await db.flush([credential])
+    if "status" in metadata:
+        await sync_local_status(db, credential)
     return credential
 
 

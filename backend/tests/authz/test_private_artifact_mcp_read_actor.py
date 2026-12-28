@@ -76,8 +76,8 @@ async def test_read_denies_revoked_actor(
         org_id=own.org_id,
         tenant_id=own.tenant_id,
         name="PRIVATE_F4_MCP",
-        transport="stdio",
-        command="never-executed",
+        transport="streamable_http",
+        url="https://mcp.example.test",
     )
     db.add_all([artifact, server])
     await db.flush()

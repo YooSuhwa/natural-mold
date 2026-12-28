@@ -21,6 +21,7 @@ from app.agent_runtime.identity import (
     make_agent_runtime_name,
     resolve_agent_run_identity,
 )
+from app.agent_runtime.memory_paths import RunPath
 from app.agent_runtime.run_secrets import collect_cfg_secret_values
 from app.agent_runtime.runtime_config import (
     AgentConfig,
@@ -142,8 +143,12 @@ async def resolve_agent_context(
     room_text_policy: GatePolicy | None = None,
     connection_mode: Literal["raise", "collect"] = "raise",
     routed_model_id: uuid.UUID | None = None,
+    run_path: RunPath = "chat",
 ) -> AgentConfig:
     """conversation + agent -> AgentConfig; ``include_subagents=False`` skips legacy children.
+
+    ``run_path`` is where a resumed run first started: its children are built as they were
+    then. A room run stays ``chat``.
 
     ``connection_mode="collect"`` (2-2): a required tool whose connection the start can
     wait for is left out of the configuration and its requirement kept in
@@ -401,6 +406,7 @@ async def resolve_agent_context(
 
     if not room:
         cfg.workflow_tools = await specs_for_agent(db, context, agent.id)
+        cfg.run_path = run_path
     cfg.past_conversations = (
         conv.source == "ui"
         and runtime_policy.effective.past_conversations

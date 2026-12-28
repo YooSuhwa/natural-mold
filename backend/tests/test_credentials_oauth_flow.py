@@ -20,6 +20,7 @@ from app.models.credential_oauth_state import CredentialOAuthState
 from app.models.user import User
 from tests.authz.unit_scope_fixture import create_test_credential, unit_context
 from tests.conftest import TEST_USER_ID
+from tests.oauth_browser import started_by
 
 
 @pytest.fixture(autouse=True)
@@ -218,6 +219,7 @@ async def test_oauth_callback_consumes_state_and_stores_token(
 
     definition = registry.require("mcp_oauth2")
     monkeypatch.setattr(definition, "pre_authentication", fake_pre_auth)
+    started_by(client, raw_state)
 
     response = await client.get(
         "/api/oauth2-credential/callback",
@@ -265,6 +267,7 @@ async def test_a_declined_sign_in_ends_once_and_tells_the_opener(
     )
     await db.commit()
     query = {**params, "state": "state-raw"}
+    started_by(client, "state-raw")
 
     response = await client.get("/api/oauth2-credential/callback", params=query)
 
@@ -326,6 +329,7 @@ async def test_oauth_callback_rejects_cross_user_state(
     )
     await db.commit()
     original_blob = cred.data_encrypted
+    started_by(client, raw_state)
 
     response = await client.get(
         "/api/oauth2-credential/callback",

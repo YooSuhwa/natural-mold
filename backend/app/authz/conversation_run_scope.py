@@ -124,6 +124,15 @@ def owned_run_predicate(context: OrgContext) -> ColumnElement[bool]:
     return ConversationRun.user_id == context.user_id
 
 
+def same_conversation_predicate(run: type[ConversationRun]) -> ColumnElement[bool]:
+    """The runs its owner has in the conversation of ``run``."""
+    return and_(
+        ConversationRun.conversation_id == run.conversation_id,
+        ConversationRun.tenant_id == run.tenant_id,
+        ConversationRun.user_id == run.user_id,
+    )
+
+
 def origin_conversation_scope(run: ConversationRun) -> ColumnElement[bool]:
     """An old run with neither scope id inherits the exact conversation it belongs to."""
     scope = (

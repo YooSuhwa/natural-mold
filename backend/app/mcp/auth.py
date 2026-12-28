@@ -30,6 +30,9 @@ class ResolvedMcpAuth:
     error: str | None = None
     status: str | None = None
     tenant_key_pending: bool = False
+    credential_id: uuid.UUID | None = None
+    connection_revision: str | None = None
+    profile_id: uuid.UUID | None = None
 
 
 def _definition_headers(definition_key: str, credentials: dict[str, Any]) -> dict[str, str]:
@@ -117,7 +120,12 @@ async def resolve_mcp_auth(
         )
 
     headers = connection_headers(credential.definition_key, static_headers, data)
-    return ResolvedMcpAuth(credentials=data, headers=headers)
+    return ResolvedMcpAuth(
+        credentials=data,
+        headers=headers,
+        credential_id=credential.id,
+        connection_revision=credential.connection_revision,
+    )
 
 
 __all__ = [

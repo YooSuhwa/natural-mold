@@ -809,18 +809,21 @@ async def poll_mcp_servers_health() -> dict[str, int]:
 
 
 def register_mcp_health_job() -> None:
-    """Register the lightweight MCP health polling job. Idempotent.
-
-    Interval is taken from ``settings.mcp_health_check_interval_minutes``;
-    values <1 are clamped up so the scheduler doesn't degenerate into a busy
-    loop on misconfiguration.
-    """
+    """Refresh MCP definitions daily at 04:00 unless an explicit interval is configured."""
+    if settings.mcp_health_check_interval_minutes is None:
+        _register_cron_job(
+            job_id=MCP_HEALTH_JOB_ID,
+            cron_expr="0 4 * * *",
+            cron_setting_name="MCP_HEALTH_JOB_ID",
+            log_label="mcp health poll",
+        )
+        return
 
     scheduler = get_scheduler()
     if not scheduler.running:
         logger.debug("Scheduler not running; skipping mcp health job registration")
         return
-    minutes = max(int(settings.mcp_health_check_interval_minutes or 5), 1)
+    minutes = max(settings.mcp_health_check_interval_minutes, 1)
     scheduler.add_job(
         _leader_job_runner(),
         IntervalTrigger(minutes=minutes),
@@ -1320,6 +1323,11 @@ async def expire_chat_archives() -> None:
     )
     if count:
         logger.info("Removed %d expired chat archive chunks", count)
+    if not settings.retention_sweep_enabled:
+        from app.services.retention.sweep import purge_tool_windows
+
+        async with platform_session("scheduler.retention_gc", maker=async_session) as db:
+            await purge_tool_windows(db, datetime.now(UTC))
 
 
 def register_archive_expiry_job() -> None:

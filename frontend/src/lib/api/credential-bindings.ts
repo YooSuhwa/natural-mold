@@ -20,8 +20,30 @@ export const credentialBindingsApi = {
       method: 'PUT',
       body: JSON.stringify({ credential_id: credentialId }),
     }),
-  unbind: (resourceType: BindableResourceType, resourceId: string) =>
-    apiFetch<void>(path(resourceType, resourceId), { method: 'DELETE' }),
+  bindProfile: (
+    resourceType: BindableResourceType,
+    resourceId: string,
+    profileId: string,
+    isDefault: boolean,
+    version: string,
+  ) =>
+    apiFetch<CredentialBinding>(path(resourceType, resourceId), {
+      method: 'PUT',
+      headers: { 'If-Match': version },
+      body: JSON.stringify({ profile_id: profileId, is_default: isDefault }),
+    }),
+  unbind: (
+    resourceType: BindableResourceType,
+    resourceId: string,
+    ...choice: [] | [profileId: string, version: string]
+  ) => {
+    const [profileId, version] = choice
+    const suffix = profileId ? `?profile_id=${encodeURIComponent(profileId)}` : ''
+    return apiFetch<void>(path(resourceType, resourceId) + suffix, {
+      method: 'DELETE',
+      ...(version ? { headers: { 'If-Match': version } } : {}),
+    })
+  },
   setMode: (
     resourceType: BindableResourceType,
     resourceId: string,

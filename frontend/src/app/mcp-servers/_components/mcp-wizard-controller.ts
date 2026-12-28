@@ -16,7 +16,6 @@ import { useOAuthCompletion } from '@/lib/hooks/use-oauth-completion'
 import type { McpProbeTool, McpRegistryEntry, McpTransport } from '@/lib/types/mcp'
 
 import {
-  appendMcpArgDraft,
   buildMcpOAuthInitialData,
   buildMcpOAuthInitialName,
   buildMcpProbePayload,
@@ -60,7 +59,6 @@ export type McpWizardController = {
   readonly handlePickRegistryEntry: (entry: McpRegistryEntry) => void
   readonly clearRegistry: () => void
   readonly handleTransportChange: (transport: McpTransport) => void
-  readonly handleAddArg: () => void
   readonly handleOAuthConnect: () => Promise<void>
   readonly runProbe: () => Promise<void>
   readonly handleSave: () => Promise<void>
@@ -160,10 +158,6 @@ export function useMcpWizardController({
     }
   }
 
-  function handleAddArg() {
-    setForm((prev) => appendMcpArgDraft(prev))
-  }
-
   function handleTransportChange(transport: McpTransport) {
     updateForm({ transport })
     resetProbePreview()
@@ -229,7 +223,6 @@ export function useMcpWizardController({
     handlePickRegistryEntry,
     clearRegistry,
     handleTransportChange,
-    handleAddArg,
     handleOAuthConnect,
     runProbe,
     handleSave,

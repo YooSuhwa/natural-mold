@@ -1,7 +1,7 @@
 """Replaying a private child uses the current grant and the exact durable invocation."""
 
 from dataclasses import replace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import delete, event, select, update
@@ -231,12 +231,12 @@ async def test_binding_changed_during_remote_grant_is_hidden(
     assert await readable_child_task_bindings(db, bound, graph.context, child_case.run_id) == HIDDEN
 
 
-async def test_resumed_task_requires_both_admitted_identities(
-    db: AsyncSession, bound: Conversation, child_case: ChildCase
-) -> None:
+async def _admit_resumes(
+    db: AsyncSession, bound: Conversation, child_case: ChildCase, *, count: int
+) -> list[UUID]:
     graph = child_case.graph
     run_ids = [child_case.run_id]
-    for index in range(3):
+    for index in range(count):
         previous = run_ids[-1]
         interrupt_id = f"approval-{index}"
         await db.execute(
@@ -260,6 +260,67 @@ async def test_resumed_task_requires_both_admitted_identities(
             ),
         )
         run_ids.append(resumed.run_id)
+    return run_ids
+
+
+@pytest.mark.parametrize("changed", [None, "identity", "sibling"])
+async def test_approval_handoff_during_read_preserves_only_the_same_invocation(
+    db: AsyncSession,
+    bound: Conversation,
+    child_case: ChildCase,
+    monkeypatch: pytest.MonkeyPatch,
+    changed: str | None,
+) -> None:
+    graph = child_case.graph
+    origin, first, second = await _admit_resumes(db, bound, child_case, count=2)
+    task = await db.scalar(
+        select(ConversationChildTask).where(ConversationChildTask.run_id == origin)
+    )
+    assert task is not None
+    task.current_run_id = first
+    if changed == "sibling":
+        await db.execute(
+            update(ConversationRun)
+            .where(ConversationRun.id == second)
+            .values(parent_run_id=origin, interrupt_id="approval-0")
+        )
+    await db.commit()
+    grant = (f"user:{graph.context.user_id}", "can_run", f"agent:{graph.agent_id}")
+    authz = service(RecordingClient(allowed=frozenset([grant])))
+    check = authz.check
+
+    async def resume_after_check(
+        principal: Principal, permission: str, obj: str, *, consistency: Consistency
+    ) -> bool:
+        allowed = await check(principal, permission, obj, consistency=consistency)
+        task.current_run_id = second
+        if changed == "identity":
+            await db.execute(
+                update(ConversationRunAgent)
+                .where(
+                    ConversationRunAgent.run_id == second,
+                    ConversationRunAgent.agent_id == child_case.child_id,
+                )
+                .values(identity_mode_at_accept=None)
+            )
+        await db.commit()
+        return allowed
+
+    monkeypatch.setattr(authorization, "current_authz", lambda: authz)
+    monkeypatch.setattr(authz, "check", resume_after_check)
+    visible = await readable_child_task_visibility(db, bound, graph.context, origin)
+    assert task.current_run_id == second
+    if changed:
+        assert not visible.bindings and not visible.namespaces and not visible.tool_call_ids
+    else:
+        assert visible.bindings == {(CALL, ("tools:parent", "task:research"), str(task.id))}
+
+
+async def test_resumed_task_requires_both_admitted_identities(
+    db: AsyncSession, bound: Conversation, child_case: ChildCase
+) -> None:
+    graph = child_case.graph
+    run_ids = await _admit_resumes(db, bound, child_case, count=3)
     sibling = run_ids.pop()
     await db.execute(
         update(ConversationRun)

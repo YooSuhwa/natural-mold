@@ -11,6 +11,7 @@ import {
   isAgentSettingsDraftDirty,
   mergeUntouchedAgentSettingsDraft,
   savedSettingsVersion,
+  settingsAfterSaving,
   type AgentSettingsDraft,
 } from '@/app/agents/[agentId]/settings/_lib/agent-settings-draft'
 
@@ -164,6 +165,8 @@ describe('agent settings draft helpers', () => {
       identity_mode: 'per_user',
       tool_ids: ['tool-1'],
       mcp_tool_ids: ['mcp-tool-1'],
+      pinned_tool_ids: [],
+      pinned_mcp_tool_ids: [],
       skill_ids: ['skill-1'],
       sub_agent_ids: ['sub-agent-1'],
       required_link_ids: ['mcp-tool-1'],
@@ -692,4 +695,35 @@ describe('savedSettingsVersion', () => {
     const before = { ...saved, system_prompt: 'You are a researcher. 😀' }
     expect(savedSettingsVersion({ ...before, ...change })).not.toBe(savedSettingsVersion(before))
   })
+})
+
+it('새 에이전트에 도구를 연결해도 직접 고정하기 전에는 항상 표시하지 않는다', () => {
+  const draft = createEmptyAgentSettingsDraft()
+  draft.selectedToolIds.add('weather')
+  draft.selectedMcpToolIds.add('city')
+  expect(buildAgentUpdateRequest(draft)).toMatchObject({
+    pinned_tool_ids: [],
+    pinned_mcp_tool_ids: [],
+  })
+})
+
+it('도구 고정 상태를 읽고 연결을 해제한 도구의 고정은 저장하지 않는다', () => {
+  const baseline = buildAgentSettingsDraftFromAgent(
+    makeAgent({
+      tools: [{ id: 'weather', name: '일기 예보', pinned: true }],
+      mcp_tools: [{ id: 'city', name: '도시 검색', server_id: 'local', pinned: true }],
+    }),
+  )
+  expect(buildAgentUpdateRequest(baseline)).toMatchObject({
+    pinned_tool_ids: ['weather'],
+    pinned_mcp_tool_ids: ['city'],
+  })
+  const unpinned = { ...baseline, pinnedToolIds: new Set<string>() }
+  expect(isAgentSettingsDraftDirty(unpinned, baseline)).toBe(true)
+  const detached = { ...unpinned, selectedMcpToolIds: new Set<string>() }
+  expect(buildAgentUpdateRequest(detached)).toMatchObject({
+    pinned_tool_ids: [],
+    pinned_mcp_tool_ids: [],
+  })
+  expect(settingsAfterSaving(detached).pinnedMcpToolIds.size).toBe(0)
 })

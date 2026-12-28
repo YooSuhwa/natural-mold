@@ -9,12 +9,16 @@ shown as an answer. ``tests/agent_runtime/test_summarization_defaults.py`` pins 
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Any, TypedDict
 
 from deepagents.backends import BackendProtocol
 from deepagents.middleware.summarization import SummarizationMiddleware, TruncateArgsSettings
 from langchain.agents.middleware.summarization import ContextSize
+from langchain.agents.middleware.types import ExtendedModelResponse, ModelRequest, ModelResponse
 from langchain_core.language_models import BaseChatModel
+
+from app.tool_gateway.catalog import sent_tools
 
 
 class SummarizationDefaults(TypedDict):
@@ -42,11 +46,35 @@ def compute_summarization_defaults(model: BaseChatModel) -> SummarizationDefault
     }
 
 
+class SentToolsSummarizer(SummarizationMiddleware):
+    """Count the tools the model gets, and pass every attached one on for tool search."""
+
+    @property
+    def name(self) -> str:
+        return "SummarizationMiddleware"
+
+    def wrap_model_call(
+        self, request: ModelRequest, handler: Callable[[ModelRequest], ModelResponse]
+    ) -> ModelResponse | ExtendedModelResponse:
+        return super().wrap_model_call(
+            request.override(tools=sent_tools(request)),
+            lambda counted: handler(counted.override(tools=request.tools)),
+        )
+
+    async def awrap_model_call(
+        self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
+    ) -> ModelResponse | ExtendedModelResponse:
+        return await super().awrap_model_call(
+            request.override(tools=sent_tools(request)),
+            lambda counted: handler(counted.override(tools=request.tools)),
+        )
+
+
 def create_summarization_middleware(
     model: BaseChatModel, backend: BackendProtocol
 ) -> SummarizationMiddleware:
     """Deep Agents' summarizer with Moldy's settings."""
-    return SummarizationMiddleware(
+    return SentToolsSummarizer(
         model=model,
         backend=backend,
         trim_tokens_to_summarize=None,

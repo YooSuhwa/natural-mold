@@ -26,6 +26,7 @@ from app.hooks import HookContext, HookResult, hooks
 from app.mcp import sdk
 from app.mcp.apps import normalize_tool_ui_meta
 from app.mcp.domain import McpServerInfo, McpToolDescriptor
+from app.mcp.limits import ToolsTooLarge, check_size
 
 MOLDY_CREDENTIAL_HEADER = "X-Moldy-Credential"
 
@@ -82,6 +83,9 @@ async def connect_and_list(
     credential_id: _uuid.UUID | None = None,
 ) -> dict[str, Any]:
     """Probe an MCP server and return ``{success, server_info, tools, error}``.
+
+    A failure the screens explain also has ``status``: ``timeout``, ``tools_too_large``, or why
+    the gateway's relay did not connect (``gateway.Refusal``).
 
     Supports ``stdio`` (local subprocess) and ``sse`` / ``streamable_http``
     (network) transports. ``stdio`` requires ``command``; the network
@@ -171,12 +175,7 @@ async def connect_and_list(
     except Exception as exc:
         if hook_ctx is not None:
             await hooks.run_failure(hook_ctx, exc)
-        return {
-            "success": False,
-            "server_info": {},
-            "tools": [],
-            "error": str(exc),
-        }
+        return _failed(exc)
 
     if hook_ctx is not None:
         await hooks.run_post(
@@ -203,7 +202,20 @@ def _timed_out(seconds: float) -> dict[str, Any]:
     }
 
 
+def _failed(error: Exception) -> dict[str, Any]:
+    failed: dict[str, Any] = {
+        "success": False,
+        "server_info": {},
+        "tools": [],
+        "error": str(error),
+    }
+    if isinstance(error, (sdk.RelayRefused, sdk.RelayUnreached, ToolsTooLarge)):
+        failed["status"] = error.reason
+    return failed
+
+
 def _probe_result(server: sdk.ServerInfo, tools: list[sdk.ToolDefinition]) -> dict[str, Any]:
+    check_size((t.name, t.description, [t.input_schema, t.annotations]) for t in tools)
     info = McpServerInfo(name=server.name, version=server.version)
     descriptors = [
         McpToolDescriptor(
@@ -254,12 +266,7 @@ async def _connect_stdio(
     except TimeoutError:
         return _timed_out(timeout_s)
     except Exception as exc:
-        return {
-            "success": False,
-            "server_info": {},
-            "tools": [],
-            "error": str(exc),
-        }
+        return _failed(exc)
 
 
 def _build_mcp_hook_context(

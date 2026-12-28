@@ -244,7 +244,9 @@ coffee or take a break. The Office menu also has Christmas and Halloween skins.
 - **Bundled skills.** Install Image Generation, Deep Research with source
   citations, or a document skill for DOCX, XLSX, PPTX, or Korean patent HWPX from
   the marketplace. Deep Research requires approved search providers and a positive
-  monthly search limit for the organization.
+  monthly search limit for the organization. Attach the `research_search` tool
+  to the agent as well. Skill installation matches declarations to catalog entries.
+  Agents still need permission to use each tool.
 - **Artifacts.** Files the agent writes are listed in `/artifacts` and previewed
   in the chat's right rail.
 - **Memory.** User and agent memory with settings, proposals that need approval,
@@ -479,14 +481,19 @@ requires.
 
 ### MCP gateway and tool review
 
-In the Docker stack (`MCP_GATEWAY_ENABLED=true`) the backend never connects to an
+Both `bun run dev` and Docker default to `MCP_GATEWAY_ENABLED=true`. With no runtime URL,
+the local launcher starts a loopback relay and shares its temporary token secret only
+with the API and workers. When enabled, the backend never connects to an
 external MCP server itself. Agent tool calls, MCP Apps, discovery, connection tests,
 health checks and OAuth metadata all go through the `mcp-runtime` relay. The relay lets a
 run call only the tools it selected and holds the server's credentials sealed in
 short-lived tokens. Newly discovered tools wait for a server manager's approval on the
-server detail before agents can use them. A changed definition waits too, and agents keep
-the approved one until then. Server URLs resolve from the `mcp-runtime` container, so a
-server on your machine is `host.docker.internal`, not `localhost`.
+server detail before agents can use them. A changed definition pauses calls until review.
+The relay connects only to public addresses. An MCP server at a private address, such as one
+on the company network, needs its host in the operator's `OUTBOUND_PRIVATE_ALLOWED_HOSTS`.
+When that is empty under `APP_ENV=dev`, `localhost`, `127.0.0.1` and `host.docker.internal` are
+allowed. A server that is not allowed stays registered, and its connection test says why it was
+not reached. An explicit `MCP_GATEWAY_ENABLED=false` keeps the existing direct connection path.
 
 `MCP_READ_ONLY_TRUSTED_ORIGINS` is an empty list by default. To let MCP tool
 annotations and name or description hints affect read-only classification, an

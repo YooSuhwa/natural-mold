@@ -33,8 +33,11 @@ export interface ModelBrief {
 }
 
 export interface McpToolBrief {
+  unsupported_stdio?: boolean
   id: string
   name: string
+  call_name?: string | null
+  pinned?: boolean
   server_id: string
   server_name?: string | null
 }
@@ -42,6 +45,8 @@ export interface McpToolBrief {
 export interface ToolBrief {
   id: string
   name: string
+  call_name?: string | null
+  pinned?: boolean
   icon_id?: string | null
 }
 
@@ -149,6 +154,8 @@ export interface AgentCreateRequest {
   identity_mode?: AgentIdentityMode
   tool_ids?: string[]
   mcp_tool_ids?: string[]
+  pinned_tool_ids?: string[]
+  pinned_mcp_tool_ids?: string[]
   skill_ids?: string[]
   sub_agent_ids?: string[]
   template_id?: string
@@ -168,6 +175,8 @@ export interface AgentUpdateRequest {
   identity_mode?: AgentIdentityMode
   tool_ids?: string[]
   mcp_tool_ids?: string[]
+  pinned_tool_ids?: string[]
+  pinned_mcp_tool_ids?: string[]
   skill_ids?: string[]
   sub_agent_ids?: string[]
   /** S29: replaces the required marks of every link; omitted leaves them unchanged. */
@@ -484,6 +493,11 @@ export type SSEEventType =
 export interface ActionRequest {
   cost_required?: boolean
   cost_preview?: unknown
+  registered_tool?: boolean
+  tool_label?: string
+  account_label?: string
+  destination?: string
+  approval_reason?: string
   name: string
   args: Record<string, unknown>
   description?: string

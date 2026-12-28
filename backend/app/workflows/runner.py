@@ -21,13 +21,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Final
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.agent_runtime.ag_ui_v1_issuance import public_tool_call_id
 from app.authz import audit_actions
 from app.authz.org_context import OrgContext
-from app.authz.scoping import private_scoped
+from app.authz.scoping import private_scope_predicate, private_scoped
 from app.exceptions import AppError, ConflictError, NotFoundError
 from app.jobs import registry
 from app.jobs.context import JobContext
@@ -199,7 +200,6 @@ async def _input_files(
     db: AsyncSession, context: OrgContext, inputs: list[WorkflowInput], raw: dict[str, Any]
 ) -> dict[str, dict[str, Any]]:
     """``file`` inputs (N8): the runner's own unsent uploads, by input name."""
-    from app.authz.scoping import private_scope_predicate
     from app.models.message_attachment import MessageAttachment
 
     found: dict[str, dict[str, Any]] = {}
@@ -270,6 +270,32 @@ async def get_run(
     return run
 
 
+def _approval_resumes(
+    candidates: Select[tuple[WorkflowRun]], context: OrgContext, issuer_id: uuid.UUID
+) -> Select[tuple[WorkflowRun, ConversationRun]]:
+    """The card belongs to the interrupted chat turn, the launch to its approval resume."""
+    issuer = aliased(ConversationRun)
+    resumed = ConversationRun
+    return (
+        candidates.add_columns(resumed)
+        .join(resumed, WorkflowRun.parent_conversation_run_id == resumed.id)
+        .join(issuer, resumed.parent_run_id == issuer.id)
+        .where(
+            WorkflowRun.started_from == "chat_tool",
+            issuer.id == issuer_id,
+            issuer.status == "interrupted",
+            issuer.conversation_id == WorkflowRun.parent_conversation_id,
+            issuer.run_source == "CHAT",
+            private_scope_predicate(issuer, context),
+            resumed.source == "resume",
+            resumed.run_source == "CHAT",
+            resumed.conversation_id == issuer.conversation_id,
+            resumed.agent_id == issuer.agent_id,
+            private_scope_predicate(resumed, context),
+        )
+    )
+
+
 async def get_run_for_tool_call(
     db: AsyncSession,
     context: OrgContext,
@@ -295,6 +321,25 @@ async def get_run_for_tool_call(
             for candidate in candidates:
                 raw = candidate.parent_tool_call_id
                 if raw and public_tool_call_id(public, None, message_id, raw) == tool_call_id:
+                    return candidate
+            from app.tool_gateway.approvals import grant_for_call
+            from app.workflows.chat_tool import tool_name
+
+            continuations = _approval_resumes(stmt, context, physical_run_id)
+            for candidate, continuation in await db.execute(continuations):
+                raw = candidate.parent_tool_call_id
+                if not raw or public_tool_call_id(public, None, message_id, raw) != tool_call_id:
+                    continue
+                grant = await grant_for_call(db, continuation, raw)
+                name = tool_name(candidate.workflow_id)
+                if (
+                    grant is not None
+                    and grant.status == "consumed"
+                    and grant.run_id == physical_run_id
+                    and grant.consumed_run_id == continuation.id
+                    and grant.call_name == name
+                    and grant.resource_key == f"builtin:{name}"
+                ):
                     return candidate
         raise run_not_found()
     run = (
@@ -826,7 +871,9 @@ async def _run_outside(
 ) -> None:
     """A model or tool step, outside the run's transaction; stored with its exit."""
     if isinstance(node, ToolNode):
-        outcome = await node_steps.run_tool_node(node, values)
+        outcome = await node_steps.run_tool_node(
+            node, values, context=context, run_id=run_id, step_id=step_id
+        )
     elif isinstance(node, LlmNode | DecisionNode):
         outcome = await node_steps.run_model_node(context, node, values, session=job.session)
     else:  # pragma: no cover - _advance only returns the kinds above

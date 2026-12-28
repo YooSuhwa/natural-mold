@@ -97,15 +97,12 @@ async def tool_manifest_preview(
         preview=True,
     )
     company = await resolve_tool_risk(db, context.tenant_id, agent.runtime_profile)
-    tools_config = [
-        *runtime.tools_config,
-        *_skill_tool_configs(
-            skills_on(company, runtime.agent_skills) or [],
-            runtime.tools_config,
-            agent_id=agent.id,
-            context=context,
-        ),
-    ]
+    tools_config = _skill_tool_configs(
+        skills_on(company, runtime.agent_skills) or [],
+        runtime.tools_config,
+        agent_id=agent.id,
+        context=context,
+    )
     tenant = await db.get_one(Tenant, context.tenant_id)
     policy = company_resolved_policy(agent.runtime_policy, company_runtime_settings(tenant))
     if excluded is not None:
@@ -113,11 +110,9 @@ async def tool_manifest_preview(
         if runtime.connection_skipped:
             excluded.append({"reason": "connection_unavailable"})
     if trigger:
-        from app.guardrails.tool_risk import config_blocked
-        from app.tools.risk import trigger_blocked_tools
+        from app.services.chat.trigger_blocked_tools import _unsafe
 
-        considered = [c for c in tools_config if not config_blocked(company, c)]
-        if trigger_blocked_tools(considered, has_agent_skills=bool(runtime.agent_skills)):
+        if _unsafe(company, tools_config, skills=runtime.agent_skills):
             if excluded is not None:
                 excluded.append({"reason": "trigger_unsafe"})
             return ""

@@ -3,13 +3,74 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from importlib import import_module
-from typing import Any
+from typing import Any, Self
 
 import yaml
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.chat_gateway_origin import HttpOrigin
 from app.schemas.skill_builder import SkillDraftFile
 
 ENV_VAR_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+
+
+SEARCH_DEPENDENCIES = frozenset({"tavily_search", "research_search"})
+
+
+class McpDependency(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    origin: HttpOrigin
+    tool: str = Field(min_length=1, max_length=200, pattern=r"^\S+$")
+
+
+class ToolDependency(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    key: str = Field(pattern=r"^[a-z][a-z0-9._-]{0,79}$")
+    definition_key: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_.:-]{1,120}$")
+    mcp: McpDependency | None = None
+    required: bool = Field(default=True, strict=True)
+    reason: str | None = Field(default=None, min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def unique_target(self) -> Self:
+        if (self.definition_key is None) == (self.mcp is None) or self.key == "root":
+            raise ValueError("Each skill dependency must name exactly one tool")
+        return self
+
+
+def tool_dependencies(profile: Mapping[str, Any]) -> tuple[ToolDependency, ...]:
+    entries = profile.get("tool_dependencies", [])
+    if not isinstance(entries, list) or len(entries) > 100:
+        raise ValueError("Invalid skill tool dependency list")
+    found: dict[str, ToolDependency] = {}
+    for item in entries:
+        if isinstance(item, str):
+            if item not in SEARCH_DEPENDENCIES:
+                raise ValueError(f"Unsupported skill tool dependency: {item}")
+            dependency = ToolDependency(key=item, definition_key=item)
+        else:
+            dependency = ToolDependency.model_validate(item)
+        if dependency.key in found:
+            raise ValueError("Duplicate skill tool dependency")
+        found[dependency.key] = dependency
+    return tuple(found.values())
+
+
+def allowed_tool_names(content: str) -> list[str]:
+    """Read SKILL.md's optional suggestion for the inspection report only."""
+    from app.skills.inspector import parse_skill_md
+
+    raw = parse_skill_md(content)["metadata"].get("allowed-tools")
+    entries = raw.split() if isinstance(raw, str) else raw if isinstance(raw, list) else []
+    return list(
+        dict.fromkeys(
+            item.strip()
+            for item in entries[:100]
+            if isinstance(item, str) and 0 < len(item.strip()) <= 150
+        )
+    )
 
 
 def load_moldy_metadata(

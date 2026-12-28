@@ -54,6 +54,8 @@ def builtin_keys() -> tuple[str, ...]:
 
 def _references(config: Mapping[str, Any]) -> list[str]:
     refs = []
+    if config.get("definition_key") == "provider" and config.get("profile_id"):
+        refs.append(f"profile:{config['profile_id']}")
     if config.get("credential_id"):
         refs.append(f"credential:{config['credential_id']}")
     if config.get("mcp_server_id"):
@@ -147,6 +149,8 @@ def prepared_tool_set(
         if tool is None:
             continue
         key = str(config.get("definition_key") or "")
+        if key == "provider":
+            key = str(config["resource_key"])
         source = "builtin" if key.startswith("builtin:") else "registry"
         tools.append(tool)
         origins.append(ToolOrigin(tool.name, source, key))

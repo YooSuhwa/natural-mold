@@ -22,6 +22,7 @@ from fastapi import HTTPException
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.connection_scope import sync_local_status
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
 from app.credentials import service as credential_service
@@ -41,8 +42,10 @@ from app.credentials.mcp_oauth_step_up import merge_scopes
 from app.credentials.oauth_callback_scope import live_callback_state
 from app.credentials.registry import registry
 from app.error_codes import credential_forbidden, credential_not_found
+from app.models.connection_profile import ConnectionProfile
 from app.models.credential import Credential
 from app.models.credential_oauth_state import CredentialOAuthState
+from app.outbound.client import outbound_http_client
 
 OAUTH_STATE_TTL_SECONDS = 30 * 60
 
@@ -67,6 +70,7 @@ class OAuthCallbackResult:
     user_id: uuid.UUID
     org_id: uuid.UUID
     tenant_id: uuid.UUID
+    profile_id: uuid.UUID | None = None
 
 
 def hash_oauth_state(state: str) -> str:
@@ -109,6 +113,8 @@ async def start_oauth(
     fallback_redirect_uri: str,
     return_to: str | None,
     requested_scope: str | None = None,
+    profile: ConnectionProfile | None = None,
+    profile_state: str | None = None,
 ) -> OAuthStartResult:
     """Build an authorization URL and persist the in-flight state token.
 
@@ -183,7 +189,17 @@ async def start_oauth(
     now = utcnow_naive()
     await gc_oauth_states(db, now=now)
 
-    state = secrets.token_urlsafe(32)
+    if profile is not None:
+        if (
+            profile.credential_id != credential_id
+            or profile.provider_key != "moldy"
+            or profile.user_id != context.user_id
+            or profile.org_id != context.org_id
+            or profile.tenant_id != context.tenant_id
+        ):
+            raise credential_not_found()
+        state_metadata["profile_revision"] = profile.revision
+    state = profile_state if profile is not None and profile_state else secrets.token_urlsafe(32)
     await db.refresh(cred, with_for_update=True)
     if cred.status == "disabled" or cred.connection_revision != starting_revision:
         raise HTTPException(status_code=409, detail="credential changed")
@@ -194,6 +210,7 @@ async def start_oauth(
     db.add(
         CredentialOAuthState(
             state_hash=hash_oauth_state(state),
+            profile_id=profile.id if profile is not None else None,
             credential_id=credential_id,
             user_id=context.user_id,
             redirect_uri=str(redirect_uri),
@@ -235,7 +252,7 @@ async def cancel_authorization(db: AsyncSession, *, state: str) -> CredentialOAu
 
     now = utcnow_naive()
     pending = await live_callback_state(db, hash_oauth_state(state), now)
-    if pending is None:
+    if pending is None or pending.credential_id is None:
         raise HTTPException(status_code=400, detail="invalid or expired state")
     pending.consumed_at = now
     await db.flush()
@@ -258,7 +275,7 @@ async def handle_callback(
 
     now = utcnow_naive()
     pending = await live_callback_state(db, hash_oauth_state(state), now)
-    if pending is None:
+    if pending is None or pending.credential_id is None:
         raise HTTPException(status_code=400, detail="invalid or expired state")
     state_metadata = pending.metadata_json or {}
     expected_issuer = state_metadata.get("issuer")
@@ -288,10 +305,18 @@ async def handle_callback(
     if cred.status == "disabled" or cred.connection_revision != revision:
         pending.consumed_at = now
         raise OAuthResponseRejected()
-    await resolve_private_actor(
+    context = await resolve_private_actor(
         db,
         PrivateResourceActor(user_id=pending.user_id, org_id=cred.org_id, tenant_id=cred.tenant_id),
     )
+    profile = None
+    if pending.profile_id is not None:
+        from app.connections.callbacks import local_target
+
+        profile = await local_target(db, context, pending, cred)
+        if profile is None:
+            pending.consumed_at = now
+            raise OAuthResponseRejected()
     definition = registry.get(cred.definition_key)
     if definition is None or definition.pre_authentication is None:
         raise HTTPException(
@@ -327,6 +352,11 @@ async def handle_callback(
 
     await persist_credential_payload(cred, data)
     cred.status = "active"
+    if profile is not None:
+        from app.connections.callbacks import activate_local
+
+        await activate_local(db, context, profile, state_metadata)
+    await sync_local_status(db, cred, activated=pending.profile_id)
     pending.consumed_at = now
     await credential_service.write_audit_log(
         db,
@@ -340,7 +370,25 @@ async def handle_callback(
     return OAuthCallbackResult(
         credential_id=credential_id,
         return_to=pending.return_to,
+        profile_id=pending.profile_id,
         user_id=pending.user_id,
         org_id=cred.org_id,
         tenant_id=cred.tenant_id,
     )
+
+
+async def revoke_google_grant(credential: Credential) -> bool:
+    """Disconnect the owner's unused grant only at Google's fixed revocation endpoint."""
+    if credential.definition_key not in {CALENDAR_READ_KEY, "google_workspace_oauth2"}:
+        raise ValueError("not a Google OAuth credential")
+    values = await open_values(credential, "refresh")
+    token = values.get("refresh_token") or values.get("access_token")
+    if not token:
+        return False
+    async with outbound_http_client(timeout=15.0, https_only=True) as client:
+        response = await client.post("https://oauth2.googleapis.com/revoke", data={"token": token})
+    if response.status_code != 200:
+        return False
+    if credential.status != "disabled":
+        credential.status = "auth_needed"
+    return True

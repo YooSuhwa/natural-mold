@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, ForeignKey, String, Text
+from sqlalchemy import JSON, CheckConstraint, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -13,12 +13,23 @@ from app.database import Base
 
 class CredentialOAuthState(Base):
     __tablename__ = "credential_oauth_states"
-    __table_args__ = {"extend_existing": True}
+    __table_args__ = (
+        CheckConstraint(
+            "credential_id IS NOT NULL OR profile_id IS NOT NULL",
+            name="ck_credential_oauth_states_target",
+        ),
+        {"extend_existing": True},
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     state_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
-    credential_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("credentials.id", ondelete="CASCADE"), nullable=False
+    profile_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "connection_profiles.id", name="fk_credential_oauth_states_profile", ondelete="CASCADE"
+        )
+    )
+    credential_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("credentials.id", ondelete="CASCADE"), nullable=True
     )
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False

@@ -455,6 +455,7 @@ async def view(db, row):
             }
             values["inspection"].update(
                 environment=item.report.get("environment", []),
+                allowed_tools=item.report.get("allowed_tools", []),
                 findings=issues[:200],
                 truncated=len(issues) > 200,
                 total_findings=len(issues),
@@ -691,6 +692,10 @@ async def confirm(
 
         await db.flush()
         await complete_skill(db, ctx, review_plan, market_installation, skill)
+    elif row.source == "marketplace" and not review_plan:
+        from app.skills.catalog_bindings import bind_declared_tools
+
+        await bind_declared_tools(db, skill, ctx.user_id)
     await audit(db, row, "committed", ctx.user_id)
     if commit_now:
         await db.commit()

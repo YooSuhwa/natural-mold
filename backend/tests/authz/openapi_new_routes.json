@@ -7468,6 +7468,569 @@
         ]
       }
     },
+    "/api/connections": {
+      "get": {
+        "operationId": "my_connections_api_connections_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "definition_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Definition Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConnectionView"
+                  },
+                  "title": "Response My Connections Api Connections Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Connections",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/connections/catalog": {
+      "get": {
+        "operationId": "connection_catalog_api_connections_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionCatalog"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Connection Catalog",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/connections/oauth/callback": {
+      "get": {
+        "operationId": "connection_oauth_callback_api_connections_oauth_callback_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "required": true,
+            "schema": {
+              "maxLength": 256,
+              "minLength": 1,
+              "title": "State",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 8192,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "iss",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2048,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Iss"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Connection Oauth Callback",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/connections/start": {
+      "post": {
+        "operationId": "start_connection_api_connections_start_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BeginConnection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ConnectionForm"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConnectionRedirect"
+                    }
+                  ],
+                  "title": "Response Start Connection Api Connections Start Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Connection",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/connections/{connection_id}": {
+      "delete": {
+        "operationId": "remove_connection_api_connections__connection_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionRemoved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Connection",
+        "tags": [
+          "connections"
+        ]
+      },
+      "get": {
+        "operationId": "my_connection_api_connections__connection_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Connection",
+        "tags": [
+          "connections"
+        ]
+      },
+      "patch": {
+        "operationId": "edit_connection_api_connections__connection_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditConnection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Connection",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/connections/{connection_id}/complete": {
+      "post": {
+        "operationId": "complete_connection_api_connections__connection_id__complete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionData"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ConnectionActive"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConnectionRedirect"
+                    }
+                  ],
+                  "title": "Response Complete Connection Api Connections  Connection Id  Complete Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Complete Connection",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/connections/{connection_id}/reconnect": {
+      "post": {
+        "operationId": "reconnect_api_connections__connection_id__reconnect_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Reconnect"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ConnectionForm"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConnectionRedirect"
+                    }
+                  ],
+                  "title": "Response Reconnect Api Connections  Connection Id  Reconnect Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reconnect",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
     "/api/conversations/page": {
       "get": {
         "operationId": "list_global_conversations_page_api_conversations_page_get",
@@ -12163,6 +12726,39 @@
               "title": "Resource Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "profile_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Profile Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
           }
         ],
         "responses": {
@@ -12209,6 +12805,22 @@
               "format": "uuid",
               "title": "Resource Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
             }
           }
         ],
@@ -13079,6 +13691,41 @@
               "title": "Active",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "resource_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 120,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Resource Key"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
           }
         ],
         "responses": {
@@ -13110,6 +13757,24 @@
       },
       "post": {
         "operationId": "create_stop_api_emergency_stops_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -15561,7 +16226,7 @@
     },
     "/api/mcp-servers/from-registry": {
       "post": {
-        "description": "Create a server from a curated catalog entry.\n\nPre-fills transport / URL / stdio command / env_var template from the\nregistry, then sticks the user-supplied name and (optional)\n``credential_id`` on top. Unknown ``registry_key`` is a 400 — the\ncatalog is the source of truth.",
+        "description": "Create a server from a curated catalog entry.\n\nPre-fills the transport and URL of a network server from the\nregistry, then sticks the user-supplied name and (optional)\n``credential_id`` on top. Unknown ``registry_key`` is a 400 — the\ncatalog is the source of truth.",
         "operationId": "create_server_from_registry_api_mcp_servers_from_registry_post",
         "requestBody": {
           "content": {
@@ -15603,7 +16268,7 @@
     },
     "/api/mcp-servers/import": {
       "post": {
-        "description": "Bulk import MCP server definitions.\n\nAccepts the Claude Desktop ``{mcpServers: {<name>: {...}}}`` shape. Each\nentry can use ``command`` / ``args`` / ``env`` (stdio, inferred when\n``transport`` is omitted) or ``transport`` + ``url`` + ``headers``\n(Moldy network extension). ``credential_id`` is honoured when present\nand owned by the caller.\n\nWith ``overwrite=false`` (default) duplicates are skipped; with\n``overwrite=true`` an existing same-named server is updated in place\n(its tool links are preserved because the row keeps its id).",
+        "description": "Bulk import MCP server definitions.\n\nAccepts the Claude Desktop ``{mcpServers: {<name>: {...}}}`` shape. Each\nentry needs a network ``transport`` and ``url``, with optional ``headers``.\nLocal commands (stdio) are reported as unsupported per entry.\n``credential_id`` is honoured when present\nand owned by the caller.\n\nWith ``overwrite=false`` (default) duplicates are skipped; with\n``overwrite=true`` an existing same-named server is updated in place\n(its tool links are preserved because the row keeps its id).",
         "operationId": "import_servers_api_mcp_servers_import_post",
         "requestBody": {
           "content": {
@@ -16388,6 +17053,85 @@
           }
         },
         "summary": "Review Server Tool",
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/mcp-servers/{server_id}/tools/{tool_id}/risk-tier": {
+      "put": {
+        "operationId": "set_server_tool_tier_api_mcp_servers__server_id__tools__tool_id__risk_tier_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "server_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Server Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tool Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolTierUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolTierOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Server Tool Tier",
         "tags": [
           "mcp"
         ]
@@ -33518,6 +34262,127 @@
         ]
       }
     },
+    "/api/tenants/{tenant_id}/connection-providers": {
+      "get": {
+        "operationId": "connection_providers_api_tenants__tenant_id__connection_providers_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Connection Providers",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
+    "/api/tenants/{tenant_id}/connection-providers/{provider_key}": {
+      "put": {
+        "operationId": "update_connection_provider_api_tenants__tenant_id__connection_providers__provider_key__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "provider_key",
+            "required": true,
+            "schema": {
+              "title": "Provider Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderSetting"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Connection Provider",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
     "/api/tenants/{tenant_id}/credentials": {
       "get": {
         "operationId": "get_company_credentials_api_tenants__tenant_id__credentials_get",
@@ -35536,6 +36401,22 @@
               "title": "Tenant Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
           }
         ],
         "requestBody": {
@@ -35633,6 +36514,84 @@
           }
         },
         "summary": "Preview Tool Policy Impact",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
+    "/api/tenants/{tenant_id}/guardrails/tool-tiers/{resource_key}": {
+      "put": {
+        "operationId": "put_tool_tier_api_tenants__tenant_id__guardrails_tool_tiers__resource_key__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resource_key",
+            "required": true,
+            "schema": {
+              "title": "Resource Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolTierUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolTierOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Tool Tier",
         "tags": [
           "company administration"
         ]
@@ -38960,6 +39919,76 @@
           }
         },
         "summary": "Request Tool Registration",
+        "tags": [
+          "tools",
+          "tools"
+        ]
+      }
+    },
+    "/api/tools/{tool_id}/risk-tier": {
+      "put": {
+        "operationId": "set_tool_tier_api_tools__tool_id__risk_tier_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tool Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolTierUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolTierOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Tool Tier",
         "tags": [
           "tools",
           "tools"
@@ -44308,6 +45337,22 @@
           ],
           "title": "Opener Questions"
         },
+        "pinned_mcp_tool_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Pinned Mcp Tool Ids",
+          "type": "array"
+        },
+        "pinned_tool_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Pinned Tool Ids",
+          "type": "array"
+        },
         "runtime_policy": {
           "anyOf": [
             {
@@ -46741,6 +47786,36 @@
           ],
           "title": "Opener Questions"
         },
+        "pinned_mcp_tool_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pinned Mcp Tool Ids"
+        },
+        "pinned_tool_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pinned Tool Ids"
+        },
         "reattach_ids": {
           "anyOf": [
             {
@@ -46937,12 +48012,34 @@
     },
     "ApprovalAction": {
       "properties": {
+        "account_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Account Label"
+        },
         "allowed_decisions": {
           "items": {
             "type": "string"
           },
           "title": "Allowed Decisions",
           "type": "array"
+        },
+        "approval_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Approval Reason"
         },
         "args": {
           "title": "Args"
@@ -46975,9 +48072,36 @@
           ],
           "title": "Description"
         },
+        "destination": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Destination"
+        },
         "name": {
           "title": "Name",
           "type": "string"
+        },
+        "registered_tool": {
+          "default": false,
+          "title": "Registered Tool",
+          "type": "boolean"
+        },
+        "tool_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tool Label"
         }
       },
       "required": [
@@ -48418,6 +49542,51 @@
         "jobs"
       ],
       "title": "AuthzOpsStatus",
+      "type": "object"
+    },
+    "BeginConnection": {
+      "additionalProperties": false,
+      "properties": {
+        "definition_key": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Definition Key",
+          "type": "string"
+        },
+        "label": {
+          "$ref": "#/components/schemas/Label"
+        },
+        "provider_key": {
+          "default": "moldy",
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Provider Key",
+          "type": "string"
+        },
+        "resource": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ConnectionResource"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scopes": {
+          "items": {
+            "$ref": "#/components/schemas/Scope"
+          },
+          "maxItems": 64,
+          "title": "Scopes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "definition_key",
+        "label"
+      ],
+      "title": "BeginConnection",
       "type": "object"
     },
     "BillingMonthTotals": {
@@ -49946,6 +51115,34 @@
       "title": "CatalogImpactView",
       "type": "object"
     },
+    "CatalogItem": {
+      "properties": {
+        "definition_key": {
+          "title": "Definition Key",
+          "type": "string"
+        },
+        "display_name": {
+          "title": "Display Name",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "provider_key": {
+          "title": "Provider Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider_key",
+        "name",
+        "definition_key",
+        "display_name"
+      ],
+      "title": "CatalogItem",
+      "type": "object"
+    },
     "CatalogItemView": {
       "properties": {
         "company_enabled": {
@@ -50841,6 +52038,264 @@
         "digest"
       ],
       "title": "Confirmation",
+      "type": "object"
+    },
+    "ConnectionActive": {
+      "properties": {
+        "connection_id": {
+          "format": "uuid",
+          "title": "Connection Id",
+          "type": "string"
+        },
+        "kind": {
+          "const": "active",
+          "default": "active",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connection_id"
+      ],
+      "title": "ConnectionActive",
+      "type": "object"
+    },
+    "ConnectionCatalog": {
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/CatalogItem"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "enabled",
+        "items"
+      ],
+      "title": "ConnectionCatalog",
+      "type": "object"
+    },
+    "ConnectionData": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "additionalProperties": {
+            "$ref": "#/components/schemas/pydantic__types__JsonValue"
+          },
+          "maxProperties": 100,
+          "title": "Data",
+          "type": "object"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "ConnectionData",
+      "type": "object"
+    },
+    "ConnectionForm": {
+      "properties": {
+        "connection_id": {
+          "format": "uuid",
+          "title": "Connection Id",
+          "type": "string"
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/components/schemas/CredentialFieldSchema"
+          },
+          "title": "Fields",
+          "type": "array"
+        },
+        "kind": {
+          "const": "form",
+          "default": "form",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connection_id",
+        "fields"
+      ],
+      "title": "ConnectionForm",
+      "type": "object"
+    },
+    "ConnectionRedirect": {
+      "properties": {
+        "authorization_url": {
+          "title": "Authorization Url",
+          "type": "string"
+        },
+        "connection_id": {
+          "format": "uuid",
+          "title": "Connection Id",
+          "type": "string"
+        },
+        "kind": {
+          "const": "redirect",
+          "default": "redirect",
+          "title": "Kind",
+          "type": "string"
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connection_id",
+        "authorization_url",
+        "state"
+      ],
+      "title": "ConnectionRedirect",
+      "type": "object"
+    },
+    "ConnectionRemoved": {
+      "properties": {
+        "revoked_upstream": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "const": "unsupported",
+              "type": "string"
+            }
+          ],
+          "title": "Revoked Upstream"
+        }
+      },
+      "required": [
+        "revoked_upstream"
+      ],
+      "title": "ConnectionRemoved",
+      "type": "object"
+    },
+    "ConnectionResource": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "tool",
+            "mcp_server"
+          ],
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "id"
+      ],
+      "title": "ConnectionResource",
+      "type": "object"
+    },
+    "ConnectionUse": {
+      "properties": {
+        "is_default": {
+          "title": "Is Default",
+          "type": "boolean"
+        },
+        "resource_id": {
+          "format": "uuid",
+          "title": "Resource Id",
+          "type": "string"
+        },
+        "resource_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Resource Name"
+        },
+        "resource_type": {
+          "enum": [
+            "tool",
+            "mcp_server"
+          ],
+          "title": "Resource Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "resource_type",
+        "resource_id",
+        "is_default"
+      ],
+      "title": "ConnectionUse",
+      "type": "object"
+    },
+    "ConnectionView": {
+      "properties": {
+        "account_hint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Account Hint"
+        },
+        "definition_key": {
+          "title": "Definition Key",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "is_default": {
+          "title": "Is Default",
+          "type": "boolean"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "provider_key": {
+          "title": "Provider Key",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/components/schemas/Status"
+        },
+        "used_by": {
+          "items": {
+            "$ref": "#/components/schemas/ConnectionUse"
+          },
+          "title": "Used By",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "provider_key",
+        "definition_key",
+        "label",
+        "account_hint",
+        "status",
+        "is_default"
+      ],
+      "title": "ConnectionView",
       "type": "object"
     },
     "Context": {
@@ -53252,14 +54707,35 @@
     "CredentialBindingIn": {
       "properties": {
         "credential_id": {
-          "format": "uuid",
-          "title": "Credential Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Credential Id"
+        },
+        "is_default": {
+          "default": true,
+          "title": "Is Default",
+          "type": "boolean"
+        },
+        "profile_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Profile Id"
         }
       },
-      "required": [
-        "credential_id"
-      ],
       "title": "CredentialBindingIn",
       "type": "object"
     },
@@ -53286,6 +54762,23 @@
           "format": "uuid",
           "title": "Id",
           "type": "string"
+        },
+        "is_default": {
+          "default": true,
+          "title": "Is Default",
+          "type": "boolean"
+        },
+        "profile_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Profile Id"
         },
         "resource_id": {
           "format": "uuid",
@@ -54311,6 +55804,91 @@
       "title": "DebugTraceSummary",
       "type": "object"
     },
+    "DeclaredMcpTool": {
+      "properties": {
+        "origin": {
+          "title": "Origin",
+          "type": "string"
+        },
+        "tool": {
+          "title": "Tool",
+          "type": "string"
+        }
+      },
+      "required": [
+        "origin",
+        "tool"
+      ],
+      "title": "DeclaredMcpTool",
+      "type": "object"
+    },
+    "DeclaredTool": {
+      "description": "What the package asks for, with the rows its editor may save for it.",
+      "properties": {
+        "blocked": {
+          "title": "Blocked",
+          "type": "boolean"
+        },
+        "candidates": {
+          "items": {
+            "$ref": "#/components/schemas/Requirement"
+          },
+          "title": "Candidates",
+          "type": "array"
+        },
+        "definition_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Definition Key"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "mcp": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DeclaredMcpTool"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "required": {
+          "title": "Required",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "key",
+        "definition_key",
+        "mcp",
+        "required",
+        "reason",
+        "candidates",
+        "blocked"
+      ],
+      "title": "DeclaredTool",
+      "type": "object"
+    },
     "DelegatedAccount": {
       "description": "An account an agent lends to whoever runs it (D17; ``delegation_accounts``).",
       "properties": {
@@ -55275,6 +56853,34 @@
       "title": "DraftText",
       "type": "object"
     },
+    "EditConnection": {
+      "additionalProperties": false,
+      "properties": {
+        "is_default": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Is Default"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/Label"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "title": "EditConnection",
+      "type": "object"
+    },
     "EditedAction": {
       "additionalProperties": false,
       "properties": {
@@ -55298,16 +56904,37 @@
           "title": "Reason",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Resource Key"
+        },
         "scope_id": {
-          "format": "uuid",
-          "title": "Scope Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Scope Id"
         },
         "scope_type": {
           "enum": [
             "agent",
             "user",
-            "mcp_server"
+            "mcp_server",
+            "tool"
           ],
           "title": "Scope Type",
           "type": "string"
@@ -55315,7 +56942,6 @@
       },
       "required": [
         "scope_type",
-        "scope_id",
         "reason"
       ],
       "title": "EmergencyStopCreate",
@@ -55446,6 +57072,17 @@
             }
           ],
           "title": "Released By"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Resource Key"
         },
         "scope_id": {
           "format": "uuid",
@@ -59810,6 +61447,19 @@
         }
       ]
     },
+    "Kind": {
+      "enum": [
+        "vault",
+        "broker",
+        "delegated"
+      ],
+      "type": "string"
+    },
+    "Label": {
+      "maxLength": 80,
+      "minLength": 1,
+      "type": "string"
+    },
     "LdapConnectionCreate": {
       "additionalProperties": false,
       "properties": {
@@ -61979,7 +63629,6 @@
           "anyOf": [
             {
               "enum": [
-                "stdio",
                 "sse",
                 "streamable_http"
               ],
@@ -62268,7 +63917,6 @@
         },
         "transport": {
           "enum": [
-            "stdio",
             "sse",
             "streamable_http"
           ],
@@ -62920,7 +64568,6 @@
           "anyOf": [
             {
               "enum": [
-                "stdio",
                 "sse",
                 "streamable_http"
               ],
@@ -63110,6 +64757,17 @@
     "McpToolBrief": {
       "description": "Per-server MCP tool reference for agent responses.",
       "properties": {
+        "call_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Call Name"
+        },
         "id": {
           "format": "uuid",
           "title": "Id",
@@ -63118,6 +64776,11 @@
         "name": {
           "title": "Name",
           "type": "string"
+        },
+        "pinned": {
+          "default": false,
+          "title": "Pinned",
+          "type": "boolean"
         },
         "server_id": {
           "format": "uuid",
@@ -63134,6 +64797,11 @@
             }
           ],
           "title": "Server Name"
+        },
+        "unsupported_stdio": {
+          "default": false,
+          "title": "Unsupported Stdio",
+          "type": "boolean"
         }
       },
       "required": [
@@ -63192,6 +64860,10 @@
           ],
           "title": "Approval Default"
         },
+        "base_tier": {
+          "title": "Base Tier",
+          "type": "integer"
+        },
         "created_at": {
           "format": "date-time",
           "title": "Created At",
@@ -63207,6 +64879,10 @@
             }
           ],
           "title": "Description"
+        },
+        "effective_tier": {
+          "title": "Effective Tier",
+          "type": "integer"
         },
         "enabled": {
           "default": true,
@@ -63271,9 +64947,28 @@
           ],
           "title": "Reviewed At"
         },
+        "risk_tier": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Risk Tier"
+        },
         "server_id": {
           "format": "uuid",
           "title": "Server Id",
+          "type": "string"
+        },
+        "tier_editable": {
+          "title": "Tier Editable",
+          "type": "boolean"
+        },
+        "tool_fingerprint": {
+          "title": "Tool Fingerprint",
           "type": "string"
         },
         "updated_at": {
@@ -63286,6 +64981,11 @@
         "id",
         "server_id",
         "name",
+        "base_tier",
+        "effective_tier",
+        "risk_tier",
+        "tool_fingerprint",
+        "tier_editable",
         "created_at",
         "updated_at"
       ],
@@ -63319,6 +65019,10 @@
     "McpToolWithServerResponse": {
       "description": "Flat row used by the unified agent Tools picker — embeds the parent\nserver's id/name so the UI can group / label without an extra fetch.",
       "properties": {
+        "base_tier": {
+          "title": "Base Tier",
+          "type": "integer"
+        },
         "description": {
           "anyOf": [
             {
@@ -63329,6 +65033,10 @@
             }
           ],
           "title": "Description"
+        },
+        "effective_tier": {
+          "title": "Effective Tier",
+          "type": "integer"
         },
         "enabled": {
           "title": "Enabled",
@@ -63351,6 +65059,10 @@
         "server_name": {
           "title": "Server Name",
           "type": "string"
+        },
+        "tool_fingerprint": {
+          "title": "Tool Fingerprint",
+          "type": "string"
         }
       },
       "required": [
@@ -63358,7 +65070,10 @@
         "name",
         "enabled",
         "server_id",
-        "server_name"
+        "server_name",
+        "base_tier",
+        "effective_tier",
+        "tool_fingerprint"
       ],
       "title": "McpToolWithServerResponse",
       "type": "object"
@@ -71787,6 +73502,36 @@
       "title": "ProposalRequest",
       "type": "object"
     },
+    "ProviderList": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/ProviderView"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "ProviderList",
+      "type": "object"
+    },
+    "ProviderSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "ProviderSetting",
+      "type": "object"
+    },
     "ProviderState": {
       "properties": {
         "ready": {
@@ -71810,6 +73555,44 @@
         "reason"
       ],
       "title": "ProviderState",
+      "type": "object"
+    },
+    "ProviderView": {
+      "additionalProperties": false,
+      "properties": {
+        "docs_url": {
+          "title": "Docs Url",
+          "type": "string"
+        },
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/components/schemas/Kind"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "provider_key": {
+          "title": "Provider Key",
+          "type": "string"
+        },
+        "token_storage": {
+          "title": "Token Storage",
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "provider_key",
+        "name",
+        "kind",
+        "token_storage",
+        "docs_url"
+      ],
+      "title": "ProviderView",
       "type": "object"
     },
     "PublicChatResourceReference": {
@@ -72564,7 +74347,9 @@
             "notify_owner",
             "connect",
             "oauth_start",
-            "choose_model_key"
+            "choose_model_key",
+            "link_tool",
+            "open_skill"
           ],
           "title": "Type",
           "type": "string"
@@ -72652,6 +74437,34 @@
           ],
           "title": "Agent Id"
         },
+        "blocked_tools": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Blocked Tools"
+        },
+        "candidates": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/components/schemas/ReadinessToolCandidate"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Candidates"
+        },
         "count": {
           "anyOf": [
             {
@@ -72691,6 +74504,7 @@
             "tool",
             "mcp_server",
             "skill",
+            "skill_tool",
             "sub_agent",
             "middleware"
           ],
@@ -72822,6 +74636,34 @@
         "agent_ids"
       ],
       "title": "ReadinessSummaryRequest",
+      "type": "object"
+    },
+    "ReadinessToolCandidate": {
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "tool",
+            "mcp"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "name"
+      ],
+      "title": "ReadinessToolCandidate",
       "type": "object"
     },
     "ReasoningMessage": {
@@ -73084,6 +74926,21 @@
         }
       },
       "title": "ReconcileStatus",
+      "type": "object"
+    },
+    "Reconnect": {
+      "additionalProperties": false,
+      "properties": {
+        "scopes": {
+          "items": {
+            "$ref": "#/components/schemas/Scope"
+          },
+          "maxItems": 64,
+          "title": "Scopes",
+          "type": "array"
+        }
+      },
+      "title": "Reconnect",
       "type": "object"
     },
     "ReferencePolicyV1": {
@@ -73603,6 +75460,13 @@
           "title": "Affected Links",
           "type": "integer"
         },
+        "declared": {
+          "items": {
+            "$ref": "#/components/schemas/DeclaredTool"
+          },
+          "title": "Declared",
+          "type": "array"
+        },
         "etag": {
           "title": "Etag",
           "type": "string"
@@ -73627,6 +75491,14 @@
           ],
           "title": "Revision Id"
         },
+        "turned_off": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Turned Off",
+          "type": "array"
+        },
         "unresolved": {
           "additionalProperties": {
             "type": "string"
@@ -73640,7 +75512,9 @@
         "etag",
         "revision_id",
         "affected_links",
-        "unresolved"
+        "unresolved",
+        "declared",
+        "turned_off"
       ],
       "title": "RequirementView",
       "type": "object"
@@ -78999,6 +80873,12 @@
       },
       "title": "SavedOfficeAppearance",
       "type": "object"
+    },
+    "Scope": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[!-~]+$",
+      "type": "string"
     },
     "SearchView": {
       "properties": {
@@ -85166,6 +87046,15 @@
       "title": "StartPrivate",
       "type": "object"
     },
+    "Status": {
+      "enum": [
+        "pending",
+        "active",
+        "auth_needed",
+        "revoked"
+      ],
+      "type": "string"
+    },
     "StepView": {
       "properties": {
         "independent_job_id": {
@@ -89218,6 +91107,17 @@
           "title": "Key",
           "type": "string"
         },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Label"
+        },
         "level": {
           "title": "Level",
           "type": "string"
@@ -89399,6 +91299,17 @@
     },
     "ToolBrief": {
       "properties": {
+        "call_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Call Name"
+        },
         "icon_id": {
           "anyOf": [
             {
@@ -89418,6 +91329,11 @@
         "name": {
           "title": "Name",
           "type": "string"
+        },
+        "pinned": {
+          "default": false,
+          "title": "Pinned",
+          "type": "boolean"
         }
       },
       "required": [
@@ -89814,6 +91730,10 @@
           ],
           "title": "Approval Default"
         },
+        "base_tier": {
+          "title": "Base Tier",
+          "type": "integer"
+        },
         "created_at": {
           "format": "date-time",
           "title": "Created At",
@@ -89867,6 +91787,10 @@
           ],
           "title": "Description"
         },
+        "effective_tier": {
+          "title": "Effective Tier",
+          "type": "integer"
+        },
         "enabled": {
           "default": true,
           "title": "Enabled",
@@ -89908,6 +91832,25 @@
           "title": "Registration State",
           "type": "string"
         },
+        "risk_tier": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Risk Tier"
+        },
+        "tier_editable": {
+          "title": "Tier Editable",
+          "type": "boolean"
+        },
+        "tool_fingerprint": {
+          "title": "Tool Fingerprint",
+          "type": "string"
+        },
         "updated_at": {
           "format": "date-time",
           "title": "Updated At",
@@ -89930,6 +91873,11 @@
         "id",
         "definition_key",
         "name",
+        "base_tier",
+        "effective_tier",
+        "risk_tier",
+        "tool_fingerprint",
+        "tier_editable",
         "created_at",
         "updated_at"
       ],
@@ -90379,6 +92327,27 @@
           ],
           "title": "Enabled"
         },
+        "max_calls_per_minute": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Calls Per Minute"
+        },
+        "preapproval_stale": {
+          "default": false,
+          "title": "Preapproval Stale",
+          "type": "boolean"
+        },
+        "preapprove_tier3": {
+          "default": false,
+          "title": "Preapprove Tier3",
+          "type": "boolean"
+        },
         "resource_key": {
           "title": "Resource Key",
           "type": "string"
@@ -90446,6 +92415,28 @@
     "ToolPolicyTarget": {
       "description": "Something a policy can name: an MCP server, one of its tools, a tool, a built-in.",
       "properties": {
+        "base_tier": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Base Tier"
+        },
+        "effective_tier": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Effective Tier"
+        },
         "key": {
           "title": "Key",
           "type": "string"
@@ -90457,7 +92448,8 @@
             "tool",
             "builtin",
             "skill",
-            "agent"
+            "agent",
+            "provider"
           ],
           "title": "Kind",
           "type": "string"
@@ -90476,6 +92468,17 @@
             }
           ],
           "title": "Risk Level"
+        },
+        "risk_tier": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Risk Tier"
         },
         "server_key": {
           "anyOf": [
@@ -90498,6 +92501,22 @@
             }
           ],
           "title": "Source"
+        },
+        "tier_editable": {
+          "default": false,
+          "title": "Tier Editable",
+          "type": "boolean"
+        },
+        "tool_fingerprint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tool Fingerprint"
         }
       },
       "required": [
@@ -90559,6 +92578,24 @@
           ],
           "title": "Enabled"
         },
+        "max_calls_per_minute": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "maximum": 2147483647.0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Calls Per Minute"
+        },
+        "preapprove_tier3": {
+          "default": false,
+          "title": "Preapprove Tier3",
+          "type": "boolean"
+        },
         "rule": {
           "anyOf": [
             {
@@ -90570,6 +92607,18 @@
             }
           ],
           "title": "Rule"
+        },
+        "tool_fingerprint": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tool Fingerprint"
         }
       },
       "title": "ToolPolicyUpdate",
@@ -90707,6 +92756,81 @@
         "completed"
       ],
       "type": "string"
+    },
+    "ToolTierOut": {
+      "properties": {
+        "base_tier": {
+          "title": "Base Tier",
+          "type": "integer"
+        },
+        "effective_tier": {
+          "title": "Effective Tier",
+          "type": "integer"
+        },
+        "resource_key": {
+          "title": "Resource Key",
+          "type": "string"
+        },
+        "risk_tier": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Risk Tier"
+        },
+        "tool_fingerprint": {
+          "title": "Tool Fingerprint",
+          "type": "string"
+        }
+      },
+      "required": [
+        "resource_key",
+        "base_tier",
+        "risk_tier",
+        "effective_tier",
+        "tool_fingerprint"
+      ],
+      "title": "ToolTierOut",
+      "type": "object"
+    },
+    "ToolTierUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "risk_tier": {
+          "anyOf": [
+            {
+              "maximum": 3.0,
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Risk Tier"
+        },
+        "tool_fingerprint": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tool Fingerprint"
+        }
+      },
+      "required": [
+        "risk_tier"
+      ],
+      "title": "ToolTierUpdate",
+      "type": "object"
     },
     "TraceEvent": {
       "additionalProperties": true,

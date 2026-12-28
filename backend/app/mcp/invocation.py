@@ -21,6 +21,9 @@ async def call_mcp_tool_once(
     arguments: dict[str, Any],
     credentials: dict[str, Any] | None = None,
     request_timeout: float | None = None,
+    raise_errors: bool = False,
+    credentialed: bool = False,
+    scope: sdk.GatewayScope | None = None,
 ) -> dict[str, Any]:
     if transport not in {"sse", "streamable_http"}:
         return {"success": False, "error": f"transport '{transport}' is not supported"}
@@ -34,15 +37,20 @@ async def call_mcp_tool_once(
                 transport,
                 url,
                 merged_headers or None,
-                credentialed=credentials is not None,
-                scope=sdk.GatewayScope(tools=(tool_name,)),
+                credentialed=credentialed or credentials is not None,
+                scope=scope or sdk.GatewayScope(tools=(tool_name,)),
             ),
             tool_name,
             arguments,
             request_timeout=request_timeout,
         )
     except Exception as exc:
+        if raise_errors:
+            raise
         return {"success": False, "error": str(exc)}
+    if result.is_error and raise_errors:
+        texts = [str(getattr(item, "text", "")) for item in result.content]
+        raise sdk.answered_error(tool_name, "\n".join(texts))
     return {
         "success": True,
         "content": _jsonable(result.content),

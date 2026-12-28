@@ -16,7 +16,11 @@ from app.config import settings
 from app.error_codes import invalid_skill_package, marketplace_secret_detected
 from app.marketplace.secret_scan import SECRET_CONTENT_PATTERNS, SECRET_FILE_PATTERNS
 from app.models.skill import Skill
-from app.skills.moldy_metadata import parse_moldy_metadata_content, validate_credential_requirements
+from app.skills.moldy_metadata import (
+    parse_moldy_metadata_content,
+    tool_dependencies,
+    validate_credential_requirements,
+)
 from app.skills.package_hash import (
     PackageHashError,
     canonical_path,
@@ -61,18 +65,11 @@ def validate_profile(profile: dict) -> None:
         if not isinstance(path, str) or is_excluded_package_path(canonical_path(path)):
             raise ValueError
     domains = profile.get("network_domains", [])
-    tools = profile.get("tool_dependencies", [])
     if not isinstance(domains, list) or not all(
         isinstance(d, str) and valid_domain(d) for d in domains
     ):
         raise ValueError
-    if not isinstance(tools, list) or not all(isinstance(t, str) for t in tools):
-        raise ValueError
-    if tools:
-        from app.agent_runtime.skill_tool_dependencies import SUPPORTED_SKILL_TOOL_DEPENDENCIES
-
-        if set(tools) - SUPPORTED_SKILL_TOOL_DEPENDENCIES or len(set(tools)) != len(tools):
-            raise ValueError
+    tool_dependencies(profile)
 
 
 def validate_requirements(requirements: list) -> None:

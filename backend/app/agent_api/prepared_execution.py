@@ -61,6 +61,7 @@ from app.agent_api.prepared_config import (
     ApiRunTarget,
     ApiScope,
 )
+from app.agent_api.sse_adapter import until_finished
 from app.agent_runtime import agent_stream_runner
 from app.agent_runtime.identity import AgentRunSource
 from app.agent_runtime.prepared_run_dispatch import PreparedRunHandle, handle_for
@@ -70,7 +71,6 @@ from app.agent_runtime.prepared_run_input_policy import (
 )
 from app.agent_runtime.prepared_run_inputs import MaterializerSeams
 from app.agent_runtime.runtime_config import AgentConfig
-from app.agent_runtime.stream_error_messages import PublicRunError
 from app.agent_runtime.streaming import StreamErrorRecord
 from app.authz.agent_api_access import fresh_decision_scope, require_can_deploy
 from app.authz.conversation_run_scope import lock_executable_run
@@ -235,6 +235,7 @@ async def materialize_api_run(request: ApiOwnedExecution, scope: ApiScope) -> Pr
         await abandon_activated_lease(execution_target(ownership), lease.digest)
         await remove_run_root(_run_root_base() / str(ownership.run_id))
         raise PreparedApiRunError(METADATA_MISSING)
+    cfg.conversation_run_id = str(request.conversation_run_id)
     await _note_path(request, "lease")
     return PreparedApiRun(handle_for(lease), cfg)
 
@@ -290,7 +291,6 @@ async def stream_prepared_run(
         prepared_spend(prepared.cfg, prepared.handle.binding) as usage,
     ):
         errors: list[StreamErrorRecord] = []
-        saw_error_event = False
         stream = agent_stream_runner._run_prepared_agent_stream(  # noqa: SLF001
             prepared.cfg,
             prepared.handle,
@@ -299,13 +299,6 @@ async def stream_prepared_run(
             run_id=request.public_run_id,
             moldy_source="api",
         )
-        async with aclosing(stream) as chunks:
+        async with aclosing(until_finished(stream, errors)) as chunks:
             async for chunk in chunks:
-                if chunk.lstrip().startswith("event: error"):
-                    saw_error_event = True
-                    continue
                 yield chunk
-        if errors:
-            raise PublicRunError(errors[0].message) from errors[0].error
-        if saw_error_event:
-            raise RuntimeError("Agent run failed")

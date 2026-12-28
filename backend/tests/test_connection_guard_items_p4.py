@@ -32,8 +32,11 @@ from app.agent_runtime.runtime.connection_guard import (
     with_connection_guard,
 )
 from app.config import settings
+from app.models.mcp_server import McpServer
+from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.resource_credential_binding import ResourceCredentialBinding
-from tests.authz.e01_support import add_credential, seed
+from app.tools.keys import ref_of
+from tests.authz.e01_support import add_agent, add_credential, seed
 from tests.authz.f07_support import interrupts, run_graph, tool_messages
 from tests.authz.f12_mock_mcp import MockMcpServer, status
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
@@ -112,9 +115,54 @@ class _Cfg:
 
 
 async def _graph(configs: list[dict[str, Any]], responses_for: Any) -> tuple[Any, dict]:
+    from app.models.resource_policy import ResourcePolicy
+    from app.tools.tiers import mcp_tier
+
+    async with TestSession() as db:
+        agent = await add_agent(db)
+        for config in configs:
+            server = McpServer(
+                id=uuid.UUID(config["mcp_server_id"]),
+                tenant_id=TEST_TENANT_ID,
+                org_id=TEST_ORG_ID,
+                user_id=TEST_USER_ID,
+                name=config["mcp_server_name"],
+                credential_mode=config["credential_mode"],
+                transport="streamable_http",
+                url=config["mcp_server_url"],
+            )
+            schema = {"type": "object", "properties": {"text": {"type": "string"}}}
+            row = McpTool(
+                id=uuid.uuid4(),
+                server_id=server.id,
+                name=config["mcp_tool_name"],
+                input_schema=schema,
+            )
+            db.add_all([server, row])
+            await db.flush()
+            db.add(AgentMcpToolLink(agent_id=agent.id, mcp_tool_id=row.id))
+            tier = mcp_tier(row, server)
+            db.add(
+                ResourcePolicy(
+                    tenant_id=TEST_TENANT_ID,
+                    resource_key=f"mcp:{row.id}",
+                    allowed_modes=["never"],
+                    preapprove_tier3=tier.effective_tier == 3,
+                    preapproved_fingerprint=tier.tool_fingerprint
+                    if tier.effective_tier == 3
+                    else None,
+                )
+            )
+            config.update(
+                agent_id=str(agent.id),
+                mcp_tool_id=str(row.id),
+                mcp_approved_definition={"input_schema": schema},
+            )
+        await db.commit()
     await mcp_cache.clear_mcp_tool_cache()
     tools: list[BaseTool] = await mcp_tool_loader._build_mcp_tools(configs)
-    by_server = {t._auth_context.server_id: t.name for t in tools}  # type: ignore[attr-defined]
+    by_key = {ref_of(tool).key: tool.name for tool in tools}
+    by_server = {cfg["mcp_server_id"]: by_key[f"mcp:{cfg['mcp_tool_id']}"] for cfg in configs}
     middleware = with_connection_guard([], _Cfg(configs), tools, mode="interrupt")
     assert isinstance(middleware[-1], ConnectionGuardMiddleware)
     responses: list[BaseMessage] = [*responses_for(by_server), DONE]

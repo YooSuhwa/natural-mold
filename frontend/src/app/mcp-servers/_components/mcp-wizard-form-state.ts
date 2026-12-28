@@ -24,10 +24,6 @@ export type McpWizardFormState = {
   readonly description: string
   readonly transport: McpTransport
   readonly url: string
-  readonly command: string
-  readonly args: readonly string[]
-  readonly argDraft: string
-  readonly envVars: readonly McpWizardKeyValueRow[]
   readonly headers: readonly McpWizardKeyValueRow[]
   readonly credentialId: string | null
   readonly registryKey: string | null
@@ -47,10 +43,6 @@ export function createInitialMcpWizardState(): McpWizardFormState {
     description: '',
     transport: 'streamable_http',
     url: '',
-    command: '',
-    args: [],
-    argDraft: '',
-    envVars: [],
     headers: [],
     credentialId: null,
     registryKey: null,
@@ -66,12 +58,6 @@ export function createMcpWizardStateFromRegistryEntry(entry: McpRegistryEntry): 
     description: entry.description ?? '',
     transport: entry.transport,
     url: entry.url ?? '',
-    command: entry.command ?? '',
-    args: entry.args ?? [],
-    envVars: Object.entries(entry.env_vars ?? {}).map(([key, value]) => ({
-      key,
-      value: String(value),
-    })),
     credentialDefinitionFilter: entry.credential_definition_key,
   }
 }
@@ -86,8 +72,8 @@ export function clearMcpWizardRegistrySelection(state: McpWizardFormState): McpW
 
 export function isMcpWizardBasicsValid(state: McpWizardFormState): boolean {
   if (!state.name.trim()) return false
+  if (state.transport === 'stdio') return false
   if (state.registryKey) return true
-  if (state.transport === 'stdio') return state.command.trim().length > 0
   return state.url.trim().length > 0
 }
 
@@ -109,8 +95,7 @@ export function buildMcpProbePayload(state: McpWizardFormState): McpProbeRequest
   }
   return {
     transport: state.transport,
-    url: state.transport === 'stdio' ? null : state.url.trim(),
-    command: state.transport === 'stdio' ? state.command.trim() : null,
+    url: state.url.trim(),
     headers: keyValueRowsToRecord(state.headers),
     credential_id: state.credentialId,
   }
@@ -129,29 +114,9 @@ export function buildMcpServerPayload(state: McpWizardFormState): McpServerCreat
     name: state.name.trim(),
     description: state.description.trim() || null,
     transport: state.transport,
-    url: state.transport === 'stdio' ? null : state.url.trim(),
-    command: state.transport === 'stdio' ? state.command.trim() : null,
-    args: state.transport === 'stdio' ? [...state.args] : [],
-    env_vars: state.transport === 'stdio' ? keyValueRowsToRecord(state.envVars) : {},
-    headers: state.transport === 'stdio' ? {} : keyValueRowsToRecord(state.headers),
+    url: state.url.trim(),
+    headers: keyValueRowsToRecord(state.headers),
     credential_id: state.credentialId,
-  }
-}
-
-export function splitMcpArgDraft(draft: string): readonly string[] {
-  return draft
-    .trim()
-    .split(/[\s,]+/)
-    .filter(Boolean)
-}
-
-export function appendMcpArgDraft(state: McpWizardFormState): McpWizardFormState {
-  const parts = splitMcpArgDraft(state.argDraft)
-  if (parts.length === 0) return state
-  return {
-    ...state,
-    args: [...state.args, ...parts],
-    argDraft: '',
   }
 }
 

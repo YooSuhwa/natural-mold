@@ -93,7 +93,24 @@ def sanitize_metadata(
         return None
     if action in ADMISSION_ACTIONS and "observed_counts" in metadata:
         return admission_audit_metadata(metadata) or None
+    from app.authz.audit_actions import TOOL_DISPATCHED, TOOL_HISTORY_RETAINED
     from app.marketplace.redaction import redact_keys
+
+    if action in {TOOL_DISPATCHED, TOOL_HISTORY_RETAINED}:
+        fields = {
+            "agent_id",
+            "resource_key",
+            "connection_ref",
+            "risk_tier",
+            "decision",
+            "outcome",
+            "args_digest",
+        }
+        metadata = {
+            key: value
+            for key, value in metadata.items()
+            if key in fields and (value is None or isinstance(value, str | int))
+        }
 
     redacted = redact_keys(metadata)
     if isinstance(redacted, dict):

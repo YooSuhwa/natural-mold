@@ -279,7 +279,9 @@ async def test_what_an_editor_adds_asks_first(
         {"tools": {key: {"mode": "never"} for key in asking}}
     )
     lifted = await run_decisions(shared.agent.id, never_asks)
-    assert {lifted[key] for key in asking} == {"auto"}
+    assert lifted[f"tool:{tool.id}"] == "auto"
+    assert lifted[f"mcp:{mcp.id}"] == "auto"
+    assert lifted[f"skill:{skill.id}"] == "ask"
     assert await _asks(shared.agent.id) == {}
     table = await client.get(f"/api/agents/{shared.agent.id}/tool-approval")
     assert table.status_code == 200, table.text
@@ -699,3 +701,24 @@ async def test_without_enforcement_only_the_owner_saves(
     )
     assert saved.status_code == 200, saved.text
     assert (await links_of(mine.agent.id))["tool_ids"] == []
+
+
+async def test_editing_pins_keeps_an_invisible_pin_private(
+    client: AsyncClient, db: AsyncSession, use: Access, shared: SharedAgent
+) -> None:
+    hidden, _ = await _hidden_links(db, shared.agent)
+    link = await db.get_one(AgentToolLink, (shared.agent.id, hidden))
+    link.pinned = True
+    await db.commit()
+    use(shared.agent, *EDITOR)
+    body = await _get(client, shared.agent)
+    assert str(hidden) not in json.dumps(body)
+    url = f"/api/agents/{shared.agent.id}"
+    saved = await client.put(url, json=screen_request(body, pinned_tool_ids=[]))
+    assert saved.status_code == 200, saved.text
+    assert str(hidden) not in saved.text
+    await db.refresh(link)
+    assert link.pinned
+    refused = await client.put(url, json={"pinned_tool_ids": [str(hidden)]})
+    assert refused.status_code == 400
+    assert str(hidden) not in refused.text

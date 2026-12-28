@@ -5,16 +5,18 @@ from __future__ import annotations
 import base64
 import json
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Final
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.agent_runtime.run_secrets import collect_secret_values, collect_url_userinfo
+from app.chat_recovery.identity import CONNECTION_REVISION
 from app.config import settings
 from app.credentials import connection_requirements as requirements
 from app.credentials.run_resolution import USABLE_STATUSES
+from app.mcp import review
 from app.mcp.apps import (
     normalize_resource_ui_meta,
     normalize_tool_ui_meta,
@@ -22,7 +24,7 @@ from app.mcp.apps import (
     sanitize_result_payload,
     tool_allows_visibility,
 )
-from app.mcp.apps_binding_connection import credential_for_context
+from app.mcp.apps_binding_connection import connection_for_context, credential_for_context
 from app.mcp.apps_binding_store import require_live_agent_tree
 from app.mcp.auth import ResolvedMcpAuth, resolve_mcp_auth
 from app.mcp.invocation import call_mcp_tool_once, read_mcp_resource_once
@@ -37,6 +39,7 @@ from app.services.mcp_apps_binding_service import (
     mint_invocation_binding,
     record_runtime_binding,
 )
+from app.tool_gateway.gateway import enabled
 
 MCP_APP_MIME_TYPE: Final = "text/html;profile=mcp-app"
 MAX_APP_HTML_BYTES: Final = 640 * 1024
@@ -146,14 +149,54 @@ async def call_bound_tool(
     if tool is None or not tool_allows_visibility(meta, "app"):
         raise McpAppsError("mcp_app_tool_forbidden", "app tool is not linked or callable", 403)
     auth = await _auth_for_context(db, context)
-    raw = await call_mcp_tool_once(
-        transport=context.server.transport,
-        url=context.server.url,
-        headers=auth.headers,
-        tool_name=tool.name,
-        arguments=arguments,
-        request_timeout=float(context.server.call_timeout_seconds or settings.mcp_call_timeout),
-    )
+    if enabled("mcp"):
+        from app.tool_gateway.executors.mcp import execute_app_tool
+
+        result = await execute_app_tool(
+            {
+                "name": tool.name,
+                "mcp_tool_name": tool.name,
+                "mcp_tool_id": str(tool.id),
+                "mcp_server_id": str(context.server.id),
+                "mcp_server_name": context.server.name,
+                "mcp_server_url": context.server.url,
+                "mcp_server_transport": context.server.transport,
+                "mcp_transport_headers": auth.headers,
+                "credential_id": str(auth.credential_id) if auth.credential_id else None,
+                "credential_mode": context.server.credential_mode,
+                "profile_id": str(auth.profile_id) if auth.profile_id else None,
+                CONNECTION_REVISION: auth.connection_revision,
+                "mcp_call_timeout_seconds": context.server.call_timeout_seconds,
+                "mcp_approved_definition": review.runtime_definition(tool),
+                "mcp_reviewed_fingerprint": tool.approved_fingerprint,
+                "agent_id": str(agent_id),
+                "run_id": str(context.run.id),
+                "conversation_id": str(context.binding.conversation_id),
+                "tenant_id": str(context.org_context.tenant_id),
+                "org_id": str(context.org_context.org_id),
+                "user_id": str(context.org_context.user_id),
+            },
+            arguments,
+            call_mcp_tool_once,
+        )
+        if result.reason == "invalid_arguments":
+            raise McpAppsError("mcp_app_arguments_invalid", "invalid MCP App tool arguments", 422)
+        if result.outcome == "refused":
+            raise McpAppsError("mcp_app_tool_forbidden", str(result.content), 403)
+        raw = (
+            result.content
+            if result.outcome == "success" and isinstance(result.content, dict)
+            else {}
+        )
+    else:
+        raw = await call_mcp_tool_once(
+            transport=context.server.transport,
+            url=context.server.url,
+            headers=auth.headers,
+            tool_name=tool.name,
+            arguments=arguments,
+            request_timeout=float(context.server.call_timeout_seconds or settings.mcp_call_timeout),
+        )
     if not raw.get("success"):
         raise McpAppsError("mcp_app_tool_failed", "MCP App tool call failed", 502)
     content = sanitize_result_payload(raw.get("content"))
@@ -173,7 +216,7 @@ async def call_bound_tool(
 
 
 async def _auth_for_context(db: AsyncSession, context: AuthorizedBinding) -> ResolvedMcpAuth:
-    credential = await credential_for_context(db, context)
+    credential, profile_id = await connection_for_context(db, context)
     grant = _Grant.of(credential) if credential is not None else None
     if (
         requirements.card_enabled()
@@ -189,7 +232,7 @@ async def _auth_for_context(db: AsyncSession, context: AuthorizedBinding) -> Res
     )
     if auth.error:
         raise _auth_unavailable(context, grant, transient=auth.status == "transient")
-    return auth
+    return replace(auth, profile_id=profile_id)
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,7 +243,11 @@ class _Grant:
 
     @classmethod
     def of(cls, credential: Credential) -> _Grant:
-        return cls(credential.id, credential.user_id, credential.definition_key)
+        return cls(
+            credential.id,
+            credential.user_id,
+            credential.definition_key,
+        )
 
 
 def _auth_unavailable(

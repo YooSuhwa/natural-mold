@@ -86,7 +86,7 @@ async def test_manual_http_archive_restore_and_api_request(
         {"answer": "done"},
         public_id,
     )
-    assert [api.seeded.root_model] == kit.SENDS and api.server.discoveries == 1
+    assert [api.seeded.root_model] == kit.SENDS and api.server.discoveries == 0
     assert await _counts(db) == (base[0] + 1, base[1] + 1, base[2])
     accepted_run = await db.scalar(
         select(ConversationRun)
@@ -109,7 +109,7 @@ async def test_manual_http_archive_restore_and_api_request(
     denied = await _wait(lifecycle_client, api.cleartext, public_id)
     assert denied.status_code == 401
     assert denied.json()["error"]["code"] == "AGENT_API_KEY_INVALID"
-    assert [api.seeded.root_model] == kit.SENDS and api.server.discoveries == 1
+    assert [api.seeded.root_model] == kit.SENDS and api.server.discoveries == 0
     assert await _counts(db) == after_archive
 
     restored = await lifecycle(
@@ -124,7 +124,7 @@ async def test_manual_http_archive_restore_and_api_request(
     retried = await _wait(lifecycle_client, api.cleartext, public_id)
     assert retried.status_code == 404
     assert retried.json()["error"]["code"] == "AGENT_DEPLOYMENT_NOT_FOUND"
-    assert [api.seeded.root_model] == kit.SENDS and api.server.discoveries == 1
+    assert [api.seeded.root_model] == kit.SENDS and api.server.discoveries == 0
     assert await _counts(db) == (after_archive[0], after_archive[1], after_archive[2] + 1)
 
 

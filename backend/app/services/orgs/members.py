@@ -261,9 +261,8 @@ async def remove_member(
         await db.flush()
     await sync.queue(db)
     await db.refresh(context.organization)
+    facts = exit_metadata(settle.result) | plan.removed
     await finish_member_write(
-        mutation.request,
-        context,
-        MemberWrite(member, audit_actions.ORG_MEMBER_REMOVE, exit_metadata(settle.result)),
+        mutation.request, context, MemberWrite(member, audit_actions.ORG_MEMBER_REMOVE, facts)
     )
     return MemberRemovalOutcome(mutation.user_id, settle.result)

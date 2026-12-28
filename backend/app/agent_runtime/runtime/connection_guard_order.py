@@ -27,6 +27,7 @@ from collections.abc import Mapping, Sequence
 from copy import copy
 from typing import Any, cast
 
+from deepagents.middleware.filesystem import FilesystemMiddleware
 from langchain.agents.middleware import AgentMiddleware, HumanInTheLoopMiddleware
 from langchain.agents.middleware.human_in_the_loop import InterruptOnConfig
 from langchain_core.messages import ToolMessage
@@ -42,9 +43,14 @@ from app.agent_runtime.runtime.connection_guard import (
     ConnectionGuardMiddleware,
     _last_step,
 )
+from app.agent_runtime.runtime.middleware_slots import place_tool_search
 from app.approvals.asked_calls import CHANGED, asked_cards, card_here
+from app.approvals.guarded_arguments import argument_proof
 from app.approvals.step_names import APPROVAL_NAME, HITL_SLOT
 from app.exceptions import ConflictError
+from app.guardrails.middleware import Guard, GuardrailMiddleware
+from app.tool_gateway.approval_targets import ApprovalTarget, approval_targets
+from app.tool_gateway.saved_calls import restore_call_names, resume_names
 
 
 class ProtectedApprovalMiddleware(HumanInTheLoopMiddleware):
@@ -55,6 +61,114 @@ class ProtectedApprovalMiddleware(HumanInTheLoopMiddleware):
     """
 
     _asked: Mapping[str, tuple[str, ...]] | None = None
+    saved_names: Mapping[str, str | None] = {}
+
+    _targets: Mapping[str, ApprovalTarget] | None = None
+    bound_tools: Mapping[str, Any] | None = None
+    strict_room: bool = False
+    guard: Guard | None = None
+    guard_first: bool = False
+    guarded_arguments: dict[str, dict[str, str]] | None = None
+
+    async def aafter_model(self, state: Any, runtime: Any) -> dict[str, Any] | None:
+        message, _ = _last_step(state["messages"])
+        if not message or not self.bound_tools:
+            return self.after_model(state, runtime)
+        if self.strict_room:
+            from langgraph.config import get_config
+
+            from app.agent_runtime.room_clock_approval import is_room_clock_tool
+
+            clocks = [
+                call
+                for call in message.tool_calls
+                if is_room_clock_tool(self.bound_tools.get(call["name"]))
+            ]
+            if len(clocks) == 1:
+                namespace = (get_config().get("configurable") or {}).get("checkpoint_ns")
+                await approval_targets(self.bound_tools, clocks, namespace=namespace)
+            return self.after_model(state, runtime)
+        step = copy(self)
+        card = card_here()
+        asked = card.match(message.tool_calls) if card else None
+        expected_resources = {}
+        if card and asked:
+            by_id = {call["id"]: call for call in message.tool_calls}
+            asks = [by_id[call_id] for call_id in asked]
+            expected_resources = {
+                call_id: card.resource_keys.get(call_id)
+                for call_id in asked
+                if self.saved_names.get(by_id[call_id]["name"], "") is None
+            }
+        else:
+            asks = [call for call in message.tool_calls if call["name"] in self.interrupt_on]
+        step._targets = await approval_targets(  # noqa: SLF001
+            self.bound_tools,
+            list(asks),
+            namespace=card.namespace if card and asked else None,
+            expected_resources=expected_resources,
+        )
+        if self.guard is not None:
+            step.guarded_arguments = {}
+            for call in asks:
+                if call_id := call.get("id"):
+                    args = call.get("args")
+                    sent = await self.guard.approval_arguments(args)
+                    if sent is not args:
+                        step.guarded_arguments[call_id] = argument_proof(call_id, args, sent)
+        return step.after_model(state, runtime)
+
+    def bind_guard(self, middleware: Sequence[Any]) -> None:
+        """Apply reviewer edits before the guard and consume only the guarded request.
+
+        The HITL node must stay where saved graphs expect it. In a chat it can wrap
+        the guard, while an unattended run can have the opposite middleware order.
+        """
+        gate = next((m for m in middleware if isinstance(m, GuardrailMiddleware)), None)
+        if gate is None or self.strict_room:
+            return
+        self.guard = gate.guard
+        self.guard_first = middleware.index(gate) < middleware.index(self)
+        if self.guard_first:
+            gate.apply_approved_edit = super().awrap_tool_call
+        else:
+            gate.review_guarded_call = self.review_guarded
+
+    async def review_guarded(self, request: Any, handler: Any) -> Any:
+        from app.tool_gateway.native_approval import reviewed
+
+        if request.tool_call["name"] in self.interrupt_on or asked_cards():
+            return await reviewed(request, handler)
+        return await handler(request)
+
+    async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
+        if self.strict_room:
+            from app.agent_runtime.room_clock_approval import is_room_clock_tool
+
+            if not is_room_clock_tool(request.tool):
+                return await super().awrap_tool_call(request, handler)
+        if self.guard is not None:
+            if self.guard_first:
+                return await self.review_guarded(request, handler)
+            return await super().awrap_tool_call(request, handler)
+
+        async def checked(edited: Any) -> Any:
+            return await self.review_guarded(edited, handler)
+
+        return await super().awrap_tool_call(request, checked)
+
+    def _create_action_and_config(
+        self, tool_call: ToolCall, config: InterruptOnConfig, state: Any, runtime: Any
+    ) -> tuple[Any, Any]:
+        action, review = super()._create_action_and_config(tool_call, config, state, runtime)
+        if self._targets is not None and (call_id := tool_call.get("id")):
+            cast(dict, action)["tool_call_id"] = call_id
+            if proof := (self.guarded_arguments or {}).get(call_id):
+                cast(dict, review)["guarded_arguments"] = proof
+            if target := (self._targets or {}).get(call_id):
+                cast(dict, action).update(target.display())
+                cast(dict, review)["approval_target"] = target.identity()
+        return action, review
 
     @property
     def name(self) -> str:
@@ -90,7 +204,10 @@ class ProtectedApprovalMiddleware(HumanInTheLoopMiddleware):
             call
             for call in message.tool_calls
             if call["id"] not in asked
-            and (config := self.interrupt_on.get(call["name"])) is not None
+            and (
+                config := self.interrupt_on.get(self.saved_names.get(call["name"]) or call["name"])
+            )
+            is not None
             and self._should_interrupt(call, config, state, runtime)
         ]
         update = step.after_model(state, runtime) or {}
@@ -98,7 +215,9 @@ class ProtectedApprovalMiddleware(HumanInTheLoopMiddleware):
             ToolMessage(CHANGED, tool_call_id=call["id"], name=call["name"], status="error")
             for call in late
         ]
-        return {**update, "messages": [*update.get("messages", []), *refused]}
+        update["messages"] = [*update.get("messages", []), *refused]
+        restore_call_names(update, self.saved_names, verified=self._targets or ())
+        return update
 
     def _should_interrupt(
         self, tool_call: ToolCall, config: InterruptOnConfig, state: Any, runtime: Any
@@ -210,6 +329,18 @@ def keep_approval_step(
     return [*rest, GuardedApprovalMiddleware(interrupt_on=asks), slot()]
 
 
+def with_saved_names(middleware: list[Any], tools: Sequence[Any]) -> list[Any]:
+    if not asked_cards() or not (names := resume_names(tools)):
+        return middleware
+    result = []
+    for item in middleware:
+        if isinstance(item, ProtectedApprovalMiddleware):
+            item = copy(item)
+            item.saved_names = names
+        result.append(item)
+    return result
+
+
 def hold_asked_step(
     middleware: Sequence[Any],
     interrupt_on: dict[str, Any] | bool | None,
@@ -249,14 +380,19 @@ def hold_asked_child(
         (c for c in asked_cards() if not c.root and c.agent in (None, spec.get("name"))), None
     )
     kept = list(spec.get("middleware") or ())
-    if card is None or any(isinstance(m, ProtectedApprovalMiddleware) for m in kept):
+    if card is None:
         return spec
+    tools = spec.get("tools") or []
+    if any(isinstance(m, ProtectedApprovalMiddleware) for m in kept):
+        return {**spec, "middleware": with_saved_names(kept, tools)}
     asks = spec.get("interrupt_on", parent)
     step = GuardedApprovalMiddleware if card.name == APPROVAL_NAME else ProtectedApprovalMiddleware
     return {
         **spec,
         "interrupt_on": None,
-        "middleware": [*kept, step(interrupt_on=asks if isinstance(asks, dict) else {})],
+        "middleware": with_saved_names(
+            [*kept, step(interrupt_on=asks if isinstance(asks, dict) else {})], tools
+        ),
     }
 
 
@@ -349,6 +485,7 @@ def settle_connection_guard_approval[T](
 
 
 __all__ = [
+    "place_tool_search",
     "APPROVAL_NAME",
     "EarlierApprovalStep",
     "GuardedApprovalMiddleware",
@@ -360,4 +497,40 @@ __all__ = [
     "protect_web_approval",
     "settle_connection_guard_approval",
     "with_question",
+    "with_saved_names",
+    "bind_approval_tools",
+    "bind_child_approval",
 ]
+
+
+def bind_approval_tools(
+    middleware: Sequence[Any], tools: Sequence[Any] | None, *, strict_room: bool = False
+) -> None:
+    actual = {tool.name: tool for tool in tools or [] if getattr(tool, "name", None)}
+    for item in middleware:
+        if isinstance(item, FilesystemMiddleware):
+            for tool in item.tools:
+                actual.setdefault(tool.name, tool)
+    for step in middleware:
+        if isinstance(step, ProtectedApprovalMiddleware):
+            step.strict_room = strict_room
+            step.bind_guard(middleware)
+            step.bound_tools = {
+                **actual,
+                **{
+                    old: actual[current]
+                    for old, current in step.saved_names.items()
+                    if current and current in actual
+                },
+            }
+
+
+def bind_child_approval(
+    spec: dict[str, Any], parent: dict[str, Any] | bool | None, backend: Any
+) -> dict[str, Any]:
+    child = hold_asked_child(spec, parent)
+    middleware = child.get("middleware") or []
+    if not any(isinstance(item, ProtectedApprovalMiddleware) for item in middleware):
+        child = protect_child_approval(child, parent, backend)
+    bind_approval_tools(child.get("middleware") or [], child.get("tools"))
+    return child

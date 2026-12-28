@@ -22,7 +22,6 @@ from app.agent_runtime.tool_factory import (
 )
 from app.outbound.transport import GuardTransport
 from app.tools.registry import registry as tool_registry
-from tests.tool_helpers import tool_coroutine
 
 
 @pytest.fixture(autouse=True)
@@ -123,7 +122,7 @@ async def test_runtime_arg_overrides_stored_query_at_invocation() -> None:
         with patch("app.agent_runtime.tool_factory.httpx.AsyncClient") as client_cls:
             client_cls.return_value.__aenter__ = AsyncMock(return_value=object())
             client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
-            await tool_coroutine(tool)(query="최신 기술 뉴스")
+            await tool.ainvoke({"query": "최신 기술 뉴스"})
 
     assert isinstance(client_cls.call_args.kwargs["transport"], GuardTransport)
     assert captured["params"]["query"] == "최신 기술 뉴스"
@@ -144,8 +143,8 @@ async def test_registry_tool_reuses_shared_http_client_across_invocations() -> N
         with patch("app.agent_runtime.tool_factory.httpx.AsyncClient") as client_cls:
             client_cls.return_value.__aenter__ = AsyncMock(return_value=object())
             client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
-            await tool_coroutine(tool)(query="첫 번째")
-            await tool_coroutine(tool)(query="두 번째")
+            await tool.ainvoke({"query": "첫 번째"})
+            await tool.ainvoke({"query": "두 번째"})
 
     assert client_cls.call_count == 1
     assert len(captured_clients) == 2

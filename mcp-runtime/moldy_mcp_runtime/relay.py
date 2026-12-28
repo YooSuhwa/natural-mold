@@ -10,6 +10,8 @@ connection may do:
   reaches the server.
 * ``resources``: whether ``resources/read`` is allowed (MCP Apps).
 * ``https_only``: a credentialed connection never goes out over plain http.
+* ``private``: the operator lets this host be at a private address
+  (``OUTBOUND_PRIVATE_ALLOWED_HOSTS`` of the backend). Any other host has to be public.
 
 The request goes to the upstream origin at the same path (an SSE server's message endpoint
 included: its ``endpoint`` event is rewritten to point back here). Redirects are refused,
@@ -26,6 +28,7 @@ import json
 import logging
 import socket
 from collections.abc import AsyncIterator, Iterable
+from itertools import chain, zip_longest
 from typing import Any, Final
 from urllib.parse import urlsplit
 
@@ -58,6 +61,17 @@ _HOP_BY_HOP: Final = frozenset(
     }
 )
 _TIMEOUT: Final = httpx2.Timeout(30.0, read=300.0)
+_NEXT_ADDRESS_SECONDS: Final = 5
+_MOST_ADDRESSES: Final = 4
+_METADATA: Final = tuple(
+    map(
+        ipaddress.ip_network,
+        ("fd00:ec2::/32", "fd20:ce::254", "100.100.100.200", "168.63.129.16", "192.0.0.192"),
+    )
+)
+_ENDS_IN_IPV4: Final = tuple(
+    map(ipaddress.ip_network, ("64:ff9b::/96", "64:ff9b:1::/48", "::ffff:0:0:0/96", "::/96"))
+)
 
 
 class Refused(Exception):
@@ -94,16 +108,84 @@ def _claims(request: Request) -> tuple[tokens.RunClaims, dict[str, Any]]:
     return claims, upstream
 
 
-async def _check_destination(host: str) -> None:
-    """Link-local and cloud metadata addresses are never relayed to."""
+def _metadata(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    return any(address in network for network in _METADATA)
+
+
+def _public(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.is_site_local or address.teredo is not None:
+            return False
+        embedded = address.ipv4_mapped or address.sixtofour
+        if embedded is not None and not _public(embedded):
+            return False
+    if _metadata(address):
+        return False
+    return address.is_global and not address.is_multicast and not address.is_reserved
+
+
+def _leads_to(address: ipaddress.IPv6Address) -> list[ipaddress.IPv4Address]:
+    found = [address.ipv4_mapped, address.sixtofour, *(address.teredo or ())]
+    if any(address in network for network in _ENDS_IN_IPV4):
+        found.append(ipaddress.IPv4Address(int(address) & 0xFFFFFFFF))
+    return [inner for inner in found if inner is not None]
+
+
+def _internal(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Cloud metadata answers on link-local addresses, and on one of its own at AWS, Google,
+    Alibaba, Azure and Oracle. No exemption opens any of them, nor an IPv6 address that leads
+    to one."""
+    if isinstance(address, ipaddress.IPv6Address) and not all(map(_internal, _leads_to(address))):
+        return False
+    closed = address.is_link_local or address.is_unspecified or address.is_multicast
+    return not closed and not _metadata(address)
+
+
+async def checked_addresses(host: str, *, private: bool = False) -> list[str]:
+    """The addresses to try, when every address of the upstream may be dialed.
+
+    There are only a few to try: whoever owns the name decides how many it has, and each one
+    that does not answer makes the caller wait. IPv6 and IPv4 take turns, for a network that
+    reaches only one of them."""
+    allowed = _internal if private else _public
     try:
         infos = await anyio.getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except OSError as exc:
         raise Refused(502, "upstream host does not resolve") from exc
+    if not infos:
+        raise Refused(502, "upstream host does not resolve")
     for info in infos:
         address = ipaddress.ip_address(info[4][0])
-        if address.is_link_local or address.is_unspecified or address.is_multicast:
+        if not allowed(address):
             raise Refused(502, "upstream address blocked")
+    found = list(dict.fromkeys(str(info[4][0]) for info in infos))
+    first = [address for address in found if (":" in address) == (":" in found[0])]
+    other = [address for address in found if address not in first]
+    turns = chain.from_iterable(zip_longest(first, other))
+    return [address for address in turns if address][:_MOST_ADDRESSES]
+
+
+async def dial(
+    client: httpx2.AsyncClient, request: httpx2.Request, addresses: list[str]
+) -> httpx2.Response:
+    """Send the request to the first checked address that takes a connection.
+
+    It keeps the original Host and TLS name. A connection that was never made carried nothing,
+    so trying the next address does not send the request twice.
+    """
+    url, limits = request.url, request.extensions["timeout"]
+    request.headers["Host"] = url.netloc.decode("ascii")
+    request.extensions["sni_hostname"] = url.raw_host.decode("ascii")
+    for address in addresses[:-1]:
+        request.url = url.copy_with(host=address)
+        request.extensions["timeout"] = {**limits, "connect": _NEXT_ADDRESS_SECONDS}
+        try:
+            return await client.send(request, stream=True)
+        except (httpx2.ConnectError, httpx2.ConnectTimeout):
+            continue
+    request.url = url.copy_with(host=addresses[-1])
+    request.extensions["timeout"] = limits
+    return await client.send(request, stream=True)
 
 
 def _forward_headers(request: Request, upstream_headers: dict[str, Any]) -> dict[str, str]:
@@ -196,7 +278,7 @@ async def _raw(response: httpx2.Response) -> AsyncIterator[bytes]:
 
 
 def _response_headers(headers: Iterable[tuple[str, str]], *, decoded: bool) -> dict[str, str]:
-    skip = _HOP_BY_HOP | ({"content-encoding"} if decoded else set())
+    skip = _HOP_BY_HOP | {"x-moldy-relay"} | ({"content-encoding"} if decoded else set())
     return {k: v for k, v in headers if k.lower() not in skip}
 
 
@@ -212,12 +294,15 @@ async def relay(scope: Scope, receive: Receive, send: Send) -> None:
 
 async def _relay(request: Request) -> Response:
     claims, upstream = _claims(request)
-    base = urlsplit(str(upstream.get("url") or ""))
-    if base.scheme not in ("http", "https") or not base.hostname:
+    try:
+        base = urlsplit(str(upstream.get("url") or ""))
+        _ = base.port
+    except ValueError as exc:
+        raise Refused(502, "invalid upstream") from exc
+    if base.scheme not in ("http", "https") or not base.hostname or base.username is not None:
         raise Refused(502, "invalid upstream")
     if upstream.get("https_only") and base.scheme != "https":
         raise Refused(502, "credentials only go out over https")
-    await _check_destination(base.hostname)
     origin = f"{base.scheme}://{base.netloc}"
 
     body = await request.body()
@@ -231,11 +316,16 @@ async def _relay(request: Request) -> Response:
     path = request.url.path[len(request.scope.get("root_path", "")) :] or "/"
     target = origin + path + (f"?{request.url.query}" if request.url.query else "")
     headers = _forward_headers(request, dict(upstream.get("headers") or {}))
-    client = httpx2.AsyncClient(timeout=_TIMEOUT, follow_redirects=False, trust_env=True)
+    client = httpx2.AsyncClient(timeout=_TIMEOUT, follow_redirects=False, trust_env=False)
     try:
         outgoing = client.build_request(request.method, target, headers=headers, content=body)
-        answered = await client.send(outgoing, stream=True)
-    except httpx2.HTTPError as exc:
+        host = outgoing.url.raw_host.decode("ascii")
+        addresses = await checked_addresses(host, private=upstream.get("private") is True)
+        answered = await dial(client, outgoing, addresses)
+    except Refused:
+        await client.aclose()
+        raise
+    except (httpx2.HTTPError, httpx2.InvalidURL) as exc:
         await client.aclose()
         logger.info("relay upstream error for run %s: %s", claims.run_id, type(exc).__name__)
         raise Refused(502, "upstream not reachable") from exc

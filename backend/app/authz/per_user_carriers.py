@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.identity import AGENT_IDENTITY_FIXED
+from app.authz.credential_binding_scope import selected_resources
 from app.models.agent import Agent
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
@@ -55,6 +56,7 @@ async def fixed_per_user_carriers(db: AsyncSession, agents: Iterable[uuid.UUID])
         return []
     rows = await db.execute(
         select(Binding.resource_type, Binding.resource_id, Binding.user_id, Binding.credential_id)
+        .where(selected_resources())
         .where(Binding.resource_id.in_({rid for _, rid, _, _ in lent}))
         .order_by(Binding.created_at, Binding.id)
     )

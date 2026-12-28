@@ -259,5 +259,12 @@ def require_lease_supported(
         raise unsupported(f"{subject}tool_approval")
     if has_default(cfg.tools_config):
         raise unsupported(f"{subject}tool_default")
-    if cfg.tool_risk is not None and cfg.tool_risk.tools:
+    if cfg.tool_risk is not None and any(
+        not policy.preapprove_tier3
+        or policy.enabled is not None
+        or policy.default_mode is not None
+        or policy.allowed is not None
+        or key.startswith("skill:")
+        for key, policy in cfg.tool_risk.tools.items()
+    ):
         raise unsupported(f"{subject}tool_policy")

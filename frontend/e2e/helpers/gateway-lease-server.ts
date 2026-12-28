@@ -21,7 +21,7 @@ const rpc = z.object({
   params: z.record(z.string(), z.unknown()).optional(),
 })
 
-export async function startLeaseWriteServer() {
+export async function startLeaseWriteServer(response: 'lost' | 503) {
   const apiKey = randomUUID()
   const submitted: unknown[] = []
   const modelResults: string[] = []
@@ -59,6 +59,7 @@ export async function startLeaseWriteServer() {
         })
       if (method === 'tools/call' && params?.name === submit) {
         submitted.push(params.arguments)
+        if (response === 503) return send(503, { error: 'Service unavailable' })
         res.destroy()
         return
       }

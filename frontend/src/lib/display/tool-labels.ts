@@ -1,4 +1,5 @@
 import { redactSensitiveText } from '@/lib/chat/sensitive-display'
+import type { ToolDeclaration } from '@/lib/types/skill'
 
 type Catalog = (key: string) => string
 
@@ -80,6 +81,17 @@ export function describeTool(name: string | undefined, t: Catalog) {
   return { display_name: t(`builtins.${key}.name`), description: t(`builtins.${key}.description`) }
 }
 
+export function describeDeclaration(entry: string | ToolDeclaration, t: Catalog) {
+  const tool: ToolDeclaration =
+    typeof entry === 'string' ? { key: entry, definition_key: entry } : entry
+  const type = tool.mcp?.tool ?? tool.definition_key ?? tool.key
+  const label = permissionToolName(type, t)
+  const byType = type === tool.key
+  const described =
+    byType && actionKey(type) !== 'unknown' ? describeTool(type, t).description : null
+  return { name: byType ? label : `${tool.key} (${label})`, reason: tool.reason || described }
+}
+
 export function toolResultTitle(payload: { toolName: string; args?: unknown }, t: Catalog) {
   const args =
     payload.args && typeof payload.args === 'object' && !Array.isArray(payload.args)
@@ -97,6 +109,29 @@ export function studioPhase(slug: string | null | undefined, command: unknown) {
     return null
   const draft = /^python scripts\/prepare\.py --input draft-[g-v]{32}(-[g-v]{64})?$/.exec(command)
   return draft ? (draft[1] ? 'studioPublish' : 'studioReview') : null
+}
+
+export function approvalAction(
+  name: string | undefined,
+  args: Record<string, unknown> | undefined,
+  t: Catalog,
+  registered?: boolean,
+  registeredName?: string,
+) {
+  const label = displayAction(name, args, t)
+  if (
+    registered !== true ||
+    !name ||
+    !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(name) ||
+    name === 'call_tool' ||
+    name === 'tool_search'
+  )
+    return label
+  return {
+    ...label,
+    display_name: registeredName || name,
+    description: actionKey(name) === 'unknown' ? t('registeredReview') : label.description,
+  }
 }
 
 export function displayAction(

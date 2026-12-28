@@ -30,6 +30,7 @@ os.environ.setdefault("DOCUMENT_PARSE_FORMATS", "docx,pptx,xlsx,hwp,hwpx")
 os.environ.setdefault("ARTIFACT_REVISIONS", "true")
 os.environ.setdefault("MOLDY_DISABLE_ENV_FILE", "true")
 os.environ.setdefault("PYTHON_DOTENV_DISABLED", "1")
+os.environ.setdefault("MCP_GATEWAY_ENABLED", "false")
 
 unit_worker = (
     "" if "INTEGRATION_DATABASE_URL" in os.environ else os.getenv("PYTEST_XDIST_WORKER", "")
@@ -111,6 +112,18 @@ async def setup_db():
     share_cache.clear_all()
     yield
     share_cache.clear_all()
+
+
+@pytest.fixture
+def legacy_mcp_discovery(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise the explicit fallback for discovery, cache and pre-catalog fixtures."""
+    monkeypatch.setattr(
+        settings,
+        "tool_gateway_executors",
+        ",".join(
+            kind for kind in settings.tool_gateway_executors.split(",") if kind.strip() != "mcp"
+        ),
+    )
 
 
 @pytest.fixture

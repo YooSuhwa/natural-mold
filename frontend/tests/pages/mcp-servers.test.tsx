@@ -1,5 +1,6 @@
 import { act } from 'react'
 
+import ko from '../../messages/ko.json'
 import { render, screen, userEvent, within } from '../test-utils'
 import McpServersPage from '@/app/mcp-servers/page'
 import type { HealthCheckEntry } from '@/lib/types/health'
@@ -28,6 +29,15 @@ vi.mock('next/navigation', () => ({
 }))
 
 vi.mock('@/lib/auth/session', () => ({ useSession: () => ({ data: { id: 'user-1' } }) }))
+
+vi.mock('@/lib/api/resource-permissions', () => ({
+  RESOURCE_PERMISSION_BATCH: 100,
+  resourcePermissionsApi: {
+    list: async (_type: string, ids: string[]) => ({
+      items: ids.map((id) => ({ id, my_permissions: ['can_use', 'can_view', 'can_edit'] })),
+    }),
+  },
+}))
 
 vi.mock('@/lib/hooks/use-mcp-servers', () => ({
   useMcpServers: () => mockUseMcpServers(),
@@ -60,10 +70,10 @@ const server: McpServer = {
   user_id: 'user-1',
   name: 'GitHub MCP',
   description: 'GitHub 이슈와 PR을 조회합니다.',
-  transport: 'stdio',
-  url: null,
-  command: 'npx',
-  args: ['-y', '@modelcontextprotocol/server-github'],
+  transport: 'streamable_http',
+  url: 'https://github.example.test/mcp',
+  command: null,
+  args: [],
   env_vars: {},
   headers: {},
   credential_id: null,
@@ -138,6 +148,38 @@ describe('McpServersPage', () => {
     expect(card).toHaveClass('moldy-resource-card')
     expect(card?.className).toMatch(/\bmoldy-tone-card-sky\b/)
     expect(screen.getByTestId('check-now-mcp-1')).toBeInTheDocument()
+  })
+
+  it.each(['sse', 'streamable_http'])('%s 서버는 직접 점검할 수 있다', async (transport) => {
+    const user = userEvent.setup()
+    const check = vi.fn().mockResolvedValue(health)
+    mockUseRunHealthCheck.mockReturnValue({ mutateAsync: check, isPending: false })
+    mockUseMcpServers.mockReturnValue({ data: [{ ...server, transport }], isLoading: false })
+    render(<McpServersPage />)
+
+    await user.click(screen.getByTestId('check-now-mcp-1'))
+
+    expect(check).toHaveBeenCalledWith({ targetKind: 'mcp_server', targetId: server.id })
+  })
+
+  it('저장된 stdio 서버는 지원 중단을 알리고 관리 화면을 열 수 있다', async () => {
+    const user = userEvent.setup()
+    const stdio = {
+      ...server,
+      transport: 'stdio',
+      url: null,
+      command: 'npx',
+      args: ['-y', '@modelcontextprotocol/server-github'],
+    }
+    mockUseMcpServers.mockReturnValue({ data: [stdio], isLoading: false })
+    render(<McpServersPage />)
+
+    expect(screen.getByText(ko.mcp.detail.unsupportedStdio)).toBeInTheDocument()
+    expect(screen.queryByTestId('check-now-mcp-1')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '관리' }))
+    expect(mockDetailDialog).toHaveBeenLastCalledWith(
+      expect.objectContaining({ serverId: server.id, open: true }),
+    )
   })
 
   it('filters MCP servers from the shared status tabs', async () => {

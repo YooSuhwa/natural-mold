@@ -69,6 +69,8 @@ class ResolvedCredential:
     connection_revision: str | None = None
     credential_read_at: str | None = None
     execution_revision: str | None = None
+    profile_id: uuid.UUID | None = None
+    definition_key: str | None = None
 
 
 async def open_values(credential: Credential, purpose: DecryptPurpose) -> dict[str, Any]:

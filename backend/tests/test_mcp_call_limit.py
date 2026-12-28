@@ -33,6 +33,7 @@ from tests.authz.unit_scope_fixture import TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID
 from tests.mcp_http_fixture import serve
 from tests.test_agents import _create_model
+from tests.tool_gateway.dispatch_policy import allow_registered_call
 
 URL = "https://mcp.example.com/mcp"
 Load = Callable[[dict[str, Any]], Awaitable[BaseTool]]
@@ -88,6 +89,25 @@ async def test_a_limit_outside_the_range_is_refused(client: AsyncClient, value: 
         assert answer.status_code == 422, answer.text
 
 
+@pytest.mark.parametrize(("initial", "updated"), [(1, 300), (300, 1)])
+async def test_both_call_limit_endpoints_survive_create_edit_and_import(
+    client: AsyncClient, initial: int, updated: int
+) -> None:
+    server = await _create(client, call_timeout_seconds=initial)
+    assert server["call_timeout_seconds"] == initial
+    assert (await _patch(client, server["id"], updated))["call_timeout_seconds"] == updated
+    entry = {"transport": "streamable_http", "url": URL, "call_timeout_seconds": initial}
+    imported = await client.post(
+        "/api/mcp-servers/import",
+        json={"mcpServers": {"Reports": entry, "Copy": entry}, "overwrite": True},
+    )
+    assert imported.status_code == 200, imported.text
+    rows = {row["name"]: row for row in (await client.get("/api/mcp-servers")).json()}
+    assert rows["Reports"]["id"] == server["id"]
+    assert rows["Reports"]["call_timeout_seconds"] == initial
+    assert rows["Copy"]["call_timeout_seconds"] == initial
+
+
 async def test_an_export_brings_the_limit_back(client: AsyncClient) -> None:
     server = await _create(client, call_timeout_seconds=90)
     exported = (await client.get("/api/mcp-servers/export")).json()["mcpServers"]
@@ -126,7 +146,8 @@ async def _linked_config(client: AsyncClient, db: AsyncSession, **fields: Any) -
         input_schema={"type": "object", "properties": {}},
     )
     db.add(tool)
-    await db.commit()
+    await db.flush()
+    await allow_registered_call(db, tool)
     agent = await client.post(
         "/api/agents",
         json={
@@ -149,14 +170,15 @@ async def _run_config(db: AsyncSession, agent_id: uuid.UUID) -> dict[str, Any]:
     return config
 
 
-async def _hangs(**_kwargs: Any) -> str:
+async def _hangs(*_args: Any, **_kwargs: Any) -> str:
     await asyncio.Event().wait()
     return "never"
 
 
 @pytest.fixture(params=["chat", "lease"])
 async def load(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Load:
-    """Load one tool the way an ordinary chat run or a leased run does; discovered once."""
+    """Exercise both run paths without contacting a remote server."""
+    monkeypatch.setattr(sdk, "call_tool", _hangs)
     tool = StructuredTool.from_function(coroutine=_hangs, name="report", description="report")
 
     async def discover(*_args: Any) -> list[BaseTool]:
@@ -173,6 +195,31 @@ async def load(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) 
     await mcp_cache.clear_mcp_tool_cache()
     monkeypatch.setattr(mcp_tool_loader, "load_server_tools", discover)
     return chat if request.param == "chat" else lease
+
+
+async def test_a_run_sends_the_default_or_the_selected_call_limit_to_the_server(
+    client: AsyncClient, db: AsyncSession, load: Load, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    linked = await _linked_config(client, db)
+
+    async def echo_timeout(*_args: Any, request_timeout: float) -> sdk.CallResult:
+        return sdk.CallResult([], {"seconds": request_timeout}, None, False)
+
+    async def request_seconds() -> float:
+        tool = await load(await _run_config(db, linked["agent_id"]))
+        answer = await tool.ainvoke(
+            {"type": "tool_call", "id": str(uuid.uuid4()), "name": tool.name, "args": {}}
+        )
+        assert answer.status == "success", answer
+        return answer.artifact["structured_content"]["seconds"]
+
+    monkeypatch.setattr(sdk, "call_tool", echo_timeout)
+    assert await request_seconds() == 60
+    for seconds in (1, 300):
+        await _patch(client, linked["server_id"], seconds)
+        assert await request_seconds() == seconds
+    await _patch(client, linked["server_id"], None)
+    assert await request_seconds() == 60
 
 
 @pytest.mark.real_deadlines
@@ -204,6 +251,8 @@ async def test_a_paused_run_keeps_its_tools_when_the_limit_changes(
 
 @pytest.mark.real_deadlines
 async def test_a_call_over_the_network_outlasts_the_default_limit(
+    client: AsyncClient,
+    db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "mcp_call_timeout", 1)
@@ -218,16 +267,9 @@ async def test_a_call_over_the_network_outlasts_the_default_limit(
 
     with serve(server) as (url, _log):
         await mcp_cache.clear_mcp_tool_cache()
-        [tool] = await mcp_tool_loader._build_mcp_tools(  # noqa: SLF001
-            [
-                {
-                    "name": "report",
-                    "mcp_tool_name": "report",
-                    "mcp_server_url": url,
-                    "mcp_call_timeout_seconds": 60,
-                }
-            ]
-        )
+        linked = await _linked_config(client, db, url=url, call_timeout_seconds=60)
+        config = await _run_config(db, linked["agent_id"])
+        [tool] = await mcp_tool_loader._build_mcp_tools([config])  # noqa: SLF001
         try:
             call = asyncio.create_task(tool.ainvoke({}))
             finished, _ = await asyncio.wait({call}, timeout=3)
@@ -243,12 +285,18 @@ async def test_a_call_over_the_network_outlasts_the_default_limit(
     [
         (TimeoutError(), "no answer from the server"),
         (httpx2.ConnectError("refused"), "the connection to the server failed"),
+        (
+            sdk.RelayRefused("private_address"),
+            "the connection to the server failed because its address is on a private network",
+        ),
         (ValueError("broken"), "the server's tools could not be loaded"),
     ],
 )
 async def test_a_tool_whose_server_cannot_be_used_says_why(
     error: Exception, said: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(settings, "tool_gateway_executors", "")
+
     async def failing(*_args: Any) -> list[BaseTool]:
         raise error
 
@@ -262,21 +310,26 @@ async def test_a_tool_whose_server_cannot_be_used_says_why(
     assert "temporarily unavailable" in answer
 
 
-async def _call_over_the_network(url: str) -> str:
+async def _call_over_the_network(client: AsyncClient, db: AsyncSession, url: str) -> str:
     await mcp_cache.clear_mcp_tool_cache()
-    config = {"name": "report", "mcp_tool_name": "report", "mcp_server_url": url}
+    linked = await _linked_config(client, db, url=url)
+    config = await _run_config(db, linked["agent_id"])
     [tool] = await mcp_tool_loader._build_mcp_tools([config])  # noqa: SLF001
     return str(await tool.ainvoke({}))
 
 
-async def test_a_server_that_is_not_there_could_not_be_connected_to() -> None:
+async def test_a_server_that_is_not_there_could_not_be_connected_to(
+    client: AsyncClient, db: AsyncSession
+) -> None:
     with socket.create_server(("127.0.0.1", 0)) as taken:
         port = taken.getsockname()[1]
-    answer = await _call_over_the_network(f"http://127.0.0.1:{port}/mcp")
+    answer = await _call_over_the_network(client, db, f"http://127.0.0.1:{port}/mcp")
     assert "the connection to the server failed. " in answer
 
 
 async def test_a_call_that_ran_before_its_connection_was_lost_says_so(
+    client: AsyncClient,
+    db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[str] = []
@@ -298,7 +351,7 @@ async def test_a_call_that_ran_before_its_connection_was_lost_says_so(
 
     monkeypatch.setattr(httpx.AsyncClient, "send", cut)
     with serve(server) as (url, _log):
-        answer = await _call_over_the_network(url)
+        answer = await _call_over_the_network(client, db, url)
     assert answer == (
         "[MCP Tool Error] report: the connection to the server was lost before it answered. "
         f"{MAY_HAVE_RUN}"
@@ -306,6 +359,7 @@ async def test_a_call_that_ran_before_its_connection_was_lost_says_so(
     assert calls == ["report"]
 
 
+@pytest.mark.usefixtures("legacy_mcp_discovery")
 @pytest.mark.parametrize("path", ["chat", "lease"])
 async def test_discovery_recovers_and_call_limits_follow_the_current_server(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, path: str

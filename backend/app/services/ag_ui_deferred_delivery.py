@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.executor import execute_agent_stream_langgraph, resume_agent_stream_langgraph
+from app.agent_runtime.memory_paths import origin_run_path
 from app.agent_runtime.runtime_config import AgentConfig
 from app.approvals.emergency import refuse_run
 from app.authz.conversation_agent_checks import require_agent_run
@@ -216,7 +217,13 @@ async def _prepare(
         and cancels_connection(answers, (run.metadata_json or {}).get("resume_decisions"))
     )
     left_out = await resume_left_out(db, run.id) if run.source == "resume" and not cancels else None
-    with connections_strict(left_out), credentials_unrefreshed() if cancels else nullcontext():
+    from app.authz.connection_pins import pinned_profiles, run_profiles
+
+    with (
+        pinned_profiles(await run_profiles(db, run)),
+        connections_strict(left_out),
+        credentials_unrefreshed() if cancels else nullcontext(),
+    ):
         cfg = await queue_worker.resolve_agent_context(
             db,
             row.id,
@@ -227,6 +234,7 @@ async def _prepare(
             routed_model_id=await routed_model_id(db, run.id),
             include_subagents=not restricted,
             connection_mode="collect" if cancels else "raise",
+            run_path=await origin_run_path(db, run) if run.source == "resume" else "chat",
         )
     if cfg.checkpoint_id != checkpoint_id:
         raise InvalidDelivery

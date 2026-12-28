@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import json
 import uuid
+from typing import Any
 
 import pytest
+from sqlalchemy import select
 
 from app.agent_api.runtime_service import validate_messages
 from app.agent_runtime.message_utils import convert_to_langchain_messages
 from app.exceptions import ValidationError
+from app.models.conversation_run import ConversationRun
 from app.schemas.agent_api import AgentRunInput, AgentRunRequest
 from app.schemas.conversation_refs import JsonValue
 from tests.test_agent_runtime_public_api import _seed_deployed_agent_with_key
@@ -227,3 +231,36 @@ async def test_openai_chat_completions_streaming_adapter_emits_openai_chunks(
     assert '"delta":{"content":"lo"}' in body
     assert '"finish_reason":"stop"' in body
     assert "data: [DONE]" in body
+
+
+@pytest.mark.parametrize("path", ["/v1/runs/stream", "/v1/chat/completions"])
+@pytest.mark.parametrize(
+    ("asked", "ended"), [("create_ticket", "failed"), ("ask_user", "completed")]
+)
+async def test_a_stream_left_at_an_approval_ends_as_a_failed_run(
+    client, db, monkeypatch, path: str, asked: str, ended: str
+) -> None:
+    """Whoever reads the stream can answer the agent's question later, but approve nothing."""
+    _agent, deployment, _key, cleartext = await _seed_deployed_agent_with_key(db)
+    card = {"interrupt_id": "i1", "action_requests": [{"name": asked, "args": {}}]}
+
+    async def fake_stream(_cfg, _messages, **_kwargs):
+        yield 'event: content_delta\ndata: {"content":"Let me check."}\n\n'
+        yield f"event: interrupt\ndata: {json.dumps(card)}\n\n"
+
+    monkeypatch.setattr("app.agent_api.runtime_service.execute_agent_stream", fake_stream)
+    messages = [{"role": "user", "content": "Hello"}]
+    body: dict[str, Any] = (
+        {"agent_id": deployment.public_id, "input": {"messages": messages}}
+        if path == "/v1/runs/stream"
+        else {"model": deployment.public_id, "messages": messages, "stream": True}
+    )
+    headers = {"Authorization": f"Bearer {cleartext}"}
+    async with client.stream("POST", path, headers=headers, json=body) as response:
+        text = (await response.aread()).decode()
+
+    assert "Let me check." in text
+    assert ("승인이 필요한 도구에서" in text) is (ended == "failed")
+    run = (await db.scalars(select(ConversationRun))).one()
+    await db.refresh(run)
+    assert run.status == ended

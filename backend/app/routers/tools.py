@@ -16,10 +16,12 @@ this router keeps schema conversion, ``Depends`` guards, and commits.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
+from dataclasses import asdict
 from typing import cast
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.approvals import registrations
@@ -37,6 +39,7 @@ from app.error_codes import unknown_tool_definition
 from app.models.tool import Tool
 from app.schemas.approval import RegistrationState, RegistrationStatus
 from app.schemas.credential_binding import CredentialMode
+from app.schemas.guardrails import ToolTierOut, ToolTierUpdate
 from app.schemas.tool import (
     ToolCreate,
     ToolDefinitionSchema,
@@ -46,9 +49,11 @@ from app.schemas.tool import (
     ToolRunResponse,
 )
 from app.schemas.tool_approval import ApprovalDefaultUpdate, default_change
-from app.services import tool_service
+from app.services import tool_service, tool_tiers_admin
+from app.services.guardrails_admin import CompanyMutation
 from app.tools.execution_scope import ToolRunTarget
 from app.tools.registry import registry as tool_registry
+from app.tools.tiers import tool_tier
 
 router = APIRouter(tags=["tools"])
 
@@ -69,6 +74,8 @@ def _to_response(tool: Tool) -> ToolInstanceResponse:
         credential_definition_key=tool.credential_definition_key,
         enabled=tool.enabled,
         approval_default=tool.approval_default,
+        **asdict(tool_tier(tool)),
+        tier_editable=not tool.is_system and not tool.definition_key.startswith("builtin:"),
         registration_state=cast("RegistrationState", effective_state(tool)),
         last_used_at=tool.last_used_at,
         created_at=tool.created_at,
@@ -103,7 +110,7 @@ async def list_tools(
     rows = await tool_service.list_tools(
         db, context, definition_key=definition_key, enabled=enabled, authz=authz
     )
-    return [_to_response(r) for r in rows]
+    return await asyncio.to_thread(lambda: [_to_response(row) for row in rows])
 
 
 @crud_router.post("", response_model=ToolInstanceResponse, status_code=201)
@@ -142,10 +149,12 @@ async def create_tool(
 @authz_policy(RES("tool", "can_view", param="tool_id", min_visible="can_use"))
 async def get_tool(
     tool_id: uuid.UUID,
+    response: Response,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
     authz: AuthzService = Depends(get_authz),
 ) -> ToolInstanceResponse:
+    response.headers["ETag"] = await tool_tiers_admin.current_etag(db, context.tenant_id)
     return _to_response(await tool_service.load_owned(db, tool_id, context, authz=authz))
 
 
@@ -162,7 +171,7 @@ async def update_tool(
     authz: AuthzService = Depends(get_authz),
 ) -> ToolInstanceResponse:
     tool = await tool_service.load_owned(db, tool_id, context, authz=authz, permission="can_edit")
-    await tool_service.update_tool(db, tool=tool, context=context, data=payload, authz=authz)
+    kept = await tool_service.update_tool(db, tool=tool, context=context, data=payload, authz=authz)
     if payload.credential_id is not None:
         await require_unshared_for_personal(db, context, tool)
     await db.commit()
@@ -176,10 +185,33 @@ async def update_tool(
         metadata={
             "changed_fields": sorted(payload.model_fields_set),
             "credential_changed": "credential_id" in payload.model_fields_set,
+            "risk_tier_kept": kept,
         },
     )
     await db.commit()
     return _to_response(tool)
+
+
+@crud_router.put("/{tool_id}/risk-tier", response_model=ToolTierOut)
+@authz_policy(RES("tool", "can_edit", param="tool_id", min_visible="can_use"))
+async def set_tool_tier(
+    tool_id: uuid.UUID,
+    payload: ToolTierUpdate,
+    request: Request,
+    response: Response,
+    if_match: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+    authz: AuthzService = Depends(get_authz),
+) -> ToolTierOut:
+    tool = await tool_service.load_owned(db, tool_id, context, authz=authz, permission="can_edit")
+    result, version = await tool_tiers_admin.for_manager(
+        CompanyMutation(db, request, user, if_match), context.tenant_id, f"tool:{tool.id}", payload
+    )
+    response.headers["ETag"] = version
+    return result
 
 
 @crud_router.put("/{tool_id}/approval-default", response_model=ToolInstanceResponse)

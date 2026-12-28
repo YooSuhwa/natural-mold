@@ -254,6 +254,21 @@ describe('ToolApprovalSettings keys', () => {
     expect(onChange.mock.calls[0][0].tools).toEqual({ 'tool:t1': { mode: 'never' } })
   })
 
+  it('등록한 이름을 먼저 보여 주고 호출 이름으로 같은 이름의 도구를 구분한다', () => {
+    const korean = (key: string, name: string) => ({
+      ...mcp(key, ''),
+      name,
+      label: '일정 조회',
+      source: null,
+    })
+    state.tools = [korean('tool:a', 'http_39634a29'), korean('tool:b', 'http_e86176db')]
+    render(<ToolApprovalFields agentId="agent-1" value={null} onValueChange={vi.fn()} />)
+    expect(screen.getAllByText('일정 조회')).toHaveLength(2)
+    expect(screen.getByText('http_39634a29')).toBeInTheDocument()
+    expect(screen.getByLabelText('일정 조회 (http_39634a29) 승인 설정')).toHaveValue('default')
+    expect(screen.getByLabelText('일정 조회 (http_e86176db) 승인 설정')).toHaveValue('default')
+  })
+
   it('sets two same-named tools apart and reports what names no single tool', async () => {
     state.tools = [mcp('mcp:a', 'Docs'), mcp('mcp:b', 'Wiki')]
     const onChange = vi.fn()

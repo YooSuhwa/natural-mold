@@ -1,5 +1,6 @@
 import { focusManager, onlineManager } from '@tanstack/react-query'
 import { act } from '@testing-library/react'
+import { NextIntlClientProvider } from 'next-intl'
 import { toast } from 'sonner'
 
 import { ApprovalsPageClient } from '@/app/approvals/_components/approvals-page-client'
@@ -7,6 +8,8 @@ import { ApprovalRequestCard } from '@/components/approvals/approval-request-car
 import { ApiError } from '@/lib/api/client'
 import { usePendingApprovalCount } from '@/lib/hooks/use-approvals'
 import type { ApprovalView, EmergencyStopView } from '@/lib/types/approval'
+import en from '../../messages/en.json'
+import ko from '../../messages/ko.json'
 import { render, screen, userEvent, waitFor, within } from '../test-utils'
 
 const approvals = vi.hoisted(() => ({
@@ -474,6 +477,111 @@ describe('ApprovalsPageClient', () => {
     expect(await screen.findByRole('alert')).toBeVisible()
     expect(screen.queryByText('작업 1')).toBeNull()
   })
+
+  it.each([
+    {
+      locale: 'ko',
+      messages: ko,
+      rejectAll: '모두 거절',
+      submit: '결정 보내기',
+      status: 409,
+      code: 'approval_busy',
+      notice: '앞에서 보낸 결정으로 실행하고 있어요. 잠시 뒤 다시 결정해 주세요',
+    },
+    {
+      locale: 'en',
+      messages: en,
+      rejectAll: 'Reject all',
+      submit: 'Send decision',
+      status: 409,
+      code: 'approval_busy',
+      notice: 'The run is continuing with your earlier decision. Try again in a moment',
+    },
+    {
+      locale: 'ko',
+      messages: ko,
+      rejectAll: '모두 거절',
+      submit: '결정 보내기',
+      status: 503,
+      code: 'approval_check_unavailable',
+      notice: '지금은 승인 요청을 확인할 수 없어요. 잠시 뒤 결정을 다시 보내 주세요.',
+    },
+    {
+      locale: 'en',
+      messages: en,
+      rejectAll: 'Reject all',
+      submit: 'Send decision',
+      status: 503,
+      code: 'approval_check_unavailable',
+      notice:
+        'We could not verify this approval request. Try sending your decision again in a moment.',
+    },
+  ])(
+    'keeps an approval ready to retry in $locale after $code',
+    async ({ locale, messages, rejectAll, submit, status, code, notice }) => {
+      approvals.decide
+        .mockRejectedValueOnce(new ApiError(status, code, 'raw'))
+        .mockResolvedValueOnce(request({ status: 'rejected' }))
+      render(
+        <NextIntlClientProvider locale={locale} messages={messages}>
+          <ApprovalsPageClient />
+        </NextIntlClientProvider>,
+      )
+      await userEvent.click(await screen.findByRole('button', { name: rejectAll }))
+      await userEvent.click(screen.getByRole('button', { name: submit }))
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(notice))
+      const retry = screen.getByRole('button', { name: submit })
+      expect(retry).toBeEnabled()
+      await userEvent.click(retry)
+      await waitFor(() => expect(toast.success).toHaveBeenCalled())
+      expect(approvals.decide).toHaveBeenLastCalledWith('apr-1', [
+        { type: 'reject' },
+        { type: 'reject' },
+      ])
+    },
+  )
+
+  it.each([
+    {
+      locale: 'ko',
+      messages: ko,
+      edit: '수정',
+      submit: '수정 후 승인',
+      notice: '가려진 값을 복원할 수 없어요. 원래 작업에서 해당 값을 다시 입력해 주세요.',
+    },
+    {
+      locale: 'en',
+      messages: en,
+      edit: 'Edit',
+      submit: 'Edit And Approve',
+      notice: 'We could not restore a hidden value. Enter the value again in the original task.',
+    },
+  ])(
+    'explains how to replace an unresolved hidden value in $locale',
+    async ({ locale, messages, edit, submit, notice }) => {
+      const mail = { ...request().actions[0], args: { to: 'a@example.com', token: '<redacted>' } }
+      approvals.list.mockResolvedValue({ items: [request({ actions: [mail] })] })
+      approvals.decide.mockRejectedValueOnce(
+        new ApiError(409, 'REDACTED_EDIT_REQUIRES_REPLACEMENT', 'raw'),
+      )
+      render(
+        <NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
+          <ApprovalsPageClient />
+        </NextIntlClientProvider>,
+      )
+      await userEvent.click(await screen.findByRole('button', { name: edit }))
+      const recipient = screen.getByDisplayValue('a@example.com')
+      await userEvent.clear(recipient)
+      await userEvent.type(recipient, 'b@example.com')
+      await userEvent.click(screen.getByRole('button', { name: submit }))
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(notice))
+      expect(toast.success).not.toHaveBeenCalled()
+      expect(document.body).not.toHaveTextContent('<redacted>')
+      expect(screen.getByDisplayValue('b@example.com')).toBeVisible()
+    },
+  )
 
   it('tells that someone else decided first', async () => {
     approvals.decide.mockRejectedValue(new ApiError(409, 'approval_stale', 'raw'))

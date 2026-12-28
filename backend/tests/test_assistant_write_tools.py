@@ -138,6 +138,16 @@ async def test_add_tool_to_agent(db: AsyncSession, patch_write_session):
     result = await tool.ainvoke({"tool_names": ["Web Scraper"]})
     assert "추가 완료" in result
     assert "Web Scraper" in result
+    from sqlalchemy import select
+
+    assert (
+        await db.scalar(
+            select(AgentToolLink.call_name)
+            .join(Tool, Tool.id == AgentToolLink.tool_id)
+            .where(AgentToolLink.agent_id == agent_id, Tool.definition_key == "builtin:web_scraper")
+        )
+        == "web_scraper"
+    )
 
 
 @pytest.mark.asyncio

@@ -23,9 +23,9 @@ from app.models.conversation_run import ConversationRunToolReceipt
 _TABLE = "conversation_run_tool_receipts"
 
 
-def _migration() -> ModuleType:
+def _migration(revision_id: str = "i43_chat_recovery") -> ModuleType:
     scripts = ScriptDirectory(str(Path(__file__).resolve().parents[1] / "alembic"))
-    revision = scripts.get_revision("i43_chat_recovery")
+    revision = scripts.get_revision(revision_id)
     assert revision is not None
     return revision.module
 
@@ -40,6 +40,49 @@ def _prior_schema(db: Connection) -> None:
         "CREATE TABLE conversation_runs (id CHAR(32) PRIMARY KEY, tenant_id CHAR(32), "
         "org_id CHAR(32), worker_instance_id VARCHAR(80))"
     )
+
+
+def _check_receipt_outcome_migration(db: Connection, run_id: UUID) -> None:
+    migration = _migration("gw03_receipt_outcome")
+    db.exec_driver_sql("CREATE TABLE approval_grants (id CHAR(32) PRIMARY KEY)")
+    original = {c["name"]: c["nullable"] for c in sa.inspect(db).get_columns(_TABLE)}
+    added = {"approval_grant_id": True, "resource_key": True, "outcome": True}
+    assert original.keys().isdisjoint(added)
+    receipt = (
+        "SELECT run_id, tool_call_id, tenant_id, org_id, status FROM conversation_run_tool_receipts"
+    )
+    prior = db.exec_driver_sql(receipt).one()
+    assert UUID(prior.run_id) == run_id
+    with Operations.context(MigrationContext.configure(db)):
+        migration.upgrade()
+    current = {c["name"]: c["nullable"] for c in sa.inspect(db).get_columns(_TABLE)}
+    assert current == original | added
+    assert current == {c.name: c.nullable for c in Base.metadata.tables[_TABLE].columns}
+    assert db.exec_driver_sql(receipt).one() == prior
+    fields = "SELECT resource_key, approval_grant_id, outcome FROM conversation_run_tool_receipts"
+    assert db.exec_driver_sql(fields).one() == (None, None, None)
+    with pytest.raises(IntegrityError):
+        db.exec_driver_sql("UPDATE conversation_run_tool_receipts SET outcome = 'invalid'")
+    grant = uuid4().hex
+    with pytest.raises(IntegrityError):
+        db.exec_driver_sql(
+            "UPDATE conversation_run_tool_receipts SET approval_grant_id = ?", (grant,)
+        )
+    db.exec_driver_sql("INSERT INTO approval_grants VALUES (?)", (grant,))
+    db.exec_driver_sql(
+        "UPDATE conversation_run_tool_receipts SET resource_key = 'search', "
+        "approval_grant_id = ?, outcome = 'success', status = 'completed'",
+        (grant,),
+    )
+    assert db.exec_driver_sql(fields).one() == ("search", grant, "success")
+    db.exec_driver_sql("DELETE FROM approval_grants WHERE id = ?", (grant,))
+    assert db.exec_driver_sql(fields).one() == ("search", None, "success")
+    completed = db.exec_driver_sql(receipt).one()
+    assert completed.status == "completed"
+    with Operations.context(MigrationContext.configure(db)):
+        migration.downgrade()
+    assert db.exec_driver_sql(receipt).one() == completed
+    assert {c["name"]: c["nullable"] for c in sa.inspect(db).get_columns(_TABLE)} == original
 
 
 def test_upgrade_retains_legacy_runs_and_scopes_receipts() -> None:
@@ -73,8 +116,6 @@ def test_upgrade_retains_legacy_runs_and_scopes_receipts() -> None:
             assert rows == [(0, 0, None, None)] * 2
             assert ConversationRunToolReceipt.__tablename__ == _TABLE
             inspector = sa.inspect(db)
-            columns = {c["name"]: c["nullable"] for c in inspector.get_columns(_TABLE)}
-            assert columns == {c.name: c.nullable for c in Base.metadata.tables[_TABLE].columns}
             assert inspector.get_pk_constraint(_TABLE)["constrained_columns"] == [
                 "run_id",
                 "tool_call_id",
@@ -117,6 +158,7 @@ def test_upgrade_retains_legacy_runs_and_scopes_receipts() -> None:
                 "SELECT run_id FROM conversation_run_tool_receipts"
             ).scalar_one()
             assert UUID(surviving) == second_run
+            _check_receipt_outcome_migration(db, second_run)
             with Operations.context(MigrationContext.configure(db)):
                 migration.downgrade()
             inspector = sa.inspect(db)

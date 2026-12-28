@@ -414,6 +414,43 @@ def test_nested_binary_blocks_are_excluded_from_structured_tool_results() -> Non
     assert "encoded-private" not in result["content"]
 
 
+@pytest.mark.parametrize(
+    ("name", "detail", "expected"),
+    [
+        (
+            "research_search",
+            "No approved search provider supports the requested period.",
+            "capability_unsupported",
+        ),
+        (
+            "tavily_search",
+            "Organization research search providers are not enabled",
+            "provider_disabled",
+        ),
+        (
+            "custom",
+            "No approved search provider supports the requested period.",
+            PUBLIC_TOOL_FAILURE,
+        ),
+        ("research_search", "capability_unsupported: private note", PUBLIC_TOOL_FAILURE),
+    ],
+)
+def test_managed_search_stream_releases_only_a_known_public_code(
+    name: str, detail: str, expected: str
+) -> None:
+    calls = PublicToolCalls("run", _allow)
+    calls.message(_proposal(name=name), owner=None, parent_id="p", event_id="proposal")
+    failed = {"type": "tool", "tool_call_id": "call", "content": detail, "status": "error"}
+    events = calls.tool(
+        {"event": "tool-finished", "tool_call_id": "call", "output": failed},
+        owner=None,
+        event_id="native",
+    )
+    (result,) = [frame for frame in _wire(events) if frame["type"] == "TOOL_CALL_RESULT"]
+    assert result["content"] == expected
+    assert result["metadata"] == {"moldy": {"isError": True}}
+
+
 @pytest.mark.parametrize("wrapped", [False, True])
 def test_nested_tool_message_failure_survives_duplicate_synthesized_result(wrapped: bool) -> None:
     calls = PublicToolCalls("run", _allow)
@@ -788,3 +825,140 @@ def test_current_resume_proof_restores_a_result_only_message_and_its_privacy() -
     assert frames[-1]["type"] == "TOOL_CALL_RESULT"
     assert frames[-1]["content"] == REDACTED_MEMORY_FIELD
     assert not resumed.unresolved_tool_calls
+
+
+@pytest.mark.parametrize("owner", [None, "child"])
+@pytest.mark.parametrize("shape", ["snapshot", "fragments", "native-finish"])
+def test_tool_search_approval_resumes_with_the_resolved_tool_and_original_public_id(
+    owner: str | None, shape: str
+) -> None:
+    calls = PublicToolCalls("root", _allow, secret_values=("private-phrase",))
+    target = "lookup_library_book"
+    args = {"name": target, "arguments": {"title": "달", "note": "private-phrase"}}
+    proposal = {"name": "call_tool", "args": args, "id": "book"}
+    rows: list[dict[str, Any]] = [{"type": "ai", "tool_calls": [proposal]}]
+    if shape != "snapshot":
+        rows = [
+            {
+                "type": "AIMessageChunk",
+                "tool_call_chunks": [
+                    {"id": "book", "name": "call_tool", "args": '{"name":"lookup_', "index": 0}
+                ],
+            },
+            {
+                "type": "AIMessageChunk",
+                "tool_call_chunks": [
+                    {
+                        "args": 'library_book","arguments":{"title":"달","note":"private-phrase"}}',
+                        "index": 0,
+                    }
+                ],
+            },
+        ]
+        if shape == "native-finish":
+            rows.append(
+                {
+                    "event": "content-block-finish",
+                    "index": 0,
+                    "content": {"type": "tool_call", **proposal},
+                }
+            )
+    start: list[BaseEvent] = []
+    for i, row in enumerate(rows):
+        start.extend(calls.message(row, owner=owner, parent_id="model", event_id=str(i)))
+    start.extend(calls.close(owner))
+    opened, values, ended = _wire(start)
+    assert opened["toolCallName"] == target
+    assert json.loads(values["delta"])["title"] == "달"
+    assert "private-phrase" not in values["delta"] and "call_tool" not in values["delta"]
+    assert ended["type"] == "TOOL_CALL_END"
+    resumed = PublicToolCalls("resumed", _allow, tool_continuations=calls.unresolved_tool_calls)
+    result = resumed.tool(
+        {"event": "tool-finished", "name": target, "tool_call_id": "book", "content": "BOOK-731"},
+        owner=owner,
+        event_id="approved",
+    )
+    [finished] = [e for e in _wire(result) if e["type"] == "TOOL_CALL_RESULT"]
+    assert finished["toolCallId"] == opened["toolCallId"]
+    assert finished["content"] == "BOOK-731"
+    assert not resumed.unresolved_tool_calls
+
+
+@pytest.mark.parametrize("target", ["task", "read_file", "call_tool", "not_allowed"])
+def test_dispatch_respects_both_visibility_rules_and_never_issues_runtime_tools(
+    target: str,
+) -> None:
+    calls = PublicToolCalls(
+        "root", _allow, allow_scoped_tool=lambda name, _raw, _owner: name != "not_allowed"
+    )
+    args = {"name": target, "arguments": {"title": "숨김"}}
+    proposal = {"name": "call_tool", "args": args, "id": "internal"}
+    first = calls.message(
+        {"type": "ai", "tool_calls": [proposal]}, owner="child", parent_id="model", event_id="1"
+    )
+    assert not first and not calls.close("child") and not calls.unresolved_tool_calls
+
+
+def _undispatched(call_id: str, *, shape: str) -> list[dict[str, Any]]:
+    """``call_tool`` runs under its own name when it sent nothing."""
+    answer = {
+        "type": "tool",
+        "name": "call_tool",
+        "tool_call_id": call_id,
+        "content": "No tool named 'private-phrase'. Use tool_search to find tools.",
+    }
+    if shape == "saved":
+        return [answer]
+    return [
+        {"event": "tool-started", "name": "call_tool", "tool_call_id": call_id, "input": {}},
+        {"event": "tool-finished", "tool_call_id": call_id, "output": answer},
+    ]
+
+
+@pytest.mark.parametrize("resumed", [False, True])
+@pytest.mark.parametrize("shape", ["events", "saved"])
+@pytest.mark.parametrize("owner", [None, "child"])
+def test_a_call_that_was_not_sent_fails_on_the_card_it_opened(
+    owner: str | None, shape: str, resumed: bool
+) -> None:
+    calls = PublicToolCalls("root", _allow)
+    args = {"name": "lookup_libary_book", "arguments": {"title": "달"}}
+    proposal = {"name": "call_tool", "args": args, "id": "book"}
+    [opened, _, ended] = _wire(
+        calls.message(
+            {"type": "ai", "tool_calls": [proposal]}, owner=owner, parent_id="m", event_id="1"
+        )
+    )
+    assert opened["toolCallName"] == "lookup_libary_book" and ended["type"] == "TOOL_CALL_END"
+    if resumed:
+        calls = PublicToolCalls("next", _allow, tool_continuations=calls.unresolved_tool_calls)
+    frames: list[dict[str, Any]] = []
+    for row in _undispatched("book", shape=shape):
+        if "event" in row:
+            frames += _wire(calls.tool(row, owner=owner, event_id="2"))
+        else:
+            frames += _wire(calls.message(row, owner=owner, parent_id="m", event_id="2"))
+    [failed] = [frame for frame in frames if frame["type"] == "TOOL_CALL_RESULT"]
+    assert failed["toolCallId"] == opened["toolCallId"]
+    assert failed["content"] == PUBLIC_TOOL_FAILURE
+    assert failed["metadata"] == {"moldy": {"isError": True}}
+    assert "call_tool" not in str(frames) and "private-phrase" not in str(frames)
+    assert not calls.unresolved_tool_calls
+
+
+@pytest.mark.parametrize("resumed", [False, True])
+@pytest.mark.parametrize("shape", ["events", "saved"])
+def test_a_call_that_names_no_tool_has_no_card(shape: str, resumed: bool) -> None:
+    calls = PublicToolCalls("root", _allow)
+    proposal = {"name": "call_tool", "args": {"name": "", "arguments": {}}, "id": "blank"}
+    frames = calls.message(
+        {"type": "ai", "tool_calls": [proposal]}, owner=None, parent_id="m", event_id="1"
+    )
+    if resumed:
+        calls = PublicToolCalls("next", _allow, tool_continuations=calls.unresolved_tool_calls)
+    for row in _undispatched("blank", shape=shape):
+        if "event" in row:
+            frames += calls.tool(row, owner=None, event_id="2")
+        else:
+            frames += calls.message(row, owner=None, parent_id="m", event_id="2")
+    assert not frames and not calls.unresolved_tool_calls

@@ -119,7 +119,12 @@ ENTRIES = {
     "agent_runtime.room_news_connection._news_count": (
         "assignment",
         "checked_room_news_call tenant_session run_news_selection room_news_headers "
-        "room_policy_semantic_digest commit bind_destination outbound_http_client runner",
+        "room_policy_semantic_digest commit outbound_http_client CredentialDestination "
+        "room_news_request execute_request",
+    ),
+    "agent_runtime.room_news_connection.room_news_request": (
+        "assignment",
+        "request_call news_definition",
     ),
     "agent_runtime.room_news_connection.build_room_news_tool": (
         "assignment",
@@ -245,7 +250,7 @@ FORWARDED = {
     "agent_runtime.room_news_connection.configure_room_news": (
         "context.credential_subject_user_id != context.user_id",
         "select_room_news(db, cfg.access_plan, context)",
-        "_NewsCapability(context, policy, selection.tool_id, selection.credential_id)",
+        "_NewsCapability(context, policy, selection.tool_id, selection.credential_id, profile_id)",
         "room_policy_semantic_digest(policy)",
     ),
     "agent_runtime.room_news_connection.is_room_news_tool": (

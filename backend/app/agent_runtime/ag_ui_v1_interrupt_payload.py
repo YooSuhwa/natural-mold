@@ -13,6 +13,7 @@ from app.agent_runtime.builder_v3.interrupts import BUILDER_REVIEW, builder_revi
 from app.agent_runtime.memory_event_projection import MEMORY_TOOL_NAMES
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 from app.agent_runtime.tools.ask_user import AskUserInput
+from app.tool_gateway.names import registered_review
 
 type JsonObject = dict[str, Any]
 
@@ -80,7 +81,7 @@ def _preview(text: str, limit: int) -> str:
 
 
 def _action_summary(action: JsonObject) -> str:
-    name = _preview(action["name"], 80)
+    name = _preview(action.get("tool_label") or action["name"], 80)
     details = action.get("description")
     if not details and action["args"]:
         details = json.dumps(action["args"], ensure_ascii=False, separators=(", ", ": "))
@@ -311,6 +312,12 @@ def _approvals(value: Mapping[str, Any]) -> JsonObject | None:
                 "tools", {"name": name, "args": _public_parameters(args)}
             )["args"]
         public_action = {"name": name, "args": safe_args}
+        if registered_review(config, name):
+            public_action["registered_tool"] = True
+        if isinstance(config.get("approval_target"), Mapping):
+            for field in ("tool_label", "account_label", "destination", "approval_reason"):
+                if isinstance(action.get(field), str):
+                    public_action[field] = action[field]
         description = action.get("description")
         if (
             isinstance(description, str)

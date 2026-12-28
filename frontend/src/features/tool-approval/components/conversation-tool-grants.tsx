@@ -48,7 +48,8 @@ function GrantButton({
       disabled={grant.isPending}
       onClick={() =>
         grant.mutate(row.key, {
-          onSuccess: () => toast.success(t('done', { tool: permissionToolName(tool, catalog) })),
+          onSuccess: () =>
+            toast.success(t('done', { tool: row.label || permissionToolName(tool, catalog) })),
           onError: (error) => toast.error(error instanceof ApiError ? error.message : t('failed')),
         })
       }
@@ -70,7 +71,7 @@ function GrantChips({ conversationId, agentId }: { conversationId: string; agent
   const catalog = useTranslations('tool.catalog')
   const label = (key: string) => {
     const row = view.data?.tools.find((item) => item.key === key)
-    const name = permissionToolName(row?.name ?? key, catalog)
+    const name = row?.label || permissionToolName(row?.name ?? key, catalog)
     return row?.source ? `${name} (${row.source})` : name
   }
   const grants = useToolGrants(conversationId)

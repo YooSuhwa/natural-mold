@@ -1,8 +1,7 @@
 """Resource keys: what a tool setting is attached to (tool-governance-plan 3.2).
 
-A setting names a tool by its row, never by the name the model calls it by: two MCP servers
-may expose the same tool name, and a run then renames both (``<server>_<digest>_…``; a
-prepared lease uses ``srv_…``).
+A setting names a tool by its row. The model uses the name stored on the link to the
+agent. Settings and runs saved before names were stored can carry a previous name.
 
 * ``mcp:<mcp_tools.id>`` — an MCP tool; ``mcp_server:<mcp_servers.id>`` — its server;
 * ``tool:<tools.id>`` — a registered tool;
@@ -17,6 +16,7 @@ tool had before any run-time rename (settings saved by name are still read throu
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,7 +33,21 @@ START_BACKGROUND_TOOL: Final = "start_async_task"
 BACKGROUND_DELEGATION_TOOLS: Final = frozenset(
     {START_BACKGROUND_TOOL, "update_async_task", "cancel_async_task"}
 )
-PREFIXES: Final = ("mcp:", "mcp_server:", "tool:", "builtin:", "skill:", "agent:")
+PREFIXES: Final = ("mcp:", "mcp_server:", "tool:", "builtin:", "skill:", "agent:", "provider:")
+
+
+def provider_key(provider: str, definition: str, tool: str) -> str:
+    key = f"provider:{provider}:{definition}:{tool}"
+    if (
+        len(key) > 120
+        or not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,39}", provider)
+        or not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,79}", definition)
+        or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", tool)
+    ):
+        raise ValueError(
+            "도구 식별자는 영문, 숫자, 밑줄, 붙임표, 점으로 전체 120자 이내로 작성하세요."
+        )
+    return key
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,9 +60,30 @@ class ToolRef:
     source: str | None = field(default=None, compare=False)
     default: Mapping[str, Any] | None = field(default=None, compare=False)
     asks_first: bool = field(default=False, compare=False)
+    aliases: tuple[str, ...] = field(default=(), compare=False)
+    previous: str | None = field(default=None, compare=False)
+    effective_tier: int | None = field(default=None, compare=False)
+    tool_fingerprint: str | None = field(default=None, compare=False)
+    search_text: str | None = field(default=None, compare=False, repr=False)
+    pinned: bool = field(default=False, compare=False)
+    label: str | None = field(default=None, compare=False)
+
+    @property
+    def policy_names(self) -> tuple[str, ...]:
+        """Old names may still require approval even if shared by different resources."""
+        names = (self.name, *self.aliases)
+        return (*names, self.previous) if self.previous else names
 
 
 def is_key(value: str) -> bool:
+    if value.startswith("provider:"):
+        parts = value.split(":")
+        if len(parts) != 4:
+            return False
+        try:
+            return value == provider_key(parts[1], parts[2], parts[3])
+        except ValueError:
+            return False
     return value.startswith(PREFIXES)
 
 
@@ -81,7 +116,33 @@ def default_config(
 
 def ref_from_config(config: Mapping[str, Any], *, name: str) -> ToolRef:
     """The ref of a ``build_tools_config`` entry; ``name`` is its un-renamed run-time name."""
+    from app.tool_gateway.names import legacy_tool_name
+    from app.tool_gateway.registry import stored_aliases, stored_name
+
     definition = str(config.get("definition_key") or "")
+    if definition == "provider":
+        key = str(config.get("resource_key") or "")
+        if not key.startswith("provider:") or not is_key(key):
+            raise ValueError("공급자 도구 식별자를 확인해 주세요.")
+        return ToolRef(
+            key,
+            str(config.get("call_name") or name),
+            source=config.get("provider_key"),
+            effective_tier=config.get("effective_tier"),
+            tool_fingerprint=config.get("tool_fingerprint"),
+            label=config.get("name"),
+        )
+    previous = None
+    aliases = stored_aliases(config)
+    if assigned := stored_name(config):
+        name = assigned
+        original = str(config.get("mcp_tool_name") or config.get("name") or "")
+        if definition != "mcp":
+            original = legacy_tool_name(original, fallback=definition)
+        if original and original != name and original not in aliases:
+            previous = original
+    label = str(config.get("mcp_tool_name") or config.get("name") or "")
+    label = label if label != name else None
     default = config.get("approval_default")
     default = default if isinstance(default, Mapping) else None
     if definition == "mcp":
@@ -94,24 +155,50 @@ def ref_from_config(config: Mapping[str, Any], *, name: str) -> ToolRef:
                 config.get("mcp_server_name"),
                 default,
                 bool(config.get(ASKS_FIRST)),
+                aliases,
+                previous,
+                config.get("effective_tier"),
+                config.get("tool_fingerprint"),
+                search_text=config.get("search_text"),
+                pinned=config.get("pinned") is True,
+                label=label or None,
             )
         return ToolRef(builtin_key(name), name)
     tool_id = config.get("tool_id")
     if definition.startswith("builtin:") or not tool_id:
         return ToolRef(builtin_key(name), name)
     return ToolRef(
-        f"tool:{tool_id}", name, default=default, asks_first=bool(config.get(ASKS_FIRST))
+        f"tool:{tool_id}",
+        name,
+        default=default,
+        asks_first=bool(config.get(ASKS_FIRST)),
+        aliases=aliases,
+        previous=previous,
+        effective_tier=config.get("effective_tier"),
+        tool_fingerprint=config.get("tool_fingerprint"),
+        search_text=config.get("search_text"),
+        pinned=config.get("pinned") is True,
+        label=label or None,
     )
 
 
 def attach_tool_ref(tool: BaseTool, ref: ToolRef) -> BaseTool:
-    current = dict(getattr(tool, "metadata", None) or {})
+    from app.tool_gateway.catalog import search_metadata
+
+    current = {**(getattr(tool, "metadata", None) or {}), **search_metadata(ref)}
     current[KEY_METADATA] = {
         "key": ref.key,
         "name": ref.name,
         "server": ref.server,
         "default": dict(ref.default) if ref.default else None,
         **({ASKS_FIRST: True} if ref.asks_first else {}),
+        **({"aliases": list(ref.aliases)} if ref.aliases else {}),
+        **({"previous": ref.previous} if ref.previous else {}),
+        **(
+            {"effective_tier": ref.effective_tier, "tool_fingerprint": ref.tool_fingerprint}
+            if ref.effective_tier is not None
+            else {}
+        ),
     }
     try:
         tool.metadata = current
@@ -133,6 +220,13 @@ def ref_of(tool: BaseTool | str) -> ToolRef:
             raw.get("server"),
             default=default if isinstance(default, Mapping) else None,
             asks_first=bool(raw.get(ASKS_FIRST)),
+            aliases=tuple(raw.get("aliases") or ()),
+            previous=raw.get("previous"),
+            effective_tier=raw.get("effective_tier"),
+            tool_fingerprint=raw.get("tool_fingerprint"),
+            source=(tool.metadata or {}).get("server_name"),
+            search_text=(tool.metadata or {}).get("search_text"),
+            pinned=(tool.metadata or {}).get("pinned") is True,
         )
     return ToolRef(builtin_key(tool.name), tool.name)
 
@@ -214,7 +308,7 @@ def resolve(refs: Iterable[ToolRef], value: str) -> ToolRef | None:
     for ref in listed:
         if ref.key == value:
             return ref
-    named = {ref.key: ref for ref in listed if ref.name == value}
+    named = {ref.key: ref for ref in listed if ref.name == value or value in ref.aliases}
     return next(iter(named.values())) if len(named) == 1 else None
 
 
@@ -237,6 +331,7 @@ __all__ = [
     "builtin_key",
     "default_config",
     "is_key",
+    "provider_key",
     "ref_from_config",
     "ref_of",
     "resolve",

@@ -1,4 +1,6 @@
+import type { ToolTier, ToolTierUpdate } from '@/lib/types/guardrails'
 import { apiFetch } from './client'
+import { readToolDetail } from './tool-tier'
 import type { RegistrationStatus } from '@/lib/types/approval'
 import type { ToolApprovalToolV1 } from '@/lib/types/runtime-policy'
 import type {
@@ -23,7 +25,10 @@ import type {
 
 export const mcpApi = {
   list: () => apiFetch<McpServer[]>('/api/mcp-servers'),
-  get: (id: string) => apiFetch<McpServerDetail>(`/api/mcp-servers/${id}`),
+  get: async (id: string): Promise<McpServerDetail> => {
+    const { detail, tierVersion } = await readToolDetail<McpServerDetail>(`/api/mcp-servers/${id}`)
+    return { ...detail, tools: detail.tools.map((tool) => ({ ...tool, tierVersion })) }
+  },
   create: (data: McpServerCreateRequest) =>
     apiFetch<McpServer>('/api/mcp-servers', {
       method: 'POST',
@@ -49,6 +54,12 @@ export const mcpApi = {
     apiFetch<McpServer>(`/api/mcp-servers/${serverId}/approval-default`, {
       method: 'PUT',
       body: JSON.stringify({ default: value }),
+    }),
+  setToolTier: (serverId: string, toolId: string, data: ToolTierUpdate, version: string) =>
+    apiFetch<ToolTier>(`/api/mcp-servers/${serverId}/tools/${toolId}/risk-tier`, {
+      method: 'PUT',
+      headers: { 'If-Match': version },
+      body: JSON.stringify(data),
     }),
   setToolApprovalDefault: (serverId: string, toolId: string, value: ToolApprovalToolV1 | null) =>
     apiFetch<McpTool>(`/api/mcp-servers/${serverId}/tools/${toolId}/approval-default`, {

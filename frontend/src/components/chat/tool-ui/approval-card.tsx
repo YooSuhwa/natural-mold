@@ -19,8 +19,9 @@ import { canRespondToAction, useApprovalGeneration } from '@/lib/chat/hitl-readi
 import { useMultiApproval } from './multi-approval-context'
 import { redactSensitiveRecord } from '@/lib/chat/sensitive-display'
 import { ApprovalSummary } from '@/components/shared/approval-summary'
+import { ApprovalTargetDetails } from '@/components/shared/approval-target-details'
 import {
-  displayAction,
+  approvalAction,
   editedArguments,
   privateReview,
   publicArguments,
@@ -46,6 +47,11 @@ interface ApprovalArgs {
   session_consent_eligible?: boolean
   cost_required?: boolean
   cost_preview?: unknown
+  registered_tool?: boolean
+  tool_label?: string
+  account_label?: string
+  destination?: string
+  approval_reason?: string
 }
 
 type Decision = 'approved' | 'modified' | 'rejected'
@@ -511,7 +517,13 @@ function ApprovalFields({
     status.type !== 'complete'
   ) {
     if (!permitted) return null
-    const label = displayAction(args?.tool_name, toolArgs, catalog)
+    const label = approvalAction(
+      args?.tool_name,
+      toolArgs,
+      catalog,
+      args?.registered_tool,
+      args?.tool_label,
+    )
     const selection =
       localResult.decision === 'approved'
         ? 'approve'
@@ -521,6 +533,7 @@ function ApprovalFields({
     return (
       <div className="space-y-2 border-b py-3" data-testid={cardTestId} hidden={!groupedActive}>
         {destination}
+        {permitted && <ApprovalTargetDetails {...args} />}
         {paid && <ImageConsent cost={cost} />}
         {changedQuote && <p role="alert">{t('quoteChanged')}</p>}
         <ApprovalSummary
@@ -583,7 +596,13 @@ function ApprovalFields({
         {t('preparing')}
       </div>
     )
-  const tool = displayAction(args?.tool_name, toolArgs, catalog)
+  const tool = approvalAction(
+    args?.tool_name,
+    toolArgs,
+    catalog,
+    args?.registered_tool,
+    args?.tool_label,
+  )
   const timer = hasDeadline && permitted && (
     <CountdownBadge
       formatted={formatted}
@@ -609,6 +628,7 @@ function ApprovalFields({
       {...escapeWithin(reviewing && !submitting ? cancelReview : undefined)}
     >
       {destination}
+      {permitted && <ApprovalTargetDetails {...args} />}
       {paid && <ImageConsent cost={cost} />}
       {!grouped && permitted && args?.tool_name === 'send_to_conversation' && (
         <ConversationRecipient id={toolArgs.conversation_id} />

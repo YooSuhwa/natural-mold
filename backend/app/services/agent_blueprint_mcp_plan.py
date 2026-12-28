@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import replace
 from typing import cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.scoping import private_scope_predicate
 from app.error_codes import marketplace_invalid_package
+from app.mcp.domain import UNSUPPORTED_STDIO
+from app.mcp.limits import ToolsTooLarge
+from app.mcp.review import Definition, check_room
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
 from app.services.agent_blueprint_graph_types import (
@@ -38,6 +43,24 @@ def matches(server: ServerDraft, spec: JsonObject) -> bool:
         and server.env_vars == mapping(spec.get("env_vars"))
         and server.headers == mapping(spec.get("headers"))
     )
+
+
+async def _check_room(db: AsyncSession, drafts: Sequence[McpToolDraft]) -> None:
+    added: dict[UUID, dict[str, Definition]] = defaultdict(dict)
+    for draft in drafts:
+        added[draft.server_id][draft.name] = Definition(
+            draft.description or "", mapping(draft.input_schema), {}, {}
+        )
+    stored: dict[UUID, list[McpTool]] = defaultdict(list)
+    for tool in await db.scalars(select(McpTool).where(McpTool.server_id.in_(added))):
+        stored[tool.server_id].append(tool)
+    try:
+        for server_id, definitions in added.items():
+            check_room(stored[server_id], definitions)
+    except ToolsTooLarge:
+        raise marketplace_invalid_package(
+            "MCP 서버의 도구가 너무 많거나 설명이 너무 길어서 에이전트를 만들 수 없습니다."
+        ) from None
 
 
 async def plan_mcp(db: AsyncSession, request: GraphRequest) -> McpPlan:
@@ -111,6 +134,8 @@ async def plan_mcp(db: AsyncSession, request: GraphRequest) -> McpPlan:
         if not name:
             continue
         spec = mapping(row.get("server"))
+        if spec.get("transport") == "stdio":
+            raise marketplace_invalid_package(UNSUPPORTED_STDIO)
         server_name = str(spec.get("name") or "").strip()
         if not server_name:
             raise marketplace_invalid_package(f"missing MCP server dependency: {name}")
@@ -172,4 +197,6 @@ async def plan_mcp(db: AsyncSession, request: GraphRequest) -> McpPlan:
             )
             tool_ids[(server.id, name)] = tool_id
         ids.append(tool_id)
+    if tools:
+        await _check_room(db, tools)
     return McpPlan(tuple(ids), tuple(servers), tuple(tools), tuple(assignments))

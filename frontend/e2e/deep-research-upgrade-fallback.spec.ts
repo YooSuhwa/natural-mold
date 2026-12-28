@@ -188,6 +188,12 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
       providers: { tavily: { ready: true }, searxng: { ready: true } },
       remaining: 4,
     })
+    const search = id.parse(
+      await apiPostJson(request, `${API_BASE}/api/tools`, csrf, {
+        definition_key: 'research_search',
+        name: 'research_search',
+      }),
+    )
     const items = z
       .array(id.extend({ slug: z.string() }))
       .parse(
@@ -242,6 +248,18 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
       }),
     )
     await page.goto(`/agents/${agent.id}/conversations/${basic.id}`)
+    const missingTool = page.getByText(/스킬에 필요한 도구가 연결되지 않았어요/)
+    await expect(missingTool).toBeVisible()
+    await testInfo.attach('missing-research-tool', {
+      contentType: 'image/png',
+      body: await page.screenshot({ animations: 'disabled' }),
+    })
+    await page.getByRole('button', { name: 'research_search 연결', exact: true }).click()
+    await expect(page.getByText('research_search 연결을 마쳤어요')).toBeVisible()
+    await expect(missingTool).toHaveCount(0)
+    expect(await apiGetJson(request, `${API_BASE}/api/agents/${agent.id}`)).toMatchObject({
+      tools: [{ id: search.id, call_name: 'research_search' }],
+    })
     const basicRun = await sendMessageForRun(page, basic.id, 'E2E_DEFAULT_TOOLS')
     await waitForRunStatus(request, basic.id, basicRun, 'completed', 90000)
     const stored = z
@@ -323,12 +341,20 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
     await expectCitation()
     await page.reload()
     await expectCitation()
+    await testInfo.attach('restored-research-citation', {
+      contentType: 'image/png',
+      body: await page.screenshot({ animations: 'disabled' }),
+    })
     expect((await observations()).calls).toEqual(observed.calls)
 
     await setProviders(request, csrf, org.id, ['searxng'])
     const unsupported = await searchTurn(page, csrf, agent.id, 'E2E_RESEARCH_WEEK')
     expect(unsupported.result).toMatch(/requested period/i)
     await expect(page.getByText(/요청한 기간을 지원하는 검색 제공자가 없습니다/)).toBeVisible()
+    await testInfo.attach('unsupported-research-period', {
+      contentType: 'image/png',
+      body: await page.screenshot({ animations: 'disabled' }),
+    })
     expect((await observations()).calls).toEqual(observed.calls)
     await setProviders(request, csrf, org.id, [])
     expect(await readiness()).toMatchObject({

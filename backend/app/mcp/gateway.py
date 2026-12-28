@@ -13,18 +13,40 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import Any, Final, Literal
 from urllib.parse import urlsplit
+
+import httpx
 
 from app.config import settings
 from app.mcp_runtime import tokens
 from app.outbound.client import outbound_http_client
 from app.outbound.destination import require_https
-from app.outbound.hosts import plaintext_allowed
+from app.outbound.hosts import plaintext_allowed, private_allowed
 
 _NIL: Final = uuid.UUID(int=0)
 TOKEN_SECONDS: Final = 60
 _TIMEOUT: Final = 15.0
+
+Refusal = Literal[
+    "private_address", "redirected", "gateway_refused", "unknown_address", "server_unreachable"
+]
+UNREACHED: Final[frozenset[Refusal]] = frozenset({"unknown_address", "server_unreachable"})
+_RELAY_SAYS: Final[Mapping[str, Refusal]] = {
+    "upstream address blocked": "private_address",
+    "upstream redirect refused": "redirected",
+    "upstream host does not resolve": "unknown_address",
+    "upstream not reachable": "server_unreachable",
+}
+_FAILED: Final = "the connection to the server failed"
+REFUSALS: Final[Mapping[Refusal, str]] = {
+    "private_address": f"{_FAILED} because its address is on a private network",
+    "redirected": f"{_FAILED} because it redirects to another address",
+    "gateway_refused": f"{_FAILED} because the MCP gateway refused it",
+    "unknown_address": f"{_FAILED} because its address was not found",
+    "server_unreachable": _FAILED,
+}
+"""The words for each refusal. The chat screen reads them (``mcpToolFailure``)."""
 
 
 class GatewayUnavailable(RuntimeError):
@@ -98,9 +120,25 @@ def relay(
         "tools": list(scope.tools),
         "resources": scope.resources,
         "https_only": credentialed and not plaintext_allowed(host),
+        "private": private_allowed(host),
     }
     path = f"{base}/relay{target.path or '/'}" + (f"?{target.query}" if target.query else "")
     return Relay(path, scope, upstream)
+
+
+async def refusal(response: httpx.Response) -> Refusal | None:
+    """Why the relay itself refused a request; ``None`` for an answer of the server.
+
+    The relay removes this header from every answer it passes on.
+    """
+    if not response.is_error or response.headers.get("X-Moldy-Relay") != "refused":
+        return None
+    await response.aread()
+    try:
+        said = str(response.json()["error"])
+    except (KeyError, TypeError, ValueError):
+        said = ""
+    return _RELAY_SAYS.get(said, "gateway_refused")
 
 
 async def get_json(url: str) -> Any:
@@ -115,4 +153,15 @@ async def get_json(url: str) -> Any:
     return response.json()
 
 
-__all__ = ["GatewayScope", "GatewayUnavailable", "Relay", "enabled", "get_json", "relay"]
+__all__ = [
+    "REFUSALS",
+    "UNREACHED",
+    "GatewayScope",
+    "GatewayUnavailable",
+    "Refusal",
+    "Relay",
+    "enabled",
+    "get_json",
+    "refusal",
+    "relay",
+]

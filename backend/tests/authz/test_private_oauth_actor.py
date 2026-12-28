@@ -19,6 +19,7 @@ from app.models.organization import Tenant, TenantMember
 from app.models.user import User
 from tests.authz.unit_scope_fixture import TEST_TENANT_ID, create_test_credential, unit_context
 from tests.conftest import TEST_USER_ID
+from tests.oauth_browser import started_by
 
 
 class TokenPayload(TypedDict):
@@ -92,6 +93,7 @@ async def test_callback_aborts_before_exchange_when_actor_boundary_is_revoked(
         case unreachable:
             assert_never(unreachable)
     await db.commit()
+    started_by(client, "dummy-scoped-state")
     response = await client.get(
         "/api/oauth2-credential/callback",
         params={"state": "dummy-scoped-state", "code": "dummy-code"},

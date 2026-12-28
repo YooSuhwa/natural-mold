@@ -286,13 +286,17 @@ function ApprovalRow({
   const source = 'source' in tool ? tool.source : null
   const choice: ToolChoice = current?.mode ?? 'default'
   const catalog = useTranslations('tool.catalog')
-  const name = kind ? tool.name : permissionToolName(tool.name, catalog)
-  const label = source ? `${name} (${source})` : name
+  const registered = 'label' in tool ? tool.label : null
+  const name = registered || (kind ? tool.name : permissionToolName(tool.name, catalog))
+  const detail = [registered ? tool.name : null, source].filter(Boolean).join(' · ')
+  const label = detail ? `${name} (${detail})` : name
   return (
     <li className="flex flex-col gap-2 py-2">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm wrap-anywhere">{name}</span>
-        {source ? <span className="text-xs text-muted-foreground">{source}</span> : null}
+        {detail ? (
+          <span className="text-xs wrap-anywhere text-muted-foreground">{detail}</span>
+        ) : null}
         {kind ? <Badge variant="secondary">{t(`partKind.${kind}`)}</Badge> : null}
         {tool.level ? <Badge variant="outline">{t(`level.${tool.level}`)}</Badge> : null}
         {tool.restriction && (

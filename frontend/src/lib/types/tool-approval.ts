@@ -16,6 +16,7 @@ export interface ToolApprovalCell {
 export interface ToolApprovalTool {
   key: string
   name: string
+  label?: string | null
   source?: string | null
   level: string
   available?: boolean

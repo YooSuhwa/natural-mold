@@ -7,9 +7,10 @@ from app.authz.agent_execution_scope import (
     assert_agent_tree_executable,
     load_agent_tree_for_history,
 )
+from app.authz.connection_pins import pinned_profiles, run_profiles
 from app.authz.conversation_run_scope import owned_run_predicate
 from app.authz.conversation_scope import can_read_conversation_run_id
-from app.authz.credential_binding_scope import my_bindings
+from app.authz.credential_binding_scope import my_bindings, selected_resources
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import require_private_actor
 from app.authz.scoping import private_scope_predicate
@@ -62,6 +63,8 @@ async def readable_widget_bindings(
         ):
             return frozenset()
 
+        with pinned_profiles(await run_profiles(db, run)):
+            accounts = selected_resources()
         stamps = (
             query.add_columns(
                 binding.resource_uri,
@@ -101,6 +104,7 @@ async def readable_widget_bindings(
                 and_(
                     McpServer.credential_mode == "per_user",
                     my_bindings(context),
+                    accounts,
                     Connection.resource_type == "mcp_server",
                     Connection.resource_id == McpServer.id,
                 ),

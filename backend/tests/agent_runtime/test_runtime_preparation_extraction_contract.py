@@ -109,7 +109,11 @@ async def test_preparation_bindings_are_resolved_at_call_time(
     monkeypatch.setattr(builder, "_artifact_file_instruction_prompt", lambda _thread: "<a>")
     monkeypatch.setattr(builder, "_interactive_tool_instruction_prompt", lambda: "<i>")
     monkeypatch.setattr(builder, "_build_model_candidates", lambda _cfg: [first_model])
-    monkeypatch.setattr(builder, "build_skill_dependency_tool_configs", lambda **_kwargs: [])
+    monkeypatch.setattr(
+        builder,
+        "build_skill_dependency_tool_configs",
+        lambda **kwargs: kwargs["existing_tool_configs"],
+    )
     monkeypatch.setattr(builder, "create_tool_for_runtime", lambda _config: runtime_tool)
     monkeypatch.setattr(builder, "_build_mcp_tools", build_mcp_tools)
     monkeypatch.setattr(builder, "_append_temporal_tools", append_named("temporal"))

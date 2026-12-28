@@ -1,4 +1,5 @@
 from collections.abc import Set
+from itertools import permutations
 from types import SimpleNamespace
 from typing import Any
 
@@ -35,6 +36,18 @@ def _tool(name: str, description: str, ran: list[str], korean: str = "", server:
         args_schema={"type": "object", "properties": {"title": {"type": "string"}}},
         metadata={"search_text": korean, "server_name": server},
     )
+
+
+def test_equal_keyword_weights_always_break_ties_by_tool_name():
+    tools = [
+        _tool(f"choice_{index}", f"{a} {b} {b} {c} {c} {c}", [])
+        for index, (a, b, c) in enumerate(permutations(("first", "second", "third")))
+    ]
+    hits = KoreanToolRetriever(k=len(tools)).retrieve(
+        "first second third", list(reversed(tools)), SimpleNamespace(state={"messages": []})
+    )
+    assert all(hit.score == hits[0].score for hit in hits)
+    assert [hit.tool.name for hit in hits] == [tool.name for tool in tools]
 
 
 def _catalog(ran: list[str]) -> list[BaseTool]:
@@ -106,6 +119,12 @@ def test_a_korean_question_finds_a_tool_described_in_korean():
 
 def test_an_english_query_finds_a_tool_the_question_does_not_name():
     assert _ranked("send email", "김 대리에게 알려 줘", _catalog([]))[0] == "send_mail"
+
+
+def test_a_tool_that_declares_no_arguments_is_still_found():
+    boards = _tool("list_boards", "List boards", [])
+    boards.args_schema = {"type": "object"}
+    assert _ranked("list boards", "", [boards]) == ["list_boards"]
 
 
 def test_the_exact_name_comes_first():

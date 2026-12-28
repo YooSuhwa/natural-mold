@@ -10,11 +10,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.agent_execution_scope import AgentExecutionTarget, require_executable_agent_tree
 from app.authz.execution_lock_cursor import ExecutionProofError
-from app.authz.execution_pins import CredentialPin, ResourcePin, binding_current
+from app.authz.execution_pins import (
+    CredentialPin,
+    ResourcePin,
+    bindings_current,
+    definition_pins,
+)
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof
 from app.authz.run_agent_loader import authorize_shared_tree
 from app.authz.run_decisions import fresh_run_decision_scope
+from app.authz.tool_definitions import (
+    DefinitionPin,
+    function_definitions_current,
+    mcp_definitions_current,
+)
 from app.credentials.company_use import company_credential_usable
 from app.exceptions import AppError
 from app.models.conversation_run import ConversationRun
@@ -121,26 +131,23 @@ async def check_access(
         or actor.policy_version != (run.runtime_policy_hash or str(run.runtime_policy_version))
     ):
         return Decision("stale")
-    from app.authz.execution_pins import definition_pins
-    from app.authz.tool_definitions import current_definition
+    from app.authz.skill_execution_pins import current_skill
 
-    definitions = definition_pins(pins.credentials)
-    for definition in sorted(definitions, key=lambda p: (p.kind, p.resource_id.bytes)):
-        if definition.kind == "skill":
-            from app.authz.skill_execution_pins import current_skill
-
-            if not await current_skill(
-                db, ctx, actor.credential_subject_user_id, actor.actor_agent_id, definition
-            ):
-                return Decision("stale")
-        elif not await current_definition(db, ctx, actor.actor_agent_id, definition):
+    kinds: dict[str, list[DefinitionPin]] = {"mcp": [], "skill": [], "tool": []}
+    for definition in definition_pins(pins.credentials):
+        kinds[definition.kind].append(definition)
+    agent, subject = actor.actor_agent_id, actor.credential_subject_user_id
+    if not await mcp_definitions_current(db, ctx, agent, kinds["mcp"]):
+        return Decision("stale")
+    for skill in sorted(kinds["skill"], key=lambda p: p.resource_id.bytes):
+        if not await current_skill(db, ctx, subject, agent, skill):
             return Decision("stale")
-    credentials = set()
+    if not await function_definitions_current(db, ctx, agent, kinds["tool"]):
+        return Decision("stale")
     resources = [p for p in pins.credentials if isinstance(p, ResourcePin)]
-    for resource in sorted(resources, key=lambda r: (r.kind, r.resource_id.bytes)):
-        if not await binding_current(db, ctx, actor.credential_subject_user_id, resource):
-            return Decision("denied")
-        credentials.add((resource.credential_id, resource.revision))
+    if not await bindings_current(db, ctx, subject, resources):
+        return Decision("denied")
+    credentials = {(resource.credential_id, resource.revision) for resource in resources}
     credentials.update(p for p in pins.credentials if isinstance(p, tuple))
     for key, revision in sorted(credentials):
         row = await db.scalar(

@@ -303,34 +303,45 @@ test.describe('tool approval modes', () => {
     expect(errors.network).toEqual([])
   })
 
-  test('the settings panel switches chat to auto and shows the effect', async ({
+  test('the settings panel switches chat to auto, and a skill keeps asking', async ({
     page,
     request,
   }) => {
-    await page.goto(`/agents/${agentId}/settings`)
-    await page.getByRole('tab', { name: '설정', exact: true }).click()
-    const panel = page.locator('section[aria-labelledby="tool-approval-title"]')
-    await expect(panel).toBeVisible(SLOW)
-    const effective = panel.getByRole('list', { name: '스킬 실행 실제 적용' })
-    await expect(effective).toContainText('채팅 · 묻기', SLOW)
-    await panel.getByLabel('채팅').selectOption('auto')
-    const form = page.locator('fieldset').filter({ has: panel })
-    const [saved] = await Promise.all([
-      page.waitForResponse(
-        (r) =>
-          r.request().method() === 'PATCH' &&
-          r.url() === API + '/api/agents/' + agentId + '/tool-approval',
-      ),
-      form.getByRole('button', { name: '승인 설정 저장', exact: true }).click(),
-    ])
-    expect(saved.ok()).toBe(true)
-    await expect(effective).toContainText('채팅 · 자동', SLOW)
-    await expect(effective).toContainText('워크플로 · 묻기')
+    for (const { id, tool, chat, workflow } of [
+      { id: writerId, tool: '파일 쓰기', chat: '자동', workflow: '기존 파일만 묻기' },
+      { id: agentId, tool: '스킬 실행', chat: '묻기', workflow: '묻기' },
+    ]) {
+      await page.goto(`/agents/${id}/settings`)
+      await page.getByRole('tab', { name: '설정', exact: true }).click()
+      const panel = page.locator('section[aria-labelledby="tool-approval-title"]')
+      await expect(panel).toBeVisible(SLOW)
+      const effective = panel.getByRole('list', { name: `${tool} 실제 적용` })
+      await expect(effective).toContainText('채팅 · 묻기', SLOW)
+      await panel.getByLabel('채팅').selectOption('auto')
+      const form = page.locator('fieldset').filter({ has: panel })
+      const [saved] = await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            r.request().method() === 'PATCH' && r.url() === `${API}/api/agents/${id}/tool-approval`,
+        ),
+        form.getByRole('button', { name: '승인 설정 저장', exact: true }).click(),
+      ])
+      expect(saved.ok()).toBe(true)
+      await expect(form.getByText('승인 설정을 저장했습니다.')).toBeVisible(SLOW)
+      await expect(effective).toContainText(`채팅 · ${chat}`, SLOW)
+      await expect(effective).toContainText(`워크플로 · ${workflow}`)
 
-    const view = await getJson<{ settings: { paths?: Record<string, string> } | null }>(
-      request,
-      `${API}/api/agents/${agentId}/tool-approval`,
-    )
-    expect(view.settings?.paths?.chat).toBe('auto')
+      const view = await getJson<{ settings: { paths?: Record<string, string> } | null }>(
+        request,
+        `${API}/api/agents/${id}/tool-approval`,
+      )
+      expect(view.settings?.paths?.chat).toBe('auto')
+    }
+    await expect(
+      page
+        .locator('section[aria-labelledby="tool-approval-title"]')
+        .getByText('3등급 도구는 실행할 때마다 승인이 필요합니다.')
+        .first(),
+    ).toBeVisible()
   })
 })

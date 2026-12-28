@@ -18,7 +18,10 @@ from app.agent_runtime.runtime_policy import (
     SummarizationAutoPolicyV1,
     SummarizationPresetPolicyV1,
 )
-from app.agent_runtime.summarization_defaults import compute_summarization_defaults
+from app.agent_runtime.summarization_defaults import (
+    SentToolsSummarizer,
+    compute_summarization_defaults,
+)
 
 
 class RuntimeSummarizationPolicyError(Exception):
@@ -40,7 +43,7 @@ def create_stored_summarization_middleware(
     if policy.source != "stored":
         raise RuntimeSummarizationPolicyError
 
-    middleware = SummarizationMiddleware
+    middleware = SentToolsSummarizer
     archive_chat_history = chat_archive_writes_for(backend)
     if archive_chat_history is not None:
         middleware = (

@@ -34,6 +34,7 @@ import httpx
 import httpx2
 from fastmcp.client import Client
 from fastmcp.client.transports import ClientTransport, SSETransport, StdioTransport
+from fastmcp.client.transports.base import TransportOptions
 from fastmcp.client.transports.http import StreamableHttpTransport
 from langchain_core.messages.content import (
     create_file_block,
@@ -41,6 +42,7 @@ from langchain_core.messages.content import (
     create_text_block,
 )
 from langchain_core.tools import BaseTool, StructuredTool, ToolException
+from mcp import ClientSession
 from mcp import types as mcp_types
 from mcp.shared.exceptions import MCPError
 from pydantic import AnyUrl
@@ -102,6 +104,22 @@ class GatewayRefused(Exception):
     """The gateway refused this call for this run: re-sending it changes nothing."""
 
 
+class RelayRefused(GatewayRefused):
+    """The relay will not connect to the server, so the call was not sent."""
+
+    def __init__(self, reason: gateway.Refusal) -> None:
+        super().__init__(gateway.REFUSALS[reason])
+        self.reason = reason
+
+
+class RelayUnreached(httpx2.ConnectError):
+    """The relay could not reach the server: ``ConnectError``, as on a direct connection."""
+
+    def __init__(self, reason: gateway.Refusal) -> None:
+        super().__init__(gateway.REFUSALS[reason])
+        self.reason = reason
+
+
 @dataclass(frozen=True, slots=True)
 class CallResult:
     content: list[Any]
@@ -125,6 +143,16 @@ class _Stream(httpx2.AsyncByteStream):
         await self._response.aclose()
 
 
+class _Response(httpx2.Response):
+    def raise_for_status(self) -> httpx2.Response:
+        """The library's message holds the whole address, where servers take keys."""
+        if self.is_success:
+            return self
+        raise httpx2.HTTPStatusError(
+            f"MCP server answered HTTP {self.status_code}", request=self.request, response=self
+        )
+
+
 @dataclass(slots=True)
 class _Refusal:
     status_code: int
@@ -136,21 +164,25 @@ class _Refusal:
 
 @dataclass(slots=True)
 class _Exchange:
-    """One transport's requests: how many were sent, and the 401/403 answers.
+    """Track sent requests and HTTP refusals for one session.
 
     ``sse``: a refused message (POST) counts as a refusal with any status and ends the
     session through ``stop``. The SDK only logs it and would wait for an answer that the
     stream never brings.
+
+    ``relay_refusal``: set when the gateway's relay answered the last request itself.
     """
 
     sent: int = 0
     refusals: list[_Refusal] = field(default_factory=list)
     sse: bool = False
+    relayed: bool = False
+    relay_refusal: gateway.Refusal | None = None
     stop: Callable[[], None] | None = None
 
 
 class ServerRefusal(httpx.HTTPStatusError):
-    """An MCP server's 401/403. ``first_request``: it answered the first request the
+    """An HTTP refusal from the MCP server. ``first_request``: it answered the first request the
     transport sent, so the server had accepted nothing before refusing (3-7)."""
 
     def __init__(
@@ -165,11 +197,19 @@ class ServerRefusal(httpx.HTTPStatusError):
         self.first_request = first_request
 
 
+def _tool_request(body: bytes) -> bool:
+    try:
+        request = json.loads(body)
+    except (ValueError, RecursionError):
+        return False
+    return isinstance(request, dict) and request.get("method") == "tools/call"
+
+
 class HttpxBridge(httpx2.AsyncBaseTransport):
     """Send the SDK's ``httpx2`` requests through a guarded ``httpx`` client.
 
-    401 and 403 answers are noted in ``exchange``: the SDK turns them into a generic
-    JSON-RPC error, and ``session`` gives the caller the status back (F-12 auth errors).
+    The SDK can turn an HTTP refusal into a generic JSON-RPC error. Preserve auth
+    challenges and the status for the tool itself, separately from notification traffic.
     """
 
     def __init__(self, inner: httpx.AsyncClient, exchange: _Exchange | None = None) -> None:
@@ -179,6 +219,7 @@ class HttpxBridge(httpx2.AsyncBaseTransport):
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         first = self._exchange.sent == 0
         self._exchange.sent += 1
+        self._exchange.relay_refusal = None
         body = await request.aread()
         outgoing = self._inner.build_request(
             request.method,
@@ -188,6 +229,8 @@ class HttpxBridge(httpx2.AsyncBaseTransport):
         )
         try:
             response = await self._inner.send(outgoing, stream=True)
+            if self._exchange.relayed:
+                self._exchange.relay_refusal = await gateway.refusal(response)
         except OutboundBlockedError:
             raise
         except httpx.TimeoutException as exc:
@@ -196,8 +239,9 @@ class HttpxBridge(httpx2.AsyncBaseTransport):
             raise httpx2.ConnectError(str(exc), request=request) from exc
         except httpx.TransportError as exc:
             raise httpx2.ReadError(str(exc), request=request) from exc
-        refused = self._exchange.sse and request.method == "POST" and response.is_error
-        if refused or response.status_code in (401, 403):
+        post_error = request.method == "POST" and response.is_error
+        refused = self._exchange.sse and post_error
+        if response.status_code in (401, 403) or refused or (post_error and _tool_request(body)):
             self._exchange.refusals.append(
                 _Refusal(
                     response.status_code,
@@ -209,7 +253,7 @@ class HttpxBridge(httpx2.AsyncBaseTransport):
             )
         if refused and self._exchange.stop is not None:
             self._exchange.stop()
-        return httpx2.Response(
+        return _Response(
             response.status_code,
             headers=list(response.headers.multi_items()),
             stream=_Stream(response),
@@ -316,7 +360,7 @@ def _http_transport(
     credentialed: bool,
     auth: httpx2.Auth | None = None,
 ) -> ClientTransport:
-    exchange = _Exchange(sse=transport == "sse")
+    exchange = _Exchange(sse=transport == "sse", relayed=isinstance(auth, _RelayAuth))
     factory = http_client_factory(credentialed=credentialed, exchange=exchange)
     built: ClientTransport
     if transport == "sse":
@@ -347,14 +391,25 @@ def _status_error(refusal: _Refusal) -> ServerRefusal:
     )
 
 
+def _relay_error(reason: gateway.Refusal) -> RelayRefused | RelayUnreached:
+    return RelayUnreached(reason) if reason in gateway.UNREACHED else RelayRefused(reason)
+
+
 def stdio_transport(command: str, args: list[str], env: dict[str, str] | None) -> ClientTransport:
     if gateway.enabled():
         raise GatewayUnavailable("The MCP gateway cannot launch a local stdio process.")
     return StdioTransport(command=command, args=args, env=env or None)
 
 
+class _Session(ClientSession):
+    async def validate_tool_result(self, name: str, result: mcp_types.CallToolResult) -> None:
+        """The SDK runs the server's own regexes over the result, which can stop the process."""
+
+
 def _client(transport: ClientTransport, request_timeout: float | None) -> Client[Any]:
-    return Client(transport, timeout=request_timeout, init_timeout=request_timeout)
+    client = Client(transport, timeout=request_timeout, init_timeout=request_timeout)
+    client._transport_options = TransportOptions(session_class=_Session)  # noqa: SLF001
+    return client
 
 
 def _set_end(limit: asyncio.Timeout, when: float | None) -> None:
@@ -369,21 +424,29 @@ async def session(
 ) -> AsyncIterator[Client[Any]]:
     """An initialized client for one exchange.
 
-    A failure after the server answered 401/403, or refused an SSE message, is raised as
-    ``ServerRefusal`` (an ``httpx.HTTPStatusError``) with that status and its
-    ``WWW-Authenticate`` challenge.
+    An HTTP refusal for a tool call, an SSE message or authentication is raised as
+    ``ServerRefusal`` with its status and any ``WWW-Authenticate`` challenge. A connection
+    that the gateway's relay did not make is raised as ``RelayRefused`` or ``RelayUnreached``.
+    Its later refusals are not: a call that it passed on and then lost may have run.
     """
     exchange = _EXCHANGES.get(transport)
+    connected = False
     try:
         async with asyncio.timeout(None) as limit:
             if exchange is not None:
+                exchange.sent = 0
+                exchange.refusals.clear()
+                exchange.relay_refusal = None
                 exchange.stop = lambda: _set_end(limit, 0)
             async with _client(transport, request_timeout) as client:
+                connected = True
                 yield client
                 if exchange is not None:
                     exchange.stop = None
                 _set_end(limit, None)
     except Exception as exc:
+        if exchange is not None and exchange.relay_refusal is not None and not connected:
+            raise _relay_error(exchange.relay_refusal) from exc
         if exchange is not None and exchange.refusals:
             raise _status_error(exchange.refusals[0]) from exc
         if isinstance(exc, httpx2.HTTPStatusError):
@@ -451,12 +514,12 @@ async def call_tool(
     async with asyncio.timeout(request_timeout), session(transport) as client:
         progress.sent = True
         try:
-            result = await client.call_tool(name, arguments, raise_on_error=False)
+            result = await client.call_tool_mcp(name, arguments)
         except MCPError as exc:
             if exc.error.code == GATEWAY_REFUSED_CODE and gateway.enabled():
                 raise GatewayRefused(exc.error.message) from None
             if exc.error.code in _NOT_RUN_CODES:
-                raise ToolAnsweredError(exc.error.message) from None
+                raise answered_error(name, exc.error.message) from None
             raise
     return CallResult(
         content=list(result.content),
@@ -486,6 +549,20 @@ def connection_closed(error: BaseException) -> bool:
 
 class ToolAnsweredError(ToolException):
     """The server ran the call and answered with an error, so its outcome is known."""
+
+
+class ToolMissingError(ToolAnsweredError):
+    """The selected tool is missing from the server's current catalog."""
+
+
+def answered_error(name: str, message: str) -> ToolAnsweredError:
+    text = message.casefold().strip()
+    if name.casefold() in text and (
+        text.startswith(("unknown tool", "no such tool", "tool not found"))
+        or (text.startswith("tool ") and text.endswith((" not found", " does not exist")))
+    ):
+        return ToolMissingError(message)
+    return ToolAnsweredError(message)
 
 
 def _content_block(content: Any) -> Any:
@@ -527,6 +604,47 @@ def _artifact(result: CallResult) -> dict[str, Any] | None:
     return None
 
 
+_NAMED = {
+    "$defs",
+    "definitions",
+    "dependencies",
+    "dependentRequired",
+    "dependentSchemas",
+    "patternProperties",
+    "properties",
+}
+"""The keys below these are names that the server chose, so ``properties`` there is one too."""
+_PLAIN_VALUES = {"const", "default", "enum", "examples"}
+
+
+def model_schema(stored: Mapping[str, Any]) -> dict[str, Any]:
+    """The input schema as the model gets it.
+
+    Some servers write ``null`` for an empty list, also inside an argument. Tool search stops
+    at that, and so does a model provider. The stored definition keeps the server's own words.
+    """
+    schema: dict[str, Any] = json.loads(json.dumps(dict(stored)))
+    nodes: list[Any] = [schema]
+    while nodes:
+        node = nodes.pop()
+        if isinstance(node, list):
+            nodes.extend(node)
+        if not isinstance(node, dict):
+            continue
+        if "properties" in node and not isinstance(node["properties"], dict):
+            node["properties"] = {}
+        if "required" in node:
+            names = node["required"]
+            listed = names if isinstance(names, list) else []
+            node["required"] = [name for name in listed if isinstance(name, str)]
+        for key, value in node.items():
+            if key in _NAMED and isinstance(value, dict):
+                nodes.extend(value.values())
+            elif key not in _PLAIN_VALUES:
+                nodes.append(value)
+    return schema
+
+
 def as_langchain_tool(
     definition: ToolDefinition,
     make_transport: Callable[[], ClientTransport],
@@ -540,13 +658,13 @@ def as_langchain_tool(
     value the model sends for the same field.
     """
     hidden = set(inject or {})
-    schema = dict(definition.input_schema)
+    schema = model_schema(definition.input_schema)
     if hidden:
-        properties = dict(schema.get("properties") or {})
+        properties = dict(schema.get("properties", {}))
         for key in hidden:
             properties.pop(key, None)
         schema["properties"] = properties
-        schema["required"] = [r for r in schema.get("required") or [] if r not in hidden]
+        schema["required"] = [r for r in schema.get("required", []) if r not in hidden]
 
     async def call(**arguments: Any) -> tuple[list[Any], dict[str, Any] | None]:
         from app.conversation_gate.private_inputs import current_contact, restore, scrub
@@ -601,7 +719,7 @@ def as_langchain_tool(
             blocks = [create_text_block(text=text)]
         if result.is_error:
             texts = [b.get("text", "") for b in blocks if b.get("type") == "text"]
-            raise ToolAnsweredError("\n".join(texts) if texts else str(blocks))
+            raise answered_error(definition.name, "\n".join(texts) if texts else str(blocks))
         return blocks, _artifact(result)
 
     return StructuredTool(
@@ -641,8 +759,11 @@ __all__ = [
     "GatewayScope",
     "GatewayUnavailable",
     "HttpxBridge",
+    "RelayRefused",
+    "RelayUnreached",
     "ServerInfo",
     "ServerRefusal",
+    "answered_error",
     "ToolDefinition",
     "as_langchain_tool",
     "call_tool",
@@ -650,6 +771,7 @@ __all__ = [
     "http_client_factory",
     "http_transport",
     "jsonable",
+    "model_schema",
     "read_resource",
     "runtime_transport",
     "session",

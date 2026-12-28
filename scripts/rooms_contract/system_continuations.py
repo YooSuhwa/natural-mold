@@ -83,9 +83,17 @@ ENTRIES = {
     "approvals.service.list_for_decider": ("approval", "_mine _of_parent"),
     "approvals.service.pending_count": ("approval", "_mine"),
     "approvals.service._mine": ("approval", "decider_scope readable_approval"),
+    "approvals.service._tool_source": (
+        "approval",
+        "origin_run_path chat_approval_source unsupported_run_source",
+    ),
+    "approvals.service.carry_pending": (
+        "approval",
+        "_tool_source matches_interrupt with_for_update",
+    ),
     "approvals.service.record_pending": (
         "approval",
-        "origin_run_path _inherited recorded_approval_displays",
+        "_tool_source carry_pending _inherited recorded_approval_displays",
         "Resolve the original run and bound assignment before persisting its approval.",
     ),
     "approvals.recording.record_interrupted_run_best_effort": (

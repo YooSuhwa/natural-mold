@@ -55,3 +55,12 @@ def place_recovery_boundary(stack: Sequence[Any], boundary: Middleware) -> list[
 def place_summarizer(stack: Sequence[Any], summarizer: Middleware) -> list[Any]:
     """Deep Agents installs a replacement at its native summary position by name."""
     return [*(item for item in stack if getattr(item, "name", None) != SUMMARY_SLOT), summarizer]
+
+
+def place_tool_search(middleware: Sequence[Any], search: Sequence[Any]) -> list[Any]:
+    """Dispatch has to rewrite calls before the approval hook and shape tools before caching."""
+    index = next(
+        (i for i, layer in enumerate(middleware) if "PromptCaching" in type(layer).__name__),
+        len(middleware),
+    )
+    return [*middleware[:index], *search, *middleware[index:]]

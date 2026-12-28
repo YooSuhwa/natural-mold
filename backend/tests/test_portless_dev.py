@@ -45,7 +45,10 @@ def serve_with_launcher() -> int:
         return dev.serve("test")
 
 
-def test_stack_uses_one_origin_and_stops_on_worker_exit() -> None:
+def test_stack_uses_one_origin_and_stops_on_worker_exit(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "mcp_gateway_enabled", False)
     from app.conversation_runs.site import RUN_JOBS
 
     url = "https://branch.moldy.localhost:8443"
@@ -66,7 +69,7 @@ def test_stack_uses_one_origin_and_stops_on_worker_exit() -> None:
             PROJECTS_ROOMS_OFFICE_ENABLED="false",
         ),
         patch.object(dev.signal, "signal"),
-        patch.object(dev, "local_ports", return_value=(4200, 4300)),
+        patch.object(dev, "local_ports", return_value=(4200, 4300, 4400)),
         patch.object(dev.subprocess, "Popen", side_effect=launch) as spawn,
         patch.object(dev, "responds", side_effect=AssertionError("run worker must exit")),
         patch.object(dev.os, "killpg") as terminate,
@@ -177,18 +180,25 @@ def test_local_ports_exclude_gateway_and_detect_occupied_port() -> None:
         assert dev.port_in_use(port)
         with pytest.raises(OSError, match="Address already in use"):
             dev.local_ports(port)
-    web, api = dev.local_ports(port)
-    assert len({web, api, port}) == 3
+    web, api, runtime = dev.local_ports(port)
+    assert len({web, api, runtime, port}) == 4
 
 
 @pytest.mark.parametrize("occupied", [False, True])
-def test_only_busy_startup_port_triggers_retry(occupied: bool) -> None:
+def test_only_busy_startup_port_triggers_retry(
+    occupied: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "mcp_gateway_enabled", False)
     failed = Mock()
     failed.poll.return_value = 1
     with (
         patch.dict(os.environ, PORTLESS_URL="https://test.moldy.localhost", PORT="4111"),
         patch.object(dev.signal, "signal"),
-        patch.object(dev, "local_ports", side_effect=[(4200, 4300), (4400, 4500)]) as allocate,
+        patch.object(
+            dev, "local_ports", side_effect=[(4200, 4300, 4400), (4400, 4500, 4600)]
+        ) as allocate,
         patch.object(dev.subprocess, "Popen", return_value=failed),
         patch.object(dev, "stop_services") as cleanup,
         patch.object(dev, "port_in_use", side_effect=lambda port: occupied and port == 4300),

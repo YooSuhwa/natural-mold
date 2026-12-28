@@ -57,6 +57,7 @@ from app.services.builder_resource_resolution import _resolve_tools
 from app.services.builder_session_service import get_session
 from app.services.model_service import resolve_model
 from app.services.tenants.versioning import bump_timestamp
+from app.tool_gateway.link_names import assign_tool_names
 
 logger = logging.getLogger("app.services.builder_service")
 
@@ -203,6 +204,7 @@ async def _create_agent_from_draft(
     ]
     agent.skill_links = [AgentSkillLink(skill_id=s.id, delegated_by=actor) for s in skills_to_link]
     await lock_delegations(db, context)
+    await assign_tool_names(db, None, agent.tool_links, agent.mcp_tool_links)
     db.add(agent)
     await db.flush()
 

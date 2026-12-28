@@ -166,7 +166,7 @@ RLS 활성화, 앱·마이그레이션 DB 역할 분리, `REASSIGN OWNED` 처리
 | `VAULT_CA_CERT` | 빈 값 | OpenBao·Vault 사설 CA |
 | `INTERNAL_PLAINTEXT_HOSTS` | 빈 값 | 운영 기동 점검에서 평문을 허용할 내부 호스트(7절) |
 | `CREDENTIAL_HTTP_ALLOWED_HOSTS` | 빈 값 | 자격 증명을 http로 보내도 되는 내부 호스트 |
-| `OUTBOUND_PRIVATE_ALLOWED_HOSTS` | 빈 값 | SSRF 사설 IP 차단 예외 호스트 |
+| `OUTBOUND_PRIVATE_ALLOWED_HOSTS` | 빈 값 | SSRF 사설 IP 차단 예외 호스트. MCP 중계에도 적용한다. `APP_ENV=dev`에서 비우면 로컬 호스트를 허용한다 |
 | `CREDENTIAL_EMPTY_HOSTS_POLICY` | `warn` | 허용 호스트가 빈 자격 증명 처리(`warn` / `enforce`, D18·Q14) |
 
 ### 3.4 실행·보존·회사 데이터 작업
@@ -175,8 +175,9 @@ RLS 활성화, 앱·마이그레이션 DB 역할 분리, `REASSIGN OWNED` 처리
 |------|--------|------|
 | `PREPARED_RUN_LEASE_ENABLED` | `true` | 지원되는 실행은 잠금 아래 준비한 그래프를 사용한다. 원복 시 `backend/.env`에 `false`를 지정하고 `backend`, `worker`, `run-worker`를 재생성한다. 새 일반 실행은 기존 실행기로 돌아가며, 독립 작업의 필수 리스와 기존 실행의 복구는 유지된다. |
 | `PREPARED_MCP_DISCOVERY_SERVER_TIMEOUT_SECONDS` / `..._TOTAL_TIMEOUT_SECONDS` | `3.0` / `5.0` | lease 구체화 중 MCP 탐색 제한 시간 |
-| `MCP_OAUTH_CLIENT_METADATA_BASE_URL` | 빈 값 | 외부 인가 서버가 닿는 공개 URL. 설정 시 CIMD 제공(F-15). 폐쇄망은 비움 |
+| `MCP_OAUTH_CLIENT_METADATA_BASE_URL` | 빈 값 | 외부 인가 서버가 닿는 공개 URL. 설정 시 CIMD 제공(F-15). 콜백이 시작한 브라우저의 쿠키를 확인하므로 사용자가 접속하는 API 주소와 호스트가 같아야 한다. 폐쇄망은 비움 |
 | `MCP_OAUTH_CLIENT_DEPLOYMENT` | `default` | CIMD 경로의 배포 이름 |
+| `TOOL_GATEWAY_EXECUTORS` | `mcp,http,builtin,workflow` | 공통 게이트웨이로 실행할 도구 종류. 뺀 종류는 게이트웨이를 두기 전 방식으로 실행한다. `mcp`와 `http`는 빼도 도구별 긴급 중지를 확인한다. `builtin`과 `workflow`의 도구별 긴급 중지, 모든 종류의 분당 호출 한도, 승인 한 건을 호출 한 번에만 쓰는 제한은 적용되지 않는다. |
 | `RETENTION_SWEEP_ENABLED` | `false` | 회사·조직 보존 정책 일일 삭제(E-08). 켜기 전에는 아무것도 지우지 않음 |
 | `RETENTION_SWEEP_CRON` | `20 3 * * *` | 보존 삭제 시각 |
 | `TENANT_DELETION_GRACE_DAYS` | `30` | 회사 삭제 예약 유예 기간 |

@@ -185,8 +185,9 @@ async def call_refusal(
 ) -> str | None:
     """Why this call must not run now, read in a session of its own (plan 3.11).
 
-    Switched off, no longer registered (approval withdrawn, or the connection changed) and
-    blocked for this person are checked per call, so they stop a run already in progress.
+    Stopped, switched off, no longer registered (approval withdrawn, or the connection
+    changed) and blocked for this person are checked per call, so they stop a run already in
+    progress.
     A tool row that is gone is left to the call itself.
     """
     from app.approvals import emergency
@@ -195,6 +196,8 @@ async def call_refusal(
         tool = await db.get(McpTool, tool_id)
         if tool is None:
             return None
+        if await db.scalar(emergency.active_tool_stop(tenant_id, f"mcp:{tool_id}")):
+            return STOPPED
         if not tool.enabled or tool.review_state != "approved":
             return TOOL_OFF
         server = await db.get(McpServer, tool.server_id)
@@ -219,6 +222,8 @@ async def http_call_refusal(tenant_id: UUID, tool_id: UUID, agent_id: UUID | Non
             tool = await db.get(Tool, tool_id)
             if tool is None:
                 return None
+            if await db.scalar(emergency.active_tool_stop(tenant_id, f"tool:{tool_id}")):
+                return STOPPED
             if not tool.enabled:
                 return TOOL_OFF
             return None if registered(tool) else NOT_REGISTERED

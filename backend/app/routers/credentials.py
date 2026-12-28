@@ -22,6 +22,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.model_factory import sync_env_fallback_from_credentials
+from app.authz.credential_binding_scope import drop_bindings_for
+from app.authz.credential_usage import require_credential_unused
 from app.authz.org_context import OrgContext
 from app.authz.platform_scope import PlatformScope
 from app.authz.policies import CANDIDATES, CATALOG, RES, SELF, SUPER, authz_policy
@@ -72,6 +74,7 @@ from app.schemas.credential import (
 )
 from app.schemas.model import DiscoveredModelSchema
 from app.services import model_discovery
+from app.services.credential_binding_service import describe_credential_conflict
 from app.services.tool_connection_waits import request_checks_after_change
 
 router = APIRouter(tags=["credentials"])
@@ -323,6 +326,8 @@ async def delete_credential(
 ) -> None:
     cred = await _load_owned(db, credential_id, context, authz, "can_delete")
     await require_unused(db, cred)
+    async with describe_credential_conflict(db, context, authz):
+        await require_credential_unused(db, cred, authz, viewer_id=user.id)
     definition_key = cred.definition_key
     await credential_service.write_audit_log(
         db,
@@ -431,9 +436,12 @@ async def delete_system_credential(
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(require_platform_operator),
     _csrf: None = Depends(verify_csrf),
+    authz: AuthzService = Depends(get_authz),
 ) -> None:
     cred = await _load_system(db, credential_id)
     await require_unused(db, cred)
+    await require_credential_unused(db, cred, authz, viewer_id=user.id)
+    await drop_bindings_for(db, cred)
     definition_key = cred.definition_key
     await credential_service.write_audit_log(
         db,

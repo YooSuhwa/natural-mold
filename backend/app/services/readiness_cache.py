@@ -5,8 +5,8 @@
 clears the whole cache: grants and their outbox apply (``resource_grants``,
 ``authz_outbox`` — ``processed_at`` is set once the tuples landed), memberships, per-user
 connections, credential status, MCP server/tool status, the MCP health poll (a tool its
-server no longer lists), tool/model/skill/agent rows, link status (broken links) and
-catalog policy (``organizations``/``tenants`` settings).
+server no longer lists), tool/model/skill/agent rows, link status (broken links), catalog
+policy (``organizations``/``tenants`` settings) and the company's tool policies.
 Detection is session-wide: ORM inserts/deletes of those classes, updates of the listed
 columns, and bulk ``DELETE``/``INSERT`` or ``UPDATE`` of a listed column on their tables
 mark the session; ``after_commit`` clears. Limits: other processes rely on the TTL; a
@@ -34,6 +34,7 @@ from app.models.model import Model
 from app.models.organization import Organization, OrganizationMember, Tenant
 from app.models.organization_group import GroupMember
 from app.models.resource_credential_binding import ResourceCredentialBinding
+from app.models.resource_policy import ResourcePolicy
 from app.models.skill import AgentSkillLink, Skill
 from app.models.tool import AgentToolLink, Tool
 
@@ -70,6 +71,7 @@ WATCHED: dict[type, frozenset[str] | None] = {
     OrganizationMember: None,
     ResourceCredentialBinding: None,
     ResourceGrant: None,
+    ResourcePolicy: None,
     Skill: frozenset({"user_id", "org_id"}),
     Tenant: frozenset({"status", "settings"}),
     Tool: _CREDENTIALED | {"enabled"},

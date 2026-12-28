@@ -54,8 +54,8 @@ async def test_trigger_materializes_then_dispatches_with_exact_terminal_metadata
     assert compiled and all(policy is None for policy, _tools in compiled)
     assert all(tkit.MCP_TOOL in tools and "ask_user" not in tools for _p, tools in compiled)
 
-    assert harness.at_activation == [(0, 1)]
-    assert harness.server.discoveries == 1 and harness.server.calls == 1
+    assert harness.at_activation == [(0, 0)]
+    assert harness.server.discoveries == 0 and harness.server.calls == 1
     assert [seeded.root_model, seeded.root_model] == kit.SENDS
     assert harness.legacy_invokes == [] and harness.hydrations == []
     (run,) = await tkit.trigger_runs(seeded)
@@ -131,6 +131,39 @@ async def _archive(other: AsyncSession, seeded: tkit.SeededTrigger) -> None:
     organization.status, organization.archived_at = "archived", stamp.replace(tzinfo=None)
 
 
+@pytest.mark.parametrize("disabled", [False, True])
+async def test_activated_trigger_rechecks_its_approved_mcp_call_after_archive(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, disabled: bool
+) -> None:
+    from app.models.mcp_tool import AgentMcpToolLink, McpTool
+    from app.services import prepared_trigger_entry
+
+    seeded = await tkit.seed_trigger(db)
+    harness = tkit.install(monkeypatch, tmp_path, seeded, _scripts(seeded))
+
+    async def archive_after_activation(_lease: Any) -> None:
+        async with TestSession() as other:
+            await _archive(other, seeded)
+            if disabled:
+                tool = await other.scalar(
+                    select(McpTool)
+                    .join(AgentMcpToolLink, AgentMcpToolLink.mcp_tool_id == McpTool.id)
+                    .where(AgentMcpToolLink.agent_id == seeded.graph.agent_id)
+                )
+                assert tool is not None
+                tool.enabled = False
+            await other.commit()
+
+    monkeypatch.setattr(prepared_trigger_entry, "_no_schedule", archive_after_activation)
+    result = await tkit.execute(seeded)
+
+    assert result is not None and result.status == "success"
+    expected = 0 if disabled else 1
+    assert harness.server.calls == expected and harness.server.discoveries == 0
+    assert await tkit.execute(seeded) is None
+    assert harness.server.calls == expected
+
+
 @pytest.mark.asyncio
 async def test_archive_wins_before_trigger_activation(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -170,6 +203,7 @@ async def test_archive_wins_before_trigger_activation(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_mcp_discovery")
 async def test_mcp_preparation_failure_fails_trigger_before_marker(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

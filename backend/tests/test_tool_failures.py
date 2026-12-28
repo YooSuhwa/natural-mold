@@ -20,14 +20,19 @@ from app.agent_runtime.mcp_cache import MCPToolWithRetry
 from app.agent_runtime.mcp_preparation import prepare_mcp_tools
 from app.agent_runtime.mcp_tool_cache import clear_mcp_tool_cache
 from app.agent_runtime.stream_error_messages import audit_error_reason
-from app.agent_runtime.tool_failures import MAY_HAVE_RUN, http_answer_failed
+from app.agent_runtime.tool_failures import MAY_HAVE_RUN, http_answer_failed, http_call_failed
 from app.authz import tool_blocks
+from app.chat_recovery.fence import RunFence, run_fence_scope
+from app.chat_recovery.review_dispatch import dispatch_refusals
 from app.mcp import decisions, sdk
 from app.models.emergency_stop import EmergencyStop
 from app.models.tool import Tool
 from app.outbound.client import outbound_http_client
-from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
+from app.tool_gateway.executors.http import _failed
+from app.tool_gateway.results import failure_message
+from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID, seed_agent
+from tests.tool_gateway.dispatch_policy import allow_registered_call
 
 Answer = Callable[[httpx.Request], httpx.Response]
 
@@ -87,6 +92,48 @@ async def test_an_http_error_status_is_a_failure_that_keeps_the_answer(
     assert (MAY_HAVE_RUN in result.content) == unsure
 
 
+def _fence() -> RunFence:
+    return RunFence(
+        uuid.uuid4(), "worker", 1, uuid.uuid4(), unit_context(TEST_USER_ID), uuid.uuid4()
+    )
+
+
+@pytest.mark.parametrize("status", [408, 503])
+@pytest.mark.parametrize("raised", [False, True], ids=["result", "exception"])
+def test_answered_write_warns_but_settles_its_receipt(status: int, raised: bool) -> None:
+    with run_fence_scope(_fence()), dispatch_refusals() as settled:
+        if raised:
+            request = httpx.Request("POST", "https://crm.example.test")
+            response = httpx.Response(status, request=request)
+            failure = http_call_failed(
+                "crm", httpx.HTTPStatusError("failed", request=request, response=response)
+            )
+        else:
+            failure = http_answer_failed("crm", status, method="POST", body="품절")
+        result = _failed(failure)
+        assert result.outcome == "tool_error" and result.may_have_run
+        message = failure_message(result, "crm", "write")
+    assert message.status == "error" and message.tool_call_id == "write"
+    assert f"HTTP {status}" in message.content and MAY_HAVE_RUN in message.content
+    if not raised:
+        assert "품절" in message.content
+    assert settled == [message]
+
+
+async def test_unanswered_write_without_a_receipt_warns_instead_of_retrying(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    received: list[str] = []
+
+    def disconnected(request: httpx.Request) -> httpx.Response:
+        received.append(request.method)
+        raise httpx.RemoteProtocolError("disconnected", request=request)
+
+    result = await _call(_http_tool(monkeypatch, disconnected, "POST"))
+    assert received == ["POST"]
+    assert result.status == "error" and MAY_HAVE_RUN in result.content
+
+
 def test_the_audit_row_of_an_http_error_keeps_its_status() -> None:
     assert audit_error_reason(http_answer_failed("crm", 404, method="GET")) == "http_404"
 
@@ -125,7 +172,9 @@ async def test_a_lost_http_call_is_a_failure_and_not_the_end_of_the_run(
     assert (MAY_HAVE_RUN in result.content) == unsure
 
 
-@pytest.mark.parametrize("change", ["off", "unregistered", "stopped", "unknown", None])
+@pytest.mark.parametrize(
+    "change", ["off", "unregistered", "stopped", "unknown", "unapproved", None]
+)
 async def test_an_http_tool_is_checked_again_at_its_call(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch, change: str | None
 ) -> None:
@@ -137,10 +186,13 @@ async def test_an_http_tool_is_checked_again_at_its_call(
         tenant_id=TEST_TENANT_ID,
         definition_key="http_request",
         name="crm",
-        parameters={},
+        parameters={"method": "POST", "url": "https://crm.example.com/orders"},
     )
     db.add(row)
-    await db.commit()
+    if change != "unapproved":
+        await allow_registered_call(db, row)
+    else:
+        await db.commit()
     sent: list[str] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
@@ -177,6 +229,8 @@ async def test_an_http_tool_is_checked_again_at_its_call(
     result = await _call(tool)
 
     assert (result.status, sent) == (("success", ["POST"]) if change is None else ("error", []))
+    if change == "unapproved":
+        assert "승인이 필요합니다" in result.content
 
 
 CONTEXT = decisions.DecisionContext.from_config(
@@ -200,6 +254,22 @@ def _mcp_tool(error: Exception | None = None, **options: Any) -> MCPToolWithRetr
 
     original = StructuredTool.from_function(coroutine=send, name="send", description="send")
     return MCPToolWithRetry(original, retry_delay=0, **options)
+
+
+@pytest.mark.parametrize("status", [408, 503])
+async def test_answered_mcp_write_does_not_become_an_unanswered_write(status: int) -> None:
+    request = httpx.Request("POST", "https://mail.example.test/mcp")
+    error = sdk.ServerRefusal(
+        "failed",
+        request=request,
+        response=httpx.Response(status, request=request),
+        first_request=False,
+    )
+    with run_fence_scope(_fence()), dispatch_refusals() as settled:
+        result = await _call(_mcp_tool(error))
+    assert result.status == "error" and f"HTTP {status}" in result.content
+    assert MAY_HAVE_RUN in result.content
+    assert settled == [result]
 
 
 @pytest.mark.parametrize("refusal", ["stopped", "blocked", "link"])
@@ -283,6 +353,11 @@ def _listed(names: Sequence[str]) -> list[BaseTool]:
 
 async def _load(path: str, patch: pytest.MonkeyPatch, answer: Any) -> dict[str, BaseTool]:
     """The tools of a run with two servers, by name; ``answer(host)`` lists a server's tools."""
+    from app.config import settings
+
+    patch.setattr(
+        settings, "tool_gateway_executors", settings.tool_gateway_executors.replace("mcp", "")
+    )
     configs = [_config("search", "one"), _config("send", "two")]
     if path == "lease":
 

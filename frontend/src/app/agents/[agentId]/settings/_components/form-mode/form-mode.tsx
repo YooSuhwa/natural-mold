@@ -6,7 +6,7 @@ import { DraftPreview } from './draft-preview'
 import { SectionInstructions, type ToolManifestSettings } from './section-instructions'
 import { SectionSubAgents } from './section-sub-agents'
 import { SectionModel } from './section-model'
-import { ToolsMiddlewaresGrid } from './tools-middlewares-grid'
+import { ToolsMiddlewaresGrid, type ToolPins } from './tools-middlewares-grid'
 import { HiddenLinksNotice } from '@/components/agent/hidden-links-notice'
 import { AgentLinkRequiredProvider } from '@/components/agent/link-required-context'
 import { TeamPolicy } from '@/components/agent/team-policy'
@@ -39,6 +39,7 @@ interface FormModeProps {
   fallbackIds?: string[]
   onFallbackIdsChange?: (ids: string[]) => void
 
+  pins?: ToolPins
   selectedToolIds: Set<string>
   onToggleTool: (id: string) => void
   selectedMcpToolIds: Set<string>
@@ -79,6 +80,7 @@ export function FormMode({
   onResetModelParams,
   fallbackIds,
   onFallbackIdsChange,
+  pins,
   selectedToolIds,
   onToggleTool,
   selectedMcpToolIds,
@@ -151,6 +153,7 @@ export function FormMode({
       ) : null}
       {currentAgentId ? <HiddenLinksNotice agentId={currentAgentId} /> : null}
       <ToolsMiddlewaresGrid
+        pins={pins}
         selectedToolIds={selectedToolIds}
         onToggleTool={onToggleTool}
         selectedMcpToolIds={selectedMcpToolIds}

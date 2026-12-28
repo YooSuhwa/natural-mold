@@ -16,6 +16,7 @@ from typing import Any
 from fastapi import HTTPException, Request
 from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import contains_eager
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.approvals import registrations
@@ -38,6 +39,7 @@ from app.error_codes import mcp_server_not_found
 from app.exceptions import ConflictError, NotFoundError
 from app.mcp import discovery as mcp_discovery  # noqa: F401 - patch surface (tests)
 from app.mcp import review
+from app.mcp.domain import UNSUPPORTED_STDIO
 from app.models.credential import Credential
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
@@ -50,6 +52,7 @@ from app.schemas.mcp import (
 )
 from app.services import audit_service
 from app.services.mcp_health_poll import poll_mcp_servers_health as poll_mcp_servers_health
+from app.tools.tier_hold import decide_definition, held
 
 logger = logging.getLogger(__name__)
 
@@ -182,8 +185,16 @@ async def list_all_tools(
             context,
         )
     )
+    stmt = stmt.options(
+        contains_eager(McpTool.server).load_only(
+            McpServer.url, McpServer.transport, McpServer.is_system
+        )
+    )
     stmt = stmt.where(McpTool.review_state == "approved")
-    stmt = stmt.where(McpServer.registration_state == "approved")
+    stmt = stmt.where(
+        McpServer.registration_state == "approved",
+        McpServer.transport.in_(("sse", "streamable_http")),
+    )
     rows = [
         (tool, server_name)
         for tool, server_name in (
@@ -211,10 +222,10 @@ def validate_payload_consistency(
             status_code=422,
             detail=f"transport '{transport}' requires url",
         )
-    if transport == "stdio" and not command:
+    if transport == "stdio":
         raise HTTPException(
             status_code=422,
-            detail="stdio transport requires command",
+            detail=UNSUPPORTED_STDIO,
         )
 
 
@@ -433,11 +444,11 @@ async def import_servers(
                     )
                 )
                 continue
-            if transport == "stdio" and not entry.command:
+            if transport == "stdio":
                 result.errors.append(
                     McpImportError(
                         name=name,
-                        reason="stdio transport requires command",
+                        reason=UNSUPPORTED_STDIO,
                     )
                 )
                 continue
@@ -622,10 +633,11 @@ async def record_import_audit(
     )
 
 
-async def server_tool(db: AsyncSession, server: McpServer, tool_id: uuid.UUID) -> McpTool:
-    tool = await db.scalar(
-        select(McpTool).where(McpTool.id == tool_id, McpTool.server_id == server.id)
-    )
+async def server_tool(
+    db: AsyncSession, server: McpServer, tool_id: uuid.UUID, *, hold: bool = False
+) -> McpTool:
+    found = select(McpTool).where(McpTool.id == tool_id, McpTool.server_id == server.id)
+    tool = await db.scalar(held(found) if hold else found)
     if tool is None:
         raise NotFoundError("MCP_TOOL_NOT_FOUND", "MCP tool not found")
     return tool
@@ -652,15 +664,11 @@ async def review_tool(
     request: Request,
 ) -> McpTool:
     """A server manager approves or rejects the version waiting for review (audited)."""
-    tool = await server_tool(db, server, tool_id)
-    before = tool.review_state
+    tool = await server_tool(db, server, tool_id, hold=True)
+    before, tier = tool.review_state, tool.risk_tier
     try:
-        applied = review.decide(
-            tool,
-            decision,
-            reviewer_id=user.id,
-            server_url=server.url,
-            expected_fingerprint=fingerprint,
+        applied = decide_definition(
+            tool, server, decision, reviewer_id=user.id, expected_fingerprint=fingerprint
         )
     except review.ReviewConflict as exc:
         await record_server_audit(
@@ -687,7 +695,12 @@ async def review_tool(
             "fingerprint": applied,
             "state_before": before,
             "state_after": tool.review_state,
+            "risk_tier_kept": tool.risk_tier if tool.risk_tier != tier else None,
         },
     )
+    if decision == "approve":
+        from app.tool_gateway.descriptions import queue_description
+
+        await queue_description(db, tool, server)
     await db.flush()
     return tool

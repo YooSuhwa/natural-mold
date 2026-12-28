@@ -180,6 +180,8 @@ def build_lane_environment(
             "E2E_SCRIPTED_MODEL_ENABLED": "true" if lane == "scripted" else "false",
         }
     )
+    if lane == "scripted":
+        env["MCP_GATEWAY_ENABLED"] = "false"
     if lane == "scripted" and os.environ.get("CI"):
         env["E2E_TIME_LIMIT_MINUTES"] = str(CI_TIME_LIMIT_MINUTES)
     pin = REPO_ROOT / "docker/skill-sandbox/e2e-image.id"

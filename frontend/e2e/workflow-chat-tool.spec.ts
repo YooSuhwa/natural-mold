@@ -1,5 +1,6 @@
-import { test, expect } from './fixtures'
+import { apiGetJson, test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
+import { z } from 'zod'
 
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
@@ -10,7 +11,20 @@ const PASSWORD =
   process.env.E2E_USER_PASSWORD ?? process.env.E2E_PASSWORD ?? 'correct horse battery staple 42'
 const SLOW = { timeout: 45_000 }
 
-type Run = { id: string; status: string; parent_conversation_id: string | null }
+const workflowRun = z.object({
+  id: z.string(),
+  status: z.string(),
+  workflow_id: z.string(),
+  started_from: z.string(),
+  parent_conversation_id: z.string().nullable(),
+})
+
+const pendingApproval = z.object({
+  conversation_id: z.string().nullable(),
+  agent_id: z.string().nullable(),
+  kind: z.string(),
+  actions: z.array(z.object({ name: z.string(), args: z.unknown() })),
+})
 
 async function login(request: APIRequestContext): Promise<Record<string, string>> {
   const res = await request.post(`${API}/api/auth/login`, {
@@ -151,20 +165,50 @@ test.describe('workflow as a chat tool', () => {
     await page.goto(`/agents/${chatAgentId}/conversations/${conversation.id}`)
     const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
     await expect(composer).toBeVisible(SLOW)
-    await composer.fill('E2E_CALL_WORKFLOW E2E_WORKFLOW_YES 결제가 두 번 됐어요')
+    const inquiry = 'E2E_CALL_WORKFLOW E2E_WORKFLOW_YES 결제가 두 번 됐어요'
+    await composer.fill(inquiry)
     await composer.press('Enter')
+
+    const listRuns = async () =>
+      z
+        .array(workflowRun)
+        .parse(await apiGetJson(request, API + '/api/workflows/' + workflowId + '/runs'))
+    const proposal = page.getByTestId('approval-approve-button')
+    await expect(proposal).toBeEnabled(SLOW)
+    const pending = z
+      .object({ items: z.array(pendingApproval) })
+      .parse(await apiGetJson(request, API + '/api/approvals?status=pending'))
+    expect(pending.items.filter((row) => row.conversation_id === conversation.id)).toMatchObject([
+      {
+        agent_id: chatAgentId,
+        kind: 'tool',
+        actions: [
+          { name: 'workflow_' + workflowId.replaceAll('-', '').slice(0, 12), args: { inquiry } },
+        ],
+      },
+    ])
+    expect(await listRuns()).toEqual([])
+    await proposal.click()
 
     const card = page.getByRole('region', { name: /^워크플로 고객 문의 처리/ })
     await expect(card).toContainText('승인 대기', SLOW)
+    const waiting = await listRuns()
+    expect(waiting).toMatchObject([
+      {
+        workflow_id: workflowId,
+        parent_conversation_id: conversation.id,
+        status: 'waiting',
+        started_from: 'chat_tool',
+      },
+    ])
     await card.getByRole('button', { name: '승인 후 계속' }).click()
     await expect(card).toContainText('완료', SLOW)
 
     await expect(
       page.locator('[data-moldy-message-id]').filter({ hasText: '워크플로 결과를 받았어요' }),
     ).toBeVisible(SLOW)
-    const runs = (await (
-      await request.get(`${API}/api/workflows/${workflowId}/runs`)
-    ).json()) as Run[]
-    expect(runs[0]).toMatchObject({ status: 'completed', parent_conversation_id: conversation.id })
+    expect(await listRuns()).toMatchObject([
+      { ...waiting[0], status: 'completed', parent_conversation_id: conversation.id },
+    ])
   })
 })

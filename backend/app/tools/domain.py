@@ -36,6 +36,7 @@ class ToolRunContext:
     credentials: dict[str, Any] | None
     http_client: httpx.AsyncClient
     search_actor: Subject | None = None
+    credential_definition_key: str | None = None
 
 
 ToolRunner = Callable[[ToolRunContext], Awaitable[Any]]

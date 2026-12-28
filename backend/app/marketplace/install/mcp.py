@@ -31,6 +31,7 @@ from app.marketplace.install.bindings import (
 )
 from app.marketplace.install.common import _existing_installation, _now, _resolve_version
 from app.marketplace.schemas import InstallMarketplaceItemIn
+from app.mcp.domain import UNSUPPORTED_STDIO
 from app.models.credential import Credential
 from app.models.marketplace import (
     MarketplaceInstallation,
@@ -115,6 +116,8 @@ async def _install_mcp_item(
     install_status = "needs_setup" if missing else "active"
 
     payload = version.payload or {}
+    if payload.get("transport") == "stdio":
+        raise marketplace_invalid_package(UNSUPPORTED_STDIO)
     name = body.name_override or payload.get("name") or item.name
 
     if (
@@ -250,6 +253,8 @@ async def _overwrite_mcp_installation(
         raise marketplace_item_not_found()
 
     payload = latest.payload or {}
+    if payload.get("transport") == "stdio":
+        raise marketplace_invalid_package(UNSUPPORTED_STDIO)
     name = payload.get("name") or item.name
     install_status = await _mcp_install_status_for_server(
         db,

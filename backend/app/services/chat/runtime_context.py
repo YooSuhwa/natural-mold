@@ -49,6 +49,7 @@ from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.skill import AgentSkillLink
 from app.models.tool import AgentToolLink, Tool
 from app.outbound.destination import destination_config
+from app.tool_gateway.registry import link_fields, stored_name
 from app.tools.keys import default_config, ref_from_config
 from app.tools.risk import risk_from_tool_config
 
@@ -203,32 +204,45 @@ async def build_tools_config(
 
     from app.authz.execution_mode import available
     from app.authz.tool_definitions import DefinitionPin
+    from app.tools.tiers import mcp_tier, read_ahead, tool_tier
 
     pin_tools = available(context.tenant_id, context.org_id) and not preview
+    tool_links = list(plan.tool_links if plan is not None else agent.tool_links)
+    mcp_links = list(plan.mcp_tool_links if plan is not None else agent.mcp_tool_links)
+    await read_ahead([*(link.tool for link in tool_links), *(link.mcp_tool for link in mcp_links)])
 
     def execution_fields(resolved: Any) -> dict[str, str]:
         from app.authz.execution_mode import available
 
+        fields: dict[str, str] = {}
+        if profile_id := getattr(resolved, "profile_id", None):
+            fields["profile_id"] = str(profile_id)
         revision = getattr(resolved, "execution_revision", None)
         if revision and available(context.tenant_id, context.org_id):
-            return {
-                "execution_credential_revision": revision,
-                "execution_credential_mode": resolved.mode,
-            }
-        return {}
+            fields["execution_credential_revision"] = revision
+            fields["execution_credential_mode"] = resolved.mode
+        return fields
 
     def required(kind: str, target: Any, declared: bool) -> bool:
         if plan is None:
             return bool(declared)
         return plan.required_of(kind, target, declared)
 
-    for link in plan.tool_links if plan is not None else agent.tool_links:
+    for link in tool_links:
         tool = link.tool
         if tool is None or not tool.enabled or not registered(tool):
             continue
         resolved = await resolver.tool(tool, required=required("tool", link.tool_id, link.required))
         if resolver.skipped_resource("tool", tool.id):
             continue
+        connection = execution_fields(resolved)
+        if (
+            tool.definition_key == "http_request"
+            and resolved
+            and resolved.definition_key
+            and resolved.definition_key != (tool.parameters or {}).get("_credential_definition_key")
+        ):
+            connection["credential_definition_key"] = resolved.definition_key
         configs.append(
             {
                 **(
@@ -236,7 +250,10 @@ async def build_tools_config(
                     if pin_tools
                     else {}
                 ),
+                **link_fields(link),
                 "tool_id": str(tool.id),
+                **({"pinned": True} if link.pinned else {}),
+                **({"search_text": tool.search_text} if tool.search_text else {}),
                 "definition_key": tool.definition_key,
                 "name": tool.name,
                 "description": tool.description,
@@ -251,15 +268,15 @@ async def build_tools_config(
                     if resolved and resolved.connection_revision
                     else {}
                 ),
-                **execution_fields(resolved),
+                **connection,
                 **room_connection_fields(context, tool, resolved),
                 **default_config(tool.approval_default),
+                **tool_tier(tool).config(),
                 **asks_first(agent, link, tool),
                 **actor,
             }
         )
 
-    mcp_links = list(plan.mcp_tool_links if plan is not None else agent.mcp_tool_links)
     blocked = (
         await tool_blocks.blocked_tool_ids(
             db,
@@ -295,7 +312,7 @@ async def build_tools_config(
             required=server_required[server.id],
             tool_names=links[str(server.id)],
         )
-        if resolution is None or (resolver.preview and _app_only(mcp_tool)):
+        if resolution is None or _app_only(mcp_tool):
             continue
         configs.append(
             {
@@ -306,7 +323,10 @@ async def build_tools_config(
                     if pin_tools
                     else {}
                 ),
+                **link_fields(mcp_link_of[mcp_tool.id]),
                 "tool_id": f"mcp:{mcp_tool.id}",
+                **({"pinned": True} if mcp_link_of[mcp_tool.id].pinned else {}),
+                **({"search_text": mcp_tool.search_text} if mcp_tool.search_text else {}),
                 "definition_key": "mcp",
                 "name": mcp_tool.name,
                 "description": mcp_tool.description,
@@ -318,14 +338,20 @@ async def build_tools_config(
                 "mcp_call_timeout_seconds": server.call_timeout_seconds,
                 "mcp_tool_id": str(mcp_tool.id),
                 "mcp_tool_name": mcp_tool.name,
-                "mcp_approved_definition": review.approved_definition(mcp_tool),
+                "mcp_approved_definition": review.runtime_definition(mcp_tool),
                 "mcp_reviewed_fingerprint": mcp_tool.approved_fingerprint,
                 **default_config(mcp_tool.approval_default, server.approval_default),
+                **mcp_tier(mcp_tool, server).config(),
                 **asks_first(agent, mcp_link_of[mcp_tool.id], server),
                 "org_id": str(context.org_id),
                 "mcp_transport_headers": resolution.headers,
                 "credentials": resolution.credentials,
                 **mcp_auth_fields(server, resolution.resolved, runtime_actor_user_id, identity),
+                **(
+                    {CONNECTION_REVISION: resolution.resolved.connection_revision}
+                    if resolution.resolved and resolution.resolved.connection_revision
+                    else {}
+                ),
                 **execution_fields(resolution.resolved),
                 **room_connection_fields(context, server, resolution.resolved),
                 "credential_destination": destination_config(
@@ -337,6 +363,19 @@ async def build_tools_config(
         )
 
     resolver.raise_missing(links)
+    from app.authz.room_execution_context import RoomExecutionContext
+
+    if (
+        db is not None
+        and identity is not None
+        and identity.source == AgentRunSource.CHAT
+        and not isinstance(context, RoomExecutionContext)
+        and (not resolver.read_only or resolver.preview)
+        and identity.caller_user_id == context.user_id == subject.account_user_id
+    ):
+        from app.tool_gateway.provider_catalog import provider_configs
+
+        configs.extend(await provider_configs(db, context, agent.id, conversation_id))
     if skipped is not None:
         items = resolver.skipped
         if (
@@ -350,7 +389,9 @@ async def build_tools_config(
             from app.agent_runtime.mcp_tool_loader import substitute_taken_names
 
             company = await resolve_tool_risk(db, context.tenant_id, agent.runtime_profile)
-            items = _with_substitutes(items, usable, company, substitute_taken_names(configs))
+            items = _with_substitutes(
+                items, usable, company, substitute_taken_names(configs), mcp_link_of
+            )
         skipped.extend(items)
     return configs
 
@@ -367,6 +408,7 @@ def _with_substitutes(
     usable: list[Any],
     company: ToolRiskPolicy | None,
     taken: frozenset[str],
+    links: dict[uuid.UUID, AgentMcpToolLink] | None = None,
 ) -> list[dict[str, Any]]:
     """``items`` with the substitute offer of each left-out MCP server (3-4): its tools whose
     approved definition has an input schema, named as the run names them when connected.
@@ -381,7 +423,9 @@ def _with_substitutes(
     names: dict[str, str] = {}
     offers: dict[str, dict[str, dict[str, Any]]] = {}
     for mcp_tool in usable:
-        if mcp_tool.name in taken:
+        fields = link_fields(links.get(mcp_tool.id)) if links else {}
+        name = stored_name(fields) or mcp_tool.name
+        if name in taken:
             continue
         meta = normalize_tool_ui_meta(mcp_tool.metadata_json)
         if meta is not None and not tool_allows_visibility(meta, "model"):
@@ -405,11 +449,12 @@ def _with_substitutes(
         }
         level = risk_from_tool_config(connected).risk_level
         if company is not None and hides_stand_in(
-            company, ref_from_config(connected, name=mcp_tool.name), level
+            company, ref_from_config({**connected, **fields}, name=name), level
         ):
             continue
         names[str(server.id)] = server.name
         offers.setdefault(str(server.id), {})[str(mcp_tool.id)] = {
+            **fields,
             "mcp_tool_id": str(mcp_tool.id),
             "mcp_tool_name": mcp_tool.name,
             "mcp_reviewed_fingerprint": mcp_tool.approved_fingerprint,

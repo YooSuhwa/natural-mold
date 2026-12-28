@@ -167,8 +167,8 @@ class AgentConfig:
     )
     """Collect mode (2-2): the required connections a start waits for (internal form)."""
     conversation_run_id: str | None = field(default=None, kw_only=True, repr=False)
-    """The ``ConversationRun`` a run pins its tool information block on when the run id it
-    is prepared under is another one (an Agent API run's public id)."""
+    """The ``ConversationRun`` of a run prepared under another id (an Agent API run's public
+    id). The graph, the model ledger and the tool information block find the run by it."""
 
     @property
     def room_execution(self) -> RoomExecutionContext | None:

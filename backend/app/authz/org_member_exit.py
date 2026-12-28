@@ -9,8 +9,10 @@ from sqlalchemy import Uuid, column, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 
+from app.authz.credential_binding_scope import drop_member_connections
 from app.authz.error_codes import authorization_error
 from app.authz.org_administrators import active_administrators
+from app.authz.org_context import OrgContext
 from app.authz.org_control import OrgControlContext
 from app.authz.tenant_org_write_locks import lock_member_rows
 from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
@@ -30,6 +32,8 @@ from app.models.tool import Tool
 class MemberExitPlan:
     context: OrgControlContext
     member: OrganizationMember
+    removed: dict[str, int]
+    """The member's connections and accounts deleted with the exit."""
 
 
 ExitSettlement = Callable[[], Awaitable[None]]
@@ -130,9 +134,9 @@ async def preflight_member_exit(
     *,
     settle: ExitSettlement | None = None,
 ) -> MemberExitPlan:
-    """Validate one organization exit; only ``settle`` (E-02 transfers and grant
-    revocations) writes, after the member checks and before the resource locks so the
-    order stays organization → grants → resource."""
+    """Validate one organization exit; only the connection cleanup and ``settle`` (E-02
+    transfers and grant revocations) write, after the member checks and before the resource
+    locks so the order stays organization → grants → resource."""
     await lock_member_rows(
         db,
         context.organization.tenant_id,
@@ -154,11 +158,14 @@ async def preflight_member_exit(
     administrators = await active_administrators(db, context.organization)
     if member.status == "active" and user_id in administrators and len(administrators) == 1:
         raise authorization_error("last_admin")
+    organization = context.organization
+    leaver = OrgContext(organization.id, organization.tenant_id, user_id)
+    removed = await drop_member_connections(db, leaver)
     if settle is not None:
         await settle()
     await require_no_owned_resources(db, context, user_id)
     await lock_member_entry_points(db, context, user_id)
-    return MemberExitPlan(context, member)
+    return MemberExitPlan(context, member, removed)
 
 
 async def pause_member_triggers(

@@ -19,6 +19,7 @@ from app.models.agent_trigger import AgentTrigger
 from app.models.agent_trigger_run import AgentTriggerRun
 from app.models.agent_user_preference import AgentUserPreference
 from app.models.agent_workflow import AgentWorkflowLink
+from app.models.approval_grant import ApprovalGrant
 from app.models.approval_request import ApprovalRequest
 from app.models.audit_event import AuditEvent
 from app.models.authz import AuthzOutbox, AuthzRevocation, AuthzShadowDiff, ResourceGrant
@@ -26,6 +27,7 @@ from app.models.authz_reconcile_run import AuthzReconcileRun
 from app.models.builder_session import BuilderSession
 from app.models.chat_image_description import ChatImageDescription
 from app.models.chat_notification_outbox import ChatNotificationOutbox
+from app.models.connection_profile import ConnectionProfile
 from app.models.conversation import Conversation
 from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
 from app.models.conversation_child_task import ConversationChildInstruction, ConversationChildTask
@@ -129,7 +131,7 @@ from app.models.refresh_token import RefreshToken
 from app.models.research_dispatch import ResearchAttempt, ResearchProbe, ResearchRun
 from app.models.research_search_usage import ResearchSearchUsage
 from app.models.resource_credential_binding import ResourceCredentialBinding
-from app.models.resource_policy import ResourcePolicy
+from app.models.resource_policy import ResourcePolicy, ToolCallWindow
 from app.models.room import (
     Room,
     RoomAgent,
@@ -236,6 +238,7 @@ __all__ = [
     "AgentToolLink",
     "AgentTrigger",
     "AgentTriggerRun",
+    "ApprovalGrant",
     "ApprovalRequest",
     "EmergencyStop",
     "AgentUserPreference",
@@ -269,6 +272,7 @@ __all__ = [
     "ConversationRunMetrics",
     "ConversationRunSteer",
     "ConversationRunToolReceipt",
+    "ConnectionProfile",
     "Credential",
     "CredentialAuditLog",
     "CredentialDefault",
@@ -333,6 +337,7 @@ __all__ = [
     "ResourceGrant",
     "ResearchSearchUsage",
     "ResourcePolicy",
+    "ToolCallWindow",
     "Room",
     "RoomAgent",
     "RoomFileVersion",

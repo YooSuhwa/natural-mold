@@ -18,6 +18,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import {
+  ConnectionUseNotice,
+  connectionConflict,
+} from '@/features/connections/connection-use-notice'
 import { useOrgErrorMessage } from '@/features/organizations/lib/error-message'
 import { ApiError } from '@/lib/api/errors'
 import { useTenantCredentialMutations, useTenantCredentials } from '@/lib/hooks/use-tenant-catalog'
@@ -44,6 +48,7 @@ export function CompanyCredentialsTab({ tenantId }: { tenantId: string }) {
   const credentials = useTenantCredentials(tenantId)
   const { remove } = useTenantCredentialMutations(tenantId)
   const orgNames = useOrgNames(tenantId)
+  const conflict = connectionConflict(remove.error)
   const [editing, setEditing] = useState<TenantCredential | 'new' | null>(null)
   const [deleting, setDeleting] = useState<TenantCredential | null>(null)
 
@@ -99,7 +104,10 @@ export function CompanyCredentialsTab({ tenantId }: { tenantId: string }) {
                       size="sm"
                       variant="outline"
                       aria-label={t('deleteFor', { name: credential.name })}
-                      onClick={() => setDeleting(credential)}
+                      onClick={() => {
+                        remove.reset()
+                        setDeleting(credential)
+                      }}
                     >
                       {t('delete')}
                     </Button>
@@ -117,6 +125,7 @@ export function CompanyCredentialsTab({ tenantId }: { tenantId: string }) {
           onClose={() => setEditing(null)}
         />
       ) : null}
+      {conflict && <ConnectionUseNotice {...conflict} />}
       <DeleteConfirmDialog
         open={deleting !== null}
         onOpenChange={(open) => (open ? undefined : setDeleting(null))}
@@ -128,6 +137,7 @@ export function CompanyCredentialsTab({ tenantId }: { tenantId: string }) {
           remove.mutate(deleting.id, {
             onSuccess: () => toast.success(t('deleted')),
             onError: (err) => {
+              if (connectionConflict(err)) return
               const models = referencedModels(err)
               toast.error(
                 models.length ? tRoutes('inUse', { models: models.join(', ') }) : errorMessage(err),

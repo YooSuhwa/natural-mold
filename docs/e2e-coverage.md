@@ -19,6 +19,11 @@ also exercises persisted page transitions independently of browser cache eligibi
 These file and tool scenarios explicitly turn off chat protection in the isolated test companies
 and restore the previous effective configuration at teardown.
 
+The isolated `tool-search.spec.ts` attaches 400 local HTTP tools, pins one in settings,
+checks the first model request against the 10,000-token limit and finds a different tool
+through search. The browser confirms the resolved name before approving. A loopback server
+returns a synthetic book number only after approval. The capture lane covers all three steps.
+
 ## When GitHub runs these tests
 
 A pull request runs what people do most, and `nightly-e2e.yml` (`Scripted E2E`) runs the whole
@@ -235,8 +240,16 @@ Use this group to check model registration, price changes, retirement and automa
 The local model can also return an error, resume serving or hand a request to a second route.
 The tests compare saved replies and costs with the requests that reached the server, including
 a blocked request, a connection check, a private chat, builder conversations and room messages.
-The lease test drops the response to an approved write after accepting it. After a reload and
-a follow-up, the chat still tells the user to check the outcome. The receiver has one submission.
+With the default chat protection and a single model, the first message uses checkpoint recovery
+and the approved write resumes with an execution receipt. The lease cases turn off chat protection
+in the isolated organization, register a backup model and restore the original setting afterward.
+The tests check the actual path before and after approval. On both paths, a missing response
+stops the run and asks the user to check the outcome. The lease cases also verify that an HTTP 503
+response lets the chat continue with a warning and leaves the original approval message free of
+the unanswered-write flag. Each case checks one live approval announcement,
+a persistent approval badge without a new announcement on reload, and a single submission after
+a follow-up. An unanswered write has no retry or regenerate action. A new, unrelated reply still
+allows regeneration.
 
 ```sh
 bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full \
@@ -248,6 +261,33 @@ bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full \
   e2e/gateway-usage-private.spec.ts \
   e2e/gateway-usage-builder.spec.ts \
   e2e/gateway-usage-room.spec.ts
+```
+
+### Tool discovery, accounts and saved approvals
+
+These files run in the regular shards. Check an agent's saved tool connection, the approval
+inbox and the caller's conversation after the user edits, approves or refuses a request.
+Compare the history of the parent conversation with the shared view. Exercise pre-approval
+changes, scheduled runs, multiple accounts, removal of a default connection or a connected
+member, saved pins and call limits.
+These browser checks use local tools. The PostgreSQL tests cover concurrent approvals and
+worker termination after a send. The workflow test checks the outer permission before the
+workflow's own approval. The search test exercises pinning and discovery among 400 tools.
+
+```sh
+bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full \
+  --manifest .omo/evidence/project-restart-consolidated-roadmap/gateway-tools.json -- \
+  e2e/gateway-approval-history.spec.ts \
+  e2e/gateway-approval-inbox.spec.ts \
+  e2e/gateway-approval-policy.spec.ts \
+  e2e/gateway-approval-schedule.spec.ts \
+  e2e/gateway-approval-tools.spec.ts \
+  e2e/gateway-accounts.spec.ts \
+  e2e/gateway-accounts-exit.spec.ts \
+  e2e/gateway-accounts-search.spec.ts \
+  e2e/gateway-accounts-limits.spec.ts \
+  e2e/workflow-chat-tool.spec.ts \
+  e2e/tool-search.spec.ts
 ```
 
 ## Team messaging live selection, 2026-12-17

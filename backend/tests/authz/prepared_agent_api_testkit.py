@@ -122,6 +122,7 @@ async def seed_api_run(
     script = scripts(seeded) if scripts else {seeded.root_model: [AIMessage("done")]}
     built = factory({seeded.child_model: [], **script})
     server = kit.FakeMcpServer()
+    server.install(monkeypatch)
     monkeypatch.setattr(
         prepared_execution,
         "SEAMS",

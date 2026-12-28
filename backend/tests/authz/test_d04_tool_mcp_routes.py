@@ -156,3 +156,32 @@ async def test_enforce_mcp_detail_and_all_tools_check_server_and_tool(
     listed = await client.get("/api/mcp-servers/all-tools")
     assert [row["id"] for row in listed.json()] == [str(tool.id)]
     assert str(blocked.id) not in {row["id"] for row in listed.json()}
+
+
+async def test_viewing_a_resource_does_not_grant_tier_edits(
+    client: AsyncClient, db: AsyncSession, authz: AuthzSwitch
+) -> None:
+    tool = await add_tool(db, owner=OTHER_USER_ID)
+    server, mcp = await add_server(db, owner=OTHER_USER_ID)
+    authz.use(
+        allow(
+            ("can_use", f"tool:{tool.id}"),
+            ("can_view", f"tool:{tool.id}"),
+            ("can_use", f"mcp_server:{server.id}"),
+            ("can_view", f"mcp_server:{server.id}"),
+        )
+    )
+    for resource, suffix in (
+        (f"/api/tools/{tool.id}", "/risk-tier"),
+        (f"/api/mcp-servers/{server.id}", f"/tools/{mcp.id}/risk-tier"),
+    ):
+        visible = await client.get(resource)
+        assert visible.status_code == 200, visible.text
+        denied = await client.put(
+            resource + suffix, json={"risk_tier": 3}, headers={"If-Match": visible.headers["etag"]}
+        )
+        assert denied.status_code == 403, denied.text
+        assert denied.json()["error"]["details"]["required"] == "can_edit"
+    await db.refresh(tool)
+    await db.refresh(mcp)
+    assert tool.risk_tier is None and mcp.risk_tier is None

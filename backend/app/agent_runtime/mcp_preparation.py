@@ -1,14 +1,6 @@
-"""Bounded MCP preparation before the materialization marker (parent Task 10, I13).
+"""Build a lease's MCP descriptors from the approved catalog before its marker.
 
-Called by prepared-run materialization while the canonical gateway locks and
-transaction are held. Exactly one uncached discovery per selected server runs, all of
-them at once, each within the smaller of the per-server and the total limit. A server
-that fails or stays silent leaves its tools unavailable for the run; a selected tool that
-an answering server lacks or hides aborts with a typed ``mcp_preparation_failed``.
-Transient discovery sessions are closed before this returns. The retained tools keep only
-their connection config: each later call opens a fresh session under a dispatch permit and
-is bounded by its server's call limit (independent of the discovery budget). No
-discovery may happen after the marker.
+The discovery fallback limits concurrent server connections independently of call timeouts.
 """
 
 from __future__ import annotations

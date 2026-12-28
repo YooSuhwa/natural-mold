@@ -19,7 +19,7 @@ from app.authz.org_context import OrgContext
 from app.conversation_gate.approval_ids import ApprovalIssuance
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
-from app.schemas.ag_ui_snapshot import AgUiApprovalDecision, SkillOutcome
+from app.schemas.ag_ui_snapshot import AgUiApprovalDecision, AgUiSnapshotMessageLink, SkillOutcome
 from app.services.ag_ui_snapshot_assembly import AssembledSnapshot
 from app.services.ag_ui_snapshot_decision_ledger import (
     ConsumedApprovalDecision,
@@ -30,7 +30,7 @@ from app.services.ag_ui_snapshot_history import SnapshotHistory
 
 @dataclass(frozen=True, slots=True)
 class _Issuer:
-    message_id: str
+    link: AgUiSnapshotMessageLink
     call_id: str
     name: str
     physical: UUID
@@ -86,7 +86,7 @@ def _visible_issuers(
                 continue
             if isinstance(arguments, dict):
                 by_call[call_id] = _Issuer(
-                    link.message_id,
+                    link,
                     call_id,
                     name,
                     physical,
@@ -155,7 +155,7 @@ def _match_batch(
         return []
     return [
         AgUiApprovalDecision(
-            message_id=item.message_id,
+            message_id=item.link.message_id,
             tool_call_id=item.call_id,
             physical_run_id=str(item.physical),
             interrupt_id=choice.interrupt_id,
@@ -180,6 +180,7 @@ def _resumed_run(
     resumed = runs[ident]
     if (
         resumed.id != ident
+        or resumed.status == "failed"
         or resumed.tenant_id != issuer.tenant_id
         or resumed.org_id != issuer.org_id
         or resumed.user_id != issuer.user_id
@@ -213,6 +214,7 @@ def match_approval_decisions(
     children = {row["subagentRunId"] for row in merged.subagents}
     identified: dict[str, list[AgUiApprovalDecision]] = defaultdict(list)
     resumes: dict[str, set[UUID]] = defaultdict(set)
+    unconfirmed: set[str] = set()
     for item in ledger:
         continuation = runs.get(item.resumed_run_id)
         if (
@@ -224,6 +226,11 @@ def match_approval_decisions(
             continue
         candidates: list[_Issuer] = []
         for admission in continuations.get(item.resumed_run_id, ()):
+            if item.unconfirmed_call_digest and (
+                admission.owner is not None
+                or digest(admission.raw_id) != item.unconfirmed_call_digest
+            ):
+                continue
             issuer = issued.get(admission.public_id)
             if (
                 issuer is not None
@@ -238,7 +245,7 @@ def match_approval_decisions(
                     admission.raw_id,
                 )
                 == issuer.call_id
-                and (admission.parent_message_id or admission.public_id) == issuer.message_id
+                and (admission.parent_message_id or admission.public_id) == issuer.link.message_id
                 and _owns_approval(
                     item,
                     issuer,
@@ -252,6 +259,7 @@ def match_approval_decisions(
         for decision in _match_batch(item, candidates):
             if (
                 skill_results
+                and not item.unconfirmed_call_digest
                 and decision.decision == "approve"
                 and decision.subagent_run_id is None
                 and issued[decision.tool_call_id].name == "execute_in_skill"
@@ -259,12 +267,21 @@ def match_approval_decisions(
                 decision.skill_outcome = skill_results.get(item.resumed_run_id, {}).get(
                     decision.tool_call_id
                 )
+            if item.unconfirmed_call_digest:
+                unconfirmed.add(decision.tool_call_id)
             identified[decision.tool_call_id].append(decision)
             resumes[decision.tool_call_id].add(item.resumed_run_id)
     matched = [rows[0] for rows in identified.values() if all(row == rows[0] for row in rows)]
-    if issuances is not None:
-        for decision in matched:
-            issuer = issued[decision.tool_call_id]
+    for decision in matched:
+        issuer = issued[decision.tool_call_id]
+        if (
+            issuer.call_id in unconfirmed
+            and len(resumes[issuer.call_id]) == 1
+            and issuer.owner is None
+            and not issuer.link.parent_tool_call_id
+        ):
+            issuer.link.unconfirmed_effect = True
+        if issuances is not None:
             run = runs[issuer.physical]
             if issuer.owner is None and run.tenant_id and str(run.conversation_id) == thread_id:
                 issuances[issuer.call_id] = ApprovalIssuance(

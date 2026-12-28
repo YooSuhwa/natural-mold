@@ -318,7 +318,7 @@ class _Reader:
                         if after is not None or not target.artifacts <= grants:
                             raise snapshot_required()
                         return FrameBatch(extra, True, False)
-                if not page.has_more:
+                if not page.has_more or target.run.status == "interrupted":
                     pending = await current_read_interrupts(
                         db, conversation, source.context, target
                     )

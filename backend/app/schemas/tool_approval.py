@@ -25,6 +25,7 @@ class ToolApprovalCell(BaseModel):
 class ToolApprovalTool(BaseModel):
     key: str
     name: str
+    label: str | None = None
     source: str | None = None
     level: str
     available: bool

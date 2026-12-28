@@ -10,6 +10,9 @@ from langchain_core.tools import BaseTool, StructuredTool
 from app.agent_runtime.mcp_preparation import McpPreparationError, prepare_mcp_tools
 from app.tools.keys import ref_of
 
+pytestmark = pytest.mark.usefixtures("legacy_mcp_discovery")
+
+
 PATH_SECRET = "sk-path-secret-123"
 
 

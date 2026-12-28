@@ -77,7 +77,7 @@ async def test_native_agent_api_archive_commits_during_parked_send_then_succeeds
     output = await finish(run)
 
     assert output == "done" and response.status_code == 200
-    assert [root] == kit.SENDS and api.server.discoveries == 1
+    assert [root] == kit.SENDS and api.server.discoveries == 0
     state = await apikit.rows(api)
     assert (state.run.status, state.run.error_code) == ("completed", None)
     assert state.run.runtime_materialization_sha256
@@ -151,7 +151,7 @@ async def test_native_trigger_claim_first_finishes_through_archived_lease(
     conversation_run = await tkit.conversation_run(run.conversation_run_id)
     assert conversation_run.status == "completed" and conversation_run.runtime_materialized_at
     task10_lane.track(conversation_run.id, leased=True)
-    assert harness.server.discoveries == 1 and harness.server.calls == 1
+    assert harness.server.discoveries == 0 and harness.server.calls == 1
     assert [seeded.root_model, seeded.root_model] == kit.SENDS
     assert harness.hydrations == [] and harness.legacy_invokes == []
     trigger = await _trigger_row(task10_lane, seeded.trigger_id)

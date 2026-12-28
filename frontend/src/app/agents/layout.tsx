@@ -5,6 +5,7 @@ const AGENT_MESSAGE_NAMESPACES = [
   'agent',
   'chat',
   'approvals',
+  'mcp',
   'model',
   'skill',
   'usage',

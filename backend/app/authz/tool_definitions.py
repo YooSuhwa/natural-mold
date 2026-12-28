@@ -1,5 +1,6 @@
 """Revalidate the exact direct tool link, including credential-free MCP servers."""
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -68,56 +69,66 @@ class DefinitionPin:
         }
 
 
-async def current_definition(
-    db: AsyncSession, ctx: OrgContext, agent_id: UUID, pin: DefinitionPin
-) -> bool:
-    def scoped(row: McpServer | Tool) -> bool:
-        return registered(row) and (
-            (row.tenant_id, row.org_id) == (ctx.tenant_id, ctx.org_id)
-            or (row.is_system and row.tenant_id is None and row.org_id is None)
-        )
-
-    key = pin.resource_id
-    if pin.kind == "mcp":
-        pair = (
-            await db.execute(
-                select(McpTool, McpServer, AgentMcpToolLink.required)
-                .join(McpServer, McpServer.id == McpTool.server_id)
-                .join(AgentMcpToolLink, AgentMcpToolLink.mcp_tool_id == McpTool.id)
-                .where(
-                    McpTool.id == key,
-                    AgentMcpToolLink.agent_id == agent_id,
-                    AgentMcpToolLink.link_status == "active",
-                )
-                .execution_options(populate_existing=True)
-                .with_for_update(of=[McpTool, McpServer, AgentMcpToolLink])
-            )
-        ).one_or_none()
-        if not pair:
-            return False
-        tool, server, required = pair
-        return (
-            scoped(server)
-            and review.is_usable(tool)
-            and pin == DefinitionPin.mcp(ctx.tenant_id, tool, server, required)
-            and not await blocked_tool_ids(db, ctx.org_id, ctx.user_id, [key])
-        )
-    link = (
-        await db.execute(
-            select(Tool, AgentToolLink.required)
-            .join(AgentToolLink, AgentToolLink.tool_id == Tool.id)
-            .where(
-                Tool.id == key,
-                AgentToolLink.agent_id == agent_id,
-                AgentToolLink.link_status == "active",
-            )
-            .execution_options(populate_existing=True)
-            .with_for_update(of=[Tool, AgentToolLink])
-        )
-    ).one_or_none()
-    return bool(
-        link
-        and link[0].enabled
-        and scoped(link[0])
-        and pin == DefinitionPin.function(ctx.tenant_id, *link)
+def _in_scope(ctx: OrgContext, row: McpServer | Tool) -> bool:
+    return registered(row) and (
+        (row.tenant_id, row.org_id) == (ctx.tenant_id, ctx.org_id)
+        or (row.is_system and row.tenant_id is None and row.org_id is None)
     )
+
+
+async def mcp_definitions_current(
+    db: AsyncSession, ctx: OrgContext, agent_id: UUID, pins: Collection[DefinitionPin]
+) -> bool:
+    """Whether every pinned MCP tool is still attached to the agent the way it was pinned.
+
+    One statement holds them all, in the order of their ids. A run asks at each of its
+    boundaries, and an agent can have hundreds of tools.
+    """
+    if not pins:
+        return True
+    ids = {pin.resource_id for pin in pins}
+    rows = await db.execute(
+        select(McpTool, McpServer, AgentMcpToolLink.required)
+        .join(McpServer, McpServer.id == McpTool.server_id)
+        .join(AgentMcpToolLink, AgentMcpToolLink.mcp_tool_id == McpTool.id)
+        .where(
+            McpTool.id.in_(ids),
+            AgentMcpToolLink.agent_id == agent_id,
+            AgentMcpToolLink.link_status == "active",
+        )
+        .order_by(McpTool.id)
+        .execution_options(populate_existing=True)
+        .with_for_update(of=[McpTool, McpServer, AgentMcpToolLink])
+    )
+    current = {
+        DefinitionPin.mcp(ctx.tenant_id, tool, server, required)
+        for tool, server, required in rows
+        if _in_scope(ctx, server) and review.is_usable(tool)
+    }
+    return current.issuperset(pins) and not await blocked_tool_ids(db, ctx.org_id, ctx.user_id, ids)
+
+
+async def function_definitions_current(
+    db: AsyncSession, ctx: OrgContext, agent_id: UUID, pins: Collection[DefinitionPin]
+) -> bool:
+    """The same for the tools registered in Moldy."""
+    if not pins:
+        return True
+    rows = await db.execute(
+        select(Tool, AgentToolLink.required)
+        .join(AgentToolLink, AgentToolLink.tool_id == Tool.id)
+        .where(
+            Tool.id.in_({pin.resource_id for pin in pins}),
+            AgentToolLink.agent_id == agent_id,
+            AgentToolLink.link_status == "active",
+        )
+        .order_by(Tool.id)
+        .execution_options(populate_existing=True)
+        .with_for_update(of=[Tool, AgentToolLink])
+    )
+    current = {
+        DefinitionPin.function(ctx.tenant_id, tool, required)
+        for tool, required in rows
+        if tool.enabled and _in_scope(ctx, tool)
+    }
+    return current.issuperset(pins)

@@ -1009,3 +1009,15 @@ def get_middleware_registry(*, exclude_builtin: bool = False) -> list[dict[str, 
         for key, entry in MIDDLEWARE_REGISTRY.items()
         if not exclude_builtin or key not in _HIDDEN_FROM_CATALOG
     ]
+
+
+def with_tool_search(model: Any, tools: Iterable[Any], middleware: list[Any]) -> list[Any]:
+    """Apply one search pair to either runtime, after filtering the registered tools."""
+    from app.agent_runtime.runtime.middleware_slots import place_tool_search
+    from app.tool_gateway.catalog import selected_catalog
+    from app.tool_gateway.search import tool_search
+
+    catalog = selected_catalog(model, list(tools))
+    if not catalog:
+        return middleware
+    return place_tool_search(middleware, tool_search(catalog))

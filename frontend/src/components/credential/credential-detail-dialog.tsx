@@ -21,6 +21,10 @@ import { useSession } from '@/lib/auth/session'
 import { usePermissionCheck } from '@/lib/authz/use-permission'
 import { useResourcePermissions } from '@/lib/hooks/use-resource-permissions'
 import { CredentialAuditSection } from './credential-audit-section'
+import {
+  ConnectionUseNotice,
+  connectionConflict,
+} from '@/features/connections/connection-use-notice'
 import { PersonalAccountBadge } from './personal-account-badge'
 import { CredentialTestButton } from './credential-test-button'
 import {
@@ -56,6 +60,7 @@ function CredentialDetailDialogInner({ credentialId, open, onOpenChange }: Props
   const errorMessage = useApiErrorMessage()
   const update = useUpdateCredential()
   const remove = useDeleteCredential()
+  const conflict = connectionConflict(remove.error)
   const oauth = useOAuthAuthorize()
   useOAuthCompletion({ credentialId, enabled: open, onCompleted: () => undefined })
   const [confirming, setConfirming] = useState(false)
@@ -94,7 +99,7 @@ function CredentialDetailDialogInner({ credentialId, open, onOpenChange }: Props
       toast.success(t('toast.deleted'))
       onOpenChange(false)
     } catch (e) {
-      toast.error(errorMessage(e, t('toast.deleteFailed')))
+      if (!connectionConflict(e)) toast.error(errorMessage(e, t('toast.deleteFailed')))
     }
   }
 
@@ -216,6 +221,7 @@ function CredentialDetailDialogInner({ credentialId, open, onOpenChange }: Props
               <span className="mr-auto" />
             ) : confirming ? (
               <div className="flex-1">
+                {conflict && <ConnectionUseNotice {...conflict} />}
                 <DeleteConfirmInline
                   entity={t('entity')}
                   onCancel={() => setConfirming(false)}

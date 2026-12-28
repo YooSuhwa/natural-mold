@@ -99,6 +99,15 @@ async def create_revision_for_skill(
         await inherit(db, skill, restored_from_revision_id or parent_revision_id, revision.id)
     skill.current_revision_id = revision.id
     await db.flush()
+    if (
+        not replace_requirements
+        and not skill.source_marketplace_item_id
+        and (skill.execution_profile or {}).get("tool_dependencies")
+        and (operation == "create" or operation.startswith("manual_"))
+    ):
+        from app.skills.catalog_bindings import bind_declared_tools
+
+        await bind_declared_tools(db, skill, user_id)
     if operation.startswith("manual_") or operation in ("rollback", "create"):
         from app.skills.intake.workflow import revision_changed
 

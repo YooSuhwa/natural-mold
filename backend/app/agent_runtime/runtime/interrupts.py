@@ -45,7 +45,7 @@ def under_run_names(entries: Mapping[str, Any], tools: Iterable[BaseTool | str])
     for tool in tools:
         ref = ref_of(tool)
         name = tool if isinstance(tool, str) else tool.name
-        asks = [entries[one] for one in (name, ref.key, ref.name) if entries.get(one)]
+        asks = [entries[one] for one in (name, ref.key, *ref.policy_names) if entries.get(one)]
         if asks:
             found[name] = asks[0]
     return found

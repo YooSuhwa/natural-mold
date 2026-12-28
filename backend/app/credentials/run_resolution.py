@@ -32,9 +32,10 @@ from sqlalchemy import inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
-from app.authz.credential_binding_scope import account_bindings, binding_of
+from app.authz.connection_pins import profile_for
+from app.authz.credential_binding_scope import account_bindings, binding_of, selected_binding
 from app.authz.error_codes import authorization_error
-from app.authz.org_context import active_memberships
+from app.authz.org_context import OrgContext, active_memberships
 from app.authz.principal import Principal
 from app.authz.room_execution_context import RoomExecutionContext
 from app.authz.run_decisions import require_decided
@@ -249,6 +250,7 @@ class RunCredentialResolver:
         self.connection_missing: list[dict[str, Any]] = []
         self.skipped: list[dict[str, Any]] = []
         self._skipped: set[tuple[str, uuid.UUID]] = set()
+        self._profiles: dict[tuple[str, uuid.UUID], uuid.UUID] = {}
         self._opened: dict[uuid.UUID, dict[str, Any] | None] = {}
         self._refreshes: dict[uuid.UUID, ResolvedOAuthCredential] = {}
         self._servers: dict[uuid.UUID, McpResolution | None] = {}
@@ -489,6 +491,9 @@ class RunCredentialResolver:
             raise subject_mismatch(reason="company")
         return credential
 
+    def selected_profile(self, kind: str, resource_id: uuid.UUID) -> uuid.UUID | None:
+        return self._profiles.get((kind, resource_id))
+
     async def bound(
         self, row: Resource, kind: str, *, metadata_only: bool = False
     ) -> Credential | None:
@@ -496,17 +501,24 @@ class RunCredentialResolver:
             return None
         ctx, account = self.subject.context, self.subject.account_user_id
         query = (
-            select(Credential)
+            select(Credential, Binding.profile_id)
             .join(Binding, Binding.credential_id == Credential.id)
-            .where(account_bindings(ctx, account), binding_of(kind, row.id))
+            .where(
+                account_bindings(ctx, account),
+                binding_of(kind, row.id),
+                selected_binding(self._profiles.get((kind, row.id)) or profile_for(kind, row.id)),
+            )
         )
         if metadata_only:
             query = query.options(CREDENTIAL_POLICY_COLUMNS).execution_options(
                 populate_existing=True
             )
-        credential = await self.db.scalar(query)
-        if credential is None:
+        selected = (await self.db.execute(query)).one_or_none()
+        if selected is None:
             return self._missing(kind, row, "missing")
+        credential, profile_id = selected
+        if profile_id:
+            self._profiles[kind, row.id] = profile_id
         if self.read_only and not self._checking:
             return credential
         problem = await self._unusable(credential, row)
@@ -610,6 +622,8 @@ class RunCredentialResolver:
         mode = "per_user" if row.credential_mode == "per_user" else "shared"
         return ResolvedCredential(
             credential_id=credential.id,
+            profile_id=self.selected_profile(kind, row.id),
+            definition_key=credential.definition_key,
             mode="system" if _platform(row) and mode == "shared" else mode,
             resource_type=kind,
             resource_id=row.id,
@@ -754,7 +768,7 @@ class RunCredentialResolver:
 
     async def _mcp(self, server: McpServer, tool_names: Sequence[str]) -> McpResolution | None:
         await self.require_resource(server, "mcp_server", mcp_server_not_found())
-        if not server.url:
+        if not server.url or server.transport not in {"streamable_http", "sse"}:
             if server.credential_mode != "per_user":
                 await self._shared(server)
             return None
@@ -881,7 +895,51 @@ def _collected_key(item: Mapping[str, Any]) -> tuple[object, object, object]:
     return resource.get("type"), resource.get("id"), item.get("subject_user_id")
 
 
+async def profile_headers(
+    db: AsyncSession, ctx: OrgContext, authz: AuthzService, profile_id: uuid.UUID
+) -> dict[str, str] | None:
+    """Resolve only the selected, active account and apply its declared HTTP headers."""
+    from app.authz.credential_binding_scope import my_profiles
+    from app.credentials.authenticate import apply_authentication, header_value
+    from app.credentials.registry import registry
+    from app.credentials.validation import require_credential_use
+    from app.exceptions import ConflictError
+    from app.models.connection_profile import ConnectionProfile
+
+    row = await db.scalar(
+        select(ConnectionProfile)
+        .where(
+            my_profiles(ctx),
+            ConnectionProfile.id == profile_id,
+            ConnectionProfile.provider_key == "moldy",
+            ConnectionProfile.status == "active",
+        )
+        .execution_options(populate_existing=True)
+    )
+    if row is None or row.credential_id is None:
+        raise authorization_error("not_found")
+    stored = await require_credential_use(
+        db, credential_id=row.credential_id, context=ctx, authz=authz
+    )
+    if stored is None or stored.definition_key != row.definition_key or stored.status != "active":
+        raise ConflictError("connection_inactive", "연결 상태를 확인해 주세요.")
+    definition = registry.get(stored.definition_key)
+    if definition is None or "personal" not in definition.scopes:
+        raise authorization_error("not_found")
+    if definition.pre_authentication is not None:
+        values = (await resolve_oauth_credential(db, stored)).values
+        if values is None:
+            raise ConflictError("connection_inactive", "다시 로그인해 주세요.")
+    else:
+        values = await open_values(stored, "run")
+    headers = apply_authentication(definition.authenticate, {}, values).get("headers", {})
+    if not headers and values.get("access_token"):
+        headers = {"Authorization": "Bearer " + header_value(values["access_token"])}
+    return headers or None
+
+
 __all__ = [
+    "profile_headers",
     "McpResolution",
     "RunCredentialResolver",
     "collect_waitable",

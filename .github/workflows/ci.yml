@@ -78,6 +78,10 @@ jobs:
         id: authz
         if: ${{ !cancelled() }}
         run: uv run python ../scripts/check_authz_predicates.py
+      - name: Check outbound tool execution boundaries
+        id: tool-gateway
+        if: ${{ !cancelled() }}
+        run: uv run pytest -q tests/test_tool_gateway_boundary.py
       - name: Resolve changed-file base
         if: ${{ !cancelled() }}
         env:

@@ -59,6 +59,7 @@ type DraftAction =
   | { type: 'toggleSkill'; id: string }
   | { type: 'toggleSubAgent'; id: string }
   | { type: 'toggleRequired'; id: string }
+  | { type: 'togglePin'; kind: 'tool' | 'mcp'; id: string }
   | { type: 'setTemperature'; value: number }
   | { type: 'setTopP'; value: number }
   | { type: 'setMaxTokens'; value: number }
@@ -82,6 +83,7 @@ export type AgentSettingsDraftActions = {
   toggleSkill: (id: string) => void
   toggleSubAgent: (id: string) => void
   toggleRequired: (id: string) => void
+  togglePin: (kind: 'tool' | 'mcp', id: string) => void
   setTemperature: (value: number) => void
   setTopP: (value: number) => void
   setMaxTokens: (value: number) => void
@@ -238,6 +240,13 @@ function agentSettingsDraftReducer(state: DraftState, action: DraftAction): Draf
           selectedSubAgentIds: toggleSetItem(state.draft.selectedSubAgentIds, action.id),
         },
       }
+    case 'togglePin': {
+      const field = action.kind === 'tool' ? 'pinnedToolIds' : 'pinnedMcpToolIds'
+      return {
+        ...state,
+        draft: { ...state.draft, [field]: toggleSetItem(state.draft[field], action.id) },
+      }
+    }
     case 'toggleRequired':
       return {
         ...state,
@@ -306,6 +315,7 @@ export function useAgentSettingsDraft(agent: Agent | undefined) {
       toggleSkill: (id) => dispatch({ type: 'toggleSkill', id }),
       toggleSubAgent: (id) => dispatch({ type: 'toggleSubAgent', id }),
       toggleRequired: (id) => dispatch({ type: 'toggleRequired', id }),
+      togglePin: (kind, id) => dispatch({ type: 'togglePin', kind, id }),
       setTemperature: (value) => dispatch({ type: 'setTemperature', value }),
       setTopP: (value) => dispatch({ type: 'setTopP', value }),
       setMaxTokens: (value) => dispatch({ type: 'setMaxTokens', value }),

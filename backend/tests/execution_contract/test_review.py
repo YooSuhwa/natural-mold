@@ -160,7 +160,7 @@ async def test_user_only_receipt_keeps_attribution(db):
 
 @pytest.mark.parametrize("kind", ["tool", "mcp_server"])
 async def test_resolved_tool_revision_survives_runtime_config(db, kind):
-    from app.authz.execution_pins import ResourcePin, binding_current, credential_pins
+    from app.authz.execution_pins import ResourcePin, bindings_current, credential_pins
     from app.services.credential_binding_service import unbind
     from tests.authz.e01_support import seed
     from tests.authz.f05_support import (
@@ -194,10 +194,10 @@ async def test_resolved_tool_revision_survives_runtime_config(db, kind):
     assert not prepared.tools_config and credential_pins(prepared) == (pin,)
     assert isinstance(pin, ResourcePin)
     assert (pin.credential_id, pin.revision) == (mine.id, mine.connection_revision)
-    assert await binding_current(db, cfg.org_context, CALLER, pin)
+    assert await bindings_current(db, cfg.org_context, CALLER, [pin])
     await unbind(db, cfg.org_context, resource_type=kind, resource_id=resource.id)
     await db.commit()
-    assert not await binding_current(db, cfg.org_context, CALLER, pin)
+    assert not await bindings_current(db, cfg.org_context, CALLER, [pin])
 
 
 async def test_fresh_permission_decision_before_lock(db, monkeypatch):

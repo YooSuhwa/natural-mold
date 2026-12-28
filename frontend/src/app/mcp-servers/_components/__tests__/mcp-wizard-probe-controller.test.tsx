@@ -226,3 +226,41 @@ describe('MCP wizard connection test with a credential the user turned off', () 
     expect(toast.error).toHaveBeenCalledWith(sentence)
   })
 })
+
+describe('MCP wizard connection test when the gateway did not connect to the server', () => {
+  const SAID = 'the connection to the server failed because its address is on a private network'
+  const refused = { ...transient, error: SAID, status: 'private_address' }
+
+  beforeEach(() => {
+    mcp.probe.mockReset()
+    vi.mocked(toast.error).mockReset()
+  })
+
+  it('says that the address is private and whom to ask, once', async () => {
+    mcp.probe.mockImplementation(() => answerAfter(25, refused))
+    render(<ToolsTab />)
+
+    const sentence =
+      '내부망 주소를 쓰는 서버라 연결하지 않았어요. 사내 서버라면 운영자에게 이 서버의 호스트를 허용해 달라고 요청해 주세요.'
+    expect(await screen.findByText(sentence)).toBeInTheDocument()
+    expect(screen.queryByText(SAID)).not.toBeInTheDocument()
+    await pause(300)
+    expect(toast.error).toHaveBeenCalledTimes(1)
+    expect(mcp.probe).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows no Korean in the English wizard', async () => {
+    mcp.probe.mockResolvedValue(refused)
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <ToolsTab />
+      </NextIntlClientProvider>,
+    )
+
+    expect(
+      await screen.findByText(
+        'This server is at a private network address, so Moldy did not connect to it. If it is a company server, ask the operator to allow its host.',
+      ),
+    ).toBeInTheDocument()
+  })
+})

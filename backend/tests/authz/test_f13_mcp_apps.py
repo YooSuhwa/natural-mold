@@ -7,8 +7,9 @@ before anything reaches the MCP server.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
+from uuid import UUID
 
 import pytest
 from httpx import Response
@@ -20,11 +21,13 @@ from app.authz.service import AuthzService
 from app.credentials import service as credential_service
 from app.credentials.creation import CredentialCreation
 from app.mcp.auth import ResolvedMcpAuth
+from app.models.connection_profile import ConnectionProfile
 from app.models.mcp_app_invocation import McpAppInvocationBinding
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
 from app.models.resource_credential_binding import ResourceCredentialBinding
 from app.services import mcp_apps_service
+from tests.tool_gateway.dispatch_policy import allow_registered_call
 
 if TYPE_CHECKING:
     from tests.authz.private_mcp_apps_fixture import McpAppCase
@@ -59,7 +62,10 @@ async def _widget(db: AsyncSession, case: McpAppCase) -> Response:
 def wire(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     call = AsyncMock(return_value={"success": True, "content": []})
     monkeypatch.setattr(mcp_apps_service, "call_mcp_tool_once", call)
-    auth = AsyncMock(return_value=ResolvedMcpAuth(headers={}, credentials={}))
+
+    async def auth(*args: Any, credential_id: UUID | None, **kwargs: Any) -> ResolvedMcpAuth:
+        return ResolvedMcpAuth(headers={}, credentials={}, credential_id=credential_id)
+
     monkeypatch.setattr(mcp_apps_service, "resolve_mcp_auth", auth)
     return call
 
@@ -67,7 +73,9 @@ def wire(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
 async def test_mcp_app_call_refuses_after_can_invoke_is_revoked(
     db: AsyncSession, mcp_app_case: McpAppCase, wire: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    tool_id = await db.scalar(select(McpTool.id).where(McpTool.name == "fixture"))
+    tool = (await db.scalars(select(McpTool).filter_by(name="fixture"))).one()
+    await allow_registered_call(db, tool)
+    tool_id = tool.id
     me, obj = f"user:{mcp_app_case.context.user_id}", f"mcp_tool:{tool_id}"
     _enforce(monkeypatch, (me, "can_invoke", obj))
     assert (await _widget(db, mcp_app_case)).status_code == 200
@@ -84,8 +92,9 @@ async def test_mcp_app_call_refuses_after_can_invoke_is_revoked(
     wire.assert_awaited_once()
 
 
+@pytest.mark.parametrize("with_profile", [False, True])
 async def test_mcp_app_call_refuses_after_the_connection_is_removed(
-    db: AsyncSession, mcp_app_case: McpAppCase, wire: AsyncMock
+    db: AsyncSession, mcp_app_case: McpAppCase, wire: AsyncMock, with_profile: bool
 ) -> None:
     ctx = mcp_app_case.context
     credential = await credential_service.create(
@@ -94,8 +103,20 @@ async def test_mcp_app_call_refuses_after_the_connection_is_removed(
     server = await db.scalar(select(McpServer))
     assert server is not None
     server.credential_mode, server.credential_definition_key = "per_user", "http_bearer"
+    profile = ConnectionProfile(
+        org_id=ctx.org_id,
+        tenant_id=ctx.tenant_id,
+        user_id=ctx.user_id,
+        label="news",
+        definition_key="http_bearer",
+        credential_id=credential.id,
+    )
+    if with_profile:
+        db.add(profile)
+        await db.flush()
     db.add(
         ResourceCredentialBinding(
+            profile_id=profile.id if with_profile else None,
             org_id=ctx.org_id,
             tenant_id=ctx.tenant_id,
             user_id=ctx.user_id,
@@ -104,7 +125,8 @@ async def test_mcp_app_call_refuses_after_the_connection_is_removed(
             credential_id=credential.id,
         )
     )
-    await db.commit()
+    tool = (await db.scalars(select(McpTool).filter_by(name="fixture"))).one()
+    await allow_registered_call(db, tool)
     assert (await _widget(db, mcp_app_case)).status_code == 200
     assert (await _call(mcp_app_case)).status_code == 200
     wire.assert_awaited_once()

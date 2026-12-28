@@ -9,17 +9,17 @@ from typing import Any
 
 import pytest
 
-from app.agent_runtime import tool_factory
 from app.hooks.base import HookContext, HookResult
 from app.hooks.builtin import audit_hook
 from app.mcp import client as mcp_client
+from app.tool_gateway.executors import http as http_executor
 
 TENANT = uuid.UUID("00000000-0000-0000-0000-0000000000d1")
 USER = uuid.UUID("00000000-0000-0000-0000-0000000000d2")
 
 
 def test_tool_hook_context_carries_the_runs_company() -> None:
-    ctx = tool_factory._build_tool_hook_context(
+    ctx = http_executor._build_tool_hook_context(
         user_uuid=USER,
         tenant_uuid=TENANT,
         tool_uuid=None,
@@ -32,7 +32,7 @@ def test_tool_hook_context_carries_the_runs_company() -> None:
 
 
 def test_tool_hook_context_is_skipped_without_a_company() -> None:
-    ctx = tool_factory._build_tool_hook_context(
+    ctx = http_executor._build_tool_hook_context(
         user_uuid=USER,
         tenant_uuid=None,
         tool_uuid=None,

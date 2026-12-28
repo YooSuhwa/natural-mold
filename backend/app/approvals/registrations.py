@@ -95,12 +95,16 @@ def _tool_entry(tool: McpTool, server: McpServer, *, every: bool) -> dict[str, A
     else:
         shown = pending
         change = "changed" if tool.review_state == "approved" else "new"
-    annotations = shown.get("annotations")
-    risk = mcp_tool_risk(tool.name, metadata=annotations if isinstance(annotations, dict) else {})
+    says = str(shown.get("description") or "")
+    risk = mcp_tool_risk(
+        tool.name,
+        metadata=shown.get("annotations"),
+        config={"url": server.url, "name": tool.name, "description": says},
+    )
     return {
         "id": str(tool.id),
         "name": tool.name,
-        "description": str(shown.get("description") or "")[:DESCRIPTION_LIMIT],
+        "description": says[:DESCRIPTION_LIMIT],
         "read_only": str(getattr(risk.risk_level, "value", risk.risk_level)) == "read_only",
         "fingerprint": shown.get("fingerprint"),
         "change": change,
@@ -461,26 +465,33 @@ async def _decide_tools(
     decision: review.Decision,
     actor_id: uuid.UUID,
 ) -> int:
+    from app.tools.tier_hold import decide_definition, held
+
     shown = {
         str(t.get("id")): t.get("fingerprint") for t in _card_tools(row) if t.get("fingerprint")
     }
     if not shown:
         return 0
-    tools = (await db.scalars(select(McpTool).where(McpTool.server_id == server.id))).all()
+    listed = select(McpTool).where(McpTool.server_id == server.id).order_by(McpTool.id)
+    tools = (await db.scalars(held(listed))).all()
     done = 0
     for tool in tools:
         if str(tool.id) not in shown:
             continue
         try:
-            review.decide(
+            decide_definition(
                 tool,
+                server,
                 decision,
                 reviewer_id=actor_id,
-                server_url=server.url,
                 expected_fingerprint=shown[str(tool.id)],
             )
         except review.ReviewConflict as exc:
             raise RegistrationStale(str(exc)) from exc
+        if decision == "approve":
+            from app.tool_gateway.descriptions import queue_description
+
+            await queue_description(db, tool, server)
         done += 1
     return done
 
@@ -491,6 +502,10 @@ async def _approve(
     resource.registration_state = "approved"
     if isinstance(resource, McpServer):
         resource.registration_fingerprint = fingerprint(resource)
+    else:
+        from app.tool_gateway.descriptions import queue_description
+
+        await queue_description(db, resource, resource)
     await _audit(db, resource, audit_actions.REGISTRATION_APPROVED, actor_id=actor_id, row=row)
 
 

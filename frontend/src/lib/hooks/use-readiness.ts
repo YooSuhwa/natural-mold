@@ -3,16 +3,24 @@
 import { useCallback } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { agentsApi } from '@/lib/api/agents'
 import { credentialBindingsApi } from '@/lib/api/credential-bindings'
 import { mcpApi } from '@/lib/api/mcp'
 import { readinessApi } from '@/lib/api/readiness'
 import { readinessSummaryBatcher } from '@/lib/api/readiness-summary-batcher'
 import { toolsApi } from '@/lib/api/tools'
-import { credentialQueryKeys } from '@/lib/query-keys/credentials'
-import { credentialBindingQueryKeys, readinessQueryKeys } from '@/lib/query-keys/readiness'
+import { agentQueryKeys } from '@/lib/query-keys/agents'
+import { readinessQueryKeys } from '@/lib/query-keys/readiness'
 import { mcpServerQueryKeys } from '@/lib/query-keys/mcp-servers'
+import { toolApprovalQueryKeys } from '@/lib/query-keys/tool-approval'
 import { toolQueryKeys } from '@/lib/query-keys/tools'
-import type { BindableResourceType, CredentialMode } from '@/lib/types/readiness'
+import { updateAgentConfirmingDelegation } from '@/lib/sharing/delegation-confirm-request'
+import type {
+  BindableResourceType,
+  CredentialMode,
+  ReadinessToolCandidate,
+} from '@/lib/types/readiness'
+import { isStaleConnection, refreshConnections } from './use-connections'
 import { requiredQueryValue } from './required-query-value'
 
 const SUMMARY_STALE_MS = 60_000
@@ -39,22 +47,48 @@ export function useNotifyOwner(agentId: string) {
   return useMutation({ mutationFn: () => readinessApi.notifyOwner(agentId) })
 }
 
-export interface BindCredentialInput {
+export function useLinkSkillTool(agentId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ kind, id }: ReadinessToolCandidate) => {
+      const { tools, mcp_tools, skills, sub_agents, updated_at } = await agentsApi.get(agentId)
+      const linked = (kind === 'tool' ? tools : mcp_tools).map((tool) => tool.id)
+      const ids = [...new Set([...linked, id])]
+      const shown = [...tools, ...mcp_tools, ...skills, ...sub_agents].map((link) => link.id)
+      return updateAgentConfirmingDelegation(
+        agentId,
+        { [kind === 'tool' ? 'tool_ids' : 'mcp_tool_ids']: ids, shown_link_ids: shown },
+        updated_at,
+      )
+    },
+    onSettled: async () => {
+      void qc.invalidateQueries({ queryKey: agentQueryKeys.all })
+      void qc.invalidateQueries({ queryKey: toolApprovalQueryKeys.all })
+      await qc.invalidateQueries({ queryKey: readinessQueryKeys.all })
+    },
+  })
+}
+
+export type BindCredentialInput = {
   resourceType: BindableResourceType
   resourceId: string
-  credentialId: string
-}
+} & ({ credentialId: string } | { profileId: string; isDefault: boolean; version: string })
 
 export function useBindCredential() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ resourceType, resourceId, credentialId }: BindCredentialInput) =>
-      credentialBindingsApi.bind(resourceType, resourceId, credentialId),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: credentialBindingQueryKeys.all })
-      await qc.invalidateQueries({ queryKey: credentialQueryKeys.all })
-      await qc.invalidateQueries({ queryKey: readinessQueryKeys.all })
-    },
+    mutationFn: (input: BindCredentialInput) =>
+      'profileId' in input
+        ? credentialBindingsApi.bindProfile(
+            input.resourceType,
+            input.resourceId,
+            input.profileId,
+            input.isDefault,
+            input.version,
+          )
+        : credentialBindingsApi.bind(input.resourceType, input.resourceId, input.credentialId),
+    onSuccess: () => refreshConnections(qc),
+    onError: (error) => (isStaleConnection(error) ? refreshConnections(qc) : undefined),
   })
 }
 

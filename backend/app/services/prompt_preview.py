@@ -95,9 +95,17 @@ async def preview(
                 required=required,
                 **{kind + "_id": rid},
             )
+            if old and isinstance(link, AgentToolLink | AgentMcpToolLink):
+                link.call_name = old.call_name
+                link.call_aliases = old.call_aliases
             attributes.set_committed_value(link, kind, resource)
             links.append(link)
         attributes.set_committed_value(agent, attr, links)
+    from app.tool_gateway.link_names import assign_tool_names
+
+    await assign_tool_names(
+        db, target_id if saved else None, agent.tool_links, agent.mcp_tool_links
+    )
     from app.models.agent_subagent import AgentSubAgentLink
     from app.services.chat.run_agents import get_run_agent_with_tools
 

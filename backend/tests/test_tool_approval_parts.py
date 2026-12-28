@@ -157,39 +157,43 @@ def test_a_skill_and_a_child_agent_are_named_by_their_row() -> None:
     assert parts_of("execute_in_skill") == {}
 
 
-def test_a_skill_follows_the_whole_tool_until_something_names_the_skill() -> None:
-    assert _part() == ("ask", "risk_default")
-    assert _part(company=_company()) == ("ask", "company_forced")
-    assert _part(company=_company(ALLOW)) == ("auto", "risk_default")
+def _preapproved() -> ToolPolicy:
+    return ToolPolicy(preapprove_tier3=True, preapproved_fingerprint="a" * 64)
+
+
+def test_only_a_skill_specific_preapproval_allows_executing_code_without_asking() -> None:
+    assert _part() == ("ask", "tier3_required")
+    assert _part(company=_company()) == ("ask", "tier3_required")
+    assert _part(company=_company(ALLOW)) == ("ask", "tier3_required")
     by_key = _settings(**{"builtin:execute_in_skill": {"mode": "never"}})
     by_name = _settings(execute_in_skill={"mode": "never"})
-    assert _part(settings=by_key) == ("auto", "tool_never")
-    assert _part(settings=by_name) == ("auto", "tool_never")
+    assert _part(settings=by_key) == ("ask", "tier3_required")
+    assert _part(settings=by_name) == ("ask", "tier3_required")
     asks = _settings(**{"skill:a1": {"mode": "always"}, "execute_in_skill": {"mode": "never"}})
     lifts = _settings(**{"skill:a1": {"mode": "never"}, "execute_in_skill": {"mode": "always"}})
-    assert _part(settings=asks) == ("ask", "tool_always")
-    assert _part(SKILL_B, settings=asks) == ("auto", "tool_never")
-    assert _part(settings=lifts) == ("auto", "tool_never")
-    assert _part(SKILL_B, settings=lifts) == ("ask", "tool_always")
+    assert _part(settings=asks) == ("ask", "tier3_required")
+    assert _part(SKILL_B, settings=asks) == ("ask", "tier3_required")
+    assert _part(settings=lifts) == ("ask", "tier3_required")
+    assert _part(SKILL_B, settings=lifts) == ("ask", "tier3_required")
 
 
 def test_a_setting_saved_under_a_name_never_means_the_skill_carrying_it() -> None:
     named = _settings(alpha={"mode": "never"}, Alpha={"mode": "never"})
-    assert _part(settings=named) == ("ask", "risk_default")
-    assert _part(grants=("alpha",)) == ("ask", "risk_default")
-    assert _part(company=_company(ALLOW), legacy=("alpha",)) == ("auto", "risk_default")
+    assert _part(settings=named) == ("ask", "tier3_required")
+    assert _part(grants=("alpha",)) == ("ask", "tier3_required")
+    assert _part(company=_company(ALLOW), legacy=("alpha",)) == ("ask", "tier3_required")
 
 
-def test_grants_and_the_older_always_list_reach_a_skill_through_its_tool_or_its_key() -> None:
-    assert _part(grants=("skill:a1",)) == ("auto", "conversation_grant")
-    assert _part(grants=("execute_in_skill",)) == ("auto", "conversation_grant")
-    assert _part(grants=("skill:b1",)) == ("ask", "risk_default")
-    assert _part(company=_company(ALLOW), legacy=("execute_in_skill",)) == ("ask", "tool_always")
+def test_grants_and_the_older_always_list_never_lift_a_skill_approval() -> None:
+    assert _part(grants=("skill:a1",)) == ("ask", "tier3_required")
+    assert _part(grants=("execute_in_skill",)) == ("ask", "tier3_required")
+    assert _part(grants=("skill:b1",)) == ("ask", "tier3_required")
+    assert _part(company=_company(ALLOW), legacy=("execute_in_skill",)) == ("ask", "tier3_required")
     forced = _company()
-    assert _part(company=forced, grants=("skill:a1",)) == ("ask", "company_forced")
+    assert _part(company=forced, grants=("skill:a1",)) == ("ask", "tier3_required")
     assert _part(company=forced, settings=_settings(**{"skill:a1": {"mode": "never"}})) == (
         "ask",
-        "company_forced",
+        "tier3_required",
     )
 
 
@@ -197,38 +201,51 @@ def test_the_company_decides_a_skill_before_anything_below_it() -> None:
     never = _settings(**{"skill:a1": {"mode": "never"}})
     off = _company(RELAXED, {"skill:a1": _policy(enabled=False)})
     assert _part(settings=never, company=off) == ("hidden", "company_tool_disabled")
-    assert _part(SKILL_B, settings=never, company=off) == ("ask", "risk_default")
+    assert _part(SKILL_B, settings=never, company=off) == ("ask", "tier3_required")
     locked = _company(RELAXED, {"skill:a1": _policy(allowed_modes=["always"])})
     assert _part(settings=never, company=locked, grants=("skill:a1",)) == (
         "ask",
-        "company_tool_locked",
+        "tier3_required",
     )
-    assert _part(company=locked, root=False) == ("ask", "company_tool_locked")
+    assert _part(company=locked, root=False) == ("ask", "tier3_required")
     free = _company({}, {"skill:a1": _policy(allowed_modes=["never"])})
-    assert _part(company=free) == ("auto", "company_tool_locked")
-    assert _part(SKILL_B, company=free) == ("ask", "company_forced")
+    assert _part(company=free) == ("ask", "tier3_required")
+    assert _part(SKILL_B, company=free) == ("ask", "tier3_required")
     whole = _company(RELAXED, {"builtin:execute_in_skill": _policy(default_mode="always")})
-    assert _part(settings=never, company=whole) == ("auto", "tool_never")
-    assert _part(SKILL_B, company=whole) == ("ask", "company_tool_default")
+    assert _part(settings=never, company=whole) == ("ask", "tier3_required")
+    assert _part(SKILL_B, company=whole) == ("ask", "tier3_required")
     listed = _company(ALLOW, always=frozenset({"execute_in_skill"}))
     assert _part(settings=never, company=listed) == ("ask", "company_always")
 
 
-def test_a_skills_own_default_asks_but_lifts_only_for_the_root_agent() -> None:
+def test_a_skills_own_default_cannot_lift_the_tier_three_requirement() -> None:
     asking = skill_ref({"id": "a1", "slug": "alpha", "approval_default": {"mode": "always"}})
     free = skill_ref({"id": "a1", "slug": "alpha", "approval_default": {"mode": "never"}})
     broken = skill_ref({"id": "a1", "slug": "alpha", "approval_default": {"mode": "sometimes"}})
     allow = _company(ALLOW)
-    assert _part(asking, company=allow) == ("ask", "tool_default")
-    assert _part(asking, company=allow, root=False) == ("ask", "tool_default")
-    assert _part(free) == ("auto", "tool_default")
-    assert _part(free, root=False) == ("ask", "risk_default")
-    assert _part(free, company=_company()) == ("ask", "company_forced")
-    assert _part(broken, company=allow) == ("ask", "tool_default")
+    assert _part(asking, company=allow) == ("ask", "tier3_required")
+    assert _part(asking, company=allow, root=False) == ("ask", "tier3_required")
+    assert _part(free) == ("ask", "tier3_required")
+    assert _part(free, root=False) == ("ask", "tier3_required")
+    assert _part(free, company=_company()) == ("ask", "tier3_required")
+    assert _part(broken, company=allow) == ("ask", "tier3_required")
     assert _part(asking, settings=_settings(**{"skill:a1": {"mode": "never"}})) == (
-        "auto",
-        "tool_never",
+        "ask",
+        "tier3_required",
     )
+
+
+def test_skill_preapproval_is_for_one_resource_and_explicit_asks_still_win() -> None:
+    group = _company(ALLOW, {EXEC.key: _preapproved()})
+    assert _part(company=group) == ("ask", "tier3_required")
+    exact = _company(ALLOW, {SKILL_A.key: _preapproved()})
+    assert _part(company=exact) == ("auto", "tier3_preapproved")
+    assert _part(SKILL_B, company=exact) == ("ask", "tier3_required")
+    assert _part(company=exact, settings=_settings(**{SKILL_A.key: {"mode": "always"}})) == (
+        "ask",
+        "tool_always",
+    )
+    assert _part(company=exact, legacy=("execute_in_skill",)) == ("ask", "tool_always")
 
 
 def test_a_switched_off_skill_is_not_given_to_a_run() -> None:
@@ -321,7 +338,7 @@ def test_one_skill_runs_without_asking_and_the_others_still_ask() -> None:
     plan = ToolApprovalPlan(
         "chat",
         settings=_settings(**{"skill:a1": {"mode": "never"}}),
-        company=_company(RELAXED),
+        company=_company(RELAXED, {SKILL_A.key: _preapproved()}),
     )
     applied = _apply(plan, SKILL_A, SKILL_B)
     entry = applied.interrupt_on["execute_in_skill"]  # type: ignore[index]
@@ -340,17 +357,17 @@ def test_one_skill_runs_without_asking_and_the_others_still_ask() -> None:
     )
     assert "execute_in_skill" in text and "/skills/beta" in text
     assert applied.auto_allowed == {}
-    assert applied.auto_parts == {"execute_in_skill": {"alpha": ("skill:a1", "tool_never")}}
+    assert applied.auto_parts == {"execute_in_skill": {"alpha": ("skill:a1", "tier3_preapproved")}}
 
 
-def test_the_whole_tool_set_free_keeps_the_skill_that_asks() -> None:
+def test_preapproved_skills_keep_stricter_rules_and_unknown_skills_still_ask() -> None:
     plan = ToolApprovalPlan(
         "chat",
         settings=_settings(
             execute_in_skill={"mode": "never"},
             **{"skill:b1": {"mode": "when", "rule": RULE}},
         ),
-        company=_company(RELAXED),
+        company=_company(RELAXED, {SKILL_A.key: _preapproved(), SKILL_B.key: _preapproved()}),
     )
     applied = _apply(plan, SKILL_A, SKILL_B)
     when = applied.interrupt_on["execute_in_skill"]["when"]  # type: ignore[index]
@@ -358,11 +375,11 @@ def test_the_whole_tool_set_free_keeps_the_skill_that_asks() -> None:
     assert when(_skill_call("alpha")) is False
     assert when(_skill_call("beta", to="x@corp.com")) is True
     assert when(_skill_call("beta", to="x@else.com")) is False
-    assert when(_skill_call("gamma")) is False
-    assert applied.auto_parts == {"execute_in_skill": {"alpha": ("skill:a1", "tool_never")}}
+    assert when(_skill_call("gamma")) is True
+    assert applied.auto_parts == {"execute_in_skill": {"alpha": ("skill:a1", "tier3_preapproved")}}
 
 
-def test_skills_that_say_nothing_leave_the_tools_entry_as_it_was() -> None:
+def test_a_tool_or_agent_setting_alone_never_allows_the_skill() -> None:
     relaxed = ToolApprovalPlan("chat", settings=_settings(), company=_company(RELAXED))
     free = ToolApprovalPlan(
         "chat", settings=_settings(execute_in_skill={"mode": "never"}), company=_company(RELAXED)
@@ -373,25 +390,27 @@ def test_skills_that_say_nothing_leave_the_tools_entry_as_it_was() -> None:
         company=_company(RELAXED),
     )
 
-    untouched = _apply(relaxed, SKILL_A, SKILL_B).interrupt_on or {}
-    assert untouched["execute_in_skill"] == ENTRY
-    lifted = _apply(free, SKILL_A, SKILL_B)
-    assert "execute_in_skill" not in (lifted.interrupt_on or {})
-    assert lifted.auto_allowed == {"execute_in_skill": "tool_never"}
-    assert lifted.auto_parts == {}
-    each = _apply(every, SKILL_A, SKILL_B)
-    when = each.interrupt_on["execute_in_skill"]["when"]  # type: ignore[index]
-    assert (when(_skill_call("alpha")), when(_skill_call("gamma"))) == (False, True)
+    for plan in (relaxed, free, every):
+        result = _apply(plan, SKILL_A, SKILL_B)
+        entry = (result.interrupt_on or {})["execute_in_skill"]
+        assert entry["allowed_decisions"] == ENTRY["allowed_decisions"]
+        assert "when" not in entry
+        assert result.auto_allowed == {} and result.auto_parts == {}
 
 
 def test_a_skills_default_adds_an_ask_where_the_tool_has_none() -> None:
     asking = skill_ref({"id": "a1", "slug": "alpha", "approval_default": {"mode": "always"}})
-    plan = ToolApprovalPlan("chat", settings=None, company=_company(ALLOW), defaults=True)
+    plan = ToolApprovalPlan(
+        "chat",
+        settings=None,
+        company=_company(ALLOW, {SKILL_A.key: _preapproved(), SKILL_B.key: _preapproved()}),
+        defaults=True,
+    )
     applied = _apply(plan, asking, SKILL_B, interrupt_on={})
     when = applied.interrupt_on["execute_in_skill"]["when"]  # type: ignore[index]
 
     assert (when(_skill_call("alpha")), when(_skill_call("beta"))) == (True, False)
-    assert applied.auto_parts == {"execute_in_skill": {"beta": ("skill:b1", "risk_default")}}
+    assert applied.auto_parts == {"execute_in_skill": {"beta": ("skill:b1", "tier3_preapproved")}}
     assert plan.acts is True
 
 
@@ -407,18 +426,28 @@ def test_a_child_agent_gets_the_asks_a_skill_adds_and_none_of_the_lifts() -> Non
         grants=frozenset({"skill:a1"}),
     )
     kept = _apply(lifting, SKILL_A, free, root=False)
-    assert kept.interrupt_on == {"execute_in_skill": ENTRY}
+    assert kept.interrupt_on is not None
+    describe = kept.interrupt_on["execute_in_skill"]["description"]
+    assert kept.interrupt_on == {"execute_in_skill": {**ENTRY, "description": describe}}
+    text = describe(_skill_call("alpha").tool_call, None, None)
+    assert "3등급 도구는 실행할 때마다 승인이 필요합니다" in text
+    assert "execute_in_skill" in text and "/runtime/t1/skills/alpha" in text
     assert kept.auto_parts == {} and kept.auto_allowed == {}
 
-    allow = ToolApprovalPlan("chat", settings=None, company=_company(ALLOW), defaults=True)
+    allow = ToolApprovalPlan(
+        "chat",
+        settings=None,
+        company=_company(ALLOW, {SKILL_A.key: _preapproved(), SKILL_B.key: _preapproved()}),
+        defaults=True,
+    )
     added = _apply(allow, asking, free, interrupt_on={}, root=False)
     when = added.interrupt_on["execute_in_skill"]["when"]  # type: ignore[index]
     assert (when(_skill_call("alpha")), when(_skill_call("beta"))) == (True, False)
-    assert when(_skill_call("gamma")) is False
+    assert when(_skill_call("gamma")) is True
 
     company = _company(
         RELAXED,
-        {"skill:a1": _policy(allowed_modes=["never"]), "skill:b1": _policy(enabled=False)},
+        {"skill:a1": _preapproved(), "skill:b1": _policy(enabled=False)},
     )
     fixed = _apply(ToolApprovalPlan("chat", company=company), SKILL_A, SKILL_B, root=False)
     when = fixed.interrupt_on["execute_in_skill"]["when"]  # type: ignore[index]
@@ -426,13 +455,15 @@ def test_a_child_agent_gets_the_asks_a_skill_adds_and_none_of_the_lifts() -> Non
     assert when(_skill_call("beta")) is True
     assert when(_skill_call("gamma")) is True
 
-    off = _company(ALLOW, {"skill:b1": _policy(enabled=False)})
+    off = _company(ALLOW, {"skill:a1": _preapproved(), "skill:b1": _policy(enabled=False)})
     bare = _apply(
         ToolApprovalPlan("chat", company=off), SKILL_A, SKILL_B, interrupt_on={}, root=False
     )
     when = bare.interrupt_on["execute_in_skill"]["when"]  # type: ignore[index]
     assert (when(_skill_call("alpha")), when(_skill_call("beta"))) == (False, True)
-    relaxed = ToolApprovalPlan("chat", company=_company(RELAXED), defaults=True)
+    relaxed = ToolApprovalPlan(
+        "chat", company=_company(RELAXED, {SKILL_B.key: _preapproved()}), defaults=True
+    )
     only = _apply(relaxed, asking, SKILL_B, interrupt_on={}, root=False)
     when = only.interrupt_on["execute_in_skill"]["when"]  # type: ignore[index]
     assert (when(_skill_call("alpha")), when(_skill_call("beta"))) == (True, False)
@@ -503,7 +534,9 @@ def test_a_guardrail_rule_still_asks_for_a_skill_that_runs_without_asking() -> N
         (Rule("rrn-approval", ("kr",), frozenset({"tool_args"}), "approval", frozenset({"RRN"})),),
     )
     plan = ToolApprovalPlan(
-        "chat", settings=_settings(**{"skill:a1": {"mode": "never"}}), company=_company(RELAXED)
+        "chat",
+        settings=_settings(**{"skill:a1": {"mode": "never"}}),
+        company=_company(RELAXED, {SKILL_A.key: _preapproved()}),
     )
     applied = _apply(plan, SKILL_A, SKILL_B)
     merged = with_approvals(
@@ -707,7 +740,12 @@ async def test_the_agents_table_lists_its_skills_and_child_agents(
         "skill",
         "code_execution",
     )
-    assert {cell["layer"] for cell in parts[skill_key]["cells"]} == {"company_forced"}
+    assert {cell["path"]: (cell["kind"], cell["layer"]) for cell in parts[skill_key]["cells"]} == {
+        "chat": ("ask", "tier3_required"),
+        "trigger": ("ask", "tier3_required"),
+        "workflow": ("ask", "tier3_required"),
+        "api": ("ask", "tier3_required"),
+    }
     assert parts[skill_key]["locked"] is True
     assert (parts[child_key]["name"], parts[child_key]["kind"], parts[child_key]["level"]) == (
         "Researcher",
@@ -738,7 +776,7 @@ async def test_the_agents_table_lists_its_skills_and_child_agents(
     await db.commit()
     view = (await client.get(f"/api/agents/{agent.id}/tool-approval")).json()
     parts = {part["key"]: part for part in view["parts"]}
-    assert {cell["layer"] for cell in parts[skill_key]["cells"]} == {"tool_never"}
+    assert {cell["layer"] for cell in parts[skill_key]["cells"]} == {"tier3_required"}
     assert {(cell["kind"], cell["layer"]) for cell in parts[child_key]["cells"]} == {
         ("ask", "company_tool_default")
     }
@@ -775,6 +813,11 @@ async def test_a_company_policy_can_name_a_skill_or_an_agent(
         "key": skill_key,
         "name": "Report",
         "kind": "skill",
+        "base_tier": 3,
+        "risk_tier": None,
+        "effective_tier": 3,
+        "tool_fingerprint": "",
+        "tier_editable": False,
         "server_key": "builtin:execute_in_skill",
         "source": None,
         "risk_level": "code_execution",
@@ -783,18 +826,30 @@ async def test_a_company_policy_can_name_a_skill_or_an_agent(
         "key": child_key,
         "name": "Researcher",
         "kind": "agent",
+        "base_tier": None,
+        "risk_tier": None,
+        "effective_tier": None,
+        "tool_fingerprint": None,
+        "tier_editable": False,
         "server_key": "builtin:task",
         "source": None,
         "risk_level": None,
     }
     assert f"agent:{hidden.id}" not in found
 
-    risky = await client.put(f"{POLICIES}/{skill_key}", json={"allowed_modes": ["never"]})
-    handed = await client.put(f"{POLICIES}/{child_key}", json={"default_mode": "never"})
+    risky = await client.put(
+        f"{POLICIES}/{skill_key}",
+        headers={"If-Match": (await client.get(POLICIES)).headers["etag"]},
+        json={"allowed_modes": ["never"]},
+    )
+    handed = await client.put(
+        f"{POLICIES}/{child_key}",
+        headers={"If-Match": (await client.get(POLICIES)).headers["etag"]},
+        json={"default_mode": "never"},
+    )
     assert risky.status_code == 200, risky.text
-    assert risky.json()["warnings"] == [
-        {"code": "risky_without_asking", "risk_level": "code_execution"}
-    ]
+    assert risky.json()["warnings"] == []
+    assert risky.json()["policy"]["preapprove_tier3"] is False
     assert handed.status_code == 200, handed.text
     assert handed.json()["warnings"] == []
     stored = await _stored(skill_key)
@@ -840,7 +895,11 @@ async def test_a_policy_names_no_hidden_archived_or_foreign_part(
     ]
     listed = {item["key"] for item in (await client.get(f"{POLICIES}/targets")).json()}
     for key in keys:
-        saved = await client.put(f"{POLICIES}/{key}", json={"enabled": False})
+        saved = await client.put(
+            f"{POLICIES}/{key}",
+            headers={"If-Match": (await client.get(POLICIES)).headers["etag"]},
+            json={"enabled": False},
+        )
         preview = await client.post(f"{POLICIES}/{key}/impact", json={"enabled": False})
         assert (saved.status_code, preview.status_code) == (404, 404), key
         assert await _stored(key) is None

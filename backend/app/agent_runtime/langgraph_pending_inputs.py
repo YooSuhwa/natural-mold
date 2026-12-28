@@ -158,6 +158,8 @@ def _interrupt_payloads_from_pending_writes(
 async def interrupt_payloads_from_checkpointer(
     config: dict[str, Any],
     saver: Callable[[], Any] | None = None,
+    *,
+    raise_on_unavailable: bool = False,
 ) -> list[PendingInputPayload]:
     """``saver`` is a gated factory (request reads); the run stream reads its own thread."""
     thread_id = _thread_id_from_config(config)
@@ -169,16 +171,22 @@ async def interrupt_payloads_from_checkpointer(
 
         checkpointer = saver() if saver is not None else get_checkpointer()
         checkpoint_tuple = await checkpointer.aget_tuple({"configurable": {"thread_id": thread_id}})
-    except RuntimeError:
-        return []
-    except Exception:
-        logger.warning("checkpointer pending interrupt lookup failed", exc_info=True)
+    except Exception as exc:
+        if raise_on_unavailable:
+            raise PendingInputStateUnavailable("pending input state unavailable") from None
+        if not isinstance(exc, RuntimeError):
+            logger.warning("checkpointer pending interrupt lookup failed", exc_info=True)
         return []
 
     if checkpoint_tuple is None:
         return []
+    return _unanswered_payloads(checkpoint_tuple)
+
+
+def _unanswered_payloads(saved: Any) -> list[PendingInputPayload]:
+    tasks = read_task_statuses(getattr(saved, "pending_writes", None) or ())
     return _interrupt_payloads_from_pending_writes(
-        getattr(checkpoint_tuple, "pending_writes", None),
+        [(task_id, "__interrupt__", task.pending_interrupts) for task_id, task in tasks.items()]
     )
 
 
@@ -243,11 +251,7 @@ async def _pinned_pending_writes(agent: Any, state: Any) -> list[PendingInputPay
         )
     ):
         raise PendingInputStateUnavailable("pending input state unavailable")
-    writes = [
-        (task_id, "__interrupt__", task.pending_interrupts)
-        for task_id, task in read_task_statuses(saved.pending_writes or ()).items()
-    ]
-    return _interrupt_payloads_from_pending_writes(writes)
+    return _unanswered_payloads(saved)
 
 
 async def pending_input_requested_events(

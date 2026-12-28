@@ -14,6 +14,11 @@ export type ApprovalDecisionType = 'approve' | 'edit' | 'reject'
 export interface ApprovalAction {
   cost_required?: boolean
   cost_preview?: unknown
+  registered_tool?: boolean
+  tool_label?: string
+  account_label?: string
+  destination?: string
+  approval_reason?: string
   name: string
   args: unknown
   description: string | null
@@ -89,7 +94,7 @@ export interface RunStatusView {
   completed_at: string | null
 }
 
-export type StopScope = 'agent' | 'user' | 'mcp_server'
+export type StopScope = 'agent' | 'user' | 'mcp_server' | 'tool'
 
 export interface EmergencyStopState {
   block_received: boolean
@@ -106,6 +111,7 @@ export interface EmergencyStopView {
   id: string
   scope_type: StopScope
   scope_id: string
+  resource_key?: string | null
   scope_name: string
   status: 'active' | 'released'
   reason: string

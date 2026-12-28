@@ -20,6 +20,7 @@ from app.schemas.conversation_graph_input import (
     agent_inbox_metadata,
     public_steer_metadata,
 )
+from app.tool_gateway.names import dispatch_target
 
 if TYPE_CHECKING:
     from app.services.ag_ui_snapshot_history import SnapshotMessageRef
@@ -111,6 +112,8 @@ def _visible_message(
                 if not isinstance(call, Mapping):
                     continue
                 call_id, tool_name = call.get("id"), call.get("name")
+                if tool_name == "call_tool":
+                    tool_name, _ = dispatch_target(call.get("args")) or (None, None)
                 if (
                     isinstance(call_id, str)
                     and call_id

@@ -7,7 +7,7 @@ import { useTranslations } from 'next-intl'
 import { LinkRequiredToggle } from '@/components/agent/link-required-context'
 import { SkillQualityInline } from '@/components/skill/skill-quality-inline'
 import { Button } from '@/components/ui/button'
-import type { McpToolWithServer } from '@/lib/types/mcp'
+import type { McpToolBrief } from '@/lib/types'
 import type { Skill } from '@/lib/types/skill'
 import type { ToolInstance } from '@/lib/types/tool'
 
@@ -26,13 +26,14 @@ export function CurrentColumn({
 }: {
   readonly total: number
   readonly tools: readonly ToolInstance[]
-  readonly mcpTools: readonly McpToolWithServer[]
+  readonly mcpTools: readonly McpToolBrief[]
   readonly skills: readonly Skill[]
   readonly onRemoveTool: (id: string) => void
   readonly onRemoveMcp: (id: string) => void
   readonly onRemoveSkill: (id: string) => void
 }) {
   const t = useTranslations('agent.visualSettings.toolsSkillsDialog')
+  const mcp = useTranslations('mcp.detail')
 
   return (
     <section className="flex min-h-0 min-w-0 flex-col">
@@ -58,7 +59,11 @@ export function CurrentColumn({
                 id={tool.id}
                 kind="mcp"
                 name={tool.name}
-                subtitle={`${tool.server_name} · MCP`}
+                subtitle={
+                  tool.unsupported_stdio
+                    ? mcp('unsupportedStdio')
+                    : [tool.server_name, 'MCP'].filter(Boolean).join(' · ')
+                }
                 onRemove={() => onRemoveMcp(tool.id)}
               />
             ))}

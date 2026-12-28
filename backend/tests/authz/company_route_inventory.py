@@ -91,6 +91,8 @@ E07_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"POST {_T}/models": CompanyRoute(_G, 201, False),
     f"PATCH {_T}/models/{{model_id}}": CompanyRoute(_G, 200, False),
     f"DELETE {_T}/models/{{model_id}}": CompanyRoute(_G, 204, False),
+    f"GET {_T}/connection-providers": CompanyRoute(_G, 200, False),
+    f"PUT {_T}/connection-providers/{{provider_key}}": CompanyRoute(_G, 200, False),
     f"GET {_T}/search-settings/tavily": CompanyRoute(_G, 200, False),
     f"PUT {_T}/search-settings/tavily": CompanyRoute(_G, 200, False),
     f"POST {_T}/search-settings/tavily/probe": CompanyRoute(_G, 200, False),
@@ -188,6 +190,7 @@ GUARDRAIL_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_GR}/tool-policies": CompanyRoute("SELF", 200, False),
     f"GET {_GR}/tool-policies/targets": CompanyRoute("GOVERNANCE", 200, False),
     f"PUT {_GR}/tool-policies/{{resource_key}}": CompanyRoute("GOVERNANCE", 200, False),
+    f"PUT {_GR}/tool-tiers/{{resource_key}}": CompanyRoute("GOVERNANCE", 200, False),
     f"POST {_GR}/tool-policies/{{resource_key}}/impact": CompanyRoute("GOVERNANCE", 200, False),
 }
 FILE_ROUTES: Final = frozenset({f"GET {_A}/{{tenant_id}}/exports/{{export_id}}/download"})

@@ -92,7 +92,7 @@ async def test_prepared_api_run_dispatches_exact_lease_without_post_marker_hydra
     assert "done" in output
     assert [api.seeded.root_model] == kit.SENDS
     assert reads == [None] and len(spies) == 1 and spies[0].compiled == []
-    assert api.server.discoveries == 1 and set(api.factory.closes().values()) == {1}
+    assert api.server.discoveries == 0 and set(api.factory.closes().values()) == {1}
     (material,) = materials
     assert material.versions["api_public_run_id"] == api.execution.public_run_id
     assert material.versions["api_key"] == str(api.key.id)
@@ -120,7 +120,7 @@ async def test_replay_of_accepted_run_keeps_the_same_envelope_without_rebuild(
         await runtime_service.execute_owned_wait(api.execution)
 
     assert replay.value.code == RUN_NOT_MATERIALIZABLE
-    assert [api.seeded.root_model] == kit.SENDS and api.server.discoveries == 1
+    assert [api.seeded.root_model] == kit.SENDS and api.server.discoveries == 0
     again = await apikit.rows(api)
     assert [e.id for e in again.envelopes] == [e.id for e in first.envelopes]
     assert [e.public_id for e in again.envelopes] == [api.execution.public_run_id]
@@ -194,7 +194,7 @@ async def test_registry_loss_terminalizes_without_rebuild(
         await runtime_service.execute_owned_wait(api.execution)
 
     assert missing.value.code == LEASE_MISSING
-    assert kit.SENDS == [] and api.server.discoveries == 1
+    assert kit.SENDS == [] and api.server.discoveries == 0
     state = await apikit.rows(api)
     assert state.run.status == "failed" and state.run.error_code == LEASE_MISSING
     assert [envelope.status for envelope in state.envelopes] == ["failed"]

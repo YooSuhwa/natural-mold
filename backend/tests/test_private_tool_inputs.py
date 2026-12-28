@@ -563,9 +563,16 @@ async def test_private_failures_do_not_echo_input(monkeypatch: pytest.MonkeyPatc
         }
     )
     assert tool
-    with pytest.raises(ToolException, match="Gmail delivery failed") as mail:
-        await tool.ainvoke({"to": EMAIL, "subject": "sample", "body": "sample"})
-    assert EMAIL not in str(mail.value)
+    mail = await tool.ainvoke(
+        {
+            "type": "tool_call",
+            "name": tool.name,
+            "id": "mail1",
+            "args": {"to": EMAIL, "subject": "sample", "body": "sample"},
+        }
+    )
+    assert mail.status == "error" and "Gmail delivery failed" in mail.content
+    assert EMAIL not in str(mail)
     monkeypatch.setattr(sdk, "call_tool", broken)
     lookup = sdk.as_langchain_tool(
         sdk.ToolDefinition(

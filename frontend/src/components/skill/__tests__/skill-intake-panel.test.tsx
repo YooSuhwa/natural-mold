@@ -24,6 +24,7 @@ test('31점 주의 항목은 확인한 판정에만 동의가 적용된다', asy
     expires_at,
     inspection: {
       score: 31,
+      allowed_tools: ['Read', 'Bash(git:*)'],
       complete: true,
       missing_checks: [],
       scripts: 0,
@@ -36,6 +37,7 @@ test('31점 주의 항목은 확인한 판정에만 동의가 적용된다', asy
   const { rerender } = render(ui('first'))
   const install = () => screen.getByRole('button', { name: '확인 후 설치' })
   expect(screen.getByText(/위험 점수 31/)).toBeVisible()
+  expect(screen.getByText(/Read, Bash.*사용 권한/)).toBeVisible()
   expect(install()).toBeDisabled()
   await user.click(screen.getByRole('checkbox'))
   expect(install()).toBeEnabled()

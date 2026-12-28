@@ -75,6 +75,11 @@ class MockMcpServer:
                 timeout=options.get("timeout") or httpx.Timeout(5.0),
             )
 
+        from app.config import settings
+
+        monkeypatch.setattr(
+            settings, "tool_gateway_executors", settings.tool_gateway_executors.replace("mcp", "")
+        )
         monkeypatch.setattr("app.mcp.sdk.outbound_http_client", client)
 
     def calls(self, method: str) -> int:

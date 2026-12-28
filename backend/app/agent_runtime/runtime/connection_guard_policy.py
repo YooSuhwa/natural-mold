@@ -30,6 +30,7 @@ from sqlalchemy import select
 from app.authz.attach_candidates import ATTACH_PERMISSIONS
 from app.authz.client import AuthzUnavailable
 from app.authz.conversation_agent_checks import current_authz
+from app.authz.credential_binding_scope import available_profile
 from app.authz.principal import Principal
 from app.authz.runtime_access_planner import RuntimeAccessPlan
 from app.authz.service import AuthzService
@@ -50,6 +51,7 @@ class GuardedTool:
     tenant_id: str | None
     resource_id: str | None = None
     account_user_id: str | None = None
+    profile_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,8 +74,17 @@ and not to another, so ``bound`` belongs to the tool's own resource (plan 1-A11)
 Recheck = Callable[[], Awaitable[bool | None]]
 
 
-def _binding_key(tool: GuardedTool) -> tuple[str, str, str, str | None]:
-    return (tool.credential_id, tool.resource_type, str(tool.resource_id), tool.account_user_id)
+type _BindingKey = tuple[str, str, str, str | None, str | None]
+
+
+def _binding_key(tool: GuardedTool) -> _BindingKey:
+    return (
+        tool.credential_id,
+        tool.resource_type,
+        str(tool.resource_id),
+        tool.account_user_id,
+        tool.profile_id,
+    )
 
 
 async def read_credential_states(tools: Sequence[GuardedTool]) -> dict[str, CredentialState]:
@@ -98,7 +109,7 @@ async def read_credential_states(tools: Sequence[GuardedTool]) -> dict[str, Cred
                 ).where(Credential.id.in_(ids))
             )
             found = {str(cid): (status, uid, key) for cid, status, uid, key in rows}
-            bindings: set[tuple[str, str, str, str | None]] = set()
+            bindings: set[_BindingKey] = set()
             if per_user:
                 bound = await db.execute(
                     select(
@@ -106,9 +117,16 @@ async def read_credential_states(tools: Sequence[GuardedTool]) -> dict[str, Cred
                         Binding.resource_type,
                         Binding.resource_id,
                         Binding.user_id,
-                    ).where(Binding.credential_id.in_(per_user))
+                        Binding.profile_id,
+                        Binding.is_default,
+                    ).where(Binding.credential_id.in_(per_user), available_profile())
                 )
-                bindings = {(str(c), t, str(r), str(u)) for c, t, r, u in bound}
+                for credential, kind, resource, user, profile, default in bound:
+                    key = (str(credential), kind, str(resource), str(user))
+                    if profile:
+                        bindings.add((*key, str(profile)))
+                    if default:
+                        bindings.add((*key, None))
         for tool in group:
             if tool.credential_id not in found:
                 continue
@@ -131,6 +149,7 @@ class ConnectionGuardPolicy:
     notify_connection_owners: bool = True
     resources: Mapping[str, tuple[str, str]] = field(default_factory=dict)
     """Tool name -> ``(resource type, id)`` for every configured tool, credentialed or not."""
+    missing_profiles: Mapping[str, dict[str, Any]] = field(default_factory=dict)
     prepared_at: datetime = field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None))
     """Built right after the run read its credentials: a credential changed since then (another
     run's refresh, a reconnect) is not the one a later 401 refused."""
@@ -147,16 +166,37 @@ def _safe_name(raw: str, fallback: str) -> str:
 
 
 def _config_for(tool: BaseTool, configs: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | None:
+    from app.tool_gateway.registry import stored_name
+    from app.tools.keys import ref_of
+
+    ref = ref_of(tool)
+    for config in configs:
+        if config.get("definition_key") == "provider":
+            if ref.key == config.get("resource_key"):
+                return config
+            continue
+        if name := stored_name(config):
+            key = (
+                f"mcp:{config['mcp_tool_id']}"
+                if config.get("mcp_tool_id")
+                else f"tool:{config.get('tool_id')}"
+            )
+            if name == tool.name and ref.key == key:
+                return config
+        elif config.get("mcp_tool_id") and ref.key == f"mcp:{config['mcp_tool_id']}":
+            return config
     auth = getattr(tool, "_auth_context", None)
     if auth is not None:
         original = getattr(getattr(tool, "_original_tool", None), "name", tool.name)
         for config in configs:
+            if stored_name(config):
+                continue
             name = config.get("mcp_tool_name", config.get("name"))
             if config.get("mcp_server_id") == auth.server_id and name in (original, tool.name):
                 return config
         return None
     for config in configs:
-        if config.get("mcp_server_url"):
+        if stored_name(config) or config.get("mcp_server_url"):
             continue
         fallback = str(config.get("definition_key") or "tool")
         if _safe_name(str(config.get("name") or ""), fallback) == tool.name:
@@ -165,6 +205,8 @@ def _config_for(tool: BaseTool, configs: Sequence[Mapping[str, Any]]) -> Mapping
 
 
 def _resource_of(config: Mapping[str, Any]) -> tuple[str, str] | None:
+    if config.get("definition_key") == "provider" and config.get("resource_key"):
+        return ("provider", str(config["resource_key"]))
     if config.get("mcp_server_url"):
         found = config.get("mcp_server_id")
         return ("mcp_server", str(found)) if found else None
@@ -181,10 +223,15 @@ def _guarded(tool: BaseTool, config: Mapping[str, Any]) -> GuardedTool | None:
         resource_type="mcp_server" if mcp else "tool",
         resource_name=str(config.get("mcp_server_name") or config.get("name") or tool.name),
         credential_id=str(config["credential_id"]),
-        credential_mode="per_user" if config.get("credential_mode") == "per_user" else "shared",
+        credential_mode=(
+            "per_user"
+            if config.get("credential_mode") == "per_user" or config.get("profile_id")
+            else "shared"
+        ),
         tenant_id=str(config["tenant_id"]) if config.get("tenant_id") else None,
         resource_id=config.get("mcp_server_id") if mcp else config.get("tool_id"),
         account_user_id=config.get("credential_subject_user_id"),
+        profile_id=config.get("profile_id"),
     )
 
 
@@ -234,10 +281,27 @@ def build_connection_guard_policy(
     guarded: dict[str, GuardedTool] = {}
     matched: dict[str, Mapping[str, Any]] = {}
     resources: dict[str, tuple[str, str]] = {}
+    missing_profiles: dict[str, dict[str, Any]] = {}
     for tool in tools:
         config = _config_for(tool, configs)
         if config is not None and (found := _resource_of(config)) is not None:
             resources[tool.name] = found
+            if found[0] == "provider" and (
+                not config.get("profile_id") or config.get("connection_required")
+            ):
+                missing_profiles[tool.name] = {
+                    "resource_type": "provider",
+                    "resource_id": found[1],
+                    "resource_name": config["name"],
+                    "definition_key": config["provider_definition_key"],
+                    "tool_names": [tool.name],
+                    "fixable_by": "me",
+                    "connect": {
+                        "kind": "binding",
+                        "provider_key": config["provider_key"],
+                        "profile_id": config.get("profile_id"),
+                    },
+                }
         item = _guarded(tool, config) if config is not None else None
         if item is not None and config is not None:
             guarded[tool.name], matched[tool.name] = item, config
@@ -250,6 +314,7 @@ def build_connection_guard_policy(
         actor_user_id=cfg.caller_user_id or cfg.agent_owner_user_id or cfg.user_id,
         notify_connection_owners=cfg.room_execution is None,
         resources=resources,
+        missing_profiles=missing_profiles,
     )
 
 

@@ -123,12 +123,30 @@ class AgentGuardrailUpdate(BaseModel):
 
 
 ApprovalModeName = Literal["always", "when", "never"]
-ToolPolicyKind = Literal["mcp_server", "mcp_tool", "tool", "builtin", "skill", "agent"]
+ToolPolicyKind = Literal["mcp_server", "mcp_tool", "tool", "builtin", "skill", "agent", "provider"]
+
+
+class ToolTierUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    risk_tier: int | None = Field(strict=True, ge=0, le=3)
+    tool_fingerprint: str | None = Field(default=None, max_length=64)
+
+
+class ToolTierOut(BaseModel):
+    resource_key: str
+    base_tier: int
+    risk_tier: int | None
+    effective_tier: int
+    tool_fingerprint: str
 
 
 class ToolPolicyUpdate(BaseModel):
     """Every field empty removes the policy (the tool follows its risk level again)."""
 
+    max_calls_per_minute: int | None = Field(default=None, strict=True, gt=0, le=2_147_483_647)
+    preapprove_tier3: bool = Field(default=False, strict=True)
+    tool_fingerprint: str | None = Field(default=None, max_length=64)
     enabled: bool | None = None
     default_mode: ApprovalModeName | None = None
     allowed_modes: list[ApprovalModeName] | None = Field(default=None, min_length=1, max_length=3)
@@ -136,6 +154,9 @@ class ToolPolicyUpdate(BaseModel):
 
 
 class ToolPolicyOut(BaseModel):
+    max_calls_per_minute: int | None = None
+    preapprove_tier3: bool = False
+    preapproval_stale: bool = False
     resource_key: str
     resource_name: str
     enabled: bool | None
@@ -161,6 +182,11 @@ class ToolPolicyTarget(BaseModel):
     key: str
     name: str
     kind: ToolPolicyKind
+    base_tier: int | None = None
+    effective_tier: int | None = None
+    risk_tier: int | None = None
+    tool_fingerprint: str | None = None
+    tier_editable: bool = False
     server_key: str | None = None
     source: str | None = None
     risk_level: str | None = None

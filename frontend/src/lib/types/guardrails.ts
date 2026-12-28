@@ -167,7 +167,24 @@ export interface AgentGuardrailsUpdate {
 
 export type ToolPolicyMode = 'always' | 'when' | 'never'
 
+export interface ToolTier {
+  tierVersion?: string | null
+  base_tier?: number | null
+  risk_tier?: number | null
+  effective_tier?: number | null
+  tool_fingerprint?: string | null
+  tier_editable?: boolean
+}
+
+export interface ToolTierUpdate {
+  risk_tier: number | null
+  tool_fingerprint: string
+}
+
 export interface ToolPolicyUpdate {
+  max_calls_per_minute?: number | null
+  preapprove_tier3?: boolean
+  tool_fingerprint?: string
   enabled: boolean | null
   default_mode: ToolPolicyMode | null
   allowed_modes: ToolPolicyMode[] | null
@@ -175,6 +192,7 @@ export interface ToolPolicyUpdate {
 }
 
 export interface ToolPolicy extends ToolPolicyUpdate {
+  preapproval_stale?: boolean
   resource_key: string
   resource_name: string
   updated_at: string
@@ -190,10 +208,10 @@ export interface ToolPolicySaved {
   warnings: ToolPolicyWarning[]
 }
 
-export interface ToolPolicyTarget {
+export interface ToolPolicyTarget extends ToolTier {
   key: string
   name: string
-  kind: 'mcp_server' | 'mcp_tool' | 'tool' | 'builtin' | 'skill' | 'agent'
+  kind: 'mcp_server' | 'mcp_tool' | 'provider' | 'tool' | 'builtin' | 'skill' | 'agent'
   server_key?: string | null
   source?: string | null
   risk_level?: string | null

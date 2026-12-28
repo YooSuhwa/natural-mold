@@ -434,7 +434,7 @@ async def test_the_owner_decides_an_api_request_in_the_inbox(client, db, monkeyp
     body, _headers, _seen = await _wait(client, db, monkeypatch)
     row = await _request()
 
-    async def pending(*_args: Any) -> list[dict[str, Any]]:
+    async def pending(*_args: Any, raise_on_unavailable: bool = False) -> list[dict[str, Any]]:
         return [{"id": "intr-api", "value": approval_payload(), "ns": []}]
 
     started: list[dict[str, Any]] = []

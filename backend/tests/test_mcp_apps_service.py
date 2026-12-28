@@ -181,7 +181,9 @@ async def _seed(db: AsyncSession) -> SeededMcpApp:
             structured_content={"temperature": 23},
         ),
     )
-    await db.commit()
+    from tests.tool_gateway.dispatch_policy import allow_registered_call
+
+    await allow_registered_call(db, sibling)
     return SeededMcpApp(agent, conversation, run, server, origin, sibling, binding_id)
 
 
@@ -963,3 +965,37 @@ async def test_current_state_strips_wrong_run_mcp_app_artifact(
     snapshot = await load_thread_state_snapshot(seeded.conversation, unit_context(TEST_USER_ID))
 
     assert "artifact" not in snapshot.values["messages"][0]
+
+
+async def test_a_widget_cannot_reuse_its_originating_chat_approval(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy import select
+
+    from app.models import ResourcePolicy
+
+    seeded = await _seed(db)
+    context = await mcp_apps_service.authorize_binding(
+        db,
+        conversation_id=seeded.conversation.id,
+        run_id=seeded.run.id,
+        tool_call_id="tool-call-1",
+        context=unit_context(TEST_USER_ID),
+    )
+    policy = await db.scalar(
+        select(ResourcePolicy).filter_by(resource_key=f"mcp:{seeded.sibling.id}")
+    )
+    assert policy
+    await db.delete(policy)
+    await db.commit()
+
+    async def unexpected(**_kwargs: Any) -> None:
+        pytest.fail("the widget must not dispatch without a current company allowance")
+
+    monkeypatch.setattr(mcp_apps_service, "call_mcp_tool_once", unexpected)
+    with pytest.raises(McpAppsError) as failure:
+        await mcp_apps_service.call_bound_tool(
+            db, context, tool_name="refresh_weather", arguments={}
+        )
+    assert failure.value.status_code == 403
+    assert "승인이 필요합니다" in failure.value.message

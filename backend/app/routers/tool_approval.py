@@ -174,6 +174,7 @@ async def _approval_table(db, context, agent_id):
                 **availability(mine, ref.name == "execute_in_skill"),
                 key=ref.key,
                 name=ref.name,
+                label=ref.label,
                 source=ref.source,
                 level=level.value,
                 locked=any(cell.layer in tool_modes.COMPANY_FIXED for cell in mine),

@@ -76,7 +76,26 @@ def test_the_relay_url_keeps_the_path_and_the_token_seals_the_upstream() -> None
         "tools": ["send"],
         "resources": False,
         "https_only": True,
+        "private": False,
     }
+
+
+@pytest.mark.parametrize(
+    ("allowed", "env", "private"),
+    [
+        ("mcp.corp.example", "production", True),
+        ("*.corp.example", "production", True),
+        ("other.corp.example", "production", False),
+        ("", "production", False),
+    ],
+)
+def test_the_operators_exemption_reaches_the_relay(
+    monkeypatch: pytest.MonkeyPatch, allowed: str, env: str, private: bool
+) -> None:
+    monkeypatch.setattr(settings, "outbound_private_allowed_hosts", allowed)
+    monkeypatch.setattr(settings, "app_env", env)
+    route = _route(url="https://mcp.corp.example/mcp")
+    assert _open(route.token())[1]["private"] is private
 
 
 def test_every_request_gets_its_own_token() -> None:

@@ -276,6 +276,9 @@ async def test_confirm_build_links_mcp_tools(db: AsyncSession):
     assert len(agent.tool_links) == 0
     linked_ids = {link.mcp_tool_id for link in agent.mcp_tool_links}
     assert linked_ids == {mt.id for mt in mcp_tools}
+    assert {link.mcp_tool_id: link.call_name for link in agent.mcp_tool_links} == {
+        tool.id: tool.name for tool in mcp_tools
+    }
 
 
 @pytest.mark.asyncio

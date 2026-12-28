@@ -3,16 +3,22 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Collection
+from collections.abc import Awaitable, Callable, Collection, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Final, Literal
 from uuid import UUID
 
 from langgraph.errors import GraphBubbleUp
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
+from app.agent_runtime.write_failure import UnconfirmedEffectText
+from app.authz.conversation_run_scope import same_conversation_predicate
 from app.chat_recovery.fence import RunFence, lock_run_fence, open_run_session
+from app.models.conversation_child_task import ConversationChildTask
 from app.models.conversation_run import ConversationRun, ConversationRunToolReceipt
 
 AUTH_REJECTED: Final = "auth_rejected"
@@ -27,6 +33,11 @@ class ToolRecoveryBlocked(GraphBubbleUp):
         super().__init__(code)
         self.code = code
 
+    def __str__(self) -> str:
+        if self.code == "recovery_effect_unconfirmed":
+            return UnconfirmedEffectText(self.code)
+        return super().__str__()
+
 
 @dataclass(frozen=True, slots=True)
 class ToolDispatch:
@@ -40,6 +51,7 @@ class ToolDispatch:
     delegation_id: UUID | None = None
     main_read: bool = False
     opens_delegation: bool = False
+    resource_key: str | None = None
 
     @property
     def invocation_id(self) -> UUID | None:
@@ -55,6 +67,61 @@ class ToolDispatch:
     @property
     def effect_kind(self) -> str:
         return "read" if self.read_only else "external_write"
+
+
+@dataclass(frozen=True, slots=True)
+class ApprovedCall:
+    run_id: UUID
+    call_id: str
+    tool_name: str
+    resource_key: str
+    grant_id: UUID
+
+
+_approved: ContextVar[ApprovedCall | None] = ContextVar("approved_tool", default=None)
+
+
+@contextmanager
+def approved_call(approval: ApprovedCall) -> Iterator[None]:
+    token = _approved.set(approval)
+    try:
+        yield
+    finally:
+        _approved.reset(token)
+
+
+def is_approved_call(call_id: str) -> bool:
+    """Whether the call being made already used the approval a person gave it."""
+    approved = _approved.get()
+    return approved is not None and approved.call_id == call_id
+
+
+@dataclass(slots=True)
+class DispatchDetails:
+    call: ToolDispatch
+    resource_key: str | None = None
+    grant_id: UUID | None = None
+    outcome: str | None = None
+    claim: Callable[[], Awaitable[None]] | None = None
+
+
+_current: ContextVar[DispatchDetails | None] = ContextVar("tool_dispatch", default=None)
+
+
+@contextmanager
+def dispatch_scope(
+    call: ToolDispatch, claim: Callable[[], Awaitable[None]] | None = None
+) -> Iterator[None]:
+    token = _current.set(DispatchDetails(call, call.resource_key, claim=claim))
+    try:
+        yield
+    finally:
+        _current.reset(token)
+
+
+def current_dispatch(call_id: str) -> DispatchDetails | None:
+    current = _current.get()
+    return current if current and current.call.call_id == call_id else None
 
 
 async def reserve_dispatch(fence: RunFence, call: ToolDispatch) -> dict[str, Any] | None:
@@ -85,8 +152,28 @@ async def reserve_locked(
 
             if not local_recovery_call(fence, call):
                 raise ToolRecoveryBlocked("recovery_tool_not_allowed")
+        current = current_dispatch(call.call_id)
+        resource_key = current.resource_key if current else call.resource_key
+        grant_id = current.grant_id if current else None
+        approved = _approved.get()
+        if (
+            approved
+            and approved.run_id == fence.run_id
+            and approved.call_id == call.call_id
+            and approved.tool_name == call.tool_name
+        ):
+            resource_key, grant_id = approved.resource_key, approved.grant_id
         db.add(
             ConversationRunToolReceipt(
+                resource_key=resource_key,
+                approval_grant_id=grant_id,
+                outcome=(
+                    current.outcome
+                    if current and current.outcome
+                    else None
+                    if call.read_only
+                    else "unknown"
+                ),
                 tenant_id=fence.tenant.tenant_id,
                 org_id=fence.tenant.org_id,
                 run_id=fence.run_id,
@@ -127,12 +214,13 @@ async def confirm_dispatch(
     result: dict[str, Any] | None,
     *,
     status: Literal["completed", "auth_rejected"] = "completed",
+    outcome: Literal["success", "refused", "tool_error"] | None = None,
 ) -> None:
     """Close the started receipt; ``auth_rejected`` keeps the auth error result the model
     received (``result``) for a later recovery generation of the run."""
     async with open_run_session(fence) as db:
         await lock_run_fence(db, fence)
-        await confirm_locked(db, fence, call, result, status)
+        await confirm_locked(db, fence, call, result, status, outcome=outcome)
         if fence.contract_version is not None:
             from app.services.execution_contract.effects import complete_tool
 
@@ -146,6 +234,8 @@ async def confirm_locked(
     call: ToolDispatch,
     result: dict[str, Any] | None,
     status: str,
+    *,
+    outcome: Literal["success", "refused", "tool_error"] | None = None,
 ) -> None:
     receipt = await db.get(ConversationRunToolReceipt, (fence.run_id, call.storage_id))
     if (
@@ -159,6 +249,8 @@ async def confirm_locked(
         raise ToolRecoveryBlocked("tool_receipt_conflict")
     receipt.result_json = result
     receipt.status = status
+    if receipt.outcome in (None, "unknown"):
+        receipt.outcome = "refused" if status == AUTH_REJECTED else outcome or "success"
 
 
 async def blocking_receipt_code(
@@ -178,7 +270,11 @@ async def blocking_receipt_code(
     receipt = ConversationRunToolReceipt
     rows = await db.execute(
         select(
-            receipt.tool_call_id, receipt.effect_kind, receipt.status, receipt.result_json.is_(None)
+            receipt.tool_call_id,
+            receipt.effect_kind,
+            receipt.status,
+            receipt.result_json.is_(None),
+            receipt.outcome,
         ).where(receipt.run_id == run_id)
     )
     local = frozenset()
@@ -189,7 +285,9 @@ async def blocking_receipt_code(
     images = None
     confirmed = set(completed_call_ids)
     missing = False
-    for call_id, effect, status, missing_result in rows:
+    for call_id, effect, status, missing_result, outcome in rows:
+        if effect != "read" and status == "completed" and outcome == "unknown":
+            return "recovery_effect_unconfirmed"
         if (
             call_id in local
             and effect == "external_write"
@@ -220,3 +318,75 @@ async def blocking_receipt_code(
         if status in ("completed", AUTH_REJECTED) and missing_result and call_id not in confirmed:
             missing = True
     return "tool_result_unavailable" if missing else None
+
+
+CallEnding = Literal["unconfirmed", "finished"]
+
+
+async def call_endings(
+    db: AsyncSession,
+    tenant_id: UUID,
+    run_id: UUID,
+    call_ids: Collection[str],
+    *,
+    asked: Collection[str],
+) -> dict[str, CallEnding]:
+    """How calls whose answer this chat does not hold ended, for those that may have an effect.
+
+    ``unconfirmed``: a write that left and got no answer. ``finished``: a write that was
+    answered before its answer was lost. A delegated call is unconfirmed when the child wrote
+    something: what its runs, the one that started it and those that resumed it, sent beyond the
+    calls the chat itself ``asked`` for.
+    """
+    receipt, child, this = (
+        ConversationRunToolReceipt,
+        ConversationChildTask,
+        aliased(ConversationRun),
+    )
+    wrote = and_(
+        receipt.effect_kind != "read",
+        receipt.status != AUTH_REJECTED,
+        receipt.outcome.is_distinct_from("refused"),
+    )
+    here = (
+        select(ConversationRun.id)
+        .join(this, same_conversation_predicate(this))
+        .where(this.id == run_id, this.tenant_id == tenant_id)
+    )
+    runs = (
+        select(
+            child.tool_call_id, child.run_id.label("first"), child.current_run_id.label("run_id")
+        )
+        .where(child.run_id.in_(here), child.tool_call_id.in_(call_ids))
+        .cte("child_runs", recursive=True)
+    )
+    runs = runs.union(
+        select(runs.c.tool_call_id, runs.c.first, ConversationRun.parent_run_id)
+        .join(runs, ConversationRun.id == runs.c.run_id)
+        .where(runs.c.run_id != runs.c.first, ConversationRun.source == "resume")
+    )
+    delegated = await db.execute(
+        select(runs.c.tool_call_id, receipt.tool_call_id).outerjoin(
+            receipt, and_(receipt.run_id == runs.c.run_id, receipt.run_id.in_(here), wrote)
+        )
+    )
+    children: dict[str, set[str | None]] = {}
+    for call_id, sent in delegated:
+        children.setdefault(call_id, set()).add(sent)
+    own = await db.execute(
+        select(receipt.tool_call_id, receipt.status, receipt.outcome).where(
+            receipt.run_id.in_(here),
+            receipt.tool_call_id.in_(set(call_ids) - children.keys()),
+            wrote,
+        )
+    )
+    endings: dict[str, CallEnding] = {}
+    for call_id, status, outcome in own:
+        if status == "completed" and outcome == "success":
+            endings.setdefault(call_id, "finished")
+        else:
+            endings[call_id] = "unconfirmed"
+    for call_id, sent in children.items():
+        if sent - {None, *asked}:
+            endings[call_id] = "unconfirmed"
+    return endings

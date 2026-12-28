@@ -56,6 +56,7 @@ class BuildSkillDependencyTools(Protocol):
         agent_id: str | None,
         org_id: str | None,
         tenant_id: str | None,
+        evaluation: bool = False,
     ) -> list[dict[str, Any]]: ...
 
 

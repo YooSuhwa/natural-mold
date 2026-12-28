@@ -7,6 +7,7 @@ import AgentSettingsPage from '@/app/agents/[agentId]/settings/page'
 import { SettingsPanel } from '@/app/agents/[agentId]/settings/_components/right-panel/settings-panel'
 import { ApiError } from '@/lib/api/errors'
 import { DelegationDeclinedError } from '@/lib/sharing/delegation-confirm-request'
+import type { AgentReadiness } from '@/lib/types/readiness'
 import { mockAgent, mockConversation, mockToolList } from '../mocks/fixtures'
 
 vi.mock('next/link', () => ({
@@ -602,6 +603,49 @@ describe('AgentSettingsPage', () => {
       expect.objectContaining({ mcp_tool_ids: ['mcp-tool-1'] }),
     )
   })
+
+  it.each(['폼', '비주얼'])(
+    'connects the tool a skill lacks from the %s tab and saves it with the agent',
+    async (tab) => {
+      const skills = [{ id: 'skill-1', name: 'Deep Research' }]
+      mockUseAgent.mockReturnValue({ data: { ...fullAgent, skills }, isLoading: false })
+      mockUseTools.mockReturnValue({ data: mockToolList })
+      mockUseTriggers.mockReturnValue({ data: [] })
+      server.use(
+        http.get('*/api/agents/agent-1/readiness', () =>
+          HttpResponse.json({
+            overall: 'limited',
+            items: [
+              {
+                kind: 'skill_tool',
+                agent_id: 'agent-1',
+                id: 'skill-1',
+                name: 'Deep Research',
+                required: false,
+                result: 'unavailable',
+                missing_tools: ['research_search'],
+                action: { type: 'link_tool' },
+                candidates: [{ kind: 'tool', id: 'tool-2', name: '회사 검색' }],
+              },
+            ],
+          } satisfies AgentReadiness),
+        ),
+      )
+      const user = userEvent.setup()
+      render(
+        <AgentSettingsPage
+          params={{ agentId: 'agent-1' } as unknown as Promise<{ agentId: string }>}
+        />,
+      )
+      await user.click(screen.getByRole('tab', { name: tab }))
+      await user.click(await screen.findByRole('button', { name: '회사 검색 연결' }))
+      await user.click(within(screen.getByRole('banner')).getByRole('button', { name: '저장' }))
+
+      expect(mockUpdateAgent).toHaveBeenCalledWith(
+        expect.objectContaining({ tool_ids: ['tool-1', 'tool-2'] }),
+      )
+    },
+  )
 
   it('uses the draft-owned runtime policy with the selected model context window', async () => {
     mockUseAgent.mockReturnValue({ data: fullAgent, isLoading: false })

@@ -18,6 +18,7 @@ import { CredentialPicker } from '@/components/credential/credential-picker'
 import { CredentialModeControl } from '@/components/readiness/credential-mode-control'
 import { ResourceShareButton, SharedWithMeBadge } from '@/components/sharing/resource-share-button'
 import { ToolRunPanel } from './tool-run-panel'
+import { ManagedToolTier } from '@/features/tool-approval/components/managed-tool-tier'
 import { ApprovalDefaultControl } from '@/features/tool-approval/components/approval-default-control'
 import type { ToolApprovalToolV1 } from '@/lib/types/runtime-policy'
 import {
@@ -161,6 +162,9 @@ function ToolDetailDialogInner({ toolId, open, onOpenChange }: Props) {
               />
             ) : null}
 
+            {tool.effective_tier != null ? (
+              <ManagedToolTier target={tool} toolId={tool.id} canEdit={canEdit} />
+            ) : null}
             {canEdit ? (
               <ApprovalDefaultControl
                 id={`tool-${tool.id}`}

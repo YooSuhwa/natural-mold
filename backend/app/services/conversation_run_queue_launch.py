@@ -10,6 +10,7 @@ from typing import Any
 from fastapi import HTTPException
 from sqlalchemy import select
 
+from app.agent_runtime.memory_paths import origin_run_path
 from app.agent_runtime.run_error_codes import ROOM_BUDGET_RUN_CODES, run_error_code
 from app.agent_runtime.runtime_config import AgentConfig
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
@@ -278,6 +279,13 @@ async def _launch_claimed_input(
             if (routed := await routed_model_id(db, run.id)) is not None:
                 resolve_options["routed_model_id"] = routed
             left_out = await resume_left_out(db, run.id) if queued.source == "resume" else None
+            if (
+                command is not None
+                and command.source == "resume"
+                and command.parent is not None
+                and source != ROOM_SOURCE
+            ):
+                resolve_options["run_path"] = await origin_run_path(db, command.parent)
             with connections_strict(left_out):
                 resolved: AgentConfig = await facade_attr("resolve_agent_context")(
                     db,

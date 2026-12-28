@@ -7,6 +7,9 @@ AG_UI_ROOT = "/api/conversations/{conversation_id}/ag-ui"
 COMPANY_POLICY = "/api/tenants/{tenant_id}/guardrails/conversation-gate"
 COMPANY_PREVIEW = COMPANY_POLICY + "/preview"
 
+_SIGN_IN_CALLBACK = re.compile(
+    r"/(?:api/oauth2-credential/callback|api/connections/oauth/callback|auth/callback/[^/]+)/?$"
+)
 _AG_UI_PATH = re.compile(r"^/api/conversations/[^/]+/ag-ui(?:/|$)")
 _POLICY_PATH = re.compile(r"^/api/tenants/[^/]+/guardrails/conversation-gate(/preview)?/?$")
 _GRANT_PATH = re.compile(r"/api/grants/[^/]+/?")
@@ -39,6 +42,9 @@ class ConversationAccessFilter(logging.Filter):
         if not isinstance(args, tuple) or len(args) != 5 or not isinstance(args[2], str):
             return True
         path = args[2].partition("?")[0]
+        if _SIGN_IN_CALLBACK.search(path):
+            record.args = (args[0], args[1], path, args[3], args[4])
+            return True
         if path.startswith("/api/moldy/private/"):
             route = "/api/moldy/private"
         elif _AG_UI_PATH.match(path):

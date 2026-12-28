@@ -11,6 +11,7 @@ from app.authz.attach_rules import require_attachable
 from app.authz.error_codes import authorization_error
 from app.authz.org_context import OrgContext
 from app.authz.registration_state import registered
+from app.authz.service import AuthzService
 from app.authz.tool_blocks import blocked_tool_ids
 from app.authz.tool_definitions import DefinitionPin
 from app.exceptions import AppError
@@ -56,7 +57,7 @@ async def inherit(db: AsyncSession, skill: Skill, old: UUID | None, new: UUID) -
         )
 
 
-async def _version(db: AsyncSession, ctx: OrgContext, r: Requirement) -> str:
+async def requirement_version(db: AsyncSession, ctx: OrgContext, r: Requirement) -> str:
     key = r.target_id
     if r.kind == "mcp":
         await _validate_mcp_tool_ids_owned(db, [key], ctx)
@@ -79,7 +80,11 @@ def tag(skill: Skill) -> str:
     return '"' + str(skill.current_revision_id or skill.updated_at.isoformat()) + '"'
 
 
-async def view(db: AsyncSession, skill: Skill, ctx: OrgContext) -> RequirementView:
+async def view(
+    db: AsyncSession, skill: Skill, ctx: OrgContext, authz: AuthzService
+) -> RequirementView:
+    from app.skills.catalog_bindings import declared_tools
+
     count = await db.scalar(
         select(func.count())
         .select_from(AgentSkillLink)
@@ -95,7 +100,7 @@ async def view(db: AsyncSession, skill: Skill, ctx: OrgContext) -> RequirementVi
     for row in await rows(db, skill.current_revision_id):
         value = Requirement.model_validate(row)
         try:
-            current = await _version(db, ctx, value)
+            current = await requirement_version(db, ctx, value)
         except (AppError, HTTPException) as error:
             code = error.status if isinstance(error, AppError) else error.status_code
             if code not in {400, 403, 404, 409}:
@@ -107,12 +112,15 @@ async def view(db: AsyncSession, skill: Skill, ctx: OrgContext) -> RequirementVi
         else:
             unresolved[row.logical_key] = "inspection_required"
         result.append(value)
+    declared, turned_off = await declared_tools(db, ctx, skill, authz, result)
     return RequirementView(
         etag=tag(skill),
         revision_id=skill.current_revision_id,
         affected_links=count or 0,
         requirements=result,
         unresolved=unresolved,
+        declared=declared,
+        turned_off=turned_off,
     )
 
 
@@ -126,7 +134,7 @@ async def save(
         raise authorization_error("stale_version")
     ctx = member_of(scope)
     skill = await load_for_change(db, skill.id, scope)
-    versions = {r.logical_key: await _version(db, ctx, r) for r in body.requirements}
+    versions = {r.logical_key: await requirement_version(db, ctx, r) for r in body.requirements}
     parent = await prepare_mutation_parent(db, skill=skill, user_id=ctx.user_id)
     revision = await create_manual_revision(
         db,

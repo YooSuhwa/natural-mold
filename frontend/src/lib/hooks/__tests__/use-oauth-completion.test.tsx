@@ -72,6 +72,15 @@ describe('useOAuthCompletion', () => {
     expect(onCompleted).not.toHaveBeenCalled()
   })
 
+  it('keeps a connection profile callback separate from the current credential flow', () => {
+    const onCompleted = vi.fn()
+    renderHook(() => useOAuthCompletion({ credentialId: 'cred-1', onCompleted }), {
+      wrapper: wrapper(queryClient),
+    })
+    post({ type: 'moldy.oauth.completed', connectionId: 'profile-1' })
+    expect(onCompleted).not.toHaveBeenCalled()
+  })
+
   it('accepts a message without a credential id for the pending flow', () => {
     const onCompleted = vi.fn()
     renderHook(() => useOAuthCompletion({ credentialId: 'cred-1', onCompleted }), {

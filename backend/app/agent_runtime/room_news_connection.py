@@ -45,6 +45,7 @@ class _NewsCapability:
     policy: GatePolicy
     tool_id: UUID
     credential_id: UUID
+    profile_id: UUID | None
 
 
 class _NewsQuery(BaseModel):
@@ -118,6 +119,7 @@ def is_room_news_config(config: Mapping[str, Any]) -> bool:
         and config.get("name") == _NAME
         and config.get("tool_id") == str(handle.tool_id)
         and config.get("credential_id") == str(handle.credential_id)
+        and config.get("profile_id") == (str(handle.profile_id) if handle.profile_id else None)
     )
 
 
@@ -137,9 +139,10 @@ async def configure_room_news(db: AsyncSession, cfg: AgentConfig) -> None:
         return
     from app.agent_runtime.room_news_access import select_room_news
 
-    selection = await select_room_news(db, cfg.access_plan, context)
-    if selection is None:
+    selected = await select_room_news(db, cfg.access_plan, context)
+    if selected is None:
         return
+    selection, profile_id = selected
     cfg.tools_config = [
         *cfg.tools_config,
         {
@@ -147,13 +150,14 @@ async def configure_room_news(db: AsyncSession, cfg: AgentConfig) -> None:
             "name": _NAME,
             "tool_id": str(selection.tool_id),
             "credential_id": str(selection.credential_id),
+            **({"profile_id": str(profile_id)} if profile_id else {}),
             "credential_mode": "per_user",
             "room_credential_mode": "per_user",
             "credential_subject_user_id": str(context.credential_subject_user_id),
             "tenant_id": str(context.tenant_id),
             "room_news_policy_digest": room_policy_semantic_digest(policy),
             "_room_news": _NewsCapability(
-                context, policy, selection.tool_id, selection.credential_id
+                context, policy, selection.tool_id, selection.credential_id, profile_id
             ),
         },
     ]
@@ -265,12 +269,28 @@ async def require_news_receipt_access(
     await require_run_news_connection(db, context, run, selection.credential_id)
 
 
+def room_news_request(tool_id: UUID, call_id: str, query: str) -> Any:
+    from app.tool_gateway.executors.http import request_call
+    from app.tools.definitions.naver_search import news_definition
+
+    return request_call(
+        news_definition,
+        tool_id,
+        call_id,
+        {"query": query},
+        {"query": query, "display": 1, "start": 1},
+        "per_user",
+    )
+
+
 async def _news_count(capability: _NewsCapability, query: str, call_id: str) -> str:
     from app.agent_runtime.room_news_access import NEWS_HOST, room_news_headers
     from app.config import settings
     from app.conversation_gate.room_news_fields import checked_room_news_call
     from app.database import tenant_session
-    from app.outbound.destination import CredentialDestination, bind_destination
+    from app.outbound.destination import CredentialDestination
+    from app.tool_gateway.contracts import ToolCallContext
+    from app.tool_gateway.executors.http import execute_request
     from app.tools.definitions.naver_search import news_definition
     from app.tools.domain import ToolRunContext
 
@@ -308,14 +328,33 @@ async def _news_count(capability: _NewsCapability, query: str, call_id: str) -> 
             environment_proxies=False,
             follow_redirects=False,
         ) as client:
-            with bind_destination(CredentialDestination((NEWS_HOST,), False)):
-                response = await runner(
-                    ToolRunContext(
-                        parameters={"query": query, "display": 1, "start": 1},
-                        credentials=credentials,
-                        http_client=client,
-                    )
-                )
+            parameters = {"query": query, "display": 1, "start": 1}
+            result = await execute_request(
+                ToolCallContext.from_config(
+                    {
+                        "tenant_id": context.tenant_id,
+                        "org_id": context.org_id,
+                        "user_id": context.user_id,
+                        "agent_id": context.agent_id,
+                        "run_id": context.run_id,
+                        "conversation_id": context.conversation_id,
+                        "tool_id": selection.tool_id,
+                        "credential_id": selection.credential_id,
+                        "profile_id": capability.profile_id,
+                    }
+                ),
+                room_news_request(selection.tool_id, call_id, query),
+                definition=news_definition,
+                destination=CredentialDestination((NEWS_HOST,), False),
+                request=ToolRunContext(
+                    parameters=parameters,
+                    credentials=credentials,
+                    http_client=client,
+                ),
+            )
+        if result.outcome != "success":
+            raise _invalid()
+        response = result.content
         count = response.get("total") if isinstance(response, dict) else None
         if type(count) is not int or not 0 <= count < 2**63:
             raise ValueError

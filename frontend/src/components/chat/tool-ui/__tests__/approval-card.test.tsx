@@ -27,6 +27,11 @@ type ToolUiRender = {
       hitl_interrupt_id?: string | null
       allowed_decisions?: string[]
       session_consent_eligible?: boolean
+      tool_label?: string
+      account_label?: string
+      registered_tool?: boolean
+      destination?: string
+      approval_reason?: string
       cost_required?: boolean
       cost_preview?: unknown
       timeout_seconds?: number
@@ -61,6 +66,56 @@ vi.mock('@/lib/hooks/use-verified-conversation-title', () => ({
 }))
 
 describe('ApprovalCard', () => {
+  it('shows the reviewed account and destination with the reason for a new decision', () => {
+    function ApprovalUnderTest() {
+      return renderApproval({
+        args: {
+          approval_id: 'review-again',
+          tool_name: 'send_note',
+          tool_args: { count: 1 },
+          account_label: 'Sample account',
+          registered_tool: true,
+          destination: 'https://example.test',
+          approval_reason: 'account_changed',
+          allowed_decisions: ['approve', 'reject'],
+        },
+        status: { type: 'requires-action' },
+      })
+    }
+    render(
+      <HiTLContext.Provider value={{ onResumeDecisions: vi.fn() }}>
+        <ApprovalUnderTest />
+      </HiTLContext.Provider>,
+    )
+    expect(screen.getByText('send_note')).toBeVisible()
+    expect(screen.getByText('Sample account')).toBeVisible()
+    expect(screen.getByText('https://example.test')).toBeVisible()
+    expect(screen.getByText('changedAccount')).toBeVisible()
+  })
+
+  it('등록한 이름으로 도구를 보여 주고 호출용 이름은 숨긴다', () => {
+    function ApprovalUnderTest() {
+      return renderApproval({
+        args: {
+          approval_id: 'korean-name',
+          tool_name: 'http_39634a29',
+          tool_args: {},
+          tool_label: '상담 일정 조회',
+          registered_tool: true,
+          allowed_decisions: ['approve', 'reject'],
+        },
+        status: { type: 'requires-action' },
+      })
+    }
+    render(
+      <HiTLContext.Provider value={{ onResumeDecisions: vi.fn() }}>
+        <ApprovalUnderTest />
+      </HiTLContext.Provider>,
+    )
+    expect(screen.getByText('상담 일정 조회')).toBeVisible()
+    expect(document.body).not.toHaveTextContent('http_39634a29')
+  })
+
   function imageGroup(
     registerDecision: HiTLContextValue['registerDecision'],
     summary = 'photo',
@@ -966,6 +1021,7 @@ describe('ApprovalCard', () => {
     })
     expect(screen.getByRole('link', { name: 'reviewInbox' })).toHaveAttribute('href', '/approvals')
     expect(document.body).not.toHaveTextContent('private-marker')
+    expect(document.body).not.toHaveTextContent('unknown_operation')
   })
 
   it('falls back to approve+reject (no edit) when allowed_decisions is missing', () => {

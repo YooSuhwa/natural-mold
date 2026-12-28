@@ -21,6 +21,7 @@ import { DialogShell } from '@/components/shared/dialog-shell'
 import { CredentialBadge } from '@/components/marketplace/badges/credential-badge'
 import { OriginBadge } from '@/components/marketplace/badges/origin-badge'
 import { SupportBadge } from '@/components/marketplace/badges/support-badge'
+import { DeclaredTools } from '@/components/marketplace/declared-tools'
 import { ApiError } from '@/lib/api/client'
 import {
   useReviewInstallation,
@@ -327,7 +328,10 @@ function InstallWizardInner({
 
           {step === 'review' ? (
             inspect ? (
-              <p>{ti('marketHelp')}</p>
+              <div className="space-y-4">
+                <p>{ti('marketHelp')}</p>
+                <ToolsInUse item={item} />
+              </div>
             ) : (
               <ReviewStep item={item} nameOverride={nameOverride} setName={setNameOverride} />
             )
@@ -411,7 +415,6 @@ function ReviewStep({
   setName: (v: string) => void
 }) {
   const t = useTranslations('marketplace.installWizard.review')
-  const toolDependencies = item.execution_profile?.tool_dependencies ?? []
   return (
     <div className="space-y-4">
       <div className="text-sm text-muted-foreground">
@@ -437,12 +440,7 @@ function ReviewStep({
         ) : null}
       </div>
 
-      {toolDependencies.length > 0 ? (
-        <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-          {t('hostedTools')}{' '}
-          <span className="font-medium text-foreground">{toolDependencies.join(', ')}</span>
-        </div>
-      ) : null}
+      <ToolsInUse item={item} />
 
       <div className="space-y-1.5">
         <label htmlFor="name-override" className="block">
@@ -455,6 +453,18 @@ function ReviewStep({
           placeholder={item.name}
         />
       </div>
+    </div>
+  )
+}
+
+function ToolsInUse({ item }: { item: MarketplaceItem }) {
+  const t = useTranslations('marketplace.installWizard.review')
+  const tools = item.execution_profile?.tool_dependencies ?? []
+  if (tools.length === 0) return null
+  return (
+    <div className="space-y-1.5 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+      <p>{t('tools')}</p>
+      <DeclaredTools label={t('tools')} tools={tools} />
     </div>
   )
 }

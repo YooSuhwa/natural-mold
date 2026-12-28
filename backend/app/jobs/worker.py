@@ -61,6 +61,9 @@ class Worker:
         from app.services.memory_consolidation import register_jobs as register_consolidation
 
         register_consolidation()
+        from app.tool_gateway.descriptions import register_jobs as register_tool_descriptions
+
+        register_tool_descriptions()
         from app.services.memory_trigger_memo import register_jobs as register_trigger_memo
 
         register_trigger_memo()

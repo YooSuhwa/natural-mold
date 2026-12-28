@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz import audit_actions
 from app.authz.company_catalog import CREDENTIAL_ORGS_KEY, company_tier, with_designation
+from app.authz.credential_usage import require_credential_unused
 from app.authz.error_codes import authorization_error
 from app.authz.resource_lifecycle import on_resource_created, on_resource_deleted
 from app.credentials import tenant_encryption
@@ -218,6 +219,9 @@ async def delete_company_credential(
     credential = await _company_credential(mutation.db, tenant, credential_id)
     await require_unused(mutation.db, credential)
     _require_unused(tenant, credential)
+    await require_credential_unused(
+        mutation.db, credential, mutation.authz, viewer_id=mutation.actor.id
+    )
     deleted = await on_resource_deleted(mutation.db, credential, mode=mutation.authz.mode)
     tenant.settings = with_designation(tenant.settings, CREDENTIAL_ORGS_KEY, credential.id, None)
     await _audit(mutation, tenant, credential, audit_actions.TENANT_CREDENTIAL_DELETE, None)

@@ -5,9 +5,10 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.marketplace import SkillCredentialBinding
 from app.models.resource_credential_binding import ResourceCredentialBinding
 from app.models.skill import AgentSkillLink
-from tests.authz.d04_support import AuthzSwitch, add_server, allow, authz
+from tests.authz.d04_support import OTHER_ORG_ID, AuthzSwitch, add_server, allow, authz
 from tests.authz.e01_support import (
     OTHER_USER_ID,
     TEST_ORG_ID,
@@ -140,6 +141,94 @@ async def test_enforce_connects_my_credential_to_a_shared_resource(
     assert await _rows() == [(TEST_USER_ID, server.id, token.id)]
 
 
+async def test_delete_notice_names_the_server_only_while_the_user_can_use_it(
+    client: AsyncClient, db: AsyncSession, authz: AuthzSwitch
+) -> None:
+    server, _ = await add_server(db, owner=OTHER_USER_ID, name="일정 관리 서버")
+    server.credential_mode, server.credential_definition_key = "per_user", "mcp_oauth2"
+    await db.commit()
+    token = await add_credential(db, definition_key="mcp_oauth2")
+    target = f"mcp_server:{server.id}"
+    credential = f"credential:{token.id}"
+    authz.use(allow(("can_use", target), ("can_use", credential)))
+    response = await client.put(
+        f"{URL}/mcp_server/{server.id}", json={"credential_id": str(token.id)}
+    )
+    assert response.status_code == 200, response.text
+
+    authz.use(allow(("can_use", credential), ("can_delete", credential), ("can_use", target)))
+    blocked = await client.delete(f"/api/credentials/{token.id}")
+    assert blocked.status_code == 409, blocked.text
+    [use] = blocked.json()["error"]["details"]["resources"]
+    assert use.get("resource_name") == server.name
+
+    authz.use(allow(("can_use", credential), ("can_delete", credential)))
+    hidden = await client.delete(f"/api/credentials/{token.id}")
+    assert hidden.status_code == 409, hidden.text
+    [use] = hidden.json()["error"]["details"]["resources"]
+    assert use["resource_id"] == str(server.id)
+    assert not use.get("resource_name")
+    assert server.name not in hidden.text
+    assert await _rows() == [(TEST_USER_ID, server.id, token.id)]
+
+
+async def test_delete_notice_keeps_ids_for_skills_and_other_org_bindings(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    token = await add_credential(db)
+    skill = await add_skill(db, owner=TEST_USER_ID, slug="meeting-notes")
+    tool = await _per_user_tool(db)
+    tool.name = "다른 조직에 남은 연결"
+    other = await add_tool(db, owner=OTHER_USER_ID, name="다른 사람의 도구")
+    other.credential_id = token.id
+    db.add(
+        SkillCredentialBinding(
+            skill_id=skill.id,
+            user_id=TEST_USER_ID,
+            credential_id=token.id,
+            requirement_key="notes",
+        )
+    )
+    db.add(
+        ResourceCredentialBinding(
+            tenant_id=TEST_TENANT_ID,
+            org_id=OTHER_ORG_ID,
+            user_id=TEST_USER_ID,
+            resource_type="tool",
+            resource_id=tool.id,
+            credential_id=token.id,
+        )
+    )
+    await db.commit()
+    blocked = await client.delete(f"/api/credentials/{token.id}")
+    assert blocked.status_code == 409, blocked.text
+    resources = blocked.json()["error"]["details"]["resources"]
+    assert {(use["resource_type"], use["resource_id"]) for use in resources} == {
+        ("tool", str(tool.id)),
+        ("skill", str(skill.id)),
+    }
+    assert all("resource_name" not in use for use in resources)
+    assert other.name not in blocked.text and str(other.id) not in blocked.text
+
+
+async def test_delete_notice_for_a_shared_credential_does_not_list_the_owners_tools(
+    client: AsyncClient, db: AsyncSession, authz: AuthzSwitch
+) -> None:
+    token = await add_credential(db, owner=OTHER_USER_ID)
+    tool = await add_tool(db, owner=OTHER_USER_ID, name="소유자의 예약 도구")
+    tool.credential_id = token.id
+    await db.commit()
+    credential = f"credential:{token.id}"
+    authz.use(
+        allow(("can_use", credential), ("can_delete", credential), ("can_use", f"tool:{tool.id}"))
+    )
+    blocked = await client.delete(f"/api/credentials/{token.id}")
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["error"]["details"]["resources"] == []
+    assert str(tool.id) not in blocked.text
+    assert tool.name not in blocked.text
+
+
 async def test_another_users_connection_is_neither_listed_nor_removed(
     client: AsyncClient, db: AsyncSession
 ) -> None:
@@ -162,7 +251,7 @@ async def test_another_users_connection_is_neither_listed_nor_removed(
     assert (await client.put(f"{URL}/agent/{tool.id}", json={})).status_code == 422
 
 
-async def test_deleting_the_tool_or_the_credential_drops_connections(
+async def test_tool_delete_drops_its_binding_and_credential_delete_requires_disconnect(
     client: AsyncClient, db: AsyncSession
 ) -> None:
     tool, other_tool = await _per_user_tool(db), await _per_user_tool(db)
@@ -174,6 +263,18 @@ async def test_deleting_the_tool_or_the_credential_drops_connections(
         assert response.status_code == 200, response.text
     assert (await client.delete(f"/api/tools/{tool.id}")).status_code == 204
     assert await _rows() == [(TEST_USER_ID, other_tool.id, second.id)]
+    conflict = await client.delete(f"/api/credentials/{second.id}")
+    assert conflict.status_code == 409, conflict.text
+    assert conflict.json()["error"]["details"]["resources"] == [
+        {
+            "resource_type": "tool",
+            "resource_id": str(other_tool.id),
+            "resource_name": other_tool.name,
+            "is_default": True,
+        }
+    ]
+    assert await _rows() == [(TEST_USER_ID, other_tool.id, second.id)]
+    assert (await client.delete(f"{URL}/tool/{other_tool.id}")).status_code == 204
     assert (await client.delete(f"/api/credentials/{second.id}")).status_code == 204
     assert await _rows() == []
 

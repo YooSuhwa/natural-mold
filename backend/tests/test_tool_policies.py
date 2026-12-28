@@ -48,7 +48,7 @@ X, R = ToolRiskLevel.EXTERNAL_MUTATION, ToolRiskLevel.READ_ONLY
 RELAXED = {"write_internal": "approval_relaxable", "external_mutation": "approval_relaxable"}
 RULE = {"all": [{"source": "args", "path": "/to", "op": "ends_with", "value": "@corp.com"}]}
 SERVER = "mcp_server:s1"
-MAIL = ToolRef("mcp:t1", "send", SERVER)
+MAIL = ToolRef("mcp:t1", "sync_inbox", SERVER)
 NEVER = {"tools": {"mcp:t1": {"mode": "never"}}}
 ALWAYS = {"tools": {"mcp:t1": {"mode": "always"}}}
 
@@ -375,10 +375,19 @@ async def test_an_admin_saves_changes_and_removes_a_policy_and_each_step_is_audi
     _, tool = await add_server(db, name="Mail")
     key = f"mcp:{tool.id}"
 
-    saved = await client.put(f"{POLICIES}/{key}", json={"allowed_modes": ["always", "always"]})
-    again = await client.put(f"{POLICIES}/{key}", json={"allowed_modes": ["always"]})
+    saved = await client.put(
+        f"{POLICIES}/{key}",
+        headers={"If-Match": (await client.get(POLICIES)).headers["etag"]},
+        json={"allowed_modes": ["always", "always"]},
+    )
+    again = await client.put(
+        f"{POLICIES}/{key}",
+        headers={"If-Match": (await client.get(POLICIES)).headers["etag"]},
+        json={"allowed_modes": ["always"]},
+    )
     changed = await client.put(
         f"{POLICIES}/{key}",
+        headers={"If-Match": (await client.get(POLICIES)).headers["etag"]},
         json={
             "enabled": False,
             "allowed_modes": ["always", "when"],
@@ -387,7 +396,11 @@ async def test_an_admin_saves_changes_and_removes_a_policy_and_each_step_is_audi
         },
     )
     listed = await client.get(POLICIES)
-    removed = await client.put(f"{POLICIES}/{key}", json={})
+    removed = await client.put(
+        f"{POLICIES}/{key}",
+        headers={"If-Match": (await client.get(POLICIES)).headers["etag"]},
+        json={},
+    )
 
     assert saved.status_code == 200, saved.text
     body = saved.json()
@@ -436,11 +449,17 @@ async def test_a_saved_policy_is_what_the_next_run_reads(
     server_ref = f"mcp_server:{server.id}"
     ref = ToolRef(f"mcp:{tool.id}", "Mail-tool", server_ref)
 
-    off = await client.put(f"{POLICIES}/{server_ref}", json={"enabled": False})
+    off = await client.put(
+        f"{POLICIES}/{server_ref}",
+        headers={"If-Match": (await client.get(POLICIES)).headers["etag"]},
+        json={"enabled": False},
+    )
     async with TestSession() as check:
         closed = await resolve_tool_risk(check, TEST_TENANT_ID, "standard")
     on = await client.put(
-        f"{POLICIES}/{ref.key}", json={"enabled": True, "allowed_modes": ["never"]}
+        f"{POLICIES}/{ref.key}",
+        headers={"If-Match": (await client.get(POLICIES)).headers["etag"]},
+        json={"enabled": True, "allowed_modes": ["never"]},
     )
     async with TestSession() as check:
         opened = await resolve_tool_risk(check, TEST_TENANT_ID, "standard")
@@ -476,9 +495,17 @@ async def test_a_policy_a_run_would_refuse_is_not_saved(
     await make_admin(db)
     _, tool = await add_server(db)
     key = f"mcp:{tool.id}"
-    await client.put(f"{POLICIES}/{key}", json={"default_mode": "always"})
+    await client.put(
+        f"{POLICIES}/{key}",
+        headers={"If-Match": (await client.get(POLICIES)).headers["etag"]},
+        json={"default_mode": "always"},
+    )
 
-    response = await client.put(f"{POLICIES}/{key}", json=body)
+    response = await client.put(
+        f"{POLICIES}/{key}",
+        headers={"If-Match": (await client.get(POLICIES)).headers["etag"]},
+        json=body,
+    )
 
     assert response.status_code == 422, response.text
     row = await _stored(key)
@@ -534,7 +561,11 @@ async def test_another_companys_tool_is_not_found_like_a_typo(
     ]
 
     for key in keys:
-        saved = await client.put(f"{POLICIES}/{key}", json={"enabled": False})
+        saved = await client.put(
+            f"{POLICIES}/{key}",
+            headers={"If-Match": (await client.get(POLICIES)).headers["etag"]},
+            json={"enabled": False},
+        )
         preview = await client.post(f"{POLICIES}/{key}/impact", json={"enabled": False})
         assert (saved.status_code, preview.status_code) == (404, 404), key
         assert saved.json()["error"]["code"] == "TOOL_POLICY_TARGET_NOT_FOUND"
@@ -553,7 +584,11 @@ async def test_a_member_reads_the_policies_and_only_an_admin_changes_them(
 
     listed = await client.get(POLICIES)
     targets = await client.get(f"{POLICIES}/targets")
-    saved = await client.put(f"{POLICIES}/{key}", json={})
+    saved = await client.put(
+        f"{POLICIES}/{key}",
+        headers={"If-Match": (await client.get(POLICIES)).headers["etag"]},
+        json={},
+    )
     preview = await client.post(f"{POLICIES}/{key}/impact", json={"enabled": False})
 
     assert listed.status_code == 200
@@ -569,16 +604,28 @@ async def test_a_risky_tool_set_to_never_is_saved_with_a_warning_in_the_audit(
     client: AsyncClient, db: AsyncSession
 ) -> None:
     await make_admin(db)
-    tool = await add_tool(db, name="send_mail")
+    tool = await add_tool(db, name="sync_mail")
     key = f"tool:{tool.id}"
 
-    risky = await client.put(f"{POLICIES}/{key}", json={"allowed_modes": ["never"]})
-    read_only = await client.put(
-        f"{POLICIES}/builtin:current_datetime", json={"default_mode": "never"}
+    risky = await client.put(
+        f"{POLICIES}/{key}",
+        headers={"If-Match": (await client.get(POLICIES)).headers["etag"]},
+        json={"allowed_modes": ["never"]},
     )
-    asking = await client.put(f"{POLICIES}/builtin:execute", json={"default_mode": "always"})
+    read_only = await client.put(
+        f"{POLICIES}/builtin:current_datetime",
+        headers={"If-Match": (await client.get(POLICIES)).headers["etag"]},
+        json={"default_mode": "never"},
+    )
+    asking = await client.put(
+        f"{POLICIES}/builtin:execute",
+        headers={"If-Match": (await client.get(POLICIES)).headers["etag"]},
+        json={"default_mode": "always"},
+    )
     off = await client.put(
-        f"{POLICIES}/builtin:write_file", json={"enabled": False, "default_mode": "never"}
+        f"{POLICIES}/builtin:write_file",
+        headers={"If-Match": (await client.get(POLICIES)).headers["etag"]},
+        json={"enabled": False, "default_mode": "never"},
     )
 
     assert risky.status_code == 200, risky.text
@@ -606,14 +653,25 @@ async def test_the_targets_are_this_companys_tools_servers_and_the_built_ins(
         "key": f"mcp_server:{server.id}",
         "name": "Mail",
         "kind": "mcp_server",
+        "tier_editable": False,
+        "base_tier": None,
+        "risk_tier": None,
+        "effective_tier": None,
+        "tool_fingerprint": None,
         "server_key": None,
         "source": None,
         "risk_level": None,
     }
+    assert len(found[f"mcp:{mcp_tool.id}"]["tool_fingerprint"]) == 64
     assert found[f"mcp:{mcp_tool.id}"] == {
         "key": f"mcp:{mcp_tool.id}",
         "name": "Mail-tool",
         "kind": "mcp_tool",
+        "tier_editable": True,
+        "base_tier": 2,
+        "risk_tier": None,
+        "effective_tier": 2,
+        "tool_fingerprint": found[f"mcp:{mcp_tool.id}"]["tool_fingerprint"],
         "server_key": f"mcp_server:{server.id}",
         "source": "Mail",
         "risk_level": "external_mutation",
@@ -652,7 +710,11 @@ async def test_the_impact_preview_lists_the_agent_settings_that_stop_applying(
 
     narrowed = await client.post(f"{POLICIES}/{key}/impact", json={"allowed_modes": ["always"]})
     off = await client.post(f"{POLICIES}/mcp_server:{server.id}/impact", json={"enabled": False})
-    await client.put(f"{POLICIES}/{other_key}", json={"allowed_modes": ["always"]})
+    await client.put(
+        f"{POLICIES}/{other_key}",
+        headers={"If-Match": (await client.get(POLICIES)).headers["etag"]},
+        json={"allowed_modes": ["always"]},
+    )
     own_row = await client.post(
         f"{POLICIES}/mcp_server:{server.id}/impact", json={"enabled": False}
     )

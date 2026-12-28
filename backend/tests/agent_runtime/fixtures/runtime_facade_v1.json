@@ -45,7 +45,9 @@
       "retained-first",
       "retained-second",
       "SummarizationMiddleware",
-      "ModelRefusalMiddleware"
+      "HumanInTheLoopMiddleware",
+      "ModelRefusalMiddleware",
+      "PatchToolCallsMiddleware"
     ],
     "permissions": [
       {
@@ -67,6 +69,7 @@
           "FilesystemMiddleware",
           "TodoListMiddleware",
           "SummarizationMiddleware",
+          "HumanInTheLoopMiddleware",
           "ModelRefusalMiddleware"
         ],
         "name": "general-purpose",

@@ -6,6 +6,7 @@ import re
 import time
 import uuid
 from collections.abc import Callable, Sequence
+from contextvars import ContextVar
 from copy import deepcopy
 from typing import Any
 
@@ -19,10 +20,11 @@ from langchain_core.messages import (
     ToolMessage,
 )
 from langchain_core.messages.ai import UsageMetadata
-from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
+from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult, LLMResult
 from langchain_core.tools import BaseTool
 from pydantic import PrivateAttr
 
+from app.agent_runtime.e2e_gateway_approval_script import gateway_approval_message
 from app.agent_runtime.e2e_langgraph_v3_script import (
     LANGGRAPH_V3_MARKER,
     is_langgraph_v3_prompt,
@@ -46,6 +48,9 @@ from app.config import settings
 from app.seed.e2e_examples import EXAMPLES
 
 logger = logging.getLogger(__name__)
+_invoked_model: ContextVar[E2EScriptedChatModel | None] = ContextVar(
+    "invoked_scripted_model", default=None
+)
 
 SCRIPTED_DOCUMENT_COMMANDS: dict[str, dict[str, str]] = {
     "E2E_CHECKED_REPORT": {
@@ -1050,6 +1055,7 @@ class E2EScriptedChatModel(BaseChatModel):
     model: str = "document-artifact-scripted"
     slow_stream_delay_seconds: float = 0.75
     _bound_tool_names: tuple[str, ...] = PrivateAttr(default_factory=tuple)
+    bound_tool_tokens: int = 0
     _workflow_output_args: dict[str, Any] | None = PrivateAttr(default=None)
     _workflow_chat_tool: tuple[str, str] | None = PrivateAttr(default=None)
 
@@ -1088,7 +1094,89 @@ class E2EScriptedChatModel(BaseChatModel):
             elif hasattr(tool, "name") and isinstance(tool.name, str):
                 names.append(tool.name)
         clone._bound_tool_names = tuple(names)  # noqa: SLF001 — clone is our own class
+        if "tool_search" in names:
+            from langchain_core.messages.utils import count_tokens_approximately
+            from langchain_core.utils.function_calling import convert_to_openai_tool
+
+            clone.bound_tool_tokens = count_tokens_approximately(
+                [], tools=[convert_to_openai_tool(tool) for tool in tools]
+            )
         return clone
+
+    def _library_search(self, messages: list[BaseMessage]) -> AIMessage:
+        target = "lookup_library_book"
+        last = messages[-1]
+        if not isinstance(last, ToolMessage):
+            from langchain_core.messages import SystemMessage
+            from langchain_core.messages.utils import count_tokens_approximately
+
+            from app.agent_runtime.tool_manifest_text import HEADING
+
+            tokens = self.bound_tool_tokens
+            for message in messages:
+                if isinstance(message, SystemMessage) and HEADING in message.text:
+                    block = HEADING + message.text.split(HEADING, 1)[1].split("\n\n", 1)[0]
+                    if target in block:
+                        return AIMessage("검색할 도구가 첫 요청의 지침에 표시됐습니다.")
+                    tokens += count_tokens_approximately([SystemMessage(block)])
+            if (
+                target in self._bound_tool_names
+                or "library_catalog_001" not in self._bound_tool_names
+                or "call_tool" not in self._bound_tool_names
+                or not 0 < tokens <= 10_000
+            ):
+                return AIMessage("첫 요청의 도구 목록을 확인해 주세요.")
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "tool_search",
+                        "args": {"query": "library book availability"},
+                        "id": f"library-search-{tokens}",
+                    }
+                ],
+            )
+        if last.name == "tool_search" and target in _message_text(last):
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "call_tool",
+                        "args": {"name": target, "arguments": {}},
+                        "id": "library-dispatch",
+                    }
+                ],
+            )
+        if (
+            last.name in {"call_tool", target}
+            and last.tool_call_id == "library-dispatch"
+            and "BOOK-731" in _message_text(last)
+        ):
+            first = next(
+                (
+                    msg
+                    for msg in messages
+                    if isinstance(msg, ToolMessage) and msg.name == "tool_search"
+                ),
+                None,
+            )
+            if first and first.tool_call_id.startswith("library-search-"):
+                first_tokens = first.tool_call_id.removeprefix("library-search-")
+                return AIMessage(
+                    "대출 가능한 도서 번호는 BOOK-731입니다. "
+                    f"첫 도구 목록은 {first_tokens}토큰입니다."
+                )
+        return AIMessage("도서 검색 결과를 확인할 수 없습니다.")
+
+    async def agenerate(
+        self, messages: list[list[BaseMessage]], *args: Any, **kwargs: Any
+    ) -> LLMResult:
+        """Keep the invoked tool bindings when the ID check calls the pre-binding model."""
+        token = _invoked_model.set(self)
+        try:
+            return await super().agenerate(messages, *args, **kwargs)
+        finally:
+            _invoked_model.reset(token)
 
     def _generate(
         self,
@@ -1099,7 +1187,8 @@ class E2EScriptedChatModel(BaseChatModel):
     ) -> ChatResult:
         from app.chat_recovery.fence import current_run_fence
 
-        result = self._script(plain_tool_results(messages), stop, run_manager, **kwargs)
+        model = _invoked_model.get() or self
+        result = model._script(plain_tool_results(messages), stop, run_manager, **kwargs)  # noqa: SLF001
         fence = current_run_fence()
         if fence:
             for generation in result.generations:
@@ -1153,6 +1242,9 @@ class E2EScriptedChatModel(BaseChatModel):
                         ],
                     )
                 return ChatResult(generations=[ChatGeneration(message=reply)])
+        gateway_review = gateway_approval_message(messages, human_text, self._bound_tool_names)
+        if gateway_review is not None:
+            return ChatResult(generations=[ChatGeneration(message=gateway_review)])
         if "E2E_ROOM_HANDOFF_STABLE" in human_text or "Unchanged reference." in human_text:
             return ChatResult(
                 generations=[ChatGeneration(message=AIMessage(content="Unchanged reference."))]
@@ -1272,6 +1364,9 @@ class E2EScriptedChatModel(BaseChatModel):
                 usage_metadata={"input_tokens": 13, "output_tokens": 5, "total_tokens": 18},
             )
             return ChatResult(generations=[ChatGeneration(message=edit)])
+        if "도서관의 대출 가능 도서를 검색해서 알려줘" in human_text:
+            message = self._library_search(messages)
+            return ChatResult(generations=[ChatGeneration(message=message)])
         if self._workflow_chat_tool is not None and WORKFLOW_CALL_MARKER in human_text:
             name, argument = self._workflow_chat_tool
             last = messages[-1] if messages else None

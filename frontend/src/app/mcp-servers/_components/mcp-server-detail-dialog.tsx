@@ -18,6 +18,7 @@ import { CredentialPicker } from '@/components/credential/credential-picker'
 import { CredentialModeControl } from '@/components/readiness/credential-mode-control'
 import { useCredentialTypes } from '@/lib/hooks/use-credentials'
 import { McpCallTimeoutField } from './mcp-call-timeout-field'
+import { useConnectionFailureText } from './use-connection-failure-text'
 import { McpHealthSection } from './mcp-health-section'
 import { McpToolTable } from './mcp-tool-table'
 import { ApprovalDefaultControl } from '@/features/tool-approval/components/approval-default-control'
@@ -60,16 +61,18 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
   const ta = useTranslations('toolApproval.default')
   const [confirming, setConfirming] = useState(false)
   const errorMessage = useApiErrorMessage()
+  const connectionFailure = useConnectionFailureText()
   const rows = useMemo(() => (server ? [server] : []), [server])
   const access = useResourceAccess('mcp_server', rows)
-  const canEdit = access.can(server, 'can_edit')
+  const supported = server?.transport !== 'stdio'
+  const canEdit = supported && access.can(server, 'can_edit')
   const { data: credentialTypes } = useCredentialTypes()
   const credentialTypeKeys = useMemo(
     () => (credentialTypes ?? []).map((type) => type.key),
     [credentialTypes],
   )
   const canDelete = access.can(server, 'can_delete')
-  const canManage = access.can(server, 'can_share')
+  const canManage = supported && access.can(server, 'can_share')
   const registration = useRegistrationStatus('mcp_server', serverId ?? '', canEdit)
   const administratorsReview = registration.data?.administrators_review_tools === true
 
@@ -80,7 +83,7 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
     if (result.auth_status === 'transient') return t('toast.authTransient')
     if (result.auth_status === 'unusable') return t('toast.authUnusable')
     if (result.auth_status === 'timeout') return t('toast.timeout')
-    return result.error ?? fallback
+    return connectionFailure(result.auth_status) ?? result.error ?? fallback
   }
 
   async function handleTest() {
@@ -90,7 +93,7 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
       if (result.success) {
         toast.success(t('toast.connected', { count: result.tool_count }))
       } else {
-        toast.error(failureMessage(result, t('toast.connectionFailed')))
+        toast.error(failureMessage(result, t('toast.connectionFailed')), { duration: 10000 })
       }
     } catch (e) {
       toast.error(errorMessage(e, e instanceof Error ? e.message : t('toast.testFailed')))
@@ -104,7 +107,7 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
       if (result.success) {
         toast.success(t('toast.importedTools', { count: result.tools.length }))
       } else {
-        toast.error(failureMessage(result, t('toast.discoveryFailed')))
+        toast.error(failureMessage(result, t('toast.discoveryFailed')), { duration: 10000 })
       }
     } catch (e) {
       toast.error(errorMessage(e, e instanceof Error ? e.message : t('toast.discoveryFailed')))
@@ -198,7 +201,7 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
               />
             }
             title={server.name}
-            description={server.transport}
+            description={supported ? server.transport : t('unsupportedStdio')}
             actions={
               <div className="flex items-center gap-2">
                 {server.is_system ? (
@@ -251,7 +254,7 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
             <div className="space-y-1.5">
               <label className="text-xs font-medium">{t('endpoint')}</label>
               <div className="rounded-md border border-border/60 bg-muted/40 p-2 font-mono text-xs break-all">
-                {server.transport === 'stdio' ? server.command : server.url}
+                {supported ? server.url : t('unsupportedStdio')}
               </div>
             </div>
 

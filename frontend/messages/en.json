@@ -950,6 +950,7 @@
         "last_admin": "The last organization admin can't be removed.",
         "resource_transfer_required": "Some owned resources are still unsettled. The list was reloaded.",
         "transfer_blocked": "A connection blocks the transfer. Please review the list again.",
+        "credential_in_use": "A credential that another member is using can't be deleted. Transfer it to a new owner, or try again after that person disconnects it.",
         "conflict": "The state changed while processing. The list was reloaded.",
         "grantInvalid": {
           "not_owned": "A resource this person doesn't own was included.",
@@ -2587,6 +2588,8 @@
         "addLabel": "Add",
         "toolsTab": "Tools",
         "skillsTab": "Skills",
+        "callName": "Call name {name}",
+        "alwaysShow": "Always show {name} to the agent",
         "toolsCount": "{n} tools",
         "mcpCount": "{n} MCP tools",
         "skillsCount": "{n} skills",
@@ -3080,7 +3083,7 @@
         "approvalPolicy": "Tools that need approval",
         "approvalPolicyInbox": "Wait in the approval inbox",
         "approvalPolicyBlocked": "Skip them without running",
-        "approvalPolicyHint": "While a run waits in the inbox, this schedule's next firings are skipped. Check the deadline for each request in Approvals."
+        "approvalPolicyHint": "While a run waits in the inbox, this schedule's next firings are skipped. Check the deadline for each request in Approvals. High-risk tools (tier 3), such as payments, sending outside the company, deleting or running code, need approval every time they run. Tools an administrator allowed in advance run without asking."
       },
       "placeholders": {
         "name": "Name",
@@ -3922,6 +3925,14 @@
       "submitBatch": "Send decisions",
       "changeChoice": "Change choice {number}",
       "deadlineUnknown": "Deadline unavailable",
+      "executionAccount": "Account",
+      "targetAddress": "Destination",
+      "changedArguments": "The inputs changed. Review the new values.",
+      "changedDefinition": "The tool settings changed. Review the action again.",
+      "changedDestination": "The destination changed. Check the new address.",
+      "changedAccount": "The account changed. Check the account before continuing.",
+      "changedTier": "The risk level increased. Please review this action again.",
+      "approvalNowRequired": "This tool now requires your approval.",
       "checkingDeadline": "Review the latest status in Approvals.",
       "reviewInbox": "Open approvals",
       "autoRejected": "Auto Rejected",
@@ -4753,6 +4764,7 @@
       "pageReadErrorStatus": "Could not read the source ({code})",
       "serverTimeout": "Timed out",
       "serverUnreachable": "Could not connect",
+      "serverBlocked": "Could not connect: private network address",
       "serverDisconnected": "Connection lost before an answer",
       "writeUnconfirmed": "The service may have processed your request. Check the result before sending it again.",
       "calling": "Calling",
@@ -5328,6 +5340,7 @@
     },
     "catalog": {
       "categoriesLabel": "Categories",
+      "registeredReview": "Check the tool and the request before approving.",
       "builtins": {
         "moldy_save_private_draft": {
           "name": "Save a copy to My drafts",
@@ -5680,6 +5693,7 @@
       }
     },
     "detail": {
+      "unsupportedStdio": "stdio servers are unsupported. Register an HTTP or SSE server.",
       "toast": {
         "toolApproved": "Tool approved",
         "toolRejected": "Tool change rejected",
@@ -5717,6 +5731,14 @@
       "serverEntity": "Server Entity",
       "health": "Health",
       "checkNow": "Check Now"
+    },
+    "connectionFailure": {
+      "private_address": "This server is at a private network address, so Moldy did not connect to it. If it is a company server, ask the operator to allow its host.",
+      "unknown_address": "Couldn't find the server's address. Check it for typos.",
+      "redirected": "This address redirects to another one, so Moldy did not connect to it. Enter the address it ends up at.",
+      "server_unreachable": "Couldn't connect to the server. Check its address and that it is running.",
+      "gateway_refused": "The MCP runtime refused the connection. If this keeps happening, contact the operator.",
+      "tools_too_large": "This server has too many tools or its tool descriptions are too long, so Moldy did not import them. Ask the server's administrator to offer fewer tools or shorten the descriptions. If the list still has many tools that the server no longer offers, delete the server and add it again. That also removes its tools from your agents, so you will need to connect them again."
     },
     "toolTable": {
       "empty": "No items yet.",
@@ -5836,21 +5858,12 @@
         "description": "Description",
         "transport": "Transport",
         "transportOptions": {
-          "stdio": "stdio",
           "sse": "SSE",
           "streamable_http": "Streamable HTTP"
         },
-        "command": "Command",
-        "commandPlaceholder": "npx",
-        "args": "Args",
-        "argsPlaceholder": "-y @modelcontextprotocol/server-github",
-        "add": "Add",
-        "argsHint": "Separate arguments with Enter, commas or spaces.",
-        "envVars": "Env Vars",
         "url": "URL",
         "urlPlaceholder": "https://example.com/mcp",
         "headers": "Headers",
-        "removeArg": "Remove {arg}",
         "removeRow": "Remove Row",
         "addRow": "Add Row"
       },
@@ -6277,7 +6290,7 @@
         "approval_relaxable": "Approval (agents may lift)"
       },
       "default": "Default",
-      "triggerNote": "Scheduled runs cannot request approval. A run stops if a tool can do more than read data. Blocked tools are excluded from this check.",
+      "triggerNote": "When a scheduled run needs approval for a tool, it waits in the approval inbox or skips the tool, as set for each schedule.",
       "save": "Save default actions",
       "saved": "Default actions per tool risk level saved.",
       "alwaysAsk": "Tools a person always approves",
@@ -6285,6 +6298,26 @@
       "alwaysAskHint": "Tool names separated by commas. Agent settings and conversation grants cannot lift them."
     },
     "toolPolicies": {
+      "tierSummary": "Base tier {base} · Effective tier {effective}",
+      "tierField": "Set risk tier",
+      "tierDefault": "Use base tier",
+      "tierOption": "Tier {tier}",
+      "tierSave": "Save tier",
+      "tierRaise": "Raise tier",
+      "tierSaved": "Risk tier saved.",
+      "lowerConfirm": "I understand that lowering the tier changes the approval requirements.",
+      "preapprove": "Preapprove this tier 3 tool",
+      "preapproved": "Tier 3 preapproved",
+      "preapproveHint": "Each call requires approval unless a company administrator preapproves this specific tool.",
+      "preapproveConfirm": "I understand that this tool can run without approval.",
+      "limitLabel": "Calls per user per minute",
+      "limitSummary": "{count} calls/min",
+      "unlimited": "Unlimited",
+      "limitHint": "Leave blank for unlimited calls. Calls can resume at the start of the next minute.",
+      "invalidLimit": "Enter a whole number between 1 and 2,147,483,647.",
+      "preapprovalStale": "Needs reapproval",
+      "preapprovalChanged": "The tool or its address changed. Review the changes before preapproving it again.",
+      "missingVersion": "Reload the policies before editing.",
       "title": "Policy per tool",
       "description": "For each tool or MCP server, set whether it can be used, which approval modes can be picked and which mode it starts from. It applies before the action per risk level and agent settings cannot change it. A change applies from the next run; switching a tool off also applies when a run waiting for approval continues.",
       "readOnly": "The policies your company set per tool. Company admins change them.",
@@ -6294,6 +6327,7 @@
       "kind": {
         "mcp_server": "MCP servers",
         "mcp_tool": "MCP tools",
+        "provider": "Provider tools",
         "tool": "Tools",
         "builtin": "Built-in tools",
         "skill": "Skills",
@@ -6528,6 +6562,10 @@
       "GUARDRAIL_TEMPLATE_VERSION_NOT_FOUND": "Version not found.",
       "GUARDRAIL_POLICY_ENFORCED": "The company policy fixes the template.",
       "GUARDRAIL_RULE_LOCKED": "Rules the company locked cannot be changed.",
+      "stale_tool_fingerprint": "This tool changed. Close the editor and review it again.",
+      "stale_version": "Another administrator changed the policy. Close the editor and review the latest policy.",
+      "TOOL_TIER_INVALID": "This tool’s risk tier cannot be changed.",
+      "TOOL_TIER_FORBIDDEN": "Only company administrators can lower the risk tier.",
       "TOOL_POLICY_INVALID": "The tool policy could not be saved. Check the values.",
       "TOOL_POLICY_TARGET_NOT_FOUND": "The tool was not found."
     }
@@ -7309,6 +7347,13 @@
           "send": "Send",
           "delete": "Delete",
           "remove": "Remove",
+          "optional": "Optional",
+          "connect": "Choose a tool",
+          "connectNamed": "{name}: choose a tool",
+          "noMatch": "No matching tool yet. Add one, then connect it.",
+          "blocked": "Your company blocked this tool.",
+          "openTools": "Add a tool",
+          "openServers": "Add an MCP server",
           "add": "Add tool",
           "empty": "No tools available",
           "save": "Save requirements",
@@ -7390,6 +7435,7 @@
       "stopped": "An administrator has paused imports.",
       "inspecting": "Inspecting",
       "progress": "{percent}%",
+      "allowedTools": "SKILL.md requests the following tools — {list}. This list grants no permissions.",
       "report": "Risk score {score} · Scripts {scripts} · Findings {issues}",
       "domains": "Domains {list}",
       "findings": "View findings",
@@ -7785,7 +7831,7 @@
           "requires_manual_login": "Requires manual login",
           "stdio_risk": "stdio risk",
           "timeout_seconds": "Timeout",
-          "tool_dependencies": "Hosted tools",
+          "tool_dependencies": "Tools used",
           "notes": "Notes"
         },
         "boolean": {
@@ -7905,7 +7951,7 @@
         "resourceType": "Resource type:",
         "latestVersion": "Latest version:",
         "supportLevel": "Support level:",
-        "hostedTools": "Includes hosted tools:",
+        "tools": "Tools used",
         "customName": "Custom name (optional)"
       },
       "credentialHelp": "Connect credentials required by this marketplace resource. Optional items can be skipped. Missing required credentials leave the installation in <code>needs_setup</code>.",
@@ -9812,6 +9858,117 @@
     "traces": "Traces"
   },
   "connections": {
+    "profiles": {
+      "chooseTool": "Choose a tool to connect to {label}",
+      "toolPlaceholder": "Choose a tool",
+      "addToTool": "Connect as an additional account",
+      "title": "Manage connected accounts",
+      "description": "Connect several accounts per service. Choose a default for each Moldy tool or external service.",
+      "new": "Connect a new account",
+      "newDescription": "Select a service and enter a name to tell accounts apart.",
+      "reconnectDescription": "Sign in to this account again or request additional permissions.",
+      "service": "Service",
+      "choose": "Choose a service",
+      "label": "Account name",
+      "labelHint": "Project account",
+      "extraScopes": "Additional scopes (optional)",
+      "extraScopesHint": "Enter the scopes supplied by the service, separated by spaces.",
+      "start": "Start connection",
+      "authorize": "Open sign-in window",
+      "complete": "Submit",
+      "check": "Check connection",
+      "cancel": "Cancel",
+      "close": "Close",
+      "waiting": "Complete sign-in in the new window.",
+      "loginPrompt": "Open the sign-in window and review the permissions requested by the service.",
+      "issue": {
+        "failed": "Could not finish connecting. Please try again.",
+        "cancelled": "Sign-in did not finish. Close this window and reconnect.",
+        "stale": "Your connections have changed. Review the latest list and select again.",
+        "popupBlocked": "Allow pop-ups and try again.",
+        "invalidAddress": "The sign-in address is unavailable. Restart the connection.",
+        "unavailable": "You do not have access to this service. Contact a company administrator.",
+        "duplicate": "This account already exists or is in use. Check your connected accounts.",
+        "inactive": "The account is not active yet. Check again shortly."
+      },
+      "status": {
+        "pending": "Pending",
+        "active": "Active",
+        "auth_needed": "Sign in again",
+        "revoked": "Revoked"
+      },
+      "saved": "Account settings saved.",
+      "saveFailed": "Could not save account settings. Please try again.",
+      "unlinked": "The account was disconnected from this tool.",
+      "disconnected": "Account disconnected.",
+      "revoked": "The account was disconnected and the external token revoked.",
+      "revokeFailed": "Account disconnected. The external token could not be revoked. Check with the provider.",
+      "unsupported": "Account disconnected. The external service still has the access you granted. Remove it in that service's account settings.",
+      "credentialLeft": "Account disconnected. The saved credential and the access you granted in the external service remain. If you added this account and no longer need it, delete it from Credentials and remove the access in the external service's account settings.",
+      "disabled": "Service unavailable",
+      "default": "Default account",
+      "defaultForTool": "Use {label} by default for {name}",
+      "setDefault": "Set as default",
+      "unlinkNamed": "Disconnect {label} from {name}",
+      "unlink": "Disconnect from tool",
+      "saveName": "Save name",
+      "defaultNamed": "Set {label} as the default account",
+      "renameNamed": "Rename {label}",
+      "rename": "Rename",
+      "reconnectNamed": "Reconnect {label}",
+      "reconnect": "Reconnect",
+      "disconnectNamed": "Disconnect {label}",
+      "disconnect": "Disconnect",
+      "disconnectLocal": "Disconnect {label}? First disconnect any tools that use it.",
+      "disconnectPrompt": "Disconnect {label}? The external token will also be revoked if supported.",
+      "unlinkPrompt": "Disconnect {label} from {name}? Other tools will stay connected.",
+      "confirmDisconnect": "Disconnect account",
+      "confirmUnlink": "Disconnect from this tool",
+      "inUse": "Disconnect the items below before removing this account.",
+      "otherMembers": "{count, plural, one {Another member is using this.} other {# other members are using this.}} Remove their access, or try again after they disconnect it.",
+      "skill": "Skill",
+      "tool": "Tool",
+      "mcp_server": "MCP server",
+      "retryCatalog": "Reload connection services",
+      "moldy": "Moldy",
+      "connected": "Account connected.",
+      "loading": "Loading connected accounts.",
+      "empty": "No accounts connected yet.",
+      "chooseDefault": "Choose which account to use by default.",
+      "select": "Choose a connected account",
+      "useNamed": "Connect with {label}",
+      "use": "Use this account",
+      "profileMissing": "The account used by this run is unavailable. Check your connected accounts.",
+      "fixed": "Sign in to the account used by this run.",
+      "providerPrompt": "The selected account will be saved as the default for this service.",
+      "localPrompt": "The selected account will be saved as the default for this tool.",
+      "retry": "Reload",
+      "unavailable": "This provider is disabled. Contact a company administrator."
+    },
+    "providers": {
+      "title": "External connection providers",
+      "description": "When enabled, company members can connect accounts and use tools from this provider.",
+      "on": "Enabled",
+      "off": "Disabled",
+      "enable": "Enable {name}",
+      "disable": "Disable {name}",
+      "storage": "Token storage",
+      "docs": "Data handling information",
+      "enablePrompt": "Review token storage and data handling before enabling {name}.",
+      "disablePrompt": "Disabling {name} stops new connections and use of its tools with existing accounts.",
+      "enableConfirm": "Confirm and enable",
+      "disableConfirm": "Disable",
+      "cancel": "Cancel",
+      "missing": "Token storage and data handling information must be available before enabling this provider.",
+      "noVersion": "The settings version is unavailable. Refresh and try again.",
+      "failed": "Could not save settings. Please try again.",
+      "stale": "Another administrator changed the settings. Review the latest changes.",
+      "kind": {
+        "vault": "Vault",
+        "delegated": "Delegated execution",
+        "broker": "Token broker"
+      }
+    },
     "pageTitle": "Manage connections",
     "pageDescription": "Manage API keys and credentials for tools and MCP servers in one place.",
     "bindingDialog": {
@@ -10359,7 +10516,8 @@
         "ready": "Everything is ready to use",
         "needs_connection": "Connect {count} required item(s) to start right away",
         "limited": "Some optional items will be left out of this run",
-        "blocked": "A required item can't be used, so the chat can't start"
+        "blocked": "A required item can't be used, so the chat can't start",
+        "skill_tool": "You can start the chat, but a skill without its tool can't do everything"
       },
       "required": "Required",
       "optional": "Optional",
@@ -10369,7 +10527,8 @@
         "mcp_server": "MCP server",
         "skill": "Skill",
         "sub_agent": "Sub-agent",
-        "middleware": "Middleware"
+        "middleware": "Middleware",
+        "skill_tool": "Skill missing a tool"
       },
       "search": {
         "title": "Search connections and costs",
@@ -10396,7 +10555,12 @@
         "middleware_skipped": "This middleware is left out of the run",
         "mcp_tool_missing": "The server no longer offers {tools}: refresh its tools on the MCP servers screen, or remove them from the agent",
         "model_key_mismatch": "The connected key belongs to a different provider than this model. Choose it again in the agent settings.",
-        "model_key_mismatch_owner": "The connected key belongs to a different provider than this model. The owner needs to choose it again in the agent settings."
+        "model_key_mismatch_owner": "The connected key belongs to a different provider than this model. The owner needs to choose it again in the agent settings.",
+        "skill_tool_missing": "This skill needs a tool that isn't connected: {tools}",
+        "skill_tool_unsettled": "The tool for this skill isn't settled yet: {tools}. Choose one on the skill's page",
+        "skill_tool_blocked": "Your company blocked a tool this skill needs: {tools}",
+        "skill_tool_counted": "Some of its features are left out because a tool it needs can't be used",
+        "skill_tool_added": "{name} is added. Save to let this skill use it"
       },
       "chip": {
         "ready": "Ready",
@@ -10420,12 +10584,22 @@
       "collapsed": {
         "needs_connection": "{count} required item(s) need a connection",
         "limited": "Some items will be left out of this run",
-        "blocked": "This agent can't be used right now"
+        "blocked": "This agent can't be used right now",
+        "skill_tool_missing": "{name} needs a tool that isn't connected: {tools}",
+        "skill_tool_unsettled": "The tool for {name} isn't settled yet: {tools}",
+        "skill_tool_blocked": "Your company blocked a tool {name} needs: {tools}",
+        "skill_tools": "Some skills can't use a tool they need"
       },
       "open": "View check",
       "confirm": "OK",
       "notifyNone": "Couldn't notify the owner: the owner's account couldn't be found.",
-      "openSettings": "Open settings"
+      "openSettings": "Open settings",
+      "connectTool": "Connect {name}",
+      "chooseTool": "Choose a tool to connect",
+      "addTool": "Add a tool",
+      "openSkill": "Open skill",
+      "toolConnected": "{name} is connected",
+      "toolConnectFailed": "Couldn't connect the tool. Try again shortly."
     },
     "binding": {
       "title": "Connect {name}",
@@ -10718,6 +10892,9 @@
     "errors": {
       "approval_stale": "This request was already handled or no longer waits",
       "approval_expired": "This request has expired",
+      "approval_busy": "The run is continuing with your earlier decision. Try again in a moment",
+      "approval_check_unavailable": "We could not verify this approval request. Try sending your decision again in a moment.",
+      "REDACTED_EDIT_REQUIRES_REPLACEMENT": "We could not restore a hidden value. Enter the value again in the original task.",
       "approval_in_chat": "This conversation is waiting for more than one answer. Open it and answer them together",
       "agent_emergency_stopped": "The agent is emergency-stopped, so the run cannot continue",
       "invalidArgs": "The edited arguments are not a valid JSON object",
@@ -10740,6 +10917,7 @@
       "scope": {
         "agent": "Agent",
         "user": "All agents of a person",
+        "tool": "Tool",
         "mcp_server": "MCP server"
       },
       "state": {
@@ -10762,12 +10940,18 @@
     "description": {
       "agent": "Blocks new runs, cancels running ones, pauses schedules and API deployments, and cancels waiting approval requests.",
       "user": "Stops every agent of this person at once.",
+      "tool": "Block new calls to this tool in this company until a company administrator releases the stop.",
       "mcp_server": "Blocks every call to this MCP server."
     },
     "reason": "Reason for the stop",
     "reasonPlaceholder": "Say why you are stopping it",
     "confirm": "Stop now",
     "stopped": "Emergency stop applied",
+    "loading": "Checking the stop status.",
+    "readFailed": "Could not check whether this tool is stopped.",
+    "reload": "Check status again",
+    "alreadyStopped": "This tool is already stopped.",
+    "changed": "The stop status changed. Confirm again to stop this tool.",
     "failed": "Could not apply the emergency stop"
   },
   "workflows": {

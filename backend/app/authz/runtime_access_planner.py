@@ -44,6 +44,7 @@ from app.authz.runtime_capability_scope import (
 from app.authz.service import AuthzService
 from app.credentials.run_subject import RunSubject, subject_for_agent
 from app.models.agent import Agent
+from app.tool_gateway.registry import link_fields
 
 RUN_TYPES = ("agent", "tool", "mcp_tool", "skill", "llm_model")
 Reason = Literal["broken", "denied"]
@@ -177,7 +178,7 @@ class RuntimeAccessPlanner:
                         item.kind,
                         rid,
                         item.reason,
-                        name=getattr(row, "name", None),
+                        name=link_fields(item.link).get("call_name") or getattr(row, "name", None),
                         definition_key=getattr(row, "definition_key", None),
                     )
                 )

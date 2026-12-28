@@ -15,6 +15,8 @@ from langgraph.prebuilt import ToolNode
 from app.mcp.domain import McpAppRuntimeContext
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 
+pytestmark = pytest.mark.usefixtures("legacy_mcp_discovery")
+
 
 def _tool(name: str):
     async def _call(**kwargs: Any) -> str:

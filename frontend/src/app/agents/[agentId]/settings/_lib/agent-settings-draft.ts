@@ -25,6 +25,8 @@ export type AgentSettingsDraft = {
   selectedSkillIds: Set<string>
   selectedSubAgentIds: Set<string>
   requiredLinkIds: Set<string>
+  pinnedToolIds: Set<string>
+  pinnedMcpToolIds: Set<string>
   temperature: number
   topP: number
   maxTokens: number
@@ -105,6 +107,8 @@ const SAME: {
   selectedSkillIds: setsEqual,
   selectedSubAgentIds: setsEqual,
   requiredLinkIds: setsEqual,
+  pinnedToolIds: setsEqual,
+  pinnedMcpToolIds: setsEqual,
   temperature: Object.is,
   topP: Object.is,
   maxTokens: Object.is,
@@ -127,6 +131,8 @@ export const CONNECTION_FIELDS: readonly AgentSettingsField[] = [
   'selectedSkillIds',
   'selectedSubAgentIds',
   'requiredLinkIds',
+  'pinnedToolIds',
+  'pinnedMcpToolIds',
 ]
 
 function linkedOnly(ids: Set<string>, settings: AgentSettingsDraft): Set<string> {
@@ -148,6 +154,11 @@ export function sameField<Field extends AgentSettingsField>(
 ): boolean {
   if (field === 'modelId' || field === 'highReasoning')
     return left.modelId === right.modelId && left.highReasoning === right.highReasoning
+  if (field === 'pinnedToolIds' || field === 'pinnedMcpToolIds') {
+    const selected = field === 'pinnedToolIds' ? left.selectedToolIds : left.selectedMcpToolIds
+    const pins = field === 'pinnedToolIds' ? 'pinnedToolIds' : 'pinnedMcpToolIds'
+    return [...selected].every((id) => left[pins].has(id) === right[pins].has(id))
+  }
   if (field === 'requiredLinkIds')
     return setsEqual(
       linkedOnly(left.requiredLinkIds, left),
@@ -169,6 +180,8 @@ export function createEmptyAgentSettingsDraft(): AgentSettingsDraft {
     selectedSkillIds: new Set(),
     selectedSubAgentIds: new Set(),
     requiredLinkIds: new Set(),
+    pinnedToolIds: new Set(),
+    pinnedMcpToolIds: new Set(),
     temperature: DEFAULT_TEMPERATURE,
     topP: DEFAULT_TOP_P,
     maxTokens: DEFAULT_MAX_TOKENS,
@@ -194,6 +207,10 @@ export function buildAgentSettingsDraftFromAgent(agent: Agent): AgentSettingsDra
     selectedSkillIds: new Set(agent.skills?.map((skill) => skill.id) ?? []),
     selectedSubAgentIds: new Set(agent.sub_agents?.map((subAgent) => subAgent.id) ?? []),
     requiredLinkIds: new Set(agent.required_link_ids ?? []),
+    pinnedToolIds: new Set(agent.tools.filter((tool) => tool.pinned).map((tool) => tool.id)),
+    pinnedMcpToolIds: new Set(
+      (agent.mcp_tools ?? []).filter((tool) => tool.pinned).map((tool) => tool.id),
+    ),
     temperature: agent.model_params?.temperature ?? DEFAULT_TEMPERATURE,
     topP: agent.model_params?.top_p ?? DEFAULT_TOP_P,
     maxTokens: agent.model_params?.max_tokens ?? DEFAULT_MAX_TOKENS,
@@ -294,6 +311,10 @@ export function buildAgentUpdateRequest(draft: AgentSettingsDraft): AgentUpdateR
     skill_ids: Array.from(draft.selectedSkillIds),
     sub_agent_ids: Array.from(draft.selectedSubAgentIds),
     required_link_ids: Array.from(draft.requiredLinkIds),
+    pinned_tool_ids: [...draft.pinnedToolIds].filter((id) => draft.selectedToolIds.has(id)),
+    pinned_mcp_tool_ids: [...draft.pinnedMcpToolIds].filter((id) =>
+      draft.selectedMcpToolIds.has(id),
+    ),
     middleware_configs: buildMiddlewareConfigs(
       draft.selectedMiddlewareTypes,
       draft.storedMiddlewareConfigs,
@@ -315,10 +336,13 @@ export function linkedIds(settings: AgentSettingsDraft): string[] {
 }
 
 export function settingsAfterSaving(draft: AgentSettingsDraft): AgentSettingsDraft {
-  const { middleware_configs, model_params } = buildAgentUpdateRequest(draft)
+  const { middleware_configs, model_params, pinned_tool_ids, pinned_mcp_tool_ids } =
+    buildAgentUpdateRequest(draft)
   return {
     ...draft,
     requiredLinkIds: linkedOnly(draft.requiredLinkIds, draft),
+    pinnedToolIds: new Set(pinned_tool_ids),
+    pinnedMcpToolIds: new Set(pinned_mcp_tool_ids),
     storedMiddlewareConfigs: middleware_configs ?? [],
     storedModelParams: model_params ?? null,
   }

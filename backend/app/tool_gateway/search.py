@@ -13,10 +13,13 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from functools import lru_cache
 from typing import Any
 
-from langchain.agents.middleware import AgentMiddleware
+from langchain.agents.middleware import AgentMiddleware, ModelRequest
 from langchain.agents.middleware.tool_search import SearchHit, ToolSearchMiddleware
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import HumanMessage, ToolMessage
 from langchain_core.tools import BaseTool
+
+from app.chat_recovery.review_dispatch import settled_failure
+from app.tool_gateway.catalog import ToolCatalog
 
 type Catalog = Callable[[Mapping[str, Any], Any], Awaitable[Sequence[BaseTool]]]
 
@@ -41,7 +44,9 @@ def _document(tool: BaseTool) -> str:
     known = tool.metadata or {}
     server = str(known.get("server_name") or "")
     korean = str(known.get(SEARCH_TEXT) or "")
-    return f"{server} {tool.name} {tool.description} {' '.join(tool.args)} {korean}"
+    schema = tool.args_schema
+    fields = (schema.get("properties") or ()) if isinstance(schema, dict) else tool.args
+    return f"{server} {tool.name} {tool.description} {' '.join(fields)} {korean}"
 
 
 class _Index:
@@ -60,11 +65,11 @@ class _Index:
                 )
 
     def scores(self, text: str) -> dict[int, float]:
-        found: dict[int, float] = {}
+        terms: dict[int, list[float]] = {}
         for word in set(words(text)):
             for at, score in self.postings.get(word, ()):
-                found[at] = found.get(at, 0.0) + score
-        return found
+                terms.setdefault(at, []).append(score)
+        return {at: math.fsum(scores) for at, scores in terms.items()}
 
 
 @lru_cache(maxsize=64)
@@ -110,11 +115,32 @@ class FoundToolMiddleware(AgentMiddleware):
         return await handler(request)
 
 
+class VisibleToolSearchMiddleware(ToolSearchMiddleware[Any, Any]):
+    """Keep pinned and recent tools in the model's list, still within reach of ``call_tool``."""
+
+    def prepare_request(
+        self, request: ModelRequest[Any], catalog: Mapping[str, BaseTool]
+    ) -> ModelRequest[Any]:
+        hidden = ToolCatalog(tuple(catalog.values())).hidden(request.state)
+        return super().prepare_request(request, {n: t for n, t in catalog.items() if n in hidden})
+
+    async def awrap_tool_call(self, request: Any, handler: Callable[[Any], Awaitable[Any]]) -> Any:
+        """A call that named no tool of the agent, or left out what it needs, sent nothing."""
+        answer = await super().awrap_tool_call(request, handler)
+        if (
+            isinstance(answer, ToolMessage)
+            and answer.status == "error"
+            and any(tool.name == request.tool_call["name"] for tool in self.tools)
+        ):
+            return settled_failure(answer)
+        return answer
+
+
 def tool_search(catalog: Catalog, *, k: int = 5) -> list[AgentMiddleware[Any, Any, Any]]:
     """The two middlewares belong together, in this order."""
     return [
         FoundToolMiddleware(catalog),
-        ToolSearchMiddleware(
+        VisibleToolSearchMiddleware(
             retriever=KoreanToolRetriever(k),
             searchable_tools=catalog,
             loading="dispatch",

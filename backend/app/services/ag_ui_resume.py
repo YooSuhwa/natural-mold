@@ -352,6 +352,7 @@ async def claim_verified_resume(
                         actor_id=actor_id,
                         resumed_run_id=resumed_run_id,
                         edited_digests=edited,
+                        responses=responses,
                     ),
                 )
             except approvals.ApprovalStale as exc:

@@ -14,6 +14,7 @@ from app.authz.agent_projection_scope import (
     AgentPresentation,
     load_agent_presentation,
     mcp_link_scope,
+    mcp_transport_status,
     personal_agent_activity_scope,
     projection_options,
     tool_link_scope,
@@ -44,7 +45,9 @@ def _selectin_agent() -> list:
     return [
         selectinload(Agent.model),
         selectinload(Agent.tool_links).selectinload(AgentToolLink.tool),
-        selectinload(Agent.mcp_tool_links).selectinload(AgentMcpToolLink.mcp_tool),
+        selectinload(Agent.mcp_tool_links)
+        .selectinload(AgentMcpToolLink.mcp_tool)
+        .options(mcp_transport_status()),
         selectinload(Agent.skill_links).selectinload(AgentSkillLink.skill),
         selectinload(Agent.sub_agent_links),
     ]

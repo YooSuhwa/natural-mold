@@ -9,5 +9,6 @@ export const approvalQueryKeys = {
   workflowRun: (runId: string, status: string, node: string | null) =>
     ['approvals', 'workflow-run', runId, status, node] as const,
   runs: (state: RunState) => ['approvals', 'runs', state] as const,
+  toolStop: (tenantId: string, key: string) => ['tool-stop', tenantId, key] as const,
   stops: (active: boolean) => ['approvals', 'stops', active] as const,
 }

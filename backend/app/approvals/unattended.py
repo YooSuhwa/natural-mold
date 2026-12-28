@@ -29,19 +29,25 @@ from app.tools.risk import default_deepagents_interrupt_policy
 
 UnattendedMode = Literal["wait", "block"]
 BLOCKED_REASON: Final = "approval_required_without_attendant"
+_NOBODY: Final = (
+    "이 도구는 사람의 승인이 필요하지만 이 실행에는 승인할 사람이 없어 실행하지 않았습니다. "
+    "다른 방법을 찾거나, 사람이 할 일로 남기세요."
+)
+UNANSWERED: Final = (
+    "승인이 필요한 도구에서 실행이 멈췄습니다. 이 실행에서는 승인을 받을 수 없으니 "
+    "도구의 승인 설정을 확인한 뒤 다시 실행해 주세요."
+)
+
+
+def blocked_text(name: str) -> str:
+    body = {"status": "blocked", "reason": _NOBODY, "tool": name, "required_approval": True}
+    return json.dumps(body, ensure_ascii=False)
 
 
 def blocked_result(call: Mapping[str, Any]) -> ToolMessage:
     name = str(call.get("name") or "")
-    body = {
-        "status": "blocked",
-        "reason": "이 도구는 사람의 승인이 필요하지만 이 실행에는 승인할 사람이 없어 "
-        "실행하지 않았습니다. 다른 방법을 찾거나, 사람이 할 일로 남기세요.",
-        "tool": name,
-        "required_approval": True,
-    }
     return ToolMessage(
-        content=json.dumps(body, ensure_ascii=False),
+        content=blocked_text(name),
         tool_call_id=str(call.get("id") or ""),
         name=name,
         status="error",
@@ -133,9 +139,11 @@ def apply_unattended(
 
 __all__ = [
     "BLOCKED_REASON",
+    "UNANSWERED",
     "strip_builtin_defaults",
     "UnattendedApprovalMiddleware",
     "UnattendedMode",
     "apply_unattended",
     "blocked_result",
+    "blocked_text",
 ]

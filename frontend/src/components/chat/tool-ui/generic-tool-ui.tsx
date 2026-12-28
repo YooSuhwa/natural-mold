@@ -207,9 +207,11 @@ export function ToolFallbackPanel({
       ? t('serverTimeout')
       : mcpError === 'unreachable'
         ? t('serverUnreachable')
-        : mcpError === 'disconnected'
-          ? t('serverDisconnected')
-          : t('skillExecution.failed')
+        : mcpError === 'blocked'
+          ? t('serverBlocked')
+          : mcpError === 'disconnected'
+            ? t('serverDisconnected')
+            : t('skillExecution.failed')
     : sourceError.code === '404'
       ? t('pageNotFound')
       : sourceError.code

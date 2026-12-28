@@ -110,7 +110,9 @@ async def test_unresolved_tool_call_and_nested_namespace_are_not_chat_fork_targe
     graph = conversation_graph(saver)
     thread = str(uuid.uuid4())
     config: RunnableConfig = {"configurable": {"thread_id": thread}}
-    await graph.ainvoke({"messages": [HumanMessage(content="first", id="u")]}, config)
+    await graph.ainvoke(
+        {"messages": [HumanMessage(content="first", id="u")]}, config, durability="sync"
+    )
     await graph.aupdate_state(
         config,
         {
@@ -122,16 +124,19 @@ async def test_unresolved_tool_call_and_nested_namespace_are_not_chat_fork_targe
         },
     )
     inflight = (await graph.aget_state(config)).config["configurable"]["checkpoint_id"]
-    with pytest.raises(HTTPException, match="unresolved tool call"):
-        await load_fork_checkpoint(
-            saver,
-            thread_id=thread,
-            tenant_id=_TEST_TENANT,
-            selected=None,
-            target=inflight,
-            expected=None,
-            operation="edit",
-        )
+    for operation in ("edit", "regenerate"):
+        with pytest.raises(HTTPException, match="unresolved tool call") as blocked:
+            await load_fork_checkpoint(
+                saver,
+                thread_id=thread,
+                tenant_id=_TEST_TENANT,
+                selected=None,
+                target=inflight,
+                expected=None,
+                operation=operation,
+            )
+        assert blocked.value.status_code == 409
+    assert (await graph.aget_state(config)).config["configurable"]["checkpoint_id"] == inflight
 
     await graph.aupdate_state(
         config, {"messages": [ToolMessage(content="result", tool_call_id="c")]}

@@ -1,3 +1,4 @@
+import type { ToolTier } from './guardrails'
 import type { CredentialMode } from './readiness'
 import type { RegistrationState } from './approval'
 import type { ToolApprovalToolV1 } from './runtime-policy'
@@ -62,7 +63,7 @@ export type McpToolReviewState = 'pending' | 'approved' | 'rejected'
 
 export type McpToolReviewDecision = 'approve' | 'reject'
 
-export interface McpTool {
+export interface McpTool extends ToolTier {
   id: string
   server_id: string
   name: string
@@ -148,7 +149,10 @@ export interface McpProbeResult {
   status?: string | null
 }
 
-export interface McpToolWithServer {
+export interface McpToolWithServer extends Pick<
+  ToolTier,
+  'base_tier' | 'effective_tier' | 'tool_fingerprint'
+> {
   id: string
   name: string
   description: string | null

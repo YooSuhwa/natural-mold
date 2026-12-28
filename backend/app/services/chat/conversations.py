@@ -296,6 +296,10 @@ async def delete_conversation(
     for member in group:
         if not await detach_conversation(db, member, owner_delete=True):
             raise HTTPException(409, "실행이나 정산이 끝난 뒤 대화를 삭제할 수 있습니다.")
+    from app.services.tool_history import retain_tool_history
+
+    for member in group:
+        await retain_tool_history(db, member, actor_id=context.user_id)
     owner_id = locked_conversation.user_id
     for member in group:
         await delete_thread(str(member.id))

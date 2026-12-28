@@ -326,6 +326,8 @@ async def _prepared_resume(*, first_left_out: bool) -> PreparedCase:
             conversation_id=conversation_id,
             agent_id=agent.id,
             user_id=seeded.user.id,
+            org_id=seeded.graph.context.org_id,
+            tenant_id=seeded.graph.context.tenant_id,
             source="chat",
             status="interrupted",
             is_active=False,

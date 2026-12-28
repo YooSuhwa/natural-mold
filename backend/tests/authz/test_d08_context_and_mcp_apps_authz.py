@@ -15,6 +15,7 @@ from app.authz.resource_context_scope import authorize_context_skill
 from app.authz.service import AuthzService, ShadowSample, Verdict
 from app.exceptions import AppError
 from app.mcp.apps_binding_store import McpAppsError, authorize_binding, record_runtime_binding
+from app.mcp.auth import ResolvedMcpAuth
 from app.mcp.domain import McpAppRuntimeContext
 from app.models.authz import ResourceGrant
 from app.models.mcp_app_invocation import McpAppInvocationBinding
@@ -184,8 +185,15 @@ async def test_bound_tool_call_needs_can_invoke(
         context=case.context,
     )
     wire = AsyncMock(return_value={"success": True, "content": []})
-    monkeypatch.setattr(mcp_apps_service, "_auth_for_context", AsyncMock(return_value=_NoAuth()))
+    monkeypatch.setattr(
+        mcp_apps_service,
+        "_auth_for_context",
+        AsyncMock(return_value=ResolvedMcpAuth(credentials=None, headers={})),
+    )
     monkeypatch.setattr(mcp_apps_service, "call_mcp_tool_once", wire)
+    from tests.tool_gateway.dispatch_policy import allow_registered_call
+
+    await allow_registered_call(db, authorized.origin_tool)
     me, obj = f"user:{case.context.user_id}", f"mcp_tool:{authorized.origin_tool.id}"
     types = frozenset({"mcp_tool"})
     _runtime(monkeypatch, _enforce(types=types))
@@ -196,8 +204,9 @@ async def test_bound_tool_call_needs_can_invoke(
     _runtime(monkeypatch, _enforce((me, "can_invoke", obj), types=types))
     await mcp_apps_service.call_bound_tool(db, authorized, tool_name="fixture", arguments={})
     wire.assert_awaited_once()
-
-
-class _NoAuth:
-    headers: dict[str, str] = {}
-    credentials: dict[str, str] = {}
+    assert wire.await_args is not None
+    scope = wire.await_args.kwargs["scope"]
+    assert scope.tools == ("fixture",)
+    assert scope.actor_id == case.context.user_id
+    assert scope.tenant_id == case.context.tenant_id
+    assert scope.run_id == case.run_id

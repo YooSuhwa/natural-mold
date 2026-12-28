@@ -26,11 +26,13 @@ from app.agent_runtime.prepared_run_dispatch import (
 from app.agent_runtime.runtime.model_response_content import OutputLimitError
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.spend_callback import capture_spend
+from app.agent_runtime.stream_error_messages import PublicRunError
 from app.agent_runtime.structured_output import (
     StructuredOutcome,
     StructuredOutputExhausted,
     structured_outcome,
 )
+from app.approvals.unattended import UNANSWERED
 from app.llm_gateway.lifetime import model_lifetime
 
 
@@ -205,6 +207,8 @@ async def _invoke_built_agent(
     try:
         with activation:
             result = await agent.ainvoke(graph_input, config=config)
+        if result.get("__interrupt__") and cfg.unattended_approval != "wait":
+            raise PublicRunError(UNANSWERED)
     except asyncio.CancelledError:
         if ctx is not None and usage_sink:
             await stream_attr("hooks").run_post(

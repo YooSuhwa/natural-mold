@@ -92,6 +92,13 @@ CHECKS = (
         "REVIEW 자리에 방에서의 동작을 적습니다",
     ),
     Check(
+        "tool-gateway",
+        r"^backend/(app/.*|tests/test_tool_gateway_boundary)\.py$",
+        "backend",
+        f"{UV} pytest -q tests/test_tool_gateway_boundary.py",
+        "외부 도구 호출을 backend/app/tool_gateway/executors/로 옮깁니다",
+    ),
+    Check(
         "runtime-dependencies",
         r"^backend/(app|scripts)/",
         "backend",

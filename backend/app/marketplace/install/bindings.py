@@ -6,6 +6,8 @@ bodies are moved verbatim; only import plumbing changed.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from sqlalchemy import delete, select
@@ -14,15 +16,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.agent_delegations import sync_agent_delegations
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scoped
-from app.error_codes import marketplace_credential_required
+from app.error_codes import marketplace_credential_required, marketplace_invalid_package
 from app.marketplace import credential_requirements
 from app.marketplace.install.common import _now
 from app.marketplace.runtime_policy import canonicalize_agent_blueprint_runtime_policy
+from app.mcp import review
+from app.mcp.limits import ToolsTooLarge, check, check_size
 from app.models.credential import Credential
 from app.models.marketplace import MarketplaceVersion, SkillCredentialBinding
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.skill import Skill
+from app.tools.tier_hold import held, keep_tier
+from app.tools.tiers import mcp_tier
 
 
 async def _persist_bindings(
@@ -185,6 +191,25 @@ def _apply_mcp_payload_to_server(
     server.last_error = None
 
 
+@contextmanager
+def _within_limits() -> Iterator[None]:
+    try:
+        yield
+    except ToolsTooLarge:
+        raise marketplace_invalid_package(
+            "MCP 서버의 도구가 너무 많거나 설명이 너무 길어서 설치할 수 없습니다."
+        ) from None
+
+
+def _check_snapshot(snapshot: list[Any]) -> None:
+    rows = (row for row in snapshot if isinstance(row, dict))
+    with _within_limits():
+        check_size(
+            (str(row.get("name") or ""), row.get("description"), [row.get("input_schema")])
+            for row in rows
+        )
+
+
 async def _materialize_mcp_tool_snapshot(
     db: AsyncSession,
     *,
@@ -213,33 +238,35 @@ async def _materialize_mcp_tool_snapshot(
     discovery run validates the server, phantom tools (entries the server
     never actually exposes) are possible. We intentionally do NOT run a
     network discovery here so installs stay deterministic and offline-safe;
-    the scheduler/health-poll discovery path reconciles the truth later.
+    the scheduler/health-poll discovery path reconciles the truth later. From then on the
+    server and its managers settle a tool's definition, so applying a package again leaves it
+    (and a version waiting for review) as it is.
     """
 
     raw_snapshot = payload.get("tool_snapshot")
     snapshot_present = isinstance(raw_snapshot, list)
     snapshot = raw_snapshot if snapshot_present else []
+    _check_snapshot(snapshot)
     raw_install_defaults = payload.get("install_defaults")
     install_defaults = raw_install_defaults if isinstance(raw_install_defaults, dict) else {}
     raw_enabled_names = install_defaults.get("enabled_tool_names")
     enabled_names: set[str] | None = (
         {str(name) for name in raw_enabled_names} if isinstance(raw_enabled_names, list) else None
     )
-    valid_names: set[str] = set()
+    stored = select(McpTool).where(McpTool.server_id == server.id)
+    existing_tools = (await db.scalars(stored)).all() if snapshot_present else []
+    before = review.taken(existing_tools)
+    kept: dict[str, McpTool] = {}
     for row in snapshot:
         if not isinstance(row, dict):
             continue
         name = str(row.get("name") or "").strip()
         if not name:
             continue
-        valid_names.add(name)
         enabled = name in enabled_names if enabled_names is not None else True
         input_schema = row.get("input_schema") if isinstance(row.get("input_schema"), dict) else {}
-        tool = (
-            await db.execute(
-                select(McpTool).where(McpTool.server_id == server.id, McpTool.name == name).limit(1)
-            )
-        ).scalar_one_or_none()
+        found = select(McpTool).where(McpTool.server_id == server.id, McpTool.name == name)
+        tool = await db.scalar(held(found.limit(1)))
         if tool is None:
             tool = McpTool(
                 id=uuid.uuid4(),
@@ -252,21 +279,22 @@ async def _materialize_mcp_tool_snapshot(
             )
             db.add(tool)
         else:
-            tool.description = row.get("description")
-            tool.input_schema = input_schema
+            if not review.checked(tool):
+                tier = mcp_tier(tool, server)
+                tool.description = row.get("description")
+                tool.input_schema = input_schema
+                keep_tier(tool, tier, mcp_tier(tool, server))
             if not preserve_enabled:
                 tool.enabled = enabled
             tool.last_seen_at = _now()
+        kept[name] = tool
+    with _within_limits():
+        check(review.taken(kept.values()), before)
 
     if snapshot_present:
-        existing_tools = (
-            (await db.execute(select(McpTool).where(McpTool.server_id == server.id)))
-            .scalars()
-            .all()
-        )
         unlinked: set[uuid.UUID] = set()
         for tool in existing_tools:
-            if tool.name not in valid_names:
+            if tool.name not in kept:
                 linked = select(AgentMcpToolLink.agent_id).where(
                     AgentMcpToolLink.mcp_tool_id == tool.id
                 )
@@ -278,4 +306,4 @@ async def _materialize_mcp_tool_snapshot(
         for agent_id in sorted(unlinked, key=lambda item: item.bytes):
             if context is not None:
                 await sync_agent_delegations(db, context, agent_id)
-        server.last_tool_count = len(valid_names)
+        server.last_tool_count = len(kept)

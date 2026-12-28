@@ -142,6 +142,11 @@ export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string
               issues: info.total_findings,
             })}
           </p>
+          {info.allowed_tools?.length ? (
+            <p className="break-words">
+              {t('allowedTools', { list: info.allowed_tools.join(', ') })}
+            </p>
+          ) : null}
           {info.recommendation && <p>{t('recommendation', { value: info.recommendation })}</p>}
           {row.fingerprint && (
             <details>

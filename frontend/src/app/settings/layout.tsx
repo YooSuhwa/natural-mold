@@ -6,6 +6,7 @@ const SETTINGS_MESSAGE_NAMESPACES = [
   'artifacts',
   'chat',
   'credentials',
+  'emergencyStop',
   'featureSettings',
   'guardrailModel',
   'guardrails',

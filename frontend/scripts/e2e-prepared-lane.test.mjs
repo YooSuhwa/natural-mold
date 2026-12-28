@@ -39,6 +39,7 @@ const RESOURCE_CAPTURE_FILES = Object.freeze([
   'chat-side-chat.spec.ts',
   'profile-personalization.spec.ts',
   'agent-mcp-attachment.spec.ts',
+  'tool-search.spec.ts',
   'marketplace-publish-moderation.spec.ts',
 ])
 

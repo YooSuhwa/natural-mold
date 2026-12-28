@@ -824,19 +824,7 @@ def test_validate_payload_fails_closed_on_export_ancestor_swap_back(
     assert (directory / "export-manifest.json").is_file()
 
 
-@pytest.mark.parametrize(
-    ("content", "rule"),
-    [
-        (b"authorization=Bearer not-a-real-token\n", "sensitive_word"),
-        (b"Cookie: session=canary\n", "sensitive_word"),
-        (b"postgresql+asyncpg://runner:canary@127.0.0.1/db\n", "connection_address"),
-        (b"sk-canary-canary-canary\n", "api_key"),
-        (b"AKIACANARYCANARY0000\n", "api_key"),
-    ],
-)
-def test_validate_payload_rejects_secret_shaped_persistent_content(
-    tmp_path: Path, content: bytes, rule: str
-) -> None:
+def _with_result_content(tmp_path: Path, content: bytes) -> dict[str, object]:
     payload = _manifest(tmp_path)
     export = payload["export"]
     assert isinstance(export, dict)
@@ -859,10 +847,34 @@ def test_validate_payload_rejects_secret_shaped_persistent_content(
     (directory / "export-manifest.json").write_bytes(encoded)
     manifest["sha256"] = _sha256(encoded)
     manifest["size_bytes"] = len(encoded)
+    return payload
+
+
+@pytest.mark.parametrize(
+    ("content", "rule"),
+    [
+        (b"authorization=Bearer not-a-real-token\n", "sensitive_word"),
+        (b"Cookie: session=canary\n", "sensitive_word"),
+        (b"postgresql+asyncpg://runner:canary@127.0.0.1/db\n", "connection_address"),
+        (b"sk-canary-canary-canary\n", "api_key"),
+        (b"AKIACANARYCANARY0000\n", "api_key"),
+    ],
+)
+def test_validate_payload_rejects_secret_shaped_persistent_content(
+    tmp_path: Path, content: bytes, rule: str
+) -> None:
+    payload = _with_result_content(tmp_path, content)
 
     with pytest.raises(ManifestValidationError) as caught:
         validate_payload(payload, repository_root=tmp_path)
     assert str(caught.value) == f"secret_material: {rule} in results/execution.json"
+
+
+def test_a_connection_type_in_an_access_log_is_not_a_token(tmp_path: Path) -> None:
+    payload = _with_result_content(
+        tmp_path, b'"GET /api/connections?definition_key=http_bearer HTTP/1.1" 200 OK\n'
+    )
+    assert validate_payload(payload, repository_root=tmp_path) == "full"
 
 
 def test_validate_payload_accepts_sensitive_words_in_test_names(tmp_path: Path) -> None:

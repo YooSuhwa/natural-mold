@@ -85,7 +85,9 @@ async def get_agent_readiness(
 ):
     readiness = await readiness_service.assess_agent(db, authz, context, agent_id)
     from app.services.search_readiness import describe_search_accounts
+    from app.services.skill_tool_readiness import offer_tools
 
+    await offer_tools(db, authz, context, readiness)
     body = readiness_service.present(readiness)
     if readiness.can_view_config:
         await describe_search_accounts(db, context, readiness.agent, body["items"])

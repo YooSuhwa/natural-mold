@@ -496,7 +496,7 @@ async def get_tool_requirements(
 ) -> RequirementView:
     skill = await authorize_skill(db, authz, context, skill_id, "can_edit")
     response.headers["ETag"] = skill_requirements.tag(skill)
-    return await skill_requirements.view(db, skill, context)
+    return await skill_requirements.view(db, skill, context, authz)
 
 
 @router.put("/{skill_id}/tool-requirements")
@@ -516,7 +516,7 @@ async def put_tool_requirements(
     parent, revision = await skill_requirements.save(
         db, skill, change_scope(authz, skill, context), body, request.headers.get("If-Match")
     )
-    result = await skill_requirements.view(db, skill, context)
+    result = await skill_requirements.view(db, skill, context, authz)
     response.headers["ETag"] = skill_requirements.tag(skill)
     await db.commit()
     await record_revision_create_audits(

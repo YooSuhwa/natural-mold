@@ -68,3 +68,4 @@ tests/test_quality_ci_governance.py
 tests/test_quarantine.py::test_the_list_is_complete_and_names_tests_that_exist
 tests/test_runtime_dependency_guard.py::test_real_checkout_matches_reviewed_baseline_without_mutating_it
 tests/test_secret_scan.py
+tests/test_tool_gateway_boundary.py

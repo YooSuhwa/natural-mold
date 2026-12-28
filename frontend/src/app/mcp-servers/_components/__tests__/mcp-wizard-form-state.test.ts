@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  appendMcpArgDraft,
   buildMcpProbePayload,
   buildMcpRegistryPayload,
   buildMcpServerPayload,
@@ -10,12 +9,11 @@ import {
   isMcpWizardBasicsValid,
   isOAuthCompletedMessage,
   keyValueRowsToRecord,
-  splitMcpArgDraft,
 } from '../mcp-wizard-form-state'
 import type { McpRegistryEntry } from '@/lib/types/mcp'
 
 describe('mcp wizard form state', () => {
-  it('builds streamable http payload with env and headers', () => {
+  it('builds a network payload without local process settings', () => {
     const state = createInitialMcpWizardState()
     const payload = buildMcpServerPayload({
       ...state,
@@ -31,34 +29,9 @@ describe('mcp wizard form state', () => {
       url: 'https://example.com/mcp',
       headers: { 'X-Test': 'ok' },
     })
-    expect(payload.env_vars).toEqual({})
-    expect(payload.args).toEqual([])
-  })
-
-  it('builds stdio payload with command args and env vars', () => {
-    const state = createInitialMcpWizardState()
-    const payload = buildMcpServerPayload({
-      ...state,
-      name: 'GitHub',
-      transport: 'stdio',
-      command: 'npx',
-      args: ['-y', '@modelcontextprotocol/server-github'],
-      envVars: [
-        { key: ' GITHUB_TOKEN ', value: '{{$credentials.token}}' },
-        { key: '', value: 'ignored' },
-      ],
-      headers: [{ key: 'Authorization', value: 'Bearer ignored' }],
-    })
-
-    expect(payload).toMatchObject({
-      name: 'GitHub',
-      transport: 'stdio',
-      command: 'npx',
-      url: null,
-      args: ['-y', '@modelcontextprotocol/server-github'],
-      env_vars: { GITHUB_TOKEN: '{{$credentials.token}}' },
-      headers: {},
-    })
+    expect(payload).not.toHaveProperty('command')
+    expect(payload).not.toHaveProperty('env_vars')
+    expect(payload).not.toHaveProperty('args')
   })
 
   it('maps registry entries into a complete form state and registry payload', () => {
@@ -82,8 +55,17 @@ describe('mcp wizard form state', () => {
       registryKey: 'atlassian-rovo',
       name: 'Atlassian Rovo',
       credentialDefinitionFilter: 'mcp_oauth2',
-      envVars: [{ key: 'ROVO_TOKEN', value: 'secret' }],
     })
+    expect(state).not.toHaveProperty('envVars')
+    expect(
+      isMcpWizardBasicsValid(
+        createMcpWizardStateFromRegistryEntry({
+          ...entry,
+          transport: 'stdio',
+          command: 'unused',
+        }),
+      ),
+    ).toBe(false)
     expect(buildMcpProbePayload({ ...state, credentialId: 'cred-1' })).toEqual({
       registry_key: 'atlassian-rovo',
       credential_id: 'cred-1',
@@ -104,20 +86,14 @@ describe('mcp wizard form state', () => {
     )
     expect(isMcpWizardBasicsValid({ ...state, name: 'stdio', transport: 'stdio' })).toBe(false)
     expect(
-      isMcpWizardBasicsValid({ ...state, name: 'stdio', transport: 'stdio', command: 'npx' }),
-    ).toBe(true)
+      isMcpWizardBasicsValid({
+        ...state,
+        name: 'stdio',
+        transport: 'stdio',
+        url: 'https://example.com',
+      }),
+    ).toBe(false)
     expect(isMcpWizardBasicsValid({ ...state, name: 'Preset', registryKey: 'rovo' })).toBe(true)
-  })
-
-  it('splits arg drafts and appends them to state', () => {
-    const state = createInitialMcpWizardState()
-
-    expect(splitMcpArgDraft(' -y, pkg --stdio ')).toEqual(['-y', 'pkg', '--stdio'])
-    expect(appendMcpArgDraft({ ...state, argDraft: '-y, pkg' })).toMatchObject({
-      args: ['-y', 'pkg'],
-      argDraft: '',
-    })
-    expect(appendMcpArgDraft(state)).toBe(state)
   })
 
   it('keeps only named key value rows', () => {

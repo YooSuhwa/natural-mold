@@ -10,13 +10,13 @@ fingerprint is a hash of those values.
   ``pending_definition``. Agents keep being shown the approved description and schema
   (``approved_definition``) until a manager approves or rejects the new one; a rejected
   version is not flagged again.
-* Tools approved before review existed have no fingerprint; the first check adopts the live
-  one (they were already in use), and changes after that are reviewed.
+* Tools approved before review existed are pinned to their stored definition on first check.
+  A different live version already needs review on that check.
 
 Discovery is the only place that adds a tool as pending. Marketplace installs, blueprints
 and fixtures add tools the installing person already accepted (approved, adopted at the next
-check). Connection tests and the health poll flag changes to existing tools; they never add
-rows.
+check). A package says nothing about a tool that was checked since (``checked``). Connection
+tests and the health poll flag changes to existing tools; they never add rows.
 """
 
 from __future__ import annotations
@@ -24,11 +24,13 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from collections.abc import Mapping, Sequence
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Final, Literal
 
+from app.mcp.limits import check, room
 from app.models.mcp_tool import McpTool
 
 ReviewState = Literal["pending", "approved", "rejected"]
@@ -115,42 +117,97 @@ class Observed:
     flagged: tuple[McpTool, ...]
 
 
+def checked(tool: McpTool) -> bool:
+    """Whether the stored definition was compared with the server's, or decided by a manager."""
+    return bool(tool.approved_fingerprint or tool.pending_fingerprint or tool.rejected_fingerprint)
+
+
+def _room(name: str, definition: Definition) -> Counter[str]:
+    return room(name, definition.description, [definition.input_schema, definition.annotations])
+
+
+def _versions(tool: McpTool) -> tuple[Counter[str], Counter[str]]:
+    """What the version in use takes and what the waiting one does (the same without one)."""
+    using = waiting = _room(tool.name, Definition.from_row(tool))
+    if tool.pending_definition is not None:
+        waiting = _room(tool.name, _definition_from_json(tool.pending_definition))
+    return using, waiting
+
+
+def taken(tools: Iterable[McpTool]) -> Counter[str]:
+    """The room these tools take, whichever version of each a manager settles on."""
+    total: Counter[str] = Counter()
+    for tool in tools:
+        using, waiting = _versions(tool)
+        total += using | waiting
+    return total
+
+
+def check_room(tools: Iterable[McpTool], changes: Mapping[str, Definition]) -> None:
+    """A server keeps to one listing's size whichever version of each tool a manager settles on.
+
+    ``changes`` are new versions of these tools and the tools to add. A server over the limit
+    may still take those that need no more room than it has now."""
+    before: Counter[str] = Counter()
+    after: Counter[str] = Counter()
+    new = dict(changes)
+    for tool in tools:
+        using, waiting = _versions(tool)
+        before += using | waiting
+        change = new.pop(tool.name, None)
+        if change is not None:
+            waiting = _room(tool.name, change)
+            using = using if tool.review_state == "approved" else waiting
+        after += using | waiting
+    for name, definition in new.items():
+        after += _room(name, definition)
+    check(after, before)
+
+
 def observe(
     tools: Sequence[McpTool], descriptors: Sequence[Mapping[str, Any]], server_url: str | None
 ) -> Observed:
-    """Compare live definitions with the stored ones (no new rows; see ``new_pending_tool``)."""
-    by_name = {tool.name: tool for tool in tools}
-    flagged: list[McpTool] = []
+    """Compare live definitions with the stored ones (no new rows; see ``new_pending_tool``).
+
+    An approved definition that a package replaced in an earlier version comes back while the
+    server still lists it: the tool would otherwise wait for a review nobody is asked for.
+
+    Raises ``ToolsTooLarge``, and stores no definition, when the server would then have more
+    than ``app.mcp.limits`` lets it."""
+    live = {str(item.get("name") or ""): Definition.from_descriptor(item) for item in descriptors}
+    changed: list[tuple[McpTool, Definition, str]] = []
     stamp = _now()
-    for descriptor in descriptors:
-        tool = by_name.get(str(descriptor.get("name") or ""))
-        if tool is None:
+    for tool in tools:
+        definition = live.get(tool.name)
+        if definition is None:
             continue
         tool.last_seen_at = stamp
-        definition = Definition.from_descriptor(descriptor)
-        live = fingerprint(tool.name, definition, server_url)
-        if tool.review_state != "approved":
-            if live != tool.pending_fingerprint and live != tool.rejected_fingerprint:
-                _apply(tool, definition)
-                tool.pending_fingerprint = live
-                if tool.review_state == "rejected":
-                    tool.review_state = "pending"
-                flagged.append(tool)
-            continue
-        if tool.approved_fingerprint is None:
-            _apply(tool, definition)
-            tool.approved_fingerprint = live
-            continue
-        if live in (tool.approved_fingerprint, tool.rejected_fingerprint):
-            if live == tool.approved_fingerprint and tool.pending_definition is not None:
-                tool.pending_definition = None
-                tool.pending_fingerprint = None
-            continue
-        if live != tool.pending_fingerprint:
+        found = fingerprint(tool.name, definition, server_url)
+        if tool.review_state == "approved":
+            if tool.approved_fingerprint is None:
+                tool.approved_fingerprint = fingerprint(
+                    tool.name, Definition.from_row(tool), server_url
+                )
+            if found == tool.approved_fingerprint:
+                if tool.pending_definition is not None:
+                    tool.pending_definition = None
+                    tool.pending_fingerprint = None
+                if Definition.from_row(tool) != definition:
+                    _apply(tool, definition)
+                continue
+        if found not in (tool.pending_fingerprint, tool.rejected_fingerprint):
+            changed.append((tool, definition, found))
+
+    if changed:
+        check_room(tools, {tool.name: definition for tool, definition, _ in changed})
+    for tool, definition, found in changed:
+        tool.pending_fingerprint = found
+        if tool.review_state == "approved":
             tool.pending_definition = definition.as_json()
-            tool.pending_fingerprint = live
-            flagged.append(tool)
-    return Observed(tuple(flagged))
+        else:
+            _apply(tool, definition)
+            tool.review_state = "pending"
+    return Observed(tuple(tool for tool, _, _ in changed))
 
 
 class ReviewConflict(Exception):
@@ -188,6 +245,7 @@ def decide(
             _apply(tool, _definition_from_json(tool.pending_definition))
         tool.review_state = "approved"
         tool.approved_fingerprint = target
+        tool.search_text = None
         tool.rejected_fingerprint = None
     else:
         tool.rejected_fingerprint = target
@@ -226,6 +284,16 @@ def approved_definition(tool: McpTool) -> dict[str, Any] | None:
     }
 
 
+def runtime_definition(tool: McpTool) -> dict[str, Any] | None:
+    """Stored definitions include accepted imports that predate fingerprinting."""
+    if not is_usable(tool):
+        return None
+    definition = Definition.from_row(tool).as_json()
+    if not definition["metadata"]:
+        definition.pop("metadata")
+    return definition
+
+
 def pending_view(tool: McpTool, server_url: str | None) -> dict[str, Any] | None:
     """The version waiting for review, for the manager's screen."""
     if tool.review_state == "approved":
@@ -249,10 +317,13 @@ __all__ = [
     "ReviewConflict",
     "ReviewState",
     "approved_definition",
+    "checked",
     "decide",
     "fingerprint",
     "is_usable",
     "new_pending_tool",
     "observe",
     "pending_view",
+    "runtime_definition",
+    "taken",
 ]

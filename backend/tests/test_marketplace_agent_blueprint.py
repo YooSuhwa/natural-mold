@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime
 
 import pytest
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1157,6 +1157,55 @@ async def test_create_agent_from_blueprint_does_not_reuse_mcp_name_collision(
     assert server.id != existing.id
     assert server.url == "https://mcp.example.test/mcp"
     assert server.call_timeout_seconds == 90
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
+@pytest.mark.parametrize(
+    ("limit", "most"), [("MOST_TOOLS", 2), ("MOST_TEXT", 250), ("MOST_SCHEMA", 250)]
+)
+async def test_an_agent_does_not_give_a_server_more_tools_than_it_may_have(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, limit: str, most: int
+) -> None:
+    await _ensure_test_user(db)
+    db.add(
+        Model(
+            id=uuid.uuid4(),
+            provider="openai",
+            model_name="gpt-5-mini",
+            display_name="GPT-5 Mini",
+            is_default=True,
+            is_visible=True,
+        )
+    )
+    url = "https://mcp.example.test/mcp"
+
+    async def make(*names: str) -> Response:
+        item, version = await _make_agent_item(db)
+        tool = {
+            "description": "x" * 100,
+            "input_schema": {"properties": {"x" * 60: {}}},
+            "server": {"name": "Docs MCP", "transport": "streamable_http", "url": url},
+        }
+        version.payload = {
+            **version.payload,
+            "capabilities": {"mcp_tools": [{**tool, "name": name} for name in names]},
+        }
+        await db.commit()
+        installed = await client.post(
+            f"/api/marketplace/items/{item.id}/install", json={"install_mode": "new_copy"}
+        )
+        assert installed.status_code == 201, installed.text
+        blueprint_id = installed.json()["installed_agent_blueprint_id"]
+        return await client.post(f"/api/agent-blueprints/{blueprint_id}/create-agent", json={})
+
+    monkeypatch.setattr(f"app.mcp.limits.{limit}", most)
+    assert (await make("read", "search")).status_code == 201
+    refused = await make("search", "write")
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["error"]["code"] == "MARKETPLACE_INVALID_PACKAGE"
+    assert sorted(await db.scalars(select(McpTool.name))) == ["read", "search"]
+    assert (await make("search", "read")).status_code == 201
 
 
 @pytest.mark.asyncio

@@ -51,6 +51,7 @@ from tests.authz.f05_support import (
 from tests.authz.p14_mock_gmail import DEFINITION, MAIL, MockGmail, gmail_credential
 from tests.authz.unit_scope_fixture import TEST_TENANT_ID, unit_context
 from tests.conftest import TestSession
+from tests.tool_gateway.dispatch_policy import allow_registered_call
 
 ME = f"user:{CALLER}"
 
@@ -131,6 +132,7 @@ async def test_an_expired_gmail_token_is_refreshed_before_the_run_and_the_mail_s
 ) -> None:
     """3-A8."""
     agent, tool, credential = await _my_gmail(db)
+    await allow_registered_call(db, tool)
     calls = _google(monkeypatch, None)
     gmail = MockGmail(accepted="fresh-token")
     gmail.install(monkeypatch)

@@ -1,4 +1,6 @@
-import { render, screen, waitFor } from '../../test-utils'
+import { render, screen, userEvent, waitFor } from '../../test-utils'
+import { ApiError } from '@/lib/api/client'
+import { credentialsApi, systemCredentialsApi } from '@/lib/api/credentials'
 import { CredentialDetailDialog } from '@/components/credential/credential-detail-dialog'
 import SystemCredentialsPage from '@/app/settings/system-credentials/page'
 import type { Credential } from '@/lib/types/credential'
@@ -13,13 +15,12 @@ const state = vi.hoisted(() => ({
   systemList: vi.fn(),
 }))
 
-vi.mock('@/lib/hooks/use-credentials', () => ({
+vi.mock('@/lib/hooks/use-credentials', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/hooks/use-credentials')>()),
   useCredential: () => ({ data: state.credential, isLoading: false }),
   useCredentialAuditLogs: () => ({ data: state.auditLogs }),
-  useDeleteCredential: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useUpdateCredential: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useCredentialTypes: () => ({ data: state.types }),
-  useDeleteSystemCredential: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useSystemCredentials: () => state.systemList(),
 }))
 vi.mock('@/lib/hooks/use-credential-test', () => ({
@@ -30,6 +31,9 @@ vi.mock('@/components/credential/credential-test-button', () => ({
 }))
 vi.mock('@/components/credential/credential-create-modal', () => ({
   CredentialCreateModal: () => null,
+}))
+vi.mock('@/app/settings/system-credentials/account-mail-panel', () => ({
+  AccountMailPanel: () => null,
 }))
 vi.mock('@/app/settings/_components/settings-shell', () => ({
   SettingsShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -61,6 +65,20 @@ const types = [
   { key: 'ktx_account', has_oauth: false },
   { key: 'mcp_oauth2', has_oauth: true },
 ]
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+function usageConflict() {
+  return new ApiError(409, 'credential_in_use', 'busy', {
+    resources: [
+      { resource_type: 'skill', resource_id: 'activity-planning', is_default: true },
+      { resource_type: 'skill', resource_id: 'activity-planning', is_default: true },
+      { resource_type: 'mcp_server', resource_id: 'activity-calendar', is_default: false },
+    ],
+  })
+}
+
 const share = { name: 'Naver key 공유 설정 열기' }
 const managed = ['can_use', 'can_edit', 'can_share', 'can_delete']
 
@@ -85,6 +103,31 @@ describe('credential detail by permission (plan 13.9 자격 증명)', () => {
     expect(screen.getByRole('button', { name: /삭제/ })).toBeInTheDocument()
     expect(screen.getByRole('button', share)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '다시 인증' })).toBeNull()
+  })
+
+  it('개인 키를 사용하는 스킬과 MCP 서버를 각각 한 번씩 안내한다', async () => {
+    vi.spyOn(credentialsApi, 'delete').mockRejectedValueOnce(usageConflict())
+    const user = userEvent.setup()
+    renderDialog(makeCredential())
+    await user.click(screen.getByRole('button', { name: '삭제' }))
+    await user.click(screen.getByRole('button', { name: '삭제 확인' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('MCP 서버 · activity-calendar')
+    expect(screen.getByText('스킬 · activity-planning')).toBeVisible()
+  })
+
+  it('다른 구성원이 쓰는 키는 인원 수와 할 일을 안내한다', async () => {
+    const conflict = { resources: [], other_member_count: 2 }
+    vi.spyOn(credentialsApi, 'delete').mockRejectedValueOnce(
+      new ApiError(409, 'credential_in_use', 'busy', conflict),
+    )
+    const user = userEvent.setup()
+    renderDialog(makeCredential())
+    await user.click(screen.getByRole('button', { name: '삭제' }))
+    await user.click(screen.getByRole('button', { name: '삭제 확인' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('다른 구성원 2명이 사용 중입니다.')
+    expect(alert).toHaveTextContent('사용 권한을 해제하거나')
+    expect(alert).not.toHaveTextContent('아래 항목')
   })
 
   it('manager of a shared credential: the same actions', async () => {
@@ -173,6 +216,24 @@ describe('system credentials stay operator-only', () => {
     render(<SystemCredentialsPage />)
     expect(state.replace).toHaveBeenCalledWith('/')
     expect(state.systemList).not.toHaveBeenCalled()
+  })
+
+  it('시스템 키를 삭제할 때 서버가 알려준 사용처를 해당 키 아래에만 표시한다', async () => {
+    state.user = { id: 'op', is_super_user: true }
+    state.systemList.mockReturnValue({
+      data: [makeCredential(), makeCredential({ id: 'cred-2', name: '자료실 키' })],
+      isLoading: false,
+    })
+    vi.spyOn(systemCredentialsApi, 'delete').mockRejectedValueOnce(usageConflict())
+    const user = userEvent.setup()
+    render(<SystemCredentialsPage />)
+    await user.click(screen.getByRole('button', { name: 'Naver key 삭제' }))
+    await user.click(screen.getByRole('button', { name: '삭제' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('스킬 · activity-planning')
+    expect(alert).toHaveTextContent('MCP 서버 · activity-calendar')
+    expect(screen.getByText('Naver key').closest('li')).toContainElement(alert)
+    expect(screen.getByText('자료실 키').closest('li')).not.toContainElement(alert)
   })
 
   it('lets operators in', () => {

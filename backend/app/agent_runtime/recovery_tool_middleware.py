@@ -25,6 +25,7 @@ from app.chat_recovery.receipts import (
     ToolDispatch,
     ToolRecoveryBlocked,
     confirm_dispatch,
+    dispatch_scope,
     reserve_dispatch,
 )
 from app.chat_recovery.review_dispatch import ReviewedDispatch, pending_review
@@ -69,12 +70,19 @@ def _dispatch(request: ToolCallRequest, fence: RunFence) -> ToolDispatch:
     except (TypeError, ValueError) as exc:
         raise ToolRecoveryBlocked("tool_receipt_conflict") from exc
     from app.approvals.moldy_access import reviewed_read
+    from app.tool_gateway.langchain import GatewayTool
+    from app.tools.risk import ToolRiskLevel
 
+    gateway_read = (
+        isinstance(request.tool, GatewayTool)
+        and request.tool.descriptor.risk.risk_level == ToolRiskLevel.READ_ONLY
+    )
     return ToolDispatch(
         call_id,
         name,
         digest,
-        isinstance(request.tool, RecoverySafeReadTool),
+        isinstance(request.tool, RecoverySafeReadTool) or gateway_read,
+        resource_key=tool_key,
         child_id=child.child_id if child else None,
         delegation_id=delegation,
         main_read=bool(
@@ -158,7 +166,13 @@ def _replayed(call: ToolDispatch, cached: Mapping[str, Any]) -> ToolMessage:
 
 async def _confirm(fence: RunFence, call: ToolDispatch, result: ToolMessage | Command) -> None:
     try:
-        await confirm_dispatch(fence, call, _stored_result(call, result))
+        failed = isinstance(result, ToolMessage) and result.status == "error"
+        await confirm_dispatch(
+            fence,
+            call,
+            _stored_result(call, result),
+            outcome=("tool_error" if call.read_only else "refused") if failed else "success",
+        )
     except GraphBubbleUp:
         raise
     except Exception as exc:
@@ -181,6 +195,12 @@ async def _require_owner(fence: RunFence) -> None:
     async with open_run_session(fence) as db:
         await authorize_boundary(db, fence, "model")
         await lock_run_fence(db, fence)
+
+
+class _SavedDispatch(GraphBubbleUp):
+    def __init__(self, result: dict[str, Any]) -> None:
+        super().__init__("stored_tool_result")
+        self.result = result
 
 
 class RecoveryToolMiddleware(AgentMiddleware):
@@ -315,10 +335,14 @@ class RecoveryToolMiddleware(AgentMiddleware):
                 ),
             )
         from app.team.tools import TeamTool, team_call
-        from app.workflows.chat_tool import WorkflowChatTool, finished_chat_result
+        from app.workflows.chat_tool import (
+            LegacyWorkflowChatTool,
+            WorkflowChatTool,
+            finished_chat_result,
+        )
 
         if (
-            type(request.tool) is WorkflowChatTool
+            (type(request.tool) is WorkflowChatTool or type(request.tool) is LegacyWorkflowChatTool)
             and fence.chat_resume
             and fence.resume_parent
             and fence.contract_version == 1
@@ -368,16 +392,22 @@ class RecoveryToolMiddleware(AgentMiddleware):
         if skill_dispatch.guarded(fence, call):
             return await skill_dispatch.invoke(fence, call, request, handler)
         from app.conversation_gate.private_inputs import needs_review
+        from app.tool_gateway.langchain import GatewayTool
 
-        deferred = isinstance(request.tool, ReviewedDispatch) and needs_review(
+        private = isinstance(request.tool, ReviewedDispatch) and needs_review(
             request.tool_call.get("args", {})
         )
+        gateway = isinstance(request.tool, GatewayTool) and not call.read_only and not private
+        deferred = private or gateway
         claimed = False
 
         async def claim_reviewed() -> None:
             nonlocal claimed
-            if claimed or await reserve_dispatch(fence, call) is not None:
+            if claimed:
                 raise ToolRecoveryBlocked("tool_receipt_conflict")
+            saved = await reserve_dispatch(fence, call)
+            if saved is not None:
+                raise _SavedDispatch(saved)
             claimed = True
 
         if not deferred:
@@ -397,21 +427,26 @@ class RecoveryToolMiddleware(AgentMiddleware):
 
         await _require_owner(fence)
         if denied := await denial(request):
+            if not deferred:
+                await _confirm(fence, call, denied)
             return denied
         try:
             from app.chat_recovery.review_dispatch import dispatch_refusals
             from app.chat_recovery.search_dispatch import search_dispatch_scope
 
             with (
+                dispatch_scope(call, claim_reviewed if gateway else None),
                 before_read_return(record_read if call.read_only else None),
                 dispatch_refusals() as refused,
-                pending_review(claim_reviewed if deferred else None),
+                pending_review(claim_reviewed if private else None),
                 search_dispatch_scope(call) as search,
                 moldy_draft_tool.dispatched(request, call),
             ):
                 response = await handler(request)
                 if deferred and not claimed:
                     await claim_reviewed()
+        except _SavedDispatch as prior:
+            return _replayed(call, prior.result)
         except GraphBubbleUp:
             raise
         except Exception as exc:

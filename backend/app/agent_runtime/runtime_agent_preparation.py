@@ -461,8 +461,8 @@ async def _prepare_agent(
         "thread_id": cfg.thread_id,
         **checkpoint_tenant(cfg.org_context.tenant_id),
     }
-    if run_id is not None:
-        configurable["moldy_run_id"] = run_id
+    if graph_run_id := cfg.conversation_run_id or run_id:
+        configurable["moldy_run_id"] = graph_run_id
     config: dict[str, Any] = {"configurable": configurable}
     recursion_limit = runtime_attr("_configured_recursion_limit")(cfg)
     if recursion_limit is not None:

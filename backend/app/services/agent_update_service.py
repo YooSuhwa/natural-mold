@@ -43,7 +43,12 @@ from app.models.mcp_tool import AgentMcpToolLink
 from app.models.skill import AgentSkillLink
 from app.models.tool import AgentToolLink
 from app.schemas.agent import AgentUpdate
-from app.services.agent_binding_service import Reattach, _validate_agent_binding_ids, relink
+from app.services.agent_binding_service import (
+    Reattach,
+    _validate_agent_binding_ids,
+    relink,
+    set_tool_pins,
+)
 from app.services.agent_preferences import set_favorite
 from app.services.agent_query_service import _selectin_agent, get_agent
 from app.services.company_execution_settings import validate_agent_capabilities
@@ -51,6 +56,7 @@ from app.services.dependency_graph import check_children
 from app.services.model_connections import connection_model
 from app.services.model_service import require_model_choice
 from app.services.tenants.versioning import bump_timestamp, require_current_version
+from app.tool_gateway.link_names import assign_tool_names
 
 
 async def toggle_favorite(db: AsyncSession, agent: Agent, context: OrgContext) -> Agent:
@@ -135,7 +141,9 @@ async def update_agent(
         require_current_version(agent.updated_at, expected_version)
     if data.remove_hidden_links and not own:
         raise owner_only(["hidden_links"])
-    unseen = await _unseen(db, agent, data, context) if keep_unseen else {}
+    pinning = data.pinned_tool_ids is not None or data.pinned_mcp_tool_ids is not None
+    invisible = await _unseen(db, agent, data, context) if keep_unseen or pinning else {}
+    unseen = invisible if keep_unseen else {}
     data = _with_unseen_policy(agent, data, unseen) if keep_unseen else data
     require_owner_settings(agent, context, **_owner_changes(data))
     if data.sub_agent_ids is not None and agent.id in data.sub_agent_ids:
@@ -266,6 +274,8 @@ async def update_agent(
             lambda mid: AgentMcpToolLink(mcp_tool_id=mid, delegated_by=actor),
             heal,
         )
+    if data.tool_ids is not None or data.mcp_tool_ids is not None:
+        await assign_tool_names(db, agent.id, agent.tool_links, agent.mcp_tool_links)
     if data.skill_ids is not None:
         agent.skill_links = relink(
             agent.skill_links,
@@ -284,6 +294,8 @@ async def update_agent(
         )
         for idx, link in enumerate(agent.sub_agent_links):
             link.position = idx
+    if pinning:
+        set_tool_pins(agent, data, invisible)
     if data.required_link_ids is not None:
         required = set(data.required_link_ids)
         for link, target in linked_targets(agent):

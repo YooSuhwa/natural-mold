@@ -4,8 +4,10 @@ import { ScopedIntlProvider } from '@/i18n/scoped-messages'
 const MCP_MESSAGE_NAMESPACES = [
   'credentials',
   'emergencyStop',
+  'guardrails',
   'marketplace',
   'mcp',
+  'orgAdmin',
   'registration',
   'shared',
 ] as const

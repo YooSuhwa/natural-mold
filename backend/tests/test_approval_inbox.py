@@ -140,7 +140,7 @@ async def test_a_decision_resumes_the_run_once_through_the_chat_path(
     assert row.resumed_run_id == resumed.id and row.decided_by == TEST_USER_ID
     [start] = started
     assert start["moldy_source"] == "resume"
-    sent = start["input_payload"]["decisions"]
+    sent = start["input_payload"][row.interrupt_id]["decisions"]
     assert sent[0] == {"type": "reject", "message": "not now"}
     assert sent[1]["edited_action"]["args"] == {"to": "b@example.com"}
     assert sent[1]["edited_action"]["name"] == "send_email"
@@ -359,8 +359,9 @@ async def test_the_sweep_ends_an_expired_request_with_a_rejection_and_tells_the_
     [resumed] = await resume_runs(db, conversation)
     assert row.resumed_run_id == resumed.id
     [start] = started
-    assert [d["type"] for d in start["input_payload"]["decisions"]] == ["reject", "reject"]
-    assert start["input_payload"]["decisions"][0]["message"] == inbox.EXPIRED_MESSAGE
+    sent = start["input_payload"][row.interrupt_id]["decisions"]
+    assert [d["type"] for d in sent] == ["reject", "reject"]
+    assert sent[0]["message"] == inbox.EXPIRED_MESSAGE
     [note] = list(
         await db.scalars(select(Notification).where(Notification.kind == "approval.decided"))
     )

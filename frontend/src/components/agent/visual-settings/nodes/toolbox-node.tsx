@@ -5,6 +5,7 @@ import { Handle, Position } from '@xyflow/react'
 import { PlusIcon, TrashIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
+import { useAgentAccess, withLinked } from '@/components/agent/agent-access-context'
 import { IconButton } from '@/components/shared/icon-button'
 import { Button } from '@/components/ui/button'
 import { ToolsSkillsDialog } from '../dialogs/tools-skills-dialog'
@@ -26,6 +27,8 @@ export interface ToolboxNodeData {
 
 export function ToolboxNode({ data }: { data: ToolboxNodeData }) {
   const t = useTranslations('agent.visualSettings')
+  const mcp = useTranslations('mcp.detail')
+  const { links } = useAgentAccess()
   const [dialogOpen, setDialogOpen] = useState(false)
 
   const {
@@ -44,7 +47,9 @@ export function ToolboxNode({ data }: { data: ToolboxNodeData }) {
 
   const selectedTools = allTools.filter((tool) => toolIds.has(tool.id))
   const { data: allMcpTools } = useAllMcpTools()
-  const selectedMcpTools = (allMcpTools ?? []).filter((mt) => mcpIds.has(mt.id))
+  const selectedMcpTools = withLinked(allMcpTools ?? [], links.mcpTools).filter((mt) =>
+    mcpIds.has(mt.id),
+  )
 
   return (
     <>
@@ -93,19 +98,23 @@ export function ToolboxNode({ data }: { data: ToolboxNodeData }) {
                 <div
                   key={tool.id}
                   className="group flex items-center justify-between rounded-md px-2 py-1 hover:bg-muted/50"
-                  title={`${tool.server_name} · MCP`}
+                  title={[tool.server_name, 'MCP'].filter(Boolean).join(' · ')}
                 >
                   <span className="truncate text-xs">
                     {tool.name}
                     <span className="ml-1 text-xs text-muted-foreground/70">
-                      {t('toolbox.mcp')}
+                      {'unsupported_stdio' in tool && tool.unsupported_stdio
+                        ? mcp('unsupportedStdio')
+                        : t('toolbox.mcp')}
                     </span>
                   </span>
                   <IconButton
                     size="icon-sm"
                     onClick={() => onToggleMcpTool(tool.id)}
                     className="shrink-0 text-muted-foreground hover:text-destructive pointer-coarse:size-11"
-                    label={t('toolbox.remove') + ' · ' + tool.server_name + ' · ' + tool.name}
+                    label={[t('toolbox.remove'), tool.server_name, tool.name]
+                      .filter(Boolean)
+                      .join(' · ')}
                   >
                     <TrashIcon className="size-3" />
                   </IconButton>

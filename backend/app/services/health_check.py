@@ -9,7 +9,7 @@ the target's "last status" columns when present.
 The bucketed status column maps to a single coloured chip in the UI
 (``healthy`` / ``degraded`` / ``unhealthy``) so the frontend doesn't need
 provider-specific glue. ``degraded`` is reserved for "responded but not
-ready" cases (MCP ``auth_needed``).
+ready" cases (MCP ``auth_needed``, or a tool list too large to import).
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ from app.credentials.boundary import open_values
 from app.exceptions import AppError
 from app.mcp import client as mcp_client
 from app.mcp.auth import resolve_mcp_auth
+from app.mcp.limits import ToolsTooLarge
 from app.models.credential import Credential
 from app.models.health_check_history import HealthCheckHistory
 from app.models.mcp_server import McpServer
@@ -221,6 +222,9 @@ async def check_mcp_server(
     kind, status_label = _classify_mcp_error(raw_err)
     if probe.get("status") == "timeout":
         kind, status_label = "timeout", "unhealthy"
+    answered = probe.get("status") == ToolsTooLarge.reason
+    if answered:
+        status_label = "degraded"
     history = await _record(
         db,
         target_kind="mcp_server",
@@ -232,6 +236,8 @@ async def check_mcp_server(
         raw={"phase": "connect"},
     )
     await _update_mcp_status(server, history, error=raw_err)
+    if answered:
+        server.status = "connected"
     return history
 
 

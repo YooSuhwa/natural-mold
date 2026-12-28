@@ -7,9 +7,9 @@ named people or teams from one tool, and a call already under way is refused.
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import pytest
 from fastapi import FastAPI
@@ -29,6 +29,7 @@ from app.mcp.decisions import DecisionContext
 from app.models.approval_request import ApprovalRequest
 from app.models.audit_event import AuditEvent
 from app.models.authz import ResourceGrant
+from app.models.emergency_stop import EmergencyStop
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.notification import Notification
@@ -794,6 +795,20 @@ async def test_why_a_call_is_refused(db: AsyncSession) -> None:
     server.registration_fingerprint = "0" * 64
     assert await refusal() == "registration_not_approved"
     server.registration_fingerprint = None
+
+    key = f"mcp:{tool.id}"
+    stop = EmergencyStop(
+        tenant_id=TEST_TENANT_ID,
+        scope_type="tool",
+        scope_id=uuid5(NAMESPACE_URL, key),
+        resource_key=key,
+        reason="점검",
+        stopped_at=datetime.now(UTC),
+    )
+    db.add(stop)
+    assert await refusal() == "emergency_stop"
+    stop.status = "released"
+    assert await refusal() is None
 
     grant = ResourceGrant(
         org_id=TEST_ORG_ID,

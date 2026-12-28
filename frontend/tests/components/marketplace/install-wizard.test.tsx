@@ -1,4 +1,6 @@
-import { render, screen, userEvent, waitFor } from '../../test-utils'
+import { http, HttpResponse } from 'msw'
+import { server } from '../../setup'
+import { render, screen, userEvent, waitFor, within } from '../../test-utils'
 import { InstallWizard } from '@/components/marketplace/install-wizard'
 import type { MarketplaceInstallation, MarketplaceItem } from '@/lib/types/marketplace'
 
@@ -119,6 +121,48 @@ describe('InstallWizard', () => {
     expect(await screen.findByText('Research Blueprint 설치 완료')).toBeInTheDocument()
     expect(screen.queryByText('블루프린트 열기')).not.toBeInTheDocument()
   })
+
+  it.each(['off', 'enforce'])(
+    'names the tools a skill declares and why it needs them (inspection %s)',
+    async (mode) => {
+      server.use(
+        http.get('*/api/skill-intakes/capabilities', () =>
+          HttpResponse.json({ mode, sources: ['marketplace'], stopped: false }),
+        ),
+      )
+      const item: MarketplaceItem = {
+        ...agentItem(),
+        resource_type: 'skill',
+        execution_profile: {
+          tool_dependencies: [
+            'research_search',
+            { key: 'inventory', definition_key: 'http_request', reason: '재고를 조회해요' },
+            {
+              key: 'calendar',
+              mcp: { origin: 'https://mcp.example.test', tool: 'create_event' },
+              required: false,
+            },
+          ],
+        },
+      }
+      render(<InstallWizard item={item} open onOpenChange={vi.fn()} />)
+
+      await waitFor(() => expect(screen.getByRole('button', { name: '다음' })).toBeEnabled())
+      expect(screen.queryAllByText(/게시된 이름과 버전으로 검사합니다/)).toHaveLength(
+        mode === 'enforce' ? 1 : 0,
+      )
+      const tools = screen.getByRole('list', { name: '사용하는 도구' })
+      expect(
+        within(tools)
+          .getAllByRole('listitem')
+          .map((row) => row.textContent),
+      ).toEqual([
+        '자료 검색조사에 필요한 웹 자료를 찾아요.',
+        'inventory (HTTP 요청 보내기)재고를 조회해요',
+        'calendar (create_event) (선택)',
+      ])
+    },
+  )
 
   it('starts a needs_setup item with requirements on the credentials step', () => {
     mockUseMarketplaceVersion.mockReturnValue({

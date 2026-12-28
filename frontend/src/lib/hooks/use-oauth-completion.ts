@@ -21,6 +21,7 @@ export type OAuthCompletedMessage = {
 export function isOAuthCompletedMessage(data: unknown): data is OAuthCompletedMessage {
   if (!data || typeof data !== 'object') return false
   if (!('type' in data) || data.type !== 'moldy.oauth.completed') return false
+  if ('connectionId' in data && (!('credentialId' in data) || !data.credentialId)) return false
   if (!('credentialId' in data)) return true
   return typeof data.credentialId === 'string' || data.credentialId === undefined
 }

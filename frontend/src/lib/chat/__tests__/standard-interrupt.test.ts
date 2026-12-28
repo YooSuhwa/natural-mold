@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { standardPayloadFromInterrupt } from '../interrupt-payload'
 import type { Decision, StandardInterruptPayload } from '@/lib/types'
 import {
   createHiTLDecisionCoordinator,
@@ -7,6 +8,43 @@ import {
 } from '../standard-interrupt'
 
 describe('standardInterruptToToolCalls', () => {
+  it('keeps only public approval details separate from editable arguments', () => {
+    const payload = standardPayloadFromInterrupt({
+      id: 'fresh',
+      value: {
+        action_requests: [
+          {
+            name: 'send_note',
+            args: { count: 1 },
+            registered_tool: true,
+            tool_label: '메모 보내기',
+            account_label: 'Example account',
+            destination: 'https://notes.example',
+            approval_reason: 'destination_changed',
+          },
+        ],
+        review_configs: [
+          {
+            action_name: 'send_note',
+            allowed_decisions: ['approve', 'reject'],
+            approval_target: { connection_ref: 'private-reference' },
+          },
+        ],
+      },
+    })
+    if (!payload) throw new Error('Missing approval payload')
+    const args = standardInterruptToToolCalls(payload)[0]?.args
+    expect(args?.tool_args).toEqual({ count: 1 })
+    expect(args).toMatchObject({
+      registered_tool: true,
+      tool_label: '메모 보내기',
+      account_label: 'Example account',
+      destination: 'https://notes.example',
+      approval_reason: 'destination_changed',
+    })
+    expect(JSON.stringify(args)).not.toContain('private-reference')
+  })
+
   it('maps ask_user respond-only action into the ask_user tool UI args', () => {
     const payload: StandardInterruptPayload = {
       interrupt_id: 'intr-ask',

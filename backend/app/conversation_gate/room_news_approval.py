@@ -6,7 +6,6 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from langchain.agents.middleware import HumanInTheLoopMiddleware
 from langchain_core.tools import BaseTool
 
 from app.agent_runtime.runtime.connection_guard_order import GuardedApprovalMiddleware
@@ -70,7 +69,8 @@ def news_approval_checkpoint_enabled(graph: Any, policy: GatePolicy) -> bool:
     middleware = getattr(func, "__self__", None)
     return (
         type(middleware) is GuardedApprovalMiddleware
-        and getattr(func, "__func__", None) is HumanInTheLoopMiddleware.aafter_model
+        and getattr(func, "__func__", None) is GuardedApprovalMiddleware.aafter_model
+        and middleware.strict_room
         and middleware.interrupt_mode == "batched"
         and middleware.interrupt_on.get(ROOM_NEWS_TOOL) == news_approval_config()
     )
@@ -88,23 +88,26 @@ def is_news_approval(payload: object) -> bool:
     )
 
 
+def news_approval_call_id(action: Mapping[str, Any]) -> str:
+    description = action.get("description")
+    if not isinstance(description, str) or not description.startswith(_DESCRIPTION):
+        raise _invalid()
+    return description[len(_DESCRIPTION) :]
+
+
 async def news_approval_call(policy: GatePolicy, payload: Mapping[str, Any]) -> dict[str, Any]:
     """Derive the reviewed call from the closed native shape before its first store."""
     if not is_news_approval(payload) or set(payload) != {"action_requests", "review_configs"}:
         raise _invalid()
     [action] = payload["action_requests"]
-    if (
-        set(action) != {"name", "args", "description"}
-        or payload["review_configs"]
-        != [{"action_name": ROOM_NEWS_TOOL, "allowed_decisions": ["approve", "reject"]}]
-        or not isinstance(description := action["description"], str)
-        or not description.startswith(_DESCRIPTION)
-    ):
+    if set(action) != {"name", "args", "description"} or payload["review_configs"] != [
+        {"action_name": ROOM_NEWS_TOOL, "allowed_decisions": ["approve", "reject"]}
+    ]:
         raise _invalid()
     call = {
         "name": ROOM_NEWS_TOOL,
         "args": action["args"],
-        "id": description[len(_DESCRIPTION) :],
+        "id": news_approval_call_id(action),
     }
     return await checked_room_news_call(policy, call, direction="egress")
 

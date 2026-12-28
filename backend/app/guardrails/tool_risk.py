@@ -42,6 +42,7 @@ from app.tools.risk import (
     interrupt_policy_for_tool,
     risk_from_tool_config,
 )
+from app.tools.tiers import policy_level
 
 RiskAction = Literal["allow", "approval", "approval_relaxable", "block"]
 ApprovalMode = Literal["always", "when", "never"]
@@ -74,14 +75,28 @@ class ToolPolicy:
     default_mode: ApprovalMode | None = None
     allowed: frozenset[str] | None = None
     rule: Mapping[str, Any] | None = None
+    preapprove_tier3: bool = False
+    preapproved_fingerprint: str | None = None
+    max_calls_per_minute: int | None = None
 
     @property
     def is_empty(self) -> bool:
-        return self.enabled is None and self.default_mode is None and self.allowed is None
+        return (
+            self.enabled is None
+            and self.default_mode is None
+            and self.allowed is None
+            and not self.preapprove_tier3
+            and self.max_calls_per_minute is None
+        )
 
     def to_json(self) -> dict[str, Any]:
         return {
             "enabled": self.enabled,
+            **(
+                {"max_calls_per_minute": self.max_calls_per_minute}
+                if self.max_calls_per_minute is not None
+                else {}
+            ),
             "default_mode": self.default_mode,
             "allowed_modes": [mode for mode in MODES if mode in self.allowed]
             if self.allowed is not None
@@ -112,7 +127,12 @@ def tool_policy_from_json(raw: Any) -> ToolPolicy:
         raise InvalidToolRiskError("default_mode must be an allowed mode")
     if rule is not None and not isinstance(rule, Mapping):
         raise InvalidToolRiskError("rule must be a condition")
-    return ToolPolicy(enabled, default, allowed, dict(rule) if rule else None)
+    limit = raw.get("max_calls_per_minute")
+    if limit is not None and (type(limit) is not int or not 0 < limit <= 2_147_483_647):
+        raise InvalidToolRiskError("max_calls_per_minute must be a positive integer")
+    return ToolPolicy(
+        enabled, default, allowed, dict(rule) if rule else None, max_calls_per_minute=limit
+    )
 
 
 def tool_policies_from_json(raw: Any) -> dict[str, ToolPolicy]:
@@ -125,8 +145,10 @@ def tool_policies_from_json(raw: Any) -> dict[str, ToolPolicy]:
 
 def _merged(own: ToolPolicy | None, server: ToolPolicy | None) -> ToolPolicy | None:
     """A tool's policy over its server's: the tool's value where it set one."""
-    if own is None or server is None:
-        return own or server
+    if server is None:
+        return own
+    if own is None:
+        return replace(server, preapprove_tier3=False, preapproved_fingerprint=None)
     allowed = own.allowed if own.allowed is not None else server.allowed
     default, rule = (
         (own.default_mode, own.rule)
@@ -136,7 +158,15 @@ def _merged(own: ToolPolicy | None, server: ToolPolicy | None) -> ToolPolicy | N
     if default is not None and allowed is not None and default not in allowed:
         default, rule = None, None
     return ToolPolicy(
-        own.enabled if own.enabled is not None else server.enabled, default, allowed, rule
+        own.enabled if own.enabled is not None else server.enabled,
+        default,
+        allowed,
+        rule,
+        own.preapprove_tier3,
+        own.preapproved_fingerprint,
+        own.max_calls_per_minute
+        if own.max_calls_per_minute is not None
+        else server.max_calls_per_minute,
     )
 
 
@@ -161,7 +191,7 @@ class ToolRiskPolicy:
         found = self.tool_policy(ref)
         if found is not None and found.enabled is not None:
             return not found.enabled
-        return self.action(level) == "block"
+        return self.action(level) == "block" or self.action(policy_level(ref, level)) == "block"
 
     def switched_off(self, ref: ToolRef) -> bool:
         """The company turned this very resource (or the tool it is a part of) off."""
@@ -173,7 +203,7 @@ class ToolRiskPolicy:
         blocked level asks (the exception opens the tool, not its approval)."""
         if self.blocks(ref, level):
             return "block"
-        action = self.action(level)
+        action = self.action(policy_level(ref, level))
         return "approval" if action == "block" else action
 
     def tool_asks(self, ref: ToolRef) -> bool:
@@ -189,7 +219,9 @@ class ToolRiskPolicy:
 
     def always_asks(self, ref: ToolRef) -> bool:
         """Named by its resource key, or by name (lists saved before keys; every match asks)."""
-        return ref.key in self.always_ask or ref.name in self.always_ask
+        return ref.key in self.always_ask or any(
+            name in self.always_ask for name in ref.policy_names
+        )
 
     @property
     def is_default(self) -> bool:
@@ -361,6 +393,8 @@ def interrupts_for(
     ``None``/``False`` (scheduled runs) stays as is: nobody can approve there. ``allow``
     removes only the default approval, so an approval the agent asked for stays.
     """
+    from app.approvals.tool_modes import decide
+
     if not isinstance(interrupt_on, dict):
         return interrupt_on
     result = dict(interrupt_on)
@@ -368,8 +402,17 @@ def interrupts_for(
     for tool in targets:
         name = tool if isinstance(tool, str) else tool.name
         company, ref, level = _company_view(policy, tool)
+        decision = decide(ref, level, "chat", settings=None, company=company)
         action = company.tool_action(ref, level)
-        if action == "block":
+        if decision.layer in {"tier3_required", "company_forced"}:
+            if not result.get(name):
+                result[name] = _approval_entry(tool)
+        elif decision.layer == "tier3_preapproved" or (
+            decision.kind == "auto" and decision.layer == "risk_default" and ref.effective_tier == 0
+        ):
+            if name in result and result[name] == _default_entry(tool):
+                del result[name]
+        elif action == "block" or decision.kind == "hidden":
             result.pop(name, None)
         elif (
             action in ("approval", "approval_relaxable")

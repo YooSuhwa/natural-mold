@@ -114,7 +114,7 @@ def test_auto_passes_complete_upstream_mapping_unchanged(
     sentinel = object()
     constructor = MagicMock(return_value=sentinel)
     monkeypatch.setattr(policy_module, "compute_summarization_defaults", lambda _model: defaults)
-    monkeypatch.setattr(policy_module, "SummarizationMiddleware", constructor)
+    monkeypatch.setattr(policy_module, "SentToolsSummarizer", constructor)
 
     result = policy_module.create_stored_summarization_middleware(
         _stored_summarization_policy({"mode": "auto"}),

@@ -14,13 +14,14 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.authz.policies import RES, SELF, authz_policy
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
+from app.connections.versioning import IfMatch, etag
 from app.dependencies import get_db, get_org_context, verify_csrf
 from app.schemas.credential_binding import (
     BindingResourceType,
@@ -40,10 +41,12 @@ mode_router = APIRouter(tags=["credential-bindings"])
 @router.get("", response_model=list[CredentialBindingOut])
 @authz_policy(SELF)
 async def list_credential_bindings(
+    response: Response,
     resource_type: BindingResourceType | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
 ) -> list[CredentialBindingOut]:
+    response.headers["ETag"] = await etag(db, context)
     rows = await bindings.list_mine(db, context, resource_type)
     return [CredentialBindingOut.model_validate(row) for row in rows]
 
@@ -51,10 +54,12 @@ async def list_credential_bindings(
 @router.put("/{resource_type}/{resource_id}", response_model=CredentialBindingOut)
 @authz_policy(SELF)
 async def put_credential_binding(
+    response: Response,
     resource_type: BindingResourceType,
     resource_id: uuid.UUID,
     body: CredentialBindingIn,
     request: Request,
+    if_match: str | None = Header(None, alias="If-Match"),
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
@@ -67,15 +72,19 @@ async def put_credential_binding(
         resource_type=resource_type,
         resource_id=resource_id,
         credential_id=body.credential_id,
+        profile_id=body.profile_id,
+        is_default=body.is_default,
         request=request,
+        match=IfMatch(if_match, legacy=body.model_fields_set == {"credential_id"}),
     )
+    response.headers["ETag"] = await etag(db, context)
     await db.commit()
     await db.refresh(row)
     out = CredentialBindingOut.model_validate(row)
     await request_checks_after_change(
         db,
         tenant_id=context.tenant_id,
-        credential_id=body.credential_id,
+        credential_id=out.credential_id,
         user_id=context.user_id,
         org_id=context.org_id,
     )
@@ -88,15 +97,24 @@ async def delete_credential_binding(
     resource_type: BindingResourceType,
     resource_id: uuid.UUID,
     request: Request,
+    if_match: str | None = Header(None, alias="If-Match"),
+    profile_id: uuid.UUID | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
 ) -> Response:
     await bindings.unbind(
-        db, context, resource_type=resource_type, resource_id=resource_id, request=request
+        db,
+        context,
+        resource_type=resource_type,
+        resource_id=resource_id,
+        profile_id=profile_id,
+        request=request,
+        match=IfMatch(if_match, legacy=profile_id is None),
     )
+    version = await etag(db, context)
     await db.commit()
-    return Response(status_code=204)
+    return Response(status_code=204, headers={"ETag": version})
 
 
 async def _switch(

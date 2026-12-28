@@ -40,6 +40,8 @@ from app.schemas.guardrails import (
     ToolPolicySaved,
     ToolPolicyTarget,
     ToolPolicyUpdate,
+    ToolTierOut,
+    ToolTierUpdate,
 )
 from app.services import (
     audit_service,
@@ -49,6 +51,7 @@ from app.services import (
     registration_admin,
     skill_agent_policy_admin,
     tool_policies_admin,
+    tool_tiers_admin,
 )
 from app.services.tenants.versioning import bump_timestamp, etag, parse_version, utc_timestamp
 from app.skills.intake import agent_policy
@@ -268,9 +271,11 @@ async def revert_guardrail_template(
 @router.get("/tool-policies", response_model=ToolPolicyListOut)
 @authz_policy(SELF)
 async def list_tool_policies(
+    response: Response,
     db: AsyncSession = Depends(get_db),
     context: TenantAdminContext = Depends(company_context),
 ) -> ToolPolicyListOut:
+    response.headers["ETag"] = etag(context.tenant.updated_at)
     return ToolPolicyListOut(
         policies=await tool_policies_admin.list_policies(db, context.tenant.id)
     )
@@ -279,9 +284,11 @@ async def list_tool_policies(
 @router.get("/tool-policies/targets", response_model=list[ToolPolicyTarget])
 @authz_policy(GOVERNANCE)
 async def list_tool_policy_targets(
+    response: Response,
     db: AsyncSession = Depends(get_db),
     context: TenantAdminContext = Depends(company_context),
 ) -> list[ToolPolicyTarget]:
+    response.headers["ETag"] = etag(context.tenant.updated_at)
     return await tool_policies_admin.targets(db, context)
 
 
@@ -291,14 +298,35 @@ async def put_tool_policy(
     resource_key: str,
     payload: ToolPolicyUpdate,
     request: Request,
+    if_match: str | None = Header(default=None),
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     _csrf: None = Depends(verify_csrf),
     context: TenantAdminContext = Depends(company_context),
 ) -> ToolPolicySaved:
     return await tool_policies_admin.save(
-        _mutation(db, request, user), context, resource_key, payload
+        _mutation(db, request, user, if_match), context, resource_key, payload
     )
+
+
+@router.put("/tool-tiers/{resource_key}", response_model=ToolTierOut)
+@authz_policy(GOVERNANCE)
+async def put_tool_tier(
+    resource_key: str,
+    payload: ToolTierUpdate,
+    request: Request,
+    response: Response,
+    if_match: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    _csrf: None = Depends(verify_csrf),
+    context: TenantAdminContext = Depends(company_context),
+) -> ToolTierOut:
+    result, version = await tool_tiers_admin.for_company(
+        _mutation(db, request, user, if_match), context, resource_key, payload
+    )
+    response.headers["ETag"] = version
+    return result
 
 
 @router.post("/tool-policies/{resource_key}/impact", response_model=ToolPolicyImpactOut)

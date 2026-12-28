@@ -169,25 +169,42 @@ def _graph(tool: Any) -> Any:
     return builder.compile(checkpointer=InMemorySaver())
 
 
+async def _allow_workflow(db: AsyncSession, workflow_id: str) -> None:
+    from app.models import ResourcePolicy
+
+    db.add(
+        ResourcePolicy(
+            tenant_id=TEST_TENANT_ID,
+            resource_key=f"builtin:{chat_tool.tool_name(uuid.UUID(workflow_id))}",
+            default_mode="never",
+            allowed_modes=["never"],
+        )
+    )
+    await db.commit()
+
+
 @pytest.mark.asyncio
 async def test_a_call_starts_one_run_waits_and_resumes_with_its_result(
     client: AsyncClient, db: AsyncSession
 ) -> None:
-    _, _, agent = await seed_agent(db)
+    physical, agent, conversation = await seed_runtime_run()
     await db.commit()
     workflow = await _published(client, db, str(agent.id))
     await client.put(
         f"/api/agents/{agent.id}/workflow-tools", json={"workflow_ids": [workflow["id"]]}
     )
-    conversation_id = uuid.uuid4()
-    chat_run_id = uuid.uuid4()
+    conversation_id, chat_run_id = conversation.id, physical.id
+    physical = await db.merge(physical)
+    physical.status = "running"
+    physical.is_active = True
+    await _allow_workflow(db, workflow["id"])
     (tool,) = chat_tool.workflow_tools_for_run(
         await _cfg_with_tools(db, agent.id, conversation_id), str(chat_run_id)
     )
     graph = _graph(tool)
     thread = {"configurable": {"thread_id": "t-1"}}
 
-    first = await graph.ainvoke({"result": ""}, thread)
+    first = await graph.ainvoke({"result": ""}, thread, durability="sync")
     assert "__interrupt__" in first, first
     (pending,) = first["__interrupt__"]
     assert pending.value["type"] == chat_tool.WAIT_TYPE
@@ -223,7 +240,7 @@ async def test_a_call_starts_one_run_waits_and_resumes_with_its_result(
         )
 
     assert await read_result(chat_run_id, "환불해 주세요") is None
-    early = await graph.ainvoke(Command(resume={"status": "completed"}), thread)
+    early = await graph.ainvoke(Command(resume={"status": "completed"}), thread, durability="sync")
     assert json.loads(early["result"])["status"] == "queued"
 
     run.status, run.output = "completed", {"answer": "환불 처리했습니다"}
@@ -254,7 +271,9 @@ async def test_a_call_starts_one_run_waits_and_resumes_with_its_result(
     result = await read_result(chat_run_id, "환불해 주세요")
     assert result and json.loads(result) == chat_tool.run_result(run)
     again = _graph(tool)
-    done = await again.ainvoke({"result": ""}, {"configurable": {"thread_id": "t-2"}})
+    done = await again.ainvoke(
+        {"result": ""}, {"configurable": {"thread_id": "t-2"}}, durability="sync"
+    )
     assert json.loads(done["result"]) == {
         "status": "completed",
         "output": {"answer": "환불 처리했습니다"},
@@ -275,9 +294,12 @@ async def test_a_run_that_cannot_start_answers_at_once(
     (tool,) = chat_tool.workflow_tools_for_run(
         await _cfg_with_tools(db, agent.id, uuid.uuid4()), None
     )
+    await _allow_workflow(db, workflow["id"])
     agent.system_prompt = "바뀐 지시"
     await db.commit()
-    result = await _graph(tool).ainvoke({"result": ""}, {"configurable": {"thread_id": "t-3"}})
+    result = await _graph(tool).ainvoke(
+        {"result": ""}, {"configurable": {"thread_id": "t-3"}}, durability="sync"
+    )
     assert "__interrupt__" not in result
     assert json.loads(result["result"])["code"] == "WORKFLOW_AGENT_CHANGED"
 

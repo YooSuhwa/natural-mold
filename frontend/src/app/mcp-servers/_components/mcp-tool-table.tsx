@@ -17,8 +17,10 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
+import { ManagedToolTier } from '@/features/tool-approval/components/managed-tool-tier'
 import { ApprovalDefaultControl } from '@/features/tool-approval/components/approval-default-control'
 import { McpToolBlocks } from './mcp-tool-blocks'
+import type { ToolTier } from '@/lib/types/guardrails'
 import type { ToolApprovalToolV1 } from '@/lib/types/runtime-policy'
 import type {
   McpToolPendingVersion,
@@ -28,7 +30,8 @@ import type {
 
 const STALE_THRESHOLD_MS = 7 * 24 * 60 * 60 * 1000
 
-interface McpToolLike {
+interface McpToolLike extends ToolTier {
+  server_id?: string
   id?: string
   name: string
   description: string | null
@@ -275,6 +278,14 @@ export function McpToolTable({
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">
                     <ExpandableDescription text={tool.description} />
+                    {tool.id && tool.server_id && tool.effective_tier != null ? (
+                      <ManagedToolTier
+                        target={tool}
+                        toolId={tool.id}
+                        serverId={tool.server_id}
+                        canEdit={Boolean(onApprovalDefault)}
+                      />
+                    ) : null}
                   </TableCell>
                   {onApprovalDefault && (
                     <TableCell className="text-right">

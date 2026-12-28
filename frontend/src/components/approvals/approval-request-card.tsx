@@ -8,8 +8,9 @@ import { escapeWithin } from '@/lib/display/escape-within'
 import { useState } from 'react'
 import { hashKey } from '@tanstack/react-query'
 import { ApprovalSummary } from '@/components/shared/approval-summary'
+import { ApprovalTargetDetails } from '@/components/shared/approval-target-details'
 import {
-  displayAction,
+  approvalAction,
   publicArguments,
   editedArguments,
   privateReview,
@@ -168,7 +169,13 @@ function RequestFields({
         description: typeof args.body === 'string' ? args.body : undefined,
       }
     }
-    const tool = displayAction(action.name, args, catalog)
+    const tool = approvalAction(
+      action.name,
+      args,
+      catalog,
+      !room && action.registered_tool,
+      action.tool_label,
+    )
     return {
       args,
       fields: room ? [] : publicArguments(action.name, args, catalog),
@@ -246,6 +253,9 @@ function RequestFields({
           'approval_stale',
           'approval_expired',
           'approval_in_chat',
+          'approval_busy',
+          'approval_check_unavailable',
+          'REDACTED_EDIT_REQUIRES_REPLACEMENT',
           'agent_emergency_stopped',
         ]
         const gate = conversationGateFailure(code)
@@ -343,6 +353,7 @@ function RequestFields({
                 {!room && pending && action.name === 'send_to_conversation' && (
                   <ConversationRecipient id={review.args.conversation_id} />
                 )}
+                {!room && <ApprovalTargetDetails {...action} />}
                 {action.cost_required && <ImageConsent cost={cost} />}
                 <ApprovalSummary
                   title={review.title}

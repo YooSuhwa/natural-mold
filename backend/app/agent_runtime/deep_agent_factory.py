@@ -31,10 +31,12 @@ from app.agent_runtime.deep_agent_middleware_factory import (
 from app.agent_runtime.deep_agent_middleware_factory import (
     with_moldy_deepagents_compatibility_impl as with_moldy_deepagents_compatibility_impl,
 )
+from app.agent_runtime.interrupted_calls import InterruptedCalls
 from app.agent_runtime.offload_storage import ScopedOffloadBackend
 from app.agent_runtime.runtime.connection_guard_order import (
     EarlierApprovalStep,
-    hold_asked_child,
+    bind_approval_tools,
+    bind_child_approval,
     hold_asked_step,
     keep_approval_step,
     order_connection_guard,
@@ -42,6 +44,7 @@ from app.agent_runtime.runtime.connection_guard_order import (
     protect_web_approval,
     settle_connection_guard_approval,
     with_question,
+    with_saved_names,
 )
 from app.agent_runtime.runtime.middleware_slots import place_goal_restrictions
 from app.agent_runtime.runtime.tool_result_boundary import with_tool_result_boundary
@@ -634,15 +637,68 @@ def build_agent_impl(
     compatible_middleware = hold_asked_step(
         compatible_middleware, interrupt_on, permissions, resolved_backend
     )
+    compatible_middleware = with_saved_names(compatible_middleware, tools)
     compatible_subagents = [
-        spec if "runnable" in spec or "graph_id" in spec else hold_asked_child(spec, interrupt_on)
+        spec
+        if "runnable" in spec or "graph_id" in spec
+        else bind_child_approval(spec, interrupt_on, resolved_backend)
         for spec in compatible_subagents
     ]
+    if isinstance(interrupt_on, dict) and interrupt_on:
+        protect_web_approval(
+            compatible_middleware,
+            interrupt_on,
+            _agent_permissions(compatible_middleware, permissions),
+            resolved_backend,
+        )
+    bind_approval_tools(
+        compatible_middleware,
+        tools,
+        strict_room=conversation_gate is not None and conversation_gate.surface == "room_text",
+    )
     if main and not (conversation_gate is not None and conversation_gate.text_only_model):
         compatible_middleware.append(MainProviderBudget())
+    from app.agent_runtime.middleware_registry import with_tool_search
+
+    compatible_middleware = with_tool_search(model, tools, list(compatible_middleware))
+    compatible_subagents = [
+        spec
+        if "runnable" in spec or "graph_id" in spec
+        else {
+            **spec,
+            "middleware": with_tool_search(
+                spec.get("model") or model,
+                spec.get("tools") or [],
+                list(spec.get("middleware") or []),
+            ),
+        }
+        for spec in compatible_subagents
+    ]
     compatible_middleware, compatible_subagents = with_tool_result_boundary(
         compatible_middleware, compatible_subagents
     )
+    if prepared_task_middleware is None:
+        from app.tool_gateway.run_approval import with_run_approval
+
+        compatible_middleware = with_run_approval(
+            list(compatible_middleware), tools, tool_approval, unattended
+        )
+        compatible_subagents = [
+            spec
+            if "runnable" in spec or "graph_id" in spec
+            else {
+                **spec,
+                "middleware": with_run_approval(
+                    list(spec.get("middleware") or []),
+                    spec.get("tools") or [],
+                    tool_approval,
+                    unattended,
+                    root=False,
+                ),
+            }
+            for spec in compatible_subagents
+        ]
+    compatible_middleware = [*compatible_middleware, InterruptedCalls()]
     extra: dict[str, Any] = {} if response_format is None else {"response_format": response_format}
     graph = bindings.create_deep_agent(
         **extra,

@@ -70,13 +70,14 @@ def mandatory(policy, tool, call, rules):
                 )
             ):
                 reasons.append("explicit_" + setting.mode)
-        if policy.company:
-            decision = policy.decide(tool or name)
-            for result in [decision, *([policy.decide_part(part, tool)] if part else [])]:
-                value = result.for_arguments(args)
-                plans.require(value != "hidden", "policy_blocked")
-                if value == "ask":
-                    reasons.append(result.layer)
+        if policy.company or name == "execute_in_skill":
+            decision = policy.decide_part(part, tool) if part else policy.decide(tool or name)
+            value = decision.for_arguments(args)
+            plans.require(value != "hidden", "policy_blocked")
+            if value == "ask":
+                reasons.append(decision.layer)
+    elif name == "execute_in_skill":
+        reasons.append("tier3_required")
     return sorted(set(reasons))
 
 
@@ -165,8 +166,8 @@ class PrepareSkills(AgentMiddleware):
                         and ai.id
                         and sum(c["id"] == call["id"] for c in ai.tool_calls) == 1
                     )
-                    reasons = mandatory(self.policy, tool, call, self.rules)
-                    if company and company != pinned.company:
+                    reasons = mandatory(pinned, tool, call, self.rules)
+                    if company != pinned.company:
                         live = replace(pinned, company=company)
                         reasons = sorted(set(reasons + mandatory(live, tool, call, None)))
                     with chat_draft.chat(str(fence.conversation_id), state["messages"]):
@@ -307,7 +308,9 @@ class PlannedApproval(GuardedApprovalMiddleware):
                             raise ToolRecoveryBlocked("skill_plan_changed") from exc
                     checked[call["id"]] = plan
                     db.expunge(plan)
-        return self.after_model(cast(PlanState, {**state, "_checked_skills": checked}), runtime)
+        return await super().aafter_model(
+            cast(PlanState, {**state, "_checked_skills": checked}), runtime
+        )
 
     def _should_interrupt(self, tool_call, config, state, runtime):
         if tool_call["name"] in plans.MANAGED:

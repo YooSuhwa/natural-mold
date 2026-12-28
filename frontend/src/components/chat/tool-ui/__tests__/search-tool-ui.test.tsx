@@ -158,3 +158,20 @@ it.each([
     expect(screen.queryByText(/retry later/i)).toBeNull()
   },
 )
+
+it.each([
+  ['research_search', true],
+  ['tavily_search', true],
+  ['research_search', false],
+])(
+  'warns about a second charge for %s only when its run could not confirm it (%s)',
+  (toolName, unconfirmed) => {
+    render(
+      <UnconfirmedEffectContext.Provider value={unconfirmed}>
+        <SearchRender toolName={toolName} args={{ query: 'q' }} status={DONE} />
+      </UnconfirmedEffectContext.Provider>,
+    )
+    expect(screen.getByText('unconfirmed')).toBeVisible()
+    expect(screen.queryAllByText('failure.unconfirmed')).toHaveLength(unconfirmed ? 1 : 0)
+  },
+)

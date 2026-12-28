@@ -115,19 +115,16 @@ async def test_create_from_registry_streamable_http(client: AsyncClient, db: Asy
 
 
 @pytest.mark.asyncio
-async def test_create_from_registry_stdio_carries_command_and_env(
+async def test_create_from_registry_rejects_unsupported_stdio(
     client: AsyncClient, db: AsyncSession
 ) -> None:
     response = await client.post(
         "/api/mcp-servers/from-registry",
         json={"registry_key": "slack", "name": "Team Slack"},
     )
-    assert response.status_code == 201, response.text
-    body = response.json()
-    assert body["transport"] == "stdio"
-    assert body["command"] == "npx"
-    assert body["args"][0] == "-y"
-    assert "SLACK_BOT_TOKEN" in body["env_vars"]
+    assert response.status_code == 422, response.text
+    assert "stdio" in response.json()["error"]["message"]
+    assert (await client.get("/api/mcp-servers")).json() == []
 
 
 @pytest.mark.asyncio

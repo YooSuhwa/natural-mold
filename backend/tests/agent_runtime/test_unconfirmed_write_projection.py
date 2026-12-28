@@ -13,8 +13,9 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import StructuredTool
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, MessagesState, StateGraph
-from langgraph.prebuilt import ToolNode
+from langgraph.prebuilt import ToolCallTransformer, ToolNode
 
+from app.agent_runtime.ag_ui_v1 import AgUiV1Projector
 from app.agent_runtime.ag_ui_v1_calls import PUBLIC_TOOL_FAILURE, PublicToolCalls
 from app.agent_runtime.ag_ui_v1_entities import PublicChatEntities
 from app.agent_runtime.langgraph_event_projection import project_stable_event
@@ -22,6 +23,7 @@ from app.agent_runtime.langgraph_protocol_adapter import (
     adapt_stream_mode_chunk,
     adapt_v3_protocol_event,
 )
+from app.agent_runtime.legacy_event_projection import project_protocol_event_to_legacy
 from app.agent_runtime.mcp_cache import MCPToolWithRetry
 from app.agent_runtime.protocol_events import StoredProtocolEvent
 from app.agent_runtime.tool_failures import MAY_HAVE_RUN, http_answer_failed, http_call_failed
@@ -31,6 +33,9 @@ from app.chat_recovery.receipts import ToolRecoveryBlocked
 from app.conversation_gate.native_fields import protect_native_fields
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.publication_children import PublicationChildren
+from app.guardrails.middleware import Guard, GuardrailMiddleware
+from app.guardrails.rules import BUILTIN_TEMPLATES
+from app.guardrails.stream import GuardrailStreamTransformer
 from app.mcp.sdk import ToolAnsweredError
 from app.models.message_event import MessageEvent
 from app.services.ag_ui_snapshot_projection import AgUiRunSnapshot
@@ -166,12 +171,21 @@ def test_http_chat_only_warns_for_writes_that_may_have_reached_the_service(
 def test_plain_messages_and_caller_fields_cannot_classify_a_write(
     paired: bool, as_message: bool
 ) -> None:
-    for text in (NOTICE, MAY_HAVE_RUN, "private-detail", "[MCP Tool Error] apply: " + MAY_HAVE_RUN):
+    for text in (
+        NOTICE,
+        MAY_HAVE_RUN,
+        "private-detail",
+        "[MCP Tool Error] apply: " + MAY_HAVE_RUN,
+        "recovery_effect_unconfirmed",
+        "",
+        str(ToolRecoveryBlocked("tool_receipt_conflict")),
+    ):
         frame = _project(
             text,
             paired=paired,
             as_message=as_message,
             moldy_write_failure="disconnected",
+            moldy_unconfirmed_effect=True,
             metadata={"moldy": {"isError": True, "writeFailure": "timeout"}},
         )
         assert frame["content"] == PUBLIC_TOOL_FAILURE
@@ -202,6 +216,94 @@ async def test_a_write_with_a_dispatch_receipt_still_stops_for_manual_confirmati
     with run_fence_scope(fence), pytest.raises(ToolRecoveryBlocked) as blocked:
         await dispatch()
     assert blocked.value.code == "recovery_effect_unconfirmed"
+
+
+@pytest.mark.parametrize("protected", [False, True])
+@pytest.mark.parametrize("guarded", [False, True])
+async def test_stopped_write_keeps_the_approved_call_without_inventing_a_result(
+    protected: bool,
+    guarded: bool,
+) -> None:
+    async def submit() -> str:
+        raise ToolRecoveryBlocked("recovery_effect_unconfirmed")
+
+    tool = StructuredTool.from_function(coroutine=submit, name="apply", description="apply")
+    proposal = AIMessage("", tool_calls=[{"name": tool.name, "args": {}, "id": "original"}])
+    graph = StateGraph(MessagesState)
+    graph.add_node("tools", ToolNode([tool]))
+    graph.add_edge(START, "tools")
+    graph.add_edge("tools", END)
+    guard = GuardrailMiddleware(Guard(BUILTIN_TEMPLATES["kr-default"], None))
+    transformers = guard.transformers if guarded else ()
+    agent = graph.compile(
+        checkpointer=InMemorySaver(), transformers=[*transformers, ToolCallTransformer]
+    )
+    config: RunnableConfig = {"configurable": {"thread_id": "thread"}}
+    stream = await agent.astream_events(
+        {"messages": [proposal]}, config=config, version="v3", durability="sync"
+    )
+    records = []
+
+    async def consume() -> None:
+        async for part in stream:
+            if part["method"] == "tools":
+                row = adapt_v3_protocol_event(part, run_id="second", thread_id="thread")
+                records.append(project_stable_event(row, next_seq=len(records) + 1))
+
+    with pytest.raises(ToolRecoveryBlocked, match="recovery_effect_unconfirmed"):
+        await consume()
+    assert any(r.wire_event["data"]["event"] == "tool-error" for r in records)
+    state = await agent.aget_state(config)
+    assert not any(isinstance(item, ToolMessage) for item in state.values["messages"])
+
+    first = PublicToolCalls("first", lambda *_: True)
+    first.message(proposal.model_dump(), owner=None, parent_id="pending", event_id="proposal")
+    original = first.public_id(None, "original")
+    assert original
+    policy = GatePolicy(tenant_id=uuid4(), mode="enforce", surface="web_chat")
+    for stored in (False, True):
+        resumed = AgUiV1Projector(
+            thread_id="thread", run_id="second", tool_continuations=first.unresolved_tool_calls
+        )
+        snapshot = AgUiRunSnapshot()
+        for record in records:
+            event = (
+                json.loads(json.dumps(record.persistable_event)) if stored else record.wire_event
+            )
+            rows = await protect_native_fields(event, policy) if protected else [event]
+            for row in rows:
+                for frame in resumed.project(row):
+                    public = frame.model_dump(mode="json", by_alias=True, exclude_none=True)
+                    assert public["type"] != "TOOL_CALL_RESULT"
+                    snapshot.apply(public)
+                assert all(
+                    old["event"] != "tool_call_result"
+                    for old in project_protocol_event_to_legacy(row)
+                )
+        assert not resumed.unresolved_tool_calls
+        (message,) = snapshot.messages()
+        assert message["role"] == "assistant"
+        calls = message["toolCalls"]
+        assert isinstance(calls, list)
+        assert [call["id"] for call in calls] == [original]
+        assert not resumed.project(
+            adapt_stream_mode_chunk(
+                ("tools", {"event": "tool-finished", "tool_call_id": "original", "output": "ok"}),
+                run_id="second",
+                thread_id="thread",
+                seq=10,
+            )
+        )
+
+
+async def test_guarded_http_503_still_shows_check_first_instead_of_a_stopped_write() -> None:
+    error = http_answer_failed("apply", 503, method="POST", body="private-detail")
+    data = {"event": "tool-error", "tool_call_id": "original", "message": str(error)}
+    guard = GuardrailStreamTransformer(guard=Guard(BUILTIN_TEMPLATES["kr-default"], None))
+    await guard.aprocess({"method": "tools", "params": {"data": data}})
+    frame = _project(data["message"])
+    assert frame["content"] == NOTICE
+    assert frame["metadata"]["moldy"]["writeFailure"] == "unconfirmed"
 
 
 async def _application_tool_events(

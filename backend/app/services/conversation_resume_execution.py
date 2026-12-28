@@ -185,7 +185,13 @@ async def resume_conversation(
     await db.commit()
     await chat_service.require_executable_conversation(db, conversation.id, context)
     restricted = bool((parent_run.metadata_json or {}).get("goal_followup_input_id"))
-    with connections_strict(await left_out_by(db, parent_run.id)):
+    origin = await origin_run_path(db, parent_run)
+    from app.authz.connection_pins import pinned_profiles
+
+    with (
+        pinned_profiles(parent_run.metadata_json),
+        connections_strict(await left_out_by(db, parent_run.id)),
+    ):
         cfg = await resolve_agent_context(
             db,
             conversation.id,
@@ -194,8 +200,9 @@ async def resume_conversation(
             contract_chat=parent_run.execution_contract_version == 1,
             routed_model_id=await routed_model_id(db, parent_run.id),
             include_subagents=not restricted,
+            run_path=origin,
         )
-    cfg.run_path = await origin_run_path(db, parent_run)
+    cfg.run_path = origin
     await adapt_workflow_resume(db, parent_run, cfg)
     await db.commit()
     from app.services import conversation_run_queue_worker
@@ -224,7 +231,11 @@ async def resume_conversation(
                 store_private_command=handed,
                 input_preview=None,
                 parent_run_id=parent_run.id,
-                interrupt_id=run_interrupt_id,
+                interrupt_id=(
+                    parent_run.interrupt_id
+                    if pending_interrupts and parent_run.interrupt_id
+                    else run_interrupt_id
+                ),
                 run_metadata={
                     "protocol": "langgraph_v3",
                     "command_id": request_id,
@@ -247,7 +258,7 @@ async def resume_conversation(
         await claim_resume(
             db,
             parent_run_id=parent_run.id,
-            responses={item.interrupt_id: item.response for item in resume.submitted},
+            responses=input_payload,
             actor_id=user.id,
             resumed_run_id=accepted.run_id,
             channel=approval_channel,

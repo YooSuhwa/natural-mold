@@ -238,6 +238,17 @@ class LeaseBoundToolMiddleware(AgentMiddleware):
                     return self._deny(request, code)
                 if self._room_receipts is not None:
                     return await self._room_receipts.awrap_tool_call(request, handler)
+                if permit.archived_bypass and descriptor.access_class == "resolved_external":
+                    from app.tool_gateway.availability import admitted_external_call
+                    from app.tool_gateway.langchain import GatewayTool
+
+                    if (
+                        isinstance(request.tool, GatewayTool)
+                        and request.tool.name == name
+                        and (call_id := call.get("id"))
+                    ):
+                        with admitted_external_call(self._lease, request.tool.descriptor, call_id):
+                            return await handler(request)
                 return await handler(request)
         except DispatchDeniedError as error:
             return self._deny(request, error.code)

@@ -1,7 +1,11 @@
 import type { AgUiInterrupt, AgUiResumeEntry } from '@assistant-ui/react-ag-ui'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { moldyAgUiInterruptPayloads, useAgUiHitlActions } from '../chat-actions-interrupts'
+import {
+  moldyAgUiInterruptPayloads,
+  useAgUiHitlActions,
+  type SubmittedApproval,
+} from '../chat-actions-interrupts'
 
 afterEach(cleanup)
 
@@ -53,6 +57,7 @@ function setup(initial: readonly AgUiInterrupt[], readyKey: string | null = 'ini
   const getReadyBatchKey = () => durableKey
   const listeners = new Set<() => void>()
   const submit = vi.fn<(responses: readonly AgUiResumeEntry[]) => Promise<void>>(async () => {})
+  const notices: SubmittedApproval[] = []
   const runtime = {
     unstable_getPendingInterrupts: () => slots,
     unstable_submitInterruptResponses: submit,
@@ -67,12 +72,19 @@ function setup(initial: readonly AgUiInterrupt[], readyKey: string | null = 'ini
   }
   const view = renderHook(
     ({ conversationId }) =>
-      useAgUiHitlActions({ runtime, conversationId, agentId: 'agent', getReadyBatchKey }),
+      useAgUiHitlActions({
+        runtime,
+        conversationId,
+        agentId: 'agent',
+        getReadyBatchKey,
+        onUnconfirmedWrite: (notice) => notices.push(notice),
+      }),
     { initialProps: { conversationId: 'conversation' } },
   )
   return {
     ...view,
     submit,
+    notices,
     setDurableKey(next: string | null, rerender = true) {
       durableKey = next
       if (rerender) view.rerender({ conversationId: 'conversation' })
@@ -88,6 +100,60 @@ function setup(initial: readonly AgUiInterrupt[], readyKey: string | null = 'ini
 }
 
 describe('Moldy choices on the native AG-UI pending interrupts', () => {
+  const write: AgUiInterrupt = {
+    id: 'review',
+    toolCallId: 'write-call',
+    reason: 'moldy.tool_approval',
+    metadata: {
+      moldy: {
+        action_requests: [{ name: 'write_file', args: { content: 'synthetic original' } }],
+        review_configs: [
+          { action_name: 'write_file', allowed_decisions: ['approve', 'edit', 'reject'] },
+        ],
+      },
+    },
+  }
+  const approve = { type: 'approve' } as const
+  const reject = { type: 'reject' } as const
+  const unconfirmed = 'recovery_effect_unconfirmed'
+
+  it.each([
+    ['a refusal', write, [reject], unconfirmed],
+    ['a question', ask('question'), [{ type: 'respond', message: 'yes' }], unconfirmed],
+    [
+      'a credential retry',
+      auth('connect', 1),
+      [{ type: 'respond', message: 'retry', attempt: 1 }],
+      unconfirmed,
+    ],
+    ['a child approval', { ...write, subagentRunId: 'child' }, [approve], unconfirmed],
+    ['a mixed decision', approvals('batch'), [approve, reject], unconfirmed],
+    ['a different failure', write, [approve], 'provider_disconnected'],
+  ] as const)('keeps %s out of the live write announcement', async (_, slot, decisions, code) => {
+    const view = setup([slot])
+    const failure = Object.assign(new Error('synthetic failure'), { code })
+    view.submit.mockRejectedValueOnce(failure)
+    await expect(view.result.current.onResumeDecisions([...decisions])).rejects.toBe(failure)
+    expect(view.notices).toEqual([])
+  })
+
+  it('retains the original failure and forwards only the minimum identity of an edited approval', async () => {
+    const view = setup([write])
+    const failure = Object.assign(new Error('synthetic failure'), { code: unconfirmed })
+    view.submit.mockRejectedValueOnce(failure)
+    await expect(
+      view.result.current.onResumeDecisions([
+        {
+          type: 'edit',
+          edited_action: { name: 'write_file', args: { content: 'synthetic revision' } },
+        },
+      ]),
+    ).rejects.toBe(failure)
+    expect(view.notices).toEqual([
+      { interruptId: 'review', toolCallId: 'write-call', toolName: 'write_file', decision: 'edit' },
+    ])
+  })
+
   it('checks current proof again when a credential action opens between React updates', () => {
     const view = setup([auth('connect', 1)])
     const eligible = view.result.current.canRespondTo

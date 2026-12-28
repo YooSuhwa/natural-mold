@@ -89,11 +89,23 @@ def _capability_options(*, clock_approval: bool = False) -> tuple[Load, ...]:
     return (
         actor.joinedload(Agent.llm_credential).options(credential),
         actor.selectinload(Agent.tool_links).options(
-            load_only(AgentToolLink.required, AgentToolLink.link_status, raiseload=True),
+            load_only(
+                AgentToolLink.required,
+                AgentToolLink.link_status,
+                AgentToolLink.call_name,
+                AgentToolLink.call_aliases,
+                raiseload=True,
+            ),
             tool,
         ),
         actor.selectinload(Agent.mcp_tool_links).options(
-            load_only(AgentMcpToolLink.required, AgentMcpToolLink.link_status, raiseload=True),
+            load_only(
+                AgentMcpToolLink.required,
+                AgentMcpToolLink.link_status,
+                AgentMcpToolLink.call_name,
+                AgentMcpToolLink.call_aliases,
+                raiseload=True,
+            ),
             mcp_tool,
         ),
         actor.selectinload(Agent.skill_links).options(

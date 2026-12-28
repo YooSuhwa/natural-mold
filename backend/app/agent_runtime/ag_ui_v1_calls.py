@@ -30,10 +30,22 @@ from app.agent_runtime.memory_event_projection import MEMORY_TOOL_NAMES
 from app.agent_runtime.message_utils import content_to_text
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 from app.agent_runtime.protocol_redaction import MEMORY_RESULT_TOOL_NAMES, REDACTED_MEMORY_FIELD
-from app.agent_runtime.write_failure import WRITE_NOTICE, native_write_failure, write_metadata
+from app.agent_runtime.write_failure import (
+    WRITE_NOTICE,
+    native_unconfirmed_effect,
+    native_write_failure,
+    write_metadata,
+)
+from app.tool_gateway.names import dispatch_target
 from app.tools.keys import DELEGATION_TOOL
 
 PUBLIC_TOOL_FAILURE = "도구 실행에 실패했습니다."
+_SEARCH_FAILURE_CODES = {
+    "No approved search provider supports the requested period.": "capability_unsupported",
+    "capability_unsupported": "capability_unsupported",
+    "Organization research search providers are not enabled": "provider_disabled",
+    "Research search provider is not permitted": "provider_disabled",
+}
 _FILESYSTEM_TOOLS = frozenset({"ls", "read_file", "write_file", "edit_file", "glob", "grep"})
 _PRIVATE_RESULTS = MEMORY_TOOL_NAMES | MEMORY_RESULT_TOOL_NAMES
 _ABSENT = object()
@@ -140,6 +152,16 @@ def _result_message(output: Any, raw_id: str) -> Mapping[str, Any] | None:
     return None
 
 
+def _undispatched(data: Mapping[str, Any], raw_id: str) -> bool:
+    """``call_tool`` runs under its own name only for a call it could not send."""
+    message = _result_message(data if _tool_message(data) else data.get("output"), raw_id)
+    return "call_tool" in (
+        data.get("name"),
+        data.get("tool_name"),
+        message.get("name") if message else None,
+    )
+
+
 def _result_content(value: Any) -> Any:
     if isinstance(value, list) and any(
         isinstance(item, Mapping) and "type" in item for item in value
@@ -155,6 +177,8 @@ class _Slot:
     raw_id: str | None = None
     name: str | None = None
     conflicting_names: bool = False
+    envelope: Any = _ABSENT
+    dispatched: str | None = None
     fragments: list[str] = field(default_factory=list)
 
 
@@ -170,7 +194,7 @@ class _Call:
     fragments: list[str] = field(default_factory=list)
     output_deltas: list[str] = field(default_factory=list)
     args_closed: bool = False
-    result_sent: bool = False
+    result_closed: bool = False
     private_file: bool = False
 
     @property
@@ -249,7 +273,7 @@ class PublicToolCalls:
     def unresolved_tool_calls(self) -> tuple[ToolContinuation, ...]:
         pending = self._continuations.copy()
         for key, call in self._calls.items():
-            if not call.result_sent and key not in self._denied:
+            if not call.result_closed and key not in self._denied:
                 pending[key] = ToolContinuation(
                     call.owner,
                     call.raw_id,
@@ -279,9 +303,9 @@ class PublicToolCalls:
             if (
                 existing
                 and existing.parent_id != parent_id
-                and (existing.result_sent or existing.parent_id)
+                and (existing.result_closed or existing.parent_id)
             ):
-                if not existing.result_sent:
+                if not existing.result_closed:
                     self._ambiguous.add(key)
                 existing = None
                 self._denied.discard(key)
@@ -355,6 +379,24 @@ class PublicToolCalls:
         events.append(ToolCallEndEvent(tool_call_id=call.public_id, subagent_run_id=call.owner))
         return events
 
+    def _dispatch(self, slot: _Slot, owner: str | None, parent_id: str) -> list[BaseEvent]:
+        if not slot.raw_id or slot.dispatched or slot.conflicting_names:
+            return []
+        target = dispatch_target(
+            slot.envelope if slot.envelope is not _ABSENT else "".join(slot.fragments)
+        )
+        slot.fragments.clear()
+        slot.envelope = _ABSENT
+        if target is None or not self._authorized(owner, "call_tool", slot.raw_id):
+            self._denied.add((owner, slot.raw_id))
+            return []
+        slot.dispatched, arguments = target
+        call, events = self._open(owner, slot.raw_id, slot.dispatched, parent_id)
+        if call and not call.args_closed:
+            call.args = arguments
+            events.extend(self._end_args(call))
+        return events
+
     def _model_call(
         self,
         block: Mapping[str, Any],
@@ -372,7 +414,7 @@ class PublicToolCalls:
             slot = self._slots[key] = _Slot()
         slot.raw_id = incoming_id or slot.raw_id
         name = _identifier(block.get("name"))
-        if name and slot.name and name != slot.name:
+        if name and slot.name and name != slot.name and name != slot.dispatched:
             slot.conflicting_names = True
         if slot.conflicting_names:
             slot.fragments.clear()
@@ -386,6 +428,10 @@ class PublicToolCalls:
         args = block.get("args", _ABSENT)
         if fragment and isinstance(args, str):
             slot.fragments.append(args)
+        if slot.name == "call_tool":
+            if not fragment and args is not _ABSENT:
+                slot.envelope = args
+            return self._dispatch(slot, owner, parent_id) if finish else []
         if not slot.raw_id:
             return []
         call, events = self._open(owner, slot.raw_id, slot.name, parent_id)
@@ -474,8 +520,16 @@ class PublicToolCalls:
         if not raw_id:
             return []
         event = data.get("event")
+        starts = event in ("tool-started", "tool-start", "start")
+        if _undispatched(data, raw_id):
+            key = (owner, raw_id)
+            card = self._calls.get(key) or self._continuations.get(key)
+            if card is None:
+                return []
+            event = event if starts else "tool-error"
+            data = {"event": event, "name": card.name, "tool_call_id": raw_id}
         name = _identifier(data.get("name") or data.get("tool_name"))
-        if event in ("tool-started", "tool-start", "start"):
+        if starts:
             call, events = self._open(owner, raw_id, name, None)
             if call:
                 args = data.get("args", data.get("input", _ABSENT))
@@ -500,7 +554,7 @@ class PublicToolCalls:
                 call, opened = self._open(owner, raw_id, original.name, None)
                 if call:
                     return [*opened, *self.tool(data, owner=owner, event_id=event_id)]
-        if call is None or call.result_sent:
+        if call is None or call.result_closed:
             return []
         if name and call.name != name:
             self._denied.add((owner, raw_id))
@@ -515,6 +569,10 @@ class PublicToolCalls:
             return []
         if event not in ("tool-finished", "tool-result", "finish", "tool-error", "error"):
             return []
+        if native_unconfirmed_effect(data):
+            call.result_closed = True
+            call.output_deltas.clear()
+            return self._end_args(call)
         failed = event in ("tool-error", "error") or data.get("status") == "error"
         fields = (
             ("message", "error", "content", "output", "result")
@@ -550,6 +608,8 @@ class PublicToolCalls:
             metadata = write_metadata(outcome)
         elif failed:
             result = PUBLIC_TOOL_FAILURE
+            if call.name in ("research_search", "tavily_search") and isinstance(value, str):
+                result = _SEARCH_FAILURE_CODES.get(value, PUBLIC_TOOL_FAILURE)
         else:
             content = _result_content(value)
             if content is _ABSENT:
@@ -575,7 +635,7 @@ class PublicToolCalls:
                 subagent_run_id=owner,
             )
         )
-        call.result_sent = True
+        call.result_closed = True
         call.output_deltas.clear()
         return events
 
@@ -583,7 +643,9 @@ class PublicToolCalls:
         events: list[BaseEvent] = []
         for key in list(self._slots):
             if key[0] == owner and (parent_id is None or key[1] == parent_id):
-                del self._slots[key]
+                slot = self._slots.pop(key)
+                if slot.name == "call_tool":
+                    events.extend(self._dispatch(slot, owner, key[1]))
         for call in self._issuers.values():
             if call.owner == owner and (parent_id is None or call.parent_id == parent_id):
                 events.extend(

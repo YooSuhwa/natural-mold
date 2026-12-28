@@ -24,6 +24,7 @@ from tests.authz.e01_support import add_agent, seed
 from tests.authz.f05_support import identity, loaded, secret
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID
+from tests.tool_gateway.dispatch_policy import allow_registered_call
 
 SECRET = "supersecret-token"
 BLOCKED = (
@@ -128,7 +129,7 @@ async def test_user_supplied_auth_headers_are_refused_with_a_credential(db: Asyn
 async def _runtime_config(db: AsyncSession, tool: Tool, ident: Any) -> dict[str, Any]:
     agent = await add_agent(db, owner=TEST_USER_ID)
     db.add(AgentToolLink(agent_id=agent.id, tool_id=tool.id))
-    await db.commit()
+    await allow_registered_call(db, tool)
     from app.services import chat_service
 
     [config] = await chat_service.build_tools_config(

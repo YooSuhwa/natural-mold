@@ -15,7 +15,14 @@ import { ToolsSkillsDialog } from '../dialogs/tools-skills-dialog'
 import { MiddlewaresDialog } from '../dialogs/add-middleware-modal'
 import { EditOnlyAddButton, Row } from './grid-controls'
 
+export interface ToolPins {
+  tool: ReadonlySet<string>
+  mcp: ReadonlySet<string>
+  toggle: (kind: 'tool' | 'mcp', id: string) => void
+}
+
 interface ToolsMiddlewaresGridProps {
+  pins?: ToolPins
   selectedToolIds: Set<string>
   onToggleTool: (id: string) => void
   selectedMcpToolIds: Set<string>
@@ -27,6 +34,7 @@ interface ToolsMiddlewaresGridProps {
 }
 
 export function ToolsMiddlewaresGrid({
+  pins,
   selectedToolIds,
   onToggleTool,
   selectedMcpToolIds,
@@ -39,6 +47,7 @@ export function ToolsMiddlewaresGrid({
   return (
     <div className="grid shrink-0 grid-cols-1 gap-4 md:grid-cols-2">
       <ToolsSkillsBox
+        pins={pins}
         selectedToolIds={selectedToolIds}
         onToggleTool={onToggleTool}
         selectedMcpToolIds={selectedMcpToolIds}
@@ -59,10 +68,13 @@ interface ChipItem {
   id: string
   kind: 'tool' | 'mcp' | 'skill'
   name: string
+  callName?: string | null
+  unsupportedStdio?: boolean
   onRemove: () => void
 }
 
 function ToolsSkillsBox({
+  pins,
   selectedToolIds,
   onToggleTool,
   selectedMcpToolIds,
@@ -70,6 +82,7 @@ function ToolsSkillsBox({
   selectedSkillIds,
   onToggleSkill,
 }: {
+  pins?: ToolPins
   selectedToolIds: Set<string>
   onToggleTool: (id: string) => void
   selectedMcpToolIds: Set<string>
@@ -78,6 +91,7 @@ function ToolsSkillsBox({
   onToggleSkill: (id: string) => void
 }) {
   const t = useTranslations('agent.settings.toolsSkills')
+  const mcp = useTranslations('mcp.detail')
   const [open, setOpen] = useState(false)
   const { data: tools } = useAttachableTools(selectedToolIds)
   const { data: skills } = useSkills()
@@ -107,11 +121,14 @@ function ToolsSkillsBox({
     [skills, links.skills, selectedSkillIds],
   )
   const items: ChipItem[] = useMemo(() => {
+    const toolNames = new Map(links.tools.map((tool) => [tool.id, tool.call_name]))
+    const mcpLinks = new Map(links.mcpTools.map((tool) => [tool.id, tool]))
     const toolItems: ChipItem[] = selectedTools.map((tool) => ({
       key: `tool:${tool.id}`,
       id: tool.id,
       kind: 'tool',
       name: tool.name,
+      callName: toolNames.get(tool.id),
       onRemove: () => onToggleTool(tool.id),
     }))
     const mcpItems: ChipItem[] = selectedMcpTools.map((mt) => ({
@@ -119,6 +136,8 @@ function ToolsSkillsBox({
       id: mt.id,
       kind: 'mcp',
       name: mt.name,
+      callName: mcpLinks.get(mt.id)?.call_name,
+      unsupportedStdio: mcpLinks.get(mt.id)?.unsupported_stdio,
       onRemove: () => onToggleMcpTool(mt.id),
     }))
     const skillItems: ChipItem[] = selectedSkills.map((skill) => ({
@@ -130,6 +149,8 @@ function ToolsSkillsBox({
     }))
     return [...toolItems, ...mcpItems, ...skillItems]
   }, [
+    links.tools,
+    links.mcpTools,
     selectedTools,
     selectedMcpTools,
     selectedSkills,
@@ -137,6 +158,10 @@ function ToolsSkillsBox({
     onToggleMcpTool,
     onToggleSkill,
   ])
+  const repeated = useMemo(() => {
+    const names = items.map((item) => item.name)
+    return new Set(names.filter((name, at) => names.indexOf(name) !== at))
+  }, [items])
 
   const isEmpty = items.length === 0
 
@@ -144,8 +169,8 @@ function ToolsSkillsBox({
     <div className="rounded-lg border">
       <div className="flex items-center justify-between border-b px-4 py-2">
         <div className="flex min-w-0 items-center gap-2">
-          <WrenchIcon className="size-4 text-muted-foreground" />
-          <span className="text-sm font-medium">{t('title')}</span>
+          <WrenchIcon className="size-4 shrink-0 text-muted-foreground" />
+          <span className="shrink-0 text-sm font-medium">{t('title')}</span>
           {!isLoading && !isEmpty && (
             <span className="truncate text-xs text-muted-foreground">
               {t('toolsCount', { n: selectedTools.length })} ·{' '}
@@ -177,7 +202,22 @@ function ToolsSkillsBox({
                 )
               }
               name={item.name}
+              callName={
+                item.callName && (item.callName !== item.name || repeated.has(item.name))
+                  ? t('callName', { name: item.callName })
+                  : undefined
+              }
+              warning={item.unsupportedStdio ? mcp('unsupportedStdio') : undefined}
               note={links.sharedIds.has(item.id) ? ta('sharedLink') : undefined}
+              pin={
+                pins && !item.unsupportedStdio && item.kind !== 'skill'
+                  ? {
+                      selected: pins[item.kind].has(item.id),
+                      label: t('alwaysShow', { name: item.callName ?? item.name }),
+                      toggle: () => pins.toggle(item.kind === 'mcp' ? 'mcp' : 'tool', item.id),
+                    }
+                  : undefined
+              }
               onRemove={item.onRemove}
             />
           ))}

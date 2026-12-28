@@ -13,6 +13,10 @@ import { DomainIcon } from '@/components/shared/icon'
 import { EmptyState } from '@/components/shared/empty-state'
 import { StatusChip } from '@/components/shared/status-chip'
 import { CredentialCreateModal } from '@/components/credential/credential-create-modal'
+import {
+  ConnectionUseNotice,
+  connectionConflict,
+} from '@/features/connections/connection-use-notice'
 import { useSession } from '@/lib/auth/session'
 import {
   useCredentialTypes,
@@ -54,6 +58,7 @@ function SystemCredentialsPageInner() {
   const { ask, dialog } = useConfirmDialog()
   const tc = useTranslations('common')
   const deleteCred = useDeleteSystemCredential()
+  const conflict = connectionConflict(deleteCred.error)
   const [createOpen, setCreateOpen] = useState(false)
 
   const definitionLabels = useMemo(() => {
@@ -68,7 +73,8 @@ function SystemCredentialsPageInner() {
       await deleteCred.mutateAsync(id)
       toast.success(t('toast.deleted'))
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : t('toast.deleteFailed'))
+      if (!connectionConflict(e))
+        toast.error(e instanceof Error ? e.message : t('toast.deleteFailed'))
     }
   }
 
@@ -113,7 +119,10 @@ function SystemCredentialsPageInner() {
       ) : (
         <ul className="space-y-2">
           {credentials.map((c) => (
-            <li key={c.id} className="flex items-center gap-3 rounded-lg border bg-card p-3">
+            <li
+              key={c.id}
+              className="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-3"
+            >
               <DomainIcon iconId={c.definition_key} className="size-5" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{c.name}</p>
@@ -133,6 +142,11 @@ function SystemCredentialsPageInner() {
               >
                 <Trash2 className="size-4" />
               </Button>
+              {deleteCred.variables === c.id && conflict && (
+                <div className="basis-full">
+                  <ConnectionUseNotice {...conflict} />
+                </div>
+              )}
             </li>
           ))}
         </ul>

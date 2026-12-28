@@ -8,6 +8,8 @@ from typing import Any
 
 from app.authz.org_context import OrgContext
 
+UNSUPPORTED_STDIO = "stdio 서버는 지원하지 않습니다. HTTP 또는 SSE 서버를 등록해 주세요."
+
 
 @dataclass
 class McpToolDescriptor:

@@ -55,7 +55,6 @@ function McpWizardBody({ onClose }: { readonly onClose: () => void }) {
               onPickRegistry={wizard.handlePickRegistryEntry}
               onClearRegistry={wizard.clearRegistry}
               onTransportChange={wizard.handleTransportChange}
-              onAddArg={wizard.handleAddArg}
             />
             <div className="mt-6 flex justify-end">
               <Button onClick={() => wizard.setTab('auth')} disabled={!wizard.basicsValid}>

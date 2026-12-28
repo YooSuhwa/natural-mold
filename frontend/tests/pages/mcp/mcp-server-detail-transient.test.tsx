@@ -131,6 +131,7 @@ describe('MCP server detail when a token refresh fails only for now', () => {
       await waitFor(() =>
         expect(toast.error).toHaveBeenCalledWith(
           '잠시 연결할 수 없어요. 잠시 뒤에 다시 시도해 주세요.',
+          { duration: 10000 },
         ),
       )
       expect(toast.error).not.toHaveBeenCalledWith(STORED_TRANSIENT)
@@ -176,6 +177,7 @@ describe('MCP server detail when a token refresh fails only for now', () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
         'Couldn’t connect right now. Try again in a moment.',
+        { duration: 10000 },
       ),
     )
   })
@@ -190,7 +192,9 @@ describe('MCP server detail when a token refresh fails only for now', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: '테스트' }))
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('refresh token revoked'))
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('refresh token revoked', { duration: 10000 }),
+    )
   })
 })
 
@@ -218,6 +222,7 @@ describe('MCP server detail when the user turned the credential off', () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
         '비활성 또는 만료 상태인 자격증명이에요. 자격증명 화면에서 상태를 확인해 주세요.',
+        { duration: 10000 },
       ),
     )
     expect(toast.error).not.toHaveBeenCalledWith(STORED_UNUSABLE)
@@ -236,6 +241,77 @@ describe('MCP server detail when the user turned the credential off', () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
         'This credential is inactive or expired. Check its status on the Credentials page.',
+        { duration: 10000 },
+      ),
+    )
+  })
+})
+
+describe('MCP server detail when the gateway did not connect to the server', () => {
+  const SAID = 'the connection to the server failed because its address is on a private network'
+  const PRIVATE =
+    '내부망 주소를 쓰는 서버라 연결하지 않았어요. 사내 서버라면 운영자에게 이 서버의 호스트를 허용해 달라고 요청해 주세요.'
+
+  beforeEach(() => {
+    state.error = null
+    state.server = makeServer()
+    state.permissions = MANAGER
+    state.test.mockReset()
+    state.discover.mockReset()
+    vi.mocked(toast.error).mockReset()
+  })
+
+  it.each([
+    ['테스트', 'test'],
+    ['도구 새로고침', 'discover'],
+  ] as const)('%s says that the address is private and whom to ask', async (label, action) => {
+    state[action].mockResolvedValue({ ...failed, error: SAID, auth_status: 'private_address' })
+    render(<McpServerDetailDialog serverId="mcp-1" open onOpenChange={vi.fn()} />)
+
+    await userEvent.click(await screen.findByRole('button', { name: label }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(PRIVATE, { duration: 10000 }))
+    expect(toast.error).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['unknown_address', '서버 주소를 찾지 못했어요. 주소에 오타가 없는지 확인해 주세요.'],
+    [
+      'redirected',
+      '이 주소는 다른 주소로 이동해서 연결하지 않았어요. 이동한 뒤의 최종 주소를 입력해 주세요.',
+    ],
+    ['server_unreachable', '서버에 연결하지 못했어요. 주소와 서버 상태를 확인해 주세요.'],
+    [
+      'gateway_refused',
+      'MCP 런타임이 연결을 거절했어요. 문제가 계속되면 운영자에게 문의해 주세요.',
+    ],
+    [
+      'tools_too_large',
+      '서버의 도구가 너무 많거나 설명이 너무 길어서 가져오지 않았어요. 서버 관리자에게 도구 수나 설명을 줄여 달라고 요청해 주세요. 서버에서 없어진 도구가 목록에 많이 남아 있다면 서버를 삭제하고 다시 추가해 주세요. 이때 에이전트에 연결한 도구도 함께 빠지므로 다시 연결해야 해요.',
+    ],
+  ])('explains %s', async (reason, sentence) => {
+    state.test.mockResolvedValue({ ...failed, error: SAID, auth_status: reason })
+    render(<McpServerDetailDialog serverId="mcp-1" open onOpenChange={vi.fn()} />)
+
+    await userEvent.click(await screen.findByRole('button', { name: '테스트' }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(sentence, { duration: 10000 }))
+  })
+
+  it('shows no Korean in the English dialog', async () => {
+    state.test.mockResolvedValue({ ...failed, error: SAID, auth_status: 'private_address' })
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <McpServerDetailDialog serverId="mcp-1" open onOpenChange={vi.fn()} />
+      </NextIntlClientProvider>,
+    )
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Test' }))
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        'This server is at a private network address, so Moldy did not connect to it. If it is a company server, ask the operator to allow its host.',
+        { duration: 10000 },
       ),
     )
   })
