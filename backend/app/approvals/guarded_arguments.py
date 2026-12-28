@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 
@@ -13,17 +13,17 @@ from typing import Any
 class _View:
     call_id: str
     shown: Mapping[str, Any]
-    sent_digest: str
+    sent: Mapping[str, str] = field(repr=False)
 
 
 _view: ContextVar[_View | None] = ContextVar("guarded_approval_view", default=None)
 
 
 @contextmanager
-def guarded_call(call_id: str, shown: Mapping[str, Any], sent: Any) -> Iterator[None]:
+def guarded_call(call_id: str, shown: Mapping[str, Any], sent: Mapping[str, Any]) -> Iterator[None]:
     from app.approvals.service import digest
 
-    token = _view.set(_View(call_id, shown, digest(sent)))
+    token = _view.set(_View(call_id, shown, {name: digest(value) for name, value in sent.items()}))
     try:
         yield
     finally:
@@ -36,9 +36,15 @@ def reapproval_args(call_id: str, sent: Mapping[str, Any]) -> dict[str, Any]:
     current = _view.get()
     if current is None or current.call_id != call_id:
         return dict(sent)
-    if current.sent_digest != digest(dict(sent)):
-        raise ApprovalStale("arguments_changed")
-    return dict(current.shown)
+    view: dict[str, Any] = {}
+    for name, value in sent.items():
+        if name not in current.sent:
+            view[name] = value
+        elif current.sent[name] == digest(value):
+            view[name] = current.shown[name]
+        else:
+            raise ApprovalStale("arguments_changed")
+    return view
 
 
 def argument_proof(call_id: str, shown: Any, sent: Any) -> dict[str, str]:

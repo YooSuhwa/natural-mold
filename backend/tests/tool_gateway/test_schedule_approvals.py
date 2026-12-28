@@ -370,12 +370,8 @@ async def use_registered(
     return sent
 
 
-@pytest.mark.parametrize("masked", [False, True], ids=["plain", "masked"])
-async def test_a_call_that_leaves_options_out_needs_one_approval(
-    schedule: Schedule, monkeypatch: pytest.MonkeyPatch, masked: bool
-) -> None:
-    """The calendar fills in the attendees, the description and the place."""
-    sent = await use_registered(schedule, monkeypatch, "google_calendar_event")
+async def plan_meeting(schedule: Schedule, *, masked: bool) -> dict[str, Any]:
+    """What the model writes. It never sees the name when the agent hides personal data."""
     if masked:
         template = {"mode": "template", "template_ref": "builtin:kr-default", "rule_overrides": {}}
         url = f"/api/agents/{schedule.agent.id}/guardrails"
@@ -383,11 +379,20 @@ async def test_a_call_that_leaves_options_out_needs_one_approval(
         schedule.trigger.input_message = "담당자 김민수 과장과 회의를 잡아 주세요."
     name = "<<PERSON_1>>" if masked else "김민수"
     day = "2026-12-30T{}:00:00+09:00"
-    args = {
+    return {
         "title": f"{name} 과장 회의",
         "start_time": day.format(10),
         "end_time": day.format(11),
     }
+
+
+@pytest.mark.parametrize("masked", [False, True], ids=["plain", "masked"])
+async def test_a_call_that_leaves_options_out_needs_one_approval(
+    schedule: Schedule, monkeypatch: pytest.MonkeyPatch, masked: bool
+) -> None:
+    """The calendar fills in the attendees, the description and the place."""
+    sent = await use_registered(schedule, monkeypatch, "google_calendar_event")
+    args = await plan_meeting(schedule, masked=masked)
     schedule.model.steps = [ask("purge", args, "one")]
     assert (await schedule.fire("inbox")).status == "waiting"
     [card] = await schedule.waiting()
@@ -416,3 +421,23 @@ async def test_a_card_with_a_value_that_is_not_sent_is_shown_again(
     assert card.actions and card.actions[0]["args"] == mail
 
     assert ((await schedule.decide(APPROVE)).status, sent) == ("success", [mail | team])
+
+
+@pytest.mark.parametrize("dropped", ["location", "room"], ids=["fixed by the owner", "unknown"])
+@pytest.mark.parametrize("masked", [False, True], ids=["plain", "masked"])
+async def test_a_card_shown_again_keeps_the_name_masked_and_sends_once(
+    schedule: Schedule, monkeypatch: pytest.MonkeyPatch, masked: bool, dropped: str
+) -> None:
+    place = {"location": "본사 3층"}
+    sent = await use_registered(schedule, monkeypatch, "google_calendar_event", **place)
+    args = await plan_meeting(schedule, masked=masked)
+    schedule.model.steps = [ask("purge", args | {dropped: "카페"}, "one")]
+    assert (await schedule.fire("inbox")).status == "waiting"
+    assert ((await schedule.decide(APPROVE)).status, sent) == ("waiting", [])
+    [card] = await schedule.waiting()
+    assert card.actions
+    shown = {name: value for name, value in card.actions[0]["args"].items() if value}
+    assert shown == args
+
+    ended = await schedule.decide(APPROVE)
+    assert (ended.status, sent) == ("success", [args | place | {"title": "김민수 과장 회의"}])
