@@ -10339,7 +10339,7 @@
         "day": "By day"
       },
       "total": "Organization total",
-      "note": "Private chats and room routing only contribute to the organization total. Calls without a known cost are shown separately from free calls.",
+      "note": "Private chats and room routing only contribute to the organization total. Costs from some features and from earlier versions have no recorded purpose. They appear as “No recorded purpose” and are not included in the call count. Calls without a known cost are shown separately from free calls.",
       "unknown": "Unknown",
       "unlisted": "Model unavailable",
       "allErrors": "All attempts",
@@ -10402,7 +10402,8 @@
         "model_test": "Model test",
         "list_models": "Model listing",
         "credential_test": "Credential test",
-        "health_check": "Health check"
+        "health_check": "Health check",
+        "unlisted": "No recorded purpose"
       },
       "errors": {
         "connect": "Connection",

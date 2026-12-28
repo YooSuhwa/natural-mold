@@ -120,7 +120,7 @@ async def call_groups(
     """Sends and money are added up apart, since one call has many sends and one or more charges."""
     keys: dict[GroupBy, tuple[Any, Any]] = {
         "purpose": (Attempt.purpose, SpendEvent.purpose),
-        "model": (Attempt.model_id, SpendEvent.model_id),
+        "model": (Model.display_name, Model.display_name),
         "day": (
             (
                 func.date(Attempt.started_at)
@@ -148,6 +148,8 @@ async def call_groups(
             _percentile(db, 0.95, Attempt.latency_ms).label("latency_p95_ms"),
             _percentile(db, 0.5, Attempt.first_token_ms).label("first_token_p50_ms"),
         )
+        .select_from(Attempt)
+        .outerjoin(Model, and_(Model.id == Attempt.model_id, _visible_models(org_id)))
         .where(
             Attempt.org_id == org_id,
             Attempt.purpose.not_in(UNLISTED),
@@ -164,9 +166,11 @@ async def call_groups(
             func.coalesce(func.sum(SpendEvent.tokens_in), 0).label("tokens_in"),
             func.coalesce(func.sum(SpendEvent.tokens_out), 0).label("tokens_out"),
         )
+        .select_from(SpendEvent)
+        .outerjoin(Model, and_(Model.id == SpendEvent.model_id, _visible_models(org_id)))
         .where(
             SpendEvent.org_id == org_id,
-            SpendEvent.purpose.not_in(UNLISTED),
+            SpendEvent.purpose.is_(None) | SpendEvent.purpose.not_in(UNLISTED),
             SpendEvent.settled_at.is_not(None),
             SpendEvent.spent_on.between(first, last),
         )
@@ -175,23 +179,8 @@ async def call_groups(
     merged: dict[Any, dict[str, Any]] = {}
     for row in (*sends.mappings(), *spends.mappings()):
         merged.setdefault(row["key"], {}).update(_whole(row))
-    names: dict[Any, str] = {}
-    if group_by == "model":
-        found = await db.execute(
-            select(Model.id, Model.display_name).where(
-                Model.id.in_(merged), _visible_models(org_id)
-            )
-        )
-        names = dict(found.tuples().all())
     groups = [
-        CallGroup.model_validate(
-            {
-                **values,
-                "key": names.get(key, "unlisted")
-                if group_by == "model"
-                else str(key or "unlisted"),
-            }
-        )
+        CallGroup.model_validate({**values, "key": str(key or "unlisted")})
         for key, values in merged.items()
     ]
     if group_by == "day":

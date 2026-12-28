@@ -63,7 +63,7 @@ def _attempt(purpose: str, *, org: UUID = TEST_ORG_ID, **values: object) -> Atte
     )
 
 
-def _spend(purpose: str, amount: str, *, org: UUID = TEST_ORG_ID) -> SpendEvent:
+def _spend(purpose: str | None, amount: str, *, org: UUID = TEST_ORG_ID) -> SpendEvent:
     return SpendEvent(
         tenant_id=TEST_TENANT_ID,
         event_id=uuid4(),
@@ -160,6 +160,60 @@ async def test_settled_cost_includes_private_usage_only_in_the_organization_tota
                 assert rows["workflow_node"]["unknown_cost_calls"] == 1
         bad = await client.get(f"{BASE}/calls", params={**WINDOW, "group_by": "user"})
         assert bad.status_code == 422
+
+
+async def test_cost_without_a_recorded_purpose_has_its_own_row(
+    client: AsyncClient, db: AsyncSession, test_app: FastAPI
+) -> None:
+    await grant_org_role(db, OTHER.id, "auditor")
+    db.add_all(
+        [
+            _spend("chat", "1"),
+            _spend(None, "2.5"),
+            _spend("private_chat", "4"),
+            _spend(None, "8", org=OTHER_ORG_ID),
+            _attempt("chat"),
+        ]
+    )
+    await db.commit()
+    with acting_as(test_app, OTHER, TEST_ORG_ID):
+        for group_by in ("day", "model", "purpose"):
+            page = await client.get(f"{BASE}/calls", params={**WINDOW, "group_by": group_by})
+            assert page.status_code == 200, page.text
+            rows = {row["key"]: row for row in page.json()["items"]}
+            assert sum(row["cost_usd"] for row in rows.values()) == 3.5
+            assert sum(row["calls"] for row in rows.values()) == 1
+    assert {key: row["cost_usd"] for key, row in rows.items()} == {"chat": 1, "unlisted": 2.5}
+
+
+async def test_models_without_a_name_share_one_row(
+    client: AsyncClient, db: AsyncSession, test_app: FastAPI
+) -> None:
+    from tests.authz.e07_support import company_model, foreign_tenant
+
+    await grant_org_role(db, OTHER.id, "auditor")
+    ours = await company_model(db, TEST_TENANT_ID, "Our model")
+    moved = await company_model(db, await foreign_tenant(db), "Another company model")
+    charge = _spend("chat", "2")
+    charge.model_id = moved.id
+    db.add_all(
+        [
+            _attempt("chat", model_id=ours.id, latency_ms=50),
+            _attempt("chat", model_id=moved.id, latency_ms=100, outcome="failed"),
+            _attempt("chat", model_id=uuid4(), latency_ms=200),
+            _attempt("chat", latency_ms=600),
+            charge,
+            _spend("chat", "1"),
+        ]
+    )
+    await db.commit()
+    with acting_as(test_app, OTHER, TEST_ORG_ID):
+        page = await client.get(f"{BASE}/calls", params={**WINDOW, "group_by": "model"})
+    rows = page.json()["items"]
+    assert [row["key"] for row in rows] == ["unlisted", ours.display_name]
+    unknown = rows[0]
+    assert (unknown["calls"], unknown["sends"], unknown["failed"]) == (3, 3, 1)
+    assert (unknown["cost_usd"], unknown["p50_ms"], unknown["p95_ms"]) == (3, 200, 560)
 
 
 async def test_attempts_page_filters_and_stable_ties(

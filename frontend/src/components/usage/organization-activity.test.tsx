@@ -123,6 +123,32 @@ it('keeps zero cost distinct from missing cost and groups by the requested key',
   expect(await screen.findByText('Acme Model')).toBeVisible()
 })
 
+it('names a cost without a purpose apart from a model without a name', async () => {
+  const user = userEvent.setup()
+  fetchActivity.mockResolvedValue({
+    total_cost_usd: 2.5,
+    items: [
+      {
+        key: 'unlisted',
+        calls: 0,
+        sends: 0,
+        failed: 0,
+        cost_usd: 2.5,
+        unknown_cost_calls: 0,
+        cache_read_tokens: 0,
+        p50_ms: null,
+        p95_ms: null,
+      },
+    ],
+  })
+  show()
+  expect(await screen.findByRole('row', { name: /^용도 기록 없음 .*\$2\.50/ })).toBeVisible()
+  expect(screen.getByText(/‘용도 기록 없음’으로 표시/)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: '모델별' }))
+  expect(await screen.findByRole('row', { name: /^모델 정보 없음 / })).toBeVisible()
+  expect(screen.queryByRole('row', { name: /^용도 기록 없음 / })).not.toBeInTheDocument()
+})
+
 it('paginates attempts and shows receipts and approval decisions on the same screen', async () => {
   const user = userEvent.setup()
   organization.roles = ['auditor']
