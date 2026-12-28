@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -128,6 +129,80 @@ async def test_expired_run_connection_is_available_only_for_masking(
     await db.commit()
     [ready] = await run_config(db, agent, authz)
     assert ready["credential_id"] == str(saved.id)
+
+
+@pytest.mark.parametrize("mode", ["shared", "per_user"])
+async def test_a_key_that_expires_during_a_run_is_not_sent_again(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    from app.agent_runtime.tool_factory import create_tool_for_runtime
+    from app.credentials import boundary
+    from app.models import ConversationRun
+    from app.tool_gateway import dispatch
+    from tests.authz.g03_support import seed_conversation
+    from tests.tool_gateway.dispatch_policy import allow_registered_call
+
+    agent = await shared_agent(db)
+    tool = await per_user_tool(db, agent)
+    await require_links(db, agent)
+    tool.parameters = {"method": "GET", "url": "https://inventory.example.test/count"}
+    tool.risk_tier = 1
+    saved = await secret(db, CALLER, "day-fixture")
+    saved.expires_on = datetime.now(UTC).date() + timedelta(days=1)
+    if mode == "shared":
+        tool.credential_mode, tool.credential_id, tool.user_id = mode, saved.id, CALLER
+    else:
+        await bind(db, CALLER, "tool", tool.id, saved)
+    user = f"user:{CALLER}"
+    authz = enforce(
+        (user, "can_run", f"agent:{agent.id}"),
+        (user, "can_use", f"tool:{tool.id}"),
+        (user, "can_use", f"credential:{saved.id}"),
+    )
+    sent: list[str | None] = []
+
+    async def invoke(ctx: ToolRunContext) -> dict[str, Any]:
+        sent.append((ctx.credentials or {}).get("token"))
+        return {"http_status": 200, "body": "ok"}
+
+    monkeypatch.setattr(registry.require(tool.definition_key), "runner", invoke)
+    await allow_registered_call(db, tool)
+    run = ConversationRun(
+        conversation_id=(await seed_conversation(db)).id,
+        agent_id=agent.id,
+        user_id=CALLER,
+        org_id=agent.org_id,
+        tenant_id=agent.tenant_id,
+        source="chat",
+        run_source="CHAT",
+        status="running",
+        owner_generation=1,
+        is_active=True,
+    )
+    db.add(run)
+    await db.commit()
+    [config] = await run_config(db, agent, authz)
+    runtime = create_tool_for_runtime({**config, "run_id": str(run.id)})
+    assert runtime is not None
+
+    async def call(number: int) -> None:
+        await runtime.ainvoke(
+            {"name": runtime.name, "args": {}, "id": f"call-{number}", "type": "tool_call"},
+            config={"configurable": {"moldy_run_id": str(run.id)}},
+        )
+
+    await call(1)
+    assert sent == ["day-fixture"]
+
+    asked: list[str | None] = []
+    monkeypatch.setattr(dispatch, "reask", lambda _call, decision: asked.append(decision.reask))
+    later = SimpleNamespace(now=lambda zone: datetime.now(zone) + timedelta(days=2))
+    monkeypatch.setattr(boundary, "datetime", later)
+    await call(2)
+    assert sent == ["day-fixture"] and asked == ["account_changed"]
+    with pytest.raises(AppError) as resumed:
+        await run_config(db, agent, authz)
+    assert resumed.value.code == "credential_expired"
 
 
 async def test_mcp_manual_key_is_not_an_oauth_refresh(db: AsyncSession) -> None:
