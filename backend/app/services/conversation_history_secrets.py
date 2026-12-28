@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.run_secrets import collect_secret_values, collect_url_userinfo
-from app.credentials.boundary import open_values
+from app.credentials.boundary import current_first, open_values
 from app.credentials.company_use import company_credentials_for
 from app.credentials.external_secrets import EXTERNAL_MARKER
 from app.credentials.service import PROVIDER_TO_DEFINITION_KEY
@@ -139,7 +139,7 @@ async def _provider_credential_id(db: AsyncSession, agent: Agent) -> UUID | None
             Credential.definition_key == definition_key,
             Credential.status == "active",
         )
-        .order_by(Credential.created_at.desc())
+        .order_by(*current_first())
         .limit(1)
     )
 

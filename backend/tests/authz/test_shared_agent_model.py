@@ -272,7 +272,7 @@ async def test_models_left_as_they_are_are_not_asked_about(
     assert await _choice(shared.agent.id) == (current.id, [str(spare.id)], "New")
 
 
-@pytest.mark.parametrize("connected", ["in use", "disabled", "none"])
+@pytest.mark.parametrize("connected", ["in use", "expired", "disabled", "none"])
 async def test_an_editor_is_told_beforehand_exactly_what_a_save_refuses(
     client: AsyncClient, db: AsyncSession, use: Access, shared: SharedAgent, connected: str
 ) -> None:
@@ -282,7 +282,9 @@ async def test_an_editor_is_told_beforehand_exactly_what_a_save_refuses(
     else:
         key = await db.get_one(Credential, shared.agent.llm_credential_id)
         await tenant_encryption.seal(key, {"api_key": "connected"}, db=db)
-        key.status = "active" if connected == "in use" else "disabled"
+        key.status = "disabled" if connected == "disabled" else "active"
+        if connected == "expired":
+            key.expires_on = datetime.now(UTC).date() - timedelta(days=1)
     owners, someones = [
         (await add_credential(db, owner=owner, definition_key="openai")).id
         for owner in (OTHER_USER_ID, TEST_USER_ID)
@@ -313,7 +315,7 @@ async def test_an_editor_is_told_beforehand_exactly_what_a_save_refuses(
 
     ids = [str(model.id) for model in offered]
     assert str(unlisted.id) not in told.text
-    assert (ids[4] in told.json()["model_ids"]) == (connected != "in use")
+    assert (ids[4] in told.json()["model_ids"]) == (connected in {"disabled", "none"})
     assert set(told.json()["model_ids"]) == {
         i for i in ids if await refused({"model_id": i}, {"model_id": str(current.id)})
     }

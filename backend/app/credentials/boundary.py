@@ -26,6 +26,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Any, Literal
 
+from sqlalchemy import ColumnElement, and_
+
 from app.credentials import service as credential_service
 from app.exceptions import AppError
 from app.models.credential import Credential
@@ -85,6 +87,19 @@ def has_expired(credential: Credential, *, today: date | None = None) -> bool:
     )
 
 
+def expired_key(today: date) -> ColumnElement[bool]:
+    return and_(
+        Credential.expires_on.is_not(None),
+        Credential.expires_on < today,
+        Credential.definition_key.not_in(credential_service.OAUTH_DEFINITIONS),
+    )
+
+
+def current_first() -> tuple[ColumnElement[Any], ColumnElement[Any]]:
+    """The order in which a run picks a key by itself: the newest, expired ones after the rest."""
+    return expired_key(datetime.now(UTC).date()), Credential.created_at.desc()
+
+
 def require_current(credential: Credential) -> None:
     if has_expired(credential):
         raise AppError(
@@ -106,6 +121,8 @@ __all__ = [
     "DecryptPurpose",
     "ResolvedCredential",
     "SecretValues",
+    "current_first",
+    "expired_key",
     "open_values",
     "has_expired",
     "require_current",

@@ -33,6 +33,7 @@ from app.authz.model_access import require_company_model
 from app.authz.org_context import OrgContext
 from app.authz.resource_gate import LLM_MODEL, gate_list, gate_row
 from app.authz.service import AuthzService
+from app.credentials.boundary import has_expired
 from app.dependencies import CurrentUser
 from app.error_codes import model_not_found
 from app.exceptions import AppError
@@ -451,7 +452,7 @@ async def _editor_choice(db: AsyncSession, agent: Agent) -> _EditorChoice:
     in_use = (
         key is not None
         and key.status == "active"
-        and await usable_chat_key(key, current) is not None
+        and (has_expired(key) or await usable_chat_key(key, current) is not None)
     )
     return _EditorChoice(current, connected, in_use)
 

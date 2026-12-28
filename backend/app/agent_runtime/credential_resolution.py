@@ -38,7 +38,7 @@ from app.authz.service import AuthzService
 from app.authz.service_types import Verdict
 from app.config import settings
 from app.credentials import service as credential_service
-from app.credentials.boundary import open_values
+from app.credentials.boundary import current_first, has_expired, open_values, require_current
 from app.credentials.company_use import company_credential_usable, company_credentials_for
 from app.credentials.run_subject import subject_for_agent
 from app.credentials.service import PROVIDER_TO_DEFINITION_KEY
@@ -216,6 +216,7 @@ async def resolve_llm_api_key_for_agent(
                 subject_user_id,
             )
 
+    expired: Credential | None = None
     if model is not None and model.provider in PROVIDER_TO_DEFINITION_KEY:
         definition_key = PROVIDER_TO_DEFINITION_KEY[model.provider]
         allowed = access.allowed_connections
@@ -228,11 +229,14 @@ async def resolve_llm_api_key_for_agent(
                     Credential.status == "active",
                     *((Credential.id.in_(allowed),) if allowed is not None else ()),
                 )
-                .order_by(Credential.created_at.desc())
+                .order_by(*current_first())
                 .limit(None if definition_key == "openai_compatible" else 1)
             )
         ).scalars()
         for matches in candidates:
+            if has_expired(matches) and not redaction:
+                expired = matches
+                break
             key = await usable_chat_key(
                 matches, model, automatic=True, direct=moderation, redaction=redaction
             )
@@ -249,11 +253,15 @@ async def resolve_llm_api_key_for_agent(
 
     if model is not None and model.provider in PROVIDER_TO_DEFINITION_KEY:
         definition_key = PROVIDER_TO_DEFINITION_KEY[model.provider]
-        for company_cred in await company_credentials_for(db, subject.tenant_id, definition_key):
+        companies = await company_credentials_for(db, subject.tenant_id, definition_key)
+        for company_cred in sorted(companies, key=has_expired):
             if not access.permits_connection(company_cred.id) or not await _company_usable(
                 db, company_cred, agent, access
             ):
                 continue
+            if has_expired(company_cred) and not redaction:
+                expired = company_cred
+                break
             key = await usable_chat_key(company_cred, model, direct=moderation, redaction=redaction)
             if key is not None:
                 _used(company_cred)
@@ -265,6 +273,8 @@ async def resolve_llm_api_key_for_agent(
                 )
                 return key
 
+    if expired is not None:
+        require_current(expired)
     logger.info(
         "agent %s: no user-owned LLM credential for owner %s — raising",
         agent.id,

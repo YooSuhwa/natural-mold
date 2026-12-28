@@ -13,7 +13,7 @@ from app.agent_runtime.identity import AGENT_IDENTITY_PER_USER
 from app.authz.credential_binding_scope import selected_binding
 from app.authz.private_actor import private_actor_current_rows
 from app.authz.scoping import RequiredPrivateScopedModel
-from app.credentials.service import OAUTH_DEFINITIONS
+from app.credentials.boundary import expired_key
 from app.models.agent import Agent
 from app.models.authz import ResourceGrant as Grant
 from app.models.connection_profile import ConnectionProfile as Profile
@@ -29,14 +29,6 @@ class Selection(IntEnum):
     SIGN_IN = 1
     EXPIRED = 2
     ACTIVE = 3
-
-
-def expired_key(today: date) -> ColumnElement[bool]:
-    return and_(
-        Credential.expires_on.is_not(None),
-        Credential.expires_on < today,
-        Credential.definition_key.not_in(OAUTH_DEFINITIONS),
-    )
 
 
 def _principal(model: type[RequiredPrivateScopedModel]) -> ColumnElement[bool]:
