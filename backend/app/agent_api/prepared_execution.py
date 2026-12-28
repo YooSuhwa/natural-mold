@@ -235,6 +235,7 @@ async def materialize_api_run(request: ApiOwnedExecution, scope: ApiScope) -> Pr
         await abandon_activated_lease(execution_target(ownership), lease.digest)
         await remove_run_root(_run_root_base() / str(ownership.run_id))
         raise PreparedApiRunError(METADATA_MISSING)
+    cfg.conversation_run_id = str(request.conversation_run_id)
     await _note_path(request, "lease")
     return PreparedApiRun(handle_for(lease), cfg)
 
