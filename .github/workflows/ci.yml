@@ -17,13 +17,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec
+      - uses: actions/checkout@v5
         with:
-          base-ref: ${{ github.event.pull_request.base.sha || github.event.before }}
-          head-ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          fail-on-severity: moderate
-          fail-on-scopes: runtime, development, unknown
-          comment-summary-in-pr: never
+          fetch-depth: 0
+      - name: Look up the dependency versions this change adds
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 scripts/new_dependencies.py "$BASE" "$HEAD"
 
   authz-model:
     runs-on: ubuntu-latest

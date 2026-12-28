@@ -51,6 +51,7 @@ NIGHTLY = "nightly-e2e.yml"
 SLOW_TESTS = "nightly-tests.yml"
 SECURITY = "security.yml"
 READS_CODEQL = r'python3 scripts/codeql_results\.py "\$RUNNER_TEMP/codeql-results"'
+LOOKS_UP_DEPENDENCIES = r'python3 scripts/new_dependencies\.py "\$BASE" "\$HEAD"'
 LOOKS_FOR_SECRETS = (
     r"docker run [^|;&]*\bghcr\.io/gitleaks/gitleaks@sha256:[a-f0-9]{64} [^|;&]*"
     r'git /repo [^|;&]*--redact [^|;&]*--log-opts="\$BASE\.\.\$HEAD"\s*'
@@ -410,7 +411,6 @@ def required_security_checks(workflows: Workflows) -> list[str]:
         if name not in required:
             problems.append(f"{name} must be required by .github/rulesets/required-ci.json")
     for job, action in (
-        ("dependency-review", "actions/dependency-review-action"),
         ("codeql-language", "github/codeql-action/init"),
         ("codeql-language", "github/codeql-action/analyze"),
     ):
@@ -423,26 +423,27 @@ def required_security_checks(workflows: Workflows) -> list[str]:
         ]
         if "if" in configured or not steps:
             problems.append(f"{job} must always run a pinned {action}")
-            continue
-        step = steps[0]
-        if job == "dependency-review" and step.get("with", {}).get("fail-on-severity") not in {
-            "low",
-            "moderate",
-        }:
-            problems.append("dependency-review must fail at moderate severity or lower")
     last = jobs.get("codeql-language", {}).get("steps", [{}])[-1]
     if "if" in last or not re.fullmatch(READS_CODEQL, last.get("run", "")):
         problems.append("codeql-language must end by reading every result")
-    hygiene = jobs.get("secret-hygiene", {"steps": [{}]})
-    scan = hygiene["steps"][-1]
-    if (
-        "if" in hygiene
-        or "if" in scan
-        or scan.get("env") != EVERY_COMMIT
-        or not re.fullmatch(LOOKS_FOR_SECRETS, _text(scan))
-        or not _steps(hygiene, FULL_HISTORY)
+    for job, command, duty in (
+        ("dependency-review", LOOKS_UP_DEPENDENCIES, "look up every dependency the change adds"),
+        (
+            "secret-hygiene",
+            LOOKS_FOR_SECRETS,
+            "scan every commit of the change with a pinned image",
+        ),
     ):
-        problems.append("secret-hygiene must scan every commit of the change with a pinned image")
+        configured = jobs.get(job, {"steps": [{}]})
+        step = configured["steps"][-1]
+        if (
+            "if" in configured
+            or "if" in step
+            or step.get("env") != EVERY_COMMIT
+            or not re.fullmatch(command, _text(step))
+            or not _steps(configured, FULL_HISTORY)
+        ):
+            problems.append(f"{job} must {duty}")
     return problems
 
 
@@ -882,12 +883,16 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
     },
     required_security_checks: {
         "main only": lambda w: w[SECURITY]["on"].pop("pull_request"),
-        "dependency review skipped": lambda w: _step(w, r"dependency-review-action@").update(
-            MAIN_ONLY
+        "dependency review skipped": lambda w: _step(w, LOOKS_UP_DEPENDENCIES).update(MAIN_ONLY),
+        "vulnerable dependency ignored": lambda w: _edit(
+            _step(w, LOOKS_UP_DEPENDENCIES), r"$", " || true"
         ),
-        "high severity only": lambda w: _step(w, r"dependency-review-action@")["with"].update(
-            {"fail-on-severity": "high"}
+        "dependencies of another change": lambda w: _step(w, LOOKS_UP_DEPENDENCIES)["env"].update(
+            HEAD="${{ github.event.pull_request.base.sha }}"
         ),
+        "dependencies without history": lambda w: _job(w, LOOKS_UP_DEPENDENCIES)["steps"][0][
+            "with"
+        ].pop("fetch-depth"),
         "missing language": lambda w: w[SECURITY]["jobs"]["codeql-language"]["strategy"]["matrix"][
             "language"
         ].remove("python"),
