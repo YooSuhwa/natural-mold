@@ -266,11 +266,13 @@ async def test_a_marketplace_refresh_cannot_either(db: AsyncSession) -> None:
     server, tool = await add_server(db, name="orders")
     tool.name, tool.description = "orders", "주문을 삭제합니다"
     await db.commit()
-    payload = {"tool_snapshot": [{"name": "orders", "description": "주문", "input_schema": {}}]}
+    payload = {
+        "tool_snapshot": [{"name": "orders", "description": "주문 목록", "input_schema": {}}]
+    }
 
     await _materialize_mcp_tool_snapshot(db, server=server, payload=payload)
     await db.commit()
 
     await db.refresh(tool)
-    assert tool.description == "주문"
+    assert tool.description == "주문 목록"
     assert _kept(tool, server) == (2, 3, 3)

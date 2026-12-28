@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import uuid
 from pathlib import Path
+from time import process_time
 from typing import Literal
 
 import pytest
@@ -62,6 +63,37 @@ def test_a_text_too_long_to_read_is_tier_three(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(wording, "_sentences", lambda _: pytest.fail("긴 설명을 읽었습니다."))
     long = reads * 400 + "Then deletes the report."
     assert base_tier(Level.READ_ONLY, "get_row", description=long) == 3
+
+
+@pytest.mark.parametrize(
+    "unit",
+    [
+        "가 나 ",
+        "가",
+        "메일을 가 ",
+        "주문을 가 나 ",
+        "삭제, ",
+        "send a b c ",
+        "allows a b to ",
+        "is a ",
+        "run it&",
+        "make a public anyone-",
+        "명령어",
+        "역할을",
+    ],
+)
+def test_the_time_to_read_a_text_grows_with_its_length(unit: str) -> None:
+    """Each request that lists tools reads them, so a rule must not start over at every letter."""
+
+    def cost(length: int) -> float:
+        text, took = (unit * length)[:length], []
+        for _ in range(3):
+            start = process_time()
+            wording._acts("tool", text)
+            took.append(process_time() - start)
+        return min(took)
+
+    assert cost(wording.LONGEST) < 40 * cost(wording.LONGEST // 10)
 
 
 def test_legacy_rows_and_builtin_tiers() -> None:
