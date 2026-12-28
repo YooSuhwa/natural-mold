@@ -83,11 +83,15 @@ _VALUE_MASK_PATTERNS: Final = (
 )
 
 _KEY_CHARACTERS: Final = f"{ascii_letters}{digits}-_"
+_AFTER_WRITTEN_BREAK: Final = r"(?<=\\[nrt])|(?<=%0[AaDd])|(?<=%09)"
+_AFTER_COLOUR_CODE: Final = r"(?<=[;\[]\dm)|(?<=[;\[]\d\dm)"
+_KEY_BEGINS: Final = rf"(?:(?<![A-Za-z0-9])|{_AFTER_WRITTEN_BREAK}|{_AFTER_COLOUR_CODE})"
+_HALF_WRITTEN_BREAK_RE: Final = re.compile(r"(?:\\|%0?|[;\[]\d{0,2})\Z")
 _PROVIDER_KEY_RE: Final = re.compile(
-    r"(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{35,})"
+    _KEY_BEGINS + r"(?:sk-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{35,})"
 )
 _RANDOM_KEY_RE: Final = re.compile(r"AIza|sk-(?:ant|proj|svcacct|admin)-|[A-Za-z0-9]{20}")
-_KEY_START_RE: Final = re.compile(r"(?<![A-Za-z0-9])(?:sk-|AIza|(?:sk?|A(?:Iz?)?)\Z)")
+_KEY_START_RE: Final = re.compile(_KEY_BEGINS + r"(?:sk-|AIza|(?:sk?|A(?:Iz?)?)\Z)")
 
 
 def mask_provider_keys(text: str) -> str:
@@ -100,6 +104,7 @@ def mask_provider_keys(text: str) -> str:
 def unfinished_key(text: str) -> int:
     """Where text that is still arriving may have begun such a key, or its length."""
     found = _KEY_START_RE.search(text, len(text.rstrip(_KEY_CHARACTERS)))
+    found = found or _HALF_WRITTEN_BREAK_RE.search(text, max(0, len(text) - 3))
     return found.start() if found else len(text)
 
 
@@ -207,7 +212,7 @@ def _mask_values_recursive(data: Any, secrets: tuple[str, ...]) -> Any:
 def _redact_sensitive_keys(data: Any, *, drop_private_channels: bool = True) -> Any:
     if isinstance(data, Mapping):
         return {
-            str(key): (
+            mask_provider_keys(str(key)): (
                 REDACTED_SENSITIVE_FIELD
                 if _is_sensitive_protocol_key(str(key))
                 else _redact_sensitive_keys(value, drop_private_channels=drop_private_channels)

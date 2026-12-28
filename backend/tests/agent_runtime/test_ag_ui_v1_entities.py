@@ -146,9 +146,26 @@ def test_a_provider_key_nobody_opened_is_masked_across_fragments(
     assert text(frames) == f"생성형 AI 키는 <redacted>{ending}"
 
 
+@pytest.mark.parametrize("key", PROVIDER_KEYS)
+@pytest.mark.parametrize("lead", [r"목록\n", r"이름\t", "q=a%0A", "q=a%09", "\x1b[1;31m"])
+def test_a_key_after_a_break_written_as_text_is_masked_wherever_the_answer_is_cut(
+    key: str, lead: str
+) -> None:
+    answer = f"{lead}{key} 끝"
+    for cut in range(1, len(answer)):
+        entities = PublicChatEntities("r", lambda _name, _id: True)
+        frames = [
+            e
+            for part in (answer[:cut], answer[cut:])
+            for e in message(entities, {"type": "AIMessageChunk", "id": "m", "content": part})
+        ] + entities.close(None)
+        assert text(frames) == f"{lead}<redacted> 끝", cut
+
+
 def test_text_that_only_begins_like_a_key_arrives_whole() -> None:
     entities = PublicChatEntities("r", lambda _name, _id: True)
     parts = ["SK 하이닉스: sk", "-hyn", "ix-2026", " 그리고 AI", "가 s", "k", "ill을 A"]
+    parts += ["[", "1]은 50%", "이고 C:\\", "new\\"]
     frames = [
         e
         for part in parts

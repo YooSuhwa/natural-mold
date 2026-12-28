@@ -152,7 +152,21 @@ PROVIDER_KEYS = {
 
 
 @pytest.mark.parametrize("form", PROVIDER_KEYS)
-@pytest.mark.parametrize("around", ["key {} now", "키는{}입니다", "OPENAI={}", "/{}/", "my_{}"])
+@pytest.mark.parametrize(
+    "around",
+    [
+        "key {} now",
+        "키는{}입니다",
+        "OPENAI={}",
+        "/{}/",
+        "my_{}",
+        r'{{"stdout":"목록\n{}"}}',
+        r"이름\t{}",
+        "q=a%0A{}",
+        "\x1b[32m{}\x1b[0m",
+        "\x1b[1;31m{}\x1b[0m",
+    ],
+)
 def test_no_part_of_a_provider_key_is_left(form: str, around: str) -> None:
     start, characters, length = PROVIDER_KEYS[form]
     for n in range(200):
@@ -160,6 +174,8 @@ def test_no_part_of_a_provider_key_is_left(form: str, around: str) -> None:
         key = start + "".join(characters[byte % len(characters)] for byte in made)
         shown = redact_protocol_data("messages", around.format(key))
         assert shown == around.format(REDACTED_SENSITIVE_FIELD), key
+        named = redact_protocol_data("messages", {"found": {around.format(key): 1}})
+        assert named == {"found": {shown: 1}}, key
 
 
 @pytest.mark.parametrize(
@@ -171,6 +187,8 @@ def test_no_part_of_a_provider_key_is_left(form: str, around: str) -> None:
         "disk-0123456789abcdef0123456789abcdef",
         "AIzawa Hiroshi and AI-assistant-for-everyone-in-the-company",
         "sk-1234",
+        r"C:\new\task-list-for-the-release-notes-2026",
+        r"제목\nsk-hynix-posts-record-operating-profit",
     ],
 )
 def test_words_that_only_begin_like_a_key_stay(text: str) -> None:
@@ -187,6 +205,12 @@ def test_words_that_only_begin_like_a_key_stay(text: str) -> None:
         ("생성형 AI", "AI"),
         ("key=AIzaSy0", "AIzaSy0"),
         ("key sk-abc ", ""),
+        (r"목록\nsk-ab", "sk-ab"),
+        ("목록\\", "\\"),
+        ("q=a%0", "%0"),
+        ("\x1b[1;31", ";31"),
+        ("진행률 50%입니다", ""),
+        (r"C:\new\task-", ""),
         ("disk", ""),
         ("CIA", ""),
         ("", ""),
