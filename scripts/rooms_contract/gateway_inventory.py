@@ -35,7 +35,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/independent_jobs:persist_authorized_job",
         "team/access:screen_message",
         "workflows/agent_step:prepare",
-        "workflows/runner:start_run",
+        "workflows/runner:_checked_inputs",
         "conversation_gate/web_changes:CheckedChange.verify",
         "conversation_gate/web_changes:_inspect",
         "conversation_gate/web_changes:prepare_change",

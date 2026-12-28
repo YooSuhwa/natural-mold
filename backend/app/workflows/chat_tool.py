@@ -38,6 +38,7 @@ from app.tool_gateway.executors.workflow import WorkflowExecutor
 from app.tool_gateway.gateway import Gateway
 from app.tool_gateway.langchain import GatewayTool
 from app.tools.risk import builtin_tool_risk
+from app.workflows import runner
 from app.workflows.definition import WorkflowDefinition, WorkflowInput
 
 TOOL_PREFIX: Final = "workflow_"
@@ -268,7 +269,8 @@ async def finished_chat_result(
             WorkflowRun.status.in_(RUN_TERMINAL),
         )
     )
-    if run is None or run.input != {key: value for key, value in args.items() if value is not None}:
+    inputs = {key: value for key, value in args.items() if value is not None}
+    if run is None or not await runner.started_with(db, context, run, inputs):
         return None
     if await _runnable(db, context, tool.workflow_id) is None:
         return None

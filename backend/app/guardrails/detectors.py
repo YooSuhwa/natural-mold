@@ -806,6 +806,11 @@ def _joint_findings(text: str) -> dict[str, list[Finding]]:
     }
 
 
+def number_text(value: int | float) -> str:
+    """The digits a person would write: a card number can arrive as ``4111111111111111.0``."""
+    return str(int(value)) if isinstance(value, float) and value.is_integer() else str(value)
+
+
 def detect(text: str, packs: Sequence[str]) -> list[Finding]:
     """Run the named rule packs. The ``kr_model`` pack is async: ``model_pack.detect_texts``."""
     shared = {}

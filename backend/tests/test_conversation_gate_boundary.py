@@ -31,7 +31,7 @@ CALLERS = {
         "services/independent_jobs:persist_authorized_job",
         "team/access:screen_message",
         "workflows/agent_step:prepare",
-        "workflows/runner:start_run",
+        "workflows/runner:_checked_inputs",
     },
     "post_to_inbox": {
         "services/conversation_run_steers:accept_checked_steer",

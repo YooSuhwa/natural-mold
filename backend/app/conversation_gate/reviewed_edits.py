@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import GatePolicy, current_web_ingress_policy
+from app.guardrails.detectors import number_text
 
 _LABEL: Final = re.compile(r"\[[^\[\]]{1,20}\]")
 
@@ -44,6 +45,8 @@ def reviewed_arguments(payload: object) -> frozenset[int]:
 def _texts(value: Any) -> Iterator[str]:
     if isinstance(value, str):
         yield value
+    elif isinstance(value, int | float) and not isinstance(value, bool):
+        yield number_text(value)
     elif isinstance(value, dict):
         for name, item in value.items():
             yield str(name)

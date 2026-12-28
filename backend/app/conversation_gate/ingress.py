@@ -38,7 +38,7 @@ from app.conversation_gate.server_ids import server_ids
 from app.conversation_gate.web_names import declared_names
 from app.exceptions import AppError
 from app.guardrails.actions import apply
-from app.guardrails.detectors import PURPOSE_MODIFIERS, Finding, detect
+from app.guardrails.detectors import PURPOSE_MODIFIERS, Finding, detect, number_text
 from app.guardrails.rules import Rule, RuleSet, matches_pack
 from app.models.conversation_run_input import JsonValue
 from app.schemas.chat_resource_context import (
@@ -202,6 +202,14 @@ async def admit_input(
             safe, counts = await inspect_with_observations(policy, item)
             observed.update(dict(counts))
             return safe
+        if (
+            scope.purpose == "input"
+            and isinstance(item, int | float)
+            and not isinstance(item, bool)
+        ):
+            digits = number_text(item)
+            safe = await inspect(digits, depth, key=key)
+            return item if safe == digits else safe
         if isinstance(item, list):
             return [await inspect(part, depth + 1, key=key) for part in item]
         if isinstance(item, dict):
