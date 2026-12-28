@@ -64,7 +64,7 @@ from app.agent_runtime.runtime_config import (
     PreparedRunLease,
     WorkflowEditGraphConfig,
 )
-from app.approvals.tool_modes import UNATTENDED_PATHS
+from app.approvals.tool_modes import UNWATCHED_PATHS
 from app.authz.conversation_run_scope import RunExecutionTarget
 from app.chat_recovery.identity import recovery_runtime_digest
 from app.database import tenant_sessions
@@ -218,12 +218,12 @@ async def start_owned_run(
         )
         cfg = inputs.cfg
         if (
-            cfg.run_path in UNATTENDED_PATHS
+            cfg.run_path in UNWATCHED_PATHS
             or not split
             and inputs.checkpoint_recovery
             and recovery_runtime_digest(cfg) is not None
         ):
-            reason = "unattended" if cfg.run_path in UNATTENDED_PATHS else "checkpoint_recovery"
+            reason = "unattended" if cfg.run_path in UNWATCHED_PATHS else "checkpoint_recovery"
             runner = None
         elif cfg.run_path == "chat" and (
             (cfg.past_conversations and not split)

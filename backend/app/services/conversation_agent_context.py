@@ -140,16 +140,16 @@ def _started_by(
     context: OrgContext, run_path: RunPath, user: CurrentUser
 ) -> tuple[AgentRunSource, uuid.UUID | None]:
     """Where the run started and who called it. The owner's approval resumes a schedule or an
-    Agent API run without becoming its caller."""
+    Agent API run without becoming its caller. A start that cannot be found has no caller."""
     if isinstance(context, RoomExecutionContext):
         return context.root_source, context.human_caller
     if run_path == "trigger":
         return AgentRunSource.TRIGGER, None
-    if run_path == "api":
-        return AgentRunSource.CHANNEL, None
     if run_path == "workflow":
         return AgentRunSource.WORKFLOW, user.id
-    return AgentRunSource.CHAT, user.id
+    if run_path == "chat":
+        return AgentRunSource.CHAT, user.id
+    return AgentRunSource.CHANNEL, None
 
 
 async def resolve_agent_context(

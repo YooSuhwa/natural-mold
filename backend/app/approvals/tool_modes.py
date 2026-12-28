@@ -84,6 +84,7 @@ Kind = Literal["ask", "auto", "when", "hidden"]
 Path = Literal["chat", "trigger", "workflow", "api"]
 PATHS: Final[tuple[Path, ...]] = ("chat", "trigger", "workflow", "api")
 UNATTENDED_PATHS: Final[frozenset[Path]] = frozenset({"trigger", "workflow", "api"})
+UNWATCHED_PATHS: Final = UNATTENDED_PATHS | {"channel"}
 BUILTIN_TOOLS: Final = ("write_file", "edit_file", "execute")
 GRANTABLE_BY_DEFAULT: Final = frozenset({ToolRiskLevel.WRITE_INTERNAL})
 
@@ -840,6 +841,7 @@ __all__ = [
     "PATHS",
     "REASONS",
     "UNATTENDED_PATHS",
+    "UNWATCHED_PATHS",
     "AUTO_ALLOWED",
     "Applied",
     "AuditTarget",

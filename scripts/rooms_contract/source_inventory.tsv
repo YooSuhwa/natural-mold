@@ -339,7 +339,7 @@ agent_runtime/runtime_agent_preparation.py	_prepare_agent	include_ask_user=not u
 agent_runtime/runtime_agent_preparation.py	_prepare_agent	isinstance(components.backend, ScopedOffloadBackend) and cfg.archive_owner_user_id is not None and (cfg.run_path == 'chat') and (cfg.runtime_profile == 'standard') and (not is_trigger_mode)	archive
 agent_runtime/runtime_agent_preparation.py	_prepare_agent	room is not None and (is_trigger_mode or cfg.runtime_profile != 'standard' or cfg.run_path != 'chat' or (cfg.agent_id != str(room.agent_id)) or (cfg.thread_id != str(room.conversation_id)) or (room.run_id is None) or (run_id != str(room.run_id)))	room-runtime
 agent_runtime/runtime_agent_preparation.py	_prepare_agent	room=cfg.room_execution	room-instructions
-agent_runtime/runtime_agent_preparation.py	_unwatched	is_trigger_mode or (cfg.run_path in UNATTENDED_PATHS and cfg.unattended_approval != 'block')	envelope
+agent_runtime/runtime_agent_preparation.py	_unwatched	is_trigger_mode or (cfg.run_path in UNWATCHED_PATHS and cfg.unattended_approval != 'block')	envelope
 agent_runtime/runtime_config.py	AgentConfig	run_path: str = field(default='chat', kw_only=True)	local-origin
 agent_runtime/runtime_config.py	AgentConfig.__post_init__	room is not None and self.thread_id != str(room.conversation_id)	room-proof
 agent_runtime/runtime_config.py	AgentConfig.room_controls_enabled	self.room_text_only and room is not None and supports_room_controls(room.control_version)	room-controls
@@ -1660,7 +1660,6 @@ services/child_tasks_api.py	allow_legacy_child_details	ConversationRun.run_sourc
 services/child_tasks_api.py	allow_legacy_child_details	conversation.source == INDEPENDENT_JOB_SOURCE or await child_instructions_allowed(db, context)	no-child
 services/company_execution_settings.py	skill_mode	conversation.source != 'ui' or conversation.side_chat_parent_id or conversation.tenant_id != tenant.id	private-only
 services/conversation_agent_context.py	_resolve_skill_builder_agent_context	source=AgentRunSource.CHAT	origin
-services/conversation_agent_context.py	_started_by	run_path == 'api'	mapper
 services/conversation_agent_context.py	_started_by	run_path == 'trigger'	mapper
 services/conversation_agent_context.py	_started_by	run_path == 'workflow'	mapper
 services/conversation_agent_context.py	async_subagent_targets	not chosen or not subagents or conv.source not in {'ui', 'draft'} or (conv.side_chat_parent_id is not None) or (not settings.inbox_agent_sources_enabled) or ((await effective_setting(db, AGENTS_ASYNC_SUBAGENTS, context)).value is not True)	no-child
@@ -1928,8 +1927,8 @@ services/office_appearance.py	editable_agents	require_room_revocations_clear(db,
 services/platform/tenant_export_archive.py	_write	Conversation.source == 'room'	privacy
 services/platform/tenant_export_archive.py	_write	sources = safe_sources(sources, rooms, retain_room_records=True)	switch
 services/prepared_conversation_start.py	start_owned_run	cfg.run_path == 'chat' and (cfg.past_conversations and (not split) or cfg.async_subagents or cfg.conversation_messages or cfg.workflow_tools)	room-proof
-services/prepared_conversation_start.py	start_owned_run	cfg.run_path in UNATTENDED_PATHS	envelope
-services/prepared_conversation_start.py	start_owned_run	cfg.run_path in UNATTENDED_PATHS or (not split and inputs.checkpoint_recovery and (recovery_runtime_digest(cfg) is not None))	envelope
+services/prepared_conversation_start.py	start_owned_run	cfg.run_path in UNWATCHED_PATHS	envelope
+services/prepared_conversation_start.py	start_owned_run	cfg.run_path in UNWATCHED_PATHS or (not split and inputs.checkpoint_recovery and (recovery_runtime_digest(cfg) is not None))	envelope
 services/prepared_conversation_start.py	start_owned_run	inputs.cfg.room_execution is not None	room-proof
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	(room or cfg.room_execution) and (cfg.org_context != request.context or cfg.run_path != 'chat')	room-proof
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	await child_instructions_allowed(db, request.context) or (run.source == 'resume' and run.parent_run_id is not None and await has_open_child_tasks(db, context=request.context, conversation_id=run.conversation_id))	no-child
@@ -2774,6 +2773,7 @@ authz/room_work_audience.py	_require_run_detail	automation_id	room-automation
 credentials/run_resolution.py	RunCredentialResolver._open	isinstance(context, RoomExecutionContext)	room-automation
 services/agent_execution_acceptance.py	_accept_execution	'trigger' if room_admission and room_admission.context.automation_event_id else request.source	room-automation
 services/conversation_agent_context.py	_started_by	isinstance(context, RoomExecutionContext)	room-automation
+services/conversation_agent_context.py	_started_by	run_path == 'chat'	mapper
 services/prepared_conversation_start.py	_start_prepared	context.human_caller if isinstance(context, RoomExecutionContext) else context.user_id	room-automation
 services/prepared_conversation_start.py	_start_prepared	context.root_source if isinstance(context, RoomExecutionContext) else AgentRunSource.CHAT	room-automation
 services/room_automation_grants.py	_connection_terms	load_room_work_actor(db, actor, room_id, agent_id, authz)	room-automation

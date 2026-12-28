@@ -20,7 +20,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime import prepared_run_inputs, tool_factory, trigger_executor
+from app.agent_runtime import memory_paths, prepared_run_inputs, tool_factory, trigger_executor
 from app.agent_runtime.e2e_scripted_model import E2EScriptedChatModel
 from app.agent_runtime.identity import make_agent_runtime_name
 from app.agent_runtime.prepared_run_inputs import MaterializerSeams
@@ -459,6 +459,19 @@ async def test_a_schedule_goes_on_after_an_approval_with_the_tools_it_started_wi
     ended = await schedule.answer(where, APPROVE, request)
     assert (ended.status, schedule.sent) == ("success", [SENT])
     assert schedule.model.offered[-1] == schedule.model.offered[0]
+
+
+async def test_a_run_whose_start_cannot_be_found_does_not_become_the_owners_chat(
+    schedule: Schedule, owners_calendar: DelegatedProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    schedule.model.steps = [purge("one"), purge("two"), QUESTION]
+    await schedule.fire("inbox")
+    assert (await schedule.decide(APPROVE)).status == "waiting"
+    monkeypatch.setattr(memory_paths, "_MAX_CHAIN", 1)
+
+    ended = await schedule.decide(APPROVE)
+    assert (ended.status, schedule.sent) == ("success", [SENT, SENT])
+    assert schedule.model.offered[-1] <= schedule.model.offered[0]
 
 
 async def test_a_chat_of_the_same_agent_still_asks_its_owner_after_an_approval(

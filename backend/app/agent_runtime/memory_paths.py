@@ -55,7 +55,7 @@ _RUN_SOURCES: Final[dict[str, RunPath]] = {
     "SUBAGENT": "subagent",
     "WORKFLOW": "workflow",
 }
-_MAX_CHAIN: Final = 64
+_MAX_CHAIN: Final = 1024
 
 
 def unsupported_run_source() -> ConflictError:

@@ -113,10 +113,10 @@ def _own_files_kwargs(cfg: Any) -> dict[str, bool]:
 def _unwatched(cfg: AgentConfig, *, is_trigger_mode: bool) -> bool:
     """Nobody can answer a question of this run or hand it another file, also after an approval
     resumed it like a chat. Whoever called an Agent API stream (``block``) reads along."""
-    from app.approvals.tool_modes import UNATTENDED_PATHS
+    from app.approvals.tool_modes import UNWATCHED_PATHS
 
     return is_trigger_mode or (
-        cfg.run_path in UNATTENDED_PATHS and cfg.unattended_approval != "block"
+        cfg.run_path in UNWATCHED_PATHS and cfg.unattended_approval != "block"
     )
 
 
