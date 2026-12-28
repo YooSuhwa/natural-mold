@@ -18,7 +18,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.authz.policies import PUBLIC, SELF, authz_policy
-from app.config import settings
 from app.credentials import oauth_service
 from app.credentials.mcp_oauth_spec import client_metadata_document
 from app.credentials.oauth_browser import forget_browser, remember_browser, started_here
@@ -45,18 +44,19 @@ def _oauth_callback_html(
     status_code: int = 200,
     headers: dict[str, str] | None = None,
 ) -> HTMLResponse:
-    """Tell the window that opened this one how the sign-in ended, and close this one."""
-    targets = [target_origin] if target_origin else settings.cors_origins_list
+    """Tell the page that started the sign-in how it ended, and close this window.
+
+    No page is told when the address of that page (``target_origin``) is unknown.
+    """
     body = f"""<!doctype html>
 <html>
   <head><meta charset="utf-8"><title>{title}</title></head>
   <body>
     <p>{text}</p>
     <script>
-      if (window.opener) {{
-        for (const origin of {_script_json(targets)}) {{
-          window.opener.postMessage({_script_json(message)}, origin);
-        }}
+      const targetOrigin = {_script_json(target_origin)};
+      if (window.opener && targetOrigin) {{
+        window.opener.postMessage({_script_json(message)}, targetOrigin);
       }}
       window.close();
     </script>
