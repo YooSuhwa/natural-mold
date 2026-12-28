@@ -45,6 +45,7 @@ tests/rooms/test_source_inventory_frontend.py
 tests/rooms/test_system_inventory.py
 tests/rooms/test_system_proof_handoffs.py
 tests/test_branding.py
+tests/test_codeql_results.py::test_every_reviewed_line_is_still_in_its_file
 tests/test_contracts.py
 tests/test_conversation_gate_boundary.py
 tests/test_db_session_scope_ratchet.py

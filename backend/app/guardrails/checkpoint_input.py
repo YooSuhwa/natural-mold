@@ -40,7 +40,7 @@ def checkpoint_refusal(
     return list(dict.fromkeys(ids)), tuple(decisions)
 
 
-def _secret_block_stage(rules: RuleSet) -> Stage | None:
+def _blocking_stage(rules: RuleSet) -> Stage | None:
     stages: tuple[Stage, ...] = ("input", "llm_send")
     for stage in stages:
         rule = rules.rule_for("SECRET", "common", stage)
@@ -71,7 +71,7 @@ async def require_unattended_input(
         return
     for agent_id in recipients:
         rules = await resolve(db, tenant_id, agent_id, "standard")
-        if rules and _secret_block_stage(rules) is not None:
+        if rules and _blocking_stage(rules) is not None:
             raise AppError("guardrail_blocked", "가드레일 정책에 따라 실행을 멈췄습니다.", 422)
 
 
@@ -92,7 +92,7 @@ async def protect_checkpoint_input(cfg: AgentConfig, payload: Any, run_id: str |
     rules = effective_rules(cfg)
     if rules is None:
         return payload
-    stage = _secret_block_stage(rules)
+    stage = _blocking_stage(rules)
     if stage is None:
         return payload
     start = len(messages) - 1 if isinstance(channel, Overwrite) else 0

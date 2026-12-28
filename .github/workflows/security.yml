@@ -29,24 +29,13 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: none
+          config-file: ./.github/codeql/config.yml
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           upload: never
           output: ${{ runner.temp }}/codeql-results
-      - name: Require all security scores below medium
-        shell: bash
-        run: |
-          for report in "$RUNNER_TEMP"/codeql-results/*.sarif; do
-            test -s "$report"
-            jq -e '
-              (.runs | length > 0) and all(.runs[];
-                ([ (.tool.driver, .tool.extensions[]?) | .rules[]? |
-                   {key: .id, value: ((.properties["security-severity"] // 0) | tonumber)}
-                 ] | from_entries) as $scores |
-                all(.results[]; ($scores[.ruleId] // error("Missing rule score")) < 4)
-              )
-            ' "$report"
-          done
+      - name: Fail on a result nobody has reviewed
+        run: python3 scripts/codeql_results.py "$RUNNER_TEMP/codeql-results"
 
   codeql:
     needs: codeql-language

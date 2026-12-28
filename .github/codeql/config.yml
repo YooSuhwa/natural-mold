@@ -1,0 +1,11 @@
+name: Moldy
+paths-ignore:
+  - docs
+  - poc
+  - output
+  - backend/tests
+  - mcp-runtime/tests
+  - frontend/e2e
+  - frontend/tests
+  - "**/__tests__"
+  - "**/*.test.*"

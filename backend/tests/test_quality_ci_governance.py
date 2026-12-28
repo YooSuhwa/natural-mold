@@ -50,6 +50,7 @@ WATCH = "ci-watch.yml"
 NIGHTLY = "nightly-e2e.yml"
 SLOW_TESTS = "nightly-tests.yml"
 SECURITY = "security.yml"
+READS_CODEQL = r'python3 scripts/codeql_results\.py "\$RUNNER_TEMP/codeql-results"'
 MORE_PERMISSIONS = {
     WATCH: {"contents": "read", "actions": "read", "checks": "read", "issues": "write"},
     NIGHTLY: {"contents": "read", "actions": "read"},
@@ -427,6 +428,9 @@ def required_security_checks(workflows: Workflows) -> list[str]:
             for key in ("COMMENTS", "UPLOAD_ARTIFACT", "SUMMARY"):
                 if step.get("env", {}).get(f"GITLEAKS_ENABLE_{key}") != "false":
                     problems.append(f"secret-hygiene must keep {key} disabled")
+    last = jobs.get("codeql-language", {}).get("steps", [{}])[-1]
+    if "if" in last or not re.fullmatch(READS_CODEQL, last.get("run", "")):
+        problems.append("codeql-language must end by reading every result")
     return problems
 
 
@@ -879,6 +883,9 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
             "GITLEAKS_ENABLE_UPLOAD_ARTIFACT"
         ),
         "missing CodeQL": lambda w: _remove(w, r"codeql-action/init@", r"codeql-action/analyze@"),
+        "CodeQL results not read": lambda w: _remove(w, READS_CODEQL, READS_CODEQL),
+        "CodeQL results read on main only": lambda w: _step(w, READS_CODEQL).update(MAIN_ONLY),
+        "CodeQL results ignored": lambda w: _edit(_step(w, READS_CODEQL), r"$", " || true"),
         "unpinned secret hygiene": lambda w: _step(w, r"gitleaks-action@").update(
             uses="gitleaks/gitleaks-action@main"
         ),
