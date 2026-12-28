@@ -279,6 +279,10 @@ describe('MCP server detail when the gateway did not connect to the server', () 
       'gateway_refused',
       'MCP 런타임이 연결을 거절했어요. 문제가 계속되면 운영자에게 문의해 주세요.',
     ],
+    [
+      'tools_too_large',
+      '서버가 보낸 도구 설명이 너무 길어서 도구를 가져오지 않았어요. 서버 관리자에게 도구 수나 설명을 줄여 달라고 요청해 주세요.',
+    ],
   ])('explains %s', async (reason, sentence) => {
     state.test.mockResolvedValue({ ...failed, error: SAID, auth_status: reason })
     render(<McpServerDetailDialog serverId="mcp-1" open onOpenChange={vi.fn()} />)

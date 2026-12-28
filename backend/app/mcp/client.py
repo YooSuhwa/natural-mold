@@ -28,6 +28,12 @@ from app.mcp.apps import normalize_tool_ui_meta
 from app.mcp.domain import McpServerInfo, McpToolDescriptor
 
 MOLDY_CREDENTIAL_HEADER = "X-Moldy-Credential"
+MOST_TEXT = 2_000_000
+"""Characters in the names and descriptions of one server's tools, which screens read in full."""
+
+
+class ToolsTooLarge(Exception):
+    reason = "tools_too_large"
 
 
 def build_headers(
@@ -83,8 +89,8 @@ async def connect_and_list(
 ) -> dict[str, Any]:
     """Probe an MCP server and return ``{success, server_info, tools, error}``.
 
-    A failure the screens explain also has ``status``: ``timeout``, or why the gateway's relay
-    did not connect (``gateway.Refusal``).
+    A failure the screens explain also has ``status``: ``timeout``, ``tools_too_large``, or why
+    the gateway's relay did not connect (``gateway.Refusal``).
 
     Supports ``stdio`` (local subprocess) and ``sse`` / ``streamable_http``
     (network) transports. ``stdio`` requires ``command``; the network
@@ -174,15 +180,7 @@ async def connect_and_list(
     except Exception as exc:
         if hook_ctx is not None:
             await hooks.run_failure(hook_ctx, exc)
-        failed: dict[str, Any] = {
-            "success": False,
-            "server_info": {},
-            "tools": [],
-            "error": str(exc),
-        }
-        if isinstance(exc, (sdk.RelayRefused, sdk.RelayUnreached)):
-            failed["status"] = exc.reason
-        return failed
+        return _failed(exc)
 
     if hook_ctx is not None:
         await hooks.run_post(
@@ -209,7 +207,21 @@ def _timed_out(seconds: float) -> dict[str, Any]:
     }
 
 
+def _failed(error: Exception) -> dict[str, Any]:
+    failed: dict[str, Any] = {
+        "success": False,
+        "server_info": {},
+        "tools": [],
+        "error": str(error),
+    }
+    if isinstance(error, (sdk.RelayRefused, sdk.RelayUnreached, ToolsTooLarge)):
+        failed["status"] = error.reason
+    return failed
+
+
 def _probe_result(server: sdk.ServerInfo, tools: list[sdk.ToolDefinition]) -> dict[str, Any]:
+    if sum(len(t.name) + len(t.description) for t in tools) > MOST_TEXT:
+        raise ToolsTooLarge("The descriptions of the server's tools are too long")
     info = McpServerInfo(name=server.name, version=server.version)
     descriptors = [
         McpToolDescriptor(
@@ -260,12 +272,7 @@ async def _connect_stdio(
     except TimeoutError:
         return _timed_out(timeout_s)
     except Exception as exc:
-        return {
-            "success": False,
-            "server_info": {},
-            "tools": [],
-            "error": str(exc),
-        }
+        return _failed(exc)
 
 
 def _build_mcp_hook_context(

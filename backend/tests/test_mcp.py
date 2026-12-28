@@ -366,6 +366,47 @@ async def test_a_server_that_does_not_answer_in_time_is_marked_as_timed_out(
     assert (await client.get(f"/api/mcp-servers/{server_id}")).json()["status"] == "timeout"
 
 
+async def test_a_server_whose_descriptions_are_too_long_is_refused_and_keeps_its_tools(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = McpServer(
+        org_id=TEST_ORG_ID,
+        tenant_id=TEST_TENANT_ID,
+        user_id=TEST_USER_ID,
+        name="Catalog",
+        transport="streamable_http",
+        url="https://mcp.example.com",
+    )
+    db.add(server)
+    await db.commit()
+    url = f"/api/mcp-servers/{server.id}"
+    listed: list[mcp_client.sdk.ToolDefinition] = []
+
+    async def answer(*_args: Any, **_kwargs: Any) -> Any:
+        return mcp_client.sdk.ServerInfo(), listed
+
+    monkeypatch.setattr(mcp_client.sdk, "discover", answer)
+
+    def offer(count: int, length: int) -> None:
+        listed[:] = [
+            mcp_client.sdk.ToolDefinition(f"tool_{n}", "x" * length, {}) for n in range(count)
+        ]
+
+    offer(3_200, 400)
+    assert (await client.post(f"{url}/discover")).json()["success"] is True
+
+    offer(3_200, 1_000)
+    for action in ("test", "discover"):
+        body = (await client.post(f"{url}/{action}")).json()
+        assert (body["success"], body["auth_status"]) == (False, "tools_too_large"), action
+    preview = {"transport": "streamable_http", "url": "https://mcp.example.com"}
+    body = (await client.post("/api/mcp-servers/probe", json=preview)).json()
+    assert (body["success"], body["status"], body["tools"]) == (False, "tools_too_large", [])
+
+    kept = (await client.get(url)).json()["tools"]
+    assert (len(kept), {len(tool["description"]) for tool in kept}) == (3_200, {400})
+
+
 @pytest.mark.asyncio
 async def test_discover_persists_tools(client: AsyncClient, db: AsyncSession, monkeypatch) -> None:
     server = McpServer(

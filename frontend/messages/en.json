@@ -5737,7 +5737,8 @@
       "unknown_address": "Couldn't find the server's address. Check it for typos.",
       "redirected": "This address redirects to another one, so Moldy did not connect to it. Enter the address it ends up at.",
       "server_unreachable": "Couldn't connect to the server. Check its address and that it is running.",
-      "gateway_refused": "The MCP runtime refused the connection. If this keeps happening, contact the operator."
+      "gateway_refused": "The MCP runtime refused the connection. If this keeps happening, contact the operator.",
+      "tools_too_large": "This server's tool descriptions are too long, so Moldy did not import its tools. Ask the server's administrator to offer fewer tools or shorten the descriptions."
     },
     "toolTable": {
       "empty": "No items yet.",
