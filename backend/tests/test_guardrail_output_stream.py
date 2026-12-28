@@ -261,6 +261,49 @@ async def test_a_card_number_joined_to_a_long_address_is_never_streamed(rest: st
         assert "[카드번호]" in shown
 
 
+async def _by_default(*pieces: str) -> list[str]:
+    from app.guardrails.middleware import _StreamGuard
+    from app.guardrails.stream import StreamRedactor
+
+    redactor = StreamRedactor(_StreamGuard(Guard(BUILTIN_TEMPLATES["kr-minimum"], None)))
+    return [await redactor.feed(("r", 0, "text"), piece, "output") for piece in pieces]
+
+
+async def test_by_default_each_finished_word_is_shown_at_once() -> None:
+    words = ["회의 ", "결과를 ", "세 ", "줄로 ", "정리했습니다. "]
+
+    assert await _by_default(*words) == words
+
+
+@pytest.mark.parametrize(
+    ("held", "rest", "shown"),
+    [
+        ("4111 1111 ", "1111 1111 로 결제 ", "[카드번호] 로 결제 "),
+        ("1,204 ", "곳을 세었습니다. ", "1,204 곳을 세었습니다. "),
+        ("API ", "문서를 봅니다. ", "API 문서를 봅니다. "),
+        ("API ", "key: hunter2\n", "API key: [비밀값]\n"),
+        ("비밀번호: ", "hunter2\n", "비밀번호: [비밀값]\n"),
+        ("-----BEGIN ", "RSA PRIVATE KEY-----\n", "[비밀값]\n"),
+        ("sk-proj-", "a1b2c3d4" * 6 + " ", "[비밀값] "),
+    ],
+)
+async def test_by_default_only_what_may_become_a_secret_waits_for_the_rest(
+    held: str, rest: str, shown: str
+) -> None:
+    before, waiting, *after = await _by_default("안내 ", held, rest, "끝. " * 90)
+
+    assert (before, waiting) == ("안내 ", "")
+    assert "".join(after).startswith(shown)
+
+
+async def test_a_card_number_in_full_width_digits_is_hidden_inside_an_endless_word() -> None:
+    card = "４０１２８８８８８８８８１８８１"
+    for length in (*range(500, 515), *range(630, 640)):
+        answer = "가" * length + card + "나" * 300 + " " + "끝. " * 90
+        shown = "".join(await _by_default(*(answer[i : i + 5] for i in range(0, len(answer), 5))))
+        assert card[:4] not in shown and card[-3:] not in shown, length
+
+
 async def test_moldys_protocol_ingestion_carries_only_checked_text() -> None:
     from app.agent_runtime.langgraph_stream_ingestion import iter_ingested_protocol_events
 

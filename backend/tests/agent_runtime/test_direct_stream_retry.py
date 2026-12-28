@@ -44,7 +44,7 @@ pytestmark = pytest.mark.filterwarnings(
 CONCURRENCY = "Concurrency limit exceeded for user, please retry later"
 TIMEOUT = "bad response status code 504"
 VISIBLE = "partial".ljust(BURST, "·")
-CHILD_PREFIX = "partial child result"
+CHILD_ANSWER = "partial child result"
 HELD_TAIL = "가" * LOOKBACK
 
 
@@ -593,8 +593,7 @@ async def test_general_purpose_retries_only_its_own_models(
         messages_history=[{"role": "user", "content": "Delegate"}],
     )
     frames = [frame async for frame in _messages(graph, history, config)]
-    assert "Child completed" in _text(frames)
-    assert _text(frames)[-1] == "Parent completed"
+    assert "".join(_text(frames)) == "Child completedParent completed"
     assert gateway.models == expected
 
 
@@ -666,10 +665,9 @@ async def test_parent_tool_retry_cannot_replay_child_side_effect_after_terminal_
             if "tool" not in gateway.message_roles:
                 return tool_frame("record_item", {"number": 7})
             if failure == "partial":
-                padded = CHILD_PREFIX.ljust(BURST * 4, "·") + HELD_TAIL
-                return _stream(_chunk(content=padded), _error(TIMEOUT))
+                return _stream(_chunk(content=f"{CHILD_ANSWER} and"), _error(TIMEOUT))
             if failure == "held":
-                return _stream(_chunk(content="partial child result"), _error(TIMEOUT))
+                return _stream(_chunk(content="partial"), _error(TIMEOUT))
             return _stream(_error("Unsupported format" if failure == "unknown" else TIMEOUT))
         if number == 1:
             return tool_frame("task", {"subagent_type": "recorder", "description": "Record"})
@@ -709,11 +707,7 @@ async def test_parent_tool_retry_cannot_replay_child_side_effect_after_terminal_
     assert effects == [7]
     child_sends = 3 if failure == "exhausted" else 2
     assert gateway.models == ["gpt-4o-mini", *(["child-effect"] * child_sends)]
-    visible = "".join(_text(events))
-    if failure == "partial":
-        assert visible.rstrip("·") == CHILD_PREFIX
-    else:
-        assert visible == ""
+    assert "".join(_text(events)).strip() == (CHILD_ANSWER if failure == "partial" else "")
 
 
 async def test_parent_tool_retry_cannot_repeat_the_work_of_a_child_cut_at_the_output_limit(

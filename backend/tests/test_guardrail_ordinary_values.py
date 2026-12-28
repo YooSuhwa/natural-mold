@@ -429,7 +429,19 @@ async def test_a_long_word_that_is_no_secret_is_shown_in_full_and_checked_in_bur
     answer = f"주소는 https://example.com{word} 입니다. " + "끝. " * 200
     shown = "".join([await redactor.feed(("answer", 0), c, "output") for c in answer])
     assert answer.startswith(shown) and len(answer) - len(shown) < LOOKBACK + BURST
-    assert len(checked) <= len(answer) // BURST
+    assert sum(checked) < 4 * len(answer)
+
+
+async def test_a_later_value_on_a_long_line_is_not_judged_before_the_rest_arrives() -> None:
+    value = "무지개우산"
+    for filler in range(280, 480, 7):
+        line = (
+            f"API 키: hunter2 {('설명을 적습니다 ' * 60)[:filler]} 비밀번호: {value} "
+            + "설명을 적습니다 " * 25
+            + "zq81fictional0042 "
+        )
+        assert value not in mask_secret_spans(line)
+        assert value not in await _shown(line + "설명을 적습니다 " * 90, filler), filler
 
 
 @pytest.mark.parametrize(

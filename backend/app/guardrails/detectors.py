@@ -77,7 +77,14 @@ _VALUE = r"""["']?[ \t]*[:=][ \t]*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"',;]"""
 _ASSIGNMENT = re.compile(rf"{_FIELD}{_VALUE}+))", re.IGNORECASE)
 _ASSIGNED = re.compile(rf"{_FIELD}{_VALUE}))", re.IGNORECASE)
 _OPEN_FIELD = re.compile(rf"{_FIELD}[\"']?[ \t]*(?:[:=][^\r\n]*)?\Z", re.IGNORECASE)
-_WORD = "".join(map(chr, range(0x21, 0x7F)))
+_VALUE_START = re.compile(
+    rf"(?:{_SECRET_KEY.pattern}|{_SETTING})[\"']?\s*(?:[:=]|\Z)|api[ _-]?(?:ke?)?\Z|-----BEGIN",
+    re.IGNORECASE,
+)
+_SPACES = " \t\n\r\f\v"
+_SPACED_WORD = re.compile(rf"[^{_SPACES}]+")
+_LONGEST_NUMBERS = 128
+_WORD = "".join(map(chr, (*range(0x21, 0x7F), *range(0xFF10, 0xFF1A))))
 _COMMON_LABELS = frozenset({"EMAIL", "CARD", "IP"})
 _RRN_PATTERN = re.compile(r"(?<!\d)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])-?[1-4]\d{6}(?!\d)")
 
@@ -691,10 +698,32 @@ def last_word_start(text: str) -> int:
     return len(text.rstrip(_WORD))
 
 
-def open_end(text: str) -> str:
-    """Where a stream stops inside a word or a field: ``password: Sec`` of ``SecretStr``."""
+def open_end(text: str, longest: int) -> str:
+    """Where a stream stops inside a word or a field: ``password: Sec`` of ``SecretStr``.
+
+    A field longer than ``longest`` has shown enough to be judged, but a later one has not.
+    """
     word, field = last_word_start(text), _OPEN_FIELD.search(text)
+    if field and len(text) - field.start() > longest:
+        field = _OPEN_FIELD.search(text, len(text) - longest)
     return text[min(word, field.start()) if field else word :]
+
+
+def settled_end(text: str) -> int:
+    """How much of a stream no later text can turn into a key or a card number.
+
+    An unfinished word, a named field and a run of numbers are left for later: ``4111 1111``.
+    """
+    value = _VALUE_START.search(text)
+    end = value.start() if value else len(text)
+    end = max(text.rfind(space, 0, end) for space in _SPACES) + 1
+    floor = max(0, end - _LONGEST_NUMBERS)
+    for word in reversed(list(_SPACED_WORD.finditer(text, floor, end))):
+        if any(char.isnumeric() for char in word[0]):
+            end = word.start()
+        elif any(char.isalpha() for char in word[0]):
+            return end
+    return 0 if floor else end
 
 
 def _assigned_secrets(text: str) -> Iterable[tuple[int, int]]:
