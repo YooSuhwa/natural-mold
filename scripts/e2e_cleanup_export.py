@@ -36,7 +36,7 @@ SECRET_VALUES: Final[SecretRules] = {
 }
 SENSITIVE_WORDS: Final[SecretRules] = {
     "sensitive_word": re.compile(
-        rb"(?:api[_-]?key|password|authorization|cookie|token)\s*[:=]|bearer\s+[a-z0-9._~-]+",
+        rb"(?:api[_-]?key|password|authorization|cookie|token)\s*[:=]|\bbearer\s+[a-z0-9._~-]+",
         re.IGNORECASE,
     )
 }
