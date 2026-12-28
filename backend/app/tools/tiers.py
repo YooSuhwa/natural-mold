@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 from uuid import UUID
@@ -110,6 +110,12 @@ def _instance(tool: Tool | McpTool, base: int, digest: str, shared: bool) -> Tie
     if saved is not None and (saved >= base or tool.risk_tier_fingerprint == digest):
         applied = saved
     return TierInfo(base, saved, applied, digest)
+
+
+async def read_ahead(tools: Iterable[Tool | McpTool | None]) -> None:
+    """Read what many tools say in a thread. Their tiers then cost the event loop nothing."""
+    texts = [(tool.name, tool.description or "") for tool in tools if tool is not None]
+    await asyncio.to_thread(lambda: [stated_tier(*text) for text in texts])
 
 
 def builtin_tier(name: str) -> TierInfo:

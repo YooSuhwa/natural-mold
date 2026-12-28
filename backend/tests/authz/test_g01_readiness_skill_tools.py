@@ -6,6 +6,7 @@ skill and the tool and offers the fix to whoever may make it. It is a notice: th
 ``limited`` and every run still starts.
 """
 
+import threading
 from collections.abc import AsyncIterator
 from typing import Any
 from uuid import UUID, uuid4
@@ -35,6 +36,7 @@ from app.services.authorized_runtime import AuthorizedRuntime, prepare_authorize
 from app.services.chat.trigger_blocked_tools import trigger_blocked_tools_for_agent_tree
 from app.services.readiness_service import Readiness
 from app.services.skill_requirements import requirement_version
+from app.tools import wording
 from app.tools.tiers import current_approval
 from tests.authz.d04_support import add_server, add_tool
 from tests.authz.e01_support import THIRD_USER_ID, add_agent, add_member, add_skill, seed
@@ -440,6 +442,30 @@ async def test_a_trusted_servers_tier_three_tool_is_blocked_alike_everywhere(
         ref.name: found for ref, found in await agent_tools(db, await loaded(db, agent), context)
     }
     assert levels["srv-tool"] == ("external_mutation" if says is SENDS else "read_only")
+
+
+async def test_a_run_reads_what_its_tools_say_outside_the_event_loop(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = await add_agent(db, owner=CALLER)
+    stock = await add_tool(db, owner=CALLER, name="stock")
+    stock.description = "Reads the stock"
+    await link_tool(db, agent, stock)
+    _, remote = await add_server(db, owner=CALLER)
+    remote.description = "Reads the calendar"
+    db.add(AgentMcpToolLink(agent_id=agent.id, mcp_tool_id=remote.id))
+    await db.commit()
+    read: dict[str, bool] = {}
+
+    def acts(_name: str, description: str) -> bool:
+        if description:
+            read[description] = threading.current_thread() is threading.main_thread()
+        return False
+
+    monkeypatch.setattr(wording, "_KNOWN", {})
+    monkeypatch.setattr(wording, "_acts", acts)
+    assert len((await prepared(db, agent)).tools_config) == 2
+    assert read == {"Reads the stock": False, "Reads the calendar": False}
 
 
 async def test_two_attached_search_tools_are_settled_on_the_skill(

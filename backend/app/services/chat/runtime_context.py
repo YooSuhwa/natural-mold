@@ -204,9 +204,12 @@ async def build_tools_config(
 
     from app.authz.execution_mode import available
     from app.authz.tool_definitions import DefinitionPin
-    from app.tools.tiers import mcp_tier, tool_tier
+    from app.tools.tiers import mcp_tier, read_ahead, tool_tier
 
     pin_tools = available(context.tenant_id, context.org_id) and not preview
+    tool_links = list(plan.tool_links if plan is not None else agent.tool_links)
+    mcp_links = list(plan.mcp_tool_links if plan is not None else agent.mcp_tool_links)
+    await read_ahead([*(link.tool for link in tool_links), *(link.mcp_tool for link in mcp_links)])
 
     def execution_fields(resolved: Any) -> dict[str, str]:
         from app.authz.execution_mode import available
@@ -225,7 +228,7 @@ async def build_tools_config(
             return bool(declared)
         return plan.required_of(kind, target, declared)
 
-    for link in plan.tool_links if plan is not None else agent.tool_links:
+    for link in tool_links:
         tool = link.tool
         if tool is None or not tool.enabled or not registered(tool):
             continue
@@ -274,7 +277,6 @@ async def build_tools_config(
             }
         )
 
-    mcp_links = list(plan.mcp_tool_links if plan is not None else agent.mcp_tool_links)
     blocked = (
         await tool_blocks.blocked_tool_ids(
             db,
