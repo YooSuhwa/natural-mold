@@ -5,7 +5,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.execution_pins import ResourcePin, binding_current
+from app.authz.execution_pins import ResourcePin, bindings_current
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.models.connection_profile import ConnectionProfile
@@ -61,15 +61,15 @@ async def test_selected_account_and_default_survive_a_switch(
     ctx = OrgContext(TEST_ORG_ID, TEST_TENANT_ID, TEST_USER_ID)
     assert first.credential_id is not None
     pin = ResourcePin(first.credential_id, "", "tool", tool.id, "per_user", profile_id=first.id)
-    assert await binding_current(db, ctx, TEST_USER_ID, pin)
+    assert await bindings_current(db, ctx, TEST_USER_ID, [pin])
     unpinned = ResourcePin(first.credential_id, "", "tool", tool.id, "per_user")
-    assert not await binding_current(db, ctx, TEST_USER_ID, unpinned)
+    assert not await bindings_current(db, ctx, TEST_USER_ID, [unpinned])
     assert (
         await client.delete(
             url, params={"profile_id": str(first.id)}, headers=await connection_headers(client)
         )
     ).status_code == 204
-    assert not await binding_current(db, ctx, TEST_USER_ID, pin)
+    assert not await bindings_current(db, ctx, TEST_USER_ID, [pin])
     assert (await client.get(URL)).json()[0]["profile_id"] == str(second.id)
 
 
@@ -89,7 +89,7 @@ async def test_no_default_never_selects_a_random_account(
     ctx = OrgContext(TEST_ORG_ID, TEST_TENANT_ID, TEST_USER_ID)
     assert profile.credential_id is not None
     pin = ResourcePin(profile.credential_id, "", "tool", tool.id, "per_user")
-    assert not await binding_current(db, ctx, TEST_USER_ID, pin)
+    assert not await bindings_current(db, ctx, TEST_USER_ID, [pin])
 
 
 async def test_legacy_credential_uses_one_profile_and_delete_requires_unbind(
