@@ -30,7 +30,7 @@ from ko_pii.dictionaries.field_labels import FIELD_LABELS_NAME, is_field_label
 from ko_pii.dictionaries.surnames import COMPOUND_SURNAMES, surname_prefix_len
 from ko_pii.dictionaries.titles import is_title
 
-from app.guardrails.ordinary_values import assigned_spans, describes, public_code
+from app.guardrails.ordinary_values import assigned_spans, describes, ordinary_signature
 from app.marketplace.secret_scan import SECRET_CONTENT_PATTERNS
 
 
@@ -62,13 +62,15 @@ _SECRET_PATTERNS = tuple(
 _AWS_KEY = re.compile(r"(?<![A-Za-z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])", re.ASCII)
 _SECRET_PATTERNS += (_AWS_KEY,)
 _SECRET_KEY = re.compile(r"password|passwd|비밀번호|패스워드|api[ _-]?(?:key|키)", re.IGNORECASE)
-_ASSIGNMENT = re.compile(
-    rf"(?<![\w?&#])(?:{_SECRET_KEY.pattern})"
-    r"""["']?[ \t]*[:=][ \t]*"""
-    r"""(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"',;]+))""",
-    re.IGNORECASE,
-)
-_OPEN_LINE = re.compile(rf"(?:{_SECRET_KEY.pattern})[^\r\n]*\Z", re.IGNORECASE)
+_SETTING = r"AWS_SECRET_ACCESS_KEY|GOOGLE_APPLICATION_CREDENTIALS"
+_SETTING_NAME = re.compile(rf"(?:{_SETTING})\s*[:=]")
+_NO_VALUE = re.compile(r"[ \t]*(?:\"\"|''|[,;}]|\r?\n(?![ \t]))")
+_FIELD = rf"(?<![\w?&#])(?:{_SECRET_KEY.pattern}|{_SETTING})"
+_VALUE = r"""["']?[ \t]*[:=][ \t]*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"',;]"""
+_ASSIGNMENT = re.compile(rf"{_FIELD}{_VALUE}+))", re.IGNORECASE)
+_ASSIGNED = re.compile(rf"{_FIELD}{_VALUE}))", re.IGNORECASE)
+_OPEN_FIELD = re.compile(rf"{_FIELD}[\"']?[ \t]*(?:[:=][^\r\n]*)?\Z", re.IGNORECASE)
+_WORD = "".join(map(chr, range(0x21, 0x7F)))
 _COMMON_LABELS = frozenset({"EMAIL", "CARD", "IP"})
 _RRN_PATTERN = re.compile(r"(?<!\d)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])-?[1-4]\d{6}(?!\d)")
 
@@ -677,10 +679,15 @@ def argument_findings(path: tuple[object, ...], text: str, found: list[Finding])
     return found
 
 
-def open_assignment(text: str) -> str:
-    """Where a stream stops inside a credential field's line: ``password: Sec`` of ``SecretStr``."""
-    match = _OPEN_LINE.search(text)
-    return match[0] if match else ""
+def last_word_start(text: str) -> int:
+    """A word is a run of the characters that keys and addresses are made of."""
+    return len(text.rstrip(_WORD))
+
+
+def open_end(text: str) -> str:
+    """Where a stream stops inside a word or a field: ``password: Sec`` of ``SecretStr``."""
+    word, field = last_word_start(text), _OPEN_FIELD.search(text)
+    return text[min(word, field.start()) if field else word :]
 
 
 def _assigned_secrets(text: str) -> Iterable[tuple[int, int]]:
@@ -693,10 +700,19 @@ def _assigned_secrets(text: str) -> Iterable[tuple[int, int]]:
             last = end
 
 
+def _harmless(match: re.Match[str]) -> bool:
+    """Nothing secret in the signature itself; ``_assigned_secrets`` judges a setting's value."""
+    text = match.string
+    if _SETTING_NAME.fullmatch(match[0]):
+        judged = _ASSIGNED.match(text, match.start()) or _NO_VALUE.match(text, match.end())
+        return judged is not None
+    return ordinary_signature(match)
+
+
 def mask_secret_spans(text: str) -> str:
     """Mask secret signatures in persisted event bodies, including before policy decisions."""
     for pattern in _SECRET_PATTERNS:
-        text = pattern.sub(lambda m: m[0] if public_code(m[0]) else "[비밀값]", text)
+        text = pattern.sub(lambda m: m[0] if _harmless(m) else "[비밀값]", text)
     parts: list[str] = []
     cursor = 0
     for start, end in _assigned_secrets(text):
@@ -707,10 +723,7 @@ def mask_secret_spans(text: str) -> str:
 
 def _secrets(text: str) -> list[Finding]:
     spans = dict.fromkeys(
-        m.span()
-        for pattern in _SECRET_PATTERNS
-        for m in pattern.finditer(text)
-        if not public_code(m[0])
+        m.span() for pattern in _SECRET_PATTERNS for m in pattern.finditer(text) if not _harmless(m)
     )
     spans.update(dict.fromkeys(_assigned_secrets(text)))
     return [Finding("SECRET", start, end, 1.0, "common") for start, end in spans]

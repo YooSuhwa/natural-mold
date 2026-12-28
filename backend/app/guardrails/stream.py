@@ -11,10 +11,15 @@ have arrived, everything but the last ``LOOKBACK`` is released, and the tail sta
 text or the block's finish event. A value split across deltas is therefore seen whole; the
 finish event carries the full checked text, which is what clients keep. Detection (the
 model pack is a network call) runs about once per ``BURST`` characters, not per token.
+
+A key or an address can be longer than that, so a word is only judged and released once it
+ends. One that passes ``LONGEST`` is judged as far as it goes; if that hides it, the rest of it
+is dropped.
 """
 
 from __future__ import annotations
 
+import string
 from typing import Any, ClassVar
 
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
@@ -22,12 +27,14 @@ from langgraph.stream import StreamTransformer
 
 from app.agent_runtime.write_failure import UnconfirmedEffectText, WriteFailureText
 from app.guardrails.actions import block_notice
-from app.guardrails.detectors import open_assignment
+from app.guardrails.detectors import last_word_start, open_end
 from app.guardrails.public_sources import OMITTED, has_signed_link, safe_tool_result
 from app.guardrails.rules import Stage
 
 LOOKBACK = 128
 BURST = 128
+LONGEST = 512
+_VALUE = string.ascii_letters + string.digits + "_.~%+/=-"
 
 
 class StreamRedactor:
@@ -36,6 +43,7 @@ class StreamRedactor:
     def __init__(self, guard: Any) -> None:
         self.guard = guard
         self._held: dict[tuple[Any, ...], str] = {}
+        self._hidden: set[tuple[Any, ...]] = set()
         self._blocked: set[tuple[Any, ...]] = set()
 
     async def check(self, text: str, stage: Stage) -> str:
@@ -52,31 +60,46 @@ class StreamRedactor:
     async def feed(self, key: tuple[Any, ...], text: str, stage: Stage) -> str:
         if key in self._blocked:
             return ""
+        if key in self._hidden:
+            text = text.lstrip(_VALUE)
+            if not text:
+                return ""
+            self._hidden.discard(key)
         held = self._held.get(key, "") + text
         if stage == "tool_result" and has_signed_link(held):
             self._blocked.add(key)
             self._held.pop(key, None)
             return OMITTED
-        if len(held) < LOOKBACK + BURST:
+        unfinished = open_end(held)
+        endless = len(unfinished) > LONGEST
+        if endless:
+            unfinished = ""
+        keep = max(LOOKBACK, len(unfinished))
+        if not endless and last_word_start(held[:-keep]) < BURST:
             self._held[key] = held
             return ""
-        unfinished = open_assignment(held[-LOOKBACK:])
         [applied] = await self.guard.check([held.removesuffix(unfinished)], stage)
         if applied.blocked:
             self._blocked.add(key)
             self._held.pop(key, None)
             return block_notice(applied.decisions, stage, self.guard.rules, for_display=True)
         checked = applied.text + unfinished
-        cut = max(0, len(checked) - LOOKBACK)
+        cut = last_word_start(checked[:-keep])
+        if endless:
+            cut = cut or max(0, len(checked) - LOOKBACK)
+            end_is_masked = not checked.endswith(held[-8:])
+            if end_is_masked:
+                self._hidden.add(key)
         self._held[key] = checked[cut:]
         return checked[:cut]
 
     def drop(self, key: tuple[Any, ...]) -> None:
         self._held.pop(key, None)
+        self._hidden.discard(key)
 
     def drop_prefix(self, prefix: Any) -> None:
         for key in [k for k in self._held if k[0] == prefix]:
-            del self._held[key]
+            self.drop(key)
         self._blocked = {k for k in self._blocked if k[0] != prefix}
 
     async def message(self, message: BaseMessage) -> BaseMessage:

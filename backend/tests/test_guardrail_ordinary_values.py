@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import hashlib
+from collections.abc import Sequence
+
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.tools import tool
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.exceptions import AppError
+from app.guardrails.actions import Applied
 from app.guardrails.checkpoint_input import require_unattended_input
 from app.guardrails.detectors import argument_findings, detect, mask_secret_spans
 from app.guardrails.policy import resolve
-from app.guardrails.rules import BUILTIN_TEMPLATES, RuleSet
-from app.guardrails.stream import StreamRedactor
+from app.guardrails.rules import BUILTIN_TEMPLATES, RuleSet, Stage
+from app.guardrails.stream import BURST, LOOKBACK, StreamRedactor
 from tests.authz.unit_scope_fixture import TEST_TENANT_ID
 from tests.test_guardrail_middleware import _model, _run, _stored
 
@@ -37,6 +41,9 @@ client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
 
 - 비밀번호: 8자 이상, 영문과 숫자를 함께 써 주세요.
 - API 키: 관리자 콘솔에서 발급합니다.
+- AWS_SECRET_ACCESS_KEY: process.env.AWS_SECRET_ACCESS_KEY
+- 참고 자료: sk-telecom-quarterly-earnings-call.docx
+- 참고 기사: https://news.example.com/sk-hynix-posts-record-operating-profit-2026
 """
 
 
@@ -81,6 +88,30 @@ client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
         "https://example.com/isin?code=KR7005930003&page=2",
         "https://example.com/pairs?code=BTC-USD",
         "https://example.com/help?code=NOT_FOUND",
+        "https://example.com/help?code=HTTP_ERROR",
+        "https://example.com/authors?code=KR",
+        "https://example.com/presets?code=KRW",
+        "로그인(login) 뒤 https://finance.example.com/item/main?code=005930을 여세요.",
+        "https://news.example.com/sk-hynix-posts-record-operating-profit-2026",
+        "https://news.example.com/2026/12/sk-hynix-hbm4-mass-production.html 요약해 줘",
+        "https://example.com/blog/how-sk-hynix-overtook-its-rivals-in-memory?page=2",
+        "출처: https://example.com/sk-innovation-and-sk-ens-complete-merger.",
+        "sk-telecom-quarterly-earnings-call.docx를 번역해 주세요.",
+        "![](images/sk-on-battery-plant-tennessee.png)",
+        "AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}",
+        "AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY aws s3 ls",
+        "AWS_SECRET_ACCESS_KEY=\nAWS_REGION=ap-northeast-2",
+        'AWS_SECRET_ACCESS_KEY=""',
+        "client(aws_secret_access_key=settings.aws_secret_access_key)",
+        "export GOOGLE_APPLICATION_CREDENTIALS=/app/service-account.json",
+        'GOOGLE_APPLICATION_CREDENTIALS="$HOME/.config/gcloud/key.json"',
+        "GOOGLE_APPLICATION_CREDENTIALS: key.json 으로 두면 되나요?",
+        "https://api.example.com/v1/weather?city=Seoul&api_key=YOUR_API_KEY",
+        'curl "https://api.example.com/v1/users?token=$ACCESS_TOKEN"',
+        "`https://api.example.com/items?access_token=<access_token>`로 호출합니다.",
+        "DATABASE_URL=postgresql+asyncpg://user:password@localhost:5432/app",
+        "mongodb://<username>:<password>@cluster0.example.net/test",
+        "https://user:$TOKEN@git.example.com/team/repo.git",
     ],
 )
 def test_text_about_a_credential_is_not_a_secret(text: str) -> None:
@@ -132,6 +163,34 @@ def test_text_about_a_credential_is_not_a_secret(text: str) -> None:
         ("https://example.com/cb?code=EIc5bFrl4RibFls1&state=x", "EIc5bFrl4RibFls1"),
         ("https://example.com/cb?code=b5fd32eacc791df", "b5fd32eacc791df"),
         ("https://example.com/cb?code=M.C107_BAY.2.U.0a1b2c3d-4e5f", "BAY.2.U.0a1b2c3d"),
+        ("https://example.com/verify?code=482913", "482913"),
+        ("https://example.com/email-verification?lang=ko&code=4829301745", "4829301745"),
+        ("https://example.com/#/account/activation?code=482913", "482913"),
+        ("https://example.com/password/reset?code=AB12CD", "AB12CD"),
+        ("https://login.example.com/?code=482913", "482913"),
+        ("https://example.com/auth?code=482913", "482913"),
+        ("https://example.com/oauth2/authorize?code=482913", "482913"),
+        ("https://example.com/cb?code=482913&state=x", "482913"),
+        ("https://example.com/cb?state=x&code=482913", "482913"),
+        ("https://example.com/login/device?code=WDJB-MJHT", "WDJB-MJHT"),
+        ("https://example.com/device?code=WDJB-MJHT", "WDJB-MJHT"),
+        ("키는 sk-hancom-llm-gateway-production 입니다.", "gateway-production"),
+        ("https://example.com/ sk-hancom-llm-gateway-production", "gateway-production"),
+        ("https://example.com/?next=sk-hancom-llm-gateway-production", "gateway-production"),
+        ("https://example.com/sk-hancom-gateway-master-key-2026", "master-key"),
+        ("https://example.com/sk-ant-api03-fictional-value-zq81-0042", "fictional-value"),
+        ("https://example.com/sk-lf-1a2b3c4d-1111-2222-3333-444455556666", "1a2b3c4d-1111"),
+        ("https://example.com/sk-a1b2-c3d4-e5f6-a7b8-c9d0", "a1b2-c3d4"),
+        ("sk-qwertyuiopasdfghjklzxcvbnmqwerty.txt", "qwertyuiop"),
+        ("AWS_SECRET_ACCESS_KEY=" + "wJalrXUtnFEMI/K7MDENG/fictional0042", "wJalrXUtnFEMI/K7MDENG"),
+        ('"AWS_SECRET_ACCESS_KEY": "' + 'wJalrXUtnFEMI/fictional0042"', "wJalrXUtnFEMI"),
+        ("aws_secret_access_key = " + "wJalrXUtnFEMI/fictional0042", "wJalrXUtnFEMI"),
+        ('GOOGLE_APPLICATION_CREDENTIALS={"private_key_id": "zq81fictional0042"}', "zq81"),
+        ("https://api.example.com/items?token=letmein", "letmein"),
+        ("https://api.example.com/items?key=YOUR_API_KEY_zq81fictional", "zq81fictional"),
+        ("postgresql://user:s3cretPass@localhost:5432/app", "s3cretPass"),
+        ("postgresql://moldy:password@db.example.com:5432/app", ":password@"),
+        ("https://user:$P4SSW0RD@git.example.com/team/repo.git", "$P4SSW0RD"),
     ],
 )
 def test_the_credential_itself_is_still_a_secret(text: str, secret: str) -> None:
@@ -175,26 +234,82 @@ async def test_the_default_policy_leaves_code_in_the_question_tool_result_and_an
     assert messages[-1].content == CODE
 
 
-@pytest.mark.parametrize("seed", range(20))
-async def test_streamed_code_is_shown_as_written_and_a_streamed_secret_never_is(seed: int) -> None:
+async def _shown(text: str, seed: int) -> str:
     from app.guardrails.middleware import Guard, _StreamGuard
 
     redactor = StreamRedactor(_StreamGuard(Guard(BUILTIN_TEMPLATES["kr-minimum"], None)))
+    shown, position = "", 0
+    while position < len(text):
+        size = 1 + (position * 7 + seed) % 12
+        shown += await redactor.feed(("answer", 0), text[position : position + size], "output")
+        position += size
+    return shown
 
-    async def stream(text: str) -> str:
-        shown, position = "", 0
-        while position < len(text):
-            size = 1 + (position * 7 + seed) % 12
-            shown += await redactor.feed(("answer", 0), text[position : position + size], "output")
-            position += size
-        redactor.drop(("answer", 0))
-        return shown
 
+@pytest.mark.parametrize("seed", range(20))
+async def test_streamed_code_is_shown_as_written_and_a_streamed_secret_never_is(seed: int) -> None:
     answer = CODE + "끝.\n" * 90
-    code = await stream(answer)
+    code = await _shown(answer, seed)
     assert LOGIN in code and answer.startswith(code)
-    secret = await stream("설명입니다. " * (16 + seed) + "password: hunter2\n" + "끝. " * 90)
-    assert "[비밀값]" in secret and "hunter" not in secret and "ter2" not in secret
+    for written, parts in (
+        ("password: hunter2", ("hunter", "ter2")),
+        ("AWS_SECRET_ACCESS_KEY=" + "wJalrXUtnFEMI/fictional0042", ("wJalr", "fictional")),
+        ("https://example.com/?key=YOUR_API_KEY_zq81fictional0042", ("zq81", "0042")),
+        ("sk-hancom-llm-gateway-production", ("hancom", "production")),
+    ):
+        secret = await _shown("설명입니다. " * (16 + seed) + written + "\n" + "끝. " * 90, seed)
+        assert "[비밀값]" in secret and not any(part in secret for part in parts)
+
+
+@pytest.mark.parametrize("seed", range(20))
+@pytest.mark.parametrize(
+    ("before", "length", "after"),
+    [
+        ("sk-proj-", 156, "\n"),
+        ("sk-proj-", 156, "입니다. "),
+        ("https://example.com/files?token=", 200, " "),
+        ("https://example.com/files?token=", 1400, "&page=2 "),
+        ('api_key = "', 300, '"\n'),
+        ('{"next":"https://example.com/files?token=', 900, '","page":2}\n'),
+    ],
+)
+async def test_no_part_of_a_long_key_is_streamed(
+    seed: int, before: str, length: int, after: str
+) -> None:
+    key = hashlib.shake_256(b"fictional").hexdigest(length // 2)
+    shown = await _shown(
+        "설명입니다. " * (16 + seed)
+        + "가" * (seed % 7)
+        + " "
+        + before
+        + key
+        + after
+        + "끝. " * 200,
+        seed,
+    )
+    assert "[비밀값]" in shown and "끝. 끝." in shown
+    assert not any(key[at : at + 8] in shown for at in range(length - 7))
+
+
+async def test_a_long_word_that_is_no_secret_is_shown_in_full_and_checked_in_bursts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.guardrails.middleware import Guard, _StreamGuard
+
+    guard = _StreamGuard(Guard(BUILTIN_TEMPLATES["kr-minimum"], None))
+    check, checked = guard.check, list[int]()
+
+    async def counted(texts: Sequence[str], stage: Stage) -> list[Applied]:
+        checked.append(len(texts[0]))
+        return await check(texts, stage)
+
+    monkeypatch.setattr(guard, "check", counted)
+    redactor = StreamRedactor(guard)
+    word = "".join(f"/part{n}" for n in range(400))
+    answer = f"주소는 https://example.com{word} 입니다. " + "끝. " * 200
+    shown = "".join([await redactor.feed(("answer", 0), c, "output") for c in answer])
+    assert answer.startswith(shown) and len(answer) - len(shown) < LOOKBACK + BURST
+    assert len(checked) <= len(answer) // BURST
 
 
 @pytest.mark.parametrize(

@@ -1,7 +1,8 @@
 """Tell text about a credential from the credential itself.
 
-``password: str``, ``api_key = os.environ[...]``, ``비밀번호: 8자 이상`` and ``?code=005930``
-name a field, a rule or a public code. Anything not clearly one of those stays a secret.
+``password: str``, ``api_key = os.environ[...]``, ``비밀번호: 8자 이상``, ``?code=005930`` and
+``/sk-hynix-posts-record-profit`` name a field, a rule, a public code or an article. Anything
+not clearly one of those stays a secret.
 """
 
 from __future__ import annotations
@@ -117,6 +118,26 @@ _PUBLIC_CODE: Final = re.compile(
     rf"|{_PUBLIC_WORD}(?:[-_]{_PUBLIC_WORD}){{0,5}}"
 )
 
+_DEVICE_CODE: Final = re.compile(r"[B-DF-HJ-NP-TV-XZ]{4}-[B-DF-HJ-NP-TV-XZ]{4}")
+_SIGN_IN: Final = re.compile(
+    r"auth(?!ors?(?![a-z]))|callback|verif|confirm|(?<!p)reset|activat|log[-_]?in"
+    r"|(?<![a-z])sign[-_]?in|[?&#]state="
+)
+_SAMPLE_LOGIN: Final = re.compile(r"(?i:user(?:name)?:pass(?:word|wd)?)")
+_KEY_FILE: Final = re.compile(
+    r"(?i:GOOGLE_APPLICATION_CREDENTIALS)[\"']?[ \t]*[:=][ \t]*[\"']?"
+    r"(?:(?:~|\.{1,2}|\$\{?\w+\}?|[A-Za-z]:)?[\\/]|[\w.-]+\.json\b)"
+)
+
+_KEY_KINDS: Final = frozenset({"ant", "proj", "svcacct", "admin", "or", "lf", "live", "test"})
+_TITLE_PART: Final = re.compile(r"[a-z]{1,20}|\d{1,8}|[a-z\d]{1,6}")
+_TITLE_WORD: Final = re.compile(r"(?=[a-z]*[aeiouy])[a-z]{3,20}")
+_ADDRESS_EDGE: Final = re.compile(r"[\s\"'`<>()\[\]]")
+_FILE_TYPE: Final = re.compile(
+    r"\.(?:pdf|docx?|xlsx?|pptx?|hwpx?|html?|md|txt|csv|json|png|jpe?g|gif|webp|svg|mp4|zip)"
+    r"(?![A-Za-z0-9])"
+)
+
 _CHAIN: Final = re.compile(
     rf"{_NAME}(?:\.{_NAME}|\[(?:[^\[\]\"']|{_QUOTED})*\]"
     rf"|\((?:[^()\"']|{_QUOTED}|\((?:[^()\"']|{_QUOTED})*\))*\))*"
@@ -124,13 +145,55 @@ _CHAIN: Final = re.compile(
 _NESTED: Final = re.compile(r"\((?:[^()]|\([^()]*\))*\)|\[[^\[\]]*\]")
 
 
-def public_code(parameter: str) -> bool:
-    """``?code=005930`` names a stock. An OAuth authorization code is long and random."""
-    name, _, value = parameter.partition("=")
-    if name[1:].lower() != "code":
-        return False
+def _around(match: re.Match[str]) -> tuple[str, str]:
+    """What stands before and after a match in the address that holds it."""
+    text, (start, end) = match.string, match.span()
+    before = _ADDRESS_EDGE.split(text[max(0, start - _LONGEST_NOTE) : start])[-1]
+    return before, _ADDRESS_EDGE.split(text[end : end + _LONGEST_NOTE], maxsplit=1)[0]
+
+
+def _public_code(match: re.Match[str]) -> bool:
+    """``?code=005930`` names a stock, but ``/verify?code=482913`` signs somebody in."""
+    name, _, value = match[0].partition("=")
     value = re.split(r"[#\"'<]|[^\x21-\x7e]", value, maxsplit=1)[0].rstrip(".,;:)]}>!?")
-    return _PUBLIC_CODE.fullmatch(value) is not None
+    return (
+        name[1:].lower() == "code"
+        and _PUBLIC_CODE.fullmatch(value) is not None
+        and _DEVICE_CODE.fullmatch(value) is None
+        and _SIGN_IN.search("".join(_around(match)).lower()) is None
+    )
+
+
+def _titled(match: re.Match[str]) -> bool:
+    """``/sk-hynix-posts-record-profit`` names an article and ``sk-telecom-plan.pdf`` a file.
+
+    Anywhere else such words may be a key that somebody made up.
+    """
+    parts = re.split(r"[-_]", match[0])[1:]
+    words = sum(_TITLE_WORD.fullmatch(part) is not None for part in parts)
+    if (
+        parts[0] in _KEY_KINDS
+        or words < max(2, len(parts) / 2)
+        or not all(_TITLE_PART.fullmatch(part) for part in parts)
+        or _names_credential(match[0])
+    ):
+        return False
+    _, scheme, path = _around(match)[0].rpartition("://")
+    in_address = bool(scheme) and "?" not in path and "#" not in path
+    return in_address or _FILE_TYPE.match(match.string, match.end()) is not None
+
+
+def ordinary_signature(match: re.Match[str]) -> bool:
+    """Whether text shaped like a credential is an article, a public code or a placeholder."""
+    found = match[0]
+    if found[0] in "?&#":
+        value = re.split(r"[\"'`]|[^\x21-\x7e]", found.partition("=")[2], maxsplit=1)[0]
+        return _public_code(match) or _PLACEHOLDER.fullmatch(value.rstrip(".,;:)]!")) is not None
+    if found.endswith("@"):
+        login = found[:-1].partition("://")[2]
+        password = login.partition(":")[2]
+        return any((_SAMPLE_LOGIN.fullmatch(login), _PLACEHOLDER.fullmatch(password)))
+    return found.startswith("sk-") and _titled(match)
 
 
 def _mixed(text: str) -> bool:
@@ -297,7 +360,7 @@ def _spans_at(text: str, start: int, key: str) -> list[Span] | None:
         return []
     placeholder = _PLACEHOLDER.match(line) or _BOUND.match(line)
     if placeholder and _ends_at(line, placeholder.end()):
-        return [] if _plain(line[placeholder.end() :]) else None
+        return [] if line.startswith("$") or _plain(line[placeholder.end() :]) else None
     braces = _BRACES.match(expression)
     if braces and _ends_at(expression, braces.end()):
         if ":" not in _LITERAL.sub("", braces[0]):
@@ -321,6 +384,8 @@ def assigned_spans(text: str, match: re.Match[str]) -> list[Span]:
     index = match.lastindex or 0
     start, end = match.span(index)
     if match.group(index) in MASKED_VALUES or not match.group(index).strip("*• "):
+        return []
+    if _KEY_FILE.match(text, match.start()):
         return []
     if index < 3:
         return [] if describes(match.group(index)) else [(start, end)]
