@@ -123,6 +123,8 @@ async def test_outbound_private_allowed_hosts_are_dialed_by_name(
         ("2002:a00:1::1", True),
         ("::ffff:169.254.169.254", True),
         ("fd00::1", True),
+        ("168.63.129.16", True),
+        ("64:ff9b::a83f:8110", True),
         ("2606:4700::1111", False),
     ],
 )

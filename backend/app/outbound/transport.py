@@ -39,6 +39,8 @@ from app.outbound.hosts import is_ip_literal, normalize_host, private_allowed
 Resolver = Callable[[str, int], Awaitable[list[str]]]
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
+_AZURE_HOST = ipaddress.ip_address("168.63.129.16")
+"""Azure answers its virtual machines here. The address is a public one."""
 
 
 def _embedded_ipv4(ip: IPAddress) -> ipaddress.IPv4Address | None:
@@ -57,7 +59,7 @@ def is_blocked_address(ip: IPAddress) -> bool:
     embedded = _embedded_ipv4(ip)
     if embedded is not None and is_blocked_address(embedded):
         return True
-    return not ip.is_global or ip.is_multicast
+    return not ip.is_global or ip.is_multicast or ip == _AZURE_HOST
 
 
 async def system_resolver(host: str, port: int) -> list[str]:
