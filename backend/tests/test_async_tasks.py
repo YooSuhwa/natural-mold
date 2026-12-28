@@ -186,6 +186,7 @@ async def _inbox(
     return list(inputs), list(steers)
 
 
+@pytest.mark.usefixtures("each_company")
 async def test_a_tool_call_starts_one_task_whose_run_waits_for_a_worker(
     db: AsyncSession, parent: Parent, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -267,6 +268,7 @@ async def test_one_child_waiting_for_approval_does_not_hold_nine_sibling_results
     assert (await _run(db, waiting.child_run_id)).status == "interrupted"
 
 
+@pytest.mark.usefixtures("each_company")
 @pytest.mark.parametrize("state", ["idle", "working", "waiting"])
 async def test_the_parent_is_given_the_result_once_whatever_it_is_doing(
     db: AsyncSession, parent: Parent, background_work_on: AsyncMock, state: str
@@ -388,6 +390,7 @@ async def test_a_follow_up_never_drops_the_approval_a_subagent_waits_for(
     assert list(queued) == []
 
 
+@pytest.mark.usefixtures("each_company")
 async def test_a_follow_up_after_the_subagent_ended_continues_the_same_task(
     db: AsyncSession, parent: Parent
 ) -> None:

@@ -46,6 +46,8 @@ from tests.observability.receiver import receiving
 from tests.test_agent_runtime_public_api import _seed_deployed_agent_with_key
 from tests.test_asked_calls import APPROVE, ask
 from tests.test_conversations_router import completed_local_run as completed_local_run
+from tests.test_run_commands import run_worker, work
+from tests.test_run_commands import worker_site as worker_site
 from tests.tool_gateway.test_names import attach_account, registered
 from tests.tool_gateway.test_preapproval_resume import local_worker as local_worker
 from tests.tool_gateway.test_schedule_approvals import QUESTION, StepModel, add_sub_agent, approve
@@ -234,9 +236,11 @@ async def test_a_stream_hands_a_question_to_whoever_reads_it(
     assert run is not None and run.status == "succeeded"
 
 
+@pytest.mark.usefixtures("each_company")
+@pytest.mark.parametrize("where", ["inbox", "worker"])
 @pytest.mark.parametrize("by", ["agent", "sub_agent"])
 async def test_an_approved_call_of_an_inbox_deployment_is_sent_once(
-    api: Api, monkeypatch: pytest.MonkeyPatch, by: str
+    api: Api, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest, by: str, where: str
 ) -> None:
     if by == "sub_agent":
         key = AsyncMock(return_value="sk-test")
@@ -258,10 +262,17 @@ async def test_an_approved_call_of_an_inbox_deployment_is_sent_once(
     assert grant is not None and grant.resource_key == f"tool:{api.tool.id}"
     assert grant.tool_call_id == "ticket"
 
+    worker = None
+    if where == "worker":
+        request.getfixturevalue("worker_site")
+        worker = await run_worker()
     decided = await api.client.post(
         f"/api/approvals/{card.id}/decision", json={"decisions": [APPROVE]}
     )
     assert decided.status_code == 200, decided.text
+    if worker is not None:
+        assert not api.sent
+        await work(worker)
     registry = get_run_task_registry()
     async with asyncio.timeout(60):
         await asyncio.gather(*(t for i in registry.active_run_ids() if (t := registry.get(i))))

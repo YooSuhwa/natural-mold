@@ -324,6 +324,7 @@ async def test_a_sub_agents_call_goes_on_after_the_answer(
     assert not await schedule.waiting()
 
 
+@pytest.mark.usefixtures("each_company")
 @pytest.mark.parametrize("where", ["inbox", "worker", "chat"])
 async def test_a_sub_agent_can_start_after_the_answer(
     schedule: Schedule, request: pytest.FixtureRequest, where: str
