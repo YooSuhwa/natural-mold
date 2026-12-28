@@ -109,7 +109,7 @@ test('예약 실행의 3등급 도구는 승인함에서 승인한 뒤 실행하
     await allowTool(page, url, tool)
     const allowed = await runNow()
     await page.goto(allowed.path)
-    await expect(unfinished).toBeVisible(slow)
+    await expect(unfinished).toHaveCount(2, slow)
     expect(await requests(allowed.id)).toBe(0)
     expect(daily.visits).toEqual(['/weather', '/rates', '/weather'])
   } finally {
