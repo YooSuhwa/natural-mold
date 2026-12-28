@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 
 from app.guardrails.actions import block_notice
-from app.guardrails.detectors import mask_secret_spans, secret_field
+from app.guardrails.detectors import mask_secret_spans, secret_argument
 from app.guardrails.history import (
     BLOCKED_ARGS,
     Slot,
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 
 def _masked(path: tuple[object, ...], text: str) -> str:
-    if text and any(secret_field(key) for key in path):
+    if secret_argument(path, text):
         return "[비밀값]"
     return mask_secret_spans(text)
 

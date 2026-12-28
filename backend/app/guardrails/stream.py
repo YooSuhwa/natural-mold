@@ -22,6 +22,7 @@ from langgraph.stream import StreamTransformer
 
 from app.agent_runtime.write_failure import UnconfirmedEffectText, WriteFailureText
 from app.guardrails.actions import block_notice
+from app.guardrails.detectors import open_assignment
 from app.guardrails.public_sources import OMITTED, has_signed_link, safe_tool_result
 from app.guardrails.rules import Stage
 
@@ -59,14 +60,16 @@ class StreamRedactor:
         if len(held) < LOOKBACK + BURST:
             self._held[key] = held
             return ""
-        [applied] = await self.guard.check([held], stage)
+        unfinished = open_assignment(held[-LOOKBACK:])
+        [applied] = await self.guard.check([held.removesuffix(unfinished)], stage)
         if applied.blocked:
             self._blocked.add(key)
             self._held.pop(key, None)
             return block_notice(applied.decisions, stage, self.guard.rules, for_display=True)
-        cut = len(applied.text) - LOOKBACK
-        self._held[key] = applied.text[cut:]
-        return applied.text[:cut]
+        checked = applied.text + unfinished
+        cut = max(0, len(checked) - LOOKBACK)
+        self._held[key] = checked[cut:]
+        return checked[:cut]
 
     def drop(self, key: tuple[Any, ...]) -> None:
         self._held.pop(key, None)

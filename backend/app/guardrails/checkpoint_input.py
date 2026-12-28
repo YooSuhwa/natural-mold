@@ -11,7 +11,7 @@ from langgraph.types import Overwrite
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.guardrails.actions import Decision
-from app.guardrails.detectors import mask_secret_spans, secret_field
+from app.guardrails.detectors import mask_secret_spans, secret_argument, secret_field
 from app.guardrails.events import EventLog, RunScope, parse_uuid
 from app.guardrails.history import current_inputs, message_texts, rebuild
 from app.guardrails.rules import RuleSet, Stage
@@ -56,16 +56,22 @@ async def require_unattended_input(
     from app.exceptions import AppError
     from app.guardrails.policy import resolve
 
-    pending = [value]
+    pending: list[tuple[tuple[object, ...], object]] = [((), value)]
     while pending:
-        item = pending.pop()
+        path, item = pending.pop()
         if isinstance(item, dict):
-            if any(secret_field(key) and value for key, value in item.items()):
-                break
-            pending.extend(item.values())
+            pending.extend(((*path, key), part) for key, part in item.items())
         elif isinstance(item, list):
-            pending.extend(item)
-        elif isinstance(item, str) and mask_secret_spans(item) != item:
+            pending.extend((path, part) for part in item)
+        elif isinstance(item, str):
+            if secret_argument(path, item) or mask_secret_spans(item) != item:
+                break
+        elif (
+            isinstance(item, int | float)
+            and not isinstance(item, bool)
+            and any(secret_field(key) for key in path)
+            and (item >= 1000 or secret_field(path[-1]))
+        ):
             break
     else:
         return

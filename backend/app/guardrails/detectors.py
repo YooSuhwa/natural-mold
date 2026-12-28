@@ -30,6 +30,7 @@ from ko_pii.dictionaries.field_labels import FIELD_LABELS_NAME, is_field_label
 from ko_pii.dictionaries.surnames import COMPOUND_SURNAMES, surname_prefix_len
 from ko_pii.dictionaries.titles import is_title
 
+from app.guardrails.ordinary_values import assigned_spans, describes, public_code
 from app.marketplace.secret_scan import SECRET_CONTENT_PATTERNS
 
 
@@ -67,6 +68,7 @@ _ASSIGNMENT = re.compile(
     r"""(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"',;]+))""",
     re.IGNORECASE,
 )
+_OPEN_LINE = re.compile(rf"(?:{_SECRET_KEY.pattern})[^\r\n]*\Z", re.IGNORECASE)
 _COMMON_LABELS = frozenset({"EMAIL", "CARD", "IP"})
 _RRN_PATTERN = re.compile(r"(?<!\d)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])-?[1-4]\d{6}(?!\d)")
 
@@ -616,7 +618,11 @@ def _without_hash_digits(text: str, findings: list[Finding]) -> list[Finding]:
     spans = [m.span() for m in _HASH_TOKEN.finditer(text) if not m[0].isdigit()]
     if not spans:
         return findings
-    return [f for f in findings if not any(a <= f.start and f.end <= b for a, b in spans)]
+    return [
+        f
+        for f in findings
+        if f.entity == "SECRET" or not any(a <= f.start and f.end <= b for a, b in spans)
+    ]
 
 
 def _ko_pii(text: str, pack: str, results: Sequence[DetectionResult]) -> list[Finding]:
@@ -660,28 +666,37 @@ def secret_field(key: object) -> bool:
     return isinstance(key, str) and _SECRET_KEY.fullmatch(key) is not None
 
 
-def argument_findings(path: tuple[object, ...], text: str, found: list[Finding]) -> list[Finding]:
+def secret_argument(path: tuple[object, ...], text: str) -> bool:
     """Field names belong to one call, not the cache of detections for the text itself."""
-    if text and any(secret_field(key) for key in path):
+    return bool(text) and any(secret_field(key) for key in path) and not describes(text)
+
+
+def argument_findings(path: tuple[object, ...], text: str, found: list[Finding]) -> list[Finding]:
+    if secret_argument(path, text):
         return [*found, Finding("SECRET", 0, len(text), 1.0, "common")]
     return found
 
 
+def open_assignment(text: str) -> str:
+    """Where a stream stops inside a credential field's line: ``password: Sec`` of ``SecretStr``."""
+    match = _OPEN_LINE.search(text)
+    return match[0] if match else ""
+
+
 def _assigned_secrets(text: str) -> Iterable[tuple[int, int]]:
     """Keep the field label and quotes intact when masking an explicitly assigned value."""
-    for match in _ASSIGNMENT.finditer(text):
-        if match.lastindex is None:
-            continue
-        value = match.group(match.lastindex)
-        if value in {"[비밀값]", "<redacted>"} or not value.strip("*• "):
-            continue
-        yield match.span(match.lastindex)
+    spans = {span for match in _ASSIGNMENT.finditer(text) for span in assigned_spans(text, match)}
+    last = 0
+    for start, end in sorted(spans):
+        if start >= last:
+            yield start, end
+            last = end
 
 
 def mask_secret_spans(text: str) -> str:
     """Mask secret signatures in persisted event bodies, including before policy decisions."""
     for pattern in _SECRET_PATTERNS:
-        text = pattern.sub("[비밀값]", text)
+        text = pattern.sub(lambda m: m[0] if public_code(m[0]) else "[비밀값]", text)
     parts: list[str] = []
     cursor = 0
     for start, end in _assigned_secrets(text):
@@ -691,7 +706,12 @@ def mask_secret_spans(text: str) -> str:
 
 
 def _secrets(text: str) -> list[Finding]:
-    spans = dict.fromkeys(m.span() for pattern in _SECRET_PATTERNS for m in pattern.finditer(text))
+    spans = dict.fromkeys(
+        m.span()
+        for pattern in _SECRET_PATTERNS
+        for m in pattern.finditer(text)
+        if not public_code(m[0])
+    )
     spans.update(dict.fromkeys(_assigned_secrets(text)))
     return [Finding("SECRET", start, end, 1.0, "common") for start, end in spans]
 
