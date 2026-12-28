@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.langgraph_agent_stream_runner import execute_agent_stream_langgraph
 from app.agent_runtime.runtime_component_builder import build_agent
 from app.agent_runtime.tool_factory import create_builtin_tool
-from app.agent_runtime.tool_failures import ALREADY_RAN, MAY_HAVE_RUN
+from app.agent_runtime.tool_failures import MAY_HAVE_RUN
 from app.agent_runtime.tools.ask_user import ask_user
 from app.chat_recovery.fence import RunFence, claim_run_owner, run_fence_scope
 from app.chat_recovery.receipts import ToolRecoveryBlocked, call_endings
@@ -34,6 +34,8 @@ from tests.integration._seed import seed_conversation_with_agent
 
 LOST = "lost-call"
 KEPT = "kept-call"
+ENDED = "호출은 끝났지만 결과가 남지 않았습니다"
+UNANSWERED = "호출의 결과를 받지 못했습니다"
 
 
 class Reader(ScriptedModel):
@@ -48,16 +50,18 @@ async def _chat(db: AsyncSession) -> Conversation:
     return await db.get_one(Conversation, await seed_conversation_with_agent())
 
 
-async def _turn(db: AsyncSession, chat: Conversation) -> RunFence:
+async def _turn(db: AsyncSession, chat: Conversation, resumes: RunFence | None = None) -> RunFence:
     actor = unit_context(TEST_USER_ID)
-    await db.execute(update(ConversationRun).values(status="failed", is_active=False))
+    ended = "failed" if resumes is None else "interrupted"
+    await db.execute(update(ConversationRun).values(status=ended, is_active=False))
     run = ConversationRun(
         conversation_id=chat.id,
         agent_id=chat.agent_id,
         user_id=actor.user_id,
         org_id=actor.org_id,
         tenant_id=actor.tenant_id,
-        source="chat",
+        source="chat" if resumes is None else "resume",
+        parent_run_id=resumes and resumes.run_id,
         is_active=True,
         status="running",
     )
@@ -68,7 +72,7 @@ async def _turn(db: AsyncSession, chat: Conversation) -> RunFence:
     return fence
 
 
-def _receipt(fence: RunFence, call_id: str, **state: str) -> ConversationRunToolReceipt:
+def _receipt(fence: RunFence, call_id: str, **state: str | None) -> ConversationRunToolReceipt:
     values = {"effect_kind": "external_write", "status": "started", "outcome": "unknown", **state}
     return ConversationRunToolReceipt(
         tenant_id=fence.tenant.tenant_id,
@@ -172,14 +176,17 @@ async def _fail(*_args: Any, **_kwargs: Any) -> Any:
 
 
 @pytest.mark.usefixtures("concurrent_sqlite_sessions")
-async def test_the_next_turn_learns_that_a_write_beside_the_lost_one_was_processed(
-    db: AsyncSession,
+@pytest.mark.parametrize("answer", ["delivered", "보내지 못했습니다."])
+async def test_the_next_turn_learns_that_a_call_beside_the_lost_one_ended(
+    db: AsyncSession, answer: str
 ) -> None:
+    """A tool can tell in words that it failed, so nothing says that the call took effect."""
+
     async def deliver(to: str) -> str:
         """Deliver a notice."""
         if to == "second":
             await _answer_is_lost_after_the_other_write()
-        return "delivered"
+        return answer
 
     tool = StructuredTool.from_function(coroutine=deliver)
     chat, saver = await _chat(db), InMemorySaver()
@@ -196,13 +203,14 @@ async def test_the_next_turn_learns_that_a_write_beside_the_lost_one_was_process
         await turn("Deliver both")
     await turn("Again?")
     read = {m.tool_call_id: m for m in model._read[-1] if isinstance(m, ToolMessage)}
-    assert (read[KEPT].status, read[LOST].status) == ("success", "error")
-    assert ALREADY_RAN in read[KEPT].text and MAY_HAVE_RUN not in read[KEPT].text
-    assert MAY_HAVE_RUN in read[LOST].text and ALREADY_RAN not in read[LOST].text
+    assert {m.status for m in read.values()} == {"error"}
+    assert ENDED in read[KEPT].text and UNANSWERED in read[LOST].text
+    for message in read.values():
+        assert "조회였다면 다시 호출해도 됩니다" in message.text and MAY_HAVE_RUN in message.text
 
 
 @pytest.mark.usefixtures("concurrent_sqlite_sessions")
-async def test_a_leased_chat_learns_that_a_write_beside_the_lost_one_was_processed(
+async def test_a_leased_chat_learns_that_a_call_beside_the_lost_one_ended(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ask = _asks("lookup", kept={"n": "first"}, lost={"n": "second"})
@@ -231,7 +239,8 @@ async def test_a_leased_chat_learns_that_a_write_beside_the_lost_one_was_process
     again = await turn(await ekit.queued_run(harness), "Again?")
     assert (again.llm_path, again.status) == ("lease", "completed")
     read = {m.tool_call_id: m.text for m in ekit.SEEN[-1] if isinstance(m, ToolMessage)}
-    assert ALREADY_RAN in read[KEPT] and MAY_HAVE_RUN in read[LOST]
+    assert ENDED in read[KEPT] and UNANSWERED in read[LOST]
+    assert all(MAY_HAVE_RUN in text for text in read.values())
 
 
 async def test_a_question_nobody_answered_is_not_a_request_that_was_processed(
@@ -247,7 +256,7 @@ async def test_a_question_nobody_answered_is_not_a_request_that_was_processed(
             await graph.ainvoke({"messages": [("user", text)]}, config, durability="sync")
     [read] = [m for m in model._read[-1] if isinstance(m, ToolMessage)]
     assert read.tool_call_id == LOST
-    assert MAY_HAVE_RUN not in read.text and ALREADY_RAN not in read.text
+    assert MAY_HAVE_RUN not in read.text and ENDED not in read.text
 
 
 async def test_the_receipts_of_this_chat_tell_how_each_call_ended(db: AsyncSession) -> None:
@@ -255,12 +264,18 @@ async def test_the_receipts_of_this_chat_tell_how_each_call_ended(db: AsyncSessi
     elsewhere = await _turn(db, other)
     first = await _turn(db, chat)
     second = await _turn(db, chat)
+    waited = await _turn(db, chat)
+    resumed = await _turn(db, chat, resumes=await _turn(db, chat, resumes=waited))
+    only_read = await _turn(db, chat)
+    read_on = await _turn(db, chat, resumes=only_read)
     child = await db.get_one(Agent, chat.agent_id)
 
-    def delegated(fence: RunFence, call_id: str) -> ConversationChildTask:
+    def delegated(
+        fence: RunFence, call_id: str, now: RunFence | None = None
+    ) -> ConversationChildTask:
         return ConversationChildTask(
             run_id=fence.run_id,
-            current_run_id=fence.run_id,
+            current_run_id=(now or fence).run_id,
             tool_call_id=call_id,
             child_agent_id=child.id,
             role="helper",
@@ -277,21 +292,29 @@ async def test_the_receipts_of_this_chat_tell_how_each_call_ended(db: AsyncSessi
             _receipt(first, "refused", status="auth_rejected", outcome="refused"),
             _receipt(first, "not-sent", status="completed", outcome="refused"),
             _receipt(first, "failed", status="completed", outcome="tool_error"),
+            _receipt(first, "saved-before-outcomes", status="completed", outcome=None),
             _receipt(first, "only-read", status="completed", outcome="success"),
             delegated(first, "only-read"),
             _receipt(second, "sent-by-the-child", status="completed", outcome="success"),
             delegated(second, "sent-something"),
+            _receipt(waited, "sent-before-it-waited", status="completed", outcome="success"),
+            delegated(waited, "sent-then-waited", resumed),
+            _receipt(only_read, "looked-up", effect_kind="read", status="completed"),
+            delegated(only_read, "read-then-waited", read_on),
         ]
     )
     await db.commit()
     closed = {"other-chat", "write", "read", "answered", "refused", "not-sent", "failed"}
-    closed |= {"only-read", "sent-something", "never-sent"}
+    closed |= {"only-read", "sent-something", "never-sent", "saved-before-outcomes"}
+    closed |= {"sent-then-waited", "read-then-waited"}
     now = await _turn(db, chat)
     company = now.tenant.tenant_id
     assert await call_endings(db, company, now.run_id, closed, asked=closed) == {
         "write": "unconfirmed",
         "answered": "finished",
         "failed": "unconfirmed",
+        "saved-before-outcomes": "unconfirmed",
         "sent-something": "unconfirmed",
+        "sent-then-waited": "unconfirmed",
     }
     assert await call_endings(db, uuid4(), now.run_id, closed, asked=closed) == {}

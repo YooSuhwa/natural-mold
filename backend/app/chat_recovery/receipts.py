@@ -335,7 +335,8 @@ async def call_endings(
 
     ``unconfirmed``: a write that left and got no answer. ``finished``: a write that was
     answered before its answer was lost. A delegated call is unconfirmed when the child wrote
-    something: what its run sent beyond the calls the chat itself ``asked`` for.
+    something: what its runs, the one that started it and those that resumed it, sent beyond the
+    calls the chat itself ``asked`` for.
     """
     receipt, child, this = (
         ConversationRunToolReceipt,
@@ -352,12 +353,26 @@ async def call_endings(
         .join(this, same_conversation_predicate(this))
         .where(this.id == run_id, this.tenant_id == tenant_id)
     )
+    runs = (
+        select(
+            child.tool_call_id, child.run_id.label("first"), child.current_run_id.label("run_id")
+        )
+        .where(child.run_id.in_(here), child.tool_call_id.in_(call_ids))
+        .cte("child_runs", recursive=True)
+    )
+    runs = runs.union(
+        select(runs.c.tool_call_id, runs.c.first, ConversationRun.parent_run_id)
+        .join(runs, ConversationRun.id == runs.c.run_id)
+        .where(runs.c.run_id != runs.c.first, ConversationRun.source == "resume")
+    )
     delegated = await db.execute(
-        select(child.tool_call_id, child.current_run_id).where(
-            child.run_id.in_(here), child.tool_call_id.in_(call_ids)
+        select(runs.c.tool_call_id, receipt.tool_call_id).outerjoin(
+            receipt, and_(receipt.run_id == runs.c.run_id, receipt.run_id.in_(here), wrote)
         )
     )
-    children = dict(delegated.tuples().all())
+    children: dict[str, set[str | None]] = {}
+    for call_id, sent in delegated:
+        children.setdefault(call_id, set()).add(sent)
     own = await db.execute(
         select(receipt.tool_call_id, receipt.status, receipt.outcome).where(
             receipt.run_id.in_(here),
@@ -367,18 +382,11 @@ async def call_endings(
     )
     endings: dict[str, CallEnding] = {}
     for call_id, status, outcome in own:
-        if status == "completed" and outcome in (None, "success"):
+        if status == "completed" and outcome == "success":
             endings.setdefault(call_id, "finished")
         else:
             endings[call_id] = "unconfirmed"
-    if children:
-        sent = await db.execute(
-            select(receipt.run_id, receipt.tool_call_id).where(
-                receipt.run_id.in_(set(children.values())), wrote
-            )
-        )
-        writing = {child_run for child_run, call_id in sent if call_id not in asked}
-        for call_id, child_run in children.items():
-            if child_run in writing:
-                endings[call_id] = "unconfirmed"
+    for call_id, sent in children.items():
+        if sent - {None, *asked}:
+            endings[call_id] = "unconfirmed"
     return endings

@@ -1,9 +1,10 @@
-"""Tell the model which interrupted call was, or may have been, processed.
+"""Tell the model which interrupted call may have been processed.
 
 Deep Agents closes a call that has no result before the next turn, saying that it may have been
-cancelled. A write that left may have taken effect instead, and one that finished beside a call
-that stopped the turn did, but a model that reads "cancelled" sends it again. Its receipt tells
-them apart.
+cancelled. A write that left may have taken effect instead, and so may one that ended beside the
+call that stopped the turn, but a model that reads "cancelled" sends it again. Its receipt tells
+them apart. An answer can say in words that the call failed and a receipt does not tell a lookup
+from a write, so the text claims neither.
 
 The receipts belong to the run, so a leased run, which no worker owns, is told the same.
 """
@@ -17,7 +18,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.config import get_config
 from langgraph.runtime import Runtime
 
-from app.agent_runtime.tool_failures import ALREADY_RAN, MAY_HAVE_RUN
+from app.agent_runtime.tool_failures import MAY_HAVE_RUN
 from app.agent_runtime.tools.ask_user import ask_user
 from app.chat_recovery.fence import current_run_fence
 from app.chat_recovery.receipts import call_endings
@@ -71,13 +72,14 @@ class InterruptedCalls(PatchToolCallsMiddleware):
             endings = await call_endings(db, tenant_id, run_id, closed, asked=asked)
         for call_id, ending in endings.items():
             message = closed[call_id]
-            if ending == "finished":
-                message.status = "success"
-                message.content = (
-                    f"{message.name} 호출은 처리됐지만 결과가 남지 않았습니다. {ALREADY_RAN}"
-                )
-            else:
-                message.content = f"{message.name} 호출의 결과를 받지 못했습니다. {MAY_HAVE_RUN}"
+            ended = (
+                "호출은 끝났지만 결과가 남지 않았습니다"
+                if ending == "finished"
+                else "호출의 결과를 받지 못했습니다"
+            )
+            message.content = (
+                f"{message.name} {ended}. 조회였다면 다시 호출해도 됩니다. {MAY_HAVE_RUN}"
+            )
         return update
 
 

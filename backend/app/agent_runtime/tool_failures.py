@@ -29,9 +29,6 @@ MAY_HAVE_RUN: Final = (
     "요청이 처리됐을 수 있습니다. 다시 보내기 전에 결과를 확인하고, "
     "확인할 방법이 없으면 사용자에게 물어보세요."
 )
-ALREADY_RAN: Final = (
-    "같은 요청을 다시 보내면 두 번 처리됩니다. 결과가 필요하면 조회해서 확인하세요."
-)
 _ANSWERED: Final = "moldy_answered"
 """Request extension: the call got an answer. It holds the method of the first request, and a
 redirect that httpx follows keeps it."""
@@ -217,7 +214,6 @@ def http_call_failed(name: str, error: httpx.HTTPError | httpx.InvalidURL) -> To
 
 
 __all__ = [
-    "ALREADY_RAN",
     "MAY_HAVE_RUN",
     "NotRunTool",
     "ToolCallFailed",

@@ -21,6 +21,7 @@ from app.chat_recovery.receipts import ToolDispatch, ToolRecoveryBlocked
 from app.config import settings
 from app.marketplace import skill_execution_profiles as profiles
 from app.marketplace.skill_runtime import build_skill_runtime_context
+from app.models.conversation_run import ConversationRunToolReceipt
 from app.models.execution_contract import Effect
 from app.models.skill import AgentSkillLink, Skill
 from app.models.skill_execution import SkillPlan
@@ -100,7 +101,13 @@ async def installed(client, db, tmp_path, monkeypatch):
     return run, fence, ctx, proof, skill.slug
 
 
-@pytest.mark.parametrize("action", ["approve", "reject", "expired", "changed", "off", "held"])
+async def _tells_that_it_failed(*_: object) -> str:
+    return "Error: 파일을 만들지 못했습니다."
+
+
+@pytest.mark.parametrize(
+    "action", ["approve", "fails", "reject", "expired", "changed", "off", "held"]
+)
 async def test_installation_never_implies_command_approval(
     client, db, tmp_path, monkeypatch, action
 ):
@@ -179,18 +186,25 @@ async def test_installation_never_implies_command_approval(
             (ctx.runtime_root / slug / "scripts" / "clean.py").write_text("raise RuntimeError")
         elif action == "off":
             monkeypatch.setattr(settings, "skill_sandbox_enabled", False)
+        elif action == "fails":
+            monkeypatch.setattr(skill_dispatch, "execute", _tells_that_it_failed)
         await db.commit()
     with run_fence_scope(next_fence):
         resume = Command(resume={"decisions": [{"type": choice}]})
-        if action in {"approve", "reject"}:
+        if action in {"approve", "fails", "reject"}:
             result = await graph.ainvoke(resume, config)
             assert result["messages"][-1].content == "done"
         else:
             with pytest.raises(ToolRecoveryBlocked):
                 await graph.ainvoke(resume, config)
-        if action == "approve":
-            effect = (await db.scalars(select(Effect))).one()
-            assert effect.state == "completed"
+        effect = await db.scalar(select(Effect))
+        receipt = await db.scalar(select(ConversationRunToolReceipt))
+        if action == "fails":
+            assert effect and effect.state == "completed"
+            assert receipt and receipt.outcome == "tool_error"
+        elif action == "approve":
+            assert effect and effect.state == "completed"
+            assert receipt and receipt.outcome == "success"
             cached = await skill_dispatch.invoke(
                 next_fence,
                 ToolDispatch("clean", "execute_in_skill", effect.args_digest, False),
@@ -199,7 +213,7 @@ async def test_installation_never_implies_command_approval(
             )
             assert cached.content == result["messages"][-2].content
         else:
-            assert not await db.scalar(select(Effect))
+            assert not effect
         assert len(calls) == int(action == "approve")
 
 

@@ -526,7 +526,8 @@ async def run_claimed(fence, call, request, handler, job, db):
             if plan.state == "completed"
             else None
         )
-        await confirm_locked(db, fence, call, cached, "completed")
+        outcome = "tool_error" if failed else "success"
+        await confirm_locked(db, fence, call, cached, "completed", outcome=outcome)
         await complete_tool(db, fence, call, "completed")
         await db.commit()
         return result
