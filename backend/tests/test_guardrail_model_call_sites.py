@@ -7,6 +7,8 @@ guarded (and how), or left out (and why).
 
 from __future__ import annotations
 
+import ast
+
 import pytest
 
 from tests.app_sources import app_sources_with
@@ -258,6 +260,105 @@ def test_model_sends_use_a_gateway_transport() -> None:
         if (lines := _outside_model_gateway(module, source))
     }
     assert not direct, f"모델 생성과 전송을 app/llm_gateway/로 옮기세요. {direct}"
+
+
+_SDKS = (
+    "langchain_openai",
+    "langchain_anthropic",
+    "langchain_google_genai",
+    "openai",
+    "anthropic",
+    "google.genai",
+    "google.generativeai",
+    "requests",
+)
+_SDK_FILES = {
+    "llm_gateway/errors.py": "sorts provider errors for the gateway",
+    "llm_gateway/moderation.py": "names the type of a metered moderation answer",
+    "agent_runtime/model_factory.py": "builds the model that a gateway transport sends with",
+    "agent_runtime/model_provider_builders.py": "sets the options of that model",
+    "agent_runtime/model_provider_registry.py": "names the class of that model",
+    "agent_runtime/gateway_cost.py": "reads the price that comes with the answer of that model",
+    "agent_runtime/model_client_cache.py": "keeps the moderation clients that the gateway meters",
+    "agent_runtime/room_moderation.py": "admits each moderation request of a room",
+    "agent_runtime/lease_owned_model_client.py": "binds the clients of a lease to its permit",
+    "agent_runtime/lease_google_chat_model.py": "binds the Google client of a lease to its permit",
+    "agent_runtime/lease_provider_retry_policy.py": "recognizes provider errors",
+    "agent_runtime/stream_retry_policy.py": "recognizes provider errors",
+    "agent_runtime/runtime/stream_guard.py": "recognizes provider errors",
+    "agent_runtime/run_error_codes.py": "recognizes provider errors",
+    "conversation_gate/model_middleware.py": "recognizes the class of the model it guards",
+}
+
+
+def _sdk_imports(source: str) -> set[str]:
+    names = {
+        name
+        for node in ast.walk(ast.parse(source))
+        for name in (
+            [alias.name for alias in node.names]
+            if isinstance(node, ast.Import)
+            else [f"{node.module}.{alias.name}" for alias in node.names]
+            if isinstance(node, ast.ImportFrom) and not node.level
+            else []
+        )
+    }
+    for call in calls(source):
+        if call.name in {"import_module", "__import__"}:
+            names |= call.literals
+    return {name for name in names if f"{name}.".startswith(tuple(f"{sdk}." for sdk in _SDKS))}
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from langchain_openai import AzureChatOpenAI",
+        "from langchain_openai import OpenAIEmbeddings as Embeddings",
+        "from langchain_openai.chat_models.base import BaseChatOpenAI",
+        "import langchain_anthropic.chat_models as models",
+        "from google import genai",
+        "from google.genai import Client",
+        "import google.generativeai as genai",
+        "def ask():\n    from openai import AzureOpenAI",
+        "from requests import Session",
+        "import json, requests",
+        "import importlib\nimportlib.import_module('anthropic')",
+        "from importlib import import_module as load\nload('langchain_google_genai.llms')",
+    ],
+)
+def test_a_provider_sdk_import_is_identified(source: str) -> None:
+    assert _sdk_imports(source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from app.schemas.openai import Answer",
+        "from .requests import Body",
+        "from google.auth import default",
+        "import openai_schema",
+        "provider = 'openai'",
+    ],
+)
+def test_a_similar_name_is_not_a_provider_sdk(source: str) -> None:
+    assert not _sdk_imports(source)
+
+
+def test_provider_sdks_are_imported_by_reviewed_files_only() -> None:
+    imports = {
+        module: sorted(names)
+        for module, source in app_sources_with({sdk.rsplit(".", 1)[-1] for sdk in _SDKS})
+        if (names := _sdk_imports(source))
+    }
+    unreviewed = {module: names for module, names in imports.items() if module not in _SDK_FILES}
+    assert not unreviewed, (
+        "모델은 app/llm_gateway/, 외부 도구는 app/tool_gateway/를 거쳐 부르세요. "
+        f"공급자 SDK와 requests를 직접 쓰는 파일: {unreviewed}"
+    )
+    assert not set(_SDK_FILES) - set(imports), (
+        "SDK를 더 쓰지 않는 파일은 _SDK_FILES에서 지우세요. "
+        f"{sorted(set(_SDK_FILES) - set(imports))}"
+    )
 
 
 def test_local_model_file_names_do_not_request_a_provider_catalog() -> None:
