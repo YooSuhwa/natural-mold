@@ -135,6 +135,28 @@ async def test_tool_missing_refreshes_with_the_connection_deadline_and_invalidat
     assert requests == [("report", 127), ("discovery", 31)]
 
 
+async def test_a_missing_tool_does_not_save_a_listing_that_is_too_large(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    linked = await _linked_config(client, db)
+    config = await _run_config(db, linked["agent_id"])
+
+    async def missing(*_args: Any, **_kwargs: Any) -> None:
+        raise sdk.answered_error("report", "Unknown tool: report")
+
+    async def discover(*_args: Any, **_kwargs: Any) -> tuple[sdk.ServerInfo, list[Any]]:
+        return sdk.ServerInfo(), [sdk.ToolDefinition("report", "x" * 2_000_000, {})]
+
+    monkeypatch.setattr(sdk, "discover", discover)
+    monkeypatch.setattr(sdk, "call_tool", missing)
+    [tool] = await mcp_tool_loader._build_mcp_tools([config])  # noqa: SLF001
+    call = {"type": "tool_call", "id": "first", "name": tool.name, "args": {}}
+    result = await tool.ainvoke(call)
+    assert result.status == "error" and "Unknown tool" in result.content
+    saved = await db.get_one(McpTool, UUID(config["mcp_tool_id"]), populate_existing=True)
+    assert (saved.description, saved.pending_definition) == ("report", None)
+
+
 @pytest.mark.parametrize("change", ["registration", "destination", "definition", "link", "tool"])
 async def test_dispatch_rechecks_the_approved_target_before_sending(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, change: str

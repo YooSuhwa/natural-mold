@@ -17,6 +17,7 @@ from app.database import SessionTenant, tenant_session
 from app.mcp import review, sdk
 from app.mcp.apps import normalize_tool_ui_meta
 from app.mcp.discovery import notify_review_needed
+from app.mcp.limits import check_size
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.tool_gateway.contracts import ToolCallContext, ToolDescriptor
@@ -123,6 +124,7 @@ class McpTarget:
                 server_transport({**connection, "tools": []}),
                 request_timeout=float(settings.mcp_connection_timeout),
             )
+            check_size((t.name, t.description, [t.input_schema, t.annotations]) for t in tools)
             found = [
                 {
                     "name": item.name,

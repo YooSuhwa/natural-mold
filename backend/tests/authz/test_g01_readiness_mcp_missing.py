@@ -42,10 +42,12 @@ class Remote:
     def __init__(self) -> None:
         self.tools: list[str] = []
         self.error: str | None = None
+        self.status: str | None = None
 
     async def connect_and_list(self, **_: Any) -> dict[str, Any]:
         if self.error is not None:
-            return {"success": False, "server_info": {}, "tools": [], "error": self.error}
+            failed = {"success": False, "server_info": {}, "tools": [], "error": self.error}
+            return failed | ({"status": self.status} if self.status else {})
         tools = [{"name": name, "input_schema": {}} for name in self.tools]
         return {"success": True, "server_info": {}, "tools": tools, "error": None}
 
@@ -302,6 +304,23 @@ async def test_only_a_successful_poll_says_a_tool_is_gone(
     assert refused is not None
     assert (refused.status, refused.health_status) == ("auth_needed", "error")
     assert servers(await assess(db, agent_id, legacy_service())) == ready
+
+
+async def test_a_required_tool_stays_ready_when_its_server_lists_too_much(
+    db: AsyncSession, remote: Remote, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent, server = await linked(db, search=True)
+    remote.tools = ["search"]
+    await poll()
+
+    remote.error, remote.status = "too many tools", "tools_too_large"
+    await poll()
+    assert servers(await assess(db, agent, legacy_service())) == [("ready", True, [])]
+
+    monkeypatch.setattr(health_check.mcp_client, "connect_and_list", remote.connect_and_list)
+    await health_check.check_mcp_server(db, server=server, credential=None)
+    await db.commit()
+    assert servers(await assess(db, agent, legacy_service())) == [("ready", True, [])]
 
 
 async def test_a_tool_added_after_the_poll_waits_for_the_next_one(

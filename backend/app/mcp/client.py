@@ -26,14 +26,9 @@ from app.hooks import HookContext, HookResult, hooks
 from app.mcp import sdk
 from app.mcp.apps import normalize_tool_ui_meta
 from app.mcp.domain import McpServerInfo, McpToolDescriptor
+from app.mcp.limits import ToolsTooLarge, check_size
 
 MOLDY_CREDENTIAL_HEADER = "X-Moldy-Credential"
-MOST_TEXT = 2_000_000
-"""Characters in the names and descriptions of one server's tools, which screens read in full."""
-
-
-class ToolsTooLarge(Exception):
-    reason = "tools_too_large"
 
 
 def build_headers(
@@ -220,8 +215,7 @@ def _failed(error: Exception) -> dict[str, Any]:
 
 
 def _probe_result(server: sdk.ServerInfo, tools: list[sdk.ToolDefinition]) -> dict[str, Any]:
-    if sum(len(t.name) + len(t.description) for t in tools) > MOST_TEXT:
-        raise ToolsTooLarge("The descriptions of the server's tools are too long")
+    check_size((t.name, t.description, [t.input_schema, t.annotations]) for t in tools)
     info = McpServerInfo(name=server.name, version=server.version)
     descriptors = [
         McpToolDescriptor(

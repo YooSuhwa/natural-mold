@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -75,6 +77,36 @@ async def test_unconfigured_tools_show_the_same_tiers_in_targets_details_and_pic
             assert current["tool_fingerprint"] == reviewed["tool_fingerprint"]
             assert current["base_tier"] == reviewed["base_tier"]
             assert current["effective_tier"] == reviewed["effective_tier"]
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        "/api/mcp-servers/{server}",
+        "/api/mcp-servers/all-tools",
+        "/api/tools",
+        f"{POLICIES}/targets",
+    ],
+)
+async def test_other_requests_are_answered_while_a_page_rates_its_tools(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, page: str
+) -> None:
+    await make_admin(db)
+    await add_tool(db)
+    server, _ = await add_server(db)
+    rating, answered = threading.Event(), threading.Event()
+
+    def rate(name: str, description: str) -> int:
+        rating.set()
+        assert answered.wait(30), "the page held up every other request"
+        return 0
+
+    monkeypatch.setattr("app.tools.tiers.stated_tier", rate)
+    shown = asyncio.create_task(client.get(page.format(server=server.id)))
+    assert await asyncio.to_thread(rating.wait, 30)
+    assert (await client.get("/api/tool-types")).status_code == 200
+    answered.set()
+    assert (await shown).status_code == 200
 
 
 async def test_preapproval_only_policy_is_versioned_audited_and_can_be_revoked(

@@ -207,14 +207,11 @@ async def _targets(db: AsyncSession, tenant_id: uuid.UUID) -> list[ToolPolicyTar
         tools = await db.scalars(
             select(McpTool).where(McpTool.server_id.in_(by_id)).order_by(McpTool.name, McpTool.id)
         )
-        for tool in tools:
-            server = by_id[tool.server_id]
-            result.append(_mcp_target(tool, server))
+        remote = [(tool, by_id[tool.server_id]) for tool in tools]
+        result.extend(await asyncio.to_thread(lambda: [_mcp_target(*pair) for pair in remote]))
     rows = await db.scalars(select(Tool).where(visible(Tool, tenant_id)).order_by(Tool.name))
-    for row in rows:
-        if row.definition_key.startswith("builtin:"):
-            continue
-        result.append(_tool_target(row))
+    own = [row for row in rows if not row.definition_key.startswith("builtin:")]
+    result.extend(await asyncio.to_thread(lambda: [_tool_target(row) for row in own]))
     skills = await db.scalars(
         select(Skill).where(visible(Skill, tenant_id)).order_by(Skill.name, Skill.id)
     )

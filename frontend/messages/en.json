@@ -5738,7 +5738,7 @@
       "redirected": "This address redirects to another one, so Moldy did not connect to it. Enter the address it ends up at.",
       "server_unreachable": "Couldn't connect to the server. Check its address and that it is running.",
       "gateway_refused": "The MCP runtime refused the connection. If this keeps happening, contact the operator.",
-      "tools_too_large": "This server's tool descriptions are too long, so Moldy did not import its tools. Ask the server's administrator to offer fewer tools or shorten the descriptions."
+      "tools_too_large": "This server has too many tools or its tool descriptions are too long, so Moldy did not import them. Ask the server's administrator to offer fewer tools or shorten the descriptions. If the list still has many tools that the server no longer offers, delete the server and add it again. That also removes its tools from your agents, so you will need to connect them again."
     },
     "toolTable": {
       "empty": "No items yet.",

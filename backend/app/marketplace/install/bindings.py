@@ -14,10 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.agent_delegations import sync_agent_delegations
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scoped
-from app.error_codes import marketplace_credential_required
+from app.error_codes import marketplace_credential_required, marketplace_invalid_package
 from app.marketplace import credential_requirements
 from app.marketplace.install.common import _now
 from app.marketplace.runtime_policy import canonicalize_agent_blueprint_runtime_policy
+from app.mcp.limits import ToolsTooLarge, check_size
 from app.models.credential import Credential
 from app.models.marketplace import MarketplaceVersion, SkillCredentialBinding
 from app.models.mcp_server import McpServer
@@ -187,6 +188,19 @@ def _apply_mcp_payload_to_server(
     server.last_error = None
 
 
+def _check_snapshot(snapshot: list[Any]) -> None:
+    rows = (row for row in snapshot if isinstance(row, dict))
+    try:
+        check_size(
+            (str(row.get("name") or ""), row.get("description"), [row.get("input_schema")])
+            for row in rows
+        )
+    except ToolsTooLarge:
+        raise marketplace_invalid_package(
+            "MCP 서버의 도구가 너무 많거나 설명이 너무 길어서 설치할 수 없습니다."
+        ) from None
+
+
 async def _materialize_mcp_tool_snapshot(
     db: AsyncSession,
     *,
@@ -221,6 +235,7 @@ async def _materialize_mcp_tool_snapshot(
     raw_snapshot = payload.get("tool_snapshot")
     snapshot_present = isinstance(raw_snapshot, list)
     snapshot = raw_snapshot if snapshot_present else []
+    _check_snapshot(snapshot)
     raw_install_defaults = payload.get("install_defaults")
     install_defaults = raw_install_defaults if isinstance(raw_install_defaults, dict) else {}
     raw_enabled_names = install_defaults.get("enabled_tool_names")

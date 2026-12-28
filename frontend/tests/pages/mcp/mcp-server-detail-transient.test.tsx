@@ -281,7 +281,7 @@ describe('MCP server detail when the gateway did not connect to the server', () 
     ],
     [
       'tools_too_large',
-      '서버가 보낸 도구 설명이 너무 길어서 도구를 가져오지 않았어요. 서버 관리자에게 도구 수나 설명을 줄여 달라고 요청해 주세요.',
+      '서버의 도구가 너무 많거나 설명이 너무 길어서 가져오지 않았어요. 서버 관리자에게 도구 수나 설명을 줄여 달라고 요청해 주세요. 서버에서 없어진 도구가 목록에 많이 남아 있다면 서버를 삭제하고 다시 추가해 주세요. 이때 에이전트에 연결한 도구도 함께 빠지므로 다시 연결해야 해요.',
     ],
   ])('explains %s', async (reason, sentence) => {
     state.test.mockResolvedValue({ ...failed, error: SAID, auth_status: reason })

@@ -531,6 +531,45 @@ async def test_install_mcp_marketplace_item_materializes_tool_snapshot(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("limit", "most"), [("MOST_TOOLS", 1), ("MOST_TEXT", 150), ("MOST_SCHEMA", 150)]
+)
+async def test_an_item_with_more_tools_than_a_server_may_have_is_not_installed(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, limit: str, most: int
+) -> None:
+    await _ensure_test_user(db)
+    source = _server(credential_id=None, name="Docs MCP", headers={})
+    form = {"type": "object", "properties": {"x" * 60: {}}}
+    db.add(source)
+    for name in ("search_jira", "search_confluence"):
+        db.add(
+            McpTool(
+                id=uuid.uuid4(),
+                server_id=source.id,
+                name=name,
+                description="x" * 100,
+                input_schema=form,
+                enabled=True,
+            )
+        )
+    await db.commit()
+    published = await client.post(
+        f"/api/marketplace/items/from-mcp/{source.id}",
+        json={"visibility": "public", "name": "Docs MCP"},
+    )
+    assert published.status_code == 201, published.text
+
+    monkeypatch.setattr(f"app.mcp.limits.{limit}", most)
+    refused = await client.post(
+        f"/api/marketplace/items/{published.json()['id']}/install",
+        json={"install_mode": "new_copy"},
+    )
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["error"]["code"] == "MARKETPLACE_INVALID_PACKAGE"
+    assert list(await db.scalars(select(McpServer))) == [source]
+
+
+@pytest.mark.asyncio
 async def test_update_mcp_installation_reconciles_removed_tool_snapshot(
     client: AsyncClient,
     db: AsyncSession,

@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 from httpx import AsyncClient, HTTPStatusError, Request, Response
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.credentials import service as credential_service
@@ -21,6 +21,7 @@ from app.credentials.creation import CredentialCreation
 from app.credentials.registry import registry
 from app.mcp import client as mcp_client
 from app.mcp import discovery as mcp_discovery
+from app.mcp import review
 from app.mcp.client import build_env_vars, build_headers
 from app.models.credential import Credential
 from app.models.mcp_server import McpServer
@@ -366,9 +367,10 @@ async def test_a_server_that_does_not_answer_in_time_is_marked_as_timed_out(
     assert (await client.get(f"/api/mcp-servers/{server_id}")).json()["status"] == "timeout"
 
 
-async def test_a_server_whose_descriptions_are_too_long_is_refused_and_keeps_its_tools(
-    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def _offering(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> tuple[str, list[mcp_client.sdk.ToolDefinition]]:
+    """A registered server's address in the API, and the tools it answers with."""
     server = McpServer(
         org_id=TEST_ORG_ID,
         tenant_id=TEST_TENANT_ID,
@@ -379,32 +381,151 @@ async def test_a_server_whose_descriptions_are_too_long_is_refused_and_keeps_its
     )
     db.add(server)
     await db.commit()
-    url = f"/api/mcp-servers/{server.id}"
     listed: list[mcp_client.sdk.ToolDefinition] = []
 
     async def answer(*_args: Any, **_kwargs: Any) -> Any:
-        return mcp_client.sdk.ServerInfo(), listed
+        return mcp_client.sdk.ServerInfo(), list(listed)
 
     monkeypatch.setattr(mcp_client.sdk, "discover", answer)
+    return f"/api/mcp-servers/{server.id}", listed
 
-    def offer(count: int, length: int) -> None:
-        listed[:] = [
-            mcp_client.sdk.ToolDefinition(f"tool_{n}", "x" * length, {}) for n in range(count)
-        ]
 
-    offer(3_200, 400)
+def _tools(
+    count: int, length: int = 0, form: int = 0, prefix: str = "tool"
+) -> list[mcp_client.sdk.ToolDefinition]:
+    inputs = {"type": "object", "properties": {"x" * form: {}}} if form else {}
+    return [
+        mcp_client.sdk.ToolDefinition(f"{prefix}_{n}", "x" * length, inputs) for n in range(count)
+    ]
+
+
+async def test_a_server_that_lists_too_much_is_refused_and_keeps_its_tools(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, listed = await _offering(db, monkeypatch)
+    listed[:] = _tools(3_200, 400, 2_000)
     assert (await client.post(f"{url}/discover")).json()["success"] is True
 
-    offer(3_200, 1_000)
-    for action in ("test", "discover"):
-        body = (await client.post(f"{url}/{action}")).json()
-        assert (body["success"], body["auth_status"]) == (False, "tools_too_large"), action
     preview = {"transport": "streamable_http", "url": "https://mcp.example.com"}
-    body = (await client.post("/api/mcp-servers/probe", json=preview)).json()
-    assert (body["success"], body["status"], body["tools"]) == (False, "tools_too_large", [])
+    for case, offered in {
+        "descriptions": _tools(3_200, 1_000),
+        "tools": _tools(5_001),
+        "input forms": _tools(11, 0, 1_000_000),
+    }.items():
+        listed[:] = offered
+        for action in ("test", "discover"):
+            body = (await client.post(f"{url}/{action}")).json()
+            assert (body["success"], body["auth_status"]) == (False, "tools_too_large"), case
+            assert body["status"] == "connected", case
+        body = (await client.post("/api/mcp-servers/probe", json=preview)).json()
+        assert (body["success"], body["status"], body["tools"]) == (False, "tools_too_large", [])
 
-    kept = (await client.get(url)).json()["tools"]
+    page = (await client.get(url)).json()
+    assert page["status"] == "connected"
+    kept = page["tools"]
     assert (len(kept), {len(tool["description"]) for tool in kept}) == (3_200, {400})
+
+
+@pytest.mark.parametrize(("limit", "most"), [("MOST_TOOLS", 5), ("MOST_TEXT", 500)])
+async def test_a_server_cannot_pile_up_tools_by_renaming_them(
+    client: AsyncClient,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    limit: str,
+    most: int,
+) -> None:
+    monkeypatch.setattr(f"app.mcp.limits.{limit}", most)
+    url, listed = await _offering(db, monkeypatch)
+    listed[:] = _tools(3, 100, prefix="old")
+    assert (await client.post(f"{url}/discover")).json()["success"] is True
+
+    listed[:] = _tools(3, 100, prefix="new")
+    body = (await client.post(f"{url}/discover")).json()
+    assert (body["success"], body["auth_status"]) == (False, "tools_too_large")
+    assert (body["status"], body["tools"]) == ("connected", [])
+
+    listed[:] = _tools(3, 90, prefix="old")
+    assert (await client.post(f"{url}/discover")).json()["success"] is True
+    names = {tool["name"] for tool in (await client.get(url)).json()["tools"]}
+    assert names == {"old_0", "old_1", "old_2"}
+
+
+@pytest.mark.parametrize("state", ["pending", "approved"])
+@pytest.mark.parametrize(
+    ("limit", "most", "long"), [("MOST_TEXT", 700, (200, 0)), ("MOST_SCHEMA", 900, (0, 200))]
+)
+async def test_a_server_cannot_pile_up_definitions_a_few_tools_at_a_time(
+    client: AsyncClient,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    limit: str,
+    most: int,
+    long: tuple[int, int],
+    state: str,
+) -> None:
+    monkeypatch.setattr(f"app.mcp.limits.{limit}", most)
+    url, listed = await _offering(db, monkeypatch)
+    listed[:] = _tools(5)
+    assert (await client.post(f"{url}/discover")).json()["success"] is True
+    await db.execute(update(McpTool).values(review_state=state))
+    await db.commit()
+
+    for number, tool in enumerate(_tools(5, *long)):
+        listed[:] = [tool]
+        body = (await client.post(f"{url}/test")).json()
+        assert body["status"] == "connected"
+        fits = number < 3
+        assert (body["success"], body["auth_status"]) == (fits, None if fits else "tools_too_large")
+
+    rows = list(await db.scalars(select(McpTool).execution_options(populate_existing=True)))
+    sizes = [len(f"{row.description}{row.input_schema}{row.pending_definition}") for row in rows]
+    assert sum(size > 200 for size in sizes) == 3
+
+
+@pytest.mark.parametrize(
+    ("limit", "most", "less", "long"),
+    [("MOST_TEXT", 700, 500, (200, 0)), ("MOST_SCHEMA", 900, 700, (0, 200))],
+)
+async def test_approving_changes_keeps_the_limit_and_a_server_over_it_can_shrink(
+    client: AsyncClient,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    limit: str,
+    most: int,
+    less: int,
+    long: tuple[int, int],
+) -> None:
+    monkeypatch.setattr(f"app.mcp.limits.{limit}", most)
+    url, listed = await _offering(db, monkeypatch)
+    listed[:] = _tools(4)
+    assert (await client.post(f"{url}/discover")).json()["success"] is True
+    short, grown = _tools(4), _tools(4, *long)
+
+    async def changes_to(*tools: mcp_client.sdk.ToolDefinition) -> bool:
+        listed[:] = tools
+        accepted = (await client.post(f"{url}/test")).json()["success"]
+        for row in await db.scalars(select(McpTool).execution_options(populate_existing=True)):
+            if row.review_state != "approved" or row.pending_definition is not None:
+                review.decide(
+                    row,
+                    "approve",
+                    reviewer_id=TEST_USER_ID,
+                    server_url="https://mcp.example.com",
+                    expected_fingerprint=None,
+                )
+        await db.commit()
+        return accepted
+
+    assert await changes_to(*short)
+    assert await changes_to(*grown[:3])
+    assert not await changes_to(grown[3])
+
+    monkeypatch.setattr(f"app.mcp.limits.{limit}", less)
+    assert not await changes_to(grown[3])
+    assert await changes_to(short[0])
+    assert not await changes_to(grown[3])
+    assert await changes_to(short[1])
+    assert await changes_to(grown[3])
 
 
 @pytest.mark.asyncio

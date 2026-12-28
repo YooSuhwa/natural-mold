@@ -15,6 +15,7 @@ from app.mcp import review
 from app.mcp.auth import resolve_mcp_auth
 from app.mcp.client import connect_and_list
 from app.mcp.domain import UNSUPPORTED_STDIO
+from app.mcp.limits import ToolsTooLarge
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
 
@@ -80,6 +81,10 @@ async def notify_review_needed(db: AsyncSession, server: McpServer, tools: list[
     )
 
 
+def _too_large(probe: dict[str, Any], error: ToolsTooLarge) -> dict[str, Any]:
+    return {**probe, "success": False, "tools": [], "error": str(error), "status": error.reason}
+
+
 async def test_server(db: AsyncSession, server: McpServer) -> dict[str, Any]:
     """Connectivity probe: ``status``/``last_pinged_at``, and review flags on known tools.
 
@@ -89,13 +94,21 @@ async def test_server(db: AsyncSession, server: McpServer) -> dict[str, Any]:
 
     probe = await _probe(db, server)
     server.last_pinged_at = datetime.now(UTC).replace(tzinfo=None)
+    observed: review.Observed | None = None
     if probe["success"]:
+        try:
+            observed = review.observe(await _server_tools(db, server), probe["tools"], server.url)
+        except ToolsTooLarge as exc:
+            probe = _too_large(probe, exc)
+    if observed is not None:
         server.status = "connected"
         server.last_tool_count = len(probe["tools"])
         server.last_error = None
-        observed = review.observe(await _server_tools(db, server), probe["tools"], server.url)
         await db.flush()
         await notify_review_needed(db, server, list(observed.flagged))
+    elif probe.get("status") == ToolsTooLarge.reason:
+        server.status = "connected"
+        server.last_error = probe.get("error")
     elif probe.get("status") == "transient":
         server.last_error = probe.get("error")
     elif probe.get("status") == "timeout":
@@ -130,6 +143,17 @@ async def discover_tools(
         return probe, []
 
     by_name = {t.name: t for t in await _server_tools(db, server)}
+    new = {
+        tool["name"]: review.Definition.from_descriptor(tool)
+        for tool in probe["tools"]
+        if tool["name"] not in by_name
+    }
+    try:
+        if new:
+            review.check_room(by_name.values(), new)
+    except ToolsTooLarge as exc:
+        server.last_error = str(exc)
+        return _too_large(probe, exc), []
     added: list[McpTool] = []
     persisted: list[McpTool] = []
     for descriptor in probe["tools"]:

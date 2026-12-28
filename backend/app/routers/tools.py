@@ -16,6 +16,7 @@ this router keeps schema conversion, ``Depends`` guards, and commits.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from dataclasses import asdict
 from typing import cast
@@ -109,7 +110,7 @@ async def list_tools(
     rows = await tool_service.list_tools(
         db, context, definition_key=definition_key, enabled=enabled, authz=authz
     )
-    return [_to_response(r) for r in rows]
+    return await asyncio.to_thread(lambda: [_to_response(row) for row in rows])
 
 
 @crud_router.post("", response_model=ToolInstanceResponse, status_code=201)

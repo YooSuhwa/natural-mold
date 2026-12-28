@@ -6,6 +6,7 @@ this router keeps schema conversion, ``Depends`` guards, and commits.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from dataclasses import asdict
 from typing import Any, cast
@@ -139,6 +140,11 @@ def _tool_to_response(tool: McpTool, server: McpServer) -> McpToolResponse:
         created_at=tool.created_at,
         updated_at=tool.updated_at,
     )
+
+
+async def _tool_responses(tools: list[McpTool], server: McpServer) -> list[McpToolResponse]:
+    """In a thread: rating every tool of a server would hold up other requests."""
+    return await asyncio.to_thread(lambda: [_tool_to_response(tool, server) for tool in tools])
 
 
 @router.get("", response_model=list[McpServerResponse])
@@ -359,23 +365,22 @@ async def list_all_user_mcp_tools(
     to an agent without first navigating to each server detail page."""
 
     rows = await mcp_service.list_all_tools(db, context, authz=authz)
-    result = []
-    for tool, server_name in rows:
+
+    def choice(tool: McpTool, server_name: str) -> McpToolWithServerResponse:
         tier = mcp_tier(tool, tool.server)
-        result.append(
-            McpToolWithServerResponse(
-                id=tool.id,
-                name=tool.name,
-                description=tool.description,
-                enabled=tool.enabled,
-                server_id=tool.server_id,
-                server_name=server_name,
-                base_tier=tier.base_tier,
-                effective_tier=tier.effective_tier,
-                tool_fingerprint=tier.tool_fingerprint,
-            )
+        return McpToolWithServerResponse(
+            id=tool.id,
+            name=tool.name,
+            description=tool.description,
+            enabled=tool.enabled,
+            server_id=tool.server_id,
+            server_name=server_name,
+            base_tier=tier.base_tier,
+            effective_tier=tier.effective_tier,
+            tool_fingerprint=tier.tool_fingerprint,
         )
-    return result
+
+    return await asyncio.to_thread(lambda: [choice(tool, name) for tool, name in rows])
 
 
 @router.post("/import", response_model=McpImportResult)
@@ -472,7 +477,7 @@ async def get_server(
     base = _server_to_response(server, server.id in await secret_readers(authz, context, [server]))
     return McpServerDetailResponse(
         **base.model_dump(),
-        tools=[_tool_to_response(t, server) for t in tools],
+        tools=await _tool_responses(tools, server),
     )
 
 
@@ -612,7 +617,7 @@ async def discover_server_tools(
     return McpDiscoverResponse(
         success=probe["success"],
         status=server.status,
-        tools=[_tool_to_response(t, server) for t in tools],
+        tools=await _tool_responses(tools, server),
         error=probe.get("error"),
         auth_status=None if probe["success"] else probe.get("status"),
     )

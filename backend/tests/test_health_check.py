@@ -277,6 +277,33 @@ async def test_check_mcp_server_oauth_refresh_failure_marks_auth_needed(
         assert refreshed.status == "auth_needed"
 
 
+async def test_check_mcp_server_that_lists_too_much_stays_connected() -> None:
+    server = await _seed_mcp_server()
+
+    async def answer(**_: object) -> dict[str, object]:
+        return {
+            "success": False,
+            "server_info": {},
+            "tools": [],
+            "error": "too many tools",
+            "status": "tools_too_large",
+        }
+
+    with patch("app.services.health_check.mcp_client.connect_and_list", answer):
+        async with TestSession() as db:
+            fetched = await db.get(McpServer, server.id)
+            assert fetched is not None
+            history = await health_check_service.check_mcp_server(
+                db, server=fetched, credential=None
+            )
+            await db.commit()
+            assert (history.status, history.error_message) == ("degraded", "too many tools")
+    async with TestSession() as db:
+        saved = await db.get(McpServer, server.id)
+        assert saved is not None
+        assert (saved.status, saved.last_error) == ("connected", "too many tools")
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("answer", "kind", "server_status"),
