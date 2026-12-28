@@ -650,8 +650,9 @@ async def test_the_reviewed_connection_uses_the_registered_run_identity(
     tool = await per_user_tool(db, agent)
     owner = await secret(db, OWNER, "owner-material")
     viewer = await secret(db, CALLER, "caller-material")
-    owner.name, viewer.name = "Agent owner's private label", "My account"
+    owner.name = "Agent owner's private label"
     await bind(db, OWNER, "tool", tool.id, owner)
+    viewer.name = "My account"
     await bind(db, CALLER, "tool", tool.id, viewer)
     [config] = await run_config(
         db,
