@@ -116,6 +116,7 @@ export function approvalAction(
   args: Record<string, unknown> | undefined,
   t: Catalog,
   registered?: boolean,
+  registeredName?: string,
 ) {
   const label = displayAction(name, args, t)
   if (
@@ -128,7 +129,7 @@ export function approvalAction(
     return label
   return {
     ...label,
-    display_name: name,
+    display_name: registeredName || name,
     description: actionKey(name) === 'unknown' ? t('registeredReview') : label.description,
   }
 }

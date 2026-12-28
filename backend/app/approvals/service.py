@@ -148,7 +148,7 @@ def _view(payload: Mapping[str, Any], secret_values: Iterable[str] | None) -> li
             ),
             **{
                 key: shown[key]
-                for key in ("account_label", "destination", "approval_reason")
+                for key in ("tool_label", "account_label", "destination", "approval_reason")
                 if isinstance(shown, Mapping) and isinstance(shown.get(key), str)
             },
             **(
@@ -796,7 +796,8 @@ async def _audit(
     name = None
     if row.room_assignment_id is None and row.source != ROOM_SOURCE:
         run_id = row.run_id
-        name = ", ".join(a.get("name", "") for a in row.actions)[:200] or None
+        names = (a.get("tool_label") or a.get("name", "") for a in row.actions)
+        name = ", ".join(names)[:200] or None
         metadata.update(
             attempt=row.attempt,
             interrupt_id=row.interrupt_id,
@@ -804,6 +805,10 @@ async def _audit(
             decider_user_id=str(row.decider_user_id),
             decided_by=str(row.decided_by) if row.decided_by else None,
             decisions=list(row.decisions or []),
+            tools=[
+                {key: a[key] for key in ("name", "tool_label", "destination") if a.get(key)}
+                for a in row.actions
+            ],
         )
     await audit_service.record_event(
         db,

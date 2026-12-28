@@ -156,4 +156,9 @@ it('등록한 사용자 도구에 설명이 없다고 오인하지 않고, 확�
   expect(approvalAction('gmail_send', {}, t, true).description).toBe(
     t('builtins.gmail_send.description'),
   )
+  const korean = approvalAction('http_39634a29', {}, t, true, '상담 일정 조회')
+  expect(korean).toEqual({ ...registered, display_name: '상담 일정 조회' })
+  expect(approvalAction('http_39634a29', {}, t, false, '상담 일정 조회').display_name).toBe(
+    t('builtins.unknown.name'),
+  )
 })

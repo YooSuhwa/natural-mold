@@ -169,7 +169,13 @@ function RequestFields({
         description: typeof args.body === 'string' ? args.body : undefined,
       }
     }
-    const tool = approvalAction(action.name, args, catalog, !room && action.registered_tool)
+    const tool = approvalAction(
+      action.name,
+      args,
+      catalog,
+      !room && action.registered_tool,
+      action.tool_label,
+    )
     return {
       args,
       fields: room ? [] : publicArguments(action.name, args, catalog),

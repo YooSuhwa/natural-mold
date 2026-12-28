@@ -27,6 +27,7 @@ type ToolUiRender = {
       hitl_interrupt_id?: string | null
       allowed_decisions?: string[]
       session_consent_eligible?: boolean
+      tool_label?: string
       account_label?: string
       registered_tool?: boolean
       destination?: string
@@ -90,6 +91,29 @@ describe('ApprovalCard', () => {
     expect(screen.getByText('Sample account')).toBeVisible()
     expect(screen.getByText('https://example.test')).toBeVisible()
     expect(screen.getByText('changedAccount')).toBeVisible()
+  })
+
+  it('등록한 이름으로 도구를 보여 주고 호출용 이름은 숨긴다', () => {
+    function ApprovalUnderTest() {
+      return renderApproval({
+        args: {
+          approval_id: 'korean-name',
+          tool_name: 'http_39634a29',
+          tool_args: {},
+          tool_label: '상담 일정 조회',
+          registered_tool: true,
+          allowed_decisions: ['approve', 'reject'],
+        },
+        status: { type: 'requires-action' },
+      })
+    }
+    render(
+      <HiTLContext.Provider value={{ onResumeDecisions: vi.fn() }}>
+        <ApprovalUnderTest />
+      </HiTLContext.Provider>,
+    )
+    expect(screen.getByText('상담 일정 조회')).toBeVisible()
+    expect(document.body).not.toHaveTextContent('http_39634a29')
   })
 
   function imageGroup(

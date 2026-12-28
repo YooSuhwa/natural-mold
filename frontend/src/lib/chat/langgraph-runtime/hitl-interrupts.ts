@@ -44,6 +44,7 @@ const HITL_METADATA_KEYS = new Set([
   'hitl_total_actions',
   'session_consent_eligible',
   'registered_tool',
+  'tool_label',
   'account_label',
   'destination',
   'approval_reason',

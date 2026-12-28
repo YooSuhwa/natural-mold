@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
@@ -34,6 +35,17 @@ def _fingerprint(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+_BLANKS = dict.fromkeys(map(ord, "\u115f\u1160\u2800\u3164\uffa0"), " ")
+
+
+def _shown_name(label: str | None) -> str | None:
+    """A name its server or author chose, without characters that hide or turn round text."""
+    kinds = ((char, unicodedata.category(char)) for char in (label or "").translate(_BLANKS))
+    text = "".join(" " if kind == "Cc" else char for char, kind in kinds if kind != "Cf")
+    visible = any(unicodedata.category(char)[0] in "LNPS" for char in text)
+    return " ".join(text.split()) if visible else None
+
+
 def public_destination(address: str) -> str | None:
     """Show only the origin. Paths, userinfo, fragments and query strings can carry secrets."""
     try:
@@ -59,6 +71,7 @@ class ApprovalTarget:
     connection_revision: str | None = None
     account_label: str | None = None
     destination: str | None = None
+    tool_label: str | None = None
 
     def identity(self) -> dict[str, Any]:
         return {
@@ -89,7 +102,11 @@ class ApprovalTarget:
         return False
 
     def display(self) -> dict[str, str]:
-        fields = {"account_label": self.account_label, "destination": self.destination}
+        fields = {
+            "tool_label": self.tool_label,
+            "account_label": self.account_label,
+            "destination": self.destination,
+        }
         return {k: v for k, v in fields.items() if v}
 
 
@@ -292,6 +309,9 @@ async def current_target(
         revision,
         label,
         public_destination(address) if address else None,
+        _shown_name(policy.label)
+        if policy and resource_key.startswith(("mcp:", "tool:", "provider:"))
+        else None,
     ), policy
 
 

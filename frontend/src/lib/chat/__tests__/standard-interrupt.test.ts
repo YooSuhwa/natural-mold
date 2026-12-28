@@ -17,6 +17,7 @@ describe('standardInterruptToToolCalls', () => {
             name: 'send_note',
             args: { count: 1 },
             registered_tool: true,
+            tool_label: '메모 보내기',
             account_label: 'Example account',
             destination: 'https://notes.example',
             approval_reason: 'destination_changed',
@@ -36,6 +37,7 @@ describe('standardInterruptToToolCalls', () => {
     expect(args?.tool_args).toEqual({ count: 1 })
     expect(args).toMatchObject({
       registered_tool: true,
+      tool_label: '메모 보내기',
       account_label: 'Example account',
       destination: 'https://notes.example',
       approval_reason: 'destination_changed',

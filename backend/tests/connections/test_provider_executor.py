@@ -197,6 +197,7 @@ async def test_approval_tracks_the_selected_account_and_the_visible_definition(
     chosen, policy = await current_target(db, subject, KEY, {}, profile_id=str(second.id))
     assert policy and chosen.risk_tier == 2
     assert chosen.connection_ref == str(second.id) and chosen.account_label == second.label
+    assert chosen.tool_label == next(tool.name for tool in adapter.tools if tool.key == "create")
     assert chosen.connection_revision and chosen.definition_fingerprint
     assert second.external_account_ref and second.external_account_ref not in repr(chosen)
     current, _ = await current_target(db, subject, KEY, {})

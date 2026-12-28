@@ -48,6 +48,7 @@ interface ApprovalArgs {
   cost_required?: boolean
   cost_preview?: unknown
   registered_tool?: boolean
+  tool_label?: string
   account_label?: string
   destination?: string
   approval_reason?: string
@@ -516,7 +517,13 @@ function ApprovalFields({
     status.type !== 'complete'
   ) {
     if (!permitted) return null
-    const label = approvalAction(args?.tool_name, toolArgs, catalog, args?.registered_tool)
+    const label = approvalAction(
+      args?.tool_name,
+      toolArgs,
+      catalog,
+      args?.registered_tool,
+      args?.tool_label,
+    )
     const selection =
       localResult.decision === 'approved'
         ? 'approve'
@@ -589,7 +596,13 @@ function ApprovalFields({
         {t('preparing')}
       </div>
     )
-  const tool = approvalAction(args?.tool_name, toolArgs, catalog, args?.registered_tool)
+  const tool = approvalAction(
+    args?.tool_name,
+    toolArgs,
+    catalog,
+    args?.registered_tool,
+    args?.tool_label,
+  )
   const timer = hasDeadline && permitted && (
     <CountdownBadge
       formatted={formatted}

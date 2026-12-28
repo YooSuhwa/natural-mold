@@ -360,6 +360,7 @@ const approvals = z.object({
       cost_required: z.boolean().optional(),
       cost_preview: z.unknown().optional(),
       registered_tool: z.boolean().optional(),
+      tool_label: z.string().optional(),
       account_label: z.string().optional(),
       destination: z.string().optional(),
       approval_reason: z.string().optional(),

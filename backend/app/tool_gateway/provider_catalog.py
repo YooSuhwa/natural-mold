@@ -85,7 +85,13 @@ class ProviderEntry:
 
     @property
     def ref(self) -> ToolRef:
-        return ToolRef(self.key, self.call_name, source=self.source, **self.info.config())
+        return ToolRef(
+            self.key,
+            self.call_name,
+            source=self.source,
+            label=self.action.name,
+            **self.info.config(),
+        )
 
 
 def selects_account(args: Mapping[str, Any]) -> bool:

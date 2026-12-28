@@ -66,6 +66,7 @@ class ToolRef:
     tool_fingerprint: str | None = field(default=None, compare=False)
     search_text: str | None = field(default=None, compare=False, repr=False)
     pinned: bool = field(default=False, compare=False)
+    label: str | None = field(default=None, compare=False)
 
     @property
     def policy_names(self) -> tuple[str, ...]:
@@ -129,6 +130,7 @@ def ref_from_config(config: Mapping[str, Any], *, name: str) -> ToolRef:
             source=config.get("provider_key"),
             effective_tier=config.get("effective_tier"),
             tool_fingerprint=config.get("tool_fingerprint"),
+            label=config.get("name"),
         )
     previous = None
     aliases = stored_aliases(config)
@@ -139,6 +141,8 @@ def ref_from_config(config: Mapping[str, Any], *, name: str) -> ToolRef:
             original = legacy_tool_name(original, fallback=definition)
         if original and original != name and original not in aliases:
             previous = original
+    label = str(config.get("mcp_tool_name") or config.get("name") or "")
+    label = label if label != name else None
     default = config.get("approval_default")
     default = default if isinstance(default, Mapping) else None
     if definition == "mcp":
@@ -157,6 +161,7 @@ def ref_from_config(config: Mapping[str, Any], *, name: str) -> ToolRef:
                 config.get("tool_fingerprint"),
                 search_text=config.get("search_text"),
                 pinned=config.get("pinned") is True,
+                label=label or None,
             )
         return ToolRef(builtin_key(name), name)
     tool_id = config.get("tool_id")
@@ -173,6 +178,7 @@ def ref_from_config(config: Mapping[str, Any], *, name: str) -> ToolRef:
         tool_fingerprint=config.get("tool_fingerprint"),
         search_text=config.get("search_text"),
         pinned=config.get("pinned") is True,
+        label=label or None,
     )
 
 

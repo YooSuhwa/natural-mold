@@ -77,6 +77,7 @@ class TierApproval:
     requires_approval: bool
     blocked: bool
     unscheduled: bool = False
+    label: str | None = None
 
 
 def _hash(*values: object) -> str:
@@ -373,4 +374,5 @@ async def current_approval(
         requires_approval=result != "auto",
         blocked=result == "hidden",
         unscheduled=decision.layer == "tier3_unscheduled",
+        label=ref.label or ref.name,
     )

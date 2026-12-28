@@ -494,6 +494,7 @@ export interface ActionRequest {
   cost_required?: boolean
   cost_preview?: unknown
   registered_tool?: boolean
+  tool_label?: string
   account_label?: string
   destination?: string
   approval_reason?: string

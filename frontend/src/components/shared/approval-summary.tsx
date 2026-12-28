@@ -26,7 +26,9 @@ export function ApprovalSummary({
   const t = useTranslations('chat.approval')
   return (
     <div className="min-w-0 space-y-2 wrap-anywhere">
-      <p className="text-sm font-semibold">{title}</p>
+      <p className="text-sm font-semibold">
+        <bdi>{title}</bdi>
+      </p>
       {description && <p className="text-sm text-muted-foreground">{description}</p>}
       {fields.length > 0 && (
         <dl className="grid gap-2">

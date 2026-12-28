@@ -48091,6 +48091,17 @@
           "default": false,
           "title": "Registered Tool",
           "type": "boolean"
+        },
+        "tool_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tool Label"
         }
       },
       "required": [
@@ -91095,6 +91106,17 @@
         "key": {
           "title": "Key",
           "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Label"
         },
         "level": {
           "title": "Level",

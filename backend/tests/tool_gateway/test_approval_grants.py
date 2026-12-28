@@ -169,6 +169,7 @@ async def test_the_card_and_audit_expose_only_the_selected_account_and_public_or
     key = f"tool:{registered.id}"
     target, _ = await current_target(db, scope, key, {"count": 1})
     assert target.display() == {
+        "tool_label": "send",
         "account_label": "Test account",
         "destination": "https://notes.example",
     }
@@ -201,6 +202,79 @@ async def test_the_card_and_audit_expose_only_the_selected_account_and_public_or
     assert audit and audit.trace_id == trace_id_of(str(run.id))
     assert "synthetic-material" not in str(audit.event_metadata)
     assert "redacted" not in str(audit.event_metadata)
+
+
+@pytest.mark.parametrize("kind", ["tool", "mcp"])
+async def test_a_tool_called_by_a_key_is_reviewed_under_its_registered_name(
+    db: AsyncSession, kind: str
+) -> None:
+    from app.agent_runtime.ag_ui_v1_interrupt_payload import interrupt_fields
+    from app.authz.audit_actions import APPROVAL_REQUESTED
+    from app.models import AuditEvent, McpServer, McpTool, Tool
+    from app.tool_gateway.approval_targets import Subject, current_target
+    from app.tool_gateway.names import call_name
+
+    run = await _interrupted_run(db, await seed_conversation(db))
+    assert run.tenant_id and run.org_id
+    owner = {"user_id": run.user_id, "tenant_id": run.tenant_id, "org_id": run.org_id}
+    if kind == "tool":
+        row: Tool | McpTool = Tool(
+            **owner,
+            name="상담\u202e 일정\u200b 조회",
+            definition_key="http_request",
+            parameters={"url": "https://desk.example", "method": "GET"},
+        )
+    else:
+        server = McpServer(
+            **owner, name="상담", transport="streamable_http", url="https://desk.example/mcp"
+        )
+        db.add(server)
+        await db.flush()
+        row = McpTool(server_id=server.id, name="상담\u202e 일정\u200b 조회")
+    db.add(row)
+    await db.flush()
+    key = f"{kind}:{row.id}"
+    name = call_name(row.name, kind, key, set())
+    assert "상담" not in name
+
+    target, _ = await current_target(db, Subject(run.tenant_id, run.org_id, run.user_id), key, {})
+    assert target.display()["tool_label"] == "상담 일정 조회"
+    assert "상담 일정 조회" not in str(target.identity())
+    payload = {
+        "action_requests": [{"name": name, "args": {}, "tool_call_id": "one", **target.display()}],
+        "review_configs": [
+            {
+                "action_name": name,
+                "allowed_decisions": ["approve", "reject"],
+                "approval_target": target.identity(),
+            }
+        ],
+    }
+    shown = interrupt_fields(payload)
+    [chat] = shown["metadata"]["moldy"]["action_requests"]
+    assert (chat["name"], chat["tool_label"]) == (name, "상담 일정 조회")
+    assert "상담 일정 조회" in shown["message"] and name not in shown["message"]
+    [request] = await _record(db, run, service.PendingInterrupt("card", payload))
+    assert (request.actions[0]["name"], request.actions[0]["tool_label"]) == (
+        name,
+        "상담 일정 조회",
+    )
+    audit = await db.scalar(
+        select(AuditEvent).filter_by(target_id=str(request.id), action=APPROVAL_REQUESTED)
+    )
+    assert audit and audit.target_name_snapshot == "상담 일정 조회" and audit.event_metadata
+    assert audit.event_metadata["tools"] == [
+        {"name": name, "tool_label": "상담 일정 조회", "destination": "https://desk.example"}
+    ]
+
+
+def test_a_name_that_shows_nothing_gives_way_to_the_call_name() -> None:
+    from app.tool_gateway.approval_targets import _shown_name
+
+    for blank in ("\u3164", "\uffa0\u115f", "\u1160 \u2800", "\ufe0f", "\u200b\u034f"):
+        assert _shown_name(blank) is None
+    assert _shown_name("상담\u3164조회\u2800") == "상담 조회"
+    assert _shown_name("🗓\ufe0f 일정") == "🗓\ufe0f 일정"
 
 
 async def test_delegation_is_bound_to_the_specific_child_under_the_current_policy(

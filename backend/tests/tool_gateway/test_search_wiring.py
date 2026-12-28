@@ -247,6 +247,7 @@ def test_registered_call_name_is_marked_on_public_chat_and_inbox_reviews(key, re
     action = {
         "name": "lookup_library_book",
         "args": {},
+        "tool_label": "도서 찾기",
         "account_label": "독서 모임 계정",
         "registered_tool": True,
     }
@@ -265,9 +266,10 @@ def test_registered_call_name_is_marked_on_public_chat_and_inbox_reviews(key, re
         assert "private id" not in str(output)
         if registered:
             assert output["name"] == action["name"]
+            assert output["tool_label"] == "도서 찾기"
             assert output["account_label"] == "독서 모임 계정"
     masked = ApprovalAction.model_validate(_view(payload, None)[0]).model_dump()
-    assert action["name"] not in str(masked)
+    assert action["name"] not in str(masked) and action["tool_label"] not in str(masked)
     assert "registered_tool" not in masked
 
 

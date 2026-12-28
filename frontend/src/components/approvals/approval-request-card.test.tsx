@@ -57,6 +57,16 @@ it('shows the reviewed call name and account only for a registered external tool
   expect(screen.getByText('lookup_library_book')).toBeVisible()
   expect(screen.getByText('독서 모임 계정')).toBeVisible()
   expect(document.body).not.toHaveTextContent('do-not-show')
+  const korean = { ...action, name: 'http_39634a29', tool_label: '도서 찾기' }
+  view.rerender(
+    <ApprovalRequestCard
+      request={{ ...request, actions: [{ ...korean, registered_tool: true }] }}
+    />,
+  )
+  expect(screen.getByRole('group', { name: '도서 찾기' })).toBeVisible()
+  expect(document.body).not.toHaveTextContent('http_39634a29')
+  view.rerender(<ApprovalRequestCard request={{ ...request, actions: [korean] }} />)
+  expect(document.body).not.toHaveTextContent('도서 찾기')
   view.rerender(<ApprovalRequestCard request={{ ...request, actions: [action] }} />)
   expect(document.body).not.toHaveTextContent('lookup_library_book')
   view.rerender(<ApprovalRequestCard request={{ ...projected, actions: request.actions }} />)

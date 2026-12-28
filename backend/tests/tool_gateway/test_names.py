@@ -75,6 +75,10 @@ async def test_two_korean_http_tools_keep_the_same_names_in_settings_policy_and_
     names = {r["key"]: r["name"] for r in policy.json()["tools"] if r["key"].startswith("tool:")}
     assert len(set(names.values())) == 2, names
     assert names == {f"tool:{row['id']}": row["call_name"] for row in agent["tools"]}
+    labels = {r["key"]: r["label"] for r in policy.json()["tools"]}
+    assert labels[f"tool:{weather.id}"] == "날씨 조회"
+    assert labels[f"tool:{exchange.id}"] == "환율 조회"
+    assert {label for key, label in labels.items() if key.startswith("builtin:")} <= {None}
     context = unit_context(TEST_USER_ID)
     loaded = await get_agent_with_tools(db, uuid.UUID(agent["id"]), context)
     assert loaded is not None
