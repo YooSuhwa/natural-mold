@@ -115,7 +115,7 @@ async def _reserve(
                 storage_id,
                 current.call.tool_name,
                 decision.target.resource_key,
-                digest(dict(call.arguments)),
+                digest(dict(call.reviewed)),
                 current.call.arguments_sha256,
             ).record(run)
         if receipt:
@@ -135,7 +135,7 @@ async def _reserve(
             run_id=run.id,
             tool_call_id=storage_id,
             tool_name=call.descriptor.call_name,
-            arguments_sha256=digest(dict(call.arguments)),
+            arguments_sha256=digest(dict(call.reviewed)),
             effect_kind="read" if read else "external_write",
             owner_generation=max(1, run.owner_generation),
             status="started",

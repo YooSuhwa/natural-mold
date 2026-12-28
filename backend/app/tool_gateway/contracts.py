@@ -86,6 +86,12 @@ class PreparedCall:
     descriptor: ToolDescriptor
     call_id: str
     arguments: Mapping[str, Any] = field(repr=False)
+    asked: Mapping[str, Any] | None = field(default=None, repr=False)
+
+    @property
+    def reviewed(self) -> Mapping[str, Any]:
+        """What the approval card showed, without the defaults the tool fills in."""
+        return self.arguments if self.asked is None else self.asked
 
 
 @dataclass(frozen=True, slots=True)

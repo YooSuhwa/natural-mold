@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -27,7 +27,14 @@ from app.agent_runtime.identity import make_agent_runtime_name
 from app.agent_runtime.prepared_run_inputs import MaterializerSeams
 from app.approvals import inbox, service
 from app.config import settings
-from app.models import ApprovalRequest, ConversationRun, ResourcePolicy, Tool
+from app.models import (
+    ApprovalGrant,
+    ApprovalRequest,
+    ConversationRun,
+    ConversationRunToolReceipt,
+    ResourcePolicy,
+    Tool,
+)
 from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.agent_trigger import AgentTrigger
@@ -36,6 +43,8 @@ from app.models.tool import AgentToolLink
 from app.models.user import User
 from app.services import prepared_trigger_entry
 from app.services.conversation_run_worker import get_run_task_registry
+from app.tools.domain import ToolRunContext
+from app.tools.registry import registry
 from app.tools.tiers import current_tier
 from tests.authz.g03_support import ag_ui_resume_input
 from tests.authz.prepared_materialization_testkit import FakeOwned
@@ -340,3 +349,45 @@ async def test_an_advance_permission_covers_the_calls_made_while_it_stands(
     async with TestSession() as db:
         run = await db.scalar(select(ConversationRun))
     assert run is not None and run.llm_path == "ordinary"
+
+
+@pytest.mark.parametrize("masked", [False, True], ids=["plain", "masked"])
+async def test_a_call_that_leaves_options_out_needs_one_approval(
+    schedule: Schedule, monkeypatch: pytest.MonkeyPatch, masked: bool
+) -> None:
+    """The calendar fills in the attendees, the description and the place."""
+    made: list[str] = []
+
+    async def create(ctx: ToolRunContext) -> dict[str, Any]:
+        made.append(ctx.parameters["title"])
+        return {"event_id": "one"}
+
+    calendar = replace(registry.require("google_calendar_event"), runner=create)
+    monkeypatch.setitem(registry._items, calendar.key, calendar)
+    await schedule.db.execute(
+        update(Tool).values(definition_key=calendar.key, parameters={}, credential_id=None)
+    )
+    await schedule.db.commit()
+    if masked:
+        template = {"mode": "template", "template_ref": "builtin:kr-default", "rule_overrides": {}}
+        url = f"/api/agents/{schedule.agent.id}/guardrails"
+        assert (await schedule.client.put(url, json=template)).status_code == 200
+        schedule.trigger.input_message = "담당자 김민수 과장과 회의를 잡아 주세요."
+    name = "<<PERSON_1>>" if masked else "김민수"
+    day = "2026-12-30T{}:00:00+09:00"
+    args = {
+        "title": f"{name} 과장 회의",
+        "start_time": day.format(10),
+        "end_time": day.format(11),
+    }
+    schedule.model.steps = [ask("purge", args, "one")]
+    assert (await schedule.fire("inbox")).status == "waiting"
+    [card] = await schedule.waiting()
+    assert card.actions and card.actions[0]["args"] == args
+
+    ended = await schedule.decide(APPROVE)
+    assert (ended.status, made) == ("success", ["김민수 과장 회의"])
+    async with TestSession() as db:
+        [grant] = await db.scalars(select(ApprovalGrant))
+        [receipt] = await db.scalars(select(ConversationRunToolReceipt))
+    assert (grant.status, receipt.arguments_sha256) == ("consumed", grant.args_digest)

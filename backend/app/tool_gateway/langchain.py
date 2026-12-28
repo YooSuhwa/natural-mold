@@ -24,9 +24,8 @@ from app.tool_gateway.results import failure_message, refused
 from app.tools.keys import ToolRef, attach_tool_ref
 from app.tools.risk import attach_tool_risk
 
-_invocation: ContextVar[tuple[str | None, RunnableConfig | None]] = ContextVar(
-    "gateway_invocation", default=(None, None)
-)
+type _Invocation = tuple[str | None, RunnableConfig | None, dict[str, Any] | None]
+_invocation: ContextVar[_Invocation] = ContextVar("gateway_invocation", default=(None, None, None))
 
 
 class _CallFailed(Exception):
@@ -103,7 +102,7 @@ class GatewayTool(ReviewedDispatch, BaseTool):
                 return failure_message(refused("tool_unavailable"), self.name, call_id)
             if not isinstance(input.get("args"), dict):
                 return failure_message(refused("invalid_arguments"), self.name, call_id)
-        token = _invocation.set((call_id, config))
+        token = _invocation.set((call_id, config, input["args"] if is_call else None))
         try:
             return await super().ainvoke(input, config=config, **kwargs)
         except _CallFailed as error:
@@ -126,7 +125,7 @@ class GatewayTool(ReviewedDispatch, BaseTool):
             raise _CallFailed(refused("invalid_arguments")) from None
 
     async def _arun(self, *args: Any, **kwargs: Any) -> tuple[Any, Any]:
-        call_id, config = _invocation.get()
+        call_id, config, asked = _invocation.get()
         if self.descriptor.executor == "workflow" and not call_id:
             raise _CallFailed(refused("invalid_arguments"))
         config = config or self._ctx.config
@@ -134,7 +133,7 @@ class GatewayTool(ReviewedDispatch, BaseTool):
         ctx = replace(
             self._ctx, run_id=run_id if isinstance(run_id, str) else self._ctx.run_id, config=config
         )
-        call = PreparedCall(self.descriptor, call_id or str(uuid4()), kwargs)
+        call = PreparedCall(self.descriptor, call_id or str(uuid4()), kwargs, asked)
         result = await self._gateway.execute(ctx, call)
         if result.outcome != "success":
             raise _CallFailed(result)

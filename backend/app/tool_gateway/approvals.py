@@ -155,7 +155,7 @@ async def authorize(
             return Authorization(target, reask="approval_required")
     elif grant.status not in {"approved", "edited"}:
         return Authorization(target, refusal="approval_unavailable")
-    hashed = digest(dict(call.arguments))
+    hashed = digest(dict(call.reviewed))
     reason = None
     if grant is not None:
         reason = (
@@ -198,7 +198,7 @@ async def authorize(
 
 def reask(call: PreparedCall, decision: Authorization) -> None:
     """Pause at the tool node if a different destination, account or payload now needs review."""
-    shown = reapproval_args(call.call_id, call.arguments)
+    shown = reapproval_args(call.call_id, call.reviewed)
     action = {
         "name": call.descriptor.call_name,
         "tool_call_id": call.call_id,
@@ -211,6 +211,6 @@ def reask(call: PreparedCall, decision: Authorization) -> None:
         "allowed_decisions": ["approve", "reject"],
         "approval_target": decision.target.identity(),
     }
-    if shown != call.arguments:
-        review["guarded_arguments"] = argument_proof(call.call_id, shown, dict(call.arguments))
+    if shown != call.reviewed:
+        review["guarded_arguments"] = argument_proof(call.call_id, shown, dict(call.reviewed))
     interrupt({"action_requests": [action], "review_configs": [review]})
