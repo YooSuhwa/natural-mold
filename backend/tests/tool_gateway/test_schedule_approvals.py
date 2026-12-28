@@ -351,23 +351,31 @@ async def test_an_advance_permission_covers_the_calls_made_while_it_stands(
     assert run is not None and run.llm_path == "ordinary"
 
 
+async def use_registered(
+    schedule: Schedule, monkeypatch: pytest.MonkeyPatch, key: str, **fixed: str
+) -> list[dict[str, Any]]:
+    """Put a registered tool in place of the purge and keep what it would send."""
+    sent: list[dict[str, Any]] = []
+
+    async def run(ctx: ToolRunContext) -> dict[str, Any]:
+        sent.append({name: value for name, value in ctx.parameters.items() if value})
+        return {"ok": True}
+
+    tool = replace(registry.require(key), runner=run)
+    monkeypatch.setitem(registry._items, tool.key, tool)
+    await schedule.db.execute(
+        update(Tool).values(definition_key=key, parameters=fixed, credential_id=None)
+    )
+    await schedule.db.commit()
+    return sent
+
+
 @pytest.mark.parametrize("masked", [False, True], ids=["plain", "masked"])
 async def test_a_call_that_leaves_options_out_needs_one_approval(
     schedule: Schedule, monkeypatch: pytest.MonkeyPatch, masked: bool
 ) -> None:
     """The calendar fills in the attendees, the description and the place."""
-    made: list[str] = []
-
-    async def create(ctx: ToolRunContext) -> dict[str, Any]:
-        made.append(ctx.parameters["title"])
-        return {"event_id": "one"}
-
-    calendar = replace(registry.require("google_calendar_event"), runner=create)
-    monkeypatch.setitem(registry._items, calendar.key, calendar)
-    await schedule.db.execute(
-        update(Tool).values(definition_key=calendar.key, parameters={}, credential_id=None)
-    )
-    await schedule.db.commit()
+    sent = await use_registered(schedule, monkeypatch, "google_calendar_event")
     if masked:
         template = {"mode": "template", "template_ref": "builtin:kr-default", "rule_overrides": {}}
         url = f"/api/agents/{schedule.agent.id}/guardrails"
@@ -386,8 +394,25 @@ async def test_a_call_that_leaves_options_out_needs_one_approval(
     assert card.actions and card.actions[0]["args"] == args
 
     ended = await schedule.decide(APPROVE)
-    assert (ended.status, made) == ("success", ["김민수 과장 회의"])
+    assert (ended.status, sent) == ("success", [args | {"title": "김민수 과장 회의"}])
     async with TestSession() as db:
         [grant] = await db.scalars(select(ApprovalGrant))
         [receipt] = await db.scalars(select(ConversationRunToolReceipt))
     assert (grant.status, receipt.arguments_sha256) == ("consumed", grant.args_digest)
+
+
+@pytest.mark.parametrize("dropped", ["to", "cc"], ids=["fixed by the owner", "unknown"])
+async def test_a_card_with_a_value_that_is_not_sent_is_shown_again(
+    schedule: Schedule, monkeypatch: pytest.MonkeyPatch, dropped: str
+) -> None:
+    """The owner fixed the recipient, and the mail has no copies."""
+    team = {"to": "team@example.test"}
+    sent = await use_registered(schedule, monkeypatch, "gmail_send", **team)
+    mail = {"subject": "주간 보고", "body": "이번 주 진행 상황입니다."}
+    schedule.model.steps = [ask("purge", mail | {dropped: "boss@example.test"}, "one")]
+    assert (await schedule.fire("inbox")).status == "waiting"
+    assert ((await schedule.decide(APPROVE)).status, sent) == ("waiting", [])
+    [card] = await schedule.waiting()
+    assert card.actions and card.actions[0]["args"] == mail
+
+    assert ((await schedule.decide(APPROVE)).status, sent) == ("success", [mail | team])

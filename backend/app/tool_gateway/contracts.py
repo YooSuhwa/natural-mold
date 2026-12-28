@@ -90,8 +90,14 @@ class PreparedCall:
 
     @property
     def reviewed(self) -> Mapping[str, Any]:
-        """What the approval card showed, without the defaults the tool fills in."""
-        return self.arguments if self.asked is None else self.asked
+        """What the approval card shows: the call without the defaults the tool fills in.
+
+        A value the tool drops, such as a recipient its owner has fixed, is never sent.
+        A card that showed one has to be shown again with what is.
+        """
+        if self.asked is None or self.asked.keys() - self.arguments.keys():
+            return self.arguments
+        return self.asked
 
 
 @dataclass(frozen=True, slots=True)
