@@ -222,19 +222,20 @@ async def test_a_prompt_cut_at_the_output_limit_never_waits_for_approval():
 
     whole = "당신은 봄 행사 안내원입니다. 개인정보는 묻지 않습니다."
     cut = answer("당신은 봄 행사 안내원입니다. 개인정보는", "length")
-    model = _RecordingModel(responses=[cut, answer(whole, "tool_calls")])
+    model = _RecordingModel(responses=[cut, cut, cut, answer(whole, "tool_calls")])
     graph = compile_assistant(
         MagicMock(), uuid4(), unit_context(TEST_USER_ID), model, InMemorySaver()
     )
     request = {"messages": [HumanMessage("프롬프트를 새로 써 주세요.")]}
     with pytest.raises(OutputLimitError):
-        await graph.ainvoke(request, {"configurable": {"thread_id": "cut"}}, durability="sync")
-
-    assert len(model.seen) == 1
+        await graph.ainvoke(
+            request, {"configurable": {"thread_id": "cut twice"}}, durability="sync"
+        )
 
     waiting = await graph.ainvoke(
-        request, {"configurable": {"thread_id": "complete"}}, durability="sync"
+        request, {"configurable": {"thread_id": "cut once"}}, durability="sync"
     )
+    assert len(model.seen) == 4
     [interrupt] = waiting["__interrupt__"]
     [action] = interrupt.value["action_requests"]
     assert action["args"] == {"new_system_prompt": whole}
