@@ -9,15 +9,19 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime_agent_builder import build_agent
 from app.approvals.asked_calls import asked_cards_scope
+from app.chat_recovery.fence import run_fence_scope
 from app.guardrails.tool_risk import ToolPolicy, ToolRiskPolicy
+from app.models.conversation_run import ConversationRunToolReceipt
 from app.tool_gateway.contracts import ToolCallContext
 from app.tool_gateway.gateway import Gateway
 from app.tool_gateway.langchain import GatewayTool
 from app.tools.keys import ToolRef, attach_tool_ref, ref_of
+from tests.agent_runtime.test_interrupted_calls import _chat, _turn
 from tests.authz.f05_support import secret
 from tests.authz.g03_support import seed_conversation
 from tests.test_approval_requests import _interrupted_run
@@ -128,3 +132,33 @@ async def test_call_tool_cannot_reach_a_tool_the_company_blocks(pinned: bool) ->
     *_, refused, answer = state["messages"]
     assert (refused.status, answer.text, ran) == ("error", "완료", [])
     assert not any(NAME in names for names in offered)
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        pytest.param(_call("call_tool", "wrong", name="isue_create", arguments={}), id="name"),
+        pytest.param(_call("call_tool", "wrong", name="", arguments={}), id="no name"),
+        pytest.param(_call("call_tool", "wrong", name=NAME, arguments={}), id="arguments"),
+        pytest.param(_call("tool_search", "wrong"), id="query"),
+    ],
+)
+async def test_a_mistaken_search_call_is_answered_and_the_chat_goes_on(
+    db: AsyncSession, wrong: AIMessage
+) -> None:
+    """Such a call sends nothing, so nobody has to check what the other side did."""
+    ran: list[str] = []
+    tools, chat, saver = _long_tools(ran), await _chat(db), InMemorySaver()
+    tools[-1].args_schema["required"] = ["title"]
+    config: Any = {"configurable": {"thread_id": str(chat.id)}}
+    with run_fence_scope(await _turn(db, chat)):
+        graph, _ = _agent(tools, saver, steps=[wrong, STEPS[0], AIMessage("완료")])
+        state = await graph.ainvoke({"messages": [HumanMessage(ASK)]}, config, durability="sync")
+    answer = state["messages"][-2]
+    assert (answer.tool_call_id, answer.status) == ("wrong", "error")
+    [asked] = state["__interrupt__"]
+    [card] = asked.value["action_requests"]
+    assert (card["name"], card["args"], ran) == (NAME, {"title": "하나"}, [])
+    receipt = ConversationRunToolReceipt
+    outcome = await db.scalar(select(receipt.outcome).where(receipt.tool_call_id == "wrong"))
+    assert outcome == "refused"

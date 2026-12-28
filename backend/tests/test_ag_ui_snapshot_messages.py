@@ -148,6 +148,27 @@ def test_checkpoint_tools_restore_only_linkage_and_never_private_arguments_or_fi
     assert _message(tool.model_dump()) == public
 
 
+@pytest.mark.parametrize("name", ["lookup_libary_book", "", "read_file"])
+def test_a_saved_call_through_tool_search_shows_only_the_tool_it_named(name: str) -> None:
+    args = {"name": name, "arguments": {"title": "private"}}
+    ai = AIMessage(
+        id="tool-parent",
+        content="",
+        tool_calls=[{"name": "call_tool", "id": "book", "args": args}],
+    )
+    shown = {
+        "id": "tool-parent",
+        "role": "assistant",
+        "content": "",
+        "toolCalls": [
+            {"id": "book", "type": "function", "function": {"name": name, "arguments": "{}"}}
+        ],
+    }
+    expected = shown if name == "lookup_libary_book" else None
+    assert _message(ai) == expected
+    assert _message(ai.model_dump()) == expected
+
+
 def _legacy(raw: dict[str, Any]) -> list[dict[str, Any]]:
     return legacy_user_messages(raw, conversation_id=CHAT, physical_run_id=RUN, secret_values=())
 

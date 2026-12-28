@@ -152,6 +152,16 @@ def _result_message(output: Any, raw_id: str) -> Mapping[str, Any] | None:
     return None
 
 
+def _undispatched(data: Mapping[str, Any], raw_id: str) -> bool:
+    """``call_tool`` runs under its own name only for a call it could not send."""
+    message = _result_message(data if _tool_message(data) else data.get("output"), raw_id)
+    return "call_tool" in (
+        data.get("name"),
+        data.get("tool_name"),
+        message.get("name") if message else None,
+    )
+
+
 def _result_content(value: Any) -> Any:
     if isinstance(value, list) and any(
         isinstance(item, Mapping) and "type" in item for item in value
@@ -510,8 +520,16 @@ class PublicToolCalls:
         if not raw_id:
             return []
         event = data.get("event")
+        starts = event in ("tool-started", "tool-start", "start")
+        if _undispatched(data, raw_id):
+            key = (owner, raw_id)
+            card = self._calls.get(key) or self._continuations.get(key)
+            if card is None:
+                return []
+            event = event if starts else "tool-error"
+            data = {"event": event, "name": card.name, "tool_call_id": raw_id}
         name = _identifier(data.get("name") or data.get("tool_name"))
-        if event in ("tool-started", "tool-start", "start"):
+        if starts:
             call, events = self._open(owner, raw_id, name, None)
             if call:
                 args = data.get("args", data.get("input", _ABSENT))

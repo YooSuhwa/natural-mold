@@ -15,9 +15,10 @@ from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest
 from langchain.agents.middleware.tool_search import SearchHit, ToolSearchMiddleware
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import HumanMessage, ToolMessage
 from langchain_core.tools import BaseTool
 
+from app.chat_recovery.review_dispatch import settled_failure
 from app.tool_gateway.catalog import ToolCatalog
 
 type Catalog = Callable[[Mapping[str, Any], Any], Awaitable[Sequence[BaseTool]]]
@@ -122,6 +123,17 @@ class VisibleToolSearchMiddleware(ToolSearchMiddleware[Any, Any]):
     ) -> ModelRequest[Any]:
         hidden = ToolCatalog(tuple(catalog.values())).hidden(request.state)
         return super().prepare_request(request, {n: t for n, t in catalog.items() if n in hidden})
+
+    async def awrap_tool_call(self, request: Any, handler: Callable[[Any], Awaitable[Any]]) -> Any:
+        """A call that named no tool of the agent, or left out what it needs, sent nothing."""
+        answer = await super().awrap_tool_call(request, handler)
+        if (
+            isinstance(answer, ToolMessage)
+            and answer.status == "error"
+            and any(tool.name == request.tool_call["name"] for tool in self.tools)
+        ):
+            return settled_failure(answer)
+        return answer
 
 
 def tool_search(catalog: Catalog, *, k: int = 5) -> list[AgentMiddleware[Any, Any, Any]]:

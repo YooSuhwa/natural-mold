@@ -897,3 +897,68 @@ def test_dispatch_respects_both_visibility_rules_and_never_issues_runtime_tools(
         {"type": "ai", "tool_calls": [proposal]}, owner="child", parent_id="model", event_id="1"
     )
     assert not first and not calls.close("child") and not calls.unresolved_tool_calls
+
+
+def _undispatched(call_id: str, *, shape: str) -> list[dict[str, Any]]:
+    """``call_tool`` runs under its own name when it sent nothing."""
+    answer = {
+        "type": "tool",
+        "name": "call_tool",
+        "tool_call_id": call_id,
+        "content": "No tool named 'private-phrase'. Use tool_search to find tools.",
+    }
+    if shape == "saved":
+        return [answer]
+    return [
+        {"event": "tool-started", "name": "call_tool", "tool_call_id": call_id, "input": {}},
+        {"event": "tool-finished", "tool_call_id": call_id, "output": answer},
+    ]
+
+
+@pytest.mark.parametrize("resumed", [False, True])
+@pytest.mark.parametrize("shape", ["events", "saved"])
+@pytest.mark.parametrize("owner", [None, "child"])
+def test_a_call_that_was_not_sent_fails_on_the_card_it_opened(
+    owner: str | None, shape: str, resumed: bool
+) -> None:
+    calls = PublicToolCalls("root", _allow)
+    args = {"name": "lookup_libary_book", "arguments": {"title": "달"}}
+    proposal = {"name": "call_tool", "args": args, "id": "book"}
+    [opened, _, ended] = _wire(
+        calls.message(
+            {"type": "ai", "tool_calls": [proposal]}, owner=owner, parent_id="m", event_id="1"
+        )
+    )
+    assert opened["toolCallName"] == "lookup_libary_book" and ended["type"] == "TOOL_CALL_END"
+    if resumed:
+        calls = PublicToolCalls("next", _allow, tool_continuations=calls.unresolved_tool_calls)
+    frames: list[dict[str, Any]] = []
+    for row in _undispatched("book", shape=shape):
+        if "event" in row:
+            frames += _wire(calls.tool(row, owner=owner, event_id="2"))
+        else:
+            frames += _wire(calls.message(row, owner=owner, parent_id="m", event_id="2"))
+    [failed] = [frame for frame in frames if frame["type"] == "TOOL_CALL_RESULT"]
+    assert failed["toolCallId"] == opened["toolCallId"]
+    assert failed["content"] == PUBLIC_TOOL_FAILURE
+    assert failed["metadata"] == {"moldy": {"isError": True}}
+    assert "call_tool" not in str(frames) and "private-phrase" not in str(frames)
+    assert not calls.unresolved_tool_calls
+
+
+@pytest.mark.parametrize("resumed", [False, True])
+@pytest.mark.parametrize("shape", ["events", "saved"])
+def test_a_call_that_names_no_tool_has_no_card(shape: str, resumed: bool) -> None:
+    calls = PublicToolCalls("root", _allow)
+    proposal = {"name": "call_tool", "args": {"name": "", "arguments": {}}, "id": "blank"}
+    frames = calls.message(
+        {"type": "ai", "tool_calls": [proposal]}, owner=None, parent_id="m", event_id="1"
+    )
+    if resumed:
+        calls = PublicToolCalls("next", _allow, tool_continuations=calls.unresolved_tool_calls)
+    for row in _undispatched("blank", shape=shape):
+        if "event" in row:
+            frames += calls.tool(row, owner=None, event_id="2")
+        else:
+            frames += calls.message(row, owner=None, parent_id="m", event_id="2")
+    assert not frames and not calls.unresolved_tool_calls
