@@ -109,6 +109,16 @@ def _own_files_kwargs(cfg: Any) -> dict[str, bool]:
     return {"own_files": True} if cfg.run_path in UNATTENDED_PATHS else {}
 
 
+def _unwatched(cfg: AgentConfig, *, is_trigger_mode: bool) -> bool:
+    """Nobody can answer a question of this run or hand it another file, also after an approval
+    resumed it like a chat. Whoever called an Agent API stream (``block``) reads along."""
+    from app.approvals.tool_modes import UNATTENDED_PATHS
+
+    return is_trigger_mode or (
+        cfg.run_path in UNATTENDED_PATHS and cfg.unattended_approval != "block"
+    )
+
+
 def _structured_output_kwargs(cfg: AgentConfig) -> dict[str, Any]:
     """``response_format`` for a run that declares an output schema (workflow W0).
 
@@ -340,10 +350,11 @@ async def _prepare_agent(
         timings[name] = int((now - last_mark) * 1000)
         last_mark = now
 
+    unwatched = _unwatched(cfg, is_trigger_mode=is_trigger_mode)
     components = await runtime_attr("_prepare_runtime_components")(
         cfg,
         is_trigger_mode=is_trigger_mode,
-        include_ask_user=not is_trigger_mode,
+        include_ask_user=not unwatched,
         include_agent_memory_file=True,
         timings=timings,
         run_id=run_id,
@@ -356,12 +367,13 @@ async def _prepare_agent(
         if targets := task_lifecycles(cfg.subagents_config):
             delegated.append(DelegatedTaskDispatch(targets))
     attachments = []
-    if cfg.attachment_inputs is not None and cfg.runtime_profile == "standard":
+    inputs = cfg.attachment_inputs
+    if inputs and (inputs.files or not unwatched) and cfg.runtime_profile == "standard":
         from app.agent_runtime.attachment_inputs import AttachmentInputMiddleware
 
         attachments.append(
             AttachmentInputMiddleware(
-                cfg.attachment_inputs,
+                inputs,
                 context_window=128000 if cfg.provider == "e2e_scripted" else cfg.context_window,
             )
         )

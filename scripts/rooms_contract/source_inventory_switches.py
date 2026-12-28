@@ -542,7 +542,7 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
         ),
     },
     ("agent_runtime/runtime_agent_preparation.py", "_prepare_agent"): {
-        "include_ask_user=not is_trigger_mode": (
+        "include_ask_user=not unwatched": (
             "Use chat execution semantics; expose ask_user only after room question and "
             "response checks pass."
         ),

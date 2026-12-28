@@ -131,6 +131,22 @@ async def _routed_model(
     return None if "api_key" in route and not route["api_key"] else (model, route)
 
 
+def _started_by(
+    context: OrgContext, run_path: RunPath, user: CurrentUser
+) -> tuple[AgentRunSource, uuid.UUID | None]:
+    """Where the run started and who called it. The owner's approval resumes a schedule or an
+    Agent API run without becoming its caller."""
+    if isinstance(context, RoomExecutionContext):
+        return context.root_source, context.human_caller
+    if run_path == "trigger":
+        return AgentRunSource.TRIGGER, None
+    if run_path == "api":
+        return AgentRunSource.CHANNEL, None
+    if run_path == "workflow":
+        return AgentRunSource.WORKFLOW, user.id
+    return AgentRunSource.CHAT, user.id
+
+
 async def resolve_agent_context(
     db: AsyncSession,
     conversation_id: uuid.UUID,
@@ -147,8 +163,8 @@ async def resolve_agent_context(
 ) -> AgentConfig:
     """conversation + agent -> AgentConfig; ``include_subagents=False`` skips legacy children.
 
-    ``run_path`` is where a resumed run first started: its children are built as they were
-    then. A room run stays ``chat``.
+    ``run_path`` is where a resumed run first started: its identity and its children are
+    built as they were then. A room run stays ``chat``.
 
     ``connection_mode="collect"`` (2-2): a required tool whose connection the start can
     wait for is left out of the configuration and its requirement kept in
@@ -243,17 +259,14 @@ async def resolve_agent_context(
             ),
         )
 
+    source, caller = _started_by(context, run_path, user)
     identity = resolve_agent_run_identity(
         agent_id=agent.id,
         agent_owner_user_id=agent.user_id,
         runtime_name=agent.runtime_name or make_agent_runtime_name(agent.id),
         identity_mode=agent.identity_mode,
-        source=context.root_source
-        if isinstance(context, RoomExecutionContext)
-        else AgentRunSource.CHAT,
-        caller_user_id=context.human_caller
-        if isinstance(context, RoomExecutionContext)
-        else user.id,
+        source=source,
+        caller_user_id=caller,
     )
 
     from app.llm_gateway.registry import apply_bindings, resolve_chat_key
@@ -318,7 +331,7 @@ async def resolve_agent_context(
 
     effective_prompt = chat_service.build_effective_prompt(agent)
     profile = ""
-    if not room:
+    if not room and source is AgentRunSource.CHAT:
         profile = stream_attr("with_user_display_name_context")("", user)
 
     steerable = not room and (

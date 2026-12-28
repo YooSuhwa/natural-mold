@@ -20,6 +20,7 @@ from app.agent_runtime.runtime.model_response_content import OutputLimitError
 from app.agent_runtime.structured_output import OUTPUT_TOOL, structured_outcome
 from app.approvals import recording
 from app.approvals.service import PendingInterrupt
+from app.config import settings
 from app.guardrails.history import BLOCKED_SLOTS
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import Conversation
@@ -31,8 +32,15 @@ from app.services.ag_ui_pending_checkpoint import PendingCheckpoint
 from app.workflows import agent_step, tool_waits
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
+from tests.connections.fakes import DelegatedProvider
+from tests.connections.fakes import owners_calendar as owners_calendar
 from tests.test_approval_inbox import _started
-from tests.test_workflow_runs import FakeAgent, _job, _published, _start
+from tests.test_asked_calls import ask
+from tests.test_conversations_router import completed_local_run as completed_local_run
+from tests.test_workflow_runs import FakeAgent, _job, _published, _start, publish
+from tests.tool_gateway.test_preapproval_resume import local_worker as local_worker
+from tests.tool_gateway.test_schedule_approvals import QUESTION, SENT, Schedule, approve, purge
+from tests.tool_gateway.test_schedule_approvals import schedule as schedule
 from tests.workflow_fixtures import CLASSIFY_SCHEMA
 
 pytestmark = pytest.mark.usefixtures("concurrent_sqlite_sessions")
@@ -346,6 +354,29 @@ async def test_the_chat_resume_path_keeps_the_workflow_steps_configuration(
     )
     resumed = await db.get(ConversationRun, launch["run_id"])
     assert resumed is not None and resumed.parent_run_id == origin.id
+
+
+@pytest.mark.usefixtures("local_worker")
+@pytest.mark.parametrize(("policy", "sent"), [("warn", [SENT]), ("enforce", [])])
+async def test_an_approved_step_goes_on_as_it_started(
+    schedule: Schedule,
+    owners_calendar: DelegatedProvider,
+    monkeypatch: pytest.MonkeyPatch,
+    policy: str,
+    sent: list[str],
+) -> None:
+    """A question of the step would keep the workflow waiting, and an account without allowed
+    hosts stays where the first run had it."""
+    monkeypatch.setattr(settings, "credential_empty_hosts_policy", policy)
+    answer = ask(OUTPUT_TOOL, {"category": "bug", "urgent": False}, "answer")
+    schedule.model.steps = [purge(), QUESTION, answer]
+    run = await _start(schedule.client, await publish(schedule.client, schedule.agent.id))
+    assert await _job(run["id"]) == {"outcome": "waiting"}
+
+    await approve(schedule.client)
+    assert await _job(run["id"]) == {"outcome": "completed"}
+    assert schedule.sent == sent
+    assert schedule.model.offered[-1] == schedule.model.offered[0]
 
 
 @pytest.mark.asyncio

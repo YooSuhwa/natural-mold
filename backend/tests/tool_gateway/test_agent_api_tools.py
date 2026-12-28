@@ -8,12 +8,11 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from httpx import AsyncClient, Request, Response
+from httpx import AsyncClient, MockTransport, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,13 +40,15 @@ from app.services.conversation_run_worker import get_run_task_registry
 from tests.authz.prepared_materialization_testkit import FakeOwned
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TestSession
+from tests.connections.fakes import DelegatedProvider
+from tests.connections.fakes import owners_calendar as owners_calendar
 from tests.observability.receiver import receiving
 from tests.test_agent_runtime_public_api import _seed_deployed_agent_with_key
 from tests.test_asked_calls import APPROVE, ask
 from tests.test_conversations_router import completed_local_run as completed_local_run
 from tests.tool_gateway.test_names import attach_account, registered
 from tests.tool_gateway.test_preapproval_resume import local_worker as local_worker
-from tests.tool_gateway.test_schedule_approvals import StepModel, add_sub_agent
+from tests.tool_gateway.test_schedule_approvals import QUESTION, StepModel, add_sub_agent, approve
 
 pytestmark = pytest.mark.usefixtures("concurrent_sqlite_sessions", "local_worker")
 
@@ -110,11 +111,12 @@ async def api(
     model = StepModel(steps=[TICKET], slow_stream_delay_seconds=0)
     made = Api(client, db, agent, deployed, tool, model, {"Authorization": f"Bearer {secret}"})
 
-    async def send(method: str, url: str, **_: Any) -> Response:
-        made.sent.append(f"{method} {url}")
-        return Response(200, json={"ticket": 41}, request=Request(method, url))
+    async def send(request: Request) -> Response:
+        made.sent.append(f"{request.method} {request.url}")
+        return Response(200, json={"ticket": 41})
 
-    monkeypatch.setattr(tool_factory, "get_tool_http_client", lambda: SimpleNamespace(request=send))
+    wire = tool_factory.outbound_http_client(transport=MockTransport(send))
+    monkeypatch.setattr(tool_factory, "get_tool_http_client", lambda: wire)
     for name in ("runtime_component_builder", "executor"):
         monkeypatch.setattr(
             f"app.agent_runtime.{name}._build_model_candidates",
@@ -194,6 +196,42 @@ async def test_a_run_the_lease_does_not_take_sends_too(api: Api, how: str) -> No
     answer = (await api.ask()).json()
     assert api.sent == SENT and answer["status"] == "succeeded"
     assert '"ticket": 41' in answer["output"]["answer"]
+
+
+@pytest.mark.parametrize(("policy", "sent"), [("warn", SENT), ("enforce", [])])
+async def test_an_approved_run_goes_on_as_its_caller_started_it(
+    api: Api,
+    owners_calendar: DelegatedProvider,
+    monkeypatch: pytest.MonkeyPatch,
+    policy: str,
+    sent: list[str],
+) -> None:
+    """Its answer goes to the caller, so what is kept for the owner's own chat stays out."""
+    monkeypatch.setattr(settings, "credential_empty_hosts_policy", policy)
+    await api.company("approval")
+    api.deployment.approval_policy = "inbox"
+    await api.db.commit()
+    api.model.steps = [TICKET, QUESTION]
+    asked = (await api.ask()).json()
+    assert asked["status"] == "waiting"
+
+    await approve(api.client)
+    read = await api.client.get(f"/v1/runs/{asked['id']}", headers=api.headers)
+    assert (read.json()["status"], api.sent) == ("succeeded", sent)
+    assert api.model.offered[-1] == api.model.offered[0]
+
+
+@pytest.mark.parametrize("leased", [False, True], ids=["owned", "leased"])
+async def test_a_stream_hands_a_question_to_whoever_reads_it(
+    api: Api, monkeypatch: pytest.MonkeyPatch, leased: bool
+) -> None:
+    monkeypatch.setattr(settings, "prepared_run_lease_enabled", leased)
+    api.model.steps = [QUESTION]
+    answer = await api.ask("/v1/runs/stream")
+    assert QUESTION["args"]["question"] in answer.text and "ask_user" in api.model.offered[0]
+    async with TestSession() as db:
+        run = await db.scalar(select(AgentApiRun))
+    assert run is not None and run.status == "succeeded"
 
 
 @pytest.mark.parametrize("by", ["agent", "sub_agent"])

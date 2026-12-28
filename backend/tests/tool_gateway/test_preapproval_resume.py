@@ -59,7 +59,7 @@ def local_worker(
     send = AsyncClient.send
 
     async def local(client: AsyncClient, request: Request, **kwargs: Any) -> Response:
-        assert request.url.host in {"test", "127.0.0.1"}
+        assert request.url.host in {"test", "127.0.0.1", "example.test"}
         return await send(client, request, **kwargs)
 
     monkeypatch.setattr(AsyncClient, "send", local)

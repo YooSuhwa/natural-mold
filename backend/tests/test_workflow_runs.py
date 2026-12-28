@@ -55,18 +55,22 @@ class FakeAgent:
 async def _published(client: AsyncClient, db: AsyncSession) -> tuple[str, Any]:
     _, _, agent = await seed_agent(db)
     await db.commit()
+    return await publish(client, agent.id), agent
+
+
+async def publish(client: AsyncClient, agent_id: uuid.UUID) -> str:
     created = (await client.post(BASE, json={"name": "문의 처리"})).json()
     saved = (
         await client.put(
             f"{BASE}/{created['id']}/draft",
-            json={"revision": 1, "definition": inquiry_workflow(str(agent.id))},
+            json={"revision": 1, "definition": inquiry_workflow(str(agent_id))},
         )
     ).json()
     published = await client.post(
         f"{BASE}/{created['id']}/publish", json={"revision": saved["draft_revision"]}
     )
     assert published.status_code == 201, published.text
-    return created["id"], agent
+    return created["id"]
 
 
 async def _start(client: AsyncClient, workflow_id: str, inquiry: str = "환불해 주세요") -> Any:
