@@ -205,24 +205,34 @@ async def test_prepared_route_rechecks_version_before_sending(
         assert not wire.sent
 
 
+@pytest.mark.parametrize("owner", ["registered route", "person", "company"])
 async def test_a_key_that_expires_during_a_run_is_not_sent(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, owner: str
 ) -> None:
     from app.agent_runtime.runtime.models import _build_model_candidates
     from app.credentials import boundary
     from app.exceptions import AppError
     from app.llm_gateway.lifetime import model_lifetime
+    from tests.agent_runtime.test_company_llm_credential import _company_key, _personal_key
     from tests.llm_gateway.fakes import ANSWERS, Notes, Provider
 
     notes = Notes()
     monkeypatch.setattr("app.llm_gateway.credentials.PostgresLedger", lambda **_: notes)
     monkeypatch.setitem(ANSWERS, "api", ANSWERS["openai"])
     agent, access, model = await actors(db)
-    route = await add_route(db, model, "last-day", 1)
-    key = await db.get_one(Credential, route.credential_id)
+    if owner == "registered route":
+        route = await add_route(db, model, "last-day", 1)
+        key = await db.get_one(Credential, route.credential_id)
+    elif owner == "person":
+        key = await _personal_key(db, "sk-last-day")
+        agent.llm_credential_id, agent.llm_credential = key.id, key
+    else:
+        key = await _company_key(db, "sk-last-day", orgs=(TEST_ORG_ID,))
+        model.default_credential_id = key.id
     key.expires_on = datetime.now(UTC).date() + timedelta(days=1)
     await db.commit()
     cfg = await configured(db, agent, access, model)
+    cfg.resolved_model_credential_id = str(key.id)
     wire = Provider("ok").install(monkeypatch)
     later = SimpleNamespace(now=lambda zone: datetime.now(zone) + timedelta(days=2))
     async with model_lifetime():

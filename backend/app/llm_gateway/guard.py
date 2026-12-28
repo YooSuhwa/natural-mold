@@ -239,6 +239,10 @@ class GatewayGuard(LeaseSendGuard):
                 from .registry import require_current
 
                 await require_current(call.spec, call.route)
+            elif call.route.credential_id and call.route.transport == "direct":
+                from .registry import require_current_key
+
+                await require_current_key(call.spec, call.route)
             if retry is not None:
                 retry.verify(endpoint)
             admitted = await self._open(call)

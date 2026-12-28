@@ -377,6 +377,14 @@ async def service_route(spec: CallSpec, route: Route) -> tuple[Route, Selection 
     return choices[selected.index], selected
 
 
+async def require_current_key(spec: CallSpec, route: Route) -> None:
+    """A key without a registered route is opened once per run, so ask again before each send."""
+    async with tenant_session(spec) as db:
+        credential = await db.get(Credential, route.credential_id)
+        if credential is not None:
+            boundary.require_current(credential)
+
+
 async def require_current(spec: CallSpec, route: Route) -> None:
     """A prepared client must not outlive its registered destination or credential."""
     from app.credentials.company_use import designated_to
