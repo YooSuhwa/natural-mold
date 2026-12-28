@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import time
 from collections.abc import Sequence
 
 import pytest
@@ -263,6 +264,26 @@ def test_the_credential_itself_is_still_a_secret(text: str, secret: str) -> None
 )
 def test_a_sentence_that_tells_the_password_is_not_a_description(text: str) -> None:
     assert any(f.entity == "SECRET" for f in detect(text, ["common"]))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "password: x" + " " * 20_000 + "가",
+        "password: x" + "\t" * 20_000 + "가",
+        '"password": "비밀번호를 ' + "가" * 20_000 + ' 합니다"',
+        '"password": "비밀번호를 ' + "a1" * 10_000 + ' 합니다"',
+        '"password": "키 ' + "가" * 20_000 + ' 합니다"',
+        "f(password: x" + " or a" * 4_000 + " 가",
+        '"password": "비밀번호' + "," * 20_000 + 'x"',
+        '"password": "비밀번호' + "…" * 20_000 + 'x"',
+    ],
+    ids=["spaces", "tabs", "korean", "ascii", "after a noun", "alternatives", "commas", "dots"],
+)
+def test_judging_a_value_stays_linear_on_a_long_line(text: str) -> None:
+    started = time.process_time()
+    mask_secret_spans(text)
+    assert time.process_time() - started < 0.5
 
 
 async def _default(db: AsyncSession) -> RuleSet:

@@ -141,7 +141,7 @@ _CLAUSE: Final = re.compile(
     r"must|should|can|cannot|could|may|might|will|would|needs?|has|have|are|it|them|your|our|the|an?"
     r"|this|that|these|those|any|all|each|every|no|not"
 )
-_REMARK: Final = re.compile(r"\S+[,.;!?~…]+\s|\S+\s+\(")
+_REMARK: Final = re.compile(r"\S{2,}(?<=[,.;!?~…])\s|\S+\s+\(")
 _TELLS_VALUE: Final = re.compile(
     r"(?:\b(?:to|is|was|as|be|called|it['’]s)\s+|[,:;(–—]\s*)([a-z'’-]+)[.!)]*\Z"
     r"|\b(?:(?:re)?set|changed?|updated?|switched?)\s+(?:it\s+)?to\s+([a-z'’-]+)"
@@ -159,7 +159,7 @@ _TERM: Final = re.compile(
 _PARTICLE: Final = re.compile(
     r"[가-힣]+(?:에서|에게|에|으로|로|을|를|은|는|이|가|와|과|도|만|마다|부터|까지|면|서|고|때)[.,]*"
 )
-_OBJECT_NOUN: Final = re.compile(r"[가-힣]{2,}[을를]\s")
+_OBJECT_NOUN: Final = re.compile(r"[가-힣]{2}[을를]\s")
 _NOUN: Final = re.compile(r"[가-힣]+(?:에서|에게|에|의|으로|로|을|를|은|는|이|가|와|과)[.,]*")
 _VERB_STEM = "하되니" + "".join(chr(0xAC00 + at) for at in range(11_172) if at % 28 in (4, 18, 20))
 _PREDICATE: Final = re.compile(
@@ -194,9 +194,10 @@ _NOTE: Final = re.compile(
     r"[\"'“”‘’)\].,:·/]*(?:\s+|\Z))+"
 )
 _GIVES_VALUE: Final = re.compile(
-    r"([A-Za-z\d가-힣]+?)\s?(?:으로|로)\s*(?:설정|변경|바꿔|바꿨|바꾸|지정|등록|입력|사용|해(?!시|석|제|독)|하|했|할|부탁)"
+    r"(?<![A-Za-z\d가-힣])([A-Za-z\d가-힣]+?)\s?(?:으로|로)"
+    r"\s*(?:설정|변경|바꿔|바꿨|바꾸|지정|등록|입력|사용|해(?!시|석|제|독)|하|했|할|부탁)"
     r"|[은는]\s+([가-힣]+?)(?:입니다|이에요|예요|이야|이다)?[.!~…]*\Z"
-    r"|([A-Za-z가-힣]+?)이?라고(?=\s)"
+    r"|(?<![A-Za-z가-힣])([A-Za-z가-힣]+?)이?라고(?=\s)"
     r"|맞(?:나요|죠|지|아요|습니까)"
 )
 _FORBIDS: Final = re.compile(r"지\s*(?:마|말|않)|안\s*(?:됩|돼|되)|금지")
@@ -241,7 +242,7 @@ _CHAIN: Final = re.compile(
 _BREAK: Final = re.compile(r"[\r\n\"'()\[\]{},;`]")
 _CHAINED: Final = re.compile(r"\s*\.[A-Za-z_]+\(")
 _INPUT_VALUE: Final = re.compile(r"(?:e|evt|event)\.(?:target|currentTarget)\.value")
-_ARGUMENT_LINE: Final = re.compile(r"[ \t]*,?[ \t]*(?:#[^\r\n]*)?(?:\r?\n|\Z)|[ \t]*,")
+_ARGUMENT_LINE: Final = re.compile(r"[ \t]*+(?:,|(?:#[^\r\n]*)?(?:\r?\n|\Z))")
 _ARGUMENTS: Final = re.compile(r"\s*(?:[A-Za-z_]\w*(?:\s*[=:]\s*[^,\n]*|(?:\.\w+)*),[ \t]*)*")
 _CHOICE: Final = re.compile(r"\?\s*[\"']?\Z")
 _CHOSEN: Final = re.compile(r"[A-Za-z_ -]+")
@@ -405,6 +406,8 @@ def _rule(text: str) -> bool:
 def describes(value: str) -> bool:
     """Whether a quoted or stored value describes a credential instead of being one."""
     value = value.strip()
+    if len(value) > _LONGEST_CALL:
+        return False
     if not value or value in MASKED_VALUES or _PLACEHOLDER.fullmatch(value):
         return True
     if _korean_note(value) or _rule(value) or _LABEL.fullmatch(value):
