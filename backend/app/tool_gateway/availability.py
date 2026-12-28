@@ -26,6 +26,7 @@ from app.models.organization import Tenant
 from app.models.tool import AgentToolLink, Tool
 from app.tool_gateway.contracts import PreparedCall, ToolCallContext, ToolDescriptor
 from app.tools.keys import ToolRef
+from app.tools.tiers import current_tier
 
 if TYPE_CHECKING:
     from app.agent_runtime.runtime_config import PreparedRunLease
@@ -100,6 +101,14 @@ def call_context(ctx: ToolCallContext) -> ToolCallContext:
     )
 
 
+async def _judged(
+    db: AsyncSession, tenant_id: UUID, key: str, name: str, server: str | None = None
+) -> ToolRef:
+    """The tool at the tier in effect. Its name alone says less than its description does."""
+    info = await current_tier(db, tenant_id, key)
+    return ToolRef(key, name, server, effective_tier=info.effective_tier if info else None)
+
+
 async def _check(
     db: AsyncSession, tenant_id: UUID, ctx: ToolCallContext, call: PreparedCall
 ) -> str | None:
@@ -160,18 +169,14 @@ async def _check(
     )
     policy = await tool_risk_from_settings(db, tenant_id, tenant.settings, resource_key=keys)
     if policy:
-        if policy.blocks(
-            ToolRef(key, descriptor.call_name, ctx.server_key), descriptor.risk.risk_level
-        ):
+        level = descriptor.risk.risk_level
+        ref = await _judged(db, tenant_id, key, descriptor.call_name, ctx.server_key)
+        if policy.blocks(ref, level):
             return tool_blocks.BLOCKED
-        if (
-            bound
-            and key != f"tool:{bound}"
-            and policy.blocks(
-                ToolRef(f"tool:{bound}", descriptor.call_name), descriptor.risk.risk_level
-            )
-        ):
-            return tool_blocks.BLOCKED
+        if bound and key != f"tool:{bound}":
+            ref = await _judged(db, tenant_id, f"tool:{bound}", descriptor.call_name)
+            if policy.blocks(ref, level):
+                return tool_blocks.BLOCKED
     return None
 
 

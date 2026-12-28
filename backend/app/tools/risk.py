@@ -10,6 +10,7 @@ from langchain_core.tools import BaseTool
 
 from app.chat_gateway_origin import gateway_origin
 from app.config import settings
+from app.tools.wording import stated_tier
 
 DecisionType = Literal["approve", "edit", "reject", "respond"]
 RISK_METADATA_KEY = "moldy_risk"
@@ -217,14 +218,24 @@ def _trusted_mcp_config_read_only(config: dict[str, Any] | None, fallback_name: 
     return _looks_like_read_only_mcp_tool(name, desc)
 
 
+def _says_it_acts(name: str, metadata: Any, config: dict[str, Any] | None) -> bool:
+    """It pays, sends, deletes or the like, so a trusted server's word that it reads is wrong."""
+    if isinstance(metadata, dict) and metadata.get("destructiveHint") is True:
+        return True
+    description = (config or {}).get("description")
+    return stated_tier(name, description if isinstance(description, str) else "") == 3
+
+
 def mcp_tool_risk(
     name: str,
     *,
     metadata: dict[str, Any] | None = None,
     config: dict[str, Any] | None = None,
 ) -> ToolRiskMetadata:
-    if _trusted_mcp_config_url(config) and (
-        _mcp_metadata_read_only(metadata) or _trusted_mcp_config_read_only(config, name)
+    if (
+        _trusted_mcp_config_url(config)
+        and (_mcp_metadata_read_only(metadata) or _trusted_mcp_config_read_only(config, name))
+        and not _says_it_acts(name, metadata, config)
     ):
         return coerce_tool_risk(
             risk_metadata_dict(
@@ -339,9 +350,11 @@ def risk_from_tool_config(config: dict[str, Any]) -> ToolRiskMetadata:
         if entry and entry.info.tool_fingerprint == config.get("tool_fingerprint"):
             return entry.tool.risk
     if definition_key == "mcp":
+        approved = config.get("mcp_approved_definition")
+        annotations = approved.get("annotations") if isinstance(approved, dict) else None
         return mcp_tool_risk(
             str(config.get("name") or config.get("mcp_tool_name") or "mcp"),
-            metadata=config.get("mcp_tool_metadata"),
+            metadata=config.get("mcp_tool_metadata") or annotations,
             config=config,
         )
     if definition_key.startswith("builtin:"):

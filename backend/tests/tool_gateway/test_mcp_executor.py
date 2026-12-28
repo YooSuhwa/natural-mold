@@ -12,6 +12,7 @@ from httpx import AsyncClient
 from langchain.agents import create_agent
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import scheduler
@@ -21,8 +22,10 @@ from app.config import settings
 from app.mcp import review, sdk
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
+from app.models.organization import Tenant
 from app.tool_gateway.langchain import GatewayTool
 from app.tool_gateway.search import tool_search
+from app.tools.tiers import mcp_tier
 from tests.test_mcp_call_limit import _linked_config, _run_config
 from tests.tool_gateway.dispatch_policy import allow_registered_call
 from tests.tool_gateway.test_tool_search import _call, _Script
@@ -155,6 +158,36 @@ async def test_a_missing_tool_does_not_save_a_listing_that_is_too_large(
     assert result.status == "error" and "Unknown tool" in result.content
     saved = await db.get_one(McpTool, UUID(config["mcp_tool_id"]), populate_existing=True)
     assert (saved.description, saved.pending_definition) == ("report", None)
+
+
+async def test_a_tool_lowered_by_a_manager_is_sent_while_external_changes_are_blocked(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    linked = await _linked_config(client, db)
+    server = await db.get_one(McpServer, UUID(linked["server_id"]))
+    trusted = frozenset({(server.url or "").removesuffix("/mcp")})
+    monkeypatch.setattr(settings, "mcp_read_only_trusted_origins", trusted)
+    [link] = await db.scalars(select(AgentMcpToolLink).filter_by(agent_id=linked["agent_id"]))
+    row = await db.get_one(McpTool, link.mcp_tool_id)
+    row.name, row.description, link.call_name = "payments", "결제 내역을 조회합니다", "payments"
+    row.annotations_json = {"readOnlyHint": True}
+    row.risk_tier, row.risk_tier_fingerprint = 0, mcp_tier(row, server).tool_fingerprint
+    tenant = await db.get_one(Tenant, server.tenant_id)
+    rules = {"mode": "open", "tool_risk": {"external_mutation": "block"}}
+    tenant.settings = {**(tenant.settings or {}), "guardrails": rules}
+    await allow_registered_call(db, row)
+    sent: list[str] = []
+
+    async def call(_transport: object, name: str, *_args: Any, **_kwargs: Any) -> sdk.CallResult:
+        sent.append(name)
+        return sdk.CallResult([], {"rows": []}, None, False)
+
+    monkeypatch.setattr(sdk, "call_tool", call)
+    config = await _run_config(db, linked["agent_id"])
+    [tool] = await mcp_tool_loader._build_mcp_tools([config])  # noqa: SLF001
+    result = await tool.ainvoke({"type": "tool_call", "id": "asked", "name": tool.name, "args": {}})
+
+    assert (tool.name, sent) == ("payments", ["payments"]), result.content
 
 
 @pytest.mark.parametrize("change", ["registration", "destination", "definition", "link", "tool"])

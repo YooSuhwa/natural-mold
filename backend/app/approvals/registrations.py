@@ -95,12 +95,16 @@ def _tool_entry(tool: McpTool, server: McpServer, *, every: bool) -> dict[str, A
     else:
         shown = pending
         change = "changed" if tool.review_state == "approved" else "new"
-    annotations = shown.get("annotations")
-    risk = mcp_tool_risk(tool.name, metadata=annotations if isinstance(annotations, dict) else {})
+    says = str(shown.get("description") or "")
+    risk = mcp_tool_risk(
+        tool.name,
+        metadata=shown.get("annotations"),
+        config={"url": server.url, "name": tool.name, "description": says},
+    )
     return {
         "id": str(tool.id),
         "name": tool.name,
-        "description": str(shown.get("description") or "")[:DESCRIPTION_LIMIT],
+        "description": says[:DESCRIPTION_LIMIT],
         "read_only": str(getattr(risk.risk_level, "value", risk.risk_level)) == "read_only",
         "fingerprint": shown.get("fingerprint"),
         "change": change,

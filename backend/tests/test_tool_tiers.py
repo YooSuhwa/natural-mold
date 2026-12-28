@@ -231,12 +231,25 @@ def test_a_raised_internal_operation_stays_at_three_and_needs_fresh_consent(
     assert tool_tier(tool).effective_tier == 3
 
 
-def test_company_block_applies_to_the_action_and_the_assigned_tier() -> None:
+@pytest.mark.parametrize("kind", ["mcp", "tool", "provider"])
+@pytest.mark.parametrize("level", [Level.READ_ONLY, Level.WRITE_INTERNAL, Level.EXTERNAL_MUTATION])
+def test_a_higher_tier_never_lifts_a_company_block(kind: str, level: Level) -> None:
+    from app.guardrails.tool_risk import ToolRiskPolicy
+    from app.tools.keys import ToolRef
+
+    policy = ToolRiskPolicy({"external_mutation": "block"})
+    refs = [ToolRef(f"{kind}:one", "Draft", effective_tier=tier) for tier in range(4)]
+    blocked = [policy.blocks(ref, level) for ref in refs]
+    assert blocked == sorted(blocked) and blocked[2:] == [True, True]
+
+
+@pytest.mark.parametrize("tier", [2, 3])
+def test_company_block_applies_to_the_action_and_the_assigned_tier(tier: int) -> None:
     from app.approvals.tool_modes import decide
     from app.guardrails.tool_risk import ToolRiskPolicy
     from app.tools.keys import ToolRef
 
-    elevated = ToolRef("tool:one", "Draft", effective_tier=2)
+    elevated = ToolRef("tool:one", "Draft", effective_tier=tier)
     policy = ToolRiskPolicy({"external_mutation": "block"})
     assert policy.blocks(elevated, Level.WRITE_INTERNAL)
     assert (

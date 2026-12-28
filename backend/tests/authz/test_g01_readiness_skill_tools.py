@@ -16,6 +16,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.mcp_tool_loader import planned_mcp_tools
+from app.approvals.tool_grants import agent_tools
 from app.authz.runtime import get_authz, legacy_service
 from app.config import settings
 from app.guardrails.policy import resolve_tool_risk
@@ -34,6 +35,7 @@ from app.services.authorized_runtime import AuthorizedRuntime, prepare_authorize
 from app.services.chat.trigger_blocked_tools import trigger_blocked_tools_for_agent_tree
 from app.services.readiness_service import Readiness
 from app.services.skill_requirements import requirement_version
+from app.tools.tiers import current_approval
 from tests.authz.d04_support import add_server, add_tool
 from tests.authz.e01_support import THIRD_USER_ID, add_agent, add_member, add_skill, seed
 from tests.authz.f05_support import CALLER, OWNER, identity, loaded, shared_agent
@@ -115,11 +117,11 @@ async def choose(
     return saved
 
 
-async def turn_off(db: AsyncSession, how: str, key: str) -> None:
-    """The company switches ``key`` off, or blocks every tool that only reads (``level``)."""
+async def turn_off(db: AsyncSession, how: str, key: str, level: str = "read_only") -> None:
+    """The company switches ``key`` off, or blocks every tool of a ``level``."""
     tenant = await db.get_one(Tenant, unit_context(CALLER).tenant_id)
     if how == "level":
-        guardrails = {"mode": "open", "tool_risk": {"read_only": "block"}}
+        guardrails = {"mode": "open", "tool_risk": {level: "block"}}
         tenant.settings = {**(tenant.settings or {}), "guardrails": guardrails}
     else:
         db.add(ResourcePolicy(tenant_id=tenant.id, resource_key=key, enabled=False))
@@ -366,13 +368,18 @@ async def test_only_the_search_tool_the_company_left_on_is_offered(
     assert notice["candidates"] == [{"kind": "tool", "id": str(on.id), "name": "on"}]
 
 
-@pytest.mark.parametrize(
+READS = {"annotations_json": {"readOnlyHint": True}}
+SENDS = {**READS, "description": "고객 목록에 문자를 보냅니다"}
+TELLS_THAT_IT_READS = pytest.mark.parametrize(
     "says",
     [
-        pytest.param({"annotations_json": {"readOnlyHint": True}}, id="annotation"),
+        pytest.param(READS, id="annotation"),
         pytest.param({"description": "일정 조회"}, id="description"),
     ],
 )
+
+
+@TELLS_THAT_IT_READS
 async def test_a_trusted_servers_reading_tool_is_judged_as_the_run_judges_it(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, says: dict[str, Any]
 ) -> None:
@@ -395,6 +402,44 @@ async def test_a_trusted_servers_reading_tool_is_judged_as_the_run_judges_it(
     assert not await supplied(db, agent)
     notice = await _notice(client, agent)
     assert notice is not None and notice["blocked_tools"] == ["srv-tool"]
+
+
+@pytest.mark.parametrize(
+    ("says", "level", "blocked"),
+    [
+        pytest.param({**READS, "risk_tier": 3}, "external_mutation", True, id="raised"),
+        pytest.param({**READS, "risk_tier": 3}, "read_only", True, id="raised read"),
+        pytest.param({**READS, "risk_tier": 3}, "code_execution", False, id="other level"),
+        pytest.param(SENDS, "external_mutation", True, id="sends"),
+        pytest.param(SENDS, "read_only", False, id="sends, reading blocked"),
+    ],
+)
+async def test_a_trusted_servers_tier_three_tool_is_blocked_alike_everywhere(
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    says: dict[str, Any],
+    level: str,
+    blocked: bool,
+) -> None:
+    """Otherwise a person approves a call that the dispatch check then refuses."""
+    trusted = frozenset({"https://mcp.example.test"})
+    monkeypatch.setattr(settings, "mcp_read_only_trusted_origins", trusted)
+    agent = await add_agent(db, owner=CALLER)
+    _, remote = await add_server(db, owner=CALLER)
+    for field, value in says.items():
+        setattr(remote, field, value)
+    db.add(AgentMcpToolLink(agent_id=agent.id, mcp_tool_id=remote.id))
+    await db.commit()
+    await turn_off(db, "level", "", level)
+
+    assert await hidden(db, agent) == ({"srv-tool"} if blocked else set())
+    context = unit_context(CALLER)
+    approval = await current_approval(db, context.tenant_id, f"mcp:{remote.id}")
+    assert approval and approval.info.effective_tier == 3 and approval.blocked == blocked
+    levels = {
+        ref.name: found for ref, found in await agent_tools(db, await loaded(db, agent), context)
+    }
+    assert levels["srv-tool"] == ("external_mutation" if says is SENDS else "read_only")
 
 
 async def test_two_attached_search_tools_are_settled_on_the_skill(

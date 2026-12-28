@@ -54,6 +54,7 @@ _BUILTINS = {
     SKILL_TOOL: 3,
 }
 _GROUPS = {SKILL_TOOL, DELEGATION_TOOL, *BACKGROUND_DELEGATION_TOOLS}
+_ATTACHED = ("mcp:", "tool:", "provider:")
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,12 +144,16 @@ def tool_tier(tool: Tool) -> TierInfo:
 
 
 def mcp_level(tool: McpTool, server: McpServer) -> ToolRiskLevel:
-    return mcp_tool_risk(tool.name, config={"url": server.url, "name": tool.name}).risk_level
+    """What a run takes the tool for: a server the operator trusts may say that it only reads."""
+    config = {"url": server.url, "name": tool.name, "description": tool.description}
+    return mcp_tool_risk(tool.name, metadata=tool.annotations_json, config=config).risk_level
 
 
 def mcp_tier(tool: McpTool, server: McpServer) -> TierInfo:
+    """What the server says about the tool only raises its tier."""
+    named = {"url": server.url, "name": tool.name}
     base = base_tier(
-        mcp_level(tool, server),
+        mcp_tool_risk(tool.name, config=named).risk_level,
         tool.name,
         description=tool.description,
         annotations=tool.annotations_json,
@@ -298,23 +303,26 @@ def tier_for(ref: ToolRef, level: ToolRiskLevel) -> int:
         )
     if ref.key.startswith("skill:") or ref.key == f"builtin:{SKILL_TOOL}":
         return 3
-    if ref.key.startswith(("mcp:", "tool:", "provider:")):
+    if ref.key.startswith(_ATTACHED):
         return base_tier(level, ref.name)
     return _LEVELS.get(level, 3)
 
 
 def policy_level(ref: ToolRef, level: ToolRiskLevel | str) -> ToolRiskLevel:
-    """Use the assigned tier for approval and keep 3's original operation for blocks."""
+    """The level whose company rule the assigned tier follows. Tier 3 keeps the original
+    operation, and an attached tool there is at least the external change that tier 2 is."""
     try:
         original = ToolRiskLevel(level)
     except ValueError:
         original = ToolRiskLevel.UNKNOWN
+    tier = tier_for(ref, original)
+    if tier == 3 and (_LEVELS[original] == 3 or not ref.key.startswith(_ATTACHED)):
+        return original
     return (
         ToolRiskLevel.READ_ONLY,
         ToolRiskLevel.WRITE_INTERNAL,
         ToolRiskLevel.EXTERNAL_MUTATION,
-        original,
-    )[tier_for(ref, original)]
+    )[min(tier, 2)]
 
 
 def matches_preapproval(ref: ToolRef, saved: str | None) -> bool:

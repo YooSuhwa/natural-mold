@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime import tool_factory
 from app.models.agent_workflow import AgentWorkflowLink
 from app.models.emergency_stop import EmergencyStop
+from app.models.organization import Tenant
 from app.models.resource_policy import ResourcePolicy
 from app.models.tool import AgentToolLink, Tool
 from app.models.workflow import WorkflowRun
@@ -147,6 +148,40 @@ async def test_chat_rechecks_the_saved_tool_before_the_request(
     assert isinstance(message, ToolMessage)
     assert message.status == "error" and message.tool_call_id == "inventory-1"
     assert not sent
+
+
+@pytest.mark.parametrize(
+    ("name", "says", "sends"),
+    [
+        ("payments", "뉴스를 검색합니다", True),
+        ("share prices", "Searches the news", True),
+        ("news", "뉴스를 검색합니다", True),
+        ("news", "구독자에게 뉴스를 발송합니다", False),
+    ],
+)
+async def test_a_block_on_external_changes_reads_the_tier_and_not_the_name(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, name: str, says: str, sends: bool
+) -> None:
+    tool, agent_id = await _registered(db)
+    tool.name, tool.description = name, says
+    tool.definition_key, tool.parameters = "naver_search_news", {}
+    tenant = await db.get_one(Tenant, TEST_TENANT_ID)
+    rules = {"mode": "open", "tool_risk": {"external_mutation": "block"}}
+    tenant.settings = {**(tenant.settings or {}), "guardrails": rules}
+    await db.commit()
+    sent: list[str] = []
+
+    async def invoke(ctx: ToolRunContext) -> dict[str, Any]:
+        sent.append(ctx.parameters["query"])
+        return {"items": []}
+
+    monkeypatch.setattr(registry.require(tool.definition_key), "runner", invoke)
+    selected = tool_factory.create_tool_for_runtime(_config(tool, agent_id))
+    assert selected
+    message = await selected.ainvoke(
+        {"type": "tool_call", "name": selected.name, "args": {"query": "환율"}, "id": "news-1"}
+    )
+    assert sent == (["환율"] if sends else []), message.content
 
 
 async def test_web_search_reads_the_policy_only_when_called(

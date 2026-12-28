@@ -31,25 +31,19 @@ from app.services.dependency_graph import check_children
 from app.services.execution_contract.identity import digest
 from app.services.skill_requirements import requirement_version, rows
 from app.tools.risk import ToolRiskLevel, risk_from_tool_config
+from app.tools.tiers import mcp_level
 
 
 def _direct_tool(ctx: OrgContext, kind: str, target: Any) -> tuple[str, tuple[str, ...]]:
     if kind == "mcp":
         pin = DefinitionPin.mcp(ctx.tenant_id, target, target.server, True)
-        risk = risk_from_tool_config(
-            {
-                "definition_key": "mcp",
-                "name": target.name,
-                "mcp_server_url": target.server.url,
-                "mcp_tool_metadata": target.annotations_json,
-            }
-        )
+        level = mcp_level(target, target.server)
     else:
         pin = DefinitionPin.function(ctx.tenant_id, target, True)
-        risk = risk_from_tool_config({"definition_key": target.definition_key})
-    if risk.risk_level == ToolRiskLevel.READ_ONLY:
+        level = risk_from_tool_config({"definition_key": target.definition_key}).risk_level
+    if level == ToolRiskLevel.READ_ONLY:
         return pin.version, ("read",)
-    if risk.risk_level == ToolRiskLevel.WRITE_INTERNAL:
+    if level == ToolRiskLevel.WRITE_INTERNAL:
         return pin.version, ("read", "write")
     return pin.version, ("read", "write", "send", "delete")
 

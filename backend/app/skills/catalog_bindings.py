@@ -224,14 +224,6 @@ def mcp_config(tool: McpTool, server: McpServer) -> dict[str, Any]:
     }
 
 
-def reviewed(config: dict[str, Any]) -> dict[str, Any]:
-    """A run reads a remote tool's risk level from the annotations that were reviewed."""
-    approved = config.get("mcp_approved_definition")
-    if not isinstance(approved, dict):
-        return config
-    return {**config, "mcp_tool_metadata": approved.get("annotations")}
-
-
 async def without_blocked(
     db: AsyncSession, ctx: OrgContext, runtime_profile: str, configs: list[dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -240,7 +232,7 @@ async def without_blocked(
     kept: list[dict[str, Any]] = []
     blocked: list[dict[str, Any]] = []
     for config in configs:
-        (blocked if config_blocked(company, reviewed(config)) else kept).append(config)
+        (blocked if config_blocked(company, config) else kept).append(config)
     return kept, blocked
 
 
