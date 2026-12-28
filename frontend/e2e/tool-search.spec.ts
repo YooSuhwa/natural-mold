@@ -155,6 +155,7 @@ test('pin search approve and run one of 400 tools by name', async ({
     await expect(page.locator('[data-moldy-stop-button="true"]:visible')).toHaveCount(0, slow)
     const uncertain = page.getByText('결과 미확인', { exact: true })
     await expect(uncertain).toHaveCount(0, slow)
+    await errors.expectReadyForReload(conversation.id)
     await page.reload()
     await expect(answer).toBeVisible(slow)
     await expect(uncertain).toHaveCount(0, slow)
