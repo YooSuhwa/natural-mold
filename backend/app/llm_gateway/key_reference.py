@@ -14,14 +14,21 @@ def gateway_address(provider: str, base_url: str | None) -> bool:
 
 
 def key_stays_with_authz(
-    credential: Credential, provider: str, base_url: str | None, *, direct: bool = False
+    credential: Credential,
+    provider: str,
+    base_url: str | None,
+    *,
+    direct: bool = False,
+    redaction: bool = False,
 ) -> bool:
     """For an authorized saved connection, an empty key means 'bind its ID'.
 
     None still denotes a missing connection. An explicit address is evaluated before
-    choosing the transport, including when the address comes from a model row.
+    choosing the transport, including when the address comes from a model row. Only a masked
+    read (``redaction``) goes on with an expired key.
     """
-    require_current(credential)
+    if not redaction:
+        require_current(credential)
     return (
         not direct
         and gateway_address(provider, base_url)

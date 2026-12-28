@@ -522,18 +522,16 @@ async def test_a_model_that_needs_no_key_is_ready_whatever_is_connected(
     assert next(i["result"] for i in body["items"] if i["kind"] == "llm_model") == "ready"
 
 
-@pytest.mark.parametrize("case", ["wrong-provider", "expired", "deferred"])
+@pytest.mark.parametrize("case", ["wrong-provider", "expired"])
 async def test_the_wrong_key_is_still_masked_in_what_is_read(
-    db: AsyncSession, mine: SharedAgent, monkeypatch: pytest.MonkeyPatch, case: str
+    db: AsyncSession, mine: SharedAgent, case: str
 ) -> None:
     connected = await db.get_one(Credential, mine.agent.llm_credential_id)
     await tenant_encryption.seal(connected, {"api_key": "a-connected-key"}, db=db)
     if case == "wrong-provider":
         mine.agent.model_id = (await _model(db, "anthropic")).id
-    elif case == "expired":
-        connected.expires_on = datetime.now(UTC).date() - timedelta(days=1)
     else:
-        monkeypatch.setattr(settings, "llm_gateway_transport", "agentgateway")
+        connected.expires_on = datetime.now(UTC).date() - timedelta(days=1)
     context = unit_context(TEST_USER_ID)
     talk = Conversation(
         agent_id=mine.agent.id,

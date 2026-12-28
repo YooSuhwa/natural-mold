@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+import pytest
 from ag_ui.core import BaseEvent, EventType, TextMessageContentEvent, TextMessageEndEvent
 from langchain_core.language_models._compat_bridge import message_to_events
 from langchain_core.messages import AIMessage
@@ -117,6 +118,43 @@ def test_secret_split_across_fragments_is_never_emitted() -> None:
         for e in message(entities, {"type": "AIMessageChunk", "id": "m", "content": part})
     ] + entities.close(None)
     assert text(frames) == "응답 <redacted> 끝"
+
+
+PROVIDER_KEYS = [
+    "sk-proj-" + "a1B-c2D_" * 19,
+    "sk-ant-api03-" + "Zx9_yW8-" * 12,
+    "AIzaSy" + "q7R-t_" * 5 + "abc",
+]
+
+
+@pytest.mark.parametrize("key", PROVIDER_KEYS)
+@pytest.mark.parametrize("size", [1, 3, 7, 500])
+@pytest.mark.parametrize("ending", [" 끝", ""])
+def test_a_provider_key_nobody_opened_is_masked_across_fragments(
+    key: str, size: int, ending: str
+) -> None:
+    entities = PublicChatEntities("r", lambda _name, _id: True)
+    answer = f"생성형 AI 키는 {key}{ending}"
+    frames = [
+        e
+        for start in range(0, len(answer), size)
+        for e in message(
+            entities,
+            {"type": "AIMessageChunk", "id": "m", "content": answer[start : start + size]},
+        )
+    ] + entities.close(None)
+    assert text(frames) == f"생성형 AI 키는 <redacted>{ending}"
+
+
+def test_text_that_only_begins_like_a_key_arrives_whole() -> None:
+    entities = PublicChatEntities("r", lambda _name, _id: True)
+    parts = ["SK 하이닉스: sk", "-hyn", "ix-2026", " 그리고 AI", "가 s", "k", "ill을 A"]
+    frames = [
+        e
+        for part in parts
+        for e in message(entities, {"type": "AIMessageChunk", "id": "m", "content": part})
+    ] + entities.close(None)
+    assert text(frames) == "".join(parts)
 
 
 def test_source_event_is_stable_when_a_message_has_no_provider_id() -> None:

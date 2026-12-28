@@ -210,6 +210,7 @@ async def registered_bindings(
     access: AgentCredentialAccess,
     *,
     backup: bool = False,
+    redaction: bool = False,
 ) -> list[Binding] | None:
     """Only a model with no registered rows may fall back to the existing key policy.
 
@@ -223,6 +224,7 @@ async def registered_bindings(
         lambda credential: _company_usable(db, credential, agent, access),
         permits=access.permits_connection,
         backup=backup,
+        redaction=redaction,
     )
 
 
@@ -234,6 +236,7 @@ async def _bindings(
     *,
     permits: Callable[[UUID], bool] | None = None,
     backup: bool = False,
+    redaction: bool = False,
 ) -> list[Binding] | None:
     from app.agent_runtime.credential_resolution import usable_chat_key
 
@@ -268,10 +271,10 @@ async def _bindings(
             continue
         if not await can_use(cred):
             continue
-        if boundary.has_expired(cred):
+        if boundary.has_expired(cred) and not redaction:
             expired = cred
             continue
-        key = await usable_chat_key(cred, row)
+        key = await usable_chat_key(cred, row, redaction=redaction)
         if key is not None:
             bound.append(Binding(row, cred, key, model))
     if expired is not None and not bound and not backup:

@@ -104,7 +104,7 @@ async def collect_conversation_secret_values(
         collect_url_userinfo(getattr(model, "base_url", None), secrets)
         try:
             routes = await registered_bindings(
-                db, model, agent, AgentCredentialAccess(context, identity)
+                db, model, agent, AgentCredentialAccess(context, identity), redaction=True
             )
             for binding in routes or []:
                 secrets.update(collect_secret_values(binding.key))

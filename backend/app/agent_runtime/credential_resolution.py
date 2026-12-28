@@ -395,15 +395,12 @@ def needs_moderation_key(agent: Agent) -> bool:
 
 
 async def usable_chat_key(cred, model, *, automatic=False, direct=False, redaction=False):
-    if (
-        not redaction
-        and model is not None
-        and key_stays_with_authz(
-            cred,
-            model.provider,
-            getattr(model, "base_url", None),
-            direct=direct and model.provider == "openai",
-        )
+    if model is not None and key_stays_with_authz(
+        cred,
+        model.provider,
+        getattr(model, "base_url", None),
+        direct=direct and model.provider == "openai",
+        redaction=redaction,
     ):
         return ""
     if cred.definition_key == "openai_compatible":

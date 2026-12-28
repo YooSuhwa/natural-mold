@@ -9,6 +9,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
+from app.agent_runtime.protocol_redaction import unfinished_key
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError
 from app.marketplace.redaction import prepare_secret_values
 
@@ -142,6 +143,7 @@ def capture_partial_output(
                 crossing = raw.find(secret, max(0, cut - len(secret) + 1), cut + len(secret))
                 if 0 <= crossing < cut < crossing + len(secret):
                     cut = crossing
+        cut = unfinished_key(raw[:cut])
     safe = _public(raw[:cut], secrets)
     return PartialOutput(
         text=safe[:_MAX_TEXT],

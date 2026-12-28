@@ -39,6 +39,31 @@ async def test_authorized_official_chat_never_opens_the_provider_key_in_the_work
     assert await credential_resolution.usable_chat_key(credential, model) == "fixture-direct-key"
 
 
+@pytest.mark.parametrize("expired", [False, True])
+@pytest.mark.parametrize(
+    ("provider", "definition"),
+    [("openai", "openai"), ("anthropic", "anthropic"), ("google", "google_genai")],
+)
+async def test_masking_opens_only_the_keys_this_process_sends(
+    monkeypatch: pytest.MonkeyPatch, provider: str, definition: str, expired: bool
+) -> None:
+    credential = Credential(id=uuid4(), definition_key=definition, status="active")
+    if expired:
+        credential.expires_on = datetime.now(UTC).date() - timedelta(days=1)
+    model = SimpleNamespace(provider=provider, base_url=None)
+    opened = AsyncMock(return_value={"api_key": "fixture-direct-key"})
+    monkeypatch.setattr(credential_resolution, "open_values", opened)
+    monkeypatch.setattr(settings, "llm_gateway_transport", "agentgateway")
+    usable = credential_resolution.usable_chat_key
+    assert await usable(credential, model, redaction=True) == ""
+    opened.assert_not_awaited()
+    model.base_url = "https://registered.example.test/v1"
+    assert await usable(credential, model, redaction=True) == "fixture-direct-key"
+    monkeypatch.setattr(settings, "llm_gateway_transport", "direct")
+    model.base_url = None
+    assert await usable(credential, model, redaction=True) == "fixture-direct-key"
+
+
 @pytest.mark.parametrize("definition", ["openai", "http_bearer"])
 async def test_calendar_day_expiry_blocks_model_and_tool_operations_without_losing_masking(
     monkeypatch: pytest.MonkeyPatch,
@@ -404,7 +429,9 @@ async def test_chat_key_rejects_expired_direct_routes_until_replacement(
         await credential_resolution.usable_chat_key(saved, model, direct=force_direct)
     assert denied.value.code == "credential_expired" and denied.value.status == 403
     assert (
-        await credential_resolution.usable_chat_key(saved, model, redaction=True)
+        await credential_resolution.usable_chat_key(
+            saved, model, direct=force_direct, redaction=True
+        )
         == "before-fixture"
     )
     await seal(saved, {"api_key": "after-fixture", "base_url": address})

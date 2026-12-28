@@ -108,6 +108,17 @@ def test_display_limit_cannot_cut_through_a_run_secret() -> None:
     assert result.text == text
 
 
+def test_display_limit_cannot_cut_through_a_provider_key() -> None:
+    text = "x" * 16_360 + " "
+    result = capture_partial_output(
+        [_event("message-start", role="ai"), _delta(f"{text}AIza{'aB3-' * 8}xyz more")],
+        run_id="run",
+        thread_id="thread",
+        secret_values=[],
+    )
+    assert result.truncated and result.text == text
+
+
 def test_legacy_partial_is_display_only_after_an_earlier_tool_result() -> None:
     events = [
         {"event": "content_delta", "data": {"delta": "done"}},

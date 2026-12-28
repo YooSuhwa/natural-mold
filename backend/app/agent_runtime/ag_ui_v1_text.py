@@ -16,7 +16,11 @@ from ag_ui.core import (
 )
 
 from app.agent_runtime.message_utils import content_to_text
-from app.agent_runtime.protocol_redaction import REDACTED_SENSITIVE_FIELD
+from app.agent_runtime.protocol_redaction import (
+    REDACTED_SENSITIVE_FIELD,
+    mask_provider_keys,
+    unfinished_key,
+)
 from app.conversation_gate.runtime_ids import unambiguous_uuid
 from app.guardrails.detectors import detect
 from app.marketplace.redaction import replace_prepared_secret_values
@@ -41,10 +45,8 @@ def message_id(data: Mapping[str, Any]) -> str | None:
 
 def _stream_safe_text(text: str, secrets: tuple[str, ...]) -> tuple[str, str]:
     """Keep only a possible secret prefix across fragments, releasing ordinary text immediately."""
-    if not secrets:
-        return text, ""
     safe = replace_prepared_secret_values(text, secrets, placeholder=REDACTED_SENSITIVE_FIELD)
-    boundary = len(safe)
+    boundary = unfinished_key(safe)
     for secret in secrets:
         start = max(0, len(safe) - len(secret) + 1)
         index = safe.find(secret[0], start, boundary)
@@ -53,7 +55,7 @@ def _stream_safe_text(text: str, secrets: tuple[str, ...]) -> tuple[str, str]:
                 boundary = index
                 break
             index = safe.find(secret[0], index + 1, boundary)
-    return safe[:boundary], safe[boundary:]
+    return mask_provider_keys(safe[:boundary]), safe[boundary:]
 
 
 @dataclass(slots=True)
@@ -166,7 +168,7 @@ class PublicTextMessages:
         active_id = self._active.get(owner)
         if active_id is not None and self.messages.get((owner, active_id)) is msg:
             self._active.pop(owner)
-        events = self._delta(msg, owner, msg.pending)
+        events = self._delta(msg, owner, mask_provider_keys(msg.pending))
         msg.pending = ""
         if msg.opened:
             events.append(TextMessageEndEvent(message_id=msg.public_id, subagent_run_id=owner))

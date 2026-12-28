@@ -64,7 +64,9 @@ async def bind_fallback_credentials(
         ):
             bound.append({**entry, "api_key": None})
             continue
-        registered = await registered_bindings(db, target, agent, access, backup=True)
+        registered = await registered_bindings(
+            db, target, agent, access, backup=True, redaction=redaction
+        )
         if registered is not None:
             bound.extend(binding.candidate() for binding in registered)
             continue

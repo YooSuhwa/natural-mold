@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
+from string import ascii_letters, digits
 from typing import Any, Final
 
 from app.agent_runtime.memory_event_projection import MEMORY_EVENT_NAMES, MEMORY_TOOL_NAMES
@@ -74,13 +75,32 @@ ASSIGNMENT_KEY_RE: Final = re.compile(r"([A-Za-z0-9_-]+)")
 _VALUE_MASK_PATTERNS: Final = (
     (re.compile(r"\bBearer\s+[^\s;,)}\]\"']+", re.IGNORECASE), "Bearer <redacted>"),
     (re.compile(r"\beyJ[\w-]+\.[\w-]+\.[\w-]+"), "<redacted>"),
-    (re.compile(r"\bsk-(?:[A-Za-z0-9_-]+-)?[A-Za-z0-9]{20,}"), "<redacted>"),
     (re.compile(r"\b(moldy_(?:at|rt|csrf))=\S+", re.IGNORECASE), r"\1=<redacted>"),
     (
         re.compile(r"\b([a-z][a-z0-9+.\-]{0,31}://)[^/\s:@]+:[^/\s@]+(@)", re.IGNORECASE),
         r"\1<redacted>\2",
     ),
 )
+
+_KEY_CHARACTERS: Final = f"{ascii_letters}{digits}-_"
+_PROVIDER_KEY_RE: Final = re.compile(
+    r"(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{35,})"
+)
+_RANDOM_KEY_RE: Final = re.compile(r"AIza|sk-(?:ant|proj|svcacct|admin)-|[A-Za-z0-9]{20}")
+_KEY_START_RE: Final = re.compile(r"(?<![A-Za-z0-9])(?:sk-|AIza|(?:sk?|A(?:Iz?)?)\Z)")
+
+
+def mask_provider_keys(text: str) -> str:
+    """Mask OpenAI, Anthropic and Google keys by their form; nobody has to open the saved key."""
+    return _PROVIDER_KEY_RE.sub(
+        lambda key: REDACTED_SENSITIVE_FIELD if _RANDOM_KEY_RE.search(key[0]) else key[0], text
+    )
+
+
+def unfinished_key(text: str) -> int:
+    """Where text that is still arriving may have begun such a key, or its length."""
+    found = _KEY_START_RE.search(text, len(text.rstrip(_KEY_CHARACTERS)))
+    return found.start() if found else len(text)
 
 
 def redact_protocol_data(
@@ -237,7 +257,7 @@ def _redact_sensitive_string(data: str) -> str:
 def _mask_sensitive_values(data: str) -> str:
     for pattern, replacement in _VALUE_MASK_PATTERNS:
         data = pattern.sub(replacement, data)
-    return data
+    return mask_provider_keys(data)
 
 
 def _parse_json_container(data: str) -> Any | None:
