@@ -131,6 +131,7 @@ async def claim_trigger_run(
             {"message": trigger.input_message},
         )
     except GateRejected as exc:
+        code = "guardrail_blocked" if exc.reason == GateReason.POLICY_BLOCKED else exc.code
         failed = await trigger_service.start_trigger_run(
             db, trigger, source=source, firing_id=firing_id, admitted_message=REFUSED_INPUT_PREVIEW
         )
@@ -140,10 +141,8 @@ async def claim_trigger_run(
             run=failed,
             conversation=None,
             status="failed",
-            reason_code="guardrail_blocked"
-            if exc.reason == GateReason.POLICY_BLOCKED
-            else exc.code,
-            error_message=exc.message,
+            reason_code=code,
+            error_message=code,
             refused=True,
         )
         await db.refresh(failed)

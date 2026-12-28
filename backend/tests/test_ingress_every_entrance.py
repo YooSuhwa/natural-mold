@@ -36,6 +36,7 @@ from app.models.organization import Tenant
 from app.models.workflow import WorkflowRun
 from app.schemas.conversation_gate import SETTINGS_KEY, WEB_PUBLISHED_KEY, ConversationGateConfig
 from app.schemas.independent_chat_job import IndependentJobOut
+from app.schemas.trigger import TriggerResponse
 from app.security.ag_ui_delivery_envelope import (
     DeliveryIdentity,
     admit_private_delivery,
@@ -160,6 +161,8 @@ async def test_schedule_uses_the_checked_text_and_retains_the_source_digest(
     assert result.input_sha256 == hashlib.sha256(LATE.encode()).hexdigest()
     if block:
         assert not seen and result.reason_code == "guardrail_blocked"
+        await db.refresh(trigger)
+        assert TriggerResponse.model_validate(trigger).last_error == "guardrail_blocked"
     else:
         assert result.status == "success" and seen[0]["content"] == result.input_message
         assert "문의" in result.input_message

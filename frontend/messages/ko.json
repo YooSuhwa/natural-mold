@@ -2069,6 +2069,7 @@
     "triggerStopReason": {
       "failures": {
         "quota_exceeded": "사용 한도를 넘어 실행하지 못했어요. 한도를 확인한 뒤 다시 실행해 주세요.",
+        "guardrail_blocked": "회사의 보호 정책에 따라 실행하지 않았어요. 예약의 프롬프트에서 개인정보나 비밀번호를 빼 주세요.",
         "agent_emergency_stopped": "에이전트가 긴급 중지되어 실행하지 않았어요.",
         "agent_identity_error": "에이전트가 사용할 계정 설정이 맞지 않아 실행하지 못했어요. 에이전트 설정을 확인해 주세요.",
         "agent_model_missing": "에이전트에 연결된 모델이 없어요. 모델을 선택한 뒤 다시 실행해 주세요.",

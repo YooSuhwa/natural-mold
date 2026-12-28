@@ -2069,6 +2069,7 @@
     "triggerStopReason": {
       "failures": {
         "quota_exceeded": "The usage limit was reached, so it didn't run. Check the limit and run it again.",
+        "guardrail_blocked": "Your company's protection policy stopped this run. Remove personal information and passwords from the schedule's prompt.",
         "agent_emergency_stopped": "The agent is under an emergency stop, so it didn't run.",
         "agent_identity_error": "The agent's account settings don't allow this run. Check the agent settings.",
         "agent_model_missing": "The agent has no model. Choose a model and run it again.",
