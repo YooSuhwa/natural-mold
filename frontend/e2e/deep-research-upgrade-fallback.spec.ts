@@ -238,7 +238,7 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
         name: 'Updated Deep Research fixture',
         model_id: model.id,
         skill_ids: [updated.installed_skill_id],
-        tool_ids: [search.id],
+        tool_ids: [],
         system_prompt: 'Use the attached Deep Research skill to find sources.',
       }),
     )
@@ -248,6 +248,18 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
       }),
     )
     await page.goto(`/agents/${agent.id}/conversations/${basic.id}`)
+    const missingTool = page.getByText(/스킬에 필요한 도구가 연결되지 않았어요/)
+    await expect(missingTool).toBeVisible()
+    await testInfo.attach('missing-research-tool', {
+      contentType: 'image/png',
+      body: await page.screenshot({ animations: 'disabled' }),
+    })
+    await page.getByRole('button', { name: 'research_search 연결', exact: true }).click()
+    await expect(page.getByText('research_search 연결을 마쳤어요')).toBeVisible()
+    await expect(missingTool).toHaveCount(0)
+    expect(await apiGetJson(request, `${API_BASE}/api/agents/${agent.id}`)).toMatchObject({
+      tools: [{ id: search.id, call_name: 'research_search' }],
+    })
     const basicRun = await sendMessageForRun(page, basic.id, 'E2E_DEFAULT_TOOLS')
     await waitForRunStatus(request, basic.id, basicRun, 'completed', 90000)
     const stored = z
