@@ -1,3 +1,4 @@
+import re
 import shlex
 from pathlib import Path
 from typing import Any
@@ -108,3 +109,24 @@ def test_compose_shares_the_writable_audit_archive_at_the_configured_path(tls: b
             "${MOLDY_AUDIT_ARCHIVE_VOLUME:-audit_archive}",
             "rw",
         ), name
+
+
+def test_documented_commands_start_through_the_entrypoint_that_loads_the_secrets() -> None:
+    services = _deployment(tls=False)["services"]
+    started = {name for name, service in services.items() if "moldy-env" in _entrypoint(service)}
+    assert {*APP_SERVICES, "migrate"} <= started
+    documents = [ROOT / "README.md", ROOT / "README_KO.md", *(ROOT / "docs").glob("*.md")]
+    skipped = [
+        f"{path.relative_to(ROOT)}: {match[0]}"
+        for path in documents
+        for match in re.finditer(r"docker compose exec (?:-\S+ )*(\S+)", path.read_text())
+        if match[1] in started
+    ]
+    assert not skipped, "Use `docker compose run --rm <service> ...` instead:\n" + "\n".join(
+        skipped
+    )
+
+
+def _entrypoint(service: dict[str, Any]) -> list[str]:
+    value = service.get("entrypoint") or []
+    return value if isinstance(value, list) else [value]

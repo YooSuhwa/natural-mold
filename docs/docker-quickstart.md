@@ -194,9 +194,12 @@ OAuth 메타데이터 조회가 모두 `mcp-runtime`의 relay(`/relay/...`)를 �
 바꿔 실행하고, 터미널에서 비밀번호를 두 번 입력합니다.
 
 ```bash
-docker compose exec backend uv run --no-sync python -m app.seed.first_operator \
+docker compose run --rm backend uv run --no-sync python -m app.seed.first_operator \
   --email operator@example.com --name "첫 운영자"
 ```
+
+백엔드 명령은 `docker compose run --rm backend …`로 실행합니다. `docker compose exec`는 비밀값과
+DB 비밀번호를 읽는 시작 스크립트를 거치지 않아 설정 오류로 끝납니다.
 
 계정을 만들었으면 http://localhost:3000/login 에서 로그인합니다. 일반 사용자의 이메일 가입 인증과
 비밀번호 재설정을 사용하려면 [운영 가이드](operator-setup.md)에 따라 공개 주소와 테스트 수신 주소를
