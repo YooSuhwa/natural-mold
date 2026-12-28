@@ -278,6 +278,7 @@ async def get_tools_catalog(db: AsyncSession, context: OrgContext) -> list[dict[
         .join(McpServer, McpServer.id == McpTool.server_id)
         .where(
             private_scope_predicate(McpServer, context),
+            McpTool.enabled.is_(True),
             McpTool.review_state == "approved",
             McpServer.registration_state == "approved",
         )

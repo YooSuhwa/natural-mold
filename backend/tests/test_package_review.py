@@ -8,15 +8,18 @@ from uuid import UUID
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.mcp_tool_loader import _build_mcp_tools
 from app.credentials.creation import CredentialCreation
+from app.exceptions import AppError
 from app.marketplace.install.bindings import _materialize_mcp_tool_snapshot
 from app.mcp import review, sdk
+from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
 from app.services.chat.runtime_context import build_tools_config, get_agent_with_tools
+from app.services.tool_service import get_tools_catalog
 from app.tools.tiers import current_approval
 from tests.authz.d04_support import OTHER_USER_ID, add_server, seed_scope
 from tests.authz.e09_support import acting_as
@@ -53,10 +56,7 @@ def _review(tool: McpTool) -> tuple[Any, ...]:
     )
 
 
-@pytest.mark.parametrize("state", ["approved", "changed", "refused", "found", "rejected"])
-async def test_a_package_keeps_the_definition_and_the_review_of_a_checked_tool(
-    db: AsyncSession, state: str
-) -> None:
+async def _checked(db: AsyncSession, state: str) -> tuple[McpServer, McpTool]:
     await seed_scope(db)
     server, tool = await add_server(db)
     if state in ("found", "rejected"):
@@ -76,14 +76,79 @@ async def test_a_package_keeps_the_definition_and_the_review_of_a_checked_tool(
             expected_fingerprint=None,
         )
     await db.commit()
+    return server, tool
+
+
+async def _apply(db: AsyncSession, server: McpServer, *listed: dict[str, Any]) -> None:
+    await db.refresh(server)
+    await _materialize_mcp_tool_snapshot(db, server=server, payload={"tool_snapshot": [*listed]})
+    await db.commit()
+
+
+@pytest.mark.parametrize("state", ["approved", "changed", "refused", "found", "rejected"])
+async def test_a_package_keeps_the_definition_and_the_review_of_a_checked_tool(
+    db: AsyncSession, state: str
+) -> None:
+    server, tool = await _checked(db, state)
     before = _review(tool)
 
-    package = {"tool_snapshot": [_row("주문을 처리합니다")]}
-    await _materialize_mcp_tool_snapshot(db, server=server, payload=package)
-    await db.commit()
+    await _apply(db, server, _row("주문을 처리합니다"))
     await db.refresh(tool)
 
     assert _review(tool) == before
+
+
+@pytest.mark.parametrize("state", ["changed", "refused", "found", "rejected"])
+async def test_the_review_goes_on_when_a_package_drops_a_tool_and_lists_it_again(
+    client: AsyncClient, db: AsyncSession, state: str
+) -> None:
+    server, tool = await _checked(db, state)
+    before = _review(tool), review.is_usable(tool)
+
+    async def stored() -> tuple[tuple[Any, ...], bool]:
+        db.expire_all()
+        [row] = await db.scalars(select(McpTool).where(McpTool.name == "refund"))
+        return _review(row), review.is_usable(row)
+
+    await _apply(db, server)
+    assert await stored() == (before[0], False)
+    assert (await client.get("/api/mcp-servers/all-tools")).json() == []
+    offered = await get_tools_catalog(db, unit_context(TEST_USER_ID))
+    assert "refund" not in {item["name"] for item in offered}
+
+    await _apply(db, server, _row("주문을 처리합니다"))
+    assert await stored() == before
+
+
+async def test_a_tool_found_on_the_server_can_be_approved_after_a_package_without_it(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    server, tool = await _checked(db, "found")
+    path = f"/api/mcp-servers/{server.id}/tools/{tool.id}/review"
+    decision = {"decision": "approve", "fingerprint": tool.pending_fingerprint}
+
+    await _apply(db, server)
+
+    assert (await client.post(path, json=decision)).status_code == 200
+    [offered] = (await client.get("/api/mcp-servers/all-tools")).json()
+    assert offered["name"] == "refund"
+
+
+async def test_a_tool_a_package_dropped_during_a_review_counts_toward_the_limit(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.mcp.limits.MOST_TOOLS", 2)
+    server, _ = await _checked(db, "changed")
+    listed = [{**_row(FIRST), "name": name} for name in ("cancel", "exchange")]
+
+    with pytest.raises(AppError) as refused:
+        await _apply(db, server, *listed)
+    assert refused.value.code == "MARKETPLACE_INVALID_PACKAGE"
+    await db.rollback()
+
+    await _apply(db, server, listed[0])
+    names = await db.scalars(select(McpTool.name).order_by(McpTool.name))
+    assert list(names) == ["cancel", "refund"]
 
 
 async def test_a_check_brings_back_the_approved_definition_an_older_update_replaced(
@@ -103,7 +168,7 @@ async def test_a_check_brings_back_the_approved_definition_an_older_update_repla
 
 
 @pytest.mark.usefixtures("_review_member")
-@pytest.mark.parametrize("how", ["update", "overwrite_existing", "reuse_or_update"])
+@pytest.mark.parametrize("how", ["update", "overwrite_existing", "reuse_or_update", "listed again"])
 async def test_a_changed_tool_stays_blocked_after_the_package_is_applied_again(
     client: AsyncClient,
     db: AsyncSession,
@@ -148,15 +213,23 @@ async def test_a_changed_tool_stays_blocked_after_the_package_is_applied_again(
     asked = await _pending(server_id)
     assert (await _decide(client, test_app, asked.id, APPROVE)).status_code == 200
     assert (await client.post(f"{server}/test")).json()["success"] is True
-    db.expire_all()
-    tool = (await db.scalars(select(McpTool).where(McpTool.server_id == server_id))).one()
-    tool_id = tool.id
-    await allow_registered_call(db, tool)
+
+    async def stored() -> McpTool:
+        db.expire_all()
+        return (await db.scalars(select(McpTool).where(McpTool.server_id == server_id))).one()
+
+    async def allowed() -> dict[str, list[str]]:
+        """The tool as it is now, allowed by the company in advance, for an agent to take."""
+        tool = await stored()
+        links = {"mcp_tool_ids": [str(tool.id)]}
+        await allow_registered_call(db, tool)
+        return links
+
     agent = {
         "name": "A",
         "system_prompt": "p",
         "model_id": await _create_model(client),
-        "mcp_tool_ids": [str(tool_id)],
+        **await allowed(),
     }
     agent_id = UUID((await client.post("/api/agents", json=agent)).json()["id"])
 
@@ -169,10 +242,10 @@ async def test_a_changed_tool_stays_blocked_after_the_package_is_applied_again(
         configs = await build_tools_config(loaded, context=context, db=db)
         for built in await _build_mcp_tools(configs):
             await built.ainvoke({"type": "tool_call", "id": "c", "name": built.name, "args": {}})
-        stored = await db.get_one(McpTool, tool_id)
-        approval = await current_approval(db, TEST_TENANT_ID, f"mcp:{tool_id}")
+        tool = await stored()
+        approval = await current_approval(db, TEST_TENANT_ID, f"mcp:{tool.id}")
         assert approval is not None
-        return len(sent), stored.pending_definition is not None, approval.preapproved
+        return len(sent), tool.pending_definition is not None, approval.preapproved
 
     assert await ask() == (1, False, True)
     live[:] = [sdk.ToolDefinition("refund", LATER, FORM)]
@@ -180,18 +253,29 @@ async def test_a_changed_tool_stays_blocked_after_the_package_is_applied_again(
     assert await ask() == (1, True, False)
     card = await _pending(server_id)
 
-    if how == "update":
+    async def update() -> None:
         with acting_as(test_app, ADMIN, TEST_ORG_ID):
             path = f"{ITEMS}/{item}/versions/from-mcp/{source_id}"
             assert (await client.post(path, json={})).status_code == 200
         path = f"/api/marketplace/installations/{installed['id']}/update"
         assert (await client.post(path, json={"strategy": "overwrite"})).status_code == 200
+
+    if how == "update":
+        await update()
+    elif how == "listed again":
+        await db.execute(delete(McpTool).where(McpTool.server_id == source_id))
+        await db.commit()
+        await update()
+        db.add(McpTool(server_id=source_id, **_row(FIRST)))
+        await db.commit()
+        await update()
+        links = await allowed()
+        assert (await client.put(f"/api/agents/{agent_id}", json=links)).status_code == 200
     else:
         await install(how)
-    assert await ask() == (1, True, False)
+    assert await ask() == (1, True, how == "listed again")
 
     assert (await _decide(client, test_app, card.id, APPROVE)).status_code == 200
-    db.expire_all()
-    await allow_registered_call(db, await db.get_one(McpTool, tool_id))
+    await allow_registered_call(db, await stored())
     assert await ask() == (2, False, True)
-    assert (await db.get_one(McpTool, tool_id)).description == LATER
+    assert (await stored()).description == LATER

@@ -233,6 +233,10 @@ async def _materialize_mcp_tool_snapshot(
     (``reuse_or_update``) where re-applying publish defaults would be
     surprising. New tools and snapshot pruning still follow the defaults.
 
+    A tool the package no longer lists is deleted, unless a manager has yet to approve a version
+    of it or refused one. That one stays, out of reach of agents, and its review goes on when
+    the package lists it again.
+
     Known limitation (design §6.1): snapshot tools trust the publisher's
     ``name``/``description``/``input_schema`` verbatim — until a real MCP
     discovery run validates the server, phantom tools (entries the server
@@ -288,21 +292,24 @@ async def _materialize_mcp_tool_snapshot(
                 tool.enabled = enabled
             tool.last_seen_at = _now()
         kept[name] = tool
+    dropped = [tool for tool in existing_tools if tool.name not in kept]
     with _within_limits():
-        check(review.taken(kept.values()), before)
+        check(review.taken([*kept.values(), *filter(review.has_unapproved, dropped)]), before)
 
     if snapshot_present:
         unlinked: set[uuid.UUID] = set()
-        for tool in existing_tools:
-            if tool.name not in kept:
-                linked = select(AgentMcpToolLink.agent_id).where(
-                    AgentMcpToolLink.mcp_tool_id == tool.id
-                )
-                unlinked |= set(await db.scalars(linked))
-                await db.execute(
-                    delete(AgentMcpToolLink).where(AgentMcpToolLink.mcp_tool_id == tool.id)
-                )
+        for tool in dropped:
+            linked = select(AgentMcpToolLink.agent_id).where(
+                AgentMcpToolLink.mcp_tool_id == tool.id
+            )
+            unlinked |= set(await db.scalars(linked))
+            await db.execute(
+                delete(AgentMcpToolLink).where(AgentMcpToolLink.mcp_tool_id == tool.id)
+            )
+            if not review.has_unapproved(tool):
                 await db.delete(tool)
+            elif tool.review_state == "approved":
+                tool.enabled = False
         for agent_id in sorted(unlinked, key=lambda item: item.bytes):
             if context is not None:
                 await sync_agent_delegations(db, context, agent_id)
