@@ -268,7 +268,8 @@ bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full \
 These files run in the regular shards. Check an agent's saved tool connection, the approval
 inbox and the caller's conversation after the user edits, approves or refuses a request.
 Compare the history of the parent conversation with the shared view. Exercise pre-approval
-changes, multiple accounts, removal of a default connection, saved pins and call limits.
+changes, scheduled runs, multiple accounts, removal of a default connection or a connected
+member, saved pins and call limits.
 These browser checks use local tools. The PostgreSQL tests cover concurrent approvals and
 worker termination after a send. The workflow test checks the outer permission before the
 workflow's own approval. The search test exercises pinning and discovery among 400 tools.
@@ -279,8 +280,10 @@ bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full \
   e2e/gateway-approval-history.spec.ts \
   e2e/gateway-approval-inbox.spec.ts \
   e2e/gateway-approval-policy.spec.ts \
+  e2e/gateway-approval-schedule.spec.ts \
   e2e/gateway-approval-tools.spec.ts \
   e2e/gateway-accounts.spec.ts \
+  e2e/gateway-accounts-exit.spec.ts \
   e2e/gateway-accounts-search.spec.ts \
   e2e/gateway-accounts-limits.spec.ts \
   e2e/workflow-chat-tool.spec.ts \
