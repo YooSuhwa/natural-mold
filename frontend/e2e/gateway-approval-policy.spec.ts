@@ -68,14 +68,14 @@ test('사전 허용을 해제한 뒤 오래된 설정으로 되돌릴 수 없고
 
     await page.goto(chat.path)
     await send(page, names.prompt)
-    await approve(names.weather)
+    await approve(daily.weather.name)
     await expect(answer).toBeVisible(slow)
     await waitIdle(request, chat)
     expect(daily.visits).toEqual(['/weather', '/rates'])
 
     await send(page, names.prompt + ' 다시 조회')
     await expect(
-      card.filter({ hasText: names.weather }).last().getByTestId('approval-approve-button'),
+      card.filter({ hasText: daily.weather.name }).last().getByTestId('approval-approve-button'),
     ).toBeEnabled(slow)
     expect(daily.visits).toEqual(['/weather', '/rates'])
     const other = await page.context().newPage()
@@ -99,13 +99,13 @@ test('사전 허용을 해제한 뒤 오래된 설정으로 되돌릴 수 없고
     }
     await editPolicy(page, url, tool, false)
     await page.goto(chat.path)
-    await approve(names.weather)
+    await approve(daily.weather.name)
     await expect(
-      card.filter({ hasText: names.rates }).last().getByTestId('approval-approve-button'),
+      card.filter({ hasText: tool.name }).last().getByTestId('approval-approve-button'),
     ).toBeEnabled(slow)
     expect(daily.visits).toEqual(['/weather', '/rates', '/weather'])
     await page.reload()
-    await approve(names.rates)
+    await approve(tool.name)
     await expect(answer).toHaveCount(2, slow)
     await waitIdle(request, chat)
     await page.reload()
@@ -150,8 +150,11 @@ test('사전 허용한 도구의 주소가 달라지면 옛 화면의 저장을 
     await page.goto(chat.path)
     await send(page, names.prompt)
     const cards = page.getByRole('group', { name: ko.chat.approval.approvalRequired, exact: true })
-    await cards.filter({ hasText: names.weather }).getByTestId('approval-approve-button').click()
-    const review = cards.filter({ hasText: names.rates })
+    await cards
+      .filter({ hasText: daily.weather.name })
+      .getByTestId('approval-approve-button')
+      .click()
+    const review = cards.filter({ hasText: tool.name })
     await expect(review).toContainText(daily.origin, slow)
     await expect(review).not.toContainText('source=branch')
     expect(daily.visits).toEqual(['/weather'])

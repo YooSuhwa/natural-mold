@@ -1,7 +1,7 @@
 import type { APIRequestContext, Page } from '@playwright/test'
 import { z } from 'zod'
 import ko from '../../messages/ko.json'
-import { API_BASE, apiJson, expect } from '../fixtures'
+import { API_BASE, apiGetJson, apiJson, expect } from '../fixtures'
 import { button, slow, type Resources } from './gateway-approval'
 import { detail, type Tool } from './gateway-approval-http'
 
@@ -44,7 +44,7 @@ export async function editPolicy(page: Page, url: string, tool: Tool, enabled: b
   const version = await listed.headerValue('etag')
   expect(version).toBeTruthy()
   const saved = policies
-    .parse(await apiJson(listed, '도구별 정책 목록'))
+    .parse(await apiGetJson(page.request, url))
     .policies.find((item) => item.resource_key === key)
   const add = page.getByRole('combobox', { name: p.add, exact: true })
   await expect(add).toBeEnabled(slow)
