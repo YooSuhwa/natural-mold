@@ -10,6 +10,7 @@ import {
   saveCompanyPolicy,
 } from './helpers/company-guardrails'
 import { composer, createGatewayChat, expectAnswer, ready, send } from './helpers/gateway-basics'
+import { gateChoice } from './helpers/gateway-controls'
 
 const gate = z.object({
   configured: z.record(z.string(), z.unknown()),
@@ -37,15 +38,12 @@ async function restoreGate(
 async function publish(page: Page, url: string, mode: 'observe' | 'enforce' | 'off') {
   const label = { observe: '관찰', enforce: '강제 적용', off: '사용 안 함' }[mode]
   await page.goto('/settings/company/guardrails')
-  const selected = page
-    .getByRole('group', { name: '웹 채팅 보호 모드' })
-    .getByRole('button', { name: label, exact: true })
+  const selected = gateChoice(page, '진입 검사', label)
   await selected.click()
-  if (mode === 'enforce') {
-    await page
-      .getByRole('group', { name: '개인정보를 감지했을 때' })
-      .getByRole('button', { name: '전체 차단' })
-      .click()
+  if (mode === 'observe') {
+    await gateChoice(page, '도구 카드, 공유 링크와 실행 기록', '민감한 내용 가리기').click()
+  } else if (mode === 'enforce') {
+    await gateChoice(page, '개인정보를 감지했을 때', '전체 차단').click()
     await page.getByRole('switch', { name: '원문 보관 금지' }).click()
   }
   const [saved] = await Promise.all([

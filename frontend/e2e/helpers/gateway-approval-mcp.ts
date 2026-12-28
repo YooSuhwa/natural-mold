@@ -9,8 +9,8 @@ const tool = {
   annotations: { destructiveHint: true },
   inputSchema: {
     type: 'object',
-    properties: { query: { type: 'string' }, api_key: { type: 'string' } },
-    required: ['query', 'api_key'],
+    properties: { query: { type: 'string' }, access_token: { type: 'string' } },
+    required: ['query', 'access_token'],
   },
 }
 
@@ -21,7 +21,7 @@ const message = z.object({
     .object({
       protocolVersion: z.string().optional(),
       name: z.string().optional(),
-      arguments: z.object({ query: z.string(), api_key: z.string() }).optional(),
+      arguments: z.object({ query: z.string(), access_token: z.string() }).optional(),
     })
     .optional(),
 })
@@ -66,7 +66,8 @@ export async function localDirectory() {
           reply({ tools: [tool] })
         } else if (method === 'tools/call' && params?.name === tool.name && params.arguments) {
           const area =
-            /^fixture-only-(north|west|south)$/.exec(params.arguments.api_key)?.[1] ?? 'invalid'
+            /^fixture-only-(north|west|south)$/.exec(params.arguments.access_token)?.[1] ??
+            'invalid'
           delivered.push({ area, query: params.arguments.query })
           const release = pending
           pending = undefined
