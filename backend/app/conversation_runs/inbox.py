@@ -50,7 +50,11 @@ from app.conversation_runs.sources import (
     WebInputPath,
 )
 from app.exceptions import AppError
-from app.guardrails.pinning import pin_admission_guardrails
+from app.guardrails.pinning import (
+    ADMISSION_METADATA_KEY,
+    mark_unpinned_input,
+    pin_admission_guardrails,
+)
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
@@ -341,12 +345,21 @@ async def post_to_inbox(
         raise GateRejected(GateReason.INVALID_ADMISSION)
     receipt = await _record_post(db, post, verified, checked_change)
     if receipt.created and receipt.input is not None:
-        pin_admission_guardrails(receipt.input, verified)
+        if _run_is_held_to_the_input_policy(post, scope):
+            pin_admission_guardrails(receipt.input, verified)
+        else:
+            mark_unpinned_input(receipt.input, scope.tenant_id)
     if receipt.created and isinstance(post, AgentInput):
         from app.conversation_gate.observations import record_input
 
         await record_input(db, verified)
     return receipt
+
+
+def _run_is_held_to_the_input_policy(post: InboxPost, scope: GateScope) -> bool:
+    if isinstance(post, StartedInput):
+        return ADMISSION_METADATA_KEY in (post.run.metadata_json or {})
+    return isinstance(post, AgentInput) or scope.path == "web_ingress"
 
 
 async def _record_post(

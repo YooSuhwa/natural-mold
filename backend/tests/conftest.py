@@ -138,6 +138,22 @@ async def unconfigured_company(db: AsyncSession) -> None:
     await db.commit()
 
 
+@pytest.fixture
+def new_company(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Create the unit company with the settings sign-up gives, input inspection included."""
+    from app.conversation_gate.policy import new_company_gate_settings
+    from tests.authz import unit_scope_fixture
+
+    monkeypatch.setattr(unit_scope_fixture, "legacy_chat_settings", new_company_gate_settings)
+
+
+@pytest.fixture(params=["inspection_off", "new_company"])
+def each_company(request: pytest.FixtureRequest) -> None:
+    """Run the test in a company that opted out of input inspection and in a new one."""
+    if request.param == "new_company":
+        request.getfixturevalue("new_company")
+
+
 @pytest.fixture(autouse=True)
 def _stub_llm_credential_resolution(monkeypatch):
     """Bypass the per-user credential gate in chat/trigger tests.
