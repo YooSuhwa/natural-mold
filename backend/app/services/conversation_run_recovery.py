@@ -296,6 +296,7 @@ async def _recover(
             return False
         from app.authz.connection_pins import pinned_profiles, run_profiles
 
+        can_take_over = bool(run.recovery_runtime_digest)
         user = queue_current_user(owner)
         try:
             with (
@@ -304,7 +305,7 @@ async def _recover(
                     if recovery_digest_version(run) == 2 and not room
                     else credentials_as_stored()
                 ),
-                pinned_profiles(await run_profiles(db, run)),
+                pinned_profiles(await run_profiles(db, run) if can_take_over else None),
                 recovery_prompt_time(run.started_at),
                 basic_tools_scope(run.metadata_json),
             ):
@@ -396,7 +397,7 @@ async def _recover(
                     await model_supports_vision(db, cfg.model_id),
                 ),
             )
-        if not run.recovery_runtime_digest:
+        if not can_take_over:
             await _stop(db, run, await _unpinned_stop_code(db, run.id))
             return False
         if (
