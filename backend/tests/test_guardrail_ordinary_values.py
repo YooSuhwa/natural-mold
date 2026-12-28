@@ -141,6 +141,18 @@ client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
         "password: *default_password",
         're.search(r"password=(\\S+)", line)',
         "https://example.com/list?key=created-at",
+        "비밀번호: 최초 로그인 후 직접 설정",
+        "초기 비밀번호: 사번 뒤 네 자리",
+        "API 키: 팀장 승인 후 발급",
+        "- API 키: 분기마다 교체, 담당은 플랫폼팀",
+        "API key: 32-character hexadecimal string, shown once at creation",
+        "- password: 사용자 비밀번호(해시로 저장)",
+        "- 비밀번호: 공백만 입력 → 오류 문구 표시",
+        "지금은 '비밀번호: 필수 입력'이라고 나와.",
+        'password = "<set in production>"',
+        'api_key: SecretStr = SecretStr("")',
+        "초대 링크는 `/invite?token=<초대 토큰>` 형태입니다.",
+        "SLACK_BOT_TOKEN=xoxb-your-token",
     ],
 )
 def test_text_about_a_credential_is_not_a_secret(text: str) -> None:
@@ -243,6 +255,11 @@ def test_text_about_a_credential_is_not_a_secret(text: str) -> None:
             "AWS_SECRET_ACCESS_KEY:\n  " + "wJalrXUtnFEMIK7MDENG/fictional0042abcdef",
             "wJalrXUtnFEMIK7MDENG",
         ),
+        ('api_key: SecretStr = SecretStr("zq81fictional0042")', "zq81fictional0042"),
+        ("비밀번호: hunter22, 최초 로그인 후 직접 설정", "hunter22"),
+        ("비밀번호: 최초 hunter22 로 설정", "hunter22"),
+        ("지금은 '비밀번호: hunter22'라고 나와.", "hunter22"),
+        ("SLACK_BOT_TOKEN=" + "xoxb-your-8412067395-token", "8412067395"),
     ],
 )
 def test_the_credential_itself_is_still_a_secret(text: str, secret: str) -> None:
@@ -272,6 +289,13 @@ def test_a_key_is_hidden_whole_wherever_the_value_before_it_stops_being_read(lab
     for length in range(200, 330):
         text = f"비밀번호: hunter2 {('설명 ' * 120)[:length]} {label}{key} 끝"
         assert key[-10:] not in mask_secret_spans(text), length
+
+
+def test_a_long_paragraph_about_a_password_is_not_a_secret_wherever_it_is_cut() -> None:
+    rule = "영문과 숫자를 섞어 주시고 자리를 비울 때는 화면을 잠가 주세요 "
+    for length in range(1, 40):
+        text = f"비밀번호: 사내 규정에 따라 {'아' * length}주 길게 정하고 {rule * 9}"
+        assert mask_secret_spans(text) == text, length
 
 
 @pytest.mark.parametrize(

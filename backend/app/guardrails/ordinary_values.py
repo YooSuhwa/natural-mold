@@ -50,6 +50,7 @@ _LOOKUP: Final = re.compile(r"(?:\.|->|::)(?:get|read|load|fetch|find|lookup)[A-
 _SECTION: Final = re.compile(
     r"(?:\.|->|::)(?:get|read|load|fetch)[A-Za-z_]*\(\s*[\"'][a-z_.-]+[\"']\s*,\s*\Z"
 )
+_NAMED_ARGUMENT: Final = re.compile(r"(?<!getenv)(?<!environ\.get)\([^()=]*,\s*\Z")
 _HOLDS_VALUE: Final = re.compile(
     r"pass|pwd|secret|token|key|cred|value|default|example|initial|const"
 )
@@ -66,6 +67,7 @@ _ONE_TYPE = (
 )
 _TYPE: Final = re.compile(rf"{_ONE_TYPE}(?:\s*\|\s*{_ONE_TYPE})*")
 _TYPE_WORD: Final = re.compile(rf"(?i:\b{_TYPE_NAME}\b)")
+_TYPE_CALL: Final = re.compile(r"(?:str|SecretStr|SecretBytes|String)\(")
 _AFTER_TYPE: Final = re.compile(r"\s*(?:\Z|[(){}\[\]?:,;]|[가-힣])|\s+[|&#/-]")
 _DEFAULT: Final = re.compile(r"\s*=(?!=)\s*")
 _OPERATOR: Final = re.compile(r"[=>]+[ \t]*")
@@ -81,12 +83,13 @@ _BRACES: Final = re.compile(r"\{(?:[^{}]|\{[^{}]*\})*\}")
 
 _ENV_NAME = r"(?:[A-Z]+(?:_[A-Z]+)*(?:_\d{1,2})?|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_[A-Z]+)"
 _CREDENTIAL_LABEL = (
-    r"(?i:password|passwd|passphrase|secret|token|(?:api[-_ ]?)?key|비밀번호|암호|키|값)"
+    r"(?i:password|passwd|passphrase|secret|token|(?:api[-_ ]?)?key|비밀번호|암호|키|값|토큰|코드)"
 )
 _PLACEHOLDER: Final = re.compile(
     rf"\$\{{[^{{}}\"']*\}}|\$\{{\{{[^{{}}\"']*\}}\}}|=?\{{\{{[^{{}}\"']*\}}\}}|\$\([^()]*\)"
     rf"|\${_ENV_NAME}|%[A-Z]+(?:_[A-Z]+)*%|%s|%\([A-Za-z_]+\)s|\?"
-    rf"|<(?=[^<>]*{_CREDENTIAL_LABEL})[A-Za-z_\- 가-힣]*>"
+    rf"|<(?=[^<>]*{_CREDENTIAL_LABEL})[A-Za-z_\- 가-힣]*>|<[A-Za-z가-힣]+(?: [A-Za-z가-힣]+)+>"
+    r"|(?:sk|xox[a-z]|xapp|ghp)[-_](?:\.{3,}|…+|[xX]{3,}|your(?:-[a-z]+)+)"
     rf"|(?i:your)(?:[-_ ][A-Za-z]+)*[-_ ]{_CREDENTIAL_LABEL}(?:[-_ ]here)?"
     r"|(?=[A-Z_]*(?:KEY|PASS|PWD|SECRET|TOKEN|CRED))[A-Z]+(?:_[A-Z]+)+"
     r"|\*(?=[a-z_-]*(?:pass|pwd|secret|key|token|cred))[a-z]+(?:[_-][a-z]+)+"
@@ -100,7 +103,7 @@ _STATUS: Final = re.compile(
 )
 _RULE: Final = re.compile(
     r"(?i:(?:(?:string|value|field|input|data)\s+)?(?:must|should|needs?|has|have)\b"
-    r"|at\s+(?:least|most)\b|min(?:imum)?\b|max(?:imum)?\b|between\b|up\s+to\b|\d{1,3}(?:\s*[-~–]\s*\d{1,3})?\s+(?=[a-z]))"
+    r"|at\s+(?:least|most)\b|min(?:imum)?\b|max(?:imum)?\b|between\b|up\s+to\b|\d{1,3}(?:\s*[-~–]\s*\d{1,3})?\s+(?=[a-z])|\d{1,3}-(?=[a-z]))"
     r".*\b(?i:characters?|chars?|letters?|digits?|numbers?|symbols?|words?|long|length)\b.*",
     re.DOTALL,
 )
@@ -142,6 +145,9 @@ _CLAUSE: Final = re.compile(
     r"must|should|can|cannot|could|may|might|will|would|needs?|has|have|are|it|them|your|our|the|an?"
     r"|this|that|these|those|any|all|each|every|no|not"
 )
+_NAMES_FIELD: Final = re.compile(
+    r"(?i:(?:[a-z][a-z'’-]*\s+){1,4}(?:password|passphrase|secret|token|key)s?(?![\w-]))"
+)
 _REMARK: Final = re.compile(r"\S{2,}(?<=[,.;!?~…])\s|\S+\s+\(")
 _TELLS_VALUE: Final = re.compile(
     r"(?:\b(?:to|is|was|as|be|called|it['’]s)\s+|[,:;(–—]\s*)([a-z'’-]+)[.!)]*\Z"
@@ -171,7 +177,7 @@ _VALUE_FIRST: Final = re.compile(
     rf"\S+?(?:{_COPULA}|이고|이며|인데)[.,!~…]*(?:\s|\Z)"
     rf"|.*\s(?:{_COPULA}|야|이고|이며|인데|인가요|이?라고|으?로)(?:[\s.,!?~…]|\Z)"
 )
-_NOTE_END: Final = re.compile(r"[\n`]|[ \t]\|(?=\s|\Z)")
+_NOTE_END: Final = re.compile(r"[\n`→]|['’](?=[가-힣])|[ \t]\|(?=\s|\Z)")
 _NOTE_WORD: Final = re.compile(
     r"[\"'“”‘’(\[]*(?:(?:변경|재설정|초기화|확인|참고|문의|동일|별도|필수|선택|생략"
     r"|발급|입력|공유|요청)"
@@ -197,7 +203,8 @@ _NOTE: Final = re.compile(
 _GIVES_VALUE: Final = re.compile(
     r"(?<![A-Za-z\d가-힣])([A-Za-z\d가-힣]+?)\s?(?:으로|로)"
     r"\s*(?:설정|변경|바꿔|바꿨|바꾸|지정|등록|입력|사용|해(?!시|석|제|독)|하|했|할|부탁)"
-    r"|[은는]\s+([가-힣]+?)(?:입니다|이에요|예요|이야|이다)?[.!~…]*\Z"
+    r"|(?:비밀번호|패스워드|암호|비번|키|값|것|건|거|지금|현재|오늘|이번|임시)[은는]?\s+([가-힣]+?)(?:입니다|이에요|예요|이야|이다)[.!~…]*\Z"
+    r"|(?:비밀번호|패스워드|암호|비번|키|값|것|건|거|지금|현재)[은는]\s+([가-힣]+?)[.!~…]*\Z"
     r"|(?<![A-Za-z가-힣])([A-Za-z가-힣]+?)이?라고(?=\s)"
     r"|맞(?:나요|죠|지|아요|습니까)"
 )
@@ -243,7 +250,10 @@ _CHAIN: Final = re.compile(
 _BREAK: Final = re.compile(r"[\r\n\"'()\[\]{},;`]")
 _CHAINED: Final = re.compile(r"\s*\.[A-Za-z_]+\(")
 _INPUT_VALUE: Final = re.compile(r"(?:e|evt|event)\.(?:target|currentTarget)\.value")
-_ARGUMENT_LINE: Final = re.compile(r"[ \t]*+(?:,|(?:#[^\r\n]*)?(?:\r?\n|\Z))")
+_ARGUMENT_LINE: Final = re.compile(
+    r"(?:[ \t]+(?:or|and|if|else|\|\||\?\?)[ \t]+[A-Za-z_][\w.]*)*"
+    r"[ \t]*+(?:,|(?:#[^\r\n]*)?(?:\r?\n|\Z))"
+)
 _ARGUMENTS: Final = re.compile(r"\s*(?:[A-Za-z_]\w*(?:\s*[=:]\s*[^,\n]*|(?:\.\w+)*),[ \t]*)*")
 _CHOICE: Final = re.compile(r"\?\s*[\"']?\Z")
 _CHOSEN: Final = re.compile(r"[A-Za-z_ -]+")
@@ -296,16 +306,20 @@ def ordinary_signature(match: re.Match[str]) -> bool:
     found = match[0]
     if found[0] in "?&#":
         given = found.partition("=")[2]
+        start = match.end() - len(given)
         value = re.split(r"[\"'`]|[^\x21-\x7e]", given, maxsplit=1)[0].rstrip(",;:)]!")
         return (
             given > "\x7f"
             or _public_code(match)
             or any(_PLACEHOLDER.fullmatch(text) for text in (value, value.rstrip(".")))
+            or (given[:1] == "<" and _PLACEHOLDER.match(match.string, start) is not None)
         )
     if found.endswith("@"):
         login = found[:-1].partition("://")[2]
         password = login.partition(":")[2]
         return any((_SAMPLE_LOGIN.fullmatch(login), _PLACEHOLDER.fullmatch(password)))
+    if _PLACEHOLDER.fullmatch(found):
+        return True
     return found.startswith("sk-") and _titled(match)
 
 
@@ -362,7 +376,8 @@ def _korean_sentence(words: list[str]) -> bool:
         _PREDICATE.fullmatch(words[-1])
         or (len(words) > 2 and note.endswith(("?", "？")))
         or _OBJECT_NOUN.search(note)
-        or (linked and _NOTE.fullmatch(words[-1]))
+        or len(words) > 2
+        or _NOTE.fullmatch(words[-1])
     )
     if not ended or _VALUE_FIRST.match(note) or _states_value(note):
         return False
@@ -377,9 +392,11 @@ def _sentence(text: str) -> bool:
 
     A password alone on its line, or one followed by a remark, is not.
     """
-    words = _TERM.sub("Term", _COUNT.sub("개수", text)).split()
+    words = re.sub(r"(?<=[가-힣])\(", " (", _TERM.sub("Term", _COUNT.sub("개수", text))).split()
     if _REMARK.match(text) or not all(_PROSE_WORD.fullmatch(word) for word in words):
         return False
+    if _NAMES_FIELD.match(" ".join(words)):
+        return True
     english = next((at for at, word in enumerate(words) if re.search(r"[가-힣]", word)), len(words))
     if english > 2:
         return _english_sentence(words[:english])
@@ -470,7 +487,7 @@ def _code_literal(before: str, value: str) -> bool:
         or looked_up
         or (_LOOKUP.search(before) is not None and re.fullmatch(r"[A-Za-z_.-]+", value) is not None)
     )
-    if looked_up and _SECTION.search(before):
+    if looked_up and (_SECTION.search(before) or _NAMED_ARGUMENT.search(before)):
         return True
     option = re.search(r"[(,]\s*([a-z_]+)\s*=\s*\Z", before)
     if option and re.fullmatch(r"[A-Za-z_]+", value) and not _HOLDS_VALUE.search(option[1]):
@@ -540,6 +557,9 @@ def _spans_at(text: str, start: int, key: str) -> list[Span] | None:
     if literal and literal.lastindex:
         inner = literal.group(literal.lastindex)
         return [] if describes(inner) else [literal.span(literal.lastindex)]
+    note = _NOTE_END.split(text[start : start + _LONGEST_NOTE], maxsplit=1)[0].strip()
+    if _rule(note) or _sentence(note):
+        return []
     expression = _expression(text, start)
     if not _ends_at(text, start + len(expression)):
         return None
@@ -547,10 +567,7 @@ def _spans_at(text: str, start: int, key: str) -> list[Span] | None:
         for names in (_CONFIG_NAME, _TERM):
             expression = names.sub(lambda name: re.sub(r"\d", "n", name[0]), expression)
     line = expression.split("\n", 1)[0]
-    note = _NOTE_END.split(text[start : start + _LONGEST_NOTE], maxsplit=1)[0].strip()
-    if _rule(note) or _sentence(note):
-        return []
-    end = None if expression.startswith("str(") else _type_end(expression)
+    end = None if _TYPE_CALL.match(expression) else _type_end(expression)
     if end is not None:
         default = _DEFAULT.match(expression, end)
         if default:
