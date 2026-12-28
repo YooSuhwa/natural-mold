@@ -30,7 +30,11 @@ from app.conversation_gate.room_control_protocol import (
 )
 from app.conversation_gate.stream_text import checked_prefix
 from app.conversation_gate.tool_repair import REPAIR_NODE, is_reset
-from app.conversation_gate.web_content import checked_json, is_graph_interrupt_id
+from app.conversation_gate.web_content import (
+    checked_json,
+    connection_ids,
+    is_graph_interrupt_id,
+)
 from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
 from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
 
@@ -173,7 +177,8 @@ async def _web_slot(policy: GatePolicy, slot: Any) -> Any:
     ):
         return await checked_json(policy, slot, direction="egress", depth=1)
     fields = {key: value for key, value in slot.items() if key != "id"}
-    checked = await checked_json(policy, fields, direction="egress", depth=1)
+    ids = {"value": connection_ids(slot["value"])}
+    checked = await checked_json(policy, fields, direction="egress", depth=1, ids=ids)
     return {"id": slot["id"], **checked}
 
 
@@ -193,10 +198,14 @@ async def _web_request(policy: GatePolicy, ident: str, payload: Any) -> dict[str
                 checked = await checked_json(policy, fields, direction="egress")
                 checked["action_requests"][0]["id"] = ident
             case _:
-                checked = await checked_json(policy, fields, direction="egress")
+                checked = await checked_json(
+                    policy, fields, direction="egress", ids=connection_ids(fields)
+                )
         checked["interrupt_id"] = ident
     else:
-        checked = await checked_json(policy, payload, direction="egress")
+        checked = await checked_json(
+            policy, payload, direction="egress", ids=connection_ids(payload)
+        )
     return {"namespace": [], "interrupt_id": ident, "payload": checked}
 
 

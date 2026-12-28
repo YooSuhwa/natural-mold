@@ -4,18 +4,34 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Any
+from collections.abc import Callable, Mapping
+from typing import Any, Final
 from uuid import UUID
 
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.ingress import inspect_text, is_private_egress_identifier
+from app.conversation_gate.ingress import (
+    inspect_text,
+    is_private_egress_identifier,
+    server_random_uuid,
+)
 from app.conversation_gate.policy import Direction, GatePolicy
+from app.conversation_gate.publication_children import CHILD_ID
 from app.conversation_gate.stream_text import checked_message_text
 from app.schemas.chat_resource_context import FrozenChatResourceContext
 
+type ServerIds = Mapping[str, ServerIds | Callable[[object], bool]]
+"""Where only the server writes an id: a rule for its form, or a mapping that leads to it."""
+
+NO_IDS: Final[ServerIds] = {}
+
 
 async def checked_json(
-    policy: GatePolicy, value: Any, *, direction: Direction, depth: int = 0
+    policy: GatePolicy,
+    value: Any,
+    *,
+    direction: Direction,
+    depth: int = 0,
+    ids: ServerIds = NO_IDS,
 ) -> Any:
     """Never rewrite a schema key or silently turn an unknown object into text."""
     if depth > 20:
@@ -26,7 +42,8 @@ async def checked_json(
         return value
     if isinstance(value, list):
         return [
-            await checked_json(policy, item, direction=direction, depth=depth + 1) for item in value
+            await checked_json(policy, item, direction=direction, depth=depth + 1, ids=ids)
+            for item in value
         ]
     if isinstance(value, dict):
         result = {}
@@ -34,7 +51,15 @@ async def checked_json(
             if not isinstance(key, str):
                 raise GateRejected(GateReason.UNSUPPORTED_FIELD)
             await inspect_text(policy, key, identifier="runtime", direction=direction)
-            result[key] = await checked_json(policy, item, direction=direction, depth=depth + 1)
+            slot = ids.get(key, NO_IDS)
+            if callable(slot):
+                if slot(item):
+                    result[key] = item
+                    continue
+                slot = NO_IDS
+            result[key] = await checked_json(
+                policy, item, direction=direction, depth=depth + 1, ids=slot
+            )
         return result
     raise GateRejected(GateReason.UNSUPPORTED_FIELD)
 
@@ -170,15 +195,45 @@ async def checked_web_channel(policy: GatePolicy, key: str, value: Any, names: s
 
 def is_graph_interrupt_id(value: object) -> bool:
     """Only for the graph's own interrupt slot, never user or model identifiers."""
-    if not isinstance(value, str) or not re.fullmatch("[0-9a-f]{32}", value):
-        return False
+    return isinstance(value, str) and bool(re.fullmatch("[0-9a-f]{32}", value)) and _shown(value)
+
+
+def _is_child_id(value: object) -> bool:
+    return isinstance(value, str) and bool(CHILD_ID.fullmatch(value)) and _shown(value)
+
+
+def _is_record_id(value: object) -> bool:
+    return isinstance(value, str) and server_random_uuid(value) and _shown(value)
+
+
+def _shown(value: str) -> bool:
     if is_private_egress_identifier(value):
         raise GateRejected(GateReason.POLICY_BLOCKED)
     return True
 
 
+_CONNECTION_IDS: Final[ServerIds] = {
+    "auth_request_id": is_graph_interrupt_id,
+    "items": {
+        "resource_id": _is_record_id,
+        "credential_id": _is_record_id,
+        "connect": {"profile_id": _is_record_id},
+        "connection": {
+            "resource": {"id": _is_record_id},
+            "connect": {"credential_id": _is_record_id, "profile_id": _is_record_id},
+        },
+    },
+}
+
+
+def connection_ids(request: object) -> ServerIds:
+    """A hash or random id can look like a phone number, and a card cannot act on a masked one."""
+    asks = isinstance(request, Mapping) and request.get("type") == "auth_required"
+    return _CONNECTION_IDS if asks else NO_IDS
+
+
 async def checked_interrupt(policy: GatePolicy, raw: Any) -> dict[str, Any]:
-    """Recheck an authorized public approval without changing the resume token."""
+    """Recheck an authorized public approval without changing the ids an answer needs."""
     from ag_ui.core import Interrupt
     from pydantic import ValidationError
 
@@ -203,7 +258,12 @@ async def checked_interrupt(policy: GatePolicy, raw: Any) -> dict[str, Any]:
     )
     if fixed_dialect:
         data["responseSchema"].pop("$schema")
-    checked = await checked_json(policy, data, direction="egress")
+    asked = (data.get("metadata") or {}).get("moldy")
+    ids: ServerIds = {
+        "subagentRunId": _is_child_id,
+        "metadata": {"moldy": connection_ids(asked)},
+    }
+    checked = await checked_json(policy, data, direction="egress", ids=ids)
     if fixed_dialect:
         checked["responseSchema"]["$schema"] = ANSWER_SCHEMA_URI
     if checked.get("id", item.id) != item.id:
