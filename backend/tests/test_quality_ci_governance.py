@@ -51,10 +51,17 @@ NIGHTLY = "nightly-e2e.yml"
 SLOW_TESTS = "nightly-tests.yml"
 SECURITY = "security.yml"
 READS_CODEQL = r'python3 scripts/codeql_results\.py "\$RUNNER_TEMP/codeql-results"'
+LOOKS_FOR_SECRETS = (
+    r"docker run [^|;&]*\bghcr\.io/gitleaks/gitleaks@sha256:[a-f0-9]{64} [^|;&]*"
+    r'git /repo [^|;&]*--redact [^|;&]*--log-opts="\$BASE\.\.\$HEAD"\s*'
+)
+EVERY_COMMIT = {
+    "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}",
+    "HEAD": "${{ github.event.pull_request.head.sha || github.sha }}",
+}
 MORE_PERMISSIONS = {
     WATCH: {"contents": "read", "actions": "read", "checks": "read", "issues": "write"},
     NIGHTLY: {"contents": "read", "actions": "read"},
-    SECURITY: {"contents": "read", "pull-requests": "read"},
 }
 MAY_WRITE = {
     "ci.yml:coverage-ratchet": {"contents": "write", "issues": "write", "pull-requests": "read"}
@@ -406,7 +413,6 @@ def required_security_checks(workflows: Workflows) -> list[str]:
         ("dependency-review", "actions/dependency-review-action"),
         ("codeql-language", "github/codeql-action/init"),
         ("codeql-language", "github/codeql-action/analyze"),
-        ("secret-hygiene", "gitleaks/gitleaks-action"),
     ):
         configured = jobs.get(job, {})
         steps = [
@@ -424,13 +430,19 @@ def required_security_checks(workflows: Workflows) -> list[str]:
             "moderate",
         }:
             problems.append("dependency-review must fail at moderate severity or lower")
-        if job == "secret-hygiene":
-            for key in ("COMMENTS", "UPLOAD_ARTIFACT", "SUMMARY"):
-                if step.get("env", {}).get(f"GITLEAKS_ENABLE_{key}") != "false":
-                    problems.append(f"secret-hygiene must keep {key} disabled")
     last = jobs.get("codeql-language", {}).get("steps", [{}])[-1]
     if "if" in last or not re.fullmatch(READS_CODEQL, last.get("run", "")):
         problems.append("codeql-language must end by reading every result")
+    hygiene = jobs.get("secret-hygiene", {"steps": [{}]})
+    scan = hygiene["steps"][-1]
+    if (
+        "if" in hygiene
+        or "if" in scan
+        or scan.get("env") != EVERY_COMMIT
+        or not re.fullmatch(LOOKS_FOR_SECRETS, _text(scan))
+        or not _steps(hygiene, FULL_HISTORY)
+    ):
+        problems.append("secret-hygiene must scan every commit of the change with a pinned image")
     return problems
 
 
@@ -879,15 +891,20 @@ DEFECTS: dict[Rule, dict[str, Callable[[Workflows], object]]] = {
         "missing language": lambda w: w[SECURITY]["jobs"]["codeql-language"]["strategy"]["matrix"][
             "language"
         ].remove("python"),
-        "exposed report": lambda w: _step(w, r"gitleaks-action@")["env"].pop(
-            "GITLEAKS_ENABLE_UPLOAD_ARTIFACT"
+        "secret printed": lambda w: _edit(_step(w, LOOKS_FOR_SECRETS), " --redact", ""),
+        "first commits only": lambda w: _step(w, LOOKS_FOR_SECRETS)["env"].update(
+            HEAD="${{ github.event.pull_request.base.sha }}"
         ),
+        "shallow history": lambda w: _job(w, LOOKS_FOR_SECRETS)["steps"][0]["with"].pop(
+            "fetch-depth"
+        ),
+        "secrets ignored": lambda w: _edit(_step(w, LOOKS_FOR_SECRETS), r"\s*$", " || true"),
         "missing CodeQL": lambda w: _remove(w, r"codeql-action/init@", r"codeql-action/analyze@"),
         "CodeQL results not read": lambda w: _remove(w, READS_CODEQL, READS_CODEQL),
         "CodeQL results read on main only": lambda w: _step(w, READS_CODEQL).update(MAIN_ONLY),
         "CodeQL results ignored": lambda w: _edit(_step(w, READS_CODEQL), r"$", " || true"),
-        "unpinned secret hygiene": lambda w: _step(w, r"gitleaks-action@").update(
-            uses="gitleaks/gitleaks-action@main"
+        "unpinned secret hygiene": lambda w: _edit(
+            _step(w, LOOKS_FOR_SECRETS), r"@sha256:\w+", ":latest"
         ),
     },
     every_commit_on_main_is_tested: {
