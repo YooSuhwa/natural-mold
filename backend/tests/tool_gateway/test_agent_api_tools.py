@@ -47,7 +47,7 @@ from tests.observability.receiver import receiving
 from tests.test_agent_runtime_public_api import _seed_deployed_agent_with_key
 from tests.test_asked_calls import APPROVE, ask, says
 from tests.test_conversations_router import completed_local_run as completed_local_run
-from tests.tool_gateway.test_names import registered
+from tests.tool_gateway.test_names import attach_account, registered
 from tests.tool_gateway.test_preapproval_resume import local_worker as local_worker
 
 pytestmark = pytest.mark.usefixtures("concurrent_sqlite_sessions", "local_worker")
@@ -109,6 +109,7 @@ async def api(
     agent, deployment, _key, secret = await _seed_deployed_agent_with_key(db)
     tool = registered("create_ticket")
     tool.parameters = {"url": "https://example.test/tickets", "method": "POST"}
+    await attach_account(client, tool)
     db.add(tool)
     await db.flush()
     db.add(AgentToolLink(agent_id=agent.id, tool_id=tool.id, call_name="create_ticket"))

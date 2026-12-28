@@ -46,6 +46,13 @@ def registered(name: str) -> Tool:
     )
 
 
+async def attach_account(client: AsyncClient, tool: Tool) -> None:
+    body = {"name": "Tickets", "definition_key": "http_bearer", "data": {"token": "fixture"}}
+    response = await client.post("/api/credentials", json=body)
+    assert response.status_code == 201, response.text
+    tool.credential_id = uuid.UUID(response.json()["id"])
+
+
 @pytest.mark.parametrize("name", ["task", "read_file", "call_tool", "tool_search"])
 def test_a_new_link_never_uses_a_reserved_name(name: str) -> None:
     assert call_name(name, "mcp", "mcp:9", set()) == (f"{name}_{sha256(b'mcp:9').hexdigest()[:8]}")

@@ -402,7 +402,7 @@ def runtime_executor(
         description=description,
         schema=schema,
         risk=risk_from_definition(definition),
-        destination=[stored_params.get("url"), tool_config.get("credential_destination")],
+        destination=[stored_params.get("url"), destination and destination.allowed_hosts],
         definition=stored_params,
         account_kind="per_user"
         if tool_config.get("credential_mode") == "per_user"
