@@ -269,6 +269,7 @@ async def _materialize_mcp_tool_snapshot(
             tier = mcp_tier(tool, server)
             tool.description = row.get("description")
             tool.input_schema = input_schema
+            tool.pending_definition = tool.pending_fingerprint = None
             keep_tier(tool, tier, mcp_tier(tool, server))
             if not preserve_enabled:
                 tool.enabled = enabled
