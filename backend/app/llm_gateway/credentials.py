@@ -33,8 +33,12 @@ def scripted_chat(provider: str, model_name: str, **params: Any) -> BaseChatMode
     ):
         raise ValueError("scripted_model_required")
     from app.agent_runtime.e2e_scripted_model import E2EScriptedChatModel
+    from app.agent_runtime.model_provider_builders import _apply_context_window_profile
 
-    return E2EScriptedChatModel(model=model_name, **params)
+    context_window = params.pop("context_window", None)
+    model = E2EScriptedChatModel(model=model_name, **params)
+    _apply_context_window_profile(model, context_window)
+    return model
 
 
 def model_route(

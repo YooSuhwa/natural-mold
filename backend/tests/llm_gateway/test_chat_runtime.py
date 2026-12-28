@@ -252,6 +252,27 @@ def test_an_enabled_local_script_can_run_without_a_provider_credential(
     assert single_send_candidate(cfg, candidate) is candidate
 
 
+def test_a_local_script_summarizes_at_the_context_window_of_its_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "app_env", "dev")
+    monkeypatch.setattr(settings, "e2e_scripted_model_enabled", True)
+    cfg = replace(
+        _config(),
+        provider="e2e_scripted",
+        api_key=None,
+        base_url=None,
+        model_fallback_chain=None,
+        context_window=8192,
+    )
+
+    [candidate] = _build_model_candidates(cfg)
+
+    assert candidate.profile and candidate.profile.get("max_input_tokens") == 8192
+
+
 @pytest.mark.parametrize(("environment", "enabled"), [("dev", False), ("production", True)])
 def test_a_disabled_script_cannot_supply_a_chat_model(
     monkeypatch: pytest.MonkeyPatch, environment: str, enabled: bool
