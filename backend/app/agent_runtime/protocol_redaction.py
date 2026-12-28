@@ -101,6 +101,19 @@ def mask_provider_keys(text: str) -> str:
     )
 
 
+def shown_names(data: Mapping[Any, Any]) -> dict[str, str]:
+    """Each name as it is shown, with the name it stands for: two hidden keys stay two entries."""
+    names: dict[str, str] = {}
+    repeats: dict[str, int] = {}
+    for name in map(str, data):
+        shown = safe = mask_provider_keys(name)
+        while shown in names:
+            repeats[safe] = repeats.get(safe, 1) + 1
+            shown = f"{safe} ({repeats[safe]})"
+        names[shown] = name
+    return names
+
+
 def unfinished_key(text: str) -> int:
     """Where text that is still arriving may have begun such a key, or its length."""
     found = _KEY_START_RE.search(text, len(text.rstrip(_KEY_CHARACTERS)))
@@ -212,12 +225,12 @@ def _mask_values_recursive(data: Any, secrets: tuple[str, ...]) -> Any:
 def _redact_sensitive_keys(data: Any, *, drop_private_channels: bool = True) -> Any:
     if isinstance(data, Mapping):
         return {
-            mask_provider_keys(str(key)): (
+            shown: (
                 REDACTED_SENSITIVE_FIELD
                 if _is_sensitive_protocol_key(str(key))
                 else _redact_sensitive_keys(value, drop_private_channels=drop_private_channels)
             )
-            for key, value in data.items()
+            for shown, (key, value) in zip(shown_names(data), data.items(), strict=True)
             if not (drop_private_channels and key in PRIVATE_STEER_CHANNELS)
         }
     if isinstance(data, Sequence) and not isinstance(data, str | bytes | bytearray):

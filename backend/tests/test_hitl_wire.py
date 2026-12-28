@@ -19,6 +19,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from pydantic import ValidationError
 
+from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.agent_runtime.streaming import _interrupt_to_standard_chunk, stream_agent_response
 from app.agent_runtime.tools.ask_user import ask_user
 from app.schemas.conversation import Decision, ResumeRequest
@@ -402,6 +403,22 @@ class TestEditByIndexNameFill:
         assert restored["decisions"][0]["edited_action"]["args"]["path"] == "a.md"
         assert restored["decisions"][1]["edited_action"]["name"] == "send_email"
         assert restored["decisions"][1]["edited_action"]["args"]["to"] == "x@y"
+
+    def test_names_hidden_behind_the_same_mark_stay_apart_and_come_back(self):
+        args = {
+            "title": "키 목록",
+            "owners": {"sk-proj-" + "a1" * 20: "김", "sk-proj-" + "b2" * 20: "이", "합계": "2"},
+        }
+        shown = redact_protocol_data("updates", args)
+        assert list(shown["owners"].values()) == ["김", "이", "2"]
+        assert not any("sk-proj" in name for name in shown["owners"])
+
+        response = {
+            "decisions": [{"type": "edit", "edited_action": {"args": {**shown, "title": "수정"}}}]
+        }
+        restored = _restore_redacted_response(response, [{"name": "save_note", "args": args}])
+
+        assert restored["decisions"][0]["edited_action"]["args"] == {**args, "title": "수정"}
 
     def test_redacted_secret_restored_and_name_filled(self):
         response = {

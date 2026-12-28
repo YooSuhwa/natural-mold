@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from app.agent_runtime.protocol_redaction import shown_names
+
 REDACTED_PLACEHOLDER = "<redacted>"
 _MISSING = object()
 
@@ -89,7 +91,9 @@ def _restore_placeholders(value: Any, original: Any) -> tuple[Any, bool]:
         original_mapping = original if isinstance(original, Mapping) else {}
         restored: dict[str, Any] = {}
         unresolved = False
-        for key, item in value.items():
+        names = shown_names(original_mapping)
+        for shown, item in value.items():
+            key = names.get(shown, shown)
             original_item = original_mapping.get(key, _MISSING)
             restored_item, item_unresolved = _restore_placeholders(item, original_item)
             restored[str(key)] = restored_item
