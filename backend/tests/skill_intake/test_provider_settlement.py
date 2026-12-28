@@ -13,6 +13,8 @@ from app.skills.intake import evaluation_gateway as gateway
 from app.skills.intake import paid
 from app.skills.intake.evaluation import CRITERIA
 from tests.skill_intake.gateway_worker import check_worker, register_gateway
+from tests.skill_intake.send_paths import paths_taken
+from tests.skill_intake.send_paths import send_path as send_path
 from tests.skill_intake.test_evaluation import ANSWERS, _install_for_evaluation, assert_paid_answer
 
 
@@ -152,7 +154,7 @@ async def test_an_evaluation_sends_a_temperature_only_to_a_model_that_takes_it(
         "same_call",
     ],
 )
-async def test_worker_receipts(client, db, tmp_path, monkeypatch, scenario):
+async def test_worker_receipts(client, db, tmp_path, monkeypatch, scenario, send_path):
     origin = "https://gateway.invalid"
     monkeypatch.setattr(settings, "skill_evaluation_litellm_origin", origin)
     monkeypatch.setattr(settings, "skill_evaluation_litellm_call_max_usd", Decimal("0.00330"))
@@ -195,12 +197,16 @@ async def test_worker_receipts(client, db, tmp_path, monkeypatch, scenario):
         "queued_cancel": 0,
         "same_call": 2,
     }.get(scenario, 1)
+    expected = {send_path} if sends else set()
+    if scenario == "normal":
+        expected.add("llm_gateway")
+    assert await paths_taken(db) == expected
 
 
 @pytest.mark.parametrize("model", ["claude-sonnet-5-5", "claude-sonnet-4-6"])
 @pytest.mark.parametrize(("content", "metadata", "answer"), ANSWERS)
 async def test_gateway_settles_blocks_and_empty_answers(
-    client, db, tmp_path, monkeypatch, content, metadata, answer, model
+    client, db, tmp_path, monkeypatch, content, metadata, answer, model, send_path
 ):
     from sqlalchemy import update
 
@@ -243,6 +249,7 @@ async def test_gateway_settles_blocks_and_empty_answers(
         lambda **_: httpx.AsyncClient(transport=httpx.MockTransport(reply)),
     )
     await assert_paid_answer(client, db, skill, monkeypatch, sent, answer, Decimal("0.00016215"))
+    assert await paths_taken(db) == {send_path}
 
 
 @pytest.mark.parametrize("kind", ["refusal", "tool_use", "tool_call", "function_call"])

@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import aclosing
 from dataclasses import dataclass, replace
 from decimal import Decimal
+from functools import partial
 from time import monotonic_ns
 from uuid import uuid5
 
@@ -13,6 +15,8 @@ from app.authz.execution_mode import bind_org
 from app.config import settings
 from app.execution_digest import canonical_bytes
 from app.hooks.base import ModelCharge
+from app.llm_gateway import transports
+from app.llm_gateway.guard import GatewayGuard, usage_of
 from app.models.skill import Skill
 from app.models.skill_evaluation import SkillEvaluationSet
 from app.services.execution_contract.evaluation import claim_evaluation
@@ -22,6 +26,7 @@ from app.services.skill_evaluation_worker_types import SkillEvaluationExecutionE
 from app.skills.package_hash import compute_package_tree_hash
 
 from . import evaluation_gateway, evaluation_send, paid
+from .evaluation_routes import resolve_answer_key
 from .evaluation_secrets import contains_credential
 from .evidence import held, now
 
@@ -88,7 +93,14 @@ class PaidCaller:
         await paid.verify_quote(db, ctx, skill, cases, plan)
         if compute_package_tree_hash(self.mounted) != plan["skill"]["installation"][2]:
             raise held()
-        model = await paid.provider(db, plan)
+        path = plan.get("send_path")
+        key = None
+        if path == "llm_gateway":
+            key = await resolve_answer_key(db, ctx, plan["options"]["grader_model_id"])
+        messages = [("system", system), ("human", body)]
+        ask = None
+        if not evaluation_send.through_agentgateway(path, plan["provider"], plan.get("gateway")):
+            ask = partial((await paid.provider(db, plan)).ainvoke, messages)
         if contains_credential(canonical_bytes([system, body]), get_run_secrets()):
             raise held()
         self.price = await paid.verify_quote(db, ctx, skill, cases, plan)
@@ -97,27 +109,36 @@ class PaidCaller:
         await db.commit()
         if not grant.send:
             raise SkillEvaluationExecutionError("already_sent")
-        messages = [("system", system), ("human", body)]
+
+        async def guarded(guard: GatewayGuard):
+            if ask:
+                return await guard.send(ask, measure=usage_of)
+            opened = transports.chat_model(guard, max_tokens=paid.OUTPUT_LIMIT, temperature=0)
+            async with aclosing(opened) as owned:
+                return await owned.model.ainvoke(messages)
+
         stamp = now()
         started = monotonic_ns()
         try:
-            response = await asyncio.wait_for(
-                evaluation_send.dispatch(
-                    db,
-                    context,
-                    slot,
-                    grant,
-                    legacy=lambda: model.ainvoke(messages),
-                    payload=messages,
-                ),
-                plan.get("call_timeout", settings.skill_evaluation_case_timeout_seconds),
+            response = await evaluation_send.dispatch(
+                db,
+                context,
+                slot,
+                grant,
+                seconds=plan.get("call_timeout", settings.skill_evaluation_case_timeout_seconds),
+                legacy=ask,
+                call=guarded,
+                key=key,
             )
             duration_ms = (monotonic_ns() - started) / 1_000_000
             if bool(plan.get("gateway")) != isinstance(response, evaluation_gateway.Receipt):
                 raise held()
-        except (Exception, asyncio.CancelledError):
+        except (Exception, asyncio.CancelledError) as error:
+            evidence = Evidence("unknown", slot)
+            if isinstance(error, evaluation_send.NotSent):
+                evidence = evaluation_send.unsent(slot, error.reason)
             await bind_org(db, ctx.tenant_id, ctx.org_id)
-            await reconcile(db, grant.attempt_id, Evidence("unknown", slot))
+            await reconcile(db, grant.attempt_id, evidence)
             await db.commit()
             raise
         receipt = response if isinstance(response, evaluation_gateway.Receipt) else None

@@ -68,9 +68,12 @@ async def estimate(
 ) -> dict:
     data.check_case_count(len(cases.evals))
     options = agent_schedule.normalized_options(data)
-    base, materials = await agent_quote.build(db, ctx, skill, cases, options)
+    path = evaluation_send.NEW_PATH
+    base, materials = await agent_quote.build(
+        db, ctx, skill, cases, options, direct=path == "legacy"
+    )
     await agent_readiness.probe(db, materials.scripts, run_grader=True)
-    return agent_quote.signed(base, now() + paid.QUOTE_LIFETIME, evaluation_send.new_path())
+    return agent_quote.signed(base, now() + paid.QUOTE_LIFETIME, path)
 
 
 def _config(plan: dict, consented_at: datetime) -> dict:
@@ -243,7 +246,13 @@ async def _revalidate(
     if at > started:
         raise changed()
     base, materials = await agent_quote.build(
-        db, ctx, skill, cases, plan["options"], runtime_context=context.runtime_context
+        db,
+        ctx,
+        skill,
+        cases,
+        plan["options"],
+        runtime_context=context.runtime_context,
+        direct=plan["send_path"] == "legacy",
     )
     verified = agent_quote.signed(base, _date(plan["expires"]), plan["send_path"])
     if not same_json(verified, plan) or not same_json(

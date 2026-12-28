@@ -15,7 +15,7 @@ from typing import Any, Final, Literal
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import Date, and_, case, func, literal, select, tuple_
+from sqlalchemy import Date, and_, case, func, literal, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.exceptions import AppError
@@ -134,15 +134,14 @@ async def call_groups(
     if group_by == "day" and db.get_bind().dialect.name == "sqlite":
         spend_key = func.date(SpendEvent.spent_on)
     failed = and_(Attempt.ended_at.is_not(None), Attempt.outcome == "failed")
+    unpriced = or_(Attempt.cost_source == "unknown", Attempt.outcome.in_(("unknown", "conflict")))
     sends = await db.execute(
         select(
             send_key.label("key"),
             func.count(Attempt.effect_id.distinct()).label("calls"),
             func.count().label("sends"),
             func.count().filter(failed).label("failed_sends"),
-            func.count(Attempt.effect_id.distinct())
-            .filter(Attempt.cost_source == "unknown")
-            .label("unknown_cost_calls"),
+            func.count(Attempt.effect_id.distinct()).filter(unpriced).label("unknown_cost_calls"),
             func.coalesce(func.sum(Attempt.tokens_cached), 0).label("tokens_cached"),
             _percentile(db, 0.5, Attempt.latency_ms).label("latency_p50_ms"),
             _percentile(db, 0.95, Attempt.latency_ms).label("latency_p95_ms"),

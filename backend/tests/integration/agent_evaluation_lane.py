@@ -16,6 +16,7 @@ from app.agent_runtime import skill_executor_audit
 from app.authz.org_context import OrgContext
 from app.database import tenant_session
 from app.dependencies import get_db
+from app.llm_gateway import reserved
 from app.models.system_llm_setting import SystemLlmSetting
 from app.services import skill_evaluation_worker as runtime
 from app.services import skill_evaluation_worker_leader as ownership
@@ -118,6 +119,9 @@ async def agent_lane(client, test_app, tmp_path, monkeypatch):
             monkeypatch.setitem(test_app.dependency_overrides, get_db, scoped_request)
             monkeypatch.setattr("app.routers.skill_evaluations.skill_evaluation_worker", router)
             monkeypatch.setattr(runtime, "async_session", sessions)
+            monkeypatch.setattr(
+                reserved, "tenant_session", lambda ctx: tenant_session(ctx, maker=sessions)
+            )
             monkeypatch.setattr(ownership, "engine", app)
             monkeypatch.setattr(ownership, "_leader_connection", None)
             monkeypatch.setattr(skill_usage_service, "async_session", sessions)

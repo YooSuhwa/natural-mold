@@ -211,7 +211,7 @@ async def estimate(
     base, price = await _quote(
         db, ctx, skill, cases, opts, expires=expires, prompt=PROMPT if prompt is None else prompt
     )
-    path = evaluation_send.new_path() if base["prompt"] == "independent-5" else None
+    path = evaluation_send.NEW_PATH if base["prompt"] == "independent-5" else None
     return _signed_quote(ctx, base, path), price
 
 

@@ -267,20 +267,26 @@ class _Connection:
             "output_limit": outgoing,
         }
 
-    async def key(self, db: AsyncSession, tenant: Tenant) -> str:
+    def saved(self, tenant: Tenant) -> evaluation_send.SavedKey:
+        """A platform model is named only where the authorization server would allow it."""
+        named = self.model.tenant_id is not None or allows_system_models(tenant)
+        return evaluation_send.SavedKey(self.credential.id, self.model.id if named else None)
+
+    async def key(self, db: AsyncSession, tenant: Tenant, *, direct: bool) -> str:
+        """An empty key stays with the authorization server, which opens it for the send."""
         try:
             key, url = await system_credential_resolver.open_model_key(
                 db,
                 credential_id=self.credential.id,
                 provider=self.model.provider,
                 tenant=tenant,
-                direct=True,
+                direct=direct,
             )
         except SQLAlchemyError:
             raise
         except Exception:
             raise _unavailable() from None
-        if not key or not key.strip() or _endpoint(self.model.provider, url) != self.url:
+        if key is None or key.isspace() or _endpoint(self.model.provider, url) != self.url:
             raise _unavailable()
         return key
 
@@ -313,6 +319,13 @@ async def resolve_answer_role(
     return connection.setting, connection.credential
 
 
+async def resolve_answer_key(
+    db: AsyncSession, ctx: OrgContext, role: str
+) -> evaluation_send.SavedKey:
+    tenant, org = await _scope(db, ctx)
+    return (await _connection(db, tenant, org, role, availability=True)).saved(tenant)
+
+
 async def resolve_slot_routes(
     db: AsyncSession,
     ctx: OrgContext,
@@ -321,6 +334,7 @@ async def resolve_slot_routes(
     runner_model_id: str | None = None,
     has_grades: bool = True,
     availability: bool = False,
+    direct: bool = False,
 ) -> dict[str, dict]:
     runner = grader_model_id if runner_model_id is None else runner_model_id
     if runner not in ROLES or grader_model_id not in ROLES:
@@ -337,13 +351,13 @@ async def resolve_slot_routes(
         routes[purpose] = sources[role].plan(purpose)
     if not availability:
         for source in sources.values():
-            add_run_secrets([await source.key(db, tenant)])
+            add_run_secrets([await source.key(db, tenant, direct=direct)])
     return routes
 
 
 async def resolve_slot_provider(
     db: AsyncSession, ctx: OrgContext, plan: dict, slot: str
-) -> tuple[dict, str]:
+) -> tuple[dict, str, evaluation_send.SavedKey]:
     purpose = slot.partition("/")[0]
     options, slots, routes = plan.get("options"), plan.get("slots"), plan.get("slot_routes")
     if (
@@ -368,4 +382,5 @@ async def resolve_slot_provider(
     route = source.plan(purpose)
     if routes[purpose] != route:
         raise _changed()
-    return route, await source.key(db, tenant)
+    key = await source.key(db, tenant, direct=plan["send_path"] == "legacy")
+    return route, key, source.saved(tenant)

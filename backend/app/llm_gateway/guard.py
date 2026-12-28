@@ -141,6 +141,18 @@ def _has_output(chunk: Any) -> bool:
     return bool(getattr(message, "content", None) or getattr(message, "tool_call_chunks", None))
 
 
+async def _within[T](seconds: float | None, attempt: Callable[[], Awaitable[T]]) -> T:
+    """End a send that takes too long. The timeout must not name the cancellation it caused."""
+    deadline = asyncio.timeout(seconds)
+    try:
+        async with deadline:
+            return await attempt()
+    except TimeoutError:
+        if not deadline.expired():
+            raise
+    raise TimeoutError("The model did not answer in time")
+
+
 @asynccontextmanager
 async def _open_door(*_: Any, **__: Any) -> AsyncIterator[None]:
     yield None
@@ -158,6 +170,7 @@ class GatewayGuard(LeaseSendGuard):
     current_run: Callable[[], UUID | None] | None = None
     health: RouteHealth | None = None
     preselected: Selection | None = None
+    seconds: float | None = None
 
     @classmethod
     def of(cls, spec: CallSpec, route: Route, ledger: Ledger, **options: Any) -> GatewayGuard:
@@ -386,7 +399,7 @@ class GatewayGuard(LeaseSendGuard):
                 previous = SEND_PASS.set(carried)
                 try:
                     with capture_gateway_cost() as receipt:
-                        result = await attempt()
+                        result = await _within(self.seconds, attempt)
                 except (Exception, asyncio.CancelledError) as error:
                     wait = await self._fail(record, ticket, error, started)
                     if wait is None:

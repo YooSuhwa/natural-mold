@@ -75,6 +75,8 @@ REVIEWED: dict[str, str] = {
     "agent_runtime/builder/sub_agents/helpers.py": "left out: agent builder (Moldy's prompts)",
     "routers/skill_evaluations_support.py": "left out: skill evaluation availability check",
     "skills/intake/paid.py": "approved private evaluation with a cost reservation",
+    "skills/intake/paid_transport.py": "asks the approved question on the reserved attempt",
+    "skills/intake/evaluation_send.py": "binds the approved route and its reserved attempt",
     "services/memory_consolidation.py": "left out: the person's own checked memories in, "
     "ids and actions out (plan 15, 5.6)",
     "workflows/ai_edit.py": "left out: workflow AI editing, the person's own request and "

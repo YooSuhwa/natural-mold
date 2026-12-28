@@ -242,29 +242,38 @@ class AgentCaller:
             await agent_budget.verify_grant(
                 self.db, self.context, slot, grant, started_at=self.started_at
             )
-            route, key = await evaluation_routes.resolve_slot_provider(
+            route, key, saved = await evaluation_routes.resolve_slot_provider(
                 self.db, self.org, self.plan, slot
             )
-            if prepared.route != route or not key.strip():
+            if prepared.route != route:
                 raise _changed()
-        self.secrets.add(key)
+        if key:
+            self.secrets.add(key)
         self.workspace.verify()
         timeout = self._remaining()
         started = monotonic_ns()
         self._sent.add(slot)
         try:
-            async with asyncio.timeout(timeout):
-                reply = await evaluation_send.dispatch(
-                    self.db,
-                    self.context,
-                    slot,
-                    grant,
-                    route=route,
-                    legacy=lambda: prepared.send(api_key=key, timeout_seconds=timeout),
-                    payload=prepared,
-                )
+            reply = await evaluation_send.dispatch(
+                self.db,
+                self.context,
+                slot,
+                grant,
+                seconds=timeout,
+                legacy=lambda: prepared.send(api_key=key, timeout_seconds=timeout),
+                call=lambda guard: prepared.send_with(guard, api_key=key, timeout_seconds=timeout),
+                key=saved,
+                route=route,
+            )
         except EvalRunCancelled:
             raise
+        except evaluation_send.NotSent as error:
+            self._sent.discard(slot)
+            outage = error.reason == "gateway_unreachable"
+            return PaidReply(
+                reason_code="evaluation_interrupted" if outage else "evaluation_changed",
+                not_sent=error.reason,
+            )
         except Exception:
             reply = None
         elapsed_ms = (monotonic_ns() - started) // 1_000_000

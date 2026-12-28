@@ -14,6 +14,7 @@ from app.config import settings
 from app.database import tenant_session
 from app.dependencies import get_db
 from app.hooks.base import ModelCharge
+from app.llm_gateway import reserved
 from app.models.execution_contract import Attempt, ChargeLink, Reservation
 from app.models.spend_event import SpendEvent
 from app.models.system_llm_setting import SystemLlmSetting
@@ -150,6 +151,9 @@ async def lane(client, test_app, tmp_path, monkeypatch):
                     yield db
 
             monkeypatch.setitem(test_app.dependency_overrides, get_db, scoped_request)
+            monkeypatch.setattr(
+                reserved, "tenant_session", lambda ctx: tenant_session(ctx, maker=service.sessions)
+            )
             monkeypatch.setattr(
                 "app.routers.skill_evaluations.skill_evaluation_worker", service.router
             )

@@ -167,6 +167,16 @@ class Outcome:
     latency_ms: int | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class ReservedSend:
+    """A send its owner already approved, paid for and claimed. The gateway only makes it once."""
+
+    job_id: UUID
+    slot: str
+    quote_id: str
+    attempt_id: UUID
+
+
 class Ledger(Protocol):
     async def open(self, call: RouteCall) -> Ticket: ...
 

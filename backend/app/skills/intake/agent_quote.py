@@ -66,6 +66,7 @@ async def build(
     options: dict,
     *,
     runtime_context: SkillToolContext | None = None,
+    direct: bool = False,
 ) -> tuple[dict, agent_materials.AgentMaterials]:
     pins = await agent_readiness.policy_pins(db, ctx, skill)
     if (
@@ -95,6 +96,7 @@ async def build(
         grader_model_id=options["grader_model_id"],
         runner_model_id=options.get("runner_model_id"),
         has_grades="grade" in purposes,
+        direct=direct,
     )
     runner = routes["agent"]
     cost = sum((Decimal(routes[purpose]["unit_usd"]) for purpose in purposes), Decimal(0))

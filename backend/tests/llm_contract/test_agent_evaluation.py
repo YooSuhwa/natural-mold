@@ -8,6 +8,7 @@ import httpx
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
+from app.authz.org_context import OrgContext
 from app.config import settings
 from app.exceptions import AppError
 from app.execution_digest import digest
@@ -515,37 +516,41 @@ async def test_grant_cannot_use_a_different_litellm_origin(monkeypatch):
 
 
 @pytest.mark.parametrize("path", ["legacy", "llm_gateway"])
-async def test_paid_request_stays_on_issued_path_after_switch(monkeypatch, example, db, path):
+async def test_paid_request_stays_on_issued_path(monkeypatch, example, db, path):
+    from app.llm_gateway.attempts import Limits
+    from app.llm_gateway.contracts import CallSpec, NullLedger, ReservedSend, Route
+    from app.llm_gateway.guard import GatewayGuard
     from app.skills.intake import evaluation_send
-    from tests.skill_intake.test_evaluation_send import SLOT, agent_call
+    from tests.skill_intake.test_evaluation_send import KEY, SLOT, agent_call
 
     source = model_route(example)
     prepared = prepare(source)
     context, grant, _ = agent_call()
+    ctx = context.organization
+    assert isinstance(ctx, OrgContext)
     plan = context.config["quote"]
     plan.update(send_path=path, slot_routes={"agent": source.copy()})
     accepted = []
 
     class ReservedAdapter:
-        def enabled(self, caller):
-            return path != "llm_gateway"
-
-        async def send(self, *, spec, route, reserved, limits, payload):
+        async def send(self, *, spec, route, reserved, limits, seconds, call):
             assert not db.in_transaction()
-            assert spec["run_id"] is None and spec["caller"] == "skill_eval_paid"
-            assert limits == (1, 1)
-            assert reserved == {
-                "job_id": context.run_id,
-                "quote_id": plan["quote_id"],
-                "slot": SLOT,
-                "attempt_id": grant.attempt_id,
-            }
-            assert route == {
-                key: source[key] for key in ("provider", "model_name", "base_url", "transport")
-            }
-            assert payload.route == source
+            assert spec == CallSpec("skill_eval_paid", ctx.tenant_id, ctx.org_id, ctx.user_id)
+            assert limits == Limits(1, 1)
+            assert reserved == ReservedSend(
+                context.run_id, SLOT, plan["quote_id"], grant.attempt_id
+            )
+            assert route == Route(
+                source["provider"],
+                source["model_name"],
+                "",
+                base_url=source["base_url"],
+                model_id=KEY.model_id,
+                credential_id=KEY.credential_id,
+            )
             accepted.append("llm_gateway")
-            return await payload.send(api_key="synthetic", timeout_seconds=30)
+            guard = GatewayGuard.of(spec, route, NullLedger(), limits=limits, seconds=seconds)
+            return await call(guard)
 
     async def legacy():
         accepted.append("legacy")
@@ -556,10 +561,17 @@ async def test_paid_request_stays_on_issued_path_after_switch(monkeypatch, examp
         lambda _: httpx.Response(200, headers=headers(example), json=example["turns"][0]),
     )
     monkeypatch.setattr(evaluation_send, "gateway", ReservedAdapter())
-    assert evaluation_send.new_path() != path
     await db.commit()
     result = await evaluation_send.dispatch(
-        db, context, SLOT, grant, legacy=legacy, payload=prepared, route=prepared.route
+        db,
+        context,
+        SLOT,
+        grant,
+        seconds=30,
+        legacy=legacy,
+        call=lambda guard: prepared.send_with(guard, api_key="synthetic", timeout_seconds=30),
+        key=KEY,
+        route=prepared.route,
     )
     check_billed(result, example)
     assert accepted == [path]

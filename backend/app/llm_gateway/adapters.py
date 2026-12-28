@@ -13,7 +13,7 @@ import httpx
 from langchain_core.messages import BaseMessage, HumanMessage
 
 from app.config import settings
-from app.llm_authz.contract import UPSTREAM, VERDICT
+from app.llm_authz.contract import TOKEN_HEADERS, UPSTREAM, VERDICT
 from app.llm_authz.tokens import issue_token
 from app.outbound.client import outbound_http_client
 
@@ -111,21 +111,39 @@ async def gateway_response(
     seconds: float,
 ) -> AsyncIterator[httpx.Response]:
     """A non-SDK send to the trusted local transport uses only its one-time token."""
+    async with raw_gateway_response("openai", path, seconds=seconds, json=body) as response:
+        response.raise_for_status()
+        yield response
+
+
+@asynccontextmanager
+async def raw_gateway_response(
+    provider: Literal["openai", "anthropic"],
+    path: str,
+    *,
+    seconds: float,
+    headers: Mapping[str, str] | None = None,
+    json: dict[str, Any] | None = None,
+    content: bytes | None = None,
+) -> AsyncIterator[httpx.Response]:
+    """A provider's reply as it came, refused ones too. agentgateway's own refusal is raised."""
     carried = SEND_PASS.get()
     if carried is None:
         raise agentgateway.MissingAttemptToken(agentgateway.MissingAttemptToken.code)
-    headers = {"Authorization": f"Bearer {carried.token}", "Accept-Encoding": "identity"}
+    name, scheme = TOKEN_HEADERS[provider]
+    sent = {**(headers or {}), name: scheme + carried.token, "Accept-Encoding": "identity"}
     if carried.traceparent is not None:
-        headers["traceparent"] = carried.traceparent
-    url = settings.llm_agentgateway_url.rstrip("/") + agentgateway.OPENAI_PREFIX + path
+        sent["traceparent"] = carried.traceparent
+    base = agentgateway.PREFIXES.get(provider, agentgateway.OPENAI_PREFIX)
+    url = settings.llm_agentgateway_url.rstrip("/") + base + path
     async with outbound_http_client(timeout=seconds, environment_proxies=False) as client:
-        request = client.build_request("POST", url, json=body, headers=headers)
+        request = client.build_request("POST", url, json=json, content=content, headers=sent)
         agentgateway.check_body_size(request.content)
         response = await client.send(request, stream=True)
         try:
             if response.status_code >= 400 and UPSTREAM not in response.headers:
                 response.headers.setdefault(VERDICT, "unavailable")
-            response.raise_for_status()
+                response.raise_for_status()
             yield response
         finally:
             await response.aclose()

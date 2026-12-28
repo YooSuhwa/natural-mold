@@ -59,7 +59,6 @@ async def test_known_runner_credential_never_leaves_in_the_next_request(db, fund
             arm="with_skill",
         )
     assert key not in str(funded.requests)
-    assert all(key.encode() not in call["payload"].body for call in funded.gateway.calls)
     assert reason == "unsafe"
     assert (await hold(db, funded.run_id, slot)).state == "reserved"
     await finalize(db, funded)

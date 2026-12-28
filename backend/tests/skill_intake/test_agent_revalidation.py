@@ -189,21 +189,22 @@ async def test_worker_must_read_current_conditions(db, accepted, monkeypatch, tm
 @pytest.mark.parametrize("issued", ["legacy", "llm_gateway"])
 async def test_original_send_path_survives_cutover(db, client, monkeypatch, tmp_path, issued):
     from tests.skill_intake.agent_plan_fixture import options
+    from tests.skill_intake.send_paths import quote_on
 
     ctx, skill, cases = await scenario(db, client, monkeypatch, tmp_path)
     monkeypatch.setattr(evaluation_send, "gateway", object())
-    monkeypatch.setattr(evaluation_send, "new_path", lambda: issued)
+    quote_on(monkeypatch, issued)
     plan = await agent_plan.estimate(db, ctx, skill, cases, options())
     other = "llm_gateway" if issued == "legacy" else "legacy"
-    monkeypatch.setattr(evaluation_send, "new_path", lambda: other)
+    quote_on(monkeypatch, other)
     assert (await agent_plan.estimate(db, ctx, skill, cases, options()))["quote_id"] != plan[
         "quote_id"
     ]
     confirmed = await agent_plan.consent(db, ctx, skill, cases, submission(plan))
     assert confirmed["quote"] == plan
-    monkeypatch.setattr(evaluation_send, "new_path", lambda: issued)
+    quote_on(monkeypatch, issued)
     run, context = await running(db, ctx, skill, cases)
-    monkeypatch.setattr(evaluation_send, "new_path", lambda: other)
+    quote_on(monkeypatch, other)
     await agent_plan.revalidate(db, context, initial=True)
     if issued == "llm_gateway":
         monkeypatch.setattr(evaluation_send, "gateway", None)

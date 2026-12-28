@@ -28,6 +28,7 @@ from app.skills.intake import (
     agent_caller,
     agent_plan,
     agent_transport,
+    evaluation_send,
 )
 from app.skills.intake.agent_caller import AgentCaller
 from app.skills.intake.agent_grade import grade_goal
@@ -273,9 +274,10 @@ async def test_only_the_current_trial_and_next_reserved_step_can_claim(job, slot
     assert not job.sent and not job.grants
 
 
-async def test_preparation_before_grant_and_unknown_gateway_cannot_fall_back(job):
+async def test_preparation_before_grant_and_unknown_gateway_cannot_fall_back(job, monkeypatch):
     assert (await request(job.caller, text="x" * 50000)).reason_code == "context_limit"
     assert not job.grants
+    monkeypatch.setattr(evaluation_send, "gateway", None)
     job.caller.plan["send_path"] = job.context.config["quote"]["send_path"] = "llm_gateway"
     with pytest.raises(AppError):
         await request(job.caller)

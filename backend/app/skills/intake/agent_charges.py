@@ -13,6 +13,7 @@ from app.services.execution_contract.settlement import Evidence, Line
 from app.services.skill_evaluation_usage import ModelPricing
 
 from .agent_transport import PaidReply, PreparedCall
+from .evaluation_send import unsent
 
 
 def verified_reply(reply: PaidReply, prepared: PreparedCall, *, elapsed_ms: int = 0) -> PaidReply:
@@ -94,6 +95,8 @@ def charge(
         "duration_ms": reply.duration_ms,
         "cost_usd": format(amount, ".8f") if amount is not None else None,
     }
+    if reply.not_sent is not None:
+        return event, unsent(slot, reply.not_sent), ()
     if amount is None:
         return event, Evidence("unknown", slot), ()
     model = ModelCharge(event_id, incoming, outgoing, float(amount), None, stamp.date())

@@ -206,13 +206,14 @@ async def test_paid_evaluation_keeps_the_quoted_model_instead_of_the_company_def
     from app.models.skill_evaluation import SkillEvaluationRun
     from app.services.skill_evaluation_worker import SkillEvaluationWorker
     from app.skills.intake.evaluation import CRITERIA
+    from tests.skill_intake.send_paths import LocalGateway, send_through
     from tests.skill_intake.test_evaluation import _install_for_evaluation
 
     primary = "company-primary"
     chosen = "company-quoted"
     sends: set[tuple[str, str, bool]] = set()
 
-    async def respond(_: httpx.AsyncHTTPTransport, request: httpx.Request) -> httpx.Response:
+    async def respond(request: httpx.Request) -> httpx.Response:
         assert str(request.url) == "https://api.openai.com/v1/chat/completions"
         body = json.loads(await request.aread())
         task = json.loads(body["messages"][-1]["content"])
@@ -235,7 +236,9 @@ async def test_paid_evaluation_keeps_the_quoted_model_instead_of_the_company_def
         )
 
     monkeypatch.setattr(settings, "llm_gateway_transport", "direct")
-    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", respond)
+    monkeypatch.setattr(
+        httpx.AsyncHTTPTransport, "handle_async_request", lambda _, request: respond(request)
+    )
     skill = await _install_for_evaluation(db, client, tmp_path, monkeypatch)
     await set_limit(db, allow_system_models=False)
     for role, model, rate in (
@@ -279,7 +282,8 @@ async def test_paid_evaluation_keeps_the_quoted_model_instead_of_the_company_def
     queued = await client.post(path + "/runs", json=submission)
     assert queued.status_code == 201, queued.text
     assert not sends
-    monkeypatch.setattr(settings, "llm_gateway_transport", worker_transport)
+    if worker_transport == "agentgateway":
+        send_through(monkeypatch, LocalGateway(monkeypatch, respond).handler)
     run = await worker.run_once(db, uuid.UUID(queued.json()["id"]))
     await db.commit()
     assert run is not None and run.status == "completed", (run and run.error_message, sends)

@@ -20,7 +20,7 @@ from app.agent_runtime.lease_provider_retry_policy import _status_code
 from app.agent_runtime.runtime.model_refusal import classify_refusal
 from app.agent_runtime.stream_retry_authority import StreamAttemptDenied
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError, room_dispatch_denied
-from app.llm_authz.contract import REASON, VERDICT, Refusal
+from app.llm_authz.contract import REASON, UPSTREAM, VERDICT, Refusal
 
 from .attempts import can_switch_route
 from .contracts import BudgetExceeded, Failure, LLMErrorKind
@@ -49,6 +49,7 @@ _BROKEN = (
     httpx2.TransportError,
     ConnectionError,
 )
+_REFUSED_UNSENT = frozenset(Refusal) - {Refusal.TOKEN_USED}
 _QUOTA = ("insufficient_quota", "budget_exceeded", "billing", "credit balance")
 _CONTEXT = (
     "context_length",
@@ -130,6 +131,22 @@ def _gateway_verdict(headers: Mapping[str, str]) -> LLMErrorKind | None:
     if verdict != "denied":
         return K.GATEWAY
     return K.AUTH if headers.get(REASON) == Refusal.CREDENTIAL else K.DENIED
+
+
+def unsent_reason(error: BaseException) -> str | None:
+    """Why agentgateway stopped a send before any provider saw it, or None if one may have.
+
+    Ask only about sends through agentgateway: a provider reached directly can answer with the
+    same headers. A used token may belong to a first send that did leave.
+    """
+    for item in _chain(error):
+        if isinstance(item, AgentGatewayUnavailable):
+            return "gateway_unreachable"
+        headers = _headers(item)
+        if headers.get(VERDICT) == "denied" and UPSTREAM not in headers:
+            reason = headers.get(REASON)
+            return reason if reason in _REFUSED_UNSENT else None
+    return None
 
 
 def _by_status(status: int, text: str) -> tuple[LLMErrorKind, bool]:

@@ -10428,7 +10428,10 @@
         "failed": "실패",
         "cancelled": "취소",
         "running": "진행 중",
-        "unknown": "미확인"
+        "unknown": "미확인",
+        "completed": "성공",
+        "canceled": "취소",
+        "conflict": "미확인"
       },
       "transport": {
         "direct": "직접 연결",

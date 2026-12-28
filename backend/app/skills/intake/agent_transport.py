@@ -4,7 +4,8 @@ import asyncio
 import json
 import math
 import time
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field, replace
 from decimal import Decimal, DecimalException
 
@@ -13,6 +14,8 @@ from langchain_core.messages import AIMessage, BaseMessage
 
 from app.exceptions import AppError
 from app.execution_digest import canonical_bytes
+from app.llm_gateway.adapters import raw_gateway_response
+from app.llm_gateway.guard import GatewayGuard, usage_of
 from app.outbound.client import outbound_http_client
 from app.services.skill_evaluation_usage import ModelPricing
 
@@ -42,6 +45,11 @@ class PaidReply:
     reason_code: str | None = None
     finish_reason: str | None = field(repr=False, default=None)
     tokens_cached: int | None = None
+    not_sent: str | None = None
+
+
+def _path(provider: str) -> str:
+    return "/v1/messages" if provider == "anthropic" else "/chat/completions"
 
 
 def _endpoint(route: dict) -> str:
@@ -49,10 +57,9 @@ def _endpoint(route: dict) -> str:
     if provider == "openai_compatible":
         if evaluation_gateway.endpoint(url) != url:
             raise PreparationError("evaluation_changed")
-        return url + "/chat/completions"
-    if provider not in DIRECT or DIRECT[provider] != url:
+    elif provider not in DIRECT or DIRECT[provider] != url:
         raise PreparationError("evaluation_changed")
-    return url + ("/v1/messages" if provider == "anthropic" else "/chat/completions")
+    return url + _path(provider)
 
 
 def _check_ceiling(route: dict) -> None:
@@ -180,6 +187,45 @@ def _reply(response: httpx.Response, route: dict, input_limit: int, output_limit
     return replace(reply, message=message)
 
 
+@asynccontextmanager
+async def _direct(
+    url: str, headers: dict[str, str], body: bytes, seconds: float
+) -> AsyncIterator[httpx.Response]:
+    async with (
+        outbound_http_client(
+            https_only=True,
+            ssrf_guard=True,
+            environment_proxies=False,
+            follow_redirects=False,
+            timeout=seconds,
+        ) as client,
+        client.stream("POST", url, headers=headers, content=body) as response,
+    ):
+        yield response
+
+
+async def _received(
+    opened: AbstractAsyncContextManager[httpx.Response], headers: tuple[bytes, ...]
+) -> httpx.Response:
+    """Read a bounded reply, with only the headers its sender may be believed about."""
+    async with opened as response:
+        payload = bytearray()
+        async for chunk in response.aiter_bytes():
+            if len(payload) + len(chunk) > _RESPONSE_BYTES:
+                raise ValueError("provider_unknown")
+            payload.extend(chunk)
+    return httpx.Response(
+        response.status_code,
+        headers=[
+            (name, value)
+            for name, value in response.headers.raw
+            if name.lower().startswith(headers)
+        ],
+        content=bytes(payload),
+        request=response.request,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class PreparedCall:
     _route: bytes = field(repr=False)
@@ -192,52 +238,76 @@ class PreparedCall:
     def route(self) -> dict:
         return json.loads(self._route)
 
-    async def send(self, *, api_key: str, timeout_seconds: float) -> PaidReply:
+    def _open(
+        self, api_key: str | None, seconds: float
+    ) -> AbstractAsyncContextManager[httpx.Response]:
+        """The one request of this call. Without a key, agentgateway sends it with its own."""
         if self._sent.is_set():
             raise PreparationError("already_sent")
         self._sent.set()
-        if not api_key.strip() or not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+        if (
+            (api_key is not None and not api_key.strip())
+            or not math.isfinite(seconds)
+            or seconds <= 0
+        ):
             raise PreparationError("evaluation_changed")
         route = self.route
-        url = _endpoint(route)
+        provider, url = route["provider"], _endpoint(route)
         _check_ceiling(route)
         headers = {"Content-Type": "application/json"}
-        if route["provider"] == "anthropic":
-            headers.update({"x-api-key": api_key, "anthropic-version": "2023-06-01"})
+        if provider == "anthropic":
+            headers["anthropic-version"] = "2023-06-01"
+        if api_key is None:
+            return raw_gateway_response(
+                provider, _path(provider), seconds=seconds, headers=headers, content=self.body
+            )
+        if provider == "anthropic":
+            headers["x-api-key"] = api_key
         else:
             headers["Authorization"] = "Bearer " + api_key
-            if route["provider"] == "openai_compatible":
-                headers["Cache-Control"] = "no-cache, no-store"
+        if provider == "openai_compatible":
+            headers["Cache-Control"] = "no-cache, no-store"
+        return _direct(url, headers, self.body, seconds)
+
+    async def send(self, *, api_key: str, timeout_seconds: float) -> PaidReply:
+        opened = self._open(api_key, timeout_seconds)
         started = time.monotonic_ns()
         try:
-            async with (
-                asyncio.timeout(timeout_seconds),
-                outbound_http_client(
-                    https_only=True,
-                    ssrf_guard=True,
-                    environment_proxies=False,
-                    follow_redirects=False,
-                    timeout=timeout_seconds,
-                ) as client,
-                client.stream("POST", url, headers=headers, content=self.body) as response,
-            ):
-                payload = bytearray()
-                async for chunk in response.aiter_bytes():
-                    if len(payload) + len(chunk) > _RESPONSE_BYTES:
-                        raise ValueError("provider_unknown")
-                    payload.extend(chunk)
-                receipt_headers = [
-                    (name, value)
-                    for name, value in response.headers.raw
-                    if name.lower().startswith(b"x-litellm-")
-                ]
-                raw = httpx.Response(
-                    response.status_code, headers=receipt_headers, content=bytes(payload)
-                )
-                reply = _reply(raw, route, self.input_limit, self.output_limit)
+            async with asyncio.timeout(timeout_seconds):
+                raw = await _received(opened, (b"x-litellm-",))
+            reply = _reply(raw, self.route, self.input_limit, self.output_limit)
         except (OSError, ValueError, httpx.HTTPError):
             reply = PaidReply(reason_code="provider_unknown")
         return replace(reply, duration_ms=(time.monotonic_ns() - started) // 1_000_000)
+
+    async def send_with(
+        self, guard: GatewayGuard, *, api_key: str, timeout_seconds: float
+    ) -> PaidReply:
+        """Refused replies may still state a charge. Anything that broke is raised instead."""
+        through = guard.route.transport == "agentgateway"
+        opened = self._open(None if through else api_key, timeout_seconds)
+        headers = (b"x-moldy-" if through else b"x-litellm-", b"x-request-id")
+        refused: PaidReply | None = None
+
+        async def attempt() -> PaidReply:
+            nonlocal refused
+            started = time.monotonic_ns()
+            raw = await _received(opened, headers)
+            reply = replace(
+                _reply(raw, self.route, self.input_limit, self.output_limit),
+                duration_ms=(time.monotonic_ns() - started) // 1_000_000,
+            )
+            if not raw.is_success:
+                refused = reply
+                raw.raise_for_status()
+            return reply
+
+        try:
+            return await guard.send(attempt, measure=usage_of)
+        except httpx.HTTPStatusError:
+            if refused is None:
+                raise
+            return refused
 
 
 def prepare_call(

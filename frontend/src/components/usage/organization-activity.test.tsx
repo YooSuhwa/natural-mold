@@ -149,6 +149,26 @@ it('names a cost without a purpose apart from a model without a name', async () 
   expect(screen.queryByRole('row', { name: /^용도 기록 없음 / })).not.toBeInTheDocument()
 })
 
+it.each([
+  ['completed', '성공'],
+  ['canceled', '취소'],
+  ['unknown', '미확인'],
+  ['conflict', '미확인'],
+])('shows the %s result of a paid evaluation in words', async (status, words) => {
+  const user = userEvent.setup()
+  const answer = fetchActivity.getMockImplementation()
+  fetchActivity.mockImplementation(async (path: string) => {
+    const page = await answer?.(path)
+    if (!path.includes('/attempts')) return page
+    const paid = { purpose: 'skill_eval_paid', status, error_kind: null, cost_source: null }
+    return { ...page, items: [{ ...page.items[0], ...paid }] }
+  })
+  show()
+  await user.click(screen.getByRole('tab', { name: '전송 내역' }))
+  const row = within(await screen.findByRole('row', { name: /유료 스킬 평가/ }))
+  expect(row.getByText(words)).toBeVisible()
+})
+
 it('paginates attempts and shows receipts and approval decisions on the same screen', async () => {
   const user = userEvent.setup()
   organization.roles = ['auditor']

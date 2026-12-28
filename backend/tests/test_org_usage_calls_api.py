@@ -216,6 +216,22 @@ async def test_models_without_a_name_share_one_row(
     assert (unknown["cost_usd"], unknown["p50_ms"], unknown["p95_ms"]) == (3, 200, 560)
 
 
+@pytest.mark.parametrize(
+    ("outcome", "unknown"), [("completed", 0), ("canceled", 0), ("unknown", 1), ("conflict", 1)]
+)
+async def test_a_paid_evaluation_without_a_confirmed_cost_is_not_shown_as_free(
+    client: AsyncClient, db: AsyncSession, test_app: FastAPI, outcome: str, unknown: int
+) -> None:
+    await grant_org_role(db, OTHER.id, "auditor")
+    db.add(_attempt("skill_eval_paid", outcome=outcome, cost_source=None))
+    await db.commit()
+    with acting_as(test_app, OTHER, TEST_ORG_ID):
+        page = await client.get(f"{BASE}/calls", params={**WINDOW, "group_by": "purpose"})
+    [row] = page.json()["items"]
+    assert (row["key"], row["calls"], row["failed"]) == ("skill_eval_paid", 1, 0)
+    assert row["unknown_cost_calls"] == unknown
+
+
 async def test_attempts_page_filters_and_stable_ties(
     client: AsyncClient, db: AsyncSession, test_app: FastAPI
 ) -> None:
