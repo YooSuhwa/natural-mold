@@ -84,6 +84,36 @@ describe('GuardrailToolPoliciesCard (회사 도구별 정책)', () => {
     expect(editor().queryByRole('button', { name: /긴급 중지/ })).not.toBeInTheDocument()
   })
 
+  it('opens a saved policy only after the tool list arrives, so the limit is always shown', async () => {
+    let arrive: (targets: ToolPolicyTarget[]) => void = () => {}
+    toolPoliciesApi.targets.mockReturnValue(
+      new Promise<ToolPolicyTarget[]>((resolve) => {
+        arrive = resolve
+      }),
+    )
+    toolPoliciesApi.list.mockResolvedValue({
+      version: '"v1"',
+      policies: [saved({ max_calls_per_minute: 3 })],
+    })
+    render(<GuardrailToolPoliciesCard tenantId="tenant-1" isAdmin />)
+    const edit = await screen.findByRole('button', { name: 'send 정책 편집' })
+    expect(edit).toBeDisabled()
+    arrive(TARGETS)
+    await waitFor(() => expect(edit).toBeEnabled())
+    await userEvent.click(edit)
+    expect(editor().getByLabelText('사용자별 분당 호출 한도')).toHaveValue('3')
+  })
+
+  it('still opens a saved policy when the tool list cannot be loaded', async () => {
+    toolPoliciesApi.targets.mockRejectedValue(new ApiError(503, 'unavailable', 'unavailable'))
+    toolPoliciesApi.list.mockResolvedValue({ version: '"v1"', policies: [saved()] })
+    render(<GuardrailToolPoliciesCard tenantId="tenant-1" isAdmin />)
+    const edit = await screen.findByRole('button', { name: 'send 정책 편집' })
+    await waitFor(() => expect(edit).toBeEnabled())
+    await userEvent.click(edit)
+    expect(editor().getByRole('button', { name: '저장' })).toBeInTheDocument()
+  })
+
   it('asks for a reason and posts the registered tool key for an emergency stop', async () => {
     const load = vi
       .spyOn(apiClient, 'apiFetchResponse')

@@ -107,6 +107,7 @@ export function GuardrailToolPoliciesCard({
                     size="sm"
                     variant="outline"
                     aria-label={t('editOf', { tool: policy.resource_name })}
+                    disabled={targets.isPending}
                     onClick={() =>
                       setEditing({
                         key: policy.resource_key,
