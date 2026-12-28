@@ -392,9 +392,10 @@ export function AssistantThread({
                     retryLastFailedInput={retryLastFailedInput}
                     resourceContextResetKey={resourceContextResetKey}
                   />
+                  <AiAnswerNotice />
                 </ComposerColumn>
               )))}
-          <AiAnswerNotice />
+          {(readOnlyConversation || isRoom || isBuilder || composer) && <AiAnswerNotice />}
         </ThreadPrimitive.Root>
       </ThreadScope>
     </AssistantThreadDynamicContext.Provider>
