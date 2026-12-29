@@ -722,3 +722,13 @@ async def test_assignee_description_in_system_prompt_keeps_person_checks(private
         [seen] = model.seen
         assert prompt in str(seen[0].content)
         assert seen[-1].content == question
+
+
+@pytest.mark.parametrize("action", ["redact", "block"])
+async def test_a_quarter_in_the_instructions_is_not_a_person(action: Any) -> None:
+    prompt = "사용자의 질문에 답합니다. 요청한 분기의 매출과 비용 자료를 먼저 확인합니다."
+    policy = replace(POLICY, surface="web_chat", action=action)
+    model = _RecordingModel(responses=[AIMessage(content="확인했습니다.")])
+    graph = _build_agent(model, [], prompt, conversation_gate=policy)
+    await graph.ainvoke({"messages": [HumanMessage(id="q", content="안녕하세요.")]}, _config())
+    assert prompt in str(model.seen[0][0].content)

@@ -175,3 +175,63 @@ def test_explicit_person_fields_are_consistent_across_korean_scans(
             ("PERSON", "kr", name) for name in names
         ]
     assert not detect(text, ["common"])
+
+
+@pytest.mark.parametrize(
+    "noun",
+    [
+        "분기",
+        "분기초",
+        "분기말",
+        "반기",
+        "반기말",
+        "당기",
+        "단기",
+        "초기",
+        "초기값",
+        "초기화",
+        "초안",
+        "매주",
+        "매수",
+        "회수",
+        "회기",
+        "산정",
+        "산식",
+        "외주",
+        "외화",
+        "토지",
+        "필지",
+        "촉진",
+        "충전",
+        "비전",
+        "표기",
+        "약관",
+        "약정",
+    ],
+)
+@pytest.mark.parametrize(
+    "text",
+    [
+        "요청한 {}의 매출과 비용 자료를 먼저 확인합니다.",
+        "사용자가 요청한 {}의 매출과 비용 자료를 먼저 확인합니다.",
+        "담당자는 {}를 확인하고 고객에게 {}에 관해 알립니다.",
+    ],
+)
+def test_a_work_noun_that_opens_with_a_rare_surname_is_not_a_person(noun: str, text: str) -> None:
+    assert not detect(text.format(noun, noun), PACKS)
+
+
+@pytest.mark.parametrize(
+    ("text", "name"),
+    [
+        ("담당자 홍길동의 연락처를 확인합니다.", "홍길동"),
+        ("담당자는 반기문입니다.", "반기문"),
+        ("고객 단기준에게 분기 자료를 보냅니다.", "단기준"),
+        ("직원 김분기가 분기 자료를 확인합니다.", "김분기"),
+        ("이름은 분기입니다.", "분기"),
+        ("성명: 초안", "초안"),
+        ("분기 씨에게 자료를 전달합니다.", "분기"),
+    ],
+)
+def test_a_name_that_looks_like_a_work_noun_is_still_a_person(text: str, name: str) -> None:
+    assert ("PERSON", name) in [(f.entity, text[f.start : f.end]) for f in detect(text, PACKS)]
