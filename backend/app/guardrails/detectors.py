@@ -39,6 +39,8 @@ from app.guardrails.ordinary_values import (
     below_label,
     chosen_by_people,
     describes,
+    in_open_quote,
+    is_value,
     looks_secret,
     ordinary_signature,
 )
@@ -82,7 +84,7 @@ _SECRET_PATTERNS += (_AWS_KEY, _PROVIDER_KEY)
 _SECRET_KEY = re.compile(r"password|passwd|비밀번호|패스워드|api[ _-]?(?:key|키)", re.IGNORECASE)
 _SETTING = r"AWS_SECRET_ACCESS_KEY|GOOGLE_APPLICATION_CREDENTIALS"
 _SETTING_NAME = re.compile(rf"(?:{_SETTING})\s*[:=]")
-_NO_VALUE = re.compile(r"[ \t]*(?:\"\"|''|[,;}]|\r?\n)")
+_NO_VALUE = re.compile(r"[ \t]*(?:\"\"|''|[,;}]|\r?\n|[\"']\[비밀값\])")
 _AWS_KEY_BELOW = re.compile(
     r"AWS_SECRET_ACCESS_KEY[\"']?[ \t]*[:=][ \t]*\r?\n\s*([A-Za-z0-9/+]{40})(?![A-Za-z0-9/+])",
     re.IGNORECASE,
@@ -101,12 +103,15 @@ _LABEL = re.compile(rf"{_FIELD}[\"']?[ \t]*[:=]", re.IGNORECASE)
 _LAST_LABEL = re.compile(rf"{_LABEL.pattern}\s*\Z", re.IGNORECASE)
 _QUOTED_LABEL = re.compile(rf"{_FIELD}[ \t]*[:=]\s*([\"'])\s*[,\]}}]", re.IGNORECASE)
 _QUOTED_BELOW = re.compile(r"\s*[\"']")
+_QUOTED_TWICE = re.compile(r"[ \t]*([\"'])\1(?=[^\s,;)\]}])")
+_NEXT_SETTING = re.compile(r"\s*(?:export[ \t]+)?[\w.-]+[ \t]*=(?!=*[ \t]*(?:\r?\n|\Z))")
 _NUMBER = re.compile(r"[\s:\[,](-?\d[\d.eE+-]*)[\]}]+\Z")
 _OPEN_FIELD = re.compile(rf"{_FIELD}[ \t]*(?:[\"'][ \t]*)?(?:[:=][^\r\n]*)?\Z", re.IGNORECASE)
 _VALUE_START = re.compile(
     rf"{_NAME}\s*(?:[\"']\s*)?(?:[:=]|\Z)|api[ _-]?(?:ke?)?\Z|-----BEGIN",
     re.IGNORECASE,
 )
+_ESCAPED_SPACE = re.compile(r"\\[nrt]")
 _IN_ESCAPE = re.compile(r"(?<=\\)[bfnrtu]")
 _BACKSLASH = re.compile(r"\\")
 _LINE_BREAK = re.compile(r"\r?\n|\r")
@@ -805,9 +810,13 @@ def _beside(text: str, start: int, end: int, label: str) -> _Fields:
     fields: _Fields = {}
     for at, stop, quote in texts_after(text, start, end):
         word, places = unescaped(text[at:stop])
-        if quote is None:
-            shown = word.strip()
-            if looks_secret(shown, given=chosen_by_people(label) and shown.isalnum()):
+        if quote is None or quote == "\n":
+            shown, given = word.strip(), chosen_by_people(label)
+            if (
+                is_value(shown, given=given)
+                if quote
+                else looks_secret(shown, given=given and shown.isalnum())
+            ):
                 fields["value beside", at] = [(at, stop)]
             continue
         line = f"{label.strip()} {quote}{word}{quote}"
@@ -833,10 +842,15 @@ def _fields(text: str, after: Callable[[int], int] = lambda _: 0) -> _Fields:
     for match in _matches(_AWS_KEY_BELOW, text, after):
         fields["value below", match.start()] = [match.span(1)]
     for match in _matches(_LABEL, text, after):
-        if match[0].endswith("=") and not _QUOTED_BELOW.match(text, match.end()):
-            continue
-        if spans := below_label(text, match.end(), given=chosen_by_people(match[0])):
-            fields["value below", match.start()] = spans
+        at, end, label, unset = match.start(), match.end(), match[0], False
+        if ("value", at) not in fields and not _QUOTED_TWICE.match(text, end):
+            fields["value", at] = in_open_quote(text, end, label)
+        if label.endswith("=") and not _QUOTED_BELOW.match(text, end):
+            if _NEXT_SETTING.match(text, end):
+                continue
+            unset = True
+        if spans := below_label(text, end, label, explained=unset):
+            fields["value below", at] = spans
     for match in _matches(_QUOTED_LABEL, text, after):
         at, end = match.start(), match.start(1)
         start = text.rfind(text[end], max(0, at - _LONGEST_NOTE), at) + 1
@@ -885,7 +899,11 @@ def _judged(text: str, depth: int = _DEEPEST_JSON) -> _Fields:
     escaped = _escaped_lines(text, _merged(judged))
     for found, spans in _placed(_judged(loose, depth - 1), places).items():
         whole = judged.get(found, [])
-        kept = any(looks_secret(text[a:b], given=False) and not escaped(a) for a, b in whole)
+        kept = any(
+            looks_secret(text[a:b], given=False)
+            and not (escaped(a) or _ESCAPED_SPACE.match(text, a))
+            for a, b in whole
+        )
         judged[found] = [*whole, *spans] if spans or kept else []
     return judged
 

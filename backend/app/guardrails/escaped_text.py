@@ -73,12 +73,13 @@ def texts_in_json(text: str) -> list[tuple[int, int]] | None:
 def texts_after(text: str, start: int, end: int) -> Iterator[tuple[int, int, str | None]]:
     """What may be the value of a label that is a string of its own, from ``start`` to ``end``.
 
-    With each comes how it would follow the label on one line: in quotes for a ``"value"`` or the
-    next one in a list, without for the next text in a row of texts. None if only its looks tell.
+    With each comes how it would follow the label: in quotes for a ``"value"`` or the next one in a
+    list, as it is for the next text in a row of texts, on a new line for one in the next cell of a
+    table. None if only its looks tell.
     """
     quote = text[end]
     own = _KEY[quote].search(text, max(0, start - _LONGEST_KEY), start)
-    name, depth, lowest, same_row, seen = "", 0, 0, True, 0
+    name, depth, lowest, same_row, seen, repeated = "", 0, 0, True, 0, False
     for part in _PART[quote].finditer(text, end + 1):
         if part[0] in {"{", "["}:
             depth += 1
@@ -88,17 +89,20 @@ def texts_after(text: str, start: int, end: int) -> Iterator[tuple[int, int, str
                 lowest, same_row = depth, same_row and part[0] == "}"
         elif part[2]:
             name = part[1]
-        elif part[1] is None and part[3] is None:
+        elif part.lastindex is None:
             return
         else:
-            value = part[3] or part[1]
+            value = part[part.lastindex]
             if _BLANK.fullmatch(value):
+                continue
+            if not repeated and value.strip() == text[start:end].strip():
+                repeated = True
                 continue
             if value.rstrip().endswith((":", "：")) or seen == _FARTHEST_VALUE:
                 return
-            span = part.span(3 if part[3] else 1)
+            span = part.span(part.lastindex)
             if lowest < 0 and own and name == own[1]:
-                yield (*span, "" if same_row and _HOLDS_VALUE.fullmatch(name) else None)
+                yield (*span, "" if same_row and _HOLDS_VALUE.fullmatch(name) else "\n")
                 return
             if own is None and not lowest:
                 yield (*span, None if seen or depth else '"')
