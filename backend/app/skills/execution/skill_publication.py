@@ -7,7 +7,7 @@ from sqlalchemy import select
 from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
 from app.services.artifacts import proposals, recorder
 from app.services.artifacts.file_proposals import read_verified_version
-from app.skills.execution.execution_plans import require, scope
+from app.skills.execution.execution_plans import fingerprint, require, scope
 
 
 def expected_file(job, name):
@@ -18,6 +18,8 @@ def expected_file(job, name):
 
         draft = prepare(Path(job.args["skill_directory"]).name, target.argv[3])
         return name == draft.job.title + "." + draft.job.kind
+    if adapter == "verified_document":
+        return fingerprint(name) == target.evidence["output_rule"]
     if adapter == "image":
         return name in {f"image-{job.payment[0].hex}.{ext}" for ext in ("png", "jpg", "webp")}
     return name == Path(target.argv[-2] if adapter == "diagram" else target.argv[5]).name
