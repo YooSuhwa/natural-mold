@@ -126,6 +126,36 @@ describe('ScheduleRunList', () => {
     expect(screen.queryByText(/못했어요/)).toBeNull()
   })
 
+  it.each([
+    [
+      'scheduled',
+      '멈출 조건이 충족됐다고 판단했어요. 부산 창고 재고가 132개로 확인됐습니다.',
+      'The agent found the stop condition met. 부산 창고 재고가 132개로 확인됐습니다.',
+    ],
+    [
+      'run_now',
+      '멈출 조건이 충족됐다고 판단했어요. 직접 실행한 것이라 예약은 계속돼요. 부산 창고 재고가 132개로 확인됐습니다.',
+      'The agent found the stop condition met. You ran this yourself, so the schedule keeps running. 부산 창고 재고가 132개로 확인됐습니다.',
+    ],
+  ] as const)('shows why a %s run judged the stop condition met', (source, ko, en) => {
+    const run = {
+      source,
+      status: 'success',
+      error_message: null,
+      stop_reason: '부산 창고 재고가 132개로 확인됐습니다.',
+    } as const
+    const korean = render(list(run))
+    expect(screen.getByText(ko)).toBeInTheDocument()
+    korean.unmount()
+
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        {list(run)}
+      </NextIntlClientProvider>,
+    )
+    expect(screen.getByText(en)).toBeInTheDocument()
+  })
+
   it('keeps the stop reason of a blocked schedule', () => {
     render(<TriggerFailure error="permission_revoked: AGENT_NOT_FOUND" />)
     expect(screen.getByText('정지 사유: 실행 권한이 회수되었어요')).toBeInTheDocument()

@@ -94370,6 +94370,17 @@
           "title": "Schedule Config",
           "type": "object"
         },
+        "stop_condition": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Stop Condition"
+        },
         "target_conversation_id": {
           "anyOf": [
             {
@@ -94598,6 +94609,28 @@
           "title": "Status",
           "type": "string"
         },
+        "stop_condition": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Stop Condition"
+        },
+        "stop_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Stop Reason"
+        },
         "target_conversation_id": {
           "anyOf": [
             {
@@ -94817,6 +94850,28 @@
           "title": "Status",
           "type": "string"
         },
+        "stop_condition": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Stop Condition"
+        },
+        "stop_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Stop Reason"
+        },
         "thread_id": {
           "anyOf": [
             {
@@ -95009,6 +95064,17 @@
             }
           ],
           "title": "Status"
+        },
+        "stop_condition": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Stop Condition"
         },
         "target_conversation_id": {
           "anyOf": [

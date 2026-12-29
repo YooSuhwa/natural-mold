@@ -206,7 +206,10 @@ async def start_trigger_run(
     source: str = "scheduled",
     firing_id: uuid.UUID | None = None,
     admitted_message: str | None = None,
+    admitted_condition: str | None = None,
 ) -> AgentTriggerRun:
+    from app.agent_runtime.schedule_stop import digest
+
     run = AgentTriggerRun(
         id=firing_id,
         trigger_id=trigger.id,
@@ -218,6 +221,8 @@ async def start_trigger_run(
         input_message=trigger.input_message if admitted_message is None else admitted_message,
         status="queued",
         source=source,
+        stop_condition=trigger.stop_condition if admitted_message is None else admitted_condition,
+        stop_condition_sha256=digest(trigger.stop_condition),
     )
     db.add(run)
     await db.flush()
@@ -269,6 +274,9 @@ async def finish_trigger_run(
         ):
             trigger.status = "completed"
             trigger.next_run_at = None
+        from app.agent_runtime.schedule_stop import stop_on_success
+
+        await stop_on_success(db, trigger, run.id)
     if status == "failed":
         trigger.failure_count += 1
         trigger.last_error = error_message

@@ -596,7 +596,7 @@ after the i55 migration. Provider-side policy refusal was not observed in this c
 | MCP registry / wizard / health | `/mcp-servers` | `mcp`, `health` | `mcp-registry`, `mcp-server-wizard`, `health-check` | ✅/🟨 |
 | MCP Atlassian OAuth | `/mcp-servers` | `mcp` | `manual-atlassian-oauth` | 🔒 |
 | Spend dashboard | `/usage` | `usage` | `spend-dashboard` | 🟨 |
-| Schedules / triggers | `/agents/[id]/settings` (schedule tab) | `triggers` | `agent-triggers` | ✅ (create + render) |
+| Schedules / triggers | `/agents/[id]/settings` (schedule tab) | `triggers` | `agent-triggers` | ✅ (create + render + stop condition) |
 | Live LLM instruction quality | chat | `conversation_runs`, agent-runtime | `agent-live-quality` | ✅ exact marker + required Korean terms, persisted and rendered |
 | Public share link | `/shared/[id]` | `shares` | `share-link` | ✅ |
 | Marketplace browse + install/update | `/marketplace` | `marketplace` | `marketplace`, `marketplace-install-lifecycle` | ✅ fresh member install and Open link, credential setup recovery, new-copy default and explicit overwrite |
@@ -610,7 +610,7 @@ after the i55 migration. Provider-side policy refusal was not observed in this c
 
 **Done (real E2E, green):** auth (login/signup/logout) · conversational builder
 (scripted System LLM) · agent-settings (system prompt + attach tool/skill/sub-agent) ·
-agent-triggers (interval) · share-link (publish + logged-out read-only + update + revoke)
+agent-triggers (interval + stop condition) · share-link (publish + logged-out read-only + update + revoke)
 · marketplace (catalog + install) · **agent-api (deploy + issue key + revoke)** ·
 **memory-controls (record CRUD + write-policy)** · **audit-trail (agent.create
 surfaces)** · **operator-screens (System LLM render + system-credential

@@ -17,6 +17,7 @@ import { useScheduleSummary } from '@/features/schedules/lib/use-schedule-summar
 import { scheduleInstant } from '@/features/schedules/lib/schedule-form-state'
 import { ScheduleDialog } from '@/features/schedules/components/schedule-dialog'
 import { getScheduleStatusVariant } from '@/features/schedules/lib/cron-labels'
+import { ScheduleStopCondition } from '@/features/schedules/components/stop-condition'
 import { TriggerStopReason } from '@/features/schedules/components/trigger-stop-reason'
 import { useAgentAccess } from '@/components/agent/agent-access-context'
 import type { AgentTrigger } from '@/lib/types'
@@ -70,6 +71,7 @@ export function TriggersTab({ agentId, onRequestDelete }: TriggersTabProps) {
                     {trigger.input_message}
                     &quot;
                   </p>
+                  <ScheduleStopCondition trigger={trigger} />
                   <TriggerStopReason lastError={trigger.last_error} />
                   <div className="flex gap-3 text-xs text-muted-foreground">
                     {trigger.schedule_conversation_id ? (

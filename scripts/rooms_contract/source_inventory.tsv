@@ -1688,6 +1688,7 @@ services/conversation_agent_context.py	resolve_agent_context	not room and source
 services/conversation_agent_context.py	resolve_agent_context	room and user.id != context.user_id	room-actor
 services/conversation_agent_context.py	resolve_agent_context	room_text_policy is not None and (not room or room_text_policy.surface != 'room_text' or room_text_policy.tenant_id != context.tenant_id)	room-instructions
 services/conversation_agent_context.py	resolve_agent_context	routed_model_id is not None and (not room)	private-only
+services/conversation_agent_context.py	resolve_agent_context	run_path == 'trigger'	origin
 services/conversation_agent_context.py	resolve_agent_context	run_path='chat'	origin
 services/conversation_agent_context.py	resolve_agent_context	specs_for_agent(db, context, agent.id)	switch
 services/conversation_agent_context.py	resolve_agent_context	str(model.default_credential_id) if room and model.default_credential_id else None	credential

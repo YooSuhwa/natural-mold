@@ -131,6 +131,7 @@ def prepared_tool_set(
     main_draft: bool = False,
     company_policy: ToolRiskPolicy | None = None,
     memory_tools: Sequence[BaseTool] = (),
+    schedule_stop_tool: BaseTool | None = None,
 ) -> PreparedToolSet:
     """Build the selected tool set once, before the marker, with closed origins."""
 
@@ -230,6 +231,16 @@ def prepared_tool_set(
                     resource_arg="__team_reference_scope",
                 )
             )
+    if schedule_stop_tool is not None:
+        tools.append(schedule_stop_tool)
+        origins.append(
+            ToolOrigin(
+                schedule_stop_tool.name,
+                "app",
+                schedule_stop_tool.name,
+                access_class="run_output",
+            )
+        )
     if ask_user_tool is not None:
         tools.append(ask_user_tool)
         origins.append(

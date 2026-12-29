@@ -3076,6 +3076,7 @@
         "scheduledAt": "Scheduled At",
         "cron": "Cron",
         "prompt": "Prompt (optional)",
+        "stopCondition": "Stop condition (optional)",
         "maxRuns": "Max runs",
         "autoPause": "Stop after failures",
         "endAt": "End time",
@@ -3092,6 +3093,7 @@
         "name": "Name",
         "cron": "0 9 * * mon-fri",
         "prompt": "Prompt",
+        "stopCondition": "e.g. When stock at the Busan warehouse reaches 100 or more",
         "conversationId": "Conversation ID",
         "conversation": "Select conversation"
       },
@@ -3116,6 +3118,13 @@
       "confirmDay": "Change the days of this schedule.",
       "defaultMessage": "Please run the scheduled task.",
       "promptDefault": "Leave blank to send “Please run the scheduled task.”",
+      "stopCondition": {
+        "hint": "The agent checks this on every run. When it's met, the schedule pauses after that run finishes. If the agent can't tell, the schedule keeps running. Up to {max} characters.",
+        "value": "Stops when: {condition}",
+        "met": "Paused because the stop condition was met. {reason}",
+        "judged": "The agent found the stop condition met. {reason}",
+        "judgedManual": "The agent found the stop condition met. You ran this yourself, so the schedule keeps running. {reason}"
+      },
       "create": "Create",
       "update": "Edit schedule",
       "cancel": "Cancel",
@@ -5439,6 +5448,10 @@
           "name": "Research search",
           "description": "Look up web sources for research."
         },
+        "stop_this_schedule": {
+          "name": "Pause this schedule",
+          "description": "When the stop condition is met, pauses the schedule after this run finishes."
+        },
         "tavily_search": {
           "name": "Tavily search",
           "description": "Find web pages using Tavily."
@@ -5565,6 +5578,7 @@
         "arguments": "Tool input",
         "subject": "Subject",
         "query": "Search terms",
+        "reason": "Reason",
         "change": "Change",
         "order": "Sort",
         "page": "Page",

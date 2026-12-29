@@ -602,6 +602,11 @@ async def prepare_runtime_components_impl(
 
             if peer := RoomPeerTool.for_config(cfg):
                 langchain_tools.append(peer)
+    if cfg.schedule_stop is not None:
+        from app.agent_runtime import schedule_stop
+
+        langchain_tools.append(schedule_stop.tool(cfg.schedule_stop, cfg.org_context))
+        system_prompt = f"{system_prompt}\n\n{schedule_stop.prompt(cfg.schedule_stop)}"
     langchain_tools.extend(free_substitutes(held, langchain_tools))
     if not is_trigger_mode and not cfg.room_execution:
         from app.team.offers import background_replies, offer_tools

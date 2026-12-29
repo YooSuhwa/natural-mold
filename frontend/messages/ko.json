@@ -3076,6 +3076,7 @@
         "scheduledAt": "실행 시각",
         "cron": "Cron 표현식",
         "prompt": "프롬프트 (선택)",
+        "stopCondition": "멈출 조건 (선택)",
         "maxRuns": "최대 실행",
         "autoPause": "실패 후 정지",
         "endAt": "종료 시각",
@@ -3092,6 +3093,7 @@
         "name": "예: 매일 아침 뉴스 요약",
         "cron": "0 9 * * mon-fri",
         "prompt": "실행할 때마다 전달할 요청을 적어 주세요.",
+        "stopCondition": "예: 부산 창고 재고가 100개 이상이 되면",
         "conversationId": "기존 대화 ID",
         "conversation": "대화 선택"
       },
@@ -3116,6 +3118,13 @@
       "confirmDay": "기존 예약의 실행 요일을 변경합니다.",
       "defaultMessage": "예약한 작업을 실행해 주세요.",
       "promptDefault": "비워 두면 “예약한 작업을 실행해 주세요.”를 보내요.",
+      "stopCondition": {
+        "hint": "실행할 때마다 에이전트가 판단해요. 조건이 이루어지면 그 실행을 마친 뒤 예약을 일시정지해요. 확인하지 못했거나 애매하면 예약을 계속해요. {max}자까지 쓸 수 있어요.",
+        "value": "멈출 조건: {condition}",
+        "met": "멈출 조건이 충족돼 일시정지했어요. {reason}",
+        "judged": "멈출 조건이 충족됐다고 판단했어요. {reason}",
+        "judgedManual": "멈출 조건이 충족됐다고 판단했어요. 직접 실행한 것이라 예약은 계속돼요. {reason}"
+      },
       "create": "예약 실행 생성",
       "update": "예약 실행 수정",
       "cancel": "취소",
@@ -5439,6 +5448,10 @@
           "name": "자료 검색",
           "description": "조사에 필요한 웹 자료를 찾아요."
         },
+        "stop_this_schedule": {
+          "name": "예약 멈추기",
+          "description": "멈출 조건이 충족되면 이번 실행이 끝난 뒤 예약을 일시정지해요."
+        },
         "tavily_search": {
           "name": "Tavily 검색",
           "description": "Tavily로 웹 문서를 찾아요."
@@ -5565,6 +5578,7 @@
         "arguments": "도구 입력",
         "subject": "메일 제목",
         "query": "검색어",
+        "reason": "근거",
         "change": "변경",
         "order": "정렬",
         "page": "쪽",
