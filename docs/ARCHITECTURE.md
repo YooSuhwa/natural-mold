@@ -82,29 +82,6 @@ POST /api/conversations/{id}/messages
   -> SSE to frontend + message_events/message_event_chunks persistence
 ```
 
-Feature-flagged LangGraph v3 path:
-
-```
-Frontend @langchain/react useStream
-  -> POST /api/conversations/{cid}/langgraph/threads/{tid}/commands
-  -> conversation_agent_protocol validates auth/ownership + CSRF
-  -> run.start or input.respond creates ConversationRun
-  -> conversation_run_worker executes langgraph_agent_stream_runner
-  -> langgraph_streaming emits Agent Streaming Protocol events
-  -> EventBroker live stream + message_events protocol trace persistence
-  -> /stream/events returns SDK-compatible SSE subscriptions
-```
-
-The v3 stream routes have two attach modes. Content channels attach to the
-active run broker or replay stored protocol events. Lifecycle/input subscriptions
-use a thread-level stream that survives HITL resume and broker replacement,
-replays persisted events, and throttles idle DB replay polling.
-
-SDK compatibility routes also exist at the top level where the LangGraph JS SDK
-expects them, including `POST /threads/{thread_id}/history` and
-`POST /threads/{thread_id}/runs/{run_id}/cancel`. These routes still resolve
-Moldy conversation ownership before touching LangGraph state.
-
 Runtime details:
 
 - model fallback chain is resolved before the runtime, then applied through
@@ -185,17 +162,13 @@ State flow:
 ```
 lib/api/* -> lib/hooks/* (TanStack Query) -> components/app routes
 lib/stores/* (Jotai) for chat rail, artifacts, sidebar, local UI state
-lib/sse/* and lib/chat/use-chat-runtime.ts for legacy streaming and resume
-lib/ag-ui/* for the default AG-UI 1.0 transport in ordinary and side chat
-lib/chat/langgraph-runtime/* for the LangGraph v3 transport
+lib/ag-ui/* for the AG-UI 1.0 transport in ordinary and side chat
+lib/chat/langgraph-runtime/* for approval decisions and the sub-agent views of a chat
 ```
 
-The LangGraph v3 frontend transport path is selected with
-`NEXT_PUBLIC_CHAT_RUNTIME=langgraph_v3`. This switch does not select or override
-the effective runtime policy. `useMoldyLangGraphStream` owns a single
-`@langchain/react` stream per conversation/thread, bridges root messages into
-assistant-ui with `useExternalStoreRuntime`, keeps the raw stream available for
-DeepAgents selectors, and routes HITL resume through `stream.respond`.
+The frontend uses no LangChain package. `lib/ag-ui/chat-history-children.ts` builds the
+sub-agent snapshots from the AG-UI history, and `bun run lint:chat-contract` rejects an
+import from `@langchain/*`.
 
 Moldy uses `@assistant-ui/react` 0.15.38. The `ag_ui` chat runtime uses
 `@assistant-ui/react-ag-ui` 0.1.13 and `@ag-ui/client` 1.0.5. Migration

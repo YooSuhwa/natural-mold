@@ -17,15 +17,7 @@ import { AgUiSubagentRuntimeProvider } from '../subagent-runtime'
 
 const probes = vi.hoisted(() => ({
   access: vi.fn(),
-  messages: vi.fn(),
-  toolCalls: vi.fn(),
   onNew: vi.fn(),
-}))
-
-vi.mock('@langchain/react', async (original) => ({
-  ...(await original<typeof import('@langchain/react')>()),
-  useMessages: probes.messages,
-  useToolCalls: probes.toolCalls,
 }))
 
 vi.mock('@/lib/hooks/use-child-tasks', async (original) => ({
@@ -172,8 +164,6 @@ describe('AG-UI subagent presentation', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     probes.access.mockReturnValue({ allowLegacyDetails: true, tasks: [], isPending: false })
-    probes.messages.mockReturnValue([])
-    probes.toolCalls.mockReturnValue([])
   })
 
   it('only shows the authorized task result and clears it when access is lost', async () => {
@@ -211,8 +201,6 @@ describe('AG-UI subagent presentation', () => {
       expect(panel().getByText(`Source ${own}`)).toBeVisible()
       expect(panel().queryByText(`Source ${other}`)).not.toBeInTheDocument()
     }
-    expect(probes.messages).not.toHaveBeenCalled()
-    expect(probes.toolCalls).not.toHaveBeenCalled()
     expect(probes.onNew).not.toHaveBeenCalled()
   })
 

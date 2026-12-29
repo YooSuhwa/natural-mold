@@ -8,7 +8,6 @@ import {
   type ToolCallMessagePart,
 } from '@assistant-ui/react'
 import { fromAgUiMessages } from '@assistant-ui/react-ag-ui'
-import type { SubagentDiscoverySnapshot } from '@langchain/react'
 import { resolveDataUI } from '@/lib/chat/data-ui-registry'
 import { isBoundAgUiDataCard, matchesAgUiDataCardCall } from './activity-card-owner'
 import type { DeepAgentTodo } from '@/lib/chat/deepagents-state'
@@ -35,7 +34,18 @@ export interface AgUiHistoryChild {
   readonly todos?: readonly DeepAgentTodo[]
 }
 
-export interface AgUiSubagentSnapshot extends SubagentDiscoverySnapshot {
+export interface AgUiSubagentSnapshot {
+  readonly id: string
+  readonly name: string
+  readonly namespace: readonly string[]
+  readonly parentId: string | null
+  readonly depth: number
+  readonly status: 'running' | 'complete' | 'error'
+  readonly taskInput: string | undefined
+  readonly output: string | undefined
+  readonly error: string | undefined
+  readonly startedAt: Date
+  readonly completedAt: Date | null
   readonly subagentRunId: string
   readonly parentMessageId: string
   readonly childTaskId?: string

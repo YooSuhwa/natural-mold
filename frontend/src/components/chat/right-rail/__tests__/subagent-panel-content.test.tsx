@@ -1,19 +1,12 @@
-import { AIMessage } from '@langchain/core/messages'
 import { getDefaultStore } from 'jotai'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '../../../../../tests/test-utils'
 import { SubagentPanelContent } from '../subagent-panel-content'
+import type { AgUiSubagentSnapshot } from '@/lib/ag-ui/chat-history-children'
 import { chatSubagentNamesAtom } from '@/lib/stores/chat-subagent-names'
 
 const mocks = vi.hoisted(() => ({
-  useMessages: vi.fn(),
-  useToolCalls: vi.fn(),
   useSharedSubagentRuntime: vi.fn(),
-}))
-
-vi.mock('@langchain/react', () => ({
-  useMessages: mocks.useMessages,
-  useToolCalls: mocks.useToolCalls,
 }))
 
 vi.mock('@/lib/chat/langgraph-runtime/subagent-runtime', () => ({
@@ -24,9 +17,7 @@ vi.mock('@/lib/hooks/use-child-tasks', () => ({
   useChildTasks: () => ({ allowLegacyDetails: true }),
 }))
 
-const streamToken = { stream: 'shared' }
-
-const subagentSnapshot = {
+const subagentSnapshot: AgUiSubagentSnapshot = {
   id: 'tc-task-1',
   name: 'researcher',
   namespace: ['tools:exec-1'],
@@ -38,6 +29,17 @@ const subagentSnapshot = {
   error: undefined,
   startedAt: new Date('2026-06-13T00:00:00Z'),
   completedAt: new Date('2026-06-13T00:01:00Z'),
+  subagentRunId: 'run-1',
+  parentMessageId: 'message-1',
+  outcome: 'completed',
+  transcript: [{ id: 'detail-1', text: '세부 메시지' }],
+  tools: [{ id: 'tool-1', name: 'web_search', result: '검색 완료' }],
+}
+
+const sharedRuntime = {
+  conversationId: 'conversation-1',
+  subagentsByRunId: new Map([[subagentSnapshot.subagentRunId, subagentSnapshot]]),
+  subagentsByToolCallId: new Map([[subagentSnapshot.id, subagentSnapshot]]),
 }
 
 describe('SubagentPanelContent', () => {
@@ -45,11 +47,9 @@ describe('SubagentPanelContent', () => {
     vi.clearAllMocks()
     getDefaultStore().set(chatSubagentNamesAtom, {})
     mocks.useSharedSubagentRuntime.mockReturnValue(null)
-    mocks.useMessages.mockReturnValue([])
-    mocks.useToolCalls.mockReturnValue([])
   })
 
-  it('keeps the existing pending panel when no shared LangGraph stream is available', () => {
+  it('shows the pending message before the conversation shares its subagents', () => {
     render(
       <SubagentPanelContent
         payload={{
@@ -64,45 +64,25 @@ describe('SubagentPanelContent', () => {
     expect(
       screen.getByText('하위 에이전트가 작업을 시작하면 진행 상황이 여기에 표시돼요.'),
     ).toBeInTheDocument()
-    expect(mocks.useMessages).not.toHaveBeenCalled()
   })
 
-  it('renders scoped subagent messages and tools from the shared stream', () => {
-    mocks.useSharedSubagentRuntime.mockReturnValue({
-      conversationId: 'conversation-1',
-      stream: streamToken,
-      subagentsByToolCallId: new Map([['tc-task-1', subagentSnapshot]]),
-    })
-    mocks.useMessages.mockReturnValue([new AIMessage('세부 메시지')])
-    mocks.useToolCalls.mockReturnValue([
-      {
-        name: 'web_search',
-        callId: 'tool-1',
-        id: 'tool-1',
-        namespace: ['tools:exec-1'],
-        input: { query: 'market' },
-        args: { query: 'market' },
-        output: '검색 완료',
-        status: 'finished',
-        error: undefined,
-      },
-    ])
+  it('renders the messages and tools of the selected run', () => {
+    mocks.useSharedSubagentRuntime.mockReturnValue(sharedRuntime)
 
     render(
       <SubagentPanelContent
         payload={{
           conversationId: 'conversation-1',
           toolCallId: 'tc-task-1',
-          agentName: 'fallback',
-          input: 'fallback input',
+          subagentRunId: 'run-1',
+          agentName: '',
         }}
       />,
     )
 
-    expect(mocks.useMessages).toHaveBeenCalledWith(streamToken, subagentSnapshot)
-    expect(mocks.useToolCalls).toHaveBeenCalledWith(streamToken, subagentSnapshot)
     expect(screen.getByText('researcher')).toBeInTheDocument()
-    expect(screen.getByText('tools:exec-1')).toBeInTheDocument()
+    expect(screen.getByText('시장 자료를 조사해줘')).toBeInTheDocument()
+    expect(screen.queryByText('tools:exec-1')).not.toBeInTheDocument()
     expect(screen.getByText('세부 메시지')).toBeInTheDocument()
     expect(screen.getByText('web_search')).toBeInTheDocument()
     expect(screen.getByText('조사 완료')).toBeInTheDocument()
@@ -112,19 +92,15 @@ describe('SubagentPanelContent', () => {
     getDefaultStore().set(chatSubagentNamesAtom, {
       'conversation-1': { researcher: '리서치 봇' },
     })
-    mocks.useSharedSubagentRuntime.mockReturnValue({
-      conversationId: 'conversation-1',
-      stream: streamToken,
-      subagentsByToolCallId: new Map([['tc-task-1', subagentSnapshot]]),
-    })
+    mocks.useSharedSubagentRuntime.mockReturnValue(sharedRuntime)
 
     render(
       <SubagentPanelContent
         payload={{
           conversationId: 'conversation-1',
           toolCallId: 'tc-task-1',
-          agentName: 'fallback',
-          input: 'fallback input',
+          subagentRunId: 'run-1',
+          agentName: '',
         }}
       />,
     )

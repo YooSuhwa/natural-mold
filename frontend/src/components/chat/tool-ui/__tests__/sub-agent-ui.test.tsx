@@ -1,24 +1,16 @@
-import { AIMessage } from '@langchain/core/messages'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, userEvent } from '../../../../../tests/test-utils'
 import { SubAgentToolCard } from '../sub-agent-ui'
+import type { AgUiSubagentSnapshot } from '@/lib/ag-ui/chat-history-children'
 
 const mocks = vi.hoisted(() => ({
   useAuiState: vi.fn(),
-  useMessages: vi.fn(),
-  useToolCalls: vi.fn(),
   useSubagentInlinePolicy: vi.fn(),
   useSubagentSnapshot: vi.fn(),
-  useSubagentStream: vi.fn(),
 }))
 
 vi.mock('@assistant-ui/react', () => ({
   useAuiState: mocks.useAuiState,
-}))
-
-vi.mock('@langchain/react', () => ({
-  useMessages: mocks.useMessages,
-  useToolCalls: mocks.useToolCalls,
 }))
 
 vi.mock('@/components/chat/conversation-context', () => ({
@@ -29,12 +21,9 @@ vi.mock('@/lib/chat/langgraph-runtime/subagent-runtime', () => ({
   useRequiresProjectedSubagent: () => false,
   useSubagentInlinePolicy: mocks.useSubagentInlinePolicy,
   useSubagentSnapshot: mocks.useSubagentSnapshot,
-  useSubagentStream: mocks.useSubagentStream,
 }))
 
-const streamToken = { stream: 'shared' }
-
-const researcherSnapshot = {
+const researcherSnapshot: AgUiSubagentSnapshot = {
   id: 'tc-task-1',
   name: 'researcher',
   namespace: ['tools:exec-1'],
@@ -46,6 +35,11 @@ const researcherSnapshot = {
   error: undefined,
   startedAt: new Date('2026-06-13T00:00:00Z'),
   completedAt: null,
+  subagentRunId: 'run-1',
+  parentMessageId: 'message-1',
+  outcome: 'running',
+  transcript: [],
+  tools: [],
 }
 
 function renderCard(statusType = 'running') {
@@ -73,24 +67,19 @@ describe('SubAgentToolCard', () => {
         }),
     )
     mocks.useSubagentSnapshot.mockReturnValue(researcherSnapshot)
-    mocks.useSubagentStream.mockReturnValue(streamToken)
     mocks.useSubagentInlinePolicy.mockReturnValue({
       defaultExpanded: false,
       canRenderInlineDetails: true,
       overflowedLiveDetails: false,
     })
-    mocks.useMessages.mockReturnValue([])
-    mocks.useToolCalls.mockReturnValue([])
   })
 
-  it('renders the discovered LangGraph subagent snapshot while collapsed', () => {
+  it('renders the subagent snapshot while collapsed', () => {
     renderCard()
 
     expect(screen.getByText('researcher')).toBeInTheDocument()
     expect(screen.getByText('시장 자료를 조사해줘')).toBeInTheDocument()
     expect(screen.queryByText('tools:exec-1')).not.toBeInTheDocument()
-    expect(mocks.useMessages).not.toHaveBeenCalled()
-    expect(mocks.useToolCalls).not.toHaveBeenCalled()
   })
 
   it('selects a stable task tool id key from the assistant-ui message snapshot', () => {
@@ -114,30 +103,20 @@ describe('SubAgentToolCard', () => {
     expect(selected).toBe('tc-task-1\ntc-task-2')
   })
 
-  it('subscribes to scoped messages and tools only after expansion', async () => {
-    mocks.useMessages.mockReturnValue([new AIMessage('조사를 시작했어요')])
-    mocks.useToolCalls.mockReturnValue([
-      {
-        name: 'web_search',
-        callId: 'tool-1',
-        id: 'tool-1',
-        namespace: ['tools:exec-1'],
-        input: { query: 'market' },
-        args: { query: 'market' },
-        output: null,
-        status: 'running',
-        error: undefined,
-      },
-    ])
+  it('shows scoped messages and tools only after expansion', async () => {
+    mocks.useSubagentSnapshot.mockReturnValue({
+      ...researcherSnapshot,
+      transcript: [{ id: 'detail-1', text: '조사를 시작했어요' }],
+      tools: [{ id: 'tool-1', name: 'web_search' }],
+    })
 
     renderCard()
 
-    expect(mocks.useMessages).not.toHaveBeenCalled()
+    expect(screen.queryByText('조사를 시작했어요')).not.toBeInTheDocument()
+    expect(screen.queryByText('web_search')).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: /researcher/ }))
 
-    expect(mocks.useMessages).toHaveBeenCalledWith(streamToken, researcherSnapshot)
-    expect(mocks.useToolCalls).toHaveBeenCalledWith(streamToken, researcherSnapshot)
     expect(screen.getByText('조사를 시작했어요')).toBeInTheDocument()
     expect(screen.getByText('web_search')).toBeInTheDocument()
   })
@@ -156,6 +135,7 @@ describe('SubAgentToolCard', () => {
     mocks.useSubagentSnapshot.mockReturnValue({
       ...researcherSnapshot,
       status: 'error',
+      outcome: 'failed',
       error: '검색 도구 실패',
       completedAt: new Date('2026-06-13T00:01:00Z'),
     })

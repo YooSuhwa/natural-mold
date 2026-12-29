@@ -1,4 +1,4 @@
-import type { AnyStream, SubagentDiscoverySnapshot } from '@langchain/react'
+import { fromThreadMessageLike, type ThreadMessage } from '@assistant-ui/react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { Provider as JotaiProvider } from 'jotai'
@@ -9,19 +9,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import messages from '../../../../messages/en.json'
 import { createTestQueryClient } from '../../../../tests/test-utils'
 import { ChatConversationContext } from '../conversation-context'
-import { DelegatedChildTasks, ScopedSubagentRuntimeProvider } from '../delegated-child-tasks'
+import { DelegatedChildTasks } from '../delegated-child-tasks'
 import { SubagentCard } from '../subagent-card'
 import { SubagentPanelContent } from '../right-rail/subagent-panel-content'
 import type { ChildTask, ChildTaskPage } from '@/lib/api/child-tasks'
+import type { AgUiSubagentSnapshot } from '@/lib/ag-ui/chat-history-children'
 import { ApiError } from '@/lib/api/errors'
+import { AgUiSubagentRuntimeProvider } from '@/lib/chat/langgraph-runtime/subagent-runtime'
 
 const sdk = vi.hoisted(() => ({
   list: vi.fn(),
   get: vi.fn(),
   snapshots: vi.fn(),
   shared: vi.fn(),
-  messages: vi.fn(),
-  calls: vi.fn(),
+  history: [] as ThreadMessage[],
 }))
 
 vi.mock('@/lib/api/child-tasks', async (original) => ({
@@ -30,12 +31,10 @@ vi.mock('@/lib/api/child-tasks', async (original) => ({
   getChildTask: sdk.get,
 }))
 
-vi.mock('@assistant-ui/react', () => ({ useAuiState: () => false }))
-
-vi.mock('@langchain/react', async (original) => ({
-  ...(await original<typeof import('@langchain/react')>()),
-  useMessages: sdk.messages,
-  useToolCalls: sdk.calls,
+vi.mock('@assistant-ui/react', async (original) => ({
+  ...(await original<typeof import('@assistant-ui/react')>()),
+  useAuiState: (select: (state: unknown) => unknown) =>
+    select({ thread: { isRunning: false, messages: sdk.history } }),
 }))
 
 vi.mock('@/lib/chat/langgraph-runtime/subagent-runtime', async (original) => ({
@@ -58,7 +57,7 @@ const row: ChildTask = {
   instructions: [],
 }
 
-const snapshot: SubagentDiscoverySnapshot = {
+const snapshot: AgUiSubagentSnapshot = {
   id: row.tool_call_id,
   name: 'Sensitive stream identity',
   namespace: ['tools:node-1'],
@@ -70,7 +69,62 @@ const snapshot: SubagentDiscoverySnapshot = {
   error: undefined,
   startedAt: new Date(row.created_at),
   completedAt: null,
+  subagentRunId: 'child-run-1',
+  parentMessageId: 'parent-1',
+  outcome: 'running',
+  transcript: [],
+  tools: [],
 }
+
+const sharedRuntime = {
+  conversationId,
+  subagentsByRunId: new Map([[snapshot.subagentRunId, snapshot]]),
+  subagentsByToolCallId: new Map([[snapshot.id, snapshot]]),
+}
+
+const complete = { type: 'complete', reason: 'stop' } as const
+const parentMessage = fromThreadMessageLike(
+  {
+    role: 'assistant',
+    content: [
+      {
+        type: 'tool-call',
+        toolName: 'task',
+        toolCallId: snapshot.id,
+        args: {},
+        messages: [
+          fromThreadMessageLike(
+            {
+              role: 'assistant',
+              metadata: {
+                custom: {
+                  agui: {
+                    name: snapshot.name,
+                    description: snapshot.taskInput,
+                    result: snapshot.output,
+                  },
+                },
+              },
+              content: [
+                { type: 'text', text: 'Private child message' },
+                {
+                  type: 'tool-call',
+                  toolName: 'private_child_tool',
+                  toolCallId: 'call-2',
+                  args: {},
+                },
+              ],
+            },
+            snapshot.subagentRunId,
+            complete,
+          ),
+        ],
+      },
+    ],
+  },
+  snapshot.parentMessageId,
+  complete,
+)
 
 function renderChat(content: ReactNode) {
   const queryClient = createTestQueryClient()
@@ -99,18 +153,13 @@ describe('managed child stream identity', () => {
     })
     sdk.get.mockResolvedValue(row)
     sdk.snapshots.mockReturnValue([snapshot])
-    sdk.messages.mockReturnValue([])
-    sdk.calls.mockReturnValue([])
+    sdk.history = []
   })
 
   it('keeps a tool-call id reused by another run out of the authorised child detail', async () => {
     const selectedTask = { ...row, result: 'Authorised child result' }
     const otherTask = { ...row, id: 'child-other-run', run_id: 'run-2' }
-    sdk.shared.mockReturnValue({
-      conversationId,
-      stream: { subagents: new Map([[snapshot.id, snapshot]]) },
-      subagentsByToolCallId: new Map([[snapshot.id, snapshot]]),
-    })
+    sdk.shared.mockReturnValue(sharedRuntime)
     sdk.get.mockResolvedValue(selectedTask)
     sdk.list.mockResolvedValue({
       items: [selectedTask, otherTask],
@@ -133,12 +182,10 @@ describe('managed child stream identity', () => {
     expect(await screen.findByText('Authorised child result')).toBeVisible()
     expect(screen.queryByText('Sensitive input')).not.toBeInTheDocument()
     expect(screen.queryByText('Sensitive interim result')).not.toBeInTheDocument()
-    expect(sdk.messages).not.toHaveBeenCalled()
-    expect(sdk.calls).not.toHaveBeenCalled()
   })
 
   it.each(['managed', 'forbidden'] as const)(
-    'removes unbound SDK details from an inline parent tool card when legacy access becomes %s',
+    'removes child details from an inline parent tool card when legacy access becomes %s',
     async (access) => {
       let finishLookup!: (page: ChildTaskPage) => void
       sdk.list.mockImplementationOnce(
@@ -147,31 +194,29 @@ describe('managed child stream identity', () => {
             finishLookup = resolve
           }),
       )
-      sdk.messages.mockReturnValue([{ id: 'msg-1', content: 'Private SDK message' }])
-      sdk.calls.mockReturnValue([{ callId: 'call-2', name: 'private_sdk_tool' }])
-      const stream = { subagents: new Map([[snapshot.id, snapshot]]) } as unknown as AnyStream
+      sdk.history = [parentMessage]
       const queryClient = renderChat(
-        <ScopedSubagentRuntimeProvider conversationId={conversationId} stream={stream}>
+        <AgUiSubagentRuntimeProvider conversationId={conversationId}>
           <SubagentCard
             toolCallId={snapshot.id}
+            parentMessageId={snapshot.parentMessageId}
             fallback={{
               agentName: 'Parent task',
               input: 'Ordinary parent tool input',
               status: 'loading',
             }}
           />
-        </ScopedSubagentRuntimeProvider>,
+        </AgUiSubagentRuntimeProvider>,
       )
-      expect(screen.getByText('Ordinary parent tool input')).toBeVisible()
       expect(screen.queryByText(snapshot.name)).not.toBeInTheDocument()
-      expect(sdk.messages).not.toHaveBeenCalled()
+      expect(screen.queryByText('Private child message')).not.toBeInTheDocument()
 
       await waitFor(() => expect(sdk.list).toHaveBeenCalledTimes(1))
       await act(async () => {
         finishLookup({ items: [], enabled: false, allow_legacy_details: true, next_offset: null })
       })
-      expect(await screen.findByText('Private SDK message')).toBeVisible()
-      expect(screen.getByText('private_sdk_tool')).toBeVisible()
+      expect(await screen.findByText('Private child message')).toBeVisible()
+      expect(screen.getByText('private_child_tool')).toBeVisible()
       expect(screen.getByText(snapshot.name)).toBeVisible()
 
       if (access === 'forbidden')
@@ -187,13 +232,14 @@ describe('managed child stream identity', () => {
         await queryClient.invalidateQueries()
       })
 
-      expect(await screen.findByText('Ordinary parent tool input')).toBeVisible()
+      await waitFor(() => expect(screen.queryByText(snapshot.name)).not.toBeInTheDocument())
       for (const privateText of [
         snapshot.name,
         'Sensitive input',
         'Sensitive interim result',
-        'Private SDK message',
-        'private_sdk_tool',
+        'Private child message',
+        'private_child_tool',
+        'Ordinary parent tool input',
       ]) {
         expect(screen.queryByText(privateText)).not.toBeInTheDocument()
       }
@@ -229,11 +275,7 @@ describe('managed child stream identity', () => {
       allow_legacy_details: false,
       next_offset: null,
     })
-    sdk.shared.mockReturnValue({
-      conversationId,
-      stream: { subagents: new Map([[snapshot.id, snapshot]]) },
-      subagentsByToolCallId: new Map([[snapshot.id, snapshot]]),
-    })
+    sdk.shared.mockReturnValue(sharedRuntime)
     renderChat(
       <>
         <DelegatedChildTasks conversationId={conversationId} />
@@ -254,7 +296,6 @@ describe('managed child stream identity', () => {
     ).not.toBeInTheDocument()
     expect(screen.queryByText('Previously cached request')).not.toBeInTheDocument()
     expect(screen.queryByText('Sensitive interim result')).not.toBeInTheDocument()
-    expect(sdk.messages).not.toHaveBeenCalled()
   })
 
   it.each(['denied', 'removed', 'disabled'] as const)(

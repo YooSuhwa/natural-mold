@@ -1,14 +1,11 @@
-import type { SubagentDiscoverySnapshot } from '@langchain/react'
 import { describe, expect, it } from 'vitest'
+import type { AgUiSubagentSnapshot } from '@/lib/ag-ui/chat-history-children'
 import {
   getSubagentInlinePolicy,
   summarizeSubagentProgress,
 } from '@/lib/chat/langgraph-runtime/subagent-runtime'
 
-function snapshot(
-  id: string,
-  status: SubagentDiscoverySnapshot['status'],
-): SubagentDiscoverySnapshot {
+function snapshot(id: string, status: AgUiSubagentSnapshot['status']): AgUiSubagentSnapshot {
   return {
     id,
     name: `agent-${id}`,
@@ -21,6 +18,11 @@ function snapshot(
     error: undefined,
     startedAt: new Date('2026-06-13T00:00:00Z'),
     completedAt: status === 'running' ? null : new Date('2026-06-13T00:01:00Z'),
+    subagentRunId: `run-${id}`,
+    parentMessageId: 'message-1',
+    outcome: ({ running: 'running', complete: 'completed', error: 'failed' } as const)[status],
+    transcript: [],
+    tools: [],
   }
 }
 
