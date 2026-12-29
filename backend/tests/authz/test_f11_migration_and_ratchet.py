@@ -21,6 +21,7 @@ BACKEND = Path(__file__).resolve().parents[2]
 VERSIONS = BACKEND / "alembic" / "versions"
 
 RATCHET: dict[str, int] = {
+    "app/mcp/sdk.py": 1,
     "app/observability/langfuse.py": 1,
     "app/services/model_catalog/loaders.py": 2,
 }
@@ -103,7 +104,7 @@ def _constructions(tree: ast.AST) -> tuple[int, bool]:
             isinstance(func, ast.Attribute)
             and func.attr in {"AsyncClient", "Client"}
             and isinstance(func.value, ast.Name)
-            and func.value.id == "httpx"
+            and func.value.id in {"httpx", "httpx2"}
         ):
             count += 1
         for keyword in node.keywords:

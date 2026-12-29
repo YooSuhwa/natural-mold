@@ -216,7 +216,7 @@ async def test_room_router_keeps_one_charge_per_post_under_the_retired_caller_se
     from unittest.mock import AsyncMock
     from uuid import UUID
 
-    import httpx
+    import httpx2
 
     from app.config import settings
     from app.models.execution_contract import Attempt, Reservation
@@ -248,10 +248,10 @@ async def test_room_router_keeps_one_charge_per_post_under_the_retired_caller_se
         room_request_routing, "resolve_system_model", AsyncMock(return_value=resolved)
     )
 
-    def reply(request: httpx.Request) -> httpx.Response:
+    def reply(request: httpx2.Request) -> httpx2.Response:
         assert request.url.host == "openai.example.test"
         body = '{"kind":"no_action","candidate_id":null,"task_id":null,"confidence":"high"}'
-        return httpx.Response(200, json=ANSWERS["openai"](body))
+        return httpx2.Response(200, json=ANSWERS["openai"](body))
 
     async def post():
         result, _ = await _request(client, scene)

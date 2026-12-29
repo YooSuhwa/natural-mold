@@ -4,10 +4,7 @@ import { useId } from 'react'
 import { NetworkIcon } from 'lucide-react'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useTranslations } from 'next-intl'
-import {
-  childDisplayStatus,
-  isAgUiSubagentSnapshot,
-} from '@/components/chat/ag-ui-subagent-details'
+import { childDisplayStatus } from '@/components/chat/ag-ui-subagent-details'
 import { useChatConversationId } from '@/components/chat/conversation-context'
 import { useSubagentSnapshots } from '@/lib/chat/langgraph-runtime/subagent-runtime'
 import { chatRightRailAtom } from '@/lib/stores/chat-right-rail'
@@ -93,13 +90,8 @@ export function SubagentTeamStrip({
   const names = conversationId ? subagentNames[conversationId] : undefined
   const labels = childTaskLabels(tasks, names, fallback)
   const taskIds = new Set(tasks.map((task) => task.id))
-  const legacyCalls = new Set(tasks.map((task) => task.tool_call_id))
   const transient = allowLegacy
-    ? snapshots.filter((snapshot) =>
-        isAgUiSubagentSnapshot(snapshot)
-          ? !snapshot.childTaskId || !taskIds.has(snapshot.childTaskId)
-          : !legacyCalls.has(snapshot.id),
-      )
+    ? snapshots.filter((snapshot) => !snapshot.childTaskId || !taskIds.has(snapshot.childTaskId))
     : []
   const states = [...transient.map(childDisplayStatus), ...tasks.map((task) => task.status)]
   const running = states.filter((status) => status === 'running').length
@@ -143,35 +135,26 @@ export function SubagentTeamStrip({
               />
             )
           })}
-          {transient.map((snapshot) => {
-            const displayName = resolveSubagentDisplayName(
-              names,
-              snapshot.name,
-              isAgUiSubagentSnapshot(snapshot) ? fallback : undefined,
-            )
-            const runId = isAgUiSubagentSnapshot(snapshot) ? snapshot.subagentRunId : undefined
-            return (
-              <TeamChip
-                key={runId ?? snapshot.id}
-                status={childDisplayStatus(snapshot)}
-                nested={snapshot.depth > 1}
-                title={snapshot.taskInput ?? undefined}
-                displayName={displayName}
-                onOpen={() =>
-                  setRail({
-                    mode: 'subagent',
-                    subagent: {
-                      conversationId,
-                      toolCallId: snapshot.id,
-                      ...(runId !== undefined
-                        ? { subagentRunId: runId, agentName: '' }
-                        : { agentName: displayName, input: snapshot.taskInput ?? '' }),
-                    },
-                  })
-                }
-              />
-            )
-          })}
+          {transient.map((snapshot) => (
+            <TeamChip
+              key={snapshot.subagentRunId}
+              status={childDisplayStatus(snapshot)}
+              nested={snapshot.depth > 1}
+              title={snapshot.taskInput}
+              displayName={resolveSubagentDisplayName(names, snapshot.name, fallback)}
+              onOpen={() =>
+                setRail({
+                  mode: 'subagent',
+                  subagent: {
+                    conversationId,
+                    toolCallId: snapshot.id,
+                    subagentRunId: snapshot.subagentRunId,
+                    agentName: '',
+                  },
+                })
+              }
+            />
+          ))}
         </div>
         <span className="shrink-0 text-xs text-muted-foreground">
           {running > 0 ? t('runningMeta', { count: running }) : t('doneMeta', { done, total })}

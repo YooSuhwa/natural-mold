@@ -26,7 +26,7 @@ _PROVIDER_ERROR_MARKERS = (
     "anthropic",
     "google.api",
 )
-_PROVIDER_PACKAGES: Final = frozenset({"openai", "anthropic", "google"})
+_PROVIDER_PACKAGES: Final = frozenset({"openai", "langchain_openai", "anthropic", "google"})
 
 _SECRETISH_RE = re.compile(
     r"(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|secret|authorization|bearer)"

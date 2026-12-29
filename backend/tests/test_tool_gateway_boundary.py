@@ -149,7 +149,7 @@ def test_provider_dispatch_is_restricted_to_the_provider_executor() -> None:
     )
 
 
-_HTTP_CLIENTS = {"outbound_http_client", "outbound_sync_http_client", "get_tool_http_client"}
+_HTTP_CLIENTS = {"outbound_http_client", "outbound_model_http_clients", "get_tool_http_client"}
 _HTTPX_SENDS = {
     f"httpx.{name}"
     for name in (
@@ -209,7 +209,7 @@ def _opens_http(source: str) -> bool:
     "body",
     [
         "from app.outbound.client import outbound_http_client as open_client",
-        "from app.outbound import client\nclient.outbound_sync_http_client()",
+        "from app.outbound import client\nclient.outbound_model_http_clients(timeout=5)",
         "getattr(client, 'outbound_http_client')()",
         "from app.agent_runtime.tool_factory import get_tool_http_client",
         "from app.agent_runtime import tool_factory\nopened = tool_factory.get_tool_http_client",

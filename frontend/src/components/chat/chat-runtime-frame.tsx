@@ -2,11 +2,9 @@
 
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
 import type { AssistantRuntime } from '@assistant-ui/react'
-import type { AnyStream } from '@langchain/react'
 import { GateReviewScope } from '@/features/guardrails/components/gate-review'
 import type { AssistantThreadProps } from '@/components/chat/assistant-thread'
 import { FailedMessageRetryProvider } from '@/components/chat/failed-message-retry'
-import { ScopedSubagentRuntimeProvider } from '@/components/chat/delegated-child-tasks'
 import type { HiTLContextValue } from '@/lib/chat/hitl-context'
 import {
   ChatSteerTargetContext,
@@ -71,7 +69,6 @@ interface RuntimeFrameProps {
   readonly retryFailedInput?: (input: ConversationRunInput) => Promise<void>
   readonly dataUI?: AssistantThreadProps['dataUI']
   readonly wrapThread?: (children: ReactNode) => ReactNode
-  readonly subagentStream?: AnyStream | null
   readonly threadProps: ThreadRenderProps
 }
 
@@ -86,7 +83,6 @@ export function RuntimeFrame({
   messageQueue,
   resetContextOnQueueAcceptance = true,
   retryFailedInput,
-  subagentStream,
   dataUI = ALL_DATA_UI,
   wrapThread,
   threadProps,
@@ -163,16 +159,7 @@ export function RuntimeFrame({
         )
         const scoped = (
           <ChatSteerTargetContext.Provider value={steerTarget}>
-            {wrapThread ? (
-              wrapThread(content)
-            ) : (
-              <ScopedSubagentRuntimeProvider
-                conversationId={threadProps.conversationId}
-                stream={subagentStream}
-              >
-                {content}
-              </ScopedSubagentRuntimeProvider>
-            )}
+            {wrapThread ? wrapThread(content) : content}
           </ChatSteerTargetContext.Provider>
         )
 

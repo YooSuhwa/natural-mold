@@ -34,6 +34,9 @@ HEAD = [
 ]
 TAIL = [
     "AnthropicPromptCachingMiddleware",
+    "BedrockPromptCachingMiddleware",
+    "FireworksPromptCachingMiddleware",
+    "OpenAIPromptCachingMiddleware",
     "HumanInTheLoopMiddleware",
     "UnsupportedContentMiddleware",
     "ModelRefusalMiddleware",

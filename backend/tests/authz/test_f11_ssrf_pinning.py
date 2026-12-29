@@ -10,14 +10,16 @@ import ipaddress
 from typing import Any
 
 import httpcore
+import httpcore2
 import httpx
+import httpx2
 import pytest
 
 from app.config import settings
 from app.outbound import client as outbound_client
-from app.outbound.client import outbound_http_client, outbound_sync_http_client
+from app.outbound.client import outbound_http_client, outbound_model_http_clients
 from app.outbound.destination import OutboundBlockedError
-from app.outbound.transport import GuardTransport, is_blocked_address
+from app.outbound.transport import GuardTransport, PinnedBackend, is_blocked_address
 
 PUBLIC, PUBLIC_2 = "93.184.216.34", "93.184.216.35"
 OK = [b"HTTP/1.1 200 OK\r\n", b"Content-Length: 2\r\n", b"\r\n", b"ok"]
@@ -132,8 +134,9 @@ def test_embedded_ipv4_forms_follow_the_ipv4_rule(address: str, blocked: bool) -
     assert is_blocked_address(ipaddress.ip_address(address)) is blocked
 
 
-def _routes(client: httpx.AsyncClient | httpx.Client, url: str) -> object:
-    return client._transport_for_url(httpx.URL(url))
+def _routes(client: Any, url: str) -> Any:
+    lib: Any = httpx2 if isinstance(client, httpx2.AsyncClient | httpx2.Client) else httpx
+    return client._transport_for_url(lib.URL(url))
 
 
 def test_environment_proxies_are_honoured_async_and_sync(
@@ -148,11 +151,33 @@ def test_environment_proxies_are_honoured_async_and_sync(
     assert isinstance(inner._pool, httpcore.AsyncHTTPProxy)
     direct = _routes(async_client, "https://svc.internal.corp/")
     assert direct is async_client._transport
-    sync_client = outbound_sync_http_client()
-    sync_proxied = _routes(sync_client, "https://api.openai.com/")
-    assert isinstance(sync_proxied._pool, httpcore.HTTPProxy)  # type: ignore[attr-defined]  # noqa: SLF001
-    assert _routes(sync_client, "https://svc.internal.corp/") is sync_client._transport
-    sync_client.close()
+    model_sync, model_async = outbound_model_http_clients(timeout=5)
+    sync_proxied = _routes(model_sync, "https://api.openai.com/")
+    assert isinstance(sync_proxied._pool, httpcore2.HTTPProxy)
+    async_proxied = _routes(model_async, "https://api.openai.com/")
+    assert isinstance(async_proxied, GuardTransport)
+    model_pool: Any = async_proxied._inner
+    assert isinstance(model_pool._pool, httpcore2.AsyncHTTPProxy)
+    for client in (model_sync, model_async):
+        assert _routes(client, "https://svc.internal.corp/") is client._transport
+    model_sync.close()
+
+
+@pytest.mark.parametrize("failure", [httpcore2.ConnectError, httpcore2.ConnectTimeout])
+async def test_a_model_connection_tries_the_next_checked_address(
+    failure: type[Exception],
+) -> None:
+    class ModelSockets(Sockets):
+        async def connect_tcp(self, host, port, timeout=None, **_):  # noqa: ANN001, ANN003, ASYNC109
+            self.dialed.append(host)
+            if host == PUBLIC:
+                raise failure(f"refused {host}")
+            return httpcore.AsyncMockStream([])
+
+    sockets = ModelSockets()
+    backend = PinnedBackend(sockets, _resolver(PUBLIC, PUBLIC_2))
+    await backend.connect_tcp("api.openai.com", 443)
+    assert sockets.dialed == [PUBLIC, PUBLIC_2]
 
 
 async def test_proxied_routes_keep_destination_checks_and_literal_ip_blocks(

@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from typing import Any
+from typing import Any, cast
 
 import httpx
+import httpx2
 import pytest
 from langchain_core.language_models import BaseChatModel
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -19,12 +20,12 @@ PHONE_RESPONSE = "resp_0376798455daa3e16d3061cf7660da97cc230167925ac073e4"
 """An ID whose digits read as private data, as a few of the real ones do."""
 
 
-def _sse(events: Sequence[dict[str, Any]], *, named: bool) -> httpx.Response:
+def _sse(events: Sequence[dict[str, Any]], *, named: bool) -> dict[str, Any]:
     body = "".join(
         (f"event: {event['type']}\n" if named else "") + f"data: {json.dumps(event)}\n\n"
         for event in events
     )
-    return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=body)
+    return {"headers": {"content-type": "text/event-stream"}, "text": body}
 
 
 class GeminiWire:
@@ -63,9 +64,8 @@ class GeminiWire:
 
         if "streamGenerateContent" not in request.url.path:
             return httpx.Response(200, json=answer(parts, finishReason="STOP"))
-        return _sse(
-            [*(answer([part]) for part in parts), answer([], finishReason="STOP")], named=False
-        )
+        events = [*(answer([part]) for part in parts), answer([], finishReason="STOP")]
+        return httpx.Response(200, **_sse(events, named=False))
 
 
 class ResponsesWire:
@@ -107,7 +107,7 @@ class ResponsesWire:
             "status": "completed",
         }
 
-    def __call__(self, request: httpx.Request) -> httpx.Response:
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
         assert request.url.path.endswith("/responses")
         body = json.loads(request.content)
         self.requests.append(body)
@@ -132,7 +132,7 @@ class ResponsesWire:
             "tools": [],
         }
         if not body.get("stream"):
-            return httpx.Response(200, json=response)
+            return httpx2.Response(200, json=response)
         started = {**response, "status": "in_progress", "output": [], "usage": None}
         events: list[dict[str, Any]] = [{"type": "response.created", "response": started}]
         for index, item in enumerate(output):
@@ -153,7 +153,7 @@ class ResponsesWire:
             events.append({"type": "response.output_item.done", "item": item, **place})
         events.append({"type": "response.completed", "response": response})
         numbered = [{**event, "sequence_number": n} for n, event in enumerate(events)]
-        return _sse(numbered, named=True)
+        return httpx2.Response(200, **_sse(numbered, named=True))
 
 
 @contextmanager
@@ -161,7 +161,7 @@ def answered_by(
     monkeypatch: pytest.MonkeyPatch, wire: GeminiWire | ResponsesWire
 ) -> Iterator[None]:
     """Let ``wire`` answer the chat's own model and the leased one."""
-    with one_wire_for_both_paths(monkeypatch, wire):
+    with one_wire_for_both_paths(monkeypatch, cast(Any, wire)):
         yield
 
 
@@ -170,6 +170,8 @@ def connect(model: BaseChatModel, wire: GeminiWire | ResponsesWire) -> BaseChatM
     if isinstance(model, ChatGoogleGenerativeAI):
         assert model.client is not None
         client = model.client._api_client
-        client._async_httpx_client = httpx.AsyncClient(transport=httpx.MockTransport(wire))
+        client._async_httpx_client = httpx.AsyncClient(
+            transport=httpx.MockTransport(cast(Any, wire))
+        )
         client._use_aiohttp = lambda: False
     return model

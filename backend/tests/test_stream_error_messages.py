@@ -14,6 +14,7 @@ from langchain_core.language_models.fake_chat_models import FakeMessagesListChat
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.tools import tool
 from langchain_openai import StreamChunkTimeoutError
+from langchain_openai.chat_models.base import OpenAIResponsesServerError
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.agent_runtime.ag_ui_v1_outcomes import PendingInterrupts, run_terminal_event
@@ -128,8 +129,7 @@ def _chained(cause: Exception) -> Exception:
         return error
 
 
-_REQUEST = httpx.Request("POST", "http://internal.example.test/v1")
-_ANTHROPIC_REQUEST = httpx2.Request("POST", "http://internal.example.test/v1")
+_REQUEST = httpx2.Request("POST", "http://internal.example.test/v1")
 _CUT = "peer closed connection without sending complete message body (incomplete chunked read)"
 
 
@@ -138,9 +138,9 @@ _CUT = "peer closed connection without sending complete message body (incomplete
     ("error", "message"),
     [
         (openai.APIConnectionError(request=_REQUEST), MODEL_DISCONNECTED),
-        (anthropic.APIConnectionError(request=_ANTHROPIC_REQUEST), MODEL_DISCONNECTED),
+        (anthropic.APIConnectionError(request=_REQUEST), MODEL_DISCONNECTED),
         (openai.APITimeoutError(request=_REQUEST), MODEL_TIMEOUT),
-        (anthropic.APITimeoutError(request=_ANTHROPIC_REQUEST), MODEL_TIMEOUT),
+        (anthropic.APITimeoutError(request=_REQUEST), MODEL_TIMEOUT),
         (StreamChunkTimeoutError(60), MODEL_TIMEOUT),
         (AnthropicStreamTimeout(60), MODEL_TIMEOUT),
     ],
@@ -156,10 +156,10 @@ def test_a_cut_or_slow_model_connection_says_what_happened(wrap, error, message)
 
 
 @pytest.mark.parametrize(
-    ("sdk", "stream_cls", "http"),
+    ("sdk", "stream_cls"),
     [
-        (openai.AsyncOpenAI, openai.AsyncStream[object], httpx),
-        (anthropic.AsyncAnthropic, anthropic.AsyncStream[object], httpx2),
+        (openai.AsyncOpenAI, openai.AsyncStream[object]),
+        (anthropic.AsyncAnthropic, anthropic.AsyncStream[object]),
     ],
     ids=["openai", "anthropic"],
 )
@@ -168,21 +168,21 @@ def test_a_cut_or_slow_model_connection_says_what_happened(wrap, error, message)
     [("RemoteProtocolError", MODEL_DISCONNECTED), ("ReadTimeout", MODEL_TIMEOUT)],
 )
 async def test_an_answer_cut_while_it_is_read_blames_the_model_server(
-    sdk: Any, stream_cls: Any, http: Any, failure: str, message: str
+    sdk: Any, stream_cls: Any, failure: str, message: str
 ) -> None:
-    class BrokenBody(http.AsyncByteStream):
+    class BrokenBody(httpx2.AsyncByteStream):
         async def __aiter__(self) -> AsyncIterator[bytes]:
             yield b": the answer begins\n\n"
-            raise getattr(http, failure)(_CUT)
+            raise getattr(httpx2, failure)(_CUT)
 
     def answer(_request: Any) -> Any:
-        return http.Response(
+        return httpx2.Response(
             200, headers={"content-type": "text/event-stream"}, stream=BrokenBody()
         )
 
-    async with http.AsyncClient(transport=http.MockTransport(answer)) as transport:
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(answer)) as transport:
         client = sdk(api_key="test", base_url="http://model.example.test", http_client=transport)
-        with pytest.raises(http.TransportError) as cut:
+        with pytest.raises((httpx2.TransportError, openai.APIConnectionError)) as cut:
             async for _ in await client.post(
                 "/stream", cast_to=object, stream=True, stream_cls=stream_cls
             ):
@@ -221,14 +221,12 @@ def test_a_broken_tool_connection_does_not_blame_the_model(wrap, error, message)
 
 
 @pytest.mark.parametrize("status", [400, 404, 429, 500, 529])
-@pytest.mark.parametrize(
-    ("sdk", "http"), [(openai.AsyncOpenAI, httpx), (anthropic.AsyncAnthropic, httpx2)]
-)
+@pytest.mark.parametrize("sdk", [openai.AsyncOpenAI, anthropic.AsyncAnthropic])
 async def test_an_error_answer_of_the_model_server_is_not_an_external_service(
-    sdk: Any, http: Any, status: int
+    sdk: Any, status: int
 ) -> None:
-    refuse = http.MockTransport(lambda _request: http.Response(status, json={}))
-    async with http.AsyncClient(transport=refuse) as transport:
+    refuse = httpx2.MockTransport(lambda _request: httpx2.Response(status, json={}))
+    async with httpx2.AsyncClient(transport=refuse) as transport:
         client = sdk(
             api_key="test",
             base_url="http://model.example.test",
@@ -248,6 +246,12 @@ def test_a_refused_gemini_request_blames_the_model() -> None:
     failure = ChatGoogleGenerativeAIError("Error calling model 'gemini' (RESOURCE_EXHAUSTED)")
     assert public_stream_error_message(failure) == SAFE_MODEL_ERROR
     assert run_error_code(failure, "run_failed") == "provider_failed"
+
+
+def test_a_server_error_in_an_openai_response_stream_blames_the_model() -> None:
+    failure = OpenAIResponsesServerError("The server had an error at internal.example.test")
+    assert run_error_code(failure, "run_failed") == "provider_temporarily_unavailable"
+    assert "모델" in public_stream_error_message(failure)
 
 
 def test_a_model_address_that_is_not_allowed_is_named_as_the_reason() -> None:
