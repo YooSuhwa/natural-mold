@@ -44,6 +44,7 @@ client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
 - 비밀번호: 8자 이상, 영문과 숫자를 함께 써 주세요.
 - API 키: 관리자 콘솔에서 발급합니다.
 - AWS_SECRET_ACCESS_KEY: process.env.AWS_SECRET_ACCESS_KEY
+- 요청 주소: https://api.example.com/v1/items?key=<YOUR API KEY>&page=1
 - 참고 자료: sk-telecom-quarterly-earnings-call.docx
 - 참고 기사: https://news.example.com/sk-hynix-posts-record-operating-profit-2026
 """
@@ -739,14 +740,14 @@ async def test_the_default_policy_leaves_code_in_the_question_tool_result_and_an
     assert messages[-1].content == CODE
 
 
-async def _shown(text: str, seed: int) -> str:
+async def _shown(text: str, seed: int, stage: Stage = "output") -> str:
     from app.guardrails.middleware import Guard, _StreamGuard
 
     redactor = StreamRedactor(_StreamGuard(Guard(BUILTIN_TEMPLATES["kr-minimum"], None)))
     shown, position = "", 0
     while position < len(text):
         size = 1 + (position * 7 + seed) % 12
-        shown += await redactor.feed(("answer", 0), text[position : position + size], "output")
+        shown += await redactor.feed(("answer", 0), text[position : position + size], stage)
         position += size
     return shown
 
@@ -761,6 +762,7 @@ async def test_streamed_code_is_shown_as_written_and_a_streamed_secret_never_is(
         ("AWS_SECRET_ACCESS_KEY=" + "wJalrXUtnFEMI/fictional0042", ("wJalr", "fictional")),
         ("https://example.com/?key=YOUR_API_KEY_zq81fictional0042", ("zq81", "0042")),
         ("sk-hancom-llm-gateway-production", ("hancom", "production")),
+        ("비밀번호: 아래와 같이 변경 → Harbor!2231", ("Harbor", "2231")),
     ):
         secret = await _shown("설명입니다. " * (16 + seed) + written + "\n" + "끝. " * 90, seed)
         assert "[비밀값]" in secret and not any(part in secret for part in parts)
@@ -794,6 +796,87 @@ async def test_no_part_of_a_long_key_is_streamed(
     )
     assert "[비밀값]" in shown and "끝. 끝." in shown
     assert not any(key[at : at + 8] in shown for at in range(length - 7))
+
+
+@pytest.mark.parametrize("seed", range(6))
+@pytest.mark.parametrize(
+    ("before", "length", "after"),
+    [
+        ('{"password": "', 520, '"}\n'),
+        ('{"password": "', 900, '"}\n'),
+        ('API_KEY="', 640, '"\n'),
+        ("API 키: hunter2 " + "설명을 적습니다 " * 30, 240, " 입니다.\n"),
+        ("API 키: hunter2 " + "설명을 적습니다 " * 30, 400, " 입니다.\n"),
+    ],
+    ids=["JSON", "longer JSON", "setting", "after a note", "longer after a note"],
+)
+async def test_no_part_of_a_key_far_from_its_label_or_closing_quote_is_streamed(
+    seed: int, before: str, length: int, after: str
+) -> None:
+    key = hashlib.shake_256(b"fictional").hexdigest(length // 2)
+    answer = before + key + after
+    assert key[:8] not in mask_secret_spans(answer)
+    shown = await _shown("설명입니다. " * seed + answer + "끝. " * 200, seed)
+    assert "[비밀값]" in shown and "끝. 끝." in shown
+    assert not any(key[at : at + 8] in shown for at in range(length - 7))
+
+
+@pytest.mark.parametrize("seed", range(12))
+async def test_no_part_of_a_key_with_symbols_far_from_its_label_is_streamed(seed: int) -> None:
+    letters = hashlib.shake_256(b"fictional").hexdigest(250)
+    key = "".join(letters[at : at + 5] + "!@#$^&*"[at // 5 % 7] for at in range(0, 500, 5))
+    note = "설명을 적습니다 " * 30
+    shown = await _shown(f"API 키: hunter2 {note}{key} 입니다.\n" + "끝. " * 200, seed)
+    assert "끝. 끝." in shown
+    assert not any(key[at : at + 8] in shown for at in range(len(key) - 7))
+
+
+@pytest.mark.parametrize("seed", range(24))
+async def test_a_number_beside_an_escaped_label_is_not_streamed(seed: int) -> None:
+    answer = json.dumps({"label": "API 키:", "value": 84720193})
+    shown = await _shown("설명입니다. " * 7 + "가" * seed + answer + "\n" + "끝. " * 90, seed)
+    assert "[비밀값]" in shown and "8472" not in shown
+
+
+@pytest.mark.parametrize("stage", ["output", "tool_args", "tool_result"])
+@pytest.mark.parametrize("layers", [1, 2])
+@pytest.mark.parametrize("between", [" ", "\n"], ids=["one line", "several lines"])
+@pytest.mark.parametrize("length", [280, 480, 640])
+async def test_no_part_of_a_long_passphrase_in_json_is_streamed(
+    stage: Stage, layers: int, between: str, length: int
+) -> None:
+    letters = hashlib.shake_256(b"fictional").hexdigest(length // 2)
+    words = [letters[at : at + 9] for at in range(0, length, 9)]
+    answer = between.join(" ".join(words[at : at + 5]) for at in range(0, len(words), 5))
+    for name in ("password", "body")[:layers]:
+        answer = json.dumps({"id": 7, name: answer})
+    for seed in range(4):
+        shown = await _shown("설정 예시입니다.\n" + answer + "\n" + "끝. " * 200, seed, stage)
+        assert "비밀값" in shown and not any(word in shown for word in words)
+
+
+@pytest.mark.parametrize("stage", ["output", "tool_args"])
+async def test_a_placeholder_with_spaces_is_not_cut_while_it_is_streamed(stage: Stage) -> None:
+    link = "https://api.example.com/v1/items?key=<YOUR API KEY>&page=1"
+    for before in range(0, 240, 5):
+        answer = "가" * before + f" 요청 주소: {link}\n\n" + "끝. " * 90
+        shown = await _shown(answer, before, stage)
+        assert link in shown and answer.startswith(shown), before
+
+
+async def test_the_words_after_a_long_hidden_value_are_shown_whole() -> None:
+    for length in range(470, 512, 2):
+        key = hashlib.shake_256(b"fictional").hexdigest(length // 2)
+        line = f'API_KEY="{key}" restarted the server tonight. '
+        shown = await _shown(line + "끝. " * 200, length)
+        assert key[:8] not in shown and "restarted the server tonight." in shown, length
+
+
+@pytest.mark.parametrize("seed", range(12))
+async def test_a_field_on_a_line_of_json_is_not_streamed(seed: int) -> None:
+    body = "접속 안내\n" + "설명입니다.\n" * (16 + seed) + "password: Xk29aabQ7z\n" + "끝.\n" * 90
+    shown = await _shown(json.dumps({"body": body}, ensure_ascii=False), seed, "tool_args")
+    assert "비밀값이 포함되어" in shown and not any(part in shown for part in ("Xk29", "bQ7z"))
 
 
 async def test_a_long_word_that_is_no_secret_is_shown_in_full_and_checked_in_bursts(

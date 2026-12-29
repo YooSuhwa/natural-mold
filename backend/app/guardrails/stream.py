@@ -39,7 +39,7 @@ LOOKBACK = 128
 BURST = 128
 LONGEST = 512
 CONTEXT = 1_000
-_VALUE = string.ascii_letters + string.digits + "０１２３４５６７８９_.~%+/=-"
+_VALUE = string.ascii_letters + string.digits + "０１２３４５６７８９_.~%+/=-!@#$^&*"
 
 
 def _checks_words(rules: RuleSet, stage: Stage) -> bool:
@@ -93,10 +93,8 @@ class StreamRedactor:
             if applied.blocked:
                 return self._block(key, applied, stage)
             return self._show(key, applied.text, held[settled:])
-        unfinished = open_end(held, LONGEST)
-        endless = len(unfinished) > LONGEST
-        if endless:
-            unfinished = ""
+        start = open_end(held, LONGEST)
+        endless, unfinished = start is None, "" if start is None else held[start:]
         keep = LOOKBACK + len(unfinished)
         if not endless and last_word_start(held[:-keep]) < BURST:
             self._held[key] = held

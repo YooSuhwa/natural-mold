@@ -89,10 +89,11 @@ _AWS_KEY_BELOW = re.compile(
 )
 _NAME = rf"(?:{_SECRET_KEY.pattern}|{_SETTING})"
 _FIELD = rf"(?<![\w?&#]){_NAME}"
+_CUT_OFF = r"\Z(?<=[^\"'\r\n]{256})"
 _BULLET = r"(?:(?:[-\\]++[ \t]++)++(?=[^\s/|]))?"
 _VALUE = (
     r"""(?:[ \t]*(?::[ \t]*)?(?=["'][ \t]*:))?+["']?[ \t\xa0]*[:=][ \t\xa0\u3000]*"""
-    rf"""{_BULLET}(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"',;]"""
+    rf"""{_BULLET}(?:"([^"\r\n]+)(?:"|{_CUT_OFF})|'([^'\r\n]+)(?:'|{_CUT_OFF})|([^\s"',;]"""
 )
 _ASSIGNMENT = re.compile(rf"{_FIELD}{_VALUE}+))", re.IGNORECASE)
 _ASSIGNED = re.compile(rf"{_FIELD}{_VALUE}))", re.IGNORECASE)
@@ -101,14 +102,16 @@ _LAST_LABEL = re.compile(rf"{_LABEL.pattern}\s*\Z", re.IGNORECASE)
 _QUOTED_LABEL = re.compile(rf"{_FIELD}[ \t]*[:=]\s*([\"'])\s*[,\]}}]", re.IGNORECASE)
 _QUOTED_BELOW = re.compile(r"\s*[\"']")
 _NUMBER = re.compile(r"[\s:\[,](-?\d[\d.eE+-]*)[\]}]+\Z")
-_OPEN_FIELD = re.compile(rf"{_FIELD}[\"']?[ \t]*(?:[:=][^\r\n]*)?\Z", re.IGNORECASE)
+_OPEN_FIELD = re.compile(rf"{_FIELD}[ \t]*(?:[\"'][ \t]*)?(?:[:=][^\r\n]*)?\Z", re.IGNORECASE)
 _VALUE_START = re.compile(
-    rf"(?:{_SECRET_KEY.pattern}|{_SETTING})[\"']?\s*(?:[:=]|\Z)|api[ _-]?(?:ke?)?\Z|-----BEGIN",
+    rf"{_NAME}\s*(?:[\"']\s*)?(?:[:=]|\Z)|api[ _-]?(?:ke?)?\Z|-----BEGIN",
     re.IGNORECASE,
 )
 _IN_ESCAPE = re.compile(r"(?<=\\)[bfnrtu]")
 _BACKSLASH = re.compile(r"\\")
 _LINE_BREAK = re.compile(r"\r?\n|\r")
+_HALF_ESCAPE = re.compile(r"\\(?:u[\dA-Fa-f]{0,3})?\Z")
+_OPEN_PLACEHOLDER = re.compile(r"[?&#]\w+=<[^<>\r\n]{0,80}\Z")
 _SPACES = " \t\n\r\f\v"
 _SPACED_WORD = re.compile(rf"[^{_SPACES}]+")
 _LONGEST_NUMBERS = 128
@@ -728,32 +731,62 @@ def last_word_start(text: str) -> int:
     return len(text.rstrip(_WORD))
 
 
-def open_end(text: str, longest: int) -> str:
-    """Where a stream stops inside a word or a field: ``password: Sec`` of ``SecretStr``.
+def _readings(text: str) -> Iterator[tuple[str, Sequence[int]]]:
+    """A stream as it stands and with each layer of escapes read, as ``_judged`` looks at it, and
+    where each character stood in the first."""
+    places: Sequence[int] = range(len(text) + 1)
+    yield text, places
+    for _ in range(_DEEPEST_JSON):
+        if "\\" not in text:
+            return
+        text, before = unescaped(_HALF_ESCAPE.sub("", text))
+        places = [places[index] for index in before]
+        yield text, places
 
-    A field longer than ``longest`` has shown enough to be judged, but a later one has not.
+
+def open_end(text: str, longest: int) -> int | None:
+    """Where the word starts that a stream stops in, or the field that word may be the value of:
+    ``password: Sec`` of ``SecretStr``. None when the word is too long to wait for its end.
+
+    A field that began more than ``longest`` before the word has shown enough to be judged.
     """
-    word, field = last_word_start(text), _OPEN_FIELD.search(text)
-    if field and len(text) - field.start() > longest:
-        field = _OPEN_FIELD.search(text, len(text) - longest)
-    return text[min(word, field.start()) if field else word :]
+    readings = [(reading, places, last_word_start(reading)) for reading, places in _readings(text)]
+    words = [places[word] for reading, places, word in readings if len(reading) - word <= longest]
+    if not words:
+        return None
+    start = min(words)
+    for reading, places, _ in readings:
+        end = bisect_left(places, min(words))
+        for pattern in (_OPEN_FIELD, _OPEN_PLACEHOLDER):
+            if opened := pattern.search(reading, max(0, end - longest), end):
+                start = min(start, places[opened.start()])
+    return start
 
 
 def settled_end(text: str) -> int:
     """How much of a stream no later text can turn into a key or a card number.
 
-    An unfinished word, a named field and a run of numbers are left for later: ``4111 1111``.
+    An unfinished word, a named field, a run of numbers and a placeholder that is still open are
+    left for later: ``4111 1111`` and ``?key=<YOUR``.
     """
-    value = _VALUE_START.search(text)
-    end = value.start() if value else len(text)
+    named = (
+        places[value.start()]
+        for reading, places in _readings(text)
+        if (value := _VALUE_START.search(reading))
+    )
+    end = min(named, default=len(text))
     end = max(text.rfind(space, 0, end) for space in _SPACES) + 1
     floor = max(0, end - _LONGEST_NUMBERS)
     for word in reversed(list(_SPACED_WORD.finditer(text, floor, end))):
         if any(char.isnumeric() for char in word[0]):
             end = word.start()
         elif any(char.isalpha() for char in word[0]):
-            return end
-    return 0 if floor else end
+            break
+    else:
+        end = 0 if floor else end
+    if opened := _OPEN_PLACEHOLDER.search(text, 0, end):
+        end = max(text.rfind(space, 0, opened.start()) for space in _SPACES) + 1
+    return end
 
 
 def _matches(
