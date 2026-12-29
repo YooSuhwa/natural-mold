@@ -1256,6 +1256,75 @@ def test_a_password_named_for_its_place_is_hidden(line: str, place: str) -> None
         ),
         ('HTTP 200 OK\n{"body": "비밀번호:\\nSHA-256과 salt(16bytes)로 해시합니다."}', None),
         ('HTTP 200 OK\n{"body": "PASSWORD=\\nWORKERS=4"}', None),
+        (
+            '{"body": "비밀번호: 아래 참고\\nharbor2231',
+            '{"body": "비밀번호: 아래 참고\\n[비밀값]',
+        ),
+        (
+            'reply="비밀번호: 아래 참고\\n- 본사: harbor2231\\n- 판교: ocean7742"',
+            'reply="비밀번호: 아래 참고\\n- 본사: [비밀값]\\n- 판교: [비밀값]"',
+        ),
+        (
+            'reply="비밀번호: 아래 참고\\n1. 본사: harbor2231\\n2. 판교: ocean7742"',
+            'reply="비밀번호: 아래 참고\\n1. 본사: [비밀값]\\n2. 판교: [비밀값]"',
+        ),
+        (
+            'printf "Password: temp %s\\n" harbor2231',
+            'printf "Password: [비밀값] %s\\n" [비밀값]',
+        ),
+        (
+            '{"body": "비밀번호: harbor2231\\n1. 로그인\\n2. 변경\\n끝',
+            '{"body": "비밀번호: [비밀값]\\n1. 로그인\\n2. 변경\\n끝',
+        ),
+        (
+            '```json\n{"body": "password: str = \\"harbor2231\\"\\nmode: a"}\n```',
+            '```json\n{"body": "password: str = \\"[비밀값]\\"\\nmode: a"}\n```',
+        ),
+        ("password: ab\\new7!Qz, see C:\\temp", "password: [비밀값], see C:\\temp"),
+        (
+            '{"body": "API 키: 서비스별 정리\\n1. 서버: web01\\n2. 메일: Kp7mWq2xZt9b',
+            '{"body": "API 키: 서비스별 정리\\n1. 서버: web01\\n2. 메일: [비밀값]',
+        ),
+        (
+            "비밀번호: 정산 S2t4l\\b5ERwy, 영업 DUqXY\\tyOHy2, 인사 Kp7mWq2xZt9b",
+            "비밀번호: [비밀값] [비밀값], 영업 [비밀값], 인사 [비밀값]",
+        ),
+        (
+            "비밀번호: 아래\\n1. 본사: kRwqLmpz\\n2. 판교: hsE8JNpj\\n3. 부산: Sky!Blue\\n4. 끝",
+            "비밀번호: 아래\\n1. 본사: [비밀값] 판교: [비밀값]\\n3. 부산: [비밀값] 끝",
+        ),
+        (
+            "비밀번호: 아래 참조\\n- 본사: sunny\\nday7\\n- 판교: hsE8JNpj",
+            "비밀번호: 아래 참조\\n- 본사: [비밀값] 판교: [비밀값]",
+        ),
+        (
+            "비밀번호: 아래와 같이 변경\n- CORP\\nkim / harbor2231\n- CORP\\tlee / ocean7742",
+            "비밀번호: 아래와 같이 변경\n- CORP\\nkim / [비밀값]\n- CORP\\tlee / [비밀값]",
+        ),
+        (
+            "reply=비밀번호: 아래 참고\\n본사 harbor9793\\n판교 River@2399",
+            "reply=비밀번호: 아래 참고\\n본사 [비밀값] [비밀값]",
+        ),
+        (
+            "reply=비밀번호: 아래 참고\\n1호기 - lh7H2Emo\\n2호기 - vk68r3OfgNmgQozC",
+            "reply=비밀번호: 아래 참고\\n1호기 - [비밀값] - [비밀값]",
+        ),
+        (
+            "reply=비밀번호: 아래 참고\\n1. 본사: MIVBYvoied\\n2. 판교: River@2399",
+            "reply=비밀번호: 아래 참고\\n1. 본사: [비밀값] 판교: [비밀값]",
+        ),
+        (
+            "reply=비밀번호: 아래 참고\\n계획 plan2026\\n판교 River@2399",
+            "reply=비밀번호: 아래 참고\\n계획 plan2026\\n판교 [비밀값]",
+        ),
+        (
+            "reply=비밀번호: 아래 참고\\n장비 cat9300\\n판교 River@2399",
+            "reply=비밀번호: 아래 참고\\n장비 cat9300\\n판교 [비밀값]",
+        ),
+        (
+            "reply=비밀번호: 아래 참고\\n서버 ldap01\\n판교 River@2399",
+            "reply=비밀번호: 아래 참고\\n서버 ldap01\\n판교 [비밀값]",
+        ),
     ],
     ids=[
         "cut short",
@@ -1289,6 +1358,24 @@ def test_a_password_named_for_its_place_is_hidden(line: str, place: str) -> None
         "text given twice",
         "line after a label",
         "setting after an empty one",
+        "value below its label cut short",
+        "list in a log",
+        "numbered list in a log",
+        "value after the text that names it",
+        "steps after a value",
+        "quote after a value",
+        "backslashes in a value and beside it",
+        "server before a value",
+        "backslashes in two of three values",
+        "values without a digit",
+        "backslash in a value of a list",
+        "accounts of a domain",
+        "a word and a number before a value",
+        "letters around a digit before a value",
+        "capitals before a value",
+        "year before a value",
+        "model before a value",
+        "host before a value",
     ],
 )
 def test_an_escape_neither_hides_a_secret_nor_makes_one(text: str, masked: str | None) -> None:
@@ -1478,6 +1565,7 @@ def test_a_long_paragraph_about_a_password_is_not_a_secret_wherever_it_is_cut() 
         ('"password": "비밀번호', ",", 5_000, 'x"'),
         ('"password": "비밀번호', "…", 5_000, 'x"'),
         ("", "\\", 5_000, "password: x"),
+        ("비밀번호: harbor2231 \\n abc1", "\\", 20_000, ""),
         ('"', '\\"a ', 2_500, ""),
         ("", "[", 5_000, "\\n"),
         ('["', '비밀번호: 8자 이상\\n", "', 250, '"]'),
@@ -1525,6 +1613,7 @@ def test_a_long_paragraph_about_a_password_is_not_a_secret_wherever_it_is_cut() 
         "commas",
         "dots",
         "backslashes",
+        "backslashes after a value",
         "escaped quotes",
         "open brackets",
         "JSON strings",
@@ -1883,6 +1972,31 @@ async def test_a_long_list_of_passwords_chosen_by_people_is_streamed_as_it_reads
     values = [f"{('harbor', 'ocean', 'maple')[n % 3]}{2200 + n}" for n in range(48)]
     rows = "".join(row.format(name=_SERVERS[n % 6], value=v) for n, v in enumerate(values))
     answer = f"접속 정보입니다.\n{head}{rows}{'끝. ' * 200}".replace("\n", line_end)
+    masked = mask_secret_spans(answer)
+    assert not any(value in masked for value in values)
+    for seed in range(4):
+        assert masked.startswith(await _shown(answer, seed))
+
+
+@pytest.mark.parametrize(
+    "opened", ["", "조회 결과입니다: ", "```json\n"], ids=["bare", "after words", "fenced"]
+)
+@pytest.mark.parametrize(
+    "head", ["아래 참조", "지점별로 다릅니다.", ""], ids=["below", "each", "blank"]
+)
+@pytest.mark.parametrize(
+    "row",
+    ["- {name}: {value}", "{number}. {name} {value} (12월 29일 변경)"],
+    ids=["items", "notes"],
+)
+async def test_a_long_list_in_a_field_of_json_is_streamed_as_the_whole_answer_reads(
+    row: str, head: str, opened: str
+) -> None:
+    names = ("본사", "판교", "부산", "대구", "광주", "대전")
+    values = [f"{('harbor', 'ocean', 'maple')[n % 3]}{2200 + n}" for n in range(60)]
+    rows = [row.format(name=names[n % 6], number=n + 1, value=v) for n, v in enumerate(values)]
+    body = json.dumps({"body": "\n".join([f"비밀번호: {head}", *rows, "끝"])}, ensure_ascii=False)
+    answer = f"{opened}{body}\n{'끝. ' * 200}"
     masked = mask_secret_spans(answer)
     assert not any(value in masked for value in values)
     for seed in range(4):
