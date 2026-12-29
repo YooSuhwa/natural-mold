@@ -24,6 +24,7 @@ from sqlalchemy.engine import URL
 
 from alembic import command
 from app.security import cipher
+from tests.authz.g03_support import web_run_id
 from tests.authz.legacy_upgrade_fixture import (
     API_KEY,
     ENCRYPTION_KEY,
@@ -88,7 +89,7 @@ def _assert_scoped_to_default_org(lab_engine: sa.Engine, rows: LegacyRows, org_i
 
 
 def _run_agent(client: httpx.Client, conversation_id: UUID, csrf: str) -> dict[str, object]:
-    public_id = str(uuid4())
+    public_id = web_run_id()
     started = client.post(
         f"/api/conversations/{conversation_id}/ag-ui/runs",
         json={

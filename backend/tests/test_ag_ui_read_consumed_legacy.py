@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from typing import Any
-from uuid import uuid4
 
 import pytest
 from langchain_core.runnables import RunnableConfig
@@ -17,6 +16,7 @@ from app.config import settings
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.conversation_run import ConversationRun
+from tests.authz.g03_support import web_run_id
 from tests.integration.ag_ui_legacy_checks import OldRun, assert_standard_resume
 from tests.integration.test_ag_ui_archived_child_approval import _archived_run
 from tests.integration.test_ag_ui_archived_child_approval import old_run as old_run
@@ -129,7 +129,7 @@ async def _assert_history(case: OldRun, monkeypatch: pytest.MonkeyPatch, *, reta
             headers={"X-CSRF-Token": csrf},
             json={
                 "threadId": str(case.conversation_id),
-                "runId": uuid4().hex,
+                "runId": web_run_id(),
                 "messages": [],
                 "resume": [
                     {
