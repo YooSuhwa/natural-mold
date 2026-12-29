@@ -509,6 +509,21 @@ AS_RETURNED = pytest.mark.parametrize(
         "비밀번호: 영문, 숫자 각각 1자 이상 넣도록 정책을 변경했습니다.\n- 적용: erpapp2024",
         "비밀번호: 영문, 숫자 각각 1자 필수\n- 적용: erpapp2024",
         "비밀번호: 영문과 숫자를 각각 넣어 주세요.\n- 적용: erpapp2024",
+        "비밀번호: 영문, 숫자, 특수문자 각각 1개, 총 8자 이상\n- 적용: erpapp2024",
+        "비밀번호: 영문과 숫자를 각각 1개, 총 8자 이상\n- 적용: erpapp2024",
+        "비밀번호: 대소문자, 숫자, 기호(!@#)를 각각 하나씩 포함\n- 적용: erpapp2024",
+        "비밀번호: 대소문자, 숫자, 기호(!@#)를 각각 하나씩 넣어 주세요.\n- 적용: erpapp2024",
+        "비밀번호: 대소문자, 숫자, 기호(!@#)를 각각 하나씩 섞어 주세요.\n- 적용: erpapp2024",
+        "비밀번호: 대소문자, 숫자, 기호(!@#) 각각 1개 이상\n- 적용: erpapp2024",
+        "비밀번호: 기호(!@#)를 각각 1자 이상 넣도록 정책을 변경했습니다.\n- 적용: erpapp2024",
+        "비밀번호: 영문, 숫자, 특수문자 각각 한 개, 총 8자 이상\n- 적용: erpapp2024",
+        "비밀번호: 영문, 숫자, 특수문자를 각각 하나, 총 8자 이상\n- 적용: erpapp2024",
+        "비밀번호: 영문, 숫자 각각 최소 1개, 총 8자 이상\n- 적용: erpapp2024",
+        "비밀번호: OTP와 비밀번호가 각각 필요합니다.\n- 적용: erpapp2024",
+        "비밀번호: 영문, 숫자, 특수문자(!@#$%) 각각 1개씩 필요\n- 적용: erpapp2024",
+        "비밀번호: 영문, 숫자, 특문 각각 한 글자 필수\n- 적용: erpapp2024",
+        "비밀번호: 영문, 숫자, 특수문자(!@#)를 각각 조합\n- 적용: erpapp2024",
+        "비밀번호: 변경 완료 (장소: SEC101)",
         "비밀번호: 아래 표 참고\n\n| 서버 | 사용자 |\n|--|--|\n| web01 | kim2024 |",
         "아이디: seoyeon\n비밀번호: 아래 참조\n별칭: kim2024",
         "아이디: seoyeon\n비밀번호: 아래 참조\n장소: 본사 3층\nHallA1",
@@ -922,6 +937,15 @@ def test_text_about_a_credential_is_not_a_secret(text: str, returned: Callable[[
         ("비밀번호: 영문·숫자 혼용\n- 운영: harbor2231", "harbor2231"),
         ("비밀번호: 정산과 영업 각각 1개 발급했습니다.\n- 정산: harbor2231", "harbor2231"),
         ("비밀번호: 각각 90일 이상 지나 변경했습니다.\n- 정산: harbor2231", "harbor2231"),
+        ("비밀번호: 정산과 영업 각각 숫자 조합으로 발급함\n- 정산: harbor2231", "harbor2231"),
+        ("비밀번호: 정산과 영업에 각각 필요합니다.\n- 정산: harbor2231", "harbor2231"),
+        ("비밀번호: 협력사에게 각각 필요합니다.\n- 정산: harbor2231", "harbor2231"),
+        ("비밀번호: 국문/영문 각각 발급\n- 국문: harbor2231", "harbor2231"),
+        ("비밀번호: 앞 네 자리 숫자는 각각 다릅니다.\n- 정산: harbor2231", "harbor2231"),
+        ("비밀번호: 담당자에게 문자 각각 발송\n- 정산: harbor2231", "harbor2231"),
+        ("비밀번호: 변경 완료 (대회의실: harbor2231)", "harbor2231"),
+        ("비밀번호: 아래 참조\n- 본사: 미정\n- 회의실: harbor2231", "harbor2231"),
+        ("비밀번호: 변경 완료 (자료: harbor2231)", "harbor2231"),
         ("비밀번호: 아래와 같습니다.\n- 신규 PC: harbor2231", "harbor2231"),
         ("비밀번호: 아래와 같습니다.\n- 지급 기기: harbor2231", "harbor2231"),
         ("비밀번호: 아래와 같습니다.\n- 1차 승인: harbor2231", "harbor2231"),
@@ -975,6 +999,9 @@ def test_only_the_column_that_a_table_names_for_passwords_is_hidden(name: str, g
         "| Device | Administrator | User |\n|--|--|--|\n| sw01 | {} | {} |",
         "| 서버 | 관리자 비밀번호 | 사용자 |\n|--|--|--|\n| 정산 | {} | {} |",
         "| 서버 | 관리자 | 사용자 | 비밀번호 |\n|--|--|--|--|\n| web01 | 김민준 | lee2023 | {} |",
+        "| 이름 | 사번 | 초기 비밀번호 |\n|--|--|--|\n| 김민준 | h2024015 | {} |",
+        "| 시스템 | 계정 | 비밀번호 |\n|--|--|--|\n| 정산 | db2admin | {} |",
+        "| Server | User name | Password |\n|--|--|--|\n| web01 | B2B_ADMIN | {} |",
     ],
     ids=[
         "columns of other things",
@@ -991,6 +1018,9 @@ def test_only_the_column_that_a_table_names_for_passwords_is_hidden(name: str, g
         "roles in English",
         "a password beside a role",
         "a password and the names of two people",
+        "an employee number and a password",
+        "an account like a key and its password",
+        "an account in capitals and its password",
     ],
 )
 def test_a_cell_is_read_with_the_head_of_its_column(table: str) -> None:
@@ -1001,11 +1031,25 @@ def test_a_cell_is_read_with_the_head_of_its_column(table: str) -> None:
 
 
 @pytest.mark.parametrize("head", ["와이파이", "비밀번호"])
-def test_a_word_like_a_key_is_hidden_in_a_column_of_servers_too(head: str) -> None:
-    text = f"비밀번호: 아래 표 참고\n| 지점 | {head} | 서버 |\n|--|--|--|\n| 본사 | {{}} | {{}} |"
+@pytest.mark.parametrize("name", ["서버", "DB 계정"])
+def test_a_word_like_a_key_is_hidden_in_a_column_of_names_too(name: str, head: str) -> None:
+    text = f"비밀번호: 아래 표 참고\n| 지점 | {head} | {name} |\n|--|--|--|\n| 본사 | {{}} | {{}} |"
     masked = text.format("[비밀값]", "[비밀값]")
     assert mask_secret_spans(text.format("harbor2231", "Kp7mWq2xZt9b")) == masked
     assert mask_secret_spans(text.format("harbor2231", "web01")) == text.format("[비밀값]", "web01")
+
+
+def test_a_word_like_a_key_is_hidden_when_no_column_is_named_for_passwords() -> None:
+    text = "비밀번호: 아래 표 참고\n| 지점 | 와이파이 | DB 계정 |\n|--|--|--|\n| 본사 | {} | {} |"
+    masked = mask_secret_spans(text.format("harbor2231", "RK7MZQ2LP9XW"))
+    assert masked == text.format("[비밀값]", "[비밀값]")
+
+
+@pytest.mark.parametrize("cell", ["admin / {}", "admin/{}", "ops({})"])
+def test_a_word_like_a_key_beside_an_account_is_hidden(cell: str) -> None:
+    head = "비밀번호: 아래 표 참고\n| 장비 | 계정 | root 비밀번호 |\n|--|--|--|\n| SW01 | "
+    masked = mask_secret_spans(f"{head}{cell.format('k7m2x9qp')} | harbor2231 |")
+    assert masked.startswith(head) and "k7m2x9qp" not in masked and "harbor2231" not in masked
 
 
 @pytest.mark.parametrize("value", ["t2XgHnjdWS8D", "harbor2231"])

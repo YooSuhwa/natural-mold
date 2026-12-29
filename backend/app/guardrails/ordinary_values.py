@@ -177,10 +177,12 @@ _KNOWN_BY_CODE: Final = re.compile(
 _OF_ANOTHER: Final = re.compile(
     r"(?:(?!관리|방문)[가-힣]{2}자|담당|문의처?|연락처|계정|아이디|부서|소속|[사학]번|서버|호스트|기기|장비"
     r"|기종|모델|티켓|봇|역할|권한|계정[ \t]?과목"
-    r"|(?<![^\W_])(?<![^\W_][ \t])(?:[제상]품|주문|교재|과정|과목|자료|책임|검토|승인|납기"
-    r"|주최|주관|진행|장소|안건)"
     r"|(?i:owner|user(?:name)?|account|host(?:name)?|server|model|ticket|role|bot|[a-z]+ by))"
     r"(?:[ \t]?(?:명|이름|주소|번호))?[ \t]*[:|=][\s|]*\Z"
+)
+_OF_ONE_WORD: Final = re.compile(
+    r"(?<![^\W_])(?<![^\W_][ \t])(?:[제상]품|주문|교재|과정|과목|자료|책임|검토|승인|납기"
+    r"|주최|주관|진행|장소|안건)[ \t]*[:|=][\s|]*\Z"
 )
 _HAS_A_CODE: Final = re.compile(r"(?:[제상]품|주문|교재|과정|과목|자료|문서)[ \t]*:?[ \t]*\Z")
 _CODE: Final = re.compile(
@@ -195,6 +197,10 @@ _NAMES_NO_PLACE: Final = re.compile(
     r"(?:대상|접속|요청|신청|배포|적용|해당|작업|연결|원본|이전|담당|점검|관련|신규|기존|교체|대여"
     r"|반납)[ \t]"
 )
+_NAMES_ACCOUNT: Final = re.compile(
+    r"(?:계정|아이디|[사학]번|(?i:account|user[ _-]?name|login))(?:[ \t]?(?:명|이름))?[ \t]*:\Z"
+)
+_ACCOUNT: Final = re.compile(r"[a-z\d.@_\\-]+|[A-Z\d.@_\\-]+")
 _ADMINS: Final = re.compile(
     r"(?:(?:최고|슈퍼|시스템)?[ \t]?관리자|운영자|마스터|(?i:admin(?:istrator)?|root|master))"
 )
@@ -256,9 +262,13 @@ _SEE_LIST = (
     r"(?:아래|다음|하단|하기|(?<![가-힣])표|목록|리스트)(?:[ \t]+(?:항목|사항))?"
     r"[를을]?[ \t]+참[고조]"
 )
-_IN_RULE = r"(?:포함|넣|섞|필[요수]|조합|혼[합용]|이상(?![ \t]*[없무]))"
+_IN_RULE = r"(?:포함|넣|섞|이상(?![ \t]*[없무]))"
+_KIND = r"(?:영문|숫자|문자|기호)"
+_SO_MANY = r"[ \t]*(?:(?:최소|적어도)[ \t]*)?(?:\d|한[ \t]|하나)"
 _DONE = r"(?:[했었았였됐꿨졌눴렸냈뒀](?:습니다|어요)|드립니다|드려요|완료)"
 _EACH = (
+    rf"(?:(?<=[에게][ \t])|(?!각각(?:{_SO_MANY}[^\s,.(]{{0,4}})?[ \t]*(?:필[요수]|조합)))"
+    rf"(?:(?<!{_KIND}[ \t])(?<!{_KIND}[을를이가은는][ \t])|(?!각각{_SO_MANY}))"
     rf"각각(?:(?![^,.(\r\n]{{0,12}}{_IN_RULE})"
     rf"|(?=(?:(?!정책|규[칙정]|기준|조건)[^\r\n]){{0,60}}?{_DONE}))"
 )
@@ -295,7 +305,7 @@ _RECORD = (
     r"|ref|trace|span)"
 )
 _LEADS_TO_NUMBER: Final = re.compile(
-    r"(?:모델|기종|제품|장비|티켓|이슈|요청|품번|시리얼|회의실|사번|(?<!비밀)번호)"
+    r"(?:모델|기종|제품|장비|티켓|이슈|요청|품번|시리얼|사번|(?<!비밀)번호)"
     r"(?:명|은|는)?[ \t]*:?[ \t]*\Z"
 )
 _MODEL_NUMBER: Final = re.compile(r"[A-Z]{1,4}-?[A-Z]?\d{2,5}[A-Z]{0,2}")
@@ -1089,8 +1099,8 @@ def _has_a_label(text: str, start: int, end: int, label: str, pointed: bool) -> 
 def _heads(line: str) -> list[str]:
     """The names of the columns of a table, with "" for those that hold the values.
 
-    Next to ``관리자`` or ``관리자 비밀번호``, ``사용자`` is another one that a password is for, not
-    the name of a person. Next to ``비밀번호`` both are names.
+    Next to ``관리자`` or ``관리자 비밀번호``, ``사용자`` is another one that a password is for.
+    Next to ``비밀번호`` it is the name of a person.
     """
     cells = line.rstrip().removesuffix("|").split("|")
     names = [cell.strip()[-_LONGEST_HEAD:] or "-" for cell in cells]
@@ -1332,19 +1342,23 @@ def _beside_the_value(lead: str, word: str, heads: Sequence[str]) -> bool:
     """Whether the head of a table tells that ``word`` is in a column of something else.
 
     Not in ``| 초기값 | … | … |``, a row of values, nor after another word: ``| ops_admin / … |``.
-    A word like a key is another thing only in a column of codes, ``시리얼``.
+    A word like a key is another thing only in a column of codes, ``시리얼``, or where it may be
+    an account, ``h2024015``, that the column of values is for.
     """
     if not heads or "|" not in lead:
         return False
     head, word = _column(lead, heads), word.strip(_AROUND)
     if _is_code(word, head):
         return True
+    alone = _IN_ROW.fullmatch(lead) is not None
     if "" not in heads:
         first = lead.lstrip().removeprefix("|").partition("|")[0].strip()
-        if _LEADS_TO_VALUE.search(f"{first}:") or not _IN_ROW.fullmatch(lead):
+        if _LEADS_TO_VALUE.search(f"{first}:") or not alone:
             return False
     if looks_secret(word, given=False):
-        return _KNOWN_BY_CODE.search(f"{head}:") is not None
+        account = "" in heads and alone and _ACCOUNT.fullmatch(word)
+        kinds = (_KNOWN_BY_CODE, *([_NAMES_ACCOUNT] if account else []))
+        return any(kind.search(f"{head}:") for kind in kinds)
     return _another(head)
 
 
@@ -1373,7 +1387,7 @@ def _another(name: str, *, chosen: bool = True) -> bool:
     """
     if _NAMES_PLACE.fullmatch(name):
         return chosen and _NAMES_NO_PLACE.match(name) is not None
-    kinds = (_OTHER_THING, _KNOWN_BY_CODE, *([_OF_ANOTHER] if chosen else []))
+    kinds = (_OTHER_THING, _KNOWN_BY_CODE, *([_OF_ANOTHER, _OF_ONE_WORD] if chosen else []))
     return any(kind.search(f"{name}:") for kind in kinds)
 
 
@@ -1440,7 +1454,9 @@ def _keys_on_line(
             apart = not explained and lead.rstrip().endswith(_SETS_APART)
             for_use = set_to is not None and _FOR_USE.fullmatch(set_to[1])
             apart = apart and (for_use or _NAMED.search(text, near, at) is None)
-            told = told or ((stated or apart) and _OF_ANOTHER.search(text, near, at) is None)
+            kinds = (_OF_ANOTHER, *([_OF_ONE_WORD] if _CODE.fullmatch(name) else []))
+            another = any(kind.search(text, near, at) for kind in kinds)
+            told = told or ((stated or apart) and not another)
         last = handed or ((renewed or stated) and _KNOWN_BY_NUMBER.match(text, at) is None)
         named = not (renewed or stated or (below and (told or starts)))
         named = named and _VERSIONED.fullmatch(name) is not None
