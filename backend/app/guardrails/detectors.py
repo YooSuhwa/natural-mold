@@ -754,12 +754,12 @@ def end_of_stream(text: str, longest: int) -> str:
         *_, label = (None, *_LABEL.finditer(reading))
         if label is None or places[label.start()] >= since:
             continue
-        end = reading.find("\n", label.end())
-        if end < 0 or not _all_masked(reading[end + 1 :]):
-            continue
+        end = reading.find("\n", label.end(), label.end() + _LONGEST_NOTE)
         cut = reading.find("\n", bisect_left(places, since))
-        cut = cut if cut >= 0 else reading.rfind("\n")
-        return text[places[label.start()] : places[end]] + text[places[cut] :]
+        if end < 0 or cut < 0 or not _all_masked(reading[end + 1 :]):
+            continue
+        line = reading.rfind("\n", max(0, label.start() - _LONGEST_NOTE), label.start()) + 1
+        return text[places[line] : places[end]] + text[places[cut] :]
     return text[since:]
 
 
@@ -892,7 +892,7 @@ def _fields(text: str, after: Callable[[int], int] = lambda _: 0) -> _Fields:
     for match in _matches(_AWS_KEY_BELOW, text, after):
         fields["value below", match.start()] = [match.span(1)]
     for match in _matches(_LABEL, text, after):
-        at, end, label, unset = match.start(), match.end(), match[0], False
+        at, end, label, unset = match.start(), match.end(), match[0], None
         if ("value", at) not in fields and not _QUOTED_TWICE.match(text, end):
             fields["value", at] = in_open_quote(text, end, label)
         if label.endswith("=") and not _QUOTED_BELOW.match(text, end):
