@@ -4642,7 +4642,9 @@
         "openDetails": "Open sub-agent details",
         "messageCount": "{count} messages",
         "toolCount": "{count} tools",
-        "waiting": "Sub-agent output will appear here as it streams."
+        "waiting": "Sub-agent output will appear here as it streams.",
+        "failed": "Couldn't finish its task.",
+        "cancelled": "This task was cancelled."
       }
     },
     "builderApproval": {

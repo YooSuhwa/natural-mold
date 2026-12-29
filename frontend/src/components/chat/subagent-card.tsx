@@ -7,7 +7,7 @@ import {
   type SubagentDiscoverySnapshot,
 } from '@langchain/react'
 import type { BaseMessage } from '@langchain/core/messages'
-import { AgUiSubagentDetails, isAgUiSubagentSnapshot } from './ag-ui-subagent-details'
+import { AgUiSubagentDetails, childFailure, isAgUiSubagentSnapshot } from './ag-ui-subagent-details'
 import { PanelRightOpenIcon } from 'lucide-react'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useTranslations } from 'next-intl'
@@ -210,7 +210,12 @@ export function SubagentCard({
         : fallback.status
   const hasSummary =
     subagent?.status === 'complete' && (!projected || typeof subagent.output === 'string')
-  const outputSummary = hasSummary ? outputSummaryLine(formatUnknown(subagent.output)) : ''
+  const failure = projected && childFailure(projected)
+  const summary = failure
+    ? t(failure)
+    : hasSummary
+      ? outputSummaryLine(formatUnknown(subagent.output))
+      : ''
   const canRenderScopedDetails =
     subagent !== null &&
     (stream !== null || projected !== null) &&
@@ -236,12 +241,12 @@ export function SubagentCard({
       status={status}
       title={agentName}
       titleClassName="shrink-0 max-w-full whitespace-normal break-words [overflow-wrap:anywhere]"
-      meta={<SubagentHeaderMeta input={input || t('invocation')} summary={outputSummary} />}
+      meta={<SubagentHeaderMeta input={input || t('invocation')} summary={summary} />}
       defaultExpanded={canRenderScopedDetails ? inlinePolicy.defaultExpanded : false}
       onClick={canRenderScopedDetails ? undefined : openRail}
       renderBody={
         canRenderScopedDetails && projected
-          ? () => <AgUiSubagentDetails child={projected} />
+          ? () => <AgUiSubagentDetails child={projected} showFailure={false} />
           : canRenderScopedDetails && stream
             ? () => <SubagentDetails stream={stream} subagent={subagent} />
             : undefined

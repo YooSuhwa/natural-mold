@@ -30,6 +30,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.types import Command
 
 from app.agent_runtime.chat_steer_middleware import RunSteerMiddleware
+from app.agent_runtime.child_failures import child_failure
 from app.agent_runtime.lease_dispatch_permit import DispatchDeniedError
 from app.agent_runtime.prepared_child_launch import ChildLaunchKey, ChildLaunchReservation
 from app.agent_runtime.runtime.model_refusal import (
@@ -133,7 +134,7 @@ async def run_prepared_child(
     *,
     invocation_id: str,
     projector: PreparedStateProjector,
-) -> Command:
+) -> Command | ToolMessage:
     """Await the selected precompiled runnable once and project its result."""
 
     try:
@@ -163,6 +164,8 @@ async def run_prepared_child(
     except Exception as exc:
         refusal = classify_refusal(exc)
         if refusal is None:
+            if (failed := child_failure(exc, invocation_id)) is not None:
+                return failed
             raise
         result = {"messages": [AIMessage(content=refusal_notice(refusal))]}
     finally:

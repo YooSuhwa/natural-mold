@@ -698,7 +698,9 @@ def build_agent_impl(
             }
             for spec in compatible_subagents
         ]
-    compatible_middleware = [*compatible_middleware, InterruptedCalls()]
+    from app.agent_runtime.child_failures import ChildFailureResult
+
+    compatible_middleware = [*compatible_middleware, InterruptedCalls(), ChildFailureResult()]
     extra: dict[str, Any] = {} if response_format is None else {"response_format": response_format}
     graph = bindings.create_deep_agent(
         **extra,

@@ -4642,7 +4642,9 @@
         "openDetails": "하위 에이전트 세부 정보 열기",
         "messageCount": "메시지 {count}개",
         "toolCount": "도구 {count}개",
-        "waiting": "하위 에이전트 출력이 도착하면 여기에 표시됩니다."
+        "waiting": "하위 에이전트 출력이 도착하면 여기에 표시됩니다.",
+        "failed": "맡은 일을 끝내지 못했어요.",
+        "cancelled": "작업이 취소됐어요."
       }
     },
     "builderApproval": {

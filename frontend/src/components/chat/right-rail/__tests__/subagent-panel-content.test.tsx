@@ -132,4 +132,39 @@ describe('SubagentPanelContent', () => {
     expect(screen.getByText('리서치 봇')).toBeInTheDocument()
     expect(screen.queryByText('researcher')).not.toBeInTheDocument()
   })
+
+  it('says in words that a subagent did not finish its task', () => {
+    const child = {
+      ...subagentSnapshot,
+      status: 'error',
+      outcome: 'failed',
+      output: undefined,
+      error: 'Subagent failed.',
+      subagentRunId: 'child-run-1',
+      parentMessageId: 'message-1',
+      transcript: [],
+      tools: [],
+    }
+    mocks.useSharedSubagentRuntime.mockReturnValue({
+      conversationId: 'conversation-1',
+      stream: null,
+      subagentsByRunId: new Map([['child-run-1', child]]),
+      subagentsByToolCallId: new Map([['tc-task-1', child]]),
+    })
+
+    render(
+      <SubagentPanelContent
+        payload={{
+          conversationId: 'conversation-1',
+          toolCallId: 'tc-task-1',
+          subagentRunId: 'child-run-1',
+          agentName: '',
+        }}
+      />,
+    )
+
+    expect(screen.getByText('실패')).toBeInTheDocument()
+    expect(screen.getByText('맡은 일을 끝내지 못했어요.')).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('Subagent failed.')
+  })
 })
